@@ -1,0 +1,1023 @@
+//! Cards from the card cache, decoded and cut for the wrapper's routes.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::{Duration, Instant, SystemTime};
+
+use tiles_term::image::Rgba;
+
+use super::paint::{CardInfo, Pictures};
+
+/// Largest card file the wrapper reads.
+const MAX_CARD_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Largest geometry file read.
+const MAX_META_BYTES: u64 = 64 * 1024;
+
+/// Most entrance frames the wrapper reads for one card.
+const MAX_FRAMES: u16 = 60;
+
+/// How long the card folder keeps being listed under one modified time with
+/// a part of a second: ten of the longest steps such a clock takes (10 ms on
+/// Linux).
+const SETTLED: Duration = Duration::from_millis(100);
+
+/// The same for a modified time with no part of a second, which a file
+/// system that keeps whole seconds gives: FAT's steps are the longest, 2 s.
+const SETTLED_WHOLE: Duration = Duration::from_millis(2100);
+
+/// How long the card folder keeps being listed under modified time `at`.
+fn settled(at: SystemTime) -> Duration {
+    let since = at.duration_since(SystemTime::UNIX_EPOCH);
+    if since.unwrap_or_else(|e| e.duration()).subsec_nanos() == 0 {
+        SETTLED_WHOLE
+    } else {
+        SETTLED
+    }
+}
+
+/// Whether the card folder needs listing, from its modified time.
+///
+/// That time moves in the steps of the file system's clock, so a card
+/// renamed in within the step of a listing leaves it as it was. An equal
+/// time therefore means nothing changed only once a listing began
+/// [`settled`] after the time was first read: the step is over by then. The
+/// wait runs on this process's steady clock, so a folder time ahead of or
+/// behind the wall clock waits no longer and no less.
+#[derive(Default)]
+pub(crate) struct Gate {
+    at: Option<SystemTime>,
+    /// When `at` was first read, until it has settled.
+    first: Option<Instant>,
+}
+
+impl Gate {
+    /// Whether to list the folder at `now`, taken after its modified time
+    /// `changed` was read and before the listing begins.
+    pub(crate) fn due(&mut self, changed: Option<SystemTime>, now: Instant) -> bool {
+        let Some(at) = changed else {
+            return false;
+        };
+        if self.at != changed {
+            self.at = changed;
+            self.first = Some(now);
+            return true;
+        }
+        let Some(first) = self.first else {
+            return false;
+        };
+        if now.duration_since(first) >= settled(at) {
+            self.first = None;
+        }
+        true
+    }
+}
+
+/// A plain file's bytes; `None` for one over `max` bytes and for anything
+/// else under its name, which is never opened: opening a FIFO waits for a
+/// writer.
+///
+/// # Errors
+///
+/// When it cannot be read now.
+fn read_file(path: &std::path::Path, max: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    if !std::fs::metadata(path)?.is_file() {
+        return Ok(None);
+    }
+    // A FIFO put there since the look above does not wait either.
+    let file = std::fs::File::options()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits().cast_signed())
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    let read = file.take(max + 1).read_to_end(&mut bytes)?;
+    Ok((read as u64 <= max).then_some(bytes))
+}
+
+/// The geometry file of card `id` in `cards`; `None` when what is there can
+/// be none.
+///
+/// # Errors
+///
+/// When it cannot be read now.
+pub(crate) fn read_geometry(
+    cards: &std::path::Path,
+    id: &str,
+) -> std::io::Result<Option<serde_json::Value>> {
+    let bytes = read_file(&cards.join(format!("{id}.json")), MAX_META_BYTES)?;
+    Ok(bytes.and_then(|b| serde_json::from_slice(&b).ok()))
+}
+
+/// One writing of a card's geometry. Two can share a time, in one step of
+/// the file system's clock, but a card drawn again is renamed over the first
+/// while it is still there, so its file has another inode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    /// When it was written.
+    pub written: SystemTime,
+    inode: u64,
+}
+
+impl Stamp {
+    fn of(meta: &std::fs::Metadata) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt as _;
+        Some(Self {
+            written: meta.modified().ok()?,
+            inode: meta.ino(),
+        })
+    }
+
+    /// A stamp of time `written`.
+    #[cfg(test)]
+    pub(crate) fn at(written: SystemTime) -> Self {
+        Self { written, inode: 1 }
+    }
+}
+
+/// The card folder, listed only when it may have changed.
+pub(crate) struct Folder {
+    /// The folder.
+    pub(crate) cards: PathBuf,
+    gate: Gate,
+}
+
+impl Folder {
+    /// Folder `cards`, not yet listed.
+    pub(crate) fn new(cards: PathBuf) -> Self {
+        Self {
+            cards,
+            gate: Gate::default(),
+        }
+    }
+
+    /// As if its time had been first read long enough ago that the next
+    /// listing is the last under it.
+    #[cfg(test)]
+    pub(crate) fn settle(&mut self) {
+        self.gate.first = Instant::now().checked_sub(SETTLED_WHOLE);
+    }
+
+    /// Each card's geometry file, with its stamp; none when the
+    /// folder cannot have changed since the last listing, or cannot be
+    /// listed.
+    pub(crate) fn listing(&mut self) -> Vec<(String, Stamp)> {
+        let changed = std::fs::metadata(&self.cards).and_then(|m| m.modified());
+        if !self.gate.due(changed.ok(), Instant::now()) {
+            return Vec::new();
+        }
+        let Ok(entries) = std::fs::read_dir(&self.cards) else {
+            return Vec::new();
+        };
+        entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let path = entry.path();
+                if path.extension().is_none_or(|x| x != "json") {
+                    return None;
+                }
+                let id = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .filter(|s| tiles_term::block::is_card_id(s))?;
+                let stamp = Stamp::of(&entry.metadata().ok()?)?;
+                Some((id.to_string(), stamp))
+            })
+            .collect()
+    }
+}
+
+/// A card as it was last listed.
+#[derive(Clone, Copy)]
+struct Listed {
+    /// Its geometry's stamp.
+    stamp: Stamp,
+    /// Whether its geometry named this session.
+    ours: bool,
+}
+
+/// Cards read from `<cache>/cards/<id>.png` and `<id>.json`, and their
+/// entrance frames from `<id>-anim-NN.png`.
+pub struct CachePictures {
+    folder: Folder,
+    loaded: HashMap<String, Option<CardInfo>>,
+    pixels: HashMap<String, Rc<Rgba>>,
+    /// Each card listed so far, those from before the session among them.
+    seen: HashMap<String, Listed>,
+    /// This session's cards drawn again since the last call, such as in a
+    /// new theme.
+    redrawn: Vec<String>,
+    session: u64,
+}
+
+impl CachePictures {
+    /// Cards under `cache_dir`, drawing and sending ahead only those made
+    /// for `session`, which has made none yet: a card in the folder now is
+    /// known by this listing, not by its time against a clock, which can be
+    /// set back or be a server's.
+    pub fn new(cache_dir: &std::path::Path, session: u64) -> Self {
+        let mut folder = Folder::new(cache_dir.join("cards"));
+        let listed = |(id, stamp)| {
+            let ours = false;
+            (id, Listed { stamp, ours })
+        };
+        let seen = folder.listing().into_iter().map(listed).collect();
+        Self {
+            folder,
+            loaded: HashMap::new(),
+            pixels: HashMap::new(),
+            seen,
+            redrawn: Vec::new(),
+            session,
+        }
+    }
+
+    /// Whether geometry `meta` names this session. The wrapper draws only
+    /// such cards: a block naming any other, from an earlier session in
+    /// scrollback, another `tiles run`, a file the harness shows or a model
+    /// reply, stays text.
+    fn names_session(&self, meta: &serde_json::Value) -> bool {
+        meta.get("session")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|s| u64::from_str_radix(s, 16).ok())
+            == Some(self.session)
+    }
+
+    fn read(&self, name: &str) -> Option<Vec<u8>> {
+        read_file(&self.folder.cards.join(name), MAX_CARD_BYTES).ok()?
+    }
+
+    fn rgba(&mut self, id: &str) -> Option<Rc<Rgba>> {
+        if let Some(p) = self.pixels.get(id) {
+            return Some(p.clone());
+        }
+        let card = self.card(id)?;
+        let decoded = Rc::new(decode(&card.png)?);
+        if self.pixels.len() > 8 {
+            self.pixels.clear();
+        }
+        self.pixels.insert(id.to_string(), decoded.clone());
+        Some(decoded)
+    }
+}
+
+/// Longest side of a card picture the wrapper decodes: the engine's widest
+/// card (2400 CSS pixels) at the largest scale (4) fits with room to spare.
+pub const MAX_SIDE: i32 = 16_384;
+/// Most pixels the wrapper decodes, so a planted PNG whose header claims
+/// 65535 by 65535 pixels is refused before 17 GB is allocated.
+pub const MAX_PIXELS: i64 = 1 << 26;
+
+/// PNG bytes as unpremultiplied RGBA, through Skia. `None` for a picture
+/// larger than [`MAX_SIDE`] or [`MAX_PIXELS`].
+pub fn decode(png: &[u8]) -> Option<Rgba> {
+    let image = skia_safe::Image::from_encoded(skia_safe::Data::new_copy(png))?;
+    let (w, h) = (image.width(), image.height());
+    if !(1..=MAX_SIDE).contains(&w)
+        || !(1..=MAX_SIDE).contains(&h)
+        || i64::from(w) * i64::from(h) > MAX_PIXELS
+    {
+        return None;
+    }
+    let info = skia_safe::ImageInfo::new(
+        (w, h),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let row = usize::try_from(w).ok()? * 4;
+    let mut data = vec![0u8; row * usize::try_from(h).ok()?];
+    image
+        .read_pixels(
+            &info,
+            &mut data,
+            row,
+            (0, 0),
+            skia_safe::image::CachingHint::Disallow,
+        )
+        .then_some(())?;
+    Rgba::new(u32::try_from(w).ok()?, u32::try_from(h).ok()?, data)
+}
+
+impl Pictures for CachePictures {
+    fn card(&mut self, id: &str) -> Option<CardInfo> {
+        if !tiles_term::block::is_card_id(id) {
+            return None;
+        }
+        if let Some(c) = self.loaded.get(id) {
+            return c.clone();
+        }
+        let meta = read_geometry(&self.folder.cards, id).ok().flatten();
+        if let Some(meta) = &meta
+            && !self.names_session(meta)
+        {
+            self.loaded.insert(id.to_string(), None);
+            return None;
+        }
+        let info = (|| {
+            let meta = meta?;
+            let num = |k: &str| {
+                meta.get(k)?
+                    .as_u64()
+                    .and_then(|n| u16::try_from(n).ok())
+                    .filter(|n| (1..=300).contains(n))
+            };
+            let png = self.read(&format!("{id}.png"))?;
+            let size_px = tiles_term::image::png_size(&png)?;
+            let small = |k: &str| {
+                meta.get(k)
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|n| u16::try_from(n).ok())
+                    .unwrap_or(0)
+            };
+            Some(CardInfo {
+                cols: num("cols")?,
+                rows: num("rows")?.min(tiles_term::block::MAX_ROWS),
+                png: Rc::new(png),
+                size_px,
+                frames: small("frames").min(MAX_FRAMES),
+                frame_ms: small("frame_ms").min(1000),
+            })
+        })();
+        // A card the block names but this machine never made stays text;
+        // look again later in case it is still being written.
+        if info.is_some() {
+            self.loaded.insert(id.to_string(), info.clone());
+        }
+        info
+    }
+
+    fn band(&mut self, id: &str, first: u16, count: u16) -> Option<Rgba> {
+        let card = self.card(id)?;
+        let img = self.rgba(id)?;
+        let per_row = img.height / u32::from(card.rows.max(1));
+        Some(img.rows(u32::from(first) * per_row, u32::from(count) * per_row))
+    }
+
+    fn band_png(&mut self, id: &str, first: u16, count: u16) -> Option<Vec<u8>> {
+        let band = self.band(id, first, count)?;
+        tiles_engine::frame_png(&tiles_engine::Frame {
+            width: i32::try_from(band.width).ok()?,
+            height: i32::try_from(band.height).ok()?,
+            rgba: band.data,
+        })
+    }
+
+    fn frames(&mut self, id: &str) -> Vec<Vec<u8>> {
+        let Some(card) = self.card(id) else {
+            return Vec::new();
+        };
+        (0..card.frames)
+            .map(|n| self.read(&format!("{id}-anim-{n:02}.png")))
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default()
+    }
+
+    fn frame_band_png(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Vec<u8>> {
+        let card = self.card(id)?;
+        if n >= card.frames {
+            return None;
+        }
+        let png = self.read(&format!("{id}-anim-{n:02}.png"))?;
+        if first == 0 && count >= card.rows {
+            return Some(png);
+        }
+        let frame = decode(&png)?;
+        let per_row = frame.height / u32::from(card.rows.max(1));
+        let band = frame.rows(u32::from(first) * per_row, u32::from(count) * per_row);
+        tiles_engine::frame_png(&tiles_engine::Frame {
+            width: i32::try_from(band.width).ok()?,
+            height: i32::try_from(band.height).ok()?,
+            rgba: band.data,
+        })
+    }
+
+    fn flat_png(&mut self, w: u32, h: u32, rgb: (u8, u8, u8)) -> Option<Vec<u8>> {
+        let (iw, ih) = (i32::try_from(w).ok()?, i32::try_from(h).ok()?);
+        if !(1..=MAX_SIDE).contains(&iw)
+            || !(1..=MAX_SIDE).contains(&ih)
+            || i64::from(iw) * i64::from(ih) > MAX_PIXELS
+        {
+            return None;
+        }
+        let pixel = [rgb.0, rgb.1, rgb.2, 255];
+        tiles_engine::frame_png(&tiles_engine::Frame {
+            width: iw,
+            height: ih,
+            rgba: pixel.repeat(usize::try_from(w).ok()? * usize::try_from(h).ok()?),
+        })
+    }
+
+    fn fresh(&mut self) -> Vec<String> {
+        // A card's geometry file is written last, after its picture and
+        // frames. Another session's cards share the cache but never reach
+        // this window.
+        let mut out = Vec::new();
+        for (id, stamp) in self.folder.listing() {
+            let before = self.seen.get(&id).copied();
+            if before.is_some_and(|b| b.stamp == stamp) {
+                continue;
+            }
+            // One that cannot be read yet is read at the next listing.
+            let Ok(meta) = read_geometry(&self.folder.cards, &id) else {
+                continue;
+            };
+            let Some(meta) = meta else {
+                // No geometry: not read again until it is written again.
+                let ours = before.is_some_and(|b| b.ours);
+                self.seen.insert(id, Listed { stamp, ours });
+                continue;
+            };
+            let ours = self.names_session(&meta);
+            self.seen.insert(id.clone(), Listed { stamp, ours });
+            if before.is_some() {
+                // Written again under its id: read it afresh.
+                self.loaded.remove(&id);
+                self.pixels.remove(&id);
+            }
+            if ours && before.is_some_and(|b| b.ours) {
+                self.redrawn.push(id);
+            } else if ours {
+                out.push(id);
+            }
+        }
+        out.sort();
+        self.redrawn.sort();
+        self.redrawn.dedup();
+        out
+    }
+
+    fn redrawn(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.redrawn)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant, SystemTime};
+
+    use super::{CachePictures, Gate, MAX_SIDE, decode};
+    use crate::wrap::paint::Pictures as _;
+
+    /// A PNG of one opaque white pixel's header and data, with its size
+    /// claimed as `w` by `h`.
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        fn crc(bytes: &[u8]) -> u32 {
+            let mut c = 0xffff_ffffu32;
+            for b in bytes {
+                c ^= u32::from(*b);
+                for _ in 0..8 {
+                    c = if c & 1 == 1 {
+                        0xedb8_8320 ^ (c >> 1)
+                    } else {
+                        c >> 1
+                    };
+                }
+            }
+            !c
+        }
+        fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
+            out.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+            let body = [kind, data].concat();
+            out.extend_from_slice(&body);
+            out.extend_from_slice(&crc(&body).to_be_bytes());
+        }
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        let ihdr = [&w.to_be_bytes()[..], &h.to_be_bytes(), &[8, 2, 0, 0, 0]].concat();
+        chunk(&mut out, b"IHDR", &ihdr);
+        // zlib stored block holding one scanline: filter 0 and an RGB pixel.
+        let idat = [
+            0x78, 0x01, 0x01, 0x04, 0x00, 0xfb, 0xff, 0, 255, 255, 255, 0x05, 0xfe, 0x02, 0xfe,
+        ];
+        chunk(&mut out, b"IDAT", &idat);
+        chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    #[test]
+    fn new_cards_are_listed_once_with_their_frames() {
+        let dir = std::env::temp_dir().join(format!("tiles-pictures-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("cards")).unwrap();
+        let mut pictures = CachePictures::new(&dir, 7);
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        std::fs::write(dir.join("cards/a1b2c3.png"), png(64, 32)).unwrap();
+        std::fs::write(dir.join("cards/a1b2c3-anim-00.png"), b"f0").unwrap();
+        std::fs::write(dir.join("cards/a1b2c3-anim-01.png"), b"f1").unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(
+            dir.join("cards/a1b2c3.json"),
+            r#"{"cols": 4, "rows": 1, "frames": 2, "frame_ms": 39, "session": "0000000000000007"}"#,
+        )
+        .unwrap();
+        // Another session's card in the same cache, and one made outside
+        // any session, are not sent ahead.
+        std::fs::write(dir.join("cards/d4e5f6.png"), png(64, 32)).unwrap();
+        std::fs::write(
+            dir.join("cards/d4e5f6.json"),
+            r#"{"cols": 4, "rows": 1, "frames": 0, "frame_ms": 0, "session": "0000000000000008"}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("cards/0a0b0c.png"), png(64, 32)).unwrap();
+        std::fs::write(
+            dir.join("cards/0a0b0c.json"),
+            r#"{"cols": 4, "rows": 1, "frames": 0, "frame_ms": 0, "session": null}"#,
+        )
+        .unwrap();
+        assert_eq!(pictures.fresh(), ["a1b2c3"]);
+        assert_eq!(pictures.fresh(), Vec::<String>::new(), "listed once");
+        let card = pictures.card("a1b2c3").unwrap();
+        assert_eq!(
+            (card.size_px, card.frames, card.frame_ms),
+            ((64, 32), 2, 39)
+        );
+        assert_eq!(pictures.frames("a1b2c3"), [b"f0".to_vec(), b"f1".to_vec()]);
+        std::fs::remove_file(dir.join("cards/a1b2c3-anim-01.png")).unwrap();
+        assert_eq!(
+            pictures.frames("a1b2c3"),
+            Vec::<Vec<u8>>::new(),
+            "all or none"
+        );
+        let flat = pictures.flat_png(8, 4, (10, 10, 10)).unwrap();
+        let rgba = decode(&flat).unwrap();
+        assert_eq!(&rgba.data[..4], &[10, 10, 10, 255]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The security review's F9: any block on screen redrew any cached card,
+    // so an old block in scrollback or a file the harness showed could
+    // repaint a card from an earlier session or another `tiles run`.
+    #[test]
+    fn only_this_sessions_cards_are_drawn() {
+        let dir = std::env::temp_dir().join(format!("tiles-pictures-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("cards")).unwrap();
+        let mut pictures = CachePictures::new(&dir, 7);
+        let card = |id: &str, session: &str| {
+            std::fs::write(dir.join(format!("cards/{id}.png")), png(64, 32)).unwrap();
+            std::fs::write(
+                dir.join(format!("cards/{id}.json")),
+                format!(r#"{{"cols": 4, "rows": 1, "session": {session}}}"#),
+            )
+            .unwrap();
+        };
+        card("0000bb", "null");
+        card("0000cc", r#""0000000000000007""#);
+        card("0000dd", r#""0000000000000008""#);
+        assert!(pictures.card("0000bb").is_none(), "made for no session");
+        assert!(pictures.card("0000cc").is_some(), "made for this session");
+        assert!(pictures.card("0000dd").is_none(), "another session's card");
+        assert!(pictures.band("0000dd", 0, 1).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Writes card `id` for `session`: its picture, then its geometry.
+    fn write_card(cards: &std::path::Path, id: &str, session: u64) {
+        std::fs::write(cards.join(format!("{id}.png")), png(64, 32)).unwrap();
+        std::fs::write(
+            cards.join(format!("{id}.json")),
+            format!(r#"{{"cols": 4, "rows": 1, "frames": 2, "session": "{session:016x}"}}"#),
+        )
+        .unwrap();
+    }
+
+    /// Sets the modified time of `path`, a file or a folder.
+    fn set_time(path: &std::path::Path, at: SystemTime) {
+        std::fs::File::open(path).unwrap().set_modified(at).unwrap();
+    }
+
+    /// An empty card folder of its own, and session 7's pictures over it.
+    fn folder(name: &str) -> (std::path::PathBuf, CachePictures) {
+        started(name, &[])
+    }
+
+    /// A card folder holding `earlier`'s cards, each with its session, and
+    /// session 7's pictures over it, started after them.
+    fn started(name: &str, earlier: &[(&str, u64)]) -> (std::path::PathBuf, CachePictures) {
+        let dir =
+            std::env::temp_dir().join(format!("tiles-pictures-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("cards")).unwrap();
+        for (id, session) in earlier {
+            write_card(&dir.join("cards"), id, *session);
+        }
+        let pictures = CachePictures::new(&dir, 7);
+        (dir, pictures)
+    }
+
+    // A folder's time moves in the steps of the file system's clock. A
+    // card's geometry renamed in within the step of a listing left the time
+    // as it was, so the card was never listed and went up with no entrance.
+    #[test]
+    fn a_card_renamed_in_under_an_unchanged_folder_time_is_listed() {
+        let (dir, mut pictures) = folder("step");
+        let cards = dir.join("cards");
+        let step = SystemTime::now();
+        // The listing overlaps the rename: the geometry is still under its
+        // temporary name.
+        std::fs::write(cards.join("a1b2c3.png"), png(64, 32)).unwrap();
+        std::fs::write(
+            cards.join(".a1b2c3.1-0.tmp"),
+            r#"{"cols": 4, "rows": 1, "session": "0000000000000007"}"#,
+        )
+        .unwrap();
+        set_time(&cards, step);
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        std::fs::rename(cards.join(".a1b2c3.1-0.tmp"), cards.join("a1b2c3.json")).unwrap();
+        set_time(&cards, step);
+        assert_eq!(pictures.fresh(), ["a1b2c3"]);
+        set_time(&cards, step);
+        assert_eq!(pictures.fresh(), Vec::<String>::new(), "listed once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A theme switch writes a card again under its id, past the same gate.
+    #[test]
+    fn a_card_drawn_again_under_an_unchanged_folder_time_is_swapped() {
+        let (dir, mut pictures) = folder("again");
+        let cards = dir.join("cards");
+        let step = SystemTime::now();
+        write_card(&cards, "a1b2c3", 7);
+        set_time(&cards.join("a1b2c3.json"), step - Duration::from_secs(5));
+        set_time(&cards, step);
+        assert_eq!(pictures.fresh(), ["a1b2c3"]);
+        assert_eq!(pictures.redrawn(), Vec::<String>::new());
+        assert_eq!(pictures.card("a1b2c3").unwrap().size_px, (64, 32));
+        std::fs::write(cards.join("a1b2c3.png"), png(128, 32)).unwrap();
+        set_time(&cards.join("a1b2c3.json"), step);
+        set_time(&cards, step);
+        assert_eq!(pictures.fresh(), Vec::<String>::new(), "not a new card");
+        assert_eq!(pictures.redrawn(), ["a1b2c3"]);
+        assert_eq!(
+            pictures.card("a1b2c3").unwrap().size_px,
+            (128, 32),
+            "read afresh"
+        );
+        set_time(&cards, step);
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        assert_eq!(pictures.redrawn(), Vec::<String>::new(), "swapped once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A theme switch within the step of the card's first write, or within
+    // the second on a file system that keeps whole ones, left the old theme.
+    #[test]
+    fn a_card_drawn_again_within_one_step_of_its_first_write_is_swapped() {
+        let (dir, mut pictures) = folder("within");
+        let cards = dir.join("cards");
+        let geometry = cards.join("a1b2c3.json");
+        let step = SystemTime::now();
+        write_card(&cards, "a1b2c3", 7);
+        set_time(&geometry, step);
+        assert_eq!(pictures.fresh(), ["a1b2c3"]);
+        assert_eq!(pictures.card("a1b2c3").unwrap().size_px, (64, 32));
+        // As the cache writes it: whole, under a temporary name, renamed in.
+        let tmp = cards.join(".a1b2c3.1-0.tmp");
+        std::fs::write(&tmp, std::fs::read(&geometry).unwrap()).unwrap();
+        set_time(&tmp, step);
+        std::fs::write(cards.join("a1b2c3.png"), png(128, 32)).unwrap();
+        std::fs::rename(&tmp, &geometry).unwrap();
+        assert_eq!(pictures.fresh(), Vec::<String>::new(), "not a new card");
+        assert_eq!(pictures.redrawn(), ["a1b2c3"]);
+        assert_eq!(pictures.card("a1b2c3").unwrap().size_px, (128, 32));
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        assert_eq!(pictures.redrawn(), Vec::<String>::new(), "swapped once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Looking again under the same folder time never lets another session's
+    // card through.
+    #[test]
+    fn another_sessions_card_under_an_unchanged_folder_time_stays_out() {
+        let (dir, mut pictures) = folder("other");
+        let cards = dir.join("cards");
+        let step = SystemTime::now();
+        set_time(&cards, step);
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        write_card(&cards, "d4e5f6", 8);
+        write_card(&cards, "a1b2c3", 7);
+        set_time(&cards, step);
+        assert_eq!(pictures.fresh(), ["a1b2c3"]);
+        write_card(&cards, "d4e5f6", 8);
+        set_time(&cards, step);
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        assert_eq!(pictures.redrawn(), Vec::<String>::new());
+        assert!(pictures.card("d4e5f6").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Idle screens cost one look at the folder's time and no listing: past
+    // the settling time, only a new folder time lists.
+    #[test]
+    fn a_settled_folder_is_not_listed_until_its_time_changes() {
+        let (dir, mut pictures) = folder("idle");
+        let cards = dir.join("cards");
+        let step = SystemTime::now();
+        set_time(&cards, step);
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        pictures.folder.settle();
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        write_card(&cards, "a1b2c3", 7);
+        set_time(&cards, step);
+        assert_eq!(pictures.fresh(), Vec::<String>::new(), "not listed");
+        set_time(&cards, step + Duration::from_millis(4));
+        assert_eq!(pictures.fresh(), ["a1b2c3"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The cards of a look that lists, however long the test was held up
+    /// since the last one: the folder has not settled.
+    fn look(pictures: &mut CachePictures) -> Vec<String> {
+        pictures.folder.gate.first = Some(Instant::now());
+        pictures.fresh()
+    }
+
+    // The clock set back after `tiles run` started, or a cache on a server
+    // whose clock is behind, left every card's time below the start: none
+    // was listed, so none had an entrance or changed theme in place.
+    #[test]
+    fn a_card_dated_before_the_session_is_listed_and_swapped() {
+        let (dir, mut pictures) = started("behind", &[]);
+        let cards = dir.join("cards");
+        let before = SystemTime::now() - Duration::from_secs(60);
+        write_card(&cards, "a1b2c3", 7);
+        set_time(&cards.join("a1b2c3.json"), before);
+        write_card(&cards, "d4e5f6", 8);
+        set_time(&cards.join("d4e5f6.json"), before);
+        assert_eq!(look(&mut pictures), ["a1b2c3"]);
+        write_card(&cards, "a1b2c3", 7);
+        set_time(&cards.join("a1b2c3.json"), before - Duration::from_secs(60));
+        assert_eq!(look(&mut pictures), Vec::<String>::new());
+        assert_eq!(pictures.redrawn(), ["a1b2c3"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A card in the folder before the session is not its own, whatever its
+    // time; written again for the session, it is a new card with an entrance.
+    #[test]
+    fn a_card_from_before_the_session_is_new_once_the_session_writes_it() {
+        let (dir, mut pictures) = started("earlier", &[("a1b2c3", 8), ("d4e5f6", 7)]);
+        let cards = dir.join("cards");
+        let ahead = SystemTime::now() + Duration::from_secs(60);
+        set_time(&cards, ahead);
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        write_card(&cards, "a1b2c3", 7);
+        set_time(&cards.join("a1b2c3.json"), ahead);
+        assert_eq!(pictures.fresh(), ["a1b2c3"]);
+        assert_eq!(pictures.redrawn(), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What `look` returns, failing a test whose look waits on a FIFO.
+    fn in_time<T: Send + 'static>(look: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(look()));
+        rx.recv_timeout(Duration::from_secs(30))
+            .expect("the look ends")
+    }
+
+    fn mkfifo(path: &std::path::Path) {
+        let made = std::process::Command::new("mkfifo").arg(path).status();
+        assert!(made.unwrap().success());
+    }
+
+    // A FIFO under a geometry's or a picture's name held the paint thread
+    // for good.
+    #[test]
+    fn a_fifo_is_never_opened() {
+        let (dir, _) = folder("fifo");
+        let cards = dir.join("cards");
+        mkfifo(&cards.join("a1b2c3.json"));
+        std::os::unix::fs::symlink("a1b2c3.json", cards.join("b1b2c3.json")).unwrap();
+        write_card(&cards, "c1b2c3", 7);
+        std::fs::remove_file(cards.join("c1b2c3.png")).unwrap();
+        mkfifo(&cards.join("c1b2c3.png"));
+        let cache = dir.clone();
+        let (fresh, seen, drawn) = in_time(move || {
+            let mut pictures = CachePictures::new(&cache, 7);
+            // As if all had landed since the start.
+            pictures.seen.clear();
+            let drawn = ["a1b2c3", "b1b2c3", "c1b2c3"].map(|id| pictures.card(id).is_some());
+            (pictures.fresh(), pictures.seen.len(), drawn)
+        });
+        assert_eq!(drawn, [false; 3]);
+        assert_eq!((fresh, seen), (vec!["c1b2c3".to_string()], 3));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Every listing read each of these again, up to 16 MB.
+    #[test]
+    fn a_file_that_is_no_geometry_is_read_once() {
+        let (dir, mut pictures) = folder("planted");
+        let cards = dir.join("cards");
+        let geometry = r#"{"session": "0000000000000007"}"#;
+        let bad = cards.join("a1b2c3.json");
+        std::fs::write(&bad, "x".repeat(geometry.len())).unwrap();
+        let time = SystemTime::now() - Duration::from_secs(5);
+        set_time(&bad, time);
+        let long = format!("{geometry}{}", " ".repeat(1 << 16));
+        std::fs::write(cards.join("b1b2c3.json"), long).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", cards.join("c1b2c3.json")).unwrap();
+        std::fs::create_dir(cards.join("d1b2c3.json")).unwrap();
+        assert_eq!(look(&mut pictures), Vec::<String>::new());
+        assert_eq!(pictures.seen.len(), 4, "one look settles each");
+        // Not read again: what it holds now would list it.
+        std::fs::write(&bad, geometry).unwrap();
+        set_time(&bad, time);
+        assert_eq!(look(&mut pictures), Vec::<String>::new());
+        set_time(&bad, time + Duration::from_secs(1));
+        assert_eq!(look(&mut pictures), ["a1b2c3"], "written again, it is read");
+        // Spoiled and mended, a card already listed is drawn again, not new.
+        std::fs::write(&bad, "{").unwrap();
+        set_time(&bad, time + Duration::from_secs(2));
+        assert_eq!(look(&mut pictures), Vec::<String>::new());
+        std::fs::write(&bad, geometry).unwrap();
+        set_time(&bad, time + Duration::from_secs(3));
+        assert_eq!(look(&mut pictures), Vec::<String>::new());
+        assert_eq!(pictures.redrawn(), ["a1b2c3"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The bound on what one look holds in memory: a huge plain file is
+    // refused without being read whole. Linux counts each thread's reads.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_huge_plain_file_is_not_read_whole() {
+        let read = || -> u64 {
+            let io = std::fs::read_to_string("/proc/thread-self/io").unwrap();
+            let bytes = io.lines().find_map(|l| l.strip_prefix("rchar: "));
+            bytes.unwrap().parse().unwrap()
+        };
+        let (dir, _) = folder("huge");
+        let cards = dir.join("cards");
+        let geometry = std::fs::File::create(cards.join("a1b2c3.json")).unwrap();
+        geometry.set_len(super::MAX_META_BYTES * 256).unwrap();
+        let before = read();
+        assert!(super::read_geometry(&cards, "a1b2c3").unwrap().is_none());
+        let bytes = read() - before;
+        assert!(
+            (super::MAX_META_BYTES..super::MAX_META_BYTES * 2).contains(&bytes),
+            "{bytes} bytes read"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A card whose geometry could not be opened is looked at again.
+    #[test]
+    fn a_geometry_that_cannot_be_opened_yet_is_read_at_the_next_listing() {
+        let (dir, mut pictures) = folder("unopened");
+        let cards = dir.join("cards");
+        std::os::unix::fs::symlink("later", cards.join("a1b2c3.json")).unwrap();
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        std::fs::write(cards.join("later"), r#"{"session": "0000000000000007"}"#).unwrap();
+        assert_eq!(pictures.fresh(), ["a1b2c3"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A file system that keeps whole seconds (two of them on FAT) moves the
+    // folder's time far more rarely than 100 ms.
+    #[test]
+    fn a_whole_second_folder_time_is_listed_under_for_over_two_seconds() {
+        let ms = Duration::from_millis;
+        let second = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let long_ago = SystemTime::UNIX_EPOCH - Duration::from_secs(2);
+        for at in [second, SystemTime::UNIX_EPOCH, long_ago] {
+            let mut gate = Gate::default();
+            let start = Instant::now();
+            for look in [0, 100, 1000, 2000, 2099, 2100] {
+                assert!(gate.due(Some(at), start + ms(look)), "{look}");
+            }
+            assert!(!gate.due(Some(at), start + ms(2101)));
+        }
+        // A card landing well after the first look, in the same second.
+        let (dir, mut pictures) = folder("second");
+        let cards = dir.join("cards");
+        set_time(&cards, second);
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        pictures.folder.gate.first = Instant::now().checked_sub(ms(900));
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        write_card(&cards, "a1b2c3", 7);
+        set_time(&cards, second);
+        assert_eq!(pictures.fresh(), ["a1b2c3"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// How many of `looks` at `gate`, each a time from its start, list a
+    /// folder whose time stays `at`.
+    fn listings(gate: &mut Gate, at: SystemTime, looks: impl Iterator<Item = Duration>) -> usize {
+        let start = Instant::now();
+        looks
+            .filter(|look| gate.due(Some(at), start + *look))
+            .count()
+    }
+
+    #[test]
+    fn a_folder_time_is_listed_under_until_100_ms_after_it_was_first_read() {
+        let ms = Duration::from_millis;
+        let now = SystemTime::now();
+        // A time far ahead of or behind the wall clock waits the same.
+        let then = SystemTime::UNIX_EPOCH + ms(1);
+        for at in [now, now + Duration::from_secs(60), then] {
+            let mut gate = Gate::default();
+            let start = Instant::now();
+            assert!(!gate.due(None, start), "no folder yet");
+            assert!(gate.due(Some(at), start));
+            assert!(gate.due(Some(at), start + ms(99)));
+            assert!(gate.due(Some(at), start + ms(100)), "the last listing");
+            assert!(!gate.due(Some(at), start + ms(101)));
+            // A changed time waits afresh, and so does one set back.
+            for other in [at + ms(4), at] {
+                assert!(gate.due(Some(other), start + ms(200)));
+                assert!(gate.due(Some(other), start + ms(300)));
+                assert!(!gate.due(Some(other), start + ms(301)));
+            }
+        }
+    }
+
+    // The cost on whole seconds: a listing a tick for 2.1 s, then none.
+    #[test]
+    fn a_change_on_whole_seconds_costs_a_listing_a_tick_for_two_seconds() {
+        let every = |ms: u64| (0..1200).map(move |n| Duration::from_millis(n * ms));
+        let mut gate = Gate::default();
+        let at = SystemTime::UNIX_EPOCH;
+        assert_eq!(listings(&mut gate, at, every(50)), 43);
+        assert_eq!(listings(&mut gate, at, every(50)), 0);
+        let at = at + Duration::from_secs(1);
+        assert_eq!(listings(&mut gate, at, every(250)), 10);
+        assert_eq!(listings(&mut gate, at, every(250)), 0);
+    }
+
+    // The cost: two listings more than one per change, at the wrapper's 50 ms
+    // tick, and none from then on; one more at the companion window's 250 ms.
+    #[test]
+    fn a_change_costs_two_more_listings_and_an_idle_screen_none() {
+        let every = |ms: u64| (0..1200).map(move |n| Duration::from_millis(n * ms));
+        let mut gate = Gate::default();
+        let mut at = SystemTime::now();
+        assert_eq!(listings(&mut gate, at, every(50)), 3);
+        assert_eq!(listings(&mut gate, at, every(50)), 0);
+        at += Duration::from_millis(4);
+        assert_eq!(listings(&mut gate, at, every(50)), 3, "a card landed");
+        at += Duration::from_millis(4);
+        assert_eq!(listings(&mut gate, at, every(250)), 2);
+        // A loop held up for long lists once more, then trusts the time.
+        at += Duration::from_millis(4);
+        let held_up = [0, 10_000, 10_050].map(Duration::from_millis);
+        assert_eq!(listings(&mut gate, at, held_up.into_iter()), 2);
+    }
+
+    // Every phase of a folder's last two changes against the looks: some look
+    // begins its listing after the last change, whatever the file system's
+    // step up to the settling time.
+    #[test]
+    fn no_phase_or_clock_step_leaves_the_last_change_unlisted() {
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        for (step, stride) in [(1, 1), (4, 1), (10, 1), (100, 1), (1000, 10), (2000, 20)] {
+            for poll in [50, 250] {
+                for first in 0..poll {
+                    for gap in (0..=step + 1).step_by(stride) {
+                        let last = first + gap;
+                        // The folder's time at `t` ms, in whole steps.
+                        let time = |t: u64| {
+                            let change = if t >= last {
+                                last
+                            } else if t >= first {
+                                first
+                            } else {
+                                0
+                            };
+                            SystemTime::UNIX_EPOCH + ms(change / step * step)
+                        };
+                        let mut gate = Gate::default();
+                        let listed = (0..=(last + 2500) / poll)
+                            .map(|n| n * poll)
+                            .filter(|t| gate.due(Some(time(*t)), start + ms(*t)))
+                            .any(|t| t >= last);
+                        assert!(listed, "step {step} poll {poll} changes {first} {last}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_small_png_decodes() {
+        let rgba = decode(&png(1, 1)).expect("decodes");
+        assert_eq!((rgba.width, rgba.height), (1, 1));
+    }
+
+    // The security review's F11: the header alone decided the allocation.
+    #[test]
+    fn a_png_claiming_a_huge_size_is_refused_before_allocating() {
+        assert!(decode(&png(65_535, 65_535)).is_none());
+        let side = u32::try_from(MAX_SIDE).unwrap();
+        assert!(decode(&png(side + 1, 1)).is_none());
+        assert!(decode(&png(side, side)).is_none(), "over the pixel budget");
+    }
+}

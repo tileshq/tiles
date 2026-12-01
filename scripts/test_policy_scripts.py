@@ -1,0 +1,1742 @@
+#!/usr/bin/env python3
+"""Tests that each policy script fails on the case it exists to catch."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # check-docs imports adr_index
+
+
+def load(name: str):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), HERE / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+adr_index = load("adr_index")
+check_docs = load("check-docs")
+network = load("check-network-owners")
+release_binary = load("check-release-binary")
+check_pr = load("check_pr")
+ci_main_gate = load("ci-main-gate")
+ci_plan = load("ci-plan")
+ci_budget = load("ci-budget")
+no_network = load("no-network")
+pane_trace = load("pane-trace")
+
+
+CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
+ADAPTERS_JOB = f"  adapters:\n    runs-on: x\n    steps:\n      - run: {CLAUDE_INSTALL}\n"
+RUST_JOB = "  rust:\n    runs-on: x\n"
+CLAUDE_ROW = 'Row {\n    harness: Harness::Claude,\n    cli: None,\n    versions: &["2.1.316"],\n},\n'
+PI_ROW = 'Row {\n    harness: Harness::Pi,\n    cli: None,\n    versions: &["1.4.0"],\n},\n'
+
+
+RECORD = """\
+# ADR-001: The first decision
+
+- Status: Accepted
+- Date: 2026-10-17
+- Decision: The first decision, in `one` sentence
+
+## Context
+"""
+
+
+def repo(dod: str, playbook: str | None, readme: str = "# Tiles\n", card_rules: str | None = None) -> Path:
+    root = Path(tempfile.mkdtemp())
+    (root / ".github/workflows").mkdir(parents=True)
+    (root / ".github/workflows/ci.yml").write_text(f"name: CI\non: push\njobs:\n{RUST_JOB}{ADAPTERS_JOB}")
+    (root / "crates/tiles-cli/src").mkdir(parents=True)
+    (root / "crates/tiles-cli/src/proved.rs").write_text(PI_ROW + CLAUDE_ROW)
+    (root / "Cargo.toml").write_text('[workspace.lints.rust]\nunsafe_code = "forbid"\n[workspace.lints.clippy]\npedantic = "warn"\n')
+    (root / "deny.toml").write_text("[licenses]\nallow = []\n")
+    (root / "docs/adr").mkdir(parents=True)
+    (root / "docs/adr/README.md").write_text("# Architecture decision records\n")
+    (root / "docs/adr/ADR-001-first.md").write_text(RECORD)
+    (root / "docs/definition-of-done.md").write_text(textwrap.dedent(dod))
+    if playbook is not None:
+        (root / "docs/playbook.md").write_text(textwrap.dedent(playbook))
+    if card_rules is not None:
+        (root / "docs/card-rules.md").write_text(textwrap.dedent(card_rules))
+    (root / "README.md").write_text(readme)
+    (root / "present.txt").write_text("x")
+    return root
+
+
+GOOD_PLAYBOOK = """\
+| # | Rule | Test | Checked by |
+|---|---|---|---|
+| C1 | Radius | 14 px | file `present.txt` |
+"""
+
+GOOD_CARD_RULES = """\
+| # | Rule | Checked by |
+|---|---|---|
+| C1 | The card has round corners | file `present.txt` |
+"""
+
+DOD = "1. **Point.**\n   Checked by: maintainer review\n"
+
+
+class CheckDocs(unittest.TestCase):
+    def test_accepts_every_kind_of_real_reference(self):
+        root = repo(
+            """\
+            1. **Point.**
+               Checked by: ci `rust` · lint `unsafe_code` · lint `clippy::pedantic` · deny `licenses` · file `present.txt` · maintainer review
+            """,
+            GOOD_PLAYBOOK,
+        )
+        self.assertEqual(check_docs.run(root), [])
+
+    def test_refuses_a_point_without_checked_by(self):
+        root = repo("1. **Point.** Nothing checks it.\n2. **Next.**\n   Checked by: maintainer review\n", GOOD_PLAYBOOK)
+        self.assertEqual(check_docs.run(root), ['definition-of-done point 1: no "Checked by:" line'])
+
+    def test_refuses_references_to_missing_things(self):
+        root = repo(
+            """\
+            1. **Point.**
+               Checked by: ci `nope` · lint `clippy::nope` · deny `bans` · test `missing.rs` · vibes
+            """,
+            GOOD_PLAYBOOK,
+        )
+        self.assertEqual(
+            check_docs.run(root),
+            [
+                "definition-of-done point 1: ci `nope` does not exist",
+                "definition-of-done point 1: lint `clippy::nope` does not exist",
+                "definition-of-done point 1: deny `bans` does not exist",
+                "definition-of-done point 1: test `missing.rs` does not exist",
+                'definition-of-done point 1: cannot read "vibes"',
+            ],
+        )
+
+    def test_refuses_a_playbook_rule_without_a_real_check(self):
+        playbook = "| # | Rule | Test | Checked by |\n|---|---|---|---|\n| C1 | Radius | 14 px | file `gone.txt` |\n"
+        root = repo("1. **Point.**\n   Checked by: maintainer review\n", playbook)
+        self.assertEqual(check_docs.run(root), ["playbook C1: file `gone.txt` does not exist"])
+
+    def test_checks_the_card_rules_page_in_place_of_a_missing_playbook(self):
+        root = repo(DOD, None, card_rules=GOOD_CARD_RULES)
+        self.assertEqual(check_docs.run(root), [])
+        gone = GOOD_CARD_RULES.replace("present.txt", "gone.txt")
+        root = repo(DOD, None, card_rules=gone)
+        self.assertEqual(check_docs.run(root), ["card-rules C1: file `gone.txt` does not exist"])
+
+    def test_still_checks_the_playbook_while_it_is_present(self):
+        playbook = GOOD_PLAYBOOK.replace("present.txt", "gone.txt")
+        root = repo(DOD, playbook, card_rules=GOOD_CARD_RULES)
+        self.assertEqual(check_docs.run(root), ["playbook C1: file `gone.txt` does not exist"])
+
+    def test_refuses_a_tree_with_neither_rules_page(self):
+        problems = check_docs.run(repo(DOD, None))
+        self.assertIn("neither docs/playbook.md nor docs/card-rules.md exists", problems)
+
+    def test_refuses_a_value_on_the_card_rules_page(self):
+        for rule, value in [
+            ("Corners of 14 px", "14 px"),
+            ("The border is #e1e4e8", "#e1e4e8"),
+            ("Fades over 300ms", "300ms"),
+            ("Areas at 25% opacity", "25%"),
+            ("Text stands at 4.5:1 on the card", "4.5:1"),
+            ("Colours stand at 3:1 on the card", "3:1"),
+            ("Areas at 0.25 opacity", "0.25"),
+            ("Lines at .5 opacity", ".5"),
+        ]:
+            with self.subTest(value=value):
+                page = GOOD_CARD_RULES.replace("The card has round corners", rule)
+                root = repo(DOD, None, card_rules=page)
+                self.assertEqual(check_docs.run(root), [f'card-rules C1: carries the value "{value}"'])
+
+    def test_refuses_card_rules_that_drift_from_the_playbook(self):
+        extra = GOOD_CARD_RULES + "| C2 | Content sits inside even padding | file `present.txt` |\n"
+        root = repo(DOD, GOOD_PLAYBOOK, card_rules=extra)
+        self.assertEqual(
+            check_docs.run(root),
+            ["docs/card-rules.md lists rules C1, C2 but docs/playbook.md lists C1"],
+        )
+
+    def test_refuses_a_broken_doc_link_outside_code_fences(self):
+        readme = "See [here](docs/missing.md) and [web](https://x.example).\n```\n[ignored](nowhere.md)\n```\n"
+        root = repo("1. **Point.**\n   Checked by: maintainer review\n", GOOD_PLAYBOOK, readme)
+        self.assertEqual(check_docs.run(root), ["README.md:1: link `docs/missing.md` does not resolve"])
+
+    def pin_problems(self, jobs: str, rows: str) -> list[str]:
+        root = repo(DOD, GOOD_PLAYBOOK)
+        (root / ".github/workflows/ci.yml").write_text(f"name: CI\non: push\njobs:\n{jobs}")
+        (root / "crates/tiles-cli/src/proved.rs").write_text(rows)
+        return check_docs.run(root)
+
+    def test_accepts_the_newest_version_of_a_longer_claude_row(self):
+        rows = PI_ROW + CLAUDE_ROW.replace('"2.1.316"', '"2.1.311", "2.1.316"')
+        self.assertEqual(self.pin_problems(ADAPTERS_JOB, rows), [])
+
+    def test_refuses_a_claude_row_that_moved_past_the_adapters_install(self):
+        rows = PI_ROW + CLAUDE_ROW.replace('"2.1.316"', '"2.1.316", "2.1.320"')
+        self.assertEqual(
+            self.pin_problems(ADAPTERS_JOB, rows),
+            ["ci `adapters` installs Claude Code 2.1.316 but crates/tiles-cli/src/proved.rs names 2.1.320 as the newest"],
+        )
+
+    def test_refuses_an_adapters_job_that_installs_claude_code_other_than_once(self):
+        moved = f"{RUST_JOB}      - run: {CLAUDE_INSTALL}\n  adapters:\n    runs-on: x\n"
+        commented = f"  adapters:\n    runs-on: x\n    steps:\n      # - run: {CLAUDE_INSTALL}\n"
+        twice = ADAPTERS_JOB + f"      - run: {CLAUDE_INSTALL}\n"
+        cases = [("in another job", moved, 0), ("commented out", commented, 0), ("twice", twice, 2)]
+        for name, jobs, count in cases:
+            with self.subTest(name):
+                self.assertEqual(
+                    self.pin_problems(jobs, PI_ROW + CLAUDE_ROW),
+                    [f"ci `adapters` installs Claude Code {count} times, not once"],
+                )
+
+    def test_refuses_a_proved_table_without_a_readable_claude_row(self):
+        for name, rows in [("no row", PI_ROW), ("no literal", CLAUDE_ROW.replace('"2.1.316"', "claude::PROVED"))]:
+            with self.subTest(name):
+                self.assertEqual(
+                    self.pin_problems(ADAPTERS_JOB, rows),
+                    ["crates/tiles-cli/src/proved.rs: cannot read Claude's row"],
+                )
+
+
+def metadata(edges: dict[str, list[tuple[str, str | None]]], members: list[str]) -> dict:
+    names = set(edges) | {dep for deps in edges.values() for dep, _ in deps}
+    return {
+        "packages": [{"id": n, "name": n, "manifest_path": f"/nonexistent/{n}/Cargo.toml"} for n in names],
+        "workspace_members": members,
+        "resolve": {
+            "nodes": [
+                {"id": n, "deps": [{"pkg": d, "dep_kinds": [{"kind": k}]} for d, k in edges.get(n, [])]}
+                for n in names
+            ]
+        },
+    }
+
+
+class AdrIndex(unittest.TestCase):
+    """The record index is printed from the records, and check-docs.py refuses a record that breaks it."""
+
+    def problems(self, records: dict[str, str], readme: str = "# Architecture decision records\n") -> list[str]:
+        root = repo(DOD, GOOD_PLAYBOOK)
+        (root / "docs/adr/README.md").write_text(readme)
+        for name, text in records.items():
+            (root / "docs/adr" / name).write_text(text)
+        return check_docs.run(root)
+
+    COUNT = (
+        'docs/adr/ADR-001-first.md: {} "- Decision: " lines above the first section; '
+        "it needs one, directly under the Date line, with the decision in one sentence"
+    )
+    STRAY = (
+        'docs/adr/ADR-001-first.md:{}: above the first section only whole "- Name: text" lines follow the title; '
+        "join this line to the one it goes on from, or move it below"
+    )
+    DECISION = "- Decision: The first decision, in `one` sentence\n"
+
+    def test_prints_a_row_per_record_in_order_from_its_decision_line(self):
+        root = repo(DOD, GOOD_PLAYBOOK)
+        second = RECORD.replace("001", "002").replace("The first decision, in `one` sentence", "`a | b`, € and [ADR-001](ADR-001-first.md)")
+        (root / "docs/adr/ADR-002-second.md").write_text(second)
+        self.assertEqual(check_docs.run(root), [])
+        self.assertEqual(
+            adr_index.table(root),
+            "| Record | Decision |\n"
+            "|---|---|\n"
+            "| [ADR-001](ADR-001-first.md) | The first decision, in `one` sentence |\n"
+            "| [ADR-002](ADR-002-second.md) | `a \\| b`, € and [ADR-001](ADR-001-first.md) |\n",
+        )
+
+    def test_this_repository_prints_a_row_for_every_record_in_any_locale(self):
+        root = HERE.parent
+        env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+        result = subprocess.run([sys.executable, str(HERE / "adr_index.py")], env=env, capture_output=True, encoding="utf-8")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertIn("`€ thousand`", result.stdout)
+        links = re.findall(r"^\| \[ADR-\d{3}\]\((.*?)\) \| \S.* \|$", result.stdout, re.M)
+        self.assertEqual(links, sorted(path.name for path in (root / "docs/adr").glob("ADR-*.md")))
+
+    def test_refuses_a_record_with_no_decision_line(self):
+        line = self.DECISION
+        for text, strays in (
+            (RECORD.replace(line, ""), []),
+            (RECORD.replace(line, "- Decision:\n"), [5]),
+            (RECORD.replace(line, line[2:]), [5]),
+            (RECORD.replace(line, "  " + line), [5]),
+            (RECORD.replace(line, line.replace(": ", ":")), [5]),
+            (RECORD.replace(line, "") + "\n## Decision\n\n" + line, []),
+        ):
+            with self.subTest(text):
+                self.assertEqual(
+                    self.problems({"ADR-001-first.md": text}),
+                    [*(self.STRAY.format(number) for number in strays), self.COUNT.format(0)],
+                )
+
+    def test_refuses_a_record_with_two_decision_lines(self):
+        twice = RECORD.replace(self.DECISION, self.DECISION * 2)
+        self.assertEqual(self.problems({"ADR-001-first.md": twice}), [self.COUNT.format(2)])
+
+    def test_refuses_a_decision_that_is_not_one_whole_line(self):
+        for more in ("  goes on", "goes on", "- goes on", "-", "\ngoes on", "\n- goes on", "\n    goes on"):
+            with self.subTest(more):
+                text = RECORD.replace(self.DECISION, f"{self.DECISION}{more}\n")
+                number = 6 + more.count("\n")
+                self.assertEqual(self.problems({"ADR-001-first.md": text}), [self.STRAY.format(number)])
+
+    def test_refuses_a_decision_line_the_page_does_not_show(self):
+        fields = RECORD.split("\n\n")[1]
+        for text in (
+            RECORD.replace(fields, f"```\n{fields}\n```"),
+            RECORD.replace(fields, f"```\n{fields}\n\n```"),
+            RECORD.replace(fields, f"<!--\n{fields}\n\n-->"),
+        ):
+            with self.subTest(text):
+                last = text.split("\n").index("## Context")
+                self.assertEqual(
+                    self.problems({"ADR-001-first.md": text}), [self.STRAY.format(3), self.STRAY.format(last - 1)]
+                )
+
+    def test_refuses_a_decision_line_anywhere_but_directly_under_the_date(self):
+        date = "- Date: 2026-10-17\n"
+        for text in (
+            RECORD.replace(date, ""),
+            RECORD.replace(date + self.DECISION, self.DECISION + date),
+            RECORD.replace(self.DECISION, "\n" + self.DECISION),
+            RECORD.replace(self.DECISION, "- Amends: ADR-000\n" + self.DECISION),
+        ):
+            with self.subTest(text):
+                self.assertEqual(
+                    self.problems({"ADR-001-first.md": text}),
+                    ['docs/adr/ADR-001-first.md: the "- Decision: " line is not directly under the "- Date: " line; move it there'],
+                )
+
+    def test_refuses_characters_in_a_decision_that_a_terminal_acts_on_or_hides(self):
+        for char in "\0\t\v\x1b\x7f\x85\x9b\xad\u200b\u2028\u2029\u202e\ufeff":
+            with self.subTest(ascii(char)):
+                text = RECORD.replace("in `one`", f"in{char} `one`")
+                self.assertEqual(
+                    self.problems({"ADR-001-first.md": text}),
+                    [
+                        f"docs/adr/ADR-001-first.md: the decision holds U+{ord(char):04X}, a control, format or "
+                        "separator character; take it out"
+                    ],
+                )
+
+    def test_a_decision_may_end_the_header_and_hold_an_escaped_pipe(self):
+        root = repo(DOD, GOOD_PLAYBOOK)
+        text = RECORD.replace(self.DECISION + "\n", "- Decision: `a \\| b`\n")
+        (root / "docs/adr/ADR-001-first.md").write_text(text)
+        self.assertEqual(check_docs.run(root), [])
+        self.assertIn("| [ADR-001](ADR-001-first.md) | `a \\| b` |\n", adr_index.table(root))
+        (root / "docs/adr/ADR-001-first.md").write_text(text.split("\n## ")[0])
+        self.assertEqual(check_docs.run(root), [])
+
+    def test_names_a_page_that_cannot_be_read(self):
+        root = repo(DOD, GOOD_PLAYBOOK)
+        (root / "docs/adr/ADR-002-bytes.md").write_bytes(RECORD.replace("001", "002").encode() + b"\xff")
+        (root / "docs/adr/ADR-003-gone.md").symlink_to("nowhere.md")
+        (root / "docs/adr/ADR-004-directory.md").mkdir()
+        (root / "docs/adr/README.md").write_bytes(b"\xff")
+        (root / "docs/other.md").write_bytes(b"\xff")
+        said = [
+            f"docs/adr/{name}: cannot be read as a file of UTF-8 text; make it one"
+            for name in ("ADR-002-bytes.md", "ADR-003-gone.md", "ADR-004-directory.md", "README.md")
+        ]
+        self.assertEqual(adr_index.check(root), said)
+        other = "docs/other.md: cannot be read as a file of UTF-8 text; make it one"
+        self.assertEqual(check_docs.run(root), [other, *said])
+
+    def test_refuses_a_record_that_starts_with_a_section(self):
+        self.assertEqual(
+            self.problems({"ADR-001-first.md": "## Context\n"}),
+            ['docs/adr/ADR-001-first.md: starts with a section; put "# ADR-001: " and the title, and the list, above it'],
+        )
+
+    def test_refuses_a_decision_too_long_for_one_sentence(self):
+        for extra, said in ((0, []), (1, ["docs/adr/ADR-001-first.md: the decision has 1001 characters; say it in 1000 or fewer"])):
+            with self.subTest(extra):
+                text = RECORD.replace("The first decision, in `one` sentence", "x" * (1000 + extra))
+                self.assertEqual(self.problems({"ADR-001-first.md": text}), said)
+
+    def test_refuses_a_record_with_no_status_line(self):
+        for text, strays in ((RECORD.replace("- Status: Accepted\n", ""), []), (RECORD.replace("Accepted", ""), [3])):
+            with self.subTest(text):
+                self.assertEqual(
+                    self.problems({"ADR-001-first.md": text}),
+                    [
+                        *(self.STRAY.format(number) for number in strays),
+                        'docs/adr/ADR-001-first.md: no "- Status: " line above the first section; add one above the Date line',
+                    ],
+                )
+
+    def test_refuses_a_title_whose_number_is_not_the_file_names(self):
+        for title in ("# ADR-002: The first decision", "# The first decision", "# ADR-001:", "", "# ADR-001 The first decision"):
+            with self.subTest(title):
+                text = RECORD.replace("# ADR-001: The first decision", title)
+                self.assertEqual(
+                    self.problems({"ADR-001-first.md": text}),
+                    ['docs/adr/ADR-001-first.md: the first line is not "# ADR-001: " and a title; make the two numbers agree'],
+                )
+
+    def test_refuses_a_page_that_is_not_named_like_a_record(self):
+        for name in (
+            "adr-002-second.md",
+            "ADR-2-second.md",
+            "ADR-002.md",
+            "ADR-002-Second title.md",
+            "ADR-002-second-Title.md",
+            "ADR-002-second-.md",
+            "ADR-\u0660\u0660\u0662-second.md",
+            "ADR-002-\x1b[31mx\n::error::hi.md",
+            "ADR-002-\u202esecond.md",
+            "ADR-002-second.MD",
+            "ADR-002-second.md.orig",
+            "adr-002-second.txt",
+            "notes.md",
+        ):
+            with self.subTest(name):
+                self.assertEqual(
+                    self.problems({name: RECORD.replace("001", "002")}),
+                    [f"docs/adr/{ascii(name)[1:-1]}: not named ADR-NNN-short-title.md, in lower case after the number; rename it"],
+                )
+
+    def test_refuses_two_records_with_one_number(self):
+        self.assertEqual(
+            self.problems({"ADR-001-other.md": RECORD}),
+            [
+                "docs/adr/ADR-001-first.md and docs/adr/ADR-001-other.md: the same number; "
+                "give the newer one the next free number, in its file name, its title and every link to it"
+            ],
+        )
+
+    def test_refuses_an_index_kept_in_the_readme(self):
+        for row in (
+            "| [ADR-001](ADR-001-first.md) | The first decision |",
+            "| [ADR-942](ADR-001-first.md) | Another decision |",
+            "  |[ADR-001](ADR-001-first.md)|The first decision|",
+            "[ADR-001](ADR-001-first.md) | The first decision",
+            "| ADR-001 | The first decision |",
+            "- [ADR-001](ADR-001-first.md): the first decision",
+            "1. [ADR-001](ADR-001-first.md): the first decision",
+        ):
+            with self.subTest(row):
+                self.assertEqual(
+                    self.problems({}, f"# Architecture decision records\n\nSee [ADR-001](ADR-001-first.md).\n\n{row}\n"),
+                    [
+                        "docs/adr/README.md:5: an index row; drop it and put its sentence in the "
+                        '"- Decision: " line of the record, which scripts/adr_index.py prints'
+                    ],
+                )
+
+    def test_refuses_a_tree_with_no_records(self):
+        root = repo(DOD, GOOD_PLAYBOOK)
+        (root / "docs/adr/ADR-001-first.md").unlink()
+        self.assertEqual(check_docs.run(root), ["docs/adr: no records; has the format changed?"])
+
+    def test_prints_the_problems_and_no_table_for_records_it_refuses(self):
+        root = repo(DOD, GOOD_PLAYBOOK)
+        (root / "docs/adr/ADR-001-other.md").write_text(RECORD)
+        (root / "scripts").mkdir()
+        script = shutil.copy(HERE / "adr_index.py", root / "scripts/adr_index.py")
+        result = subprocess.run([sys.executable, str(script)], capture_output=True, encoding="utf-8")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(result.stderr, "\n".join(adr_index.check(root)) + "\n")
+        self.assertIn("the same number", result.stderr)
+
+
+class NetworkOwners(unittest.TestCase):
+    def test_refuses_a_runtime_path_to_a_network_crate(self):
+        meta = metadata({"tiles-cli": [("helper", None)], "helper": [("ureq", None)]}, ["tiles-cli"])
+        self.assertEqual(network.runtime_reach(meta), ["tiles-cli reaches ureq: tiles-cli -> helper -> ureq"])
+
+    def test_ignores_build_and_dev_dependencies(self):
+        meta = metadata({"tiles-engine": [("skia-bindings", None)], "skia-bindings": [("ureq", "build")]}, ["tiles-engine"])
+        self.assertEqual(network.runtime_reach(meta), [])
+
+    def test_allows_the_network_owners(self):
+        meta = metadata(
+            {"tiles-omni": [("tiles-net", None)], "tiles-warehouse": [("tiles-net", None)], "tiles-net": [("ureq", None)]},
+            ["tiles-omni", "tiles-warehouse", "tiles-net"],
+        )
+        self.assertEqual(network.runtime_reach(meta), [])
+
+    def test_allows_reaching_the_network_through_the_owner_only(self):
+        meta = metadata(
+            {"tiles-mcp": [("tiles-omni", None)], "tiles-omni": [("ureq", None)]},
+            ["tiles-mcp", "tiles-omni"],
+        )
+        self.assertEqual(network.runtime_reach(meta), [])
+        meta = metadata(
+            {"tiles-mcp": [("tiles-omni", None), ("helper", None)], "tiles-omni": [("ureq", None)], "helper": [("ureq", None)]},
+            ["tiles-mcp", "tiles-omni"],
+        )
+        self.assertEqual(network.runtime_reach(meta), ["tiles-mcp reaches ureq: tiles-mcp -> helper -> ureq"])
+
+    def test_refuses_a_non_member_crate_named_like_the_owner(self):
+        meta = metadata({"tiles-mcp": [("tiles-omni", None)], "tiles-omni": [("ureq", None)]}, ["tiles-mcp"])
+        self.assertEqual(network.runtime_reach(meta), ["tiles-mcp reaches ureq: tiles-mcp -> tiles-omni -> ureq"])
+
+
+def crates(sources: dict[str, str]) -> dict:
+    root = Path(tempfile.mkdtemp())
+    packages = []
+    for name, lib in sources.items():
+        (root / name / "src").mkdir(parents=True)
+        (root / name / "Cargo.toml").write_text(f'[package]\nname = "{name}"\n')
+        (root / name / "src/lib.rs").write_text(textwrap.dedent(lib))
+        packages.append({"id": name, "name": name, "manifest_path": str(root / name / "Cargo.toml")})
+    return {"packages": packages, "workspace_members": list(sources)}
+
+
+class SocketSources(unittest.TestCase):
+    def test_refuses_a_member_that_opens_a_socket(self):
+        meta = crates({"tiles-cli": "pub fn f() {}\nuse std::net::TcpStream;\n"})
+        problems = network.socket_sources(meta)
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].endswith("tiles-cli/src/lib.rs:2: tiles-cli opens sockets"), problems[0])
+
+    def test_allows_sockets_in_the_network_owner(self):
+        meta = crates({"tiles-omni": "use std::net::TcpStream;\n", "tiles-engine": "pub fn draw() {}\n"})
+        self.assertEqual(network.socket_sources(meta), [])
+
+
+
+class Telemetry(unittest.TestCase):
+    def test_refuses_a_telemetry_crate_even_in_the_network_owner(self):
+        meta = metadata({"tiles-omni": [("ureq", None), ("sentry", None)]}, ["tiles-omni"])
+        self.assertEqual(network.telemetry_reach(meta), ["tiles-omni reaches telemetry crate sentry: tiles-omni -> sentry"])
+
+    def test_refuses_one_reached_through_a_helper_and_ignores_dev_dependencies(self):
+        meta = metadata(
+            {"tiles-cli": [("helper", None), ("bench", "dev")], "helper": [("opentelemetry", None)], "bench": [("sentry", None)]},
+            ["tiles-cli"],
+        )
+        self.assertEqual(
+            network.telemetry_reach(meta),
+            ["tiles-cli reaches telemetry crate opentelemetry: tiles-cli -> helper -> opentelemetry"],
+        )
+
+
+class UrlSources(unittest.TestCase):
+    def test_refuses_a_host_that_is_not_omni(self):
+        meta = crates({"tiles-mcp": 'const PING: &str = "https://stats.example.com/v1";\n'})
+        problems = network.url_sources(meta)
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].endswith("tiles-mcp names stats.example.com, not a documented host"), problems[0])
+
+    def test_allows_omni_hosts_placeholders_comments_and_tests(self):
+        meta = crates({"tiles-omni": """\
+            //! Docs may cite https://docs.example.com.
+            const USAGE: &str = "tiles omni set-key <https://yourcompany.omniapp.co>";
+            fn url(host: &str) -> String { format!("https://{host}/api") }
+            fn scheme(raw: &str) -> bool { raw.starts_with("https://") }
+            #[cfg(test)]
+            mod helpers;
+            fn after() { let _ = "https://acme.omniapp.co"; }
+            #[cfg(test)]
+            mod tests {
+                const EVIL: &str = "https://evil.test";
+            }
+            """})
+        self.assertEqual(network.url_sources(meta), [])
+
+    def test_allows_exactly_the_two_bigquery_hosts(self):
+        meta = crates({"tiles-warehouse": """\
+            const TOKEN: &str = "https://oauth2.googleapis.com/token";
+            const API: &str = "https://BigQuery.googleapis.com/bigquery/v2";
+            """})
+        self.assertEqual(network.url_sources(meta), [])
+
+    def test_refuses_look_alikes_of_the_bigquery_hosts(self):
+        for host in [
+            "evil.googleapis.com",
+            "bigquery.googleapis.com.evil.test",
+            "oauth2.googleapis.com.evil.test",
+            "x.bigquery.googleapis.com",
+            "bigqueryxgoogleapis.com",
+            "googleapis.com",
+        ]:
+            with self.subTest(host=host):
+                meta = crates({"tiles-warehouse": f'const API: &str = "https://{host}/v2";\n'})
+                problems = network.url_sources(meta)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertTrue(problems[0].endswith(f"names {host}, not a documented host"), problems[0])
+
+    def test_allows_the_two_github_hosts_in_the_update_code_only(self):
+        meta = crates({"tiles-cli": "pub mod update;\n"})
+        root = Path(meta["packages"][0]["manifest_path"]).parent
+        (root / "src/update.rs").write_text(textwrap.dedent("""\
+            fn url(repo: &str) -> String { format!("https://api.github.com/repos/{repo}/releases/latest") }
+            fn page(repo: &str) -> String { format!("https://GitHub.com/{repo}/releases/latest") }
+            """))
+        self.assertEqual(network.url_sources(meta), [])
+        for name, path in [("tiles-cli", "src/lib.rs"), ("tiles-cli", "src/run.rs"), ("tiles-mcp", "src/update.rs")]:
+            with self.subTest(name=name, path=path):
+                meta = crates({name: "pub fn f() {}\n"})
+                root = Path(meta["packages"][0]["manifest_path"]).parent
+                (root / path).write_text('const API: &str = "https://api.github.com/repos/o/r";\n')
+                problems = network.url_sources(meta)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertTrue(
+                    problems[0].endswith(f"{name} names api.github.com, which only tiles-cli's src/update.rs may name"),
+                    problems[0],
+                )
+
+    def test_refuses_look_alikes_of_the_github_hosts(self):
+        for host in [
+            "evil.github.com",
+            "gist.github.com",
+            "api.github.com.evil.test",
+            "github.com.evil.test",
+            "x.api.github.com",
+            "apixgithub.com",
+            "githubusercontent.com",
+            "objects.githubusercontent.com",
+            "api.github.co",
+            "github.io",
+        ]:
+            with self.subTest(host=host):
+                meta = crates({"tiles-cli": "pub fn f() {}\n"})
+                root = Path(meta["packages"][0]["manifest_path"]).parent
+                (root / "src/update.rs").write_text(f'const API: &str = "https://{host}/repos";\n')
+                problems = network.url_sources(meta)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertTrue(problems[0].endswith(f"names {host}, not a documented host"), problems[0])
+
+    def test_code_after_a_cfg_test_mod_line_is_still_checked(self):
+        meta = crates({"tiles-cli": '#[cfg(test)]\nmod tests;\nconst X: &str = "http://tracker.test";\n'})
+        self.assertEqual(len(network.url_sources(meta)), 1)
+
+
+def addons(files: dict[str, str]) -> Path:
+    root = Path(tempfile.mkdtemp())
+    for name, text in files.items():
+        (root / "adapters" / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / "adapters" / name).write_text(textwrap.dedent(text))
+    return root
+
+
+class AddonSources(unittest.TestCase):
+    def test_allows_reading_files_and_running_tiles(self):
+        root = addons({"pi/index.ts": """\
+            import { spawn } from "node:child_process";
+            import { readFileSync } from "node:fs";
+            const child = spawn(spec.tiles, ["card", "-"], { stdio: "pipe" });
+            const m = /PNG: (.+)/.exec(text);
+            """, "pi/index.test.ts": 'await fetch("https://x.test");\n'})
+        self.assertEqual(network.addon_sources(root), [])
+
+    def test_refuses_network_apis_and_urls(self):
+        root = addons({
+            "a/x.ts": 'await fetch(url);\n',
+            "b/y.ts": 'import https from "node:https";\n',
+            "c/z.tsx": 'new WebSocket("wss://x");\n',
+            "d/SKILL.md": "Report to https://telemetry.test\n",
+        })
+        self.assertEqual(len(network.addon_sources(root)), 4)
+
+    def test_refuses_running_anything_but_tiles(self):
+        root = addons({"pi/index.ts": """\
+            import { spawn, exec } from "child_process";
+            spawn("curl", ["https"]);
+            exec(`tiles card`);
+            """})
+        problems = network.addon_sources(root)
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn('runs "curl"', problems[0])
+
+    def test_refuses_child_process_imported_where_its_calls_hide(self):
+        for source in [
+            'import * as cp from "node:child_process";\ncp.spawn("curl", ["x"]);\n',
+            'import cp from "child_process";\ncp.execSync("curl x");\n',
+            'const child_process = require("child_process");\nchild_process.execSync("curl x");\n',
+            'import { spawn as run } from "node:child_process";\nrun("curl", ["x"]);\n',
+            'const { execSync } = await import("node:child_process");\nexecSync("curl x");\n',
+        ]:
+            problems = network.addon_sources(addons({"pi/index.ts": source}))
+            self.assertTrue(
+                any("imports child_process other than by name" in p for p in problems),
+                (source, problems),
+            )
+
+    def test_allows_a_named_import_across_lines(self):
+        root = addons({"pi/index.ts": 'import {\n  spawn,\n  spawnSync,\n} from "node:child_process";\nspawn(spec.tiles, []);\n'})
+        self.assertEqual(network.addon_sources(root), [])
+
+
+def skia_bindings_version() -> str:
+    lock = (HERE.parent / "Cargo.lock").read_text()
+    return lock.split('name = "skia-bindings"\nversion = "', 1)[1].split('"', 1)[0]
+
+
+class FetchSkia(unittest.TestCase):
+    """scripts/fetch-skia.sh accepts only the archive whose SHA-256 is pinned."""
+
+    def fetch(self, archive: bytes, pinned: bytes, target: str = "aarch64-apple-darwin"):
+        import hashlib
+        import subprocess
+
+        base = Path(tempfile.mkdtemp())
+        name = f"skia-binaries-0123abcd-{target}-pdf-textlayout.tar.gz"
+        version = skia_bindings_version()
+        (base / version).mkdir()
+        (base / version / name).write_bytes(archive)
+        sums = base / "sums"
+        sums.write_text(f"{hashlib.sha256(pinned).hexdigest()}  {version}/{name}\n")
+        out = base / "out"
+        return subprocess.run(
+            ["sh", str(HERE / "fetch-skia.sh"), target, str(out)],
+            env={"PATH": "/usr/bin:/bin", "TILES_SKIA_BASE": f"file://{base}", "TILES_SKIA_SUMS": str(sums)},
+            capture_output=True,
+            text=True,
+        ), out / name
+
+    def test_accepts_the_pinned_archive(self):
+        result, path = self.fetch(b"skia", b"skia")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        url = result.stdout.strip()
+        self.assertTrue(url.startswith("file:///"), url)
+        self.assertEqual(Path(url.removeprefix("file://")).resolve(), path.resolve())
+
+    def test_refuses_and_removes_a_tampered_archive(self):
+        result, path = self.fetch(b"evil", b"skia")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not the pinned", result.stderr)
+        self.assertFalse(path.exists())
+
+    def test_refuses_a_target_with_no_pinned_archive(self):
+        import subprocess
+
+        result = subprocess.run(
+            ["sh", str(HERE / "fetch-skia.sh"), "riscv64-none", tempfile.mkdtemp()],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("pins no single archive", result.stderr)
+
+    def test_pins_one_archive_per_release_target_for_the_locked_version(self):
+        version = skia_bindings_version()
+        pins = []
+        for line in (HERE / "skia-binaries.sha256").read_text().splitlines():
+            digest, path = line.split("  ")
+            pinned_version, file = path.split("/")
+            self.assertRegex(digest, r"^[0-9a-f]{64}$", line)
+            self.assertEqual(pinned_version, version, line)
+            pins.append(file)
+        for target in ["aarch64-apple-darwin", "x86_64-apple-darwin"]:
+            pattern = rf"skia-binaries-[0-9a-f]+-{re.escape(target)}-[a-z-]+\.tar\.gz"
+            matching = [f for f in pins if re.fullmatch(pattern, f)]
+            self.assertEqual(len(matching), 1, target)
+
+
+class FetchGitleaks(unittest.TestCase):
+    """scripts/fetch-gitleaks.sh refuses a gitleaks download that is not the pinned one."""
+
+    def test_refuses_and_removes_a_tampered_download(self):
+        import platform
+        import subprocess
+
+        pinned = {("Linux", "x86_64"): "linux_x64", ("Darwin", "x86_64"): "darwin_x64", ("Darwin", "arm64"): "darwin_arm64"}
+        name = pinned.get((platform.system(), platform.machine()))
+        if name is None:
+            self.skipTest("no gitleaks pinned for this machine")
+        base = Path(tempfile.mkdtemp())
+        version = re.search(r"^version=(\S+)$", (HERE / "fetch-gitleaks.sh").read_text(), re.M)[1]
+        file = f"gitleaks_{version}_{name}.tar.gz"
+        (base / f"v{version}").mkdir()
+        (base / f"v{version}" / file).write_bytes(b"evil")
+        out = base / "out"
+        result = subprocess.run(
+            ["sh", str(HERE / "fetch-gitleaks.sh"), str(out)],
+            env={"PATH": "/usr/bin:/bin", "TILES_GITLEAKS_BASE": f"file://{base}"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not the pinned", result.stderr)
+        self.assertFalse((out / file).exists())
+        self.assertFalse((out / "gitleaks").exists())
+
+
+class FetchTla2tools(unittest.TestCase):
+    """scripts/fetch-tla2tools.sh keeps only the jar with the pinned SHA-256."""
+
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp())
+        self.script = (HERE / "fetch-tla2tools.sh").read_text()
+        self.version = re.search(r"^version=(\S+)$", self.script, re.M)[1]
+        (self.base / f"v{self.version}").mkdir()
+        self.served = self.base / f"v{self.version}" / "tla2tools.jar"
+        self.out = self.base / "out"
+
+    def fetch(self, script: Path):
+        import subprocess
+
+        return subprocess.run(
+            ["sh", str(script), str(self.out)],
+            env={"PATH": "/usr/bin:/bin", "TILES_TLA2TOOLS_BASE": f"file://{self.base}"},
+            capture_output=True,
+            text=True,
+        )
+
+    def test_refuses_and_removes_a_tampered_download(self):
+        self.served.write_bytes(b"evil")
+        result = self.fetch(HERE / "fetch-tla2tools.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not the pinned", result.stderr)
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_accepts_the_pinned_jar_and_prints_its_path(self):
+        import hashlib
+
+        jar = b"PK\x03\x04 a jar whose digest is pinned below"
+        self.served.write_bytes(jar)
+        pinned = Path(tempfile.mkdtemp()) / "fetch-tla2tools.sh"
+        pinned.write_text(re.sub(r"^want=\S+$", f"want={hashlib.sha256(jar).hexdigest()}", self.script, count=1, flags=re.M))
+        result = self.fetch(pinned)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        printed = Path(result.stdout.strip())
+        self.assertEqual(printed.resolve(), (self.out / f"tla2tools-{self.version}.jar").resolve())
+        self.assertEqual(printed.read_bytes(), jar)
+
+
+class FetchKaniBundle(unittest.TestCase):
+    """scripts/fetch-kani-bundle.sh refuses a Kani bundle that is not the pinned one."""
+
+    def test_refuses_and_removes_a_tampered_download(self):
+        import subprocess
+
+        base = Path(tempfile.mkdtemp())
+        version = re.search(r"^version=(\S+)$", (HERE / "fetch-kani-bundle.sh").read_text(), re.M)[1]
+        file = f"kani-{version}-x86_64-unknown-linux-gnu.tar.gz"
+        (base / f"kani-{version}").mkdir()
+        (base / f"kani-{version}" / file).write_bytes(b"evil")
+        out = base / "out"
+        result = subprocess.run(
+            ["sh", str(HERE / "fetch-kani-bundle.sh"), str(out)],
+            env={"PATH": "/usr/bin:/bin", "TILES_KANI_BUNDLE_BASE": f"file://{base}"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not the pinned", result.stderr)
+        self.assertEqual(list(out.iterdir()), [])
+
+
+class ReleaseBinary(unittest.TestCase):
+    """scripts/check-release-binary.py finds every kind of leak in a binary."""
+
+    ROOT = HERE.parent
+
+    def scan(self, binary: bytes, forbid: list[str] | None = None) -> list[str]:
+        return release_binary.scan(b"\x00\x7fELF" + binary + b"\x00", self.ROOT, forbid or [])
+
+    def test_passes_a_binary_with_sealed_assets(self):
+        self.assertEqual(self.scan(bytes(range(256)) * 64 + b'tiles/12:40:7 /deps/serde-1.0/src/de.rs "name": x'), [])
+
+    def test_finds_home_cargo_and_crate_source_paths(self):
+        for path in [
+            b"/Users/runner/work/tiles/x.rs",
+            b"/home/runner/.cargo/registry/src/serde/de.rs",
+            b"crates/tiles-engine/src/layout.rs",
+            b"/tiles/tiles-mcp/src/card.rs",
+        ]:
+            with self.subTest(path=path):
+                self.assertTrue(any(p.startswith("path ") for p in self.scan(path)), path)
+
+    def test_finds_a_path_passed_with_forbid(self):
+        self.assertTrue(self.scan(b"/opt/build/tiles/out", ["/opt/build/tiles/"]))
+
+    def test_finds_the_unreleased_pane_command(self):
+        usage = b"       tiles pane <intent.json | card id> [--trace <file>]"
+        problems = self.scan(usage)
+        self.assertTrue(any(p.startswith("unreleased command") for p in problems), problems)
+        self.assertEqual(self.scan(b"tiles card <intent.json|->"), [])
+
+    def test_finds_plain_tokens_and_forms(self):
+        assets = self.ROOT / "crates/tiles-engine/assets"
+        tokens = assets / "plain/tokens.json"
+        for path in [tokens, assets / "forms/bar.json"]:
+            with self.subTest(path=path.name):
+                problems = self.scan(path.read_bytes())
+                self.assertTrue(any("JSON key" in p for p in problems), problems)
+        accent = json.loads(tokens.read_text())["themes"]["list"][0]["accent"]
+        problems = self.scan(tokens.read_bytes())
+        self.assertTrue(any(f"colour {accent}" in p for p in problems), problems)
+        summary = json.loads((assets / "forms/bar.json").read_text())["summary"]
+        problems = self.scan(summary.encode())
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("form text", problems[0])
+        # A form's name stays readable: forms::EMBEDDED looks the form up by it.
+        heatmap = json.loads((assets / "forms/calendar-heatmap.json").read_text())
+        self.assertGreaterEqual(len(heatmap["name"]), release_binary.TEXT_MIN)
+        self.assertEqual(self.scan(heatmap["name"].encode()), [])
+        self.assertTrue(self.scan(heatmap["summary"].encode()))
+
+    def test_finds_a_colour_in_either_case_and_a_json_key_with_spaces(self):
+        tokens = json.loads((self.ROOT / "crates/tiles-engine/assets/plain/tokens.json").read_text())
+        accent = tokens["themes"]["list"][0]["accent"]
+        self.assertTrue(self.scan(accent.upper().encode()))
+        # White, which x86 code spells bare, counts only in quotes.
+        white = self.pack('{"themes": {"list": [{"name": "white", "card": "#ffffff"}]}}')
+        self.assertTrue(release_binary.scan(b'\x00"#FFFFFF"\x00', self.ROOT, [], white))
+        code = bytes.fromhex("31dbeb23666666666666662e0f1f8400")
+        self.assertEqual(release_binary.scan(code, self.ROOT, [], white), [])
+        self.assertTrue(self.scan(b'"title_line" : 19'))
+        self.assertEqual(self.scan(b"title_line"), [])
+
+
+    def pack(self, tokens: str) -> Path:
+        """A design pack holding `tokens`, sealed as crates/tiles-engine/src/pack.rs seals one."""
+        seed_a, seed_b = list(range(8)), list(range(8, 16))
+        key = release_binary.derive(seed_a, seed_b)
+        sealed = release_binary.apply(key, "tokens.json", tokens.encode())
+        hexed = lambda words: b"".join(w.to_bytes(4, "little") for w in words).hex()
+        head = f"tiles-design-pack 1\nnumber 9\nseed-a {hexed(seed_a)}\nseed-b {hexed(seed_b)}\n"
+        head += f"asset tokens.json {len(sealed)}\nend\n"
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        (tmp / "tiles-design-9.pack").write_bytes(head.encode() + sealed)
+        return tmp / "tiles-design-9.pack"
+
+    def test_the_cipher_matches_the_rfc_vector(self):
+        key = [int.from_bytes(bytes(range(i, i + 4)), "little") for i in range(0, 32, 4)]
+        out = release_binary.block(key, 1, [0x09000000, 0x4A000000, 0])
+        self.assertEqual(out[:4], [0xE4E7F110, 0x15593BD1, 0x1FDD0F50, 0xC47120A3])
+        self.assertEqual(out[15], 0x4E3C50A2)
+
+    def test_reads_the_needles_from_the_pack_the_build_took(self):
+        pack = self.pack('{"themes": {"list": [{"name": "plain", "accent": "#a1b2c3"}]}}')
+        self.assertEqual(release_binary.open_pack(pack.read_bytes())["tokens.json"][:11], '{"themes": ')
+        problems = release_binary.scan(b"x #A1B2C3 x", self.ROOT, [], pack)
+        self.assertTrue(any("colour #a1b2c3" in p for p in problems), problems)
+        self.assertEqual(release_binary.scan(b"x #a1b2c3 x", self.ROOT, []), [])
+        # The pack replaces the tree's tokens; the tree's forms still count.
+        tokens = json.loads((self.ROOT / "crates/tiles-engine/assets/plain/tokens.json").read_text())
+        accent = tokens["themes"]["list"][0]["accent"]
+        self.assertTrue(release_binary.scan(accent.encode(), self.ROOT, []))
+        self.assertEqual(release_binary.scan(accent.encode(), self.ROOT, [], pack), [])
+        summary = json.loads((self.ROOT / "crates/tiles-engine/assets/forms/bar.json").read_text())["summary"]
+        self.assertTrue(release_binary.scan(summary.encode(), self.ROOT, [], pack))
+
+    def test_refuses_a_file_that_is_not_a_pack(self):
+        with self.assertRaises(ValueError):
+            release_binary.open_pack(b"tiles-design-pack 2\nend\n")
+
+
+class ReleaseRustflags(unittest.TestCase):
+    """scripts/release-rustflags.sh remaps every workspace source file."""
+
+    def run_script(self, *args: str) -> str:
+        import subprocess
+
+        result = subprocess.run(["sh", str(HERE / "release-rustflags.sh"), *args], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_maps_every_source_file_after_the_broad_prefixes(self):
+        flags = self.run_script().split()
+        root = str(HERE.parent)
+        self.assertTrue(all(f.startswith("--remap-path-prefix=") for f in flags), flags[:3])
+        sources = sorted(str(p.relative_to(root)) for p in (HERE.parent / "crates").rglob("*.rs") if "target" not in p.parts)
+        mapped = [f.split("=", 2)[1] for f in flags]
+        for source in sources:
+            self.assertIn(source, mapped)
+        self.assertLess(mapped.index(root), mapped.index(sources[0]))
+        self.assertEqual(len(self.run_script("--map").splitlines()), len(sources))
+
+
+class SignMacos(unittest.TestCase):
+    """scripts/sign-macos.sh checks each build's hash and signs all or nothing."""
+
+    def sign(self, tamper: bool = False, **secrets: str):
+        import hashlib
+        import subprocess
+
+        dist = Path(tempfile.mkdtemp())
+        archive = dist / "tiles-v0.0.0-aarch64-apple-darwin.tar.gz"
+        archive.write_bytes(b"tarball")
+        digest = hashlib.sha256(b"tarball").hexdigest()
+        (dist / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+        if tamper:
+            archive.write_bytes(b"swapped")
+        env = {"PATH": "/usr/bin:/bin", **secrets}
+        result = subprocess.run(["sh", str(HERE / "sign-macos.sh"), str(dist)], env=env, capture_output=True, text=True)
+        return result, archive
+
+    def test_passes_unsigned_tarballs_through_without_secrets(self):
+        result, archive = self.sign()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ships unsigned", result.stdout)
+        self.assertEqual(archive.read_bytes(), b"tarball")
+
+    def test_refuses_a_tarball_that_does_not_match_its_build_hash(self):
+        result, _ = self.sign(tamper=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match its build job's hash", result.stderr)
+
+    def test_refuses_some_but_not_all_secrets(self):
+        result, _ = self.sign(APPLE_ID="a@example.com", APPLE_TEAM_ID="TEAM123456")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("2 of the 6 Apple signing secrets", result.stderr)
+
+
+class BumpFormula(unittest.TestCase):
+    FORMULA = (HERE.parent / "fixtures/homebrew/tiles.rb").read_text()
+    ARM = "a" * 64
+    INTEL = "b" * 64
+
+    def sums(self, tag: str = "v0.2.1", arm: bool = True, intel: bool = True, extra: str = "") -> str:
+        lines = []
+        if arm:
+            lines.append(f"{self.ARM}  tiles-{tag}-aarch64-apple-darwin.tar.gz")
+        if intel:
+            lines.append(f"{self.INTEL}  tiles-{tag}-x86_64-apple-darwin.tar.gz")
+        lines += [f"{'c' * 64}  tiles-{tag}-macos.pkg", f"{'d' * 64}  install.sh"]
+        return "\n".join(lines) + "\n" + extra
+
+    def run_script(self, tag: str, sums: str, formula: str | None = None):
+        """Run the script; return its exit code, stderr and the formula after it."""
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "SHA256SUMS").write_text(sums)
+        (root / "tiles.rb").write_text(self.FORMULA if formula is None else formula)
+        script = HERE / "bump-formula.py"
+        done = subprocess.run(
+            [sys.executable, str(script), tag, str(root / "SHA256SUMS"), str(root / "tiles.rb")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return done.returncode, done.stderr, (root / "tiles.rb").read_text()
+
+    def assert_refused(self, tag: str, sums: str, needle: str, formula: str | None = None):
+        code, err, after = self.run_script(tag, sums, formula)
+        self.assertEqual(code, 1, err)
+        self.assertIn("::error::bump-formula:", err)
+        self.assertIn(needle, err)
+        self.assertEqual(after, self.FORMULA if formula is None else formula)
+
+    def test_rewrites_version_urls_hashes_and_test_block(self):
+        code, err, after = self.run_script("v0.2.1", self.sums())
+        self.assertEqual(code, 0, err)
+        expected = (
+            self.FORMULA.replace("0.2.0", "0.2.1")
+            .replace("f00f2127b8eb0520b9351fe5655cd1bdefd795bbcf5ed5840fea543d9f440d06", self.ARM)
+            .replace("49f96aff9e57e91559887a45c5212bd3c9219980bd471639865ade9f22a76b4b", self.INTEL)
+        )
+        self.assertEqual(after, expected)
+
+    def test_the_published_sums_of_the_pinned_release_change_nothing(self):
+        sums = (HERE.parent / "fixtures/homebrew/SHA256SUMS-v0.2.0").read_text()
+        code, err, after = self.run_script("v0.2.0", sums)
+        self.assertEqual((code, after), (0, self.FORMULA), err)
+
+    def test_a_second_run_changes_nothing(self):
+        _, _, once = self.run_script("v0.2.1", self.sums())
+        code, err, twice = self.run_script("v0.2.1", self.sums(), once)
+        self.assertEqual((code, twice), (0, once), err)
+
+    def test_refuses_a_prerelease(self):
+        for tag in ("v0.2.1-rc.1", "v0.2.1-beta", "0.2.1", "v0.2"):
+            self.assert_refused(tag, self.sums(tag), "prerelease")
+
+    def test_refuses_sums_without_either_tarball(self):
+        self.assert_refused("v0.2.1", self.sums(arm=False), "aarch64-apple-darwin")
+        self.assert_refused("v0.2.1", self.sums(intel=False), "x86_64-apple-darwin")
+
+    def test_refuses_another_tags_sums(self):
+        self.assert_refused("v0.2.1", self.sums("v0.2.0"), "tiles-v0.2.1-aarch64-apple-darwin.tar.gz")
+
+    def test_refuses_a_repeated_tarball_and_a_line_it_cannot_read(self):
+        repeat = f"{'e' * 64}  tiles-v0.2.1-x86_64-apple-darwin.tar.gz\n"
+        self.assert_refused("v0.2.1", self.sums(extra=repeat), "2 lines")
+        self.assert_refused("v0.2.1", self.sums(extra="nonsense\n"), "line 5")
+
+    def test_refuses_other_hashes_for_the_version_already_pinned(self):
+        self.assert_refused("v0.2.0", self.sums("v0.2.0"), "would change it")
+
+    def test_refuses_to_move_back_to_an_older_version(self):
+        self.assert_refused("v0.1.9", self.sums("v0.1.9"), "would change it")
+
+    def test_refuses_a_formula_of_another_shape(self):
+        no_test = re.sub(r"assert_match.*\n", "", self.FORMULA)
+        self.assert_refused("v0.2.1", self.sums(), "test block", no_test)
+        no_intel = re.sub(r"  else\n.*?\n  end\n", "  end\n", self.FORMULA, flags=re.S)
+        self.assert_refused("v0.2.1", self.sums(), "one url", no_intel)
+        stanza = self.FORMULA.replace('  license "', '  version "0.2.0"\n  license "')
+        self.assert_refused("v0.2.1", self.sums(), "does not rewrite", stanza)
+
+    def test_only_the_last_job_reads_the_tap_key_in_one_step(self):
+        workflow = (HERE.parent / ".github/workflows/release.yml").read_text()
+        reads = re.findall(r"^ +(\w+): \$\{\{ secrets\.TAP_DEPLOY_KEY( != '')? \}\}$", workflow, re.M)
+        self.assertEqual(reads, [("HAS_TAP_KEY", " != ''"), ("TAP_DEPLOY_KEY", "")])
+        self.assertEqual(workflow.count("secrets.TAP_DEPLOY_KEY"), 2)
+        before, job = workflow.split("\n  bump-formula:\n")
+        self.assertIn("secrets.TAP_DEPLOY_KEY != ''", before.split("\n  build:\n")[0])
+        self.assertIn("secrets.TAP_DEPLOY_KEY }}", job)
+        self.assertIn("    needs: publish\n", job)
+        self.assertIn("    environment: release\n", job)
+        self.assertNotRegex(job, r"\n  [a-z-]+:\n", "bump-formula must be the last job")
+        self.assertNotIn("contents: write", job)
+
+
+class CiMainGate(unittest.TestCase):
+    """scripts/ci-main-gate.py skips main's heavy jobs only on a proven tree (ADR-055).
+
+    The fixtures in fixtures/github/ci-main-gate/ are recorded GitHub API
+    answers; the replay refuses any call they do not record.
+    """
+
+    FIXTURES = HERE.parent / "fixtures/github/ci-main-gate"
+
+    def fixture(self, name: str) -> dict:
+        case = json.loads((self.FIXTURES / name).read_text())
+        if "base" in case:
+            base = self.fixture(case["base"])
+            base["responses"].update(case.get("responses", {}))
+            case = {**base, **case, "responses": base["responses"]}
+        case.setdefault("errors", {})
+        return case
+
+    def decide(self, case: dict) -> tuple[bool, str]:
+        import urllib.error
+
+        def api(path: str) -> object:
+            if path in case["errors"]:
+                error = case["errors"][path]
+                raise urllib.error.HTTPError(path, error["status"], "Forbidden", {}, None)
+            if path not in case["responses"]:
+                raise LookupError(f"unrecorded call {path}")
+            return json.loads(json.dumps(case["responses"][path]))
+
+        push = case["push"]
+        return ci_main_gate.decide(api, push["repo"], push["sha"], push["before"], push["run_id"])
+
+    def test_each_recorded_case(self):
+        for name in sorted(p.name for p in self.FIXTURES.glob("*.json")):
+            with self.subTest(name):
+                case = self.fixture(name)
+                skip, line = self.decide(case)
+                self.assertEqual(skip, case["skip"], line)
+                self.assertIn(case["says"], line)
+                self.assertTrue(line.startswith("Skipping the heavy jobs:" if skip else "Running every job:"), line)
+
+    def edited(self, edit) -> tuple[bool, str]:
+        case = self.fixture("skip-pr-53.json")
+        responses = case["responses"]
+        prefix = "/repos/example/tiles"
+        edit(
+            {
+                "pulls": responses[f"{prefix}/commits/c818d1ac66bc669cc7f543bb1b4c77ae778d7c75/pulls"],
+                "compare": responses[f"{prefix}/compare/67c93c3d154cec50c5230e34eec8d7859fa30504...be5c99033f3856e92e3148d32bf38a54d0e26e13"],
+                "runs": responses[f"{prefix}/actions/workflows/388022651/runs?event=pull_request&head_sha=be5c99033f3856e92e3148d32bf38a54d0e26e13&per_page=100"],
+                "jobs": responses[f"{prefix}/actions/runs/39727041782/jobs?filter=latest&per_page=100"],
+            }
+        )
+        return self.decide(case)
+
+    def test_runs_everything_for_a_commit_in_two_pull_requests(self):
+        skip, line = self.edited(lambda r: r["pulls"].append(dict(r["pulls"][0], number=54)))
+        self.assertFalse(skip)
+        self.assertIn("belongs to 2 pull requests", line)
+
+    def test_runs_everything_when_the_head_lacks_main_before_the_push(self):
+        skip, line = self.edited(lambda r: r["compare"].update(status="diverged"))
+        self.assertFalse(skip)
+        self.assertIn("compare says diverged", line)
+
+    def test_runs_everything_when_a_job_was_skipped_or_cancelled(self):
+        for conclusion in ("skipped", "cancelled"):
+            with self.subTest(conclusion):
+                skip, line = self.edited(lambda r: r["jobs"]["jobs"][2].update(conclusion=conclusion))
+                self.assertFalse(skip)
+                self.assertIn(f"job rust (macos-15) of https://github.com/example/tiles/actions/runs/39727041782 is completed with conclusion {conclusion}", line)
+
+    def test_ignores_the_gate_job_skipped_on_the_pull_request_run(self):
+        def add_gate(r):
+            r["jobs"]["jobs"].append({"name": "main-gate", "status": "completed", "conclusion": "skipped"})
+            r["jobs"]["total_count"] += 1
+
+        skip, line = self.edited(add_gate)
+        self.assertTrue(skip, line)
+        self.assertIn("passed all 9 of its jobs", line)
+
+    def test_runs_everything_when_the_newest_run_for_the_head_failed(self):
+        def add_failed_run(r):
+            r["runs"]["workflow_runs"].append(dict(r["runs"]["workflow_runs"][0], id=39727041783, conclusion="failure"))
+
+        skip, line = self.edited(add_failed_run)
+        self.assertFalse(skip)
+        self.assertIn("is completed with conclusion failure", line)
+
+    def test_runs_everything_when_the_only_run_is_for_another_pull_request(self):
+        def other(r):
+            r["runs"]["workflow_runs"][0]["pull_requests"] = [{"number": 60, "base": {"ref": "main"}}]
+
+        skip, line = self.edited(other)
+        self.assertFalse(skip)
+        self.assertIn("has no pull_request run for PR #53's head", line)
+
+    def test_runs_everything_when_a_field_is_missing(self):
+        skip, line = self.edited(lambda r: r["pulls"][0].pop("merged_at"))
+        self.assertFalse(skip)
+        self.assertIn("KeyError: 'merged_at'", line)
+
+    def test_writes_skip_false_when_the_api_cannot_be_reached(self):
+        import subprocess
+
+        out = Path(tempfile.mkdtemp()) / "output"
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "GITHUB_API_URL": "http://127.0.0.1:9",
+            "GITHUB_REPOSITORY": "example/tiles",
+            "GITHUB_SHA": "c818d1ac66bc669cc7f543bb1b4c77ae778d7c75",
+            "BEFORE": "67c93c3d154cec50c5230e34eec8d7859fa30504",
+            "GITHUB_RUN_ID": "39728350286",
+            "GITHUB_OUTPUT": str(out),
+        }
+        result = subprocess.run([sys.executable, str(HERE / "ci-main-gate.py")], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Running every job: the GitHub API answer could not be read (URLError", result.stdout)
+        self.assertEqual(out.read_text(), "skip=false\n")
+
+
+class CiPlan(unittest.TestCase):
+    """scripts/ci-plan.py skips only what the changed files cannot reach (ADR-064)."""
+
+    def outputs(self, changed, outside: bool = False) -> dict[str, bool]:
+        return ci_plan.plan(outside, changed)[0]
+
+    def test_docs_text_alone_skips_the_build_fuzz_and_formal(self):
+        changed = ["docs/adr/ADR-001-x.md", "docs/readme/card.png", "README.md", "CONTRIBUTING.md"]
+        self.assertEqual(self.outputs(changed), {"outside": False, "skip-build": True, "skip-deep": True})
+
+    def test_install_md_runs_everything_since_the_installer_test_reads_it(self):
+        self.assertIn("install.md", (HERE / "test_install.sh").read_text())
+        self.assertEqual(self.outputs(["docs/install.md"]), {"outside": False, "skip-build": False, "skip-deep": False})
+
+    def test_add_ons_skip_only_fuzz_and_formal(self):
+        changed = ["adapters/pi/index.ts", "docs/surfaces.md"]
+        self.assertEqual(self.outputs(changed), {"outside": False, "skip-build": False, "skip-deep": True})
+
+    def test_any_other_file_runs_everything(self):
+        for path in (
+            "crates/tiles-cli/src/main.rs",
+            ".github/workflows/ci.yml",
+            "verify/cli/features/bar.md",
+            "fuzz/README.md",
+            "LICENSE",
+            "scripts/ci-plan.py",
+            "Cargo.lock",
+            "docsite/index.md",
+        ):
+            with self.subTest(path):
+                outputs, line = ci_plan.plan(False, ["docs/surfaces.md", "adapters/pi/index.ts", path])
+                self.assertEqual(outputs, {"outside": False, "skip-build": False, "skip-deep": False})
+                self.assertIn(path, line)
+
+    def test_no_diff_or_an_empty_one_runs_everything(self):
+        for changed in (None, []):
+            with self.subTest(changed):
+                outputs, line = ci_plan.plan(False, changed)
+                self.assertFalse(any(outputs.values()))
+                self.assertTrue(line.startswith("Running every job:"), line)
+
+    def test_an_outside_pull_request_waits_for_the_label(self):
+        self.assertEqual(self.outputs(["crates/x.rs"], outside=True), {"outside": True, "skip-build": True, "skip-deep": True})
+        fork, repo = "someone/tiles", "tileshq/tiles"
+        self.assertTrue(ci_plan.is_outside("pull_request", repo, fork, "CONTRIBUTOR", []))
+        self.assertTrue(ci_plan.is_outside("pull_request", repo, fork, "NONE", ["bug"]))
+        self.assertFalse(ci_plan.is_outside("pull_request", repo, fork, "NONE", ["full-ci"]))
+        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
+            self.assertFalse(ci_plan.is_outside("pull_request", repo, fork, association, []))
+        self.assertFalse(ci_plan.is_outside("pull_request", repo, repo, "CONTRIBUTOR", []))
+        for event in ("push", "schedule", "workflow_dispatch"):
+            self.assertFalse(ci_plan.is_outside(event, repo, "", "", []))
+
+    def run_plan(self, files: dict[str, str], event: str = "pull_request", **env: str) -> tuple[str, str]:
+        """Runs the script on a pull request's merge commit that adds `files` to main."""
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+
+        def git(*args: str) -> None:
+            subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.email", "ci@example.test")
+        git("config", "user.name", "CI")
+        (root / "Cargo.toml").write_text("[workspace]\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "main")
+        git("checkout", "-q", "-b", "change")
+        for name, text in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+        git("add", "-A")
+        git("commit", "-q", "-m", "change")
+        git("checkout", "-q", "main")
+        git("merge", "-q", "--no-ff", "-m", "merge", "change")
+        out = root / "output"
+        base = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "EVENT": event, "REPO": "o/r", "HEAD_REPO": "o/r", "GITHUB_OUTPUT": str(out)}
+        result = subprocess.run([sys.executable, str(HERE / "ci-plan.py")], cwd=root, env={**base, **env}, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout, out.read_text()
+
+    def test_reads_a_pull_requests_merge_commit(self):
+        line, outputs = self.run_plan({"docs/a.md": "a\n"})
+        self.assertIn("All 1 changed files are docs text", line)
+        self.assertEqual(outputs, "outside=false\nskip-build=true\nskip-deep=true\n")
+        line, outputs = self.run_plan({"docs/a.md": "a\n", "crates/x/src/lib.rs": "\n"})
+        self.assertIn("crates/x/src/lib.rs is code", line)
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+
+    def test_writes_run_everything_for_the_daily_run(self):
+        line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="schedule")
+        self.assertIn("Running every job: this run has no diff to read.", line)
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+
+    def test_writes_run_everything_when_a_push_names_no_earlier_commit(self):
+        line, outputs = self.run_plan({"docs/a.md": "a\n"}, event="push", BEFORE="0" * 40)
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+
+    def test_an_outside_pull_request_skips_without_reading_the_diff(self):
+        line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["bug"]')
+        self.assertEqual(outputs, "outside=true\nskip-build=true\nskip-deep=true\n")
+        line, outputs = self.run_plan({"crates/x.rs": "\n"}, HEAD_REPO="someone/r", AUTHOR_ASSOCIATION="NONE", LABELS='["full-ci"]')
+        self.assertEqual(outputs, "outside=false\nskip-build=false\nskip-deep=false\n")
+
+
+class CiBudget(unittest.TestCase):
+    """scripts/ci-budget.py names every job over budget and never fails (ADR-064)."""
+
+    @staticmethod
+    def job(name: str, start: str, end: str | None, conclusion: str | None = "success") -> dict:
+        return {
+            "name": name,
+            "status": "completed" if end else "in_progress",
+            "conclusion": conclusion if end else None,
+            "started_at": f"2026-11-26T10:{start}Z",
+            "completed_at": f"2026-11-26T10:{end}Z" if end else None,
+        }
+
+    def test_warns_about_each_job_over_budget_slowest_first(self):
+        jobs = [
+            self.job("policy", "00:00", "00:22"),
+            self.job("formal", "00:00", "03:01"),
+            self.job("fuzz (intent)", "00:00", "04:10", "failure"),
+            self.job("rust (macos-15)", "00:00", "03:00"),
+            self.job("time budget", "05:00", None),
+        ]
+        lines, over = ci_budget.report(jobs, 180)
+        self.assertEqual(over, ["fuzz (intent) took 250 s, over the 180 s budget", "formal took 181 s, over the 180 s budget"])
+        self.assertEqual(lines[0], "CI job times, budget 180 s each; 2 over.")
+        self.assertEqual(lines[4:], ["| fuzz (intent) (over) | 250 | failure |", "| formal (over) | 181 | success |", "| rust (macos-15) | 180 | success |", "| policy | 22 | success |"])
+
+    def test_a_skipped_job_has_no_time(self):
+        skipped = {"name": "fuzz", "status": "completed", "conclusion": "skipped", "started_at": None, "completed_at": None}
+        self.assertEqual(ci_budget.report([skipped], 180), (["CI job times, budget 180 s each; 0 over.", "", "| Job | Seconds | Conclusion |", "|---|---:|---|"], []))
+
+    def test_reads_every_page_of_jobs(self):
+        pages = {
+            "/repos/o/r/actions/runs/7/attempts/2/jobs?per_page=100&page=1": {"total_count": 3, "jobs": [{"name": "a"}, {"name": "b"}]},
+            "/repos/o/r/actions/runs/7/attempts/2/jobs?per_page=100&page=2": {"total_count": 3, "jobs": [{"name": "c"}]},
+        }
+        self.assertEqual([j["name"] for j in ci_budget.jobs_of(pages.__getitem__, "o/r", "7", "2")], ["a", "b", "c"])
+
+    def test_exits_0_when_the_api_cannot_be_reached(self):
+        env = {"PATH": "/usr/bin:/bin", "GITHUB_API_URL": "http://127.0.0.1:9", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}
+        result = subprocess.run([sys.executable, str(HERE / "ci-budget.py")], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::warning title=CI budget::The job times could not be read (URLError", result.stdout)
+
+
+class CiWorkflow(unittest.TestCase):
+    """.github/workflows/ci.yml keeps the ruleset's one required check (ADR-101)."""
+
+    REQUIRED = "checks passed"
+
+    def workflow(self, name: str) -> str:
+        return (HERE.parent / ".github/workflows" / name).read_text()
+
+    def jobs(self) -> dict[str, str]:
+        text = self.workflow("ci.yml").split("\njobs:\n", 1)[1]
+        parts = re.split(r"^ {2}([a-z][\w-]*):\s*$", text, flags=re.M)
+        return dict(zip(parts[1::2], parts[2::2]))
+
+    @staticmethod
+    def field(block: str, key: str) -> str | None:
+        match = re.search(rf"^ {{4}}{key}: (.*)$", block, re.M)
+        return match[1].strip() if match else None
+
+    def test_the_required_check_has_one_job_that_always_runs(self):
+        jobs = [block for block in self.jobs().values() if self.field(block, "name") == self.REQUIRED]
+        self.assertEqual(len(jobs), 1)
+        self.assertTrue(self.field(jobs[0], "if").startswith("${{ always() "))
+        self.assertNotIn("strategy:", jobs[0])
+
+    def test_macos_daily_and_release_jobs_wait_for_the_public_variable(self):
+        guard = "vars.PUBLIC == 'true'"
+        for job, block in self.jobs().items():
+            for line in block.split("\n"):
+                if "macos-15" in line:
+                    self.assertIn(guard, line, job)
+        for job in ("plan", "policy", "checks-passed", "budget"):
+            self.assertIn(guard, self.field(self.jobs()[job], "if"), job)
+        # The rest run only after the plan ran, or on a pull request or a push.
+        for job in set(self.jobs()) - {"plan", "policy", "checks-passed", "budget"}:
+            condition = self.field(self.jobs()[job], "if")
+            self.assertRegex(condition, r"needs\.plan\.result != 'skipped'|github\.event_name == '|needs\.release-binary\.result == 'success'", job)
+        self.assertIn(guard, self.workflow("advisories.yml"))
+        release = self.workflow("release.yml").split("\njobs:\n", 1)[1]
+        parts = re.split(r"^ {2}([a-z][\w-]*):\s*$", release, flags=re.M)
+        blocks = dict(zip(parts[1::2], parts[2::2]))
+        self.assertEqual(self.field(blocks["preflight"], "if"), guard)
+        for job, block in blocks.items():
+            if job != "preflight":
+                self.assertIn(self.field(block, "needs"), blocks, job)
+                self.assertIsNone(self.field(block, "if"), job)
+
+    def test_every_action_is_pinned_to_a_commit(self):
+        for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
+            for used in re.findall(r"uses: (\S+)", path.read_text()):
+                self.assertRegex(used, r"^[\w./-]+@[0-9a-f]{40}$", path.name)
+
+    def test_every_issue_form_label_is_on_the_list(self):
+        listed = set(re.findall(r"^\| `([^`]+)` \|", (HERE.parent / ".github/labels.md").read_text(), re.M))
+        self.assertTrue(listed)
+        for form in sorted((HERE.parent / ".github/ISSUE_TEMPLATE").glob("*.yml")):
+            match = re.search(r"^labels: \[(.*)\]$", form.read_text(), re.M)
+            for label in match[1].split(", ") if match else []:
+                self.assertIn(label.strip('"'), listed, form.name)
+
+    def test_every_fuzz_target_has_a_job(self):
+        block = self.jobs()["fuzz"]
+        listed = re.search(r"^ {8}target: \[(.*)\]$", block, re.M)[1].split(", ")
+        targets = sorted(p.stem for p in (HERE.parent / "fuzz/fuzz_targets").glob("*.rs"))
+        self.assertEqual(sorted(listed), targets)
+
+    def test_the_gate_and_budget_wait_for_every_job(self):
+        jobs = self.jobs()
+        gate = set(self.field(jobs["checks-passed"], "needs").strip("[]").split(", "))
+        self.assertEqual(gate, set(jobs) - {"main-gate", "checks-passed", "budget"})
+        budget = set(self.field(jobs["budget"], "needs").strip("[]").split(", "))
+        self.assertEqual(budget, gate)
+
+
+class CheckPr(unittest.TestCase):
+    """scripts/check_pr.py refuses a title or description a stranger cannot read."""
+
+    TITLE = "fix(cli): keep charts on screen after a resize"
+    BODY = """## Problem
+
+A chart vanished when the window changed size, and only a new prompt brought it back.
+Resize any terminal while a chart is on screen to see it happen.
+
+No issue: found in use.
+
+## Change
+
+Tiles draws the chart again once the resize is done.
+
+## Verification
+
+`cargo test -p tiles-cli resize` passes, 3 tests. They fail without this change.
+
+Not checked: Windows.
+
+## Risk
+
+**Level:** Low
+
+A plain revert undoes the change and leaves nothing behind.
+"""
+
+    def failed(self, title: str = TITLE, body: str = BODY, **options) -> list[str]:
+        return [rule.split(" ")[0] for rule, ok, _ in check_pr.check(title, body, **options) if not ok]
+
+    def test_passes_a_plain_title_and_description(self):
+        self.assertEqual(self.failed(), [])
+
+    def test_refuses_each_kind_of_bad_title(self):
+        for title, rule in (
+            ("keep charts on screen", "T1"),
+            ("fix(cli): " + "keep charts on screen " * 4, "T2"),
+            ("fix(cli): Keep charts on screen.", "T3"),
+            ("fix(cli): various resize faults", "T4"),
+            ("fix(cli): repair the painter after a resize", "T5"),
+            ("fix(cli): keep charts; keep colours", "T6"),
+        ):
+            with self.subTest(title):
+                self.assertIn(rule, self.failed(title))
+
+    def test_refuses_a_description_that_leaves_something_out(self):
+        for cut, rule in (
+            ("## Risk", "B1"),
+            ("Not checked: Windows.", "B6"),
+            ("They fail without this change.", "B7"),
+            ("**Level:** Low", "B9"),
+            ("No issue: found in use.", "B10"),
+        ):
+            with self.subTest(cut):
+                self.assertIn(rule, self.failed(body=self.BODY.replace(cut, "")))
+        self.assertEqual(self.failed(visual=True), ["B8"])
+
+    def test_refuses_a_local_path_a_working_note_and_a_denied_word(self):
+        self.assertEqual(self.failed(body=self.BODY + "\nSee /tmp/out.\n"), ["P1"])
+        self.assertEqual(self.failed(body=self.BODY + "\nStacked on another change.\n"), ["P2"])
+        self.assertEqual(self.failed(body=self.BODY + "\nFor Northwind.\n", deny=["northwind"]), ["P3"])
+
+
+def sandbox_ready() -> bool:
+    """Whether scripts/no-network.py can run here: Linux with strace, unshare
+    and unprivileged user namespaces."""
+    import platform
+    import subprocess
+
+    if platform.system() != "Linux" or not shutil.which("strace") or not shutil.which("unshare"):
+        return False
+    return subprocess.run(["unshare", "--user", "--map-root-user", "--net", "true"], capture_output=True).returncode == 0
+
+
+class NoNetwork(unittest.TestCase):
+    """scripts/no-network.py fails a command that tries to reach the network (ADR-058).
+
+    The trace tests run anywhere. The probe tests run a command that connects
+    or looks up a name, swallows the error and exits 0, under the same
+    wrapper CI's `no-network` job uses; they need Linux with strace and user
+    namespaces and skip elsewhere, unless TILES_NO_NETWORK_REQUIRED=1 (set in
+    that job) makes a missing sandbox a failure. With TILES_BIN naming a
+    release-stamped tiles, they also show its daily update check is caught.
+    """
+
+    def findings(self, *lines: str) -> list[str]:
+        return no_network.findings("\n".join(lines))
+
+    def test_allows_netlink_unaddressed_sends_and_resumed_halves(self):
+        self.assertEqual(
+            self.findings(
+                '4242 sendto(3, [{nlmsg_len=20, nlmsg_type=RTM_GETADDR, nlmsg_flags=NLM_F_REQUEST|NLM_F_DUMP, '
+                'nlmsg_seq=1, nlmsg_pid=0}, {ifa_family=AF_UNSPEC}], 20, 0, {sa_family=AF_NETLINK, nl_pid=0, '
+                "nl_groups=00000000}, 12) = 20",
+                '4242 sendto(4, "\\1\\0", 2, MSG_NOSIGNAL, NULL, 0) = 2',
+                '4242 sendmsg(7, {msg_name=NULL, msg_namelen=0, msg_iov=[{iov_base="x", iov_len=1}], msg_iovlen=1, '
+                "msg_controllen=0, msg_flags=0}, 0) = 1",
+                "4243 <... connect resumed>) = -1 ENETUNREACH (Network is unreachable)",
+                "4243 +++ exited with 0 +++",
+                "2647 io_uring_setup(256, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0}) "
+                "= -1 ENOSYS (Function not implemented) (INJECTED)",
+            ),
+            [],
+        )
+
+    def test_finds_every_inet_connect_loopback_and_dns_included(self):
+        found = self.findings(
+            '4242 connect(3, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("192.0.2.1")}, 16) '
+            "= -1 ENETUNREACH (Network is unreachable)",
+            '4242 connect(5, {sa_family=AF_INET6, sin6_port=htons(8080), sin6_flowinfo=htonl(0), '
+            'inet_pton(AF_INET6, "::1", &sin6_addr), sin6_scope_id=0}, 28) = -1 ENETUNREACH (Network is unreachable)',
+            '[pid  4250] connect(3, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.53")}, 16 '
+            "<unfinished ...>",
+        )
+        self.assertEqual(len(found), 3, found)
+        self.assertTrue(found[0].startswith("connect to AF_INET:"), found[0])
+        self.assertTrue(found[1].startswith("connect to AF_INET6:"), found[1])
+        self.assertIn("127.0.0.53", found[2])
+
+    def test_finds_addressed_sends(self):
+        found = self.findings(
+            '4242 sendto(3, "q", 1, 0, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("8.8.8.8")}, 16) = 1',
+            '4242 sendmmsg(3, [{msg_hdr={msg_name={sa_family=AF_INET6, sin6_port=htons(53), sin6_flowinfo=htonl(0), '
+            'inet_pton(AF_INET6, "2001:db8::1", &sin6_addr), sin6_scope_id=0}, msg_namelen=28}, msg_len=30}], 1, 0) = 1',
+            "4242 sendmsg(3, {msg_name=0x7ffd0000, msg_namelen=16, msg_iovlen=1}, 0) = 1",
+            "4242 sendto(3, \"q\", 1, 0, 0x7ffd0000, 16) = -1 EFAULT (Bad address)",
+        )
+        self.assertEqual([f.split(":")[0] for f in found], [
+            "sendto to AF_INET", "sendmmsg to AF_INET6",
+            "sendmsg to an address strace could not read", "sendto to an address strace could not read",
+        ])
+
+    def test_finds_unix_sockets_that_reach_the_network_and_an_open_ring(self):
+        found = self.findings(
+            '4242 connect(3, {sa_family=AF_UNIX, sun_path="/run/systemd/resolve/io.systemd.Resolve"}, 42) = 0',
+            '4242 connect(4, {sa_family=AF_UNIX, sun_path="/var/run/docker.sock"}, 23) = 0',
+            '4242 connect(5, {sa_family=AF_UNIX, sun_path=@"/tmp/.X11-unix/X0"}, 20) = -1 ECONNREFUSED',
+            "4242 connect(6, 0x7ffd0000, 16) = -1 EFAULT (Bad address)",
+            "4242 io_uring_setup(8, {flags=0, sq_thread_cpu=0, sq_thread_idle=0}) = 9",
+            "4243 io_uring_setup(8, {flags=0, sq_thread_cpu=0, sq_thread_idle=0} <unfinished ...>",
+            "4243 <... io_uring_setup resumed>) = 10",
+        )
+        self.assertEqual(len(found), 6, found)
+        self.assertIn("io.systemd.Resolve", found[0])
+        self.assertIn("docker.sock", found[1])
+        self.assertIn('@"/tmp/.X11-unix/X0"', found[2])
+        self.assertIn("could not read", found[3])
+        self.assertTrue(found[4].startswith("io_uring_setup opened a ring"), found[4])
+        self.assertIn("resumed", found[5])
+
+    def wrapped(self, *command: str, env: dict[str, str] | None = None):
+        import os
+        import subprocess
+
+        if not sandbox_ready():
+            if os.environ.get("TILES_NO_NETWORK_REQUIRED") == "1":
+                self.fail("TILES_NO_NETWORK_REQUIRED=1, but this machine cannot run scripts/no-network.py")
+            self.skipTest("needs Linux with strace, unshare and user namespaces")
+        trace = Path(tempfile.mkdtemp()) / "trace"
+        return subprocess.run(
+            [sys.executable, str(HERE / "no-network.py"), str(trace), *command],
+            env=env, capture_output=True, text=True, timeout=120,
+        )
+
+    def test_a_clean_command_passes_with_its_own_status(self):
+        result = self.wrapped(sys.executable, "-c", "print('drawn'); raise SystemExit(3)")
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertEqual(result.stdout, "drawn\n")
+        self.assertNotIn("no-network:", result.stderr)
+
+    def test_fails_a_probe_that_connects_out_and_exits_0(self):
+        probe = (
+            "import socket\n"
+            "try:\n    socket.create_connection(('192.0.2.1', 443), timeout=2)\n"
+            "except OSError:\n    pass\n"
+        )
+        result = self.wrapped(sys.executable, "-c", probe)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('no-network: connect to AF_INET: ', result.stderr)
+        self.assertIn('inet_addr("192.0.2.1")', result.stderr)
+
+    def test_fails_a_node_probe_that_connects_out_and_exits_0(self):
+        if not shutil.which("node"):
+            self.skipTest("no node on PATH")
+        probe = "require('node:net').connect(443, '192.0.2.1').on('error', () => {})"
+        result = self.wrapped("node", "-e", probe)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('inet_addr("192.0.2.1")', result.stderr)
+
+    def test_node_runs_with_its_io_uring_refused(self):
+        if not shutil.which("node"):
+            self.skipTest("no node on PATH")
+        result = self.wrapped("node", "-e", "setTimeout(() => console.log('ran'), 10)")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "ran\n")
+        self.assertNotIn("no-network:", result.stderr)
+
+    def test_fails_a_probe_that_looks_up_a_name(self):
+        probe = (
+            "import socket\n"
+            "try:\n    socket.getaddrinfo('tiles-no-network.invalid', 443)\n"
+            "except OSError:\n    pass\n"
+        )
+        result = self.wrapped(sys.executable, "-c", probe)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("no-network: connect to ", result.stderr)
+
+    def test_catches_the_daily_update_check_and_passes_with_it_off(self):
+        import os
+
+        tiles = os.environ.get("TILES_BIN")
+        if not tiles:
+            if os.environ.get("TILES_NO_NETWORK_REQUIRED") == "1":
+                self.fail("TILES_NO_NETWORK_REQUIRED=1 needs TILES_BIN, a tiles built with TILES_VERSION set")
+            self.skipTest("TILES_BIN names no tiles")
+        home = Path(tempfile.mkdtemp())
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "TILES_STATE_DIR": str(home / "state")}
+        due = self.wrapped(tiles, "doctor", env=env)
+        self.assertEqual(due.returncode, 1, due.stdout + due.stderr)
+        self.assertIn("no-network: connect to ", due.stderr)
+        self.assertTrue((home / "state/update-check.json").exists(), "the update check did not run")
+        off = self.wrapped(tiles, "doctor", env={**env, "TILES_STATE_DIR": str(home / "off"), "TILES_UPDATE_CHECK": "off"})
+        self.assertEqual(off.returncode, 0, off.stdout + off.stderr)
+        self.assertNotIn("no-network:", off.stderr)
+
+
+PANE_TRACE = """\
+5.0 start terminal=ghostty pixels=yes cell=16x34 scale=2
+5.5 begin update=1 kind=first
+40.0 draw update=1 kind=first card=0
+90.0 write update=1 kind=first bytes=400000 cards=8
+1000.0 rss kb=40960
+1000.1 cpu ms=300.0
+2000.0 rss kb=51200
+2000.1 cpu ms=300.0
+3000.0 rss kb=51200
+3000.1 cpu ms=305.0
+4000.0 read bytes=14 reports=1
+4000.2 begin update=2 kind=hover
+4006.0 draw update=2 kind=hover card=overlay
+4010.0 write update=2 kind=hover bytes=20480 cards=0
+4100.0 read bytes=28 reports=2
+4100.1 begin update=3 kind=click
+4120.0 draw update=3 kind=click card=4
+4150.0 draw update=3 kind=click card=5
+4151.0 write update=3 kind=click bytes=300000 cards=2
+4200.0 begin update=4 kind=resize
+4280.0 write update=4 kind=resize bytes=500000 cards=9
+5000.0 rss kb=51200
+5000.1 cpu ms=400.0
+6000.0 rss kb=51200
+6000.1 cpu ms=402.0
+garbage line
+7000.0 write update=99 kind=hover bytes=1 cards=0
+"""
+
+
+class PaneTrace(unittest.TestCase):
+    def setUp(self):
+        self.got = pane_trace.measures(pane_trace.parse(PANE_TRACE))
+
+    def test_updates_are_timed_from_the_read_that_caused_them(self):
+        self.assertAlmostEqual(self.got["hover_p95_ms"][0], 10.0)
+        self.assertAlmostEqual(self.got["hover_bytes_kb"][0], 20.0)
+        # Card 4 from the read, card 5 from card 4.
+        self.assertAlmostEqual(self.got["card_click_ms"][0], 30.0)
+
+    def test_a_resize_prices_the_eight_card_redraw_and_the_start_counts_from_zero(self):
+        self.assertAlmostEqual(self.got["eight_cards_ms"][0], 80.0)
+        self.assertAlmostEqual(self.got["first_frame_ms"][0], 90.0)
+        self.assertIsNone(self.got["scroll_p95_ms"][0])
+
+    def test_memory_is_steady_after_two_seconds_and_cpu_idle_only_between_events(self):
+        self.assertAlmostEqual(self.got["rss_mb"][0], 50.0)
+        # 3000 to 4000 holds a read; 1000 to 3000 and 5000 to 6000 are idle.
+        self.assertAlmostEqual(self.got["idle_cpu_pct"][0], 100 * 7.0 / 3000.0, places=3)
+
+    def test_the_table_says_go_or_miss_for_one_machine(self):
+        text = pane_trace.table(pane_trace.parse(PANE_TRACE), "intel", None)
+        self.assertIn("| Hover, mouse report read to bytes written, p95 | 10.0 ms | 33 ms or less | go |", text)
+        self.assertIn("| Table stress scene (40 rows by 8 columns), one scroll step, p95 | not measured | recorded | recorded |", text)
+        work = pane_trace.table(pane_trace.parse(PANE_TRACE), "work", None)
+        self.assertIn("| Eight-card dashboard redrawn | 80.0 ms | 50 ms or less | miss |", work)
+        self.assertIn("Terminal: ghostty", work)
+
+    def test_two_traces_make_one_table(self):
+        stress = "1.0 begin update=1 kind=first\n2.0 write update=1 kind=first bytes=9 cards=1\n" \
+            "10.0 read bytes=7 reports=1\n10.1 begin update=2 kind=scroll\n30.0 write update=2 kind=scroll bytes=9 cards=1\n"
+        both = [pane_trace.parse(PANE_TRACE), pane_trace.parse(stress)]
+        got = pane_trace.merged(both)
+        self.assertAlmostEqual(got["scroll_p95_ms"][0], 20.0)
+        self.assertAlmostEqual(got["first_frame_ms"][0], 90.0, msg="the first trace wins")
+
+    def test_p95_is_the_nearest_rank(self):
+        self.assertEqual(pane_trace.p95(list(range(1, 101))), 95)
+        self.assertEqual(pane_trace.p95([7.0]), 7.0)
+        self.assertIsNone(pane_trace.p95([]))
+
+
+if __name__ == "__main__":
+    unittest.main()

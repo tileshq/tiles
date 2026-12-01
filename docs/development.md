@@ -1,0 +1,56 @@
+# Development
+
+Tiles is one Rust workspace: a Skia chart engine, an MCP server, the `tiles` command and small add-ons for the coding tools.
+
+## Build
+
+```sh
+cargo build --release -p tiles-cli
+./target/release/tiles render crates/tiles-engine/tests/intents/column.json -o column.png
+```
+
+You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontconfig1-dev` and `libfreetype-dev`. The build fetches a prebuilt Skia. The house design pack ships only in official releases, so a build from source draws the plain theme ([ADR-037](adr/ADR-037-plain-theme-for-builds-from-source.md)).
+
+## Where things are
+
+| Path | What it holds |
+|---|---|
+| `crates/tiles-intent` | The chart request a model sends: types, checks and schema |
+| `crates/tiles-engine` | Layout and drawing. Forms are JSON files in `assets/forms/` |
+| `crates/tiles-term` | Terminal detection, the kitty and sixel encoders, the sanitizer. Every byte Tiles writes to a terminal comes from here |
+| `crates/tiles-mcp` | The MCP server |
+| `crates/tiles-cli` | The `tiles` command, `tiles run` and the installers |
+| `crates/tiles-net`, `crates/tiles-omni` | The only crates that reach the network |
+| `adapters/` | The Claude Code, Codex and Pi add-ons |
+| `verify/cli/` | Steps to check each form and surface by hand |
+| `verify/formal/` | The formal proofs |
+| `fuzz/` | One fuzz target per parser of untrusted input |
+
+## CI jobs and how to run them
+
+| Job | What to run |
+|---|---|
+| title and description | `python3 scripts/check_pr.py --title "..." --body body.md` |
+| lint | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| test | `cargo test --workspace --locked`; on a Mac also `sh scripts/test_install.sh` and `sh scripts/test_package.sh` |
+| add-ons | `node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts` and `claude plugin test adapters/claude` |
+| release build | `TILES_VERSION=0.0.1 RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli`, then `python3 scripts/check-release-binary.py target/release/tiles` |
+| no network | `scripts/no-network.py`, on Linux with strace |
+| licences and advisories | `cargo deny check`, `cargo audit`, `python3 scripts/check-docs.py`, `python3 scripts/check-network-owners.py`, `python3 -m unittest scripts/test_policy_scripts.py` |
+| secrets | gitleaks, from `scripts/fetch-gitleaks.sh`, over the tree and every commit |
+| fuzz | the targets in [fuzz/README.md](../fuzz/README.md), 60 seconds each |
+| proofs | `sh verify/formal/painter/check.sh` and `sh verify/formal/kitty/check.sh` |
+| checks passed | the one required check; it waits for the rest |
+
+A change to docs text alone skips the jobs it cannot reach. A pull request from a fork runs the short checks until a maintainer adds `full-ci` ([ADR-064](adr/ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)). The macOS jobs, the scheduled runs and the release run only when the repository variable `PUBLIC` is `true` ([ADR-101](adr/ADR-101-one-required-check-and-a-private-phase.md)).
+
+## Rules that are easy to miss
+
+- A new output path to the terminal joins the hostile-text tests over `fixtures/hostile/text.json`.
+- `TILES_BLESS=1 cargo test` rewrites the golden images. Use it only for a visual change you meant, and show the before, after and difference pictures. Never use it to make a failing comparison pass ([ADR-006](adr/ADR-006-quality.md)).
+- A new chart form is a file in `crates/tiles-engine/assets/forms/` listed in `forms::EMBEDDED`, a fixture in `tests/intents/`, its golden images, a `<form>-worst` case ([ADR-049](adr/ADR-049-worst-case-cards.md)) and a page in `verify/cli/features/`. `TILES_DEV_ASSETS=<dir>` makes a debug build read forms from disk.
+- A change to skia-safe's version or features must match a prebuilt archive for macOS arm64, macOS x86_64 and Linux x86_64 ([ADR-002](adr/ADR-002-native-engine.md)) and updates `scripts/skia-binaries.sha256` ([ADR-014](adr/ADR-014-release-integrity.md)).
+- Read a coding tool's own documentation for the installed version before you build on its extension API ([ADR-011](adr/ADR-011-surfaces-v0-1.md)). Try real sessions from a scratch folder outside any repository.
+- Everything in a tool result reaches the model provider. A chart result carries no picture, and a card drawn from Omni rows carries no values unless the user opted in ([ADR-013](adr/ADR-013-data-stays-local.md)).
+- Omni code is tested only against the recordings in `fixtures/omni/`, through the replay server in `crates/tiles-omni/src/replay.rs`, which refuses a call it has no recording for ([ADR-008](adr/ADR-008-data-sources.md)). Real company data and credentials never go into a test.
+- Each decision has a [record](adr/README.md). A change that contradicts one adds a new record that supersedes it.

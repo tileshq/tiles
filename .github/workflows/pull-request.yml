@@ -1,0 +1,38 @@
+# Checks an edited title or description at once. ci.yml checks them with the
+# rest, and `checks passed` is the required check; after an edit, re-run ci.yml's
+# `title and description` job, which reads the pull request as it stands now.
+name: Pull request
+
+on:
+  pull_request:
+    types: [edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  edited-text:
+    name: edited title and description
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/check_pr.py
+          sparse-checkout-cone-mode: false
+      - name: Check the title and the description
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          DENY: ${{ secrets.PR_DENY_WORDS }}
+        run: |
+          set -eu
+          printf '%s\n' "$BODY" > "$RUNNER_TEMP/body.md"
+          printf '%s\n' "$DENY" > "$RUNNER_TEMP/deny.txt"
+          python3 scripts/check_pr.py --title "$TITLE" --body "$RUNNER_TEMP/body.md" --deny "$RUNNER_TEMP/deny.txt"

@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Pass/fail check of one pull request title and description.
+
+    python3 check_pr.py --title "fix(cli): ..." --body body.md [--visual] [--deny words.txt]
+
+--visual   the change is visible in a terminal, so a picture is required.
+--deny     one regular expression a line: private words to refuse (names, hosts,
+           customers, working notes). Keep that file outside the repository.
+Exit status 0 when every line passes. The rules are in docs/commit-and-title-rules.md.
+"""
+import argparse, re, sys
+
+TYPES = "feat|fix|perf|refactor|docs|test|build|ci|chore|revert"
+SCOPES = "engine|intent|term|cli|mcp|net|omni|claude|codex|opencode|pi|install|release|docs|deps|adr|ci"
+VAGUE = r"\b(improve|improvements|update|updates|various|misc|stuff|tweak|polish|cleanup|minor|some|better)\b"
+INTERNAL = r"\b(painter|second screen|ground tracking|oracle|mutant)\b|ADR-\d|[A-Z]\w+::\w+"
+PATHS = r"(/Users/|/Volumes/|/private/|/var/folders/|/tmp/|/home/)[\w.<]"
+PROCESS = (r"\b(this text|earlier (text|head|push)|at this head|round \d|rebased? (on|onto)|stacked on|on top of https)")
+HEADS = ["Problem", "Change", "Verification", "Risk"]
+
+def prose(body):
+    b = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    return b, re.sub(r"<details>.*?</details>", "", b, flags=re.S)
+
+def check(title, body, visual=False, deny=()):
+    full, open_ = prose(body)
+    r = []
+    def t(rule, ok, why=""): r.append((rule, bool(ok), why))
+    m = re.match(rf"^({TYPES})\((?:{SCOPES})(?:,(?:{SCOPES}))*\)!?: (.+)$", title)
+    s = m.group(2) if m else re.sub(r"^\w+(\([^)]*\))?!?: ", "", title)
+    t("T1 type(scope): summary, scope from the list", m, title)
+    t("T2 72 characters or fewer", len(title) <= 72, str(len(title)))
+    t("T3 summary starts lower case, no full stop", re.match(r"[a-z`]", s) and not s.endswith("."), s)
+    t("T4 no vague word", not re.search(VAGUE, s, re.I), s)
+    t("T5 no internal word, record number or symbol", not re.search(INTERNAL, s), s)
+    t("T6 one outcome (no semicolon, at most one 'and')", ";" not in s and len(re.findall(r"\band\b", s)) <= 1, s)
+    got = [h.strip() for h in re.findall(r"^##\s+(.+)$", open_, re.M)]
+    t("B1 headings are Problem, Change, Verification, Risk in order",
+      [h for h in got if h in HEADS] == HEADS and set(got) <= set(HEADS), ", ".join(got))
+    n = len(re.sub(r"\[([^\]]*)\]\([^)]*\)|!\[[^\]]*\]\([^)]*\)|<img[^>]*>", r"\1", open_).split())
+    t("B2 60 to 500 words outside <details>", 60 <= n <= 500, f"{n} words")
+    first = re.search(r"## Problem\s+(.+?)(?:\n\n|\n##|\Z)", open_, re.S)
+    t("B3 problem opens in 60 words or fewer", first and len(first.group(1).split()) <= 60,
+      str(len(first.group(1).split())) if first else "no Problem text")
+    ver = re.search(r"## Verification(.+?)(?:\n## |\Z)", full, re.S); v = ver.group(1) if ver else ""
+    t("B4 verification names a command or steps", re.search(r"`[^`]+`|^\s*\d+\. ", v, re.M))
+    t("B5 verification gives an observed result", re.search(r"\d", v) or re.search(r"!\[|<img", v))
+    t("B6 verification says what was not checked", re.search(r"^\**Not checked:?\**:? ", v, re.M))
+    t("B7 bug fix says its test fails without the change",
+      not title.startswith("fix") or re.search(r"fails? (without|before|on main)|failed (without|before|on main)|No test:", v))
+    pic = re.search(r"!\[[^\]]{8,}\]\(|<img[^>]+alt=\"[^\"]{8,}\"|<video|\.(mp4|webm)", full)
+    t("B8 before and after pictures with alt text", not visual or (pic and re.search(r"before", full, re.I) and re.search(r"after", full, re.I)))
+    t("B9 risk has a level and how to undo it",
+      re.search(r"\*\*Level:\*\* (Low|Medium|High)", full) and re.search(r"revert|undo|switch off", full, re.I))
+    t("B10 links an issue or says why none", re.search(r"(Fixes|Closes|Refs) #\d+|No issue: ", full))
+    t("P1 no local path", not re.search(PATHS, full), str([x.group(0) for x in re.finditer(PATHS, full)][:3]))
+    t("P2 no working notes", not re.search(PROCESS, full, re.I), str([x.group(0) for x in re.finditer(PROCESS, full, re.I)][:3]))
+    hits = [d for d in deny if re.search(d, title + "\n" + full, re.I)]
+    t("P3 no denied word", not hits, str(len(hits)) + " hit")
+    return r
+
+if __name__ == "__main__":
+    a = argparse.ArgumentParser(); a.add_argument("--title", required=True); a.add_argument("--body", required=True)
+    a.add_argument("--visual", action="store_true"); a.add_argument("--deny")
+    o = a.parse_args()
+    deny = [l.strip() for l in open(o.deny) if l.strip()] if o.deny else []
+    res = check(o.title, open(o.body).read(), o.visual, deny)
+    for rule, ok, why in res: print(("PASS " if ok else "FAIL ") + rule + ("" if ok or not why else f"  [{why}]"))
+    sys.exit(0 if all(ok for _, ok, _ in res) else 1)

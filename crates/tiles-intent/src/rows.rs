@@ -1,0 +1,105 @@
+//! The refusal of a row that is no object, such as `["W1", 90]` (ADR-081).
+//! A list row is never read: nothing in a call says for certain which of its
+//! values is which, and a wrong chart is the worst fault.
+
+use std::collections::BTreeSet;
+
+use serde_json::{Map, Value};
+
+use crate::{IntentError, one_line};
+
+/// Most characters of column names a refusal lists, so that the whole of it
+/// stays under the 300 [`one_line`] keeps.
+const MAX_LISTED_CHARS: usize = 132;
+
+/// Refuses a card whose `data` is no object, whose `data.rows` is no list, or
+/// that holds a row that is no object. Rows beside another source are left
+/// to the refusal of two sources.
+///
+/// # Errors
+///
+/// The first such row.
+pub(crate) fn check(card: &Value) -> Result<(), IntentError> {
+    let data = card.get("data");
+    let source = |key: &str| data.and_then(|d| d.get(key)).is_some_and(|s| !s.is_null());
+    let (key, found) = match data {
+        Some(Value::Object(d)) if !source("omni") && !source("warehouse") => match d.get("rows") {
+            Some(Value::Array(rows)) => {
+                let Some((i, row)) = rows.iter().enumerate().find(|(_, r)| !r.is_object()) else {
+                    return Ok(());
+                };
+                (
+                    format!("data.rows[{i}]"),
+                    format!("{}, but a row is an object", what(row)),
+                )
+            }
+            Some(rows) => (
+                "data.rows".to_string(),
+                format!("{}, but rows is a list of objects", what(rows)),
+            ),
+            None => return Ok(()),
+        },
+        None | Some(Value::Object(_)) => return Ok(()),
+        Some(data) => (
+            "data".to_string(),
+            format!(
+                "{}, but data is an object holding rows, omni or warehouse",
+                what(data)
+            ),
+        ),
+    };
+    Err(IntentError::new(
+        key,
+        format!("is {found}, so Tiles drew nothing"),
+        format!(
+            "send data as {{\"rows\": [{{\"name\": \"A\", \"group\": \"B\", \"value\": 1}}]}} with \
+             your own rows, each an object keyed by column name{}",
+            columns(card)
+        ),
+    ))
+}
+
+/// The columns `fields` names, each once, cleaned and quoted whole, in an
+/// order the list names so that none is read into it; one that has no room in
+/// [`MAX_LISTED_CHARS`] is counted instead.
+fn columns(card: &Value) -> String {
+    let fields = card.get("fields").and_then(Value::as_object);
+    // Cleaned before it is quoted, so a control byte shows as ?.
+    let names: BTreeSet<(String, String)> = fields
+        .into_iter()
+        .flat_map(Map::values)
+        .filter_map(Value::as_str)
+        .map(one_line)
+        .map(|c| (c.to_lowercase(), Value::String(c).to_string()))
+        .collect();
+    let mut room = MAX_LISTED_CHARS;
+    let (mut listed, mut left) = (Vec::new(), 0);
+    for (_, name) in names {
+        let length = name.chars().count() + ", ".len();
+        if length <= room {
+            room -= length;
+            listed.push(name);
+        } else {
+            left += 1;
+        }
+    }
+    if left > 0 {
+        listed.push(format!("{left} not shown for length"));
+    }
+    if listed.is_empty() {
+        return String::new();
+    }
+    format!("; your columns A-Z: {}", listed.join(", "))
+}
+
+/// What a value is, in words.
+fn what(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Bool(_) => "true or false",
+        Value::Number(_) => "a number",
+        Value::String(_) => "text",
+        Value::Array(_) => "a list",
+        Value::Object(_) => "an object",
+    }
+}

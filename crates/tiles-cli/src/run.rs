@@ -1,0 +1,776 @@
+//! `tiles run [options] <harness> [harness arguments]`: the front door. It
+//! asks the terminal what it is, picks the route, writes this session's
+//! add-ons, and launches the harness with Tiles loaded through the harness's
+//! own options, under the wrapper only where no hook draws the card.
+//!
+//! `tiles run --from-shell <harness> [harness arguments]` is what the shell
+//! wiring runs for a harness typed at a prompt ([`crate::shell`], ADR-069).
+//! It starts the harness untouched, in place of `tiles`, for the uses
+//! [`crate::shell::steps_aside`] names, and when anything fails or panics
+//! before the harness starts, after one line saying why, so a broken Tiles
+//! never keeps the harness from starting.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use serde::Deserialize;
+use serde::de::IgnoredAny;
+use tiles_mcp::card::Painter as _;
+use tiles_mcp::source::{Reach, Source};
+use tiles_omni::Login;
+use tiles_term::detect::{self, Replies};
+
+use crate::addons::{self, Spec};
+use crate::harness::{self, Harness, Setup};
+use crate::install;
+use crate::login;
+use crate::serve;
+use crate::wrap::{self, Session};
+
+/// A parsed `tiles run`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Args {
+    /// The harness.
+    pub harness: Harness,
+    /// Its own arguments, passed through.
+    pub rest: Vec<String>,
+    /// `--wrapper`: draw through the wrapper even where the harness draws.
+    pub force_wrapper: bool,
+    /// `--terminal <name>`.
+    pub terminal: Option<String>,
+    /// `--route <name>`.
+    pub route: Option<String>,
+    /// `--dry-run`: print the launch and stop.
+    pub dry_run: bool,
+    /// `--allow-omni` and `--allow-<source>`: the data sources whose tools
+    /// and charts the harness may run without asking, by name (`omni`,
+    /// `warehouse`).
+    pub allow: Vec<String>,
+}
+
+/// Usage of `tiles run`.
+pub const USAGE: &str = "tiles run [--wrapper] [--allow-omni] [--terminal <name>] [--route <name>] [--dry-run] <pi|opencode|claude|codex> [harness arguments]";
+
+/// Parses the arguments after `run`, where `sources` names the registered
+/// sources `--allow-<name>` takes. Tiles options come before the harness;
+/// everything after it belongs to the harness.
+///
+/// # Errors
+///
+/// A missing or unknown harness, an `--allow-` naming no source, or an
+/// option without its value.
+pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
+    let mut out = Args {
+        harness: Harness::Pi,
+        rest: Vec::new(),
+        force_wrapper: false,
+        terminal: None,
+        route: None,
+        dry_run: false,
+        allow: Vec::new(),
+    };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--wrapper" => out.force_wrapper = true,
+            "--dry-run" => out.dry_run = true,
+            "--allow-omni" => out.allow.push("omni".into()),
+            flag if flag.starts_with("--allow-") => {
+                let name = &flag["--allow-".len()..];
+                if !sources.contains(&name) {
+                    let mut known = vec!["--allow-omni".to_string()];
+                    known.extend(sources.iter().map(|s| format!("--allow-{s}")));
+                    return Err(format!(
+                        "{} names no data source; use {}",
+                        tiles_term::sanitize::line(flag, 60),
+                        known.join(" or ")
+                    ));
+                }
+                out.allow.push(name.to_string());
+            }
+            "--terminal" => {
+                out.terminal = Some(it.next().ok_or("--terminal needs a name")?.clone());
+            }
+            "--route" => out.route = Some(it.next().ok_or("--route needs a name")?.clone()),
+            name => {
+                out.harness = Harness::from_name(name).ok_or_else(|| {
+                    format!(
+                        "\"{}\" is not a harness; use pi, opencode, claude or codex",
+                        tiles_term::sanitize::line(name, 40)
+                    )
+                })?;
+                out.rest = it.cloned().collect();
+                return Ok(out);
+            }
+        }
+    }
+    Err(format!("run needs a harness: {USAGE}"))
+}
+
+/// The cell size `tiles run` passes as `TILES_CELL_PX`, and where it came
+/// from: the variable when set, else [`detect::cell_px`] over the terminal's
+/// reply and window size at the session's scale.
+#[must_use]
+pub fn cell(
+    replies: Option<&Replies>,
+    env: &dyn Fn(&str) -> Option<String>,
+    terminal: detect::Terminal,
+    window: Option<(u16, u16)>,
+) -> Option<(String, &'static str)> {
+    if let Some(v) = env("TILES_CELL_PX") {
+        return Some((v, "TILES_CELL_PX"));
+    }
+    let scale = tiles_mcp::look_from_env(env).scale;
+    detect::cell_px(terminal, replies.and_then(|r| r.cell_px), window, scale)
+        .map(|((w, h), source)| (format!("{w}x{h}"), source.name()))
+}
+
+/// The terminal's size, as `tiles run` reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Screen {
+    /// Rows and columns.
+    pub size: (u16, u16),
+    /// One cell from the window size, when the terminal reports it.
+    pub window: Option<(u16, u16)>,
+}
+
+impl Screen {
+    /// The terminal on stdout now.
+    #[must_use]
+    pub fn now() -> Self {
+        Self {
+            size: rustix::termios::tcgetwinsize(rustix::stdio::stdout())
+                .map_or((24, 100), |w| (w.ws_row, w.ws_col)),
+            window: wrap::winsize_cell_px(),
+        }
+    }
+
+    /// The terminal `probe` asks, or stdout's when there is no probe.
+    #[must_use]
+    pub fn of(probe: Option<&wrap::Probe>) -> Self {
+        let Some(probe) = probe else {
+            return Self::now();
+        };
+        Self {
+            size: probe.rows_cols().unwrap_or((24, 100)),
+            window: probe.cell_px(),
+        }
+    }
+}
+
+/// The geometry and theme variables `tiles run` gives the MCP server.
+#[must_use]
+pub fn look_env(
+    replies: Option<&Replies>,
+    env: &dyn Fn(&str) -> Option<String>,
+    cache: &std::path::Path,
+    harness: Harness,
+    detected: &detect::Detected,
+    screen: Screen,
+) -> Vec<(String, String)> {
+    let (rows, cols) = screen.size;
+    let cell = cell(replies, env, detected.terminal, screen.window).map(|(c, _)| c);
+    // A theme the user set for this session passes through; otherwise the
+    // server reads the saved theme on every card, so `/theme` applies to
+    // the next one (ADR-021). The terminal's background no longer picks it.
+    let theme = env("TILES_THEME");
+    let mut out = vec![
+        (
+            "TILES_COLS".to_string(),
+            wrap::paint::conversation_cols(harness.side_panel(), cols)
+                .max(20)
+                .to_string(),
+        ),
+        ("TILES_CACHE_DIR".to_string(), cache.display().to_string()),
+    ];
+    out.extend(cell.map(|c| ("TILES_CELL_PX".to_string(), c)));
+    // On the pre-cut route the terminal scales a card's visible rows to its
+    // cells, so a card taller than the screen is fitted to the rows and keeps
+    // its headline; a sixel is drawn at its pixel size and would spill.
+    if detected.route == detect::Route::KittyPrecut {
+        out.push(("TILES_ROWS".to_string(), rows.to_string()));
+    }
+    out.extend(theme.map(|t| ("TILES_THEME".to_string(), t)));
+    out
+}
+
+/// A token for this run, told apart from any other run on the machine by its
+/// start time and process id.
+fn session_token() -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    #[allow(clippy::cast_possible_truncation)] // The low bits change fastest.
+    let nanos = nanos as u64;
+    nanos ^ (u64::from(std::process::id()) << 40)
+}
+
+fn fail(e: &str) -> ExitCode {
+    eprintln!("tiles: {}", tiles_term::sanitize::line(e, 400));
+    ExitCode::FAILURE
+}
+
+fn print_plan(detected: &detect::Detected, plan: &harness::Plan) {
+    println!(
+        "{}",
+        tiles_term::sanitize::line(&format!("terminal: {detected}"), 400)
+    );
+    println!(
+        "draw: {}, wrapper: {}",
+        plan.draw.name(),
+        if plan.wrap { "yes" } else { "no" }
+    );
+    println!(
+        "program: {}",
+        tiles_term::sanitize::line(&plan.launch.program, 80)
+    );
+    for a in &plan.launch.args {
+        println!("  arg: {}", tiles_term::sanitize::line(a, 2000));
+    }
+    for (k, v) in &plan.launch.env {
+        println!("  env: {k}={}", tiles_term::sanitize::line(v, 2000));
+    }
+    for (path, text) in &plan.files {
+        println!(
+            "  file: {} = {}",
+            tiles_term::sanitize::line(&path.display().to_string(), 400),
+            tiles_term::sanitize::lines(text)
+        );
+    }
+}
+
+/// What `tiles run` asks while the terminal is queried and the engine
+/// loads: which `OpenCode` command line it is (ADR-029), the harness's
+/// version, and, unless this is a dry run, the daily update check (ADR-032).
+struct Asked {
+    opencode: Option<std::thread::JoinHandle<Option<crate::opencode::Cli>>>,
+    version: std::thread::JoinHandle<Option<String>>,
+    update: Option<crate::update::Pending>,
+}
+
+impl Asked {
+    fn start(harness: Harness, dry_run: bool) -> Self {
+        let program = std::path::Path::new(harness.name());
+        Self {
+            opencode: (harness == Harness::OpenCode)
+                .then(|| std::thread::spawn(move || crate::opencode::read_cli(program))),
+            version: std::thread::spawn(move || crate::proved::read(program)),
+            update: (!dry_run).then(crate::update::Pending::start),
+        }
+    }
+
+    /// The `OpenCode` command line, once its `--help` answered.
+    fn opencode(&mut self) -> Option<crate::opencode::Cli> {
+        self.opencode.take().and_then(|t| t.join().ok().flatten())
+    }
+
+    /// The lines for the user before the harness starts and again after it
+    /// exits: a version Tiles was not proved on, and the update notice.
+    /// With `wait` false, as from the shell, only the answers already in:
+    /// a harness typed at a prompt starts without waiting on either.
+    fn lines(self, harness: Harness, cli: Option<crate::opencode::Cli>, wait: bool) -> Vec<String> {
+        let version = if wait || self.version.is_finished() {
+            self.version.join().ok().flatten()
+        } else {
+            None
+        };
+        let mut out: Vec<String> = crate::proved::run_line(harness, cli, version.as_deref())
+            .into_iter()
+            .collect();
+        out.extend(
+            self.update
+                .and_then(|u| if wait { u.notice() } else { u.ready() }),
+        );
+        out
+    }
+}
+
+/// Prints [`Asked::lines`] on stderr; with the terminal in raw mode a line
+/// ends `\r\n`.
+fn say(lines: &[String], raw: bool) {
+    let end = if raw { "\r\n" } else { "\n" };
+    for l in lines {
+        eprint!("{}{end}", tiles_term::sanitize::line(l, 400));
+    }
+}
+
+/// Writes the add-ons under `dir`, Pi's extension under `cache` for Pi
+/// ([`harness::PI_EXTENSION`]), then the files the launch reads.
+fn write_addons(
+    cache: &std::path::Path,
+    dir: &std::path::Path,
+    spec: &Spec,
+    plan: &harness::Plan,
+    harness: Harness,
+) -> Result<(), String> {
+    addons::write_all(dir, spec)?;
+    if harness == Harness::Pi {
+        addons::write_file(
+            &cache.join(harness::PI_EXTENSION),
+            addons::SOURCES[0].1.as_bytes(),
+        )?;
+    }
+    plan.files
+        .iter()
+        .try_for_each(|(path, text)| addons::write_file(path, text.as_bytes()))
+}
+
+/// The user's own Claude Code settings, from a `--settings` among the
+/// harness arguments ([`harness::settings_value`]). Read first, before the
+/// terminal is asked anything and before the engine: a value that cannot be
+/// read or parsed then refuses the launch with one line and nothing else on
+/// stderr. The engine's font manager wakes CoreFoundation, which reads the
+/// process's own `-key value` arguments as defaults and, on macOS 15, logs
+/// a value that is not a property list, such as `{oops`.
+fn user_settings(args: &Args) -> Result<Option<serde_json::Value>, String> {
+    if args.harness != Harness::Claude {
+        return Ok(None);
+    }
+    let (_, spec) = harness::take_settings(&args.rest)?;
+    spec.map(|s| harness::settings_value(&s, &|p| std::fs::read_to_string(p)))
+        .transpose()
+}
+
+/// The parsed arguments with the user's settings ([`user_settings`]), or
+/// the exit code after the line that refuses them.
+fn arguments(
+    args: &[String],
+    sources: &[&str],
+) -> Result<(Args, Option<serde_json::Value>), ExitCode> {
+    let args = parse(args, sources).map_err(|e| {
+        eprintln!(
+            "tiles: {}\nusage: {}",
+            tiles_term::sanitize::line(&e, 400),
+            usage(sources)
+        );
+        ExitCode::from(2)
+    })?;
+    let settings = user_settings(&args).map_err(|e| fail(&e))?;
+    Ok((args, settings))
+}
+
+/// The user's home, for the cache's home-relative spellings.
+fn home() -> Option<PathBuf> {
+    serve::env("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The `env` block of a Claude Code settings file, by name only: the values
+/// are skipped as the file is parsed.
+#[derive(Default, Deserialize)]
+struct SettingsEnv {
+    #[serde(default)]
+    #[allow(clippy::zero_sized_map_values)] // A JSON object, whose values must not be kept.
+    env: BTreeMap<String, IgnoredAny>,
+}
+
+/// Which of `OMNI_BASE_URL` and `OMNI_API_TOKEN` the `env` blocks of Claude
+/// Code's settings `files` name. Each file is parsed a byte at a time as it
+/// is read, unbuffered, so no value is ever held (ADR-071). A file that
+/// cannot be read or parsed names none.
+fn claude_omni_names(files: &[PathBuf]) -> Vec<&'static str> {
+    let blocks: Vec<SettingsEnv> = files
+        .iter()
+        .filter_map(|file| serde_json::from_reader(std::fs::File::open(file).ok()?).ok())
+        .collect();
+    [tiles_omni::ENV_CLI_URL, tiles_omni::ENV_CLI_TOKEN]
+        .into_iter()
+        .filter(|name| blocks.iter().any(|b| b.env.contains_key(*name)))
+        .collect()
+}
+
+/// What the session can fetch from: [`serve::reach`], for Claude Code with
+/// the variables its settings name ([`claude_omni_names`]), which
+/// reach the MCP server Claude Code starts and not this process (ADR-071).
+/// `login` is the one this process finds, counted as [`login::in_session`] does.
+/// Returned with the login the session's server finds, and the variables
+/// Claude Code's settings name for it.
+fn reach(
+    harness: Harness,
+    sources: &[&dyn Source],
+    mut login: Login<tiles_omni::Source>,
+) -> (Reach, Login<tiles_omni::Source>, Vec<&'static str>) {
+    let mut settings = Vec::new();
+    let settings_may_change = matches!(
+        login,
+        Login::Absent | Login::Unreadable(tiles_omni::Source::OmniCli, _)
+    );
+    if harness == Harness::Claude && settings_may_change {
+        let project = PathBuf::from(".claude");
+        let files: Vec<PathBuf> = serve::env("CLAUDE_CONFIG_DIR")
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| home().map(|h| h.join(".claude")))
+            .map(|d| d.join("settings.json"))
+            .into_iter()
+            .chain([
+                project.join("settings.json"),
+                project.join("settings.local.json"),
+            ])
+            .collect();
+        let names = claude_omni_names(&files);
+        if !names.is_empty() {
+            login = serve::configured_with(&names);
+            settings = names;
+        }
+    }
+    let reach = serve::reach(sources, login::in_session(&login).omni);
+    (reach, login, settings)
+}
+
+/// The `env_vars` this run gives Codex's tiles server: the ones in Codex's
+/// own config, with the Omni CLI's names in when its login is the one this run
+/// counted and its two login names out when not, so the server never picks
+/// another login than the one the approvals were set for.
+fn codex_env_vars(login: &Login<tiles_omni::Source>) -> Option<String> {
+    let config = install::Dirs::from_env(&serve::env)
+        .and_then(|d| std::fs::read_to_string(d.codex_file()).ok());
+    install::codex_forwards(config.as_deref(), login::in_session(login).forward)
+        .map(|names| harness::toml_inline(&names))
+}
+
+/// The companion window where `setup` keeps one: on the text route the
+/// session's cards show in one window beside the terminal, closed when the
+/// harness exits (ADR-046).
+fn companion(
+    setup: &Setup,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<crate::companion::Companion> {
+    setup.companion.then(|| {
+        crate::companion::Companion::start(
+            &setup.cache,
+            &setup.addons,
+            setup.session,
+            env("__CFBundleIdentifier").unwrap_or_default(),
+        )
+    })
+}
+
+/// Starts the harness with no wrapper and returns its exit code.
+fn launch_direct(launch: &wrap::Launch) -> Result<i32, String> {
+    std::process::Command::new(&launch.program)
+        .args(&launch.args)
+        .envs(launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .status()
+        .map(|s| s.code().unwrap_or(1))
+        .map_err(|e| format!("cannot start {}: {e}", launch.program))
+}
+
+/// The environment with `--terminal` and `--route` laid over it.
+fn overridden(args: &Args) -> impl Fn(&str) -> Option<String> + use<> {
+    let overrides = [
+        ("TILES_TERMINAL", args.terminal.clone()),
+        ("TILES_ROUTE", args.route.clone()),
+    ];
+    move |k: &str| {
+        overrides
+            .iter()
+            .find(|(o, _)| *o == k)
+            .and_then(|(_, v)| v.clone())
+            .or_else(|| serve::env(k))
+    }
+}
+
+/// The usage of `tiles run` with each registered source's `--allow-<name>`.
+#[must_use]
+pub fn usage(sources: &[&str]) -> String {
+    let allow = sources
+        .iter()
+        .fold("[--allow-omni]".to_string(), |line, s| {
+            format!("{line} [--allow-{s}]")
+        });
+    USAGE.replacen("[--allow-omni]", &allow, 1)
+}
+
+/// The flag the shell wiring passes first ([`crate::shell`]).
+pub const FROM_SHELL: &str = "--from-shell";
+
+/// Set once the harness is about to start, so a panic after it is the
+/// session's and not a reason to start the harness plain.
+static LAUNCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Replaces this process with `harness` and its arguments, untouched;
+/// returns only when it could not start.
+fn plain(harness: Harness, rest: &[String]) -> ExitCode {
+    use std::os::unix::process::CommandExt as _;
+    let e = std::process::Command::new(harness.name()).args(rest).exec();
+    fail(&format!("cannot start {}: {e}", harness.name()));
+    ExitCode::from(127)
+}
+
+/// Runs `tiles run` with the registered `sources`.
+pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
+    if args.first().map(String::as_str) != Some(FROM_SHELL) {
+        return match launch(args, sources, false) {
+            Ok(code) | Err(Early::Refused(code)) => code,
+            Err(Early::Failed(e)) => fail(&e),
+        };
+    }
+    let Some(harness) = args.get(1).and_then(|n| Harness::from_name(n)) else {
+        eprintln!("tiles: {FROM_SHELL} needs a harness: pi, opencode, claude or codex");
+        return ExitCode::from(2);
+    };
+    let rest = args[2..].to_vec();
+    if crate::which(harness.name()).is_none() {
+        // As the shell says it, with its status.
+        eprintln!("{}: command not found", harness.name());
+        return ExitCode::from(127);
+    }
+    if crate::shell::steps_aside(harness, &rest) {
+        return plain(harness, &rest);
+    }
+    let shown = rest.clone();
+    let saved = rustix::termios::tcgetattr(rustix::stdio::stdin()).ok();
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        // A background thread's panic (the version probe, the update check)
+        // leaves the launch going, as it does under `tiles run`.
+        let main_thread = std::thread::current().name() == Some("main");
+        let early = main_thread && !LAUNCHED.load(std::sync::atomic::Ordering::SeqCst);
+        if let Some(saved) = saved.as_ref().filter(|_| early) {
+            let _ = rustix::termios::tcsetattr(
+                rustix::stdio::stdin(),
+                rustix::termios::OptionalActions::Now,
+                saved,
+            );
+        }
+        default(info);
+        if early {
+            plain(harness, &shown);
+        }
+    }));
+    match launch(&args[1..], sources, true) {
+        Ok(code) => code,
+        Err(Early::Refused(_)) => plain(harness, &rest),
+        Err(Early::Failed(e)) => {
+            fail(&format!("{e}; starting {} without Tiles", harness.name()));
+            plain(harness, &rest)
+        }
+    }
+}
+
+/// Why `tiles run` stopped before the harness started.
+enum Early {
+    /// Its arguments were refused, with the line already printed.
+    Refused(ExitCode),
+    /// It failed with this error.
+    Failed(String),
+}
+
+/// Launches the harness [`main`] names, returning its exit code once it
+/// exits, or why it never started. Every local, the terminal session
+/// included, is dropped by the time this returns. `from_shell` takes only
+/// the version and update answers already in ([`Asked::lines`]).
+fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<ExitCode, Early> {
+    let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
+    let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
+    let mut asked = Asked::start(args.harness, args.dry_run);
+    let mut session = Session::start();
+    let replies = session.as_mut().map(Session::query);
+    let env = overridden(&args);
+    let detected = match detect::detect(&env, replies.as_ref()) {
+        Ok(d) => d,
+        Err(e) => return Err(Early::Failed(e.to_string())),
+    };
+    let cache = serve::open_cache()
+        .and_then(|_| serve::cache_dir())
+        .map_err(Early::Failed)?;
+    let tiles = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tiles"));
+    let addons = cache.join("run").join(std::process::id().to_string());
+    let forms = tiles_mcp::card::EnginePainter::new()
+        .map_err(Early::Failed)?
+        .forms();
+    let (reach, login, in_settings) = reach(args.harness, sources, serve::session_source());
+    let look_env = look_env(
+        replies.as_ref(),
+        &env,
+        &cache,
+        args.harness,
+        &detected,
+        Screen::now(),
+    );
+    let setup = Setup {
+        tiles: tiles.clone(),
+        addons: addons.clone(),
+        cache: cache.clone(),
+        home: home(),
+        detected: detected.clone(),
+        reach: reach.clone(),
+        codex_env_vars: (args.harness == Harness::Codex)
+            .then(|| codex_env_vars(&login))
+            .flatten(),
+        allow: args.allow.clone(),
+        settings,
+        look_env,
+        force_wrapper: args.force_wrapper,
+        session: session_token(),
+        opencode: asked.opencode(),
+        motion: crate::motion::setting(&env, crate::motion::system_reduce_motion).0,
+        companion: crate::companion::wanted(detected.route, &env),
+    };
+    let plan = harness::plan(args.harness, &setup, &args.rest).map_err(Early::Failed)?;
+    let mut spec_env = harness::server_env(plan.draw, &setup.look_env);
+    spec_env.push(harness::run_omni(&reach));
+    let spec = Spec {
+        tiles,
+        draw: plan.draw,
+        companion: setup.companion,
+        reach,
+        env: spec_env,
+        forward: false,
+        describe_omni: true,
+        forms,
+    };
+    let allowed = args.allow.iter().any(|source| source == "omni");
+    let mut said = asked.lines(args.harness, setup.opencode, !from_shell);
+    said.extend(
+        login::run_note(&login, args.harness, allowed, &in_settings)
+            .map(|note| format!("tiles: {note}")),
+    );
+    if args.dry_run {
+        drop(session);
+        print_plan(&detected, &plan);
+        say(&said, false);
+        return Ok(ExitCode::SUCCESS);
+    }
+    write_addons(&cache, &addons, &spec, &plan, args.harness).map_err(Early::Failed)?;
+    say(&said, session.is_some());
+    LAUNCHED.store(true, std::sync::atomic::Ordering::SeqCst);
+    let code = match (plan.wrap, session) {
+        (true, Some(session)) => {
+            let motion = wrap::Motion {
+                on: harness::animates(&detected),
+                each_tick: env("TILES_PRECUT_SEND").as_deref() == Some("tick"),
+                background: replies.as_ref().and_then(|r| r.background),
+                session: setup.session,
+                panel: args.harness.side_panel(),
+            };
+            wrap::run(session, &plan.launch, detected.route, motion, &cache)
+                .map_err(|e| e.to_string())
+        }
+        (_, session) => {
+            drop(session);
+            let _window = companion(&setup, &env);
+            launch_direct(&plan.launch)
+        }
+    };
+    say(&said, false);
+    let _ = std::fs::remove_dir_all(&addons);
+    Ok(match code {
+        Ok(c) => ExitCode::from(u8::try_from(c).unwrap_or(1)),
+        Err(e) => fail(&e),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use tiles_term::detect::{Detected, Route, Terminal};
+
+    use super::{Screen, look_env, parse};
+    use crate::harness::Harness;
+
+    fn rows_for(terminal: Terminal, route: Route) -> Option<String> {
+        let detected = Detected {
+            terminal,
+            multiplexer: None,
+            route,
+            reason: String::new(),
+        };
+        let screen = Screen {
+            size: (30, 120),
+            window: Some((16, 32)),
+        };
+        let env = |_: &str| None;
+        look_env(
+            None,
+            &env,
+            Path::new("/c"),
+            Harness::Claude,
+            &detected,
+            screen,
+        )
+        .into_iter()
+        .find(|(k, _)| k == "TILES_ROWS")
+        .map(|(_, v)| v)
+    }
+
+    #[test]
+    fn only_the_precut_route_gets_the_rows() {
+        assert_eq!(
+            rows_for(Terminal::Warp, Route::KittyPrecut),
+            Some("30".to_string())
+        );
+        assert_eq!(
+            rows_for(Terminal::Foot, Route::Sixel),
+            None,
+            "a sixel is drawn at its pixel size, so a fitted card would spill past its block"
+        );
+        assert_eq!(rows_for(Terminal::Kitty, Route::KittyPlaceholders), None);
+        assert_eq!(rows_for(Terminal::AppleTerminal, Route::Text), None);
+    }
+
+    #[test]
+    fn tiles_options_come_before_the_harness_and_the_rest_passes_through() {
+        let args: Vec<String> = [
+            "--wrapper",
+            "--allow-omni",
+            "--route",
+            "sixel",
+            "codex",
+            "--route",
+            "x",
+            "-m",
+            "o4",
+        ]
+        .map(String::from)
+        .to_vec();
+        let a = parse(&args, &[]).unwrap();
+        assert_eq!(a.harness, Harness::Codex);
+        assert!(a.force_wrapper);
+        assert_eq!(a.allow, ["omni"]);
+        assert_eq!(a.route.as_deref(), Some("sixel"));
+        assert_eq!(a.rest, ["--route", "x", "-m", "o4"]);
+    }
+
+    #[test]
+    fn a_missing_or_unknown_harness_is_refused() {
+        assert!(parse(&[], &[]).unwrap_err().contains("needs a harness"));
+        assert!(
+            parse(&["vim".into()], &[])
+                .unwrap_err()
+                .contains("not a harness")
+        );
+        assert!(
+            parse(&["--terminal".into()], &[])
+                .unwrap_err()
+                .contains("needs a name")
+        );
+    }
+
+    #[test]
+    fn allow_takes_each_registered_source_and_nothing_else() {
+        let args = |a: &[&str]| a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        let a = parse(
+            &args(&["--allow-warehouse", "--allow-omni", "claude"]),
+            &["warehouse"],
+        )
+        .unwrap();
+        assert_eq!(a.allow, ["warehouse", "omni"]);
+        let e = parse(&args(&["--allow-warehouse", "claude"]), &[]).unwrap_err();
+        assert_eq!(
+            e,
+            "--allow-warehouse names no data source; use --allow-omni"
+        );
+        let e = parse(&args(&["--allow-\u{1b}[2J", "claude"]), &["warehouse"]).unwrap_err();
+        assert!(!e.contains('\u{1b}'), "{e}");
+        assert!(e.ends_with("use --allow-omni or --allow-warehouse"), "{e}");
+        assert_eq!(
+            super::usage(&["warehouse"]),
+            "tiles run [--wrapper] [--allow-omni] [--allow-warehouse] [--terminal <name>] [--route <name>] [--dry-run] <pi|opencode|claude|codex> [harness arguments]"
+        );
+    }
+}

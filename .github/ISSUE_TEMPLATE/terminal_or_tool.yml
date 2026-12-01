@@ -1,0 +1,28 @@
+name: Terminal or coding tool request
+description: Ask Tiles to draw somewhere new.
+title: "[Support]: "
+type: Feature
+labels: [enhancement, "area: terminals", needs-triage]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: "What to support"
+      options: [A terminal, A coding tool]
+    validations: { required: true }
+  - type: input
+    id: name
+    attributes:
+      label: "Name and version"
+    validations: { required: true }
+  - type: textarea
+    id: how
+    attributes:
+      label: How it could show a chart
+      description: For a terminal, its image protocol (kitty, sixel, iTerm2). For a tool, a link to its extension or MCP docs.
+    validations: { required: true }
+  - type: textarea
+    id: check
+    attributes:
+      label: "tiles check output"
+      render: "text"

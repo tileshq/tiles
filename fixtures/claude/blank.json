@@ -1,0 +1,51 @@
+{
+  "_about": "Titles with nothing to see. A `blank` one is no title to the server, and a `refused` one is refused; both read `Chart` in Claude Code, and none stands before a title. A `seen` one is kept whole. crates/tiles-intent/src/text.rs and adapters/claude/card.spec.ts walk this list.",
+  "blank": [
+    "\u3164",
+    "\u115f",
+    "\u1160",
+    "\uffa0",
+    "\u2800",
+    "\ud834\udd59",
+    "\ud80d\udc41",
+    "\ud80d\udc42",
+    "\ud81b\udfe4",
+    "\ufe0f",
+    "\u034f",
+    "\u17b4",
+    "\u180b",
+    "\udb40\udd00",
+    "\u2065",
+    "\ufff0",
+    "\udb40\udc80",
+    "\udb40\uddf0",
+    "\udb43\udfff",
+    "\u00a0",
+    "\u3000",
+    "\u0301",
+    "\u20e3",
+    "\u3099",
+    "\u3164\u0301",
+    "\u115f\u1160",
+    "\u3164 \u115f \u1160 \uffa0 \u2800"
+  ],
+  "refused": [
+    "\u00ad",
+    "\u200b\u2060\ufeff",
+    "\udb40\udc49"
+  ],
+  "seen": [
+    "\u2801",
+    "\uac00",
+    "\u115f\u1161",
+    "\u115f\u1160\u11a8",
+    "\u1100\u1160\u11a8",
+    "\u0915\u093f",
+    "e\u0301",
+    "\u2764\ufe0f",
+    "1\ufe0f\u20e3",
+    "\ud834\udd5e",
+    "0",
+    "-"
+  ]
+}

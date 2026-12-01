@@ -1,0 +1,26 @@
+name: Chart request
+description: Ask for a chart Tiles cannot draw yet.
+title: "[Chart]: "
+type: Feature
+labels: [enhancement, "area: charts", needs-triage]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: "The question the chart answers"
+      placeholder: "Which region grew fastest this quarter?"
+    validations: { required: true }
+  - type: textarea
+    id: data
+    attributes:
+      label: "The data's shape"
+      description: "Fields, types and about how many rows. Use made-up values."
+    validations: { required: true }
+  - type: textarea
+    id: example
+    attributes:
+      label: "A picture or a link"
+  - type: input
+    id: closest
+    attributes:
+      label: "Closest chart in `tiles forms` and what it gets wrong"
