@@ -1715,6 +1715,15 @@ fn a_card_for_a_window_is_its_own_picture_unless_the_theme_changed() {
 /// hold it.
 const PLANTED_ROW: &str = "planted_row_value_Q9x";
 
+/// The planted row's revenue; like [`PLANTED_ROW`], no result may hold it.
+const PLANTED_REVENUE: u32 = 4_217;
+
+/// Whether `text`, a result from a server whose cache is `dir`, holds a
+/// value of the planted row.
+fn holds_the_planted_row(text: &str, _dir: &std::path::Path) -> bool {
+    text.contains(PLANTED_ROW) || text.contains(&PLANTED_REVENUE.to_string())
+}
+
 /// A warehouse source for the server's tests: two tools whose text comes
 /// from `said`, and no network.
 struct FakeWarehouse {
@@ -1762,7 +1771,7 @@ fn warehouse_rows(query: Query<'_>, _: Instant) -> Result<Fetched, String> {
         return Err("not a warehouse query".into());
     };
     let rows: Vec<serde_json::Map<String, Value>> = serde_json::from_value(json!([
-        { "region": PLANTED_ROW, "revenue": 4_217 },
+        { "region": PLANTED_ROW, "revenue": PLANTED_REVENUE },
         { "region": "North", "revenue": 3_100 },
     ]))
     .unwrap();
@@ -1895,10 +1904,7 @@ fn a_warehouse_card_keeps_its_values_and_rows_on_this_machine() {
         let r = call(s, serde_json::from_str(WAREHOUSE_INTENT).unwrap());
         assert_eq!(r["result"]["isError"], false, "{r}");
         let text = text_of(&r);
-        assert!(
-            !text.contains(PLANTED_ROW) && !text.contains("4217"),
-            "{text}"
-        );
+        assert!(!holds_the_planted_row(&text, dir), "{text}");
         assert!(
             text.contains(
                 "The rows came from BigQuery, so the values on the card stay on this machine"
@@ -1943,6 +1949,33 @@ fn a_warehouse_card_keeps_its_values_and_rows_on_this_machine() {
         assert!(
             text_of(&r).contains("Tiles' chart refused: warehouse: BigQuery refused the dry run"),
             "{r}"
+        );
+    });
+}
+
+// The card's path is in the result, and a path may hold any number: the
+// process id is in the cache's. The check for the planted row reads the
+// result past the path, so a pid holding 4217 neither fails nor passes it.
+#[test]
+fn the_planted_row_check_reads_past_a_path_that_holds_it() {
+    let name = format!("values-{PLANTED_REVENUE}");
+    with_warehouse(&name, &quiet(), &warehouse_rows, false, |s, dir| {
+        let r = call(s, serde_json::from_str(WAREHOUSE_INTENT).unwrap());
+        assert_eq!(r["result"]["isError"], false, "{r}");
+        let text = text_of(&r);
+        assert!(
+            text.contains(&dir.join("cards").display().to_string()),
+            "the result names the card's path: {text}"
+        );
+        assert!(!holds_the_planted_row(&text, dir), "{text}");
+        let planted = text.replacen("The rows came", &format!("{PLANTED_REVENUE} came"), 1);
+        assert!(holds_the_planted_row(&planted, dir), "{planted}");
+    });
+    with_warehouse(&name, &quiet(), &warehouse_rows, true, |s, dir| {
+        let r = call(s, serde_json::from_str(WAREHOUSE_INTENT).unwrap());
+        assert!(
+            holds_the_planted_row(&text_of(&r), dir),
+            "the explicit opt-in"
         );
     });
 }
