@@ -2,7 +2,7 @@
 
 ## Report a problem
 
-Use [private vulnerability reporting](https://github.com/tileshq/tiles/security/advisories/new). Only you and the maintainers see it.
+Use [private vulnerability reporting](https://github.com/tileshq/tiles-next/security/advisories/new). Only you and the maintainers see it.
 
 Include the Tiles version (`tiles --version`), your terminal and coding tool, the steps or input, and what an attacker gains and needs first.
 
