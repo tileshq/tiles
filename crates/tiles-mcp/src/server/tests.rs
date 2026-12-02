@@ -1719,9 +1719,14 @@ const PLANTED_ROW: &str = "planted_row_value_Q9x";
 const PLANTED_REVENUE: u32 = 4_217;
 
 /// Whether `text`, a result from a server whose cache is `dir`, holds a
-/// value of the planted row.
-fn holds_the_planted_row(text: &str, _dir: &std::path::Path) -> bool {
-    text.contains(PLANTED_ROW) || text.contains(&PLANTED_REVENUE.to_string())
+/// value of the planted row. The card's path names `dir`, whose name holds
+/// the process id, so the path is taken out first: a pid holding the
+/// planted number neither fails nor passes the check.
+fn holds_the_planted_row(text: &str, dir: &std::path::Path) -> bool {
+    let dir = dir.display().to_string();
+    assert_ne!(dir, "", "an empty path would stand between every character");
+    let words = text.replace(&dir, "<cache>");
+    words.contains(PLANTED_ROW) || words.contains(&PLANTED_REVENUE.to_string())
 }
 
 /// A warehouse source for the server's tests: two tools whose text comes
@@ -1973,10 +1978,11 @@ fn the_planted_row_check_reads_past_a_path_that_holds_it() {
     });
     with_warehouse(&name, &quiet(), &warehouse_rows, true, |s, dir| {
         let r = call(s, serde_json::from_str(WAREHOUSE_INTENT).unwrap());
-        assert!(
-            holds_the_planted_row(&text_of(&r), dir),
-            "the explicit opt-in"
-        );
+        let text = text_of(&r);
+        assert!(holds_the_planted_row(&text, dir), "the explicit opt-in");
+        // The opt-in lists the revenue as the check spells it, past the path.
+        let only = text.replace(PLANTED_ROW, "region");
+        assert!(holds_the_planted_row(&only, dir), "{text}");
     });
 }
 
