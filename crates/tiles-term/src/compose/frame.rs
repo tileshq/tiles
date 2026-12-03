@@ -940,3 +940,7 @@ fn folded(row: &[char]) -> bool {
             .unwrap_or(rest)
             .starts_with("line")
 }
+
+#[cfg(test)]
+#[path = "frame_tests.rs"]
+mod tests;

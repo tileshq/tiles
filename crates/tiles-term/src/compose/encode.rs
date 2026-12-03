@@ -763,3 +763,7 @@ fn pictures(bytes: &[u8]) -> Vec<&[u8]> {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "encode_tests.rs"]
+mod tests;

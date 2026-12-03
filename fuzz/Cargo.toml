@@ -25,7 +25,7 @@ libfuzzer-sys = "0.4.13"
 # build locks.
 serde_json = "=1.0.154"
 tiles-intent = { path = "../crates/tiles-intent" }
-tiles-term = { path = "../crates/tiles-term" }
+tiles-term = { path = "../crates/tiles-term", features = ["compose"] }
 # The wrapper's screen model, at the version tiles-cli locks.
 vt100 = "=0.16.2"
 
@@ -72,7 +72,12 @@ test = false
 doc = false
 bench = false
 
-
+[[bin]]
+name = "compose_stream"
+path = "fuzz_targets/compose_stream.rs"
+test = false
+doc = false
+bench = false
 
 [profile.release]
 debug = 1

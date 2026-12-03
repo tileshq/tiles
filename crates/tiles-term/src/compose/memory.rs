@@ -819,6 +819,10 @@ impl Vt100Memory {
         filled
     }
 }
+
+#[cfg(test)]
+#[path = "resize_tests.rs"]
+mod resize_tests;
 #[cfg(test)]
 #[path = "memory_tests.rs"]
 mod tests;

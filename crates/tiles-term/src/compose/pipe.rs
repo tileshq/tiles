@@ -808,3 +808,7 @@ fn say(frame: &mut Frame, text: &str) {
         band.rows > 0
     });
 }
+
+#[cfg(test)]
+#[path = "pipe_tests.rs"]
+mod tests;
