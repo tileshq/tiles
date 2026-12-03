@@ -1,0 +1,121 @@
+//! Whether a harness in a terminal is composed, and by which sink.
+//!
+//! A refusal is never an error: the session keeps main's path (the painter,
+//! the harness's own picture, or the text answer), and the reason goes to the
+//! trace and the demo. A terminal Tiles does not know is composed by what it
+//! answered, never by what it might be.
+
+use crate::detect::{Detected, ENV_ROUTE, Multiplexer, Replies, Route, Terminal};
+
+use super::facts::{Facts, QUERIES};
+
+/// A picture protocol by name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sink {
+    /// Placeholder cells; kitty plays the entrance itself.
+    PlaceholderKitty,
+    /// Placeholder cells, each entrance step its own picture.
+    PlaceholderSteps,
+    /// Cut pictures placed at cells.
+    Precut,
+    /// Sixel.
+    Sixel,
+    /// No picture: the agent writes each card as text, the summary and the
+    /// saved file's path, as on main's text route.
+    Text,
+}
+
+/// What [`route`] chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    /// Compose, with this sink.
+    Compose(Sink),
+    /// Main's path, and why.
+    Refused(&'static str),
+}
+
+/// A pair that keeps main's path: a harness by its name on the command line,
+/// a terminal, and why. `None` is every one.
+pub type Cut = (Option<&'static str>, Option<Terminal>, &'static str);
+
+/// The pairs cut from this build.
+pub const CUT: &[Cut] = &[(
+    None,
+    Some(Terminal::WindowsTerminal),
+    "sixel pictures are not tried in Windows Terminal yet",
+)];
+
+/// Whether the sixel sink draws in this build.
+pub const SIXEL: bool = true;
+
+/// The choice for `harness` (its name on the command line) in `detected`.
+#[must_use]
+pub fn route(harness: &str, detected: &Detected, facts: &Facts) -> Choice {
+    pick(harness, detected, facts, CUT, SIXEL)
+}
+
+/// [`route`] over a given cut list, so the rule is tested apart from what
+/// the list holds tonight.
+fn pick(harness: &str, detected: &Detected, facts: &Facts, cut: &[Cut], sixel: bool) -> Choice {
+    if let Some(between) = detected.multiplexer {
+        return Choice::Refused(match between {
+            Multiplexer::Tmux => "tmux is between Tiles and the terminal",
+            Multiplexer::Screen => "screen is between Tiles and the terminal",
+            Multiplexer::Herdr => "herdr is between Tiles and the terminal",
+        });
+    }
+    let (terminal, native) = (detected.terminal, detected.terminal.native_route());
+    let unknown = terminal == Terminal::Unknown;
+    // An unknown terminal takes what its own answers to the first round
+    // name: kitty graphics, then sixel, else the cards as text. One whose
+    // answers did not end before the time-out is refused, for the rest can
+    // reach the agent as keys. A route the person forced is theirs to try.
+    let answers = unknown && !forced(detected);
+    if answers && !facts.answered {
+        return Choice::Refused("the terminal did not answer in time");
+    }
+    let placeholders = native == Route::KittyPlaceholders || unknown;
+    let sink = match detected.route {
+        Route::Text if answers => Sink::Text,
+        Route::Text => return Choice::Refused("the terminal shows no pictures"),
+        Route::KittyPlaceholders if !placeholders => {
+            return Choice::Refused("the terminal has no placeholder cells");
+        }
+        Route::KittyPlaceholders if terminal == Terminal::Kitty => Sink::PlaceholderKitty,
+        Route::KittyPlaceholders => Sink::PlaceholderSteps,
+        Route::KittyPrecut if placeholders || native == Route::KittyPrecut => Sink::Precut,
+        Route::KittyPrecut => return Choice::Refused("the terminal has no kitty graphics"),
+        Route::Sixel if !sixel => return Choice::Refused("sixel pictures are off in this build"),
+        Route::Sixel if native == Route::Sixel || facts.sixel => Sink::Sixel,
+        Route::Sixel => return Choice::Refused("the terminal does not say it draws sixel"),
+    };
+    let off = cut
+        .iter()
+        .find(|(h, t, _)| h.is_none_or(|h| h == harness) && t.is_none_or(|t| t == terminal));
+    off.map_or(Choice::Compose(sink), |(.., why)| Choice::Refused(why))
+}
+
+/// Whether the person forced the route.
+fn forced(detected: &Detected) -> bool {
+    detected.reason.starts_with(ENV_ROUTE)
+}
+
+/// The second round of questions, or `None` where the session is not
+/// composed, the first round was not answered to its end, or the terminal
+/// is not one Tiles knows: main asks it nothing more. A terminal that is not
+/// asked can print none of them.
+#[must_use]
+pub fn ask(harness: &str, detected: &Detected, replies: Option<&Replies>) -> Option<&'static str> {
+    let replies = replies.filter(|r| r.complete)?;
+    if detected.terminal == Terminal::Unknown && !forced(detected) {
+        return None;
+    }
+    match route(harness, detected, &Facts::from_replies(replies)) {
+        Choice::Compose(_) => Some(QUERIES),
+        Choice::Refused(_) => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "route_tests.rs"]
+mod tests;

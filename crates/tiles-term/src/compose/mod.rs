@@ -7,7 +7,9 @@
 //! ```
 //!
 //! Everything here is pure: bytes and clock in, bytes out.
+pub mod facts;
 pub mod memory;
+pub mod route;
 pub mod types;
 
 pub use types::{
@@ -46,3 +48,6 @@ pub fn contained<R>(f: impl FnOnce() -> R) -> Option<R> {
     QUIET.set(outer);
     result.ok()
 }
+
+#[cfg(test)]
+mod skeleton_tests;
