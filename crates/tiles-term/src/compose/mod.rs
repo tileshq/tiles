@@ -8,6 +8,7 @@
 //!
 //! Everything here is pure: bytes and clock in, bytes out.
 pub mod facts;
+pub mod log;
 pub mod memory;
 pub mod route;
 pub mod types;
