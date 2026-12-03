@@ -7,6 +7,8 @@
 //! ```
 //!
 //! Everything here is pure: bytes and clock in, bytes out.
+
+pub mod encode;
 pub mod facts;
 pub mod log;
 pub mod memory;
