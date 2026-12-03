@@ -10,10 +10,12 @@
 
 pub mod encode;
 pub mod facts;
+pub mod fade;
 pub mod log;
 pub mod memory;
 pub mod mirror;
 pub mod route;
+pub mod sink;
 pub mod sniff;
 pub mod table;
 pub mod types;

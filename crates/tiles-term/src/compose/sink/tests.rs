@@ -1,0 +1,841 @@
+use super::placeholder::Placeholder;
+use super::precut::Precut;
+use super::{Ids, MAX_PICTURE, make, make_for};
+use crate::compose::facts::Facts;
+use crate::compose::route::Sink;
+use crate::compose::types::{Art, Band, BandSink, CardId, Colour};
+use crate::kitty;
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+const CARD: CardId = 0x0a_0b_0d;
+const STEPS: u8 = 8;
+/// The engine frames those steps are of: a blank first and a settled last
+/// beside them.
+const FRAMES: u8 = 10;
+
+/// Pictures that name what they are of: `f<frame>r<first>n<count>`.
+#[derive(Default)]
+struct Fake {
+    none: bool,
+    /// The only frame there is a picture of.
+    missing: Option<u8>,
+    asked: usize,
+}
+
+impl Art for Fake {
+    fn png(&mut self, _: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>> {
+        self.asked += 1;
+        if self.none || self.missing == Some(step) {
+            return None;
+        }
+        Some(format!("f{step}r{first}n{count}").into_bytes())
+    }
+
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        (!self.none).then_some((10, 4))
+    }
+}
+
+fn band(row: u16, step: u8) -> Band {
+    Band {
+        card: CARD,
+        row,
+        col: 2,
+        rows: 4,
+        cols: 10,
+        first: 0,
+        card_rows: 4,
+        card_cols: 10,
+        step,
+        steps: 9,
+        surround: Colour::Default,
+    }
+}
+
+/// The settled card.
+fn settled(row: u16) -> Band {
+    band(row, 9)
+}
+
+fn prepare(sink: &mut dyn BandSink, art: &mut Fake) -> Vec<u8> {
+    let mut out = Vec::new();
+    sink.prepare(CARD, art, &mut out);
+    out
+}
+
+fn draw(sink: &mut dyn BandSink, next: &[Band], art: &mut Fake) -> Vec<u8> {
+    let mut out = Vec::new();
+    sink.draw(&[], next, art, &mut out);
+    out
+}
+
+/// [`draw`] at `ms` on the loop's clock.
+fn draw_at(sink: &mut dyn BandSink, ms: u64, next: &[Band], art: &mut Fake) -> Vec<u8> {
+    sink.at(Duration::from_millis(ms));
+    draw(sink, next, art)
+}
+
+fn leave(sink: &mut dyn BandSink) -> Vec<u8> {
+    let mut out = Vec::new();
+    sink.leave(&mut out);
+    out
+}
+
+/// The key `name` of every command of `bytes` that has it.
+fn keys(bytes: &[u8], name: &str) -> Vec<String> {
+    let text = String::from_utf8(bytes.to_vec()).unwrap();
+    text.split("\x1b_G")
+        .skip(1)
+        .filter_map(|c| {
+            let head = c.split([';', '\x1b']).next()?;
+            head.split(',')
+                .find_map(|k| k.strip_prefix(&format!("{name}=")))
+                .map(str::to_string)
+        })
+        .collect()
+}
+
+/// Image ids made and not yet deleted, over one session's bytes.
+#[derive(Default)]
+struct Alive(BTreeSet<String>);
+
+impl Alive {
+    fn read(&mut self, bytes: &[u8]) {
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        for command in text.split("\x1b_G").skip(1) {
+            let head = command.split([';', '\x1b']).next().unwrap();
+            let Some(id) = head.split(',').find_map(|k| k.strip_prefix("i=")) else {
+                continue;
+            };
+            if head.starts_with("a=d") {
+                self.0.remove(id);
+            } else {
+                self.0.insert(id.to_string());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_prepared_card_goes_up_whole_with_its_entrance_behind_it() {
+    let mut sink = Placeholder::new(true, STEPS);
+    let out = prepare(&mut sink, &mut Fake::default());
+    let mut want = kitty::virtual_png_fitted(CARD, b"f255r0n4", 10, 4);
+    want.extend(kitty::transmit_png(0x50_0000, b"f1r0n4"));
+    for n in 2..=8 {
+        let png = format!("f{n}r0n4");
+        want.extend(kitty::frame_png(0x50_0000, png.as_bytes(), 40));
+    }
+    want.extend(kitty::virtual_place(0x50_0000, 10, 4));
+    assert_eq!(out, want);
+}
+
+#[test]
+fn without_kittys_animation_each_step_is_a_picture_of_its_own() {
+    let mut sink = Placeholder::new(false, STEPS);
+    let out = prepare(&mut sink, &mut Fake::default());
+    let mut want = kitty::virtual_png_fitted(CARD, b"f255r0n4", 10, 4);
+    for n in 1..=8u32 {
+        let png = format!("f{n}r0n4");
+        let id = 0x50_0000 + 2 * (n - 1);
+        want.extend(kitty::virtual_png(id, png.as_bytes(), 10, 4));
+    }
+    assert_eq!(out, want);
+}
+
+#[test]
+fn no_entrance_sends_the_card_alone() {
+    let mut sink = Placeholder::new(true, 0);
+    let out = prepare(&mut sink, &mut Fake::default());
+    assert_eq!(out, kitty::virtual_png_fitted(CARD, b"f255r0n4", 10, 4));
+    assert_eq!(sink.steps(), 0);
+}
+
+#[test]
+fn an_entrance_with_a_frame_missing_is_not_sent_at_all() {
+    let mut art = Fake {
+        missing: Some(5),
+        ..Fake::default()
+    };
+    let mut sink = Placeholder::new(false, STEPS);
+    let out = prepare(&mut sink, &mut art);
+    assert_eq!(out, kitty::virtual_png_fitted(CARD, b"f255r0n4", 10, 4));
+    let (colour, _) = sink.cells(&band(3, 1), 0).unwrap();
+    assert_eq!(colour, Colour::Rgb(0x0a, 0x0b, 0x0d), "settled instead");
+}
+
+#[test]
+fn a_bands_cells_name_the_picture_and_their_own_place() {
+    let mut sink = Placeholder::new(true, STEPS);
+    prepare(&mut sink, &mut Fake::default());
+    let whole = kitty::placeholder_rows(CARD, 10, 4);
+    for row in 0..4u16 {
+        let (colour, text) = sink.cells(&settled(3), row).unwrap();
+        assert_eq!(colour, Colour::Rgb(0x0a, 0x0b, 0x0d));
+        let want = whole[usize::from(row)]
+            .trim_start_matches("\x1b[38;2;10;11;13m")
+            .trim_end_matches("\x1b[39m");
+        assert_eq!(text, want);
+    }
+    assert_eq!(draw(&mut sink, &[settled(3)], &mut Fake::default()), [0; 0]);
+}
+
+#[test]
+fn a_clipped_bands_cells_start_at_its_first_row_and_stop_at_its_width() {
+    let mut sink = Placeholder::new(true, STEPS);
+    prepare(&mut sink, &mut Fake::default());
+    let cut = Band {
+        first: 2,
+        rows: 2,
+        cols: 4,
+        ..settled(0)
+    };
+    let (_, text) = sink.cells(&cut, 1).unwrap();
+    let want: String = kitty::placeholder_rows(CARD, 10, 4)[3]
+        .chars()
+        .skip_while(|c| *c != kitty::PLACEHOLDER)
+        .take(12)
+        .collect();
+    assert_eq!(text, want);
+    // A row past the card is blank, as wide as the band.
+    assert_eq!(sink.cells(&cut, 9).unwrap().1, "    ");
+}
+
+#[test]
+fn a_moved_band_costs_no_picture_byte() {
+    let mut sink = Placeholder::new(true, STEPS);
+    let mut art = Fake::default();
+    prepare(&mut sink, &mut art);
+    draw(&mut sink, &[settled(3)], &mut art);
+    draw(&mut sink, &[settled(3)], &mut art);
+    assert_eq!(draw(&mut sink, &[settled(9)], &mut art), [0; 0]);
+}
+
+#[test]
+fn a_step_in_kitty_is_one_command_and_the_cells_stay() {
+    let mut sink = Placeholder::new(true, STEPS);
+    let mut art = Fake::default();
+    prepare(&mut sink, &mut art);
+    assert_eq!(
+        draw(&mut sink, &[band(3, 1)], &mut art),
+        [0; 0],
+        "it shows frame 1"
+    );
+    let before = sink.cells(&band(3, 1), 0);
+    assert_eq!(
+        draw(&mut sink, &[band(3, 4)], &mut art),
+        kitty::show_frame(0x50_0000, 4)
+    );
+    assert_eq!(draw(&mut sink, &[band(3, 4)], &mut art), [0; 0]);
+    assert_eq!(sink.cells(&band(3, 4), 0), before);
+    // Settled: the card's own picture, and the entrance goes a draw later.
+    assert_eq!(draw(&mut sink, &[settled(3)], &mut art), [0; 0]);
+    assert_eq!(
+        draw(&mut sink, &[settled(3)], &mut art),
+        kitty::delete(0x50_0000)
+    );
+    assert_eq!(draw(&mut sink, &[settled(3)], &mut art), [0; 0]);
+}
+
+#[test]
+fn a_step_in_ghostty_is_the_next_pictures_colour() {
+    let mut sink = Placeholder::new(false, STEPS);
+    let mut art = Fake::default();
+    prepare(&mut sink, &mut art);
+    for step in 1..=8u8 {
+        let (colour, _) = sink.cells(&band(3, step), 0).unwrap();
+        assert_eq!(colour, Colour::Rgb(0x50, 0, 2 * (step - 1)));
+        assert_eq!(draw(&mut sink, &[band(3, step)], &mut art), [0; 0]);
+    }
+    draw(&mut sink, &[settled(3)], &mut art);
+    let gone = keys(&draw(&mut sink, &[settled(3)], &mut art), "i");
+    assert_eq!(gone.len(), 8);
+}
+
+#[test]
+fn a_settled_card_never_plays_its_entrance_again() {
+    let mut sink = Placeholder::new(false, STEPS);
+    let mut art = Fake::default();
+    prepare(&mut sink, &mut art);
+    draw(&mut sink, &[settled(3)], &mut art);
+    let (colour, _) = sink.cells(&band(3, 2), 0).unwrap();
+    assert_eq!(colour, Colour::Rgb(0x0a, 0x0b, 0x0d));
+}
+
+#[test]
+fn a_card_never_prepared_goes_up_settled_in_its_first_draw() {
+    let mut sink = Placeholder::new(true, STEPS);
+    let (colour, text) = sink.cells(&band(3, 1), 0).unwrap();
+    assert_eq!(colour, Colour::Rgb(0x0a, 0x0b, 0x0d));
+    assert_eq!(text.chars().count(), 30);
+    let out = draw(&mut sink, &[band(3, 1)], &mut Fake::default());
+    assert_eq!(out, kitty::virtual_png_fitted(CARD, b"f255r0n4", 10, 4));
+}
+
+#[test]
+fn a_card_with_no_picture_is_blank_and_asked_for_once() {
+    let mut art = Fake {
+        none: true,
+        ..Fake::default()
+    };
+    let mut sink = Placeholder::new(true, STEPS);
+    assert_eq!(draw(&mut sink, &[settled(3)], &mut art), [0; 0]);
+    assert_eq!(sink.cells(&settled(3), 0), None);
+    let asked = art.asked;
+    draw(&mut sink, &[settled(4)], &mut art);
+    assert_eq!(art.asked, asked);
+    assert_eq!(leave(&mut sink), [0; 0]);
+    // It is made later: prepare sends it.
+    let late = prepare(&mut sink, &mut Fake::default());
+    assert!(late.starts_with(&kitty::virtual_png_fitted(CARD, b"f255r0n4", 10, 4)));
+}
+
+#[test]
+fn a_card_drawn_anew_is_sent_again() {
+    let mut sink = Placeholder::new(false, STEPS);
+    let mut art = Fake::default();
+    let mut alive = Alive::default();
+    alive.read(&prepare(&mut sink, &mut art));
+    alive.read(&prepare(&mut sink, &mut art));
+    assert_eq!(alive.0.len(), 9, "the old entrance went");
+    alive.read(&draw(&mut sink, &[settled(3)], &mut art));
+    alive.read(&draw(&mut sink, &[settled(3)], &mut art));
+    alive.read(&prepare(&mut sink, &mut art));
+    assert_eq!(alive.0.len(), 2, "the one on screen stays until a frame");
+    alive.read(&draw(&mut sink, &[settled(3)], &mut art));
+    assert_eq!(alive.0.len(), 1, "a card that has shown gets no entrance");
+    alive.read(&leave(&mut sink));
+    assert_eq!(alive.0.len(), 0);
+}
+
+#[test]
+fn a_band_of_another_width_fits_the_last_picture_to_it() {
+    for which in [true, false] {
+        let mut sink = Placeholder::new(which, 0);
+        let mut art = Fake::default();
+        prepare(&mut sink, &mut art);
+        draw(&mut sink, &[settled(3)], &mut art);
+        let at = |cols: u16| Band {
+            cols,
+            card_cols: cols,
+            ..settled(3)
+        };
+        for cols in [8, 6, 9, 10] {
+            let out = draw(&mut sink, &[at(cols)], &mut art);
+            assert_eq!(out, kitty::virtual_fit(CARD, cols, 4));
+            assert!(out.len() < 60, "no picture byte");
+            assert_eq!(draw(&mut sink, &[at(cols)], &mut art), [0; 0]);
+            let (_, text) = sink.cells(&at(cols), 0).unwrap();
+            let want: String = kitty::placeholder_rows(CARD, cols, 4)[0]
+                .chars()
+                .skip_while(|c| *c != kitty::PLACEHOLDER)
+                .take_while(|c| *c != '\x1b')
+                .collect();
+            assert_eq!(text, want);
+        }
+    }
+}
+
+#[test]
+fn a_newer_picture_takes_the_old_ones_place_in_one_draw() {
+    let mut sink = Placeholder::new(true, STEPS);
+    let mut art = Fake::default();
+    prepare(&mut sink, &mut art);
+    draw(&mut sink, &[settled(3)], &mut art);
+    draw(&mut sink, &[settled(3)], &mut art);
+    let narrow = Band {
+        cols: 8,
+        card_cols: 8,
+        ..settled(3)
+    };
+    draw(&mut sink, &[narrow], &mut art);
+    // Sent, and nowhere placed: the cells on screen name the old one.
+    let sent = prepare(&mut sink, &mut art);
+    assert_eq!(keys(&sent, "a"), ["t"]);
+    let id: u32 = keys(&sent, "i")[0].parse().unwrap();
+    assert_ne!(id, CARD);
+    // Drawn anew once more before a frame: the one between never shows.
+    let again = prepare(&mut sink, &mut art);
+    assert_eq!(keys(&again, "a"), ["d", "t"]);
+    let last: u32 = keys(&again, "i")[1].parse().unwrap();
+    assert_eq!(keys(&again, "i")[0], id.to_string());
+    // A frame that does not show the card leaves both.
+    assert_eq!(draw(&mut sink, &[], &mut art), [0; 0]);
+    let [_, r, g, b] = last.to_be_bytes();
+    assert_eq!(sink.cells(&narrow, 0).unwrap().0, Colour::Rgb(r, g, b));
+    let out = draw(&mut sink, &[narrow], &mut art);
+    let want = [kitty::virtual_fit(last, 8, 4), kitty::delete(CARD)].concat();
+    assert_eq!(out, want);
+    assert_eq!(draw(&mut sink, &[narrow], &mut art), [0; 0]);
+    assert_eq!(leave(&mut sink), kitty::delete(last));
+}
+
+#[test]
+fn an_entrance_of_another_width_is_settled() {
+    let mut sink = Placeholder::new(true, STEPS);
+    prepare(&mut sink, &mut Fake::default());
+    let narrow = Band {
+        cols: 8,
+        card_cols: 8,
+        ..band(3, 2)
+    };
+    let [_, r, g, b] = CARD.to_be_bytes();
+    assert_eq!(sink.cells(&narrow, 0).unwrap().0, Colour::Rgb(r, g, b));
+}
+
+#[test]
+fn a_card_that_cannot_be_drawn_again_before_it_shows_is_still_taken_away() {
+    for which in [true, false] {
+        let mut sink = Placeholder::new(which, STEPS);
+        let mut alive = Alive::default();
+        alive.read(&prepare(&mut sink, &mut Fake::default()));
+        assert!(!alive.0.is_empty());
+        let mut gone = Fake {
+            none: true,
+            ..Fake::default()
+        };
+        alive.read(&prepare(&mut sink, &mut gone));
+        assert_eq!(alive.0.len(), 1, "the card that was sent, no entrance");
+        // It is what a frame shows, and is asked for no more.
+        assert!(sink.cells(&settled(3), 0).is_some());
+        assert_eq!(draw(&mut sink, &[settled(3)], &mut gone), [0; 0]);
+        // Drawn at last: it is there to be renewed.
+        alive.read(&prepare(&mut sink, &mut Fake::default()));
+        alive.read(&draw(&mut sink, &[settled(3)], &mut gone));
+        assert_eq!(alive.0.len(), 1);
+        alive.read(&leave(&mut sink));
+        assert_eq!(alive.0.len(), 0, "nothing stays in the terminal");
+    }
+}
+
+#[test]
+fn a_cut_picture_goes_up_at_its_cell_under_an_id_of_the_sessions() {
+    let mut sink = Precut::new(STEPS);
+    let out = draw(&mut sink, &[settled(3)], &mut Fake::default());
+    let id: u32 = keys(&out, "i")[0].parse().unwrap();
+    assert!(id >= 0x0100_0000 && id.is_multiple_of(2));
+    let mut want = b"\x1b[4;3H".to_vec();
+    want.extend(kitty::show_png_over(id, b"f255r0n4", 10, 4, None, 1));
+    assert_eq!(out, want);
+    assert_eq!(draw(&mut sink, &[settled(3)], &mut Fake::default()), [0; 0]);
+    assert_eq!(sink.cells(&settled(3), 0), None);
+}
+
+#[test]
+fn a_moved_cut_picture_goes_up_above_and_the_old_one_goes_a_tick_later() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let first = keys(&draw_at(&mut sink, 1000, &[settled(3)], &mut art), "i")[0].clone();
+    assert!(!sink.pending());
+    let out = draw_at(&mut sink, 1100, &[settled(2)], &mut art);
+    assert_eq!(keys(&out, "a"), ["T"], "no delete in the draw that places");
+    assert_eq!(keys(&out, "z"), ["2"]);
+    assert!(sink.pending(), "the loop owes one more draw");
+    // Warp shows nothing until it has decoded the new one, so a frame 8 ms
+    // on is too soon.
+    for ms in [1108, 1149] {
+        assert_eq!(draw_at(&mut sink, ms, &[settled(2)], &mut art), [0; 0]);
+    }
+    let next = draw_at(&mut sink, 1150, &[settled(2)], &mut art);
+    assert_eq!(next, kitty::delete(first.parse().unwrap()));
+    assert!(!sink.pending());
+    assert_eq!(art.asked, 1, "a moved card's picture is not cut again");
+}
+
+#[test]
+fn a_scroll_every_frame_keeps_no_old_picture_past_its_tick() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let mut alive = Alive::default();
+    for n in 0..40 {
+        let row = u16::try_from(40 - n).unwrap();
+        alive.read(&draw_at(&mut sink, 8 * n, &[settled(row)], &mut art));
+        assert!(alive.0.len() <= 8, "{} up in frame {n}", alive.0.len());
+    }
+    alive.read(&draw_at(&mut sink, 8 * 39 + 50, &[settled(1)], &mut art));
+    assert_eq!(alive.0.len(), 1);
+}
+
+#[test]
+fn a_card_that_leaves_the_screen_goes_at_once() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let id = keys(&draw(&mut sink, &[settled(3)], &mut art), "i")[0].clone();
+    assert_eq!(
+        draw(&mut sink, &[], &mut art),
+        kitty::delete(id.parse().unwrap())
+    );
+    assert!(!sink.pending());
+}
+
+#[test]
+fn two_copies_of_a_card_each_keep_a_picture() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let mut alive = Alive::default();
+    alive.read(&draw(&mut sink, &[settled(1), settled(10)], &mut art));
+    assert_eq!(alive.0.len(), 2);
+    let out = draw(&mut sink, &[settled(10)], &mut art);
+    assert_eq!(keys(&out, "a"), ["d"], "the copy that stays is left alone");
+}
+
+#[test]
+fn a_clipped_cut_picture_is_of_its_own_rows() {
+    let mut sink = Precut::new(STEPS);
+    let cut = Band {
+        first: 1,
+        rows: 3,
+        ..settled(0)
+    };
+    let out = draw(&mut sink, &[cut], &mut Fake::default());
+    let png = b"f255r1n3";
+    let payload = crate::b64::encode(png);
+    assert!(
+        String::from_utf8(out)
+            .unwrap()
+            .contains(&format!(",m=0;{payload}"))
+    );
+}
+
+#[test]
+fn a_cut_picture_steps_and_a_missing_step_is_settled() {
+    let mut sink = Precut::new(STEPS);
+    assert_eq!(sink.steps(), STEPS);
+    let mut art = Fake {
+        missing: Some(4),
+        ..Fake::default()
+    };
+    let one = draw(&mut sink, &[band(3, 1)], &mut art);
+    assert!(
+        String::from_utf8(one)
+            .unwrap()
+            .contains(&crate::b64::encode(b"f1r0n4"))
+    );
+    let two = draw(&mut sink, &[band(3, 4)], &mut art);
+    assert!(
+        String::from_utf8(two)
+            .unwrap()
+            .contains(&crate::b64::encode(b"f255r0n4"))
+    );
+}
+
+#[test]
+fn a_cut_picture_with_no_art_is_asked_for_once_a_band() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake {
+        none: true,
+        ..Fake::default()
+    };
+    assert_eq!(draw(&mut sink, &[settled(3)], &mut art), [0; 0]);
+    let asked = art.asked;
+    assert_eq!(draw(&mut sink, &[settled(3)], &mut art), [0; 0]);
+    assert_eq!(art.asked, asked);
+    assert_eq!(leave(&mut sink), [0; 0]);
+}
+
+#[test]
+fn after_a_reset_every_picture_goes_up_again_and_the_old_ones_go_later() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let old = keys(&draw_at(&mut sink, 0, &[settled(3)], &mut art), "i")[0].clone();
+    // A reset an age later: the tick runs from the draw that puts the
+    // pictures back, not from the reset before it.
+    let mut out = Vec::new();
+    sink.reset(&mut out);
+    assert_eq!(out, [0; 0]);
+    let out = draw_at(&mut sink, 9000, &[settled(3)], &mut art);
+    assert_eq!(keys(&out, "a"), ["T"]);
+    assert_eq!(draw_at(&mut sink, 9049, &[settled(3)], &mut art), [0; 0]);
+    assert_eq!(
+        draw_at(&mut sink, 9050, &[settled(3)], &mut art),
+        kitty::delete(old.parse().unwrap())
+    );
+}
+
+#[test]
+fn a_cut_picture_drawn_anew_goes_up_again() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    draw(&mut sink, &[settled(3)], &mut art);
+    assert_eq!(prepare(&mut sink, &mut art), [0; 0]);
+    assert!(sink.pending());
+    assert_eq!(keys(&draw(&mut sink, &[settled(3)], &mut art), "a"), ["T"]);
+}
+
+#[test]
+fn two_sessions_number_their_pictures_apart() {
+    let mut one = Precut::of_session(STEPS, 1);
+    let mut two = Precut::of_session(STEPS, 2);
+    let id = |s: &mut Precut| keys(&draw(s, &[settled(3)], &mut Fake::default()), "i")[0].clone();
+    assert_ne!(id(&mut one), id(&mut two));
+}
+
+#[test]
+fn after_leave_no_picture_of_any_sink_remains() {
+    for which in [Sink::PlaceholderKitty, Sink::PlaceholderSteps, Sink::Precut] {
+        let mut sink = make_for(which, FRAMES, 7, &Facts::default());
+        let mut art = Fake::default();
+        let mut alive = Alive::default();
+        alive.read(&prepare(sink.as_mut(), &mut art));
+        for bands in [
+            vec![band(3, 1)],
+            vec![band(3, 2), settled(12)],
+            vec![settled(2), settled(11)],
+            vec![settled(1)],
+        ] {
+            alive.read(&draw(sink.as_mut(), &bands, &mut art));
+        }
+        assert!(!alive.0.is_empty());
+        alive.read(&leave(sink.as_mut()));
+        assert_eq!(alive.0.len(), 0, "{}: {:?}", sink.name(), alive.0);
+        assert_eq!(leave(sink.as_mut()), [0; 0], "once");
+    }
+}
+
+#[test]
+fn a_session_zero_sink_is_make() {
+    let mut a = make(Sink::Precut, FRAMES, &Facts::default());
+    let mut b = Precut::new(STEPS);
+    let mut art = Fake::default();
+    assert_eq!(
+        draw(a.as_mut(), &[settled(3)], &mut art),
+        draw(&mut b, &[settled(3)], &mut art)
+    );
+}
+
+#[test]
+fn ids_wrap_inside_their_range() {
+    let mut ids = Ids::new(4, 2, 6);
+    assert_eq!([ids.take(), ids.take(), ids.take()], [4, 6, 2]);
+}
+
+/// A settled picture with a real header, 100 by 40 pixels.
+struct Sized;
+
+impl Art for Sized {
+    fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png.extend_from_slice(&100u32.to_be_bytes());
+        png.extend_from_slice(&40u32.to_be_bytes());
+        Some(png)
+    }
+
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        Some((10, 4))
+    }
+}
+
+#[test]
+fn a_band_narrower_than_its_card_shows_its_left_part() {
+    let mut sink = Precut::new(STEPS);
+    let narrow = Band {
+        cols: 6,
+        ..settled(0)
+    };
+    let mut out = Vec::new();
+    sink.draw(&[], &[narrow], &mut Sized, &mut out);
+    assert!(
+        String::from_utf8(out)
+            .unwrap()
+            .contains(",c=6,r=4,z=1,x=0,y=0,w=60,h=40,")
+    );
+}
+
+#[test]
+fn a_sink_has_a_step_for_every_frame_but_the_blank_and_the_settled() {
+    let steps = |which, frames| make(which, frames, &Facts::default()).steps();
+    for which in [Sink::PlaceholderKitty, Sink::PlaceholderSteps] {
+        assert_eq!(
+            [10, 4, 3, 2, 1, 0].map(|f| steps(which, f)),
+            [8, 2, 1, 0, 0, 0]
+        );
+    }
+    assert_eq!(
+        [10, 4, 2, 0].map(|f| steps(Sink::Precut, f)),
+        [8, 2, 0, 0],
+        "main's entrance on the cut-picture route too (ADR-030)"
+    );
+}
+
+/// The cut-picture route's entrance as main plays it (ADR-030): its frames
+/// go ahead without a place, each is placed over the whole card when its
+/// time comes, once, over the one before, which goes a tick later.
+#[test]
+fn a_cut_pictures_entrance_goes_ahead_and_each_frame_is_placed_once() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let ahead = prepare(&mut sink, &mut art);
+    assert_eq!(keys(&ahead, "a"), ["t"; 8], "sent, not placed");
+    let images = keys(&ahead, "i");
+    assert!(
+        String::from_utf8(ahead.clone())
+            .unwrap()
+            .contains(&crate::b64::encode(b"f1r0n4")),
+        "frame 1 first; frame 0 is never sent"
+    );
+    let one = draw_at(&mut sink, 0, &[band(3, 1)], &mut art);
+    assert_eq!(keys(&one, "a"), ["p"]);
+    assert_eq!(keys(&one, "i"), [images[0].clone()]);
+    let two = draw_at(&mut sink, 50, &[band(3, 2)], &mut art);
+    assert_eq!(keys(&two, "a"), ["p"], "placed, nothing sent");
+    assert_eq!(keys(&two, "i"), [images[1].clone()]);
+    // Frame 1 goes a tick after frame 2 is over it.
+    let next = draw_at(&mut sink, 100, &[band(3, 2)], &mut art);
+    assert_eq!(next, kitty::delete(images[0].parse().unwrap()));
+    // Moved mid-entrance: frame 2 was placed, so its rows are cut fresh.
+    let moved = draw_at(&mut sink, 120, &[band(5, 2)], &mut art);
+    assert_eq!(keys(&moved, "a"), ["T"]);
+    assert!(
+        String::from_utf8(moved)
+            .unwrap()
+            .contains(&crate::b64::encode(b"f2r0n4"))
+    );
+    // A late tick skips to frame 5: frames 3 and 4 are never placed, and
+    // the settled card deletes them with the frames not yet placed.
+    let five = draw_at(&mut sink, 260, &[band(5, 5)], &mut art);
+    assert_eq!(keys(&five, "a"), ["p", "d"]);
+    let end = draw_at(&mut sink, 400, &[settled(5)], &mut art);
+    let gone = keys(&end, "i");
+    for at in [2, 3, 5, 6, 7] {
+        assert!(gone.contains(&images[at]), "frame {} deleted", at + 1);
+    }
+    assert!(
+        keys(&end, "a").contains(&"T".to_string()),
+        "the settled card"
+    );
+}
+
+#[test]
+fn a_cut_picture_shown_before_its_entrance_went_ahead_shows_its_frame_cut() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let one = draw(&mut sink, &[band(3, 1)], &mut art);
+    assert_eq!(keys(&one, "a"), ["T"]);
+    // Drawn anew once shown: no entrance of the old picture goes ahead.
+    assert_eq!(prepare(&mut sink, &mut art), [0; 0]);
+}
+
+#[test]
+fn leaving_mid_entrance_deletes_every_frame_sent_ahead() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let images = keys(&prepare(&mut sink, &mut art), "i");
+    let placed = keys(&draw_at(&mut sink, 0, &[band(3, 1)], &mut art), "i");
+    let gone = keys(&leave(&mut sink), "i");
+    for image in images.iter().chain(&placed) {
+        assert!(gone.contains(image), "{image}");
+    }
+}
+
+/// A card whose picture is `0` bytes long.
+struct Big(usize);
+
+impl Art for Big {
+    fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+        Some(vec![0; self.0])
+    }
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        Some((10, 4))
+    }
+}
+
+#[test]
+fn a_picture_too_big_to_send_between_two_keys_is_not_sent() {
+    for which in [Sink::PlaceholderKitty, Sink::PlaceholderSteps, Sink::Precut] {
+        for (size, sent) in [
+            (MAX_PICTURE + 1, false),
+            (16 << 20, false),
+            (MAX_PICTURE, true),
+        ] {
+            let mut sink = make(which, 10, &Facts::default());
+            let mut out = Vec::new();
+            sink.prepare(CARD, &mut Big(size), &mut out);
+            sink.draw(&[], &[settled(3)], &mut Big(size), &mut out);
+            assert_eq!(
+                out.len() > MAX_PICTURE,
+                sent,
+                "{which:?} {size}: {}",
+                out.len()
+            );
+            // No picture: no cell names one.
+            let shows = sink.cells(&settled(3), 0).is_some();
+            assert!(which == Sink::Precut || shows == sent, "{which:?} {size}");
+            let mut left = Vec::new();
+            sink.leave(&mut left);
+            assert!(sent || left.is_empty(), "{which:?} {size}");
+        }
+        // A newer picture that is too big leaves the one on screen.
+        let mut sink = make(which, 10, &Facts::default());
+        let mut out = Vec::new();
+        sink.prepare(CARD, &mut Big(1000), &mut out);
+        sink.draw(&[], &[settled(3)], &mut Big(1000), &mut out);
+        out.clear();
+        sink.prepare(CARD, &mut Big(16 << 20), &mut out);
+        assert!(out.len() < 4096, "{which:?}: {}", out.len());
+        assert!(which == Sink::Precut || sink.cells(&settled(3), 0).is_some());
+    }
+}
+
+#[test]
+fn a_card_renewed_before_its_entrance_was_taken_away_takes_it_away_once() {
+    let mut sink = Placeholder::new(true, STEPS);
+    let mut art = Fake::default();
+    let mut alive = Alive::default();
+    alive.read(&prepare(&mut sink, &mut art));
+    // Shown in its entrance, and not yet settled.
+    alive.read(&draw(&mut sink, &[band(3, 2)], &mut art));
+    assert_eq!(alive.0.len(), 2, "the card and its entrance");
+    alive.read(&prepare(&mut sink, &mut art));
+    assert_eq!(alive.0.len(), 2, "the card and the newer one");
+    // The old entrance is of the old card: no cell names it any more.
+    let [_, r, g, b] = 0x50_0000_u32.to_be_bytes();
+    assert_ne!(sink.cells(&band(3, 2), 0).unwrap().0, Colour::Rgb(r, g, b));
+    alive.read(&draw(&mut sink, &[band(3, 2)], &mut art));
+    assert_eq!(alive.0.len(), 1);
+    let last = leave(&mut sink);
+    assert_eq!(keys(&last, "a"), ["d"], "each picture is deleted once");
+}
+
+/// Pictures that differ from one drawing to the next.
+struct Redrawn(u8, usize);
+
+impl Art for Redrawn {
+    fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+        self.1 += 1;
+        Some(vec![self.0; 40])
+    }
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        Some((10, 4))
+    }
+}
+
+#[test]
+fn a_cut_picture_drawn_anew_is_the_new_one_and_one_off_screen_is_not_kept() {
+    let mut sink = Precut::new(0);
+    let show = |sink: &mut Precut, next: &[Band], art: &mut Redrawn| {
+        let mut out = Vec::new();
+        sink.draw(&[], next, art, &mut out);
+        out
+    };
+    let mut art = Redrawn(1, 0);
+    let first = show(&mut sink, &[settled(3)], &mut art);
+    art.0 = 2;
+    sink.prepare(CARD, &mut art, &mut Vec::new());
+    let second = show(&mut sink, &[settled(3)], &mut art);
+    let payload = |b: &[u8]| {
+        let text = String::from_utf8(b.to_vec()).unwrap();
+        let body = text.split(';').nth(1).unwrap();
+        body.split('\x1b').next().unwrap().to_string()
+    };
+    let at = |b: &[u8]| b.windows(2).position(|w| w == b"\x1b_").unwrap();
+    assert_ne!(
+        payload(&first[at(&first)..]),
+        payload(&second[at(&second)..])
+    );
+    // Off the screen its bytes are dropped, and asked for when it is back.
+    let asked = art.1;
+    show(&mut sink, &[], &mut art);
+    show(&mut sink, &[settled(3)], &mut art);
+    assert_eq!(art.1, asked + 1);
+}

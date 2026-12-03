@@ -331,3 +331,7 @@ fn emoji(c: char) -> bool {
 fn tones(c: char) -> bool {
     matches!(c, '☝' | '⛹' | '✊'..='✍') || matches!(c, '\u{1f385}'..='\u{1faff}')
 }
+
+#[cfg(test)]
+#[path = "widths_tests.rs"]
+mod tests;

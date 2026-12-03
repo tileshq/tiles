@@ -1,0 +1,477 @@
+use super::Sixel;
+use crate::compose::encode::Encoder;
+use crate::compose::facts::Facts;
+use crate::compose::sink::precut::Precut;
+use crate::compose::types::{Art, Band, BandSink, CardId, Cell, Colour, Frame};
+use crate::image::Rgba;
+
+const CARD: CardId = 0x0001_2345;
+/// The engine frame of the settled card.
+const SETTLED: u8 = u8::MAX;
+const RED: [u8; 4] = [255, 0, 0, 255];
+const BLUE: [u8; 4] = [0, 0, 255, 255];
+const GREEN: [u8; 4] = [0, 255, 0, 255];
+
+/// A card of 5 columns by 4 rows drawn for cells of `cell` pixels: its left
+/// 3 columns red and the rest blue when settled, green in an entrance frame.
+struct Paint {
+    cell: (u32, u32),
+    alpha: u8,
+    asked: Vec<(u8, u16, u16)>,
+}
+
+impl Paint {
+    fn new(cell: (u32, u32)) -> Self {
+        Self {
+            cell,
+            alpha: 255,
+            asked: Vec::new(),
+        }
+    }
+}
+
+impl Art for Paint {
+    fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+        None
+    }
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        Some((5, 4))
+    }
+    fn rgba(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Rgba> {
+        if card != CARD {
+            return None;
+        }
+        self.asked.push((step, first, count));
+        let (w, h) = (5 * self.cell.0, u32::from(count) * self.cell.1);
+        let data = (0..w * h)
+            .flat_map(|i| {
+                let mut px = match (step, i % w < 3 * self.cell.0) {
+                    (SETTLED, true) => RED,
+                    (SETTLED, false) => BLUE,
+                    _ => GREEN,
+                };
+                px[3] = self.alpha;
+                px
+            })
+            .collect();
+        Rgba::new(w, h, data)
+    }
+}
+
+fn band(row: u16, rows: u16) -> Band {
+    Band {
+        card: CARD,
+        row,
+        col: 4,
+        rows,
+        cols: 5,
+        first: 0,
+        card_rows: 4,
+        card_cols: 5,
+        step: 9,
+        steps: 9,
+        surround: Colour::Rgb(16, 20, 24),
+    }
+}
+
+fn sink(rows: u16, cell: (u16, u16)) -> Sixel {
+    let mut s = Sixel::new(8, &Facts::default());
+    s.screen(rows, 80, Some(cell));
+    s
+}
+
+fn draw(s: &mut Sixel, art: &mut Paint, next: &[Band]) -> String {
+    let mut out = Vec::new();
+    s.draw(&[], next, art, &mut out);
+    String::from_utf8(out).unwrap()
+}
+
+/// Each picture sent: the cell it is placed at, from 1, and its size.
+fn pictures(out: &str) -> Vec<(u16, u16, u32, u32)> {
+    let mut found = Vec::new();
+    let mut rest = out;
+    while let Some(at) = rest.find("\x1bP0;1;0q\"1;1;") {
+        let before = &rest[..at];
+        let cup = before.rfind("\x1b[").map(|c| &before[c + 2..]).unwrap();
+        let (row, col) = cup.strip_suffix('H').unwrap().split_once(';').unwrap();
+        let size = &rest[at + 13..];
+        let size = &size[..size.find('#').unwrap_or(size.find('\x1b').unwrap())];
+        let (w, h) = size.split_once(';').unwrap();
+        found.push((
+            row.parse().unwrap(),
+            col.parse().unwrap(),
+            w.parse().unwrap(),
+            h.trim_end_matches('-').parse().unwrap(),
+        ));
+        rest = &rest[at + 1..];
+    }
+    found
+}
+
+#[test]
+fn a_band_goes_up_as_one_sixel_at_its_cell_the_size_of_its_cells() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    let out = draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(pictures(&out), [(4, 5, 10, 24)], "{out:?}");
+    assert!(out.ends_with("\x1b\\"), "{out:?}");
+    assert!(out.contains("#180;2;100;0;0") && out.contains("#5;2;0;0;100"));
+    assert_eq!(art.asked, [(SETTLED, 0, 4)]);
+}
+
+#[test]
+fn an_unchanged_band_sends_nothing_and_a_moved_one_goes_up_again() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(draw(&mut s, &mut art, &[band(3, 4)]), "");
+    let out = draw(&mut s, &mut art, &[band(2, 4)]);
+    assert_eq!(pictures(&out), [(3, 5, 10, 24)]);
+    assert!(
+        art.asked.len() <= 2,
+        "a moved picture is not made again: {:?}",
+        art.asked
+    );
+}
+
+#[test]
+fn a_sixel_never_reaches_the_last_row() {
+    let (mut s, mut art) = (sink(10, (2, 6)), Paint::new((2, 6)));
+    // Rows 7 to 9 of 10: the last is left blank.
+    let out = draw(&mut s, &mut art, &[band(7, 3)]);
+    assert_eq!(pictures(&out), [(8, 5, 10, 12)]);
+    assert_eq!(art.asked, [(SETTLED, 0, 2)]);
+    let mut s = sink(10, (2, 6));
+    assert_eq!(draw(&mut s, &mut art, &[band(9, 1)]), "");
+}
+
+#[test]
+fn a_picture_is_whole_sixel_rows_inside_its_cells() {
+    // 4 rows of 7 pixels are 28: 4 sixel rows of 6 fit, the fifth would
+    // reach into the row under the card.
+    let (mut s, mut art) = (sink(24, (2, 7)), Paint::new((2, 7)));
+    let out = draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(pictures(&out), [(4, 5, 10, 24)]);
+}
+
+#[test]
+fn a_card_made_for_other_cells_is_fitted_to_these() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((4, 12)));
+    let out = draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(pictures(&out), [(4, 5, 10, 24)]);
+}
+
+#[test]
+fn a_narrowed_band_shows_the_cards_left_part() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    let narrow = Band {
+        cols: 3,
+        ..band(3, 4)
+    };
+    let out = draw(&mut s, &mut art, &[narrow]);
+    assert_eq!(pictures(&out), [(4, 5, 6, 24)]);
+    assert!(out.contains("#180;") && !out.contains("#5;"), "{out:?}");
+}
+
+#[test]
+fn the_entrance_is_every_engine_frame_each_a_picture_then_the_settled_card() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    assert_eq!(s.steps(), 8, "main's eight moving frames");
+    for step in 1..=9 {
+        let out = draw(&mut s, &mut art, &[Band { step, ..band(3, 4) }]);
+        assert_eq!(pictures(&out).len(), 1, "step {step}");
+    }
+    let mut want: Vec<(u8, u16, u16)> = (1..=8).map(|f| (f, 0, 4)).collect();
+    want.push((SETTLED, 0, 4));
+    assert_eq!(art.asked, want);
+    let few = Sixel::new(2, &Facts::default());
+    assert_eq!(few.steps(), 2, "reduced motion keeps its own count");
+}
+
+#[test]
+fn an_entrance_on_a_colour_not_known_is_the_settled_card_alone() {
+    // A sixel's clear pixels draw nothing: a step laid over the one before
+    // it, where neither can be made opaque, leaves the earlier one showing
+    // where the card floated from. No page colour was answered here, and a
+    // palette colour is never known to a terminal not asked the palette.
+    for surround in [Colour::Default, Colour::Idx(4)] {
+        let mut art = Paint::new((2, 6));
+        let mut s = sink(24, (2, 6));
+        let mut sent = 0;
+        for step in [1, 4, 9] {
+            let out = draw(
+                &mut s,
+                &mut art,
+                &[Band {
+                    step,
+                    surround,
+                    ..band(3, 4)
+                }],
+            );
+            sent += pictures(&out).len();
+        }
+        assert_eq!(art.asked, [(SETTLED, 0, 4)], "{surround:?}");
+        assert_eq!(sent, 1, "{surround:?}: one picture, never sent again");
+    }
+}
+
+#[test]
+fn a_clear_puts_every_card_up_again_and_leaving_writes_nothing() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    draw(&mut s, &mut art, &[band(3, 4)]);
+    let mut out = Vec::new();
+    s.reset(&mut out);
+    assert_eq!(out, b"");
+    let again = draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(pictures(&again).len(), 1);
+    s.prepare(CARD, &mut art, &mut out);
+    assert_eq!(out, b"", "nothing goes ahead");
+    let anew = draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(pictures(&anew).len(), 1, "a card drawn anew goes up again");
+    s.leave(&mut out);
+    assert!(
+        out.is_empty(),
+        "sixel has no delete: the screen goes with it"
+    );
+}
+
+#[test]
+fn a_cards_clear_corners_take_the_colour_it_sits_on() {
+    let mut art = Paint::new((2, 6));
+    art.alpha = 0;
+    let mut s = sink(24, (2, 6));
+    let out = draw(&mut s, &mut art, &[band(3, 4)]);
+    // 16, 20, 24 is a grey: the ramp's third step.
+    assert!(out.contains("#218;2;8;8;8"), "{out:?}");
+    let facts = Facts {
+        colours: [None, Some((255, 255, 255)), None],
+        ..Facts::default()
+    };
+    let mut s = Sixel::new(8, &facts);
+    s.screen(24, 80, Some((2, 6)));
+    let page = Band {
+        surround: Colour::Default,
+        ..band(3, 4)
+    };
+    let out = draw(&mut s, &mut art, &[page]);
+    assert!(out.contains("#239;2;100;100;100"), "{out:?}");
+    s.page((0, 0, 0));
+    s.reset(&mut Vec::new());
+    let out = draw(&mut s, &mut art, &[page]);
+    assert!(out.contains("#216;2;0;0;0"), "the new page: {out:?}");
+}
+
+fn frame(bands: &[Band]) -> Frame {
+    Frame {
+        rows: 12,
+        cols: 20,
+        cells: vec![Cell::default(); 12 * 20],
+        bands: bands.to_vec(),
+        ..Frame::default()
+    }
+}
+
+/// Whether `out` writes on row `row`, from 1.
+fn writes_row(out: &[u8], row: u16) -> bool {
+    let at = format!("\x1b[{row};");
+    String::from_utf8_lossy(out).contains(&at)
+}
+
+#[test]
+fn the_cells_a_sixel_left_are_written_again_and_no_other_sinks() {
+    let mut art = Paint::new((2, 6));
+    let (one, two) = (frame(&[band(2, 3)]), frame(&[band(6, 3)]));
+    let mut enc = Encoder::default();
+    let mut s = sink(12, (2, 6));
+    enc.frame(&one, &mut s, &mut art);
+    let out = enc.frame(&two, &mut s, &mut art);
+    for row in 3..=5 {
+        assert!(
+            writes_row(&out, row),
+            "row {row}: {:?}",
+            String::from_utf8_lossy(&out)
+        );
+    }
+    // A step in place covers what it replaces.
+    let stepped = frame(&[Band {
+        step: 4,
+        ..band(6, 3)
+    }]);
+    let out = enc.frame(&stepped, &mut s, &mut art);
+    let said = String::from_utf8_lossy(&out);
+    assert_eq!(said.matches("\x1b[7;").count(), 1, "{said:?}");
+    assert!(!writes_row(&out, 8) && !writes_row(&out, 9), "{said:?}");
+    // kitty pictures go by their ids: nothing is written again there.
+    let mut enc = Encoder::default();
+    let mut precut = Precut::new(0);
+    enc.frame(&one, &mut precut, &mut art);
+    let out = enc.frame(&two, &mut precut, &mut art);
+    assert!(!(3..=5).any(|row| writes_row(&out, row)));
+}
+
+/// The colour the unit tests' bands sit on.
+const GROUND: Colour = Colour::Rgb(16, 20, 24);
+
+/// Every picture `s` has to make ahead, made: whether each was the one the
+/// next step writes.
+fn make_all(s: &mut Sixel, art: &mut Paint) -> Vec<bool> {
+    let mut next = Vec::new();
+    while let Some(first) = s.making() {
+        next.push(first);
+        s.ahead(art, GROUND);
+    }
+    next
+}
+
+#[test]
+fn an_entrance_is_made_ahead_and_each_step_is_only_a_write() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    let next = make_all(&mut s, &mut art);
+    let mut want: Vec<(u8, u16, u16)> = (1..=8).map(|f| (f, 0, 4)).collect();
+    want.push((SETTLED, 0, 4));
+    assert_eq!(art.asked, want, "every picture, in the order shown");
+    assert_eq!(next.first(), Some(&true), "the reveal's is the next step's");
+    assert!(next[1..].iter().all(|n| !n), "the rest are later ones");
+    // The steps ask the art for nothing, and write what a step made in its
+    // own frame writes.
+    let (mut own, mut fresh) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    for step in 1..=9 {
+        let band = Band { step, ..band(3, 4) };
+        let out = draw(&mut s, &mut art, &[band]);
+        assert_eq!(art.asked.len(), 9, "step {step} made nothing");
+        assert_eq!(out, draw(&mut own, &mut fresh, &[band]), "step {step}");
+    }
+    assert!(s.making().is_none() && s.ahead.is_empty(), "none kept");
+}
+
+#[test]
+fn the_next_steps_picture_is_made_first_and_one_made_late_is_put_up_still() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    s.ahead(&mut art, GROUND);
+    assert_eq!(
+        s.making(),
+        Some(false),
+        "the reveal's made, a later one next"
+    );
+    draw(
+        &mut s,
+        &mut art,
+        &[Band {
+            step: 1,
+            ..band(3, 4)
+        }],
+    );
+    assert_eq!(s.making(), Some(true), "step 2's is the next step's");
+    // Step 2 comes before its picture was made: it is made in its frame.
+    let out = draw(
+        &mut s,
+        &mut art,
+        &[Band {
+            step: 2,
+            ..band(3, 4)
+        }],
+    );
+    assert_eq!(pictures(&out).len(), 1);
+    assert_eq!(art.asked, [(1, 0, 4), (2, 0, 4)]);
+    assert_eq!(s.making(), Some(true), "step 3's is next");
+}
+
+#[test]
+fn a_guess_that_misses_is_made_in_its_frame_and_the_steps_after_from_its_band() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    make_all(&mut s, &mut art);
+    art.asked.clear();
+    // Shown at the screen's foot: its last row is cut.
+    let low = band(20, 4);
+    let out = draw(&mut s, &mut art, &[Band { step: 1, ..low }]);
+    assert_eq!(pictures(&out), [(21, 5, 10, 18)]);
+    assert_eq!(art.asked, [(1, 0, 3)], "made in its frame, as it shows");
+    assert_eq!(s.ahead.len(), 8, "the guesses gone, its steps queued");
+    make_all(&mut s, &mut art);
+    for step in 2..=9 {
+        let out = draw(&mut s, &mut art, &[Band { step, ..low }]);
+        assert_eq!(pictures(&out), [(21, 5, 10, 18)], "step {step}");
+    }
+    assert_eq!(art.asked.len(), 9, "each made once");
+}
+
+#[test]
+fn a_card_on_screen_drawn_anew_and_a_settled_one_make_nothing_ahead() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(s.making(), None, "a settled card has no step to come");
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    assert_eq!(s.making(), None, "drawn anew on screen: it shows settled");
+    s.leave(&mut Vec::new());
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    assert_eq!(
+        s.making(),
+        Some(true),
+        "off screen: its entrance is to come"
+    );
+    s.leave(&mut Vec::new());
+    assert_eq!(s.making(), None, "leaving keeps none");
+}
+
+#[test]
+fn on_a_colour_not_known_only_the_settled_card_is_made_ahead() {
+    let mut art = Paint::new((2, 6));
+    let mut s = sink(24, (2, 6));
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    while s.making().is_some() {
+        s.ahead(&mut art, Colour::Default);
+    }
+    assert_eq!(art.asked, [(SETTLED, 0, 4)]);
+}
+
+#[test]
+fn pictures_made_ahead_keep_to_their_bound_the_newest_cards_first() {
+    let mut art = Paint::new((2, 6));
+    let mut s = sink(24, (2, 6));
+    for card in 1..=5 {
+        s.prepare(card, &mut art, &mut Vec::new());
+        assert!(s.ahead.len() <= super::MOST_AHEAD, "card {card}");
+        assert!(s.ahead.iter().any(|a| a.band.card == card), "card {card}");
+    }
+}
+
+#[test]
+fn pictures_made_ahead_keep_to_their_bytes() {
+    let mut art = Paint::new((2, 6));
+    let mut s = sink(24, (2, 6));
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    s.ahead(&mut art, GROUND);
+    let one = s.ahead[0].made.as_ref().unwrap().1.len();
+    s.most_bytes = 2 * one;
+    s.ahead(&mut art, GROUND);
+    assert_eq!(s.making(), None, "two pictures held: no third");
+    draw(
+        &mut s,
+        &mut art,
+        &[Band {
+            step: 1,
+            ..band(3, 4)
+        }],
+    );
+    assert_eq!(s.making(), Some(false), "one shown: room for another");
+}
+
+#[test]
+fn cards_entering_on_screen_leave_no_room_for_a_guess_past_the_bound() {
+    let mut art = Paint::new((2, 6));
+    let mut s = sink(24, (2, 6));
+    // Five cards entering at once, each with eight steps to come.
+    let entering: Vec<Band> = (1..=5u16)
+        .map(|n| Band {
+            card: CardId::from(n),
+            step: 1,
+            ..band(4 * n, 4)
+        })
+        .collect();
+    draw(&mut s, &mut art, &entering);
+    assert_eq!(s.ahead.len(), super::MOST_AHEAD);
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    assert_eq!(s.ahead.len(), super::MOST_AHEAD, "no guess past the bound");
+    assert!(s.ahead.iter().all(|a| a.band.card != CARD));
+}

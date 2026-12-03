@@ -169,6 +169,29 @@ pub fn virtual_place(id: u32, cols: u16, rows: u16) -> Vec<u8> {
     format!("\x1b_Ga=p,U=1,q=2,i={id},c={cols},r={rows}\x1b\\").into_bytes()
 }
 
+/// The one virtual placement a composed card has of its picture, so placing
+/// it again moves it and never adds a second one.
+#[cfg(feature = "compose")]
+const FITTED: u32 = 1;
+
+/// [`virtual_png`] with that placement.
+#[cfg(feature = "compose")]
+#[must_use]
+pub fn virtual_png_fitted(id: u32, png: &[u8], cols: u16, rows: u16) -> Vec<u8> {
+    command(
+        &format!("a=T,f=100,t=d,q=2,U=1,i={id},p={FITTED},c={cols},r={rows}"),
+        png,
+    )
+}
+
+/// Fits image `id` to `cols` by `rows` cells: its virtual placement of
+/// [`virtual_png_fitted`], made or placed again.
+#[cfg(feature = "compose")]
+#[must_use]
+pub fn virtual_fit(id: u32, cols: u16, rows: u16) -> Vec<u8> {
+    format!("\x1b_Ga=p,U=1,q=2,i={id},p={FITTED},c={cols},r={rows}\x1b\\").into_bytes()
+}
+
 /// Places image `id` at the cursor as placement `placement`, over `cols` by
 /// `rows` cells, at stacking order `z` (above the text when 0 or more), and
 /// leaves the cursor where it was. `crop` shows only that part of the image.
