@@ -1,0 +1,993 @@
+//! What the person types, on its way to the agent.
+//!
+//! Every byte goes on untouched but two kinds. A mouse report's row is
+//! mapped while a held block has the rows on screen out of the agent's
+//! order. And a report the agent never asked for is taken out: Tiles turns
+//! the mouse on for itself while the agent is on its main screen, to hear
+//! the wheel.
+
+use std::time::Duration;
+
+use tiles_term::compose::pipe::Pipe;
+
+/// Rows one notch of the wheel scrolls.
+const NOTCH: i32 = 3;
+/// Longest sequence waited for across two reads.
+const MAX_HELD: usize = 64;
+/// How long the rest of a cut sequence is waited for.
+const CUT: Duration = Duration::from_millis(50);
+/// What a read of the keys holds at most (`wrap::read_keys`).
+const BUFFER: usize = 4096;
+const PASTE_END: &[u8] = b"\x1b[201~";
+/// The modes that report the mouse.
+const TRACKING: [u16; 4] = [9, 1000, 1002, 1003];
+
+/// Who hears the mouse, and how its reports are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Mouse {
+    /// Nobody asked: a report still on its way goes nowhere.
+    #[default]
+    Off,
+    /// Tiles, for the wheel.
+    Own,
+    /// The agent, in the three bytes of `CSI M`.
+    Bytes,
+    /// The agent, the same as UTF-8 characters (1005).
+    Utf8,
+    /// The agent, `CSI <` in cells (1006).
+    Cells,
+    /// The agent, `CSI <` in pixels (1016), with a cell's height.
+    Pixels(u16),
+}
+
+/// What the input needs to know of the screen.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct View {
+    /// Who hears the mouse.
+    mouse: Mouse,
+    /// The agent's row under each row on screen, `None` where the screen
+    /// shows a row the agent no longer has; empty when they are the same.
+    rows: Vec<Option<u16>>,
+}
+
+impl View {
+    /// The view for an agent whose modes are `set`. `own` says Tiles hears
+    /// the mouse if the agent does not, `cell_h` is a cell's height in
+    /// pixels, and `row` gives the agent's row under each of `rows` rows.
+    fn of(
+        own: bool,
+        set: impl Fn(u16) -> bool,
+        cell_h: u16,
+        rows: u16,
+        row: impl Fn(u16) -> Option<u16>,
+    ) -> Self {
+        let mouse = if TRACKING.iter().any(|n| set(*n)) {
+            if set(1016) && cell_h > 0 {
+                Mouse::Pixels(cell_h)
+            } else if set(1006) {
+                Mouse::Cells
+            } else if set(1005) {
+                Mouse::Utf8
+            } else {
+                Mouse::Bytes
+            }
+        } else if own {
+            Mouse::Own
+        } else {
+            Mouse::Off
+        };
+        let same = (0..rows).all(|r| row(r) == Some(r));
+        let rows = if same { 0 } else { rows };
+        Self {
+            mouse,
+            rows: (0..rows).map(row).collect(),
+        }
+    }
+}
+
+/// What typed bytes lead to, in their order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Act {
+    /// Bytes for the agent.
+    Agent(Vec<u8>),
+    /// The person scrolled by this many rows, up above zero.
+    Scroll(i32),
+    /// A key while scrolled up: the view goes back to its end.
+    Live,
+    /// The terminal answers, late, what Tiles asked it.
+    Answer(Vec<u8>),
+    /// Esc or Ctrl-C: the person may have stopped the agent in a block.
+    Interrupt,
+}
+
+/// One sequence of the input.
+enum Seq {
+    /// It ends past the bytes there are.
+    Cut,
+    /// Its length, and what it is.
+    Whole(usize, What),
+}
+
+enum What {
+    Key,
+    Interrupt,
+    /// A focus report, a key's release, a late answer: not a key press.
+    Quiet,
+    Paste,
+    Report(Report),
+    /// A report with numbers of no mouse.
+    Unread,
+}
+
+/// A mouse report, its place from 0.
+struct Report {
+    button: u16,
+    x: u32,
+    y: u32,
+    release: bool,
+}
+
+/// The input's state between reads.
+#[derive(Debug, Default)]
+pub struct Input {
+    /// The start of a sequence the last read cut.
+    held: Vec<u8>,
+    /// Inside a bracketed paste, with how much of its end was seen.
+    paste: Option<usize>,
+    /// The person scrolled up and pressed no key since.
+    scrolled: bool,
+    /// Buttons pressed on a row the agent does not have.
+    lost: u16,
+    /// When the rest of `held` is waited for no more.
+    until: Duration,
+    /// The cell's size in pixels, as the terminal answered late.
+    cell: Option<(u16, u16)>,
+}
+
+impl Input {
+    /// When the loop must come back though nothing is typed, with
+    /// [`Input::take`] of no bytes: the rest of a cut sequence did not come.
+    #[must_use]
+    pub fn due(&self) -> Option<Duration> {
+        (!self.held.is_empty()).then_some(self.until)
+    }
+
+    /// The cell's size, width first, when the terminal has answered it since
+    /// the last call.
+    pub fn cell(&mut self) -> Option<(u16, u16)> {
+        self.cell.take()
+    }
+
+    /// Takes one read of the person's input: scrolls the view, tells the
+    /// scene, and gives the bytes for the agent.
+    pub fn take(&mut self, bytes: &[u8], pipe: &mut Pipe, now: Duration) -> Vec<u8> {
+        let mut out = Vec::new();
+        if bytes.is_empty() && (self.held.is_empty() || now < self.until) {
+            return out;
+        }
+        let view = View::of(
+            pipe.owns_mouse(),
+            |n| pipe.router.ledger.is_set(n),
+            pipe.router.facts.cell_px.map_or(0, |(_, h)| h),
+            pipe.size().0,
+            |row| pipe.scene.mouse_row(row),
+        );
+        let acts = if bytes.is_empty() {
+            self.flush(&view)
+        } else {
+            self.until = now + CUT;
+            self.feed(bytes, bytes.len() >= BUFFER, &view)
+        };
+        for act in acts {
+            match act {
+                Act::Agent(bytes) => out.extend(bytes),
+                Act::Scroll(lines) => pipe.scroll(lines),
+                Act::Live => pipe.typed(),
+                Act::Interrupt => pipe.scene.interrupt(now),
+                // A theme report, or the colours the router asked after one.
+                Act::Answer(bytes) if pipe.router.hear(&bytes, now) => {}
+                // Nothing of Tiles' asked for it.
+                Act::Answer(bytes) if status(&bytes) => out.extend(bytes),
+                Act::Answer(bytes) => {
+                    pipe.router.facts.read(&bytes);
+                    if let Some(cell) = cell_of(&bytes) {
+                        pipe.router.facts.cell_px = Some(cell);
+                        self.cell = Some(drawn_cell(cell, crate::wrap::winsize_cell_px()));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Takes one read. `full` says the read filled its buffer, so its last
+    /// sequence may go on in the next.
+    fn feed(&mut self, bytes: &[u8], full: bool, view: &View) -> Vec<Act> {
+        let mut data = std::mem::take(&mut self.held);
+        data.extend_from_slice(bytes);
+        self.read(&data, Some(full), view)
+    }
+
+    /// The rest of a cut sequence did not come: what there is goes on.
+    fn flush(&mut self, view: &View) -> Vec<Act> {
+        let data = std::mem::take(&mut self.held);
+        self.read(&data, None, view)
+    }
+
+    /// `full` is `None` when nothing more is waited for.
+    fn read(&mut self, data: &[u8], full: Option<bool>, view: &View) -> Vec<Act> {
+        let mut acts = Vec::new();
+        let mut i = 0;
+        while let Some(rest) = data.get(i..).filter(|r| !r.is_empty()) {
+            if let Some(seen) = self.paste {
+                let n = self.pasted(rest, seen);
+                agent(&mut acts, &rest[..n]);
+                i += n;
+                continue;
+            }
+            let (n, what) = match sequence(rest, full == Some(true), view.mouse) {
+                Seq::Whole(n, what) => (n, what),
+                Seq::Cut if full.is_some() && rest.len() <= MAX_HELD => {
+                    self.held = rest.to_vec();
+                    break;
+                }
+                Seq::Cut => (1, What::Key),
+            };
+            let bytes = &rest[..n];
+            i += n;
+            match what {
+                What::Report(report) => self.report(bytes, &report, view, &mut acts),
+                What::Unread if matches!(view.mouse, Mouse::Off | Mouse::Own) => {}
+                // The agent's own questions never reach the terminal, so
+                // an answer is to Tiles'.
+                What::Quiet if answer(bytes) => acts.push(Act::Answer(bytes.to_vec())),
+                What::Quiet | What::Unread => agent(&mut acts, bytes),
+                What::Key | What::Interrupt | What::Paste => {
+                    if std::mem::take(&mut self.scrolled) {
+                        acts.push(Act::Live);
+                    }
+                    agent(&mut acts, bytes);
+                    match what {
+                        What::Interrupt => acts.push(Act::Interrupt),
+                        What::Paste => self.paste = Some(0),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        acts
+    }
+
+    /// How many bytes of `rest` are still the paste's, its end included.
+    fn pasted(&mut self, rest: &[u8], mut seen: usize) -> usize {
+        for (n, b) in rest.iter().enumerate() {
+            // The end's first byte is in it once, so a mismatch starts over.
+            seen = if PASTE_END.get(seen) == Some(b) {
+                seen + 1
+            } else {
+                usize::from(*b == 0x1b)
+            };
+            if seen == PASTE_END.len() {
+                self.paste = None;
+                return n + 1;
+            }
+        }
+        self.paste = Some(seen);
+        rest.len()
+    }
+
+    fn report(&mut self, bytes: &[u8], report: &Report, view: &View, acts: &mut Vec<Act>) {
+        let wheel = report.button & 64 != 0 && report.button < 128;
+        match view.mouse {
+            Mouse::Off => {}
+            Mouse::Own => {
+                let by = match report.button & 3 {
+                    0 => NOTCH,
+                    1 => -NOTCH,
+                    _ => return,
+                };
+                if !wheel || report.release {
+                    return;
+                }
+                self.scrolled |= by > 0;
+                match acts.last_mut() {
+                    Some(Act::Scroll(n)) => *n = n.saturating_add(by),
+                    _ => acts.push(Act::Scroll(by)),
+                }
+            }
+            _ if view.rows.is_empty() => agent(acts, bytes),
+            mouse => {
+                let cell = match mouse {
+                    Mouse::Pixels(h) => u32::from(h.max(1)),
+                    _ => 1,
+                };
+                let row = usize::try_from(report.y / cell).unwrap_or(usize::MAX);
+                let Some((to, exact)) = nearest(&view.rows, row) else {
+                    return;
+                };
+                if !self.reaches(report, wheel, exact, mouse) {
+                    return;
+                }
+                let y = u32::from(to) * cell + report.y % cell;
+                agent(acts, &encode(report, y, mouse, bytes));
+            }
+        }
+    }
+
+    /// Whether the agent hears a report: not of a press on a row it does
+    /// not have, nor of that press's drag and release.
+    fn reaches(&mut self, report: &Report, wheel: bool, exact: bool, mouse: Mouse) -> bool {
+        if wheel {
+            return true;
+        }
+        let motion = report.button & 32 != 0;
+        let which = (report.button & 3) | (report.button & 0xc0) >> 4;
+        let bit = 1u16 << (which & 15);
+        // `CSI M` names no button on a release, only "none".
+        let named = matches!(mouse, Mouse::Cells | Mouse::Pixels(_));
+        if report.release || (!motion && !named && report.button & 3 == 3) {
+            let was = if named { self.lost & bit } else { self.lost };
+            self.lost &= !was;
+            return was == 0;
+        }
+        if motion {
+            return if report.button & 3 == 3 {
+                exact
+            } else {
+                self.lost & bit == 0
+            };
+        }
+        if !exact {
+            self.lost |= bit;
+        }
+        exact
+    }
+}
+
+/// Adds bytes for the agent, joined to those before them.
+fn agent(acts: &mut Vec<Act>, bytes: &[u8]) {
+    match acts.last_mut() {
+        Some(Act::Agent(b)) => b.extend_from_slice(bytes),
+        _ => acts.push(Act::Agent(bytes.to_vec())),
+    }
+}
+
+/// The agent's row under `row`, or the nearest row that has one; whether it
+/// is the row itself. `None` when the agent has no row on screen.
+fn nearest(rows: &[Option<u16>], row: usize) -> Option<(u16, bool)> {
+    let row = row.min(rows.len().checked_sub(1)?);
+    (0..rows.len()).find_map(|d| {
+        let at = |i: usize| rows.get(i).copied().flatten();
+        row.checked_sub(d)
+            .and_then(at)
+            .or_else(|| at(row + d))
+            .map(|to| (to, d == 0))
+    })
+}
+
+/// The report at row `y`, from 0, written as it came.
+fn encode(report: &Report, y: u32, mouse: Mouse, bytes: &[u8]) -> Vec<u8> {
+    match mouse {
+        Mouse::Bytes => match u8::try_from(y + 33) {
+            Ok(y) => [&bytes[..bytes.len() - 1], &[y]].concat(),
+            Err(_) => bytes.to_vec(),
+        },
+        Mouse::Utf8 => {
+            let mut out = b"\x1b[M".to_vec();
+            let mut buf = [0; 4];
+            for n in [u32::from(report.button) + 32, report.x + 33, y + 33] {
+                let c = char::from_u32(n).unwrap_or(' ');
+                out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            }
+            out
+        }
+        _ => format!(
+            "\x1b[<{};{};{}{}",
+            report.button,
+            report.x + 1,
+            y + 1,
+            if report.release { 'm' } else { 'M' }
+        )
+        .into_bytes(),
+    }
+}
+
+/// The sequence `data` starts with. `data` is not empty.
+fn sequence(data: &[u8], full: bool, mouse: Mouse) -> Seq {
+    match data {
+        // Alone or with `[`, Esc is a key, or the start of what a whole
+        // buffer still owes.
+        [0x1b] | [0x1b, b'['] if full => Seq::Cut,
+        // Two Escs, or Alt with one: the second may start a sequence.
+        [0x03, ..] | [0x1b] | [0x1b, 0x1b, ..] => Seq::Whole(1, What::Interrupt),
+        [0x1b, b'['] => Seq::Whole(2, What::Key),
+        [0x1b, b'[', b'M', rest @ ..] if matches!(mouse, Mouse::Bytes | Mouse::Utf8) => {
+            legacy(rest, mouse)
+        }
+        [0x1b, b'[', rest @ ..] => csi(rest),
+        // An answer that came late, whole; else Alt with that letter.
+        [0x1b, b']' | b'P' | b'_' | b'^', rest @ ..] => {
+            let bel = rest.iter().position(|b| *b == 0x07).map(|n| n + 1);
+            let st = rest.windows(2).position(|w| w == b"\x1b\\").map(|n| n + 2);
+            match bel.into_iter().chain(st).min() {
+                Some(n) => Seq::Whole(n + 2, What::Quiet),
+                None => Seq::Whole(2, What::Key),
+            }
+        }
+        [0x1b, _, ..] => Seq::Whole(2, What::Key),
+        _ => {
+            let n = data.iter().position(|b| matches!(b, 0x03 | 0x1b));
+            Seq::Whole(n.unwrap_or(data.len()), What::Key)
+        }
+    }
+}
+
+/// A report in the three characters after `CSI M`.
+fn legacy(rest: &[u8], mouse: Mouse) -> Seq {
+    let mut at = 0;
+    let mut n = [0u32; 3];
+    for slot in &mut n {
+        let Some(first) = rest.get(at) else {
+            return Seq::Cut;
+        };
+        let len = match first {
+            0xc2..=0xdf if mouse == Mouse::Utf8 => 2,
+            _ => 1,
+        };
+        let Some(bytes) = rest.get(at..at + len) else {
+            return Seq::Cut;
+        };
+        *slot = match std::str::from_utf8(bytes)
+            .ok()
+            .and_then(|s| s.chars().next())
+        {
+            Some(c) if mouse == Mouse::Utf8 => u32::from(c),
+            _ => u32::from(*first),
+        };
+        at += len;
+    }
+    let [button, x, y] = n;
+    Seq::Whole(
+        at + 3,
+        What::Report(Report {
+            button: u16::try_from(button.saturating_sub(32)).unwrap_or(0),
+            x: x.saturating_sub(33),
+            y: y.saturating_sub(33),
+            release: false,
+        }),
+    )
+}
+
+/// The sequence after `CSI`, at least one byte of it.
+fn csi(rest: &[u8]) -> Seq {
+    let Some(end) = rest.iter().position(|b| !matches!(b, 0x20..=0x3f)) else {
+        return Seq::Cut;
+    };
+    let (body, last) = (&rest[..end], rest[end]);
+    if !matches!(last, 0x40..=0x7e) {
+        // Cut off by a control byte: what came goes on as it is, and the
+        // control byte is read on its own.
+        return Seq::Whole(end + 2, What::Key);
+    }
+    let what = match (body, last) {
+        ([b'<', p @ ..], b'M' | b'm') => match report(p, last == b'm') {
+            Some(r) => What::Report(r),
+            None => What::Unread,
+        },
+        // Focus, and late answers to what Tiles asked.
+        (b"", b'I' | b'O')
+        | (b"0", b'n')
+        | ([b'6', b';', ..], b't')
+        | ([b'?' | b'>' | b'<' | b'=', ..], _) => What::Quiet,
+        (b"200", b'~') => What::Paste,
+        _ => key(body, last),
+    };
+    Seq::Whole(end + 3, what)
+}
+
+fn report(p: &[u8], release: bool) -> Option<Report> {
+    let mut n = p
+        .split(|b| *b == b';')
+        .map(|n| std::str::from_utf8(n).ok()?.parse::<u16>().ok());
+    let (button, x, y) = (n.next()??, n.next()??, n.next()??);
+    n.next().is_none().then(|| Report {
+        button,
+        x: u32::from(x.saturating_sub(1)),
+        y: u32::from(y.saturating_sub(1)),
+        release,
+    })
+}
+
+/// A key in its long form: whether it is a press, and Esc or Ctrl-C.
+fn key(body: &[u8], last: u8) -> What {
+    // `code:alternates;modifiers:event;text`
+    let part = |i: usize, j: usize| {
+        let text = body.split(|b| *b == b';').nth(i)?;
+        let text = text.split(|b| *b == b':').nth(j)?;
+        std::str::from_utf8(text).ok()?.parse::<u32>().ok()
+    };
+    let code = part(0, 0).unwrap_or(0);
+    if part(1, 1) == Some(3) {
+        return What::Quiet;
+    }
+    if last == b'u' && (57441..=57454).contains(&code) {
+        // A modifier on its own.
+        return What::Quiet;
+    }
+    // Modifiers are written one up, with the locks above 63.
+    let mods = part(1, 0).unwrap_or(1).saturating_sub(1) & 63;
+    let stop = match last {
+        b'u' => (code == 27 && mods == 0) || (code == 99 && mods == 4),
+        // modifyOtherKeys: `CSI 27 ; modifiers ; code ~`
+        b'~' if code == 27 => part(2, 0) == Some(99) && mods == 4,
+        _ => false,
+    };
+    if stop { What::Interrupt } else { What::Key }
+}
+
+/// Whether a sequence that is no key answers a question of Tiles' own.
+fn answer(bytes: &[u8]) -> bool {
+    matches!(
+        bytes,
+        [0x1b, b'[', b'?', .., b'u' | b'c' | b'y']
+            | [0x1b, b'[', b'>', .., b'c']
+            | [0x1b, b'[', b'6', b';', .., b't']
+            | [0x1b, b']' | b'P' | b'_', ..]
+    ) || status(bytes)
+}
+
+/// A light or dark report, or a status answer: the router's where it is
+/// waited for, else the agent's as before.
+fn status(bytes: &[u8]) -> bool {
+    bytes == b"\x1b[0n" || bytes.starts_with(b"\x1b[?997;") && bytes.ends_with(b"n")
+}
+
+/// The cell's size, width first, in an answer to `CSI 16 t`.
+pub fn cell_of(bytes: &[u8]) -> Option<(u16, u16)> {
+    tiles_term::detect::Replies::parse(bytes)
+        .cell_px
+        .filter(|(w, h)| (4..=1000).contains(w) && (8..=1000).contains(h))
+}
+
+/// The cell the cards are drawn for, in device pixels, from the terminal's
+/// answer `cell` to `CSI 16 t` in a window of `window` pixels a cell, when
+/// the terminal reports them: an answer in points, as iTerm2's on a Retina
+/// display, is the window's cell ([`tiles_term::detect::reply_cell`]). The
+/// terminal's own answer stays its facts': the agent is answered, and pixel
+/// mouse reports are counted, in the terminal's own unit.
+#[must_use]
+pub fn drawn_cell(cell: (u16, u16), window: Option<(u16, u16)>) -> (u16, u16) {
+    tiles_term::detect::reply_cell(cell, window).0
+}
+
+/// What was typed, out of everything read while the terminal answered
+/// Tiles' own questions: the same bytes in the same order without the
+/// answers. An answer cut by the end of the wait is left in, as its rest
+/// comes with the keys.
+pub fn typed(read: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(rest) = read.get(i..).filter(|r| !r.is_empty()) {
+        let (n, what) = match sequence(rest, false, Mouse::Off) {
+            Seq::Whole(n, what) => (n, what),
+            Seq::Cut => (rest.len(), What::Key),
+        };
+        let bytes = &rest[..n];
+        if !(matches!(what, What::Quiet) && answer(bytes) && !status(bytes)) {
+            out.extend_from_slice(bytes);
+        }
+        i += n;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(mouse: Mouse) -> View {
+        View {
+            mouse,
+            rows: Vec::new(),
+        }
+    }
+
+    /// A held block: rows 0 and 1 are the agent's 0 and 1, rows 2 and 3 are
+    /// kept from before, row 4 is the agent's row 2.
+    fn held(mouse: Mouse) -> View {
+        View {
+            mouse,
+            rows: vec![Some(0), Some(1), None, None, Some(2)],
+        }
+    }
+
+    fn feed(bytes: &[u8], view: &View) -> Vec<Act> {
+        Input::default().feed(bytes, false, view)
+    }
+
+    fn to_agent(acts: &[Act]) -> Vec<u8> {
+        acts.iter()
+            .filter_map(|a| match a {
+                Act::Agent(b) => Some(b.as_slice()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .concat()
+    }
+
+    #[test]
+    fn the_wheel_scrolls_and_the_agent_sees_no_byte_of_it() {
+        let own = view(Mouse::Own);
+        assert_eq!(feed(b"\x1b[<64;10;5M", &own), [Act::Scroll(3)]);
+        assert_eq!(feed(b"\x1b[<65;10;5M", &own), [Act::Scroll(-3)]);
+        assert_eq!(feed(b"\x1b[<64;1;1M\x1b[<64;1;1M", &own), [Act::Scroll(6)]);
+        // With Shift, and what is not the wheel.
+        assert_eq!(feed(b"\x1b[<68;1;1M", &own), [Act::Scroll(3)]);
+        for other in [
+            "<0;3;4M",
+            "<0;3;4m",
+            "<35;3;4M",
+            "<66;1;1M",
+            "<67;1;1M",
+            "<;1M",
+            "<99999;1;1M",
+            "<128;1;1M",
+        ] {
+            assert_eq!(
+                feed(format!("\x1b[{other}").as_bytes(), &own),
+                [],
+                "{other}"
+            );
+        }
+        // In among typed text.
+        let acts = feed(b"a\x1b[<64;1;1Mb", &own);
+        assert_eq!(
+            acts,
+            [
+                Act::Agent(b"a".to_vec()),
+                Act::Scroll(3),
+                Act::Live,
+                Act::Agent(b"b".to_vec())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_report_cut_at_any_byte_reaches_nobody_twice() {
+        let own = view(Mouse::Own);
+        let whole = b"\x1b[<64;100;50M";
+        for at in 3..whole.len() {
+            let mut input = Input::default();
+            assert_eq!(input.feed(&whole[..at], false, &own), [], "{at}");
+            assert_eq!(
+                input.feed(&whole[at..], false, &own),
+                [Act::Scroll(3)],
+                "{at}"
+            );
+        }
+        // A read that filled its buffer may end in the first two bytes.
+        for at in 1..3 {
+            let mut input = Input::default();
+            assert_eq!(input.feed(&whole[..at], true, &own), [], "{at}");
+            assert_eq!(
+                input.feed(&whole[at..], false, &own),
+                [Act::Scroll(3)],
+                "{at}"
+            );
+        }
+        // The rest never comes: what there is goes on.
+        let mut input = Input::default();
+        assert_eq!(input.feed(b"\x1b[2", false, &own), []);
+        assert!(input.due().is_some());
+        assert_eq!(to_agent(&input.flush(&own)), b"\x1b[2");
+        assert!(input.due().is_none());
+    }
+
+    #[test]
+    fn a_report_nobody_asked_for_goes_nowhere() {
+        let off = view(Mouse::Off);
+        assert_eq!(feed(b"\x1b[<64;1;1M\x1b[<0;1;1m", &off), []);
+    }
+
+    #[test]
+    fn the_agents_own_reports_pass_untouched() {
+        let odd: &[u8] = b"\x1b[<00;07;9M\x1b[M !!\x1b[<999999;1;1M";
+        for mouse in [Mouse::Bytes, Mouse::Utf8, Mouse::Cells, Mouse::Pixels(20)] {
+            assert_eq!(to_agent(&feed(odd, &view(mouse))), odd, "{mouse:?}");
+        }
+    }
+
+    #[test]
+    fn a_row_below_a_held_block_is_the_agents_row() {
+        let cells = held(Mouse::Cells);
+        assert_eq!(to_agent(&feed(b"\x1b[<0;7;5M", &cells)), b"\x1b[<0;7;3M");
+        assert_eq!(to_agent(&feed(b"\x1b[<0;7;2M", &cells)), b"\x1b[<0;7;2M");
+        let px = held(Mouse::Pixels(20));
+        // Pixel 91 from 1 is 10 into row 4, so 10 into row 2.
+        assert_eq!(to_agent(&feed(b"\x1b[<0;7;91M", &px)), b"\x1b[<0;7;51M");
+        let bytes = held(Mouse::Bytes);
+        assert_eq!(to_agent(&feed(b"\x1b[M !%", &bytes)), b"\x1b[M !#");
+        let utf8 = held(Mouse::Utf8);
+        let wide = "\x1b[M \u{100}%".as_bytes();
+        assert_eq!(to_agent(&feed(wide, &utf8)), "\x1b[M \u{100}#".as_bytes());
+    }
+
+    #[test]
+    fn a_press_on_a_row_the_agent_does_not_have_is_not_heard() {
+        let cells = held(Mouse::Cells);
+        let mut input = Input::default();
+        // The press, its drag and its release, though they end on a row.
+        let all = b"\x1b[<0;1;3M\x1b[<32;1;5M\x1b[<0;1;5m";
+        assert_eq!(input.feed(all, false, &cells), []);
+        // A press that was heard is released, wherever that is.
+        let all = b"\x1b[<0;1;5M\x1b[<32;1;4M\x1b[<0;1;3m";
+        assert_eq!(
+            to_agent(&input.feed(all, false, &cells)),
+            b"\x1b[<0;1;3M\x1b[<32;1;3M\x1b[<0;1;2m"
+        );
+        // The wheel goes to the nearest row, a hover nowhere.
+        assert_eq!(to_agent(&feed(b"\x1b[<64;1;4M", &cells)), b"\x1b[<64;1;3M");
+        assert_eq!(feed(b"\x1b[<35;1;4M", &cells), []);
+        // No row of the agent's at all.
+        let none = View {
+            mouse: Mouse::Cells,
+            rows: vec![None, None],
+        };
+        assert_eq!(feed(b"\x1b[<64;1;1M", &none), []);
+    }
+
+    #[test]
+    fn a_key_while_scrolled_up_returns_to_live_and_reaches_the_agent() {
+        let own = view(Mouse::Own);
+        let mut input = Input::default();
+        input.feed(b"\x1b[<64;1;1M", false, &own);
+        // Not keys: focus, a release, a lone modifier, a late answer, and
+        // the wheel itself.
+        for quiet in ["\x1b[I", "\x1b[O", "\x1b[97;1:3u", "\x1b[57441;2u"] {
+            assert_eq!(
+                input.feed(quiet.as_bytes(), false, &own),
+                [Act::Agent(quiet.into())],
+                "{quiet:?}"
+            );
+        }
+        assert_eq!(
+            input.feed(b"x", false, &own),
+            [Act::Live, Act::Agent(b"x".to_vec())]
+        );
+        // Once.
+        assert_eq!(input.feed(b"y", false, &own), [Act::Agent(b"y".to_vec())]);
+        // An arrow and a paste are keys too.
+        for key in [
+            &b"\x1b[A"[..],
+            b"\x1bOA",
+            b"\x1b[200~a\x1b[201~",
+            b"\xc3\xa9",
+            b"\x1b[97;5u",
+        ] {
+            input.feed(b"\x1b[<64;1;1M", false, &own);
+            assert_eq!(
+                input.feed(key, false, &own),
+                [Act::Live, Act::Agent(key.to_vec())],
+                "{key:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_paste_passes_untouched_whatever_is_in_it() {
+        let own = view(Mouse::Own);
+        let paste = b"\x1b[200~a\x1b[<64;1;1M\x03\x1b\x1b[20\x1b[201~";
+        for at in 6..paste.len() {
+            let mut input = Input::default();
+            let mut acts = input.feed(&paste[..at], false, &own);
+            acts.extend(input.feed(&paste[at..], false, &own));
+            assert_eq!(to_agent(&acts), paste, "{at}");
+            assert!(acts.iter().all(|a| matches!(a, Act::Agent(_))), "{acts:?}");
+            // And the wheel is Tiles' again after it.
+            assert_eq!(input.feed(b"\x1b[<64;1;1M", false, &own), [Act::Scroll(3)]);
+        }
+    }
+
+    #[test]
+    fn esc_and_ctrl_c_are_told_in_every_form_and_reach_the_agent() {
+        let none = view(Mouse::Off);
+        for stop in [
+            "\x1b",
+            "\x03",
+            "\x1b[27u",
+            "\x1b[27;1u",
+            "\x1b[99;5u",
+            "\x1b[27;129u",
+            "\x1b[27;1:1u",
+            "\x1b[27;5;99~",
+        ] {
+            assert_eq!(
+                feed(stop.as_bytes(), &none),
+                [Act::Agent(stop.into()), Act::Interrupt],
+                "{stop:?}"
+            );
+        }
+        for other in [
+            "\x1b[A",
+            "c",
+            "\x1b[99u",
+            "\x1b[27;2u",
+            "\x1b[27;1:3u",
+            "\x1bx",
+            "\x1b[27;2;13~",
+        ] {
+            assert_eq!(
+                feed(other.as_bytes(), &none),
+                [Act::Agent(other.into())],
+                "{other:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_other_byte_passes_untouched() {
+        // A small generator, fixed, so a failure is the same every time.
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let alphabet = b"\x1b\x1b\x1b[[<;;0123456789MmuIO~R\\\x07\x03\xff\xc3\xa9 a";
+        for round in 0..4000 {
+            let bytes: Vec<u8> = (0..next() % 80)
+                .map(|_| alphabet[usize::try_from(next()).unwrap_or(0) % alphabet.len()])
+                .collect();
+            let cut = usize::try_from(next()).unwrap_or(0) % (bytes.len() + 1);
+            // The agent has the mouse and no row is moved: nothing at all
+            // changes, wherever the read is cut.
+            for mouse in [Mouse::Bytes, Mouse::Utf8, Mouse::Cells, Mouse::Pixels(9)] {
+                let v = view(mouse);
+                let mut input = Input::default();
+                let mut acts = input.feed(&bytes[..cut], next() % 2 == 0, &v);
+                acts.extend(input.feed(&bytes[cut..], false, &v));
+                acts.extend(input.flush(&v));
+                assert_eq!(to_agent(&acts), bytes, "{round} {mouse:?}");
+                assert!(input.due().is_none());
+            }
+            // Rows moved, no row, Tiles' own: no panic.
+            for v in [
+                held(Mouse::Cells),
+                held(Mouse::Utf8),
+                held(Mouse::Bytes),
+                held(Mouse::Pixels(0)),
+                view(Mouse::Own),
+            ] {
+                let mut input = Input::default();
+                input.feed(&bytes[..cut], true, &v);
+                input.feed(&bytes[cut..], false, &v);
+                input.flush(&v);
+            }
+        }
+    }
+
+    #[test]
+    fn a_late_answer_is_tiles_own_and_no_key() {
+        let own = view(Mouse::Own);
+        for late in [
+            "\x1b[?1u",
+            "\x1b[?62;4c",
+            "\x1b[>1;4000;32c",
+            "\x1b[?2026;2$y",
+            "\x1b[6;36;18t",
+            // The router's where it waits for one; [`Input::take`] gives
+            // the agent the rest.
+            "\x1b[?997;1n",
+            "\x1b[0n",
+            "\x1b]11;rgb:0/0/0\x07",
+            "\x1bP>|kitty(0.32.2)\x1b\\",
+            "\x1b_Gi=31;OK\x1b\\",
+        ] {
+            let mut input = Input::default();
+            input.feed(b"\x1b[<64;1;1M", false, &own);
+            assert_eq!(
+                input.feed(format!("a{late}").as_bytes(), false, &own)[1..],
+                [Act::Agent(b"a".to_vec()), Act::Answer(late.into())],
+                "{late:?}"
+            );
+            assert_eq!(
+                input.feed(late.as_bytes(), false, &own),
+                [Act::Answer(late.into())],
+                "{late:?}"
+            );
+        }
+        // Keys that are nearly one.
+        for key in ["\x1b[6~", "\x1b[6;5~", "\x1b]", "\x1b[1;5u"] {
+            assert_eq!(
+                to_agent(&feed(key.as_bytes(), &own)),
+                key.as_bytes(),
+                "{key:?}"
+            );
+        }
+        assert_eq!(cell_of(b"\x1b[6;36;18t"), Some((18, 36)));
+        for bad in [
+            "\x1b[6;0;0t",
+            "\x1b[6;9999;9999t",
+            "\x1b[6;t",
+            "\x1b[?1u",
+            "",
+        ] {
+            assert_eq!(cell_of(bad.as_bytes()), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn iterm2_s_answer_in_points_draws_for_its_window_s_device_pixels() {
+        // Asked again once the window's cell changed (another font or
+        // monitor), a Retina iTerm2 answers in points: 8 by 16 for a cell of
+        // 16 by 32 device px, as at the start 7 by 13 for 14 by 26.
+        assert_eq!(cell_of(b"\x1b[6;16;8t"), Some((8, 16)), "its own answer");
+        assert_eq!(drawn_cell((8, 16), Some((16, 32))), (16, 32));
+        assert_eq!(drawn_cell((7, 13), Some((14, 26))), (14, 26));
+        // An answer in device pixels, as kitty's, stands; and with no
+        // window the answer is all there is.
+        assert_eq!(drawn_cell((9, 18), Some((9, 18))), (9, 18));
+        assert_eq!(drawn_cell((7, 13), None), (7, 13));
+    }
+
+    #[test]
+    fn what_was_typed_is_what_the_terminal_did_not_answer() {
+        for (read, keys) in [
+            ("\x1b[?0u\x1b[?62;4c", ""),
+            ("a\x1b[?0ub\x1b[?62;4c", "ab"),
+            (
+                "\x1b]11;rgb:1/2/3\x1b\\\x1b[A\x1b]4;3;rgb:1/2/3\x07z\x1b[?2026;2$y",
+                "\x1b[Az",
+            ),
+            ("\x1bP>|kitty(0.32.2)\x1b\\q\x1b[>1;4000;32c", "q"),
+            // Esc alone, Alt, a mouse report, focus, a paste.
+            ("\x1b\x1b[?0u", "\x1b"),
+            ("\x1bx\x1b[?0u", "\x1bx"),
+            ("\x1b[<0;1;1M\x1b[I", "\x1b[<0;1;1M\x1b[I"),
+            ("\x1b[200~x\x1b[201~\x1b[?62c", "\x1b[200~x\x1b[201~"),
+            // The wait ended inside an answer.
+            ("a\x1b]11;rgb:12", "a\x1b]11;rgb:12"),
+            ("a\x1b[?6", "a\x1b[?6"),
+            ("", ""),
+        ] {
+            assert_eq!(typed(read.as_bytes()), keys.as_bytes(), "{read:?}");
+        }
+    }
+
+    #[test]
+    fn the_view_follows_the_agents_modes() {
+        let of = |own, modes: &[u16], h| View::of(own, |n| modes.contains(&n), h, 50, Some).mouse;
+        assert_eq!(of(true, &[], 20), Mouse::Own);
+        assert_eq!(of(false, &[], 20), Mouse::Off);
+        // The agent asked, on either screen.
+        assert_eq!(of(true, &[1000], 20), Mouse::Bytes);
+        assert_eq!(of(false, &[1003, 1006], 20), Mouse::Cells);
+        assert_eq!(of(false, &[1002, 1005], 20), Mouse::Utf8);
+        assert_eq!(of(false, &[1002, 1006, 1016], 20), Mouse::Pixels(20));
+        assert_eq!(of(false, &[1002, 1006, 1016], 0), Mouse::Cells);
+        // Rows in their own order are no map; a held block's are one.
+        let rows = |row: fn(u16) -> Option<u16>| View::of(true, |_| false, 0, 3, row).rows;
+        assert_eq!(rows(Some), []);
+        assert_eq!(rows(|r| (r != 1).then_some(r)), [Some(0), None, Some(2)]);
+        // An encoding alone is not asking.
+        assert_eq!(of(true, &[1006], 20), Mouse::Own);
+    }
+
+    #[test]
+    fn a_light_or_dark_switch_has_the_colours_asked_again_before_the_agent_hears_of_it() {
+        use tiles_term::compose::{facts::Facts, route::Sink, sink};
+        let facts = Facts {
+            colours: [Some((221, 221, 221)), Some((30, 30, 30)), None],
+            ..Facts::default()
+        };
+        let sink = sink::make(Sink::PlaceholderKitty, 0, &facts);
+        let mut pipe = super::Pipe::new((24, 80), facts, sink, None);
+        pipe.feed(b"\x1b[?2031h", std::time::Duration::ZERO);
+        let now = std::time::Duration::from_secs(1);
+        let to_agent = super::Input::default().take(b"\x1b[?997;2n", &mut pipe, now);
+        assert_eq!(to_agent, b"", "held back until the new colours are in");
+        assert!(pipe.router.themes(now).0.starts_with(b"\x1b]10;?"), "asked");
+        // Today the agent is answered the colours from the session's start.
+    }
+}
