@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { BLANK as BLANK_START, TOOL, cardFrom, cardsIn } from "./hooks/card.ts";
+import { BLANK as BLANK_START, TOOL, cardFrom, cardsIn, isChart } from "./hooks/card.ts";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../../fixtures/${name}.json`, import.meta.url), "utf8"));
 
@@ -28,7 +28,7 @@ test("reads the card from content blocks, a result object or the text", () => {
 });
 
 test("anything else is left to Claude Code", () => {
-  assert.equal(cardFrom("tiles_chart refused: highlight[0]: bad"), null);
+  assert.equal(cardFrom("Tiles' chart refused: highlight[0]: bad"), null);
   assert.equal(cardFrom(undefined), null);
   assert.equal(cardFrom({ content: 7 }), null);
   assert.equal(cardFrom(TEXT.replace("PNG: /", "PNG: ")), null, "only absolute paths");
@@ -201,8 +201,23 @@ test("a folded run yields the card of each finished tiles_chart call, in order",
     { ...call, output: undefined },
     { ...call, isErrored: true, output: other },
     { ...call, isInterrupted: true, output: other },
-    { ...call, output: "tiles_chart refused: highlight[0]: bad" },
+    { ...call, output: "Tiles' chart refused: highlight[0]: bad" },
     { ...call, output: [{ type: "text", text: other }] },
   ]);
   assert.deepEqual(cards.map((card) => card.id), ["a1b2c3", "d4e5f6"]);
+});
+
+test("the card of the chart tool is read under its name and an older server's (ADR-116)", () => {
+  const call = { isErrored: false, isInterrupted: false, output: TEXT };
+  const named = (tool: string) => cardsIn([{ ...call, tool }]).map((card) => card.id);
+  assert.deepEqual(named("mcp__tiles__chart"), ["a1b2c3"]);
+  assert.deepEqual(named("mcp__tiles__tiles_chart"), ["a1b2c3"]);
+  assert.deepEqual(named("mcp__tiles__theme"), []);
+  assert.deepEqual(named("mcp__other__chart"), []);
+  // The expanded row's hook asks the same question of its tool's name.
+  assert.equal(isChart("mcp__tiles__chart"), true);
+  assert.equal(isChart("mcp__tiles__tiles_chart"), true);
+  for (const tool of ["mcp__tiles__theme", "mcp__other__chart", "chart", "Read", "", undefined]) {
+    assert.equal(isChart(tool), false, String(tool));
+  }
 });

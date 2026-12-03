@@ -139,6 +139,11 @@ fn draw_saved(
             frames: 0,
             entrance: tiles_engine::Entrance::Full,
             session: None,
+            #[cfg(feature = "compose")]
+            beside: geometry["beside"] == true,
+            // Drawn anew without an entrance.
+            #[cfg(feature = "compose")]
+            split: 1,
         })
     };
     let look = match look {
@@ -298,6 +303,84 @@ pub fn redraw(id: &str, painter: &dyn Painter, cache: &Cache, theme: Theme) -> R
         m.insert("theme".into(), theme.name().into());
     }
     cache.write_meta(id, &meta).map_err(|e| e.to_person())
+}
+
+/// Card `id` drawn again for a window that changed: its saved call `cols`
+/// columns wide and at most `rows` rows tall, on cells `zoom` times as large
+/// as those it was made for, settled, in the theme it has. The picture and the cells it covers; nothing is saved.
+/// Narrower than the engine draws it is the narrowest drawing over fewer
+/// cells.
+///
+/// # Errors
+///
+/// When the card was saved without its call or geometry, was drawn from
+/// fetched rows this process does not hold (ADR-027), no longer draws, or
+/// does not fit `cols` and `rows`.
+#[cfg(feature = "compose")]
+pub fn refit(
+    id: &str,
+    painter: &dyn Painter,
+    cache: &Cache,
+    cols: u16,
+    zoom: (f32, f32),
+    rows: u16,
+) -> Result<(Vec<u8>, (u16, u16)), String> {
+    /// Drawings tried for the width asked.
+    const TRIES: usize = 6;
+    let theme = cache
+        .read_meta(id)
+        .and_then(|m| Theme::from_name(m.get("theme")?.as_str()?))
+        .unwrap_or_default();
+    let saved = cache
+        .read_call(id)
+        .ok_or_else(|| format!("no card {id} in the cache"))?;
+    let geometry = &saved["look"];
+    #[allow(clippy::cast_possible_truncation)] // Checked first.
+    let number = |v: &serde_json::Value, from: f64, to: f64| {
+        v.as_f64()
+            .filter(|n| (from..=to).contains(n))
+            .map(|n| n as f32)
+            .ok_or_else(|| format!("card {id} was saved without its geometry"))
+    };
+    let scale = number(&geometry["scale"], 0.5, 4.0)?;
+    let cell_px = (
+        (number(&geometry["cell_px"][0], 2.0, 200.0)? * zoom.0).clamp(2.0, 200.0),
+        (number(&geometry["cell_px"][1], 2.0, 400.0)? * zoom.1).clamp(2.0, 400.0),
+    );
+    let mut look = Look {
+        theme,
+        // The engine leaves a margin of the window, and a narrow window is
+        // drawn as if it were wider.
+        term_cols: cols.saturating_add(8).clamp(10, 1000),
+        cell_px,
+        scale,
+        beside: geometry["beside"] == true,
+        ..Look::default()
+    };
+    let mut best = None;
+    for _ in 0..TRIES {
+        let (_, drawn, _) = draw_saved(id, painter, cache, Some(&look), theme)?;
+        let art = drawn.art;
+        let (wide, tall) = cells_of(&art);
+        if wide == cols && tall <= rows {
+            return Ok((art.png, (wide, tall)));
+        }
+        if wide > cols || tall > rows {
+            // The same layout over fewer cells, as on larger ones.
+            let zoom = (f32::from(wide) / f32::from(cols.max(1)))
+                .max(f32::from(tall) / f32::from(rows.max(1)));
+            look.cell_px = (look.cell_px.0 * zoom, look.cell_px.1 * zoom);
+            continue;
+        }
+        // Narrower: the widest it is drawn, or a window to widen.
+        let more = look.term_cols.saturating_add(cols - wide).min(1000);
+        best = Some((art.png, (wide, tall)));
+        if more == look.term_cols || usize::from(more) > usize::from(cols) * 2 + 16 {
+            break;
+        }
+        look.term_cols = more;
+    }
+    best.ok_or_else(|| format!("card {id} does not fit {cols} by {rows}"))
 }
 
 /// What [`retheme`] did to a session's cards.

@@ -1,6 +1,6 @@
 # ADR-056: The release job signs SHA256SUMS with an ssh key that `install.sh` pins and checks with macOS's own `ssh-keygen` and advisories are checked weekly
 
-- Status: Accepted; amends [ADR-014](ADR-014-release-integrity.md)'s "No signature or build provenance yet" and [ADR-022](ADR-022-sealed-assets-and-releases-only-channel.md)'s releases token consequence, and adds a weekly run to [ADR-024](ADR-024-security-baseline-in-ci.md)'s dependency audits; the public repository signs with a new key ([ADR-059](ADR-059-public-cut.md))
+- Status: Accepted; amends [ADR-014](ADR-014-release-integrity.md)'s "No signature or build provenance yet" and [ADR-022](ADR-022-sealed-assets-and-releases-only-channel.md)'s releases token consequence, and adds a weekly run to [ADR-024](ADR-024-security-baseline-in-ci.md)'s dependency audits; the public repository signs with a new key ([ADR-059](ADR-059-public-cut.md)), and releases from v0.3.0 with another ([ADR-124](ADR-124-releases-from-v0-3-0-sign-with-a-new-key.md))
 - Date: 2026-10-22
 - Decision: The publish job signs `SHA256SUMS` with an ed25519 ssh key held as the secret `TILES_SIGNING_KEY`; `install.sh` pins its public half and checks the signature with macOS's own `ssh-keygen` before it trusts `SHA256SUMS`, refusing in one line when the signature is missing or wrong, for a download and a local install alike; `docs/install.md` prints the key, the hand check and `install.sh`'s SHA-256; `cargo deny check` and `cargo audit` run every week
 

@@ -8,7 +8,7 @@ use std::os::unix::process::CommandExt as _;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustix::process::{
     Pid, Signal, WaitOptions, getpid, kill_current_process_group, kill_process, kill_process_group,
@@ -314,8 +314,33 @@ pub fn watch(mut tell: impl FnMut(Told) -> bool + Send + 'static) -> io::Result<
 fn force_after(wait: Duration, code: i32) {
     std::thread::spawn(move || {
         std::thread::sleep(wait);
+        unsent_dropped();
         std::process::exit(code);
     });
+}
+
+/// How long, at a forced end, what the terminal has not taken is thrown
+/// away: long enough for a write under way, a slice at most, to run out.
+const DROPPING: Duration = Duration::from_millis(50);
+
+/// Where Tiles leads its session, the kernel of macOS, as of every BSD,
+/// holds its end until the terminal has taken every byte written to it
+/// while another process holds the terminal. So the bytes it has not taken
+/// are thrown away, again and again until a write under way has run out.
+/// Its descriptor is not replaced: macOS's `dup2` waits for that write.
+/// The guard gives the terminal back once it takes bytes again.
+fn unsent_dropped() {
+    use rustix::termios::{QueueSelector, tcflush};
+    if rustix::process::getsid(None) != Ok(getpid()) {
+        return;
+    }
+    let terminal = rustix::stdio::stdout();
+    let at = Instant::now();
+    while at.elapsed() < DROPPING {
+        let _ = tcflush(terminal, QueueSelector::OFlush);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let _ = tcflush(terminal, QueueSelector::OFlush);
 }
 
 /// The size composed for a terminal of `real` rows and columns.

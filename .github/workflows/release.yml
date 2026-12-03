@@ -251,7 +251,7 @@ jobs:
         working-directory: dist
         run: |
           gh release create "$TAG" --repo "$RELEASES_REPO" --title "Tiles $TAG" \
-            --notes "Tiles $TAG for macOS. Install in a terminal: curl -fsSL https://github.com/$RELEASES_REPO/releases/download/$TAG/install.sh | sh. Or download tiles-$TAG-macos.pkg and open it; Terminal then runs tiles setup. Or by hand: download install.sh, tiles-$TAG-aarch64-apple-darwin.tar.gz (Apple Silicon) or tiles-$TAG-x86_64-apple-darwin.tar.gz (Intel), SHA256SUMS and SHA256SUMS.sig from this page, then run TILES_ARCHIVE=~/Downloads/<tarball> TILES_SUMS=~/Downloads/SHA256SUMS sh ~/Downloads/install.sh. SHA256SUMS is signed with the Tiles release key; https://github.com/$RELEASES_REPO/blob/$TAG/docs/install.md shows how to check it by hand." \
+            --notes "Tiles $TAG for macOS. Install in a terminal: curl -fsSL https://github.com/$RELEASES_REPO/releases/download/$TAG/install.sh | sh. Or download tiles-$TAG-macos.pkg and open it; Terminal then runs tiles setup. Or by hand: download install.sh, tiles-$TAG-aarch64-apple-darwin.tar.gz (Apple Silicon) or tiles-$TAG-x86_64-apple-darwin.tar.gz (Intel), SHA256SUMS and SHA256SUMS.sig from this page, then run TILES_ARCHIVE=~/Downloads/<tarball> TILES_SUMS=~/Downloads/SHA256SUMS sh ~/Downloads/install.sh. SHA256SUMS is signed with the Tiles release key; https://github.com/$RELEASES_REPO/blob/$TAG/docs/install.md shows how to check it by hand. The key changed at v0.3.0: an install.sh saved from a release before v0.3.0 refuses this one, so use the install.sh from this page." \
             tiles-*-macos.pkg tiles-*.tar.gz SHA256SUMS SHA256SUMS.sig install.sh
 
   # Runs once the release exists. No dependency code runs here, and the tap's

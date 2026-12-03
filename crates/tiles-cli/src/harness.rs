@@ -5,7 +5,7 @@
 //!
 //! | Harness | Loaded through | Who draws the card |
 //! |---|---|---|
-//! | Pi | `-e <add-on>`: an extension that registers `tiles_chart` and its renderer | Pi itself on the placeholder route (kitty, Ghostty, iTerm2); the wrapper elsewhere |
+//! | Pi | `-e <add-on>`: an extension that registers `chart` and its renderer | Pi itself on the placeholder route (kitty, Ghostty, iTerm2); the wrapper elsewhere |
 //! | Claude Code | `--mcp-config`, `--append-system-prompt`, `--allowedTools` (see [`pre_approved`]), `--settings` (see [`claude_settings`]), and `--plugin-dir <mod>` in kitty and Ghostty | the mod's `Image` in kitty and Ghostty; the wrapper elsewhere |
 //! | Codex | `-c mcp_servers.tiles.*` (tools set to prompt as [`pre_approved`] says), `-c developer_instructions` | the wrapper |
 //! | `OpenCode` | `OPENCODE_CONFIG_CONTENT` with the MCP server, its tool permissions, the cache denied (see [`opencode_deny`]) and the instruction file, and `--standalone` for a launcher with a background service ([`crate::opencode`]) | the wrapper |
@@ -123,13 +123,13 @@ pub fn animates(detected: &Detected) -> bool {
 }
 
 /// The Tiles tools the harness may run without asking the user. With Omni
-/// or a warehouse configured, `tiles_chart` can fetch rows as well as draw
+/// or a warehouse configured, `chart` can fetch rows as well as draw
 /// rows the model typed, and a harness cannot tell the two apart by the
 /// tool's name, so no tool is pre-approved unless the user passed
 /// `--allow-<name>` for every source the session reaches (`allowed`, such as
 /// `omni` and `warehouse`): a model steered by text it read cannot pull
-/// company data without a prompt. `tiles_theme` only writes the local
-/// settings file and goes with `tiles_chart`.
+/// company data without a prompt. `theme` only writes the local
+/// settings file and goes with `chart`.
 #[must_use]
 pub fn pre_approved(reach: &Reach, allowed: &[String]) -> Vec<&'static str> {
     if !reach.fetches() {
@@ -187,6 +187,15 @@ pub struct Setup {
     pub look_env: Vec<(String, String)>,
     /// Use the wrapper even where the harness draws.
     pub force_wrapper: bool,
+    /// Tiles draws the whole screen: every harness writes blocks, and each
+    /// card's entrance is drawn for it.
+    #[cfg(feature = "compose")]
+    pub composed: bool,
+    /// The entrance's frames drawn to each of main's 50 ms on the composed
+    /// screen: 3 for 60 fps where the terminal keeps up, else 1 (ADR-104,
+    /// [`tiles_term::compose::sink::split`]).
+    #[cfg(feature = "compose")]
+    pub split: u8,
     /// This run's token: the server writes it into each card's geometry, so
     /// the wrapper draws and sends ahead only the cards its own session made.
     pub session: u64,
@@ -217,7 +226,7 @@ pub struct Plan {
 /// counted Omni as configured when it set the session's approvals: `1` when
 /// it did, `0` when it did not. A Codex install that forwards the Omni CLI's
 /// login gives its server `1` too (ADR-072). A server started with `0`
-/// refuses Omni for its whole session, since `tiles_chart` may then run
+/// refuses Omni for its whole session, since `chart` may then run
 /// without asking, and only one started with `1` uses the Omni CLI's login
 /// (ADR-013, ADR-071). The harness itself never gets it, so nothing else it
 /// starts inherits it.
@@ -257,8 +266,9 @@ pub fn server_env(draw: Draw, look_env: &[(String, String)]) -> Vec<(String, Str
 /// own cards (ADR-046), `TILES_COMPANION` where that window is on, so the
 /// chart result says the card is already showing in it, and where the
 /// wrapper plays the entrance with motion not off,
-/// one card's frame count (`TILES_FRAMES`, which makes the server draw them)
-/// and `TILES_MOTION` under reduce motion.
+/// one card's frame count (`TILES_FRAMES`, which makes the server draw them),
+/// `TILES_FPS` where the composed screen plays it at 60 fps (ADR-104) and
+/// `TILES_MOTION` under reduce motion.
 fn plan_env(setup: &Setup, draw: Draw, wrap: bool) -> Vec<(String, String)> {
     let mut env = server_env(draw, &setup.look_env);
     if wrap || draw == Draw::Text {
@@ -271,10 +281,18 @@ fn plan_env(setup: &Setup, draw: Draw, wrap: bool) -> Vec<(String, String)> {
         env.push((tiles_mcp::COMPANION_ENV.to_string(), "1".to_string()));
     }
     if wrap
-        && animates(&setup.detected)
+        && enters(setup)
         && let Some((frames, _)) = setup.motion.frames()
     {
+        // Main's entrance on every route (ADR-030): the card fades and
+        // floats in while its marks grow, composed or not.
         env.push(("TILES_FRAMES".to_string(), frames.to_string()));
+        // Where the composed screen keeps up, three frames to each of
+        // main's (ADR-104).
+        #[cfg(feature = "compose")]
+        if setup.composed && setup.split == 3 {
+            env.push((tiles_mcp::FPS_ENV.to_string(), "60".to_string()));
+        }
         if setup.motion == Motion::Reduce {
             env.push((
                 "TILES_MOTION".to_string(),
@@ -616,7 +634,7 @@ fn pi_allowed(reach: &Reach, allowed: &[String]) -> Vec<String> {
 /// `setup.settings` cannot take Tiles' rules ([`claude_settings`]), or the
 /// `OpenCode` launcher's arguments name a `--server` ([`opencode_args`]).
 pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Plan, String> {
-    let (draw, wrap) = draw_for(harness, &setup.detected, setup.force_wrapper);
+    let (draw, wrap) = draw_for(harness, &setup.detected, forced(setup));
     let mut env = plan_env(setup, draw, wrap);
     let reader = match harness {
         Harness::Claude => Reader::ByPath,
@@ -714,6 +732,40 @@ pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Pla
     })
 }
 
+/// Whether the wrapper draws whatever the harness can do itself: asked for,
+/// or the invisible screen's every agent writes blocks.
+#[inline]
+fn forced(setup: &Setup) -> bool {
+    #[cfg(feature = "compose")]
+    if setup.composed {
+        return true;
+    }
+    setup.force_wrapper
+}
+
+/// Whether cards are sent with their entrance frames.
+#[inline]
+fn enters(setup: &Setup) -> bool {
+    #[cfg(feature = "compose")]
+    if setup.composed {
+        return plays_frames(&setup.detected);
+    }
+    animates(&setup.detected)
+}
+
+/// Whether a composed session's sink shows the engine's own frames: every
+/// one that draws pictures plays main's entrance (ADR-030), kitty by its own
+/// animation, Ghostty and iTerm2 by a picture a frame named by the cells,
+/// the cut pictures by frames sent ahead and placed by the clock, and sixel
+/// by each frame a whole picture drawn by the clock (ADR-105).
+#[cfg(feature = "compose")]
+fn plays_frames(detected: &Detected) -> bool {
+    matches!(
+        detected.route,
+        Route::KittyPlaceholders | Route::KittyPrecut | Route::Sixel
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -765,6 +817,10 @@ mod tests {
             settings: None,
             look_env: vec![("TILES_COLS".into(), "100".into())],
             force_wrapper: false,
+            #[cfg(feature = "compose")]
+            composed: false,
+            #[cfg(feature = "compose")]
+            split: 1,
             session: 0xabc,
             opencode: None,
             motion: Motion::On,
@@ -847,7 +903,7 @@ mod tests {
             a[5..],
             [
                 "--allowedTools".to_string(),
-                "mcp__tiles__tiles_chart,mcp__tiles__tiles_theme".into(),
+                "mcp__tiles__chart,mcp__tiles__theme".into(),
                 "--settings".into(),
                 "/c/addons/claude-settings.json".into(),
             ]
@@ -957,11 +1013,7 @@ mod tests {
             serde_json::json!(["/opt/tiles", "mcp"])
         );
         assert_eq!(config["mcp"]["tiles"]["type"], "local");
-        for tool in [
-            "tiles_tiles_chart",
-            "tiles_tiles_omni_topics",
-            "tiles_tiles_omni_fields",
-        ] {
+        for tool in ["tiles_chart", "tiles_omni_topics", "tiles_omni_fields"] {
             assert_eq!(config["permission"][tool], "ask", "{tool}");
         }
         s.allow.push("omni".into());
@@ -973,8 +1025,8 @@ mod tests {
             .find(|(k, _)| k == "OPENCODE_CONFIG_CONTENT")
             .unwrap();
         let config: serde_json::Value = serde_json::from_str(config).unwrap();
-        assert_eq!(config["permission"]["tiles_tiles_omni_topics"], "allow");
-        assert_eq!(config["permission"]["tiles_tiles_chart"], "allow");
+        assert_eq!(config["permission"]["tiles_omni_topics"], "allow");
+        assert_eq!(config["permission"]["tiles_chart"], "allow");
         assert_eq!(
             config["instructions"][0],
             "/c/addons/opencode/instructions.md"
@@ -1148,6 +1200,76 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "compose")]
+    #[test]
+    fn a_composed_sessions_server_draws_mains_frames_on_every_picture_route() {
+        for (terminal, route, frames) in [
+            (Terminal::Kitty, Route::KittyPlaceholders, true),
+            (Terminal::Iterm2, Route::KittyPlaceholders, true),
+            (Terminal::Ghostty, Route::KittyPlaceholders, true),
+            (Terminal::Warp, Route::KittyPrecut, true),
+            (Terminal::Wezterm, Route::KittyPrecut, true),
+            (Terminal::Foot, Route::Sixel, true),
+            (Terminal::Unknown, Route::Sixel, true),
+        ] {
+            let mut s = setup(detected(terminal, None, route));
+            s.composed = true;
+            for harness in [Harness::OpenCode, Harness::Codex, Harness::Pi] {
+                let env = &plan(harness, &s, &[]).launch.env;
+                let sent = env.iter().any(|(k, _)| k == "TILES_FRAMES");
+                let name = terminal.name();
+                assert_eq!(sent, frames, "{name} {harness:?}");
+                // Main's entrance, the marks growing: never the whole card
+                // moving alone.
+                assert!(
+                    !env.iter().any(|(k, _)| k == "TILES_ENTRANCE"),
+                    "{name} {harness:?}"
+                );
+                // The session's cards are its own either way.
+                assert!(env.iter().any(|(k, _)| k == "TILES_SESSION"), "{name}");
+            }
+        }
+    }
+
+    /// Where the composed screen keeps up, the server draws the entrance at
+    /// 60 fps (ADR-104); everywhere else it is told nothing new.
+    #[cfg(feature = "compose")]
+    #[test]
+    fn a_composed_session_at_60_fps_asks_the_server_for_it() {
+        let fps = |s: &Setup, harness| {
+            plan(harness, s, &[])
+                .launch
+                .env
+                .iter()
+                .find(|(k, _)| k == tiles_mcp::FPS_ENV)
+                .map(|(_, v)| v.clone())
+        };
+        let kitty = detected(Terminal::Kitty, None, Route::KittyPlaceholders);
+        let mut s = setup(kitty);
+        s.composed = true;
+        s.split = 3;
+        for harness in [Harness::OpenCode, Harness::Codex, Harness::Pi] {
+            assert_eq!(fps(&s, harness).as_deref(), Some("60"), "{harness:?}");
+        }
+        let (_, config) = plan(Harness::OpenCode, &s, &[])
+            .launch
+            .env
+            .into_iter()
+            .find(|(k, _)| k == "OPENCODE_CONFIG_CONTENT")
+            .unwrap();
+        let config: serde_json::Value = serde_json::from_str(&config).unwrap();
+        assert_eq!(config["mcp"]["tiles"]["environment"]["TILES_FPS"], "60");
+        let mut main = s.clone();
+        main.split = 1;
+        assert_eq!(fps(&main, Harness::OpenCode), None, "main's 50 ms");
+        let mut off = s.clone();
+        off.motion = Motion::Off;
+        assert_eq!(fps(&off, Harness::OpenCode), None, "no entrance");
+        let mut plain = s;
+        plain.composed = false;
+        assert_eq!(fps(&plain, Harness::OpenCode), None, "main's painter");
+    }
+
     #[test]
     fn the_server_draws_an_entrance_only_where_the_wrapper_plays_it() {
         let var = |p: &super::Plan, name: &str| {
@@ -1317,19 +1439,11 @@ mod tests {
     fn omni_tools_and_omni_charts_are_pre_approved_only_on_request() {
         let none = Vec::<String>::new();
         let omni = vec!["omni".to_string()];
-        assert_eq!(
-            pre_approved(&Reach::omni(false), &none),
-            ["tiles_chart", "tiles_theme"]
-        );
+        assert_eq!(pre_approved(&Reach::omni(false), &none), ["chart", "theme"]);
         assert_eq!(pre_approved(&Reach::omni(true), &none), Vec::<&str>::new());
         assert_eq!(
             pre_approved(&Reach::omni(true), &omni),
-            [
-                "tiles_chart",
-                "tiles_theme",
-                "tiles_omni_topics",
-                "tiles_omni_fields"
-            ]
+            ["chart", "theme", "omni_topics", "omni_fields"]
         );
         let mut s = setup(warp());
         s.reach.omni = true;
@@ -1367,7 +1481,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             p.launch.args[at + 1],
-            "mcp__tiles__tiles_chart,mcp__tiles__tiles_theme,mcp__tiles__tiles_omni_topics,mcp__tiles__tiles_omni_fields"
+            "mcp__tiles__chart,mcp__tiles__theme,mcp__tiles__omni_topics,mcp__tiles__omni_fields"
         );
     }
 
@@ -1381,10 +1495,7 @@ mod tests {
         Offer {
             name: "warehouse",
             origin: "BigQuery",
-            tools: vec![
-                tool("tiles_warehouse_models"),
-                tool("tiles_warehouse_columns"),
-            ],
+            tools: vec![tool("warehouse_models"), tool("warehouse_columns")],
             instruction: "Pass data.warehouse.".into(),
             chart_line: "For warehouse data, pass data.warehouse.".into(),
             tool_timeout: std::time::Duration::from_secs(300),
@@ -1406,12 +1517,7 @@ mod tests {
         );
         assert_eq!(
             pre_approved(&reach, &words(&["warehouse"])),
-            [
-                "tiles_chart",
-                "tiles_theme",
-                "tiles_warehouse_models",
-                "tiles_warehouse_columns"
-            ]
+            ["chart", "theme", "warehouse_models", "warehouse_columns"]
         );
         let both = Reach {
             omni: true,
@@ -1472,10 +1578,10 @@ mod tests {
             .unwrap();
         let config: serde_json::Value = serde_json::from_str(config).unwrap();
         for tool in [
-            "tiles_tiles_chart",
-            "tiles_tiles_theme",
-            "tiles_tiles_warehouse_models",
-            "tiles_tiles_warehouse_columns",
+            "tiles_chart",
+            "tiles_theme",
+            "tiles_warehouse_models",
+            "tiles_warehouse_columns",
         ] {
             assert_eq!(config["permission"][tool], "ask", "{tool}");
         }
@@ -1490,7 +1596,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             claude.launch.args[at + 1],
-            "mcp__tiles__tiles_chart,mcp__tiles__tiles_theme,mcp__tiles__tiles_warehouse_models,mcp__tiles__tiles_warehouse_columns"
+            "mcp__tiles__chart,mcp__tiles__theme,mcp__tiles__warehouse_models,mcp__tiles__warehouse_columns"
         );
     }
 

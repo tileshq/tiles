@@ -448,7 +448,7 @@ esac",
             let plan = self.tiles(&args, "").out;
             let want = format!("TILES_RUN_OMNI{sets}{}\"", u8::from(omni));
             assert!(plan.contains(&want), "{want}: {plan}");
-            assert_eq!(plan.contains("tiles_omni_topics"), omni, "{plan}");
+            assert_eq!(plan.contains("omni_topics"), omni, "{plan}");
         }
     }
 
@@ -578,15 +578,15 @@ impl Drop for Lab {
 
 fn asks() -> serde_json::Value {
     serde_json::json!({
-        "tiles_tiles_chart": "ask",
-        "tiles_tiles_theme": "ask",
-        "tiles_tiles_omni_topics": "ask",
-        "tiles_tiles_omni_fields": "ask",
+        "tiles_chart": "ask",
+        "tiles_theme": "ask",
+        "tiles_omni_topics": "ask",
+        "tiles_omni_fields": "ask",
     })
 }
 
 fn allows() -> serde_json::Value {
-    serde_json::json!({ "tiles_tiles_chart": "allow", "tiles_tiles_theme": "allow" })
+    serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" })
 }
 
 #[test]

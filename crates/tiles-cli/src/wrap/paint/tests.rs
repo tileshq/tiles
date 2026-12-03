@@ -3746,3 +3746,273 @@ fn two_cancelled_strings_in_a_read_are_each_ended_before_the_paint_after_them() 
         }
     }
 }
+
+/// The composed screen against main's painter, over the same card cache:
+/// the engine frame each shows at each moment, read back from their bytes,
+/// is the same (ADR-030).
+#[cfg(feature = "compose")]
+mod composed {
+    use std::collections::HashMap;
+    use std::time::Duration;
+
+    use tiles_term::compose::facts::Facts;
+    use tiles_term::compose::pipe::Pipe;
+    use tiles_term::compose::route::Sink;
+    use tiles_term::compose::sink;
+    use tiles_term::detect::Route;
+    use tiles_term::{b64, kitty};
+
+    use super::{BLOCK, Fake, GREY, PNG, Painter, half};
+    use crate::wrap::compose::art::Cards;
+
+    const SETTLED: u16 = u16::MAX;
+    const ROWS: u16 = 10;
+    const COLS: u16 = 40;
+
+    /// A terminal as the bytes say: which engine frame each picture is, and
+    /// which shows.
+    struct Reader {
+        payloads: HashMap<String, u16>,
+        frames: HashMap<u32, Vec<u16>>,
+        current: HashMap<u32, usize>,
+        placed: Option<u32>,
+        screen: vt100::Parser,
+    }
+
+    impl Reader {
+        fn new() -> Self {
+            let mut payloads = HashMap::new();
+            payloads.insert(b64::encode(PNG), SETTLED);
+            payloads.insert(b64::encode(&half(3)), SETTLED);
+            for first in 0..4 {
+                for count in 0..4 {
+                    let band = format!("band {first} {count}");
+                    payloads.insert(b64::encode(band.as_bytes()), SETTLED);
+                }
+            }
+            for n in 0..64 {
+                payloads.insert(b64::encode(format!("frame {n}").as_bytes()), n);
+                for first in 0..4 {
+                    for count in 0..4 {
+                        let band = format!("frame {n} band {first} {count}");
+                        payloads.insert(b64::encode(band.as_bytes()), n);
+                    }
+                }
+            }
+            Self {
+                payloads,
+                frames: HashMap::new(),
+                current: HashMap::new(),
+                placed: None,
+                screen: vt100::Parser::new(ROWS, COLS, 0),
+            }
+        }
+
+        fn read(&mut self, bytes: &[u8]) {
+            self.screen.process(bytes);
+            let text = String::from_utf8_lossy(bytes);
+            for command in text.split("\x1b_G").skip(1) {
+                let Some(command) = command.split("\x1b\\").next() else {
+                    continue;
+                };
+                let (keys, payload) = command.split_once(';').unwrap_or((command, ""));
+                let key = |k: &str| {
+                    keys.split(',')
+                        .find_map(|kv| kv.strip_prefix(k).and_then(|v| v.strip_prefix('=')))
+                };
+                let Some(id) = key("i").and_then(|v| v.parse::<u32>().ok()) else {
+                    continue;
+                };
+                let virtual_ = key("U") == Some("1");
+                let drawn = self.payloads.get(payload).copied();
+                match key("a") {
+                    Some(a @ ("t" | "T")) => {
+                        if let Some(d) = drawn {
+                            self.frames.insert(id, vec![d]);
+                            self.current.insert(id, 1);
+                        }
+                        if a == "T" && !virtual_ {
+                            self.placed = Some(id);
+                        }
+                    }
+                    Some("f") => {
+                        if let Some(d) = drawn {
+                            self.frames.entry(id).or_default().push(d);
+                        }
+                    }
+                    Some("a") => {
+                        if let Some(c) = key("c").and_then(|v| v.parse::<usize>().ok()) {
+                            self.current.insert(id, c);
+                        }
+                    }
+                    Some("p") if !virtual_ => self.placed = Some(id),
+                    Some("d") if self.placed == Some(id) => self.placed = None,
+                    _ => {}
+                }
+            }
+        }
+
+        fn of(&self, id: u32) -> Option<u16> {
+            let at = self.current.get(&id).copied().unwrap_or(1);
+            self.frames.get(&id)?.get(at.checked_sub(1)?).copied()
+        }
+
+        /// The frame on top: a picture placed at the cells, else the one the
+        /// placeholder cells name.
+        fn shown(&self) -> Option<u16> {
+            if let Some(shown) = self.placed.and_then(|id| self.of(id)) {
+                return Some(shown);
+            }
+            let screen = self.screen.screen();
+            (0..ROWS)
+                .flat_map(|y| (0..COLS).map(move |x| (y, x)))
+                .filter_map(|(y, x)| screen.cell(y, x))
+                .filter(|c| c.contents().contains(kitty::PLACEHOLDER))
+                .find_map(|c| match c.fgcolor() {
+                    vt100::Color::Rgb(r, g, b) => self.of(u32::from_be_bytes([0, r, g, b])),
+                    _ => None,
+                })
+        }
+
+        /// Records the frame shown at `t` if it changed.
+        fn note(&self, seen: &mut Vec<(u64, u16)>, last: &mut Option<u16>, t: u64) {
+            let shown = self.shown();
+            if shown != *last
+                && let Some(step) = shown
+            {
+                seen.push((t, step));
+            }
+            *last = shown;
+        }
+    }
+
+    fn fake(frames: u16) -> Fake {
+        Fake {
+            frames,
+            fresh: vec!["a1b2c3".into()],
+            ..Fake::default()
+        }
+    }
+
+    /// Times from the first showing.
+    fn from_first(seen: Vec<(u64, u16)>) -> Vec<(u64, u16)> {
+        let t0 = seen.first().map_or(0, |s| s.0);
+        seen.into_iter().map(|(t, f)| (t - t0, f)).collect()
+    }
+
+    /// The block as a composed run asks for it: bare tokens.
+    const BARE: &[u8] = b"[tile:a1b2c3 01/03]\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\n";
+
+    /// Main's painter on `route`: the card sent ahead at 50 ms, its block
+    /// typed whole at once, a tick every millisecond for a second.
+    fn mains(route: Route, frames: u16, block: &[u8]) -> Vec<(u64, u16)> {
+        let mut p = Painter::new(ROWS, COLS, route, fake(frames)).with_motion(Some(GREY));
+        let mut reader = Reader::new();
+        reader.read(&p.tick(Duration::from_millis(50)));
+        reader.read(&p.feed(block));
+        let (mut seen, mut last) = (Vec::new(), None);
+        reader.note(&mut seen, &mut last, 50);
+        for t in 51..1050 {
+            reader.read(&p.tick(Duration::from_millis(t)));
+            reader.note(&mut seen, &mut last, t);
+        }
+        from_first(seen)
+    }
+
+    /// The composed screen with `which` on a terminal of `facts`, set up as
+    /// `tiles run` does, the same steps.
+    fn composed(which: Sink, facts: &Facts, frames: u16, block: &[u8]) -> Vec<(u64, u16)> {
+        composed_board(which, facts, (frames, frames), block)
+    }
+
+    /// [`composed`] of a card of `own` frames in a session whose one card
+    /// has `session`'s: a dashboard's entrance is longer, its cards
+    /// staggered.
+    fn composed_board(
+        which: Sink,
+        facts: &Facts,
+        (session, own): (u16, u16),
+        block: &[u8],
+    ) -> Vec<(u64, u16)> {
+        let none = std::env::temp_dir().join("tiles-entrance-no-cache");
+        let mut deck = Cards::new(fake(own), &none, 0);
+        let count = u8::try_from(session).unwrap();
+        let sink = sink::make_for(which, count, 0, facts);
+        let (entrance, steps) = sink::entrance(sink.as_ref(), Some((session, 50)));
+        let mut pipe = Pipe::new((ROWS, COLS), facts.clone(), sink, None);
+        pipe.scene.entrance(entrance, steps);
+        let mut reader = Reader::new();
+        reader.read(&pipe.enter());
+        reader.read(&pipe.frame(&mut deck, Duration::from_millis(50)));
+        pipe.feed(block, Duration::from_millis(50));
+        let (mut seen, mut last) = (Vec::new(), None);
+        for t in 50..1050 {
+            let now = Duration::from_millis(t);
+            if pipe.due().is_some_and(|d| d <= now) {
+                reader.read(&pipe.frame(&mut deck, now));
+                reader.note(&mut seen, &mut last, t);
+            }
+            while let Some(picture) = pipe.upload() {
+                reader.read(&picture);
+            }
+        }
+        from_first(seen)
+    }
+
+    fn version(v: &str) -> Facts {
+        Facts {
+            version: Some(v.to_string()),
+            ..Facts::default()
+        }
+    }
+
+    #[test]
+    fn the_composed_screen_plays_the_frames_mains_painter_plays() {
+        for (frames, block) in [(10, BARE), (4, BARE), (10, BLOCK), (4, BLOCK)] {
+            let kitty = mains(Route::KittyPlaceholders, frames, block);
+            let precut = mains(Route::KittyPrecut, frames, block);
+            assert_eq!(kitty.len(), usize::from(frames) - 1, "{kitty:?}");
+            assert_eq!(kitty.last(), Some(&((u64::from(frames) - 2) * 50, SETTLED)));
+            assert_eq!(precut, kitty, "main's two routes agree");
+            let terminals = [
+                ("kitty", Sink::PlaceholderKitty, version("kitty(0.51.1)")),
+                ("Ghostty", Sink::PlaceholderSteps, version("ghostty 1.2.0")),
+                ("iTerm2", Sink::PlaceholderSteps, version("iTerm2 3.5.0")),
+                ("Warp", Sink::Precut, Facts::default()),
+            ];
+            for (name, which, facts) in terminals {
+                assert_eq!(
+                    composed(which, &facts, frames, block),
+                    kitty,
+                    "{name}, {frames} frames, {}",
+                    String::from_utf8_lossy(block)
+                );
+            }
+        }
+    }
+    #[test]
+    fn a_dashboards_entrance_plays_its_own_frames_as_mains_painter_does() {
+        // A board of four cards: one card's 10 frames and 150 ms of
+        // stagger, 13 frames; nine cards, 200 ms, 14. Reduced motion fades
+        // every card at once: one card's 4.
+        for (session, own) in [(10, 13), (10, 14), (4, 4)] {
+            let kitty = mains(Route::KittyPlaceholders, own, BARE);
+            assert_eq!(kitty.len(), usize::from(own) - 1, "{kitty:?}");
+            let last = (u64::from(own) - 2) * 50;
+            assert_eq!(kitty.last(), Some(&(last, SETTLED)), "main plays it all");
+            let terminals = [
+                ("kitty", Sink::PlaceholderKitty, version("kitty(0.51.1)")),
+                ("Ghostty", Sink::PlaceholderSteps, version("ghostty 1.2.0")),
+                ("iTerm2", Sink::PlaceholderSteps, version("iTerm2 3.5.0")),
+                ("Warp", Sink::Precut, Facts::default()),
+            ];
+            for (name, which, facts) in terminals {
+                assert_eq!(
+                    composed_board(which, &facts, (session, own), BARE),
+                    kitty,
+                    "{name}, a board of {own} frames where one card has {session}"
+                );
+            }
+        }
+    }
+}

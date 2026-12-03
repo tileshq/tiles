@@ -13,7 +13,7 @@
 - `big-number-target` covers the target line and its progress bar, drawn only when the intent has a `target`.
 - `big-number-sparkline` covers sparkline.
 - `big-number-highlight-ignored` draws a card with a highlight the same as one without: the big number has nothing to colour, so it ignores the highlight rather than refusing it.
-- `big-number-compact` draws a big number among other cards of a `tiles_chart` row compact: the one-line title, the number, its change line and a 26 px sparkline under them, no period labels and no default subtitle. A lone big number is the gallery card above. Driven through `mcp-server`'s row.
+- `big-number-compact` draws a big number among other cards of a `chart` row compact: the one-line title, the number, its change line and a 26 px sparkline under them, no period labels and no default subtitle. A lone big number is the gallery card above. Driven through `mcp-server`'s row.
 - `big-number-thousands` writes a headline between 1,000 and a million with a K step: 262000 reads 262K.
 
 ## How a user gets there

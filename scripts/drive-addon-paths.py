@@ -11,8 +11,8 @@ This runs each of them with no Omni and no warehouse configured:
     with TILES_DRAW=image and TILES_DRAW=block, each of which must draw, and
     for every worst-case intent, which must draw or refuse in one JSON line;
   - `tiles theme` and `tiles theme dark`;
-  - one `tiles mcp` session: initialize, tools/list, a tiles_chart call and
-    a tiles_theme call.
+  - one `tiles mcp` session: initialize, tools/list, a chart call and
+    a theme call.
 
 It runs under scripts/no-network.py in CI, which fails the job on any try to
 reach the network. HOME, the cache and the update check's state are fresh
@@ -60,8 +60,8 @@ def mcp(tiles: str, intent: Path, env: dict[str, str]) -> list[dict]:
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
-            "name": "tiles_chart", "arguments": json.loads(intent.read_text())}},
-        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "tiles_theme", "arguments": {}}},
+            "name": "chart", "arguments": json.loads(intent.read_text())}},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "theme", "arguments": {}}},
     ]
     stdin = "".join(json.dumps(r) + "\n" for r in requests)
     done = subprocess.run([tiles, "mcp"], input=stdin, env=env, capture_output=True, text=True, timeout=60)
@@ -98,13 +98,13 @@ def main(argv: list[str]) -> int:
                 problems.append(f"tiles {' '.join(args)} failed: {done.stderr.strip()[-300:]}")
         replies = {r.get("id"): r for r in mcp(tiles, INTENTS / "column.json", env)}
         tools = [t["name"] for t in replies.get(2, {}).get("result", {}).get("tools", [])]
-        if "tiles_chart" not in tools or "tiles_theme" not in tools:
-            problems.append(f"tiles mcp listed {tools}, not tiles_chart and tiles_theme")
-        for id_, name in ((3, "tiles_chart"), (4, "tiles_theme")):
+        if "chart" not in tools or "theme" not in tools:
+            problems.append(f"tiles mcp listed {tools}, not chart and theme")
+        for id_, name in ((3, "chart"), (4, "theme")):
             result = replies.get(id_, {}).get("result")
             if not result or result.get("isError"):
                 problems.append(f"tiles mcp {name} failed: {replies.get(id_)}")
-            elif name == "tiles_chart":
+            elif name == "chart":
                 drawn += 1
         update_state = home / "state" / "update-check.json"
         if update_state.exists():

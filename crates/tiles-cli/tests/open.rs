@@ -71,7 +71,7 @@ fn open_in_a_shell_names_the_redrawn_card_and_its_file() {
 }
 
 /// The person's own line keeps the settings file's path, in an answer and in
-/// an error; the same binary's `tiles_theme` tells the model neither.
+/// an error; the same binary's `theme` tells the model neither.
 #[test]
 fn theme_tells_the_person_the_settings_file_and_the_model_only_that_it_was_saved() {
     use std::io::Write as _;
@@ -99,7 +99,7 @@ fn theme_tells_the_person_the_settings_file_and_the_model_only_that_it_was_saved
             .spawn()
             .unwrap();
         let call = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": { "name": "tiles_theme", "arguments": { "name": "light" } } });
+            "params": { "name": "theme", "arguments": { "name": "light" } } });
         writeln!(child.stdin.take().unwrap(), "{call}").unwrap();
         let out = child.wait_with_output().unwrap();
         let said = String::from_utf8(out.stdout).unwrap();
@@ -194,7 +194,7 @@ fn a_cache_that_cannot_be_made_is_named_to_the_person_and_never_to_the_model() {
     };
 
     let call = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": { "name": "tiles_chart", "arguments": intent } });
+        "params": { "name": "chart", "arguments": intent } });
     for (args, stdin) in [(&["mcp"][..], &call), (&["card", "-"][..], &intent)] {
         let (said, _) = run(args, stdin);
         assert!(said.contains("cannot create the cache: "), "{said}");
@@ -264,7 +264,7 @@ fn pi_card(dir: &Path, route: &[(&str, &str)]) -> serde_json::Value {
 /// The MCP server's answer to `method`.
 fn mcp(dir: &Path, route: &[(&str, &str)], method: &str) -> serde_json::Value {
     let ask = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": method,
-        "params": { "name": "tiles_chart", "arguments": column() } });
+        "params": { "name": "chart", "arguments": column() } });
     let out = said(dir, &["mcp"], route, &ask.to_string());
     serde_json::from_str(&out).unwrap()
 }
@@ -333,7 +333,7 @@ fn check(name: &str, harness: Option<&str>, routes: &[(&[(&str, &str)], bool)]) 
             }
         }
         let reference = route.contains(&("TILES_COMPANION", "1")) && *kept;
-        if text.contains(" The PNG path below is for reference.") != reference
+        if text.contains(" The PNG path above is for reference.") != reference
             || told.contains(" The PNG path in the result is for reference.") != reference
         {
             wrong.push(format!(
@@ -417,7 +417,7 @@ fn open_in_a_session_keeps_the_file_on_every_route() {
         let text = said(&dir, &["open", id], route, "");
         assert!(text.contains(&line), "{route:?}: {text}");
         assert_eq!(
-            text.contains("The PNG path below is for reference."),
+            text.contains("The PNG path above is for reference."),
             route == COMPANION,
             "{route:?}: {text}"
         );

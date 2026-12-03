@@ -17,7 +17,16 @@ import type { ToolSpec } from "./index.ts";
 // first, its cells in the controls; in iTerm2 on the last, after a cursor-up,
 // its columns alone in the parameters. A file that is not a PNG, or any file
 // with `images` null, is one line naming what it was given. `param` bends the column count sent.
+// getCapabilities() answers with `images`, as terminal-image.js's does; a
+// test takes the export away, as a pi-tui without it would leave it undefined.
 const stubTui = `export const pi = { images: "kitty", cell: [9, 18], ignoresCap: false, param: (key, cols) => [key + cols], made: 0 };
+function capabilities() {
+  return { images: pi.images, trueColor: true, hyperlinks: false };
+}
+export let getCapabilities = capabilities;
+export function exportCapabilities(on) {
+  getCapabilities = on ? capabilities : undefined;
+}
 const off = (cells, exact) => Math.max(cells / exact, exact / cells);
 function cells(size, maxWidth, maxHeight) {
   const [cw, ch] = pi.cell;
@@ -94,7 +103,7 @@ register(
 );
 const { default: tiles, OMNI_CHOICES, approveLookup, approveOmni, approveWarehouse, clean, fit, isCardPath, line, loadSpec, omniTopics, readCard, runTiles, specFile, standsDown, tooShort, toolResult, warehouseLookup, warehouseTargets, why } =
   await import("./index.ts");
-const { Image, Box, pi } = (await import("@earendil-works/pi-tui" as string)) as { Image: any; Box: any; pi: any };
+const { Image, Box, pi, exportCapabilities } = (await import("@earendil-works/pi-tui" as string)) as { Image: any; Box: any; pi: any; exportCapabilities: (on: boolean) => void };
 
 /** Where the fake binaries and saved cards go, removed after the last test. */
 const scratch = mkdtempSync(join(tmpdir(), "tiles-pi-"));
@@ -153,7 +162,7 @@ test("the factory registers the tool, its renderers and the instruction", async 
   assert.equal(tool.name, "tiles_chart");
   assert.deepEqual(tool.parameters, { type: "object" });
   const theme = { fg: (_r: string, t: string) => t, bold: (t: string) => t };
-  assert.deepEqual(tool.renderCall({ title: "Signups\u001b[2J", form: "bar" }, theme).render(80), ["tiles bar Signups[2J"]);
+  assert.deepEqual(tool.renderCall({ title: "Signups\u001b[2J", form: "bar" }, theme).render(80), ["tiles Signups[2J \u00b7 bar"]);
   const result = await tool.execute("id", { v: 1 }, undefined);
   assert.equal(result.isError, true);
   assert.deepEqual(tool.renderResult(result, {}, theme).render(80), ["form: nope"]);
@@ -202,19 +211,33 @@ test("the rows keep the theme's styles and clean only the user's text", async ()
   tiles({ registerTool: (t: any) => registered.push(t), on: () => {}, registerCommand: () => {} }, fakeTiles(`printf '{"ok":false,"error":"form: nope"}'`));
   const tool = registered[0];
   const [call] = tool.renderCall({ title: "Signups\u001b[2J", form: "bar" }, ansiTheme).render(80);
-  assert.equal(call, "\u001b[38;2;1;2;3m\u001b[1mtiles \u001b[22m\u001b[39m\u001b[38;2;1;2;3mbar\u001b[39m Signups[2J");
+  assert.equal(call, "\u001b[38;2;1;2;3m\u001b[1mtiles \u001b[22m\u001b[39mSignups[2J\u001b[38;2;1;2;3m \u00b7 bar\u001b[39m");
   const result = await tool.execute("id", {}, undefined);
   assert.equal(tool.renderResult(result, {}, ansiTheme).render(80)[0], "\u001b[38;2;1;2;3mform: nope\u001b[39m");
   const ok = { content: [{ type: "text", text: "t" }], details: { png: "/c/a1b2c3.png" } };
   assert.equal(tool.renderResult(ok, {}, ansiTheme).render(80)[0], "\u001b[38;2;1;2;3mt\u001b[39m");
 });
 
+test("the call line reads title first, the form after it (ADR-116)", () => {
+  const registered: any[] = [];
+  tiles({ registerTool: (t: any) => registered.push(t), on: () => {}, registerCommand: () => {} }, fakeTiles(""));
+  const plain = { fg: (_r: string, t: string) => t, bold: (t: string) => t };
+  const call = (args: unknown) => registered[0].renderCall(args, plain).render(80);
+  assert.deepEqual(call({ v: 1, form: "column", title: "Signups rose to 310 in W5" }), ["tiles Signups rose to 310 in W5 \u00b7 column"]);
+  assert.deepEqual(call({ title: "Signups rose to 310 in W5" }), ["tiles Signups rose to 310 in W5"]);
+  assert.deepEqual(call({ form: "column" }), ["tiles column"]);
+  assert.deepEqual(call({}), ["tiles chart"]);
+});
+
 test("rows are cut by visible width and keep closing their styles", () => {
   const registered: any[] = [];
   tiles({ registerTool: (t: any) => registered.push(t), on: () => {}, registerCommand: () => {} }, fakeTiles(""));
-  const [cut] = registered[0].renderCall({ title: "Signups", form: "bar" }, ansiTheme).render(8);
-  assert.equal(visible(cut), "tiles ba");
+  const [cut] = registered[0].renderCall({ title: "Signups", form: "bar" }, ansiTheme).render(17);
+  // The middle dot is one column to pi-tui and to the terminal, so the cut
+  // keeps the form's first letter (ADR-116).
+  assert.equal(visible(cut), "tiles Signups \u00b7 b");
   assert.ok(cut.endsWith("\u001b[39m"));
+  assert.equal(visible(fit("a\u00b7b", 3)), "a\u00b7b");
   assert.equal(visible(fit("週報 sales", 5)), "週報 ");
   assert.equal(visible(fit("ab週", 3)), "ab");
   assert.equal(fit("\u001b[1mx\u001b[22m", 0), "\u001b[1m\u001b[22m");
@@ -714,7 +737,7 @@ test("the call's row keeps its panel, and a refusal, a missing card and a pendin
   const lines = shell(tool, signups, card);
   const panel = lines.slice(1, 4);
   assert.ok(panel.every((l) => l.startsWith("<toolSuccessBg>") && l.endsWith("</toolSuccessBg>")));
-  assert.ok(panel[1].includes("tiles bar Signups"));
+  assert.ok(panel[1].includes("tiles Signups \u00b7 bar"));
   assert.ok(lines[4].startsWith("\u001b_G"));
 });
 
@@ -756,7 +779,7 @@ test("where Pi gives no context or background, the rows are plain and none is lo
   const refusal = { content: [{ type: "text", text: "form: nope" }], isError: true };
   for (const [theme, context] of [[panelTheme, undefined], [panelTheme, {}], [plainTheme, { state: {}, isError: true }]] as const) {
     assert.equal(tool.renderShell, "self");
-    assert.deepEqual(tool.renderCall(signups, theme, context).render(80), ["tiles bar Signups"]);
+    assert.deepEqual(tool.renderCall(signups, theme, context).render(80), ["tiles Signups \u00b7 bar"]);
     assert.deepEqual(tool.renderResult(refusal, {}, theme, context).render(80), ["form: nope"]);
   }
 });
@@ -770,7 +793,7 @@ test("a Pi that ignores renderShell draws one panel, its own, and every row as b
     const lines = shell(tool, signups, result, 80, false);
     const role = result === undefined ? "toolPendingBg" : result === refusal ? "toolErrorBg" : "toolSuccessBg";
     assert.ok(lines.slice(1).every((l) => l.startsWith(`<${role}>`) && l.split(`<${role}>`).length === 2), "one background to a row");
-    assert.equal(lines.filter((l) => l.includes("tiles bar Signups")).length, 1);
+    assert.equal(lines.filter((l) => l.includes("tiles Signups \u00b7 bar")).length, 1);
     assert.equal(lines.length, 1 + 2 + 1 + (result === undefined ? 0 : result === refusal ? 1 : 22));
   }
 });
@@ -780,10 +803,10 @@ test("a read of renderShell that no call follows at once does not count as Pi ho
   const context = { state: {}, isPartial: false, isError: false };
   assert.equal({ ...tool }.renderShell, "self");
   await Promise.resolve();
-  assert.deepEqual(tool.renderCall(signups, panelTheme, context).render(80), ["tiles bar Signups"]);
+  assert.deepEqual(tool.renderCall(signups, panelTheme, context).render(80), ["tiles Signups \u00b7 bar"]);
   assert.equal(tool.renderShell, "self");
   assert.equal(tool.renderCall(signups, panelTheme, context).render(80).length, 3);
-  assert.deepEqual(tool.renderCall(signups, panelTheme, context).render(80), ["tiles bar Signups"], "one read, one call");
+  assert.deepEqual(tool.renderCall(signups, panelTheme, context).render(80), ["tiles Signups \u00b7 bar"], "one read, one call");
 });
 
 test("a Pi that keeps a copy of the tool shows every row, plain", () => {
@@ -791,9 +814,9 @@ test("a Pi that keeps a copy of the tool shows every row, plain", () => {
   const copy = { ...tool };
   tool.renderCall(signups, panelTheme, {});
   const refusal = { content: [{ type: "text", text: "form: nope" }], isError: true };
-  assert.deepEqual(shell(copy, signups, refusal), ["", "tiles bar Signups", "form: nope"]);
+  assert.deepEqual(shell(copy, signups, refusal), ["", "tiles Signups \u00b7 bar", "form: nope"]);
   const lines = shell(copy, signups, card);
-  assert.equal(lines[1], "tiles bar Signups");
+  assert.equal(lines[1], "tiles Signups \u00b7 bar");
   assert.ok(lines[2].startsWith("\u001b_G"));
 });
 
@@ -857,7 +880,7 @@ test("a theme whose background throws gives the plain row and the refusal", () =
   const context: any = { state: {}, isPartial: false, isError: true };
   const refusal = { content: [{ type: "text", text: "form: nope" }], isError: true };
   assert.equal(tool.renderShell, "self");
-  assert.deepEqual(tool.renderCall(signups, theme, context).render(80), ["tiles bar Signups"]);
+  assert.deepEqual(tool.renderCall(signups, theme, context).render(80), ["tiles Signups \u00b7 bar"]);
   assert.deepEqual(tool.renderResult(refusal, {}, theme, context).render(80), ["form: nope"]);
 });
 
@@ -1007,7 +1030,7 @@ test("a hundred reads of renderShell queue one task, and a call in between still
     assert.equal(tool.renderShell, "self");
     assert.equal(queued, 1);
     await Promise.resolve();
-    assert.deepEqual(tool.renderCall(signups, panelTheme, context).render(80), ["tiles bar Signups"], "the turn is over");
+    assert.deepEqual(tool.renderCall(signups, panelTheme, context).render(80), ["tiles Signups \u00b7 bar"], "the turn is over");
     assert.equal(tool.renderShell, "self");
     assert.equal(queued, 2);
   } finally {
@@ -1019,7 +1042,7 @@ test("the block route and the lookup tools keep Pi's own panel", () => {
   const { tools, tool, card } = carded({ TILES_DRAW: "block" });
   assert.equal("renderShell" in tool, false);
   const context = { state: {}, isPartial: false, isError: false };
-  assert.deepEqual(tool.renderCall(signups, panelTheme, context).render(80), ["tiles bar Signups"]);
+  assert.deepEqual(tool.renderCall(signups, panelTheme, context).render(80), ["tiles Signups \u00b7 bar"]);
   assert.deepEqual(tool.renderResult(card, {}, panelTheme, context).render(80), []);
   for (const other of [...tools.slice(1), ...carded().tools.slice(1)]) assert.equal("renderShell" in other, false, other.name);
 });
@@ -1027,13 +1050,77 @@ test("the block route and the lookup tools keep Pi's own panel", () => {
 test("the text route keeps Pi's own panel, with the call, the card's one line and a refusal inside it", () => {
   const { tools, tool, card } = carded({ TILES_DRAW: "text" });
   const refusal = { content: [{ type: "text", text: "form: nope" }], isError: true };
-  const data = readFileSync(card.details.png).toString("base64");
   const panelled = (role: string, rows: string[]) => ["", ...["", ...rows, ""].map((row) => `<${role}> ${row.padEnd(78)} </${role}>`)];
   for (const other of tools) assert.equal("renderShell" in other, false, other.name);
   having(pi, "images", null, () => {
-    assert.deepEqual(shell(tool, signups), panelled("toolPendingBg", ["tiles bar Signups"]));
-    assert.deepEqual(shell(tool, signups, card), panelled("toolSuccessBg", ["tiles bar Signups", `IMAGE image/png ${data} 61 78`]));
-    assert.deepEqual(shell(tool, signups, refusal), panelled("toolErrorBg", ["tiles bar Signups", "form: nope"]));
+    assert.deepEqual(shell(tool, signups), panelled("toolPendingBg", ["tiles Signups \u00b7 bar"]));
+    assert.deepEqual(shell(tool, signups, card), panelled("toolSuccessBg", ["tiles Signups \u00b7 bar", "Tiles drew it."]));
+    assert.deepEqual(shell(tool, signups, refusal), panelled("toolErrorBg", ["tiles Signups \u00b7 bar", "form: nope"]));
+  });
+});
+
+// Terminal.app: `tiles run` gives Pi the text route and pi-tui knows no
+// picture there, so its Image would print its fallback, "[Image: ...]", under
+// the call. The result's first line stands in its place, dim, as for a card
+// that cannot be read; the card itself is in the companion window.
+test("on the text route where Pi shows no pictures, the result is its first line and no picture is made", () => {
+  const { tool, card } = carded({ TILES_DRAW: "text" });
+  const said = { ...card, content: [{ type: "text", text: 'Tiles drew "Signups" as a bar card (id a1b2c3, 34x14 cells).\nIt is in the Tiles window beside this terminal.' }] };
+  const roles = { fg: (role: string, t: string) => `{${role}}${t}`, bold: (t: string) => t };
+  having(pi, "images", null, () => {
+    const made = pi.made;
+    const rows = tool.renderResult(said, {}, roles, { state: {}, isPartial: false, isError: false }).render(80);
+    assert.deepEqual(rows, ['{dim}Tiles drew "Signups" as a bar card (id a1b2c3, 34x14 cells).']);
+    assert.equal(pi.made, made, "no Image was made");
+    const refusal = { content: [{ type: "text", text: "form: nope" }], isError: true };
+    const refused = tool.renderResult(refusal, {}, roles, { state: {}, isPartial: false, isError: true }).render(80);
+    assert.deepEqual(refused, ["{warning}form: nope"], "a refusal keeps its warning");
+    for (const width of [10, 40, 200]) {
+      for (const row of shell(tool, signups, said, width)) assert.doesNotMatch(row, /IMAGE|\u001b_G|\u001b\]1337/, `width ${width}`);
+    }
+  });
+});
+
+// Rex answers no kitty query on the text route, yet pi-tui draws kitty
+// graphics there (TERM_PROGRAM=rex), so Pi's own picture stays; so does
+// iTerm2's, wherever pi-tui reports it.
+for (const images of ["kitty", "iterm2"]) {
+  test(`on the text route where Pi draws ${images} pictures, the card is still Pi's picture`, () => {
+    const { tool, card } = carded({ TILES_DRAW: "text" });
+    having(pi, "images", images, () => {
+      const rows = shell(tool, signups, card);
+      const mark = images === "kitty" ? "\u001b_G" : "\u001b]1337;File=";
+      assert.equal(rows.filter((row) => row.includes(mark)).length, 1, rows.join("\n"));
+      assert.ok(!rows.some((row) => row.includes("Tiles drew it.")), "no line in its place");
+    });
+  });
+}
+
+// A pi-tui that does not export getCapabilities cannot say whether it draws
+// pictures (Pi's loader then hands the extension undefined for it), so the
+// card stays Pi's Image, as before the text route asked: no throw, and Rex
+// keeps its picture.
+test("on the text route, a pi-tui without getCapabilities keeps Pi's picture", () => {
+  const { tool, card } = carded({ TILES_DRAW: "text" });
+  exportCapabilities(false);
+  try {
+    for (const images of ["kitty", null]) {
+      having(pi, "images", images, () => {
+        const rows = shell(tool, signups, card);
+        const mark = images === "kitty" ? "\u001b_G" : "IMAGE image/png ";
+        assert.equal(rows.filter((row) => row.includes(mark)).length, 1, rows.join("\n"));
+      });
+    }
+  } finally {
+    exportCapabilities(true);
+  }
+});
+
+test("on the image route, a Pi that shows no pictures still gets the Image, as before", () => {
+  const { tool, card } = carded({ TILES_DRAW: "image" });
+  having(pi, "images", null, () => {
+    const rows = shell(tool, signups, card);
+    assert.equal(rows.filter((row) => row.trimStart().startsWith("IMAGE image/png ")).length, 1, rows.join("\n"));
   });
 });
 

@@ -90,7 +90,14 @@ fn assert_golden(name: &str, actual_png: &[u8]) {
     }
     let expected_png = std::fs::read(&baseline)
         .unwrap_or_else(|e| panic!("no baseline at {}: {e}", baseline.display()));
-    let expected = decode(&expected_png);
+    compare(name, &expected_png, actual_png);
+}
+
+/// Compares an image with its baseline; a difference past the tolerance
+/// writes `<name>.actual.png` and `<name>.diff.png` under `golden-diff/` and
+/// panics with the worst channel.
+fn compare(name: &str, expected_png: &[u8], actual_png: &[u8]) {
+    let expected = decode(expected_png);
     let actual = decode(actual_png);
     assert_eq!(
         (actual.width, actual.height),
@@ -106,9 +113,11 @@ fn assert_golden(name: &str, actual_png: &[u8]) {
     let worst = diff.iter().copied().max().unwrap_or(0);
     if worst > CHANNEL_TOLERANCE {
         let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("golden-diff");
-        std::fs::create_dir_all(&out).expect("diff directory should be writable");
-        std::fs::write(out.join(format!("{name}.actual.png")), actual_png)
-            .expect("actual image should be writable");
+        // A name may sit in a folder (`worst-case/...`): make that folder too.
+        let actual_at = out.join(format!("{name}.actual.png"));
+        std::fs::create_dir_all(actual_at.parent().expect("an image has a directory"))
+            .expect("diff directory should be writable");
+        std::fs::write(actual_at, actual_png).expect("actual image should be writable");
         // Show every differing channel at full strength, keep alpha opaque.
         let visible: Vec<u8> = diff
             .chunks(4)
@@ -131,6 +140,36 @@ fn assert_golden(name: &str, actual_png: &[u8]) {
             out.display()
         );
     }
+}
+
+/// A baseline in a folder (`worst-case/`, `worst-case-macos/`) that differs
+/// is named by its worst channel, with its actual and diff images beside each
+/// other under `golden-diff/` in the same folder.
+#[test]
+fn a_difference_in_a_folder_is_named_with_its_images() {
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("golden-diff");
+    let folder = out.join("a-folder-of-the-judge");
+    if folder.exists() {
+        std::fs::remove_dir_all(&folder).expect("the judge's own folder should be removable");
+    }
+    let expected = tiles_engine::blank_png(4, 4).expect("skia should draw a 4x4 surface");
+    let mut pixels = decode(&expected);
+    pixels.rgba[..4].copy_from_slice(&[200, 200, 200, 255]);
+    let actual = encode(&pixels);
+    let name = "a-folder-of-the-judge/blank";
+    let said = std::panic::catch_unwind(|| compare(name, &expected, &actual))
+        .expect_err("a differing image should fail");
+    let said = said
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| said.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+        .unwrap_or_default();
+    assert!(
+        said.starts_with(&format!("{name}: a channel differs by ")),
+        "the failure should name the difference, not: {said}"
+    );
+    assert!(folder.join("blank.actual.png").is_file(), "no actual image");
+    assert!(folder.join("blank.diff.png").is_file(), "no diff image");
 }
 
 #[test]

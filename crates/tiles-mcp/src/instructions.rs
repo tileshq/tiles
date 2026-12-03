@@ -9,8 +9,10 @@
 //! `--append-system-prompt`, Codex's `developer_instructions`, `OpenCode`'s
 //! `instructions` file and Pi's system prompt section.
 
-use crate::TOOL_NAME;
 use crate::source::Reach;
+use std::fmt::Write as _;
+
+use crate::{OMNI_FIELDS_TOOL, OMNI_TOPICS_TOOL, TOOL_NAME};
 
 /// How the card reaches the user, which changes what the model must do with
 /// the result.
@@ -82,7 +84,7 @@ pub fn session(draw: Draw, companion: bool, reader: Reader, reach: &Reach) -> St
     let mut text = format!(
         "This terminal session runs with Tiles, which draws chart cards inline in the user's \
          terminal. When the user asks for a chart, graph, plot or other data visual, answer with \
-         the {TOOL_NAME} tool. Send its keys (v, form, title, claim, fields, data) at the top \
+         Tiles' {TOOL_NAME} tool. Send its keys (title, form, claim, fields, data, in that order) at the top \
          level of the call, never nested under another key; pick the form that fits the finding, name \
          the column for each role the form declares, write the finding itself as the title, set \
          the claim's kind and tone, and highlight only the values the title names. Pass small, \
@@ -102,11 +104,12 @@ pub fn session(draw: Draw, companion: bool, reader: Reader, reach: &Reach) -> St
          it again."
     );
     if reach.omni {
-        text.push_str(
+        let _ = write!(
+            text,
             " When the data lives in Omni, pass data.omni with a topic and its fields instead of \
-             rows; find them with the tiles_omni_topics and tiles_omni_fields tools, and name the \
+             rows; find them with Tiles' {OMNI_TOPICS_TOOL} and {OMNI_FIELDS_TOOL} tools, and name the \
              same fully qualified fields under fields. Tiles fetches the rows itself, so do not \
-             query them first.",
+             query them first."
         );
     }
     for offer in &reach.offers {
@@ -174,7 +177,7 @@ mod tests {
     #[test]
     fn the_block_instruction_asks_for_the_block() {
         let t = session(Draw::Block, false, &Reach::default());
-        assert!(t.contains("tiles_chart") && t.contains("block of [tile:] lines"));
+        assert!(t.contains("Tiles' chart tool") && t.contains("block of [tile:] lines"));
         // OpenCode draws a bare [tile:] line as a link without its brackets,
         // so the block must reach every harness inside a fence (ADR-052).
         assert!(
@@ -225,7 +228,7 @@ mod tests {
 
     #[test]
     fn omni_is_mentioned_only_when_configured() {
-        assert!(session(Draw::Image, false, &Reach::omni(true)).contains("tiles_omni_topics"));
+        assert!(session(Draw::Image, false, &Reach::omni(true)).contains("Tiles' omni_topics"));
         assert!(!session(Draw::Image, false, &Reach::omni(true)).contains("```tiles"));
     }
 

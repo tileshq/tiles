@@ -1,5 +1,5 @@
 //! Lists and sets the card theme (ADR-021), for `tiles theme` and the
-//! `tiles_theme` tool behind each harness's `/theme`. Setting it writes the
+//! `theme` tool behind each harness's `/theme`. Setting it writes the
 //! settings file ([`crate::settings`]); the next card is drawn in it. Inside
 //! a `tiles run` session that plays cards in kitty, the session's earlier
 //! cards are drawn again in it under their own ids, so the wrapper swaps
@@ -91,7 +91,7 @@ pub fn set(
     ))
 }
 
-/// [`set`] for `tiles_theme`: the result text names no path, since it
+/// [`set`] for `theme`: the result text names no path, since it
 /// reaches the model provider (ADR-013).
 ///
 /// # Errors

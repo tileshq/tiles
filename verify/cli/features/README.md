@@ -9,7 +9,7 @@ Surfaces:
 - [Render and its errors](./cli-render.md): file and stdin input, options, refusals, hostile text.
 - [List the forms](./cli-forms.md): the form list and roles.
 - [The plain theme](./plain-theme.md): a build from source carries plain dark and light, dark the default, and draws every form in both.
-- [Themes and /theme](./cli-theme.md): the default, `tiles theme`, the `tiles_theme` tool and prompt, earlier cards switching in kitty, `tiles open`.
+- [Themes and /theme](./cli-theme.md): the default, `tiles theme`, the `theme` tool and prompt, earlier cards switching in kitty, `tiles open`.
 - [Open in a window](./cli-open-window.md): `tiles open <id>` showing a card or dashboard in a macOS window, and the result line naming it.
 - [The MCP server](./mcp-server.md): initialize, the tool list, text-only results with the block or without, refusals.
 - [tiles run, per harness](./run-harnesses.md): Claude Code, Codex, OpenCode and Pi launched with Tiles loaded, and the line naming a harness version Tiles was not proved on.

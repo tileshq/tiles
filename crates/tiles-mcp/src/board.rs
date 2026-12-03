@@ -35,6 +35,10 @@ pub struct Ask {
     pub fit: Fit,
     /// Whether it is a scorecard.
     pub scorecard: bool,
+    /// Whether it stands in a row of its own: a before or an after that
+    /// cannot share its scale with the other.
+    #[cfg(feature = "compose")]
+    pub alone: bool,
 }
 
 /// An asked row the terminal was too narrow for.
@@ -202,6 +206,88 @@ fn arrange(rows: &[Vec<Ask>]) -> Vec<Vec<usize>> {
     out
 }
 
+/// Most charts side by side in the invisible screen.
+#[cfg(feature = "compose")]
+const ABREAST: usize = 3;
+
+/// Narrowest chart among others there, a scorecard's width, so two stand
+/// side by side in 80 columns and three in 120.
+#[cfg(feature = "compose")]
+const CLOSE: u16 = 35;
+
+/// `rows` with each card that stands alone in a row of its own.
+#[cfg(feature = "compose")]
+fn alone(rows: Vec<Vec<usize>>, asks: &[Ask]) -> Vec<Vec<usize>> {
+    rows.into_iter()
+        .flat_map(|row| {
+            row.chunk_by(|a, b| !asks[*a].alone && !asks[*b].alone)
+                .map(<[usize]>::to_vec)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// [`widths`] of card `i`, a chart among others as narrow as [`CLOSE`].
+#[cfg(feature = "compose")]
+fn close(asks: &[Ask], i: usize, look: &Look) -> Widths {
+    let (min, ideal, cap) = widths(asks[i].fit, look, false);
+    let min = if asks.len() > 1 && !asks[i].scorecard {
+        min.min(CLOSE.max(look.min_cols()))
+    } else {
+        min
+    };
+    (min, ideal, cap)
+}
+
+/// Whether a row is one chart that asks for the whole width, such as a line
+/// over months, under charts that do not: it keeps its row.
+#[cfg(feature = "compose")]
+fn apart(row: &[usize], over: Option<&[usize]>, asks: &[Ask]) -> bool {
+    let wide = |i: &usize| asks[*i].fit.ideal >= CARD_COLS.1;
+    matches!(row, [i] if wide(i)) && !over.is_some_and(|o| o.len() > 1 && o.iter().all(wide))
+}
+
+/// `rows` with their charts three in a row and the rest beneath, fewer in a
+/// row where three do not fit. Rows that fit as they were asked for stay as
+/// they are; where one does not, its neighbours are packed with it, so two
+/// rows of three become three of two and not four of two and one.
+#[cfg(feature = "compose")]
+fn repack(
+    rows: &[Vec<usize>],
+    asks: &[Ask],
+    min: &dyn Fn(usize) -> u16,
+    room: u16,
+) -> Vec<Vec<usize>> {
+    let fits = |line: &[usize]| span(&line.iter().map(|i| min(*i)).collect::<Vec<_>>()) <= room;
+    let keeps = |r: usize| {
+        let over = r.checked_sub(1).map(|o| &rows[o][..]);
+        apart(&rows[r], over, asks) || rows[r].iter().all(|i| asks[*i].scorecard || asks[*i].alone)
+    };
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < rows.len() {
+        let end = (at..rows.len()).find(|r| keeps(*r)).unwrap_or(rows.len());
+        if end == at {
+            out.push(rows[at].clone());
+            at += 1;
+            continue;
+        }
+        let group = &rows[at..end];
+        at = end;
+        if group.iter().all(|r| r.len() <= ABREAST && fits(r)) {
+            out.extend_from_slice(group);
+            continue;
+        }
+        let cards: Vec<usize> = group.concat();
+        let most = (1..=ABREAST)
+            .rev()
+            .find(|n| cards.chunks(*n).all(&fits))
+            .unwrap_or(1);
+        out.extend(cards.chunks(most).map(<[usize]>::to_vec));
+    }
+    out
+}
+
 /// The lines for `rows` of cards in this terminal, as [`arrange`] orders
 /// them. Each row stays one line when its cards fit side by side at their
 /// narrowest; otherwise it splits over the fewest lines that fit, in
@@ -232,6 +318,18 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
         at += row.len();
     }
     let moved = arranged != asked;
+    // The invisible screen's way; the pane fits every line to its width.
+    #[cfg(feature = "compose")]
+    let grid = look.beside && !full;
+    #[cfg(feature = "compose")]
+    let arranged = alone(arranged, &asks);
+    #[cfg(feature = "compose")]
+    let arranged = if grid {
+        let min = |i: usize| close(&asks, i, look).0;
+        repack(&arranged, &asks, &min, room)
+    } else {
+        arranged
+    };
     let mut lines: Vec<Vec<(usize, Widths)>> = Vec::new();
     let mut split = Vec::new();
     for (r, row) in arranged.iter().enumerate() {
@@ -239,6 +337,12 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
             .iter()
             .map(|i| (*i, widths(asks[*i].fit, look, full)))
             .collect();
+        #[cfg(feature = "compose")]
+        let cards = if grid {
+            row.iter().map(|i| (*i, close(&asks, *i, look))).collect()
+        } else {
+            cards
+        };
         let parts = split_row(&cards.iter().map(|(_, w)| *w).collect::<Vec<_>>(), room);
         if parts.len() > 1 {
             let mins: Vec<u16> = cards.iter().map(|(_, w)| w.0).collect();
@@ -259,20 +363,84 @@ fn plan_in(rows: &[Vec<Ask>], look: &Look, room: u16, full: bool) -> Plan {
     } else {
         lines.iter().map(|l| ideal(l)).max().unwrap_or(0).min(room)
     };
-    Plan {
-        rows: lines
-            .iter()
-            .map(|line| {
-                let cards: Vec<Widths> = line.iter().map(|(_, w)| *w).collect();
-                line.iter()
-                    .map(|(i, _)| *i)
-                    .zip(fill(&cards, width.max(ideal(line).min(room))))
-                    .collect()
-            })
-            .collect(),
-        split,
-        moved,
+    #[cfg(feature = "compose")]
+    let width = if grid {
+        even(&lines, &asks, width)
+    } else {
+        width
+    };
+    // No line asks for more than that.
+    #[cfg(feature = "compose")]
+    let ideal = |line: &[(usize, Widths)]| {
+        let ideal = ideal(line);
+        if grid { ideal.min(width) } else { ideal }
+    };
+    let rows: Vec<Vec<(usize, u16)>> = lines
+        .iter()
+        .map(|line| {
+            let cards: Vec<Widths> = line.iter().map(|(_, w)| *w).collect();
+            line.iter()
+                .map(|(i, _)| *i)
+                .zip(fill(&cards, width.max(ideal(line).min(room))))
+                .collect()
+        })
+        .collect();
+    #[cfg(feature = "compose")]
+    let rows = if grid { in_column(rows, &asks) } else { rows };
+    Plan { rows, split, moved }
+}
+
+/// `width`, or a few columns less, so that the cards of each line of charts
+/// are equally wide and the lines' edges meet: a chart a column narrower
+/// than its neighbours names other labels on its axis.
+#[cfg(feature = "compose")]
+fn even(lines: &[Vec<(usize, Widths)>], asks: &[Ask], width: u16) -> u16 {
+    let alike = |line: &&Vec<(usize, Widths)>| {
+        line.len() > 1
+            && line
+                .iter()
+                .all(|(i, w)| !asks[*i].scorecard && *w == line[0].1)
+    };
+    let counts: Vec<u16> = lines
+        .iter()
+        .filter(alike)
+        .filter_map(|l| u16::try_from(l.len()).ok())
+        .collect();
+    let fits = |w: &u16| {
+        let each = |n: &u16| {
+            w.checked_sub((n - 1) * GAP_COLS)
+                .is_some_and(|w| w % n == 0)
+        };
+        counts.iter().all(each)
+    };
+    let narrowest = lines
+        .iter()
+        .map(|l| span(&l.iter().map(|(_, w)| w.0).collect::<Vec<_>>()))
+        .max();
+    (width.saturating_sub(6).max(narrowest.unwrap_or(0))..=width)
+        .rev()
+        .find(fits)
+        .unwrap_or(width)
+}
+
+/// `rows` with a chart left alone in the last line as wide as the chart
+/// over it: stretched under three it reads as a chart of another kind.
+#[cfg(feature = "compose")]
+fn in_column(mut rows: Vec<Vec<(usize, u16)>>, asks: &[Ask]) -> Vec<Vec<(usize, u16)>> {
+    if let [.., over, last] = &mut rows[..]
+        && let ([(first, width), _, ..], [(i, own)]) = (&over[..], &mut last[..])
+        && !asks[*first].scorecard
+        && !asks[*i].scorecard
+        && !asks[*i].alone
+        && !apart(
+            &[*i],
+            Some(&over.iter().map(|(i, _)| *i).collect::<Vec<_>>()),
+            asks,
+        )
+    {
+        *own = (*own).min(*width);
     }
+    rows
 }
 
 /// Where each drawn card lands, in cells from the picture's top left, for
@@ -306,6 +474,15 @@ mod tests {
         Look {
             term_cols: cols,
             ..Look::default()
+        }
+    }
+
+    /// A composed session's look.
+    #[cfg(feature = "compose")]
+    fn beside(cols: u16) -> Look {
+        Look {
+            beside: true,
+            ..look(cols)
         }
     }
 
@@ -343,6 +520,8 @@ mod tests {
                     .map(|f| Ask {
                         fit: *f,
                         scorecard: *f == KPI,
+                        #[cfg(feature = "compose")]
+                        alone: false,
                     })
                     .collect()
             })
@@ -359,11 +538,114 @@ mod tests {
                     .map(|f| Ask {
                         fit: *f,
                         scorecard: *f == KPI,
+                        #[cfg(feature = "compose")]
+                        alone: false,
                     })
                     .collect()
             })
             .collect();
         super::plan_full(&asks, look, room)
+    }
+
+    /// A column chart of five bars.
+    #[cfg(feature = "compose")]
+    const COLUMN: Fit = Fit {
+        min: 40,
+        ideal: 58,
+        max: 72,
+    };
+
+    #[cfg(feature = "compose")]
+    #[test]
+    fn charts_stand_three_in_a_row_and_the_rest_beneath() {
+        // (asked rows, columns of the terminal, cards a line)
+        for (asked, cols, lines) in [
+            (&[1][..], 200, &[1][..]),
+            (&[2], 200, &[2]),
+            (&[2], 120, &[2]),
+            (&[2], 80, &[2]),
+            (&[3], 160, &[3]),
+            (&[3], 120, &[3]),
+            (&[3], 80, &[2, 1]),
+            (&[4], 200, &[3, 1]),
+            (&[4], 160, &[3, 1]),
+            (&[4], 120, &[3, 1]),
+            (&[4], 80, &[2, 2]),
+            (&[3, 1], 160, &[3, 1]),
+            (&[3, 1], 80, &[2, 2]),
+            (&[4, 1], 200, &[3, 2]),
+            (&[3, 2], 160, &[3, 2]),
+            (&[3, 2], 80, &[2, 2, 1]),
+            (&[4, 2], 200, &[3, 3]),
+            (&[3, 3], 120, &[3, 3]),
+            (&[3, 3], 80, &[2, 2, 2]),
+            (&[2], 60, &[1, 1]),
+            (&[4], 60, &[1, 1, 1, 1]),
+            // As asked, when it fits.
+            (&[2, 2], 160, &[2, 2]),
+            (&[1, 2], 160, &[1, 2]),
+        ] {
+            let rows: Vec<Vec<Fit>> = asked.iter().map(|n| vec![COLUMN; *n]).collect();
+            let p = plan(&rows, &beside(cols));
+            let got: Vec<usize> = p.rows.iter().map(Vec::len).collect();
+            assert_eq!(got, lines, "{asked:?} at {cols}");
+            assert_eq!(order(&p), (0..asked.iter().sum()).collect::<Vec<_>>());
+            for line in widths(&p) {
+                assert!(
+                    super::span(&line) <= look(cols).room(),
+                    "{line:?} at {cols}"
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "compose")]
+    #[test]
+    fn a_chart_alone_in_the_last_row_is_as_wide_as_the_one_over_it() {
+        for cols in [120, 160, 200] {
+            let p = widths(&plan(&[vec![COLUMN; 4]], &beside(cols)));
+            assert_eq!(p[1], [p[0][0]], "{cols}");
+            let p = widths(&plan(&[vec![COLUMN; 3], vec![COLUMN]], &beside(cols)));
+            assert_eq!(p[1], [p[0][0]], "{cols}: asked so");
+            // Two share the whole width.
+            let p = widths(&plan(&[vec![COLUMN; 5 - 1], vec![COLUMN]], &beside(cols)));
+            assert_eq!(super::span(&p[1]), super::span(&p[0]), "{cols}");
+        }
+        // Cards of one kind are equally wide, and the lines' edges meet.
+        for asked in [&[3][..], &[4], &[3, 2], &[3, 3], &[2]] {
+            for cols in [80, 100, 112, 119, 120, 121, 122, 123, 160, 200] {
+                let rows: Vec<Vec<Fit>> = asked.iter().map(|n| vec![COLUMN; *n]).collect();
+                let p = widths(&plan(&rows, &beside(cols)));
+                for line in &p {
+                    assert!(
+                        line.iter().all(|w| w == &line[0]),
+                        "{asked:?} at {cols}: {p:?}"
+                    );
+                }
+                let spans: Vec<u16> = p
+                    .iter()
+                    .filter(|l| l.len() > 1)
+                    .map(|l| super::span(l))
+                    .collect();
+                assert!(
+                    spans.windows(2).all(|w| w[0] == w[1]),
+                    "{asked:?} at {cols}: {p:?}"
+                );
+            }
+        }
+        // Lines over months are wide, and several of them a row all the same.
+        for (asked, lines) in [
+            (&[4, 1][..], &[3, 2][..]),
+            (&[3, 1], &[3, 1]),
+            (&[4], &[3, 1]),
+        ] {
+            let rows: Vec<Vec<Fit>> = asked.iter().map(|n| vec![LINE; *n]).collect();
+            let p = plan(&rows, &beside(160));
+            assert_eq!(p.rows.iter().map(Vec::len).collect::<Vec<_>>(), lines);
+        }
+        // A wide chart asked for in a row of its own stays wide.
+        let p = widths(&plan(&[vec![COLUMN; 3], vec![LINE]], &beside(160)));
+        assert_eq!(super::span(&p[1]), super::span(&p[0]));
     }
 
     fn widths(p: &Plan) -> Vec<Vec<u16>> {

@@ -37,6 +37,8 @@ use tiles_intent::{ARGUMENTS, MAX_PAYLOAD_BYTES, forbidden, one_line};
 use tiles_mcp::source::Source;
 
 mod addons;
+#[cfg(feature = "compose")]
+mod asked;
 mod check;
 mod companion;
 mod copies;

@@ -320,8 +320,7 @@ fn omni_cli_environment_variables_enable_omni_approvals_without_leaking_the_toke
         .find_map(|w| (w[0] == "--allowedTools").then_some(w[1].as_str()))
         .unwrap_or_default();
     assert!(
-        tools.contains("mcp__tiles__tiles_omni_topics")
-            && tools.contains("mcp__tiles__tiles_omni_fields"),
+        tools.contains("mcp__tiles__omni_topics") && tools.contains("mcp__tiles__omni_fields"),
         "{args:?}"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -395,7 +394,7 @@ fn claude_settings_that_set_the_omni_login_leave_every_tool_to_ask() {
     let (tools, env) = claude_plan(tiles_in(&root).args(DRY_RUN));
     assert_eq!(
         tools.as_deref(),
-        Some("mcp__tiles__tiles_chart,mcp__tiles__tiles_theme")
+        Some("mcp__tiles__chart,mcp__tiles__theme")
     );
     assert_eq!(env["TILES_RUN_OMNI"], "0");
 
@@ -425,7 +424,7 @@ fn claude_settings_that_set_the_omni_login_leave_every_tool_to_ask() {
             .args(["--allow-omni", "claude"])
             .env("CLAUDE_CONFIG_DIR", root.join("other")),
     );
-    assert!(tools.unwrap().contains("mcp__tiles__tiles_omni_topics"));
+    assert!(tools.unwrap().contains("mcp__tiles__omni_topics"));
 
     let inline = r#"{"env":{"OMNI_BASE_URL":"https://cli.omniapp.co","OMNI_API_TOKEN":"x"}}"#;
     let (tools, env) = claude_plan(tiles_in(&root).args(DRY_RUN).args(["--settings", inline]));
@@ -782,7 +781,7 @@ fn a_codex_install_forwards_the_omni_cli_login_by_name() {
     let plain = codex_installed(&root, false);
     assert!(!plain.contains_key("env_vars") && !plain.contains_key("default_tools_approval_mode"));
     let (tools, _) = served(&root, &server_env(&plain));
-    assert_eq!(tools, ["tiles_chart", "tiles_theme"]);
+    assert_eq!(tools, ["chart", "theme"]);
 
     let with = codex_installed(&root, true);
     assert_eq!(
@@ -796,10 +795,7 @@ fn a_codex_install_forwards_the_omni_cli_login_by_name() {
     assert_eq!(with["default_tools_approval_mode"].as_str(), Some("prompt"));
     assert_eq!(server_env(&with)["TILES_RUN_OMNI"], "1");
     let (tools, chart) = served(&root, &server_env(&with));
-    assert!(
-        tools.contains(&"tiles_omni_topics".to_string()),
-        "{tools:?}"
-    );
+    assert!(tools.contains(&"omni_topics".to_string()), "{tools:?}");
     let said = chart["content"][0]["text"].as_str().unwrap();
     assert!(said.contains("could not connect to Omni"), "{said}");
     let _ = std::fs::remove_dir_all(&root);
@@ -813,7 +809,7 @@ fn an_installed_codex_session_says_what_its_login_lacks_and_keeps_the_limit() {
     let with = codex_installed(&root, true);
     // A Codex started without the two variables says how to get them there.
     let (tools, chart) = served_by(&mut tiles_in(&root), &server_env(&with));
-    assert_eq!(tools, ["tiles_chart", "tiles_theme"]);
+    assert_eq!(tools, ["chart", "theme"]);
     let said = chart["content"][0]["text"].as_str().unwrap();
     for fix in [
         "OMNI_BASE_URL",
@@ -985,7 +981,7 @@ fn an_opencode_install_does_not_count_the_omni_cli_login() {
         &std::fs::read(root.join("home/.config/opencode/config.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(config["permission"]["tiles_tiles_chart"], "allow");
+    assert_eq!(config["permission"]["tiles_chart"], "allow");
     let out = with_cli_login(&mut tiles_in(&root))
         .arg("doctor")
         .output()
@@ -994,7 +990,7 @@ fn an_opencode_install_does_not_count_the_omni_cli_login() {
     assert!(!said.contains("without asking"), "{said}");
     let env = config["mcp"]["tiles"]["environment"].as_object().unwrap();
     let (tools, chart) = served(&root, env);
-    assert_eq!(tools, ["tiles_chart", "tiles_theme"]);
+    assert_eq!(tools, ["chart", "theme"]);
     let said = chart["content"][0]["text"].as_str().unwrap();
     assert!(said.contains("Omni is not configured"), "{said}");
     let _ = std::fs::remove_dir_all(&root);
@@ -1105,7 +1101,7 @@ fn served_by(
         serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
         serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
         serde_json::json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
-            "name": "tiles_chart", "arguments": omni_chart()
+            "name": "chart", "arguments": omni_chart()
         } }),
     ] {
         writeln!(stdin, "{request}").unwrap();
@@ -1148,7 +1144,7 @@ fn a_session_whose_login_cannot_be_read_asks_and_says_why() {
     );
     assert!(!said.contains("tiles.omniapp.co"), "{said}");
     let (tools, chart) = served_by(tiles_in(&root).envs([half]), &env);
-    for tool in ["tiles_omni_topics", "tiles_omni_fields"] {
+    for tool in ["omni_topics", "omni_fields"] {
         assert!(tools.iter().any(|t| t == tool), "{tools:?}");
     }
     assert_eq!(chart["isError"], true, "{chart}");
@@ -1168,7 +1164,7 @@ fn a_server_whose_session_was_pre_approved_without_omni_refuses_omni() {
     let (tools, env) = claude_plan(tiles_in(&root).args(DRY_RUN));
     assert!(tools.is_some(), "this session runs tiles_chart unasked");
     let (tools, chart) = served(&root, &env);
-    assert_eq!(tools, ["tiles_chart", "tiles_theme"]);
+    assert_eq!(tools, ["chart", "theme"]);
     assert_eq!(chart["isError"], true, "{chart}");
     let said = chart["content"][0]["text"].as_str().unwrap();
     assert!(
@@ -1184,14 +1180,14 @@ fn a_server_whose_session_was_pre_approved_without_omni_refuses_omni() {
     let (tools, env) = claude_plan(tiles_in(&root).args(DRY_RUN));
     assert_eq!(tools, None, "this session asks first");
     let (tools, chart) = served(&root, &env);
-    assert!(tools.iter().any(|t| t == "tiles_omni_topics"), "{tools:?}");
+    assert!(tools.iter().any(|t| t == "omni_topics"), "{tools:?}");
     let said = chart["content"][0]["text"].as_str().unwrap();
     assert!(said.contains("could not connect to Omni"), "{said}");
 
     let mut unmarked = env;
     unmarked.remove("TILES_RUN_OMNI");
     let (tools, chart) = served(&root, &unmarked);
-    assert_eq!(tools, ["tiles_chart", "tiles_theme"]);
+    assert_eq!(tools, ["chart", "theme"]);
     let said = chart["content"][0]["text"].as_str().unwrap();
     assert!(said.contains("Omni is not configured"), "{said}");
     for (k, v) in [
@@ -1202,7 +1198,7 @@ fn a_server_whose_session_was_pre_approved_without_omni_refuses_omni() {
     }
     let (tools, _) = served(&root, &unmarked);
     assert!(
-        tools.iter().any(|t| t == "tiles_omni_topics"),
+        tools.iter().any(|t| t == "omni_topics"),
         "Tiles' own variables need no launcher: {tools:?}"
     );
     let _ = std::fs::remove_dir_all(&root);

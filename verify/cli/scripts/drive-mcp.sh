@@ -16,7 +16,7 @@ args="$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]
   echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"tiles-verify","version":"1"}}}'
   echo '{"jsonrpc":"2.0","method":"notifications/initialized"}'
   echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-  echo "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"tiles_chart\",\"arguments\":$args}}"
+  echo "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"chart\",\"arguments\":$args}}"
 } > "$out/requests.jsonl"
 env TILES_CACHE_DIR="$out/cache" "$@" "$root/target/release/tiles" mcp < "$out/requests.jsonl" > "$out/replies.jsonl" 2> "$out/stderr.txt"
 echo "exit=$?" > "$out/exit-code.txt"

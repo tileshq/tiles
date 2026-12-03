@@ -1022,7 +1022,7 @@ pub(crate) fn heading(
     let column = fit(fonts, &name, key, column_max);
     let value_text = fit(fonts, chip.value, value, value_max);
     let chip_w = frame + fonts.width(&column, key) + fonts.width(&value_text, value);
-    let title_line = tokens.text.title_line * 1.2;
+    let title_line = crate::layout::HEADING_LINE;
     let (x, mid) = if inline {
         (opts.width - side, tokens.card.margin_top + title_line / 2.0)
     } else {

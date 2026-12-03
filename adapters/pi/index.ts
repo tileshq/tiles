@@ -56,6 +56,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import * as tui from "@earendil-works/pi-tui";
 import { Box, Image } from "@earendil-works/pi-tui";
 
 /** What `tiles run` or `tiles install` writes beside this file. */
@@ -551,7 +552,8 @@ const SGR = /(\u001b\[[0-9;:]*m)/;
 /** `text` cut to `width` columns. The theme's SGR codes are kept, even past
  * the cut, so every style still closes; any other unsafe character is
  * dropped. A character outside ASCII counts two columns, so the row never
- * runs wider than pi-tui allows. */
+ * runs wider than pi-tui allows; the middle dot Tiles puts between a call's
+ * title and its form counts one, as pi-tui and the terminal count it. */
 export function fit(text: string, width: number): string {
   let out = "";
   let used = 0;
@@ -561,7 +563,8 @@ export function fit(text: string, width: number): string {
       return;
     }
     for (const ch of clean(part)) {
-      const w = (ch.codePointAt(0) ?? 0) < 0x7f ? 1 : 2;
+      const code = ch.codePointAt(0) ?? 0;
+      const w = code < 0x7f || code === 0xb7 ? 1 : 2;
       if (used + w > width) {
         used = width;
         break;
@@ -571,6 +574,13 @@ export function fit(text: string, width: number): string {
     }
   });
   return out;
+}
+
+/** Whether pi-tui draws pictures in this terminal. A pi-tui that does not
+ * export getCapabilities cannot say, so the card stays Pi's Image there. */
+function piDrawsPictures(): boolean {
+  const capabilities = (tui as { getCapabilities?: () => { images?: unknown } }).getCapabilities;
+  return typeof capabilities !== "function" || Boolean(capabilities().images);
 }
 
 /** A one-line pi-tui component: render(width) returns the lines. The
@@ -680,9 +690,12 @@ export default function tiles(pi: any, spec?: ToolSpec) {
     },
     renderCall(args: { title?: unknown; form?: unknown }, theme: Theme, context?: RenderContext) {
       if (context?.state) delete context.state.tilesPanel;
-      const title = typeof args?.title === "string" ? args.title : "";
-      const form = typeof args?.form === "string" ? args.form : "chart";
-      const call = line(`${theme.fg("toolTitle", theme.bold("tiles "))}${theme.fg("muted", clean(form))} ${clean(title)}`);
+      // Title first, the form after it, as a person would say it (ADR-116):
+      // "tiles Signups dipped in W3 · column".
+      const title = typeof args?.title === "string" ? clean(args.title) : "";
+      const form = typeof args?.form === "string" ? clean(args.form) : "";
+      const said = title && form ? `${title}${theme.fg("muted", ` \u00b7 ${form}`)}` : title || theme.fg("muted", form || "chart");
+      const call = line(`${theme.fg("toolTitle", theme.bold("tiles "))}${said}`);
       const box = asked ? panel(theme, context) : null;
       asked = false;
       if (box === null) return call;
@@ -706,6 +719,11 @@ export default function tiles(pi: any, spec?: ToolSpec) {
       const first = clean((result?.content?.find((c) => c.type === "text")?.text ?? "").split("\n")[0] ?? "");
       if (typeof png !== "string" || !png) return said(line(theme.fg("warning", first)));
       if (spec.env.TILES_DRAW === "block") return stack([]);
+      // On the text route where pi-tui draws no picture (Terminal.app), its
+      // Image would print "[Image: ...]" under the call; the card is in the
+      // companion window, so the result's line stands there instead. Rex
+      // gets the text route too, and pi-tui draws kitty pictures there.
+      if (spec.env.TILES_DRAW === "text" && !piDrawsPictures()) return said(line(theme.fg("dim", first)));
       const data = readCard(png);
       if (data === null) return said(line(theme.fg("dim", first)));
       const cols = Math.min(255, Math.max(1, Math.round(Number(result.details?.cols) || 60)));

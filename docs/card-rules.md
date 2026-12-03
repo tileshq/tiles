@@ -28,6 +28,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 | T7 | Numbers carry what the measure counts, the intent's unit on every value, tick and tooltip | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/src/format.rs` |
 | T8 | Monthly periods read as time, thinned to a calendar step on a point-based axis | test `crates/tiles-engine/tests/rules.rs` |
 | T9 | A value axis along the bottom carries the intent's axis title under its ticks, and a form without one refuses it (ADR-066) | test `crates/tiles-engine/tests/rules.rs` |
+| T10 | The dashboard heading and every card title are set in the bundled static Inter Medium, the heading one step above the titles and both tracked a hair tight; values are set in Medium too (ADR-117) | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/tests/golden.rs` |
 
 ## Colour
 

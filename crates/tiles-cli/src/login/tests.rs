@@ -250,15 +250,15 @@ fn permission(dirs: &Dirs) -> serde_json::Value {
 
 fn asks() -> serde_json::Value {
     serde_json::json!({
-        "tiles_tiles_chart": "ask",
-        "tiles_tiles_theme": "ask",
-        "tiles_tiles_omni_topics": "ask",
-        "tiles_tiles_omni_fields": "ask",
+        "tiles_chart": "ask",
+        "tiles_theme": "ask",
+        "tiles_omni_topics": "ask",
+        "tiles_omni_fields": "ask",
     })
 }
 
 fn allows() -> serde_json::Value {
-    serde_json::json!({ "tiles_tiles_chart": "allow", "tiles_tiles_theme": "allow" })
+    serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" })
 }
 
 fn codex(dirs: &Dirs) -> String {
@@ -822,9 +822,14 @@ fn an_install_that_cannot_be_set_to_ask_fails() {
 fn an_opencode_file_that_cannot_be_set_to_ask_fails() {
     for (left, why) in [
         (None, "cannot read"),
-        (Some(&b"{ \"mcp\": { \"tiles\": "[..]), "could not be parsed"),
         (
-            Some(br#"{"model":"x","mcp":{"tiles":{"type":"local"}},"permission":{"tiles_tiles_chart":"allow"}}"#),
+            Some(&b"{ \"mcp\": { \"tiles\": "[..]),
+            "could not be parsed",
+        ),
+        (
+            Some(
+                br#"{"model":"x","mcp":{"tiles":{"type":"local"}},"permission":{"tiles_chart":"allow"}}"#,
+            ),
             "by hand",
         ),
     ] {

@@ -5650,3 +5650,441 @@ fn the_row_a_list_row_refusal_shows_draws_in_every_form() {
         }
     }
 }
+
+/// The house type, the maintainer's pick A: Inter Medium, the bundled static
+/// weight 500, for the dashboard heading at 16 px tracked -0.01 em and for
+/// every card title (T10).
+const HEADING_SIZE: f32 = 16.0;
+const HEADING_LINE: f32 = 20.0;
+const HEADING_TRACKING_EM: f32 = -0.01;
+const TITLE_TRACKING_EM: f32 = -0.01;
+const MEDIUM: u16 = 500;
+
+/// Headings of a short and a wrapping title, with a note and without, in
+/// the card's bar and in the pane, at widths that keep them on one line
+/// and that wrap them.
+fn headings(e: &Engine) -> Vec<(String, Scene)> {
+    let long = "Payments by region and method, second quarter 2026 (EUR)";
+    let mut out = Vec::new();
+    for width in [280.0, 600.0, 1000.0] {
+        for &theme in Theme::all() {
+            let opts = Options {
+                width,
+                theme,
+                cell_height: Some(19.0),
+            };
+            for (title, note) in [("Shop, last 12 months", Some("Example data")), (long, None)] {
+                let at = format!("{title:?} at {width} in {}", theme.name());
+                out.push((format!("heading {at}"), e.heading(title, note, &opts)));
+                out.push((
+                    format!("pane heading {at}"),
+                    e.pane_heading(title, note, None, &opts),
+                ));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn t10_the_heading_is_type_a() {
+    let e = engine();
+    let mut wrapped = 0;
+    for (at, scene) in headings(&e) {
+        let titles: Vec<&Item> = scene.part(Part::Title).collect();
+        assert!(!titles.is_empty(), "T10 {at}: no title");
+        wrapped += usize::from(titles.len() > 1);
+        let mut last: Option<f32> = None;
+        for title in titles {
+            let Shape::Text { style, y, .. } = &title.shape else {
+                panic!("T10 {at}: a title is text")
+            };
+            if let Some(last) = last {
+                assert!(
+                    (y - last - HEADING_LINE).abs() < 1e-3,
+                    "T10 {at}: the heading's lines are {} px apart, not 20",
+                    y - last
+                );
+            }
+            last = Some(*y);
+            assert_eq!(
+                (style.size, style.weight, style.drawn_weight()),
+                (HEADING_SIZE, MEDIUM, MEDIUM),
+                "T10 {at}: the heading is Inter Medium at 16 px"
+            );
+            assert!(
+                (style.tracking_em - HEADING_TRACKING_EM).abs() < 1e-6,
+                "T10 {at}: the heading is tracked -0.01 em, not {}",
+                style.tracking_em
+            );
+        }
+    }
+    assert!(
+        wrapped > 0,
+        "T10: no heading wrapped, so no line height was seen"
+    );
+}
+
+#[test]
+fn t10_card_titles_and_values_are_type_a() {
+    let e = engine();
+    let t = &e.tokens().text;
+    assert_eq!(
+        (t.title_weight, t.value_weight),
+        (MEDIUM, MEDIUM),
+        "T10: the theme's card title and value weights"
+    );
+    assert!(
+        (t.title_tracking_em - TITLE_TRACKING_EM).abs() < 1e-6,
+        "T10: the theme's card title tracking is {}, not -0.01 em",
+        t.title_tracking_em
+    );
+    for form in e.forms() {
+        let s = scene(&form.name);
+        let titles: Vec<&Item> = s.part(Part::Title).collect();
+        assert!(!titles.is_empty(), "T10 {}: no title", form.name);
+        for title in titles {
+            let Shape::Text { style, .. } = &title.shape else {
+                panic!("T10 {}: a title is text", form.name)
+            };
+            assert_eq!(
+                (style.weight, style.drawn_weight()),
+                (MEDIUM, MEDIUM),
+                "T10 {}: the card title draws Inter Medium",
+                form.name
+            );
+            assert!(
+                (style.tracking_em - TITLE_TRACKING_EM).abs() < 1e-6,
+                "T10 {}: the card title is tracked -0.01 em",
+                form.name
+            );
+        }
+    }
+}
+
+/// How much of each pixel is ink, from 0 to 1, along the channel where
+/// `ink` and `ground` differ most.
+fn coverage(rgba: &[u8], ink: Rgba, ground: Rgba) -> Vec<f32> {
+    let (ink, ground) = ([ink.r, ink.g, ink.b], [ground.r, ground.g, ground.b]);
+    let c = (0..3)
+        .max_by_key(|&c| ink[c].abs_diff(ground[c]))
+        .expect("three channels");
+    let (lo, span) = (
+        f32::from(ground[c]),
+        f32::from(ink[c]) - f32::from(ground[c]),
+    );
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| ((f32::from(p[c]) - lo) / span).clamp(0.0, 1.0))
+        .collect()
+}
+
+/// The ink's box (left, top, right, bottom, in whole pixels, a pixel
+/// counting once it is half covered) and its mass (the sum of coverage)
+/// inside `area`, of an image `width` pixels wide.
+fn ink(
+    cover: &[f32],
+    width: usize,
+    area: (usize, usize, usize, usize),
+) -> ((usize, usize, usize, usize), f32) {
+    let (left, top, right, bottom) = area;
+    let mut bx = (usize::MAX, usize::MAX, 0, 0);
+    let mut mass = 0.0;
+    for row in top..bottom {
+        for col in left..right {
+            let cover = cover[row * width + col];
+            mass += cover;
+            if cover >= 0.5 {
+                bx = (
+                    bx.0.min(col),
+                    bx.1.min(row),
+                    bx.2.max(col + 1),
+                    bx.3.max(row + 1),
+                );
+            }
+        }
+    }
+    (bx, mass)
+}
+
+/// The text drawn alone from the bundled static Inter file of `weight` at
+/// `size` and `tracking_em`, glyph by glyph with no shaping, its baseline at
+/// (`x`, `y`) on an image `width` by `height`: the coverage of each pixel.
+fn drawn_alone(
+    text: &str,
+    (weight, size, tracking_em): (u16, f32, f32),
+    (x, y): (f32, f32),
+    (width, height): (i32, i32),
+) -> Vec<f32> {
+    use skia_safe::{Color, Data, Font, FontHinting, FontMgr, Paint, surfaces};
+    let bytes: &[u8] = match weight {
+        400 => include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+        500 => include_bytes!("../assets/fonts/Inter-Medium.ttf"),
+        _ => include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+    };
+    let face = FontMgr::new()
+        .new_from_data(Data::new_copy(bytes), None)
+        .expect("the bundled Inter file should load");
+    let mut font = Font::from_typeface(&face, size);
+    font.set_hinting(FontHinting::None);
+    font.set_subpixel(true);
+    font.set_linear_metrics(true);
+    let glyphs = font.str_to_glyphs_vec(text);
+    let mut widths = vec![0.0; glyphs.len()];
+    font.get_widths(&glyphs, &mut widths);
+    let mut xs = Vec::with_capacity(glyphs.len());
+    let mut at = 0.0;
+    for w in widths {
+        xs.push(at);
+        at += w + tracking_em * size;
+    }
+    let mut surface = surfaces::raster_n32_premul((width, height)).expect("a surface");
+    let canvas = surface.canvas();
+    canvas.clear(Color::BLACK);
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(Color::WHITE);
+    // Filled outlines, as the card draws its text (ADR-010), not a text
+    // blob, which Skia sets with its own contrast.
+    for (glyph, at) in glyphs.iter().zip(xs) {
+        if let Some(path) = font.get_path(*glyph) {
+            canvas.draw_path(&path.with_offset((x + at, y)), &paint);
+        }
+    }
+    let info = skia_safe::ImageInfo::new(
+        (width, height),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let row = usize::try_from(width).unwrap() * 4;
+    let mut rgba = vec![0; row * usize::try_from(height).unwrap()];
+    assert!(surface.read_pixels(&info, &mut rgba, row, (0, 0)));
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| f32::from(p[0]) / 255.0)
+        .collect()
+}
+
+#[test]
+fn t10_the_drawn_heading_has_inter_mediums_measure() {
+    use skia_safe::{AlphaType, ColorType, Data, Image, ImageInfo};
+    let engine = engine();
+    let title = "Shop, last 12 months";
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 600.0,
+            theme,
+            cell_height: Some(19.0),
+        };
+        let scene = engine.heading(title, None, &opts);
+        let Some(Shape::Text { x, y, .. }) = scene.part(Part::Title).next().map(|i| &i.shape)
+        else {
+            panic!("T10: the heading has a title")
+        };
+        let png = engine.png(&scene, 1.0).expect("the heading draws");
+        let image = Image::from_encoded(Data::new_copy(&png)).expect("a PNG");
+        let (w, h) = (image.width(), image.height());
+        let row = usize::try_from(w).unwrap() * 4;
+        let mut rgba = vec![0; row * usize::try_from(h).unwrap()];
+        assert!(image.read_pixels(
+            &ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None),
+            &mut rgba,
+            row,
+            (0, 0),
+            skia_safe::image::CachingHint::Disallow,
+        ));
+        let pal = engine.tokens().palette(theme);
+        let width = usize::try_from(w).unwrap();
+        // The bar's inside, clear of its rounded edge: whole pixels of a
+        // bar on the image.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let area = (
+            scene.card.left.ceil() as usize + 4,
+            scene.card.top.ceil() as usize + 2,
+            scene.card.right.floor() as usize - 4,
+            scene.card.bottom.floor() as usize - 2,
+        );
+        let (drawn, drawn_mass) = ink(&coverage(&rgba, pal.ink, pal.card), width, area);
+        let want = |weight, size, tracking| {
+            let alone = drawn_alone(title, (weight, size, tracking), (*x, *y), (w, h));
+            ink(&alone, width, area)
+        };
+        let ((wanted, wanted_mass), at) = (
+            want(MEDIUM, HEADING_SIZE, HEADING_TRACKING_EM),
+            format!("in {}", theme.name()),
+        );
+        let near = |a: (usize, usize, usize, usize), b: (usize, usize, usize, usize)| {
+            a.0.abs_diff(b.0) <= 1
+                && a.1.abs_diff(b.1) <= 1
+                && a.2.abs_diff(b.2) <= 1
+                && a.3.abs_diff(b.3) <= 1
+        };
+        assert!(
+            near(drawn, wanted),
+            "T10 {at}: the heading's ink box {drawn:?} is not Inter Medium's at 16 px tracked -0.01 em, {wanted:?}"
+        );
+        assert!(
+            (drawn_mass / wanted_mass - 1.0).abs() < 0.03,
+            "T10 {at}: the heading's ink {drawn_mass} is not Inter Medium's {wanted_mass}"
+        );
+        // The measure tells the pick from its neighbours.
+        for (other, what) in [
+            ((600, HEADING_SIZE, HEADING_TRACKING_EM), "SemiBold"),
+            ((MEDIUM, 18.0, HEADING_TRACKING_EM), "18 px"),
+            ((MEDIUM, HEADING_SIZE, 0.0), "no tracking"),
+        ] {
+            let (b, m) = want(other.0, other.1, other.2);
+            assert!(
+                !near(b, wanted) || (m / wanted_mass - 1.0).abs() >= 0.03,
+                "T10 {at}: the measure cannot tell {what} from the pick"
+            );
+        }
+    }
+}
+
+/// The pane heading's chip keeps to the title's own lines (ADR-070,
+/// ADR-117): beside the title it is centred on the first line, and on a
+/// line of its own it moves down by exactly the title's line step for each
+/// line the title wraps to, so it stays centred in the room left under the
+/// title however the heading's type is set.
+#[test]
+fn the_panes_chip_keeps_to_the_titles_lines() {
+    let e = engine();
+    let top = e.tokens().card.margin_top;
+    let chip = tiles_engine::pane::Chip {
+        column: "region",
+        value: "France",
+    };
+    let long = "Payments by region, method and settlement country, second quarter 2026, in euros \
+                (EUR), before refunds and chargebacks";
+    // The chip's middle, the title's baselines and their step.
+    let place = |title: &str, width: f32| {
+        let opts = Options {
+            width,
+            theme: light(),
+            cell_height: Some(19.0),
+        };
+        let s = e.pane_heading(title, Some("Read from the dev build"), Some(chip), &opts);
+        let ys: Vec<f32> = s
+            .part(Part::Title)
+            .filter_map(|i| match &i.shape {
+                Shape::Text { y, .. } => Some(*y),
+                _ => None,
+            })
+            .collect();
+        let b = s
+            .items
+            .iter()
+            .map(Item::bounds)
+            .find(|b| (b.bottom - b.top - 24.0).abs() < 0.01)
+            .expect("the chip's box");
+        (f32::midpoint(b.top, b.bottom), ys)
+    };
+    // Beside the title: centred on the first of two lines.
+    let (mid, ys) = place(long, 1000.0);
+    assert!(ys.len() > 1, "the title should wrap at 1000");
+    let step = ys[1] - ys[0];
+    assert!(
+        (mid - (top + step / 2.0)).abs() < 0.01,
+        "the chip beside the title is centred {} px under the card's top, not on its first line's middle, {}",
+        mid - top,
+        step / 2.0
+    );
+    // On its own line: one title line, then more.
+    for width in [280.0, 320.0] {
+        let (one, ys) = place("Shop", width);
+        assert_eq!(ys.len(), 1, "a short title is one line at {width}");
+        let (mid, ys) = place(long, width);
+        assert!(
+            ys.len() > 2,
+            "the long title should wrap to three lines or more at {width}"
+        );
+        let step = ys[1] - ys[0];
+        #[allow(clippy::cast_precision_loss)]
+        let want = one + (ys.len() - 1) as f32 * step;
+        assert!(
+            (mid - want).abs() < 0.01,
+            "under {} title lines {step} px apart at {width}, the chip's middle is {} px under the card's top, not {}",
+            ys.len(),
+            mid - top,
+            want - top
+        );
+    }
+}
+
+/// On a pane too narrow for the chip beside the title, the heading leaves
+/// a room of its own under the title's last line whether a value is focused
+/// or not (ADR-070), and the chip sits centred in that room, not at a fixed
+/// distance that only matches one type's line (ADR-117). Without a note the
+/// heading's text ends where the room ends, so the room runs from the end of
+/// the title's lines to the bottom of the heading's text box.
+#[test]
+fn the_panes_chip_on_its_own_line_is_centred_in_the_room_left_for_it() {
+    let e = engine();
+    let top = e.tokens().card.margin_top;
+    let chip = tiles_engine::pane::Chip {
+        column: "region",
+        value: "France",
+    };
+    let long = "Payments by region, method and settlement country, second quarter 2026, in euros \
+                (EUR), before refunds and chargebacks";
+    for width in [280.0, 320.0] {
+        for title in ["Shop", "Payments by region and method", long] {
+            let opts = Options {
+                width,
+                theme: light(),
+                cell_height: Some(19.0),
+            };
+            let s = e.pane_heading(title, None, Some(chip), &opts);
+            let bare = e.pane_heading(title, None, None, &opts);
+            assert_eq!(
+                s.card, bare.card,
+                "focusing a value moves the heading's text box at {width}"
+            );
+            let ys: Vec<f32> = s
+                .part(Part::Title)
+                .filter_map(|i| match &i.shape {
+                    Shape::Text { y, .. } => Some(*y),
+                    _ => None,
+                })
+                .collect();
+            let lines = ys.len();
+            // The title's line step, measured on the long title, which
+            // wraps at both widths.
+            let wrapped: Vec<f32> = e
+                .pane_heading(long, None, None, &opts)
+                .part(Part::Title)
+                .filter_map(|i| match &i.shape {
+                    Shape::Text { y, .. } => Some(*y),
+                    _ => None,
+                })
+                .collect();
+            assert!(wrapped.len() > 2, "the long title should wrap at {width}");
+            let step = wrapped[1] - wrapped[0];
+            #[allow(clippy::cast_precision_loss)]
+            let room_top = top + lines as f32 * step;
+            let room_bottom = s.card.bottom;
+            let b = s
+                .items
+                .iter()
+                .map(Item::bounds)
+                .find(|b| (b.bottom - b.top - 24.0).abs() < 0.01)
+                .expect("the chip's box");
+            assert!(
+                b.top >= room_top - 0.01 && b.bottom <= room_bottom + 0.01,
+                "at {width} under {lines} title lines the chip ({}..{}) leaves its room ({room_top}..{room_bottom})",
+                b.top,
+                b.bottom
+            );
+            let mid = f32::midpoint(b.top, b.bottom);
+            let want = f32::midpoint(room_top, room_bottom);
+            assert!(
+                (mid - want).abs() < 0.01,
+                "at {width} under {lines} title lines the chip's middle is {mid}, not its room's middle {want}"
+            );
+        }
+    }
+}

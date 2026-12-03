@@ -25,8 +25,9 @@ set -eu
 # The public half of the release key. The release job signs SHA256SUMS with
 # its private half, a secret only the release workflow reads, so a party who
 # can upload release files cannot replace a tarball and SHA256SUMS together
-# (ADR-056). docs/install.md prints the same key.
-signing_key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB1zTnuDfOn8LcGgjw4yMeYLz9yGe0nvyY+KYWy1ksnB tiles-release'
+# (ADR-056). Releases from v0.3.0 sign with this key (ADR-124);
+# docs/install.md prints the same key.
+signing_key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICTAXI/S0IzAEta5wxbzyV/4h7hXUcz5Db8gD5OnKp5I tiles-release'
 repo="${TILES_RELEASES_REPO:-${TILES_REPO:-tileshq/tiles}}"
 releases="https://github.com/$repo/releases"
 dest="${TILES_BIN_DIR:-$HOME/.local/bin}"

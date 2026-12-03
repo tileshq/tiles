@@ -6,7 +6,7 @@
 //!
 //! A source has a command and `tiles doctor` lines. While it is configured
 //! it also [`Source::offer`]s a session its tools, the lines it adds to the
-//! session instruction and to `tiles_chart`'s description, and fetches the
+//! session instruction and to `chart`'s description, and fetches the
 //! rows of the intents it serves ([`Source::fetch`]). [`Reach`] is what a
 //! session can fetch from, which decides the tools' hints and approvals.
 
@@ -121,13 +121,13 @@ pub struct Offer {
     pub name: &'static str,
     /// The name its rows go by in a chart result, such as `BigQuery`.
     pub origin: &'static str,
-    /// Its tools, beside `tiles_chart` and `tiles_theme`.
+    /// Its tools, beside `chart` and `theme`.
     pub tools: Vec<Tool>,
     /// The sentences it adds to the session instruction.
     pub instruction: String,
-    /// The line it adds to `tiles_chart`'s description.
+    /// The line it adds to `chart`'s description.
     pub chart_line: String,
-    /// The longest one `tiles_chart` call may take while it fetches, so a
+    /// The longest one `chart` call may take while it fetches, so a
     /// harness waits that long for the tool.
     pub tool_timeout: Duration,
 }
@@ -159,7 +159,7 @@ impl Reach {
         self.omni || !self.offers.is_empty()
     }
 
-    /// The tools beside `tiles_chart` and `tiles_theme`: Omni's, then each
+    /// The tools beside `chart` and `theme`: Omni's, then each
     /// source's.
     #[must_use]
     pub fn data_tools(&self) -> Vec<&'static str> {
@@ -175,7 +175,7 @@ impl Reach {
         tools
     }
 
-    /// The longest a `tiles_chart` call may take, of every source's.
+    /// The longest a `chart` call may take, of every source's.
     #[must_use]
     pub fn tool_timeout(&self) -> Option<Duration> {
         self.offers.iter().map(|o| o.tool_timeout).max()

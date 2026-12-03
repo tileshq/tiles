@@ -24,7 +24,7 @@ use tiles_mcp::instructions::Draw;
 use tiles_mcp::source::Reach;
 use tiles_mcp::{THEME_TOOL, TOOL_NAME};
 
-use crate::addons::{self, Spec};
+use crate::addons::{self, OPENCODE_PERMISSION_PREFIX, Spec};
 use crate::harness::{self, Harness};
 use crate::login::{self, Counted};
 
@@ -133,9 +133,7 @@ pub fn opencode_file_is_ours(existing: Option<&[u8]>) -> Result<(), String> {
                 )
             }) && keys_are_ours("mcp", &|k| k == "tiles")
                 && keys_are_ours("command", &|k| k == "theme")
-                && keys_are_ours("permission", &|k| {
-                    k.starts_with(addons::OPENCODE_PERMISSION_PREFIX)
-                })
+                && keys_are_ours("permission", &|k| k.starts_with(OPENCODE_PERMISSION_PREFIX))
                 && o.get("instructions").is_none_or(|files| {
                     files.as_array().is_some_and(|files| {
                         files.iter().all(|f| {
@@ -170,8 +168,9 @@ fn opencode_refused() -> String {
 pub fn opencode_file_is_replaceable(existing: Option<&[u8]>) -> Result<(), String> {
     opencode_file_is_ours(existing)?;
     let Some(bytes) = existing else { return Ok(()) };
-    let config: serde_json::Value =
+    let mut config: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|_| opencode_refused())?;
+    opencode_moved(&mut config);
     let preapprovable = [TOOL_NAME, THEME_TOOL].map(addons::opencode_permission);
     let permissions_are_tiles = config["permission"].as_object().is_none_or(|p| {
         p.iter()
@@ -374,6 +373,48 @@ fn opencode_runs_unasked(existing: &[u8], tools: &[&str]) -> Result<bool, String
             };
             value.is_null() || *value == "allow"
         }))
+}
+
+/// The permission keys an install before ADR-116 wrote, `tiles_<tool>`,
+/// in the `OpenCode` config holding `existing`: `OpenCode` names the tools
+/// `tiles_<tool>` now, so none of them guards a tool any more.
+#[must_use]
+pub fn opencode_old_keys(existing: &[u8]) -> Vec<String> {
+    let old = format!("{OPENCODE_PERMISSION_PREFIX}{}", tiles_mcp::OLD_PREFIX);
+    parse_opencode_jsonc(existing)
+        .ok()
+        .and_then(|c| c["permission"].as_object().cloned())
+        .map(|p| p.keys().filter(|k| k.starts_with(&old)).cloned().collect())
+        .unwrap_or_default()
+}
+
+/// Moves each old `tiles_<tool>` permission in `config` to
+/// `tiles_<tool>` in its place, keeping its value; where the new key is
+/// already set, that value stays and the old key goes. Whether anything
+/// moved.
+fn opencode_moved(config: &mut serde_json::Value) -> bool {
+    let old = format!("{OPENCODE_PERMISSION_PREFIX}{}", tiles_mcp::OLD_PREFIX);
+    let Some(permission) = config.get_mut("permission").and_then(|p| p.as_object_mut()) else {
+        return false;
+    };
+    if !permission.keys().any(|k| k.starts_with(&old)) {
+        return false;
+    }
+    let set: Vec<String> = permission.keys().cloned().collect();
+    let mut moved = serde_json::Map::new();
+    for (key, value) in std::mem::take(permission) {
+        match key.strip_prefix(&old).map(addons::opencode_permission) {
+            Some(new) if set.contains(&new) => {}
+            Some(new) => {
+                moved.insert(new, value);
+            }
+            None => {
+                moved.insert(key, value);
+            }
+        }
+    }
+    *permission = moved;
+    true
 }
 
 /// Whether the raw text of an `OpenCode` config that does not parse holds the
@@ -684,18 +725,19 @@ fn codex_tiles_set(
 /// machine where Omni or a warehouse is now configured: `tiles_chart` at the
 /// `allow` an install without either wrote, and a data tool of `tools` (the
 /// configured sources' own, such as `tiles_omni_topics`) the file does not
-/// list, become `ask`. Any other value is the user's and stays. `None` when
-/// the file is not Tiles' own or already asks.
+/// list, become `ask`. An old `tiles_<tool>` key moves to the tool's
+/// name first ([`opencode_moved`]). Any other value is the user's and stays.
+/// `None` when the file is not Tiles' own or already asks.
 #[must_use]
 pub fn opencode_ask(existing: &[u8], tools: &[&str]) -> Option<Vec<u8>> {
     opencode_file_is_ours(Some(existing)).ok()?;
     let mut config: serde_json::Value = serde_json::from_slice(existing).ok()?;
+    let mut changed = opencode_moved(&mut config);
     let permission = config
         .as_object_mut()?
         .entry("permission")
         .or_insert_with(|| json!({}))
         .as_object_mut()?;
-    let mut changed = false;
     for tool in [TOOL_NAME, THEME_TOOL].iter().chain(tools) {
         let key = addons::opencode_permission(tool);
         let preapproved = (*tool == TOOL_NAME || *tool == THEME_TOOL)
@@ -735,6 +777,34 @@ pub fn codex_unasked(dirs: &Dirs, forwarding: bool) -> Option<String> {
     (codex_needs_prompt(&config) && (!forwarding || codex_forwards_cli(&config))).then(|| {
         format!(
             "Codex's tiles server has no {CODEX_APPROVAL}, so Codex may run its tools without asking; run tiles install codex"
+        )
+    })
+}
+
+/// The line for an `OpenCode` config under `dirs` that still keys a Tiles
+/// tool's permission by its name before ADR-116, which no longer guards it:
+/// the fix is an install for a config Tiles owns, a rename by hand for one
+/// that holds the user's own settings.
+#[must_use]
+pub fn opencode_old_key_line(dirs: &Dirs) -> Option<String> {
+    let existing = fs::read(dirs.opencode_file()).ok()?;
+    let old = opencode_old_keys(&existing);
+    let first = old.first()?;
+    let new = addons::opencode_permission(
+        first
+            .strip_prefix(OPENCODE_PERMISSION_PREFIX)
+            .and_then(|k| k.strip_prefix(tiles_mcp::OLD_PREFIX))
+            .unwrap_or_default(),
+    );
+    let first = tiles_term::sanitize::line(first, 80);
+    let new = tiles_term::sanitize::line(&new, 80);
+    Some(if opencode_file_is_replaceable(Some(&existing)).is_ok() {
+        format!(
+            "OpenCode's {OPENCODE_FILE} keys a Tiles tool by its old name ({first}), which no longer guards it; run tiles install opencode"
+        )
+    } else {
+        format!(
+            "OpenCode's {OPENCODE_FILE} keys a Tiles tool by its old name ({first}), which no longer guards it; rename it to {new} by hand"
         )
     })
 }
@@ -1296,7 +1366,7 @@ mod tests {
         assert!(opencode_file_is_ours(None).is_ok());
         assert!(
             opencode_file_is_ours(Some(
-                br#"{"mcp":{"tiles":{}},"permission":{"tiles_tiles_chart":"ask"},"instructions":["/xdg/opencode/tiles-instructions.md"]}"#
+                br#"{"mcp":{"tiles":{}},"permission":{"tiles_chart":"ask"},"instructions":["/xdg/opencode/tiles-instructions.md"]}"#
             ))
             .is_ok()
         );
@@ -1468,7 +1538,7 @@ mod tests {
             name: "warehouse",
             origin: "BigQuery",
             tools: vec![tiles_mcp::source::Tool {
-                name: "tiles_warehouse_models",
+                name: "warehouse_models",
                 title: "t",
                 description: "d",
                 input: serde_json::json!({}),
@@ -1499,11 +1569,7 @@ mod tests {
             panic!("the config file: {opencode:?}");
         };
         let config: serde_json::Value = serde_json::from_slice(config).unwrap();
-        for tool in [
-            "tiles_tiles_chart",
-            "tiles_tiles_theme",
-            "tiles_tiles_warehouse_models",
-        ] {
+        for tool in ["tiles_chart", "tiles_theme", "tiles_warehouse_models"] {
             assert_eq!(config["permission"][tool], "ask", "{tool}");
         }
         let Step::Write(_, instructions) = &opencode[0] else {
@@ -1734,7 +1800,7 @@ mod tests {
         install_without_omni(&dirs);
         assert_eq!(
             opencode_permission(&dirs),
-            serde_json::json!({ "tiles_tiles_chart": "allow", "tiles_tiles_theme": "allow" })
+            serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" })
         );
         assert_eq!(stale_installs(&dirs, OMNI_TOOLS, None).len(), 2);
         let keychain = Keychain(RefCell::new(Vec::new()));
@@ -1760,10 +1826,10 @@ mod tests {
         assert_eq!(
             opencode_permission(&dirs),
             serde_json::json!({
-                "tiles_tiles_chart": "ask",
-                "tiles_tiles_theme": "ask",
-                "tiles_tiles_omni_topics": "ask",
-                "tiles_tiles_omni_fields": "ask",
+                "tiles_chart": "ask",
+                "tiles_theme": "ask",
+                "tiles_omni_topics": "ask",
+                "tiles_omni_fields": "ask",
             })
         );
         let codex = std::fs::read_to_string(dirs.codex_home.join("config.toml")).unwrap();
@@ -1828,10 +1894,10 @@ mod tests {
         assert_eq!(
             opencode_permission(&dirs),
             serde_json::json!({
-                "tiles_tiles_chart": "ask",
-                "tiles_tiles_theme": "ask",
-                "tiles_tiles_omni_topics": "ask",
-                "tiles_tiles_omni_fields": "ask",
+                "tiles_chart": "ask",
+                "tiles_theme": "ask",
+                "tiles_omni_topics": "ask",
+                "tiles_omni_fields": "ask",
             })
         );
         let bytes = std::fs::read(dirs.opencode_file()).unwrap();
@@ -1879,11 +1945,8 @@ mod tests {
             config.to_string()
         };
         for mine in [
-            edited("/permission/tiles_tiles_chart", serde_json::json!("deny")),
-            edited(
-                "/permission/tiles_tiles_omni_topics",
-                serde_json::json!("allow"),
-            ),
+            edited("/permission/tiles_chart", serde_json::json!("deny")),
+            edited("/permission/tiles_omni_topics", serde_json::json!("allow")),
             edited("/mcp/tiles/environment/MINE", serde_json::json!("1")),
             edited(
                 "/mcp/tiles/environment/TILES_DRAW",
@@ -1901,11 +1964,8 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
         }
         for explained in [
-            edited("/permission/tiles_tiles_chart", serde_json::json!("ask")),
-            edited(
-                "/permission/tiles_tiles_omni_topics",
-                serde_json::json!("ask"),
-            ),
+            edited("/permission/tiles_chart", serde_json::json!("ask")),
+            edited("/permission/tiles_omni_topics", serde_json::json!("ask")),
             edited(
                 "/mcp/tiles/command",
                 serde_json::json!(["/old/tiles", "mcp"]),
@@ -1942,10 +2002,10 @@ mod tests {
             })
         };
         let asks = serde_json::json!({
-            "tiles_tiles_chart": "ask",
-            "tiles_tiles_theme": "ask",
-            "tiles_tiles_omni_topics": "ask",
-            "tiles_tiles_omni_fields": "ask",
+            "tiles_chart": "ask",
+            "tiles_theme": "ask",
+            "tiles_omni_topics": "ask",
+            "tiles_omni_fields": "ask",
         });
 
         let mut extra_permission = installed.clone();
@@ -1955,11 +2015,11 @@ mod tests {
         extra_instructions["instructions"] = serde_json::json!(["~/rules.md"]);
         assert!(by_hand(&extra_instructions));
         let mut users_value = installed.clone();
-        users_value["permission"]["tiles_tiles_chart"] = serde_json::json!("deny");
+        users_value["permission"]["tiles_chart"] = serde_json::json!("deny");
         assert!(by_hand(&users_value));
         let mut users_allow = installed.clone();
         users_allow["permission"] = asks.clone();
-        users_allow["permission"]["tiles_tiles_omni_fields"] = serde_json::json!("allow");
+        users_allow["permission"]["tiles_omni_fields"] = serde_json::json!("allow");
         assert!(by_hand(&users_allow));
         let mut users_env = installed.clone();
         users_env["mcp"]["tiles"]["environment"]["MINE"] = serde_json::json!("1");
@@ -1989,8 +2049,7 @@ mod tests {
         let dirs = fake_dirs("reapply-keeps-user-values");
         let opencode = dirs.config_home.join("opencode/config.json");
         let codex = dirs.codex_home.join("config.toml");
-        let mine =
-            br#"{"permission":{"tiles_tiles_chart":"deny","tiles_tiles_omni_topics":"allow"}}"#;
+        let mine = br#"{"permission":{"tiles_chart":"deny","tiles_omni_topics":"allow"}}"#;
         crate::addons::write_file(&opencode, mine).unwrap();
         let theirs = CODEX_ADDED.replace(
             "[mcp_servers.tiles]\n",
@@ -2002,14 +2061,14 @@ mod tests {
         assert_eq!(
             opencode_permission(&dirs),
             serde_json::json!({
-                "tiles_tiles_chart": "deny",
-                "tiles_tiles_theme": "ask",
-                "tiles_tiles_omni_topics": "allow",
-                "tiles_tiles_omni_fields": "ask",
+                "tiles_chart": "deny",
+                "tiles_theme": "ask",
+                "tiles_omni_topics": "allow",
+                "tiles_omni_fields": "ask",
             })
         );
         assert_eq!(std::fs::read_to_string(&codex).unwrap(), theirs);
-        let not_ours = br#"{"theme":"x","permission":{"tiles_tiles_chart":"allow"}}"#;
+        let not_ours = br#"{"theme":"x","permission":{"tiles_chart":"allow"}}"#;
         crate::addons::write_file(&opencode, not_ours).unwrap();
         assert_eq!(
             reapply_approvals(&dirs, OMNI_TOOLS, None),
@@ -2098,8 +2157,8 @@ mod tests {
     },
   },
   "permission": {
-    "tiles_tiles_chart": "allow",
-    "tiles_tiles_theme": "allow",
+    "tiles_chart": "allow",
+    "tiles_theme": "allow",
   },
 }
 "#;
@@ -2132,10 +2191,10 @@ mod tests {
   },
   "permission": {
     /* all four tools ask */
-    "tiles_tiles_chart": "ask",
-    "tiles_tiles_theme": "ask",
-    "tiles_tiles_omni_topics": "ask",
-    "tiles_tiles_omni_fields": "ask",
+    "tiles_chart": "ask",
+    "tiles_theme": "ask",
+    "tiles_omni_topics": "ask",
+    "tiles_omni_fields": "ask",
   },
 }
 "#;
@@ -2261,5 +2320,38 @@ mod tests {
         assert_eq!(dirs.opencode_install(), None);
 
         let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+    }
+
+    /// The `OpenCode` config an install before ADR-116 wrote: the tools
+    /// under their old `tiles_` names, so their keys read `tiles_tiles_`.
+    const OLD_OPENCODE: &str = r#"{"mcp":{"tiles":{"type":"local","command":["/old/tiles","mcp"],"enabled":true}},"permission":{"tiles_tiles_chart":"allow","tiles_tiles_theme":"allow"}}"#;
+
+    #[test]
+    fn an_install_over_an_older_tiles_config_keys_the_tools_by_their_new_names() {
+        let dirs = fake_dirs("older-opencode-keys");
+        crate::addons::write_file(&dirs.opencode_file(), OLD_OPENCODE.as_bytes()).unwrap();
+        assert_eq!(super::refusal(Harness::OpenCode, &dirs), Ok(()));
+        install_without_omni(&dirs);
+        assert_eq!(
+            opencode_permission(&dirs),
+            serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" })
+        );
+        let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+    }
+
+    #[test]
+    fn asking_over_an_older_tiles_config_moves_each_value_to_the_new_name() {
+        let older = br#"{"mcp":{"tiles":{}},"permission":{"tiles_tiles_chart":"deny","tiles_tiles_theme":"allow","tiles_tiles_omni_topics":"allow"}}"#;
+        let asked = super::opencode_ask(older, OMNI_TOOLS).expect("the old keys move");
+        let config: serde_json::Value = serde_json::from_slice(&asked).unwrap();
+        assert_eq!(
+            config["permission"],
+            serde_json::json!({
+                "tiles_chart": "deny",
+                "tiles_theme": "ask",
+                "tiles_omni_topics": "allow",
+                "tiles_omni_fields": "ask",
+            })
+        );
     }
 }
