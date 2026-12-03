@@ -1,0 +1,135 @@
+# The invisible screen
+
+In a build with the `compose` feature, `TILES_COMPOSE=1 tiles run <harness>` gives the harness a screen in memory, and Tiles alone writes to your terminal. A card opens in one frame with its rows, and no marker text is shown while the model types it. The decision, what it costs and when it may become the default are in [ADR-100](adr/ADR-100-the-invisible-screen.md). No release is built with the feature.
+
+```sh
+cargo build --release -p tiles-cli --features compose
+TILES_COMPOSE=1 target/release/tiles run opencode
+```
+
+Without `TILES_COMPOSE=1` that build runs as a release does, and so does every session the next section refuses.
+
+## Where it draws
+
+| Terminal | What happens |
+|---|---|
+| kitty | Placeholder cells; the entrance's frames are one picture's, and each shows by the clock, at 60 fps |
+| Ghostty | Placeholder cells, each frame of the entrance a picture of its own, sent ahead and named by the cells by the clock, at 60 fps |
+| iTerm2 | As Ghostty, at main's 50 ms frames |
+| Warp, WezTerm, VS Code, Rex | Cut pictures; the entrance's frames are sent ahead, each placed once by the clock, at main's 50 ms frames |
+| foot | Sixel pictures at cells; each frame of the entrance a whole picture, drawn by the clock, at main's 50 ms frames |
+| Windows Terminal | Refused: sixel pictures are not tried there yet |
+| Terminal.app, Alacritty, GNOME Terminal, any terminal Tiles knows that shows no pictures | Refused |
+| A terminal Tiles does not know, such as Konsole | By what it answers when the session starts: kitty graphics gives cut pictures (Konsole), sixel alone gives sixel pictures, and neither gives the cards as text, their summary and the saved file's path. One that has not answered within 600 ms is refused. `TILES_ROUTE` or `--route` still chooses for it |
+| tmux, screen, herdr in between | Refused |
+
+Refused means the older path of [surfaces.md](surfaces.md), with no message. With `TILES_TRACE=<file>` the file says why, as `compose: refused, <reason>`.
+
+In a composed session Tiles draws for every harness: Pi's own image and the Claude Code mod are not used.
+
+## Tiles' own scroll
+
+A harness on its main screen that asks for no mouse, as Claude Code does there, gets Tiles' scroll: the wheel moves the view over the newest 10,000 lines, the last row says how far up it is, and any key takes it back. While a block is typed the wheel moves over the held screen, the lines above it first, so no row of it is blank. When the block is whole its card comes as it does with no wheel, with its entrance, and the view stays as many lines up from the end.
+
+## Switches
+
+Each is read when the session starts, in a build with the feature.
+
+| Variable | Read by | Values |
+|---|---|---|
+| `TILES_COMPOSE` | `tiles run` | `1` turns it on. Anything else, and unset, is off |
+| `TILES_COMPOSE_EARLY` | `tiles run` | `1` shows a card at its block's first row where the screen can be told ahead; a block that cannot be told is held as usual. Anything else, and unset, is off |
+| `TILES_COMPOSE_SHORT` | `tiles run` | `1` asks the chart server for the short block: a whole token on every eighth row and `[t02]` on the others, so the model types less. Anything else, and unset, is off |
+| `TILES_COMPOSE_RECORD` | `tiles run` | A file to record the session to. The file must not exist. It holds everything shown and typed, passwords included, and only you can read it. `tiles replay <file>` plays it |
+| `TILES_TRACE` | `tiles run` | A file that gets what was refused, dropped, lost and held, added to its end. It holds the session's token, so do not pass it on |
+| `TILES_MOTION` | `tiles run` | `on`, `reduce` or `off`, as on the older path |
+
+`TILES_PRECUT_SEND` is not read in a composed session.
+
+`tiles run` sets these for the chart server it starts. You do not set them yourself:
+
+| Variable | Meaning |
+|---|---|
+| `TILES_BARE_BLOCK` | `1` in a composed session: the block holds tokens and no title |
+| `TILES_SHORT_ROWS` | `1` in a composed session with `TILES_COMPOSE_SHORT=1`: the short block |
+| `TILES_FRAMES` | One card's entrance frames, on every route that draws pictures, with `TILES_MOTION=reduce` under reduce motion: the server draws main's entrance ([ADR-030](adr/ADR-030-entrance-by-the-clock-on-every-route.md)), a dashboard's longer, and every route plays each of its frames 50 ms apart, as main does |
+| `TILES_FPS` | `60` where the terminal keeps up (kitty, Ghostty): the server draws three frames to each of main's, and the screen plays them 50/3 ms apart; a card whose frames are not all in the terminal by its reveal plays main's ([ADR-104](adr/ADR-104-the-composed-entrance-at-60-fps-where-the-terminal-keeps-up.md)) |
+
+A session that is not composed, started inside one that is, sets an inherited `TILES_BARE_BLOCK` or `TILES_SHORT_ROWS` back to `0`, since no other route reads such a block.
+
+## A demo
+
+The two paths side by side, in two windows of one size:
+
+```sh
+target/release/tiles run opencode                    # the older path
+TILES_COMPOSE=1 target/release/tiles run opencode    # the invisible screen
+```
+
+Ask both for the same chart ("chart our weekly signups: W1 120, W2 180, W3 150"). In the second, look for these: the conversation stands still while the block is typed, the card and its rows come in one frame, the line under the block does not jump, and after quitting the shell's lines are back. Use made-up numbers; with `TILES_COMPOSE_RECORD` set, the recording keeps them.
+
+## What does not work yet
+
+Places are in `crates/`. **Before default** marks what the gate of ADR-100 waits for. A line goes when its mend is merged.
+
+### What you may see
+
+| What | Where | |
+|---|---|---|
+| Spaces a harness sends by OSC 66 (text sizing) are not drawn and take no column; other text it sends so is drawn at one size | `tiles-term/src/compose/table.rs` | |
+| While a window is dragged a card is scaled into the new width; it is drawn again once the size has stood still for 100 ms, or every 250 ms while the drag goes on. A card drawn from Omni rows keeps the scaled picture | `tiles-cli/src/wrap/compose/refit.rs` | |
+| On the cut route each width of a drag sends the card's whole picture again: 135 pictures, 5 MB, in a drag through every width from 120 to 20 columns and back (a pseudo-terminal, one run) | `tiles-term/src/compose/sink/precut.rs` | |
+| A resize while a block is typed drops the held screen: it is made again from the harness's new screen, where the block's rows show the page until it is whole; when they would be half of the conversation's view or more, the card shows as far as the block is typed, settled, with no entrance | `tiles-term/src/compose/scene.rs` | |
+| On a loaded machine some steps of an entrance are skipped | `tiles-term/src/compose/scene.rs` | |
+| The reveal comes 115 to 251 ms after the block's last row (OpenCode, a loaded machine), because the harness's lines under it are waited for; a key, a paste or a click ends the wait, and the held lines are drawn before it reaches the harness | `tiles-term/src/compose/scene.rs` (`SETTLE`, `Scene::touched`), `tiles-cli/src/wrap/compose/mod.rs` (`pass`) | |
+| The card may move once after the reveal when the harness writes the end of its reply later than that wait | `tiles-term/src/compose/scene.rs` | **before default** |
+| A block whose rows stop for a second after its first four seconds, or that is still typed after sixteen, is no longer held: its place shows blank until it is whole, or, when the block fills the conversation's view, its card shows as far as the block is typed, settled, with no entrance | `tiles-term/src/compose/scene.rs` (`MOST`, `STEADY`, `LONGEST`) | |
+| Emoji of several characters may push a row's end by a column in a terminal whose widths were not measured | `tiles-term/src/compose/widths.rs` | |
+| Lines kept for Tiles' scroll are not wrapped again after a resize | `tiles-term/src/compose/memory.rs` | |
+| Links behind other text, strikethrough and underline styles are lost, and counted in the trace | `tiles-term/src/compose/table.rs`, `memory.rs` | |
+| The harness's own pictures are off | `tiles-term/src/compose/table.rs` | |
+| With sixel, a card is never drawn on the screen's last row, where a sixel would scroll the screen: a card standing on that row shows it blank | `tiles-term/src/compose/sink/sixel.rs` | |
+| With sixel, a picture is a whole number of sixel rows (6 pixels) inside its cells: where a cell is not (foot's 18 pixels are), up to 5 pixels at the foot of a card cut off by the screen's edge, or parted by a question, are not drawn | `tiles-term/src/compose/sink/sixel.rs` | |
+| With sixel in a terminal that did not say its background colour, the card comes whole, with no entrance | `tiles-term/src/compose/sink/sixel.rs` | |
+| After a drag, kitty prints the exit text and the prompt over older rows. Plain OpenCode does it there too; it is the terminal's rewrap | not Tiles' | |
+
+### A card at its first row (`TILES_COMPOSE_EARLY=1`)
+
+| What | Where |
+|---|---|
+| Held as usual instead: every Claude Code block recorded, about half of Codex's, and OpenCode with its side panel (over 120 columns) | `tiles-term/src/compose/predict.rs`, `region.rs` |
+| A person who wheels the conversation while the block is typed: the early card is cut or moves with their view, and stands right at the last row | `tiles-term/src/compose/scene.rs` |
+| A window resized while the block is typed: the early card and the screen around it stand as they were until the harness has drawn its screen for the new size (OpenCode: about 110 ms) or moved the block, while it draws nothing up to the stall: 4 s after the block's last row typed (`MOST`; a resize that cuts its rows off, or brings them back, types none, so dragging the window does not put the stall off) the block is given up as any that stops. A row it types on its old screen 500 ms or more after the resize lays the card out from that screen as it stands. The 500 ms passing alone never moves the card, which would move again at the harness's redraw | `tiles-term/src/compose/scene.rs` (`REDRAW`, `MOST`, `Scene::keep_place`) |
+| Proved on recordings of scripted models; no run with a real model | |
+
+### Dashboards
+
+| What | Where |
+|---|---|
+| Five and six charts are refused in kitty at 80 columns and under, since they stack over 99 rows | `tiles-mcp/src/board.rs` |
+| How many charts share a row is the model's where it names the rows, and a lone last chart is stretched to the whole width | `tiles-mcp/src/board.rs` |
+| A before and an after beside each other have a scale each | `tiles-mcp/src/card/painter.rs` |
+| In a window of 24 or 42 rows a stacked dashboard is taller than the window | `tiles-mcp/src/board.rs` |
+| Where cards are fitted to the window's rows (Warp, WezTerm), a dashboard in a small window is shrunk until it cannot be read | `tiles-mcp/src/board.rs` |
+
+### Safety
+
+| What | Where | The older path |
+|---|---|---|
+| Two card ids that differ only in the low bit of a byte share a picture id: one card can show the other's picture | `tiles-term/src/kitty.rs` (`image_id`) | the same |
+| The harness can plant a card file that names its session, and so choose a card's picture; the picture's bytes go to the terminal unread, up to 16 MB | `tiles-cli/src/wrap/pictures.rs` | the same |
+| `TILES_TRACE` is made with the usual file mode (often readable by others on the machine), follows a symlink, and holds the session's token | `tiles-cli/src/wrap/mod.rs` | the same |
+| After `kill -9` the terminal is restored, but its memory keeps the pictures until it drops them | `tiles-cli/src/wrap/compose/guard.rs` | |
+| 25,000 different tokens on one screen cost 189 ms a frame, and 10,000 cards at once about a second with stand-in pictures | `tiles-term/src/compose/frame.rs` | not measured |
+
+### Not run
+
+A change goes to the default only with these run (ADR-100's gate):
+
+- a real model, beyond two recorded sessions that were wider than the early card takes
+- iTerm2, Warp, VS Code, Rex, Windows Terminal, and a macOS build of the whole suite
+- foot and Konsole with the composed path and a harness, beyond one recorded `OpenCode` session each on main's path replayed through the pipe; and a terminal that answers sixel and no kitty graphics other than foot
+- Ghostty with the whole path (its fade alone was run on a Mac)
+- the fuzz target under a coverage-guided fuzzer
+- a frame model of the pipe
+- a quiet machine for the timings, which were taken beside other builds

@@ -11,6 +11,11 @@ publish.workspace = true
 name = "tiles"
 path = "src/main.rs"
 
+[features]
+# The invisible screen, in no release build: the agent draws on a screen only
+# Tiles sees (`TILES_COMPOSE=1`).
+compose = ["tiles-mcp/compose", "tiles-term/compose"]
+
 [dependencies]
 # zlib for the raw pixels `tiles pane` sends (ADR-063, ADR-065).
 flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }

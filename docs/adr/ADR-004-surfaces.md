@@ -1,6 +1,6 @@
 # ADR-004: v0.1 draws in Pi, OpenCode, Claude Code and Codex, in Warp, Warp inside herdr and ordinary terminals; official hooks first, the wrapper as fallback
 
-- Status: Accepted; its harness routes and the floating window are superseded by [ADR-011](ADR-011-surfaces-v0-1.md); [ADR-062](ADR-062-rex-is-named-and-stays-pre-cut.md) adds Rex to the pre-cut row
+- Status: Accepted; its harness routes and the floating window are superseded by [ADR-011](ADR-011-surfaces-v0-1.md); [ADR-062](ADR-062-rex-is-named-and-stays-pre-cut.md) adds Rex to the pre-cut row; the proposed [ADR-100](ADR-100-the-invisible-screen.md) supersedes its wrapper in a composed session once accepted
 - Date: 2026-10-17
 - Decision: Claude Code, Pi and OpenCode in Warp and Warp inside herdr; official hooks first, the wrapper as fallback
 
