@@ -246,6 +246,10 @@ fn pictures(bytes: &[u8]) -> usize {
 }
 
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "this test judges by the wall clock without measuring how long its own drag took: slow macOS runners stretch the drag and draw 9 or 10 pictures where it allows 8; the judge fix lands in v0.3.1 (ADR-125)"
+)]
 fn a_dragged_windows_card_follows_and_is_drawn_again_when_it_stands() {
     let s = Session::start("follow", 42, 120);
     s.until("\u{10EEEE}");
