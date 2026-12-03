@@ -18,6 +18,14 @@ pub const MAX_ROWS: u16 = 99;
 /// Length of a token in characters: `[tile:` + 6 + space + `NN/NN` + `]`.
 pub const TOKEN_LEN: usize = 19;
 
+/// Length of a short row: `[t` + `NN` + `]`.
+#[cfg(feature = "compose")]
+pub const SHORT_LEN: usize = 5;
+/// A short block carries a whole token at least every this many rows, so a
+/// view of that many rows of it always names its card.
+#[cfg(feature = "compose")]
+pub const ANCHOR_EVERY: u16 = 8;
+
 /// One token found on a screen row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
@@ -57,6 +65,40 @@ pub fn lines(id: &str, rows: u16, title: &str, cols: usize) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// [`lines`] with `[tNN]` in place of the token on most rows: the first, the
+/// last and every [`ANCHOR_EVERY`]th stay whole. Only the invisible screen
+/// finds them again, so no other route is given it.
+#[cfg(feature = "compose")]
+#[must_use]
+pub fn short_lines(id: &str, rows: u16, title: &str, cols: usize) -> Vec<String> {
+    let mut out = lines(id, rows, title, cols);
+    let last = out.len() - 1;
+    for (n, line) in out.iter_mut().enumerate() {
+        if n != last && n % usize::from(ANCHOR_EVERY) != 0 {
+            *line = format!("[t{:02}]", n + 1);
+        }
+    }
+    out
+}
+
+/// The row a short row names, from 1.
+#[cfg(feature = "compose")]
+#[must_use]
+pub fn short_row(word: &str) -> Option<u16> {
+    let digits = word.strip_prefix("[t")?.strip_suffix(']')?;
+    (digits.len() == 2 && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| digits.parse().ok())?
+        .filter(|n| *n > 0)
+}
+
+/// Whether `word` is a short row with its first digit and not yet its end.
+#[cfg(feature = "compose")]
+#[must_use]
+pub fn short_typed(word: &str) -> bool {
+    word.strip_prefix("[t")
+        .is_some_and(|d| matches!(d.len(), 1 | 2) && d.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The tokens in a screen row, where `cells` holds one character per column.
@@ -173,6 +215,33 @@ mod tests {
         );
         assert_eq!(lines("5fab86", 0, "t", 80).len(), 1);
         assert_eq!(lines("5fab86", 500, "t", 80).len(), 99);
+    }
+
+    #[cfg(feature = "compose")]
+    #[test]
+    fn a_short_block_is_whole_every_eighth_row_and_at_its_ends() {
+        for rows in 1..=99 {
+            let (long, short) = (
+                lines("5fab86", rows, "Title", 60),
+                super::short_lines("5fab86", rows, "Title", 60),
+            );
+            assert_eq!(long.len(), short.len());
+            for (n, (l, s)) in long.iter().zip(&short).enumerate() {
+                if n % 8 == 0 || n + 1 == long.len() {
+                    assert_eq!(l, s);
+                } else {
+                    assert_eq!(s.len(), super::SHORT_LEN);
+                    assert_eq!(super::short_row(s).map(usize::from), Some(n + 1));
+                }
+            }
+        }
+        for no in [
+            "[t00]", "[t1]", "[t123]", "[tx1]", "t01]", "[t01", "[T01]", "[t+1]",
+        ] {
+            assert_eq!(super::short_row(no), None, "{no}");
+        }
+        assert!(super::short_typed("[t0") && super::short_typed("[t04"));
+        assert!(!super::short_typed("[t") && !super::short_typed("[t012"));
     }
 
     #[test]

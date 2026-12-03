@@ -7,8 +7,16 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The invisible screen, in no release build: the agent draws on a terminal
+# held in memory and Tiles draws the real one (`TILES_COMPOSE=1`).
+compose = ["dep:serde", "dep:serde_json", "dep:vt100"]
+
 [dependencies]
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 tiles-intent.workspace = true
+vt100 = { version = "0.16.2", optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true

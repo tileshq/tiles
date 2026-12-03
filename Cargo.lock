@@ -892,8 +892,10 @@ dependencies = [
 name = "tiles-term"
 version = "0.0.0"
 dependencies = [
+ "serde",
  "serde_json",
  "tiles-intent",
+ "vt100",
 ]
 
 [[package]]

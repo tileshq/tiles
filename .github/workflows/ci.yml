@@ -161,6 +161,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: tests
         run: cargo test --workspace --locked
+      - name: tests with the invisible screen
+        run: cargo test -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-cli/compose,tiles-engine/compose --locked
       - name: Keep the images of a failed comparison
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -7,6 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The short block (`TILES_SHORT_ROWS=1`) and the whole entrance
+# (`TILES_ENTRANCE=whole`), which only the invisible screen asks for.
+compose = ["tiles-engine/compose", "tiles-term/compose"]
+
 [dependencies]
 serde_json.workspace = true
 tiles-engine.workspace = true
