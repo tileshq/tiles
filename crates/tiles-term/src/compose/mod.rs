@@ -14,6 +14,7 @@ pub mod fade;
 pub mod log;
 pub mod memory;
 pub mod mirror;
+pub mod region;
 pub mod route;
 pub mod sink;
 pub mod sniff;
