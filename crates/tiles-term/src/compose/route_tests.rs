@@ -1,0 +1,364 @@
+use std::collections::HashMap;
+
+use super::{CUT, Choice, SIXEL, Sink, ask, pick, route};
+use crate::compose::facts::{Facts, QUERIES};
+use crate::detect::{Detected, Replies, Route, Terminal, detect};
+
+const HARNESSES: [&str; 4] = ["opencode", "claude", "codex", "pi"];
+
+fn found(pairs: &[(&str, &str)]) -> Detected {
+    let map: HashMap<String, String> = pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
+    detect(&move |k: &str| map.get(k).cloned(), None).unwrap()
+}
+
+fn choose(pairs: &[(&str, &str)]) -> Choice {
+    route("opencode", &found(pairs), &Facts::default())
+}
+
+const COMPOSED: &[(&[(&str, &str)], Sink)] = &[
+    (&[("TERM", "xterm-kitty")], Sink::PlaceholderKitty),
+    (&[("TERM_PROGRAM", "ghostty")], Sink::PlaceholderSteps),
+    (&[("TERM_PROGRAM", "iTerm.app")], Sink::PlaceholderSteps),
+    (&[("TERM_PROGRAM", "WarpTerminal")], Sink::Precut),
+    (&[("TERM_PROGRAM", "WezTerm")], Sink::Precut),
+    (&[("TERM_PROGRAM", "vscode")], Sink::Precut),
+    (&[("TERM_PROGRAM", "rex")], Sink::Precut),
+    (&[("TERM", "foot")], Sink::Sixel),
+];
+
+const REFUSED: &[(&[(&str, &str)], &str)] = &[
+    (
+        &[("WT_SESSION", "1")],
+        "sixel pictures are not tried in Windows Terminal yet",
+    ),
+    (
+        &[("TERM_PROGRAM", "Apple_Terminal")],
+        "the terminal shows no pictures",
+    ),
+    (&[("TERM", "alacritty")], "the terminal shows no pictures"),
+    (&[("VTE_VERSION", "7600")], "the terminal shows no pictures"),
+    (
+        &[("TERM", "xterm-256color")],
+        "the terminal did not answer in time",
+    ),
+    (
+        &[("TERM_PROGRAM", "tmux"), ("TMUX", "/t,1,0")],
+        "tmux is between Tiles and the terminal",
+    ),
+    (
+        &[("TERM_PROGRAM", "ghostty"), ("STY", "1.x")],
+        "screen is between Tiles and the terminal",
+    ),
+    (
+        &[("TERM_PROGRAM", "WarpTerminal"), ("HERDR_PANE_ID", "p")],
+        "herdr is between Tiles and the terminal",
+    ),
+];
+
+#[test]
+fn every_terminal_by_harness_pair_of_the_scope() {
+    for harness in HARNESSES {
+        for (env, sink) in COMPOSED {
+            let got = route(harness, &found(env), &Facts::default());
+            assert_eq!(got, Choice::Compose(*sink), "{harness} {env:?}");
+        }
+        for (env, why) in REFUSED {
+            let got = route(harness, &found(env), &Facts::default());
+            assert_eq!(got, Choice::Refused(why), "{harness} {env:?}");
+        }
+    }
+}
+
+#[test]
+fn a_multiplexer_is_refused_even_with_the_route_forced() {
+    for name in ["TMUX", "STY", "HERDR_PANE_ID"] {
+        for forced in Route::ALL {
+            let got = choose(&[
+                ("TERM_PROGRAM", "ghostty"),
+                (name, "x"),
+                ("TILES_ROUTE", forced.name()),
+            ]);
+            assert!(
+                matches!(got, Choice::Refused(why) if why.ends_with("between Tiles and the terminal")),
+                "{name} {forced:?} {got:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_forced_route_is_taken_only_where_the_terminal_can_draw_it() {
+    let precut = ("TILES_ROUTE", "kitty-precut");
+    let cells = ("TILES_ROUTE", "kitty-placeholders");
+    for env in [
+        ("TERM", "xterm-kitty"),
+        ("TERM_PROGRAM", "ghostty"),
+        ("TERM", "x"),
+    ] {
+        assert_eq!(
+            choose(&[env, precut]),
+            Choice::Compose(Sink::Precut),
+            "{env:?}"
+        );
+    }
+    // Warp has no placeholder cells: the marks would show as text.
+    assert_eq!(
+        choose(&[("TERM_PROGRAM", "WarpTerminal"), cells]),
+        Choice::Refused("the terminal has no placeholder cells")
+    );
+    assert_eq!(
+        choose(&[("TERM_PROGRAM", "Apple_Terminal"), precut]),
+        Choice::Refused("the terminal has no kitty graphics")
+    );
+    assert_eq!(
+        choose(&[("TERM_PROGRAM", "ghostty"), ("TILES_ROUTE", "text")]),
+        Choice::Refused("the terminal shows no pictures")
+    );
+    // A terminal the person named takes its own route.
+    assert_eq!(
+        choose(&[("TERM", "x"), ("TILES_TERMINAL", "kitty")]),
+        Choice::Compose(Sink::PlaceholderKitty)
+    );
+}
+
+/// Konsole 23.08.5's answers to the first round as it wrote them on
+/// 1 December 2026 (a live run under Xvfb): kitty graphics and sixel both.
+/// Its environment names nothing Tiles knows.
+const KONSOLE: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b]11;rgb:1010/1414/1818\x1b\\\x1b[?62;1;4c";
+/// xterm 390's the same night: no picture, and its name.
+const XTERM: &[u8] =
+    b"\x1bP>|XTerm(390)\x1b\\\x1b]11;rgb:1010/1414/1818\x1b\\\x1b[?64;1;2;6;9;15;16;17;18;21;22;28c";
+
+/// A terminal no variable names, as Konsole's and xterm's environment is.
+const NAMELESS: &[(&str, &str)] = &[
+    ("TERM", "xterm-256color"),
+    ("KONSOLE_VERSION", "230805"),
+    ("COLORTERM", "truecolor"),
+];
+
+/// The choice and the second round for a terminal of `NAMELESS` that
+/// answered `bytes`, with the sixel sink built or not.
+fn answered(bytes: &[u8], sixel: bool) -> (Choice, Option<&'static str>) {
+    let r = Replies::parse(bytes);
+    let map: HashMap<&str, &str> = NAMELESS.iter().copied().collect();
+    let d = detect(&|k: &str| map.get(k).map(|v| (*v).to_string()), Some(&r)).unwrap();
+    let got = pick("opencode", &d, &Facts::from_replies(&r), &[], sixel);
+    (got, ask("opencode", &d, Some(&r)))
+}
+
+#[test]
+fn konsole_takes_the_sink_of_the_pictures_it_answered() {
+    for sixel in [false, true] {
+        let (got, second) = answered(KONSOLE, sixel);
+        assert_eq!(got, Choice::Compose(Sink::Precut), "sixel built {sixel}");
+        assert_eq!(second, None, "never asked what main does not ask");
+    }
+}
+
+#[test]
+fn xterm_by_its_name_keeps_main_s_path_and_without_it_is_composed_as_text() {
+    assert_eq!(
+        answered(XTERM, true).0,
+        Choice::Refused("the terminal shows no pictures")
+    );
+    // An xterm too old to say its name answers the rest the same.
+    let at = XTERM.windows(2).position(|w| w == b"\x1b]").unwrap();
+    let (got, second) = answered(&XTERM[at..], true);
+    assert_eq!(got, Choice::Compose(Sink::Text));
+    assert_eq!(second, None);
+}
+
+/// Pretend terminals that no variable names, by what they answer.
+const ANSWERS: &[(&str, &[u8], Choice, Choice)] = &[
+    (
+        "kitty graphics",
+        b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22c",
+        Choice::Compose(Sink::Precut),
+        Choice::Compose(Sink::Precut),
+    ),
+    (
+        "sixel",
+        b"\x1b]11;rgb:0000/0000/0000\x1b\\\x1b[?62;4;22c",
+        Choice::Refused("sixel pictures are off in this build"),
+        Choice::Compose(Sink::Sixel),
+    ),
+    (
+        "both",
+        b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c",
+        Choice::Compose(Sink::Precut),
+        Choice::Compose(Sink::Precut),
+    ),
+    (
+        "kitty graphics refused",
+        b"\x1b_Gi=31;ENOTSUPPORTED:no\x1b\\\x1b[?62c",
+        Choice::Compose(Sink::Text),
+        Choice::Compose(Sink::Text),
+    ),
+    (
+        "neither",
+        b"\x1b]11;rgb:1e1e/1e1e/1e1e\x07\x1b[?1;2c",
+        Choice::Compose(Sink::Text),
+        Choice::Compose(Sink::Text),
+    ),
+    (
+        "silent",
+        b"",
+        Choice::Refused("the terminal did not answer in time"),
+        Choice::Refused("the terminal did not answer in time"),
+    ),
+    (
+        "late: the time-out cut it before its device attributes",
+        b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t",
+        Choice::Refused("the terminal did not answer in time"),
+        Choice::Refused("the terminal did not answer in time"),
+    ),
+    (
+        "garbage",
+        b"\x1b[?6x;4c\x1b_Gi=31;OK\xff\xfe\x1b[?;;c\x1b]11;rgb:zz/zz/zz\x07",
+        Choice::Refused("the terminal did not answer in time"),
+        Choice::Refused("the terminal did not answer in time"),
+    ),
+    (
+        "keys typed among the answers",
+        b"ls\r\x1b_Gi=31;OK\x1b\\q\x1b[?62c",
+        Choice::Compose(Sink::Precut),
+        Choice::Compose(Sink::Precut),
+    ),
+];
+
+#[test]
+fn an_unknown_terminal_takes_the_sink_its_answers_name() {
+    for (what, bytes, without, with) in ANSWERS {
+        let (got, second) = answered(bytes, false);
+        assert_eq!(got, *without, "{what}, no sixel sink");
+        assert_eq!(answered(bytes, true).0, *with, "{what}, sixel sink");
+        assert_eq!(second, None, "{what}: no second round");
+        // Every refusal says why, in words.
+        for c in [got, *with] {
+            assert!(
+                !matches!(c, Choice::Refused(w) if w.trim().is_empty()),
+                "{what}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_unknown_terminal_inside_a_multiplexer_keeps_main_s_path() {
+    for (name, why) in [
+        ("TMUX", "tmux is between Tiles and the terminal"),
+        ("STY", "screen is between Tiles and the terminal"),
+    ] {
+        let r = Replies::parse(KONSOLE);
+        let d = detect(&|k: &str| (k == name).then(|| "x".to_string()), Some(&r)).unwrap();
+        assert_eq!(d.terminal, Terminal::Unknown);
+        let got = pick("opencode", &d, &Facts::from_replies(&r), &[], true);
+        assert_eq!(got, Choice::Refused(why));
+    }
+}
+
+#[test]
+fn a_known_terminal_routes_as_before_whatever_it_answered() {
+    let late = Replies::parse(b"\x1b_Gi=31;OK\x1b\\");
+    for (env, sink) in COMPOSED {
+        let d = found(env);
+        for r in [Replies::default(), late.clone()] {
+            let got = route("opencode", &d, &Facts::from_replies(&r));
+            assert_eq!(got, Choice::Compose(*sink), "{env:?} {r:?}");
+        }
+    }
+}
+
+#[test]
+fn a_route_forced_on_an_unknown_terminal_is_tried_and_asked_as_before() {
+    let whole = Replies::parse(b"\x1b[?62c");
+    let d = found(&[("TERM", "x"), ("TILES_ROUTE", "kitty-precut")]);
+    assert_eq!(
+        route("opencode", &d, &Facts::default()),
+        Choice::Compose(Sink::Precut)
+    );
+    assert_eq!(ask("opencode", &d, Some(&whole)), Some(QUERIES));
+    let d = found(&[("TERM", "x"), ("TILES_ROUTE", "text")]);
+    assert_eq!(
+        route("opencode", &d, &Facts::from_replies(&whole)),
+        Choice::Refused("the terminal shows no pictures")
+    );
+}
+
+#[test]
+fn a_cut_pair_keeps_main_s_path_and_says_why() {
+    let warp = found(&[("TERM_PROGRAM", "WarpTerminal")]);
+    let ghostty = found(&[("TERM_PROGRAM", "ghostty")]);
+    let f = Facts::default();
+    let pi = [(Some("pi"), None, "Pi is late")];
+    assert_eq!(
+        pick("pi", &warp, &f, &pi, SIXEL),
+        Choice::Refused("Pi is late")
+    );
+    assert_eq!(
+        pick("pi", &ghostty, &f, &pi, SIXEL),
+        Choice::Refused("Pi is late")
+    );
+    assert_eq!(
+        pick("codex", &warp, &f, &pi, SIXEL),
+        Choice::Compose(Sink::Precut)
+    );
+    let all = [(None, Some(Terminal::Warp), "by bytes only")];
+    for harness in HARNESSES {
+        assert_eq!(
+            pick(harness, &warp, &f, &all, SIXEL),
+            Choice::Refused("by bytes only")
+        );
+        assert!(matches!(
+            pick(harness, &ghostty, &f, &all, SIXEL),
+            Choice::Compose(_)
+        ));
+    }
+    // A pair that could not be composed keeps its own reason.
+    let tmux = found(&[("TERM_PROGRAM", "tmux")]);
+    assert_eq!(
+        pick("pi", &tmux, &f, &pi, SIXEL),
+        Choice::Refused("tmux is between Tiles and the terminal")
+    );
+    for (harness, _, why) in CUT {
+        assert!(!why.is_empty() && harness.is_none_or(|h| HARNESSES.contains(&h)));
+    }
+}
+
+#[test]
+fn sixel_is_taken_where_it_is_native_once_its_sink_is_in() {
+    let f = Facts::default();
+    for env in [[("TERM", "foot")], [("WT_SESSION", "1")]] {
+        let got = pick("opencode", &found(&env), &f, &[], true);
+        assert_eq!(got, Choice::Compose(Sink::Sixel));
+    }
+    let d = found(&[("TERM_PROGRAM", "ghostty"), ("TILES_ROUTE", "sixel")]);
+    assert_eq!(
+        pick("opencode", &d, &f, &[], true),
+        Choice::Refused("the terminal does not say it draws sixel")
+    );
+    let says = Facts {
+        sixel: true,
+        ..Facts::default()
+    };
+    assert_eq!(
+        pick("opencode", &d, &says, &[], true),
+        Choice::Compose(Sink::Sixel)
+    );
+}
+
+#[test]
+fn the_second_round_is_asked_only_where_composed_and_answered() {
+    let whole = Replies::parse(b"\x1b[?62c");
+    let d = found(&[("TERM_PROGRAM", "ghostty")]);
+    assert_eq!(ask("opencode", &d, Some(&whole)), Some(QUERIES));
+    assert_eq!(ask("opencode", &d, None), None);
+    assert_eq!(ask("opencode", &d, Some(&Replies::default())), None);
+    // Terminal.app prints a question it does not know.
+    for (env, _) in REFUSED {
+        assert_eq!(ask("opencode", &found(env), Some(&whole)), None, "{env:?}");
+    }
+}
