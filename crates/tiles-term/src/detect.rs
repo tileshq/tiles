@@ -193,20 +193,85 @@ pub struct Replies {
     pub cell_px: Option<(u16, u16)>,
     /// The background colour, from `OSC 11`.
     pub background: Option<(u8, u8, u8)>,
+    /// kitty's dots per inch, from XTGETTCAP `kitty-query-dpi_x`.
+    pub dpi: Option<u16>,
+    /// kitty's `kitty-query-os_name` answer (`macos`, `linux`): on macOS its
+    /// dots per inch count 72 to 1x, elsewhere 96.
+    pub os_name: Option<String>,
+    /// kitty's font size in tenths of a point, from `kitty-query-font_size`.
+    pub font_tenths: Option<u16>,
+    /// Device pixels a point, in tenths, from the third field of the
+    /// `OSC 1337 ; ReportCellSize` answer (`iTerm2`'s question, which `WezTerm`
+    /// and Konsole answer too).
+    pub px_per_point_tenths: Option<u16>,
     /// The device attributes reply arrived, so every earlier reply has too.
     pub complete: bool,
 }
 
 /// The queries Tiles sends, kitty graphics and XTVERSION first and primary
 /// device attributes last: every terminal answers DA1, and answers in order,
-/// so its reply marks the end.
+/// so its reply marks the end. kitty's `dpi_x`, `os_name` and `font_size`
+/// (XTGETTCAP) and `ReportCellSize` (OSC 1337) prove the display's scale
+/// ([`scale`]); a terminal that knows neither answers `0+r` or nothing.
 pub const QUERIES: &str = concat!(
     "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
     "\x1b[>0q",
     "\x1b[16t",
     "\x1b]11;?\x1b\\",
+    // kitty-query-dpi_x, kitty-query-os_name, kitty-query-font_size.
+    "\x1bP+q6b697474792d71756572792d6470695f78\x1b\\",
+    "\x1bP+q6b697474792d71756572792d6f735f6e616d65\x1b\\",
+    "\x1bP+q6b697474792d71756572792d666f6e745f73697a65\x1b\\",
+    "\x1b]1337;ReportCellSize\x1b\\",
     "\x1b[c"
 );
+
+/// The start of the `ReportCellSize` answer.
+const CELL_REPORT: &str = "\x1b]1337;ReportCellSize=";
+
+/// A number written as text (`96`, `11.5`) in tenths, when it is one above
+/// zero and fits.
+fn tenths(text: &str) -> Option<u16> {
+    let v = text.trim().parse::<f32>().ok()?;
+    let t = (v * 10.0).round();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Range checked first.
+    let t = (t >= 1.0 && t <= f32::from(u16::MAX)).then_some(t as u16);
+    t
+}
+
+/// The answers to XTGETTCAP questions in `text`, name and value, both read
+/// from hex; a name with no value (`0+r`) is left out.
+fn capabilities(text: &str) -> Vec<(String, String)> {
+    let unhex = |h: &str| -> Option<String> {
+        let b = h.as_bytes();
+        if !b.len().is_multiple_of(2) || b.len() > 64 {
+            return None;
+        }
+        let bytes = b
+            .chunks(2)
+            .map(|p| u8::from_str_radix(std::str::from_utf8(p).ok()?, 16).ok())
+            .collect::<Option<Vec<u8>>>()?;
+        bytes
+            .iter()
+            .all(u8::is_ascii_graphic)
+            .then(|| String::from_utf8_lossy(&bytes).to_ascii_lowercase())
+    };
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("\x1bP1+r") {
+        rest = &rest[at + 5..];
+        let end = rest.find('\x1b').unwrap_or(rest.len());
+        for pair in rest[..end].split(';') {
+            if let Some((name, value)) = pair.split_once('=')
+                && let (Some(name), Some(value)) = (unhex(name), unhex(value))
+            {
+                out.push((name, value));
+            }
+        }
+        rest = &rest[end..];
+    }
+    out
+}
 
 impl Replies {
     /// Whether the background reads as light (relative luminance over 140 of
@@ -247,6 +312,26 @@ impl Replies {
                 }
             }
         }
+        for (name, value) in capabilities(&text) {
+            match name.as_str() {
+                "kitty-query-dpi_x" => {
+                    out.dpi = tenths(&value)
+                        .map(|t| t.saturating_add(5) / 10)
+                        .filter(|d| *d >= 24);
+                }
+                "kitty-query-os_name" => out.os_name = Some(value),
+                "kitty-query-font_size" => out.font_tenths = tenths(&value),
+                _ => {}
+            }
+        }
+        if let Some(at) = text.find(CELL_REPORT) {
+            let rest = &text[at + CELL_REPORT.len()..];
+            let end = rest.find(['\x1b', '\x07']).unwrap_or(rest.len());
+            let parts: Vec<Option<u16>> = rest[..end].split(';').map(tenths).collect();
+            if let [Some(_), Some(_), Some(scale)] = parts[..] {
+                out.px_per_point_tenths = Some(scale);
+            }
+        }
         if let Some(at) = text.find("\x1b]11;rgb:") {
             let channel = |s: &str| u8::from_str_radix(s.get(..2)?, 16).ok();
             let rest = text.get(at + 9..).unwrap_or_default();
@@ -276,6 +361,9 @@ impl Replies {
 pub enum CellSource {
     /// The terminal's `CSI 16 t` reply, in device pixels.
     Reply,
+    /// The window size in pixels over its rows and columns, where the
+    /// terminal's `CSI 16 t` reply was in points (see [`reply_cell`]).
+    ReplyPoints,
     /// The window size in pixels over its rows and columns (`TIOCGWINSZ`).
     WindowSize,
     /// The window size, read as points and multiplied by the scale: Warp
@@ -290,6 +378,9 @@ impl CellSource {
     pub fn name(self) -> &'static str {
         match self {
             CellSource::Reply => "the terminal's CSI 16 t reply",
+            CellSource::ReplyPoints => {
+                "the window size in pixels, the CSI 16 t reply being in points"
+            }
             CellSource::WindowSize => "the window size in pixels",
             CellSource::WindowPoints => "the window size, read as points",
         }
@@ -301,11 +392,144 @@ impl CellSource {
 /// a line under 10 points tall, so a shorter cell was reported in points.
 pub const MIN_CELL_CSS_HEIGHT: f32 = 10.0;
 
+/// The cell a `CSI 16 t` reply of `reply` means in device pixels, in a
+/// window of `window` pixels a cell (`TIOCGWINSZ` over rows and columns)
+/// when the terminal reports it: the reply, unless the window's cell is
+/// from 1.5 to 4 times as large both ways. Then the reply was in points at
+/// the display's backing scale, as iTerm2 answers on a Retina display (7 by
+/// 13 for a cell of 14 by 26 device px), and the window's own cell is the
+/// one in device pixels. A terminal that answers in device pixels gives its
+/// window's cell, and one that reports no window pixels is taken at its
+/// word.
+#[must_use]
+pub fn reply_cell(reply: (u16, u16), window: Option<(u16, u16)>) -> ((u16, u16), CellSource) {
+    let points = |(w, h): (u16, u16)| {
+        let within = |px: u16, pt: u16| {
+            let (px, pt) = (u32::from(px), u32::from(pt));
+            2 * px >= 3 * pt && px <= 4 * pt
+        };
+        within(w, reply.0) && within(h, reply.1)
+    };
+    match window.filter(|c| points(*c)) {
+        Some(c) => (c, CellSource::ReplyPoints),
+        None => (reply, CellSource::Reply),
+    }
+}
+
+/// What proved the display's scale ([`scale`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScaleSource {
+    /// kitty's dots per inch, over 96, or 72 on macOS.
+    Dpi,
+    /// The pixels a point of the `ReportCellSize` answer.
+    CellReport,
+    /// The window's cell over a `CSI 16 t` reply in points.
+    ReplyPoints,
+    /// foot, which answers `CSI 16 t` in points, gave its window's cell.
+    ReplyIsWindow,
+    /// kitty's cell height against its font size in points.
+    FontSize,
+}
+
+impl ScaleSource {
+    /// How `tiles doctor` and `tiles check` name it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            ScaleSource::Dpi => "kitty's dots per inch",
+            ScaleSource::CellReport => "the terminal's ReportCellSize answer",
+            ScaleSource::ReplyPoints => "the window's cell over the CSI 16 t reply in points",
+            ScaleSource::ReplyIsWindow => {
+                "foot's CSI 16 t reply in points, equal to the window's cell"
+            }
+            ScaleSource::FontSize => "kitty's cell height against its font size",
+        }
+    }
+}
+
+/// The display's scale, device pixels a CSS pixel, as the terminal proves
+/// it, and how: a whole number from 1 to 4, or `None` when nothing it
+/// answered proves one, and the MCP server keeps its 2. In order:
+///
+/// - kitty's dots per inch (XTGETTCAP `kitty-query-dpi_x`) over 96, or over
+///   72 where `kitty-query-os_name` is `macos`: 96 under Xvfb, 192 in weston
+///   at `--scale=2`.
+/// - `ReportCellSize`'s pixels a point `s`, or three quarters of it when
+///   that is the nearer whole number: `iTerm2` gives its backing scale,
+///   Konsole 1.0, `WezTerm` its dots per inch over 72 (1.3 at 96, 2.7 at 192), points
+///   that are a 72nd of an inch where its dots per inch count 96 to 1x.
+/// - A window's cell 1.5 to 4 times the `CSI 16 t` reply ([`reply_cell`]):
+///   their ratio, as iTerm2 on a Retina display and foot in weston at
+///   `--scale=2` (9 by 18 points in 18 by 35 px).
+/// - foot answers `CSI 16 t` in points, so its reply equal to the window's
+///   cell is 1x. iTerm2 answers in points too, but a 1x iTerm2 is left to
+///   its `ReportCellSize`: no 1x iTerm2 was recorded.
+/// - kitty's cell height in device pixels under twice its font size in
+///   points is 1x, else 2x: 18 px for 11 pt at 96 dpi, 36 px at 192; a 2x
+///   Mac draws an 11 pt font about 26 px a line, a 1x one about 13.
+#[must_use]
+pub fn scale(
+    terminal: Terminal,
+    replies: Option<&Replies>,
+    window: Option<(u16, u16)>,
+) -> Option<(f32, ScaleSource)> {
+    let r = replies?;
+    let whole = |v: f32| {
+        let n = v.round();
+        ((n - v).abs() <= 0.25 && (1.0..=4.0).contains(&n)).then_some(n)
+    };
+    if let Some(dpi) = r.dpi {
+        let base = if r.os_name.as_deref() == Some("macos") {
+            72.0
+        } else {
+            96.0
+        };
+        if let Some(s) = whole(f32::from(dpi) / base) {
+            return Some((s, ScaleSource::Dpi));
+        }
+    }
+    if let Some(t) = r.px_per_point_tenths {
+        let s = f32::from(t) / 10.0;
+        let off = |v: f32| (v - v.round()).abs();
+        let s = if off(s) <= off(0.75 * s) { s } else { 0.75 * s };
+        if let Some(s) = whole(s) {
+            return Some((s, ScaleSource::CellReport));
+        }
+    }
+    let usable = |(w, h): &(u16, u16)| *w >= 4 && *h >= 8;
+    let reply = r.cell_px.filter(usable);
+    if let (Some(reply), Some(window)) = (reply, window.filter(usable)) {
+        if reply_cell(reply, Some(window)).1 == CellSource::ReplyPoints
+            && let Some(s) = whole(f32::from(window.1) / f32::from(reply.1))
+        {
+            return Some((s, ScaleSource::ReplyPoints));
+        }
+        if terminal == Terminal::Foot
+            && reply.0.abs_diff(window.0) <= 1
+            && reply.1.abs_diff(window.1) <= 1
+        {
+            return Some((1.0, ScaleSource::ReplyIsWindow));
+        }
+    }
+    if terminal == Terminal::Kitty
+        && let (Some(pt), Some((_, h))) = (r.font_tenths, reply)
+    {
+        let s = if u32::from(h) * 10 < 2 * u32::from(pt) {
+            1.0
+        } else {
+            2.0
+        };
+        return Some((s, ScaleSource::FontSize));
+    }
+    None
+}
+
 /// The cell size in device pixels at `scale` device pixels per CSS pixel,
-/// and where it came from: the `CSI 16 t` reply as it is, else the window
-/// size (`TIOCGWINSZ` over rows and columns), read as points in Warp, which
-/// reports points at every font, and elsewhere when a cell would be under
-/// [`MIN_CELL_CSS_HEIGHT`] tall. `None` leaves the MCP server's default.
+/// and where it came from: the `CSI 16 t` reply as [`reply_cell`] reads it
+/// beside the window, else the window size (`TIOCGWINSZ` over rows and
+/// columns), read as points in Warp, which reports points at every font,
+/// and elsewhere when a cell would be under [`MIN_CELL_CSS_HEIGHT`] tall.
+/// `None` leaves the MCP server's default.
 #[must_use]
 pub fn cell_px(
     terminal: Terminal,
@@ -314,8 +538,9 @@ pub fn cell_px(
     scale: f32,
 ) -> Option<((u16, u16), CellSource)> {
     let usable = |(w, h): (u16, u16)| w >= 4 && h >= 8;
+    let window = window.filter(|(w, h)| *w > 0 && *h > 0);
     if let Some(c) = reply.filter(|c| usable(*c)) {
-        return Some((c, CellSource::Reply));
+        return Some(reply_cell(c, window.filter(|c| usable(*c))));
     }
     let times = |v: u16| {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Clamped first.
@@ -324,7 +549,7 @@ pub fn cell_px(
             .clamp(1.0, f32::from(u16::MAX)) as u16;
         px
     };
-    let (w, h) = window.filter(|(w, h)| *w > 0 && *h > 0)?;
+    let (w, h) = window?;
     if terminal == Terminal::Warp || f32::from(h) / scale < MIN_CELL_CSS_HEIGHT {
         let c = (times(w), times(h));
         return usable(c).then_some((c, CellSource::WindowPoints));
@@ -893,6 +1118,101 @@ mod tests {
     }
 
     #[test]
+    fn iterm2_answers_its_cell_in_points_and_its_window_in_device_pixels() {
+        use super::{CellSource, cell_px};
+        // Live iTerm2 3.7.9 on a Retina Mac (the Mac pass on 52dd94fd, 4.1):
+        // `CSI 16 t` gave a 7 by 13 point cell, while its window was 1680 by
+        // 1040 device px over 120 columns and 40 rows, 14 by 26 a cell.
+        let r = Replies::parse(b"\x1b[6;13;7t");
+        assert_eq!(r.cell_px, Some((7, 13)), "the reply as it was given");
+        let window = Some((1680 / 120, 1040 / 40));
+        for terminal in [Terminal::Iterm2, Terminal::Unknown] {
+            assert_eq!(
+                cell_px(terminal, r.cell_px, window, 2.0),
+                Some(((14, 26), CellSource::ReplyPoints)),
+                "{terminal:?}: drawn for the device pixels, not the points"
+            );
+        }
+        // Points at a backing scale of 3, and a larger font whose point cell
+        // is not a whole number (iTerm2 answers it rounded): the window's own
+        // cell stands.
+        assert_eq!(
+            cell_px(Terminal::Iterm2, Some((7, 13)), Some((21, 39)), 2.0).map(|(c, _)| c),
+            Some((21, 39))
+        );
+        assert_eq!(
+            cell_px(Terminal::Iterm2, Some((8, 17)), Some((17, 33)), 2.0).map(|(c, _)| c),
+            Some((17, 33))
+        );
+    }
+
+    #[test]
+    fn a_reply_in_device_pixels_stands_whatever_the_window_says() {
+        use super::{CellSource, cell_px};
+        // The first rounds recorded from real terminals (kitty, WezTerm,
+        // Konsole and foot under Xvfb or weston, Ghostty 1.4.0 on the Retina
+        // Mac): each answers its cell in device pixels, the same cell its
+        // window gives.
+        for (name, bytes, terminal) in [
+            (
+                "kitty 0.32.2",
+                &b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.32.2)\x1b\\\x1b[6;18;9t\x1b]11;rgb:1010/1414/1818\x1b\\\x1b[?62;c"[..],
+                Terminal::Kitty,
+            ),
+            (
+                "kitty 0.51.1",
+                b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.51.1)\x1b\\\x1b[6;18;9t\x1b]11;rgb:1010/1414/1818\x1b\\\x1b[?62;52;c",
+                Terminal::Kitty,
+            ),
+            (
+                "WezTerm 20240203",
+                b"\x1b_Gi=31;OK\x1b\\\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\\x1b[6;16;8t\x1b]11;rgb:1010/1414/1818\x1b\\\x1b[?65;4;6;18;22c",
+                Terminal::Wezterm,
+            ),
+            (
+                "Konsole 23.08.5",
+                b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b]11;rgb:1010/1414/1818\x1b\\\x1b[?62;1;4c",
+                Terminal::Unknown,
+            ),
+            (
+                "foot 1.16.2",
+                b"\x1bP>|foot(1.16.2)\x1b\\\x1b[6;18;9t\x1b]11;rgb:1010/1414/1818\x1b\\\x1b[?62;4;22c",
+                Terminal::Foot,
+            ),
+            ("Ghostty 1.4.0", b"\x1b[6;29;13t", Terminal::Ghostty),
+        ] {
+            let reply = Replies::parse(bytes).cell_px;
+            let cell = reply.unwrap();
+            for window in [Some(cell), None, Some((cell.0 + 1, cell.1 + 1))] {
+                assert_eq!(
+                    cell_px(terminal, reply, window, 2.0),
+                    Some((cell, CellSource::Reply)),
+                    "{name}, window {window:?}"
+                );
+            }
+        }
+        // iTerm2 on a display of scale 1 answers points that are pixels.
+        assert_eq!(
+            cell_px(Terminal::Iterm2, Some((7, 15)), Some((7, 15)), 2.0),
+            Some(((7, 15), CellSource::Reply))
+        );
+        // Without its window's pixels, iTerm2's reply is taken as it is.
+        assert_eq!(
+            cell_px(Terminal::Iterm2, Some((7, 13)), None, 2.0),
+            Some(((7, 13), CellSource::Reply))
+        );
+        // A window larger one way only, or more than four times either way,
+        // is not a cell the reply gave in points.
+        for window in [(14, 13), (7, 26), (29, 53)] {
+            assert_eq!(
+                cell_px(Terminal::Iterm2, Some((7, 13)), Some(window), 2.0),
+                Some(((7, 13), CellSource::Reply)),
+                "{window:?}"
+            );
+        }
+    }
+
+    #[test]
     fn background_reads_two_and_four_digit_channels() {
         let r = Replies::parse(b"\x1b]11;rgb:ff/fa/f0\x1b\\");
         assert_eq!(r.background, Some((255, 250, 240)));
@@ -920,5 +1240,173 @@ mod tests {
         let r = Replies::parse(b"\x1bP>|evil\x1b]52;c;x\x07\x1b\\\x1b[?1;2c");
         assert!(!r.xtversion.unwrap().contains('\x1b'));
         assert!(r.complete && !r.sixel);
+    }
+
+    #[test]
+    fn the_first_round_asks_what_proves_the_display_s_scale_before_da1() {
+        use super::QUERIES;
+        // kitty's XTGETTCAP keys (kitty-query-dpi_x, -os_name, -font_size)
+        // and iTerm2's ReportCellSize, which WezTerm and Konsole answer too:
+        // the only answers that tell a 1x display from a 2x one.
+        let hex = |s: &str| {
+            use std::fmt::Write as _;
+            s.bytes().fold(String::new(), |mut out, b| {
+                let _ = write!(out, "{b:02x}");
+                out
+            })
+        };
+        let da1 = QUERIES.find("\x1b[c").unwrap();
+        for key in ["dpi_x", "os_name", "font_size"] {
+            let q = format!("\x1bP+q{}\x1b\\", hex(&format!("kitty-query-{key}")));
+            assert!(
+                QUERIES.find(&q).is_some_and(|at| at < da1),
+                "{key} is asked before DA1"
+            );
+        }
+        assert!(
+            QUERIES
+                .find("\x1b]1337;ReportCellSize\x1b\\")
+                .is_some_and(|at| at < da1)
+        );
+        assert!(QUERIES.ends_with("\x1b[c"), "DA1 stays last");
+    }
+
+    /// First rounds recorded at 11 pt (the probe of ADR-108): under
+    /// Xvfb at 96 dpi, and foot and kitty on Wayland in weston at `--scale`
+    /// 1 or 2; the window's cell is `TIOCGWINSZ` over rows and columns.
+    const KITTY_X11: &[u8] = b"\x1bP>|kitty(0.32.2)\x1b\\\x1b[6;18;9t\x1bP0+r6b697474792d71756572792d6470695f78\x1b\\\x1bP0+r6b697474792d71756572792d6f735f6e616d65\x1b\\\x1bP1+r6b697474792d71756572792d666f6e745f73697a65=3131\x1b\\\x1b[?62;c";
+    const KITTY_51_X11: &[u8] = b"\x1bP>|kitty(0.51.1)\x1b\\\x1b[6;18;9t\x1bP1+r6b697474792d71756572792d6470695f78=3936\x1b\\\x1bP1+r6b697474792d71756572792d6f735f6e616d65=6c696e7578\x1b\\\x1bP1+r6b697474792d71756572792d666f6e745f73697a65=3131\x1b\\\x1b[?62;52;c";
+    const WEZTERM_X11: &[u8] = b"\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\\x1b[6;16;8t\x1bP0+r6B697474792D71756572792D6470695F78\x1b\\\x1bP0+r6B697474792D71756572792D6F735F6E616D65\x1b\\\x1bP0+r6B697474792D71756572792D666F6E745F73697A65\x1b\\\x1b]1337;ReportCellSize=12.0;6.0;1.3\x1b\\\x1b[?65;4;6;18;22c";
+    const KONSOLE_X11: &[u8] = b"\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b]1337;ReportCellSize=18.0;9.0;1.0\x07\x1b[?62;1;4c";
+    const FOOT: &[u8] = b"\x1bP>|foot(1.16.2)\x1b\\\x1b[6;18;9t\x1bP0+r6b697474792d71756572792d6470695f78\x1b\\\x1bP0+r6b697474792d71756572792d6f735f6e616d65\x1b\\\x1bP0+r6b697474792d71756572792d666f6e745f73697a65\x1b\\\x1b[?62;4;22c";
+    const KITTY_WAYLAND_2X: &[u8] = b"\x1bP>|kitty(0.32.2)\x1b\\\x1b[6;36;18t\x1bP0+r6b697474792d71756572792d6470695f78\x1b\\\x1bP0+r6b697474792d71756572792d6f735f6e616d65\x1b\\\x1bP1+r6b697474792d71756572792d666f6e745f73697a65=3131\x1b\\\x1b[?62;c";
+    const KITTY_51_WAYLAND_2X: &[u8] = b"\x1bP>|kitty(0.51.1)\x1b\\\x1b[6;36;18t\x1bP1+r6b697474792d71756572792d6470695f78=313932\x1b\\\x1bP1+r6b697474792d71756572792d6f735f6e616d65=6c696e7578\x1b\\\x1bP1+r6b697474792d71756572792d666f6e745f73697a65=3131\x1b\\\x1b[?62;52;c";
+
+    #[test]
+    fn the_scale_is_what_the_terminal_proves() {
+        use super::{ScaleSource, scale};
+        let at = |terminal, answers: &[u8], window| {
+            scale(terminal, Some(&Replies::parse(answers)), Some(window))
+        };
+        let kitty = Terminal::Kitty;
+        assert_eq!(
+            at(kitty, KITTY_X11, (9, 18)),
+            Some((1.0, ScaleSource::FontSize))
+        );
+        assert_eq!(
+            at(kitty, KITTY_51_X11, (9, 18)),
+            Some((1.0, ScaleSource::Dpi))
+        );
+        let wez = Terminal::Wezterm;
+        assert_eq!(
+            at(wez, WEZTERM_X11, (8, 16)),
+            Some((1.0, ScaleSource::CellReport))
+        );
+        let unknown = Terminal::Unknown;
+        assert_eq!(
+            at(unknown, KONSOLE_X11, (9, 18)),
+            Some((1.0, ScaleSource::CellReport))
+        );
+        let foot = Terminal::Foot;
+        assert_eq!(
+            at(foot, FOOT, (9, 18)),
+            Some((1.0, ScaleSource::ReplyIsWindow))
+        );
+        // The same displays at 2x.
+        assert_eq!(
+            at(kitty, KITTY_WAYLAND_2X, (18, 36)),
+            Some((2.0, ScaleSource::FontSize))
+        );
+        assert_eq!(
+            at(kitty, KITTY_51_WAYLAND_2X, (18, 36)),
+            Some((2.0, ScaleSource::Dpi))
+        );
+        assert_eq!(
+            at(foot, FOOT, (18, 35)),
+            Some((2.0, ScaleSource::ReplyPoints))
+        );
+        let iterm = b"\x1b_Gi=31;OK\x1b\\\x1bP>|iTerm2 3.7.9\x1b\\\x1b[6;13;7t\x1b[?62;4c";
+        let iterm2 = Terminal::Iterm2;
+        assert_eq!(
+            at(iterm2, iterm, (14, 26)),
+            Some((2.0, ScaleSource::ReplyPoints))
+        );
+        assert_eq!(
+            at(iterm2, iterm, (7, 13)),
+            None,
+            "no 1x iTerm2 was recorded"
+        );
+        let iterm_1x = b"\x1b[6;13;7t\x1b]1337;ReportCellSize=13.0;7.0;1.0\x1b\\\x1b[?62;4c";
+        assert_eq!(
+            at(iterm2, iterm_1x, (7, 13)),
+            Some((1.0, ScaleSource::CellReport))
+        );
+        // WezTerm's points are a 72nd of an inch: 2.7 a point is 192 dpi.
+        let wez2 = b"\x1b[6;32;16t\x1b]1337;ReportCellSize=12.0;6.0;2.7\x1b\\\x1b[?65c";
+        assert_eq!(
+            at(wez, wez2, (16, 32)),
+            Some((2.0, ScaleSource::CellReport))
+        );
+        // kitty on a Mac counts 72 dots an inch to 1x.
+        let mac = b"\x1bP1+r6b697474792d71756572792d6470695f78=313434\x1b\\\x1bP1+r6b697474792d71756572792d6f735f6e616d65=6d61636f73\x1b\\\x1b[?62c";
+        assert_eq!(at(kitty, mac, (16, 32)), Some((2.0, ScaleSource::Dpi)));
+    }
+
+    #[test]
+    fn a_terminal_that_proves_no_scale_leaves_the_server_s() {
+        use super::scale;
+        // Ghostty 1.4.0 on a Retina Mac, and kitty, WezTerm and Ghostty
+        // answering CSI 16 t in device pixels: a reply equal to the window
+        // proves nothing there.
+        let ghostty = Replies::parse(b"\x1b[6;29;13t\x1b[?62;22c");
+        assert_eq!(
+            scale(Terminal::Ghostty, Some(&ghostty), Some((13, 29))),
+            None
+        );
+        let plain = Replies::parse(b"\x1b[6;18;9t\x1b[?62c");
+        for t in [
+            Terminal::Kitty,
+            Terminal::Wezterm,
+            Terminal::Ghostty,
+            Terminal::Unknown,
+        ] {
+            assert_eq!(scale(t, Some(&plain), Some((9, 18))), None, "{t:?}");
+        }
+        assert_eq!(scale(Terminal::Foot, None, Some((9, 18))), None);
+        assert_eq!(scale(Terminal::Foot, Some(&plain), None), None);
+        // Nonsense answers prove nothing either.
+        for bad in [
+            &b"\x1bP1+r6b697474792d71756572792d6470695f78=3130303030\x1b\\\x1b[?62c"[..],
+            b"\x1bP1+r6b697474792d71756572792d6470695f78=2d3936\x1b\\\x1b[?62c",
+            b"\x1bP1+r6b697474792d71756572792d6470695f78=7a7a\x1b\\\x1b[?62c",
+            b"\x1b]1337;ReportCellSize=12.0;6.0\x1b\\\x1b[?62c",
+            b"\x1b]1337;ReportCellSize=12;6;NaN\x07\x1b[?62c",
+            b"\x1b]1337;ReportCellSize=12;6;9\x07\x1b[?62c",
+            b"\x1bP1+r6b697474792d71756572792d6470695f78=39\x1b]52;c;x\x07\x1b[?62c",
+        ] {
+            let r = Replies::parse(bad);
+            assert_eq!(scale(Terminal::Unknown, Some(&r), None), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn kitty_s_answers_are_read_from_hex() {
+        let r = Replies::parse(KITTY_51_X11);
+        assert_eq!(
+            (r.dpi, r.os_name.as_deref(), r.font_tenths),
+            (Some(96), Some("linux"), Some(110))
+        );
+        assert!(r.complete);
+        let r = Replies::parse(KITTY_X11);
+        assert_eq!(
+            (r.dpi, r.font_tenths),
+            (None, Some(110)),
+            "0+r is no answer"
+        );
+        let r = Replies::parse(WEZTERM_X11);
+        assert_eq!(
+            (r.px_per_point_tenths, r.cell_px),
+            (Some(13), Some((8, 16)))
+        );
     }
 }

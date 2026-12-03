@@ -92,6 +92,12 @@ impl RawGuard {
         let _ = rustix::termios::tcsetattr(stdin, rustix::termios::OptionalActions::Now, &raw);
         Self(Some(saved))
     }
+
+    /// Leaves the line settings as they are now.
+    #[cfg(feature = "compose")]
+    fn disarm(mut self) {
+        self.0 = None;
+    }
 }
 
 impl Drop for RawGuard {
@@ -134,20 +140,93 @@ pub fn cell_px_of(fd: impl AsFd) -> Option<(u16, u16)> {
 fn read_keys() -> mpsc::Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let mut stdin = io::stdin();
-        let mut buf = [0u8; 4096];
-        loop {
-            match stdin.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if tx.send(buf[..n].to_vec()).is_err() {
-                        break;
-                    }
-                }
-            }
-        }
+        keys_from(&mut Keys, ours, READ_AGAIN, |bytes| tx.send(bytes).is_ok());
     });
     rx
+}
+
+/// How long a read of the keys that failed waits before the next, and a
+/// wait for the terminal to be this group's again between two looks.
+const READ_AGAIN: Duration = Duration::from_millis(20);
+
+/// The person's keys on standard input, read only while the terminal is
+/// not another process group's: a read there stops the whole process
+/// (SIGTTIN), and a stop while the shell's terminal goes away may never be
+/// ended. So keys are waited for first, and read in the foreground.
+struct Keys;
+
+impl Read for Keys {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        use rustix::event::{PollFd, PollFlags, poll};
+        let stdin = rustix::stdio::stdin();
+        loop {
+            match poll(&mut [PollFd::from_borrowed_fd(stdin, PollFlags::IN)], None) {
+                Ok(_) => {}
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(e) => return Err(e.into()),
+            }
+            if ours() == Some(false) {
+                std::thread::sleep(READ_AGAIN);
+                continue;
+            }
+            return Ok(rustix::io::read(stdin, buf)?);
+        }
+    }
+}
+
+/// Whether the terminal is this process group's: `None` when that cannot
+/// be told.
+fn ours() -> Option<bool> {
+    let foreground = rustix::termios::tcgetpgrp(rustix::stdio::stdin()).ok()?;
+    Some(foreground == rustix::process::getpgrp())
+}
+
+/// Reads of the keys that may fail or end in a row, the terminal this
+/// process group's, before the terminal counts as gone.
+const FAILS: u32 = 5;
+
+/// Reads `from` and gives each read to `to`, until `to` refuses one or the
+/// terminal is gone.
+///
+/// A read can fail, or end, though the terminal is not gone: macOS fails
+/// the read under way when Ctrl-Z stops Tiles and the shell takes the
+/// terminal, and Tiles sees the failure only after `fg`. So a read that
+/// fails is made again: at once when it was interrupted, after `wait`
+/// while `ours` says the terminal is another group's (the shell's, or
+/// Tiles' own in the background), counted while it is this group's. The
+/// terminal is gone at [`FAILS`] in a row, or when `ours` cannot tell.
+fn keys_from(
+    from: &mut impl Read,
+    mut ours: impl FnMut() -> Option<bool>,
+    wait: Duration,
+    mut to: impl FnMut(Vec<u8>) -> bool,
+) {
+    let mut buf = [0u8; 4096];
+    let mut failed = 0;
+    loop {
+        match from.read(&mut buf) {
+            Ok(n) if n > 0 => {
+                failed = 0;
+                if !to(buf[..n].to_vec()) {
+                    return;
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Ok(_) | Err(_) => {
+                match ours() {
+                    Some(false) => {}
+                    Some(true) => {
+                        failed += 1;
+                        if failed >= FAILS {
+                            return;
+                        }
+                    }
+                    None => return,
+                }
+                std::thread::sleep(wait);
+            }
+        }
+    }
 }
 
 /// The user's terminal while Tiles owns it, in raw mode.
@@ -561,6 +640,9 @@ pub fn run(
     Ok(status.code().unwrap_or(1))
 }
 
+#[cfg(feature = "compose")]
+pub mod compose;
+
 #[cfg(test)]
 mod tests {
     use std::io::{Read as _, Write as _};
@@ -630,5 +712,114 @@ mod tests {
         let mut later = Vec::new();
         reader.read_to_end(&mut later).unwrap();
         assert_eq!(later, b"hello");
+    }
+
+    /// One read of a terminal, as it goes.
+    enum Step {
+        Keys(&'static [u8]),
+        Fails(std::io::Error),
+    }
+
+    /// The terminal's error when the shell has it: what a read under way
+    /// through Ctrl-Z returns on macOS, where the process stops in it.
+    fn eio() -> Step {
+        Step::Fails(rustix::io::Errno::IO.into())
+    }
+
+    /// A terminal read as `steps` say, and then at its end; how many reads.
+    struct Script(std::collections::VecDeque<Step>, usize);
+
+    impl std::io::Read for Script {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.1 += 1;
+            match self.0.pop_front() {
+                Some(Step::Keys(keys)) => {
+                    buf[..keys.len()].copy_from_slice(keys);
+                    Ok(keys.len())
+                }
+                Some(Step::Fails(e)) => Err(e),
+                None => Ok(0),
+            }
+        }
+    }
+
+    /// The keys `steps` give the agent, with the terminal's group as `ours`
+    /// says each time it is asked, and the reads made.
+    fn heard(steps: Vec<Step>, ours: impl FnMut() -> Option<bool>) -> (Vec<Vec<u8>>, usize) {
+        let mut from = Script(steps.into(), 0);
+        let mut got = Vec::new();
+        super::keys_from(&mut from, ours, std::time::Duration::ZERO, |keys| {
+            got.push(keys);
+            true
+        });
+        (got, from.1)
+    }
+
+    #[test]
+    fn keys_reach_the_agent_after_a_read_that_ctrl_z_failed() {
+        // The Mac (Ghostty, iTerm2 x every agent): Ctrl-Z, the shell, fg;
+        // the read the stop went through gives the terminal's error once
+        // Tiles runs again, the terminal Tiles' by then. Then a key, Ctrl-C.
+        let (got, _) = heard(
+            vec![
+                Step::Keys(b"a"),
+                eio(),
+                Step::Keys(b"x"),
+                Step::Keys(b"\x03"),
+            ],
+            || Some(true),
+        );
+        assert_eq!(got, [&b"a"[..], b"x", b"\x03"]);
+    }
+
+    #[test]
+    fn keys_reach_the_agent_after_reads_failed_while_the_shell_had_the_terminal() {
+        // Ctrl-Z, `bg`: every read fails until `fg`; none of them counts.
+        let mut asked = 0;
+        let steps = (0..20).map(|_| eio()).chain([Step::Keys(b"x")]).collect();
+        let (got, _) = heard(steps, || {
+            asked += 1;
+            Some(asked > 20)
+        });
+        assert_eq!(got, [b"x"]);
+    }
+
+    #[test]
+    fn an_interrupted_read_is_read_again() {
+        let interrupted = Step::Fails(std::io::ErrorKind::Interrupted.into());
+        let (got, _) = heard(
+            vec![Step::Keys(b"a"), interrupted, Step::Keys(b"b")],
+            || Some(true),
+        );
+        assert_eq!(got, [b"a", b"b"]);
+    }
+
+    #[test]
+    fn a_terminal_that_is_gone_ends_the_keys_after_a_few_reads() {
+        // Its reads fail, or end, every time while it is Tiles'.
+        for end in [true, false] {
+            let steps = if end {
+                Vec::new()
+            } else {
+                (0..100).map(|_| eio()).collect()
+            };
+            let (got, reads) = heard(steps, || Some(true));
+            assert_eq!((got.len(), reads), (0, 5), "end {end}");
+        }
+        // No terminal to ask: the first failure ends them.
+        let (got, reads) = heard(vec![eio(), Step::Keys(b"x")], || None);
+        assert_eq!((got.len(), reads), (0, 1));
+    }
+
+    #[test]
+    fn keys_nobody_takes_end_the_reading() {
+        let mut from = Script(vec![Step::Keys(b"a"), Step::Keys(b"b")].into(), 0);
+        super::keys_from(
+            &mut from,
+            || Some(true),
+            std::time::Duration::ZERO,
+            |_| false,
+        );
+        assert_eq!(from.1, 1);
     }
 }
