@@ -11,11 +11,15 @@
 pub mod encode;
 pub mod facts;
 pub mod fade;
+pub mod frame;
 pub mod log;
 pub mod memory;
 pub mod mirror;
+pub mod pipe;
+pub mod predict;
 pub mod region;
 pub mod route;
+pub mod scene;
 pub mod sink;
 pub mod sniff;
 pub mod table;

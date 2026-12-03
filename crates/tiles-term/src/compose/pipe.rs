@@ -1,0 +1,810 @@
+//! The whole pipe: the agent's bytes in, the terminal's bytes out. Pure, so
+//! the loop, a replay, the hostile corpus and the fuzzer run the same code.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::time::Duration;
+
+use super::encode::{Encoder, Uploads};
+use super::facts::Facts;
+use super::frame::{self, Card, Show};
+use super::memory::short;
+use super::memory::{KEPT, Vt100Memory, Widths};
+use super::mirror;
+use super::scene::Scene;
+use super::table::{Host, Now, Router};
+use super::types::{Art, BandSink, CardId, Cell, Colour, Frame, Grid, Memory, Style, Text};
+use super::{MAX_REBUILDS, MAX_SIZE, contained};
+
+/// Longest a frame waits for the agent's synchronized update to end.
+pub const SYNC_WAIT: Duration = Duration::from_secs(1);
+/// Shortest time between two frames.
+pub const FLOOR: Duration = Duration::from_millis(8);
+/// How often a card named on screen and not in the cache is looked for, and
+/// how long after a frame a replaced picture is taken away.
+pub const TICK: Duration = Duration::from_millis(50);
+/// How long after the screen's last change such a card is looked for.
+const LOOK: Duration = Duration::from_secs(10);
+/// Whole updates of one chunk kept as grids.
+const MAX_SNAPSHOTS: usize = 4;
+
+/// The cards of this session.
+pub trait Deck: Art {
+    /// The card a block names, if it is this session's and in the cache.
+    fn card(&mut self, id: &str) -> Option<Card>;
+    /// Whether a card id [`Deck::card`] did not find since the last call
+    /// may still arrive.
+    fn missing(&mut self) -> bool;
+    /// Cards that arrived in the cache, or were drawn again, since the last
+    /// call.
+    fn fresh(&mut self) -> Vec<CardId>;
+}
+
+/// What one read of the agent's output leads to outside the frame.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Effects {
+    /// Answers for the agent, in order.
+    pub to_agent: Vec<u8>,
+    /// Modes, titles, clipboard and bell for the terminal.
+    pub to_terminal: Vec<u8>,
+    /// The memory terminal was made again: the agent must redraw.
+    pub redraw: bool,
+}
+
+/// Everything but the router, which lends its pieces to this while it
+/// feeds.
+struct Body {
+    memory: Vt100Memory,
+    /// The last whole screen.
+    grid: Grid,
+    /// The memory terminal has changed since `grid` was read.
+    dirty: bool,
+    /// `grid` has changed since the last frame.
+    ready: bool,
+    in_update: Option<Duration>,
+    now: Duration,
+    size: (u16, u16),
+}
+
+impl Body {
+    fn read(&mut self) {
+        self.memory.grid(&mut self.grid);
+        self.grid.in_update = self.in_update.is_some();
+        self.dirty = false;
+        self.ready = true;
+    }
+}
+
+struct Feeding<'a> {
+    body: &'a mut Body,
+    effects: &'a mut Effects,
+    snapshots: usize,
+}
+
+impl Host for Feeding<'_> {
+    fn draw(&mut self, bytes: &[u8]) {
+        self.body.dirty = true;
+        self.body.memory.feed(bytes);
+    }
+
+    fn now(&mut self) -> Now {
+        let (cursor, alternate) = self.body.memory.place();
+        Now {
+            size: self.body.size,
+            cursor: (cursor.row, cursor.col),
+            cursor_shown: cursor.shown,
+            alternate,
+        }
+    }
+
+    fn answer(&mut self, bytes: &[u8]) {
+        self.effects.to_agent.extend_from_slice(bytes);
+    }
+
+    fn terminal(&mut self, bytes: &[u8]) {
+        self.effects.to_terminal.extend_from_slice(bytes);
+    }
+
+    fn update(&mut self, on: bool) {
+        if !on {
+            self.body.in_update = None;
+            return;
+        }
+        if self.body.in_update.is_some() {
+            return;
+        }
+        // Another update starts before the last whole one was shown: that
+        // one is kept.
+        if self.body.dirty && self.snapshots < MAX_SNAPSHOTS {
+            self.snapshots += 1;
+            self.body.read();
+        }
+        self.body.in_update = Some(self.body.now);
+    }
+}
+
+/// The pipe's state.
+pub struct Pipe {
+    /// What is done with each sequence, its ledger and its counts.
+    pub router: Router,
+    /// Hold, reveal and entrances.
+    pub scene: Scene,
+    body: Body,
+    encoder: Encoder,
+    /// Pictures on their way, outside any frame.
+    uploads: Uploads,
+    sink: Box<dyn BandSink>,
+    panel: Option<(u16, u16)>,
+    shown: Option<Frame>,
+    last_frame: Option<Duration>,
+    changed: Duration,
+    missing: bool,
+    seen: u32,
+    /// Panics caught outside the memory terminal.
+    panics: u32,
+    left: bool,
+    /// The frame before the last held lines a settle kept back, and the
+    /// last shows them.
+    reveals: bool,
+    /// Lines the view is up over a held screen: Tiles' own scroll while a
+    /// block is held, which moves over what the person looks at.
+    over: u16,
+    /// The number of the line at the held screen's top, in the last view
+    /// over it.
+    top: u64,
+    /// Pictures made ahead that panicked: after one none is made ahead
+    /// again, and each is made in its frame.
+    ahead_panics: u32,
+}
+
+impl Pipe {
+    /// A pipe for a screen of `rows` by `cols` whose agent keeps `panel`
+    /// right of its conversation, as the width above which it shows and the
+    /// columns it takes.
+    #[must_use]
+    pub fn new(
+        (rows, cols): (u16, u16),
+        facts: Facts,
+        sink: Box<dyn BandSink>,
+        panel: Option<(u16, u16)>,
+    ) -> Self {
+        let size = (rows.clamp(1, MAX_SIZE.0), cols.clamp(1, MAX_SIZE.1));
+        let mut memory = Vt100Memory::new(size.0, size.1);
+        memory.widths(Widths::of(facts.version.as_deref()));
+        Self {
+            router: Router::new(facts),
+            scene: Scene::default(),
+            body: Body {
+                memory,
+                grid: Grid::blank(size.0, size.1),
+                dirty: true,
+                ready: false,
+                in_update: None,
+                now: Duration::ZERO,
+                size,
+            },
+            encoder: Encoder::default(),
+            uploads: Uploads::default(),
+            sink,
+            panel,
+            shown: None,
+            last_frame: None,
+            changed: Duration::ZERO,
+            missing: false,
+            seen: 0,
+            panics: 0,
+            left: false,
+            reveals: false,
+            over: 0,
+            top: 0,
+            ahead_panics: 0,
+        }
+    }
+
+    /// The bytes that take the terminal's screen.
+    #[must_use]
+    pub fn enter(&self) -> Vec<u8> {
+        mirror::enter(&self.router.facts)
+    }
+
+    /// Asks the terminal its cell's size again, outside any frame.
+    #[must_use]
+    pub fn ask_cell(&self) -> &'static [u8] {
+        b"\x1b[16t"
+    }
+
+    /// What a light or dark switch leads to: questions for the terminal, and
+    /// what the agent is told once they are answered. Called when the router
+    /// is due and after each answer.
+    pub fn themes(&mut self, now: Duration) -> (Vec<u8>, Vec<u8>) {
+        let (ask, told) = self.router.themes(now);
+        if let (false, Some(page)) = (told.is_empty(), self.router.facts.colours[1]) {
+            self.sink.page(page);
+        }
+        (ask, told)
+    }
+
+    /// Takes one read of the agent's output.
+    pub fn feed(&mut self, bytes: &[u8], now: Duration) -> Effects {
+        self.body.now = now;
+        self.changed = now;
+        let mut effects = Effects::default();
+        let (router, body) = (&mut self.router, &mut self.body);
+        let mut host = Feeding {
+            body,
+            effects: &mut effects,
+            snapshots: 0,
+        };
+        if contained(|| router.feed(bytes, &mut host)).is_none() {
+            self.panics += 1;
+            self.body.dirty = true;
+            effects.redraw = true;
+        }
+        effects.redraw |= self.rebuilt();
+        effects
+    }
+
+    fn rebuilt(&mut self) -> bool {
+        let n = self.body.memory.rebuilds();
+        let new = n > self.seen;
+        self.seen = n;
+        new
+    }
+
+    /// Whether the pipe kept failing and the session goes to another path.
+    #[must_use]
+    pub fn failed(&self) -> bool {
+        self.failures() > MAX_REBUILDS
+    }
+
+    /// Panics caught.
+    #[must_use]
+    pub fn failures(&self) -> u32 {
+        self.body.memory.rebuilds().saturating_add(self.panics)
+    }
+
+    /// Follows the terminal's size: the next frame is drawn whole. `true`
+    /// when the agent must redraw. A screen the agent is still writing in
+    /// its synchronized update is read when the update ends, or has been
+    /// held [`SYNC_WAIT`], as for any frame; till then none is drawn.
+    pub fn resize(&mut self, rows: u16, cols: u16, now: Duration) -> bool {
+        let (rows, cols) = (rows.clamp(1, MAX_SIZE.0), cols.clamp(1, MAX_SIZE.1));
+        self.body.size = (rows, cols);
+        self.body.now = now;
+        self.body.memory.resize(rows, cols);
+        self.scene.resized();
+        self.over = 0;
+        self.encoder.reset();
+        if self.body.in_update.is_none() {
+            self.body.read();
+        } else {
+            self.body.dirty = true;
+        }
+        self.rebuilt()
+    }
+
+    /// Whether the agent's synchronized update holds the next frame back.
+    fn held(&self, now: Duration) -> bool {
+        self.body
+            .in_update
+            .is_some_and(|since| now.saturating_sub(since) < SYNC_WAIT)
+    }
+
+    /// Whether the last screen read is of another size than the terminal's:
+    /// a resize came inside the agent's update, and it is not drawn.
+    fn stale(&self) -> bool {
+        (self.body.grid.rows, self.body.grid.cols) != self.body.size
+    }
+
+    /// Scrolls the main screen's view by `lines`, up first. While a block
+    /// is held the view moves over the held screen the person looks at, the
+    /// lines above it first; the agent's own rows stay at their end.
+    pub fn scroll(&mut self, lines: i32) {
+        let up = self.body.grid.up;
+        let held = self.scene.held_view().map(|h| self.held_top(h));
+        if up == 0 && (self.over > 0 || held.is_some()) {
+            let most = held.unwrap_or(self.top).min(KEPT as u64);
+            let most = i64::try_from(most).unwrap_or(i64::MAX);
+            let over = (i64::from(self.over) + i64::from(lines)).clamp(0, most);
+            self.over = u16::try_from(over).unwrap_or(u16::MAX);
+            self.body.ready = true;
+            return;
+        }
+        if lines < 0 && up == 0 {
+            return;
+        }
+        self.body.memory.scroll(lines);
+        if self.body.in_update.is_none() {
+            self.body.read();
+        } else {
+            self.body.dirty = true;
+        }
+    }
+
+    /// The person typed: the view goes back to its end.
+    pub fn typed(&mut self) {
+        if self.over > 0 {
+            self.over = 0;
+            self.body.ready = true;
+        }
+        if self.body.grid.up > 0 {
+            self.scroll(-i32::try_from(self.body.grid.up).unwrap_or(i32::MAX));
+        }
+    }
+
+    /// The person pressed a key, pasted or clicked, and its bytes go to the
+    /// agent next. `true` when the frame on screen holds lines a settle
+    /// keeps back: the next frame shows them, and is written first, so that
+    /// no answer is given to text that is not on screen.
+    pub fn touched(&mut self, now: Duration) -> bool {
+        self.scene.touched(now);
+        let held = self.scene.settles();
+        self.body.ready |= held;
+        held
+    }
+
+    /// Whether a key typed while the last frame is written waits for its
+    /// end: that frame holds lines a settle keeps back, or shows them.
+    #[must_use]
+    pub fn holding(&self) -> bool {
+        self.scene.settles() || self.reveals
+    }
+
+    /// A card was drawn again: a frame is due.
+    pub fn again(&mut self) {
+        self.body.ready = true;
+    }
+
+    /// Whether mouse reports are Tiles' own: the agent is on its main
+    /// screen and asked for none.
+    #[must_use]
+    pub fn owns_mouse(&self) -> bool {
+        self.router.ledger.owns_mouse()
+    }
+
+    /// The bytes that take the mouse for Tiles' own scroll, or give it
+    /// back, when that has changed.
+    pub fn mouse(&mut self) -> Vec<u8> {
+        let want = !self.body.grid.alternate;
+        self.router.ledger.own_mouse(want)
+    }
+
+    /// Whether a picture waits to be made ahead, between frames, so that a
+    /// step of an entrance is only a write (ADR-114): `Some(true)` where it
+    /// is the one the next step writes, made at once; `Some(false)` a later
+    /// one's, made only where the loop's last make fits before the next
+    /// frame is due.
+    #[must_use]
+    pub fn making(&self) -> Option<bool> {
+        if self.ahead_panics > 0 {
+            return None;
+        }
+        self.sink.making()
+    }
+
+    /// Makes the picture [`Pipe::making`] names. A frame that is due goes
+    /// before it.
+    pub fn ahead(&mut self, deck: &mut dyn Deck) {
+        // A card not shown yet will likely sit on the colour most of the
+        // screen is on.
+        let ground = self
+            .shown
+            .as_ref()
+            .map_or(Colour::Default, |f| frame::page_of(&f.cells));
+        let sink = &mut self.sink;
+        if contained(|| sink.ahead(deck, ground)).is_none() {
+            self.panics += 1;
+            self.ahead_panics += 1;
+        }
+    }
+
+    /// The last frame's bytes were made by `at`, before they were written:
+    /// a picture made in the frame that shows it took the loop that long.
+    /// Where each step writes a whole picture, as the reveal does, and the
+    /// reveal's may be made in its frame where its steps' were made ahead,
+    /// an entrance that frame revealed counts from then, whole (ADR-114).
+    pub fn drawn(&mut self, at: Duration) {
+        if let Some(made) = self.last_frame
+            && self.sink.whole_late()
+        {
+            self.put_back(made, at, true);
+        }
+    }
+
+    /// An entrance revealed by the frame made at `made` counts from `at`.
+    fn put_back(&mut self, made: Duration, at: Duration, whole: bool) {
+        let (before, after) = self.scene.landed(made, at, whole);
+        // The frame's own wake was that step's: it moves with it.
+        if let Some(shown) = &mut self.shown
+            && before.is_some()
+            && shown.next == before
+        {
+            shown.next = after;
+        }
+    }
+
+    /// Whether a picture waits and may be written now: not while a frame
+    /// stands ready for its floor's end, or an update of the agent's is half
+    /// read, or that frame would wait for one picture after another.
+    #[must_use]
+    pub fn sending(&self) -> bool {
+        self.uploads.waiting() && !self.body.dirty && !self.body.ready
+    }
+
+    /// The next such picture. A frame that is due goes before it.
+    pub fn upload(&mut self) -> Option<Vec<u8>> {
+        if !self.sending() {
+            return None;
+        }
+        self.uploads.piece()
+    }
+
+    /// When the next frame may be written; `None` when nothing waits.
+    #[must_use]
+    pub fn due(&self) -> Option<Duration> {
+        let floor = self.last_frame.map_or(Duration::ZERO, |t| t + FLOOR);
+        let after = |t: Duration| self.last_frame.unwrap_or_default() + t;
+        let ready = self.body.ready.then_some(floor);
+        let dirty = self.body.dirty.then(|| match self.body.in_update {
+            Some(since) => floor.max(since + SYNC_WAIT),
+            None => floor,
+        });
+        if self.stale() {
+            return dirty;
+        }
+        let step = self
+            .shown
+            .as_ref()
+            .and_then(|f| f.next)
+            .map(|t| t.max(floor));
+        let gone = self.sink.pending().then(|| after(TICK));
+        let card = (self.missing && self.body.now < self.changed + LOOK).then(|| after(TICK));
+        [ready, dirty, step, gone, card].into_iter().flatten().min()
+    }
+
+    /// The last frame's bytes were all written by `at`: a slow terminal took
+    /// them in after the frame was made. An entrance it revealed counts its
+    /// moving frames from then, where a step is lighter than the reveal.
+    pub fn landed(&mut self, at: Duration) {
+        if let Some(made) = self.last_frame
+            && self.sink.light_steps()
+        {
+            self.put_back(made, at, false);
+        }
+    }
+
+    /// The bytes that bring the terminal to the screen as it stands at
+    /// `now`.
+    pub fn frame(&mut self, deck: &mut dyn Deck, now: Duration) -> Vec<u8> {
+        let held = self.held(now);
+        if held && self.stale() {
+            return Vec::new();
+        }
+        self.body.now = now;
+        self.last_frame = Some(now);
+        let mut out = Vec::new();
+        self.sink.at(now);
+        let (rows, cols) = self.body.size;
+        self.sink.screen(rows, cols, self.router.facts.cell_px);
+        for card in deck.fresh() {
+            // Its block comes next: no space may open above it.
+            self.scene.expect(card);
+            let own = deck.frames(card);
+            self.scene.frames_of(card, own);
+            let sink = &mut self.sink;
+            let mut pictures = Vec::new();
+            if contained(|| sink.prepare(card, deck, &mut pictures)).is_none() {
+                self.panics += 1;
+            }
+            self.uploads.push(card, &pictures, false);
+            let later = self.sink.later();
+            self.uploads.push(card, &later, true);
+        }
+        // A card whose pictures are not all in the terminal by its reveal
+        // plays main's frames, which went first (ADR-104).
+        self.scene.unready(&self.uploads.cards());
+        if self.body.dirty && !held {
+            self.body.read();
+        }
+        self.body.ready = false;
+        let settled = self.scene.settles();
+        let composed = self.compose(deck, now);
+        self.reveals = settled && !self.scene.settles();
+        let Some(frame) = composed else {
+            self.panics += 1;
+            self.encoder.reset();
+            return out;
+        };
+        self.missing = deck.missing();
+        // Only a card shown before its pictures went ahead waits for them.
+        out.extend(self.uploads.of(&frame.bands));
+        let (encoder, sink) = (&mut self.encoder, &mut self.sink);
+        if let Some(bytes) = contained(|| encoder.frame(&frame, sink.as_mut(), deck)) {
+            out.extend(bytes);
+        } else {
+            self.panics += 1;
+            self.encoder.reset();
+        }
+        self.shown = Some(frame);
+        out
+    }
+
+    fn compose(&mut self, deck: &mut dyn Deck, now: Duration) -> Option<Frame> {
+        let edge = self.edge();
+        let (scene, grid) = (&mut self.scene, &self.body.grid);
+        let frame = contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now))?;
+        let mut frame = if self.over > 0 {
+            self.over_held(&frame, deck, edge, now)?
+        } else {
+            frame
+        };
+        let up = self.body.grid.up;
+        let (shape, blink, colour) = self.router.ledger.cursor();
+        frame.cursor.shape = shape;
+        frame.cursor.blink = blink;
+        frame.cursor.colour = colour;
+        let up = if self.over > 0 {
+            u32::from(self.over)
+        } else {
+            up
+        };
+        if up > 0 {
+            frame.cursor.shown = false;
+            say(&mut frame, &scrolled(up));
+        }
+        Some(frame)
+    }
+
+    /// `frame`, the held screen at its end, seen with the view [`over`]
+    /// lines up: the lines above the held screen, then its rows, its cards
+    /// with them. Once the hold is over the agent's screen shows as it
+    /// does with no wheel, the card's entrance with it, and the view stays
+    /// as many lines up from its end.
+    ///
+    /// [`over`]: Self::over
+    fn over_held(
+        &mut self,
+        frame: &Frame,
+        deck: &mut dyn Deck,
+        edge: u16,
+        now: Duration,
+    ) -> Option<Frame> {
+        let size = self.body.size;
+        let held = self.scene.held_view();
+        let Some(held) = held.filter(|h| (h.rows, h.cols) == size) else {
+            let up = std::mem::take(&mut self.over);
+            self.body.memory.scroll(i32::from(up));
+            self.body.read();
+            let (scene, grid) = (&mut self.scene, &self.body.grid);
+            return contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now));
+        };
+        let mut grid = held.clone();
+        let (rows, cols) = (grid.rows, usize::from(grid.cols));
+        let over = self.over.min(rows);
+        let top = self.held_top(held);
+        let mut cells = self.body.memory.above(top, over);
+        cells.extend_from_slice(held.cells.get(..usize::from(rows - over) * cols)?);
+        short::expand(&mut cells, cols);
+        self.top = top;
+        grid.cells = cells;
+        grid.cursor.shown = false;
+        let scene = &self.scene;
+        let mut shown = contained(|| {
+            frame::place(&grid, edge, &mut |id| deck.card(id), &mut |b| {
+                scene.show_moved(b, over, now)
+            })
+        })?;
+        (shown.held, shown.next) = (frame.held, frame.next);
+        Some(shown)
+    }
+
+    /// The memory's number of the line the held screen's top row is: where
+    /// the most of its rows with text are the agent's lines in order, kept
+    /// or on its screen, the nearest its screen's top of those; that top
+    /// when none is.
+    fn held_top(&self, held: &Grid) -> u64 {
+        let cols = usize::from(held.cols);
+        let key = |row: &[Cell]| {
+            if row.iter().all(|c| c.text.is_blank()) {
+                return None;
+            }
+            let mut hash = DefaultHasher::new();
+            for c in row {
+                c.text.as_str().hash(&mut hash);
+            }
+            Some(hash.finish())
+        };
+        let live = self.body.memory.lines();
+        let back = held.rows.saturating_mul(2);
+        let from = live.saturating_sub(u64::from(back));
+        let back = u16::try_from(live - from).unwrap_or(back);
+        let mut cells = self.body.memory.above(live, back);
+        short::expand(&mut cells, cols);
+        let mut lines: Vec<Option<u64>> = cells.chunks(cols).map(key).collect();
+        lines.extend((0..self.body.grid.rows).map(|y| key(self.body.grid.row(y))));
+        let rows: Vec<Option<u64>> = (0..held.rows).map(|y| key(held.row(y))).collect();
+        let mut best = (0, 0, live);
+        for (start, n) in (from..).take(lines.len()).enumerate() {
+            let alike = rows.iter().enumerate();
+            let alike = alike.filter(|(y, k)| k.is_some() && lines.get(start + y) == Some(*k));
+            let near = u64::MAX - n.abs_diff(live);
+            let score = (alike.count(), near, n);
+            if (score.0, score.1) > (best.0, best.1) {
+                best = score;
+            }
+        }
+        if best.0 == 0 { live } else { best.2 }
+    }
+
+    /// The conversation's last column: where the panel starts.
+    fn edge(&self) -> u16 {
+        let cols = self.body.grid.cols;
+        match self.panel {
+            Some((above, takes)) if cols > above => cols.saturating_sub(takes),
+            _ => cols,
+        }
+    }
+
+    /// The cards the last frame shows, each once, with the columns and rows
+    /// it shows them at: what a picture drawn anew is drawn for.
+    #[must_use]
+    pub fn wanted(&self) -> Vec<(CardId, u16, u16)> {
+        let mut out: Vec<(CardId, u16, u16)> = Vec::new();
+        for b in self.shown.iter().flat_map(|f| f.bands.iter().rev()) {
+            if !out.iter().any(|(card, _, _)| *card == b.card) {
+                out.push((b.card, b.card_cols, b.card_rows));
+            }
+        }
+        out
+    }
+
+    /// The last frame, for checks and replays.
+    #[must_use]
+    pub fn shown(&self) -> Option<&Frame> {
+        self.shown.as_ref()
+    }
+
+    /// Attributes the memory terminal cannot hold, with how often each was
+    /// asked for.
+    #[must_use]
+    pub fn lost(&self) -> &std::collections::BTreeMap<&'static str, u64> {
+        &self.body.memory.lost
+    }
+
+    /// The screen size modelled.
+    #[must_use]
+    pub fn size(&self) -> (u16, u16) {
+        self.body.size
+    }
+
+    /// Gives the terminal back: every mode undone, every picture freed, and
+    /// the agent's main screen printed once, marker text blank. Nothing the
+    /// second time.
+    pub fn leave(&mut self) -> Vec<u8> {
+        if std::mem::replace(&mut self.left, true) {
+            return Vec::new();
+        }
+        let mut out = self.let_go();
+        out.extend_from_slice(mirror::give_back());
+        let memory = &mut self.body.memory;
+        let size = self.body.size;
+        let tail = contained(|| tail(memory, size)).unwrap_or_default();
+        out.extend(tail);
+        out
+    }
+
+    /// Gives the terminal back for a while: the agent has stopped itself.
+    /// The agent sets its modes again when it goes on, so none are kept.
+    pub fn suspend(&mut self) -> Vec<u8> {
+        if self.left {
+            return Vec::new();
+        }
+        let mut out = self.let_go();
+        out.extend_from_slice(mirror::give_back());
+        out
+    }
+
+    /// Takes the terminal again after [`Pipe::suspend`]: the next frame is
+    /// drawn whole, its pictures sent again.
+    pub fn resume(&mut self) -> Vec<u8> {
+        if self.left {
+            return Vec::new();
+        }
+        self.encoder.reset();
+        self.body.read();
+        self.enter()
+    }
+
+    /// Clears the screen for another writer, which goes on with the modes
+    /// as they are: the pictures are freed, and an agent on its main screen
+    /// is back on the terminal's. Nothing is written after it.
+    pub fn hand_over(&mut self) -> Vec<u8> {
+        if std::mem::replace(&mut self.left, true) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        out.extend(self.router.ledger.own_mouse(false));
+        out.extend_from_slice(b"\x1b[m");
+        self.sink_leave(&mut out);
+        out.extend_from_slice(b"\x1b[?7h\x1b[?25h\x1b[H\x1b[2J");
+        if !self.body.grid.alternate {
+            out.extend_from_slice(b"\x1b[23;0t\x1b[?1049l");
+        }
+        out
+    }
+
+    fn let_go(&mut self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let ledger = &mut self.router.ledger;
+        out.extend(contained(|| mirror::leave(ledger)).unwrap_or_else(|| mirror::RESTORE.to_vec()));
+        self.sink_leave(&mut out);
+        out
+    }
+
+    fn sink_leave(&mut self, out: &mut Vec<u8>) {
+        // What was not sent yet is not sent after the rest was deleted.
+        self.uploads.clear();
+        let sink = &mut self.sink;
+        let _ = contained(|| sink.leave(out));
+    }
+}
+
+/// The main screen down to its cursor as plain lines, marker text blank.
+/// The agent's own blank lines stay; a card's rows at the end do not.
+fn tail(memory: &mut dyn Memory, (rows, cols): (u16, u16)) -> Vec<u8> {
+    let lines = memory.tail(rows);
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let mut grid = Grid::blank(u16::try_from(lines.len()).unwrap_or(rows), cols);
+    let w = usize::from(cols);
+    for (row, line) in grid.cells.chunks_mut(w).zip(&lines) {
+        for (cell, from) in row.iter_mut().zip(line) {
+            *cell = *from;
+        }
+    }
+    let frame = frame::place(&grid, cols, &mut |_| None, &mut |_| Show::Blank);
+    let mut rows: Vec<Vec<Cell>> = frame.cells.chunks(w).map(<[Cell]>::to_vec).collect();
+    let blank = |row: &[Cell]| row.iter().all(|c| c.text.is_blank());
+    while rows
+        .last()
+        .zip(lines.get(rows.len().saturating_sub(1)))
+        .is_some_and(|(shown, drawn)| blank(shown) && !blank(drawn))
+    {
+        rows.pop();
+    }
+    if rows.iter().all(|row| blank(row)) {
+        return Vec::new();
+    }
+    Encoder::lines(&rows)
+}
+
+fn scrolled(up: u32) -> String {
+    let lines = if up == 1 { "line" } else { "lines" };
+    format!("{up} {lines} up · any key returns")
+}
+
+/// Puts `text` on the frame's last row, dim, over what is there.
+fn say(frame: &mut Frame, text: &str) {
+    let (rows, cols) = (frame.rows, usize::from(frame.cols));
+    let Some(last) = rows.checked_sub(1) else {
+        return;
+    };
+    let at = usize::from(last) * cols;
+    let Some(row) = frame.cells.get_mut(at..at + cols) else {
+        return;
+    };
+    row.fill(Cell::blank(Colour::Default));
+    for (cell, c) in row.iter_mut().zip(text.chars()) {
+        if c != ' ' {
+            cell.text = Text::new(c.encode_utf8(&mut [0; 4]));
+        }
+        cell.style = Style {
+            attrs: super::types::DIM,
+            ..Style::default()
+        };
+    }
+    frame.bands.retain_mut(|band| {
+        band.rows = band.rows.min(last.saturating_sub(band.row));
+        band.rows > 0
+    });
+}
