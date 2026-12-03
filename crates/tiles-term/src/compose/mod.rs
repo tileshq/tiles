@@ -10,7 +10,10 @@
 pub mod facts;
 pub mod log;
 pub mod memory;
+pub mod mirror;
 pub mod route;
+pub mod sniff;
+pub mod table;
 pub mod types;
 
 pub use types::{
