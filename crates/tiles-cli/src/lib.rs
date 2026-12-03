@@ -52,6 +52,8 @@ mod opencode;
 #[cfg(debug_assertions)]
 mod pane;
 mod proved;
+#[cfg(feature = "compose")]
+mod replay;
 mod run;
 mod serve;
 mod setup;
@@ -161,6 +163,9 @@ enum Command {
     /// with debug assertions (ADR-070).
     #[cfg(debug_assertions)]
     Pane(Vec<String>),
+    /// A log of the invisible screen played again, only in a build with it.
+    #[cfg(feature = "compose")]
+    Replay(Vec<String>),
     Version,
     Licence,
     Help,
@@ -204,6 +209,8 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, String> {
         "cache" => Err(format!("usage: {}", serve::CACHE_USAGE)),
         #[cfg(debug_assertions)]
         "pane" => Ok(Command::Pane(args[1..].to_vec())),
+        #[cfg(feature = "compose")]
+        "replay" => Ok(Command::Replay(args[1..].to_vec())),
         "doctor" | "check" | "mcp" | "card" | "theme" | "open" => {
             Err(format!("wrong arguments for {first}"))
         }
@@ -780,6 +787,8 @@ pub fn main(sources: &[&dyn Source]) -> ExitCode {
         Ok(Command::Render(r)) => render(&r, sources),
         Ok(Command::Omni(rest)) => return omni::main(&rest),
         Ok(Command::Run(rest)) => return run::main(&rest, sources),
+        #[cfg(feature = "compose")]
+        Ok(Command::Replay(rest)) => return replay::main(&rest),
         Ok(Command::Install(rest)) => return install_main(&rest, sources),
         Ok(Command::Setup(rest)) => return setup::main(&rest, sources),
         Ok(Command::Shell(rest)) => return shell::main(&rest),
