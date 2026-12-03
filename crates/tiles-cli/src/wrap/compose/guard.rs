@@ -9,7 +9,7 @@
 use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustix::termios::{
     ControlModes, InputModes, LocalModes, OptionalActions, OutputModes, SpecialCodeIndex, Termios,
@@ -34,6 +34,13 @@ const UNCUT: &[u8] = b"\x18\x1b\\";
 
 /// How long the other size stands for the shell to see.
 const SEEN: Duration = Duration::from_millis(80);
+
+/// Longest the guard waits for the session's process to be gone before it
+/// writes: a terminal that takes no bytes may hold that end for good.
+const GONE: Duration = Duration::from_secs(1);
+
+/// How often the guard looks whether the session's process is gone.
+const LOOK: Duration = Duration::from_millis(2);
 
 /// The running guard, held by the session.
 #[derive(Debug)]
@@ -133,21 +140,53 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
     if cfg!(debug_assertions) && std::env::var_os("TILES_GUARD_SLOW").is_some() {
         std::thread::sleep(Duration::from_millis(400));
     }
+    let session = rustix::process::getppid();
+    let path = rustix::termios::ttyname(rustix::stdio::stdout(), Vec::new()).ok();
+    // The terminal is opened when there is something to give back, and held
+    // by nobody here meanwhile: a session's leader whose terminal takes no
+    // bytes ends only once no other process holds it (macOS).
+    if path.is_some()
+        && let Ok(nothing) = rustix::fs::open(
+            "/dev/null",
+            rustix::fs::OFlags::WRONLY | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )
+    {
+        let _ = rustix::stdio::dup2_stdout(&nothing);
+    }
     let _ = rustix::process::setsid();
     // The session may have stopped listening, which changes nothing here.
     let _ = io::stderr().write_all(&[STANDS]);
     wait(
         &mut io::stdin(),
+        || rustix::process::getppid() != session,
         &mut io::stdout(),
         rustix::stdio::stdout(),
+        || again(path.as_deref()),
         args,
     );
     std::process::ExitCode::SUCCESS
 }
 
+/// The terminal at `path`, opened again: not as this process's own.
+fn again(path: Option<&std::ffi::CStr>) -> io::Result<std::fs::File> {
+    use rustix::fs::{Mode, OFlags};
+    let path = path.ok_or(io::ErrorKind::NotFound)?;
+    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC;
+    Ok(rustix::fs::open(path, flags, Mode::empty())?.into())
+}
+
 /// Reads `pipe` to its end; then, with no [`CLEAN`] byte, writes the fixed
-/// string and puts the line settings back.
-fn wait(pipe: &mut impl Read, out: &mut impl Write, terminal: impl AsFd, args: &[String]) {
+/// string to `out` and puts the line settings of `terminal` back. `gone`
+/// says the session's process has ended; `again` opens the terminal anew.
+fn wait<F: Write + AsFd>(
+    pipe: &mut impl Read,
+    mut gone: impl FnMut() -> bool,
+    out: &mut impl Write,
+    terminal: impl AsFd,
+    again: impl FnOnce() -> io::Result<F>,
+    args: &[String],
+) {
     let mut byte = [0u8; 1];
     loop {
         match pipe.read(&mut byte) {
@@ -161,14 +200,34 @@ fn wait(pipe: &mut impl Read, out: &mut impl Write, terminal: impl AsFd, args: &
     if cfg!(debug_assertions) && std::env::var_os("TILES_GUARD_LATE").is_some() {
         std::thread::sleep(Duration::from_millis(400));
     }
+    // A session's leader that ends has its terminal drained and then taken
+    // from every process that has it open, on macOS as on every BSD: what
+    // was written before that may be thrown away. So after the end.
+    let at = Instant::now();
+    while !gone() && at.elapsed() < GONE {
+        std::thread::sleep(LOOK);
+    }
     // First of all the screen: the shell is about to write its prompt.
     let (args, off) = match args.split_last() {
         Some((last, rest)) if last == OFF => (rest, SCROLL_OFF),
         _ => (args, &[][..]),
     };
-    let _ = out
-        .write_all(&[UNCUT, RESTORE, off].concat())
-        .and_then(|()| out.flush());
+    let bytes = [UNCUT, RESTORE, off].concat();
+    let wrote = out.write_all(&bytes).and_then(|()| out.flush()).is_ok();
+    if wrote && tcgetattr(&terminal).is_ok() {
+        give_line(&terminal, args);
+        return;
+    }
+    // Taken: the terminal itself is still there, opened again.
+    if let Ok(mut fresh) = again() {
+        let _ = fresh.write_all(&bytes).and_then(|()| fresh.flush());
+        give_line(&fresh, args);
+    }
+}
+
+/// Puts the line settings of [`words`] in `args` back on a line still as
+/// Tiles set it, and has the shell draw its prompt again.
+fn give_line(terminal: impl AsFd, args: &[String]) {
     if let Ok(now) = tcgetattr(&terminal)
         && is_raw(&now)
         && let Some(t) = settings(args, &now)
@@ -198,6 +257,104 @@ fn redraw(terminal: impl AsFd) {
 mod tests {
     use super::*;
 
+    /// No terminal to open again.
+    fn none() -> io::Result<std::fs::File> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+
+    /// What the terminal behind `pty` was sent, read until it rests.
+    fn sent_to(pty: &pty_process::blocking::Pty) -> Vec<u8> {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let mut got = Vec::new();
+        let rest = Timespec::try_from(Duration::from_millis(300)).ok();
+        loop {
+            let mut fds = [PollFd::new(pty, PollFlags::IN)];
+            if !matches!(poll(&mut fds, rest.as_ref()), Ok(1)) {
+                return got;
+            }
+            let mut buf = [0u8; 4096];
+            match rustix::io::read(pty, &mut buf) {
+                Ok(n) if n > 0 => got.extend_from_slice(&buf[..n]),
+                _ => return got,
+            }
+        }
+    }
+
+    /// A session's leader that ends takes its terminal from every process
+    /// that has it open, on macOS as on every BSD (revoke): the guard's own
+    /// descriptor then neither writes nor sets the line. The terminal is
+    /// still there, opened again by its path.
+    #[test]
+    fn a_terminal_taken_from_the_guard_is_given_back_through_its_path() {
+        // Taken as the bytes went, or after: the line could not be set.
+        for wrote in [false, true] {
+            let (pty, pts) = pty_process::blocking::open().unwrap();
+            let before = tcgetattr(&pty).unwrap();
+            let mut raw = before.clone();
+            raw.make_raw();
+            tcsetattr(&pty, OptionalActions::Now, &raw).unwrap();
+            let path = rustix::termios::ttyname(&pts, Vec::new()).unwrap();
+            // The descriptor the guard had, taken: no terminal.
+            let (taken, other) = std::os::unix::net::UnixStream::pair().unwrap();
+            let kept = wrote.then_some(other);
+            let mut out = &taken;
+            let opened = || again(Some(&path));
+            wait(
+                &mut &b""[..],
+                || true,
+                &mut out,
+                &taken,
+                opened,
+                &words(&before),
+            );
+            assert_eq!(sent_to(&pty), [UNCUT, RESTORE].concat(), "{wrote}");
+            assert_eq!(
+                chosen(&tcgetattr(&pty).unwrap()),
+                chosen(&before),
+                "{wrote}"
+            );
+            drop(kept);
+        }
+    }
+
+    /// Before the session's process is gone its terminal may still be
+    /// taken, and what was written to it lost: the guard waits for that end.
+    #[test]
+    fn the_guard_writes_once_the_session_is_gone() {
+        /// Notes, at each write, how often `gone` was asked.
+        struct At<'a>(&'a std::cell::Cell<u32>, Vec<u32>);
+        impl Write for At<'_> {
+            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+                self.1.push(self.0.get());
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let looks = std::cell::Cell::new(0);
+        let gone = || {
+            looks.set(looks.get() + 1);
+            looks.get() >= 3
+        };
+        let (pty, _pts) = pty_process::blocking::open().unwrap();
+        let mut out = At(&looks, Vec::new());
+        wait(&mut &b""[..], gone, &mut out, &pty, none, &[]);
+        assert_eq!(out.1, [3]);
+    }
+
+    /// A session whose end its terminal holds (one that takes no bytes) is
+    /// waited for a moment only.
+    #[test]
+    fn a_session_that_never_goes_is_waited_for_a_moment() {
+        let (pty, _pts) = pty_process::blocking::open().unwrap();
+        let at = std::time::Instant::now();
+        let mut out = Vec::new();
+        wait(&mut &b""[..], || false, &mut out, &pty, none, &[]);
+        assert!(at.elapsed() < Duration::from_secs(3), "{:?}", at.elapsed());
+        assert_eq!(out, [UNCUT, RESTORE].concat());
+    }
+
     /// A pseudo-terminal whose line is raw, its settings from before, and
     /// what the guard wrote.
     fn run(sent: &[u8], change: impl Fn(&mut Termios)) -> (Termios, Termios, Vec<u8>) {
@@ -208,7 +365,14 @@ mod tests {
         change(&mut raw);
         tcsetattr(&pty, OptionalActions::Now, &raw).unwrap();
         let mut out = Vec::new();
-        wait(&mut &sent[..], &mut out, &pty, &words(&before));
+        wait(
+            &mut &sent[..],
+            || true,
+            &mut out,
+            &pty,
+            none,
+            &words(&before),
+        );
         (before, tcgetattr(&pty).unwrap(), out)
     }
 
@@ -242,7 +406,7 @@ mod tests {
         let mut args = words(&before).to_vec();
         args.push(OFF.to_string());
         let mut out = Vec::new();
-        wait(&mut &b""[..], &mut out, &pty, &args);
+        wait(&mut &b""[..], || true, &mut out, &pty, none, &args);
         assert!(out.ends_with(b"\x1b[?1049l\x1b[?1007l"));
         assert_eq!(chosen(&tcgetattr(&pty).unwrap()), chosen(&before));
     }
