@@ -219,6 +219,8 @@ pub(crate) fn scene(
         // A subtitle that only repeats the title says nothing.
         Some(s) if s.trim().eq_ignore_ascii_case(intent.title.trim()) => String::new(),
         Some(s) => s.clone(),
+        #[cfg(feature = "compose")]
+        None if align.own => default_subtitle(form, intent),
         None if align.compact || align.among => String::new(),
         None => default_subtitle(form, intent),
     };
@@ -251,6 +253,8 @@ pub(crate) fn scene(
     } else {
         t.text.chart_gap
     };
+    #[cfg(feature = "compose")]
+    let top = top + align.drop;
 
     let mut ctx = Ctx {
         t,
@@ -266,6 +270,12 @@ pub(crate) fn scene(
         y_axis: false,
         note_unplaced: false,
         compact: align.compact,
+        #[cfg(feature = "compose")]
+        reach: align.reach,
+        #[cfg(feature = "compose")]
+        bars: align.bars,
+        #[cfg(feature = "compose")]
+        own: align.own,
     };
     let chart_height = match form.layout {
         Layout::Columns => columns(&mut ctx),
@@ -330,9 +340,24 @@ pub(crate) fn scene(
     })
 }
 
-/// A dashboard heading's title size against a card title's, so the
-/// heading reads one step above the cards it names.
-const HEADING_SCALE: f32 = 1.2;
+/// A dashboard heading's title size in CSS pixels, one step above the cards
+/// it names: the house type, the maintainer's pick A (ADR-117).
+const HEADING_SIZE: f32 = 16.0;
+/// A dashboard heading's line height in CSS pixels (ADR-117): the one
+/// source for the heading's lines, the pane's focus chip included.
+pub(crate) const HEADING_LINE: f32 = 20.0;
+/// A dashboard heading's weight: the bundled static Inter Medium (ADR-117).
+const HEADING_WEIGHT: u16 = 500;
+/// A dashboard heading's tracking in em, a hair tight at its size (ADR-117).
+const HEADING_TRACKING_EM: f32 = -0.01;
+
+/// The style of a dashboard heading's title (ADR-117).
+fn heading_style() -> Style {
+    Style {
+        tracking_em: HEADING_TRACKING_EM,
+        ..Style::new(HEADING_SIZE, HEADING_WEIGHT)
+    }
+}
 /// Space under the pane heading's last line, above the first row's own
 /// margin.
 const HEADING_GAP: f32 = 4.0;
@@ -359,12 +384,9 @@ pub(crate) fn heading(
     let left = t.card.margin_x + inset;
     let right = opts.width - left;
     let width = right - left;
-    let size = t.text.title_size * HEADING_SCALE;
-    let line = t.text.title_line * HEADING_SCALE;
-    let title_style = Style {
-        tracking_em: t.text.title_tracking_em,
-        ..Style::new(size, t.text.title_weight)
-    };
+    let size = HEADING_SIZE;
+    let line = HEADING_LINE;
+    let title_style = heading_style();
     let note_style = Style::new(t.text.subtitle_size, 400);
     let titles = fonts.wrap_balanced(title, title_style, width);
     let notes = note.map_or_else(Vec::new, |n| fonts.wrap_balanced(n, note_style, width));
@@ -462,12 +484,9 @@ pub(crate) fn heading_in(
     let pal = t.palette(opts.theme);
     let left = t.card.margin_x + t.card.border;
     let width = opts.width - 2.0 * left;
-    let size = t.text.title_size * HEADING_SCALE;
-    let line = t.text.title_line * HEADING_SCALE;
-    let title_style = Style {
-        tracking_em: t.text.title_tracking_em,
-        ..Style::new(size, t.text.title_weight)
-    };
+    let size = HEADING_SIZE;
+    let line = HEADING_LINE;
+    let title_style = heading_style();
     let mut items = Vec::new();
     let mut y = t.card.margin_top;
     for text in fonts.wrap_balanced(title, title_style, title_width) {
@@ -1231,6 +1250,7 @@ fn longest(hi: usize, fits: impl Fn(usize) -> bool) -> usize {
     lo
 }
 
+#[cfg_attr(feature = "compose", allow(clippy::struct_excessive_bools))] // One answer each.
 struct Ctx<'a> {
     t: &'a Tokens,
     pal: &'a Palette,
@@ -1246,6 +1266,15 @@ struct Ctx<'a> {
     note_unplaced: bool,
     /// A scorecard among others ([`crate::Align::compact`]).
     compact: bool,
+    /// The scale shared with another card ([`crate::Align::reach`]).
+    #[cfg(feature = "compose")]
+    reach: Option<(f64, f64)>,
+    /// The place and length of its bars ([`crate::Align::bars`]).
+    #[cfg(feature = "compose")]
+    bars: Option<(f32, f32)>,
+    /// Whether it carries an axis of its own ([`crate::Align::own`]).
+    #[cfg(feature = "compose")]
+    own: bool,
 }
 
 /// One category with its value and source rows.

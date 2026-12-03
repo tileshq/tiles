@@ -627,7 +627,7 @@ mod tests {
             if account == tiles_omni::KEYCHAIN_URL {
                 // The installs ask before anything is stored.
                 let config = std::fs::read_to_string(self.1.opencode_file()).unwrap();
-                let chart = "\"tiles_tiles_chart\":\"ask\"";
+                let chart = "\"tiles_chart\":\"ask\"";
                 assert!(config.contains(chart), "{config}");
                 return self.0.put(account, value);
             }
@@ -753,10 +753,10 @@ mod tests {
         assert_eq!(
             config["permission"],
             serde_json::json!({
-                "tiles_tiles_chart": "ask",
-                "tiles_tiles_theme": "ask",
-                "tiles_tiles_omni_topics": "ask",
-                "tiles_tiles_omni_fields": "ask",
+                "tiles_chart": "ask",
+                "tiles_theme": "ask",
+                "tiles_omni_topics": "ask",
+                "tiles_omni_fields": "ask",
             })
         );
         assert!(!said.contains("by hand"), "{said}");
@@ -773,7 +773,7 @@ mod tests {
             let file = dirs.opencode_file();
             let mut config: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-            config["permission"]["tiles_tiles_omni_topics"] = "allow".into();
+            config["permission"]["tiles_omni_topics"] = "allow".into();
             std::fs::write(&file, config.to_string()).unwrap();
             let store: &dyn tiles_omni::SecretStore = if half {
                 &HalfStored(empty(), dirs.clone())

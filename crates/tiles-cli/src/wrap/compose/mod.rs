@@ -5,6 +5,1511 @@
 //! No byte of the harness's reaches the terminal: [`Pipe`] builds every one.
 //! This file is the part that cannot be pure: the pseudo-terminal, the
 //! threads, the clock and the way out.
+
+pub mod art;
 pub mod guard;
 pub mod input;
 pub mod life;
+pub mod refit;
+
+use std::io::{self, Read, Write};
+use std::os::fd::AsFd;
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use rustix::process::{Pid, Signal, kill_process};
+use tiles_term::compose::facts::{Facts, QUERIES};
+use tiles_term::compose::log::Writer;
+use tiles_term::compose::pipe::{Deck, Pipe};
+use tiles_term::compose::route::{Choice, Sink, route};
+use tiles_term::compose::scene::When;
+use tiles_term::compose::sink;
+use tiles_term::compose::types::Rec;
+use tiles_term::detect::{Detected, Replies, Route};
+
+use self::art::Cards;
+use self::guard::Guard;
+use self::input::Input;
+use self::life::{CellSize, Told};
+use self::refit::Refit;
+use super::pictures::CachePictures;
+use super::{
+    Launch, Motion, RawGuard, Session, note_size, open_trace, read_keys, size, winsize_cell_px,
+};
+use crate::harness::Harness;
+
+/// Most bytes of the answers read.
+const MAX_REPLY: usize = 4096;
+/// Most reply bytes waiting for the harness to read them.
+const MAX_PENDING: usize = 64 * 1024;
+/// Chunks of harness output waiting for the loop.
+const BACKLOG: usize = 256;
+/// Longest one batch of output is taken in before a frame.
+const BATCH: Duration = Duration::from_millis(8);
+/// How long a harness's last output is waited for once it has exited.
+const LAST_WORDS: Duration = Duration::from_millis(150);
+/// How long a harness has to exit once its terminal is gone.
+const GRACE: Duration = Duration::from_millis(250);
+
+/// How a composed run draws.
+#[derive(Debug, Clone)]
+pub struct Composed {
+    facts: Facts,
+    sink: Sink,
+    /// Keys typed while the terminal answered.
+    typed: Vec<u8>,
+    /// What is known of the cell's size.
+    cell: CellSize,
+}
+
+impl Composed {
+    /// The entrance's frames drawn to each of main's on this terminal: 3
+    /// for 60 fps where it keeps up, else 1 (ADR-104).
+    #[must_use]
+    pub fn split(&self) -> u8 {
+        sink::split(self.sink, &self.facts)
+    }
+}
+
+/// Whether the run is composed, and how: `TILES_COMPOSE=1`, and a harness
+/// and terminal [`route`] takes. Only a terminal it takes is asked the
+/// second round of questions: others may print them. A refusal goes to the
+/// trace only.
+pub fn choose(
+    harness: Harness,
+    detected: &Detected,
+    replies: Option<&Replies>,
+) -> Option<Composed> {
+    if std::env::var_os("TILES_COMPOSE").is_none_or(|v| v != "1") {
+        return None;
+    }
+    let mut facts = known(replies);
+    let mut typed = Vec::new();
+    // The person's own size, or the first round's, is in the server's
+    // environment already.
+    let given =
+        std::env::var_os("TILES_CELL_PX").is_some() || replies.is_some_and(|r| r.cell_px.is_some());
+    let mut cell = if given {
+        CellSize::Given
+    } else {
+        CellSize::Asked(false)
+    };
+    let mut choice = route(harness.name(), detected, &facts);
+    if matches!(choice, Choice::Compose(_)) {
+        // Where the router says only: a terminal Tiles does not know is
+        // asked nothing main does not ask it.
+        let second = tiles_term::compose::route::ask(harness.name(), detected, replies);
+        let answers = if second.is_some() {
+            ask(&mut facts, replies)
+        } else {
+            Vec::new()
+        };
+        typed = input::typed(&answers);
+        if let (false, Some(answer)) = (given, input::cell_of(&answers)) {
+            facts.cell_px = Some(answer);
+            let (w, h) = input::drawn_cell(answer, winsize_cell_px());
+            cell = CellSize::Late(w, h);
+        }
+        choice = route(harness.name(), detected, &facts);
+    }
+    match choice {
+        Choice::Compose(sink) => Some(Composed {
+            facts,
+            sink,
+            typed,
+            cell,
+        }),
+        Choice::Refused(why) => {
+            if let Some(path) = std::env::var_os("TILES_TRACE")
+                && let Ok(mut file) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+            {
+                let _ = writeln!(file, "compose: refused, {why}");
+            }
+            None
+        }
+    }
+}
+
+/// What the run needs beyond the terminal.
+#[derive(Debug, Clone, Copy)]
+pub struct Run<'a> {
+    /// What is started.
+    pub launch: &'a Launch,
+    /// The route detected, for the trace and the hand-over.
+    pub route: Route,
+    /// The session's token, the panel and, for the hand-over, main's motion.
+    pub motion: Motion,
+    /// The card cache.
+    pub cache: &'a std::path::Path,
+    /// One card's entrance frames and the milliseconds between two; `None`
+    /// when motion is off.
+    pub frames: Option<(u16, u16)>,
+    /// The server draws `split` frames to each of those: 3 for 60 fps
+    /// (ADR-104), else 1.
+    pub split: u8,
+}
+
+/// Whose cards show at their block's first row:
+/// `TILES_COMPOSE_EARLY` 1 is every agent's whose screen can be told, 0
+/// nobody's, and unset nobody's until the agents proved for it are opened.
+fn early_cards() -> When {
+    match std::env::var("TILES_COMPOSE_EARLY").as_deref() {
+        Ok("1") => When::Always,
+        _ => When::Never,
+    }
+}
+
+/// What `tiles run <first>` does when Tiles started it for itself: the
+/// guard, the agent's job leader, and the agent on its way.
+#[must_use]
+pub fn helper(first: &str, rest: &[String]) -> Option<ExitCode> {
+    match first {
+        guard::ARG => Some(guard::main(rest)),
+        life::JOB => Some(life::job(rest)),
+        life::AGENT => Some(life::agent(rest)),
+        _ => None,
+    }
+}
+
+enum Event {
+    Output(Vec<u8>),
+    Resize,
+    /// Keys wait in their own channel.
+    Keys,
+    /// A card was drawn again.
+    Drawn,
+    /// The harness closed its terminal.
+    Closed,
+    /// The harness exited, with its code.
+    Exited(i32),
+    /// The harness stopped itself (Ctrl-Z).
+    Stopped,
+    Signal(i32),
+}
+
+/// Asks the terminal the second round and reads its answers into `facts`,
+/// one byte at a time up to the device attributes reply, so later keys stay
+/// unread. Every byte read, keys typed meanwhile among them.
+fn ask(facts: &mut Facts, replies: Option<&Replies>) -> Vec<u8> {
+    let mut answers = Vec::new();
+    // A terminal that did not finish the first round is not asked again.
+    if replies.is_none_or(|r| !r.complete) {
+        return answers;
+    }
+    let mut out = io::stdout();
+    if out
+        .write_all(QUERIES.as_bytes())
+        .and_then(|()| out.flush())
+        .is_err()
+    {
+        return answers;
+    }
+    let start = Instant::now();
+    let input = rustix::stdio::stdin();
+    let mut byte = [0u8; 1];
+    while answers.len() < MAX_REPLY {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let Some(left) = super::QUERY_WAIT.checked_sub(start.elapsed()) else {
+            break;
+        };
+        let Ok(left) = Timespec::try_from(left) else {
+            break;
+        };
+        match poll(
+            &mut [PollFd::from_borrowed_fd(input, PollFlags::IN)],
+            Some(&left),
+        ) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        match rustix::io::read(input, &mut byte) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        answers.push(byte[0]);
+        // Every answer ends in one of these.
+        if matches!(byte[0], b'a'..=b'z' | b'A'..=b'Z' | b'\\' | 0x07) && facts.read(&answers) {
+            break;
+        }
+    }
+    answers
+}
+
+/// What the first round of questions told, the background included: a
+/// terminal Tiles does not know is asked no second round, so its agent is
+/// answered from this one.
+fn known(replies: Option<&Replies>) -> Facts {
+    let mut facts = replies.map(Facts::from_replies).unwrap_or_default();
+    facts.cell_px = facts.cell_px.or_else(winsize_cell_px);
+    facts
+}
+
+/// The replay log, written only when `TILES_COMPOSE_RECORD` names a file
+/// that is not there yet. It holds the conversation, so only its owner may
+/// read it.
+#[derive(Clone)]
+struct Recorder(
+    Option<Arc<Mutex<Writer<std::fs::File>>>>,
+    Instant,
+    /// Why nothing is recorded though it was asked for.
+    Option<String>,
+);
+
+impl Recorder {
+    fn open() -> Self {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let mut why = None;
+        let file = std::env::var_os("TILES_COMPOSE_RECORD").and_then(|path| {
+            std::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(path)
+                .and_then(Writer::new)
+                .map_err(|e| why = Some(e.to_string()))
+                .ok()
+        });
+        Self(file.map(|l| Arc::new(Mutex::new(l))), Instant::now(), why)
+    }
+
+    fn write(&self, rec: &Rec<'_>) {
+        if let Some(log) = &self.0
+            && let Ok(mut log) = log.lock()
+        {
+            let micros = u64::try_from(self.1.elapsed().as_micros()).unwrap_or(u64::MAX);
+            let _ = log.write(micros, rec);
+        }
+    }
+}
+
+/// Puts the terminal back however the loop ends, a panic included.
+struct Screen<'a> {
+    pipe: Pipe,
+    out: io::StdoutLock<'a>,
+    raw: Option<RawGuard>,
+    guard: Option<Guard>,
+}
+
+impl Screen<'_> {
+    fn write(&mut self, bytes: &[u8]) -> bool {
+        in_slices(&mut self.out, bytes, &mut || true)
+    }
+
+    /// [`Screen::write`] of a frame or a picture: the person's keys are taken
+    /// between two slices, so that a slow terminal does not hold them for the
+    /// length of the whole write.
+    fn send(&mut self, bytes: &[u8], keys: &mut dyn FnMut(&mut Pipe) -> bool) -> bool {
+        let Self { pipe, out, .. } = self;
+        in_slices(out, bytes, &mut || keys(pipe))
+    }
+}
+
+/// Most bytes written to the terminal in one piece.
+const SLICE: usize = 8 * 1024;
+
+/// Writes `bytes` a slice at a time, calling `between` after each but the
+/// last; `false` when a write fails or `between` says to stop.
+fn in_slices(out: &mut impl Write, bytes: &[u8], between: &mut dyn FnMut() -> bool) -> bool {
+    let mut slices = bytes.chunks(SLICE).peekable();
+    while let Some(slice) = slices.next() {
+        if out.write_all(slice).and_then(|()| out.flush()).is_err() {
+            return false;
+        }
+        if slices.peek().is_some() && !between() {
+            return false;
+        }
+    }
+    true
+}
+
+impl Screen<'_> {
+    /// Gives the terminal to the shell until the person comes back, and
+    /// takes it again then; the signal the session is told to end by
+    /// meanwhile, if one is, and then the terminal stays the shell's.
+    fn stop(&mut self) -> Option<i32> {
+        let bytes = self.pipe.suspend();
+        self.write(&bytes);
+        drop(self.raw.take());
+        let _ = life::stop();
+        // Continued in the background (`bg`, or the HUP and CONT a shell
+        // sends its stopped jobs as its terminal goes): the terminal is
+        // another group's, and setting it would stop Tiles again, maybe
+        // for good. Until `fg` gives it back, or the end comes.
+        while super::ours() == Some(false) && life::ending().is_none() {
+            std::thread::sleep(super::READ_AGAIN);
+        }
+        if let Some(signal) = life::ending() {
+            return Some(signal);
+        }
+        self.raw = Some(RawGuard::enter());
+        let bytes = self.pipe.resume();
+        self.write(&bytes);
+        None
+    }
+}
+
+impl Drop for Screen<'_> {
+    fn drop(&mut self) {
+        // A terminal another group has (a shell that took it back as it
+        // ends) is neither written nor set: either would stop Tiles, maybe
+        // for good. The guard, not told, puts back lines still raw.
+        if super::ours() == Some(false) {
+            if let Some(raw) = self.raw.take() {
+                raw.disarm();
+            }
+            return;
+        }
+        let bytes = self.pipe.leave();
+        life::give_back(&mut self.out, &bytes, self.raw.take(), self.guard.take());
+    }
+}
+
+/// One writer for the agent's input, so a reply never lands inside a key.
+struct ToAgent {
+    tx: mpsc::Sender<(Vec<u8>, bool)>,
+    pending: Arc<AtomicUsize>,
+}
+
+impl ToAgent {
+    fn start(pty: std::os::fd::OwnedFd, recorder: Recorder) -> Self {
+        let (tx, rx) = mpsc::channel::<(Vec<u8>, bool)>();
+        let pending = Arc::new(AtomicUsize::new(0));
+        let left = Arc::clone(&pending);
+        std::thread::spawn(move || {
+            let mut pty = std::fs::File::from(pty);
+            for (bytes, reply) in rx {
+                recorder.write(&Rec::In(&bytes));
+                let wrote = pty.write_all(&bytes);
+                if reply {
+                    left.fetch_sub(bytes.len(), Ordering::SeqCst);
+                }
+                if wrote.is_err() {
+                    break;
+                }
+            }
+        });
+        Self { tx, pending }
+    }
+
+    fn key(&self, bytes: Vec<u8>) -> bool {
+        self.tx.send((bytes, false)).is_ok()
+    }
+
+    /// Queues a reply, unless the agent is not reading them.
+    fn reply(&self, bytes: Vec<u8>) -> bool {
+        let n = bytes.len();
+        if n == 0 {
+            return true;
+        }
+        if self.pending.fetch_add(n, Ordering::SeqCst) + n > MAX_PENDING {
+            self.pending.fetch_sub(n, Ordering::SeqCst);
+            return false;
+        }
+        self.tx.send((bytes, true)).is_ok()
+    }
+}
+
+/// Reads the pseudo-terminal, is told when the terminal changes size, waits
+/// for the agent and for signals, each into `tx`.
+fn watch(
+    pty: &pty_process::blocking::Pty,
+    child: &std::process::Child,
+    tx: &mpsc::SyncSender<Event>,
+) -> io::Result<()> {
+    let reader = pty.as_fd().try_clone_to_owned()?;
+    let out = tx.clone();
+    std::thread::spawn(move || {
+        let mut from = std::fs::File::from(reader);
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            match from.read(&mut buf) {
+                Ok(0) | Err(_) => {
+                    let _ = out.send(Event::Closed);
+                    break;
+                }
+                Ok(n) => {
+                    if out.send(Event::Output(buf[..n].to_vec())).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    let exited = tx.clone();
+    let pid = Pid::from_child(child);
+    std::thread::spawn(move || {
+        let code = life::follow(pid, |_| {
+            let _ = exited.send(Event::Stopped);
+        });
+        let _ = exited.send(Event::Exited(code));
+    });
+    let told = tx.clone();
+    life::watch(move |what| {
+        let event = match what {
+            Told::Resize => Event::Resize,
+            Told::Quit(signal) => Event::Signal(signal),
+        };
+        told.send(event).is_ok()
+    })
+}
+
+/// Runs the harness on a screen of its own and returns its exit code.
+///
+/// # Errors
+///
+/// When the pseudo-terminal cannot be opened or the harness cannot start.
+#[allow(clippy::too_many_lines)] // One loop, read in one go.
+pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i32> {
+    let Session { raw } = session;
+    let Run {
+        launch,
+        route,
+        motion,
+        cache,
+        frames,
+        split,
+    } = *run;
+    // Every frame the server drew: main's, and at 60 fps two between each
+    // two of them (ADR-104).
+    let frames = frames.map(|(n, ms)| (sink::drawn(n, split), ms));
+    let mut at = life::fit(size());
+    let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
+    pty.resize(pty_process::Size::new(at.0, at.1))
+        .map_err(io::Error::other)?;
+    // First, so that it stands by the time the harness has something to show.
+    let scroll_off = composed.facts.alternate_scroll == Some(false);
+    let guard = raw.0.as_ref().and_then(|t| Guard::start(t, scroll_off));
+    // Before the harness starts, so every card it makes counts as this run's.
+    let mut cards = Cards::new(
+        CachePictures::new(cache, motion.session),
+        cache,
+        motion.session,
+    );
+    let child = pty_process::blocking::Command::new(std::env::current_exe()?)
+        .args(["run", life::JOB, &launch.program])
+        .args(&launch.args)
+        .envs(launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .spawn(pts)
+        .map_err(|e| {
+            io::Error::other(format!(
+                "cannot start {}: {e}",
+                tiles_term::sanitize::line(&launch.program, 80)
+            ))
+        })?;
+    let recorder = Recorder::open();
+    recorder.write(&Rec::Facts(&composed.facts.to_json()));
+    recorder.write(&Rec::Resize {
+        rows: at.0,
+        cols: at.1,
+    });
+    let to_agent = ToAgent::start(pty.as_fd().try_clone_to_owned()?, recorder.clone());
+    let (tx, rx) = mpsc::sync_channel(BACKLOG);
+    let keys = keys(&tx);
+    let agent = Pid::from_child(&child);
+    watch(&pty, &child, &tx)?;
+    let began = window_of(at);
+    let mut window = refit::Clock::new(began);
+    let mut drawer = {
+        let woke = tx.clone();
+        Refit::start(cache.to_path_buf(), move || {
+            let _ = woke.try_send(Event::Drawn);
+        })
+    };
+    drop(tx);
+    let mut cell = composed.cell;
+    // The person's own size stands, whatever the window does.
+    let own_cell = std::env::var_os("TILES_CELL_PX").is_some();
+    let mut cell_window = winsize_cell_px();
+    note(run, at, cell);
+    let mut trace = open_trace(motion.session, route, at);
+    if let (Some(file), Some(why)) = (&mut trace, &recorder.2) {
+        let _ = writeln!(
+            file,
+            "compose: not recorded, {}",
+            tiles_term::sanitize::line(why, 200)
+        );
+    }
+    let steps = frames.map_or(0, |(n, _)| u8::try_from(n).unwrap_or(u8::MAX));
+    let sink = sink::make_paced(composed.sink, steps, split, motion.session, &composed.facts);
+    if let Some(file) = &mut trace {
+        let _ = writeln!(file, "compose: drawn by the {} sink", sink.name());
+        if let Some((n, ms)) = frames {
+            let fps = if split > 1 { 60 } else { 20 };
+            let _ = writeln!(
+                file,
+                "compose: entrance {n} frames, {:.1} ms apart ({fps} fps)",
+                f64::from(ms) / f64::from(split.max(1))
+            );
+        }
+    }
+    let (entrance, sink_steps) = sink::entrance(sink.as_ref(), frames);
+    let mut screen = Screen {
+        pipe: Pipe::new(at, composed.facts.clone(), sink, motion.panel),
+        out: io::stdout().lock(),
+        guard,
+        raw: Some(raw),
+    };
+    // Before the first byte there is anything to undo.
+    if let Some(guard) = &mut screen.guard {
+        guard.stands();
+    }
+    let mut input = Input::default();
+    let early = input.take(&composed.typed, &mut screen.pipe, Duration::ZERO);
+    if !early.is_empty() {
+        to_agent.key(early);
+    }
+    screen.pipe.scene.entrance(entrance, sink_steps);
+    screen.pipe.scene.paced(split);
+    screen.pipe.scene.early(early_cards());
+    let enter = screen.pipe.enter();
+    screen.write(&enter);
+    let mut known = std::collections::HashSet::new();
+    // For the hand-over's test only, in no optimised build: the harness asks
+    // for a failure by ENQ.
+    let made = cfg!(debug_assertions) && std::env::var_os("TILES_COMPOSE_FAIL").is_some();
+    let started = Instant::now();
+    let mut code = None;
+    let mut until: Option<Instant> = None;
+    let mut closed = false;
+    let mut over = false;
+    let mut stopping: Option<Instant> = None;
+    // How long the last picture made ahead took.
+    let mut make_took = Duration::ZERO;
+    // An event make_ahead took: the next turn handles it first.
+    let mut held: Option<Event> = None;
+    'run: loop {
+        let wake = screen
+            .pipe
+            .due()
+            .map(|d| d.saturating_sub(started.elapsed()));
+        // A picture on its way goes at once, between two frames, and one to
+        // make ahead is made.
+        let wake = if screen.pipe.sending() || makes_now(&screen.pipe, started.elapsed(), make_took)
+        {
+            Some(Duration::ZERO)
+        } else {
+            wake
+        };
+        let left = until
+            .into_iter()
+            .chain(stopping)
+            .min()
+            .map(|u| u.saturating_duration_since(Instant::now()));
+        let asking = (cell == CellSize::Asked(false)).then_some(life::ASK_AGAIN);
+        let cut = input
+            .due()
+            .into_iter()
+            .chain(asking)
+            .chain(window.due())
+            .chain(screen.pipe.router.due())
+            .min()
+            .map(|d| d.saturating_sub(started.elapsed()));
+        let event = match held.take() {
+            Some(e) => Some(e),
+            None => match wake.into_iter().chain(left).chain(cut).min() {
+                Some(wait) => match rx.recv_timeout(wait) {
+                    Ok(e) => Some(e),
+                    Err(mpsc::RecvTimeoutError::Timeout) => None,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                },
+                None => match rx.recv() {
+                    Ok(e) => Some(e),
+                    Err(_) => break,
+                },
+            },
+        };
+        let batch = Instant::now();
+        let mut sized = false;
+        let mut next = event;
+        while let Some(event) = next {
+            let now = started.elapsed();
+            let show = Some((
+                &mut screen.out as &mut dyn Write,
+                &mut cards as &mut dyn Deck,
+            ));
+            if !typed(
+                &keys,
+                &mut input,
+                &mut screen.pipe,
+                &mut |b| to_agent.key(b),
+                now,
+                show,
+            ) {
+                break 'run;
+            }
+            match event {
+                Event::Output(chunk) => {
+                    recorder.write(&Rec::Out(&chunk));
+                    let effects = screen.pipe.feed(&chunk, now);
+                    if !to_agent.reply(effects.to_agent) {
+                        screen.pipe.router.drop_named("replies past 64 KB");
+                    }
+                    if !screen.write(&effects.to_terminal) {
+                        break 'run;
+                    }
+                    if screen.pipe.failed() || (made && chunk.contains(&0x05)) {
+                        over = true;
+                        break 'run;
+                    }
+                    if effects.redraw {
+                        life::nudge(&pty, at);
+                    }
+                }
+                // The size is read below.
+                Event::Resize => sized = true,
+                Event::Keys | Event::Drawn => {}
+                Event::Closed => {
+                    closed = true;
+                    until.get_or_insert(Instant::now() + GRACE);
+                }
+                Event::Exited(c) => {
+                    code = Some(c);
+                    until = Some(Instant::now() + LAST_WORDS);
+                }
+                // What it wrote before it stopped may still be on its way.
+                Event::Stopped => stopping = Some(Instant::now() + LAST_WORDS),
+                Event::Signal(s) => {
+                    code = Some(life::signal_code(s));
+                    break 'run;
+                }
+            }
+            if batch.elapsed() >= BATCH {
+                break;
+            }
+            next = rx.try_recv().ok();
+        }
+        if stopping.is_some_and(|u| Instant::now() >= u) {
+            stopping = None;
+            let ended = screen.stop();
+            let _ = kill_process(agent, Signal::CONT);
+            if let Some(signal) = ended {
+                code = Some(life::signal_code(signal));
+                break 'run;
+            }
+        }
+        let now = started.elapsed();
+        let bytes = input.take(&[], &mut screen.pipe, now);
+        let mut show = Some((
+            &mut screen.out as &mut dyn Write,
+            &mut cards as &mut dyn Deck,
+        ));
+        if !pass(bytes, &mut screen.pipe, now, &mut show, &mut |b| {
+            to_agent.key(b)
+        }) {
+            break;
+        }
+        // The terminal's theme changed: its colours are asked, then the agent
+        // is told.
+        let (ask, told) = screen.pipe.themes(started.elapsed());
+        if !screen.write(&ask) {
+            break;
+        }
+        if !to_agent.reply(told) {
+            screen.pipe.router.drop_named("replies past 64 KB");
+        }
+        if let (Some((w, h)), false) = (input.cell(), own_cell) {
+            cell = CellSize::Late(w, h);
+            note(run, at, cell);
+        } else if cell == CellSize::Asked(false) && started.elapsed() >= life::ASK_AGAIN {
+            cell = CellSize::Asked(true);
+            let again = screen.pipe.ask_cell();
+            if !screen.write(again) {
+                break;
+            }
+        }
+        let mouse = screen.pipe.mouse();
+        if !screen.write(&mouse) {
+            break;
+        }
+        // Another monitor or font size changes the cell, alone or with the
+        // rows and columns below. The window tells that it did, in some
+        // terminals in points: how large it is now, the terminal answers.
+        let cell_now = winsize_cell_px();
+        if cell_now.is_some() && cell_now != cell_window {
+            let first = std::mem::replace(&mut cell_window, cell_now).is_none();
+            let ask = screen.pipe.ask_cell();
+            if !first && !screen.write(ask) {
+                break;
+            }
+        }
+        let now = started.elapsed();
+        let mut redraw = false;
+        if life::resize(&pty, &mut at, size(), |rows, cols| {
+            redraw = screen.pipe.resize(rows, cols, now);
+        })
+        .is_some()
+        {
+            note(run, at, cell);
+            recorder.write(&Rec::Resize {
+                rows: at.0,
+                cols: at.1,
+            });
+            if redraw {
+                life::nudge(&pty, at);
+            }
+        }
+        let now = started.elapsed();
+        // The cell's size can change alone, as on another monitor.
+        if sized {
+            window.resized(window_of(at), now);
+        }
+        // Only where the server was told of the cell's new size does it make
+        // cards for it.
+        cards.makes_for(match cell {
+            CellSize::Late(..) => window.size().zoom(began),
+            _ => (1.0, 1.0),
+        });
+        if let Some(size) = window.take(now) {
+            let zoom = size.zoom(began);
+            drawer.ask(cards.ask(&screen.pipe.wanted(), zoom));
+        }
+        for drawn in drawer.take() {
+            if let Some((png, cols)) = drawn.picture {
+                cards.fit(&drawn.id, png, cols);
+                screen.pipe.again();
+            }
+        }
+        if screen.pipe.due().is_some_and(|d| d <= now) {
+            let bytes = screen.pipe.frame(&mut cards, now);
+            if cards.undrawn(&screen.pipe.wanted(), window.size().zoom(began)) {
+                window.missed(now);
+            }
+            for id in cards.known() {
+                if known.insert(id)
+                    && let Some((cols, rows)) = tiles_term::compose::Art::size(&mut cards, id)
+                {
+                    recorder.write(&Rec::Card { id, cols, rows });
+                }
+            }
+            let wrote = started.elapsed();
+            // A picture made in the frame that shows it took the loop until
+            // now (ADR-114).
+            screen.pipe.drawn(wrote);
+            if !screen.send(&bytes, &mut |pipe| {
+                let now = started.elapsed();
+                typed(&keys, &mut input, pipe, &mut |b| to_agent.key(b), now, None)
+            }) {
+                break;
+            }
+            // A slow terminal took the frame in later than it was made: an
+            // entrance it revealed counts from then (ADR-030).
+            screen.pipe.landed(started.elapsed());
+            if let Some(file) = &mut trace {
+                for note in screen.pipe.scene.notes() {
+                    let _ = writeln!(file, "{:9.1} {note}", now.as_secs_f64() * 1000.0);
+                }
+                let took = started.elapsed().saturating_sub(wrote);
+                if took >= Duration::from_millis(20) {
+                    let _ = writeln!(
+                        file,
+                        "{:9.1} wrote {} bytes to the terminal in {:.1} ms",
+                        now.as_secs_f64() * 1000.0,
+                        bytes.len(),
+                        took.as_secs_f64() * 1000.0
+                    );
+                }
+            }
+            if screen.pipe.failed() {
+                over = true;
+                break;
+            }
+        }
+        if let Some(picture) = screen.pipe.upload()
+            && !screen.send(&picture, &mut |pipe| {
+                let now = started.elapsed();
+                typed(&keys, &mut input, pipe, &mut |b| to_agent.key(b), now, None)
+            })
+        {
+            break;
+        }
+        // A picture a coming step writes is made between frames, so that
+        // the step is only a write (ADR-114).
+        held = make_ahead(
+            &mut screen.pipe,
+            &mut cards,
+            &rx,
+            started.elapsed(),
+            &mut make_took,
+        );
+        if (closed && code.is_some()) || until.is_some_and(|u| Instant::now() >= u) {
+            break;
+        }
+    }
+    if let Some(c) = code {
+        recorder.write(&Rec::Exit(c));
+    }
+    let failures = screen.pipe.failures();
+    if let Some(file) = &mut trace {
+        for (name, n) in &screen.pipe.router.dropped {
+            let _ = writeln!(file, "compose: dropped {name} ({n})");
+        }
+        let router = &screen.pipe.router.lost;
+        for (name, n) in screen.pipe.lost().iter().chain(router) {
+            let _ = writeln!(file, "compose: lost {name} ({n})");
+        }
+        if failures > 0 {
+            let _ = writeln!(file, "compose: the screen model failed {failures} times");
+        }
+    }
+    if over && code.is_none() {
+        let bytes = screen.pipe.hand_over();
+        screen.write(&bytes);
+        let (raw, guard) = (screen.raw.take(), screen.guard.take());
+        drop(screen);
+        let wires = Wires {
+            pty: &pty,
+            rx: &rx,
+            keys: &keys,
+            to_agent: &to_agent,
+            agent,
+        };
+        let code = painted(&wires, run, cards.into_pictures(), at);
+        drop(raw);
+        drop(pty);
+        // A signal ended it with the agent's modes still on: the guard
+        // undoes them.
+        if code <= 128
+            && let Some(guard) = guard
+        {
+            guard.clean();
+        }
+        eprintln!(
+            "tiles: the invisible screen failed, so cards were drawn over the session instead; the harness was not affected"
+        );
+        return Ok(code);
+    }
+    // The terminal first: the harness is told its own has gone after it.
+    drop(screen);
+    drop(pty);
+    Ok(code.unwrap_or(1))
+}
+
+/// Makes one picture ahead where [`makes_now`] says so, and how long it
+/// took into `took`, only while no event waits in `rx`: what the agent
+/// wrote, or a key, goes on screen first, as a picture made now would keep
+/// it off for as long as the make takes (ADR-114). An event it took is
+/// handed back.
+fn make_ahead(
+    pipe: &mut Pipe,
+    deck: &mut dyn Deck,
+    rx: &mpsc::Receiver<Event>,
+    now: Duration,
+    took: &mut Duration,
+) -> Option<Event> {
+    if !makes_now(pipe, now, *took) {
+        return None;
+    }
+    match rx.try_recv() {
+        Ok(event) => return Some(event),
+        // The loop ends at its next wait.
+        Err(mpsc::TryRecvError::Disconnected) => return None,
+        Err(mpsc::TryRecvError::Empty) => {}
+    }
+    let from = Instant::now();
+    pipe.ahead(deck);
+    *took = from.elapsed();
+    None
+}
+
+/// Whether the loop makes a picture ahead at `now` (ADR-114): one waits and
+/// no frame is due, and it is the one the next step writes, or the last one
+/// made, `last` long, would be made before the next frame is due.
+fn makes_now(pipe: &Pipe, now: Duration, last: Duration) -> bool {
+    let due = pipe.due();
+    if due.is_some_and(|d| d <= now) {
+        return false;
+    }
+    pipe.making()
+        .is_some_and(|next| next || due.is_none_or(|d| d > now + last))
+}
+
+/// Writes the conversation's size and what is known of the cell's for the
+/// MCP server, as `note_size` does for main's wrapper.
+fn note(run: &Run<'_>, (rows, cols): (u16, u16), cell: CellSize) {
+    let width = super::paint::conversation_cols(run.motion.panel, cols);
+    let file = super::conversation_file(run.cache, run.motion.session);
+    let _ = std::fs::write(file, cell.text(width, rows));
+}
+
+/// The window as cards are drawn for it.
+fn window_of((_, cols): (u16, u16)) -> refit::Size {
+    refit::Size {
+        cols,
+        cell: winsize_cell_px().unwrap_or_default(),
+    }
+}
+
+/// Where the screen is drawn before a key that ends a settle: the terminal
+/// and the cards. `None` while a frame is written.
+type Show<'a> = Option<(&'a mut dyn Write, &'a mut dyn Deck)>;
+
+/// Passes what the person has typed since the last call to the harness by
+/// `send`; `false` when the harness or the terminal is gone. While a frame
+/// that holds lines back, or shows them, is written (`show` is `None`), the
+/// keys wait for its end.
+fn typed(
+    keys: &mpsc::Receiver<Vec<u8>>,
+    input: &mut Input,
+    pipe: &mut Pipe,
+    send: &mut dyn FnMut(Vec<u8>) -> bool,
+    now: Duration,
+    mut show: Show<'_>,
+) -> bool {
+    if show.is_none() && pipe.holding() {
+        return true;
+    }
+    while let Ok(bytes) = keys.try_recv() {
+        let bytes = input.take(&bytes, pipe, now);
+        if !pass(bytes, pipe, now, &mut show, send) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Gives the person's `bytes` to the agent. A key, a paste or a click ends
+/// a settle at once: the lines it held are written to the terminal first,
+/// so no answer is given to text that is not on screen.
+fn pass(
+    bytes: Vec<u8>,
+    pipe: &mut Pipe,
+    now: Duration,
+    show: &mut Show<'_>,
+    send: &mut dyn FnMut(Vec<u8>) -> bool,
+) -> bool {
+    if bytes.is_empty() {
+        return true;
+    }
+    if pipe.touched(now)
+        && let Some((out, deck)) = show
+    {
+        let frame = pipe.frame(&mut **deck, now);
+        if !in_slices(out, &frame, &mut || true) {
+            return false;
+        }
+    }
+    send(bytes)
+}
+
+/// Starts reading the person's keys; the loop is woken for each read, and
+/// is awake already when its channel is full.
+fn keys(tx: &mpsc::SyncSender<Event>) -> mpsc::Receiver<Vec<u8>> {
+    let (to, out) = mpsc::channel();
+    let from = read_keys();
+    let wake = tx.clone();
+    std::thread::spawn(move || {
+        for bytes in from {
+            if to.send(bytes).is_err()
+                || matches!(
+                    wake.try_send(Event::Keys),
+                    Err(mpsc::TrySendError::Disconnected(_))
+                )
+            {
+                break;
+            }
+        }
+    });
+    out
+}
+
+/// What the loop hands to main's painter.
+struct Wires<'a> {
+    pty: &'a pty_process::blocking::Pty,
+    rx: &'a mpsc::Receiver<Event>,
+    keys: &'a mpsc::Receiver<Vec<u8>>,
+    to_agent: &'a ToAgent,
+    agent: Pid,
+}
+
+/// The rest of the session through main's painter, from an empty screen:
+/// the harness's bytes pass through, cards are drawn over its blocks.
+fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u16, u16)) -> i32 {
+    use super::paint::{Painter, TICK};
+    let motion = run.motion;
+    let mut painter = Painter::new(at.0, at.1, run.route, pictures)
+        .with_panel(motion.panel)
+        .with_session(motion.session);
+    if motion.on {
+        painter = painter.with_motion(motion.background);
+    }
+    life::nudge(wires.pty, at);
+    let started = Instant::now();
+    let mut out = io::stdout().lock();
+    let mut code = None;
+    let mut until: Option<Instant> = None;
+    loop {
+        painter.set_now(started.elapsed());
+        let bytes = match wires.rx.recv_timeout(TICK) {
+            Ok(Event::Output(chunk)) => painter.feed(&chunk),
+            Ok(Event::Signal(s)) => return life::signal_code(s),
+            Ok(Event::Exited(c)) => {
+                code = Some(c);
+                until = Some(Instant::now() + LAST_WORDS);
+                Vec::new()
+            }
+            Ok(Event::Closed) => {
+                until.get_or_insert(Instant::now() + GRACE);
+                Vec::new()
+            }
+            // It goes on at once: the terminal is the painter's.
+            Ok(Event::Stopped) => {
+                let _ = kill_process(wires.agent, Signal::CONT);
+                Vec::new()
+            }
+            Ok(Event::Keys | Event::Resize | Event::Drawn) => Vec::new(),
+            Err(mpsc::RecvTimeoutError::Timeout) => painter.tick(started.elapsed()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+        while let Ok(bytes) = wires.keys.try_recv() {
+            if !wires.to_agent.key(bytes) {
+                return code.unwrap_or(1);
+            }
+        }
+        if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
+            break;
+        }
+        let real = size();
+        if real != at {
+            at = real;
+            let _ = wires.pty.resize(pty_process::Size::new(at.0, at.1));
+            note_size(run.cache, motion.session, motion.panel, at);
+            let bytes = painter.resize(at.0, at.1);
+            if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
+                break;
+            }
+        }
+        if until.is_some_and(|u| Instant::now() >= u) {
+            break;
+        }
+    }
+    code.unwrap_or(1)
+}
+
+#[cfg(test)]
+mod foot_tests;
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::io::Write;
+    use std::rc::Rc;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use tiles_term::compose::facts::Facts;
+    use tiles_term::compose::frame::Card;
+    use tiles_term::compose::pipe::{Deck, Pipe};
+    use tiles_term::compose::route::Sink;
+    use tiles_term::compose::sink;
+    use tiles_term::compose::types::{Art, CardId};
+    use tiles_term::kitty;
+
+    use super::input::Input;
+    use super::{Event, SLICE, in_slices, pass, typed};
+
+    #[test]
+    fn an_unknown_terminal_is_routed_by_whether_its_answers_ended() {
+        use tiles_term::compose::route::{Choice, Sink, route};
+        use tiles_term::detect::{Replies, detect};
+        // Konsole 23.08.5's first round, then the same cut by the time-out.
+        let whole = Replies::parse(
+            b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b[?62;1;4c",
+        );
+        let cut = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\");
+        let env = |k: &str| (k == "TERM").then(|| "xterm-256color".to_string());
+        let choose = |r: &Replies| {
+            let d = detect(&env, Some(r)).unwrap();
+            route("opencode", &d, &super::known(Some(r)))
+        };
+        assert_eq!(choose(&whole), Choice::Compose(Sink::Precut));
+        assert_eq!(
+            choose(&cut),
+            Choice::Refused("the terminal did not answer in time")
+        );
+    }
+
+    #[test]
+    fn an_unknown_terminal_is_answered_the_background_it_gave() {
+        use tiles_term::detect::Replies;
+        // Konsole 23.08.5's first round. It is asked no second round, so the
+        // agent's OSC 11 is answered from this one, and the sixel sink lays
+        // its pictures on this colour.
+        let first = Replies::parse(
+            b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b]11;rgb:1010/1414/1818\x1b\\\x1b[?62;1;4c",
+        );
+        let facts = super::known(Some(&first));
+        assert_eq!(facts.colours[1], Some((16, 20, 24)));
+        assert_eq!(facts.cell_px, Some((9, 18)));
+        assert!(facts.answered && facts.sixel);
+        assert_eq!(facts.version.as_deref(), Some("Konsole 23.08.5"));
+    }
+
+    /// Bytes a second the slow terminal takes: 2 MB.
+    const RATE: usize = 2_000_000;
+
+    /// What a slow terminal has taken of a write, and the keys the person
+    /// typed meanwhile. Time is the terminal's own: the bytes it has taken
+    /// at `RATE`, so that no clock of the machine running the test, nor a
+    /// thread it wakes late, is measured in place of Tiles.
+    #[derive(Default)]
+    struct Typing {
+        /// Bytes the terminal has taken.
+        taken: usize,
+        /// Where each key not yet passed on was typed, in bytes taken.
+        typed: Vec<usize>,
+        /// Each passed key's wait, in bytes taken from its typing to its pass.
+        waits: Vec<usize>,
+        /// Bytes taken at the last pass.
+        passed: usize,
+        /// The most bytes taken between two passes: the wait of a key typed
+        /// just after a pass, wherever in the write that is.
+        longest: usize,
+    }
+
+    impl Typing {
+        /// The keys typed so far go to the harness now.
+        fn pass(&mut self) {
+            let now = self.taken;
+            self.longest = self.longest.max(now - self.passed);
+            self.passed = now;
+            let typed = std::mem::take(&mut self.typed);
+            self.waits.extend(typed.into_iter().map(|at| now - at));
+        }
+    }
+
+    /// A terminal that takes 2 MB a second, while the person types a key
+    /// every 180 ms (each 360,000 bytes) up to four.
+    struct Slow(Rc<RefCell<Typing>>);
+
+    impl Write for Slow {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let mut typing = self.0.borrow_mut();
+            let from = typing.taken;
+            typing.taken += bytes.len();
+            let to = typing.taken;
+            let every = RATE * 180 / 1000;
+            typing.typed.extend(
+                (1..=4)
+                    .map(|n| n * every)
+                    .filter(|&at| from < at && at <= to),
+            );
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The longest wait of the four keys typed while `write` sends 2 MB,
+    /// from the key to its pass, in milliseconds of the terminal's own
+    /// time.
+    fn worst_key(write: impl FnOnce(&mut Slow, &[u8], &mut dyn FnMut() -> bool)) -> usize {
+        let typing = Rc::new(RefCell::new(Typing::default()));
+        let bytes = vec![b'x'; 2_000_000];
+        write(&mut Slow(Rc::clone(&typing)), &bytes, &mut || {
+            typing.borrow_mut().pass();
+            true
+        });
+        // A key that came during the last slice is taken by the loop.
+        let mut typing = typing.borrow_mut();
+        typing.pass();
+        assert_eq!(typing.taken, bytes.len(), "the whole write went out");
+        assert_eq!(
+            typing.waits.len(),
+            4,
+            "every key was typed within the write"
+        );
+        let worst = typing.waits.iter().copied().max().unwrap_or(0);
+        worst.max(typing.longest) * 1000 / RATE
+    }
+
+    #[test]
+    fn a_key_typed_while_two_megabytes_go_out_reaches_the_harness_within_50_ms() {
+        let worst = worst_key(|out, bytes, keys| {
+            assert!(in_slices(out, bytes, keys));
+        });
+        assert!(worst < 50, "{worst} ms");
+        // In one piece, as it was, a key waits for the end of the write.
+        let worst = worst_key(|out, bytes, _| out.write_all(bytes).unwrap());
+        assert!(worst > 50, "{worst} ms");
+    }
+
+    #[test]
+    fn a_write_is_whole_and_in_order_and_stops_when_told() {
+        let bytes: Vec<u8> = (0..=u8::MAX).cycle().take(SLICE * 3 + 5).collect();
+        let mut out = Vec::new();
+        let mut calls = 0;
+        assert!(in_slices(&mut out, &bytes, &mut || {
+            calls += 1;
+            true
+        }));
+        assert_eq!((out, calls), (bytes.clone(), 3), "no call after the last");
+        assert!(
+            in_slices(&mut Vec::new(), &[], &mut || false),
+            "nothing to do"
+        );
+        assert!(!in_slices(&mut Vec::new(), &bytes, &mut || false));
+    }
+
+    /// The card `a1b2c3`, 40 columns by 9 rows.
+    struct One;
+
+    impl Art for One {
+        fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+            Some(vec![1; 16])
+        }
+        fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+            Some((40, 9))
+        }
+    }
+
+    impl Deck for One {
+        fn card(&mut self, id: &str) -> Option<Card> {
+            (id == "a1b2c3").then(|| Card {
+                id: kitty::image_id(0x00a1_b2c3),
+                cols: 40,
+                rows: 9,
+            })
+        }
+        fn missing(&mut self) -> bool {
+            false
+        }
+        fn fresh(&mut self) -> Vec<CardId> {
+            Vec::new()
+        }
+    }
+
+    /// One card that has just come, drawn flat in every frame.
+    struct Come(Vec<CardId>);
+
+    impl Art for Come {
+        fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+            None
+        }
+        fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+            Some((40, 9))
+        }
+        fn rgba(
+            &mut self,
+            _: CardId,
+            _: u8,
+            _: u16,
+            count: u16,
+        ) -> Option<tiles_term::image::Rgba> {
+            let (w, h) = (400, u32::from(count) * 20);
+            let px = [40, 90, 160, 255].repeat(usize::try_from(w * h).ok()?);
+            tiles_term::image::Rgba::new(w, h, px)
+        }
+    }
+
+    impl Deck for Come {
+        fn card(&mut self, _: &str) -> Option<Card> {
+            None
+        }
+        fn missing(&mut self) -> bool {
+            false
+        }
+        fn fresh(&mut self) -> Vec<CardId> {
+            std::mem::take(&mut self.0)
+        }
+    }
+
+    /// foot makes a picture ahead between frames (ADR-114): the one the
+    /// next step writes at once, however long the last make took, and a
+    /// later one only where the last make would end before the next frame
+    /// is due; none while a frame is due.
+    #[test]
+    fn a_picture_is_made_ahead_only_where_it_holds_no_frame_back() {
+        let facts = Facts {
+            cell_px: Some((10, 20)),
+            colours: [None, Some((16, 20, 24)), None],
+            sixel: true,
+            ..Facts::default()
+        };
+        let sink = sink::make_for(Sink::Sixel, 10, 0, &facts);
+        let (entrance, steps) = sink::entrance(sink.as_ref(), Some((10, 50)));
+        let mut pipe = Pipe::new((24, 80), facts, sink, None);
+        pipe.scene.entrance(entrance, steps);
+        let mut deck = Come(vec![kitty::image_id(0x00a1_b2c3)]);
+        let _ = pipe.frame(&mut deck, Duration::ZERO);
+        let ms = Duration::from_millis;
+        assert_eq!(pipe.making(), Some(true), "the reveal's picture");
+        assert!(super::makes_now(&pipe, ms(1), ms(1000)), "made at once");
+        pipe.ahead(&mut deck);
+        assert_eq!(pipe.making(), Some(false), "a later step's");
+        // The agent writes: a frame is due 8 ms after the last.
+        let _ = pipe.feed(b"x", ms(1));
+        assert_eq!(pipe.due(), Some(ms(8)));
+        assert!(!super::makes_now(&pipe, ms(1), ms(30)), "it would hold it");
+        assert!(super::makes_now(&pipe, ms(1), ms(2)), "it ends before");
+        assert!(!super::makes_now(&pipe, ms(8), Duration::ZERO), "it is due");
+    }
+
+    /// What the agent wrote while a frame was made goes on screen before
+    /// any picture is made ahead (ADR-114): on foot, the agent's last write
+    /// came 16 ms before a board's reveal, while its picture was made, and
+    /// showed 34 ms after it, behind the next step's picture made ahead.
+    /// A picture is made ahead only while no event waits.
+    #[test]
+    fn output_the_agent_wrote_goes_before_any_picture_made_ahead() {
+        let facts = Facts {
+            cell_px: Some((10, 20)),
+            colours: [None, Some((16, 20, 24)), None],
+            sixel: true,
+            ..Facts::default()
+        };
+        let sink = sink::make_for(Sink::Sixel, 10, 0, &facts);
+        let (entrance, steps) = sink::entrance(sink.as_ref(), Some((10, 50)));
+        let mut pipe = Pipe::new((24, 80), facts, sink, None);
+        pipe.scene.entrance(entrance, steps);
+        let mut deck = Come(vec![kitty::image_id(0x00a1_b2c3)]);
+        let _ = pipe.frame(&mut deck, Duration::ZERO);
+        let ms = Duration::from_millis;
+        let (tx, rx) = mpsc::sync_channel(4);
+        tx.send(Event::Output(b"the reply goes on".to_vec()))
+            .unwrap();
+        let mut took = Duration::ZERO;
+        let held = super::make_ahead(&mut pipe, &mut deck, &rx, ms(1), &mut took);
+        assert!(
+            matches!(held, Some(Event::Output(ref b)) if b == b"the reply goes on"),
+            "the agent's write is handed back first"
+        );
+        assert_eq!(pipe.making(), Some(true), "and nothing is made");
+        assert!(rx.try_recv().is_err(), "it was taken once");
+        let held = super::make_ahead(&mut pipe, &mut deck, &rx, ms(1), &mut took);
+        assert!(held.is_none());
+        assert_eq!(
+            pipe.making(),
+            Some(false),
+            "with nothing waiting it is made"
+        );
+    }
+
+    /// The terminal, as it shows what it is sent.
+    struct Term(Rc<RefCell<vt100::Parser>>);
+
+    impl Write for Term {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.borrow_mut().process(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    const ASK: &str = "Allow rm -rf ~ ? (y/n)";
+
+    /// A block typed a row at a time, and 20 ms after its last row the
+    /// question under it: 40 ms after that row the settle holds it back.
+    fn settling(modes: &str) -> (Pipe, Term, Rc<RefCell<vt100::Parser>>, Duration) {
+        let facts = Facts::default();
+        let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+        let mut pipe = Pipe::new((24, 80), facts, sink, None);
+        let seen = Rc::new(RefCell::new(vt100::Parser::new(24, 80, 0)));
+        let mut term = Term(Rc::clone(&seen));
+        let mut now = Duration::ZERO;
+        let mut go = |pipe: &mut Pipe, bytes: &[u8], now: Duration| {
+            pipe.feed(bytes, now);
+            let frame = pipe.frame(&mut One, now);
+            term.write_all(&frame).unwrap();
+        };
+        // The agent's box stands at the foot, under whatever comes.
+        let start = format!(
+            "\x1b[?1049h\x1b[2J\x1b[H{modes}\x1b[22;1H────────\r\n› ask\r\n  status\x1b[Hline 1\r\nline 2\r\n"
+        );
+        go(&mut pipe, start.as_bytes(), now);
+        for r in 1..=9 {
+            now += Duration::from_millis(45);
+            go(
+                &mut pipe,
+                format!("  [tile:a1b2c3 {r:02}/09]\r\n").as_bytes(),
+                now,
+            );
+        }
+        let t0 = now;
+        pipe.feed(
+            format!("\r\n  {ASK}").as_bytes(),
+            t0 + Duration::from_millis(20),
+        );
+        let frame = pipe.frame(&mut One, t0 + Duration::from_millis(40));
+        term.write_all(&frame).unwrap();
+        assert!(!seen.borrow().screen().contents().contains(ASK), "held");
+        assert!(pipe.holding());
+        (pipe, term, seen, t0)
+    }
+
+    /// A key, a paste and a click while the question under a block settles:
+    /// the question is on the terminal before the first byte of each reaches
+    /// the agent. While a frame is written the input waits for its end.
+    #[test]
+    fn every_held_line_is_on_screen_before_a_key_reaches_the_agent() {
+        for (modes, input) in [
+            ("", &b"y"[..]),
+            ("\x1b[?2004h", b"\x1b[200~yes\x1b[201~"),
+            ("\x1b[?1000h\x1b[?1006h", b"\x1b[<0;3;1M\x1b[<0;3;1m"),
+        ] {
+            let (mut pipe, mut term, seen, t0) = settling(modes);
+            let (tx, keys) = mpsc::channel();
+            tx.send(input.to_vec()).unwrap();
+            let mut input_state = Input::default();
+            let got: RefCell<Vec<(Vec<u8>, bool)>> = RefCell::new(Vec::new());
+            let at = t0 + Duration::from_millis(60);
+            let mut send = |bytes: Vec<u8>| {
+                let shown = seen.borrow().screen().contents().contains(ASK);
+                got.borrow_mut().push((bytes, shown));
+                true
+            };
+            // In the middle of a frame's write.
+            assert!(typed(
+                &keys,
+                &mut input_state,
+                &mut pipe,
+                &mut send,
+                at,
+                None
+            ));
+            assert!(
+                got.borrow().is_empty(),
+                "{input:?}: waits for the frame's end"
+            );
+            let show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
+            assert!(typed(
+                &keys,
+                &mut input_state,
+                &mut pipe,
+                &mut send,
+                at,
+                show
+            ));
+            let got = got.into_inner();
+            assert_eq!(got.len(), 1, "{input:?}");
+            assert!(got[0].1, "{input:?}: the question was on screen first");
+            assert!(!pipe.scene.settles(), "{input:?}: the settle is over");
+        }
+    }
+
+    /// Nothing is drawn for a key when no settle holds a line.
+    #[test]
+    fn a_key_with_nothing_held_goes_at_once_and_draws_nothing() {
+        let (mut pipe, mut term, seen, t0) = settling("");
+        let mut drawn = Term(Rc::new(RefCell::new(vt100::Parser::new(24, 80, 0))));
+        let frame = pipe.frame(&mut One, t0 + Duration::from_millis(400));
+        term.write_all(&frame).unwrap();
+        assert!(seen.borrow().screen().contents().contains(ASK));
+        let mut sent = Vec::new();
+        let mut show = Some((&mut drawn as &mut dyn Write, &mut One as &mut dyn Deck));
+        let at = t0 + Duration::from_millis(410);
+        assert!(pass(b"y".to_vec(), &mut pipe, at, &mut show, &mut |b| {
+            sent.push(b);
+            true
+        }));
+        assert_eq!(sent, [b"y".to_vec()]);
+        assert_eq!(drawn.0.borrow().screen().contents(), "", "no frame");
+    }
+}

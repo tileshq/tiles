@@ -47,7 +47,14 @@ pub(super) fn draw(
     let (keys, mut intents, tables) = load(rows, painter, fetch)?;
     label(&mut intents, asked.heading.as_mut(), &tables);
     let among = intents.len() > 1;
-    let asks = asks(&intents, &keys, &shape, painter)?;
+    let asks = asks(
+        &intents,
+        &keys,
+        &shape,
+        painter,
+        #[cfg(feature = "compose")]
+        look,
+    )?;
     let plan = board::plan(&asks, look);
     let rows: Vec<Vec<Tile<'_>>> = plan
         .rows

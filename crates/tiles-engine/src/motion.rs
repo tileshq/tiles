@@ -124,6 +124,11 @@ pub enum Entrance {
     Full,
     /// Reduce motion (playbook N2): an opacity-only fade.
     Reduced,
+    /// The invisible screen's: the card fades and rises as one object, its
+    /// marks, axes and values there from the first frame, and a dashboard's
+    /// cards together.
+    #[cfg(feature = "compose")]
+    Whole,
 }
 
 impl Entrance {
@@ -133,6 +138,8 @@ impl Entrance {
         match self {
             Entrance::Full => m.duration_ms,
             Entrance::Reduced => m.reduce_ms,
+            #[cfg(feature = "compose")]
+            Entrance::Whole => m.duration_ms,
         }
     }
 
@@ -146,6 +153,12 @@ impl Entrance {
         match self {
             Entrance::Full => Moment::at(m, ms),
             Entrance::Reduced => Moment::reduced(m, ms),
+            #[cfg(feature = "compose")]
+            Entrance::Whole => Moment {
+                grow: 1.0,
+                fade: 1.0,
+                ..Moment::at(m, ms)
+            },
         }
     }
 }
@@ -253,5 +266,29 @@ mod tests {
         assert_eq!(frame_count(540.0, 50.0), 12, "N1 resampled at 50 ms");
         assert_eq!(frame_count(350.0, 50.0), 8, "variant B");
         assert_eq!(frame_count(650.0, 50.0), 14, "a dashboard of five");
+    }
+
+    /// The invisible screen's: one entrance a container, the data on the
+    /// card from its first frame.
+    #[cfg(feature = "compose")]
+    #[test]
+    fn the_whole_entrance_moves_the_card_and_nothing_inside_it() {
+        let t = Tokens::from_json(&crate::embedded_tokens().unwrap()).unwrap();
+        let m = &t.motion;
+        let frames = Moment::frames(m, Entrance::Whole);
+        let full = Moment::frames(m, Entrance::Full);
+        assert_eq!(frames.len(), full.len());
+        assert_eq!(*frames.last().unwrap(), Moment::FINAL);
+        for (whole, full) in frames.iter().zip(&full) {
+            assert_eq!((whole.grow, whole.fade), (1.0, 1.0));
+            assert_eq!(whole.opacity, full.opacity, "the card's own fade");
+            assert_eq!((whole.lift, whole.scale), (full.lift, full.scale));
+        }
+        for w in frames.windows(2) {
+            assert!(w[1].opacity >= w[0].opacity && w[1].lift <= w[0].lift);
+        }
+        // The first frame shown already has the card's marks and values.
+        assert!(frames[1].opacity > 0.2);
+        assert_eq!(Entrance::Whole.duration_ms(m), m.duration_ms);
     }
 }

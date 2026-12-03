@@ -51,6 +51,10 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     let labelled = c.form.options.label_highlight;
     let min = values.iter().copied().fold(f64::INFINITY, f64::min);
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    #[cfg(feature = "compose")]
+    let (min, max) = c
+        .reach
+        .map_or((min, max), |(low, high)| (min.min(low), max.max(high)));
     let (lo, hi) = if area {
         nice(min.min(0.0), max.max(0.0), 10.0)
     } else {

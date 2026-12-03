@@ -111,11 +111,20 @@ fn env_map(env: &[(String, String)]) -> serde_json::Map<String, serde_json::Valu
     env.iter().map(|(k, v)| (k.clone(), json!(v))).collect()
 }
 
-/// The Pi extension's `tool.json`: `tiles_chart`, and each configured
-/// source's tools, which the extension asks before it runs.
+/// The chart tool's name in Pi. Pi lists every extension's tools in one
+/// space with no server's name before them, so the tool keeps `tiles_`
+/// there: a bare `chart` could meet another extension's, which stops Pi.
+/// Pi draws the call line itself (`tiles <title> · <form>`), so the person
+/// never reads this name (ADR-116).
+pub const PI_TOOL_NAME: &str = "tiles_chart";
+
+/// The Pi extension's `tool.json`: the chart tool as [`PI_TOOL_NAME`], and
+/// each configured source's tools, which the extension asks before it runs.
 #[must_use]
 pub fn pi_tool(spec: &Spec) -> serde_json::Value {
-    let tool = tiles_mcp::server::chart_tool(&spec.forms, &spec.described());
+    // Pi checks each call against this schema and refuses it itself where
+    // the check fails, so the schema refuses nothing the server takes.
+    let tool = tiles_mcp::server::checked_chart_tool(&spec.forms, &spec.described());
     let tools: Vec<serde_json::Value> = spec
         .reach
         .offers
@@ -124,7 +133,7 @@ pub fn pi_tool(spec: &Spec) -> serde_json::Value {
         .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": t.input }))
         .collect();
     json!({
-        "name": tool["name"],
+        "name": PI_TOOL_NAME,
         "description": tool["description"],
         "inputSchema": tool["inputSchema"],
         "instructions": instructions::session(
@@ -227,8 +236,11 @@ mod tests {
     use std::os::unix::fs::PermissionsExt as _;
     use std::path::PathBuf;
 
+    use serde_json::{Value, json};
     use tiles_intent::schema::{FormEntry, RoleEntry};
+    use tiles_mcp::card::Painter as _;
     use tiles_mcp::instructions::Draw;
+    use tiles_mcp::source::Reach;
 
     use super::{Spec, pi_tool, write_all, write_file};
 
@@ -265,7 +277,7 @@ mod tests {
             tool["instructions"]
                 .as_str()
                 .unwrap()
-                .contains("tiles_chart")
+                .contains("Tiles' chart tool")
         );
         assert_eq!(tool["tiles"], "/opt/tiles");
         assert_eq!(tool["env"]["TILES_DRAW"], "image");
@@ -345,5 +357,319 @@ mod tests {
             "new"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What a JSON Schema check refuses in `value`, one line per fault, in
+    /// the words Pi 1.7.0 gives the model: the path dotted, `root` for the
+    /// whole call, and `missing` for a required key. It reads every
+    /// keyword the chart tool's schemas use and panics on any other, so a
+    /// keyword it does not know can never pass unread.
+    fn refusals(schema: &Value, value: &Value) -> Vec<String> {
+        let mut out = Vec::new();
+        check(schema, value, "", &mut out);
+        out
+    }
+
+    fn at(path: &str, key: &str) -> String {
+        if path.is_empty() {
+            key.to_string()
+        } else {
+            format!("{path}.{key}")
+        }
+    }
+
+    fn is_type(value: &Value, name: &str) -> bool {
+        match name {
+            "object" => value.is_object(),
+            "array" => value.is_array(),
+            "string" => value.is_string(),
+            "number" => value.is_number(),
+            "integer" => value.as_f64().is_some_and(|f| f.fract() == 0.0),
+            "boolean" => value.is_boolean(),
+            "null" => value.is_null(),
+            other => panic!("no JSON type {other}"),
+        }
+    }
+
+    #[allow(clippy::too_many_lines)] // One match over the keywords, read as one list.
+    fn check(schema: &Value, value: &Value, path: &str, out: &mut Vec<String>) {
+        let Some(keywords) = schema.as_object() else {
+            panic!("{path}: a schema must be an object");
+        };
+        let shown = if path.is_empty() { "root" } else { path };
+        let count = |n: &Value| usize::try_from(n.as_u64().unwrap()).unwrap();
+        // Pi names a missing key before any fault under the keys there.
+        let mut ordered: Vec<(&String, &Value)> = keywords.iter().collect();
+        ordered.sort_by_key(|(k, _)| *k != "required");
+        for (keyword, arg) in ordered {
+            match keyword.as_str() {
+                "description" => {}
+                "type" => {
+                    let names: Vec<&str> = match arg {
+                        Value::String(s) => vec![s.as_str()],
+                        Value::Array(a) => a.iter().map(|t| t.as_str().unwrap()).collect(),
+                        _ => panic!("{shown}: type must be a name or a list"),
+                    };
+                    if !names.iter().any(|n| is_type(value, n)) {
+                        out.push(format!("{shown}: must be {}", names.join(" or ")));
+                    }
+                }
+                "enum" => {
+                    if !arg.as_array().unwrap().contains(value) {
+                        out.push(format!("{shown}: must be one of {arg}"));
+                    }
+                }
+                "required" => {
+                    if let Some(o) = value.as_object() {
+                        for key in arg.as_array().unwrap() {
+                            let key = key.as_str().unwrap();
+                            if !o.contains_key(key) {
+                                out.push(format!("{}: missing", at(path, key)));
+                            }
+                        }
+                    }
+                }
+                "properties" => {
+                    if let Some(o) = value.as_object() {
+                        for (key, sub) in arg.as_object().unwrap() {
+                            if let Some(v) = o.get(key) {
+                                check(sub, v, &at(path, key), out);
+                            }
+                        }
+                    }
+                }
+                "additionalProperties" => {
+                    let named = keywords.get("properties").and_then(Value::as_object);
+                    if let Some(o) = value.as_object() {
+                        for (key, v) in o {
+                            if named.is_some_and(|p| p.contains_key(key)) {
+                                continue;
+                            }
+                            match arg {
+                                Value::Bool(true) => {}
+                                Value::Bool(false) => {
+                                    out.push(format!("{}: unexpected property", at(path, key)));
+                                }
+                                sub => check(sub, v, &at(path, key), out),
+                            }
+                        }
+                    }
+                }
+                "items" => {
+                    if let Some(a) = value.as_array() {
+                        for (i, v) in a.iter().enumerate() {
+                            check(arg, v, &at(path, &i.to_string()), out);
+                        }
+                    }
+                }
+                "minItems" | "maxItems" => {
+                    if let Some(a) = value.as_array() {
+                        let n = count(arg);
+                        if (keyword == "minItems" && a.len() < n)
+                            || (keyword == "maxItems" && a.len() > n)
+                        {
+                            out.push(format!("{shown}: {} items breaks {keyword} {n}", a.len()));
+                        }
+                    }
+                }
+                "minLength" | "maxLength" => {
+                    if let Some(s) = value.as_str() {
+                        let (len, n) = (s.chars().count(), count(arg));
+                        if (keyword == "minLength" && len < n)
+                            || (keyword == "maxLength" && len > n)
+                        {
+                            out.push(format!("{shown}: {len} characters breaks {keyword} {n}"));
+                        }
+                    }
+                }
+                "minimum" | "maximum" => {
+                    if let Some(f) = value.as_f64() {
+                        let n = arg.as_f64().unwrap();
+                        if (keyword == "minimum" && f < n) || (keyword == "maximum" && f > n) {
+                            out.push(format!("{shown}: {f} breaks {keyword} {n}"));
+                        }
+                    }
+                }
+                "oneOf" => {
+                    let passing = arg
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|branch| refusals(branch, value).is_empty())
+                        .count();
+                    if passing != 1 {
+                        out.push(format!("{shown}: matches {passing} of oneOf's branches"));
+                    }
+                }
+                "pattern" => assert!(
+                    !value.is_string(),
+                    "{shown}: this check reads no pattern; give the call no such text"
+                ),
+                other => panic!("{shown}: this check does not read the keyword {other}"),
+            }
+        }
+    }
+
+    /// The before and after board Pi 1.7.0 refused in a live run (2 December)
+    /// on its own check of `tool.json`'s schema,
+    /// "claim: missing, row.0.claim: missing", though the server draws it.
+    fn the_board_pi_refused() -> Value {
+        let card = |title: &str, signups: [u32; 6]| {
+            let rows: Vec<Value> = signups
+                .iter()
+                .enumerate()
+                .map(|(i, n)| json!({ "week": format!("W{}", i + 1), "signups": n }))
+                .collect();
+            json!({ "v": 1, "form": "column", "title": title,
+                "fields": { "x": "week", "y": "signups" }, "data": { "rows": rows } })
+        };
+        let mut board = card("Before", [412, 431, 298, 447, 463, 489]);
+        board["row"] = json!([card("After", [520, 548, 561, 590, 612, 640])]);
+        board["dashboard"] = json!({ "title": "Signups before and after" });
+        board
+    }
+
+    /// Calls the server takes that the schema it publishes to the MCP
+    /// clients refuses: a key Tiles fills, reads leniently or cuts, given
+    /// otherwise than the schema asks. Each with what it shows.
+    fn calls_the_schema_asks_otherwise() -> Vec<(&'static str, Value)> {
+        let card = || {
+            json!({ "v": 1, "form": "column", "title": "Signups dipped in W3",
+                "claim": { "kind": "change", "tone": "bad" },
+                "fields": { "x": "week", "y": "signups" },
+                "data": { "rows": [{ "week": "W2", "signups": 431 }, { "week": "W3", "signups": 298 }] } })
+        };
+        let with = |key: &str, v: Value| {
+            let mut c = card();
+            c[key] = v;
+            c
+        };
+        let without = |keys: &[&str]| {
+            let mut c = card();
+            for k in keys {
+                c.as_object_mut().unwrap().remove(*k);
+            }
+            c
+        };
+        let long = |n: usize| "Signups ".repeat(n / 8 + 1);
+        let mut highlights = vec![json!(true)];
+        highlights.extend(std::iter::repeat_n(
+            json!("W3"),
+            tiles_intent::MAX_HIGHLIGHT,
+        ));
+        let mut empty = card();
+        empty["row"] = json!([]);
+        empty["rows"] = json!([]);
+        empty["dashboard"] = json!({});
+        let mut nested_row = card();
+        nested_row["row"] = json!([{ "intent": card() }]);
+        vec![
+            ("the board Pi refused", the_board_pi_refused()),
+            ("no v, title or claim", without(&["v", "title", "claim"])),
+            ("any version", with("v", json!(2))),
+            ("a version as text", with("v", json!("1"))),
+            (
+                "a claim in capitals",
+                with("claim", json!({ "kind": "Change", "tone": "BAD" })),
+            ),
+            (
+                "an unknown kind and no tone",
+                with("claim", json!({ "kind": "growth" })),
+            ),
+            (
+                "a claim key Tiles does not take",
+                with(
+                    "claim",
+                    json!({ "kind": "change", "tone": "bad", "why": "x" }),
+                ),
+            ),
+            ("a claim given as text", with("claim", json!("change"))),
+            ("a key Tiles does not take", with("caption", json!("x"))),
+            (
+                "a title past its limit",
+                with("title", json!(long(tiles_intent::MAX_TITLE_CHARS))),
+            ),
+            (
+                "a subtitle past its limit",
+                with("subtitle", json!(long(tiles_intent::MAX_SUBTITLE_CHARS))),
+            ),
+            (
+                "an axis title past its limit",
+                with("axis", json!(long(tiles_intent::MAX_AXIS_CHARS))),
+            ),
+            ("a note past its limit", {
+                let mut c = with("highlight", json!(["W3"]));
+                c["note"] = json!(long(tiles_intent::MAX_NOTE_CHARS));
+                c
+            }),
+            ("null for each optional text and the highlight", {
+                let mut c = card();
+                for key in ["subtitle", "note", "axis", "highlight", "unit"] {
+                    c[key] = Value::Null;
+                }
+                c
+            }),
+            ("a lone highlight value", with("highlight", json!("W3"))),
+            ("a unit as its sign", with("unit", json!("%"))),
+            (
+                "a unit Tiles does not write",
+                with("unit", json!("furlongs")),
+            ),
+            ("a unit that is not text", with("unit", json!(3))),
+            (
+                "more highlights than Tiles keeps, one not a value",
+                with("highlight", Value::Array(highlights)),
+            ),
+            ("an empty row, rows and dashboard", empty),
+            ("a call nested under intent", json!({ "intent": card() })),
+            ("a card in a row nested under intent", nested_row),
+        ]
+    }
+
+    #[test]
+    fn pi_takes_every_call_the_server_takes() {
+        let painter = tiles_mcp::card::EnginePainter::new().unwrap();
+        let spec = Spec {
+            forms: painter.forms(),
+            ..spec()
+        };
+        let schema = pi_tool(&spec)["inputSchema"].clone();
+        let fetch = |_: tiles_mcp::card::Query<'_>, _: std::time::Instant| {
+            Err::<tiles_mcp::card::Fetched, String>("no source in this test".into())
+        };
+        for (what, call) in calls_the_schema_asks_otherwise() {
+            if let Err(e) = tiles_mcp::card::Call::read(&call.to_string(), &painter, &fetch) {
+                panic!("{what}: the server refused it: {e:?}");
+            }
+            assert_eq!(refusals(&schema, &call), Vec::<String>::new(), "{what}");
+        }
+    }
+
+    #[test]
+    fn the_mcp_clients_keep_the_schema_that_asks_for_every_key() {
+        let painter = tiles_mcp::card::EnginePainter::new().unwrap();
+        let tool = tiles_mcp::server::chart_tool(&painter.forms(), &Reach::default());
+        let schema = &tool["inputSchema"];
+        assert_eq!(
+            schema["required"],
+            json!(["title", "form", "claim", "fields", "data"])
+        );
+        // The check reads the board as Pi did, word for word. The board a
+        // model sent before ADR-116 carries `v`, which the schema no longer
+        // lists: only a client that checks a call against it would refuse
+        // that, and Pi, the one that does, gets `checked_chart_tool`.
+        assert_eq!(
+            refusals(schema, &the_board_pi_refused()),
+            [
+                "claim: missing",
+                "v: unexpected property",
+                "row.0.claim: missing",
+                "row.0.v: unexpected property"
+            ]
+        );
+        // Each call Pi must take is one this schema refuses, as Pi's did.
+        for (what, call) in calls_the_schema_asks_otherwise() {
+            assert!(!refusals(schema, &call).is_empty(), "{what}");
+        }
     }
 }

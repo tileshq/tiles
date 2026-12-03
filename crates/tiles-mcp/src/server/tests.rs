@@ -123,7 +123,7 @@ fn call(server: &Server<'_>, args: Value) -> Value {
     ask(
         server,
         "tools/call",
-        json!({ "name": "tiles_chart", "arguments": args }),
+        json!({ "name": "chart", "arguments": args }),
     )
 }
 
@@ -151,7 +151,7 @@ fn initialize_negotiates_the_version_and_carries_the_instruction() {
             r["result"]["instructions"]
                 .as_str()
                 .unwrap()
-                .contains("tiles_chart")
+                .contains("Tiles' chart tool")
         );
         let r = ask(s, "initialize", json!({ "protocolVersion": "1999-01-01" }));
         assert_eq!(r["result"]["protocolVersion"], PROTOCOL_VERSIONS[0]);
@@ -298,7 +298,7 @@ fn a_dashboard_call_returns_one_block_under_its_title() {
             assert_eq!(r["result"]["isError"], true, "{key}");
             let got = text_of(&r);
             assert!(
-                got.starts_with(&format!("tiles_chart refused: {want}")),
+                got.starts_with(&format!("Tiles' chart refused: {want}")),
                 "{got}"
             );
         }
@@ -310,7 +310,7 @@ fn a_dashboard_call_returns_one_block_under_its_title() {
         let got = text_of(&call(s, v));
         assert!(
             got.starts_with(
-                "tiles_chart refused: rows: a dashboard holds at most 8 cards and this one has 9"
+                "Tiles' chart refused: rows: a dashboard holds at most 8 cards and this one has 9"
             ),
             "{got}"
         );
@@ -344,7 +344,7 @@ fn a_row_call_returns_one_block_for_both_cards() {
         let r = call(s, args);
         assert_eq!(r["result"]["isError"], true);
         assert!(
-            text_of(&r).starts_with("tiles_chart refused: row[0]: not a valid chart"),
+            text_of(&r).starts_with("Tiles' chart refused: row[0]: not a valid chart"),
             "{}",
             text_of(&r)
         );
@@ -357,10 +357,10 @@ fn tools_list_publishes_the_generated_schema() {
         let r = ask(s, "tools/list", json!({}));
         let tools = r["result"]["tools"].as_array().unwrap();
         assert_eq!(tools.len(), 2);
-        assert_eq!(tools[1]["name"], "tiles_theme");
+        assert_eq!(tools[1]["name"], "theme");
         assert_eq!(tools[1]["annotations"]["openWorldHint"], false);
         let tool = &tools[0];
-        assert_eq!(tool["name"], "tiles_chart");
+        assert_eq!(tool["name"], "chart");
         assert_eq!(tool["inputSchema"]["type"], "object");
         assert_eq!(
             tool["inputSchema"]["properties"]["form"]["enum"],
@@ -383,20 +383,12 @@ fn tools_list_publishes_the_generated_schema() {
             .iter()
             .map(|t| t["name"].as_str().unwrap())
             .collect();
-        assert_eq!(
-            names,
-            [
-                "tiles_chart",
-                "tiles_theme",
-                "tiles_omni_topics",
-                "tiles_omni_fields"
-            ]
-        );
+        assert_eq!(names, ["chart", "theme", "omni_topics", "omni_fields"]);
         for tool in r["result"]["tools"]
             .as_array()
             .unwrap()
             .iter()
-            .filter(|t| t["name"] != "tiles_theme")
+            .filter(|t| t["name"] != "theme")
         {
             assert_eq!(
                 tool["annotations"]["readOnlyHint"], false,
@@ -476,7 +468,7 @@ fn rows_sent_as_lists_are_refused_naming_data_rows_and_showing_one() {
         ] {
             let r = call(s, args);
             assert_eq!(r["result"]["isError"], true);
-            assert_eq!(text_of(&r), format!("tiles_chart refused: {key}{want}"));
+            assert_eq!(text_of(&r), format!("Tiles' chart refused: {key}{want}"));
         }
         for e in corpus() {
             let mut v = bad.clone();
@@ -532,17 +524,29 @@ fn the_tool_asks_for_object_rows_with_one_example_that_draws() {
 // Codex passed the result's last line on to the user word for word: "After
 // the chart, add one or two lines of your own; do not repeat the numbers."
 #[test]
-fn the_results_last_line_is_about_the_reply_and_reads_as_no_sentence() {
-    let last = |text: &str| text.lines().last().unwrap().to_string();
+fn the_reply_note_comes_just_before_the_two_lines_for_the_person() {
+    // The note about the reply is the last word to the model (ADR-081);
+    // the two lines after it are for the person (ADR-121).
+    let before_last_two = |text: &str| {
+        let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
+        lines[lines.len() - 3].to_string()
+    };
     with_server(true, &omni_rows, |s| {
         let text = text_of(&call(s, serde_json::from_str(INTENT).unwrap()));
         assert_eq!(
-            last(&text),
+            before_last_two(&text),
             "Reply after the chart: 1-2 own lines, none of its numbers"
+        );
+        assert!(
+            text.lines()
+                .nth_back(1)
+                .unwrap()
+                .starts_with("Tiles drew \""),
+            "{text}"
         );
         let text = text_of(&call(s, serde_json::from_str(OMNI_INTENT).unwrap()));
         assert_eq!(
-            last(&text),
+            before_last_two(&text),
             "Reply after the chart: 1 own line, none of its numbers, none guessed"
         );
     });
@@ -558,7 +562,7 @@ fn a_call_nested_under_intent_draws_the_flat_card_with_a_note() {
         let r = call(s, json!({ "intent": args }));
         assert_eq!(r["result"]["isError"], false, "{}", text_of(&r));
         let nested = with_id(&text_of(&r), id);
-        let note = format!(" {}", tiles_intent::UNNESTED);
+        let note = format!("{} ", tiles_intent::UNNESTED);
         assert!(nested.contains(&note), "{nested}");
         assert_eq!(nested.replacen(&note, "", 1), flat);
         // A dashboard nested whole, and a card nested under row, draw too.
@@ -587,7 +591,7 @@ fn a_card_nested_under_intent_in_a_row_meets_the_row_guard() {
             let r = call(s, args);
             assert_eq!(r["result"]["isError"], true);
             let want = format!(
-                "tiles_chart refused: rows[0][0].{nested}: a card in a row cannot hold its own {nested}"
+                "Tiles' chart refused: rows[0][0].{nested}: a card in a row cannot hold its own {nested}"
             );
             assert!(text_of(&r).starts_with(&want), "{}", text_of(&r));
             assert_eq!(text_of(&r), flat);
@@ -610,7 +614,7 @@ fn a_percent_measure_in_fractions_is_a_tool_error_naming_no_value() {
         let text = text_of(&r);
         assert!(
             text.starts_with(
-                "tiles_chart refused: data.rows: every \"signups\" value lies between -1 and 1"
+                "Tiles' chart refused: data.rows: every \"signups\" value lies between -1 and 1"
             ) && text.contains("resend the values in points (4.1, not 0.041)"),
             "{text}"
         );
@@ -631,7 +635,7 @@ fn an_intent_key_beside_row_is_a_key_tiles_does_not_take() {
         assert_eq!(r["result"]["isError"], true);
         let text = text_of(&r);
         assert!(
-            text.starts_with("tiles_chart refused: arguments: not a valid chart: missing field")
+            text.starts_with("Tiles' chart refused: arguments: not a valid chart: missing field")
                 && text.contains("Tiles left out the keys it does not take: intent;"),
             "{text}"
         );
@@ -662,7 +666,7 @@ fn a_dropped_key_is_named_in_the_note_and_in_a_refusal() {
         assert_eq!(r["result"]["isError"], true);
         let text = text_of(&r);
         assert!(
-            text.starts_with("tiles_chart refused: arguments: not a valid chart: missing field")
+            text.starts_with("Tiles' chart refused: arguments: not a valid chart: missing field")
                 && text.contains("Tiles left out the keys it does not take: chart;"),
             "{text}"
         );
@@ -688,7 +692,7 @@ fn no_model_facing_text_calls_the_arguments_an_intent() {
             let r = ask(
                 s,
                 "tools/call",
-                json!({ "name": "tiles_chart", "arguments": "x" }),
+                json!({ "name": "chart", "arguments": "x" }),
             );
             let error = r["error"]["message"].as_str().unwrap();
             assert!(!error.contains("intent"), "{error}");
@@ -705,7 +709,7 @@ fn a_refused_intent_is_a_tool_error_naming_the_key() {
         assert_eq!(r["result"]["isError"], true);
         let text = text_of(&r);
         assert!(
-            text.starts_with("tiles_chart refused: highlight[0]"),
+            text.starts_with("Tiles' chart refused: highlight[0]"),
             "{text}"
         );
         let r = call(s, json!({ "v": 1 }));
@@ -713,7 +717,7 @@ fn a_refused_intent_is_a_tool_error_naming_the_key() {
         let r = ask(
             s,
             "tools/call",
-            json!({ "name": "tiles_chart", "arguments": "x" }),
+            json!({ "name": "chart", "arguments": "x" }),
         );
         assert_eq!(r["error"]["code"], -32602);
     });
@@ -745,7 +749,7 @@ fn hostile_text_never_reaches_a_result_raw() {
         let r = ask(
             s,
             "tools/call",
-            json!({ "name": "tiles_omni_topics", "arguments": {} }),
+            json!({ "name": "omni_topics", "arguments": {} }),
         );
         assert!(!text_of(&r).contains('\u{1b}'));
         let r = ask(
@@ -793,7 +797,7 @@ fn omni_tools_exist_only_when_omni_is_configured() {
         let r = ask(
             s,
             "tools/call",
-            json!({ "name": "tiles_omni_topics", "arguments": {} }),
+            json!({ "name": "omni_topics", "arguments": {} }),
         );
         assert_eq!(r["error"]["code"], -32602);
     });
@@ -801,10 +805,33 @@ fn omni_tools_exist_only_when_omni_is_configured() {
         let r = ask(
             s,
             "tools/call",
-            json!({ "name": "tiles_omni_fields", "arguments": { "topic": "x" } }),
+            json!({ "name": "omni_fields", "arguments": { "topic": "x" } }),
         );
         assert_eq!(r["result"]["isError"], true);
         assert_eq!(text_of(&r), "omni: no topic x");
+    });
+}
+
+#[test]
+fn the_list_names_the_new_tools_and_an_old_name_still_runs_its_tool() {
+    with_server(true, &no_omni, |s| {
+        let listed = ask(s, "tools/list", json!({}));
+        let names: Vec<&str> = listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["chart", "theme", "omni_topics", "omni_fields"]);
+        let intent: Value = serde_json::from_str(INTENT).unwrap();
+        for (old, args) in [
+            ("tiles_chart", intent),
+            ("tiles_theme", json!({})),
+            ("tiles_omni_fields", json!({ "topic": "x" })),
+        ] {
+            let r = ask(s, "tools/call", json!({ "name": old, "arguments": args }));
+            assert!(r.get("result").is_some(), "{old}: {r}");
+        }
     });
 }
 
@@ -913,7 +940,7 @@ fn the_hostile_corpus_never_reaches_a_result_raw() {
             let r = ask(
                 s,
                 "tools/call",
-                json!({ "name": "tiles_omni_fields", "arguments": { "topic": e } }),
+                json!({ "name": "omni_fields", "arguments": { "topic": e } }),
             );
             assert!(plain(&r), "topic {e:?}");
         }
@@ -972,7 +999,7 @@ fn theme_call(server: &Server<'_>, args: Value) -> Value {
     ask(
         server,
         "tools/call",
-        json!({ "name": "tiles_theme", "arguments": args }),
+        json!({ "name": "theme", "arguments": args }),
     )
 }
 
@@ -1011,7 +1038,7 @@ fn the_theme_tool_lists_then_sets_and_the_next_card_follows() {
     });
 }
 
-/// What `tiles_theme` answers with the environment `vars`, whole, and whether
+/// What `theme` answers with the environment `vars`, whole, and whether
 /// it is an error.
 fn theme_said(vars: &[(&str, String)], args: Value) -> (String, bool) {
     let env = |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
@@ -1115,7 +1142,7 @@ fn the_theme_tool_never_names_a_path() {
             let (said, refused) = theme_said(&vars, set());
             assert!(refused, "{said}");
             assert!(
-                said.contains("tiles_theme failed: cannot save the settings file: "),
+                said.contains("Tiles' theme failed: cannot save the settings file: "),
                 "{said}"
             );
             pathless("a folder, set", &said);
@@ -1126,7 +1153,7 @@ fn the_theme_tool_never_names_a_path() {
             let (said, refused) = theme_said(&vars, set());
             assert!(refused, "{said}");
             assert!(
-                said.contains("tiles_theme failed: cannot create the settings folder: "),
+                said.contains("Tiles' theme failed: cannot create the settings folder: "),
                 "{said}"
             );
             pathless("no folder", &said);
@@ -1169,7 +1196,7 @@ fn the_theme_tool_names_no_path_where_no_settings_can_be_kept() {
     let _ = std::fs::remove_dir_all(&locked);
 }
 
-/// What `tiles_chart` answers when the cache is under `dir`, whole; `spoil`
+/// What `chart` answers when the cache is under `dir`, whole; `spoil`
 /// runs once the cache is open.
 fn chart_said(dir: &std::path::Path, spoil: impl FnOnce()) -> String {
     let painter = FakePainter;
@@ -1218,18 +1245,18 @@ fn a_chart_that_cannot_be_saved_never_names_a_path() {
         std::fs::write(&dir, "").unwrap();
         says(
             &chart_said(&dir, || ()),
-            "tiles_chart failed: cannot create the cache: ",
+            "Tiles' chart failed: cannot create the cache: ",
         );
         says(
             &chart_said(&dir.join("under"), || ()),
-            "tiles_chart failed: cannot create the cache: ",
+            "Tiles' chart failed: cannot create the cache: ",
         );
         std::fs::remove_file(&dir).unwrap();
 
         std::os::unix::fs::symlink(&home, &dir).unwrap();
         says(
             &chart_said(&dir, || ()),
-            "tiles_chart failed: the cache is not a plain directory",
+            "Tiles' chart failed: the cache is not a plain directory",
         );
         std::fs::remove_file(&dir).unwrap();
 
@@ -1239,14 +1266,14 @@ fn a_chart_that_cannot_be_saved_never_names_a_path() {
         if std::fs::write(dir.join("probe"), "").is_err() {
             says(
                 &chart_said(&dir, || ()),
-                "tiles_chart failed: cannot write in the cache: ",
+                "Tiles' chart failed: cannot write in the cache: ",
             );
         }
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
 
         let cards = dir.join("cards");
         let said = chart_said(&dir, || std::fs::remove_dir_all(&cards).unwrap());
-        says(&said, "tiles_chart refused: tiles: cannot save the card: ");
+        says(&said, "Tiles' chart refused: tiles: cannot save the card: ");
     }
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1278,7 +1305,7 @@ fn a_card_that_cannot_be_saved_is_named_to_the_person() {
             assert!(said.starts_with(&place), "{said}");
 
             let intent: Value = serde_json::from_str(INTENT).unwrap();
-            let (answer, log) = told(s, "tiles_chart", &intent);
+            let (answer, log) = told(s, "chart", &intent);
             assert!(answer.contains("cannot save the card: "), "{answer}");
             pathless("the answer", &answer);
             assert!(log.starts_with(&format!("tiles: {place}")), "{log}");
@@ -1315,11 +1342,7 @@ fn a_cache_that_cannot_be_opened_is_named_in_the_log() {
         shared: Vec::new(),
         env: &|_| None,
     };
-    let (answer, log) = told(
-        &server,
-        "tiles_chart",
-        &serde_json::from_str(INTENT).unwrap(),
-    );
+    let (answer, log) = told(&server, "chart", &serde_json::from_str(INTENT).unwrap());
     assert!(answer.contains("cannot create the cache: "), "{answer}");
     pathless("the answer", &answer);
     let line = format!("tiles: cannot create the cache {}: ", cache.display());
@@ -1332,7 +1355,7 @@ fn settings_that_cannot_be_saved_are_named_in_the_log() {
     with_theme_server("planted-log", None, 0, |s, dir| {
         let file = dir.join("config.json");
         std::fs::create_dir_all(file.join("kept")).unwrap();
-        let (answer, log) = told(s, "tiles_theme", &json!({ "name": "light" }));
+        let (answer, log) = told(s, "theme", &json!({ "name": "light" }));
         assert!(
             answer.contains("cannot save the settings file: "),
             "{answer}"
@@ -1593,7 +1616,7 @@ fn the_theme_prompt_asks_for_the_tool() {
             .as_str()
             .unwrap();
         assert!(
-            text.contains("tiles_theme tool with name \"dark\""),
+            text.contains("Tiles' theme tool with name \"dark\""),
             "{text}"
         );
         let r = ask(s, "prompts/get", json!({ "name": "theme" }));
@@ -1701,10 +1724,7 @@ fn warehouse_offer() -> crate::source::Offer {
     crate::source::Offer {
         name: "warehouse",
         origin: "BigQuery",
-        tools: vec![
-            tool("tiles_warehouse_models"),
-            tool("tiles_warehouse_columns"),
-        ],
+        tools: vec![tool("warehouse_models"), tool("warehouse_columns")],
         instruction: "Pass data.warehouse with a SELECT.".into(),
         chart_line: "For warehouse data, pass data.warehouse {sql, target?, limit?}.".into(),
         tool_timeout: std::time::Duration::from_secs(300),
@@ -1790,7 +1810,7 @@ fn warehouse_tools_exist_only_when_the_warehouse_is_configured_and_all_ask() {
         let r = ask(
             s,
             "tools/call",
-            json!({ "name": "tiles_warehouse_models", "arguments": {} }),
+            json!({ "name": "warehouse_models", "arguments": {} }),
         );
         assert_eq!(r["error"]["code"], -32602, "{r}");
         let init = ask(s, "initialize", json!({}));
@@ -1807,14 +1827,9 @@ fn warehouse_tools_exist_only_when_the_warehouse_is_configured_and_all_ask() {
         let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
-            [
-                "tiles_chart",
-                "tiles_theme",
-                "tiles_warehouse_models",
-                "tiles_warehouse_columns"
-            ]
+            ["chart", "theme", "warehouse_models", "warehouse_columns"]
         );
-        for tool in tools.iter().filter(|t| t["name"] != "tiles_theme") {
+        for tool in tools.iter().filter(|t| t["name"] != "theme") {
             assert_eq!(tool["annotations"]["readOnlyHint"], false, "{tool}");
             assert_eq!(tool["annotations"]["openWorldHint"], true, "{tool}");
         }
@@ -1834,14 +1849,14 @@ fn warehouse_tools_exist_only_when_the_warehouse_is_configured_and_all_ask() {
         let r = ask(
             s,
             "tools/call",
-            json!({ "name": "tiles_warehouse_models", "arguments": { "target": "dev" } }),
+            json!({ "name": "warehouse_models", "arguments": { "target": "dev" } }),
         );
         assert_eq!(r["result"]["isError"], false, "{r}");
         assert_eq!(text_of(&r), "3 models");
         let r = ask(
             s,
             "tools/call",
-            json!({ "name": "tiles_warehouse_models", "arguments": "dev" }),
+            json!({ "name": "warehouse_models", "arguments": "dev" }),
         );
         assert_eq!(r["error"]["code"], -32602, "{r}");
     });
@@ -1899,7 +1914,7 @@ fn a_warehouse_card_keeps_its_values_and_rows_on_this_machine() {
         let r = call(s, serde_json::from_str(WAREHOUSE_INTENT).unwrap());
         assert_eq!(r["result"]["isError"], true);
         assert!(
-            text_of(&r).contains("tiles_chart refused: warehouse: BigQuery refused the dry run"),
+            text_of(&r).contains("Tiles' chart refused: warehouse: BigQuery refused the dry run"),
             "{r}"
         );
     });
@@ -1917,7 +1932,7 @@ fn the_hostile_corpus_never_reaches_a_warehouse_result_raw() {
         for said in [Ok(format!("model {e}\ncolumn {e}")), Err(e.clone())] {
             let source = FakeWarehouse { said };
             with_warehouse("hostile-tool", &source, &warehouse_rows, false, |s, _| {
-                for tool in ["tiles_warehouse_models", "tiles_warehouse_columns"] {
+                for tool in ["warehouse_models", "warehouse_columns"] {
                     let r = ask(
                         s,
                         "tools/call",
@@ -1971,4 +1986,51 @@ fn fake_in(name: &str) -> Vec<u8> {
 /// What the fake painter draws in the default theme.
 fn fake_default() -> Vec<u8> {
     fake_in(crate::card::Theme::default().name())
+}
+
+#[cfg(feature = "compose")]
+#[test]
+fn the_tool_says_when_several_charts_are_one_call() {
+    with_theme_server("beside", None, 0, |server, _| {
+        let plain = server.tools();
+        let look = || Look {
+            beside: true,
+            ..Look::default()
+        };
+        let asked = Server {
+            painter: server.painter,
+            fetch: server.fetch,
+            browse: None,
+            sources: Vec::new(),
+            cache: Err("no cache".into()),
+            look: &look,
+            draw: Draw::Block,
+            companion: false,
+            shared: Vec::new(),
+            env: server.env,
+        }
+        .tools();
+        // The chart tool's description has more words, and nothing else.
+        let mut more = plain.clone();
+        let said = more.pointer_mut("/tools/0/description").unwrap();
+        *said = format!("{}{}", said.as_str().unwrap(), super::BESIDE).into();
+        assert_eq!(asked, more);
+        for words in [
+            "one call, the others under row",
+            "Before and After",
+            "never share a row",
+        ] {
+            assert!(super::BESIDE.contains(words), "{words}");
+        }
+        assert!(super::BESIDE.split_whitespace().count() <= 40);
+    });
+}
+
+#[test]
+fn a_server_that_is_told_nothing_describes_its_chart_tool_as_main_does() {
+    with_theme_server("plain", None, 0, |server, _| {
+        let tools = server.tools().to_string();
+        assert!(tools.contains("make one call that draws them all"));
+        assert!(!tools.contains("Two or more charts asked for together"));
+    });
 }

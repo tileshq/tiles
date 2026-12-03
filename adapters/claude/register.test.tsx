@@ -4,10 +4,13 @@
 // `ui.render` hook on `on` stands for what Claude Code draws beneath the mod.
 import { expect, test } from 'claude-code/testing'
 
+// The chart tool as Claude Code names it (ADR-116), then the same tool under
+// an older Tiles server's name, whose cards still show: both hooks take both.
+const TOOLS = ['mcp__tiles__chart', 'mcp__tiles__tiles_chart'] as const
 const PNG = '/tmp/cache/cards/a1b2c3.png'
 const OUTPUT = `Tiles drew "Signups" as a column card (id a1b2c3, 52x12 cells).\n  PNG: ${PNG}`
 const CALL = {
-  tool: 'mcp__tiles__tiles_chart',
+  tool: TOOLS[0] as string,
   input: {},
   isRunning: false,
   isErrored: false,
@@ -21,6 +24,13 @@ const GROUP = {
   requestId: 'group',
   props: { calls: [CALL], isActive: false, isExpanded: false },
 } as const
+const ROW = {
+  plugin: 'tiles',
+  surface: 'terminal',
+  component: 'ToolResult',
+  requestId: 'row',
+  props: { tool_use_id: 'row', tool: CALL.tool, output: OUTPUT, isErrored: false, isExpanded: true },
+} as const
 
 const engineLine = on =>
   on('ui.render', ($, e) => {
@@ -28,14 +38,31 @@ const engineLine = on =>
     return <Text>Called tiles</Text>
   })
 
-test('the default view draws the card under the folded line', async ($, on) => {
-  engineLine(on)
-  const ui = await $.ui.mount(GROUP)
-  expect((await ui.find({ type: 'Text', text: /Called tiles/ }))?.text).toBe('Called tiles')
-  expect((await ui.find({ type: 'Image' }))?.props.source).toEqual({ file: PNG, format: 'png' })
-  expect((await ui.find({ type: 'Image' }))?.props.alt).toBe('Signups')
-  await ui.unmount()
-})
+const engineRow = on =>
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>raw result</Text>
+  })
+
+for (const tool of TOOLS) {
+  test(`the default view draws the card under the folded line (${tool})`, async ($, on) => {
+    engineLine(on)
+    const ui = await $.ui.mount({ ...GROUP, props: { ...GROUP.props, calls: [{ ...CALL, tool }] } })
+    expect((await ui.find({ type: 'Text', text: /Called tiles/ }))?.text).toBe('Called tiles')
+    expect((await ui.find({ type: 'Image' }))?.props.source).toEqual({ file: PNG, format: 'png' })
+    expect((await ui.find({ type: 'Image' }))?.props.alt).toBe('Signups')
+    await ui.unmount()
+  })
+
+  test(`the expanded row still draws the card in place of the result (${tool})`, async ($, on) => {
+    engineRow(on)
+    const ui = await $.ui.mount({ ...ROW, props: { ...ROW.props, tool } })
+    expect((await ui.find({ type: 'Image' }))?.props.source).toEqual({ file: PNG, format: 'png' })
+    expect((await ui.find({ type: 'Image' }))?.props.alt).toBe('Signups')
+    expect(await ui.find({ type: 'Text', text: /raw result/ })).toBeUndefined()
+    await ui.unmount()
+  })
+}
 
 test('an expanded group is left to its rows', async ($, on) => {
   engineLine(on)
@@ -63,41 +90,32 @@ test('a folded run draws each finished chart, in the order the model made them',
   await ui.unmount()
 })
 
-test('the expanded row still draws the card in place of the result', async ($, on) => {
-  on('ui.render', ($, e) => {
-    const { Text } = $.ui.resolve(e)
-    return <Text>raw result</Text>
-  })
-  const ui = await $.ui.mount({
-    plugin: 'tiles',
-    surface: 'terminal',
-    component: 'ToolResult',
-    requestId: 'row',
-    props: { tool_use_id: 'row', tool: CALL.tool, output: OUTPUT, isErrored: false, isExpanded: true },
-  })
-  expect((await ui.find({ type: 'Image' }))?.props.source).toEqual({ file: PNG, format: 'png' })
-  expect((await ui.find({ type: 'Image' }))?.props.alt).toBe('Signups')
-  expect(await ui.find({ type: 'Text', text: /raw result/ })).toBeUndefined()
-  await ui.unmount()
+test("a row of another tool, or a chart's error, is left to Claude Code", async ($, on) => {
+  engineRow(on)
+  const rows = [
+    { tool: 'Read' },
+    { tool: 'mcp__tiles__theme' },
+    { tool: 'mcp__other__chart' },
+    ...TOOLS.map(tool => ({ tool, isErrored: true })),
+  ]
+  for (const row of rows) {
+    const ui = await $.ui.mount({ ...ROW, props: { ...ROW.props, ...row } })
+    expect(await ui.find({ type: 'Image' })).toBeUndefined()
+    expect((await ui.find({ type: 'Text', text: /raw result/ }))?.text).toBe('raw result')
+    await ui.unmount()
+  }
 })
 
 for (const surface of ['desktop', 'vscode', 'mobile'] as const) {
-  test(`${surface}, which has no Image, keeps Claude Code's own row`, async ($, on) => {
-    on('ui.render', ($, e) => {
-      const { Text } = $.ui.resolve(e)
-      return <Text>raw result</Text>
+  for (const tool of TOOLS) {
+    test(`${surface}, which has no Image, keeps Claude Code's own row (${tool})`, async ($, on) => {
+      engineRow(on)
+      const row = await $.ui.mount({ ...ROW, surface, props: { ...ROW.props, tool } })
+      expect((await row.find({ type: 'Text', text: /raw result/ }))?.text).toBe('raw result')
+      await row.unmount()
+      const group = await $.ui.mount({ ...GROUP, surface, props: { ...GROUP.props, calls: [{ ...CALL, tool }] } })
+      expect((await group.find({ type: 'Text', text: /raw result/ }))?.text).toBe('raw result')
+      await group.unmount()
     })
-    const row = await $.ui.mount({
-      plugin: 'tiles',
-      surface,
-      component: 'ToolResult',
-      requestId: 'row',
-      props: { tool_use_id: 'row', tool: CALL.tool, output: OUTPUT, isErrored: false, isExpanded: true },
-    })
-    expect((await row.find({ type: 'Text', text: /raw result/ }))?.text).toBe('raw result')
-    await row.unmount()
-    const group = await $.ui.mount({ ...GROUP, surface })
-    expect((await group.find({ type: 'Text', text: /raw result/ }))?.text).toBe('raw result')
-    await group.unmount()
-  })
+  }
 }

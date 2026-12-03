@@ -76,6 +76,7 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     if let Some(d) = &detected {
         out.push(graphics(i.replies, i.not_asked, d.route));
         out.push(cell(i, d.terminal));
+        out.push(scale(i, d.terminal));
         out.push(rows(i, d));
         out.push(motion(i, d));
         out.extend(harnesses(i.which, d, i.versions));
@@ -177,7 +178,8 @@ fn graphics(replies: Option<&Replies>, not_asked: Option<&str>, route: Route) ->
 /// The cell size `tiles run` would pass, and the two candidates it chose
 /// from.
 fn cell(i: &Inputs<'_>, terminal: Terminal) -> String {
-    let scale = tiles_mcp::look_from_env(i.env).scale;
+    let scale = crate::run::scale(i.replies, i.env, terminal, i.screen.window)
+        .map_or_else(|| tiles_mcp::look_from_env(i.env).scale, |(s, _)| s);
     let size = |(w, h): (u16, u16)| format!("{w}x{h}");
     let reply = i
         .replies
@@ -205,6 +207,16 @@ fn cell(i: &Inputs<'_>, terminal: Terminal) -> String {
             &format!("cell size: none found, so cards use 16x32 device px; {candidates}"),
         ),
     }
+}
+
+/// The display's scale cards are drawn at, and what proved it
+/// (`detect::scale`); 2 where the terminal proves none, as before.
+fn scale(i: &Inputs<'_>, terminal: Terminal) -> String {
+    let fact = match crate::run::scale(i.replies, i.env, terminal, i.screen.window) {
+        Some((s, from)) => format!("scale: {s} device px a CSS px, from {from}"),
+        None => "scale: 2 device px a CSS px, as the terminal proves none".to_string(),
+    };
+    line(true, &fact)
 }
 
 /// Whether a route that shows only a card's visible rows gets the rows, and
@@ -1294,7 +1306,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("{want}\n{}", lines.join("\n")))
         };
         assert_eq!(
-            at("pass pi version: Pi 1.3.4, proved on 1.7.0 (ADR-032)"),
+            at("pass pi version: Pi 1.3.4, proved on 1.8.0 (ADR-032)"),
             at("pass pi: /opt/bin/pi, drawn by the wrapper") + 1
         );
         assert_eq!(

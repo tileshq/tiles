@@ -1,7 +1,7 @@
-// Reads the card a tiles_chart result describes, for the mod's Image.
+// Reads the card a Tiles chart result describes, for the mod's Image.
 //
-// The result's text says `(id a1b2c3, 52x12 cells)` and, last,
-// `PNG: <cache>/cards/a1b2c3.png`; the MCP server's text result carries both. The output a ToolResult row
+// The result's text says `(id a1b2c3, 52x12 cells)` and, as its last
+// `PNG:` line, `PNG: <cache>/cards/a1b2c3.png`; the MCP server's text result carries both. The output a ToolResult row
 // or a ToolGroup call carries may be the content blocks, a result object
 // holding them, or the joined text, so all three are read.
 
@@ -112,14 +112,22 @@ export function cardFrom(output: unknown): CardRef | null {
   };
 }
 
-export const TOOL = "mcp__tiles__tiles_chart";
+/** The chart tool as Claude Code names it (ADR-116). */
+export const TOOL = "mcp__tiles__chart";
+/** The same tool under an older Tiles server's name, whose cards still show. */
+const OLD_TOOL = "mcp__tiles__tiles_chart";
+
+/** Whether a tool call is the chart tool, under either name: both hooks ask. */
+export function isChart(tool: unknown): boolean {
+  return tool === TOOL || tool === OLD_TOOL;
+}
 
 /** The cards a folded run of tool calls holds, in the order the model made them. */
 export function cardsIn(
   calls: ReadonlyArray<{ tool: string; isErrored: boolean; isInterrupted: boolean; output?: unknown }>,
 ): CardRef[] {
   return calls.flatMap((call) => {
-    if (call.tool !== TOOL || call.isErrored || call.isInterrupted) return [];
+    if (!isChart(call.tool) || call.isErrored || call.isInterrupted) return [];
     const card = cardFrom(call.output);
     return card === null ? [] : [card];
   });

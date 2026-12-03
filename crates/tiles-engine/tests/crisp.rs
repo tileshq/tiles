@@ -394,6 +394,46 @@ fn reduced_board_fades_in_place(engine: &Engine, theme: Theme) {
     assert_eq!(engine.board_frame_count(&two, Entrance::Reduced), 4);
     let frames = engine.board_entrance(&two, 1.0, Entrance::Reduced).unwrap();
     assert_eq!(frames.len(), 3);
+
+    // The invisible screen's: one entrance for the whole row, no stagger.
+    #[cfg(feature = "compose")]
+    {
+        assert_eq!(engine.board_frame_count(&two, Entrance::Whole), 10);
+        let frames = engine.board_entrance(&two, 1.0, Entrance::Whole).unwrap();
+        assert_eq!(frames.len(), 9);
+        // Both cards show as much as each other from the first frame shown.
+        let image = skia_safe::Image::from_encoded(skia_safe::Data::new_copy(&frames[1])).unwrap();
+        let (w, h) = (image.width(), image.height());
+        let info = skia_safe::ImageInfo::new(
+            (w, h),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let row = usize::try_from(w).unwrap() * 4;
+        let mut px = vec![0u8; row * usize::try_from(h).unwrap()];
+        assert!(image.read_pixels(
+            &info,
+            &mut px,
+            row,
+            (0, 0),
+            skia_safe::image::CachingHint::Allow
+        ));
+        let half = |left: bool| {
+            px.chunks(row)
+                .map(|line| {
+                    let (a, b) = line.split_at(row / 8 * 4);
+                    let side = if left { a } else { b };
+                    side.chunks(4).map(|p| u64::from(p[3])).sum::<u64>()
+                })
+                .sum::<u64>()
+        };
+        let (left, right) = (half(true), half(false));
+        assert!(
+            left.abs_diff(right) * 20 < left.max(right),
+            "{left} {right}"
+        );
+    }
 }
 
 /// Dashboard starts fall on whole 50 ms frames, at most 200 ms after the
@@ -409,4 +449,48 @@ fn board_starts_are_whole_ticks_within_200_ms() {
         nine,
         [0.0, 0.0, 50.0, 50.0, 100.0, 100.0, 150.0, 150.0, 200.0]
     );
+}
+
+/// At 60 fps (ADR-104) a board's entrance is drawn three frames to each of
+/// main's 50 ms, over main's time: every third frame is main's own, byte for
+/// byte, so the terminal can be sent main's first and play them alone.
+#[cfg(feature = "compose")]
+#[test]
+fn an_entrance_at_60_fps_holds_mains_frames_byte_for_byte() {
+    let engine = Engine::new().unwrap();
+    let card = scene(&engine, "column", Theme::default());
+    let two = tiles_engine::Board {
+        tiles: vec![
+            tiles_engine::Placed {
+                scene: card.clone(),
+                x: 0.0,
+                y: 0.0,
+            },
+            tiles_engine::Placed {
+                scene: card.clone(),
+                x: card.width + 16.0,
+                y: 0.0,
+            },
+        ],
+        width: card.width * 2.0 + 16.0,
+        height: card.height,
+    };
+    for entrance in [Entrance::Full, Entrance::Reduced] {
+        let main = engine.board_entrance(&two, 1.0, entrance).unwrap();
+        let count = engine.board_frame_count(&two, entrance);
+        assert_eq!(main.len(), count - 1);
+        assert_eq!(
+            engine.board_frame_count_paced(&two, entrance, 3),
+            (count - 1) * 3 + 1,
+            "{entrance:?}: three to each of main's frames"
+        );
+        let fine = engine.board_entrance_paced(&two, 1.0, entrance, 3).unwrap();
+        assert_eq!(fine.len(), (count - 1) * 3, "{entrance:?}");
+        for (k, frame) in main.iter().enumerate() {
+            assert!(fine[k * 3] == *frame, "{entrance:?}: main's frame {k}");
+        }
+        assert!(fine[1] != fine[0] && fine[1] != fine[3], "{entrance:?}");
+        let one = engine.board_entrance_paced(&two, 1.0, entrance, 1).unwrap();
+        assert!(one == main, "{entrance:?}: split 1 is main's");
+    }
 }

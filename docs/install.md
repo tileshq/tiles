@@ -104,15 +104,15 @@ The formula in [tileshq/homebrew-tap](https://github.com/tileshq/homebrew-tap) i
 The release key's public half, also pinned in `install.sh`:
 
 ```text
-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB1zTnuDfOn8LcGgjw4yMeYLz9yGe0nvyY+KYWy1ksnB tiles-release
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICTAXI/S0IzAEta5wxbzyV/4h7hXUcz5Db8gD5OnKp5I tiles-release
 ```
 
-Its fingerprint is `SHA256:PoJflLMy3GoOM5xsIUXgQFQUn8hCPW4GKA0DTpUNeDQ`. With `SHA256SUMS`, `SHA256SUMS.sig` and the files you downloaded in one folder, run, with nothing to install first:
+Its fingerprint is `SHA256:YFAW2h5ejCHXIXfesiMBPviN1ZSHN7OplGiuVal3W3M`. With `SHA256SUMS`, `SHA256SUMS.sig` and the files you downloaded in one folder, run, with nothing to install first:
 
 ```sh
 cd ~/Downloads
 printf 'tiles-release namespaces="tiles-release" %s\n' \
-  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB1zTnuDfOn8LcGgjw4yMeYLz9yGe0nvyY+KYWy1ksnB tiles-release' > tiles-release.allowed
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICTAXI/S0IzAEta5wxbzyV/4h7hXUcz5Db8gD5OnKp5I tiles-release' > tiles-release.allowed
 ssh-keygen -Y verify -f tiles-release.allowed -I tiles-release -n tiles-release -s SHA256SUMS.sig < SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
@@ -122,10 +122,14 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 `install.sh` runs before anything has checked it, so check it first. The `install.sh` this page describes has this SHA-256, which `shasum -a 256 install.sh` prints:
 
 ```text
-29223157e7fb64834e1d96460367b54008ff5ef3e1a0fbd07d2857731f8eeafb
+7253544416e70991fd41a64a0638f77be57c0e887a769923960b61c2172bf0dd
 ```
 
 The signed `SHA256SUMS` lists it as well, so the commands above check it the same way for any release.
+
+### Key change
+
+The key above signs releases from v0.3.0 on ([ADR-124](adr/ADR-124-releases-from-v0-3-0-sign-with-a-new-key.md)). Releases before v0.3.0 were signed with an earlier key, fingerprint `SHA256:PoJflLMy3GoOM5xsIUXgQFQUn8hCPW4GKA0DTpUNeDQ`; check one of those with the key that release's own `docs/install.md` prints. An `install.sh` saved from a release before v0.3.0 pins the earlier key, so it refuses v0.3.0 and later with `tiles: SHA256SUMS is not signed by the Tiles release key; not installed` and installs nothing: use the `install.sh` of the release you install. A statement signed with the earlier key and naming this one follows after the v0.3.0 release; this section will say where to find it and how to check it.
 
 ## Then
 

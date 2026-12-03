@@ -1,0 +1,87 @@
+{
+  "about": "Each agent's line for a Tiles chart call, as its own bytes showed it, with the server, tool and arguments it was shown (ADR-116), the arguments as [key, value] pairs in the order the model sent them. crates/tiles-mcp/src/server/call_line_tests.rs checks its rule for each agent against these; Pi's line is Tiles' own renderer, tested in adapters/pi/index.test.ts.",
+  "lines": [
+    {
+      "agent": "OpenCode 1.19.6",
+      "seen": "the maintainer's screen, iTerm2 on macOS, 2 December 2026",
+      "server": "tiles",
+      "tool": "tiles_chart",
+      "args": [
+        ["v", 1],
+        ["form", "column"],
+        ["title", "Signups rose to 310 in W5"],
+        ["claim", { "kind": "change", "tone": "good" }],
+        ["fields", { "x": "week", "y": "signups" }],
+        ["data", { "rows": [{ "week": "W5", "signups": 310 }] }]
+      ],
+      "line": "⚙ tiles_tiles_chart [v=1, form=column, title=Signups rose to 310 in W5]"
+    },
+    {
+      "agent": "OpenCode 1.19.6",
+      "seen": "kitty 0.32.2 under Xvfb, tiles run opencode, scripted loopback model, 2 December 2026",
+      "server": "tiles",
+      "tool": "tiles_chart",
+      "args": [
+        ["v", 1],
+        ["form", "column"],
+        ["title", "Signups dipped in W3"],
+        ["claim", { "kind": "change", "tone": "bad" }],
+        ["fields", { "x": "week", "y": "signups" }],
+        ["highlight", ["W3"]],
+        ["data", { "rows": [{ "week": "W3", "signups": 298 }] }]
+      ],
+      "line": "⚙ tiles_tiles_chart [v=1, form=column, title=Signups dipped in W3]"
+    },
+    {
+      "agent": "OpenCode 1.19.6",
+      "seen": "kitty 0.32.2 under Xvfb, tiles run opencode, scripted loopback model sending the keys in the order of the schema it was sent, 3 December 2026",
+      "server": "tiles",
+      "tool": "tiles_chart",
+      "args": [
+        ["form", "column"],
+        ["title", "Signups dipped in W3"],
+        ["v", 1]
+      ],
+      "line": "⚙ tiles_tiles_chart [form=column, title=Signups dipped in W3, v=1]"
+    },
+    {
+      "agent": "Codex 0.172.0",
+      "seen": "kitty 0.32.2 under Xvfb, tiles run codex, scripted loopback model, 2 December 2026; the arguments stay behind '+ Show details'",
+      "server": "tiles",
+      "tool": "tiles_chart",
+      "args": [
+        ["v", 1],
+        ["form", "column"],
+        ["title", "Signups dipped in W3"]
+      ],
+      "line": "• Called tiles.tiles_chart"
+    },
+    {
+      "agent": "Claude Code 2.1.333",
+      "seen": "kitty 0.32.2 under Xvfb, tiles run claude (inline), scripted loopback model, 2 December 2026; the title on the line under it",
+      "server": "tiles",
+      "tool": "tiles_chart",
+      "args": [
+        ["v", 1],
+        ["form", "column"],
+        ["title", "Signups dipped in W3"]
+      ],
+      "line": "Calling tiles…"
+    }
+  ],
+  "results": [
+    {
+      "agent": "Codex 0.172.0",
+      "seen": "kitty 0.32.2 under Xvfb, tiles run codex, scripted loopback model, 2 December 2026: under '• Called tiles.tiles_chart', then '+ Show details'",
+      "tail": [
+        "If the user asks where its file is, tell them to run `tiles open a987b5`, which prints the path.",
+        "",
+        "Reply after the chart: 1-2 own lines, none of its numbers"
+      ],
+      "shown": [
+        "If the user asks where its file is, tell them to run `tiles open a987b5`, which prints the path.",
+        "Reply after the chart: 1-2 own lines, none of its numbers"
+      ]
+    }
+  ]
+}

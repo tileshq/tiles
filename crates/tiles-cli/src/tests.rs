@@ -371,7 +371,7 @@ impl Source for Settable {
             name: "warehouse",
             origin: "BigQuery",
             tools: vec![tiles_mcp::source::Tool {
-                name: "tiles_warehouse_models",
+                name: "warehouse_models",
                 title: "t",
                 description: "d",
                 input: serde_json::json!({}),
@@ -443,8 +443,8 @@ fn a_source_its_command_configures_makes_every_install_ask() {
     let config: serde_json::Value =
         serde_json::from_slice(&std::fs::read(root.join("xdg/opencode/config.json")).unwrap())
             .unwrap();
-    assert_eq!(config["permission"]["tiles_tiles_chart"], "ask");
-    assert_eq!(config["permission"]["tiles_tiles_warehouse_models"], "ask");
+    assert_eq!(config["permission"]["tiles_chart"], "ask");
+    assert_eq!(config["permission"]["tiles_warehouse_models"], "ask");
     assert_eq!(
         source_command(&source, &args("setup"), Some(&dirs)).unwrap(),
         "saved",
@@ -503,7 +503,7 @@ fn pi_lists_a_sources_tools_only_while_it_is_configured() {
     source.command(&args("setup")).unwrap();
     assert_eq!(
         tools(&source),
-        serde_json::json!([{ "name": "tiles_warehouse_models", "description": "d", "inputSchema": {} }])
+        serde_json::json!([{ "name": "warehouse_models", "description": "d", "inputSchema": {} }])
     );
 }
 

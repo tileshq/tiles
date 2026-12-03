@@ -65,10 +65,9 @@ pub(super) fn save(
         titles.join(" · ")
     });
     let cells = cells_of(&art);
-    cache
-        .write_call(
-            &id,
-            &serde_json::json!({
+    macro_rules! saved {
+        () => {
+            serde_json::json!({
                 "call": call,
                 "omni": tables.iter().map(|t| t.as_ref().is_some_and(|f| f.origin == "Omni")).collect::<Vec<_>>(),
                 "fetched": tables.iter().map(|t| t.as_ref().map(|f| f.origin.clone())).collect::<Vec<_>>(),
@@ -79,8 +78,15 @@ pub(super) fn save(
                     "cell_px": [look.cell_px.0, look.cell_px.1],
                     "scale": look.scale,
                 },
-            }),
-        )
+            })
+        };
+    }
+    #[cfg(not(feature = "compose"))]
+    cache.write_call(&id, &saved!()).map_err(Refusal::Cache)?;
+    // Drawn again by whoever reads it, it is drawn the same way.
+    #[cfg(feature = "compose")]
+    cache
+        .write_call(&id, &beside(saved!(), look))
         .map_err(Refusal::Cache)?;
     if tables.iter().any(Option::is_some) {
         cache.hold(
@@ -115,4 +121,14 @@ pub(super) fn save(
         stacked,
         notes,
     })
+}
+
+/// `saved` with that its charts stand beside each other, where they do: it is
+/// drawn the same way by whoever reads it.
+#[cfg(feature = "compose")]
+fn beside(mut saved: serde_json::Value, look: &Look) -> serde_json::Value {
+    if look.beside {
+        saved["look"]["beside"] = true.into();
+    }
+    saved
 }

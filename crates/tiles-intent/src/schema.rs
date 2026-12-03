@@ -71,15 +71,14 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
     let mut schema = json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["v", "form", "title", "claim", "fields", "data"],
+        "required": ["title", "form", "claim", "fields", "data", "v"],
         "properties": {
-            "v": { "type": "integer", "enum": [SCHEMA_VERSION], "description": "Schema version, always 1; this key and the others sit at the top level of the call, not nested under another key" },
+            "title": text(MAX_TITLE_CHARS, "The finding in words, such as \"Signups dipped in W3\". Plain text"),
             "form": {
                 "type": "string",
                 "enum": form_names,
                 "description": "The chart form; each form's roles are listed in the tool description",
             },
-            "title": text(MAX_TITLE_CHARS, "The finding in words, such as \"Signups dipped in W3\". Plain text"),
             "subtitle": text(MAX_SUBTITLE_CHARS, "Optional second line: the unit, period or source"),
             "claim": {
                 "type": "object",
@@ -172,6 +171,7 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
                     },
                 ],
             },
+            "v": { "type": "integer", "enum": [SCHEMA_VERSION], "description": "Schema version, always 1; this key and the others sit at the top level of the call, not nested under another key" },
         },
     });
     // The warehouse branch and the optional presentation keys (ADR-012,
@@ -193,6 +193,72 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
         MAX_AXIS_CHARS,
         "Optional title under a value axis drawn along the bottom, such as \"Minutes\" or \"€ thousand\": what the axis numbers count when unit cannot say it. The forms that draw one say so in the form list",
     );
+    schema
+}
+
+/// The intent schema as a harness that checks each call against it before
+/// Tiles reads the call must hold it (Pi 1.7.0 refuses such a call itself):
+/// it refuses nothing [`crate::parse_request`] takes. Where the parser fills
+/// a key, reads it leniently or cuts it, the key is left free and its
+/// description says what to send: only `form`, `fields` and `data` are
+/// required; any key is let through, since Tiles leaves out the ones it does
+/// not take; `v`, `claim` and `unit` take any value; the texts Tiles cuts
+/// state their limit in words, and those but the title may be null; and
+/// `highlight` takes null, one value or any number of them of any kind,
+/// Tiles keeping the first it can draw.
+#[must_use]
+pub fn taken_schema(forms: &[FormEntry]) -> Value {
+    let mut schema = intent_schema(forms);
+    if let Some(o) = schema.as_object_mut() {
+        o.remove("additionalProperties");
+        o.insert("required".into(), json!(["form", "fields", "data"]));
+    }
+    let props = &mut schema["properties"];
+    let said = |v: &Value| v["description"].as_str().unwrap_or_default().to_string();
+    props["v"] = json!({ "description": format!("{}. Tiles reads any version as {SCHEMA_VERSION}", said(&props["v"])) });
+    for (key, max) in [
+        ("title", MAX_TITLE_CHARS),
+        ("subtitle", MAX_SUBTITLE_CHARS),
+        ("note", MAX_NOTE_CHARS),
+        ("axis", MAX_AXIS_CHARS),
+    ] {
+        if let Some(o) = props[key].as_object_mut() {
+            o.remove("maxLength");
+            if key != "title" {
+                o.insert("type".into(), json!(["string", "null"]));
+            }
+        }
+        props[key]["description"] = format!(
+            "{}. At most {max} characters; Tiles cuts a longer one",
+            said(&props[key])
+        )
+        .into();
+    }
+    let names = |list: Vec<&str>| list.join(", ");
+    let kinds = names(ClaimKind::ALL.iter().map(|k| k.name()).collect());
+    let tones = names(Tone::ALL.iter().map(|t| t.name()).collect());
+    let claim = props["claim"]["properties"].clone();
+    props["claim"] = json!({
+        "description": "The finding the title states. Tiles reads a missing or unknown kind as compare and tone as neutral",
+        "properties": {
+            "kind": { "description": format!("{}: one of {kinds}", said(&claim["kind"])) },
+            "tone": { "description": format!("{}: one of {tones}", said(&claim["tone"])) },
+        },
+    });
+    let units = names(Unit::ALL.iter().map(|u| u.name()).collect());
+    props["unit"] = json!({
+        "description": format!(
+            "{}. One of {units}; Tiles reads a sign or a word for one of them as that unit and draws the values without a unit for any other",
+            said(&props["unit"])
+        ),
+    });
+    props["highlight"] = json!({
+        "type": ["array", "string", "number", "null"],
+        "description": format!(
+            "{}. Tiles keeps the first {MAX_HIGHLIGHT}",
+            said(&props["highlight"])
+        ),
+    });
     schema
 }
 
@@ -259,7 +325,7 @@ pub fn forms_text(forms: &[FormEntry]) -> String {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{FormEntry, RoleEntry, forms_text, intent_schema};
+    use super::{FormEntry, RoleEntry, forms_text, intent_schema, taken_schema};
     use crate::{ClaimKind, MAX_ROWS, Tone, Unit, parse, parse_request};
 
     fn forms() -> Vec<FormEntry> {
@@ -403,6 +469,83 @@ mod tests {
                 "dropping `{key}`"
             );
         }
+    }
+
+    #[test]
+    fn the_taken_schema_requires_exactly_what_the_parser_requires() {
+        let schema = taken_schema(&forms());
+        assert!(schema.get("additionalProperties").is_none());
+        for key in props(&schema) {
+            let mut intent = full();
+            intent.as_object_mut().unwrap().remove(&key);
+            if key == "highlight" {
+                intent.as_object_mut().unwrap().remove("note");
+            }
+            assert_eq!(
+                parse(&intent.to_string()).is_err(),
+                schema["required"].as_array().unwrap().contains(&json!(key)),
+                "dropping `{key}`"
+            );
+        }
+    }
+
+    #[test]
+    fn the_taken_schema_leaves_free_what_the_parser_reads_leniently() {
+        let schema = taken_schema(&forms());
+        let p = &schema["properties"];
+        // Any value: the parser reads each of these as something it draws.
+        for (key, odd) in [
+            ("v", json!("two")),
+            ("claim", json!("growth")),
+            ("unit", json!(["euro"])),
+        ] {
+            let constraints: Vec<&String> = p[key]
+                .as_object()
+                .unwrap()
+                .keys()
+                .filter(|k| !["description", "properties"].contains(&k.as_str()))
+                .collect();
+            assert!(constraints.is_empty(), "{key}: {constraints:?}");
+            let mut intent = full();
+            intent[key] = odd;
+            assert!(parse(&intent.to_string()).is_ok(), "{key}");
+        }
+        for key in ["kind", "tone"] {
+            assert_eq!(
+                p["claim"]["properties"][key]
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .collect::<Vec<_>>(),
+                ["description"]
+            );
+        }
+        // The texts Tiles cuts, and the highlight values past those it keeps.
+        for (key, max) in [
+            ("title", crate::MAX_TITLE_CHARS),
+            ("subtitle", crate::MAX_SUBTITLE_CHARS),
+            ("note", crate::MAX_NOTE_CHARS),
+            ("axis", crate::MAX_AXIS_CHARS),
+        ] {
+            assert!(p[key].get("maxLength").is_none(), "{key}");
+            assert!(
+                p[key]["description"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!("At most {max} characters")),
+                "{key}"
+            );
+        }
+        assert!(p["highlight"].get("maxItems").is_none());
+        assert!(p["highlight"].get("items").is_none());
+        let mut intent = full();
+        intent["highlight"] = json!("W3");
+        intent["subtitle"] = Value::Null;
+        assert!(parse(&intent.to_string()).is_ok());
+        // What the parser refuses stays refused.
+        assert_eq!(p["form"], intent_schema(&forms())["properties"]["form"]);
+        assert_eq!(p["fields"], intent_schema(&forms())["properties"]["fields"]);
+        assert_eq!(p["data"], intent_schema(&forms())["properties"]["data"]);
     }
 
     #[test]

@@ -271,10 +271,10 @@ fn a_half_set_omni_login_installs_to_ask() {
     let opencode = root.join("home/.config/opencode/config.json");
     let codex = root.join("home/.codex/config.toml");
     let asks = serde_json::json!({
-        "tiles_tiles_chart": "ask",
-        "tiles_tiles_theme": "ask",
-        "tiles_tiles_omni_topics": "ask",
-        "tiles_tiles_omni_fields": "ask",
+        "tiles_chart": "ask",
+        "tiles_theme": "ask",
+        "tiles_omni_topics": "ask",
+        "tiles_omni_fields": "ask",
     });
     let config = || -> serde_json::Value {
         serde_json::from_slice(&std::fs::read(&opencode).unwrap()).unwrap()
@@ -305,8 +305,8 @@ fn a_half_set_omni_login_installs_to_ask() {
     install("over files that ask");
     let mut unasked = config();
     unasked["permission"] = serde_json::json!({
-        "tiles_tiles_chart": "allow",
-        "tiles_tiles_theme": "allow",
+        "tiles_chart": "allow",
+        "tiles_theme": "allow",
     });
     std::fs::write(&opencode, unasked.to_string()).unwrap();
     install("over an OpenCode file that does not ask");
@@ -365,7 +365,7 @@ fn a_url_that_is_not_text_installs_to_ask() {
         let config = root.join("home/.config/opencode/config.json");
         let config = std::fs::read_to_string(config).unwrap();
         assert!(!config.contains("\"allow\""), "{config}");
-        assert!(config.contains("tiles_omni_topics"), "{config}");
+        assert!(config.contains("omni_topics"), "{config}");
     }
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -523,7 +523,7 @@ fn an_approval_value_of_the_users_is_refused() {
     let mut config: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     config["$schema"] = serde_json::json!("https://opencode.ai/config.json");
-    config["permission"]["tiles_tiles_chart"] = serde_json::json!("deny");
+    config["permission"]["tiles_chart"] = serde_json::json!("deny");
     let mine = serde_json::to_vec(&config).unwrap();
     std::fs::write(&file, &mine).unwrap();
 

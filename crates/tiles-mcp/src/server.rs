@@ -94,18 +94,21 @@ fn tool_text(text: String, is_error: bool) -> Value {
 
 /// The `tools/list` result for these forms: the chart tool, the theme tool,
 /// the Omni tools when Omni is configured and each configured source's
-/// tools. The add-ons publish the same `tiles_chart` entry.
+/// tools. The add-ons publish the same chart entry, Pi's with the schema it
+/// checks each call against ([`checked_chart_tool`]). Each tool's
+/// annotations carry a title of its own, which Claude Code shows as
+/// `tiles - <title> (MCP)` (ADR-116).
 #[must_use]
 pub fn tools(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> Value {
     let mut tools = vec![chart_tool(forms, reach), theme_tool()];
-    let annotations = annotations(reach.fetches());
+    let annotations = |title: &str| annotations(reach.fetches(), title);
     if reach.omni {
         tools.push(json!({
             "name": OMNI_TOPICS_TOOL,
             "title": "List Omni topics",
             "description": "Lists the Omni topics Tiles can chart, with their labels.",
             "inputSchema": { "type": "object", "additionalProperties": false, "properties": {} },
-            "annotations": annotations,
+            "annotations": annotations("Omni topics"),
         }));
         tools.push(json!({
             "name": OMNI_FIELDS_TOOL,
@@ -117,7 +120,7 @@ pub fn tools(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> Value 
                 "required": ["topic"],
                 "properties": { "topic": { "type": "string", "maxLength": 200 } },
             },
-            "annotations": annotations,
+            "annotations": annotations("Omni topic fields"),
         }));
     }
     for tool in reach.offers.iter().flat_map(|o| &o.tools) {
@@ -126,7 +129,7 @@ pub fn tools(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> Value 
             "title": tool.title,
             "description": tool.description,
             "inputSchema": tool.input,
-            "annotations": annotations,
+            "annotations": annotations(tool.title),
         }));
     }
     json!({ "tools": tools })
@@ -140,7 +143,7 @@ fn theme_names() -> Vec<&'static str> {
         .collect()
 }
 
-/// The `tiles_theme` tool: lists the themes, or sets one (ADR-021). It
+/// The theme tool: lists the themes, or sets one (ADR-021). It
 /// writes only the local settings file and redraws cards already in the
 /// cache, so it never reaches the network.
 #[must_use]
@@ -158,7 +161,7 @@ pub fn theme_tool() -> Value {
             "properties": { "name": { "type": "string", "enum": theme_names() } },
         },
         "annotations": {
-            "title": "Tiles theme",
+            "title": "Theme",
             "readOnlyHint": false,
             "destructiveHint": false,
             "idempotentHint": true,
@@ -184,15 +187,15 @@ pub fn prompts() -> Value {
 }
 
 /// The `/theme` request in words: what the model is asked to do with
-/// `tiles_theme`.
+/// the theme tool.
 #[must_use]
 pub fn theme_request(name: Option<&str>) -> String {
     match name {
         Some(n) => format!(
-            "Call the {THEME_TOOL} tool with name \"{n}\" and tell me what its result says."
+            "Call Tiles' {THEME_TOOL} tool with name \"{n}\" and tell me what its result says."
         ),
         None => format!(
-            "Call the {THEME_TOOL} tool with no arguments, show me the themes it lists, and ask \
+            "Call Tiles' {THEME_TOOL} tool with no arguments, show me the themes it lists, and ask \
              which one I want. When I pick one, call {THEME_TOOL} with that name and tell me what \
              its result says."
         ),
@@ -217,13 +220,13 @@ fn prompt(params: &Value) -> Result<Value, (i64, String)> {
     }))
 }
 
-/// The tools' hints. With Omni or a warehouse configured, `tiles_chart` and
-/// the data tools can reach the user's data, so none is marked read-only
-/// and closed-world: a client that honours the hints asks before running
-/// one, however Tiles was installed.
-fn annotations(fetches: bool) -> Value {
+/// A tool's hints, under its own `title`. With Omni or a warehouse
+/// configured, the chart tool and the data tools can reach the user's data,
+/// so none is marked read-only and closed-world: a client that honours the
+/// hints asks before running one, however Tiles was installed.
+fn annotations(fetches: bool, title: &str) -> Value {
     json!({
-        "title": "Tiles chart",
+        "title": title,
         "readOnlyHint": !fetches,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -231,13 +234,22 @@ fn annotations(fetches: bool) -> Value {
     })
 }
 
-/// The `tiles_chart` tool: its description lists the forms and their roles,
-/// its input schema is generated from `tiles-intent`.
+/// When a model makes one call for several charts.
+#[cfg(feature = "compose")]
+const BESIDE: &str = "\nTwo or more charts asked for together, or a before and an after \
+     (title them Before and After): one call, the others under row, past four under rows. \
+     Charts of separate calls never share a row.";
+
+/// The chart tool: its description lists the forms and their roles, its
+/// input schema is generated from `tiles-intent` with no `v`, and [`wire`]
+/// writes its title first, so an agent that lists the call's arguments
+/// shows the title first and no version (ADR-116); the server reads a call
+/// without `v` as version 1.
 #[must_use]
 pub fn chart_tool(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> Value {
     let mut description = format!(
-        "Draws a chart card inline in the user's terminal. Send v, form, title, claim, fields and \
-         data as the call's own top-level arguments, never nested under another key. Use it to \
+        "Draws a chart card inline in the user's terminal. Send title, form, claim, fields and \
+         data, in that order, as the call's own top-level arguments, never nested under another key. Use it to \
          answer any chart, graph or plot request instead of an artifact, web page, image file or \
          ASCII chart. Pick a form, name the column for each of its roles under fields, write the \
          finding as the title, and highlight only the values the title names. Each row under \
@@ -266,9 +278,73 @@ pub fn chart_tool(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> V
         "name": TOOL_NAME,
         "title": "Draw a chart",
         "description": description,
-        "inputSchema": with_row(tiles_intent::schema::intent_schema(forms)),
-        "annotations": annotations(reach.fetches()),
+        "inputSchema": unversioned(with_row(tiles_intent::schema::intent_schema(forms))),
+        "annotations": annotations(reach.fetches(), "Chart"),
     })
+}
+
+/// The chart tool for a harness that checks each call against the
+/// tool's schema before Tiles reads it, and refuses the call itself where
+/// that check fails (Pi 1.7.0): the same tool, its schema refusing nothing
+/// the server takes ([`tiles_intent::schema::taken_schema`] and
+/// [`taken_board`]). The MCP clients keep [`chart_tool`]'s, which asks for
+/// every key a card should carry.
+#[must_use]
+pub fn checked_chart_tool(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> Value {
+    let mut tool = chart_tool(forms, reach);
+    tool["inputSchema"] = taken_board(with_row(tiles_intent::schema::taken_schema(forms)));
+    tool
+}
+
+/// A board's schema ([`with_row`]) without `v`, at the top level and in
+/// each card under `row` and `rows`: the server reads a card without one as
+/// version 1, and a key the schema lists is a key an agent may show.
+fn unversioned(mut schema: Value) -> Value {
+    fn drop_v(card: &mut Value) {
+        if let Some(props) = card.get_mut("properties").and_then(Value::as_object_mut) {
+            props.remove("v");
+        }
+        if let Some(required) = card.get_mut("required").and_then(Value::as_array_mut) {
+            required.retain(|k| k != "v");
+        }
+    }
+    drop_v(&mut schema);
+    drop_v(&mut schema["properties"]["row"]["items"]);
+    drop_v(&mut schema["properties"]["rows"]["items"]["items"]);
+    schema
+}
+
+/// A board's schema ([`with_row`]) loosened to what the server takes: no key
+/// is required of the call or of a card under `row` or `rows`, since the
+/// server lifts one nested under a lone `intent` key (ADR-045); an empty
+/// `row` or `rows` is none; and a `dashboard` may leave out its title, the
+/// server drawing no heading, though a note still needs one.
+fn taken_board(mut schema: Value) -> Value {
+    let free = |card: &mut Value| {
+        if let Some(o) = card.as_object_mut() {
+            o.remove("required");
+        }
+    };
+    free(&mut schema);
+    let props = &mut schema["properties"];
+    for key in ["row", "rows"] {
+        if let Some(o) = props[key].as_object_mut() {
+            o.remove("minItems");
+        }
+    }
+    free(&mut props["row"]["items"]);
+    free(&mut props["rows"]["items"]["items"]);
+    if let Some(o) = props["dashboard"].as_object_mut() {
+        o.remove("required");
+    }
+    props["dashboard"]["description"] = format!(
+        "{}. A note needs a title",
+        props["dashboard"]["description"]
+            .as_str()
+            .unwrap_or_default()
+    )
+    .into();
+    schema
 }
 
 /// The intent schema with the dashboard keys: `row`, up to three more
@@ -388,10 +464,31 @@ impl Server<'_> {
         }
     }
 
+    /// The names of the tools this server lists.
+    fn names(&self) -> Vec<&'static str> {
+        let mut names = vec![TOOL_NAME, THEME_TOOL];
+        names.extend(self.reach().data_tools());
+        names
+    }
+
     /// The tools this server offers.
     #[must_use]
+    #[cfg(not(feature = "compose"))]
     pub fn tools(&self) -> Value {
         tools(&self.painter.forms(), &self.reach())
+    }
+
+    /// The tools this server offers.
+    #[must_use]
+    #[cfg(feature = "compose")]
+    pub fn tools(&self) -> Value {
+        let mut tools = tools(&self.painter.forms(), &self.reach());
+        if (self.look)().beside
+            && let Some(Value::String(said)) = tools.pointer_mut("/tools/0/description")
+        {
+            said.push_str(BESIDE);
+        }
+        tools
     }
 
     fn initialize(&self, params: &Value) -> Value {
@@ -420,7 +517,7 @@ impl Server<'_> {
             Ok(c) => c,
             Err(e) => {
                 log_for_person(log, e);
-                return tool_text(format!("{TOOL_NAME} failed: {e}"), true);
+                return tool_text(format!("Tiles' {TOOL_NAME} failed: {e}"), true);
             }
         };
         let json = arguments.to_string();
@@ -446,7 +543,7 @@ impl Server<'_> {
                 }
                 tool_text(
                     format!(
-                        "{TOOL_NAME} refused: {}",
+                        "Tiles' {TOOL_NAME} refused: {}",
                         tiles_term::sanitize::line(&refusal.to_string(), 600)
                     ),
                     true,
@@ -463,7 +560,7 @@ impl Server<'_> {
         };
         let chosen = match theme::parse(name) {
             Ok(t) => t,
-            Err(e) => return Ok(tool_text(format!("{THEME_TOOL} refused: {e}"), true)),
+            Err(e) => return Ok(tool_text(format!("Tiles' {THEME_TOOL} refused: {e}"), true)),
         };
         Ok(
             match theme::set_for_model(
@@ -478,7 +575,7 @@ impl Server<'_> {
                     log_for_person(log, &e);
                     tool_text(
                         format!(
-                            "{THEME_TOOL} failed: {}",
+                            "Tiles' {THEME_TOOL} failed: {}",
                             tiles_term::sanitize::line(&e.to_string(), 400)
                         ),
                         true,
@@ -493,6 +590,7 @@ impl Server<'_> {
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        let name = crate::current_name(name, &self.names());
         let args = params
             .get("arguments")
             .cloned()
@@ -599,7 +697,7 @@ impl Server<'_> {
                 },
             };
             if let Some(reply) = reply {
-                let mut text = reply.to_string();
+                let mut text = wire(&reply);
                 text.push('\n');
                 output.write_all(text.as_bytes())?;
                 output.flush()?;
@@ -609,5 +707,55 @@ impl Server<'_> {
     }
 }
 
+/// The keys written first in every object of a reply, in this order.
+const ASKED_FIRST: [&str; 2] = ["title", "form"];
+
+/// A reply as it goes over the wire: compact JSON, as `serde_json` writes
+/// it, but for `title` and `form`, which come first in any object that has
+/// them. An agent lists a call's arguments in the order its model sends
+/// them, and the model sends them in the order the schema lists them, so
+/// the chart's call line reads title first (ADR-116).
+#[must_use]
+pub fn wire(reply: &Value) -> String {
+    let mut out = String::new();
+    write_asked(reply, &mut out);
+    out
+}
+
+fn write_asked(value: &Value, out: &mut String) {
+    match value {
+        Value::Object(map) => {
+            out.push('{');
+            let first = ASKED_FIRST.iter().copied().filter(|k| map.contains_key(*k));
+            let rest = map
+                .keys()
+                .map(String::as_str)
+                .filter(|k| !ASKED_FIRST.contains(k));
+            for (i, key) in first.chain(rest).enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::from(key).to_string());
+                out.push(':');
+                write_asked(&map[key], out);
+            }
+            out.push('}');
+        }
+        Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_asked(item, out);
+            }
+            out.push(']');
+        }
+        other => out.push_str(&other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod call_line_tests;
 #[cfg(test)]
 mod tests;

@@ -24,14 +24,30 @@ pub mod theme;
 use card::Look;
 use instructions::Reader;
 
-/// The MCP tool name harnesses call to draw a chart.
-pub const TOOL_NAME: &str = "tiles_chart";
+/// The MCP tool name harnesses call to draw a chart. Every agent shows it
+/// with the server's name, `tiles`, so it carries no `tiles_` of its own
+/// (ADR-116): `tiles_chart` in `OpenCode`, `tiles.chart` in Codex.
+pub const TOOL_NAME: &str = "chart";
 /// The tool that lists Omni topics.
-pub const OMNI_TOPICS_TOOL: &str = "tiles_omni_topics";
+pub const OMNI_TOPICS_TOOL: &str = "omni_topics";
 /// The tool that lists an Omni topic's fields.
-pub const OMNI_FIELDS_TOOL: &str = "tiles_omni_fields";
+pub const OMNI_FIELDS_TOOL: &str = "omni_fields";
 /// The tool that lists and sets the card theme.
-pub const THEME_TOOL: &str = "tiles_theme";
+pub const THEME_TOOL: &str = "theme";
+/// What every tool's name began with before ADR-116. A call to an old name
+/// (a resumed session, a client that kept the old list) runs the tool the
+/// rest names; the list names only the new ones.
+pub const OLD_PREFIX: &str = "tiles_";
+
+/// The tool a call to `name` runs: `name` itself, or for an old
+/// `tiles_<tool>` name that is not a tool of its own, `<tool>`.
+#[must_use]
+pub fn current_name<'a>(name: &'a str, listed: &[&str]) -> &'a str {
+    match name.strip_prefix(OLD_PREFIX) {
+        Some(rest) if !listed.contains(&name) && listed.contains(&rest) => rest,
+        _ => name,
+    }
+}
 
 /// The intent schema version the tool accepts.
 #[must_use]
@@ -42,7 +58,8 @@ pub fn accepted_schema() -> u32 {
 /// The theme from [`settings::theme`] (`TILES_THEME`, else the settings
 /// file, else the design tokens' default theme), and the geometry from `TILES_COLS`, `TILES_ROWS`,
 /// `TILES_CELL_PX` (`WxH` device pixels), `TILES_SCALE`, `TILES_FRAMES`
-/// (draw the entrance: one card's frames, 2 to 60), `TILES_MOTION`
+/// (draw the entrance: one card's frames, 2 to 60), `TILES_FPS` (`60` draws
+/// three frames to each of main's, ADR-104), `TILES_MOTION`
 /// (`reduce` draws the reduced entrance) and `TILES_SESSION` (the `tiles
 /// run` session's hex token), each ignored when absent or out of range.
 #[must_use]
@@ -77,6 +94,19 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     if env("TILES_MOTION").as_deref() == Some("reduce") {
         look.entrance = tiles_engine::Entrance::Reduced;
     }
+    #[cfg(feature = "compose")]
+    if env("TILES_ENTRANCE").as_deref() == Some("whole")
+        && look.entrance == tiles_engine::Entrance::Full
+    {
+        look.entrance = tiles_engine::Entrance::Whole;
+    }
+    #[cfg(feature = "compose")]
+    {
+        look.beside = env(BESIDE_ENV).as_deref() == Some("1");
+        if env(FPS_ENV).as_deref() == Some("60") {
+            look.split = 3;
+        }
+    }
     if let Some(s) = env("TILES_SESSION")
         .filter(|v| (1..=16).contains(&v.len()))
         .and_then(|v| u64::from_str_radix(&v, 16).ok())
@@ -91,6 +121,12 @@ pub fn look_from_env(env: &dyn Fn(&str) -> Option<String>) -> Look {
     }
     look
 }
+
+/// The variable with which `tiles run` asks for the entrance at 60 fps,
+/// `60`, where the terminal keeps up (ADR-104): three frames drawn to each
+/// of main's 50 ms. Any other value, or none, is main's.
+#[cfg(feature = "compose")]
+pub const FPS_ENV: &str = "TILES_FPS";
 
 /// The variable `tiles run` sets to `1`, beside `TILES_SESSION`, when its
 /// companion window shows the session's cards beside the terminal on the
@@ -110,6 +146,58 @@ pub fn reader_from_env(env: &dyn Fn(&str) -> Option<String>) -> Reader {
     }
 }
 
+/// The variable with which `tiles run` asks for the short block
+/// ([`tiles_term::block::short_lines`]), set only where the invisible screen
+/// draws: no other route finds its rows.
+#[cfg(feature = "compose")]
+pub const SHORT_ROWS_ENV: &str = "TILES_SHORT_ROWS";
+
+/// Whether [`SHORT_ROWS_ENV`] asks for the short block.
+#[cfg(feature = "compose")]
+#[must_use]
+pub fn short_rows_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    env(SHORT_ROWS_ENV).as_deref() == Some("1")
+}
+
+/// The variable with which a composed run asks for a block of tokens alone,
+/// with no title on its first row. The title is the model's own words, and
+/// the invisible screen covers the block's rows: beside a token they could
+/// be half of a command the person is asked to allow.
+#[cfg(feature = "compose")]
+pub const BARE_BLOCK_ENV: &str = "TILES_BARE_BLOCK";
+
+/// Whether [`BARE_BLOCK_ENV`] asks for the block without its title.
+#[cfg(feature = "compose")]
+#[must_use]
+pub fn bare_block_from_env(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    env(BARE_BLOCK_ENV).as_deref() == Some("1")
+}
+
+/// The variable with which a composed run asks for several charts of one
+/// call beside each other, on one scale where they show one measure
+/// ([`card::Look::beside`]). A server that is told nothing draws and
+/// describes its tool as it would without the invisible screen.
+#[cfg(feature = "compose")]
+pub const BESIDE_ENV: &str = "TILES_BESIDE";
+
+/// The variables that tell this run's server how to write its blocks and
+/// draw its cards: only a composed run asks for anything. One that `env` holds already, from an
+/// agent this run was started in, is taken back.
+#[cfg(feature = "compose")]
+#[must_use]
+pub fn block_env(composed: bool, env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    let short = composed && env("TILES_COMPOSE_SHORT").as_deref() == Some("1");
+    [
+        (BARE_BLOCK_ENV, composed),
+        (BESIDE_ENV, composed),
+        (SHORT_ROWS_ENV, short),
+    ]
+    .into_iter()
+    .filter(|(name, on)| *on || env(name).is_some())
+    .map(|(name, on)| (name.to_string(), u8::from(on).to_string()))
+    .collect()
+}
+
 /// Whether [`COMPANION_ENV`] says the companion window shows the cards. The
 /// server never guesses it from the terminal: only `tiles run` knows it
 /// keeps the window.
@@ -125,7 +213,7 @@ mod tests {
 
     #[test]
     fn tool_accepts_the_current_schema() {
-        assert_eq!(TOOL_NAME, "tiles_chart");
+        assert_eq!(TOOL_NAME, "chart");
         assert_eq!(accepted_schema(), 1);
     }
 
@@ -186,6 +274,17 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "compose")]
+    #[test]
+    fn sixty_fps_draws_three_frames_to_each_of_mains() {
+        let fps = |v: &'static str| move |k: &str| (k == super::FPS_ENV).then(|| v.to_string());
+        assert_eq!(look_from_env(&fps("60")).split, 3, "ADR-104");
+        for other in ["20", "30", "120", "", "sixty"] {
+            assert_eq!(look_from_env(&fps(other)).split, 1, "{other:?} is main's");
+        }
+        assert_eq!(look_from_env(&|_| None).split, 1);
+    }
+
     #[test]
     fn reduce_motion_draws_the_reduced_entrance() {
         let reduce = |k: &str| (k == "TILES_MOTION").then(|| "reduce".to_string());
@@ -197,6 +296,26 @@ mod tests {
             look_from_env(&|_| None).entrance,
             tiles_engine::Entrance::Full
         );
+    }
+
+    #[cfg(feature = "compose")]
+    #[test]
+    fn the_whole_entrance_is_asked_for_by_the_invisible_screen_alone() {
+        use tiles_engine::Entrance;
+        let at = |name: &str, value: &str| {
+            let (name, value) = (name.to_string(), value.to_string());
+            look_from_env(&move |k: &str| (k == name).then(|| value.clone())).entrance
+        };
+        assert_eq!(at("TILES_ENTRANCE", "whole"), Entrance::Whole);
+        assert_eq!(at("TILES_ENTRANCE", "full"), Entrance::Full);
+        assert_eq!(at("TILES_ENTRANCE", ""), Entrance::Full);
+        // Reduced motion goes first: it moves nothing at all.
+        let both = |k: &str| match k {
+            "TILES_MOTION" => Some("reduce".to_string()),
+            "TILES_ENTRANCE" => Some("whole".to_string()),
+            _ => None,
+        };
+        assert_eq!(look_from_env(&both).entrance, Entrance::Reduced);
     }
 
     #[test]

@@ -52,6 +52,8 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
     let dot = c.t.marks.head_radius;
     let extra = if style == BarStyle::Bar { 0.0 } else { dot };
     let left = c.left + PAD + widest + c.t.marks.label_padding + extra;
+    #[cfg(feature = "compose")]
+    let left = c.bars.map_or(left, |(at, _)| left.max(at));
     let lollipop = style == BarStyle::Lollipop;
     // A lollipop marks the average with a dashed rule, named above the plot,
     // over a value axis, as the gallery's lollipop does. One row is its own
@@ -76,6 +78,11 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
             scaled.fold(0.0, f64::max),
             if lollipop { LOLLIPOP_TICKS } else { 10.0 },
         )
+    };
+    #[cfg(feature = "compose")]
+    let (lo, hi) = match c.reach {
+        Some((low, high)) if style == BarStyle::Bar => nice(lo.min(low), hi.max(high), 10.0),
+        _ => (lo, hi),
     };
     let tf = c.tick_format(&ticks(lo, hi, LOLLIPOP_TICKS), true);
     // The scale runs to the card's edge and only narrows as far as the
@@ -109,6 +116,10 @@ pub(super) fn bars(c: &mut Ctx, style: BarStyle) -> f32 {
         if t > 0.0 {
             right = right.min(left + (limit - left - RULE_GAP - widest_value) / t);
         }
+    }
+    #[cfg(feature = "compose")]
+    if let Some((_, length)) = c.bars {
+        right = right.min(left + length).max(left + 1.0);
     }
     let x = Linear {
         d0: lo,

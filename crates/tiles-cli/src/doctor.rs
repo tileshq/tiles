@@ -121,6 +121,18 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
         if let Some((w, h)) = r.cell_px {
             answers.push(format!("cell {w}x{h} px"));
         }
+        if let Some(d) = r.dpi {
+            match &r.os_name {
+                Some(os) => answers.push(format!("{d} dpi on {os}")),
+                None => answers.push(format!("{d} dpi")),
+            }
+        }
+        if let Some(t) = r.font_tenths {
+            answers.push(format!("font {}.{} pt", t / 10, t % 10));
+        }
+        if let Some(t) = r.px_per_point_tenths {
+            answers.push(format!("ReportCellSize {}.{} px a point", t / 10, t % 10));
+        }
         if let Some(light) = r.light_background() {
             answers.push(format!(
                 "{} background",
@@ -138,6 +150,12 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
         match crate::run::cell(i.replies, i.env, terminal, i.window) {
             Some((c, from)) => format!("  cell size: {} device px, from {from}", clean(&c)),
             None => "  cell size: not reported; cards use 16x32 device px".into(),
+        },
+    );
+    out.push(
+        match crate::run::scale(i.replies, i.env, terminal, i.window) {
+            Some((s, from)) => format!("  scale: {s} device px a CSS px, from {from}"),
+            None => "  scale: 2 device px a CSS px, as the terminal proves none".into(),
         },
     );
     out.extend(cards.map(|c| format!("  {c}")));
@@ -184,13 +202,19 @@ fn harness_lines(i: &Inputs<'_>) -> Vec<String> {
 /// A warning for each install that still runs a Tiles tool unasked, where
 /// the data tools `tools` are configured, and, with none, for a Codex that
 /// forwards the Omni CLI's login, which its own environment may hold where
-/// this process's does not (ADR-072).
+/// this process's does not (ADR-072), and for an `OpenCode` permission still
+/// keyed by a tool's old name (ADR-116).
 fn stale_lines(i: &Inputs<'_>, tools: &[&str]) -> Vec<String> {
-    let stale = match &i.dirs {
+    let mut stale = match &i.dirs {
         Some(d) if !tools.is_empty() => crate::install::stale_installs(d, tools, i.codex_timeout),
         Some(d) => crate::install::codex_unasked(d, true).into_iter().collect(),
         None => Vec::new(),
     };
+    stale.extend(
+        i.dirs
+            .as_ref()
+            .and_then(crate::install::opencode_old_key_line),
+    );
     stale
         .iter()
         .map(|s| format!("  warning: {}", tiles_term::sanitize::line(s, 600)))
@@ -352,19 +376,30 @@ mod tests {
     }
 
     fn run_in(vars: &[(&str, &str)], store: &dyn SecretStore, dirs: Option<Dirs>) -> String {
+        let warp = b"\x1b_Gi=31;OK\x1b\\\x1bP>|WarpTerminal\x1b\\\x1b[?62c";
+        run_answered(vars, store, dirs, warp, (8, 16))
+    }
+
+    fn run_answered(
+        vars: &[(&str, &str)],
+        store: &dyn SecretStore,
+        dirs: Option<Dirs>,
+        answers: &[u8],
+        window: (u16, u16),
+    ) -> String {
         let map: HashMap<String, String> = vars
             .iter()
             .map(|(k, v)| ((*k).into(), (*v).into()))
             .collect();
         let env = move |k: &str| map.get(k).cloned();
         let which = |p: &str| (p == "pi").then(|| PathBuf::from("/usr/local/bin/pi"));
-        let replies = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|WarpTerminal\x1b\\\x1b[?62c");
+        let replies = Replies::parse(answers);
         report(&Inputs {
             env: &env,
             set: &|k| env(k).is_some_and(|v| !v.trim().is_empty()),
             replies: Some(&replies),
             not_asked: None,
-            window: Some((8, 16)),
+            window: Some(window),
             which: &which,
             secrets: store,
             cache: Ok(PathBuf::from("/c")),
@@ -475,7 +510,7 @@ mod tests {
         let joined = text.join("\n");
         assert!(
             joined.contains(
-                "\n  pi       /usr/local/bin/pi  1.7.0 (proved on 1.7.0)  add-on not installed"
+                "\n  pi       /usr/local/bin/pi  1.7.0 (proved on 1.8.0)  add-on not installed"
             ),
             "{joined}"
         );
@@ -531,6 +566,61 @@ mod tests {
         let none = |_: &str| None;
         assert!(text(&none, Some(true)).contains("\nmotion: reduce, from macOS Reduce Motion "));
         assert!(text(&none, None).contains("\nmotion: on, from default "));
+    }
+
+    #[test]
+    fn the_report_names_the_scale_and_what_proved_it() {
+        // kitty 0.51.1 under Xvfb at 96 dpi, as recorded (ADR-108).
+        let kitty = b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.51.1)\x1b\\\x1b[6;18;9t\x1bP1+r6b697474792d71756572792d6470695f78=3936\x1b\\\x1bP1+r6b697474792d71756572792d6f735f6e616d65=6c696e7578\x1b\\\x1bP1+r6b697474792d71756572792d666f6e745f73697a65=3131\x1b\\\x1b[?62;52;c";
+        let text = run_answered(
+            &[("TERM", "xterm-kitty")],
+            &Store(None),
+            None,
+            kitty,
+            (9, 18),
+        );
+        assert!(
+            text.contains("cell 9x18 px, 96 dpi on linux, font 11.0 pt"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  scale: 1 device px a CSS px, from kitty's dots per inch\n"),
+            "{text}"
+        );
+        let wez = b"\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\\x1b[6;16;8t\x1b]1337;ReportCellSize=12.0;6.0;1.3\x1b\\\x1b[?65;4;6;18;22c";
+        let text = run_answered(
+            &[("TERM_PROGRAM", "WezTerm")],
+            &Store(None),
+            None,
+            wez,
+            (8, 16),
+        );
+        assert!(text.contains("ReportCellSize 1.3 px a point"), "{text}");
+        assert!(
+            text.contains(
+                "\n  scale: 1 device px a CSS px, from the terminal's ReportCellSize answer\n"
+            ),
+            "{text}"
+        );
+        // Ghostty on a Retina Mac proves none: the server's 2, as before.
+        let ghostty = b"\x1b[6;29;13t\x1b[?62;22c";
+        let text = run_answered(
+            &[("TERM_PROGRAM", "ghostty")],
+            &Store(None),
+            None,
+            ghostty,
+            (13, 29),
+        );
+        assert!(
+            text.contains("\n  scale: 2 device px a CSS px, as the terminal proves none\n"),
+            "{text}"
+        );
+        let set = [("TERM_PROGRAM", "ghostty"), ("TILES_SCALE", "1")];
+        let text = run_answered(&set, &Store(None), None, ghostty, (13, 29));
+        assert!(
+            text.contains("\n  scale: 1 device px a CSS px, from TILES_SCALE\n"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -816,7 +906,7 @@ mod tests {
                 reduce_motion: None,
                 versions: &[],
                 update: None,
-                data_tools: vec!["tiles_warehouse_models", "tiles_warehouse_columns"],
+                data_tools: vec!["warehouse_models", "warehouse_columns"],
                 codex_timeout: Some(330),
                 network: vec!["warehouse calls to bigquery.googleapis.com and oauth2.googleapis.com (ADR-031)"],
                 setup: Vec::new(),
@@ -860,7 +950,7 @@ mod tests {
         );
         crate::install::reapply_approvals(
             &dirs,
-            &["tiles_warehouse_models", "tiles_warehouse_columns"],
+            &["warehouse_models", "warehouse_columns"],
             Some(330),
         );
         assert!(!warehouse(Some(dirs)).contains("warning:"));
@@ -893,8 +983,8 @@ mod tests {
     },
   },
   "permission": {
-    "tiles_tiles_chart": "allow", // still unasked
-    "tiles_tiles_theme": "allow",
+    "tiles_chart": "allow", // still unasked
+    "tiles_theme": "allow",
   },
 }
 "#;
@@ -925,10 +1015,10 @@ mod tests {
     },
   },
   "permission": {
-    "tiles_tiles_chart": "ask",
-    "tiles_tiles_theme": "ask",
-    "tiles_tiles_omni_topics": "ask",
-    "tiles_tiles_omni_fields": "ask",
+    "tiles_chart": "ask",
+    "tiles_theme": "ask",
+    "tiles_omni_topics": "ask",
+    "tiles_omni_fields": "ask",
   },
 }
 "#;

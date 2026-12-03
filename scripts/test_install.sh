@@ -21,8 +21,8 @@ pinned="$(sed -n "s/^signing_key='\(.*\)'\$/\1/p" "$here/install.sh")"
 printf '%s\n' "$pinned" > "$work/pinned.pub"
 fp="$(ssh-keygen -l -f "$work/pinned.pub")" || { echo "FAIL: install.sh pins no key ssh-keygen reads"; exit 1; }
 case "$fp" in
-  "256 SHA256:PoJflLMy3GoOM5xsIUXgQFQUn8hCPW4GKA0DTpUNeDQ tiles-release (ED25519)") ;;
-  *) echo "FAIL: install.sh pins $fp, not the ed25519 release key of ADR-056"; exit 1 ;;
+  "256 SHA256:YFAW2h5ejCHXIXfesiMBPviN1ZSHN7OplGiuVal3W3M tiles-release (ED25519)") ;;
+  *) echo "FAIL: install.sh pins $fp, not the ed25519 release key of ADR-124"; exit 1 ;;
 esac
 ssh-keygen -q -t ed25519 -N '' -C tiles-release -f "$work/key" < /dev/null
 ssh-keygen -q -t ed25519 -N '' -C other -f "$work/other" < /dev/null

@@ -22,11 +22,11 @@
 
 import type { Register } from 'claude-code'
 
-import { TOOL, cardFrom, cardsIn } from './card'
+import { cardFrom, cardsIn, isChart } from './card'
 
 export const register: Register = on => {
   on('ui.render', { component: 'ToolResult', surface: 'terminal' }, async ($, e, next) => {
-    if (e.props.tool !== TOOL || e.props.isErrored) {
+    if (!isChart(e.props.tool) || e.props.isErrored) {
       return next(e)
     }
     const card = cardFrom(e.props.output)

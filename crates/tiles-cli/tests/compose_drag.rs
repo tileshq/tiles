@@ -1,0 +1,408 @@
+//! A window dragged with a card on screen: the card follows at once, a
+//! fresh picture replaces it once the size stands, and the window as it was
+//! restores it.
+#![cfg(feature = "compose")]
+
+use std::io::{Read as _, Write as _};
+use std::os::fd::AsFd as _;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const TILES: &str = env!("CARGO_BIN_EXE_tiles");
+
+/// A full-screen agent that makes one card, types its block at once and
+/// draws its screen again at every size, until it is told to quit: `H`
+/// shows no more than its first rows, `R` the rest, `S` scrolls it out of
+/// view and `B` back.
+const AGENT: &str = r#"#!/usr/bin/env python3
+import sys
+if sys.argv[1:2] in (["--version"], ["--help"]):
+    print("1.19.6")
+    sys.exit()
+import fcntl, json, os, select, signal, struct, subprocess, termios, tty
+old = termios.tcgetattr(0)
+tty.setraw(0)
+tiles = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["mcp"]["tiles"]
+server = subprocess.Popen(tiles["command"], env={**os.environ, **tiles.get("environment", {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+def ask(n, method, params):
+    server.stdin.write((json.dumps(dict(jsonrpc="2.0", id=n, method=method, params=params)) + "\n").encode())
+    server.stdin.flush()
+    while True:
+        answer = json.loads(server.stdout.readline())
+        if answer.get("id") == n:
+            return answer
+ask(1, "initialize", dict(protocolVersion="2025-06-18", capabilities={}, clientInfo=dict(name="opencode", version="1")))
+text = "".join(c.get("text", "") for c in ask(2, "tools/call", dict(name="chart", arguments=json.load(open(os.environ["INTENT"]))))["result"]["content"])
+block = [l.strip()[:19] for l in text.splitlines() if l.strip().startswith("[tile:")]
+shown = 0 if os.environ.get("HALF") else 99
+away = False
+def draw():
+    rows, cols = struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8))[:2]
+    s = "\x1b[?2026h\x1b[2J\x1b[1;1HHere is the chart."
+    for i, l in enumerate(block[:shown]):
+        if 3 + i < rows and not away:
+            s += "\x1b[%d;3H%s" % (3 + i, l)
+    os.write(1, (s + "\x1b[%d;1H> box\x1b[?2026l" % rows).encode())
+woken, wake = os.pipe()
+os.set_blocking(wake, False)
+signal.set_wakeup_fd(wake, warn_on_full_buffer=False)
+signal.signal(signal.SIGWINCH, lambda *a: None)
+os.write(1, b"\x1b[?1049h")
+draw()
+while True:
+    ready = select.select([0, woken], [], [])[0]
+    if woken in ready:
+        os.read(woken, 64)
+        draw()
+    if 0 in ready:
+        typed = os.read(0, 4096)
+        if b"Q" in typed:
+            break
+        if b"H" in typed:
+            shown = 5
+        if b"R" in typed:
+            shown = 99
+        if b"S" in typed:
+            away = True
+        if b"B" in typed:
+            away = False
+        draw()
+termios.tcsetattr(0, termios.TCSADRAIN, old)
+os.write(1, b"\x1b[?1049l")
+server.terminate()
+"#;
+
+type Out = Arc<Mutex<Vec<(Duration, Vec<u8>)>>>;
+
+struct Session {
+    dir: PathBuf,
+    pty: pty_process::blocking::Pty,
+    child: std::process::Child,
+    out: Out,
+    at: Instant,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// A cell is 9 by 18.
+fn size(rows: u16, cols: u16) -> pty_process::Size {
+    pty_process::Size::new_with_pixel(rows, cols, cols * 9, rows * 18)
+}
+
+impl Session {
+    fn start(name: &str, rows: u16, cols: u16) -> Self {
+        Self::start_with(name, rows, cols, &[])
+    }
+
+    fn start_with(name: &str, rows: u16, cols: u16, env: &[(&str, &str)]) -> Self {
+        let dir = std::env::temp_dir().join(format!("tiles-drag-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let agent = dir.join("bin/opencode");
+        std::fs::write(&agent, AGENT).unwrap();
+        std::fs::set_permissions(&agent, PermissionsExt::from_mode(0o755)).unwrap();
+        let intent =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../tiles-engine/tests/intents/column.json");
+        let (mut pty, pts) = pty_process::blocking::open().unwrap();
+        pty.resize(size(rows, cols)).unwrap();
+        let path = std::env::var("PATH").unwrap_or_default();
+        let at = Instant::now();
+        let child = pty_process::blocking::Command::new(TILES)
+            .args(["run", "--terminal", "kitty", "opencode"])
+            .env("PATH", format!("{}:{path}", dir.join("bin").display()))
+            .env("HOME", &dir)
+            .env("INTENT", intent)
+            .envs(env.iter().copied())
+            .env("TILES_COMPOSE", "1")
+            .env("TILES_MOTION", "off")
+            .env("TILES_CACHE_DIR", dir.join("cache"))
+            .env("TILES_UPDATE_CHECK", "off")
+            .env("TERM", "xterm-256color")
+            .env("TILES_CELL_PX", "18x36")
+            .env_remove("TERM_PROGRAM")
+            .env_remove("TMUX")
+            .env_remove("STY")
+            .env_remove("HERDR_PANE_ID")
+            .env_remove("HERDR_SESSION")
+            .spawn(pts)
+            .unwrap();
+        pty.write_all(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c\x1b[?0u\x1b[?62;4c")
+            .unwrap();
+        let mut reader = std::fs::File::from(pty.as_fd().try_clone_to_owned().unwrap());
+        let out = Out::default();
+        let to = Arc::clone(&out);
+        std::thread::spawn(move || {
+            let mut buf = vec![0u8; 1 << 18];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                to.lock().unwrap().push((at.elapsed(), buf[..n].to_vec()));
+            }
+        });
+        Self {
+            dir,
+            pty,
+            child,
+            out,
+            at,
+        }
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        let out = self.out.lock().unwrap();
+        out.iter().flat_map(|(_, b)| b.clone()).collect()
+    }
+
+    /// Waits until the bytes are quiet for `quiet`.
+    fn settle(&self, quiet: Duration) {
+        let end = Instant::now() + Duration::from_secs(20);
+        let mut len = 0;
+        let mut since = Instant::now();
+        while Instant::now() < end && since.elapsed() < quiet {
+            std::thread::sleep(Duration::from_millis(20));
+            let now = self.out.lock().unwrap().len();
+            if now != len {
+                (len, since) = (now, Instant::now());
+            }
+        }
+    }
+
+    fn until(&self, what: &str) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < end && !String::from_utf8_lossy(&self.bytes()).contains(what) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn key(&mut self, key: &[u8]) {
+        self.pty.write_all(key).unwrap();
+    }
+
+    /// The size in pixels of the last whole picture sent, from its PNG.
+    fn last_picture(&self) -> (u32, u32) {
+        let bytes = self.bytes();
+        let text = String::from_utf8_lossy(&bytes);
+        let sent = text
+            .rsplit("\x1b_Ga=")
+            .find(|p| (p.starts_with("t,") || p.starts_with("T,")) && p.contains(';'))
+            .unwrap_or_default();
+        let data = sent.split_once(';').map_or("", |p| p.1);
+        // The header's first bytes are all in the first piece.
+        let head: Vec<u8> = data
+            .bytes()
+            .take(44)
+            .map(|b| match b {
+                b'A'..=b'Z' => b - b'A',
+                b'a'..=b'z' => b - b'a' + 26,
+                b'0'..=b'9' => b - b'0' + 52,
+                b'+' => 62,
+                _ => 63,
+            })
+            .collect();
+        let png: Vec<u8> = head
+            .chunks(4)
+            .flat_map(|c| {
+                let n = c.iter().fold(0u32, |n, v| n << 6 | u32::from(*v));
+                n.to_be_bytes()[1..].to_vec()
+            })
+            .collect();
+        let at = |i: usize| u32::from_be_bytes(png[i..i + 4].try_into().unwrap());
+        (at(16), at(20))
+    }
+
+    fn resize(&self, rows: u16, cols: u16) {
+        self.pty.resize(size(rows, cols)).unwrap();
+    }
+}
+
+/// How many placeholder cells each row of the bytes' last frame has, the
+/// widest row's, by cells written since the last whole repaint.
+fn widest(bytes: &[u8]) -> usize {
+    let text = String::from_utf8_lossy(bytes);
+    let last = text
+        .rsplit("\x1b[2J")
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    let mut most = 0;
+    for part in last.split("\x1b[").map(|p| p.matches('\u{10EEEE}').count()) {
+        most = most.max(part);
+    }
+    most
+}
+
+/// Pictures sent whole in `bytes`.
+fn pictures(bytes: &[u8]) -> usize {
+    let text = String::from_utf8_lossy(bytes);
+    text.matches("\x1b_Ga=t,").count() + text.matches("\x1b_Ga=T,").count()
+}
+
+#[test]
+fn a_dragged_windows_card_follows_and_is_drawn_again_when_it_stands() {
+    let s = Session::start("follow", 42, 120);
+    s.until("\u{10EEEE}");
+    s.settle(Duration::from_millis(600));
+    let first = s.bytes();
+    let (before, wide) = (pictures(&first), widest(&first));
+    assert!(wide >= 50, "{wide} columns");
+    // A drag from 120 to 48 columns, a step every 20 ms: 1.4 s.
+    for cols in (48..120).rev() {
+        s.resize(42, cols);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let stopped = s.at.elapsed();
+    s.settle(Duration::from_millis(900));
+    let all = s.bytes();
+    let narrow = widest(&all);
+    assert!((30..=46).contains(&narrow), "{narrow} columns in 48");
+    // Every 250 ms at the most, and once it stands.
+    let drawn = pictures(&all) - before;
+    assert!((1..=8).contains(&drawn), "{drawn} pictures for the drag");
+    let out = s.out.lock().unwrap().clone();
+    let last = out
+        .iter()
+        .filter(|(_, b)| pictures(b) > 0)
+        .map(|(t, _)| *t)
+        .max()
+        .unwrap();
+    let after = last.saturating_sub(stopped);
+    eprintln!("{drawn} pictures; the last {after:?} after the drag");
+    assert!(after < Duration::from_secs(3), "{after:?}");
+    // Wide again: the card has its width back, drawn for it.
+    s.resize(42, 120);
+    s.settle(Duration::from_millis(900));
+    let end = s.bytes();
+    assert_eq!(widest(&end), wide);
+    assert!(pictures(&end) > pictures(&all), "drawn for it");
+    assert!(!String::from_utf8_lossy(&end).contains("[tile:"));
+}
+
+#[test]
+fn no_frame_of_a_drag_is_without_the_card() {
+    let s = Session::start("blank", 42, 110);
+    s.until("\u{10EEEE}");
+    s.settle(Duration::from_millis(600));
+    let from = s.bytes().len();
+    // Fast, narrower, wider, narrower.
+    for cols in [100, 90, 80, 70, 60, 75, 90, 105, 118, 100, 80, 60] {
+        s.resize(42, cols);
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    s.settle(Duration::from_millis(900));
+    let all = s.bytes();
+    let text = String::from_utf8_lossy(&all[from..]).into_owned();
+    // A whole repaint clears the screen: each must bring the card back in
+    // the same update.
+    let mut repaints = 0;
+    for update in text.split("\x1b[?2026h").filter(|u| u.contains("\x1b[2J")) {
+        let update = update.split("\x1b[?2026l").next().unwrap_or_default();
+        repaints += 1;
+        assert!(update.contains('\u{10EEEE}'), "a repaint without the card");
+    }
+    assert!(repaints >= 6, "{repaints}");
+    assert!(!text.contains("[tile:"));
+}
+
+#[test]
+fn a_window_back_where_it_was_is_not_drawn_for() {
+    let s = Session::start("back", 42, 120);
+    s.until("\u{10EEEE}");
+    s.settle(Duration::from_millis(600));
+    let before = pictures(&s.bytes());
+    s.resize(42, 100);
+    std::thread::sleep(Duration::from_millis(30));
+    s.resize(42, 120);
+    s.settle(Duration::from_millis(900));
+    assert_eq!(pictures(&s.bytes()), before);
+}
+
+#[test]
+fn a_block_revealed_after_a_resize_is_drawn_for_the_window() {
+    let mut s = Session::start_with(
+        "held",
+        42,
+        120,
+        &[("HALF", "1"), ("TILES_COMPOSE_EARLY", "0")],
+    );
+    s.until("> box");
+    s.settle(Duration::from_millis(500));
+    s.key(b"H");
+    s.settle(Duration::from_millis(300));
+    assert_eq!(widest(&s.bytes()), 0, "held");
+    s.resize(42, 48);
+    s.settle(Duration::from_millis(500));
+    s.key(b"R");
+    s.until("\u{10EEEE}");
+    s.settle(Duration::from_millis(900));
+    let bytes = s.bytes();
+    let (cols, (w, _)) = (widest(&bytes), s.last_picture());
+    let narrow = u32::try_from(cols).unwrap();
+    assert!((30..=46).contains(&cols), "{cols} columns in 48");
+    assert_eq!(w, narrow * 18, "drawn for its {cols} columns");
+}
+
+#[test]
+fn a_card_scrolled_away_and_back_is_drawn_for_the_window() {
+    let mut s = Session::start("away", 42, 120);
+    s.until("\u{10EEEE}");
+    s.settle(Duration::from_millis(600));
+    s.key(b"S");
+    s.settle(Duration::from_millis(300));
+    s.resize(42, 48);
+    s.settle(Duration::from_millis(600));
+    let before = pictures(&s.bytes());
+    s.key(b"B");
+    s.settle(Duration::from_millis(900));
+    let bytes = s.bytes();
+    let cols = u32::try_from(widest(&bytes)).unwrap();
+    assert!(pictures(&bytes) > before, "drawn again");
+    assert_eq!(s.last_picture().0, cols * 18, "for its {cols} columns");
+}
+
+#[test]
+fn a_window_only_widened_draws_nothing() {
+    let s = Session::start("widened", 42, 120);
+    s.until("\u{10EEEE}");
+    s.settle(Duration::from_millis(600));
+    let before = pictures(&s.bytes());
+    s.resize(42, 200);
+    s.settle(Duration::from_millis(900));
+    assert_eq!(
+        pictures(&s.bytes()),
+        before,
+        "its own columns are its widest"
+    );
+}
+
+#[test]
+fn a_cell_of_another_size_is_drawn_for() {
+    let s = Session::start("cell", 42, 120);
+    s.until("\u{10EEEE}");
+    s.settle(Duration::from_millis(600));
+    let before = pictures(&s.bytes());
+    // The same rows and columns on half the pixels, as on another monitor.
+    let half = pty_process::Size::new_with_pixel(42, 120, 120 * 4, 42 * 9);
+    s.pty.resize(half).unwrap();
+    s.settle(Duration::from_millis(900));
+    assert!(pictures(&s.bytes()) > before);
+}
+
+#[test]
+fn a_still_window_draws_a_card_once() {
+    let s = Session::start("once", 42, 60);
+    s.until("\u{10EEEE}");
+    s.settle(Duration::from_millis(600));
+    s.resize(42, 48);
+    s.settle(Duration::from_millis(900));
+    let after = pictures(&s.bytes());
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(pictures(&s.bytes()), after, "nothing more is drawn");
+}

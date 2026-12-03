@@ -1,0 +1,413 @@
+//! The session's cards for the pipe, over the card cache.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use tiles_term::compose::frame::Card;
+use tiles_term::compose::pipe::Deck;
+use tiles_term::compose::types::{Art, CardId};
+use tiles_term::image::Rgba;
+use tiles_term::kitty;
+
+use super::refit::{Wanted, Zoom};
+use crate::wrap::paint::Pictures;
+
+/// [`Deck`] over the painter's own [`Pictures`].
+pub struct Cards<P> {
+    pictures: P,
+    /// Whose the cards on disk are; `None` to take every card as ours.
+    owner: Option<(PathBuf, u64)>,
+    ids: HashMap<CardId, String>,
+    foreign: HashSet<String>,
+    missing: bool,
+    /// Cards drawn again for the window: the picture and its columns.
+    fitted: HashMap<CardId, (Vec<u8>, u16)>,
+    /// What each card was last drawn for, or is being: its columns and how
+    /// many times larger a cell is than at the session's start.
+    drawn: HashMap<CardId, (u16, Zoom)>,
+    /// The same of the cells each card was made for, and of those a card
+    /// made now is.
+    made: HashMap<CardId, Zoom>,
+    now: Zoom,
+    /// Those not told of yet.
+    told: Vec<CardId>,
+}
+
+/// A card's image id from its id as typed.
+pub fn card_id(id: &str) -> CardId {
+    kitty::image_id(u64::from_str_radix(id, 16).unwrap_or(1))
+}
+
+impl<P: Pictures> Cards<P> {
+    /// The cards in `cache_dir` that session `session` made.
+    pub fn new(pictures: P, cache_dir: &std::path::Path, session: u64) -> Self {
+        Self {
+            pictures,
+            owner: Some((cache_dir.join("cards"), session)),
+            ids: HashMap::new(),
+            foreign: HashSet::new(),
+            missing: false,
+            fitted: HashMap::new(),
+            drawn: HashMap::new(),
+            made: HashMap::new(),
+            now: (1.0, 1.0),
+            told: Vec::new(),
+        }
+    }
+
+    /// The server makes cards from here on for cells `zoom` times as large
+    /// as at the session's start.
+    pub fn makes_for(&mut self, zoom: Zoom) {
+        self.now = zoom;
+    }
+
+    /// Card `id` was drawn again `cols` columns wide, on its own rows.
+    pub fn fit(&mut self, id: &str, png: Vec<u8>, cols: u16) {
+        let card = card_id(id);
+        self.fitted.insert(card, (png, cols));
+        self.told.push(card);
+    }
+
+    /// Whether a card of `shown` is not drawn, nor being drawn, for the
+    /// columns it is shown at on cells `zoom` times as large.
+    pub fn undrawn(&mut self, shown: &[(CardId, u16, u16)], zoom: Zoom) -> bool {
+        shown
+            .iter()
+            .any(|(card, cols, _)| self.drawn_for(*card) != Some((*cols, zoom)))
+    }
+
+    /// What card `card` was drawn for: its own columns until it was drawn
+    /// again. `None` for one whose name is not known.
+    fn drawn_for(&mut self, card: CardId) -> Option<(u16, Zoom)> {
+        if let Some(drawn) = self.drawn.get(&card) {
+            return Some(*drawn);
+        }
+        let id = self.ids.get(&card)?.clone();
+        Some((self.pictures.card(&id)?.cols, self.made_for(card)))
+    }
+
+    /// How large the cells were that `card` was made for.
+    fn made_for(&self, card: CardId) -> Zoom {
+        self.made.get(&card).copied().unwrap_or((1.0, 1.0))
+    }
+
+    /// The cards of `shown` to draw, by their ids as typed, with the columns
+    /// and rows they are shown at. Those still being drawn are named again:
+    /// a new request takes the last one's place.
+    pub fn ask(&mut self, shown: &[(CardId, u16, u16)], zoom: Zoom) -> Vec<Wanted> {
+        let mut out = Vec::new();
+        for (card, cols, rows) in shown {
+            let done = self.fitted.get(card).map(|f| f.1) == Some(*cols);
+            if self.drawn_for(*card) == Some((*cols, zoom))
+                && (done || !self.drawn.contains_key(card))
+            {
+                continue;
+            }
+            let Some(id) = self.ids.get(card) else {
+                continue;
+            };
+            let made = self.made_for(*card);
+            let by = (zoom.0 / made.0, zoom.1 / made.1);
+            out.push((id.clone(), *cols, *rows, by));
+            self.drawn.insert(*card, (*cols, zoom));
+        }
+        out
+    }
+
+    /// The cards known so far.
+    pub fn known(&self) -> Vec<CardId> {
+        self.ids.keys().copied().collect()
+    }
+
+    /// The pictures again, for the painter the session is handed to.
+    pub fn into_pictures(self) -> P {
+        self.pictures
+    }
+
+    /// Card `id`'s file. Only a plain file of an ordinary size is opened: a
+    /// FIFO put under its name would wait for a writer for ever.
+    fn meta(&self, id: &str) -> Option<serde_json::Value> {
+        let (cards, _) = self.owner.as_ref()?;
+        crate::wrap::pictures::read_geometry(cards, id)
+            .ok()
+            .flatten()
+    }
+
+    /// Whether the cache holds card `id` for another session. An answer
+    /// that can change is not kept.
+    fn foreign(&mut self, id: &str) -> bool {
+        if self.foreign.contains(id) {
+            return true;
+        }
+        let Some((_, session)) = &self.owner else {
+            return false;
+        };
+        let session = *session;
+        let foreign = self.meta(id).is_some_and(|meta| {
+            meta.get("session")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|s| u64::from_str_radix(s, 16).ok())
+                != Some(session)
+        });
+        if foreign && self.foreign.len() < 4096 {
+            self.foreign.insert(id.to_string());
+        }
+        foreign
+    }
+}
+
+impl<P: Pictures> Art for Cards<P> {
+    fn png(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>> {
+        let id = self.ids.get(&card)?.clone();
+        let info = self.pictures.card(&id)?;
+        let count = count.min(info.rows.checked_sub(first)?);
+        let frame = u16::from(step);
+        if frame + 1 < info.frames {
+            return self.pictures.frame_band_png(&id, frame, first, count);
+        }
+        if let Some((png, _)) = self.fitted.get(&card) {
+            return super::refit::band(png, info.rows, first, count);
+        }
+        if first == 0 && count == info.rows {
+            return Some(info.png.as_ref().clone());
+        }
+        self.pictures.band_png(&id, first, count)
+    }
+
+    fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
+        let id = self.ids.get(&card)?.clone();
+        let own = self.pictures.card(&id)?;
+        let cols = self.fitted.get(&card).map_or(own.cols, |f| f.1);
+        Some((cols, own.rows))
+    }
+
+    fn frames(&mut self, card: CardId) -> Option<u16> {
+        let id = self.ids.get(&card)?.clone();
+        Some(self.pictures.card(&id)?.frames)
+    }
+
+    /// The settled card's rows from its pixels as decoded once; an entrance
+    /// frame or a card drawn again for the window from its PNG.
+    fn rgba(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Rgba> {
+        let id = self.ids.get(&card)?.clone();
+        let info = self.pictures.card(&id)?;
+        let count = count.min(info.rows.checked_sub(first)?);
+        let frame = u16::from(step);
+        if frame + 1 >= info.frames && !self.fitted.contains_key(&card) {
+            return self.pictures.band(&id, first, count);
+        }
+        crate::wrap::pictures::decode(&self.png(card, step, first, count)?)
+    }
+}
+
+impl<P: Pictures> Deck for Cards<P> {
+    fn card(&mut self, id: &str) -> Option<Card> {
+        if let Some(info) = self.pictures.card(id) {
+            let image = card_id(id);
+            self.ids.insert(image, id.to_string());
+            let now = self.now;
+            self.made.entry(image).or_insert(now);
+            return Some(Card {
+                id: image,
+                cols: info.cols,
+                rows: info.rows,
+            });
+        }
+        self.missing |= !self.foreign(id);
+        None
+    }
+
+    fn missing(&mut self) -> bool {
+        std::mem::take(&mut self.missing)
+    }
+
+    fn fresh(&mut self) -> Vec<CardId> {
+        let mut ids = self.pictures.fresh();
+        // A new theme's picture is of the card's own size.
+        let redrawn = self.pictures.redrawn();
+        for id in &redrawn {
+            self.fitted.remove(&card_id(id));
+            self.drawn.remove(&card_id(id));
+        }
+        ids.extend(redrawn);
+        let mut cards: Vec<CardId> = ids
+            .iter()
+            .filter_map(|id| self.card(id).map(|c| c.id))
+            .collect();
+        cards.append(&mut self.told);
+        cards
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use tiles_term::compose::pipe::Deck as _;
+    use tiles_term::compose::types::Art as _;
+    use tiles_term::image::Rgba;
+
+    use super::{Cards, card_id};
+    use crate::wrap::paint::{CardInfo, Pictures};
+
+    /// A card with this many entrance frames.
+    struct One(u16);
+
+    impl Pictures for One {
+        fn card(&mut self, id: &str) -> Option<CardInfo> {
+            (id == "5fab86").then(|| CardInfo {
+                cols: 60,
+                rows: 22,
+                png: Rc::new(b"settled".to_vec()),
+                size_px: (960, 704),
+                frames: self.0,
+                frame_ms: 50,
+            })
+        }
+        fn band(&mut self, _: &str, first: u16, count: u16) -> Option<Rgba> {
+            Rgba::new(
+                u32::from(first),
+                u32::from(count),
+                vec![0; usize::from(first * count) * 4],
+            )
+        }
+        fn band_png(&mut self, _: &str, first: u16, count: u16) -> Option<Vec<u8>> {
+            Some(format!("band {first}+{count}").into_bytes())
+        }
+        fn frames(&mut self, _: &str) -> Vec<Vec<u8>> {
+            Vec::new()
+        }
+        fn frame_band_png(&mut self, _: &str, n: u16, first: u16, count: u16) -> Option<Vec<u8>> {
+            Some(format!("frame {n} {first}+{count}").into_bytes())
+        }
+        fn flat_png(&mut self, _: u32, _: u32, _: (u8, u8, u8)) -> Option<Vec<u8>> {
+            None
+        }
+        fn fresh(&mut self) -> Vec<String> {
+            vec!["5fab86".to_string(), "000000".to_string()]
+        }
+        fn redrawn(&mut self) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn a_fifo_under_a_cards_name_is_not_opened_and_freezes_nothing() {
+        let dir = std::env::temp_dir().join(format!("tiles-art-fifo-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("cards")).unwrap();
+        let path = dir.join("cards/a1b2c3.json");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.unwrap().success());
+        let (tell, told) = std::sync::mpsc::channel();
+        let at = dir.clone();
+        std::thread::spawn(move || {
+            let mut cards = Cards::new(One(10), &at, 7);
+            let found = cards.card("a1b2c3").is_some();
+            let _ = tell.send((found, cards.missing()));
+        });
+        let (found, missing) = told
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the reader waits on the FIFO");
+        assert!(!found && missing, "not a card, and it may still come");
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir.join("cards")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn a_dashboard_has_its_own_frames_and_a_step_is_one_of_them() {
+        // 28 frames, staggered, where one card has 10: main plays them all.
+        let mut cards = Cards::new(One(28), std::path::Path::new("/nowhere"), 7);
+        let id = card_id("5fab86");
+        assert_eq!(cards.frames(id), None, "not listed yet");
+        cards.fresh();
+        assert_eq!(cards.frames(id), Some(28));
+        for step in 0..27 {
+            let want = format!("frame {step} 0+22").into_bytes();
+            assert_eq!(cards.png(id, step, 0, 22), Some(want));
+        }
+        assert_eq!(cards.png(id, 27, 0, 22), Some(b"settled".to_vec()));
+    }
+
+    #[test]
+    fn a_step_is_the_engines_frame_and_past_the_last_is_the_settled_card() {
+        let mut cards = Cards::new(One(10), std::path::Path::new("/nowhere"), 7);
+        let id = card_id("5fab86");
+        assert_eq!(cards.png(id, 9, 0, 22), None, "not listed yet");
+        assert_eq!(cards.fresh(), [id], "a card that cannot be read is not");
+        assert!(cards.missing(), "but may come");
+        assert!(!cards.missing(), "told once");
+        let png = |c: &mut Cards<One>, step, first, count| {
+            String::from_utf8(c.png(id, step, first, count).unwrap_or_default()).unwrap()
+        };
+        assert_eq!(png(&mut cards, 1, 0, 22), "frame 1 0+22");
+        assert_eq!(png(&mut cards, 8, 3, 99), "frame 8 3+19", "cut to the card");
+        assert_eq!(png(&mut cards, 9, 0, 22), "settled");
+        assert_eq!(png(&mut cards, u8::MAX, 2, 4), "band 2+4");
+        assert_eq!(cards.png(id, 0, 23, 1), None);
+        assert_eq!(cards.size(id), Some((60, 22)));
+    }
+
+    #[test]
+    fn pixels_of_the_settled_card_are_its_own_and_of_a_frame_its_pngs() {
+        let mut cards = Cards::new(One(10), std::path::Path::new("/nowhere"), 7);
+        let id = card_id("5fab86");
+        let _ = cards.fresh();
+        let size = |r: Option<Rgba>| r.map(|r| (r.width, r.height));
+        assert_eq!(size(cards.rgba(id, u8::MAX, 2, 4)), Some((2, 4)));
+        assert_eq!(size(cards.rgba(id, 9, 3, 99)), Some((3, 19)), "cut");
+        // The stand-in's frames are no PNG.
+        assert_eq!(cards.rgba(id, 1, 0, 22), None);
+        assert_eq!(cards.rgba(id, u8::MAX, 23, 1), None);
+    }
+
+    #[test]
+    fn a_card_made_after_the_font_grew_is_not_grown_again() {
+        let mut cards = Cards::new(One(10), std::path::Path::new("/nowhere"), 7);
+        // The window's cell is twice what it was, and the server knows.
+        let two = (2.0, 2.0);
+        cards.makes_for(two);
+        let id = cards.fresh()[0];
+        assert!(!cards.undrawn(&[(id, 60, 22)], two), "made for these cells");
+        assert_eq!(cards.ask(&[(id, 60, 22)], two), []);
+        // Small again, the same card is half as large a drawing.
+        let one = (1.0, 1.0);
+        assert!(cards.undrawn(&[(id, 60, 22)], one));
+        cards.makes_for(one);
+        let half = ("5fab86".to_string(), 60, 22, (0.5, 0.5));
+        assert_eq!(cards.ask(&[(id, 60, 22)], one), [half], "found once");
+        // A card the server made with no word of the larger cell.
+        let mut old = Cards::new(One(10), std::path::Path::new("/nowhere"), 7);
+        let id = old.fresh()[0];
+        let grown = ("5fab86".to_string(), 60, 22, two);
+        assert_eq!(old.ask(&[(id, 60, 22)], two), [grown]);
+    }
+
+    #[test]
+    fn a_card_drawn_again_is_told_once_and_replaces_the_settled_picture() {
+        let mut cards = Cards::new(One(10), std::path::Path::new("/nowhere"), 7);
+        let id = card_id("5fab86");
+        assert_eq!(cards.fresh(), [id]);
+        let one = (1.0, 1.0);
+        assert!(!cards.undrawn(&[(id, 60, 22)], one), "its own columns");
+        assert_eq!(cards.ask(&[(id, 60, 22)], one), []);
+        assert!(cards.undrawn(&[(id, 60, 22)], (0.5, 0.5)), "a smaller cell");
+        assert!(cards.undrawn(&[(id, 40, 22)], one));
+        let named = [("5fab86".to_string(), 40, 22, one)];
+        assert_eq!(cards.ask(&[(id, 40, 22)], one), named);
+        assert!(!cards.undrawn(&[(id, 40, 22)], one), "being drawn");
+        assert_eq!(cards.ask(&[(id, 40, 22)], one), named, "and not yet there");
+        cards.fit("5fab86", b"narrow".to_vec(), 40);
+        assert_eq!(
+            cards.fresh(),
+            [id, id],
+            "listed by the fake, and drawn again"
+        );
+        assert_eq!(cards.fresh(), [id], "told once");
+        assert_eq!(cards.size(id), Some((40, 22)));
+        assert_eq!(cards.card("5fab86").map(|c| c.cols), Some(60), "its own");
+        assert_eq!(cards.png(id, u8::MAX, 0, 22), Some(b"narrow".to_vec()));
+        assert_eq!(cards.ask(&[(id, 40, 22)], one), [], "drawn for it already");
+        assert_eq!(cards.ask(&[(id, 60, 22)], one).len(), 1, "wider again");
+    }
+}

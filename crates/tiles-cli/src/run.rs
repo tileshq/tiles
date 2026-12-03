@@ -108,9 +108,26 @@ pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
     Err(format!("run needs a harness: {USAGE}"))
 }
 
+/// The display's scale, device pixels a CSS pixel, that cards are drawn
+/// at, and where it came from: `TILES_SCALE` when set, else what the
+/// terminal's answers and window prove ([`detect::scale`]). `None` leaves
+/// the MCP server's 2.
+#[must_use]
+pub fn scale(
+    replies: Option<&Replies>,
+    env: &dyn Fn(&str) -> Option<String>,
+    terminal: detect::Terminal,
+    window: Option<(u16, u16)>,
+) -> Option<(f32, &'static str)> {
+    if env("TILES_SCALE").is_some() {
+        return Some((tiles_mcp::look_from_env(env).scale, "TILES_SCALE"));
+    }
+    detect::scale(terminal, replies, window).map(|(s, source)| (s, source.name()))
+}
+
 /// The cell size `tiles run` passes as `TILES_CELL_PX`, and where it came
 /// from: the variable when set, else [`detect::cell_px`] over the terminal's
-/// reply and window size at the session's scale.
+/// reply and window size at the session's [`scale`].
 #[must_use]
 pub fn cell(
     replies: Option<&Replies>,
@@ -121,7 +138,8 @@ pub fn cell(
     if let Some(v) = env("TILES_CELL_PX") {
         return Some((v, "TILES_CELL_PX"));
     }
-    let scale = tiles_mcp::look_from_env(env).scale;
+    let scale = scale(replies, env, terminal, window)
+        .map_or_else(|| tiles_mcp::look_from_env(env).scale, |(s, _)| s);
     detect::cell_px(terminal, replies.and_then(|r| r.cell_px), window, scale)
         .map(|((w, h), source)| (format!("{w}x{h}"), source.name()))
 }
@@ -185,6 +203,13 @@ pub fn look_env(
         ("TILES_CACHE_DIR".to_string(), cache.display().to_string()),
     ];
     out.extend(cell.map(|c| ("TILES_CELL_PX".to_string(), c)));
+    // A scale the terminal proves goes to the server; one the person set is
+    // in its environment already, and with neither it draws at 2.
+    if let Some((s, from)) = scale(replies, env, detected.terminal, screen.window)
+        && from != "TILES_SCALE"
+    {
+        out.push(("TILES_SCALE".to_string(), s.to_string()));
+    }
     // On the pre-cut route the terminal scales a card's visible rows to its
     // cells, so a card taller than the screen is fitted to the rows and keeps
     // its headline; a sixel is drawn at its pixel size and would spill.
@@ -240,15 +265,20 @@ fn print_plan(detected: &detect::Detected, plan: &harness::Plan) {
     }
 }
 
+#[cfg(feature = "compose")]
+use crate::asked::Asked;
+
 /// What `tiles run` asks while the terminal is queried and the engine
 /// loads: which `OpenCode` command line it is (ADR-029), the harness's
 /// version, and, unless this is a dry run, the daily update check (ADR-032).
+#[cfg(not(feature = "compose"))]
 struct Asked {
     opencode: Option<std::thread::JoinHandle<Option<crate::opencode::Cli>>>,
     version: std::thread::JoinHandle<Option<String>>,
     update: Option<crate::update::Pending>,
 }
 
+#[cfg(not(feature = "compose"))]
 impl Asked {
     fn start(harness: Harness, dry_run: bool) -> Self {
         let program = std::path::Path::new(harness.name());
@@ -502,6 +532,12 @@ fn plain(harness: Harness, rest: &[String]) -> ExitCode {
 
 /// Runs `tiles run` with the registered `sources`.
 pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
+    #[cfg(feature = "compose")]
+    if let Some((first, rest)) = args.split_first()
+        && let Some(code) = wrap::compose::helper(first, rest)
+    {
+        return code;
+    }
     if args.first().map(String::as_str) != Some(FROM_SHELL) {
         return match launch(args, sources, false) {
             Ok(code) | Err(Early::Refused(code)) => code,
@@ -559,10 +595,50 @@ enum Early {
     Failed(String),
 }
 
+/// `env` for the chart server, with how a composed run's blocks are written
+/// ([`tiles_mcp::block_env`]). The server of any other run is told nothing
+/// new.
+#[cfg(feature = "compose")]
+fn block_env(mut env: Vec<(String, String)>, composed: bool) -> Vec<(String, String)> {
+    env.extend(tiles_mcp::block_env(composed, &|k| std::env::var(k).ok()));
+    env
+}
+
+/// Runs the harness on the invisible screen `composed` says how to draw.
+#[cfg(feature = "compose")]
+fn run_composed(
+    session: Session,
+    composed: Option<wrap::compose::Composed>,
+    plan: &harness::Plan,
+    setup: &Setup,
+    harness: Harness,
+    replies: Option<&detect::Replies>,
+) -> Result<i32, String> {
+    let composed = composed.ok_or_else(|| "the invisible screen was not chosen".to_string())?;
+    let run = wrap::compose::Run {
+        launch: &plan.launch,
+        route: setup.detected.route,
+        motion: wrap::Motion {
+            on: harness::animates(&setup.detected),
+            each_tick: false,
+            background: replies.and_then(|r| r.background),
+            session: setup.session,
+            panel: harness.side_panel(),
+        },
+        cache: &setup.cache,
+        frames: setup.motion.frames(),
+        split: setup.split,
+    };
+    wrap::compose::run(session, &composed, &run).map_err(|e| e.to_string())
+}
+
 /// Launches the harness [`main`] names, returning its exit code once it
 /// exits, or why it never started. Every local, the terminal session
 /// included, is dropped by the time this returns. `from_shell` takes only
 /// the version and update answers already in ([`Asked::lines`]).
+// The lines past the limit are the `compose` feature's, left out of a release.
+// Splitting the rest would change the code a release is compared by.
+#[allow(clippy::too_many_lines)]
 fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<ExitCode, Early> {
     let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
     let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
@@ -591,7 +667,17 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         &detected,
         Screen::now(),
     );
+    #[cfg(feature = "compose")]
+    let composed = (session.is_some() && !args.dry_run)
+        .then(|| wrap::compose::choose(args.harness, &detected, replies.as_ref()))
+        .flatten();
+    #[cfg(feature = "compose")]
+    let look_env = block_env(look_env, composed.is_some());
     let setup = Setup {
+        #[cfg(feature = "compose")]
+        composed: composed.is_some(),
+        #[cfg(feature = "compose")]
+        split: composed.as_ref().map_or(1, wrap::compose::Composed::split),
         tiles: tiles.clone(),
         addons: addons.clone(),
         cache: cache.clone(),
@@ -624,7 +710,16 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         forms,
     };
     let allowed = args.allow.iter().any(|source| source == "omni");
+    #[cfg(not(feature = "compose"))]
     let mut said = asked.lines(args.harness, setup.opencode, !from_shell);
+    // On the invisible screen the version's and the update's lines come once
+    // the session is over.
+    #[cfg(feature = "compose")]
+    let mut said = if composed.is_some() {
+        Vec::new()
+    } else {
+        asked.lines(!from_shell)
+    };
     said.extend(
         login::run_note(&login, args.harness, allowed, &in_settings)
             .map(|note| format!("tiles: {note}")),
@@ -639,6 +734,15 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     say(&said, session.is_some());
     LAUNCHED.store(true, std::sync::atomic::Ordering::SeqCst);
     let code = match (plan.wrap, session) {
+        #[cfg(feature = "compose")]
+        (_, Some(session)) if composed.is_some() => run_composed(
+            session,
+            composed,
+            &plan,
+            &setup,
+            args.harness,
+            replies.as_ref(),
+        ),
         (true, Some(session)) => {
             let motion = wrap::Motion {
                 on: harness::animates(&detected),
@@ -656,6 +760,10 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             launch_direct(&plan.launch)
         }
     };
+    #[cfg(feature = "compose")]
+    if setup.composed {
+        said.extend(asked.lines(false));
+    }
     say(&said, false);
     let _ = std::fs::remove_dir_all(&addons);
     Ok(match code {
@@ -711,6 +819,223 @@ mod tests {
         );
         assert_eq!(rows_for(Terminal::Kitty, Route::KittyPlaceholders), None);
         assert_eq!(rows_for(Terminal::AppleTerminal, Route::Text), None);
+    }
+
+    #[test]
+    fn iterm2_s_cell_in_points_reaches_the_server_in_device_pixels() {
+        use tiles_term::detect::Replies;
+        // Live iTerm2 3.7.9's reply on a Retina Mac, in a window of 14 by
+        // 26 device px a cell (the Mac pass on 52dd94fd, 4.1).
+        let replies =
+            Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|iTerm2 3.7.9\x1b\\\x1b[6;13;7t\x1b[?62;4c");
+        let env = |_: &str| None;
+        let cell = super::cell(Some(&replies), &env, Terminal::Iterm2, Some((14, 26)));
+        assert_eq!(cell.map(|(c, _)| c).as_deref(), Some("14x26"));
+        // kitty's reply is its window's cell, as before.
+        let replies = Replies::parse(b"\x1b[6;18;9t\x1b[?62;c");
+        let cell = super::cell(Some(&replies), &env, Terminal::Kitty, Some((9, 18)));
+        assert_eq!(cell.map(|(c, _)| c).as_deref(), Some("9x18"));
+    }
+
+    /// A first round of answers recorded from a real terminal at 11 pt
+    /// (the probe of ADR-108: each asked alone under Xvfb at 96 dpi,
+    /// foot and kitty on Wayland in weston at `--scale` 1 or 2), in the order
+    /// Tiles asks, with the kitty graphics answer of the first rounds
+    /// recorded for ADR-107 where the terminal gave one; its environment; and
+    /// the window's cell, `TIOCGWINSZ` over rows and columns.
+    struct Recorded {
+        name: &'static str,
+        env: (&'static str, &'static str),
+        answers: &'static [u8],
+        window: (u16, u16),
+        /// The display's device pixels per point.
+        display: u16,
+    }
+
+    const ON_1X: &[Recorded] = &[
+        Recorded {
+            name: "kitty 0.32.2, X11",
+            env: ("TERM", "xterm-kitty"),
+            answers: b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.32.2)\x1b\\\x1b[6;18;9t\x1bP0+r6b697474792d71756572792d6470695f78\x1b\\\x1bP0+r6b697474792d71756572792d6f735f6e616d65\x1b\\\x1bP1+r6b697474792d71756572792d666f6e745f73697a65=3131\x1b\\\x1b[?62;c",
+            window: (9, 18),
+            display: 1,
+        },
+        Recorded {
+            name: "kitty 0.51.1, X11",
+            env: ("TERM", "xterm-kitty"),
+            answers: b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.51.1)\x1b\\\x1b[6;18;9t\x1bP1+r6b697474792d71756572792d6470695f78=3936\x1b\\\x1bP1+r6b697474792d71756572792d6f735f6e616d65=6c696e7578\x1b\\\x1bP1+r6b697474792d71756572792d666f6e745f73697a65=3131\x1b\\\x1b[?62;52;c",
+            window: (9, 18),
+            display: 1,
+        },
+        Recorded {
+            name: "WezTerm 20240203, X11",
+            env: ("TERM_PROGRAM", "WezTerm"),
+            answers: b"\x1b_Gi=31;OK\x1b\\\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\\x1b[6;16;8t\x1bP0+r6B697474792D71756572792D6470695F78\x1b\\\x1bP0+r6B697474792D71756572792D6F735F6E616D65\x1b\\\x1bP0+r6B697474792D71756572792D666F6E745F73697A65\x1b\\\x1b]1337;ReportCellSize=12.0;6.0;1.3\x1b\\\x1b[?65;4;6;18;22c",
+            window: (8, 16),
+            display: 1,
+        },
+        Recorded {
+            name: "Konsole 23.08.5, X11",
+            env: ("KONSOLE_VERSION", "230805"),
+            answers: b"\x1b_Gi=31;OK\x1b\\\x1bP>|Konsole 23.08.5\x1b\\\x1b[6;18;9t\x1b]1337;ReportCellSize=18.0;9.0;1.0\x07\x1b[?62;1;4c",
+            window: (9, 18),
+            display: 1,
+        },
+        Recorded {
+            name: "foot 1.16.2, weston --scale=1",
+            env: ("TERM", "foot"),
+            answers: b"\x1bP>|foot(1.16.2)\x1b\\\x1b[6;18;9t\x1bP0+r6b697474792d71756572792d6470695f78\x1b\\\x1bP0+r6b697474792d71756572792d6f735f6e616d65\x1b\\\x1bP0+r6b697474792d71756572792d666f6e745f73697a65\x1b\\\x1b[?62;4;22c",
+            window: (9, 18),
+            display: 1,
+        },
+    ];
+
+    const ON_2X: &[Recorded] = &[
+        Recorded {
+            name: "kitty 0.32.2, weston --scale=2",
+            env: ("TERM", "xterm-kitty"),
+            answers: b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.32.2)\x1b\\\x1b[6;36;18t\x1bP0+r6b697474792d71756572792d6470695f78\x1b\\\x1bP0+r6b697474792d71756572792d6f735f6e616d65\x1b\\\x1bP1+r6b697474792d71756572792d666f6e745f73697a65=3131\x1b\\\x1b[?62;c",
+            window: (18, 36),
+            display: 2,
+        },
+        Recorded {
+            name: "kitty 0.51.1, weston --scale=2",
+            env: ("TERM", "xterm-kitty"),
+            answers: b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.51.1)\x1b\\\x1b[6;36;18t\x1bP1+r6b697474792d71756572792d6470695f78=313932\x1b\\\x1bP1+r6b697474792d71756572792d6f735f6e616d65=6c696e7578\x1b\\\x1bP1+r6b697474792d71756572792d666f6e745f73697a65=3131\x1b\\\x1b[?62;52;c",
+            window: (18, 36),
+            display: 2,
+        },
+        Recorded {
+            name: "foot 1.16.2, weston --scale=2",
+            env: ("TERM", "foot"),
+            answers: b"\x1bP>|foot(1.16.2)\x1b\\\x1b[6;18;9t\x1bP0+r6b697474792d71756572792d6470695f78\x1b\\\x1bP0+r6b697474792d71756572792d6f735f6e616d65\x1b\\\x1bP0+r6b697474792d71756572792d666f6e745f73697a65\x1b\\\x1b[?62;4;22c",
+            window: (18, 35),
+            display: 2,
+        },
+        Recorded {
+            // The Mac pass on 52dd94fd, 4.1: 1680 by 1040 px for 120 by 40.
+            name: "iTerm2 3.7.9, Retina",
+            env: ("TERM_PROGRAM", "iTerm.app"),
+            answers: b"\x1b_Gi=31;OK\x1b\\\x1bP>|iTerm2 3.7.9\x1b\\\x1b[6;13;7t\x1b[?62;4c",
+            window: (14, 26),
+            display: 2,
+        },
+        Recorded {
+            // The first round recorded for ADR-107; its window as its reply.
+            name: "Ghostty 1.4.0, Retina",
+            env: ("TERM_PROGRAM", "ghostty"),
+            answers: b"\x1b[6;29;13t\x1b[?62;22c",
+            window: (13, 29),
+            display: 2,
+        },
+    ];
+
+    /// What `tiles run` gives the MCP server in the terminal `r` recorded.
+    fn server_env(r: &Recorded) -> Vec<(String, String)> {
+        let replies = tiles_term::detect::Replies::parse(r.answers);
+        let pairs = [r.env];
+        let env = |k: &str| {
+            pairs
+                .iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| (*v).to_string())
+        };
+        let detected = tiles_term::detect::detect(&env, Some(&replies)).unwrap();
+        let screen = Screen {
+            size: (40, 120),
+            window: Some(r.window),
+        };
+        look_env(
+            Some(&replies),
+            &env,
+            Path::new("/c"),
+            Harness::Claude,
+            &detected,
+            screen,
+        )
+    }
+
+    /// The first card the server draws under `vars`, in a fresh cache.
+    fn first_card(vars: &[(String, String)], name: &str) -> tiles_mcp::card::Card {
+        use tiles_mcp::card::{self, EnginePainter, Fetched, Query};
+        let look = tiles_mcp::look_from_env(&|k| {
+            vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+        });
+        let dir = std::env::temp_dir().join(format!(
+            "tiles-run-scale-{}-{}",
+            name.replace(|c: char| !c.is_ascii_alphanumeric(), "-"),
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cache = tiles_mcp::cache::Cache::open(&dir).unwrap();
+        let painter = EnginePainter::new().unwrap();
+        let fetch = |_: Query<'_>, _: std::time::Instant| -> Result<Fetched, String> {
+            Err("no fetch".into())
+        };
+        let chart = r#"{"v":1,"form":"column","title":"Signups dipped in W3",
+            "fields":{"x":"week","y":"signups"},"highlight":["W3"],
+            "data":{"rows":[{"week":"W1","signups":412},{"week":"W2","signups":431},
+            {"week":"W3","signups":298},{"week":"W4","signups":447},
+            {"week":"W5","signups":463},{"week":"W6","signups":489}]}}"#;
+        let made = card::make(chart, &painter, &fetch, &cache, &look).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        made
+    }
+
+    /// A card's height on the screen in points: its rows of `cell` device
+    /// px on a display of `display` px a point.
+    fn points_tall(card: &tiles_mcp::card::Card, cell: (u16, u16), display: u16) -> u32 {
+        u32::from(card.cells.1) * u32::from(cell.1) / u32::from(display)
+    }
+
+    #[test]
+    fn a_card_on_a_1x_display_is_as_tall_on_the_screen_as_on_a_retina_one() {
+        // The Retina reference: iTerm2's card, 29 rows of 13 points.
+        let retina = &ON_2X[3];
+        let reference = points_tall(&first_card(&server_env(retina), retina.name), (14, 26), 2);
+        for r in ON_1X {
+            let vars = server_env(r);
+            let look = tiles_mcp::look_from_env(&|k| {
+                vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+            });
+            let card = first_card(&vars, r.name);
+            let tall = points_tall(&card, r.window, r.display);
+            assert!(
+                (look.scale - 1.0).abs() < f32::EPSILON
+                    && tall.abs_diff(reference) <= u32::from(r.window.1),
+                "{}: drawn at scale {} for a {}x{} cell, {} rows = {tall} points on the \
+                 screen; the Retina card is {reference} points",
+                r.name,
+                look.scale,
+                r.window.0,
+                r.window.1,
+                card.cells.1
+            );
+        }
+    }
+
+    #[test]
+    fn a_card_on_a_2x_display_is_the_card_of_before() {
+        for r in ON_2X {
+            let vars = server_env(r);
+            let before: Vec<(String, String)> = vars
+                .iter()
+                .filter(|(k, _)| k != "TILES_SCALE")
+                .cloned()
+                .collect();
+            let look = tiles_mcp::look_from_env(&|k| {
+                vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+            });
+            assert!((look.scale - 2.0).abs() < f32::EPSILON, "{}", r.name);
+            let (now, then) = (first_card(&vars, r.name), first_card(&before, r.name));
+            assert_eq!(
+                (now.cells, now.size_px),
+                (then.cells, then.size_px),
+                "{}",
+                r.name
+            );
+            assert!(now.png == then.png, "{}: the picture's bytes", r.name);
+        }
     }
 
     #[test]

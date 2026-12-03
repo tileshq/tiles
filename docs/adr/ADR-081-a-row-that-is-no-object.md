@@ -1,6 +1,6 @@
 # ADR-081: A row that is no object is refused naming `data.rows` and showing one row, and the result's last line is a note about the reply
 
-- Status: Accepted
+- Status: Accepted; the result's last line amended by [ADR-121](ADR-121-a-chart-result-opens-and-ends-with-lines-for-the-person.md), which keeps the reply note as the last word to the model and ends the result with two lines for the person
 - Date: 2026-11-30
 - Decision: A row that is no object is refused naming `data.rows` and showing one made-up row, the same for every call, with the call's column names listed, a list row is never read, and the result's last line is a note about the reply
 

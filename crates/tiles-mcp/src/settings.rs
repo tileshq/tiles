@@ -1,5 +1,5 @@
 //! Tiles' local settings file (ADR-021): the theme the user picked with
-//! `tiles theme <name>` or the `tiles_theme` tool, and a data source's own
+//! `tiles theme <name>` or the `theme` tool, and a data source's own
 //! settings under its key (`warehouse`, ADR-033), kept in one small JSON
 //! file on this machine. Nothing in it leaves the machine.
 //!

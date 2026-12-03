@@ -29,6 +29,14 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         values.iter().copied().fold(0.0, f64::max),
         10.0,
     );
+    #[cfg(feature = "compose")]
+    let (lo, hi) = c.reach.map_or((lo, hi), |(low, high)| {
+        nice(
+            values.iter().copied().fold(low.min(0.0), f64::min),
+            values.iter().copied().fold(high.max(0.0), f64::max),
+            10.0,
+        )
+    });
     // A few columns each carry their value; a long run gets a light axis and
     // only the named values, as the gallery's twelve-month column does.
     let axis = pts.len() > MAX_LABELLED_COLUMNS;
@@ -36,6 +44,9 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         .iter()
         .map(|p| !axis || c.is_highlight(&p.label))
         .collect();
+    // Beside charts that show something else, its own axis as well.
+    #[cfg(feature = "compose")]
+    let axis = axis || c.own;
     let left = if axis {
         c.left + PAD + c.tick_label_width(lo, hi, AXIS_TICKS) + c.t.marks.label_padding
     } else {

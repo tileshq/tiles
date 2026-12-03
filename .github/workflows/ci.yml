@@ -134,6 +134,10 @@ jobs:
         run: cargo fmt --all --check
       - name: clippy, warnings as errors
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The invisible screen is a feature no release has, so the step above
+      # never compiles it.
+      - name: clippy with the invisible screen, warnings as errors
+        run: cargo clippy -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-cli/compose,tiles-engine/compose --all-targets --locked -- -D warnings
 
   rust-test:
     name: test (${{ matrix.system.name }})

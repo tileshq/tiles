@@ -215,6 +215,23 @@ pub struct Align {
     /// The tile's height at least, in CSS pixels, before it is rounded up
     /// to whole cells.
     pub min_height: f32,
+    /// The lowest and highest value its scale reaches at least, shared with
+    /// a card beside it that shows the same measure (`columns`, `bars` and
+    /// `line` layouts).
+    #[cfg(feature = "compose")]
+    pub reach: Option<(f64, f64)>,
+    /// CSS pixels its plot begins lower, so a row's charts stand on one
+    /// line.
+    #[cfg(feature = "compose")]
+    pub drop: f32,
+    /// Where its bars begin at least and how long its scale is at most, in
+    /// CSS pixels (`bars` layout), shared with another card.
+    #[cfg(feature = "compose")]
+    pub bars: Option<(f32, f32)>,
+    /// It stands among charts of its form that show something else: its
+    /// default subtitle names its measure, and columns carry an axis.
+    #[cfg(feature = "compose")]
+    pub own: bool,
 }
 
 impl Default for Options {
@@ -450,6 +467,8 @@ impl Engine {
                 self.tokens.motion.duration_ms + self.start_ms(n.saturating_sub(1), n)
             }
             Entrance::Reduced => self.tokens.motion.reduce_ms,
+            #[cfg(feature = "compose")]
+            Entrance::Whole => self.tokens.motion.duration_ms,
         }
     }
 
@@ -520,6 +539,62 @@ impl Engine {
                         let start = match entrance {
                             Entrance::Full => self.start_ms(k, n),
                             Entrance::Reduced => 0.0,
+                            #[cfg(feature = "compose")]
+                            Entrance::Whole => 0.0,
+                        };
+                        entrance.at(motion, at - start)
+                    })
+                    .collect();
+                prepared
+                    .png_at(scale, &moments, Some(1))
+                    .ok_or_else(|| RenderError::Engine("Skia could not draw a frame".into()))
+            })
+            .collect()
+    }
+
+    /// Frames, the settled picture included, of a board's `entrance` drawn
+    /// `split` to each of [`Engine::board_frame_count`]'s (ADR-104): 3 for
+    /// 60 fps, every third of them one of main's.
+    #[cfg(feature = "compose")]
+    #[must_use]
+    pub fn board_frame_count_paced(&self, board: &Board, entrance: Entrance, split: u8) -> usize {
+        let main = self.board_frame_count(board, entrance);
+        (main - 1) * usize::from(split.max(1)) + 1
+    }
+
+    /// [`Engine::board_entrance`] drawn `split` frames to each of main's,
+    /// `frame_ms / split` apart (ADR-104): frame `split * k` is main's frame
+    /// `k`, the same moment drawn the same way.
+    ///
+    /// # Errors
+    ///
+    /// As [`Engine::board_png`].
+    #[cfg(feature = "compose")]
+    pub fn board_entrance_paced(
+        &self,
+        board: &Board,
+        scale: f32,
+        entrance: Entrance,
+        split: u8,
+    ) -> Result<Vec<Vec<u8>>, RenderError> {
+        check_scale(scale)?;
+        check_board(board)?;
+        let split = split.max(1);
+        let motion = &self.tokens.motion;
+        let count = self.board_frame_count_paced(board, entrance, split);
+        let n = board.tiles.len();
+        let prepared = raster::PreparedBoard::new(board, &self.tokens, &self.fonts);
+        (0..count - 1)
+            .map(|i| {
+                // Main's time times the frame, then divided: frame `split *
+                // k` is at main's `frame_ms * k` exactly.
+                #[allow(clippy::cast_precision_loss)] // A frame index.
+                let at = motion.frame_ms * i as f32 / f32::from(split);
+                let moments: Vec<Moment> = (0..n)
+                    .map(|k| {
+                        let start = match entrance {
+                            Entrance::Full => self.start_ms(k, n),
+                            Entrance::Reduced | Entrance::Whole => 0.0,
                         };
                         entrance.at(motion, at - start)
                     })

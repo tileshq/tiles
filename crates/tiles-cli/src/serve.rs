@@ -62,6 +62,8 @@ pub(crate) fn look() -> Look {
     else {
         return look;
     };
+    #[cfg(feature = "compose")]
+    let size = late_cell(size, &mut look);
     let mut parts = size.split_whitespace().map(|p| p.parse::<u16>().ok());
     if let Some(cols) = parts.next().flatten().filter(|c| (10..=1000).contains(c)) {
         look.term_cols = cols;
@@ -72,6 +74,63 @@ pub(crate) fn look() -> Look {
         look.term_rows = Some(rows);
     }
     look
+}
+
+/// Longest the first card waits for the terminal to answer its cell's size.
+#[cfg(feature = "compose")]
+const CELL_WAIT: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// The session's file `size` with the cell's size, where a composed session
+/// notes one, taken into `look`. `?` is a terminal that has not answered:
+/// the first card, and no other, waits for it a moment.
+#[cfg(feature = "compose")]
+fn late_cell(size: String, look: &mut Look) -> String {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static WAITED: AtomicBool = AtomicBool::new(false);
+    let mut size = size;
+    let pending = |size: &str| size.split_whitespace().nth(2) == Some("?");
+    if pending(&size) && !WAITED.swap(true, Ordering::SeqCst) {
+        let until = std::time::Instant::now() + CELL_WAIT;
+        while pending(&size) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            if let Some((session, dir)) = look.session.zip(cache_dir().ok())
+                && let Ok(now) =
+                    std::fs::read_to_string(crate::wrap::conversation_file(&dir, session))
+                && !now.is_empty()
+            {
+                size = now;
+            }
+        }
+    }
+    if let Some((w, h)) = cell_in(&size) {
+        look.cell_px = (f32::from(w), f32::from(h));
+    }
+    size
+}
+
+/// The cell's size in the session's file, width first.
+#[cfg(feature = "compose")]
+fn cell_in(size: &str) -> Option<(u16, u16)> {
+    let (w, h) = size.split_whitespace().nth(2)?.split_once('x')?;
+    let (w, h) = (w.parse().ok()?, h.parse().ok()?);
+    ((4..=1000).contains(&w) && (8..=1000).contains(&h)).then_some((w, h))
+}
+
+#[cfg(all(test, feature = "compose"))]
+#[test]
+fn a_late_cell_size_is_read_and_anything_else_is_not() {
+    assert_eq!(cell_in("84 42 9x18"), Some((9, 18)));
+    for bad in [
+        "84 42",
+        "84 42 ?",
+        "84 42 9",
+        "84 42 9x",
+        "84 42 0x0",
+        "84 42 9999x18",
+        "",
+    ] {
+        assert_eq!(cell_in(bad), None, "{bad:?}");
+    }
 }
 
 pub(crate) fn draw() -> Draw {
