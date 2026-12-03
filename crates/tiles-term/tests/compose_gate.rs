@@ -1,0 +1,907 @@
+//! The gate for the early card: in each log, where the card stands in the
+//! last frame before its block's last row, against where the agent then has
+//! it, and whether it is ever away. The logs are not in the repository.
+#![cfg(feature = "compose")]
+#![allow(
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    clippy::format_push_string
+)]
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::time::Duration;
+
+use tiles_term::block;
+use tiles_term::compose::facts::Facts;
+use tiles_term::compose::frame::Card;
+use tiles_term::compose::pipe::{Deck, Pipe};
+use tiles_term::compose::route::Sink;
+use tiles_term::compose::scene::When;
+use tiles_term::compose::types::{Art, CardId, Rec};
+use tiles_term::compose::{log, sink};
+use tiles_term::kitty;
+
+fn image(id: &str) -> CardId {
+    kitty::image_id(u64::from_str_radix(id, 16).unwrap_or(1))
+}
+
+#[derive(Default)]
+struct Cards {
+    known: BTreeMap<CardId, (u16, u16)>,
+    fresh: Vec<CardId>,
+}
+
+impl Art for Cards {
+    fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+        Some(vec![1; 16])
+    }
+    fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
+        self.known.get(&card).copied()
+    }
+}
+
+impl Deck for Cards {
+    fn card(&mut self, id: &str) -> Option<Card> {
+        let (cols, rows) = *self.known.get(&image(id))?;
+        Some(Card {
+            id: image(id),
+            cols,
+            rows,
+        })
+    }
+    fn missing(&mut self) -> bool {
+        false
+    }
+    fn fresh(&mut self) -> Vec<CardId> {
+        std::mem::take(&mut self.fresh)
+    }
+}
+
+#[derive(Debug, Default)]
+struct Judged {
+    total: u16,
+    first: Option<Duration>,
+    last: Option<Duration>,
+    /// When the card's top row changed, and to what; `None` for away.
+    shown: Vec<(Duration, Option<i32>)>,
+    /// The same of the block's on the agent's own screen.
+    agent: Vec<(Duration, i32, u16)>,
+    notes: Vec<String>,
+    /// The rows from the block's last one to the agent's status line, in the
+    /// last whole screens: before its last row and with it.
+    under: Vec<usize>,
+    /// What the agent's screen shows of it, at each change, when it is never
+    /// whole.
+    rows: Vec<(Duration, usize, i32)>,
+    /// Frames more than [`STALL`] after its last row typed, its block not
+    /// whole, that miss a line the agent has over it; and the first of them.
+    covered: usize,
+    cover: String,
+    /// When the window changed size.
+    resized: Vec<Duration>,
+    /// What the agent's screen showed of it when its own output last
+    /// changed that, as in [`rows`](Self::rows): the stall clock runs from
+    /// the rows typed, and a resize types none.
+    typed: Option<(Duration, usize, i32)>,
+    /// The card's top row in every frame from its first, `None` for away.
+    frames: Vec<(Duration, Option<i32>)>,
+}
+
+/// How long an abandoned block may keep the conversation from showing.
+const STALL: Duration = Duration::from_millis(4500);
+
+/// Whether the card stood where the agent's screen had the block's top in
+/// every frame to its last row's, that one's too, in a block a resize came
+/// in while it was typed: shown as far as it was typed, which is no plan.
+/// Where no resize took away what a plan stands on, a card off its plan is
+/// a plan wrong. At a resize the block's place is read from this reader's
+/// own screen at the new size ([`look`]), and how many of its rows that
+/// screen shows ([`seen`]): where it shows none, as after a resize that cut
+/// them off, the card is away, and anywhere else it stands at their top. No
+/// frame goes unjudged.
+fn along(j: &Judged, last: Duration) -> bool {
+    let agent = |t: Duration| j.agent.iter().rev().find(|a| a.0 <= t).map(|a| a.1);
+    let shows = |t: Duration| {
+        j.rows
+            .iter()
+            .rev()
+            .find(|r| r.0 <= t)
+            .is_none_or(|r| r.1 > 0)
+    };
+    let frames = upto(&j.frames, last);
+    resized_in(j, last)
+        && frames.iter().any(|f| f.1.is_some())
+        && frames.iter().all(|f| match f.1 {
+            Some(top) => shows(f.0) && Some(top) == agent(f.0),
+            None => !shows(f.0),
+        })
+}
+
+/// Whether the window changed size while the block was typed, after its
+/// first row and up to its last.
+fn resized_in(j: &Judged, last: Duration) -> bool {
+    let first = j.first.unwrap_or(last);
+    j.resized.iter().any(|r| first < *r && *r <= last)
+}
+
+/// The frames to the last row's, that one's too: the first at or after it.
+fn upto(frames: &[(Duration, Option<i32>)], last: Duration) -> &[(Duration, Option<i32>)] {
+    let n = frames
+        .iter()
+        .position(|f| f.0 >= last)
+        .map_or(frames.len(), |n| n + 1);
+    &frames[..n]
+}
+
+/// Where this reader's own screen has the top of each block not yet whole,
+/// at `now`: read at a resize, as the screen then stands, which is what
+/// Tiles' own terminal reads then too.
+fn look(screen: &vt100::Screen, out: &mut BTreeMap<String, Judged>, now: Duration) {
+    let (h, w) = screen.size();
+    for (y, row) in screen.rows(0, w).enumerate().take(usize::from(h)) {
+        let chars: Vec<char> = row.chars().collect();
+        for t in block::find(&chars) {
+            let top = i32::try_from(y).unwrap() + 1 - i32::from(t.row);
+            if let Some(j) = out.get_mut(&t.id).filter(|j| j.last.is_none()) {
+                match j.agent.last_mut() {
+                    Some(a) if a.0 == now => a.2 = t.row,
+                    _ => j.agent.push((now, top, t.row)),
+                }
+            }
+        }
+    }
+}
+
+/// What the agent's screen, `lines`, shows of block `id` at `now`: how many
+/// rows, and the first, when it changed.
+fn seen(j: &mut Judged, id: &str, lines: &[String], now: Duration) {
+    let mine: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.contains(&format!("[tile:{id}")))
+        .map(|(y, _)| y)
+        .collect();
+    let top = mine.first().map_or(-99, |y| i32::try_from(*y).unwrap());
+    if j.rows
+        .last()
+        .is_none_or(|r| (r.1, r.2) != (mine.len(), top))
+    {
+        j.rows.push((now, mine.len(), top));
+    }
+}
+
+/// What the agent's screen showed of a block not yet whole when the stall
+/// clock started, as in [`Judged::rows`]: `None` while it shows none.
+fn stall(j: &Judged) -> Option<(Duration, usize, i32)> {
+    j.typed.filter(|r| r.1 > 0)
+}
+
+fn review(path: &Path, when: When, panel: bool) -> BTreeMap<String, Judged> {
+    let read = std::fs::read(path).unwrap();
+    let bytes = log::from_text(&read).unwrap_or(read);
+    replay(&bytes, when, panel)
+}
+
+/// Each block of the replay log `bytes`, judged.
+fn replay(bytes: &[u8], when: When, panel: bool) -> BTreeMap<String, Judged> {
+    let mut out: BTreeMap<String, Judged> = BTreeMap::new();
+    let recs: Vec<(Duration, Rec<'_>)> = log::read(bytes)
+        .map(|(us, r)| (Duration::from_micros(us), r))
+        .collect();
+    let size = recs
+        .iter()
+        .find_map(|(_, r)| match r {
+            Rec::Resize { rows, cols } => Some((*rows, *cols)),
+            _ => None,
+        })
+        .unwrap();
+    let f0 = Facts::default();
+    let made = sink::make_for(Sink::PlaceholderKitty, 10, 7, &f0);
+    let panel = panel.then_some((120, 42));
+    let mut pipe = Pipe::new(size, f0, made, panel);
+    pipe.scene.entrance(Some((10, 50)), 8);
+    pipe.scene.early(when);
+    let mut deck = Cards::default();
+    let mut direct = vt100::Parser::new(size.0, size.1, 0);
+    let mut inside = false;
+    let mut resized = Vec::new();
+    for (n, (now, rec)) in recs.iter().enumerate() {
+        let later = recs
+            .get(n + 1)
+            .map_or(*now + Duration::from_secs(3), |r| r.0);
+        match rec {
+            Rec::Resize { rows, cols } => {
+                resized.push(*now);
+                pipe.resize(*rows, *cols, *now);
+                direct.screen_mut().set_size(*rows, *cols);
+                look(direct.screen(), &mut out, *now);
+                // A screen cut shorter loses the rows under its new foot at
+                // once: how many of each block's the agent shows is read
+                // again.
+                if !inside {
+                    let w = direct.screen().size().1;
+                    let lines: Vec<String> = direct.screen().rows(0, w).collect();
+                    for (id, j) in &mut out {
+                        seen(j, id, &lines, *now);
+                    }
+                }
+            }
+            Rec::Card { id, cols, rows } => {
+                deck.known.insert(*id, (*cols, *rows));
+                deck.fresh.push(*id);
+            }
+            Rec::Out(b) => {
+                pipe.feed(b, *now);
+                direct.process(b);
+                for at in 0..b.len() {
+                    if b[at..].starts_with(b"\x1b[?2026h") {
+                        inside = true;
+                    } else if b[at..].starts_with(b"\x1b[?2026l") {
+                        inside = false;
+                    }
+                }
+                if !inside {
+                    let (h, w) = direct.screen().size();
+                    let lines: Vec<String> = direct.screen().rows(0, w).collect();
+                    for (id, j) in &mut out {
+                        seen(j, id, &lines, *now);
+                        j.typed = j.rows.last().copied();
+                    }
+                    for (y, row) in direct.screen().rows(0, w).enumerate().take(usize::from(h)) {
+                        let chars: Vec<char> = row.chars().collect();
+                        for t in block::find(&chars) {
+                            let top = i32::try_from(y).unwrap() + 1 - i32::from(t.row);
+                            let j = out.entry(t.id.clone()).or_default();
+                            j.total = t.rows;
+                            j.first.get_or_insert(*now);
+                            if j.last.is_none() {
+                                if t.row == t.rows {
+                                    j.last = Some(*now);
+                                }
+                                let tail: Vec<&String> = lines[y + 1..]
+                                    .iter()
+                                    .take_while(|l| !l.contains('┃'))
+                                    .collect();
+                                let text = tail.iter().rposition(|l| !l.trim().is_empty());
+                                let text = text.map_or(0, |n| n + 1);
+                                let status = lines[y..].iter().position(|l| l.contains("▣"));
+                                let status = status.or(Some(text));
+                                let next = lines.get(y + 1).map_or("", String::as_str);
+                                if !next.contains("[tile:") {
+                                    j.under.push(status.unwrap_or(0));
+                                }
+                                match j.agent.last_mut() {
+                                    Some(a) if a.0 == *now => a.2 = t.row,
+                                    _ => j.agent.push((*now, top, t.row)),
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rec::Facts(_) | Rec::In(_) | Rec::Exit(_) => {}
+        }
+        let mut turns = 0;
+        while let Some(due) = pipe.due().map(|d| d.max(*now)).filter(|d| *d < later) {
+            pipe.frame(&mut deck, due);
+            turns += 1;
+            if turns > 2000 {
+                break;
+            }
+            let notes = pipe.scene.notes();
+            let f = pipe.shown().unwrap();
+            for (id, j) in &mut out {
+                if j.first.is_none() || j.last.is_some_and(|l| due > l + Duration::from_secs(1)) {
+                    continue;
+                }
+                j.notes.extend(notes.iter().map(ToString::to_string));
+                let typed = stall(j);
+                if j.last.is_none()
+                    && let Some(r) = typed.filter(|r| due > r.0 + STALL)
+                {
+                    let (_, w) = direct.screen().size();
+                    let shown: Vec<String> = (0..f.rows)
+                        .map(|y| {
+                            let cells = f.row(y).iter().filter(|c| c.width > 0);
+                            cells
+                                .map(|c| {
+                                    if c.text.is_blank() {
+                                        " "
+                                    } else {
+                                        c.text.as_str()
+                                    }
+                                })
+                                .collect::<String>()
+                        })
+                        .collect();
+                    let over = usize::try_from(r.2).unwrap_or(0);
+                    let lost = direct
+                        .screen()
+                        .rows(0, w)
+                        .take(over)
+                        .map(|l| l.trim().to_string())
+                        .find(|l| l.len() > 8 && !shown.iter().any(|s| s.contains(l.as_str())));
+                    if let Some(lost) = lost {
+                        j.covered += 1;
+                        if j.cover.is_empty() {
+                            j.cover = format!("{} ms: {lost:?}", due.as_millis());
+                        }
+                    }
+                }
+                let band = f.bands.iter().find(|b| b.card == image(id));
+                let top = band.map(|b| i32::from(b.row) - i32::from(b.first));
+                if j.shown.last().map(|s| s.1) != Some(top)
+                    && (top.is_some() || !j.shown.is_empty())
+                {
+                    j.shown.push((due, top));
+                }
+                if top.is_some() || !j.frames.is_empty() {
+                    j.frames.push((due, top));
+                }
+            }
+        }
+    }
+    for j in out.values_mut() {
+        j.resized.clone_from(&resized);
+    }
+    out
+}
+
+/// What a block whose card was shown before its last row is counted as.
+#[derive(Debug, PartialEq, Eq)]
+enum Class {
+    Pushed,
+    Exact,
+    Typed,
+    Wrong,
+}
+
+/// The gate's verdict on a block whose last row came at `last`.
+#[derive(Debug)]
+struct Verdict {
+    class: Class,
+    /// The card's top in the last frame before the last row; `None` for
+    /// away.
+    top: Option<i32>,
+    /// The agent's top at the last row.
+    agent: i32,
+    /// Away while the agent's screen had rows of it.
+    gone: bool,
+    /// Rows of the reply that came in the last row's own update.
+    grew: i32,
+}
+
+/// The verdict on a block, `None` where its card was not shown before its
+/// last row. A card away in the last frame before it is a verdict too:
+/// away where the agent then shows rows of it, else a plan wrong.
+fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
+    let at = j.shown.iter().rev().find(|s| s.0 < last)?;
+    let top = at.1;
+    let agent = j.agent.last().map_or(-99, |a| a.1);
+    // Away while the agent's screen has rows of it.
+    let there = |t: Duration| {
+        j.rows
+            .iter()
+            .rev()
+            .find(|r| r.0 <= t)
+            .is_some_and(|r| r.1 > 0)
+    };
+    let gone = j
+        .shown
+        .iter()
+        .any(|s| s.1.is_none() && s.0 <= last && there(s.0));
+    let n = j.under.len();
+    let grew = j
+        .under
+        .last()
+        .zip(j.under.get(n.saturating_sub(2)))
+        .map_or(0, |(a, b)| {
+            i32::try_from(*a).unwrap() - i32::try_from(*b).unwrap()
+        });
+    let class = match top {
+        Some(top) if top != agent && !gone && grew > 0 && top - agent == grew => Class::Pushed,
+        Some(top) if top == agent && !gone => Class::Exact,
+        Some(_) if !gone && along(j, last) => Class::Typed,
+        _ => Class::Wrong,
+    };
+    Some(Verdict {
+        class,
+        top,
+        agent,
+        gone,
+        grew,
+    })
+}
+
+#[test]
+#[ignore = "logs are not in the repository: TILES_GATE=<logs, : between>"]
+fn the_early_card_at_every_last_row() {
+    let always = std::env::var("TILES_GATE_ALWAYS").is_ok();
+    let when = if always {
+        When::Always
+    } else {
+        When::ByDefault
+    };
+    let (mut blocks, mut early, mut exact, mut away, mut pushed, mut never, mut covered) =
+        (0, 0, 0, 0, 0, 0, 0);
+    let mut typed = 0;
+    for path in std::env::var("TILES_GATE").unwrap().split(':') {
+        for (id, j) in review(Path::new(path), when, true) {
+            blocks += 1;
+            if j.covered > 0 {
+                covered += 1;
+                println!(
+                    "COVERED {path} {id}: {} frames, first at {}",
+                    j.covered, j.cover
+                );
+            }
+            let Some(last) = j.last else {
+                let there = |t: Duration| {
+                    j.rows
+                        .iter()
+                        .rev()
+                        .find(|r| r.0 <= t)
+                        .is_some_and(|r| r.1 > 0)
+                };
+                let gone = j
+                    .shown
+                    .iter()
+                    .filter(|s| s.1.is_none() && there(s.0))
+                    .count();
+                away += usize::from(gone > 0);
+                if !j.shown.is_empty() {
+                    never += 1;
+                }
+                if !j.shown.is_empty() {
+                    println!(
+                        "   agent's rows (ms, how many, first on row) {:?}",
+                        j.rows
+                            .iter()
+                            .map(|r| (r.0.as_millis(), r.1, r.2))
+                            .collect::<Vec<_>>()
+                    );
+                    early += 1;
+                    println!(
+                        "NEVER WHOLE {path} {id} {:?} {gone} away, {:?}",
+                        j.shown, j.notes
+                    );
+                }
+                continue;
+            };
+            let Some(v) = verdict(&j, last) else { continue };
+            early += 1;
+            let (agent, gone) = (v.agent, v.gone);
+            // The card's top in the last frame before the last row.
+            let top = v.top.map_or_else(|| "away".to_string(), |t| t.to_string());
+            away += usize::from(gone);
+            match v.class {
+                Class::Pushed => {
+                    pushed += 1;
+                    println!(
+                        "PUSHED {path} {id}: {} rows of the reply in the last row's update",
+                        v.grew
+                    );
+                    continue;
+                }
+                Class::Exact => {
+                    exact += 1;
+                    continue;
+                }
+                Class::Typed => {
+                    typed += 1;
+                    println!("TYPED {path} {id}: at the agent's own top in every frame");
+                    continue;
+                }
+                Class::Wrong => {}
+            }
+            println!(
+                "{} {path} {id} of {}: card {top}, agent {agent} at the last row, rows to the status line {:?}{}",
+                if v.top == Some(agent) {
+                    "AWAY "
+                } else {
+                    "WRONG"
+                },
+                j.total,
+                &j.under[j.under.len().saturating_sub(3)..],
+                if gone { ", AWAY" } else { "" }
+            );
+            let ms = |d: Duration| d.as_millis();
+            let near = last.saturating_sub(Duration::from_millis(1500));
+            println!(
+                "   last row at {}; card {:?}",
+                ms(last),
+                j.shown.iter().map(|s| (ms(s.0), s.1)).collect::<Vec<_>>()
+            );
+            let mut tops: Vec<(u128, i32, u16)> = Vec::new();
+            for a in j.agent.iter().filter(|a| a.0 >= near) {
+                if tops.last().is_none_or(|t| t.1 != a.1) || a.2 == j.total {
+                    tops.push((ms(a.0), a.1, a.2));
+                }
+            }
+            println!("   agent (ms, top, row) {tops:?} notes {:?}", j.notes);
+        }
+    }
+    println!(
+        "{blocks} blocks, {early} early: {exact} exact, {pushed} pushed by the reply in the last row's own update, {never} never whole, {typed} shown as typed, {away} away, {covered} keep the conversation covered after a stall"
+    );
+    if std::env::var("TILES_GATE_HOLDS").is_ok() {
+        assert_eq!(exact + pushed + never + typed, early, "a plan was wrong");
+        assert_eq!((away, covered), (0, 0));
+    }
+}
+
+/// `OpenCode`'s screen of 40 rows, the conversation `lines` over its box.
+fn screen(lines: &[String]) -> Vec<u8> {
+    let mut all = lines.to_vec();
+    all.extend([String::new(), "     ▣  Build · scripted".into()]);
+    let from = all.len().saturating_sub(33);
+    let mut rows = all[from..].to_vec();
+    rows.resize(34, String::new());
+    rows.extend(["  ┃", "  ┃", "  ┃  Build · scripted loop"].map(String::from));
+    rows.push(format!("  ╹{}", "▀".repeat(75)));
+    rows.push("   esc interrupt".into());
+    let mut out = "\x1b[?2026h".to_string();
+    for (y, row) in rows.iter().enumerate() {
+        out += &format!("\x1b[{};1H\x1b[48;2;10;10;10m\x1b[K{row}", y + 1);
+    }
+    out += "\x1b[36;6H\x1b[?2026l";
+    out.into_bytes()
+}
+
+/// A model that stops in mid-block, with no key of the person's: what the
+/// agent has over the block is back on screen.
+#[test]
+fn a_block_the_model_gives_up_does_not_cover_the_conversation() {
+    for said in [2, 6, 12] {
+        let f0 = Facts::default();
+        let made = sink::make_for(Sink::PlaceholderKitty, 10, 7, &f0);
+        let mut pipe = Pipe::new((40, 80), f0, made, None);
+        pipe.scene.entrance(Some((10, 50)), 8);
+        pipe.scene.early(When::ByDefault);
+        let mut deck = Cards::default();
+        let mut now = Duration::ZERO;
+        let mut lines: Vec<String> = (0..said)
+            .map(|n| format!("     Line {n} of the talk."))
+            .collect();
+        pipe.feed(b"\x1b[?1049h", now);
+        pipe.feed(&screen(&lines), now);
+        pipe.frame(&mut deck, now);
+        deck.known.insert(image("c0ffee"), (56, 30));
+        deck.fresh.push(image("c0ffee"));
+        lines.push(String::new());
+        for row in block::lines("c0ffee", 30, "", 60).iter().take(5) {
+            now += Duration::from_millis(100);
+            lines.push(format!("     {}", row.trim_end()));
+            pipe.feed(&screen(&lines), now);
+            pipe.frame(&mut deck, now);
+        }
+        assert!(!pipe.shown().unwrap().bands.is_empty(), "shown early");
+        let end = now + Duration::from_secs(8);
+        while let Some(due) = pipe.due().map(|d| d.max(now)).filter(|d| *d < end) {
+            pipe.frame(&mut deck, due);
+            now = due + Duration::from_millis(1);
+        }
+        let f = pipe.shown().unwrap();
+        let text: String = f.cells.iter().map(|c| c.text.as_str()).collect();
+        for n in 0..said {
+            let line: String = format!("Line{n}ofthetalk.");
+            assert!(
+                text.replace(' ', "").contains(&line),
+                "{said} lines: line {n} is covered"
+            );
+        }
+    }
+}
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+/// A block given up and shown as typed follows the agent's rows: no plan,
+/// so no plan is wrong. One shown ahead that stands still while the agent's
+/// rows move is not that. The numbers are a recorded block's, 43 rows in a
+/// window resized while they came.
+#[test]
+fn a_card_shown_as_typed_is_not_taken_for_a_plan() {
+    let typed = [
+        (21358, Some(18)),
+        (21368, Some(-4)),
+        (21414, Some(-5)),
+        (21471, Some(-2)),
+        (21676, Some(-4)),
+        (21825, Some(-27)),
+        (21833, Some(-28)),
+        (21850, Some(-9)),
+        (21987, Some(-27)),
+        (22024, Some(-28)),
+    ];
+    assert!(along(&judged(&TOPS, &typed, &[21840]), ms(22024)));
+    // Right after a resize it stands where this reader's screen then has
+    // the block's rows; after the agent's next screen, where that has them.
+    let mut agent = TOPS.to_vec();
+    agent.insert(7, (21840, -5));
+    let mut frames = typed.to_vec();
+    frames.insert(7, (21845, Some(-5)));
+    assert!(along(&judged(&agent, &frames, &[21840]), ms(22024)));
+    frames[7].0 = 21855;
+    assert!(!along(&judged(&agent, &frames, &[21840]), ms(22024)));
+    // A frame where it stood elsewhere, or was away.
+    let mut moved = typed.to_vec();
+    moved[4].1 = Some(-3);
+    let mut gone = typed.to_vec();
+    gone[2].1 = None;
+    // Ahead: where it will end, from its first frame.
+    let ahead = vec![(21358, Some(-27))];
+    for frames in [moved, gone, ahead, Vec::new()] {
+        assert!(
+            !along(&judged(&TOPS, &frames, &[21840]), ms(22024)),
+            "{frames:?}"
+        );
+    }
+}
+
+/// The recorded block's tops on the agent's screen, as in
+/// [`a_card_shown_as_typed_is_not_taken_for_a_plan`].
+const TOPS: [(u64, i32); 10] = [
+    (21258, 18),
+    (21368, -4),
+    (21414, -5),
+    (21471, -2),
+    (21672, -4),
+    (21825, -27),
+    (21833, -28),
+    (21850, -9),
+    (21987, -27),
+    (22024, -28),
+];
+
+/// A block judged from its tops on the agent's screen and the card's in
+/// each frame, the window resized at `resized`.
+fn judged(agent: &[(u64, i32)], frames: &[(u64, Option<i32>)], resized: &[u64]) -> Judged {
+    let mut shown: Vec<(Duration, Option<i32>)> = Vec::new();
+    for (t, top) in frames {
+        if shown.last().map(|s| s.1) != Some(*top) {
+            shown.push((ms(*t), *top));
+        }
+    }
+    Judged {
+        first: agent.first().map(|a| ms(a.0)),
+        agent: agent.iter().map(|(t, top)| (ms(*t), *top, 1)).collect(),
+        shown,
+        resized: resized.iter().map(|t| ms(*t)).collect(),
+        frames: frames.iter().map(|(t, top)| (ms(*t), *top)).collect(),
+        ..Judged::default()
+    }
+}
+
+/// A card that stays on the row it first stood on while the agent's rows
+/// move under it is left behind, in every frame after the first: no card
+/// shown as typed.
+#[test]
+fn a_card_left_standing_while_its_rows_move_is_not_typed() {
+    let frames: Vec<(u64, Option<i32>)> = TOPS.iter().map(|(t, _)| (*t + 1, Some(18))).collect();
+    assert!(!along(&judged(&TOPS, &frames, &[21840]), ms(22024)));
+    // Moved with them until the last row, and left a row off by it.
+    let mut frames: Vec<(u64, Option<i32>)> =
+        TOPS.iter().map(|(t, top)| (*t + 1, Some(*top))).collect();
+    frames[9].1 = Some(-27);
+    assert!(!along(&judged(&TOPS, &frames, &[21840]), ms(22024)));
+}
+
+/// A card that follows the agent's rows where no resize took away what a
+/// plan stands on is a plan not made: the gate's old verdict, wrong.
+#[test]
+fn a_block_no_resize_came_in_is_not_typed() {
+    let frames: Vec<(u64, Option<i32>)> =
+        TOPS.iter().map(|(t, top)| (*t + 1, Some(*top))).collect();
+    assert!(along(&judged(&TOPS, &frames, &[21840]), ms(22024)));
+    // The first size, before the block, is no resize in it.
+    assert!(!along(&judged(&TOPS, &frames, &[0]), ms(22024)));
+    assert!(!along(&judged(&TOPS, &frames, &[]), ms(22024)));
+}
+
+/// Right after a resize the card stands where the reader's own screen has
+/// the block's rows, not anywhere: a card off them, with no rows of the
+/// block on that screen to hold it to, is not shown as typed.
+#[test]
+fn a_card_away_from_its_rows_right_after_a_resize_is_not_typed() {
+    let mut frames: Vec<(u64, Option<i32>)> =
+        TOPS.iter().map(|(t, top)| (*t + 1, Some(*top))).collect();
+    frames.insert(7, (21845, Some(-5)));
+    assert!(!along(&judged(&TOPS, &frames, &[21840]), ms(22024)));
+}
+
+/// A block judged from `typed`, the card's top in each frame, with the
+/// agent's screen showing `rows` of it from each time on, resized at
+/// `resized`.
+fn cut(frames: &[(u64, Option<i32>)], rows: &[(u64, usize)], resized: &[u64]) -> Judged {
+    let mut j = judged(&TOPS, frames, resized);
+    j.rows = rows.iter().map(|(t, n)| (ms(*t), *n, 0)).collect();
+    j
+}
+
+/// The recorded block's card at the agent's top in every frame, as
+/// [`TOPS`]; the window cut to 21 rows at 21300 ms took all of its rows off
+/// the agent's screen until the agent's next screen, at 21368 ms.
+fn cut_typed() -> Vec<(u64, Option<i32>)> {
+    let mut frames: Vec<(u64, Option<i32>)> =
+        TOPS.iter().map(|(t, top)| (*t + 1, Some(*top))).collect();
+    frames.insert(1, (21305, None));
+    frames
+}
+
+const CUT: [(u64, usize); 3] = [(21258, 5), (21300, 0), (21368, 15)];
+
+/// Where a resize cut every row of the block off the agent's screen the
+/// card is rightly away, and the block is still shown as typed; a card
+/// drawn there anyway, at the place the agent had before the cut, is not.
+#[test]
+fn a_card_where_a_resize_cut_its_rows_off_is_away() {
+    assert!(along(&cut(&cut_typed(), &CUT, &[21300]), ms(22024)));
+    let mut drawn = cut_typed();
+    drawn[1].1 = Some(18);
+    assert!(!along(&cut(&drawn, &CUT, &[21300]), ms(22024)));
+    // Away while the agent still shows its rows is away.
+    let early = [(21258, 5), (21310, 0), (21368, 15)];
+    assert!(!along(&cut(&cut_typed(), &early, &[21300]), ms(22024)));
+}
+
+/// A card away in the last frame before its block's last row, while the
+/// agent shows rows of it, is judged: away, not left out of the count.
+#[test]
+fn a_card_away_at_its_last_row_is_judged() {
+    let mut frames: Vec<(u64, Option<i32>)> =
+        TOPS.iter().map(|(t, top)| (*t + 1, Some(*top))).collect();
+    frames[8].1 = None;
+    let mut j = cut(&frames, &[(21258, 15)], &[21840]);
+    j.last = Some(ms(22024));
+    let v = verdict(&j, ms(22024)).expect("judged");
+    assert!(v.gone, "{v:?}");
+    assert_eq!(v.class, Class::Wrong);
+}
+
+/// A block a resize came in is held to the agent's place in every frame to
+/// its last row: a card three rows off in one frame early in it is wrong,
+/// though it stands at the agent's own place at the last row.
+#[test]
+fn a_resized_block_is_judged_in_every_frame() {
+    let mut frames: Vec<(u64, Option<i32>)> =
+        TOPS.iter().map(|(t, top)| (*t + 1, Some(*top))).collect();
+    let v = verdict(&judged(&TOPS, &frames, &[21840]), ms(22024)).expect("judged");
+    assert_eq!(v.class, Class::Typed, "{v:?}");
+    frames.insert(2, (21380, Some(-1)));
+    let v = verdict(&judged(&TOPS, &frames, &[21840]), ms(22024)).expect("judged");
+    assert_eq!(v.class, Class::Wrong, "{v:?}");
+}
+
+/// A resize that cuts the screen shorter than where a block's rows stand
+/// takes them off the agent's screen at once: the reader counts none of
+/// them from the resize, not from the agent's next screen.
+#[test]
+fn a_resize_that_cuts_a_blocks_rows_off_is_read() {
+    let mut bytes = Vec::new();
+    let mut w = log::Writer::new(&mut bytes).unwrap();
+    w.write(0, &Rec::Resize { rows: 40, cols: 80 }).unwrap();
+    let mut talk = String::from("\x1b[2J\x1b[H");
+    for n in 0..20 {
+        talk += &format!("     Line {n} of the talk.\r\n");
+    }
+    for row in block::lines("c0ffee", 30, "", 60).iter().take(5) {
+        talk += &format!("     {row}\r\n");
+    }
+    w.write(100_000, &Rec::Out(talk.as_bytes())).unwrap();
+    // The reader counts a block's rows from the screen after the one that
+    // first showed it.
+    w.write(150_000, &Rec::Out(b"\x1b[26;1H")).unwrap();
+    w.write(200_000, &Rec::Resize { rows: 15, cols: 80 })
+        .unwrap();
+    let out = replay(&bytes, When::ByDefault, true);
+    let j = &out["c0ffee"];
+    assert_eq!(
+        j.rows.first().map(|r| (r.1, r.2)),
+        Some((5, 20)),
+        "{:?}",
+        j.rows
+    );
+    assert_eq!(
+        j.rows.last().map(|r| (r.0, r.1)),
+        Some((ms(200), 0)),
+        "{:?}",
+        j.rows
+    );
+}
+
+/// A resize types no row: the stall clock of a block stays at the agent's
+/// last output that changed what it shows of it, though the resize cut its
+/// rows off.
+#[test]
+fn a_resize_does_not_restart_the_stall_clock() {
+    let mut bytes = Vec::new();
+    let mut w = log::Writer::new(&mut bytes).unwrap();
+    w.write(0, &Rec::Resize { rows: 40, cols: 80 }).unwrap();
+    let mut talk = String::from("\x1b[2J\x1b[H");
+    for n in 0..20 {
+        talk += &format!("     Line {n} of the talk.\r\n");
+    }
+    for row in block::lines("c0ffee", 30, "", 60).iter().take(5) {
+        talk += &format!("     {row}\r\n");
+    }
+    w.write(100_000, &Rec::Out(talk.as_bytes())).unwrap();
+    w.write(150_000, &Rec::Out(b"\x1b[26;1H")).unwrap();
+    w.write(200_000, &Rec::Resize { rows: 23, cols: 80 })
+        .unwrap();
+    let out = replay(&bytes, When::ByDefault, true);
+    let j = &out["c0ffee"];
+    assert_eq!(
+        j.rows.last().map(|r| (r.0, r.1)),
+        Some((ms(200), 3)),
+        "{:?}",
+        j.rows
+    );
+    assert_eq!(
+        stall(j).map(|r| (r.0, r.1)),
+        Some((ms(150), 5)),
+        "{:?}",
+        j.rows
+    );
+}
+
+/// A log of 12 lines of talk and a block of 30 rows typed to 5 by 600 ms,
+/// then nothing from the agent; the window dragged between 15 and 16 rows
+/// every second from 3 s to 12 s, each size cutting the block's rows off at
+/// the foot. The last record, a cursor move at 12 s, changes nothing.
+fn drag_log() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    write_drag(&mut log::Writer::new(&mut bytes).unwrap());
+    bytes
+}
+
+/// The records of [`drag_log`].
+fn write_drag(w: &mut log::Writer<&mut Vec<u8>>) {
+    w.write(0, &Rec::Resize { rows: 40, cols: 80 }).unwrap();
+    let card = Rec::Card {
+        id: image("c0ffee"),
+        cols: 56,
+        rows: 30,
+    };
+    w.write(1_000, &card).unwrap();
+    let mut lines: Vec<String> = (0..12)
+        .map(|n| format!("     Line {n} of the talk, long enough."))
+        .collect();
+    let mut t = 100_000;
+    w.write(t, &Rec::Out(b"\x1b[?1049h")).unwrap();
+    w.write(t, &Rec::Out(&screen(&lines))).unwrap();
+    lines.push(String::new());
+    for row in block::lines("c0ffee", 30, "", 60).iter().take(5) {
+        t += 100_000;
+        lines.push(format!("     {}", row.trim_end()));
+        w.write(t, &Rec::Out(&screen(&lines))).unwrap();
+    }
+    for n in 0..10_u16 {
+        let at = 3_000_000 + u64::from(n) * 1_000_000;
+        let rows = 15 + n % 2;
+        w.write(at, &Rec::Resize { rows, cols: 80 }).unwrap();
+    }
+    w.write(12_000_000, &Rec::Out(b"\x1b[36;6H")).unwrap();
+}
+
+/// A block the model gives up while the window is dragged: a resize that
+/// cuts the block's rows off types none, so the stall still comes 4 s after
+/// its last row, and from then on the card shown ahead keeps none of the
+/// conversation over it covered.
+#[test]
+fn a_drag_after_the_block_stalls_does_not_cover_the_conversation() {
+    for when in [When::ByDefault, When::Always] {
+        let out = replay(&drag_log(), when, true);
+        let j = &out["c0ffee"];
+        assert!(!j.shown.is_empty(), "{when:?}: shown early");
+        assert_eq!(
+            (j.covered, j.cover.as_str()),
+            (0, ""),
+            "{when:?}: card {:?}, notes {:?}",
+            j.shown,
+            j.notes
+        );
+    }
+}

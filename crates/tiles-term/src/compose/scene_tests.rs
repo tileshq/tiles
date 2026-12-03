@@ -1,0 +1,3272 @@
+//! Hold and reveal, stepped one grid at a time: every held grid is read
+//! whole.
+
+#![allow(clippy::unchecked_time_subtraction, clippy::assert_is_empty)]
+#![allow(clippy::cast_possible_truncation, clippy::many_single_char_names)]
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use super::super::frame::{self, Card};
+use super::super::types::{Colour, Frame, Grid, Text, chars};
+use super::{
+    ENTRANCE, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, STEADY, Scene, TEXT_UNDER, When,
+};
+
+const MS: Duration = Duration::from_millis(1);
+/// The engine's frames and their spacing.
+const FRAMES: (u16, u16) = (10, 50);
+/// Its eight moving frames share [`ENTRANCE`], 50 ms each, as main's.
+const STEP: Duration = Duration::from_millis(50);
+
+/// Every id but `ffffff` is a card of this session.
+fn card(id: &str, rows: u16) -> Option<Card> {
+    (id != "ffffff").then(|| Card {
+        id: u32::from_str_radix(id, 16).unwrap_or(1),
+        cols: 30,
+        rows,
+    })
+}
+
+fn grid(rows: u16, cols: u16, lines: &[String]) -> Grid {
+    let mut out = Grid::blank(rows, cols);
+    for (y, l) in lines.iter().enumerate() {
+        for (x, c) in l.chars().enumerate() {
+            if c != ' ' {
+                out.cells[y * usize::from(cols) + x].text = Text::new(&c.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn text(grid: &Grid) -> Vec<String> {
+    (0..grid.rows).map(|y| line(&grid.chars(y))).collect()
+}
+
+fn frame_text(frame: &Frame) -> Vec<String> {
+    (0..frame.rows)
+        .map(|y| line(&chars(frame.row(y))))
+        .collect()
+}
+
+fn line(row: &[char]) -> String {
+    row.iter().collect::<String>().trim_end().to_owned()
+}
+
+/// What one frame shows.
+#[derive(Debug, Clone)]
+struct Shown {
+    at: Duration,
+    held: bool,
+    text: Vec<String>,
+    /// The agent's own.
+    live: Vec<String>,
+    cursor: Option<u16>,
+    /// Each block drawn: card, first row, rows, step, steps.
+    bands: Vec<(u32, u16, u16, u8, u8)>,
+    next: Option<Duration>,
+}
+
+struct Lab {
+    scene: Scene,
+    rows: u16,
+    cols: u16,
+    edge: u16,
+    now: Duration,
+    cursor: (u16, bool),
+    up: u32,
+    card_rows: u16,
+    /// The cards are not in the cache yet.
+    late: bool,
+    /// Cards of another height, by their id.
+    heights: BTreeMap<String, u16>,
+    /// Those are read from the agent's own screen.
+    learn: bool,
+}
+
+impl Lab {
+    fn new(rows: u16, cols: u16) -> Self {
+        let mut scene = Scene::default();
+        scene.entrance(Some(FRAMES), 8);
+        // The reveal in the frame of the last row, but where a test says so.
+        scene.settle = Default::default();
+        Self {
+            scene,
+            rows,
+            cols,
+            edge: cols,
+            now: Duration::ZERO,
+            cursor: (0, false),
+            up: 0,
+            card_rows: N,
+            late: false,
+            heights: BTreeMap::new(),
+            learn: false,
+        }
+    }
+
+    fn at(&mut self, now: Duration, lines: &[String]) -> Shown {
+        self.now = now;
+        let mut live = grid(self.rows, self.cols, lines);
+        (live.cursor.row, live.cursor.shown) = self.cursor;
+        live.up = self.up;
+        self.show(&live)
+    }
+
+    fn show(&mut self, live: &Grid) -> Shown {
+        for y in (0..live.rows).filter(|_| self.learn) {
+            for t in crate::block::find(&live.chars(y)) {
+                self.heights.entry(t.id).or_insert(t.rows);
+            }
+        }
+        let (rows, late, heights) = (self.card_rows, self.late, &self.heights);
+        let f = frame::compose(
+            live,
+            &mut self.scene,
+            self.edge,
+            &mut |id| card(id, heights.get(id).copied().unwrap_or(rows)).filter(|_| !late),
+            self.now,
+        );
+        Shown {
+            at: self.now,
+            held: f.held,
+            text: frame_text(&f),
+            live: text(live),
+            cursor: f.cursor.shown.then_some(f.cursor.row),
+            bands: f
+                .bands
+                .iter()
+                .map(|b| (b.card, b.row, b.rows, b.step, b.steps))
+                .collect(),
+            next: f.next,
+        }
+    }
+
+    /// 45 ms on, a grid.
+    fn show_on(&mut self, live: &Grid) -> Shown {
+        self.now += 45 * MS;
+        self.show(live)
+    }
+
+    /// 45 ms on.
+    fn step(&mut self, lines: &[String]) -> Shown {
+        self.at(self.now + 45 * MS, lines)
+    }
+}
+
+/// How an agent lays its screen out.
+#[derive(Clone, Copy)]
+struct Layout {
+    rows: u16,
+    /// Rows pinned to the top, the second of them a clock.
+    head: usize,
+    /// Lines of conversation there are.
+    said: usize,
+    /// A status line that follows the conversation.
+    status: bool,
+    /// The box is pinned to the foot, else it follows the conversation.
+    pinned: bool,
+    /// Blank rows the block opens above itself.
+    gap: usize,
+    /// The box is `OpenCode`'s, which a card can be shown ahead over.
+    opencode: bool,
+}
+
+const N: u16 = 22;
+
+/// The agent's screen when its conversation is `talk`; `tick` turns every
+/// spinner.
+fn screen(l: Layout, talk: &[String], tick: usize) -> Vec<String> {
+    let mut foot = vec!["+ box".to_owned(), format!("spin {tick}")];
+    if l.opencode {
+        foot = ["  ┃", "  ┃ + box", "  ┃", "  ╹▀▀▀▀▀▀▀"]
+            .map(String::from)
+            .to_vec();
+        foot.push(format!("spin {tick}"));
+    }
+    let mut body = talk.to_vec();
+    if l.status {
+        body.push(String::new());
+        body.push(format!("Build {tick}.0s"));
+    }
+    let room = usize::from(l.rows) - l.head;
+    if l.pinned {
+        let room = room - foot.len() - 1;
+        let from = body.len().saturating_sub(room);
+        body.drain(..from);
+        body.resize(room + 1, String::new());
+        body.extend(foot);
+    } else {
+        body.push(String::new());
+        body.extend(foot);
+        let from = body.len().saturating_sub(room);
+        body.drain(..from);
+        body.resize(room, String::new());
+    }
+    let mut out = vec![
+        "# header".to_owned(),
+        format!("clock {tick}"),
+        "----".to_owned(),
+    ];
+    out.resize(l.head, "-".into());
+    out.extend(body);
+    out
+}
+
+/// The states of a reply with a block of `n` rows, typed in pieces; the last
+/// is the first with the block whole.
+fn typed(l: Layout, n: u16) -> Vec<Vec<String>> {
+    let mut talk: Vec<String> = (1..=l.said).map(|i| format!("  line {i}")).collect();
+    let mut out: Vec<Vec<String>> = Vec::new();
+    let mut tick = 0;
+    let mut draw = |talk: &[String]| {
+        tick += 1;
+        out.push(screen(l, talk, tick));
+    };
+    draw(&talk);
+    talk.push("  Here is".into());
+    draw(&talk);
+    talk.pop();
+    talk.push("  Here is the chart.".into());
+    draw(&talk);
+    talk.extend(std::iter::repeat_n(String::new(), l.gap));
+    talk.push("  ```ti".into());
+    draw(&talk);
+    talk.pop();
+    talk.push("  ```tiles".into());
+    draw(&talk);
+    for k in 1..=n {
+        let line = format!("  [tile:a1b2c3 {k:02}/{n:02}]");
+        for cut in [5, 15] {
+            talk.push(line[..cut].into());
+            draw(&talk);
+            talk.pop();
+        }
+        talk.push(line);
+        draw(&talk);
+    }
+    out
+}
+
+/// A row of the agent's as it is shown: a block's rows are blank.
+fn agents(row: &str) -> String {
+    if row.contains("[t") || row.contains("```") {
+        return String::new();
+    }
+    row.trim_end().to_owned()
+}
+
+/// Whether a row turns by itself.
+fn turns(row: &str) -> bool {
+    ["spin ", "clock ", "Build "]
+        .iter()
+        .any(|p| row.starts_with(p))
+}
+
+/// Plays `l`'s reply and reads every frame.
+fn reads(name: &str, l: Layout, n: u16) {
+    let mut lab = Lab::new(l.rows, 60);
+    lab.card_rows = n;
+    let states = typed(l, n);
+    let (last, before) = states.split_last().expect("states");
+    let mut snapshot: Option<Shown> = None;
+    let mut held = 0;
+    for (i, s) in before.iter().enumerate() {
+        let shown = lab.step(s);
+        let at = format!("{name}, state {i}");
+        assert!(shown.bands.is_empty(), "{at}: a card before the last row");
+        if !shown.held {
+            assert!(held == 0, "{at}: let go");
+            snapshot = Some(shown);
+            continue;
+        }
+        held += 1;
+        let snap = snapshot.as_ref().expect("a snapshot");
+        for (y, (a, b)) in shown.text.iter().zip(&snap.text).enumerate() {
+            let same = if turns(a) {
+                // A spinner turns in its place.
+                a.split(' ').next() == b.split(' ').next()
+            } else {
+                a == b
+            };
+            assert!(
+                same,
+                "{at}, row {y}: {a:?} was {b:?}\n{:#?}\n{:#?}",
+                shown.text, s
+            );
+        }
+        assert!(
+            !shown
+                .text
+                .iter()
+                .any(|t| t.contains("[t") || t.contains("```"))
+        );
+        assert!(
+            shown.next.is_some_and(|n| n > lab.now),
+            "{at}: no wake for a stall"
+        );
+    }
+    assert!(held >= usize::from(n), "{name}: held {held}");
+    // The reveal: the agent's own rows, the card at its first frame.
+    let shown = lab.step(last);
+    let t0 = lab.now;
+    assert!(!shown.held, "{name}");
+    let want: Vec<String> = last.iter().map(|l| agents(l)).collect();
+    assert_eq!(shown.text, want, "{name}");
+    assert_eq!(shown.bands.len(), 1, "{name}");
+    assert_eq!((shown.bands[0].3, shown.bands[0].4), (1, 9), "{name}");
+    // The steps follow the clock, and only the band changes.
+    for k in 1..9u32 {
+        assert_eq!(shown.next, Some(t0 + STEP), "{name}");
+        let s = lab.at(t0 + STEP * k, last);
+        assert_eq!(s.text, want, "{name}");
+        assert_eq!(u32::from(s.bands[0].3), k + 1, "{name}");
+        assert_eq!(s.next, (k < 8).then(|| t0 + STEP * (k + 1)), "{name} {k}");
+        // Between two steps nothing changes.
+        let s = lab.at(t0 + STEP * k + STEP - MS, last);
+        assert_eq!(u32::from(s.bands[0].3), k + 1, "{name}");
+    }
+    let s = lab.at(t0 + ENTRANCE, last);
+    assert_eq!((s.bands[0].3, s.bands[0].4, s.next), (9, 9, None), "{name}");
+}
+
+const FULL: Layout = Layout {
+    rows: 40,
+    head: 0,
+    said: 80,
+    status: false,
+    pinned: true,
+    gap: 0,
+    opencode: false,
+};
+
+const OPENCODE: Layout = Layout {
+    opencode: true,
+    ..FULL
+};
+/// The row of its input.
+const INPUT: u16 = 36;
+
+/// Every layout, with the conversation short, near the foot, and past it.
+fn layouts() -> BTreeMap<String, Layout> {
+    let mut out = BTreeMap::new();
+    for pinned in [true, false] {
+        for head in [0, 3] {
+            for status in [false, true] {
+                for gap in [0, 2] {
+                    for said in [1, 10, 34, 80] {
+                        let l = Layout {
+                            rows: 40,
+                            head,
+                            said,
+                            status,
+                            pinned,
+                            gap,
+                            opencode: false,
+                        };
+                        out.insert(
+                            format!(
+                                "pinned {pinned} head {head} status {status} gap {gap} said {said}"
+                            ),
+                            l,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn a_full_screen_agent_that_scrolls_is_held_and_revealed_whole() {
+    reads("full", FULL, N);
+}
+
+#[test]
+fn every_layout_stands_still_until_the_card_is_whole() {
+    for (name, l) in layouts() {
+        reads(&name, l, N);
+    }
+}
+
+#[test]
+fn a_block_as_tall_as_the_conversations_view_is_held() {
+    for rows in [24, 26, 28] {
+        reads("short", Layout { rows, ..FULL }, N);
+        reads(
+            "short, status",
+            Layout {
+                rows,
+                status: true,
+                ..FULL
+            },
+            N,
+        );
+        reads(
+            "short, inline",
+            Layout {
+                rows,
+                pinned: false,
+                ..FULL
+            },
+            N,
+        );
+        reads(
+            "short, gap",
+            Layout {
+                rows,
+                gap: 1,
+                ..FULL
+            },
+            N,
+        );
+    }
+}
+
+/// A block taller than the screen, typed for longer than [`MOST`]: the
+/// before-and-after dashboard of the demo, 93 rows, in `OpenCode` 48 rows
+/// high. Its rows fill the conversation's view, so a hold given up as the
+/// card's place left the screen blank until the last row; the conversation
+/// stands until the card's first frame instead.
+#[test]
+fn a_block_taller_than_the_screen_typed_slowly_never_blanks_the_screen() {
+    for opencode in [true, false] {
+        let l = Layout {
+            rows: 48,
+            opencode,
+            ..FULL
+        };
+        // Three states a row, 45 ms apart: 12.5 s of typing.
+        reads(&format!("93 rows in 48, opencode {opencode}"), l, 93);
+    }
+}
+
+/// The same block when the agent stops typing it for longer than [`MOST`]:
+/// its place is the whole view, so what is typed of it shows, never a blank
+/// screen.
+#[test]
+fn a_block_taller_than_the_screen_that_stops_shows_what_is_typed() {
+    let l = Layout {
+        rows: 48,
+        opencode: true,
+        ..FULL
+    };
+    let mut lab = Lab::new(48, 60);
+    lab.card_rows = 93;
+    let all = typed(l, 93);
+    // Stopped at row 60, past the screen's height.
+    let at = 5 + 3 * 60 - 1;
+    for s in &all[..=at] {
+        lab.step(s);
+    }
+    let s = lab.at(lab.now + MOST, &all[at]);
+    assert!(!s.held);
+    let blank = s.text.iter().take(40).all(String::is_empty);
+    assert!(!(blank && s.bands.is_empty()), "a blank screen: {s:#?}");
+    assert_eq!(s.bands.len(), 1, "{s:#?}");
+    // It comes in as typed, and its last row shows the card's end.
+    let s = lab.step(&all[all.len() - 1]);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+}
+
+/// Plays the first `states` of a reply, to the middle of its block.
+fn half(lab: &mut Lab, l: Layout, states: usize) -> (Vec<Vec<String>>, Shown) {
+    let all = typed(l, N);
+    let mut shown = None;
+    for s in &all[..states] {
+        shown = Some(lab.step(s));
+    }
+    (all, shown.expect("a frame"))
+}
+
+/// A block that stops early: [`MOST`] after its hold began its place shows,
+/// blank, and the card whole in it with its last row.
+#[test]
+fn a_hold_waits_four_seconds_for_a_row_and_then_shows_the_cards_place() {
+    let mut lab = Lab::new(40, 60);
+    let all = typed(FULL, N);
+    let mut began = None;
+    // Stopped at row 10.
+    for s in &all[..35] {
+        if lab.step(s).held {
+            began.get_or_insert(lab.now);
+        }
+    }
+    let at = 34;
+    let end = began.expect("a hold") + MOST;
+    assert!(lab.now + STEADY < end);
+    assert!(lab.at(end - MS, &all[at]).held);
+    let s = lab.at(end, &all[at]);
+    // The agent's own rows, the block's blank.
+    assert_eq!((s.held, s.bands.len(), s.next), (false, 0, None));
+    assert_eq!(
+        s.text,
+        all[at].iter().map(|l| agents(l)).collect::<Vec<_>>()
+    );
+    assert_eq!(lab.scene.notes(), ["hold: 4 s"]);
+    // The rest of its rows: never held again, no card before the last.
+    for s in &all[at + 1..all.len() - 1] {
+        let s = lab.step(s);
+        assert_eq!((s.held, s.bands.len()), (false, 0));
+    }
+    let s = lab.step(&all[all.len() - 1]);
+    assert_eq!((s.held, s.bands.len(), s.bands[0].3), (false, 1, 1));
+    assert_eq!(s.bands[0].2, N);
+    assert!(lab.scene.notes().is_empty());
+}
+
+/// A block whose rows keep coming, a row a second, is held past [`MOST`]
+/// until its card's first frame: the conversation stands, and never shows
+/// a blank place. Rows that stop for [`STEADY`] past [`MOST`] end it.
+#[test]
+fn a_hold_goes_on_while_the_rows_come_steadily() {
+    for stops in [false, true] {
+        let mut lab = Lab::new(40, 60);
+        let all = typed(FULL, N);
+        let (mut snapshot, mut began) = (None, None);
+        for s in &all[..35] {
+            let s = lab.step(s);
+            if s.held {
+                began.get_or_insert(lab.now);
+            } else {
+                snapshot = Some(s.text);
+            }
+        }
+        let (snapshot, began) = (snapshot.expect("a snapshot"), began.expect("a hold"));
+        // A row a second from row 10: 12 s, three times the most.
+        let mut at = 34;
+        while at + 3 < all.len() - 1 {
+            at += 3;
+            let s = lab.at(lab.now + STEADY - MS, &all[at]);
+            assert!(s.held, "row {at}");
+            for (a, b) in s.text.iter().zip(&snapshot) {
+                // A spinner turns in its place.
+                let word = |t: &str| t.split(' ').next().map(str::to_owned);
+                let same = if turns(a) { word(a) == word(b) } else { a == b };
+                assert!(same, "row {at}: {a:?} was {b:?}");
+            }
+            assert_eq!(s.next, Some((lab.now + STEADY).max(began + MOST)));
+        }
+        assert!(lab.now > began + 2 * MOST);
+        if stops {
+            // Its place, blank: the block is shorter than the view.
+            let end = lab.now + STEADY;
+            assert!(lab.at(end - MS, &all[at]).held);
+            let s = lab.at(end, &all[at]);
+            assert_eq!((s.held, s.bands.len(), s.next), (false, 0, None));
+            assert_eq!(lab.scene.notes(), ["hold: 4 s"]);
+            continue;
+        }
+        let s = lab.at(lab.now + STEADY - MS, &all[all.len() - 1]);
+        assert_eq!((s.held, s.bands.len(), s.bands[0].3), (false, 1, 1));
+        assert_eq!(s.bands[0].2, N);
+        assert!(lab.scene.notes().is_empty());
+    }
+}
+
+/// However steadily its rows come, a hold lasts [`LONGEST`] at most.
+#[test]
+fn a_hold_lasts_sixteen_seconds_at_most() {
+    let mut lab = Lab::new(40, 60);
+    let all = typed(FULL, N);
+    let mut began = None;
+    for s in &all[..8] {
+        if lab.step(s).held {
+            began.get_or_insert(lab.now);
+        }
+    }
+    let began = began.expect("a hold");
+    let end = began + LONGEST;
+    // A state every 900 ms: its 66 states take 59 s.
+    let mut at = 7;
+    while lab.now + 900 * MS < end {
+        at += 1;
+        let s = lab.at(lab.now + 900 * MS, &all[at]);
+        assert!(s.held, "state {at}");
+        assert_eq!(s.next, Some((lab.now + STEADY).clamp(began + MOST, end)));
+    }
+    let s = lab.at(end, &all[at]);
+    assert_eq!((s.held, s.bands.len()), (false, 0));
+    assert_eq!(lab.scene.notes(), ["hold: 4 s"]);
+    for s in &all[at + 1..all.len() - 1] {
+        assert!(!lab.step(s).held);
+    }
+}
+
+#[test]
+fn an_interrupt_after_the_four_seconds_shows_the_cards_first_rows() {
+    let mut lab = Lab::new(40, 60);
+    let (all, _) = half(&mut lab, FULL, 5 + 30);
+    assert_eq!(lab.at(lab.now + MOST, &all[34]).bands.len(), 0);
+    lab.scene.interrupt(lab.now);
+    let s = lab.step(&all[34]);
+    assert_eq!((s.bands[0].2, s.bands[0].3, s.next), (10, 9, None));
+}
+
+#[test]
+fn an_interrupt_ends_a_hold_in_300_ms() {
+    let mut lab = Lab::new(40, 60);
+    let (all, _) = half(&mut lab, FULL, 5 + 30);
+    lab.now += 100 * MS;
+    lab.scene.interrupt(lab.now);
+    let t = lab.now;
+    let s = lab.at(t + MS, &all[34]);
+    assert!(s.held);
+    assert_eq!(s.next, Some(t + INTERRUPTED));
+    assert!(!lab.at(t + INTERRUPTED, &all[34]).held);
+    // With nothing held it does nothing.
+    lab.scene.interrupt(lab.now);
+}
+
+#[test]
+fn new_text_right_under_the_last_typed_row_ends_a_hold() {
+    let mut lab = Lab::new(40, 60);
+    let (all, _) = half(&mut lab, FULL, 5 + 30);
+    let mut cut = all[34].clone();
+    cut.remove(0);
+    let at = cut
+        .iter()
+        .rposition(|l| l.contains("[tile"))
+        .expect("a row");
+    cut.insert(at + 1, "  and so on".into());
+    let t = lab.now + MS;
+    assert!(lab.at(t, &cut).held);
+    assert!(lab.at(t + TEXT_UNDER - MS, &cut).held);
+    assert!(!lab.at(t + TEXT_UNDER, &cut).held);
+    // A spinner there is not a line that stays.
+    let mut lab = Lab::new(40, 60);
+    half(&mut lab, FULL, 5 + 30);
+    for k in 0..20 {
+        cut[at + 1] = format!("  working {k}");
+        assert!(lab.at(t + 100 * MS * k, &cut).held);
+    }
+}
+
+#[test]
+fn reduced_motion_and_off_enter_by_their_own_frames() {
+    let play = |frames, steps| {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.entrance(frames, steps);
+        let all = typed(FULL, N);
+        let mut s = None;
+        for a in &all {
+            s = Some(lab.step(a));
+        }
+        let mut out = vec![s.expect("a frame")];
+        while let Some(due) = out.last().and_then(|s| s.next) {
+            assert!(due > lab.now && out.len() < 400);
+            let s = lab.at(due, &all[all.len() - 1]);
+            out.push(s);
+        }
+        let t0 = out[0].at;
+        out.iter()
+            .map(|s| ((s.at - t0).as_millis(), s.bands[0].3, s.bands[0].4))
+            .collect::<Vec<_>>()
+    };
+    // Off: one frame, the settled card.
+    assert_eq!(play(None, 8), [(0, 0, 0)]);
+    // A sink of no steps, and an entrance of no moving frame.
+    assert_eq!(play(Some((10, 50)), 0), [(0, 9, 9)]);
+    assert_eq!(play(Some((2, 50)), 8), [(0, 1, 1)]);
+    // Main's clock (ADR-030): each moving frame its 50 ms from the reveal,
+    // the settled card after the last.
+    let full = play(Some((10, 50)), 8);
+    assert_eq!(full.len(), 9);
+    assert_eq!(full[..3], [(0, 1, 9), (50, 2, 9), (100, 3, 9)]);
+    assert_eq!(full[7..], [(350, 8, 9), (400, 9, 9)]);
+    // 60 a second, where they are drawn so and the terminal shows them.
+    let fine = play(Some((16, 17)), 14);
+    assert_eq!((fine.len(), fine[14]), (15, (238, 15, 15)));
+    assert!(fine.windows(2).all(|w| w[1].0 - w[0].0 <= 18));
+    // Reduce, shorter by itself, is not drawn out.
+    assert_eq!(play(Some((4, 50)), 8), [(0, 1, 3), (50, 2, 3), (100, 3, 3)]);
+    // Three steps of eight, over the same time.
+    assert_eq!(
+        play(Some((10, 50)), 3),
+        [(0, 1, 9), (133, 3, 9), (266, 6, 9), (400, 9, 9)]
+    );
+    assert_eq!(play(Some((u16::MAX, 1)), u8::MAX).len(), 254);
+}
+
+/// A step later than its time shows the frame after the one shown, not the
+/// one the clock has gone on to, and each frame after it has its own 50 ms
+/// from it: no frame of main's is left out. A frame later than the
+/// entrance's whole length was the loop away, not a late step: the clock's.
+#[test]
+fn a_late_frame_shows_the_next_frame_and_each_after_it_its_time() {
+    let mut lab = Lab::new(40, 60);
+    let all = typed(FULL, N);
+    for s in &all {
+        lab.step(s);
+    }
+    let t0 = lab.now;
+    let last = &all[all.len() - 1];
+    let s = lab.at(t0 + 120 * MS, last);
+    assert_eq!((s.bands[0].3, s.next), (2, Some(t0 + 170 * MS)));
+    for k in 3..=8 {
+        let s = lab.at(t0 + (120 + 50 * (k - 2)) * MS, last);
+        assert_eq!(s.bands[0].3, u8::try_from(k).unwrap(), "frame {k}");
+    }
+    assert_eq!(lab.at(t0 + 469 * MS, last).bands[0].3, 8);
+    assert_eq!(lab.at(t0 + 470 * MS, last).bands[0].3, 9);
+    let mut away = Lab::new(40, 60);
+    for s in &all {
+        away.step(s);
+    }
+    assert_eq!(away.at(away.now + 5000 * MS, last).bands[0].3, 9);
+}
+
+/// The person wheels Tiles' own view up during an entrance: the card goes
+/// on with it, as many rows lower, a late step at the frame after the one
+/// shown (ADR-113).
+#[test]
+fn an_entrance_goes_on_in_our_own_scrolled_view() {
+    let mut lab = Lab::new(40, 60);
+    let all = typed(FULL, N);
+    let mut whole = None;
+    for s in &all {
+        whole = lab.step(s).bands.first().copied();
+    }
+    let (card, row, rows, step, steps) = whole.expect("the card");
+    assert_eq!(step, 1);
+    let t0 = lab.now;
+    let last = &all[all.len() - 1];
+    lab.up = 3;
+    let mut view: Vec<String> = (0..3).map(|i| format!("kept {i}")).collect();
+    view.extend(last[..37].iter().cloned());
+    let s = lab.at(t0 + STEP * 2 + 10 * MS, &view);
+    let cut = rows.min(40 - (row + 3));
+    // A step late: the next frame, not the clock's (no frame left out).
+    assert_eq!(s.bands, [(card, row + 3, cut, 2, steps)]);
+    assert_eq!(s.next, Some(t0 + STEP * 3 + 10 * MS));
+    assert_eq!(lab.at(t0 + 5000 * MS, &view).bands[0].3, steps);
+}
+
+#[test]
+fn the_cursor_and_the_mouse_go_through_the_order_of_the_rows() {
+    for (pinned, said) in [(true, 80), (false, 4)] {
+        let l = Layout {
+            said,
+            pinned,
+            ..FULL
+        };
+        let mut lab = Lab::new(40, 60);
+        let all = typed(l, N);
+        let mut at = None;
+        for s in &all[..5 + 30] {
+            let row = s.iter().position(|l| l == "+ box").expect("a box");
+            lab.cursor = (u16::try_from(row).expect("a row"), true);
+            let shown = lab.step(s);
+            let y = shown.cursor.expect("the cursor shows");
+            assert_eq!(shown.text[usize::from(y)], "+ box");
+            // It stays where it was once the block is being typed.
+            if shown.held {
+                assert_eq!(*at.get_or_insert(y), y, "pinned {pinned}");
+            }
+            // Every shown row of the agent's is that row of its own grid.
+            for y in 0..40 {
+                if let Some(to) = lab.scene.mouse_row(y) {
+                    let (a, b) = (&shown.text[usize::from(y)], &s[usize::from(to)]);
+                    assert_eq!(*a, agents(b), "row {y}");
+                }
+                assert!(lab.scene.nearest_row(y) < 40);
+            }
+        }
+        // A row that fills what the block leaves has none of the agent's.
+        assert!((0..40).any(|y| lab.scene.mouse_row(y).is_none()));
+        lab.step(&all[all.len() - 1]);
+        assert!((0..40).all(|y| lab.scene.mouse_row(y) == Some(y)));
+        assert_eq!(lab.scene.nearest_row(7), 7);
+    }
+}
+
+#[test]
+fn a_cursor_in_the_block_does_not_show() {
+    let mut lab = Lab::new(40, 60);
+    half(&mut lab, FULL, 5 + 29);
+    let all = typed(FULL, N);
+    let row = all[34]
+        .iter()
+        .rposition(|l| l.contains("[tile"))
+        .expect("a row");
+    lab.cursor = (u16::try_from(row).expect("a row"), true);
+    let s = lab.step(&all[34]);
+    assert!(s.held && s.cursor.is_none());
+}
+
+#[test]
+fn a_card_scrolled_away_and_back_is_not_held_and_does_not_enter_again() {
+    let mut lab = Lab::new(40, 60);
+    let all = typed(FULL, N);
+    for s in &all {
+        lab.step(s);
+    }
+    let last = all[all.len() - 1].clone();
+    lab.at(lab.now + Duration::from_secs(1), &last);
+    // The person scrolls the conversation up: the block leaves by the box a
+    // row at a time, as a block being typed would come.
+    let box_at = last.iter().position(|l| l == "+ box").expect("a box");
+    let mut talk: Vec<String> = (0..60).map(|i| format!("  older {i}")).collect();
+    talk.extend(last[..box_at - 1].iter().cloned());
+    for up in (0..=25).chain((0..25).rev()) {
+        let to = talk.len() - up;
+        let mut s = talk[to - (box_at - 1)..to].to_vec();
+        s.extend(last[box_at - 1..].iter().cloned());
+        let shown = lab.step(&s);
+        // All that is left of the block is its fence: as a new one begins.
+        let fence = s[box_at - 2].contains("```");
+        assert!(!shown.held || fence, "{up} up");
+        assert!(
+            shown.bands.iter().all(|b| b.3 == 9),
+            "{up} up: {:?}",
+            shown.bands
+        );
+        assert!(shown.next.is_none() || fence);
+    }
+}
+
+#[test]
+fn the_same_card_typed_again_is_held_and_has_two_settled_copies() {
+    let l = Layout {
+        rows: 80,
+        said: 4,
+        ..FULL
+    };
+    let mut lab = Lab::new(80, 60);
+    let first = typed(l, N);
+    for s in &first {
+        lab.step(s);
+    }
+    lab.now += Duration::from_secs(2);
+    // The same reply under the first.
+    let box_at = first[0].len() - 3;
+    let talk: Vec<String> = first[first.len() - 1]
+        .iter()
+        .take_while(|l| !l.is_empty() || l.contains("line"))
+        .cloned()
+        .collect();
+    let mut snapshot = None;
+    let mut held = 0;
+    for k in 0..=3 * usize::from(N) {
+        let mut t = talk.clone();
+        t.push("  Again.".into());
+        t.extend((1..=k / 3).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+        if k % 3 > 0 {
+            let line = format!("  [tile:a1b2c3 {:02}/{N:02}]", k / 3 + 1);
+            t.push(line[..5 * (k % 3)].into());
+        }
+        t.resize(box_at, String::new());
+        t.extend(["", "+ box", "spin"].map(String::from));
+        let s = lab.step(&t);
+        if k == 0 {
+            snapshot = Some(s);
+        } else if k < 3 * usize::from(N) {
+            assert!(s.held, "{k}");
+            held += 1;
+            let snap = snapshot.as_ref().expect("a snapshot");
+            assert_eq!((&s.text, &s.bands), (&snap.text, &snap.bands), "{k}");
+        } else {
+            assert!(!s.held);
+            assert_eq!(s.bands.len(), 2);
+            assert!(
+                s.bands.iter().all(|b| b.3 == 9 && b.4 == 9),
+                "{:?}",
+                s.bands
+            );
+            assert_eq!(s.next, None, "the entrance plays once a card");
+        }
+    }
+    assert_eq!(held, 3 * usize::from(N) - 1);
+}
+
+#[test]
+fn a_second_block_begun_in_the_frame_that_ends_the_first_is_held() {
+    let l = Layout {
+        rows: 80,
+        said: 4,
+        ..FULL
+    };
+    let mut lab = Lab::new(80, 60);
+    let all = typed(l, N);
+    for s in &all[..all.len() - 1] {
+        lab.step(s);
+    }
+    let mut last = all[all.len() - 1].clone();
+    let at = last
+        .iter()
+        .rposition(|l| l.contains("[tile"))
+        .expect("a row");
+    last[at + 2] = "  [tile:0d0e0f 01/22]".into();
+    let s = lab.step(&last);
+    assert!(s.held);
+    assert_eq!(s.bands.len(), 1, "{:?}", s.bands);
+    assert_eq!((s.bands[0].0, s.bands[0].3), (0xa1_b2c3, 1));
+    let t0 = lab.now;
+    // The first goes on entering while the second is typed.
+    last[at + 3] = "  [tile:0d0e0f 02/22]".into();
+    let s = lab.at(t0 + 50 * MS, &last);
+    assert!(s.held);
+    assert_eq!((s.bands.len(), s.bands[0].3), (1, 2));
+}
+
+#[test]
+fn another_sessions_block_drawn_by_rows_and_a_prompt_are_never_held() {
+    let mut lab = Lab::new(40, 60);
+    lab.step(&screen(FULL, &["hi".into()], 1));
+    for k in 1..=5 {
+        let mut talk = vec!["hi".to_owned()];
+        talk.extend((1..=k).map(|r| format!("[tile:ffffff {r:02}/05]")));
+        let s = lab.step(&screen(FULL, &talk, 1 + k));
+        assert!(!s.held && s.bands.is_empty());
+        assert!(!s.text.iter().any(|t| t.contains("[t")), "{:?}", s.text);
+    }
+    // What the person types in the agent's box.
+    for text in ["❯ [tile:a1", "> [ti", "│ › [t"] {
+        let mut s = screen(FULL, &["hi".into()], 9);
+        s[38] = text.into();
+        assert!(!lab.step(&s).held, "{text}");
+    }
+    lab.cursor = (38, true);
+    let mut s = screen(FULL, &["hi".into()], 9);
+    s[38] = "  [tile:a1".into();
+    assert!(!lab.step(&s).held);
+}
+
+#[test]
+fn text_that_only_begins_like_a_token_is_let_go_and_left_alone() {
+    let mut lab = Lab::new(40, 60);
+    lab.step(&screen(FULL, &["hi".into()], 1));
+    let s = screen(FULL, &["hi".into(), "  [ti".into()], 2);
+    let t = lab.now + MS;
+    assert!(lab.at(t, &s).held);
+    assert!(!lab.at(t + MOST, &s).held);
+    for k in 1..20 {
+        assert!(!lab.at(t + MOST + 100 * MS * k, &s).held, "{k}");
+    }
+    // A `[` that turns out a link.
+    let s = screen(FULL, &["hi".into(), "  [tip](a)".into()], 2);
+    assert!(!lab.step(&s).held);
+    let s = screen(FULL, &["hi".into(), "  [tip](a)".into(), "  [t".into()], 2);
+    assert!(lab.step(&s).held);
+}
+
+#[test]
+fn a_conversation_drawn_again_shows_its_cards_settled() {
+    let mut lab = Lab::new(60, 60);
+    let blank = screen(Layout { rows: 60, ..FULL }, &[], 1);
+    lab.step(&blank);
+    let block = |id: &str| {
+        (1..=22)
+            .map(|r| format!("[tile:{id} {r:02}/22]"))
+            .collect::<Vec<_>>()
+    };
+    let talk = [block("a1b2c3"), vec!["and".into()], block("0d0e0f")].concat();
+    let s = lab.step(&screen(Layout { rows: 60, ..FULL }, &talk, 2));
+    assert_eq!(s.bands.len(), 2);
+    assert!(s.bands.iter().all(|b| b.3 == b.4) && s.next.is_none());
+    // One whole block at once, under text that stood there, is a reply.
+    let l = Layout { rows: 60, ..FULL };
+    let said = |more: &[String]| [&["hi".to_owned()], more].concat();
+    let mut lab = Lab::new(60, 60);
+    lab.step(&screen(l, &said(&[]), 1));
+    let s = lab.step(&screen(l, &said(&talk[..22]), 2));
+    assert_eq!((s.held, s.bands[0].3), (false, 1));
+    // An old one, alone, that scrolling brings into view is not.
+    let mut lab = Lab::new(60, 60);
+    lab.step(&screen(l, &["one".into(), "two".into()], 1));
+    let back = [&["zero".to_owned()], &talk[..22], &["one".to_owned()]].concat();
+    let s = lab.step(&screen(l, &back, 2));
+    assert_eq!((s.bands.len(), s.bands[0].3, s.next), (1, 9, None));
+    // Nor is one that a resume draws.
+    let mut lab = Lab::new(60, 60);
+    lab.step(&blank);
+    let s = lab.step(&screen(l, &said(&talk[..22]), 2));
+    assert_eq!((s.bands.len(), s.bands[0].3, s.next), (1, 9, None));
+    // The first grid of all is not.
+    let mut lab = Lab::new(60, 60);
+    let s = lab.step(&screen(Layout { rows: 60, ..FULL }, &talk[..22], 2));
+    assert_eq!((s.held, s.bands[0].3), (false, 9));
+}
+
+#[test]
+fn a_resize_in_a_hold_keeps_holding_on_the_pages_colour() {
+    for said in [4, 80] {
+        let l = Layout { said, ..FULL };
+        let mut lab = Lab::new(40, 60);
+        half(&mut lab, l, 5 + 30);
+        lab.scene.resized();
+        assert_eq!(lab.scene.notes(), ["hold: resized"]);
+        lab.rows = 36;
+        let l = Layout { rows: 36, ..l };
+        let all = typed(l, N);
+        let first = lab.step(&all[35]);
+        assert!(first.held && first.bands.is_empty());
+        assert!(!first.text.iter().any(|t| t.contains("[t")));
+        for s in &all[36..all.len() - 1] {
+            let s = lab.step(s);
+            assert!(s.held);
+            for (a, b) in s.text.iter().zip(&first.text) {
+                assert!(a == b || (turns(a) && turns(b)), "{a:?} was {b:?}");
+            }
+        }
+        let s = lab.step(&all[all.len() - 1]);
+        assert_eq!((s.held, s.bands.len()), (false, 1));
+        assert_eq!(s.bands[0].3, 1);
+    }
+}
+
+#[test]
+fn a_view_scrolled_up_is_the_agents_own_and_the_hold_goes_on_after() {
+    let mut lab = Lab::new(40, 60);
+    let (all, held) = half(&mut lab, FULL, 5 + 30);
+    lab.up = 12;
+    let above: Vec<String> = (0..40).map(|i| format!("kept {i}")).collect();
+    let s = lab.step(&above);
+    assert!(!s.held);
+    assert_eq!(s.text, above);
+    lab.up = 0;
+    let s = lab.step(&all[35]);
+    assert!(s.held);
+    assert_eq!(s.text[..36], held.text[..36]);
+}
+
+#[test]
+fn a_dialog_over_the_conversation_shows_and_the_hold_goes_on_after() {
+    let mut lab = Lab::new(40, 60);
+    let (all, held) = half(&mut lab, FULL, 5 + 30);
+    let dialog: Vec<String> = (0..40).map(|i| format!("dialog {i}")).collect();
+    let s = lab.step(&dialog);
+    assert_eq!((s.held, &s.text), (false, &dialog));
+    let s = lab.step(&all[35]);
+    assert!(s.held);
+    assert_eq!(s.text[..36], held.text[..36]);
+}
+
+#[test]
+fn the_panel_right_of_the_conversation_stays_live() {
+    let mut lab = Lab::new(40, 60);
+    lab.edge = 45;
+    let all = typed(FULL, N);
+    for (i, s) in all.iter().enumerate() {
+        let with: Vec<String> = s
+            .iter()
+            .enumerate()
+            .map(|(y, l)| format!("{l:45.45}|side {y} {i}"))
+            .collect();
+        let shown = lab.step(&with);
+        for (y, row) in shown.text.iter().enumerate() {
+            assert!(row.ends_with(&format!("|side {y} {i}")), "{row:?}");
+        }
+        assert_eq!(shown.held, (3..all.len() - 1).contains(&i), "{i}");
+    }
+}
+
+/// Grids of noise: no panic, the same grid for the same steps, and a shown
+/// grid of the agent's own size.
+#[test]
+fn noise_never_panics_and_is_deterministic() {
+    let mut seed = 7u64;
+    let mut roll = |n: u64| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % n
+    };
+    for _ in 0..150 {
+        let (rows, cols) = (1 + roll(14) as u16, 1 + roll(40) as u16);
+        let edge = roll(u64::from(cols) + 3) as u16;
+        let (mut a, mut b) = (Scene::default(), Scene::default());
+        a.entrance(Some(FRAMES), 8);
+        b.entrance(Some(FRAMES), 8);
+        let (mut rows, mut now) = (rows, Duration::ZERO);
+        for _ in 0..40 {
+            if roll(12) == 0 {
+                rows = 1 + roll(14) as u16;
+            }
+            now += Duration::from_millis(roll(900));
+            let lines: Vec<String> = (0..rows)
+                .map(|_| match roll(8) {
+                    0 => String::new(),
+                    1 => "```tiles".into(),
+                    2 => "```".into(),
+                    3 => format!("[tile:a1b2c3 {:02}/09]", 1 + roll(9)),
+                    4 => "[tile:a1b2".into(),
+                    5 => "日本日本".into(),
+                    _ => format!("line {}", roll(5)),
+                })
+                .map(|l| l.chars().take(usize::from(cols)).collect())
+                .collect();
+            let mut g = grid(rows, cols, &lines);
+            g.cursor.row = roll(u64::from(rows)) as u16;
+            g.cursor.shown = roll(2) == 0;
+            g.up = u32::from(roll(9) == 0);
+            g.alternate = roll(20) == 0;
+            let mut look = frame::read(&g, edge, &mut |id| card(id, 9));
+            if roll(6) == 0 {
+                look.rows.truncate(2);
+                look.blocks.truncate(1);
+            }
+            let (x, y) = (
+                a.arrange(&g, &look, edge, now),
+                b.arrange(&g, &look, edge, now),
+            );
+            assert_eq!(x, y);
+            if let Some(shown) = x.grid {
+                assert_eq!((shown.rows, shown.cols), (g.rows, g.cols));
+                assert_eq!(shown.cells.len(), g.cells.len());
+                assert!(shown.cursor.row < shown.rows);
+            }
+            assert!(x.next.is_none_or(|n| n > now));
+            if roll(5) == 0 {
+                a.interrupt(now);
+                b.interrupt(now);
+            }
+            for y in 0..rows + 2 {
+                let _ = (a.mouse_row(y), a.nearest_row(y));
+            }
+        }
+        assert!(a.notes().len() <= 64);
+    }
+}
+
+/// `OpenCode` in kitty, from a live run: it has the block's first row free
+/// before the block begins, so its status line moves one row fewer than the
+/// block has rows.
+#[test]
+fn a_status_line_whose_block_took_a_free_row_stays_where_it_was() {
+    let mut lab = Lab::new(42, 120);
+    lab.card_rows = 41;
+    let draw = |typed: &[String], status: usize, spin: usize| {
+        let mut s = vec![String::new(); 42];
+        s[2] = "  ┃  chart first please".into();
+        s[5] = "     ⚙ tiles_tiles_chart".into();
+        s[7] = "     Here is the chart.".into();
+        for (y, l) in typed.iter().enumerate() {
+            s[9 + y].clone_from(l);
+        }
+        s[status] = "     ▣  Build · scripted".into();
+        s[38] = "  ┃  Build · scripted loop".into();
+        s[40] = format!("   {spin}  esc interrupt");
+        s
+    };
+    let was = lab.step(&draw(&[], 11, 0));
+    for k in 1..=20usize {
+        let typed: Vec<String> = (1..=k)
+            .map(|r| format!("     [tile:0be0bd {r:02}/41]"))
+            .collect();
+        // Seen live: 1 row typed, status at 11; 3 typed, status at 14.
+        let s = lab.step(&draw(&typed, if k == 1 { 11 } else { 11 + k }, k));
+        assert!(s.held, "{k} rows");
+        for y in (0..42).filter(|y| *y != 40) {
+            assert_eq!(s.text[y], was.text[y], "{k} rows typed, row {y}");
+        }
+        // And with the free row never made good.
+        let mut lab = Lab::new(42, 120);
+        lab.card_rows = 41;
+        lab.step(&draw(&[], 11, 0));
+        let s = lab.step(&draw(&typed, 10 + k, k));
+        for y in (0..42).filter(|y| *y != 40) {
+            assert_eq!(s.text[y], was.text[y], "{k} rows at once, row {y}");
+        }
+    }
+}
+
+/// The reply's lines that come under the card at once are in its reveal's
+/// own frame: held, they neither show nor move anything.
+#[test]
+fn lines_that_follow_the_block_at_once_are_in_the_reveals_frame() {
+    for (pinned, said) in [(true, 80), (true, 4), (false, 4), (false, 80)] {
+        for status in [false, true] {
+            let l = Layout {
+                said,
+                status,
+                pinned,
+                ..FULL
+            };
+            let mut lab = Lab::new(40, 60);
+            lab.scene.settle = SETTLE;
+            let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+            // The spinners turn in every frame.
+            let mut tick = 0;
+            let mut draw = |talk: &[String]| {
+                tick += 1;
+                screen(l, talk, tick)
+            };
+            let same = |a: &Shown, b: &Shown| {
+                for (a, b) in a.text.iter().zip(&b.text) {
+                    let word = |t: &str| t.split(' ').next().map(str::to_owned);
+                    assert!(
+                        a == b || (turns(a) && word(a) == word(b)),
+                        "{a:?} was {b:?}"
+                    );
+                }
+            };
+            let mut was = lab.step(&draw(&talk));
+            for r in 1..=N {
+                talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+                let s = lab.step(&draw(&talk));
+                assert!(s.held);
+                same(&s, &was);
+                was = s;
+            }
+            // Its last row is in; as seen live, lines follow 42, 79 and 129
+            // ms after.
+            let t0 = lab.now;
+            let mut last;
+            for (ms, add) in [(42, ""), (79, "  one."), (129, "  two.")] {
+                talk.push(add.into());
+                last = draw(&talk);
+                let s = lab.at(t0 + ms * MS, &last);
+                assert!(s.held && s.bands.is_empty(), "{ms}");
+                same(&s, &was);
+                assert!(s.next.is_some_and(|n| n > lab.now));
+                was = s;
+            }
+            // A spinner's frames between do not put it off.
+            for ms in [145, 160, 199] {
+                was = lab.at(t0 + ms * MS, &draw(&talk));
+                assert!(was.held);
+            }
+            let due = was.next.expect("a reveal");
+            assert_eq!(due, t0 + 200 * MS);
+            last = draw(&talk);
+            let s = lab.at(due, &last);
+            assert!(!s.held);
+            assert_eq!((s.bands.len(), s.bands[0].3), (1, 1));
+            let want: Vec<String> = last.iter().map(|l| agents(l)).collect();
+            assert_eq!(s.text, want);
+            // The loop wakes at each step, as the pipe's due time has it.
+            for k in 1..8 {
+                lab.at(due + STEP * k, &last);
+            }
+            let s = lab.at(due + 400 * MS, &last);
+            assert_eq!((s.text, s.bands[0].3, s.next), (want, 9, None));
+        }
+    }
+}
+
+#[test]
+fn a_long_reply_waits_no_longer_than_the_most() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    let all = typed(FULL, N);
+    for s in &all {
+        lab.step(s);
+    }
+    let t0 = lab.now;
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    talk.extend((1..=N).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+    for k in 1..=5 {
+        talk.push(format!("  more {k}"));
+        let s = lab.at(t0 + 40 * MS * k, &screen(FULL, &talk, 2));
+        assert_eq!(s.held, k < 5, "{k}");
+    }
+    // Alone, it waits the first only.
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    for s in &all {
+        lab.step(s);
+    }
+    let last = &all[all.len() - 1];
+    let t0 = lab.now;
+    assert!(lab.at(t0 + 129 * MS, last).held);
+    let s = lab.at(t0 + 130 * MS, last);
+    assert_eq!((s.held, s.bands[0].3), (false, 1));
+}
+
+/// The agent's turn ends while the reveal waits: its box takes another
+/// shape. Either the card shows, or nothing over the box moves.
+#[test]
+fn a_box_that_changes_its_shape_in_the_wait_moves_nothing_over_it() {
+    shape(60, N);
+    for n in N..=60 {
+        shape(4, n);
+    }
+}
+
+fn shape(said: usize, n: u16) {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    lab.card_rows = n;
+    let draw = |talk: &[String], foot: &[&str]| {
+        let room = 40 - foot.len();
+        let mut s = talk[talk.len().saturating_sub(room)..].to_vec();
+        s.resize(room, String::new());
+        s.extend(foot.iter().map(|f| (*f).to_owned()));
+        s
+    };
+    let foot = ["", "  ┃", "  ┃", "  ┃", "  ┃  Build", "  ---", "  esc", ""];
+    let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+    talk.extend(["", "  ┃", "  ┃  please", "  ┃", "", "  tool", "", "  Here."].map(String::from));
+    let mut was = lab.step(&draw(&talk, &foot));
+    let first = was.clone();
+    for r in 1..=n {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{n:02}]"));
+        was = lab.step(&draw(&talk, &foot));
+    }
+    assert!(was.held);
+    assert_eq!(was.text, first.text, "{n}");
+    talk.extend(["", "  one."].map(String::from));
+    let s = lab.at(lab.now + 30 * MS, &draw(&talk, &foot));
+    assert_eq!((s.held, &s.text), (true, &was.text));
+    let ended = [
+        "",
+        "  ┃",
+        "  ┃",
+        "  ┃",
+        "  ┃  Build",
+        "  ---",
+        "  a path",
+        "  of two",
+        "",
+    ];
+    let last = draw(&talk, &ended);
+    let mut s = lab.at(lab.now + 20 * MS, &last);
+    if s.held {
+        // It waits on only if nothing over the box moved.
+        assert_eq!(s.text[..40 - 9], was.text[..40 - 9], "{n}");
+        s = lab.at(s.next.expect("a reveal"), &last);
+    }
+    assert!(!s.held, "{n}");
+    assert_eq!((s.bands.len(), s.bands[0].3), (1, 1));
+    assert_eq!(s.text, last.iter().map(|l| agents(l)).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_block_whose_card_is_not_known_yet_opens_its_rows_at_once_too() {
+    let mut lab = Lab::new(40, 60);
+    let all = typed(FULL, N);
+    let (last, before) = all.split_last().expect("states");
+    lab.late = true;
+    for (i, s) in before.iter().enumerate() {
+        assert_eq!(lab.step(s).held, i >= 3, "{i}");
+    }
+    // Whole: its rows, blank, and nothing is waited for.
+    let s = lab.step(last);
+    assert_eq!((s.held, s.bands.len(), s.next), (false, 0, None));
+    assert_eq!(s.text, last.iter().map(|l| agents(l)).collect::<Vec<_>>());
+    // The next words are live.
+    let mut more = last.clone();
+    more[39] = "spin on".into();
+    assert_eq!(lab.step(&more).text[39], "spin on");
+    // Its card comes: it enters.
+    lab.late = false;
+    let s = lab.step(&more);
+    assert_eq!((s.bands.len(), s.bands[0].3), (1, 1));
+}
+
+#[test]
+fn a_second_copy_does_not_take_an_entrance_over() {
+    let l = Layout {
+        rows: 80,
+        said: 4,
+        ..FULL
+    };
+    let mut lab = Lab::new(80, 60);
+    for s in &typed(l, N) {
+        lab.step(s);
+    }
+    let t0 = lab.now;
+    let mut talk: Vec<String> = (1..=4).map(|i| format!("  line {i}")).collect();
+    talk.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+    let block: Vec<String> = (1..=N)
+        .map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]"))
+        .collect();
+    talk.extend(block.clone());
+    talk.push("  Again.".into());
+    talk.extend(block);
+    let s = lab.at(t0 + 50 * MS, &screen(l, &talk, 9));
+    let steps: Vec<u8> = s.bands.iter().map(|b| b.3).collect();
+    assert_eq!(steps, [2, 9]);
+}
+
+/// When each of nine recorded replies (scripted model) pushed its card, in
+/// ms after the block's last row, and by how many rows. The wait was chosen
+/// on these nine, so this keeps it and does not prove it.
+const RECORDED: [(&str, &[(u32, usize)]); 9] = [
+    ("opencode kitty 1", &[(42, 2), (79, 2), (129, 1)]),
+    ("opencode kitty", &[(63, 2), (96, 2)]),
+    ("opencode 24 rows", &[(32, 2), (80, 2), (120, 1)]),
+    ("opencode 42 rows", &[(72, 2), (108, 1)]),
+    ("opencode foot", &[(50, 2), (100, 2), (138, 1)]),
+    ("claude", &[(57, 2)]),
+    ("claude full-screen", &[(121, 4), (150, 2)]),
+    ("codex", &[(54, 1), (64, 1), (95, 1), (112, 1), (144, 2)]),
+    ("pi", &[(71, 2), (116, 2)]),
+];
+
+#[test]
+fn no_card_of_the_nine_recordings_moves_after_its_reveal() {
+    for (name, pushes) in RECORDED {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.settle = SETTLE;
+        let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+        lab.step(&screen(FULL, &talk, 1));
+        for r in 1..=N {
+            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+            lab.step(&screen(FULL, &talk, 1));
+        }
+        let t0 = lab.now;
+        let mut due = t0 + SETTLE.0;
+        for (ms, rows) in pushes {
+            let at = t0 + MS * *ms;
+            assert!(at < due, "{name}: revealed before {ms} ms");
+            talk.extend((0..*rows).map(|r| format!("  reply {ms} {r}")));
+            let s = lab.at(at, &screen(FULL, &talk, 1));
+            assert!(s.held && s.bands.is_empty(), "{name} {ms}");
+            due = s.next.expect("a reveal");
+        }
+        let last = screen(FULL, &talk, 1);
+        let s = lab.at(due, &last);
+        assert!(!s.held && due <= t0 + SETTLE.1, "{name}");
+        let end = lab.at(due + 400 * MS, &last);
+        assert_eq!(
+            (s.bands[0].1, s.bands[0].2),
+            (end.bands[0].1, end.bands[0].2)
+        );
+    }
+}
+
+/// Whole rows at a time, as Claude and Codex bring them, under a copy of the
+/// same block still in view.
+#[test]
+fn the_same_block_typed_again_by_whole_rows_is_held_once() {
+    let l = Layout {
+        rows: 80,
+        said: 4,
+        ..FULL
+    };
+    let mut lab = Lab::new(80, 60);
+    let block: Vec<String> = (1..=N)
+        .map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]"))
+        .collect();
+    let talk = [&["  hi".to_owned()], &block[..], &["  Again.".to_owned()]].concat();
+    lab.step(&screen(l, &talk[..1], 1));
+    lab.step(&screen(l, &talk, 1));
+    lab.now += Duration::from_secs(1);
+    let was = lab.step(&screen(l, &talk, 1));
+    for k in 1..block.len() {
+        let s = lab.step(&screen(l, &[&talk[..], &block[..k]].concat(), 1));
+        assert!(s.held, "{k}");
+        assert_eq!((&s.text, &s.bands), (&was.text, &was.bands), "{k}");
+    }
+    let both = [&talk[..], &block[..]].concat();
+    let s = lab.step(&screen(l, &both, 1));
+    assert_eq!((s.held, s.bands.len(), s.next), (false, 2, None));
+    // Both were whole: one cut by the box now was scrolled, not typed.
+    for k in (1..block.len()).rev() {
+        let s = lab.step(&screen(l, &[&talk[..], &block[..k]].concat(), 1));
+        assert!(!s.held && s.bands.len() == 2, "{k}");
+    }
+}
+
+/// The card at its block's first row: every frame from it on is the one
+/// with the last row, but for what turns.
+#[test]
+fn an_early_card_is_where_it_will_end_from_its_first_row_on() {
+    for said in [4, 12, 80] {
+        let l = Layout { said, ..OPENCODE };
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::Always);
+        lab.cursor = (INPUT, true);
+        lab.scene.settle = SETTLE;
+        let all = typed(l, N);
+        let end: Vec<String> = all[all.len() - 1].iter().map(|l| agents(l)).collect();
+        let mut t0 = None;
+        for (i, s) in all.iter().enumerate() {
+            let shown = lab.step(s);
+            // The fence and half of the first row are held; the first whole
+            // row is the card's first frame.
+            if i < 7 {
+                assert_eq!((shown.held, shown.bands.len()), (i >= 3, 0), "{said} {i}");
+                continue;
+            }
+            let t0 = *t0.get_or_insert(lab.now);
+            assert!(!shown.held, "{said} {i}");
+            for (y, (a, b)) in shown.text.iter().zip(&end).enumerate() {
+                assert!(
+                    a == b || (turns(a) && turns(b)),
+                    "{said} {i} row {y}: {a:?} {b:?}"
+                );
+            }
+            // One card, whole, its entrance by the clock from that frame on.
+            let step = (1 + (lab.now - t0).as_millis() / STEP.as_millis()).min(9) as u8;
+            assert_eq!(shown.bands.len(), 1, "{said} {i}");
+            let first = all[all.len() - 1].iter().position(|l| l.contains("[tile"));
+            assert_eq!(usize::from(shown.bands[0].1), first.expect("a row"));
+            assert_eq!(
+                (shown.bands[0].2, shown.bands[0].3),
+                (N, step),
+                "{said} {i}"
+            );
+            let due = (step < 9).then(|| t0 + STEP * u32::from(step));
+            assert!(
+                shown.next == due
+                    || (due.is_none() && shown.next > Some(lab.now))
+                    || i + 1 == all.len()
+            );
+        }
+        assert!(lab.scene.notes().is_empty());
+    }
+}
+
+/// `OpenCode` with a notice on its screen, from a live run in foot: the
+/// layout told at the first row was wrong, and the second row said so.
+#[test]
+fn a_plan_the_next_row_does_not_bear_out_is_never_shown() {
+    let mut lab = Lab::new(43, 120);
+    lab.card_rows = N;
+    lab.scene.early(When::Always);
+    lab.cursor = (37, true);
+    let draw = |k: usize| {
+        let mut s = vec![String::new(); 43];
+        s[2] = "  ┃  chart first please".into();
+        s[7] = "     Here is the chart.".into();
+        for r in 1..=k {
+            s[8 + r] = format!("     [tile:fa1673 {r:02}/{N}]");
+        }
+        // The block's first row was free: the line under it has not moved.
+        s[if k < 2 { 11 } else { 10 + k }] = "     ▣  Build · scripted".into();
+        s[12] = format!("{:65}abled", s[12]);
+        s[36..39].fill("  ┃".into());
+        s[39] = "  ┃  Build · scripted loop".into();
+        s[40] = "  ╹▀▀▀▀▀".into();
+        s[41] = format!("   {k}  esc interrupt");
+        s
+    };
+    let was = lab.step(&draw(0));
+    for k in 1..22 {
+        let s = lab.step(&draw(k));
+        assert!(s.bands.is_empty(), "{k}");
+        if k <= 4 {
+            assert!(s.held, "{k}");
+            assert_eq!(s.text[2..10], was.text[2..10], "{k}");
+            continue;
+        }
+        // The notice stands over a row of the block now, and it shows: the
+        // agent's own view, the block blank in it.
+        assert!(!s.held && s.text[12].ends_with("abled"), "{k}");
+        let want: Vec<String> = draw(k)
+            .iter()
+            .map(|l| agents(&l.replace("abled", "")))
+            .collect();
+        for y in (0..43).filter(|y| *y != 12) {
+            assert_eq!(s.text[y], want[y], "{k} row {y}");
+        }
+    }
+    let notes = lab.scene.notes();
+    assert_eq!(notes.last(), Some(&"hold: text over it"), "{notes:?}");
+    // Its last row: the card, entering, and the notice over it.
+    let s = lab.step(&draw(22));
+    assert!(
+        !s.bands.is_empty() && s.bands.iter().all(|b| b.3 == 1),
+        "{:?}",
+        s.bands
+    );
+}
+
+#[test]
+fn an_early_card_off_is_hold_and_reveal() {
+    for on in [false, true] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(if on { When::Always } else { When::Never });
+        lab.cursor = (INPUT, true);
+        half(&mut lab, OPENCODE, 5 + 30);
+        let all = typed(OPENCODE, N);
+        let s = lab.step(&all[35]);
+        assert_eq!((s.held, s.bands.len()), (!on, usize::from(on)));
+    }
+    // Refused at its first row: held to its end, and said once.
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::Always);
+    lab.cursor = (INPUT, true);
+    lab.edge = 50;
+    let all = typed(OPENCODE, N);
+    for (i, s) in all.iter().enumerate() {
+        let shown = lab.step(s);
+        assert_eq!(shown.held, (3..all.len() - 1).contains(&i), "{i}");
+    }
+    assert_eq!(lab.scene.notes(), ["early: panel"]);
+}
+
+/// A card once shown is never taken away: whatever the agent's screen does
+/// to the layout it was shown in, it moves or is cut, and text shows.
+#[test]
+fn a_card_once_shown_early_never_vanishes() {
+    let whole = |s: &Shown, at: &str| {
+        assert!(
+            !s.held && s.bands.len() == 1,
+            "{at}: {:?} {:#?}",
+            s.bands,
+            s.text
+        );
+        assert!(!s.text.iter().any(|t| t.contains("[t")), "{at}");
+    };
+    for said in [2, 4, 12, 80] {
+        let l = Layout { said, ..OPENCODE };
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::ByDefault);
+        lab.scene.expect(0x00a1_b2c3);
+        lab.cursor = (INPUT, true);
+        let base: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+        let rows = |n: u16| (1..=n).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        let with = |n: u16, more: &[&str]| {
+            let mut t = base.clone();
+            t.extend(rows(n));
+            t.extend(more.iter().map(|m| (*m).to_owned()));
+            t
+        };
+        // Nothing typed is drawn for seconds, then most of it at once; the
+        // reply's text stands under a block whose last rows are not in yet.
+        lab.step(&screen(l, &base, 1));
+        for tick in 2..30 {
+            assert!(lab.step(&screen(l, &base, tick)).bands.is_empty());
+        }
+        let s = lab.step(&screen(l, &with(18, &[]), 30));
+        whole(&s, "shown");
+        assert_eq!(s.bands[0].3, 1, "it enters");
+        let t0 = lab.now;
+        for (n, more) in [
+            (18, &["", "  Here is the chart."][..]),
+            (20, &["", "  Here is the chart."]),
+            (20, &["", "  Here is the chart.", "", "  And more."]),
+            (21, &["", "  Here is the chart.", "", "  And more."]),
+        ] {
+            let s = lab.step(&screen(l, &with(n, more), 31));
+            whole(&s, &format!("said {said}, {n} rows"));
+            assert!(
+                s.text.iter().any(|t| t == "  Here is the chart."),
+                "{:#?}",
+                s.text
+            );
+            assert!(s.text.iter().any(|t| t.contains("+ box")));
+            // The entrance goes on by its clock.
+            let step = (1 + (lab.now - t0).as_millis() / STEP.as_millis()).min(9) as u8;
+            assert_eq!(s.bands[0].3, step);
+        }
+        let last = screen(
+            l,
+            &with(N, &["", "  Here is the chart.", "", "  And more."]),
+            32,
+        );
+        let s = lab.step(&last);
+        whole(&s, "whole");
+        let want: Vec<String> = last.iter().map(|l| agents(l)).collect();
+        assert_eq!(s.text, want, "the agent's own screen");
+        // It never leaves: no note of a card taken back.
+        assert!(!lab.scene.notes().iter().any(|n| n.contains("taken back")));
+    }
+}
+
+/// The reply's first lines come in the update of the block's last row, as
+/// seen live, and more after it: the card stands where it was shown until
+/// they have settled, and then moves once.
+#[test]
+fn an_early_card_moves_once_for_the_lines_that_follow_its_block() {
+    for said in [4, 30, 80] {
+        for first in [0, 1, 2] {
+            let l = Layout { said, ..OPENCODE };
+            let mut lab = Lab::new(40, 60);
+            lab.scene.early(When::ByDefault);
+            lab.scene.settle = SETTLE;
+            lab.cursor = (INPUT, true);
+            let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+            lab.step(&screen(l, &talk, 1));
+            let mut was = None;
+            for r in 1..N {
+                talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+                was = Some(lab.step(&screen(l, &talk, 1)));
+            }
+            let was = was.expect("a frame");
+            assert_eq!(was.bands.len(), 1);
+            talk.push(format!("  [tile:a1b2c3 {N:02}/{N:02}]"));
+            talk.extend((0..first).flat_map(|i| [String::new(), format!("  first {i}.")]));
+            lab.now += 45 * MS;
+            let t0 = lab.now;
+            let mut moves = 0;
+            let mut last = was.clone();
+            let mut more = [(37, "  one."), (80, "  two."), (129, "  three.")]
+                .into_iter()
+                .peekable();
+            for ms in (0..=420u32).step_by(8) {
+                while let Some((_, add)) = more.next_if(|(at, _)| *at <= ms) {
+                    talk.extend([String::new(), add.to_owned()]);
+                }
+                let s = lab.at(t0 + MS * ms, &screen(l, &talk, 2 + ms as usize));
+                assert_eq!((s.held, s.bands.len()), (false, 1), "{ms}");
+                if ms == 0 {
+                    assert_eq!(
+                        (s.bands[0].1, s.bands[0].2),
+                        (was.bands[0].1, was.bands[0].2),
+                        "said {said}: where it was shown"
+                    );
+                }
+                // No longer than the most: then the agent's own screen.
+                if MS * ms >= SETTLE.1 {
+                    let own = screen(l, &talk, 2 + ms as usize);
+                    let own: Vec<String> = own.iter().map(|l| agents(l)).collect();
+                    assert_eq!(s.text, own, "said {said} first {first} {ms}");
+                }
+                let place = |s: &Shown| (s.bands[0].1, s.bands[0].2);
+                moves += usize::from(place(&s) != place(&last));
+                last = s;
+            }
+            assert!(moves <= 1, "said {said} first {first}: moved {moves} times");
+        }
+    }
+}
+
+/// A loose layout is the one it will end in, as far as the rows tell.
+#[test]
+fn a_card_whose_plan_fails_stands_where_its_rows_will() {
+    for said in [4, 80] {
+        let l = Layout { said, ..OPENCODE };
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::ByDefault);
+        lab.cursor = (INPUT, true);
+        let all = typed(l, N);
+        for s in &all[..20] {
+            lab.step(s);
+        }
+        // Not told any more, for a reason of the planner's own.
+        lab.edge = 59;
+        let end: Vec<String> = all[all.len() - 1].iter().map(|l| agents(l)).collect();
+        let at = all[all.len() - 1].iter().position(|l| l.contains("[tile"));
+        for (i, s) in all[20..].iter().enumerate() {
+            let s = lab.step(s);
+            assert_eq!(s.bands.len(), 1, "{said} {i}");
+            assert_eq!(
+                (usize::from(s.bands[0].1), s.bands[0].2),
+                (at.expect("a row"), N)
+            );
+            for (a, b) in s.text.iter().zip(&end) {
+                assert!(
+                    a == b || (turns(a) && turns(b)),
+                    "{said} {i}: {a:?} for {b:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The person wheels up while the card is shown early: it is drawn cut where
+/// its rows stand, and whole again at the end.
+#[test]
+fn an_early_card_wheeled_up_is_cut_and_not_gone() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    talk.push("  Here is the chart.".into());
+    lab.step(&screen(OPENCODE, &talk, 1));
+    for r in 1..=15 {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        lab.step(&screen(OPENCODE, &talk, 2));
+    }
+    for up in [2, 4, 6, 8, 6, 4, 2] {
+        let s = lab.step(&screen(OPENCODE, &talk[..talk.len() - up], 3));
+        assert_eq!(s.bands.len(), 1, "{up} up");
+        assert!(!s.held);
+        assert!(
+            s.bands[0].2 >= 15 - u16::try_from(up).expect("few"),
+            "{up} up: {:?}",
+            s.bands
+        );
+    }
+    for r in 16..=N {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        let s = lab.step(&screen(OPENCODE, &talk, 4));
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{r}");
+    }
+}
+
+#[test]
+fn an_early_card_whose_plan_fails_stays_and_the_box_under_it_is_live() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::Always);
+    lab.cursor = (INPUT, true);
+    let (all, was) = half(&mut lab, OPENCODE, 5 + 30);
+    lab.edge = 50;
+    for (i, s) in all[35..all.len() - 1].iter().enumerate() {
+        // What the person types in the box shows, and the cursor with it.
+        let mut s = s.clone();
+        s[usize::from(INPUT)] = format!("  ┃ + box {i}");
+        let shown = lab.step(&s);
+        assert!(!shown.held);
+        assert_eq!((shown.bands.len(), shown.bands[0].2), (1, N), "{i}");
+        assert_eq!(shown.text[..35], was.text[..35], "{i}");
+        assert_eq!(shown.text[35..], s[35..], "{i}");
+        assert_eq!(shown.cursor, Some(INPUT));
+    }
+    assert_eq!(lab.scene.notes(), ["early: panel"]);
+    let s = lab.step(&all[all.len() - 1]);
+    assert_eq!((s.bands.len(), s.bands[0].3, s.next), (1, 9, None));
+}
+
+#[test]
+fn an_early_plan_that_fails_for_a_frame_goes_on() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::Always);
+    lab.cursor = (INPUT, true);
+    let (all, was) = half(&mut lab, OPENCODE, 5 + 30);
+    lab.edge = 50;
+    assert_eq!(lab.step(&all[35]).text[..35], was.text[..35]);
+    lab.edge = 60;
+    let s = lab.step(&all[36]);
+    assert_eq!((&s.text[..35], s.bands.len()), (&was.text[..35], 1));
+    lab.edge = 50;
+    assert_eq!(lab.step(&all[37]).bands.len(), 1);
+}
+
+#[test]
+fn an_early_card_is_cut_when_its_rows_stop_at_once_when_the_person_stops_them() {
+    for esc in [false, true] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(When::Always);
+        lab.cursor = (INPUT, true);
+        let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
+        assert_eq!(s.bands[0].2, N);
+        let t = lab.now;
+        if !esc {
+            // For a while, then cut too: it would stand over the
+            // conversation for good. It is never gone.
+            let s = lab.at(t + MOST - MS, &all[34]);
+            assert_eq!((s.held, s.bands[0].2, s.bands[0].3), (false, N, 9));
+            assert_eq!(s.next, Some(t + MOST));
+            let s = lab.at(t + MOST, &all[34]);
+            assert_eq!((s.held, s.bands[0].2, s.bands[0].3), (false, 10, 9));
+            assert_eq!((s.next, lab.scene.notes()), (None, vec!["early: stalled"]));
+            continue;
+        }
+        lab.scene.interrupt(t);
+        assert_eq!(lab.at(t + INTERRUPTED - MS, &all[34]).bands[0].2, N);
+        let s = lab.at(t + INTERRUPTED, &all[34]);
+        assert_eq!((s.held, s.bands[0].2, s.bands[0].3), (false, 10, 9));
+        assert_eq!((s.next, lab.scene.notes()), (None, vec!["early: stopped"]));
+    }
+}
+
+#[test]
+fn a_resize_under_an_early_card_plans_anew_without_a_second_entrance() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::Always);
+    lab.cursor = (INPUT, true);
+    let (_, s) = half(&mut lab, OPENCODE, 5 + 30);
+    assert_eq!(s.bands[0].3, 9);
+    lab.scene.resized();
+    lab.rows = 36;
+    lab.cursor.0 = INPUT - 4;
+    let l = Layout {
+        rows: 36,
+        ..OPENCODE
+    };
+    let s = lab.step(&typed(l, N)[35]);
+    assert_eq!(
+        (s.held, s.bands.len(), s.bands[0].2, s.bands[0].3),
+        (false, 1, N, 9)
+    );
+}
+
+#[test]
+fn the_cursor_and_the_mouse_go_through_an_early_layout() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::Always);
+    lab.cursor = (INPUT, true);
+    let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
+    assert_eq!(
+        s.text[usize::from(s.cursor.expect("a cursor"))],
+        "  ┃ + box"
+    );
+    let mut made = 0;
+    for y in 0..40u16 {
+        match lab.scene.mouse_row(y) {
+            Some(to) => assert_eq!(s.text[usize::from(y)], agents(&all[34][usize::from(to)])),
+            None => made += 1,
+        }
+    }
+    assert_eq!(made, 12);
+}
+
+/// Codex, from a live run: its prompt's row stays over the card, which is
+/// taller than its view. It is refused, held, and enters at its last row.
+#[test]
+fn a_card_clipped_under_a_pinned_row_is_held_and_enters() {
+    let n = 41;
+    let mut lab = Lab::new(42, 60);
+    lab.card_rows = n;
+    lab.scene.early(When::Always);
+    let mut talk: Vec<String> = (1..=60).map(|i| format!("  line {i}")).collect();
+    talk[55] = "› chart please".into();
+    let draw = |talk: &[String]| {
+        let mut s = vec!["› chart please".to_owned()];
+        s.extend_from_slice(&talk[talk.len() - 35..]);
+        s.extend(["", "", "› Ask", "", "  scripted", "  more"].map(String::from));
+        let mut live = grid(42, 60, &s);
+        // The box is in a colour of its own.
+        for c in &mut live.cells[37 * 60..40 * 60] {
+            c.style.bg = Colour::Idx(8);
+        }
+        (live.cursor.row, live.cursor.shown) = (38, true);
+        live
+    };
+    lab.show(&draw(&talk));
+    for r in 1..n {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{n}]"));
+        let s = lab.show_on(&draw(&talk));
+        assert_eq!((s.held, s.bands.len()), (true, 0), "{r}");
+    }
+    let notes = lab.scene.notes();
+    assert!(
+        notes.len() == 1 && notes[0].starts_with("early: "),
+        "{notes:?}"
+    );
+    talk.push(format!("  [tile:a1b2c3 {n}/{n}]"));
+    let s = lab.show_on(&draw(&talk));
+    assert_eq!((s.bands[0].1, s.bands[0].3), (1, 1));
+}
+
+/// The whole block, and the reply under it, in one frame: none of the
+/// conversation is where it was, yet the card is the one that is expected.
+#[test]
+fn an_expected_card_that_comes_whole_at_once_enters() {
+    for (said, when) in [
+        (0, When::Never),
+        (0, When::ByDefault),
+        (2, When::ByDefault),
+        (80, When::Never),
+    ] {
+        let mut lab = Lab::new(30, 60);
+        lab.scene.early(when);
+        let l = Layout {
+            rows: 30,
+            said,
+            ..OPENCODE
+        };
+        lab.cursor = (INPUT - 10, true);
+        let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+        talk.push("  ┃  please".into());
+        lab.step(&screen(l, &talk, 1));
+        lab.scene.expect(0x00a1_b2c3);
+        for tick in 2..20 {
+            lab.step(&screen(l, &talk, tick));
+        }
+        let mut now: Vec<String> = (1..=N)
+            .map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]"))
+            .collect();
+        now.extend(["", "  Here it is.", "", "  And more."].map(String::from));
+        let talk: Vec<String> = talk.iter().cloned().chain(now).collect();
+        let s = lab.step(&screen(l, &talk, 20));
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{said} {when:?}");
+        assert_eq!(s.bands[0].3, 1, "{said} {when:?}: it enters");
+        // The loop wakes at each step, as the pipe's due time has it.
+        let t0 = lab.now;
+        for k in 1..8 {
+            lab.at(t0 + STEP * k, &screen(l, &talk, 21));
+        }
+        let s = lab.at(t0 + ENTRANCE, &screen(l, &talk, 21));
+        assert_eq!((s.bands[0].3, s.next), (9, None));
+    }
+}
+
+/// The person wheels the conversation up while the block is typed: the block
+/// is cut by the box, which typing never does.
+#[test]
+fn a_conversation_scrolled_while_a_block_is_typed_is_shown() {
+    let mut lab = Lab::new(40, 60);
+    let (all, held) = half(&mut lab, FULL, 5 + 45);
+    assert!(held.held);
+    // 6 rows up: the last 6 of the conversation's are under the box's edge.
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    talk.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+    talk.extend((1..=15).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+    let up = screen(FULL, &talk[..talk.len() - 6], 60);
+    let t = lab.now + 45 * MS;
+    // A frame caught half drawn is not a scroll.
+    let s = lab.at(t, &up);
+    assert!(s.held);
+    assert_eq!(s.next, Some(t + SCROLLED));
+    assert!(lab.at(t + SCROLLED - MS, &all[49]).held);
+    let t = lab.now + 45 * MS;
+    lab.at(t, &up);
+    let s = lab.at(t + SCROLLED, &up);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    assert_eq!(s.text, up.iter().map(|l| agents(l)).collect::<Vec<_>>());
+    assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
+    // Back at the end: live, the rows there are, and the card whole with its
+    // last row, settled: it was seen.
+    let s = lab.step(&all[50]);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    let s = lab.step(&all[all.len() - 1]);
+    assert_eq!((s.held, s.bands.len(), s.bands[0].3), (false, 1, 9));
+}
+
+/// Codex's screen, 56 rows, while a block of 43 is typed: the conversation
+/// ends on row 49, `last` the block's row there; scrolled, it says so.
+fn codex(last: u16, scrolled: bool) -> Vec<String> {
+    let mut talk: Vec<String> = Vec::new();
+    for i in 1..=22 {
+        talk.extend([format!("  said {i}"), String::new()]);
+    }
+    talk.extend(["\u{2022} Here is the chart.".to_owned(), String::new()]);
+    talk.extend((1..=last).map(|r| format!("  [tile:a1b2c3 {r:02}/43]")));
+    let mut out = vec!["\u{203a} chart first please".to_owned()];
+    out.extend_from_slice(&talk[talk.len().saturating_sub(49)..]);
+    out.push(if scrolled {
+        format!("{:41}New activity \u{b7} Back to bottom \u{b7} esc", "")
+    } else {
+        String::new()
+    });
+    out.extend([
+        String::new(),
+        "\u{203a} Ask Codex to do anything".to_owned(),
+        String::new(),
+        "  scripted default".to_owned(),
+        String::new(),
+    ]);
+    out
+}
+
+/// The rows of a Codex block in view, and when, as kitty 0.32.2 and 0.51.1
+/// recorded them: 3 wheel steps up at 24.2 s in a hold, 6 down from 26.0 s,
+/// and the block's end below the view until the next prompt.
+#[test]
+fn a_block_scrolled_in_a_hold_is_not_left_blank() {
+    let mut lab = Lab::new(56, 120);
+    lab.card_rows = 43;
+    lab.cursor = (52, true);
+    lab.step(&codex(0, false));
+    lab.scene.expect(0x00a1_b2c3);
+    // The reply's second chart, whose block has not begun.
+    lab.scene.expect(0x00d4_e5f6);
+    let mut t = lab.now;
+    for last in 1..=15 {
+        t += 80 * MS;
+        assert!(lab.at(t, &codex(last, false)).held, "{last}");
+    }
+    let t0 = t;
+    let mut shown = None;
+    for (ms, last) in [
+        (15, 14),
+        (85, 14),
+        (340, 13),
+        (715, 12),
+        (1815, 13),
+        (2146, 14),
+        (2481, 15),
+        (2808, 16),
+        (3143, 17),
+        (3478, 18),
+        (3900, 18),
+        (8000, 18),
+    ] {
+        let at = t0 + ms * MS;
+        let s = lab.at(at, &codex(last, true));
+        // A frame caught half drawn is not a scroll.
+        if at < t0 + 15 * MS + SCROLLED {
+            assert_eq!((s.held, s.bands.len()), (true, 0), "{ms}");
+            assert_eq!(s.next, Some(t0 + 15 * MS + SCROLLED), "{ms}");
+            continue;
+        }
+        shown.get_or_insert(ms);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{ms}");
+        // Where the agent has it.
+        assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - last, last, 9, 9), "{ms}");
+        let want: Vec<_> = codex(last, true).iter().map(|l| agents(l)).collect();
+        assert_eq!(s.text, want, "{ms}");
+    }
+    assert_eq!(shown, Some(340));
+    assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
+    // At its end it is whole, and does not enter a second time.
+    for last in [30, 43] {
+        let s = lab.step(&codex(last, false));
+        assert_eq!((s.held, s.bands.len()), (false, 1));
+        assert_eq!((s.bands[0].2, s.bands[0].3), (last, 9));
+    }
+}
+
+/// The same screen as Pi 1.7.0 draws it while its view is scrolled: its
+/// scrollbar in the screen's last column of every row of the conversation,
+/// the thumb from row `thumb`, and its words under it.
+fn pi(last: u16, scrolled: bool, thumb: usize) -> Vec<String> {
+    let mut out = codex(last, false);
+    if scrolled {
+        for (y, row) in out.iter_mut().take(50).enumerate() {
+            let bar = if y >= thumb { '\u{2503}' } else { '\u{2502}' };
+            *row = format!("{row:119}{bar}");
+        }
+        out[50] = format!("{:42}\u{2193} Jump to latest message \u{b7} Ctrl+End", "");
+    }
+    out
+}
+
+/// Pi's scrollbar is no notice over the block: the block scrolled in its
+/// hold is shown as far as it is in view, as Codex's, not left blank until
+/// whole (kitty 0.32.2 x Pi, fh-kitty-pi-2: 17 rows for 9.3 s).
+#[test]
+fn a_block_scrolled_in_a_hold_under_pi_s_scrollbar_is_not_left_blank() {
+    let mut lab = Lab::new(56, 120);
+    lab.card_rows = 43;
+    lab.cursor = (52, true);
+    lab.step(&pi(0, false, 0));
+    lab.scene.expect(0x00a1_b2c3);
+    let mut t = lab.now;
+    for last in 1..=15 {
+        t += 80 * MS;
+        assert!(lab.at(t, &pi(last, false, 0)).held, "{last}");
+    }
+    let t0 = t;
+    let mut shown = None;
+    for (ms, last) in [
+        (15, 14),
+        (85, 14),
+        (340, 13),
+        (715, 12),
+        (1815, 13),
+        (2146, 14),
+        (3478, 18),
+        (8000, 18),
+    ] {
+        let at = t0 + ms * MS;
+        let s = lab.at(at, &pi(last, true, 22));
+        if at < t0 + 15 * MS + SCROLLED {
+            assert_eq!((s.held, s.bands.len()), (true, 0), "{ms}");
+            continue;
+        }
+        shown.get_or_insert(ms);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{ms}");
+        // Where the agent has it.
+        assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - last, last, 9, 9), "{ms}");
+    }
+    assert_eq!(shown, Some(340));
+    assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
+    // At its end it is whole, and does not enter a second time.
+    for last in [30, 43] {
+        let s = lab.step(&pi(last, false, 0));
+        assert_eq!((s.held, s.bands.len()), (false, 1));
+        assert_eq!((s.bands[0].2, s.bands[0].3), (last, 9));
+    }
+}
+
+/// The person wheels the block out of view in its hold, past the hold's end,
+/// and half of it back: rows it had, and rows it did not have when it left.
+#[test]
+fn a_block_scrolled_out_of_view_in_a_hold_is_not_blank_when_it_is_back() {
+    for back in [8, 25] {
+        let mut lab = Lab::new(56, 120);
+        lab.card_rows = 43;
+        lab.cursor = (52, true);
+        lab.step(&codex(0, false));
+        lab.scene.expect(0x00a1_b2c3);
+        for last in 1..=15 {
+            assert!(lab.step(&codex(last, false)).held, "{last}");
+        }
+        let t = lab.now;
+        for k in 1..=10 {
+            let s = lab.at(t + 500 * MS * k, &codex(0, true));
+            assert!(!s.held, "{k}");
+        }
+        for _ in 0..20 {
+            let s = lab.step(&codex(back, true));
+            assert_eq!((s.held, s.bands.len()), (false, 1), "{back}");
+            assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - back, back, 9, 9), "{back}");
+        }
+    }
+}
+
+/// Back before the hold is over, with more rows than it had: shown as it is
+/// at the hold's end. A frame without it is no scroll: its place is blank.
+#[test]
+fn a_block_out_of_view_for_a_while_is_shown_as_it_is_after_its_hold() {
+    for (away, bands) in [(SCROLLED * 5, 1), (MS * 20, 0)] {
+        let mut lab = Lab::new(56, 120);
+        lab.card_rows = 43;
+        lab.cursor = (52, true);
+        lab.step(&codex(0, false));
+        for last in 1..=15 {
+            assert!(lab.step(&codex(last, false)).held, "{last}");
+        }
+        let t = lab.now + 45 * MS;
+        lab.at(t, &codex(0, true));
+        // Its last new rows: the hold ends when no more come.
+        let grew = t + away;
+        lab.at(grew, &codex(25, false));
+        lab.at(grew + MOST - MS, &codex(25, false));
+        let s = lab.at(grew + MOST, &codex(25, false));
+        assert_eq!((s.held, s.bands.len()), (false, bands), "{away:?}");
+    }
+}
+
+/// The window is dragged in a hold: the agent lays its rows out anew, fewer
+/// of the block for a while, which is no scroll.
+#[test]
+fn a_drag_in_a_hold_is_no_scroll() {
+    for late in [false, true] {
+        let mut lab = Lab::new(56, 120);
+        lab.card_rows = 43;
+        lab.cursor = (52, true);
+        lab.step(&codex(0, false));
+        for last in 1..=15 {
+            assert!(lab.step(&codex(last, false)).held, "{last}");
+        }
+        if late {
+            lab.at(lab.now + MOST, &codex(15, false));
+        }
+        lab.scene.resized();
+        let t = lab.now + 45 * MS;
+        for k in 0..6 {
+            let s = lab.at(t + SCROLLED / 2 * k, &codex(3, false));
+            assert_eq!(s.bands.len(), 0, "{late} {k}");
+        }
+        let s = lab.step(&codex(20, false));
+        assert_eq!(s.bands.len(), 0, "{late}");
+        let s = lab.step(&codex(43, false));
+        assert_eq!((s.bands.len(), s.bands[0].2), (1, 43), "{late}");
+    }
+}
+
+/// A hold that has lasted its four seconds shows the card's place; scrolled
+/// then, the place is not left blank either.
+#[test]
+fn a_block_scrolled_after_its_hold_is_not_left_blank() {
+    for away in [12, 0] {
+        let mut lab = Lab::new(56, 120);
+        lab.card_rows = 43;
+        lab.cursor = (52, true);
+        lab.step(&codex(0, false));
+        lab.scene.expect(0x00a1_b2c3);
+        for last in 1..=15 {
+            assert!(lab.step(&codex(last, false)).held, "{last}");
+        }
+        let t = lab.now + MOST;
+        assert_eq!(lab.at(t, &codex(15, false)).bands.len(), 0);
+        assert_eq!(lab.scene.notes(), ["hold: 4 s"]);
+        // It grows, blank as before.
+        assert_eq!(lab.step(&codex(20, false)).bands.len(), 0);
+        let t = lab.now + 45 * MS;
+        let s = lab.at(t, &codex(away, true));
+        assert_eq!((s.bands.len(), s.next), (0, Some(t + SCROLLED)), "{away}");
+        // Half drawn: whole again before the time is over.
+        assert_eq!(lab.at(t + 50 * MS, &codex(20, false)).next, None);
+        let t = t + 90 * MS;
+        lab.at(t, &codex(away, true));
+        lab.at(t + SCROLLED, &codex(away, true));
+        for last in [12, 18, 25] {
+            let s = lab.step(&codex(last, true));
+            assert_eq!((s.held, s.bands.len()), (false, 1), "{away} {last}");
+            assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - last, last, 9, 9), "{last}");
+        }
+    }
+}
+
+#[test]
+fn by_default_only_an_agent_proved_for_it_is_shown_ahead() {
+    // OpenCode's box, by default and asked for.
+    for when in [When::ByDefault, When::Always, When::Never] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(when);
+        lab.cursor = (INPUT, true);
+        let (_, s) = half(&mut lab, OPENCODE, 5 + 30);
+        assert_eq!(s.held, when == When::Never, "{when:?}");
+    }
+    // Pi's, between two rules: only asked for.
+    let draw = |k: usize| {
+        let mut s: Vec<String> = (1..=30).map(|i| format!("  line {i}")).collect();
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+        let mut s = s[s.len() - 30..].to_vec();
+        s.extend([String::new(), "─".repeat(60), String::new()]);
+        s.extend(["─".repeat(60), "~/work".into(), "0.1%".into()]);
+        s
+    };
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(36, 60);
+        lab.scene.early(when);
+        lab.cursor = (32, true);
+        let mut s = lab.step(&draw(0));
+        for k in 1..6 {
+            s = lab.step(&draw(k));
+        }
+        let notes = lab.scene.notes();
+        assert_eq!(s.held, when == When::ByDefault, "{when:?} {notes:?}");
+    }
+}
+
+/// A proved agent's card shows in the frame of its first whole row. If the
+/// next row then says otherwise it is laid out anew, and stays.
+#[test]
+fn an_early_card_the_second_row_does_not_bear_out_stays() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let all = typed(OPENCODE, N);
+    for s in &all[..7] {
+        lab.step(s);
+    }
+    let first = lab.step(&all[7]);
+    assert_eq!(
+        (first.held, first.bands.len(), first.bands[0].3),
+        (false, 1, 1)
+    );
+    lab.edge = 50;
+    let mut step = first.bands[0].3;
+    for (i, s) in all[8..].iter().enumerate() {
+        let s = lab.step(s);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{i}");
+        assert_eq!(
+            s.bands[0].1..s.bands[0].1 + s.bands[0].2,
+            first.bands[0].1..first.bands[0].1 + N
+        );
+        assert!(s.bands[0].3 >= step, "{i}: it enters once");
+        step = s.bands[0].3;
+    }
+    assert!(step > 1, "it went on");
+    assert_eq!(lab.scene.notes(), ["early: panel"]);
+}
+
+/// `OpenCode` opens its code block, empty, when the fence is typed: blank
+/// rows under the text, the line under them pushed down, long before the
+/// first token when the model is slow. A small space, for seconds.
+#[test]
+fn no_space_opens_before_a_card() {
+    for when in [When::Never, When::ByDefault] {
+        for (said, status, opens) in [
+            (4, true, 2),
+            (4, false, 2),
+            (80, true, 2),
+            (80, false, 1),
+            (27, true, 2),
+            (12, true, 3),
+        ] {
+            let name = format!("{when:?} said {said} status {status} opens {opens}");
+            let l = Layout {
+                said,
+                status,
+                ..OPENCODE
+            };
+            let mut lab = Lab::new(40, 60);
+            lab.scene.early(when);
+            lab.cursor = (INPUT, true);
+            let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+            let mut tick = 0;
+            // Three charts in one session.
+            for id in ["a1b2c3", "0d0e0f", "00aa11"] {
+                let mut draw = |talk: &[String]| {
+                    tick += 1;
+                    screen(l, talk, tick)
+                };
+                lab.step(&draw(&talk));
+                lab.scene
+                    .expect(u32::from_str_radix(id, 16).expect("an id"));
+                // Text before it shows as it is typed.
+                talk.push("  Here".into());
+                let s = lab.step(&draw(&talk));
+                assert!(s.text.contains(&"  Here".to_owned()) && !s.held, "{name}");
+                talk.pop();
+                talk.push("  Here is it.".into());
+                let was = lab.step(&draw(&talk));
+                let still = |s: &Shown, at: &str| {
+                    // Held once a block is begun: words may come until then.
+                    assert_eq!(s.held, at != "open", "{name} {id} {at}");
+                    for (y, (a, b)) in s.text.iter().zip(&was.text).enumerate() {
+                        assert!(
+                            a == b || (turns(a) && turns(b)),
+                            "{name} {id} {at} {y}: {a:?} was {b:?}"
+                        );
+                    }
+                };
+                // The block is open, and a second passes.
+                let open = talk.len();
+                talk.extend(std::iter::repeat_n(String::new(), opens));
+                for _ in 0..20 {
+                    still(&lab.step(&draw(&talk)), "open");
+                }
+                // Its first token, in pieces.
+                talk.truncate(open + 1);
+                let row = |r: u16| format!("  [tile:{id} {r:02}/{N:02}]");
+                for cut in [3, 5, 12] {
+                    talk.push(row(1)[..cut].into());
+                    still(&lab.step(&draw(&talk)), "half");
+                    talk.pop();
+                }
+                for r in 1..N {
+                    talk.push(row(r));
+                    let s = lab.step(&draw(&talk));
+                    if s.held {
+                        still(&s, "typed");
+                    } else {
+                        // Shown ahead, whole.
+                        assert_eq!(
+                            s.bands.last().map(|b| b.0),
+                            u32::from_str_radix(id, 16).ok()
+                        );
+                    }
+                }
+                talk.push(row(N));
+                let s = lab.step(&draw(&talk));
+                assert!(!s.held && !s.bands.is_empty(), "{name}");
+                talk.push("  after".into());
+                lab.step(&draw(&talk));
+                lab.now += Duration::from_secs(1);
+            }
+        }
+    }
+}
+
+/// The same with the words before it in the same frame, as seen live: the
+/// words show, the rows opened under them do not.
+#[test]
+fn no_space_opens_under_words_that_come_with_it() {
+    for (said, status, opens) in [
+        (4, true, 2),
+        (4, true, 1),
+        (80, true, 2),
+        (80, false, 1),
+        (80, false, 2),
+        (27, true, 2),
+        (30, true, 2),
+    ] {
+        let name = format!("said {said} status {status} opens {opens}");
+        let l = Layout {
+            said,
+            status,
+            ..OPENCODE
+        };
+        let mut lab = Lab::new(40, 60);
+        lab.cursor = (INPUT, true);
+        lab.scene.expect(0x00a1_b2c3);
+        let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+        lab.step(&screen(l, &talk, 1));
+        talk.extend([String::new(), "  Here is the chart.".into()]);
+        let want = screen(l, &talk, 2);
+        let words = talk.len();
+        talk.extend(std::iter::repeat_n(String::new(), opens));
+        for k in 0..20 {
+            let s = lab.step(&screen(l, &talk, 2 + k));
+            for (y, (a, b)) in s.text.iter().zip(&want).enumerate() {
+                assert!(
+                    a == b || (turns(a) && turns(b)),
+                    "{name} {k} row {y}: {a:?} for {b:?}"
+                );
+            }
+        }
+        // The block, typed into that place, changes nothing more.
+        talk.truncate(words + 1);
+        for r in 1..N {
+            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+            let s = lab.step(&screen(l, &talk, 30));
+            assert!(s.held, "{name} {r}");
+            for (a, b) in s.text.iter().zip(&want) {
+                assert!(
+                    a == b || (turns(a) && turns(b)),
+                    "{name} {r}: {a:?} for {b:?}"
+                );
+            }
+        }
+        // Words instead of it show.
+        let mut lab = Lab::new(40, 60);
+        lab.scene.expect(1);
+        let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+        lab.step(&screen(l, &talk, 1));
+        talk.extend([
+            String::new(),
+            "  one.".into(),
+            String::new(),
+            "  two.".into(),
+        ]);
+        let all = screen(l, &talk, 2);
+        assert_eq!(lab.step(&all).text, all, "{name}");
+    }
+}
+
+#[test]
+fn blank_rows_that_stay_are_shown_in_the_end_and_without_a_card_at_once() {
+    let mut talk: Vec<String> = (1..=10).map(|i| format!("  line {i}")).collect();
+    let open = |talk: &[String]| [talk, &[String::new(), String::new(), "  more".into()]].concat();
+    let l = Layout {
+        status: true,
+        ..OPENCODE
+    };
+    // No card is expected: as the agent has it.
+    let mut lab = Lab::new(40, 60);
+    lab.step(&screen(l, &talk, 1));
+    talk.extend([String::new(), String::new()]);
+    let s = lab.step(&screen(l, &talk, 2));
+    assert_eq!(s.text, screen(l, &talk, 2));
+    talk.truncate(10);
+    // One is, but it never comes: the rows show after four seconds.
+    let mut lab = Lab::new(40, 60);
+    lab.scene.expect(1);
+    lab.step(&screen(l, &talk, 1));
+    talk.extend([String::new(), String::new()]);
+    let s = lab.step(&screen(l, &talk, 2));
+    let t = lab.now;
+    assert_eq!(
+        (&s.text, s.next),
+        (&screen(l, &talk[..10], 2), Some(t + MOST))
+    );
+    let s = lab.at(t + MOST - MS, &screen(l, &talk, 3));
+    assert_eq!(s.text, screen(l, &talk[..10], 3));
+    let s = lab.at(t + MOST, &screen(l, &talk, 4));
+    assert!(!s.held);
+    let want: Vec<String> = screen(l, &talk, 4).iter().map(|r| agents(r)).collect();
+    assert_eq!(s.text, want);
+    let s = lab.step(&screen(l, &talk, 5));
+    assert_eq!(s.text, screen(l, &talk, 5));
+    // Words instead of a block: shown with them, at once.
+    talk.truncate(10);
+    let mut lab = Lab::new(40, 60);
+    lab.scene.expect(1);
+    lab.step(&screen(l, &talk, 1));
+    let with = open(&talk);
+    talk.extend([String::new(), String::new()]);
+    let s = lab.step(&screen(l, &talk, 2));
+    assert_eq!(s.text, screen(l, &talk[..10], 2));
+    let s = lab.step(&screen(l, &with, 3));
+    assert!(!s.held);
+    assert!(s.text.contains(&"  more".to_owned()));
+}
+
+/// A row that so far reads `[`, as a model's token ends there.
+#[test]
+fn a_lone_bracket_where_a_card_is_expected_is_a_block_begun() {
+    for (said, expected) in [(4, true), (80, true), (80, false)] {
+        let l = Layout { said, ..OPENCODE };
+        let mut lab = Lab::new(40, 60);
+        let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+        let was = lab.step(&screen(l, &talk, 1));
+        if expected {
+            lab.scene.expect(1);
+        }
+        talk.push("  [".into());
+        let s = lab.step(&screen(l, &talk, 1));
+        assert_eq!(s.held, expected);
+        if expected {
+            assert_eq!(s.text, was.text);
+        }
+        // What the person types is not.
+        let mut typed = screen(l, &talk[..said], 2);
+        typed[usize::from(INPUT)] = "  ┃ [".into();
+        lab.cursor = (INPUT, true);
+        assert!(!lab.step(&typed).held);
+    }
+}
+
+/// The same on a later row of the block, card expected or not.
+#[test]
+fn a_lone_bracket_under_a_block_is_its_next_row() {
+    for said in [4, 80] {
+        let l = Layout { said, ..FULL };
+        let mut lab = Lab::new(40, 60);
+        let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+        let was = lab.step(&screen(l, &talk, 1));
+        for r in 1..N {
+            talk.push("  [".into());
+            if r > 1 {
+                let s = lab.step(&screen(l, &talk, 1));
+                assert_eq!((s.held, &s.text), (true, &was.text), "said {said}, row {r}");
+            }
+            talk.pop();
+            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+            let s = lab.step(&screen(l, &talk, 1));
+            assert_eq!((s.held, &s.text), (true, &was.text));
+        }
+    }
+}
+
+/// An early card when the window goes from 40 to 36 rows: the agent's
+/// screen is first its old one cut, with no input box, and the card stays
+/// where it stood until the agent draws its screen for the new size.
+fn resized_ahead() -> (Lab, Shown, Vec<String>) {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    lab.scene.resized();
+    lab.rows = 36;
+    lab.cursor.0 = 35;
+    let cut = all[34][..36].to_vec();
+    (lab, s, cut)
+}
+
+/// Whether the scene keeps an early card where it stood at a resize; and
+/// whether it lays it out from a plan.
+fn kept(lab: &Lab) -> (bool, bool) {
+    let a = lab.scene.ahead.as_ref().expect("a card ahead");
+    (a.kept.is_some(), a.plan.is_some())
+}
+
+#[test]
+fn an_early_card_stays_where_it_stood_until_the_agent_draws_its_new_screen() {
+    let (mut lab, before, cut) = resized_ahead();
+    let t = lab.now + 45 * MS;
+    for k in 0..3 {
+        let s = lab.at(t + 20 * MS * k, &cut);
+        assert_eq!((s.held, &s.bands), (false, &before.bands));
+        assert_eq!(s.text[..], before.text[..36]);
+        // Its wake: no later than the stall. Not at REDRAW after the first
+        // look any more (`next <= t + REDRAW` before 07a21b68): nothing the
+        // agent has not drawn can change there, and a card given up at that
+        // bound would move again at the agent's redraw.
+        assert!(s.next.is_some_and(|n| n <= grew(&lab) + MOST), "{k}");
+        assert_eq!(kept(&lab), (true, false));
+    }
+    assert_eq!(lab.scene.notes(), ["early: kept at a resize"]);
+    // The agent's screen for the new size: a plan anew, where it ends.
+    lab.cursor.0 = INPUT - 4;
+    let l = Layout {
+        rows: 36,
+        ..OPENCODE
+    };
+    let s = lab.step(&typed(l, N)[34]);
+    assert_eq!((s.held, s.bands.len(), s.bands[0].3), (false, 1, 9));
+    assert_eq!(kept(&lab), (false, true));
+    assert!(lab.scene.notes().is_empty());
+}
+
+#[test]
+fn an_early_card_kept_at_a_resize_moves_when_the_agent_moves_the_block() {
+    let (mut lab, before, cut) = resized_ahead();
+    let s = lab.step(&cut);
+    assert_eq!(
+        (s.bands.clone(), kept(&lab)),
+        (before.bands.clone(), (true, false))
+    );
+    // The agent's cut screen, everything a row higher.
+    let mut up = cut[1..].to_vec();
+    up.push(String::new());
+    let s = lab.step(&up);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    assert_eq!(kept(&lab), (false, false));
+    assert!(lab.scene.ahead.as_ref().is_some_and(|a| a.loose));
+}
+
+/// The agent's cut screen with the block's row `n` typed under the row
+/// before it, where it stands: the agent types on its old screen.
+fn typed_on(cut: &[String], n: u16) -> Vec<String> {
+    let mut out = cut.to_vec();
+    let before = format!("{:02}/{N:02}]", n - 1);
+    let y = out
+        .iter()
+        .position(|l| l.contains(&before))
+        .expect("its row")
+        + 1;
+    out[y] = format!("  [tile:a1b2c3 {n:02}/{N:02}]");
+    out
+}
+
+/// A card kept at a resize while the agent draws nothing stays, however
+/// long: moved at a bound, it would move again at the agent's redraw. Past
+/// [`REDRAW`] the agent typing on its old screen is one that does not draw
+/// for the new size: the card is laid out from its screen as it stands.
+#[test]
+fn an_early_card_is_kept_at_a_resize_until_the_agent_types_on_its_old_screen() {
+    let (mut lab, before, cut) = resized_ahead();
+    let t = lab.now + 45 * MS;
+    let s = lab.at(t, &cut);
+    assert_eq!(
+        (s.bands.clone(), kept(&lab)),
+        (before.bands.clone(), (true, false))
+    );
+    // A row on the old screen under the bound, then nothing: no wake at the
+    // bound, and the card stays.
+    let on = typed_on(&cut, 11);
+    for at in [100 * MS, REDRAW - MS, REDRAW, 3 * REDRAW] {
+        let s = lab.at(t + at, &on);
+        assert_eq!(s.text[..], before.text[..36], "{at:?}");
+        assert!(s.next.is_some_and(|n| n > t + REDRAW), "{at:?}");
+        assert_eq!(kept(&lab), (true, false), "{at:?}");
+    }
+    // The next row on it, past the bound.
+    let s = lab.at(t + 3 * REDRAW + MS, &typed_on(&on, 12));
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    assert_eq!(kept(&lab), (false, false));
+    assert!(lab.scene.ahead.as_ref().is_some_and(|a| a.loose));
+}
+
+/// When the block of the card shown ahead last grew: the stall rule gives
+/// it up [`MOST`] after that.
+fn grew(lab: &Lab) -> Duration {
+    lab.scene.ahead.as_ref().expect("a card ahead").grew
+}
+
+/// A card kept at a resize while the agent draws nothing is not kept for
+/// ever: each frame of it wakes no later than the stall ([`MOST`] after the
+/// block last grew), and there the block is given up as any stalled one.
+#[test]
+fn an_early_card_kept_at_a_resize_is_given_up_at_the_stall_while_the_agent_draws_nothing() {
+    let (mut lab, before, cut) = resized_ahead();
+    let t = lab.now + 45 * MS;
+    let s = lab.at(t, &cut);
+    assert_eq!(kept(&lab), (true, false));
+    let grew = grew(&lab);
+    assert!(grew < t && s.next.is_some_and(|n| n <= grew + MOST));
+    for at in [REDRAW, 3 * REDRAW, grew + MOST - t - MS] {
+        let s = lab.at(t + at, &cut);
+        assert_eq!(s.text[..], before.text[..36], "{at:?}");
+        assert!(
+            s.next.is_some_and(|n| n <= grew + MOST),
+            "{at:?}: {:?}",
+            s.next
+        );
+        assert_eq!(kept(&lab), (true, false), "{at:?}");
+    }
+    assert_eq!(lab.scene.notes(), ["early: kept at a resize"]);
+    let s = lab.at(grew + MOST, &cut);
+    assert_eq!(lab.scene.notes(), ["early: stalled"]);
+    assert!(lab.scene.ahead.is_none(), "{:?}", s.bands);
+}
+
+/// A resize under an early card whose layout can not be told at the new
+/// size: it stays whole, and never climbs a row at a time.
+#[test]
+fn a_resize_whose_plan_is_refused_keeps_the_card() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (_, s) = half(&mut lab, OPENCODE, 5 + 30);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    lab.scene.resized();
+    lab.rows = 36;
+    lab.cursor.0 = INPUT - 4;
+    lab.edge = 50;
+    let l = Layout {
+        rows: 36,
+        ..OPENCODE
+    };
+    let all = typed(l, N);
+    let top = lab.step(&all[35]).bands[0].1;
+    for s in &all[35..] {
+        let s = lab.step(s);
+        assert_eq!((s.held, s.bands.len()), (false, 1));
+        assert_eq!((s.bands[0].1, s.bands[0].2), (top, N));
+    }
+}
+
+/// A recorded harness stream, frame by frame: `TILES_HOLD_REC` is a folder
+/// of a run (`h.bin`, `h.idx`, `size.log`), `TILES_HOLD_OUT` the list.
+#[test]
+#[ignore = "needs a recording, which is never in the repository"]
+fn a_recorded_stream_frame_by_frame() {
+    use std::fmt::Write as _;
+    let dir = std::path::PathBuf::from(std::env::var("TILES_HOLD_REC").expect("a folder"));
+    let read = |n: &str| std::fs::read_to_string(dir.join(n)).expect("read");
+    let bytes = std::fs::read(dir.join("h.bin")).expect("read");
+    // Each size the terminal had, and when.
+    let sizes: Vec<(f64, u16, u16)> = read("size.log")
+        .lines()
+        .filter_map(|l| {
+            let mut p = l.split_whitespace();
+            let at = p.next()?.parse().ok()?;
+            Some((at, p.next()?.parse().ok()?, p.next()?.parse().ok()?))
+        })
+        .collect();
+    let size = [sizes[0].1, sizes[0].2];
+    let mut next_size = 1;
+    let mut lab = Lab::new(size[0], size[1]);
+    lab.scene
+        .early(match std::env::var("TILES_HOLD_EARLY").as_deref() {
+            Ok("default") => When::ByDefault,
+            Ok(_) => When::Always,
+            Err(_) => When::Never,
+        });
+    if let Ok(q) = std::env::var("TILES_HOLD_SETTLE") {
+        lab.scene.settle = (MS * q.parse().expect("ms"), SETTLE.1);
+    }
+    lab.edge = edge_of(size[1]);
+    lab.learn = true;
+    if std::env::var_os("TILES_HOLD_EXPECT").is_some() {
+        lab.scene.expect(u32::MAX);
+    }
+    let mut parser = vt100::Parser::new(size[0], size[1], 0);
+    let mut out = String::new();
+    let mut open = false;
+    let mut t0 = None;
+    let mut shown: Option<Shown> = None;
+    for l in read("h.idx").lines() {
+        let mut p = l.split(' ');
+        let mut num = || p.next().and_then(|n| n.parse::<f64>().ok());
+        let (Some(t), Some(at), Some(n)) = (num(), num(), num()) else {
+            continue;
+        };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let (at, n) = (at as usize, n as usize);
+        let now = Duration::from_secs_f64(t - *t0.get_or_insert(t));
+        while let Some((_, rows, cols)) = sizes.get(next_size).filter(|s| s.0 <= t) {
+            next_size += 1;
+            if (lab.rows, lab.cols) != (*rows, *cols) {
+                (lab.rows, lab.cols, lab.edge) = (*rows, *cols, edge_of(*cols));
+                parser.screen_mut().set_size(*rows, *cols);
+                lab.scene.resized();
+            }
+        }
+        while let Some(due) = shown.as_ref().and_then(|s| s.next).filter(|d| *d < now) {
+            lab.now = due;
+            let next = lab.show(&recorded(&parser, lab.edge));
+            list(&mut out, &next, shown.as_ref(), &mut lab);
+            let stuck = next.next.is_some_and(|d| d <= due);
+            shown = Some(next);
+            assert!(!stuck, "a frame due again at {due:?}");
+        }
+        for piece in split(&bytes[at..at + n]) {
+            match piece {
+                b"\x1b[?2026h" => open = true,
+                b"\x1b[?2026l" => {
+                    open = false;
+                    lab.now = now;
+                    let next = lab.show(&recorded(&parser, lab.edge));
+                    list(&mut out, &next, shown.as_ref(), &mut lab);
+                    shown = Some(next);
+                }
+                _ => parser.process(piece),
+            }
+        }
+        if !open {
+            lab.now = now;
+            let next = lab.show(&recorded(&parser, lab.edge));
+            list(&mut out, &next, shown.as_ref(), &mut lab);
+            shown = Some(next);
+        }
+    }
+    let _ = write!(out, "end");
+    std::fs::write(std::env::var("TILES_HOLD_OUT").expect("a file"), out).expect("write");
+}
+
+fn recorded(parser: &vt100::Parser, edge: u16) -> Grid {
+    let mut out = screen_grid(parser);
+    bare(&mut out, edge);
+    out
+}
+
+/// A log of a run through the whole pipe, frame by frame: `TILES_HOLD_LOG` is
+/// the log, `TILES_HOLD_OUT` the list.
+#[test]
+#[ignore = "needs a log"]
+fn a_log_through_the_pipe_frame_by_frame() {
+    use crate::compose::pipe::{Deck, Pipe};
+    use crate::compose::types::{Art, CardId, Rec};
+    use crate::compose::{facts::Facts, log, sink::precut::Precut};
+    use std::fmt::Write as _;
+    #[derive(Default)]
+    struct Cards(BTreeMap<u32, Card>, Vec<CardId>);
+    impl Art for Cards {
+        fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+            None
+        }
+        fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
+            self.0.get(&card).map(|c| (c.cols, c.rows))
+        }
+    }
+    impl Deck for Cards {
+        fn card(&mut self, id: &str) -> Option<Card> {
+            let id = crate::kitty::image_id(u64::from_str_radix(id, 16).ok()?);
+            self.0.get(&id).copied()
+        }
+        fn missing(&mut self) -> bool {
+            false
+        }
+        fn fresh(&mut self) -> Vec<CardId> {
+            std::mem::take(&mut self.1)
+        }
+    }
+    let read = std::fs::read(std::env::var("TILES_HOLD_LOG").expect("a log")).expect("read");
+    let bytes = log::from_text(&read).unwrap_or(read);
+    let recs: Vec<(u64, Rec<'_>)> = log::read(&bytes).collect();
+    let mut cards = Cards::default();
+    let (mut facts, mut size) = (Facts::default(), (40, 80));
+    for (_, r) in recs.iter().rev() {
+        match *r {
+            Rec::Card { id, cols, rows } => {
+                cards.0.insert(id, Card { id, cols, rows });
+                cards.1.push(id);
+            }
+            Rec::Facts(f) => facts = Facts::from_json(f).unwrap_or_default(),
+            Rec::Resize { rows, cols } => size = (rows, cols),
+            _ => {}
+        }
+    }
+    let mut p = Pipe::new(size, facts, Box::new(Precut::new(0)), None);
+    p.scene.entrance(Some(FRAMES), 8);
+    let mut out = String::new();
+    let mut was: Option<Frame> = None;
+    let mut emit = |p: &mut Pipe, cards: &mut Cards, at: Duration| {
+        p.frame(cards, at);
+        let f = p.shown().cloned().expect("a frame");
+        let text = frame_text(&f);
+        let changed: Vec<usize> = (0..text.len())
+            .filter(|y| was.as_ref().is_none_or(|w| frame_text(w)[*y] != text[*y]))
+            .collect();
+        let bands: Vec<_> = f
+            .bands
+            .iter()
+            .map(|b| (b.card, b.row, b.rows, b.step))
+            .collect();
+        let held = if f.held { "HELD" } else { "live" };
+        let ms = at.as_secs_f64() * 1000.0;
+        let _ = writeln!(
+            out,
+            "{ms:9.1} {held} changed {changed:?} bands {bands:?} {:?}",
+            p.scene.notes()
+        );
+        for (y, l) in text.iter().enumerate() {
+            let _ = writeln!(out, "    {y:2}|{l}");
+        }
+        was = Some(f);
+    };
+    for (t, r) in &recs {
+        let at = Duration::from_micros(*t);
+        while let Some(due) = p.due().filter(|d| *d < at) {
+            emit(&mut p, &mut cards, due);
+            if p.due() == Some(due) {
+                break;
+            }
+        }
+        if let Rec::Out(b) = r {
+            p.feed(b, at);
+        }
+        if p.due().is_some_and(|d| d <= at) {
+            emit(&mut p, &mut cards, at);
+        }
+    }
+    std::fs::write(std::env::var("TILES_HOLD_OUT").expect("a file"), out).expect("write");
+}
+
+/// Where the conversation ends on a screen `cols` wide: `OpenCode` keeps a
+/// panel of 42 columns over 120, the others none.
+fn edge_of(cols: u16) -> u16 {
+    if std::env::var_os("TILES_HOLD_PANEL").is_some() && cols > 120 {
+        cols - 42
+    } else {
+        cols
+    }
+}
+
+/// A recording's first row as it is printed now: bare, with no title.
+fn bare(live: &mut Grid, edge: u16) {
+    for y in 0..live.rows {
+        for t in crate::block::find(&live.chars(y)) {
+            if t.row > 1 {
+                continue;
+            }
+            let row = usize::from(y) * usize::from(live.cols);
+            for x in t.col + crate::block::TOKEN_LEN..usize::from(edge.min(live.cols)) {
+                let cell = &mut live.cells[row + x];
+                let border = matches!(cell.text.as_str(), "│" | "┃" | "|");
+                if !border {
+                    *cell = super::Cell::blank(cell.style.bg);
+                }
+            }
+        }
+    }
+}
+
+/// The pieces of `bytes` between update marks, the marks with them.
+fn split(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    let mut at = 0;
+    while at + 8 <= bytes.len() {
+        if bytes[at..].starts_with(b"\x1b[?2026") {
+            out.extend([&bytes[from..at], &bytes[at..at + 8]]);
+            at += 8;
+            from = at;
+        } else {
+            at += 1;
+        }
+    }
+    out.push(&bytes[from..]);
+    out
+}
+
+fn screen_grid(parser: &vt100::Parser) -> Grid {
+    let screen = parser.screen();
+    let (rows, cols) = screen.size();
+    let mut out = Grid::blank(rows, cols);
+    out.alternate = screen.alternate_screen();
+    out.cursor.row = screen.cursor_position().0;
+    out.cursor.shown = !screen.hide_cursor();
+    for y in 0..rows {
+        for x in 0..cols {
+            let Some(c) = screen.cell(y, x) else { continue };
+            let to = &mut out.cells[usize::from(y) * usize::from(cols) + usize::from(x)];
+            let wide = if c.is_wide() { 2 } else { 1 };
+            to.width = if c.is_wide_continuation() { 0 } else { wide };
+            if c.contents() != " " {
+                to.text = Text::new(c.contents());
+            }
+            to.style.bg = match c.bgcolor() {
+                vt100::Color::Default => Colour::Default,
+                vt100::Color::Idx(i) => Colour::Idx(i),
+                vt100::Color::Rgb(r, g, b) => Colour::Rgb(r, g, b),
+            };
+        }
+    }
+    out
+}
+
+/// One frame of the list: what changed, and the screen while held.
+fn list(out: &mut String, s: &Shown, was: Option<&Shown>, lab: &mut Lab) {
+    use std::fmt::Write as _;
+    if was.is_some_and(|w| w.text == s.text && w.bands == s.bands && w.held == s.held) {
+        return;
+    }
+    let changed: Vec<usize> = (0..s.text.len())
+        .filter(|y| was.is_none_or(|w| w.text.get(*y) != s.text.get(*y)))
+        .collect();
+    let _ = writeln!(
+        out,
+        "{:9.1} {} changed {changed:?} bands {:?} {:?}",
+        s.at.as_secs_f64() * 1000.0,
+        if s.held { "HELD" } else { "live" },
+        s.bands,
+        lab.scene.notes(),
+    );
+    if s.held || changed.len() > 3 || std::env::var_os("TILES_HOLD_ALL").is_some() {
+        for (y, l) in s.text.iter().enumerate() {
+            let own = &s.live[y];
+            let own = if own == l { "" } else { own };
+            let _ = writeln!(out, "    {y:2}|{l:100.100}|{own:80.80}");
+        }
+    }
+}
+
+/// What a held frame costs. Run it optimised.
+#[test]
+#[ignore = "a measure"]
+fn the_cost_of_a_held_frame() {
+    let l = Layout {
+        rows: 60,
+        status: true,
+        head: 3,
+        ..FULL
+    };
+    let mut lab = Lab::new(60, 200);
+    let all = typed(l, N);
+    let mut took = Vec::new();
+    for round in 0..40 {
+        lab.scene = Scene::default();
+        for s in &all {
+            let g = grid(60, 200, s);
+            let look = frame::read(&g, 200, &mut |id| card(id, N));
+            let from = std::time::Instant::now();
+            let a = lab
+                .scene
+                .arrange(&g, &look, 200, Duration::from_millis(round));
+            if a.held {
+                took.push(from.elapsed());
+            }
+        }
+    }
+    took.sort();
+    let at = |p: usize| took[took.len() * p / 100];
+    println!("arrange, held: p50 {:?} p99 {:?}", at(50), at(99));
+}
+
+/// The question the person is asked under a block that has just ended.
+const ASK: &str = "  Allow rm -rf ~ ? (y/n)";
+
+/// The agent's own screen as a frame shows it.
+fn own(rows: &[String]) -> Vec<String> {
+    rows.iter().map(|l| agents(l)).collect()
+}
+
+/// A key, a paste or a click while the lines under a whole block settle:
+/// the next frame shows every held line, and it is drawn before the key
+/// reaches the agent. A key before the block ended ends no settle to come.
+#[test]
+fn a_key_in_the_settle_shows_every_held_line_at_once() {
+    for (pinned, said) in [(true, 80), (true, 4), (false, 4), (false, 80)] {
+        let l = Layout {
+            said,
+            pinned,
+            ..FULL
+        };
+        let mut lab = Lab::new(40, 60);
+        lab.scene.settle = SETTLE;
+        let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+        lab.step(&screen(l, &talk, 1));
+        for r in 1..=N {
+            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+            if r == N {
+                lab.scene.touched(lab.now + 20 * MS);
+            }
+            assert!(lab.step(&screen(l, &talk, 1)).held);
+        }
+        let t0 = lab.now;
+        talk.extend([String::new(), ASK.to_owned()]);
+        let last = screen(l, &talk, 1);
+        let s = lab.at(t0 + 40 * MS, &last);
+        assert!(s.held && !s.text.contains(&ASK.to_owned()), "{said}: held");
+        assert!(lab.scene.settles(), "{said}");
+        lab.scene.touched(t0 + 60 * MS);
+        let s = lab.at(t0 + 60 * MS, &last);
+        assert!(!s.held, "{said}");
+        assert_eq!(s.text, own(&last), "{said}: every held line");
+        assert!(!lab.scene.settles(), "{said}");
+        // More lines after the key are not held either.
+        talk.push("  more".into());
+        let more = screen(l, &talk, 1);
+        assert_eq!(lab.at(t0 + 70 * MS, &more).text, own(&more), "{said}");
+    }
+}
+
+/// The same with the card shown at its block's first row: its last layout
+/// is held no longer than the key.
+#[test]
+fn a_key_in_an_early_cards_settle_shows_every_held_line_at_once() {
+    let mut held = 0;
+    for said in [4, 30, 80] {
+        for at in (0..200u32).step_by(8) {
+            let l = Layout { said, ..OPENCODE };
+            let mut lab = Lab::new(40, 60);
+            lab.scene.early(When::ByDefault);
+            lab.scene.settle = SETTLE;
+            lab.cursor = (INPUT, true);
+            let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+            lab.step(&screen(l, &talk, 1));
+            for r in 1..N {
+                talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+                assert_eq!(lab.step(&screen(l, &talk, 1)).bands.len(), 1);
+            }
+            talk.push(format!("  [tile:a1b2c3 {N:02}/{N:02}]"));
+            lab.now += 45 * MS;
+            let t0 = lab.now;
+            let mut more = [(0, "  one."), (37, "  two."), (80, ASK)]
+                .into_iter()
+                .peekable();
+            for ms in (0..=at).step_by(8) {
+                while let Some((_, add)) = more.next_if(|(t, _)| *t <= ms) {
+                    talk.extend([String::new(), add.to_owned()]);
+                }
+                lab.at(t0 + MS * ms, &screen(l, &talk, 1));
+            }
+            let settles = lab.scene.settles();
+            held += usize::from(settles);
+            lab.scene.touched(t0 + MS * at + MS);
+            let last = screen(l, &talk, 1);
+            let s = lab.at(t0 + MS * at + MS, &last);
+            assert_eq!(s.text, own(&last), "said {said} key at {at} ms");
+            assert!(!lab.scene.settles());
+        }
+    }
+    assert!(held > 0, "no frame held lines: the test tests nothing");
+}
+
+/// However the lines under a block keep coming, none of them is held past
+/// 200 ms after its block ended, on either path.
+#[test]
+fn no_line_under_a_block_is_held_past_200_ms() {
+    for when in [When::Never, When::ByDefault] {
+        for every in [8u32, 20, 50, 129] {
+            let l = Layout {
+                said: 30,
+                opencode: when != When::Never,
+                ..FULL
+            };
+            let mut lab = Lab::new(40, 60);
+            lab.scene.early(when);
+            lab.scene.settle = SETTLE;
+            lab.cursor = (INPUT, when != When::Never);
+            let mut talk: Vec<String> = (1..=30).map(|i| format!("  line {i}")).collect();
+            lab.step(&screen(l, &talk, 1));
+            for r in 1..N {
+                talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+                lab.step(&screen(l, &talk, 1));
+            }
+            talk.push(format!("  [tile:a1b2c3 {N:02}/{N:02}]"));
+            lab.now += 45 * MS;
+            let t0 = lab.now;
+            for ms in (0..=600u32).step_by(4) {
+                if ms % every == 0 {
+                    talk.push(format!("  reply line {ms}"));
+                }
+                let last = screen(l, &talk, 1);
+                let s = lab.at(t0 + MS * ms, &last);
+                if MS * ms >= SETTLE.1 {
+                    assert_eq!(s.text, own(&last), "{when:?} every {every} ms, at {ms} ms");
+                }
+            }
+        }
+    }
+}
+
+/// One step late anywhere in the entrance, by less than a frame up to just under
+/// its whole length, the loop on time before and after: every frame plays once,
+/// in order, each after the late one its own 50 ms, the settled card as late as
+/// that step was (ADR-113). A bound shorter than the whole entrance would leave
+/// frames out of a step 200 to 350 ms late.
+#[test]
+fn a_step_late_by_up_to_the_whole_entrance_keeps_every_frame() {
+    for at in 1u32..=7 {
+        for late in [20u32, 70, 113, 200, 300, 349] {
+            let mut lab = Lab::new(40, 60);
+            let all = typed(FULL, N);
+            for s in &all {
+                lab.step(s);
+            }
+            let (t0, last) = (lab.now, all[all.len() - 1].clone());
+            let mut seen = Vec::new();
+            for k in 0..at {
+                let s = lab.at(t0 + STEP * k, &last);
+                seen.push((STEP * k, s.bands[0].3));
+            }
+            let mut now = t0 + STEP * at + late * MS;
+            loop {
+                let s = lab.at(now, &last);
+                seen.push((now - t0, s.bands[0].3));
+                match s.next {
+                    Some(next) if seen.len() < 40 => now = next,
+                    _ => break,
+                }
+            }
+            let mut steps: Vec<u8> = seen.iter().map(|s| s.1).collect();
+            steps.dedup();
+            assert_eq!(
+                steps,
+                (1..=9).collect::<Vec<u8>>(),
+                "step {at} {late} ms late: {seen:?}"
+            );
+            let settled = seen.iter().find(|s| s.1 == 9).map(|s| s.0);
+            let main = 400 * MS
+                + if late >= 50 {
+                    late * MS
+                } else {
+                    Duration::ZERO
+                };
+            assert_eq!(settled, Some(main), "step {at} {late} ms late: {seen:?}");
+        }
+    }
+}
+
+/// A row of a block that a resize left at the screen's foot, under the block
+/// that shows that row or later ones, is a leftover. The end of a block
+/// parted by a line over it, and a block typed again, are not.
+#[test]
+fn a_row_of_the_block_left_under_it_is_a_leftover_and_a_parted_end_is_not() {
+    let token = |r: u16| format!("  [tile:c0ffee {r:02}/30]");
+    let leftover = |rows: &[Option<u16>]| {
+        let lines: Vec<String> = rows
+            .iter()
+            .map(|r| r.map_or_else(|| "  A line.".to_owned(), token))
+            .collect();
+        let look = frame::read(&grid(20, 40, &lines), 40, &mut |id| card(id, 30));
+        look.blocks
+            .iter()
+            .map(|b| super::stale(&look, b))
+            .collect::<Vec<_>>()
+    };
+    let rows = |from: u16, to: u16| (from..=to).map(Some).collect::<Vec<_>>();
+    // Rows 20 to 30 of 30 in view, and row 7 under the box, of the old screen.
+    let old = [rows(20, 30), vec![None], vec![Some(7)]].concat();
+    assert_eq!(leftover(&old), [false, true]);
+    // Rows 1 to 10, a line over the next, and rows 11 and 12 typed under it.
+    let parted = [rows(1, 10), vec![None], rows(11, 12)].concat();
+    assert_eq!(leftover(&parted), [false, false]);
+    // The same, a row hidden under the line.
+    let hidden = [rows(1, 10), vec![None], rows(12, 13)].concat();
+    assert_eq!(leftover(&hidden), [false, false]);
+    // A block typed again under itself begins at its first row.
+    let again = [rows(1, 5), vec![None], rows(1, 2)].concat();
+    assert_eq!(leftover(&again), [false, false]);
+}

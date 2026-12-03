@@ -2491,3 +2491,7 @@ fn mend(row: &mut [Cell], edge: usize) {
         row[edge] = Cell::blank(row[edge].style.bg);
     }
 }
+
+#[cfg(test)]
+#[path = "scene_tests.rs"]
+mod tests;

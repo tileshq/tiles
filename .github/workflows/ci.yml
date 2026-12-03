@@ -325,7 +325,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [block, intent, pane_input, terminal_replies, terminal_stream, warehouse_source]
+        target: [block, compose_stream, intent, pane_input, terminal_replies, terminal_stream, warehouse_source]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
