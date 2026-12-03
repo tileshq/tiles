@@ -3,3 +3,4 @@
 # crates/tiles-engine/build.rs refuses a pack whose name is not listed here
 # or whose hash differs.
 e221c94dd5a0016d40ba396f092fd346a094c9c8c746cf520ca17fb190a63e01  tiles-design-1.pack
+4f22eb0bce9130340078332ed3f2ba93e348e0709e2f5c5708f9742698be51df  tiles-design-2.pack
