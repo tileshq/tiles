@@ -294,6 +294,89 @@ fn rex_draws_a_placed_picture_without_placeholders() {
     done(&lab);
 }
 
+/// `OpenCode` in Rex when Rex's side panel closed: the terminal widens, the
+/// harness asks the window's size and then draws its screen again with the
+/// same rows. Every token it wrote again is blanked again, so none shows
+/// beside or under the card.
+#[test]
+fn rex_blanks_a_block_drawn_again_unchanged_after_a_resize() {
+    let lab = lab("rex-again");
+    std::fs::write(
+        lab.bin.join("codex"),
+        fake_harness("\"$TILES_SESSION\"").replace(
+            "sleep 1\n",
+            "sleep 1.5\nprintf '\\033[14t'\nsleep 0.3\nprintf '\\033[H'\ncat \"$TILES_TEST_BLOCK\"\nsleep 1\n",
+        ),
+    )
+    .unwrap();
+    let (pty, pts) = pty_process::blocking::open().unwrap();
+    pty.resize(pty_process::Size::new(40, 120)).unwrap();
+    let path = format!(
+        "{}:{}",
+        lab.bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut child = pty_process::blocking::Command::new(TILES)
+        .args(["run", "--terminal", "rex", "codex"])
+        .env("PATH", path)
+        .env("TILES_CACHE_DIR", &lab.cache)
+        .env("TILES_CELL_PX", "16x32")
+        .env("TILES_TEST_BLOCK", &lab.block)
+        .env("TILES_TEST_CARD", &lab.card)
+        .env("TERM", "xterm-256color")
+        .env_remove("TERM_PROGRAM")
+        .env_remove("TILES_THEME")
+        .env_remove("TMUX")
+        .env_remove("STY")
+        .env_remove("HERDR_PANE_ID")
+        .env_remove("HERDR_SESSION")
+        .spawn(pts)
+        .unwrap();
+    let reader = std::os::fd::AsFd::as_fd(&pty).try_clone_to_owned().unwrap();
+    let (chunks, read) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut from = std::fs::File::from(reader);
+        let mut buf = vec![0u8; 65536];
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            match from.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if chunks.send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    // What the terminal shows: everything `tiles run` writes, at the
+    // terminal's size when it wrote it.
+    let mut term = vt100::Parser::new(40, 120, 0);
+    let mut out = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !has(&out, b"\x1b_Ga=T,f=100") && Instant::now() < deadline {
+        if let Ok(chunk) = read.recv_timeout(Duration::from_millis(100)) {
+            term.process(&chunk);
+            out.extend_from_slice(&chunk);
+        }
+    }
+    assert!(has(&out, b"\x1b_Ga=T,f=100"), "a placed picture");
+    term.screen_mut().set_size(40, 130);
+    pty.resize(pty_process::Size::new(40, 130)).unwrap();
+    while let Ok(chunk) = read.recv_timeout(Duration::from_secs(5)) {
+        term.process(&chunk);
+        out.extend_from_slice(&chunk);
+    }
+    let _ = child.wait();
+    let lines = term.screen().contents();
+    assert!(has(&out, b"\x1b[14t"), "the harness drew its screen again");
+    assert!(
+        !lines.contains("[tile:"),
+        "no token shows after the block was drawn again:\n{lines}"
+    );
+    done(&lab);
+}
+
 /// The security review's F9: a block naming a card made for no session or
 /// for another `tiles run` (an earlier session in scrollback, a second tab,
 /// a file the harness shows) stays text on every route, even when the card

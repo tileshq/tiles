@@ -56,7 +56,9 @@
 //! - token text that is not drawn over, or is half typed, is blanked, and
 //!   so is a code fence line (```` ```tiles ````, ```` ``` ````) on the row
 //!   right above a block's first row or right below its last; any other
-//!   text stays;
+//!   text stays. A row the harness writes is blanked and drawn again even
+//!   when its text is unchanged: `OpenCode` draws its whole screen again
+//!   after a resize, which wrote every token back over its blank;
 //! - blanks and card cells sit on the background of the cell beside the
 //!   block, else on the conversation's, remembered from the last screen
 //!   mostly painted in a colour of its own, not the terminal's default:
@@ -69,9 +71,12 @@
 //! - pre-cut: a partly visible card is sent as a new picture of its visible
 //!   rows, and a moved card is placed under a new image id, above the old
 //!   one, since Warp ignores crop rectangles and keeps old copies; a picture
-//!   replaced is deleted a tick later, never in the update that places its
-//!   replacement, since Warp then showed no card until it had decoded the
-//!   new one; a whole card in several strips goes up again as one; each
+//!   replaced is deleted in the first paint or tick a tick later, never in
+//!   the update that places its replacement, since Warp then showed no card
+//!   until it had decoded the new one (ADR-126); the cells a card's pictures
+//!   leave get the harness's text back, since `OpenCode` leaves a cell it
+//!   thinks unchanged as the blank it got; a whole card in several strips
+//!   goes up again as one; each
 //!   session numbers its pictures from an id of its own, since Warp keeps
 //!   an earlier session's pictures by id in the same tab;
 //! - while the harness holds a synchronized update, the paint waits for the
@@ -385,6 +390,14 @@ struct Scan {
 pub struct Painter<P: Pictures> {
     parser: vt100::Parser,
     tracker: Tracker,
+    /// Follows exactly the bytes the screen model reads, so
+    /// [`Painter::follow`] can tell the harness's text from its sequences.
+    reader: Tracker,
+    /// Screen rows the harness has written text on since the last paint,
+    /// whether or not the text changed: a harness drawing its whole screen
+    /// again writes a row's tokens over its blanks with the row's text,
+    /// and so the row's signature, unchanged.
+    written: HashSet<u16>,
     route: Route,
     pictures: P,
     whole: HashSet<String>,
@@ -716,6 +729,8 @@ impl<P: Pictures> Painter<P> {
         Self {
             parser: vt100::Parser::new(rows, cols, 0),
             tracker: Tracker::default(),
+            reader: Tracker::default(),
+            written: HashSet::new(),
             route,
             pictures,
             whole: HashSet::new(),
@@ -1112,11 +1127,34 @@ impl<P: Pictures> Painter<P> {
     /// held half of and the next one, and the paint then landed a column or
     /// a row off. The tracker cannot say where that is: it and the model
     /// differ on some broken sequences.
+    ///
+    /// Each run of text goes in a call of its own too, so the rows it was
+    /// written on are known ([`Painter::written`]).
     fn follow(&mut self, bytes: &[u8]) {
         let rest = bytes.iter().position(|b| !(0x80..0xc0).contains(b));
         let (half, rest) = bytes.split_at(rest.unwrap_or(bytes.len()));
+        if !half.is_empty() {
+            self.written
+                .insert(self.parser.screen().cursor_position().0);
+        }
+        self.reader.feed(half);
         self.parser.process(half);
-        self.parser.process(rest);
+        let text = |reader: &Tracker, b: u8| reader.in_text() && b >= 0x20 && b != 0x7f;
+        let mut at = 0;
+        while at < rest.len() {
+            let is_text = text(&self.reader, rest[at]);
+            let start = at;
+            while at < rest.len() && text(&self.reader, rest[at]) == is_text {
+                self.reader.feed(&rest[at..=at]);
+                at += 1;
+            }
+            let from = self.parser.screen().cursor_position().0;
+            self.parser.process(&rest[start..at]);
+            if is_text {
+                let to = self.parser.screen().cursor_position().0;
+                self.written.extend(from.min(to)..=from.max(to));
+            }
+        }
     }
 
     /// The paint for the screen as it stands, with the harness's cursor and
@@ -1249,6 +1287,14 @@ impl<P: Pictures> Painter<P> {
 
     fn paint(&mut self) -> Vec<u8> {
         let mut out = Vec::new();
+        // A row the harness wrote shows what it wrote, whatever this paint
+        // last drew or blanked there.
+        for y in std::mem::take(&mut self.written) {
+            self.painted.remove(&y);
+        }
+        if self.route == Route::KittyPrecut {
+            self.bury(&mut out);
+        }
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
         if screen.alternate_screen() != self.alternate {
@@ -1314,6 +1360,7 @@ impl<P: Pictures> Painter<P> {
         if self.route == Route::KittyPrecut {
             let growing = self.growing(&copies, &totals, &cells, rows);
             best.extend(growing);
+            self.give_back_left(&mut out, &best);
         }
         self.blank_tokens(&mut out, &best, (&cells, &sigs), &found, &partials);
         let mut ids: Vec<&String> = best.keys().collect();
@@ -1723,6 +1770,41 @@ impl<P: Pictures> Painter<P> {
                 old.col
             )
         });
+    }
+
+    /// Pre-cut: writes back what the harness last wrote in the cells a
+    /// card's pictures cover on the rows no copy in `best` will cover this
+    /// paint: the rows a moved card left, or all of a card that left the
+    /// screen. Its pictures blanked them, and a harness that redraws only
+    /// the cells it changed (`OpenCode`) left a cell blank wherever the
+    /// line scrolled there has the token's letter ("Pulled" lost "le" to
+    /// "[tile:"). Runs before the blanks, which win on any row they take.
+    fn give_back_left(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
+        let rows = self.parser.screen().size().0;
+        let covers: Vec<(u16, u16, u16, u16)> = best
+            .iter()
+            .filter_map(|(id, c)| {
+                let cols = self.pictures.card(id)?.cols;
+                Some((c.y, c.y + (c.hi - c.lo), c.col, c.col.saturating_add(cols)))
+            })
+            .collect();
+        let mut left: Vec<(u16, u16, u16)> = Vec::new();
+        for s in self.strips.values().flatten() {
+            let end = s.col.saturating_add(s.width);
+            for y in s.y..=s.y + (s.hi - s.lo) {
+                let covered = covers.iter().any(|&(top, last, from, to)| {
+                    (top..=last).contains(&y) && s.col < to && from < end
+                });
+                if y < rows && !covered {
+                    left.push((y, s.col, s.width));
+                }
+            }
+        }
+        left.sort_unstable();
+        left.dedup();
+        for (y, x, len) in left {
+            self.write_back(out, y, x, len);
+        }
     }
 
     /// Forgets the cards that left the screen, deleting their pre-cut

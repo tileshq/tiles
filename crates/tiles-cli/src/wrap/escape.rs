@@ -48,6 +48,13 @@ impl Tracker {
         self.state == State::Ground && self.utf8_left == 0
     }
 
+    /// Whether the next byte, unless a control, is text: no sequence or
+    /// string is open, though a UTF-8 character may be half written.
+    #[must_use]
+    pub fn in_text(&self) -> bool {
+        self.state == State::Ground
+    }
+
     /// Whether the painter must end a string before it writes: the harness
     /// cut one short, which ends it for the model and for some terminals,
     /// while others read it on to its terminator and swallow the paint. Once
