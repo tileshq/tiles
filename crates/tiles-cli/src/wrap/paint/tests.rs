@@ -2951,6 +2951,380 @@ fn precut_a_resize_places_the_card_again_where_its_block_stands() {
     assert_eq!(rows_placed(&paint), [] as [u16; 0]);
 }
 
+/// What a terminal shows of `term`'s screen, a string a row.
+fn screen_rows(term: &vt100::Parser) -> Vec<String> {
+    let (rows, cols) = term.screen().size();
+    (0..rows)
+        .map(|y| {
+            (0..cols)
+                .map(
+                    |x| match term.screen().cell(y, x).map(vt100::Cell::contents) {
+                        Some(c) if !c.is_empty() => c.to_string(),
+                        _ => " ".to_string(),
+                    },
+                )
+                .collect()
+        })
+        .collect()
+}
+
+/// The rows of `term` that show a token's text.
+fn tokens_shown(term: &vt100::Parser) -> Vec<usize> {
+    screen_rows(term)
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.contains("[tile:"))
+        .map(|(y, _)| y)
+        .collect()
+}
+
+/// `OpenCode`'s frame from screen `old` to `new`, a string a row padded
+/// with spaces: only the cells that changed, in one synchronized update,
+/// as its renderer writes.
+fn diff_frame(old: &[&str], new: &[&str]) -> Vec<u8> {
+    let mut out = b"\x1b[?2026h".to_vec();
+    for (y, (a, b)) in old.iter().zip(new).enumerate() {
+        let a: Vec<char> = a.chars().collect();
+        let b: Vec<char> = b.chars().collect();
+        for x in 0..a.len().max(b.len()) {
+            let c = b.get(x).copied().unwrap_or(' ');
+            if a.get(x).copied().unwrap_or(' ') != c {
+                out.extend(format!("\x1b[{};{}H{c}", y + 1, x + 1).into_bytes());
+            }
+        }
+    }
+    out.extend_from_slice(b"\x1b[?2026l");
+    out
+}
+
+#[test]
+fn a_token_row_the_harness_writes_again_unchanged_is_blanked_again() {
+    // `OpenCode` in Rex, closing Rex's side panel: the wrapper sees the
+    // terminal widen, `OpenCode` asks the window's size (`CSI 14 t`), which
+    // the painter paints after, then draws its whole screen again with the
+    // same rows. The tokens it wrote again showed beside and under the card
+    // for good.
+    let screen = [
+        b"\x1b[?2026h\x1b[2;6H".as_slice(),
+        b"[tile:a1b2c3 01/03] Signups dipped\x1b[3;6H[tile:a1b2c3 02/03]",
+        b"\x1b[4;6H[tile:a1b2c3 03/03]\x1b[6;1HTL;DR: done\x1b[?2026l",
+    ]
+    .concat();
+    for route in [Route::KittyPrecut, Route::KittyPlaceholders] {
+        let mut p = Painter::new(10, 40, route, Fake::default());
+        let mut term = vt100::Parser::new(10, 40, 0);
+        term.process(&p.feed(&screen));
+        assert_eq!(tokens_shown(&term), [] as [usize; 0], "{route:?}");
+        p.set_now(Duration::from_millis(200));
+        term.screen_mut().set_size(10, 50);
+        term.process(&p.resize(10, 50));
+        p.set_now(Duration::from_millis(210));
+        term.process(&p.feed(b"\x1b[14t"));
+        p.set_now(Duration::from_millis(300));
+        term.process(&p.feed(&screen));
+        assert_eq!(
+            tokens_shown(&term),
+            [] as [usize; 0],
+            "{route:?}: the rows written again are blanked again"
+        );
+    }
+}
+
+#[test]
+fn precut_rows_a_moved_card_left_get_the_harness_text_back_letter_for_letter() {
+    // `OpenCode` scrolls the conversation a row up, writing only the cells
+    // that changed: "Pulled" shares "le" with "[tile:", so those two cells
+    // stayed as the card's blanks once the card had moved off them.
+    let before = [
+        "header",
+        "[tile:a1b2c3 01/03] Signups dipped",
+        "[tile:a1b2c3 02/03]",
+        "[tile:a1b2c3 03/03]",
+        "Pulled from here",
+        "",
+    ];
+    let after = [
+        "[tile:a1b2c3 01/03] Signups dipped",
+        "[tile:a1b2c3 02/03]",
+        "[tile:a1b2c3 03/03]",
+        "Pulled from here",
+        "",
+        "",
+    ];
+    let blank = [""; 6];
+    let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default());
+    let mut term = vt100::Parser::new(10, 40, 0);
+    term.process(&p.feed(&diff_frame(&blank, &before)));
+    assert_eq!(p.strips["a1b2c3"][0].y, 1);
+    let old = p.strips["a1b2c3"][0].image;
+    p.set_now(Duration::from_millis(100));
+    term.process(&p.feed(&diff_frame(&before, &after)));
+    assert_eq!(p.strips["a1b2c3"][0].y, 0, "the card moved up a row");
+    term.process(&p.tick(Duration::from_millis(200)));
+    assert!(!p.doomed.iter().any(|(image, _)| *image == old));
+    assert_eq!(screen_rows(&term)[3].trim_end(), "Pulled from here");
+    assert_eq!(tokens_shown(&term), [] as [usize; 0]);
+}
+
+#[test]
+fn precut_a_card_scrolled_away_gives_its_rows_back() {
+    let before = [
+        "[tile:a1b2c3 01/03] Signups dipped",
+        "[tile:a1b2c3 02/03]",
+        "[tile:a1b2c3 03/03]",
+    ];
+    let after = ["Pulled from here", "Pulled again", "Pulled once more"];
+    let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default());
+    let mut term = vt100::Parser::new(10, 40, 0);
+    term.process(&p.feed(&diff_frame(&["", "", ""], &before)));
+    assert!(p.strips.contains_key("a1b2c3"));
+    term.process(&p.feed(&diff_frame(&before, &after)));
+    assert!(!p.strips.contains_key("a1b2c3"));
+    assert_eq!(
+        screen_rows(&term)[..3]
+            .iter()
+            .map(|r| r.trim_end())
+            .collect::<Vec<_>>(),
+        after
+    );
+}
+
+#[test]
+fn precut_a_replaced_picture_goes_at_the_first_paint_a_tick_on() {
+    // A scroll places the card again at each step; each picture it
+    // replaces went only at the next tick, up to two ticks on, so three
+    // copies a scroll step apart showed at once.
+    let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default());
+    let _ = p.feed(&[b"\x1b[3;1H".as_slice(), BLOCK].concat());
+    let first = p.strips["a1b2c3"][0].image;
+    p.set_now(Duration::from_millis(20));
+    let _ = p.feed(&[b"\x1b[H\x1b[2J\x1b[2;1H".as_slice(), BLOCK].concat());
+    assert_ne!(p.strips["a1b2c3"][0].image, first);
+    p.set_now(Duration::from_millis(60));
+    let paint = p.feed(b"\x1b[8;1Hx");
+    assert!(deleted(&paint).is_empty(), "not before a tick has passed");
+    p.set_now(Duration::from_millis(75));
+    let paint = p.feed(b"\x1b[8;1Hy");
+    assert_eq!(deleted(&paint), [first], "the first paint after it");
+}
+
+/// A recorded log (`TILESLOG 1 text`): each harness write and resize with
+/// its time in microseconds.
+enum Logged {
+    Out(Vec<u8>),
+    Resize(u16, u16),
+}
+
+fn read_log(text: &str) -> Vec<(u64, Logged)> {
+    let mut recs = Vec::new();
+    for line in text.lines().skip(1) {
+        let mut parts = line.splitn(3, ' ');
+        let (Some(kind), Some(t)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let raw = parts.next().unwrap_or("").as_bytes();
+        let mut bytes = Vec::new();
+        let mut i = 0;
+        while i < raw.len() {
+            if raw[i] == b'\\' && raw[i + 1] == b'\\' {
+                bytes.push(b'\\');
+                i += 2;
+            } else if raw[i] == b'\\' {
+                let hex = std::str::from_utf8(&raw[i + 1..i + 3]).unwrap();
+                bytes.push(u8::from_str_radix(hex, 16).unwrap());
+                i += 3;
+            } else {
+                bytes.push(raw[i]);
+                i += 1;
+            }
+        }
+        let t = t.parse().unwrap();
+        match kind {
+            "o" => recs.push((t, Logged::Out(bytes))),
+            "r" => {
+                let pair = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+                recs.push((t, Logged::Resize(pair(0), pair(2))));
+            }
+            _ => {}
+        }
+    }
+    recs
+}
+
+/// A card of any id the log names.
+struct Named(String, u16);
+
+impl Pictures for Named {
+    fn card(&mut self, id: &str) -> Option<CardInfo> {
+        (id == self.0).then(|| CardInfo {
+            cols: 60,
+            rows: self.1,
+            png: Rc::new(PNG.to_vec()),
+            size_px: (540, u32::from(self.1) * 18),
+            frames: 0,
+            frame_ms: 50,
+        })
+    }
+    fn band(&mut self, _: &str, _: u16, count: u16) -> Option<Rgba> {
+        Rgba::new(2, u32::from(count) * 6, vec![255; usize::from(count) * 48])
+    }
+    fn band_png(&mut self, _: &str, first: u16, count: u16) -> Option<Vec<u8>> {
+        Some(format!("band {first} {count}").into_bytes())
+    }
+    fn frames(&mut self, _: &str) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+    fn frame_band_png(&mut self, _: &str, _: u16, _: u16, _: u16) -> Option<Vec<u8>> {
+        None
+    }
+    fn flat_png(&mut self, _: u32, _: u32, _: (u8, u8, u8)) -> Option<Vec<u8>> {
+        None
+    }
+    fn fresh(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+    fn redrawn(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// What a terminal following `out` shows wrong, when it shows a frame:
+/// rows with a token's text, and cells off the card that differ from what
+/// the harness wrote. `held` follows the paint's and the harness's
+/// synchronized updates, inside which the terminal shows nothing.
+fn shown_wrong(
+    p: &Painter<Named>,
+    term: &mut vt100::Parser,
+    held: &mut bool,
+    out: &[u8],
+) -> Option<(Vec<usize>, usize)> {
+    term.process(out);
+    for w in out.windows(SYNC_ON.len()) {
+        if w == SYNC_ON {
+            *held = true;
+        } else if w == b"\x1b[?2026l" {
+            *held = false;
+        }
+    }
+    if *held {
+        return None;
+    }
+    let shown = screen_rows(term);
+    let model = screen_rows(&p.parser);
+    let strips: Vec<_> = p.strips.values().flatten().copied().collect();
+    let mut lost = 0;
+    for (y, (a, b)) in shown.iter().zip(&model).enumerate() {
+        if b.contains("[tile:") {
+            continue;
+        }
+        let y = u16::try_from(y).unwrap();
+        for (x, (ca, cb)) in a.chars().zip(b.chars()).enumerate() {
+            let x = u16::try_from(x).unwrap();
+            let under = strips.iter().any(|s| {
+                (s.y..=s.y + (s.hi - s.lo)).contains(&y) && (s.col..s.col + s.width).contains(&x)
+            });
+            if ca != cb && !under {
+                lost += 1;
+            }
+        }
+    }
+    let tokens = tokens_shown(term);
+    (!tokens.is_empty() || lost > 0).then_some((tokens, lost))
+}
+
+#[test]
+fn recorded_opencode_sessions_never_show_a_token_or_lose_a_letter() {
+    // Each log through the pre-cut painter on its own clock, ticks between,
+    // then what closing Rex's side panel did: the terminal widens, `OpenCode`
+    // asks its size and draws the same screen again.
+    for log in [
+        "konsole/opencode.txt",
+        "foot/opencode.txt",
+        "foot/opencode-live.txt",
+        "kitty/opencode-resize-in-update.txt",
+        "kitty/opencode-resize-ahead-a.txt",
+        "opencode.txt",
+    ] {
+        let path = format!(
+            "{}/../../fixtures/compose/{log}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let recs = read_log(&std::fs::read_to_string(path).unwrap());
+        let all: Vec<u8> = recs
+            .iter()
+            .filter_map(|(_, r)| match r {
+                Logged::Out(b) => Some(b.as_slice()),
+                Logged::Resize(..) => None,
+            })
+            .flatten()
+            .copied()
+            .collect();
+        let text = String::from_utf8_lossy(&all);
+        let at = text.find("[tile:").unwrap();
+        let id = text[at + 6..at + 12].to_string();
+        let total: u16 = text[at + 16..at + 18].parse().unwrap();
+        let Some((rows, cols)) = recs.iter().find_map(|(_, r)| match r {
+            Logged::Resize(rows, cols) => Some((*rows, *cols)),
+            Logged::Out(_) => None,
+        }) else {
+            panic!("{log}: no size")
+        };
+        let mut p = Painter::new(rows, cols, Route::KittyPrecut, Named(id.clone(), total))
+            .with_panel(Some((120, 42)));
+        let mut term = vt100::Parser::new(rows, cols, 0);
+        let mut held = false;
+        let mut tick = 50_000;
+        let mut first = true;
+        let mut last = 0;
+        for (t, rec) in &recs {
+            while tick <= *t {
+                let out = p.tick(Duration::from_micros(tick));
+                let wrong = shown_wrong(&p, &mut term, &mut held, &out);
+                assert_eq!(wrong, None, "{log}: at a tick at {tick} us");
+                tick += 50_000;
+            }
+            p.set_now(Duration::from_micros(*t));
+            let out = match rec {
+                Logged::Out(bytes) => p.feed(bytes),
+                Logged::Resize(..) if first => {
+                    first = false;
+                    continue;
+                }
+                Logged::Resize(rows, cols) => {
+                    term.screen_mut().set_size(*rows, *cols);
+                    p.resize(*rows, *cols)
+                }
+            };
+            let wrong = shown_wrong(&p, &mut term, &mut held, &out);
+            assert_eq!(wrong, None, "{log}: at {t} us");
+            last = *t;
+        }
+        let (rows, cols) = p.parser.screen().size();
+        let mut again = SYNC_ON.to_vec();
+        for (y, row) in p.parser.screen().rows_formatted(0, cols).enumerate() {
+            again.extend(format!("\x1b[{};1H", y + 1).into_bytes());
+            again.extend(row);
+        }
+        again.extend_from_slice(b"\x1b[?2026l");
+        let steps: [(u64, Option<&[u8]>); 3] = [
+            (last + 100_000, None),
+            (last + 110_000, Some(b"\x1b[14t")),
+            (last + 210_000, Some(&again)),
+        ];
+        for (t, bytes) in steps {
+            p.set_now(Duration::from_micros(t));
+            let out = if let Some(bytes) = bytes {
+                p.feed(bytes)
+            } else {
+                term.screen_mut().set_size(rows, cols + 10);
+                p.resize(rows, cols + 10)
+            };
+            let wrong = shown_wrong(&p, &mut term, &mut held, &out);
+            assert_eq!(wrong, None, "{log}: {t} us, after the panel closed");
+        }
+    }
+}
+
 #[test]
 fn precut_a_block_waiting_for_room_shows_no_title() {
     let mut p = waiting_for_room();
