@@ -361,6 +361,7 @@ fn rex_blanks_a_block_drawn_again_unchanged_after_a_resize() {
         }
     }
     assert!(has(&out, b"\x1b_Ga=T,f=100"), "a placed picture");
+    assert!(!has(&out, b"\x1b[14t"), "resized before the harness redrew");
     term.screen_mut().set_size(40, 130);
     pty.resize(pty_process::Size::new(40, 130)).unwrap();
     while let Ok(chunk) = read.recv_timeout(Duration::from_secs(5)) {
