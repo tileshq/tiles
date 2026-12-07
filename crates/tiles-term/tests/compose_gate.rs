@@ -268,17 +268,14 @@ fn plans(j: &Judged, n: usize) -> Vec<i32> {
 /// screen, or where the block stood still for [`GIVE`]; it comes onto
 /// the rows from nowhere (its first frame, or after away) for the same, or
 /// once a resize came in after its first frame (shown as typed). It goes
-/// back to a plan only where the agent drew since its frame before: on a
-/// screen the wheel has just moved to and holds, to a new plan, or after a
-/// stall took it onto the rows.
+/// back to a plan only where the agent's screen moved it since its frame
+/// before: on a screen the wheel has just moved to and holds, where the
+/// plan moved, or where the block types again straight out of a stall.
 fn moved(j: &Judged, last: Option<Duration>) -> Option<String> {
     let first = j.first?;
     // The frame before: the card's top, at its plan, on the rows, the
-    // screen it was read on.
-    let mut was: Option<(i32, bool, bool, usize)> = None;
-    // Where the plan stood when the card went onto the rows, and whether
-    // a stall took it there.
-    let mut left: (Option<i32>, bool) = (None, false);
+    // screen it was read on, and whether the block had stalled by then.
+    let mut was: Option<(i32, bool, bool, usize, bool)> = None;
     for &(at, card) in &j.frames {
         if last.is_some_and(|l| at >= l) {
             break;
@@ -318,23 +315,28 @@ fn moved(j: &Judged, last: Option<Duration>) -> Option<String> {
                     || stalled
                     || j.resized.iter().any(|r| first < *r && *r <= at)
             }
-            Some((_, at_plan, on_rows, m)) => {
-                // The agent drew since the frame before; what it drew reads
-                // other than then (the wheel moved the view, or the block).
-                let drew = m != n;
+            Some((_, at_plan, on_rows, m, was_stalled)) => {
+                // What the agent drew since the frame before reads other
+                // than then: the wheel moved the view, or the block.
                 let w = j.screens[m];
                 let changed = (w.top, w.end, w.held) != (s.top, s.end, s.held);
+                // The block came on since the frame before: a row more, or
+                // moved.
+                let typed_on = changed || w.last != s.last;
                 // With the plan, where it stays or moves.
                 (at_plan && planned)
                     // With the rows.
                     || (on_rows && typed)
                     // Onto the rows.
                     || (at_plan && typed && (s.held && changed || cut || stalled))
-                    // Back to a plan.
+                    // Back to a plan: where the wheel just moved the view,
+                    // the plan moved since the frame before, or the block
+                    // types again out of a stall.
                     || (on_rows
                         && planned
-                        && drew
-                        && (s.held && changed || plans.first().copied() != left.0 || left.1))
+                        && (s.held && changed
+                            || plans.first() != crate::plans(j, m).first()
+                            || was_stalled && typed_on))
             }
         };
         if !ok {
@@ -344,10 +346,7 @@ fn moved(j: &Judged, last: Option<Duration>) -> Option<String> {
                 s.top
             ));
         }
-        if typed && !planned && was.is_none_or(|w| w.1) {
-            left = (plans.first().copied(), stalled && !s.held && !cut);
-        }
-        was = Some((card, planned, typed, n));
+        was = Some((card, planned, typed, n, stalled));
     }
     None
 }
