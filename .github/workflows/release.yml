@@ -125,7 +125,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-1.pack
-        run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli
+        run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli --features compose
       - name: tiles --version prints the tag
         env:
           TAG: ${{ github.ref_name }}

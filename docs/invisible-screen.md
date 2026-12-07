@@ -1,13 +1,13 @@
 # The invisible screen
 
-In a build with the `compose` feature, `TILES_COMPOSE=1 tiles run <harness>` gives the harness a screen in memory, and Tiles alone writes to your terminal. A card opens in one frame with its rows, and no marker text is shown while the model types it. The decision, what it costs and when it may become the default are in [ADR-100](adr/ADR-100-the-invisible-screen.md). No release is built with the feature.
+`tiles run <harness>` gives the harness a screen in memory, and Tiles alone writes to your terminal, where the harness and terminal pair has been proved live: Claude Code in kitty and in foot. A card opens in one frame with its rows, and no marker text is shown while the model types it. `TILES_COMPOSE=1` turns it on for any harness wherever the terminal can show it, and `TILES_COMPOSE=0` turns it off. The decision, what it costs and how a pair is proved are in [ADR-100](adr/ADR-100-the-invisible-screen.md). Releases are built with the `compose` feature; a build without it never composes.
 
 ```sh
 cargo build --release -p tiles-cli --features compose
 TILES_COMPOSE=1 target/release/tiles run opencode
 ```
 
-Without `TILES_COMPOSE=1` that build runs as a release does, and so does every session the next section refuses.
+With `TILES_COMPOSE=0`, for a pair not yet proved, and for every session the next section refuses, Tiles takes the older path of [surfaces.md](surfaces.md).
 
 ## Where it draws
 
