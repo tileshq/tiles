@@ -1615,7 +1615,7 @@ class HarnessWatch(unittest.TestCase):
         self.assertEqual(rows, {
             "Pi": ["1.0.0", "1.2.0", "1.3.0", "1.4.0", "1.7.0", "1.8.0"],
             "Claude": ["2.1.337"],
-            "Codex": ["0.163.0", "0.164.0", "0.166.0", "0.172.0"],
+            "Codex": ["0.163.0", "0.164.0", "0.166.0", "0.172.0", "0.174.0"],
             "OpenCode/Public": ["1.19.6"],
             "OpenCode/Launcher": ["2.0.32"],
         })
