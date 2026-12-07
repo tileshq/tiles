@@ -13,7 +13,7 @@ The engine cannot tell a closing row from a step by its value. A last row equal 
 ## Decision
 
 - **`total` names the closing row.** An optional top-level key holding the x value of the waterfall's last row when that row is the closing total, exactly as it appears in the data. The engine draws that row as the total: a bar from zero in the total's colour, the row's value written unsigned, the row's own name under it, and the row's own tooltip. No `Total` bar is added.
-- **The total is the figure written.** The bar stands at the row's own value, even where it differs from the changes' sum by rounding, so a rounded closing row is drawn once and never doubled.
+- **The total is the figure written.** The bar stands at the row's own value, even where it differs from the changes' sum, so a rounded closing row is drawn once and never doubled. Where the steps miss it by more than the figures' rounding (half a unit in the last decimal place of the least precise figure, for each figure on the card), the card still draws and the result carries a note: `The steps end at 115, but the total row "Closing" says 150; Tiles drew the total as written.` Six figures rounded to 0.1 may miss by 0.1, so `9.3` against a sum of `9.2` draws without a note.
 - **Without `total`, every row is a step,** and the engine adds the `Total` bar as before, whatever the values add up to. The engine never guesses from the values.
 - **`total` must name the last row.** A `total` that names a row other than the last one holding a number, or no row, is refused with a one-line fix: a closing total drawn anywhere else would leave the steps adding up to a figure the card does not show.
 - **Other forms draw no closing total.** They refuse `total`, and the MCP route leaves it out with a note, as it does `axis` (ADR-020).
@@ -24,5 +24,5 @@ The engine cannot tell a closing row from a step by its value. A last row equal 
 
 - No golden changes: no fixture, gallery or worst-case waterfall names a `total`.
 - An intent that writes a closing row but leaves out `total` still draws it as a step and adds a Total; the tool description is what keeps models from doing so.
-- `a_waterfalls_closing_total_row_is_its_total_not_another_step` in `crates/tiles-engine/tests/rules.rs` checks a named closing row, a highlight that names it, a rounded closing row drawn once, and steps that sum by chance staying steps without `total`; `a_closing_total_must_name_a_waterfalls_last_row` checks the refusals and another form leaving `total` out.
+- `a_waterfalls_closing_total_row_is_its_total_not_another_step` in `crates/tiles-engine/tests/rules.rs` checks a named closing row, a highlight that names it, a rounded closing row drawn once, and steps that sum by chance staying steps without `total`; `a_closing_total_must_name_a_waterfalls_last_row` checks the refusals and another form leaving `total` out. `a_closing_total_the_steps_miss_is_noted` checks the note for a bridge that does not add up, and its absence within rounding.
 - Related: [ADR-010](ADR-010-engine-v0-1.md), which ships the waterfall form; [ADR-066](ADR-066-distribution-forms-and-an-axis-title.md), whose `axis` key `total` follows.

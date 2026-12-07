@@ -4480,6 +4480,74 @@ fn a_waterfalls_closing_total_row_is_its_total_not_another_step() {
     assert!(texts(&s, Part::AxisLabel).contains(&"Total".to_string()));
 }
 
+/// A closing total the steps miss by more than the figures' rounding still
+/// draws as written, and the result says where the steps end; one within
+/// rounding draws without a word.
+#[test]
+fn a_closing_total_the_steps_miss_is_noted() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |rows: &[serde_json::Value], total: &str| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = total.into();
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        assert!(scene_of(&v).is_ok(), "the card still draws");
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
+    // 100 + 20 - 5 is 115, not 150.
+    let notes = mended(
+        &rows(&[
+            ("Opening", 100.0),
+            ("Price", 20.0),
+            ("Volume", -5.0),
+            ("Closing", 150.0),
+        ]),
+        "Closing",
+    );
+    assert_eq!(
+        notes,
+        [
+            "The steps end at 115, but the total row \"Closing\" says 150; Tiles drew the total \
+          as written."
+        ]
+    );
+    // An opening 120,000 with no change between it and a closing 153,000.
+    let notes = mended(
+        &[closing_bridge()[0].clone(), closing_bridge()[5].clone()],
+        "This month",
+    );
+    assert_eq!(
+        notes,
+        [
+            "The steps end at 120,000, but the total row \"This month\" says 153,000; Tiles \
+          drew the total as written."
+        ]
+    );
+    // Six figures each rounded to 0.1 may miss their sum by 0.1.
+    let notes = mended(
+        &rows(&[
+            ("Jun ARR", 8.2),
+            ("New", 1.1),
+            ("Expansion", 0.6),
+            ("Contraction", -0.2),
+            ("Churn", -0.5),
+            ("Sep ARR", 9.3),
+        ]),
+        "Sep ARR",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(
+        mended(&closing_bridge(), "This month"),
+        Vec::<String>::new()
+    );
+}
+
 /// A total naming a row that is not last, or no row, is refused: the steps
 /// would add up to another figure than the total drawn.
 #[test]

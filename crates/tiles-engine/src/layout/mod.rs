@@ -851,7 +851,8 @@ fn takes_axis(layout: Layout) -> bool {
 /// (ADR-020), so a model's slip draws a card rather than a refusal: a role
 /// the form does not have is left out; text in a number column is the
 /// number it spells, or a gap when it holds no digit; a note, axis or
-/// closing total the form does not draw is left out; a
+/// closing total the form does not draw is left out, and one a waterfall's
+/// steps miss by more than rounding is noted; a
 /// highlight on a form without categories is ignored; a highlight value
 /// that names a measure's value highlights that value's row; one that names
 /// nothing on the card is left out; and of several series named where one
@@ -928,6 +929,9 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             "Form {} draws no closing total, so Tiles left total out.",
             form.name
         ));
+    }
+    if form.layout == Layout::Waterfall {
+        waterfall::mend(intent);
     }
     mend_highlight(form, intent, pal);
     if intent.note.is_some() && intent.highlight.is_empty() {

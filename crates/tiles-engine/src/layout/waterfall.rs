@@ -187,28 +187,36 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     bottom + below + PAD - c.top
 }
 
+/// Each category of `x` with a value, in data order, and its `y` summed,
+/// as the layout reads them.
+fn categories(intent: &Intent) -> Vec<(String, f64)> {
+    let (Some(x), Some(y)) = (intent.column("x"), intent.column("y")) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, f64)> = Vec::new();
+    for row in &intent.table.rows {
+        let Some(v) = row[y].number() else { continue };
+        let l = row[x].label();
+        match out.iter_mut().find(|(k, _)| *k == l) {
+            Some((_, sum)) => *sum += v,
+            None => out.push((l, v)),
+        }
+    }
+    out
+}
+
 /// Refuses a `total` that does not name the last category with a value:
 /// a closing total drawn anywhere else, or nowhere, would leave the steps
 /// adding up to a different figure than the card's total.
 pub(super) fn check(intent: &Intent) -> Result<(), IntentError> {
-    let (Some(total), Some(x), Some(y)) = (
-        intent.total.as_deref(),
-        intent.column("x"),
-        intent.column("y"),
-    ) else {
+    let (Some(total), Some(x)) = (intent.total.as_deref(), intent.column("x")) else {
         return Ok(());
     };
-    let mut labels: Vec<String> = Vec::new();
-    for row in &intent.table.rows {
-        let l = row[x].label();
-        if row[y].number().is_some() && !labels.contains(&l) {
-            labels.push(l);
-        }
-    }
-    if labels.last().is_some_and(|l| l == total) {
+    let cats = categories(intent);
+    if cats.last().is_some_and(|(l, _)| l == total) {
         return Ok(());
     }
-    let problem = if labels.iter().any(|l| l == total) {
+    let problem = if cats.iter().any(|(l, _)| l == total) {
         format!("\"{total}\" is not the last row")
     } else {
         format!(
@@ -221,4 +229,38 @@ pub(super) fn check(intent: &Intent) -> Result<(), IntentError> {
         problem,
         "put the closing total row last and name its x value exactly, or drop total",
     ))
+}
+
+/// Notes a closing total that the steps miss by more than the figures'
+/// rounding: half a unit in the last decimal place of the least precise
+/// figure, for each figure. The card still draws the total as written.
+pub(super) fn mend(intent: &mut Intent) {
+    let cats = categories(intent);
+    let Some(((label, total), steps)) = cats.split_last() else {
+        return;
+    };
+    if intent.total.as_ref() != Some(label) {
+        return;
+    }
+    let end: f64 = steps.iter().map(|(_, v)| v).sum();
+    let places = cats.iter().map(|(_, v)| decimals(*v)).min().unwrap_or(0);
+    #[allow(clippy::cast_precision_loss)] // A count of at most 10,000 categories.
+    let slack = 0.5 * 10_f64.powi(-places) * cats.len() as f64;
+    if (total - end).abs() <= slack * (1.0 + 1e-9) {
+        return;
+    }
+    let nf = NumberFormat::for_values(&[end, *total]).with_unit(intent.unit);
+    intent.notes.push(format!(
+        "The steps end at {}, but the total row \"{label}\" says {}; Tiles drew the total as \
+         written.",
+        nf.format(end),
+        nf.format(*total)
+    ));
+}
+
+/// How many decimal places `v` is written with.
+fn decimals(v: f64) -> i32 {
+    format!("{v}")
+        .split_once('.')
+        .map_or(0, |(_, f)| i32::try_from(f.len()).unwrap_or(i32::MAX))
 }
