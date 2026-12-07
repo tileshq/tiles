@@ -1053,16 +1053,20 @@ mod tests {
             .map(|(_, v)| v.as_str())
     }
 
-    /// The first card the server draws under `vars`, in a fresh cache.
+    /// The first card the server draws under `vars`, in a fresh cache of
+    /// its own: tests running at once draw the same terminal's card.
     fn first_card(vars: &[(String, String)], name: &str) -> tiles_mcp::card::Card {
+        use std::sync::atomic::{AtomicUsize, Ordering};
         use tiles_mcp::card::{self, EnginePainter, Fetched, Query};
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
         let look = tiles_mcp::look_from_env(&|k| {
             vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
         });
         let dir = std::env::temp_dir().join(format!(
-            "tiles-run-scale-{}-{}",
+            "tiles-run-scale-{}-{}-{}",
             name.replace(|c: char| !c.is_ascii_alphanumeric(), "-"),
-            std::process::id()
+            std::process::id(),
+            CALLS.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_dir_all(&dir);
         let cache = tiles_mcp::cache::Cache::open(&dir).unwrap();
