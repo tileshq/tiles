@@ -6441,16 +6441,19 @@ fn m22_the_line_never_runs_through_its_own_values() {
             .map(|t| (t.text().unwrap().to_string(), text_box(&e, t)))
             .collect();
         assert_eq!(labels.len(), 6, "{width}: every week's rate written");
-        for (text, b) in &labels {
+        for (text, label) in &labels {
             for pair in path.windows(2) {
-                let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
-                for k in 0..=100 {
-                    #[allow(clippy::cast_precision_loss)]
-                    let t = k as f32 / 100.0;
-                    let (x, y) = (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+                let (from, to) = (pair[0], pair[1]);
+                for step in 0..=100u8 {
+                    let along = f32::from(step) / 100.0;
+                    let across = from.0 + (to.0 - from.0) * along;
+                    let down = from.1 + (to.1 - from.1) * along;
                     assert!(
-                        !(x > b.left && x < b.right && y > b.top - 1.0 && y < b.bottom + 1.0),
-                        "{width}: the line runs through {text} at ({x}, {y}), box {b:?}"
+                        !(across > label.left
+                            && across < label.right
+                            && down > label.top - 1.0
+                            && down < label.bottom + 1.0),
+                        "{width}: the line runs through {text} at ({across}, {down}), box {label:?}"
                     );
                 }
             }
