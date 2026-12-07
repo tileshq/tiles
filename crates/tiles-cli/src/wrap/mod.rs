@@ -468,7 +468,47 @@ fn collect_replies(input: BorrowedFd<'_>, named: bool) -> (Replies, Vec<u8>) {
     collect_replies_by(input, named, ready)
 }
 
-/// [`collect_replies`], asking `ready` whether a byte has come.
+/// The terminal's line settings while it is read with a timeout, where
+/// `poll` cannot watch it: each read returns what came within a tenth of a
+/// second, or nothing. The settings it found are put back when it is
+/// dropped, however the wait ends.
+struct TimedReads<'a> {
+    input: BorrowedFd<'a>,
+    saved: rustix::termios::Termios,
+}
+
+impl<'a> TimedReads<'a> {
+    /// Times `input`'s reads, or `None` when it is no terminal in raw mode,
+    /// where a read with a timeout cannot be had.
+    fn start(input: BorrowedFd<'a>) -> Option<Self> {
+        use rustix::termios::{
+            LocalModes, OptionalActions, SpecialCodeIndex, tcgetattr, tcsetattr,
+        };
+        let saved = tcgetattr(input).ok()?;
+        if saved.local_modes.contains(LocalModes::ICANON) {
+            return None;
+        }
+        let mut timed = saved.clone();
+        timed.special_codes[SpecialCodeIndex::VMIN] = 0;
+        timed.special_codes[SpecialCodeIndex::VTIME] = 1;
+        tcsetattr(input, OptionalActions::Now, &timed).ok()?;
+        Some(Self { input, saved })
+    }
+}
+
+impl Drop for TimedReads<'_> {
+    fn drop(&mut self) {
+        let _ = rustix::termios::tcsetattr(
+            self.input,
+            rustix::termios::OptionalActions::Now,
+            &self.saved,
+        );
+    }
+}
+
+/// [`collect_replies`], asking `ready` whether a byte has come. Where it
+/// cannot tell ([`Ready::Unwatched`]), the terminal is read with a timeout
+/// instead ([`TimedReads`]), so the wait still ends by its time (ADR-109).
 fn collect_replies_by(
     input: BorrowedFd<'_>,
     named: bool,
@@ -479,14 +519,24 @@ fn collect_replies_by(
     let mut seen = Vec::new();
     let mut byte = [0u8; 1];
     let mut wait = if named { NAMED_WAIT } else { ANSWER_WAIT };
+    let mut timed = None;
     while let Some(left) = wait.checked_sub(start.elapsed()) {
         let Ok(left) = Timespec::try_from(left) else {
             break;
         };
-        if ready(input, &left) == Ready::Nothing {
-            break;
+        if timed.is_none() {
+            match ready(input, &left) {
+                Ready::Byte => {}
+                Ready::Nothing => break,
+                Ready::Unwatched => match TimedReads::start(input) {
+                    Some(t) => timed = Some(t),
+                    None => break,
+                },
+            }
         }
         match rustix::io::read(input, &mut byte) {
+            // A tenth of a second with nothing: the time left decides.
+            Ok(0) if timed.is_some() => {}
             Ok(0) | Err(_) => break,
             Ok(_) => {
                 seen.push(byte[0]);
@@ -500,6 +550,7 @@ fn collect_replies_by(
             }
         }
     }
+    drop(timed);
     (Replies::parse(&seen), tiles_term::detect::typed(&seen))
 }
 
@@ -772,9 +823,8 @@ mod tests {
     fn a_terminal_poll_cannot_watch_is_waited_for_no_longer_than_one_it_can() {
         // macOS's poll reports `/dev/tty` invalid at once: the wait must
         // still end by its time, and the answers still be read.
-        let unwatched = |_: std::os::fd::BorrowedFd<'_>, _: &rustix::event::Timespec| {
-            super::Ready::Unwatched
-        };
+        let unwatched =
+            |_: std::os::fd::BorrowedFd<'_>, _: &rustix::event::Timespec| super::Ready::Unwatched;
         for (answers, named, most) in [
             (None, false, super::ANSWER_WAIT),
             (None, true, super::NAMED_WAIT),
@@ -800,12 +850,17 @@ mod tests {
                 panic!("named {named}: the wait on a terminal poll cannot watch never ended");
             };
             reader.join().unwrap();
-            assert!(took < most + std::time::Duration::from_millis(500), "{took:?}");
+            assert!(
+                took < most + std::time::Duration::from_millis(500),
+                "{took:?}"
+            );
             assert_eq!(replies.complete, answers.is_some(), "named {named}");
             assert_eq!(typed, if answers.is_some() { &b"k"[..] } else { b"" });
             // The terminal's line settings are as they were.
-            use rustix::termios::SpecialCodeIndex;
-            for i in [SpecialCodeIndex::VMIN, SpecialCodeIndex::VTIME] {
+            for i in [
+                rustix::termios::SpecialCodeIndex::VMIN,
+                rustix::termios::SpecialCodeIndex::VTIME,
+            ] {
                 assert_eq!(after.special_codes[i], before.special_codes[i]);
             }
         }
