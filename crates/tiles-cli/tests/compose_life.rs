@@ -989,10 +989,6 @@ fn a_prompt_the_guard_came_too_late_for_is_drawn_again() {
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "macOS throws away what a terminal has not read when its last holder closes it, and this test reads only after the session ends; the fix lands in v0.3.1 (ADR-125)"
-)]
 fn a_terminal_that_takes_no_bytes_does_not_keep_a_killed_session() {
     let mut s = Session::start(
         "stuck",
