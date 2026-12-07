@@ -86,7 +86,7 @@ function measure(text) {
 }
 export let visibleWidth = measure;
 export function widthIn(on) {
-  visibleWidth = on ? measure : undefined;
+  visibleWidth = typeof on === "function" ? on : on ? measure : undefined;
 }
 // The calls of pi-tui's Box Pi's tool-execution.js makes; its rows are padded
 // to the width and styled, which is what its name says and what stands in for
@@ -126,7 +126,7 @@ const { Image, Box, pi, exportCapabilities, visibleWidth, widthIn } = (await imp
   pi: any;
   exportCapabilities: (on: boolean) => void;
   visibleWidth: (text: string) => number;
-  widthIn: (on: boolean) => void;
+  widthIn: (on: boolean | ((text: string) => number)) => void;
 };
 
 /** Where the fake binaries and saved cards go, removed after the last test. */
@@ -295,6 +295,20 @@ test("an accented or Hangul title is cut where pi-tui's own count cuts it", () =
       assert.ok(shown === title || visibleWidth(shown + next.segment) > width, `${title} at ${width}: ${shown}`);
     }
   }
+});
+
+// fit measures with whatever visibleWidth pi-tui exports, not a table of its
+// own: pi-tui stops Pi when a row is wider than its own count allows.
+test("a row is measured by pi-tui's own visibleWidth, whatever it counts", () => {
+  widthIn((text: string) => 2 * Array.from(text).length);
+  try {
+    assert.equal(fit("Caf\u00e9 bar", 4), "Ca");
+    assert.equal(fit("\ub9e4\ucd9c ok", 4), "\ub9e4\ucd9c");
+  } finally {
+    widthIn(true);
+  }
+  assert.equal(fit("\ub9e4\ucd9c \ubcf4\uace0\uc11c", 6), "\ub9e4\ucd9c ", "Hangul is two columns, as pi-tui counts it");
+  assert.equal(fit("\uff21\uff42\uff43 full", 5), "\uff21\uff42", "a fullwidth letter is two columns");
 });
 
 test("with a pi-tui that has no visibleWidth, a row still never runs wider than the pane", () => {
