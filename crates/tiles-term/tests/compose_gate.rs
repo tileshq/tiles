@@ -386,7 +386,10 @@ fn replay(bytes: &[u8], when: When, panel: bool) -> BTreeMap<String, Judged> {
             .map_or(*now + Duration::from_secs(3), |r| r.0);
         match rec {
             Rec::Resize { rows, cols } => {
-                resized.push(*now);
+                // A resize that changes nothing takes nothing away.
+                if direct.screen().size() != (*rows, *cols) {
+                    resized.push(*now);
+                }
                 pipe.resize(*rows, *cols, *now);
                 direct.screen_mut().set_size(*rows, *cols);
                 look(direct.screen(), &mut out, *now);
