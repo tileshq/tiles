@@ -1,6 +1,6 @@
 # ADR-124: Releases from v0.3.0 sign with a new release key, and a statement signed with the old key names it after the release
 
-- Status: Accepted; supersedes [ADR-059](ADR-059-public-cut.md)'s "A new release key" bullet; keeps [ADR-056](ADR-056-signed-sums-and-weekly-advisories.md)'s signing, check and namespace
+- Status: Accepted; supersedes [ADR-059](ADR-059-public-cut.md)'s "A new release key" bullet; keeps [ADR-056](ADR-056-signed-sums-and-weekly-advisories.md)'s signing, check and namespace; amended by [ADR-133](ADR-133-release-keys-keep-an-offline-escrow-copy.md): every key made after this one has an offline escrow copy, so a repository move keeps it
 - Date: 2026-12-03
 - Decision: Releases from v0.3.0 sign `SHA256SUMS` with a new ed25519 key, fingerprint `SHA256:YFAW2h5ejCHXIXfesiMBPviN1ZSHN7OplGiuVal3W3M`, whose private half exists only as `TILES_SIGNING_KEY` in the `release` environment of the repository that publishes them; `install.sh`, `docs/install.md` and `scripts/test_install.sh` pin it, `docs/install.md` says the key changed, and a statement signed with the old key naming the new one follows after the v0.3.0 release
 
