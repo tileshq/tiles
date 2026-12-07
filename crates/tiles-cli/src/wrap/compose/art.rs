@@ -7,7 +7,6 @@ use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::Deck;
 use tiles_term::compose::types::{Art, CardId};
 use tiles_term::image::Rgba;
-use tiles_term::kitty;
 
 use super::refit::{Wanted, Zoom};
 use crate::wrap::paint::Pictures;
@@ -33,9 +32,9 @@ pub struct Cards<P> {
     told: Vec<CardId>,
 }
 
-/// A card's image id from its id as typed.
+/// A card's id from its id as typed.
 pub fn card_id(id: &str) -> CardId {
-    kitty::image_id(u64::from_str_radix(id, 16).unwrap_or(1))
+    tiles_term::compose::card_id(id).unwrap_or(1)
 }
 
 impl<P: Pictures> Cards<P> {

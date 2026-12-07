@@ -534,7 +534,8 @@ fn ask_terminal() -> (
     Option<String>,
 ) {
     let mut probe = wrap::Probe::open();
-    let replies = probe.as_mut().ok().map(wrap::Probe::query);
+    let named = tiles_term::detect::names(&serve::env, None);
+    let replies = probe.as_mut().ok().map(|p| p.query(named));
     let screen = run::Screen::of(probe.as_ref().ok());
     (replies, screen, probe.err())
 }
@@ -543,9 +544,10 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
     let (replies, screen, not_asked) = ask_terminal();
     let asking = ask_versions(&which);
     let dirs = install::Dirs::from_env(&serve::env);
+    let opencode = which("opencode").map(|p| opencode::Found::read(&p));
     let mut setup = dirs
         .as_ref()
-        .map(|d| setup::doctor_hints(d, sources))
+        .map(|d| setup::doctor_hints(d, sources, opencode.as_ref().and_then(|f| f.cli)))
         .unwrap_or_default();
     if let Some(d) = dirs.as_ref() {
         // Whether a harness typed at a prompt starts through tiles run
@@ -561,7 +563,6 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
             tiles_term::sanitize::line(&shell::status_line(wiring.as_ref()), 600)
         ));
     }
-    let opencode = which("opencode").map(|p| opencode::Found::read(&p));
     let versions = versions(asking, opencode.as_ref());
     let update = update::refresh(
         &serve::env,

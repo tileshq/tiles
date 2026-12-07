@@ -1,4 +1,4 @@
-use super::placeholder::Placeholder;
+use super::placeholder::{FIRST_IMAGE, LAST_IMAGE, Placeholder};
 use super::precut::Precut;
 use super::{Ids, MAX_PICTURE, make, make_for};
 use crate::compose::facts::Facts;
@@ -9,6 +9,23 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 const CARD: CardId = 0x0a_0b_0d;
+
+/// The picture session 0's placeholder sink names [`CARD`] by: the first of
+/// the session's run (ADR-130).
+fn card_image() -> u32 {
+    kitty::CardImages::new(0).id(&format!("{CARD:06x}"))
+}
+
+/// The colour cells name picture `id` by.
+fn rgb(id: u32) -> Colour {
+    let [_, r, g, b] = id.to_be_bytes();
+    Colour::Rgb(r, g, b)
+}
+
+/// The first picture of its own session 0's placeholder sink sends.
+fn entrance() -> u32 {
+    super::session_start(0, FIRST_IMAGE, LAST_IMAGE)
+}
 const STEPS: u8 = 8;
 /// The engine frames those steps are of: a blank first and a settled last
 /// beside them.
@@ -121,13 +138,13 @@ impl Alive {
 fn a_prepared_card_goes_up_whole_with_its_entrance_behind_it() {
     let mut sink = Placeholder::new(true, STEPS);
     let out = prepare(&mut sink, &mut Fake::default());
-    let mut want = kitty::virtual_png_fitted(CARD, b"f255r0n4", 10, 4);
-    want.extend(kitty::transmit_png(0x50_0000, b"f1r0n4"));
+    let mut want = kitty::virtual_png_fitted(card_image(), b"f255r0n4", 10, 4);
+    want.extend(kitty::transmit_png(entrance(), b"f1r0n4"));
     for n in 2..=8 {
         let png = format!("f{n}r0n4");
-        want.extend(kitty::frame_png(0x50_0000, png.as_bytes(), 40));
+        want.extend(kitty::frame_png(entrance(), png.as_bytes(), 40));
     }
-    want.extend(kitty::virtual_place(0x50_0000, 10, 4));
+    want.extend(kitty::virtual_place(entrance(), 10, 4));
     assert_eq!(out, want);
 }
 
@@ -135,10 +152,10 @@ fn a_prepared_card_goes_up_whole_with_its_entrance_behind_it() {
 fn without_kittys_animation_each_step_is_a_picture_of_its_own() {
     let mut sink = Placeholder::new(false, STEPS);
     let out = prepare(&mut sink, &mut Fake::default());
-    let mut want = kitty::virtual_png_fitted(CARD, b"f255r0n4", 10, 4);
+    let mut want = kitty::virtual_png_fitted(card_image(), b"f255r0n4", 10, 4);
     for n in 1..=8u32 {
         let png = format!("f{n}r0n4");
-        let id = 0x50_0000 + 2 * (n - 1);
+        let id = entrance() + 2 * (n - 1);
         want.extend(kitty::virtual_png(id, png.as_bytes(), 10, 4));
     }
     assert_eq!(out, want);
@@ -148,7 +165,10 @@ fn without_kittys_animation_each_step_is_a_picture_of_its_own() {
 fn no_entrance_sends_the_card_alone() {
     let mut sink = Placeholder::new(true, 0);
     let out = prepare(&mut sink, &mut Fake::default());
-    assert_eq!(out, kitty::virtual_png_fitted(CARD, b"f255r0n4", 10, 4));
+    assert_eq!(
+        out,
+        kitty::virtual_png_fitted(card_image(), b"f255r0n4", 10, 4)
+    );
     assert_eq!(sink.steps(), 0);
 }
 
@@ -160,21 +180,25 @@ fn an_entrance_with_a_frame_missing_is_not_sent_at_all() {
     };
     let mut sink = Placeholder::new(false, STEPS);
     let out = prepare(&mut sink, &mut art);
-    assert_eq!(out, kitty::virtual_png_fitted(CARD, b"f255r0n4", 10, 4));
+    assert_eq!(
+        out,
+        kitty::virtual_png_fitted(card_image(), b"f255r0n4", 10, 4)
+    );
     let (colour, _) = sink.cells(&band(3, 1), 0).unwrap();
-    assert_eq!(colour, Colour::Rgb(0x0a, 0x0b, 0x0d), "settled instead");
+    assert_eq!(colour, rgb(card_image()), "settled instead");
 }
 
 #[test]
 fn a_bands_cells_name_the_picture_and_their_own_place() {
     let mut sink = Placeholder::new(true, STEPS);
     prepare(&mut sink, &mut Fake::default());
-    let whole = kitty::placeholder_rows(CARD, 10, 4);
+    let whole = kitty::placeholder_rows(card_image(), 10, 4);
     for row in 0..4u16 {
         let (colour, text) = sink.cells(&settled(3), row).unwrap();
-        assert_eq!(colour, Colour::Rgb(0x0a, 0x0b, 0x0d));
+        assert_eq!(colour, rgb(card_image()));
+        let [_, r, g, b] = card_image().to_be_bytes();
         let want = whole[usize::from(row)]
-            .trim_start_matches("\x1b[38;2;10;11;13m")
+            .trim_start_matches(&format!("\x1b[38;2;{r};{g};{b}m"))
             .trim_end_matches("\x1b[39m");
         assert_eq!(text, want);
     }
@@ -192,7 +216,7 @@ fn a_clipped_bands_cells_start_at_its_first_row_and_stop_at_its_width() {
         ..settled(0)
     };
     let (_, text) = sink.cells(&cut, 1).unwrap();
-    let want: String = kitty::placeholder_rows(CARD, 10, 4)[3]
+    let want: String = kitty::placeholder_rows(card_image(), 10, 4)[3]
         .chars()
         .skip_while(|c| *c != kitty::PLACEHOLDER)
         .take(12)
@@ -225,7 +249,7 @@ fn a_step_in_kitty_is_one_command_and_the_cells_stay() {
     let before = sink.cells(&band(3, 1), 0);
     assert_eq!(
         draw(&mut sink, &[band(3, 4)], &mut art),
-        kitty::show_frame(0x50_0000, 4)
+        kitty::show_frame(entrance(), 4)
     );
     assert_eq!(draw(&mut sink, &[band(3, 4)], &mut art), [0; 0]);
     assert_eq!(sink.cells(&band(3, 4), 0), before);
@@ -233,7 +257,7 @@ fn a_step_in_kitty_is_one_command_and_the_cells_stay() {
     assert_eq!(draw(&mut sink, &[settled(3)], &mut art), [0; 0]);
     assert_eq!(
         draw(&mut sink, &[settled(3)], &mut art),
-        kitty::delete(0x50_0000)
+        kitty::delete(entrance())
     );
     assert_eq!(draw(&mut sink, &[settled(3)], &mut art), [0; 0]);
 }
@@ -245,7 +269,7 @@ fn a_step_in_ghostty_is_the_next_pictures_colour() {
     prepare(&mut sink, &mut art);
     for step in 1..=8u8 {
         let (colour, _) = sink.cells(&band(3, step), 0).unwrap();
-        assert_eq!(colour, Colour::Rgb(0x50, 0, 2 * (step - 1)));
+        assert_eq!(colour, rgb(entrance() + 2 * u32::from(step - 1)));
         assert_eq!(draw(&mut sink, &[band(3, step)], &mut art), [0; 0]);
     }
     draw(&mut sink, &[settled(3)], &mut art);
@@ -260,17 +284,20 @@ fn a_settled_card_never_plays_its_entrance_again() {
     prepare(&mut sink, &mut art);
     draw(&mut sink, &[settled(3)], &mut art);
     let (colour, _) = sink.cells(&band(3, 2), 0).unwrap();
-    assert_eq!(colour, Colour::Rgb(0x0a, 0x0b, 0x0d));
+    assert_eq!(colour, rgb(card_image()));
 }
 
 #[test]
 fn a_card_never_prepared_goes_up_settled_in_its_first_draw() {
     let mut sink = Placeholder::new(true, STEPS);
     let (colour, text) = sink.cells(&band(3, 1), 0).unwrap();
-    assert_eq!(colour, Colour::Rgb(0x0a, 0x0b, 0x0d));
+    assert_eq!(colour, rgb(card_image()));
     assert_eq!(text.chars().count(), 30);
     let out = draw(&mut sink, &[band(3, 1)], &mut Fake::default());
-    assert_eq!(out, kitty::virtual_png_fitted(CARD, b"f255r0n4", 10, 4));
+    assert_eq!(
+        out,
+        kitty::virtual_png_fitted(card_image(), b"f255r0n4", 10, 4)
+    );
 }
 
 #[test]
@@ -288,7 +315,7 @@ fn a_card_with_no_picture_is_blank_and_asked_for_once() {
     assert_eq!(leave(&mut sink), [0; 0]);
     // It is made later: prepare sends it.
     let late = prepare(&mut sink, &mut Fake::default());
-    assert!(late.starts_with(&kitty::virtual_png_fitted(CARD, b"f255r0n4", 10, 4)));
+    assert!(late.starts_with(&kitty::virtual_png_fitted(card_image(), b"f255r0n4", 10, 4)));
 }
 
 #[test]
@@ -323,11 +350,11 @@ fn a_band_of_another_width_fits_the_last_picture_to_it() {
         };
         for cols in [8, 6, 9, 10] {
             let out = draw(&mut sink, &[at(cols)], &mut art);
-            assert_eq!(out, kitty::virtual_fit(CARD, cols, 4));
+            assert_eq!(out, kitty::virtual_fit(card_image(), cols, 4));
             assert!(out.len() < 60, "no picture byte");
             assert_eq!(draw(&mut sink, &[at(cols)], &mut art), [0; 0]);
             let (_, text) = sink.cells(&at(cols), 0).unwrap();
-            let want: String = kitty::placeholder_rows(CARD, cols, 4)[0]
+            let want: String = kitty::placeholder_rows(card_image(), cols, 4)[0]
                 .chars()
                 .skip_while(|c| *c != kitty::PLACEHOLDER)
                 .take_while(|c| *c != '\x1b')
@@ -354,7 +381,7 @@ fn a_newer_picture_takes_the_old_ones_place_in_one_draw() {
     let sent = prepare(&mut sink, &mut art);
     assert_eq!(keys(&sent, "a"), ["t"]);
     let id: u32 = keys(&sent, "i")[0].parse().unwrap();
-    assert_ne!(id, CARD);
+    assert_ne!(id, card_image());
     // Drawn anew once more before a frame: the one between never shows.
     let again = prepare(&mut sink, &mut art);
     assert_eq!(keys(&again, "a"), ["d", "t"]);
@@ -365,7 +392,7 @@ fn a_newer_picture_takes_the_old_ones_place_in_one_draw() {
     let [_, r, g, b] = last.to_be_bytes();
     assert_eq!(sink.cells(&narrow, 0).unwrap().0, Colour::Rgb(r, g, b));
     let out = draw(&mut sink, &[narrow], &mut art);
-    let want = [kitty::virtual_fit(last, 8, 4), kitty::delete(CARD)].concat();
+    let want = [kitty::virtual_fit(last, 8, 4), kitty::delete(card_image())].concat();
     assert_eq!(out, want);
     assert_eq!(draw(&mut sink, &[narrow], &mut art), [0; 0]);
     assert_eq!(leave(&mut sink), kitty::delete(last));
@@ -380,7 +407,7 @@ fn an_entrance_of_another_width_is_settled() {
         card_cols: 8,
         ..band(3, 2)
     };
-    let [_, r, g, b] = CARD.to_be_bytes();
+    let [_, r, g, b] = card_image().to_be_bytes();
     assert_eq!(sink.cells(&narrow, 0).unwrap().0, Colour::Rgb(r, g, b));
 }
 
@@ -789,7 +816,7 @@ fn a_card_renewed_before_its_entrance_was_taken_away_takes_it_away_once() {
     alive.read(&prepare(&mut sink, &mut art));
     assert_eq!(alive.0.len(), 2, "the card and the newer one");
     // The old entrance is of the old card: no cell names it any more.
-    let [_, r, g, b] = 0x50_0000_u32.to_be_bytes();
+    let [_, r, g, b] = entrance().to_be_bytes();
     assert_ne!(sink.cells(&band(3, 2), 0).unwrap().0, Colour::Rgb(r, g, b));
     alive.read(&draw(&mut sink, &[band(3, 2)], &mut art));
     assert_eq!(alive.0.len(), 1);
@@ -838,4 +865,28 @@ fn a_cut_picture_drawn_anew_is_the_new_one_and_one_off_screen_is_not_kept() {
     show(&mut sink, &[], &mut art);
     show(&mut sink, &[settled(3)], &mut art);
     assert_eq!(art.1, asked + 1);
+}
+
+/// A frame's cells can name a card before the draw that sends it: the
+/// picture they name is the one that draw then sends, and two cards are
+/// two pictures, even where kitty's folded id made them one.
+#[test]
+fn the_cells_of_a_card_not_yet_sent_name_the_picture_its_draw_sends() {
+    let mut sink = Placeholder::of_session(true, 0, 41);
+    let mut art = Fake::default();
+    let other = Band {
+        card: CARD ^ 1,
+        ..settled(8)
+    };
+    let named = [settled(3), other].map(|b| sink.cells(&b, 0).unwrap().0);
+    assert_ne!(named[0], named[1]);
+    let out = draw(&mut sink, &[settled(3), other], &mut art);
+    let sent: Vec<Colour> = keys(&out, "i")
+        .iter()
+        .map(|i| {
+            let [_, r, g, b] = i.parse::<u32>().unwrap().to_be_bytes();
+            Colour::Rgb(r, g, b)
+        })
+        .collect();
+    assert_eq!(sent, named);
 }

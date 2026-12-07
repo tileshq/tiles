@@ -409,9 +409,51 @@ pub struct Request {
     pub data: source::DataSource,
     /// What Tiles corrected or left out so far, one sentence each.
     pub notes: Vec<String>,
+    /// The lone highlight text read as the list it holds, until the rows
+    /// show whether it names a category.
+    listed: Option<Listed>,
+}
+
+/// A lone highlight text [`loosen`] read as the list it holds. Only the
+/// rows can tell whether the text is itself a category's label, such as a
+/// closed bin `[10, 20]`: then it is that category, read as any lone value.
+#[derive(Debug, Clone, PartialEq)]
+struct Listed {
+    /// The text, trimmed.
+    text: String,
+    /// The highlight the list gave.
+    read: Vec<String>,
+    /// The notes reading the list's values added.
+    notes: Vec<String>,
+    /// Why a value of the list was refused, when one was: the refusal
+    /// stands only if the text names no category.
+    refused: Option<IntentError>,
+}
+
+/// The note for a lone highlight text read as the list it holds.
+const LISTED: &str = "Tiles read the highlight text as the list it holds.";
+/// The note for any other lone highlight value.
+const ONE: &str = "Tiles read highlight as a list of one value.";
+/// The note for a note left out with no highlighted mark to carry it.
+const NO_MARK: &str = "Tiles left the note out, since no highlighted mark carries it.";
+
+/// The note for highlight values left out that named nothing drawable.
+fn left_out(dropped: usize) -> String {
+    format!(
+        "Tiles left out {dropped} highlight value{} that named nothing it can draw.",
+        if dropped == 1 { "" } else { "s" }
+    )
 }
 
 impl Request {
+    /// Leaves the highlight out, with the note it carries and what Tiles
+    /// read it from, so that reading the rows brings neither back.
+    pub fn clear_highlight(&mut self) {
+        self.highlight.clear();
+        self.note = None;
+        self.listed = None;
+    }
+
     /// The Omni query the rows come from, when they are not inline.
     #[must_use]
     pub fn omni(&self) -> Option<&source::OmniSource> {
@@ -542,6 +584,9 @@ impl Request {
                 }
             }
         }
+        if let Some(listed) = self.listed.take() {
+            self.unlist(listed, &table)?;
+        }
         let fetched = match self.data {
             source::DataSource::Omni(_) => Some("data.omni"),
             source::DataSource::Warehouse(_) => Some("data.warehouse"),
@@ -588,6 +633,54 @@ impl Request {
             table,
             notes: self.notes,
         })
+    }
+
+    /// Settles a highlight text read as a list once the rows are known: a
+    /// text that names a category in a column the card draws is that
+    /// category, with the note any lone value gets; otherwise the list
+    /// stands, a value of it that was refused is refused now, and a note
+    /// with no highlight left to carry it is left out.
+    fn unlist(&mut self, listed: Listed, table: &Table) -> Result<(), IntentError> {
+        // A caller that changed the highlight since, such as a drill, keeps
+        // its own.
+        if self.highlight != listed.read {
+            return Ok(());
+        }
+        let drawn: Vec<usize> = self
+            .fields
+            .values()
+            .filter_map(|c| table.index(c))
+            .collect();
+        let names = table
+            .rows
+            .iter()
+            .any(|row| drawn.iter().any(|&c| row[c].label() == listed.text));
+        if names {
+            for n in &listed.notes {
+                if let Some(i) = self.notes.iter().position(|m| m == n) {
+                    self.notes.remove(i);
+                }
+            }
+            let at = self.notes.iter().position(|n| n == LISTED);
+            if let Some(at) = at {
+                ONE.clone_into(&mut self.notes[at]);
+            }
+            if listed.text.chars().count() > MAX_TEXT_CHARS {
+                self.highlight.clear();
+                let at = at.map_or(self.notes.len(), |at| at + 1);
+                self.notes.insert(at, left_out(1));
+            } else {
+                self.highlight = vec![listed.text];
+            }
+            return Ok(());
+        }
+        if let Some(e) = listed.refused {
+            return Err(e);
+        }
+        if self.highlight.is_empty() && self.note.take().is_some() {
+            self.notes.push(NO_MARK.into());
+        }
+        Ok(())
     }
 }
 
@@ -833,7 +926,8 @@ pub fn parse_request(json: &str) -> Result<Request, IntentError> {
     };
     let mut value: Value = serde_json::from_str(json).map_err(invalid)?;
     let mut notes = Vec::new();
-    let left_out = loosen(&mut value, &mut notes);
+    let mut listed = None;
+    let left_out = loosen(&mut value, &mut notes, &mut listed);
     // A refusal names the keys Tiles left out, since the model may have put
     // a key it needs under one of them.
     let naming = |mut e: IntentError| {
@@ -848,7 +942,11 @@ pub fn parse_request(json: &str) -> Result<Request, IntentError> {
     };
     rows::check(&value).map_err(naming)?;
     let raw: RawIntent = serde_json::from_value(value).map_err(|e| naming(invalid(e)))?;
-    validate(raw, notes).map_err(naming)
+    let mut request = validate(raw, notes, listed).map_err(naming)?;
+    if let Some(listed) = &mut request.listed {
+        listed.refused = listed.refused.take().map(naming);
+    }
+    Ok(request)
 }
 
 /// The key a refusal names when it is about the whole call rather than
@@ -862,7 +960,9 @@ pub const UNNESTED: &str = "Tiles read the keys under intent as the call's own; 
 /// Lifts a call sent as exactly one `intent` key holding an object to that
 /// object, and says whether it did. A model that read the tool's text as a
 /// "chart intent" nested its keys under `intent` (ADR-045). [`parse_request`]
-/// does not lift; the MCP server lifts each card before reading it.
+/// does not lift; the MCP server lifts each card before reading it. Pi's
+/// extension lifts by the same rule before it asks about a fetch, and
+/// `fixtures/intent/unnest.json` holds the two to one list (ADR-128).
 pub fn unnest(value: &mut Value) -> bool {
     let Value::Object(o) = value else {
         return false;
@@ -897,9 +997,12 @@ const KEYS: [&str; 12] = [
 /// is read as 1, a claim kind or tone is read in lower case and a missing
 /// or unknown one takes the default, claim keys Tiles does not know are
 /// left out, a unit spelled as a symbol or a word is read as that unit and
-/// an unknown one is left out, and a lone highlight value is a list of one.
+/// an unknown one is left out, highlight text holding a JSON list of names
+/// and numbers is that list (the trimmed text is put in `read`, since the
+/// rows may show it is a category's own label), and any other lone
+/// highlight value is a list of one.
 /// Returns the keys it left out, as the note names them.
-fn loosen(value: &mut Value, notes: &mut Vec<String>) -> Vec<String> {
+fn loosen(value: &mut Value, notes: &mut Vec<String>, read: &mut Option<String>) -> Vec<String> {
     let Value::Object(o) = value else {
         return Vec::new();
     };
@@ -969,12 +1072,28 @@ fn loosen(value: &mut Value, notes: &mut Vec<String>) -> Vec<String> {
             o.remove("highlight");
         }
         Some(single @ (Value::String(_) | Value::Number(_))) => {
-            o.insert("highlight".into(), Value::Array(vec![single]));
-            notes.push("Tiles read highlight as a list of one value.".into());
+            // A schema that lets highlight be text gets `"[\"W3\"]"` from
+            // some models: the list it holds is what they meant.
+            if let Some(list) = single.as_str().and_then(listed) {
+                *read = single.as_str().map(|s| s.trim().to_string());
+                o.insert("highlight".into(), Value::Array(list));
+                notes.push(LISTED.into());
+            } else {
+                o.insert("highlight".into(), Value::Array(vec![single]));
+                notes.push(ONE.into());
+            }
         }
         _ => {}
     }
     names
+}
+
+/// The values of `text` when it is a JSON list of names and numbers only.
+fn listed(text: &str) -> Option<Vec<Value>> {
+    match serde_json::from_str(text) {
+        Ok(Value::Array(list)) if list.iter().all(|v| v.is_string() || v.is_number()) => Some(list),
+        _ => None,
+    }
 }
 
 /// [`loosen`] for a unit key (`unit` or `line_unit`): a symbol or a word is
@@ -1059,13 +1178,20 @@ fn note(
         return Ok(None);
     }
     if !highlighted {
-        notes.push("Tiles left the note out, since no highlighted mark carries it.".into());
+        notes.push(NO_MARK.into());
         return Ok(None);
     }
     Ok(Some(n))
 }
 
-fn validate(raw: RawIntent, mut notes: Vec<String>) -> Result<Request, IntentError> {
+/// `listed` is the lone highlight text [`loosen`] read as a list, if it
+/// read one: its note is kept, and a value of it Tiles refuses is held,
+/// until the rows show whether the text names a category.
+fn validate(
+    raw: RawIntent,
+    mut notes: Vec<String>,
+    listed: Option<String>,
+) -> Result<Request, IntentError> {
     text("form", &raw.form, MAX_TEXT_CHARS)?;
     let mut title = mend_text("title", &raw.title, MAX_TITLE_CHARS, &mut notes)?;
     if title.is_empty() {
@@ -1090,7 +1216,11 @@ fn validate(raw: RawIntent, mut notes: Vec<String>) -> Result<Request, IntentErr
         None => None,
     }
     .filter(|s| !s.is_empty());
-    let note = note(raw.note.as_deref(), !raw.highlight.is_empty(), &mut notes)?;
+    let note = note(
+        raw.note.as_deref(),
+        !raw.highlight.is_empty() || listed.is_some(),
+        &mut notes,
+    )?;
     let axis = match raw.axis.as_deref() {
         Some(a) => Some(mend_text("axis", a, MAX_AXIS_CHARS, &mut notes)?),
         None => None,
@@ -1106,15 +1236,47 @@ fn validate(raw: RawIntent, mut notes: Vec<String>) -> Result<Request, IntentErr
         source::DataSource::Rows(_) => Ok(()),
     };
     checked.map_err(|e| IntentError::new(e.key(), e.problem(), e.fix()))?;
-    if raw.highlight.len() > MAX_HIGHLIGHT {
+    let start = notes.len();
+    let (highlight, refused) = match highlight_values(&raw.highlight, &mut notes) {
+        Ok(highlight) => (highlight, None),
+        Err(e) if listed.is_some() => (Vec::new(), Some(e)),
+        Err(e) => return Err(e),
+    };
+    let listed = listed.map(|text| Listed {
+        text,
+        read: highlight.clone(),
+        notes: notes[start..].to_vec(),
+        refused,
+    });
+    Ok(Request {
+        form: raw.form,
+        title,
+        subtitle,
+        claim: raw.claim,
+        fields: raw.fields,
+        highlight,
+        unit: raw.unit,
+        line_unit: raw.line_unit,
+        note,
+        axis,
+        data: raw.data,
+        notes,
+        listed,
+    })
+}
+
+/// The highlight values as category labels, noting those kept out: past
+/// the first [`MAX_HIGHLIGHT`], blank, too long or not a name or a number.
+fn highlight_values(values: &[Value], notes: &mut Vec<String>) -> Result<Vec<String>, IntentError> {
+    if values.len() > MAX_HIGHLIGHT {
         notes.push(format!(
             "Tiles kept the first {MAX_HIGHLIGHT} highlight values of {}.",
-            raw.highlight.len()
+            values.len()
         ));
     }
-    let mut highlight = Vec::with_capacity(raw.highlight.len().min(MAX_HIGHLIGHT));
+    let mut highlight = Vec::with_capacity(values.len().min(MAX_HIGHLIGHT));
     let mut dropped = 0;
-    for (i, v) in raw.highlight.iter().take(MAX_HIGHLIGHT).enumerate() {
+    for (i, v) in values.iter().take(MAX_HIGHLIGHT).enumerate() {
         match v {
             Value::String(s) => {
                 text(&format!("highlight[{i}]"), s, usize::MAX)?;
@@ -1133,25 +1295,9 @@ fn validate(raw: RawIntent, mut notes: Vec<String>) -> Result<Request, IntentErr
         }
     }
     if dropped > 0 {
-        notes.push(format!(
-            "Tiles left out {dropped} highlight value{} that named nothing it can draw.",
-            if dropped == 1 { "" } else { "s" }
-        ));
+        notes.push(left_out(dropped));
     }
-    Ok(Request {
-        form: raw.form,
-        title,
-        subtitle,
-        claim: raw.claim,
-        fields: raw.fields,
-        highlight,
-        unit: raw.unit,
-        line_unit: raw.line_unit,
-        note,
-        axis,
-        data: raw.data,
-        notes,
-    })
+    Ok(highlight)
 }
 
 fn table(rows: Vec<serde_json::Map<String, Value>>) -> Result<Table, IntentError> {

@@ -1,13 +1,17 @@
-//! `tiles update` end to end (ADR-032): the binary under test, with a fake
-//! `gh` first on `PATH` that serves a fake releases directory, replaces the
-//! `tiles` in `TILES_BIN_DIR`; a tampered sum leaves it as it was. Never the
-//! real repository or the network. Releases ship for macOS only, so these
-//! run there; `src/update/tests.rs` covers the same paths on every platform.
+//! `tiles update` end to end (ADR-032, ADR-129): the binary under test, with
+//! a fake `gh` first on `PATH` that serves a fake releases directory, refuses
+//! a release whose `SHA256SUMS` the release key did not sign, unsigned or
+//! signed by a throwaway key, and leaves the `tiles` in `TILES_BIN_DIR` as it
+//! was, its new `tiles` never run. The binary pins the real release key,
+//! whose private half no test holds, so the replace itself is covered by
+//! `src/update/tests.rs`, which pins a throwaway key, on every platform.
+//! Never the real repository or the network. Releases ship for macOS only,
+//! so these run there.
 #![cfg(target_os = "macos")]
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
@@ -40,7 +44,10 @@ fn machine(name: &str) -> PathBuf {
     std::fs::create_dir_all(root.join("stage").join(&name)).unwrap();
     script(
         &root.join("stage").join(&name).join("tiles"),
-        "echo 'tiles 9.9.9 (intent schema 1)'",
+        &format!(
+            "touch '{}'\necho 'tiles 9.9.9 (intent schema 1)'",
+            root.join("ran").display()
+        ),
     );
     let archive = format!("{name}.tar.gz");
     let made = Command::new("tar")
@@ -105,60 +112,68 @@ fn installed(root: &Path) -> String {
     .unwrap()
 }
 
+/// `tiles update` on `root` exits 1 with `said`, never runs the release's
+/// `tiles`, and leaves the installed one and nothing else.
+fn assert_refused(root: &Path, said: &str) {
+    let out = tiles(root, &["update"]);
+    assert!(!out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stderr), said);
+    assert!(
+        !root.join("ran").exists(),
+        "the refused release's tiles ran"
+    );
+    assert_eq!(installed(root), "tiles 0.1.4 (intent schema 1)\n");
+    let left: Vec<_> = std::fs::read_dir(root.join("bin")).unwrap().collect();
+    assert_eq!(left.len(), 1, "only tiles in bin/");
+    let left: Vec<_> = std::fs::read_dir(root.join("tmp")).unwrap().collect();
+    assert!(left.is_empty(), "nothing left to unpack in");
+}
+
 #[test]
-fn tiles_update_installs_the_latest_release_through_gh() {
-    let root = machine("gh");
+fn tiles_update_refuses_a_release_the_release_key_did_not_sign() {
+    let root = machine("unsigned");
     let out = tiles(&root, &["update", "--check"]);
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
         "Tiles v9.9.9 is available; run tiles update\n"
     );
-    assert_eq!(installed(&root), "tiles 0.1.4 (intent schema 1)\n");
-    let out = tiles(&root, &["update"]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
+    assert_refused(
+        &root,
+        "tiles: release v9.9.9 of tileshq/tiles has no SHA256SUMS.sig, the signature of SHA256SUMS, so its checksums cannot be trusted; nothing was replaced\n",
     );
-    let said = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        said.starts_with(&format!(
-            "updated tiles from 0.0.0 to 9.9.9 at {}\n",
-            root.join("bin/tiles").display()
-        )),
-        "{said}"
-    );
-    assert_eq!(installed(&root), "tiles 9.9.9 (intent schema 1)\n");
     let log = std::fs::read_to_string(root.join("gh.log")).unwrap();
     assert!(
-        log.contains("release download v9.9.9 --repo tileshq/tiles "),
+        log.contains(&format!(
+            "release download v9.9.9 --repo tileshq/tiles --dir {}",
+            root.join("tmp").display()
+        )),
         "{log}"
     );
-    let left: Vec<_> = std::fs::read_dir(root.join("bin")).unwrap().collect();
-    assert_eq!(left.len(), 1, "only tiles in bin/");
-    let left: Vec<_> = std::fs::read_dir(root.join("tmp")).unwrap().collect();
-    assert!(left.is_empty(), "nothing left to unpack in");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn tiles_update_refuses_a_tampered_sum_and_keeps_tiles() {
-    let root = machine("tampered");
-    std::fs::write(
-        root.join("releases/SHA256SUMS"),
-        format!("{}  tiles-v9.9.9-{}.tar.gz\n", "0".repeat(64), target()),
-    )
-    .unwrap();
-    let out = tiles(&root, &["update"]);
-    assert!(!out.status.success());
-    assert_eq!(
-        String::from_utf8_lossy(&out.stderr),
-        format!(
-            "tiles: tiles-v9.9.9-{}.tar.gz does not match SHA256SUMS; nothing was replaced\n",
-            target()
-        )
+    assert!(
+        log.contains(" --pattern SHA256SUMS --pattern SHA256SUMS.sig\n"),
+        "{log}"
     );
-    assert_eq!(installed(&root), "tiles 0.1.4 (intent schema 1)\n");
+
+    // Signed, by a key made here for the test and not the release key.
+    let made = Command::new("/usr/bin/ssh-keygen")
+        .args(["-q", "-t", "ed25519", "-N", "", "-C", "tiles-release", "-f"])
+        .arg(root.join("key"))
+        .stdin(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let signed = Command::new("/usr/bin/ssh-keygen")
+        .args(["-q", "-Y", "sign", "-n", "tiles-release", "-f"])
+        .arg(root.join("key"))
+        .arg(root.join("releases/SHA256SUMS"))
+        .stdin(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(signed.success());
+    assert_refused(
+        &root,
+        "tiles: SHA256SUMS is not signed by the Tiles release key; nothing was replaced\n",
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -191,6 +206,8 @@ fn without_gh_tiles_update_prints_the_steps_by_hand() {
         said.contains("\n  1. open https://github.com/tileshq/tiles/releases/latest "),
         "{said}"
     );
+    assert!(said.contains("\n  2. download tiles-<tag>-"), "{said}");
+    assert!(said.contains(", SHA256SUMS and SHA256SUMS.sig\n"), "{said}");
     assert_eq!(installed(&root), "tiles 0.1.4 (intent schema 1)\n");
     let _ = std::fs::remove_dir_all(&root);
 }

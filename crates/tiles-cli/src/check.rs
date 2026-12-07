@@ -1079,6 +1079,11 @@ mod tests {
             cli: Some(Cli::Public),
             version: Some("1.19.3".into()),
         };
+        let out = lines(&public, None);
+        assert!(
+            !out.iter().any(|l| l.contains("opencode install")),
+            "{out:#?}"
+        );
         let out = lines(&public, Some("/u/.config/opencode/config.json"));
         assert!(
             has(
@@ -1248,11 +1253,13 @@ mod tests {
         }
 
         crate::addons::write_file(&file, b"{\"mcp\": {\"db\": {\"port\": {env:PORT}}}}").unwrap();
-        let out = run_check(&launcher);
-        assert!(
-            !out.iter().any(|l| l.contains("opencode install")),
-            "{out:#?}"
-        );
+        for found in [&launcher, &public] {
+            let out = run_check(found);
+            assert!(
+                !out.iter().any(|l| l.contains("opencode install")),
+                "{out:#?}"
+            );
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1311,7 +1318,7 @@ mod tests {
         );
         assert_eq!(
             at(
-                "fail claude version: Claude Code 2.2.0, not the major and minor version Tiles was proved on, 2.1.332 (ADR-032)"
+                "fail claude version: Claude Code 2.2.0, not the major and minor version Tiles was proved on, 2.1.337 (ADR-032)"
             ),
             at("pass claude: /opt/bin/claude, drawn by the wrapper") + 1
         );
@@ -1323,7 +1330,7 @@ mod tests {
         let lines = run_with(&warp, &dir, None, &[(Harness::Claude, None)]);
         assert!(has(
             &lines,
-            "pass claude version: claude --version could not be read; Tiles was proved on 2.1.332"
+            "pass claude version: claude --version could not be read; Tiles was proved on 2.1.337"
         ));
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),

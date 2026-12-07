@@ -1,6 +1,6 @@
 # ADR-103: On the invisible screen a terminal Tiles does not know is composed by what it answered, and foot draws cards as sixel
 
-- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1`, as [ADR-100](ADR-100-the-invisible-screen.md) is; amends ADR-100's rule that unknown terminals and sixel keep the older path; its sixel entrance of at most three whole pictures is amended by [ADR-105](ADR-105-foot-plays-mains-entrance-frame-by-frame.md): every engine frame of main's entrance is a whole sixel drawn by main's clock
+- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1`, as [ADR-100](ADR-100-the-invisible-screen.md) is; amends ADR-100's rule that unknown terminals and sixel keep the older path; its sixel entrance of at most three whole pictures is amended by [ADR-105](ADR-105-foot-plays-mains-entrance-frame-by-frame.md): every engine frame of main's entrance is a whole sixel drawn by main's clock; its 600 ms for the first answers is amended by [ADR-109](ADR-109-a-slow-terminal-is-waited-for.md): every session waits for the device attributes reply up to 10 s from a terminal Tiles names, 3 s from one it cannot
 - Date: 2026-12-02
 - Decision: A terminal no variable or version names is composed by its own answers to the questions every session asks first (kitty graphics gives cut pictures, sixel alone gives sixel pictures, neither gives the cards as text), refused when those answers have not ended in time, and asked nothing more; foot draws cards as sixel pictures, and Windows Terminal keeps the older path until it is tried
 

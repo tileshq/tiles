@@ -78,9 +78,11 @@ pub fn make_paced(
     // named by the cells when the clock says, and the cut-picture route
     // places its frames sent ahead by the clock.
     match which {
-        Sink::PlaceholderKitty => Box::new(placeholder::Placeholder::new(true, steps).paced(split)),
+        Sink::PlaceholderKitty => {
+            Box::new(placeholder::Placeholder::of_session(true, steps, session).paced(split))
+        }
         Sink::PlaceholderSteps => {
-            Box::new(placeholder::Placeholder::new(false, steps).paced(split))
+            Box::new(placeholder::Placeholder::of_session(false, steps, session).paced(split))
         }
         Sink::Precut => Box::new(precut::Precut::of_session(steps, session).paced(split)),
         Sink::Sixel => Box::new(sixel::Sixel::new(steps, facts)),
@@ -145,8 +147,20 @@ fn frame_of(band: &Band) -> Option<u8> {
     (band.step < band.steps).then(|| band.step.max(1))
 }
 
+/// An even id from `first` to `last` (both even) drawn from session
+/// `session`, for its first picture: neighbouring tokens land far apart.
+fn session_start(session: u64, first: u32, last: u32) -> u32 {
+    // splitmix64's finaliser.
+    let mut z = session.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^= z >> 31;
+    let even = u64::from((last - first) / 2 + 1);
+    first + 2 * u32::try_from(z % even).unwrap_or(0)
+}
+
 /// Image ids of Tiles' own pictures, even ones only: every card's
-/// (`kitty::image_id`) is odd, so none of ours lands on a card's.
+/// (`kitty::CardImages`) is odd, so none of ours lands on a card's.
 struct Ids {
     next: u32,
     first: u32,

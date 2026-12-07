@@ -242,7 +242,17 @@ impl Session {
     fn wait(&self, what: &str, mut done: impl FnMut() -> bool) {
         let at = Instant::now();
         while !done() {
-            assert!(at.elapsed() < WAIT, "no {what:?} in {:?}", self.text());
+            assert!(
+                at.elapsed() < WAIT,
+                "no {what:?} in {:?}\nthe terminal's output {}; the session's processes:\n{}",
+                self.text(),
+                if self.ended.load(Ordering::SeqCst) {
+                    "had ended"
+                } else {
+                    "had not ended"
+                },
+                processes(self.child.id())
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -535,19 +545,57 @@ fn an_agent_the_session_ended_before_it_had_the_terminal_is_told() {
     }
 }
 
-/// The shells a person's `tiles run` is a job of, with job control on:
-/// dash as `/bin/sh` is on Debian and Ubuntu, and bash where it is.
-fn job_shells() -> Vec<&'static str> {
-    ["/bin/sh", "/bin/bash"]
-        .into_iter()
-        .filter(|sh| Path::new(sh).exists())
-        .collect()
+/// A shell a person's `tiles run` is a job of.
+struct JobShell {
+    path: &'static str,
+    /// Interactive, as a person's is, and with no startup file.
+    flags: &'static str,
 }
 
-/// `script` run by `shell` with job control on, as a person's shell runs
-/// `tiles run`; the agent's job leader `slow` ms to give it the terminal.
-fn as_job(shell: &str, slow: u32, script: &str) -> String {
-    format!("exec {shell} -c 'set -m\nTILES_JOB_SLOW={slow} {script}'")
+impl JobShell {
+    fn name(&self) -> &'static str {
+        self.path.rsplit('/').next().unwrap_or(self.path)
+    }
+
+    /// `script` run by this shell, as a person's shell runs `tiles run`.
+    fn runs(&self, script: &str) -> String {
+        format!("exec {} {} -c 'set -m\n{script}'", self.path, self.flags)
+    }
+}
+
+/// The shells a person's `tiles run` is a job of, where they are: dash as
+/// `/bin/sh` on Debian and Ubuntu, bash, and zsh, macOS's own. Each is
+/// interactive, as a person's is: on GitHub's macOS runners a shell that is
+/// not, its job control set on with `set -m`, never sees a job stop, whatever
+/// the job (bash 3.2), or never runs one as a job of its own (zsh).
+/// An interactive bash or zsh puts back its own saved line settings when a
+/// job stops, so under them a test cannot see raw mode left on at the stop:
+/// only dash, `/bin/sh` on Debian and Ubuntu, checks the stop's line
+/// settings, and no macOS run does, its `/bin/sh` being bash.
+fn job_shells() -> Vec<JobShell> {
+    [
+        JobShell {
+            path: "/bin/sh",
+            flags: "-i",
+        },
+        JobShell {
+            path: "/bin/bash",
+            flags: "--norc --noprofile -i",
+        },
+        JobShell {
+            path: "/bin/zsh",
+            flags: "-f -i",
+        },
+    ]
+    .into_iter()
+    .filter(|sh| Path::new(sh.path).exists())
+    .collect()
+}
+
+/// `script` run as a job of `shell`, the agent's job leader `slow` ms to
+/// give it the terminal.
+fn as_job(shell: &JobShell, slow: u32, script: &str) -> String {
+    shell.runs(&format!("TILES_JOB_SLOW={slow} {script}"))
 }
 
 /// What `echo "stopped $?"` prints for a job a stop signal stopped: 128 and
@@ -557,16 +605,22 @@ fn stopped() -> String {
 }
 
 /// Whether `jobs` in `text` says a job ended with `code`: dash's
-/// `Done(129)`, bash's `Exit 129` (macOS's `/bin/sh` is bash).
+/// `Done(129)`, bash's `Exit 129` (macOS's `/bin/sh` is bash), zsh's
+/// `exit 129`.
 fn ended(text: &str, code: i32) -> bool {
-    text.contains(&format!("Done({code})")) || text.contains(&format!("Exit {code}"))
+    text.contains(&format!("Done({code})"))
+        || text.contains(&format!("Exit {code}"))
+        || text.contains(&format!("exit {code}"))
 }
 
 // The agent's group is given the terminal by its job leader. While the
 // leader's own group had it, a resize and a typed Ctrl-Z went to the
 // leader's group: the agent ran on at the old size, and the stop was lost.
 // Agents that wait for a Ctrl-C wait in short sleeps: dash acts on a SIGINT
-// it caught only once the child it waits for has ended.
+// it caught only once the child it waits for has ended. An agent a Ctrl-C
+// ends waits in one `sleep 30`, which the SIGINT always finds running: bash,
+// macOS's `/bin/sh`, lets a loop of short sleeps live on when the SIGINT
+// comes as a sleep ends by itself, an INT trap or not.
 #[test]
 fn a_resize_typed_as_the_agent_starts_reaches_it() {
     let s = Session::under(
@@ -588,22 +642,18 @@ fn a_resize_typed_as_the_agent_starts_reaches_it() {
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "on macOS CI runners the session stalls in the terminal queries before it hands the terminal to the shell; green on a Mac; the fix lands in v0.3.1 (ADR-125)"
-)]
 fn a_ctrl_z_typed_as_the_agent_starts_stops_it_and_fg_brings_it_back() {
     for shell in job_shells() {
-        let name = format!("early-stop-{}", shell.rsplit('/').next().unwrap_or(shell));
+        let name = format!("early-stop-{}", shell.name());
         let mut s = Session::under(
             &name,
             &format!(
                 "echo $$ >\"$D/started\"\n{FULL}printf \" ready\"\nread -r line\n\
-                 printf \" heard %s.\" \"$line\"\nwhile :; do sleep 0.05; done"
+                 printf \" heard %s.\" \"$line\"\nsleep 30"
             ),
             true,
             &as_job(
-                shell,
+                &shell,
                 400,
                 "\"$T\" run --terminal kitty codex\necho \"stopped $?\"; read -r x\nfg\necho \"done $?\"",
             ),
@@ -613,13 +663,15 @@ fn a_ctrl_z_typed_as_the_agent_starts_stops_it_and_fg_brings_it_back() {
         s.until(0, &stopped());
         let at = s.text().find(&stopped()).unwrap();
         // The shell's line, then fg: the agent goes on where it stopped.
+        // A raw line left on would hold `read -r x` under dash only, as
+        // bash and zsh put back their own line settings (`job_shells`).
         s.pty.write_all(b"\r").unwrap();
         s.until(at, "ready");
         s.pty.write_all(b"x\r").unwrap();
         s.until(at, "heard x.");
         s.pty.write_all(b"\x03").unwrap();
         s.until(at, "done 1");
-        assert_eq!(s.exit().code(), Some(0), "{shell}");
+        assert_eq!(s.exit().code(), Some(0), "{}", shell.name());
         s.is_restored(&name);
     }
 }
@@ -685,6 +737,48 @@ fn below_listed(ancestor: u32, arg: &str) -> Option<u32> {
     None
 }
 
+/// The processes below `top`, and `top`, as `ps` lists them, with their
+/// state and where each waits: what a test that waited in vain shows.
+fn processes(top: u32) -> String {
+    let Ok(out) = std::process::Command::new("ps")
+        .args([
+            "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "tpgid=",
+        ])
+        .args(["-o", "stat=", "-o", "wchan=", "-o", "args="])
+        .output()
+    else {
+        return "(no ps)".to_owned();
+    };
+    let listed = String::from_utf8_lossy(&out.stdout).into_owned();
+    let rows: Vec<(u32, u32, &str)> = listed
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            Some((
+                words.next()?.parse().ok()?,
+                words.next()?.parse().ok()?,
+                line,
+            ))
+        })
+        .collect();
+    let mut kept = vec![top];
+    let mut i = 0;
+    while i < kept.len() {
+        let parent = kept[i];
+        kept.extend(rows.iter().filter(|r| r.1 == parent).map(|r| r.0));
+        i += 1;
+    }
+    let shown: Vec<&str> = rows
+        .iter()
+        .filter(|r| kept.contains(&r.0))
+        .map(|r| r.2)
+        .collect();
+    format!(
+        "  pid ppid pgid tpgid stat wchan args\n{}",
+        shown.join("\n")
+    )
+}
+
 /// [`below`] from `/proc`.
 fn below_in_proc(ancestor: u32, arg: &str) -> Option<u32> {
     let named = format!("{arg}\0");
@@ -742,22 +836,18 @@ fn a_process_below_is_found_with_and_without_proc() {
 // stop, and was lost. The size it starts at is the window's last. The
 // hand-over is held 2 s, so that the keys come before it on a loaded host.
 #[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "on macOS CI runners the session stalls in the terminal queries before it hands the terminal to the shell; green on a Mac; the fix lands in v0.3.1 (ADR-125)"
-)]
 fn a_resize_and_a_ctrl_z_typed_before_the_agent_runs_reach_it() {
     for shell in job_shells() {
-        let name = format!("before-stop-{}", shell.rsplit('/').next().unwrap_or(shell));
+        let name = format!("before-stop-{}", shell.name());
         let mut s = Session::under(
             &name,
             &format!(
                 "stty size >\"$D/size\"\n{FULL}printf \" ready\"\nread -r line\n\
-                 printf \" heard %s.\" \"$line\"\nwhile :; do sleep 0.05; done"
+                 printf \" heard %s.\" \"$line\"\nsleep 30"
             ),
             true,
             &as_job(
-                shell,
+                &shell,
                 2000,
                 "\"$T\" run --terminal kitty codex\necho \"stopped $?\"; read -r x\nfg\necho \"done $?\"",
             ),
@@ -773,16 +863,23 @@ fn a_resize_and_a_ctrl_z_typed_before_the_agent_runs_reach_it() {
         tcsetwinsize(&s.pty, size).unwrap();
         s.pty.write_all(b"\x1a").unwrap();
         s.until(0, &stopped());
-        assert_eq!(s.file("size"), "", "{shell}: the agent ran before fg");
+        assert_eq!(
+            s.file("size"),
+            "",
+            "{}: the agent ran before fg",
+            shell.name()
+        );
         let at = s.text().find(&stopped()).unwrap();
+        // A raw line left on would hold `read -r x` under dash only, as
+        // bash and zsh put back their own line settings (`job_shells`).
         s.pty.write_all(b"\r").unwrap();
         s.until(at, "ready");
-        assert_eq!(s.file("size").trim(), "30 100", "{shell}");
+        assert_eq!(s.file("size").trim(), "30 100", "{}", shell.name());
         s.pty.write_all(b"x\r").unwrap();
         s.until(at, "heard x.");
         s.pty.write_all(b"\x03").unwrap();
         s.until(at, "done 1");
-        assert_eq!(s.exit().code(), Some(0), "{shell}");
+        assert_eq!(s.exit().code(), Some(0), "{}", shell.name());
         s.is_restored(&name);
     }
 }
@@ -953,24 +1050,29 @@ fn twenty_sizes_in_two_seconds_end_on_the_last_one() {
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "on macOS CI runners the session stalls in the terminal queries before it hands the terminal to the shell; green on a Mac; the fix lands in v0.3.1 (ADR-125)"
-)]
 fn ctrl_z_gives_the_shell_the_terminal_and_fg_takes_it_again() {
     // The agent undoes its modes and stops itself, as harnesses do on
     // Ctrl-Z, and sets them again when it goes on.
-    let mut s = Session::under(
-        "stop",
-        &format!(
-            "{FULL}head -c 1 >/dev/null\n\
-             printf '\\033[?1003l\\033[?1006l\\033[?1004l\\033[?2004l\\033[?1l\\033[<u\\033[?1049l'\n\
-             kill -TSTP $$\n{FULL}printf 'and back'\nhead -c 1 >/dev/null\nexit 5"
-        ),
-        true,
-        "set -m\n\"$T\" run --terminal kitty codex\necho \"stopped $?\"; stty -a >\"$HOME/line\"; \
-         read -r x\nfg\necho \"done $?\"",
-    );
+    for shell in job_shells() {
+        let name = format!("stop-{}", shell.name());
+        let mut s = Session::under(
+            &name,
+            &format!(
+                "{FULL}head -c 1 >/dev/null\n\
+                 printf '\\033[?1003l\\033[?1006l\\033[?1004l\\033[?2004l\\033[?1l\\033[<u\\033[?1049l'\n\
+                 kill -TSTP $$\n{FULL}printf 'and back'\nhead -c 1 >/dev/null\nexit 5"
+            ),
+            true,
+            &shell.runs(
+                "\"$T\" run --terminal kitty codex\necho \"stopped $?\"; stty -a >\"$HOME/line\"; \
+                 read -r x\nfg\necho \"done $?\"",
+            ),
+        );
+        stops_and_comes_back(&mut s, &name);
+    }
+}
+
+fn stops_and_comes_back(s: &mut Session, name: &str) {
     s.until(0, "hello");
     s.pty.write_all(b"\r").unwrap();
     // The shell has its terminal back, in its own modes.
@@ -979,6 +1081,8 @@ fn ctrl_z_gives_the_shell_the_terminal_and_fg_takes_it_again() {
     let at = text.find(&stopped()).unwrap();
     assert_eq!(left_on(&text[..at]), BTreeSet::new(), "{text:?}");
     assert_eq!(text.matches("\x1b[?1049l").count(), 1);
+    // A canonical line: checked under dash only, as bash and zsh put back
+    // their own line settings at the stop (`job_shells`).
     s.wait("the line settings", || s.file("line").contains(" icanon"));
     // Back: taken again, drawn whole, and the agent hears keys.
     s.pty.write_all(b"\r").unwrap();
@@ -986,47 +1090,52 @@ fn ctrl_z_gives_the_shell_the_terminal_and_fg_takes_it_again() {
     s.until(at, "helloand back");
     s.pty.write_all(b"\r").unwrap();
     s.until(at, "done 5");
-    assert_eq!(s.exit().code(), Some(0));
-    s.is_restored("stop");
+    assert_eq!(s.exit().code(), Some(0), "{name}");
+    s.is_restored(name);
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "on macOS CI runners the session stalls in the terminal queries before it hands the terminal to the shell; green on a Mac; the fix lands in v0.3.1 (ADR-125)"
-)]
 fn ctrl_z_typed_then_fg_and_a_key_and_ctrl_c_reach_the_agent() {
     // The Mac's steps (Ghostty and iTerm2, every agent): Ctrl-Z typed
     // stops the agent's whole group, the shell has the terminal, fg; then
     // a line and Ctrl-C reach the agent. Its line settings stop it on
     // Ctrl-Z and end it on Ctrl-C, as the terminal's own would.
-    let mut s = Session::under(
-        "typed-stop",
-        &format!("{FULL}printf ' ready'\nread -r line\nprintf ' heard %s.' \"$line\"\nsleep 30"),
-        true,
-        "set -m\n\"$T\" run --terminal kitty codex\necho \"stopped $?\"; \
-         read -r x\nfg\necho \"done $?\"",
-    );
+    for shell in job_shells() {
+        let name = format!("typed-stop-{}", shell.name());
+        let mut s = Session::under(
+            &name,
+            &format!(
+                "{FULL}printf ' ready'\nread -r line\nprintf ' heard %s.' \"$line\"\nsleep 30"
+            ),
+            true,
+            &shell.runs(
+                "\"$T\" run --terminal kitty codex\necho \"stopped $?\"; read -r x\nfg\n\
+                 echo \"done $?\"",
+            ),
+        );
+        typed_stop_then_fg(&mut s, &name);
+    }
+}
+
+fn typed_stop_then_fg(s: &mut Session, name: &str) {
     s.until(0, "ready");
     s.pty.write_all(b"\x1a").unwrap();
     s.until(0, &stopped());
     let at = s.text().find(&stopped()).unwrap();
-    // The shell's line, then fg.
+    // The shell's line, then fg. A raw line left on would hold `read -r x`
+    // under dash only, as bash and zsh put back their own line settings
+    // (`job_shells`).
     s.pty.write_all(b"\r").unwrap();
     s.until(at, "\x1b[?1049h");
     s.pty.write_all(b"x\r").unwrap();
     s.until(at, "heard x.");
     s.pty.write_all(b"\x03").unwrap();
     s.until(at, "done 1");
-    assert_eq!(s.exit().code(), Some(0));
-    s.is_restored("typed-stop");
+    assert_eq!(s.exit().code(), Some(0), "{name}");
+    s.is_restored(name);
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "on macOS CI runners the session stalls in the terminal queries before it hands the terminal to the shell; green on a Mac; the fix lands in v0.3.1 (ADR-125)"
-)]
 fn a_stopped_session_sent_hup_and_cont_ends_while_the_shell_has_the_terminal() {
     // A shell whose terminal goes away sends its stopped jobs HUP and CONT,
     // and holds the terminal until it has ended. Tiles, continued in the
@@ -1037,14 +1146,15 @@ fn a_stopped_session_sent_hup_and_cont_ends_while_the_shell_has_the_terminal() {
     // stop before the job leader continues it would be undone.
     // macOS's `/bin/sh` is bash: each shell that runs jobs.
     for shell in job_shells() {
+        let shell_name = shell.name();
         let mut s = Session::under(
-            "hup-stopped",
+            &format!("hup-stopped-{shell_name}"),
             &format!("{FULL}read -r line\nkill -TSTP $$\nsleep 30"),
             true,
-            &format!(
-                "exec {shell} -c 'set -m\n\"$T\" run --terminal kitty codex\n\
+            &shell.runs(
+                "\"$T\" run --terminal kitty codex\n\
                  echo \"stopped $?\"\nkill -HUP %1; kill -CONT %1\nsleep 3\njobs\n\
-                 kill -KILL %1 2>/dev/null\necho over'"
+                 kill -KILL %1 2>/dev/null\necho over",
             ),
         );
         s.until(0, "hello");
@@ -1053,8 +1163,8 @@ fn a_stopped_session_sent_hup_and_cont_ends_while_the_shell_has_the_terminal() {
         let text = s.text();
         let at = text
             .find(&stopped())
-            .unwrap_or_else(|| panic!("{shell}: {text:?}"));
-        assert!(ended(&text[at..], 129), "{shell}: {:?}", &text[at..]);
+            .unwrap_or_else(|| panic!("{shell_name}: {text:?}"));
+        assert!(ended(&text[at..], 129), "{shell_name}: {:?}", &text[at..]);
     }
 }
 
@@ -1154,6 +1264,24 @@ fn keys_typed_while_the_terminal_is_asked_reach_the_agent_in_order() {
     s.pty.write_all(b"!").unwrap();
     assert_eq!(s.exit().code(), Some(0));
     assert_eq!(s.file("seen"), format!("{typed}!"));
+}
+
+#[test]
+fn keys_typed_among_the_first_rounds_answers_reach_the_agent_first() {
+    // Typed while the first round was answered, then while the second was.
+    let answers = "k1\x1b_Gi=31;OK\x1b\\2\x1b[?62;4cab\x1b[?0u\x1b[?62;4c";
+    let mut s = Session::answered(
+        "typed-first",
+        "stty raw -echo\nprintf ready\nhead -c 6 >\"$D/seen\"; exit 0",
+        true,
+        "exec \"$T\" run --terminal kitty codex",
+        answers.as_bytes(),
+    );
+    s.until(0, "ready");
+    std::thread::sleep(Duration::from_millis(200));
+    s.pty.write_all(b"!").unwrap();
+    assert_eq!(s.exit().code(), Some(0));
+    assert_eq!(s.file("seen"), "k12ab!");
 }
 
 #[test]

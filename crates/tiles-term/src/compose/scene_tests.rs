@@ -10,7 +10,8 @@ use std::time::Duration;
 use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
-    ENTRANCE, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, STEADY, Scene, TEXT_UNDER, When,
+    ENTRANCE, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, STEADY, Scene, TEXT_UNDER,
+    TURN, When,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -744,6 +745,80 @@ fn an_entrance_goes_on_in_our_own_scrolled_view() {
     assert_eq!(lab.at(t0 + 5000 * MS, &view).bands[0].3, steps);
 }
 
+/// `OpenCode` moves its view two rows down its conversation while a card
+/// taller than the view enters, and opens rows under the conversation for
+/// the next chart, whose card exists: the space is held, the block's top
+/// two rows as they stood, the rest the agent's own, two rows higher. The
+/// entrance goes on by its clock: never the settled card for a frame, then
+/// its entrance again (`OpenCode` 1.19.6 in foot, 30.02 s).
+#[test]
+fn an_entrance_goes_on_while_the_agent_s_view_moves_under_held_space() {
+    let mut lab = Lab::new(40, 60);
+    lab.card_rows = 40;
+    let all = typed(OPENCODE, 40);
+    let mut whole = None;
+    for s in &all {
+        whole = lab.step(s).bands.first().copied();
+    }
+    let (card, row, rows, step, steps) = whole.expect("the card");
+    assert_eq!((row, step), (0, 1), "{rows}");
+    let t0 = lab.now;
+    lab.scene.expect(0x00d4_e5f6);
+    // The view two rows on: the block's top two rows go, two blank rows
+    // open under it, over the box.
+    let last = &all[all.len() - 1];
+    let end = last
+        .iter()
+        .rposition(|l| l.contains("[tile:"))
+        .expect("its row");
+    let mut moved = last[2..=end].to_vec();
+    moved.extend([String::new(), String::new()]);
+    moved.extend(last[end + 1..].iter().cloned());
+    // A step late: the next frame, not the clock's (no frame left out).
+    let s = lab.at(t0 + STEP * 2 + 10 * MS, &moved);
+    assert_eq!(s.bands.len(), 1, "{:#?}", s.text);
+    assert_eq!((s.bands[0].0, s.bands[0].3), (card, 2), "{:?}", s.bands);
+    let s = lab.at(t0 + STEP * 3 + 10 * MS, &moved);
+    assert_eq!((s.bands[0].0, s.bands[0].3), (card, 3), "{:?}", s.bands);
+    assert_eq!(lab.at(t0 + 5000 * MS, &moved).bands[0].3, steps);
+}
+
+/// The person wheels Tiles' own view up during the entrance of a card
+/// taller than the view: its rows above the agent's screen show on top, the
+/// rest are the agent's, and the entrance goes on by its clock.
+#[test]
+fn an_entrance_goes_on_in_our_own_view_scrolled_over_a_tall_card_s_top() {
+    let mut lab = Lab::new(40, 60);
+    lab.card_rows = 50;
+    let all = typed(FULL, 50);
+    let mut whole = None;
+    for s in &all {
+        whole = lab.step(s).bands.first().copied();
+    }
+    let (card, row, rows, step, steps) = whole.expect("the card");
+    let t0 = lab.now;
+    let last = &all[all.len() - 1];
+    let top = last
+        .iter()
+        .position(|l| l.contains("[tile:"))
+        .expect("a row");
+    let k: u16 = last[top]
+        .split(' ')
+        .find_map(|w| w.split('/').next()?.parse().ok())
+        .expect("its number");
+    assert_eq!((row, step, top), (0, 1, 0), "{rows}");
+    // The three rows of the card above the agent's screen, then its own.
+    lab.up = 3;
+    let mut view: Vec<String> = (k - 3..k)
+        .map(|j| format!("  [tile:a1b2c3 {j:02}/50]"))
+        .collect();
+    view.extend(last[..37].iter().cloned());
+    // A step late: the next frame, not the clock's (no frame left out).
+    let s = lab.at(t0 + STEP * 2 + 10 * MS, &view);
+    assert_eq!((s.bands[0].0, s.bands[0].3), (card, 2), "{:?}", s.bands);
+    assert_eq!(lab.at(t0 + 5000 * MS, &view).bands[0].3, steps);
+}
+
 #[test]
 fn the_cursor_and_the_mouse_go_through_the_order_of_the_rows() {
     for (pinned, said) in [(true, 80), (false, 4)] {
@@ -1427,6 +1502,134 @@ fn no_card_of_the_nine_recordings_moves_after_its_reveal() {
             (end.bands[0].1, end.bands[0].2)
         );
     }
+}
+
+/// Where the card stands in every frame from the reveal on, over a reply
+/// shaped as `OpenCode`'s recorded dfa7cc: two lines of the reply and its
+/// status come past the settle's most (200 ms), while the agent shows its
+/// turn going on (when `marked`), which ends at 320 ms. Frames every 10 ms
+/// for 1.5 s.
+fn tops_after_a_late_reply_end(marked: bool) -> Vec<(u32, u16)> {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    let busy = |lines: Vec<String>, on: bool| -> Vec<String> {
+        lines
+            .into_iter()
+            .map(|l| {
+                if marked && on && l.starts_with("spin") {
+                    format!("{l}  esc interrupt")
+                } else {
+                    l
+                }
+            })
+            .collect()
+    };
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    lab.step(&busy(screen(FULL, &talk, 1), true));
+    for r in 1..=N {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        lab.step(&busy(screen(FULL, &talk, 1), true));
+    }
+    let t0 = lab.now;
+    // Milliseconds after the last row, lines the agent adds then.
+    let tail: [(u32, &[&str]); 3] = [
+        (120, &["", "  The reply goes on, line 1 of it."]),
+        (210, &["", "  The reply goes on, line 2 of it."]),
+        (280, &["", "  Build 6.0s"]),
+    ];
+    let mut tops: Vec<(u32, u16)> = Vec::new();
+    for ms in (10..=1500).step_by(10) {
+        for (at, lines) in tail {
+            if at == ms {
+                talk.extend(lines.iter().map(ToString::to_string));
+            }
+        }
+        let s = lab.at(t0 + MS * ms, &busy(screen(FULL, &talk, 1), ms < 320));
+        if let Some(b) = s.bands.first()
+            && tops.last().is_none_or(|t| t.1 != b.1)
+        {
+            tops.push((ms, b.1));
+        }
+    }
+    tops
+}
+
+#[test]
+fn a_reply_that_ends_past_the_settle_with_no_turn_shown_moves_the_card() {
+    // A harness that shows nothing while its turn goes on gets the settle
+    // alone, and a reply's end past it moves the card once.
+    let tops = tops_after_a_late_reply_end(false);
+    assert!(tops.len() > 1, "{tops:?}");
+    assert!(tops[0].0 <= 210, "{tops:?}");
+}
+
+#[test]
+fn a_card_shows_once_at_the_end_of_a_reply_while_the_turn_goes_on() {
+    let tops = tops_after_a_late_reply_end(true);
+    // One place, from the reveal on, which comes once the turn has ended.
+    assert_eq!(tops.len(), 1, "{tops:?}");
+    assert!((320..=460).contains(&tops[0].0), "{tops:?}");
+}
+
+#[test]
+fn a_turn_that_goes_on_is_waited_for_a_second_at_most() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    let busy = |lines: Vec<String>| -> Vec<String> {
+        lines
+            .into_iter()
+            .map(|l| {
+                if l.starts_with("spin") {
+                    format!("{l}  esc to interrupt")
+                } else {
+                    l
+                }
+            })
+            .collect()
+    };
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    lab.step(&busy(screen(FULL, &talk, 1)));
+    for r in 1..=N {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        lab.step(&busy(screen(FULL, &talk, 1)));
+    }
+    let t0 = lab.now;
+    let s = lab.at(t0 + 990 * MS, &busy(screen(FULL, &talk, 1)));
+    assert!(s.held && s.bands.is_empty());
+    let s = lab.at(t0 + TURN, &busy(screen(FULL, &talk, 1)));
+    assert!(!s.held && s.bands.len() == 1);
+}
+
+#[test]
+fn while_the_turn_goes_on_a_key_shows_the_card_at_once() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    let busy = |lines: Vec<String>| -> Vec<String> {
+        lines
+            .into_iter()
+            .map(|l| {
+                if l.starts_with("spin") {
+                    format!("{l}  escape interrupt")
+                } else {
+                    l
+                }
+            })
+            .collect()
+    };
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    lab.step(&busy(screen(FULL, &talk, 1)));
+    for r in 1..=N {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        lab.step(&busy(screen(FULL, &talk, 1)));
+    }
+    let t0 = lab.now;
+    talk.push("  The reply goes on.".into());
+    let s = lab.at(t0 + 300 * MS, &busy(screen(FULL, &talk, 1)));
+    assert!(s.held && s.bands.is_empty());
+    lab.scene.touched(t0 + 310 * MS);
+    let s = lab.at(t0 + 310 * MS, &busy(screen(FULL, &talk, 1)));
+    assert!(!s.held && s.bands.len() == 1);
+    assert!(s.text.iter().any(|l| l.contains("The reply goes on.")));
 }
 
 /// Whole rows at a time, as Claude and Codex bring them, under a copy of the

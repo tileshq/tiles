@@ -465,7 +465,10 @@ fn watch(
 /// When the pseudo-terminal cannot be opened or the harness cannot start.
 #[allow(clippy::too_many_lines)] // One loop, read in one go.
 pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i32> {
-    let Session { raw } = session;
+    let Session {
+        raw,
+        typed: first_keys,
+    } = session;
     let Run {
         launch,
         route,
@@ -559,7 +562,9 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
         guard.stands();
     }
     let mut input = Input::default();
-    let early = input.take(&composed.typed, &mut screen.pipe, Duration::ZERO);
+    // The keys typed while the first round was answered, then the second's.
+    let waited = [first_keys, composed.typed.clone()].concat();
+    let early = input.take(&waited, &mut screen.pipe, Duration::ZERO);
     if !early.is_empty() {
         to_agent.key(early);
     }
