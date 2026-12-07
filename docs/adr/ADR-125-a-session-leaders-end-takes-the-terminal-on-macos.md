@@ -1,6 +1,6 @@
 # ADR-125: A session leader's end takes the terminal on macOS, and Tiles gives it back anyway
 
-- Status: Accepted; its five job-control tests ignored on macOS, and its reading that they stop in Tiles' questions to the terminal, are amended by [ADR-127](ADR-127-job-control-tests-run-under-interactive-shells.md): they stopped in the runner's non-interactive job-control shells, which never see a job stop, and run on macOS again under interactive shells
+- Status: Accepted; its five job-control tests ignored on macOS, and its reading that they stop in Tiles' questions to the terminal, are amended by [ADR-132](ADR-132-job-control-tests-run-under-interactive-shells.md): they stopped in the runner's non-interactive job-control shells, which never see a job stop, and run on macOS again under interactive shells
 - Date: 2026-12-03
 - Decision: The guard holds no terminal while a session ends: it keeps the terminal's path, writes only once Tiles is gone, and gives the terminal back through a fresh open of that path; a forced end of such a Tiles throws away what the terminal has not taken; and `compose_life` judges a stopped job by the platform's SIGTSTP, reads its terminal until no process has held it for 2 s, reads it before it waits for a session, and ends with the name of a session still alive after 180 s
 
