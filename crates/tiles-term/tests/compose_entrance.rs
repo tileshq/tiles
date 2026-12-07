@@ -480,7 +480,7 @@ fn a_second_chart_plays_the_whole_entrance_too() {
 
 /// On the cut-picture route a whole card's frames are the ones sent ahead,
 /// placed by the clock: no frame is sent while it plays, and the crisp
-/// settled card ends it (ADR-030).
+/// settled card, sent ahead with them, ends it (ADR-030, ADR-115).
 #[test]
 fn the_cut_picture_route_places_frames_sent_ahead() {
     let mut pipe = pipe(Sink::Precut, &facts(None), 10, 50);
@@ -498,7 +498,11 @@ fn the_cut_picture_route_places_frames_sent_ahead() {
             .matches(&format!("\x1b_G{what}"))
             .count()
     };
-    assert_eq!(count(&ahead, "a=t,"), 8, "frames 1 to 8 go ahead");
+    assert_eq!(
+        count(&ahead, "a=t,"),
+        9,
+        "frames 1 to 8 and the settled card go ahead"
+    );
     pipe.feed(&block("a1b2c3"), Duration::ZERO);
     let mut during = Vec::new();
     for ms in 0..1000 {
@@ -510,8 +514,12 @@ fn the_cut_picture_route_places_frames_sent_ahead() {
             during.extend(picture);
         }
     }
-    assert_eq!(count(&during, "a=p,"), 8, "each frame placed once");
-    assert_eq!(count(&during, "a=T,"), 1, "the settled card alone is sent");
+    assert_eq!(
+        count(&during, "a=p,"),
+        9,
+        "each frame placed once, then the settled card"
+    );
+    assert_eq!(count(&during, "a=T,"), 0, "nothing is sent while it plays");
     assert_eq!(count(&during, "a=t,"), 0);
 }
 
