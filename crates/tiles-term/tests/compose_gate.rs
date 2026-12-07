@@ -1894,6 +1894,16 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
                 _ => top,
             }),
         ));
+        rights.push((
+            "onto the wheel's rows as it moves them, back to the plan as it moves them again",
+            recast(&k, |t, top| {
+                if t >= w && t < again.1 && held(t) {
+                    rows_at(&k, t)
+                } else {
+                    top
+                }
+            }),
+        ));
         for (name, j) in rights {
             let v = verdict(&j, j.last.unwrap()).expect("shown early");
             assert_eq!(v.class, Class::Exact, "{name} {when:?}: {v:?}");
@@ -1928,6 +1938,49 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
         cases.push((
             "a frame late in the last row's update, the agent's first at a new size",
             late,
+        ));
+        // The same log, the card away from the resize while the cut
+        // screen still shows rows of the block, then on the agent's top in
+        // the last row's update.
+        let back = recast(
+            &j,
+            |t, top| if (1250..1360).contains(&t) { None } else { top },
+        );
+        cases.push((
+            "away while the agent shows its rows, then on its top in the last row's update",
+            back,
+        ));
+        // Onto the rows after a second's stall, back to the plan while it
+        // still stands still: a flick with nothing moved.
+        let j = framed(&replayed(talk("a stall of 2 s"), when), &[1700, 2000]);
+        cases.push((
+            "onto the rows after a stall, back to the plan within the stall",
+            recast(&j, |t, top| match t {
+                1700..2000 => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        // Cut to 20 rows at 605 ms and back to 40 at 905 ms, the agent
+        // drawing again at 1205 ms where the block ends where it did: on
+        // the rows the cut screen keeps, then back to the plan that never
+        // moved.
+        let cut_back = Talk {
+            sizes: vec![(605, 20), (905, 40)],
+            redraw: 300,
+            ..Talk::default()
+        };
+        let j = framed(&replayed(&cut_back, when), &[650, 950]);
+        let drawn = j.screens.iter().find(|s| s.at > ms(905) && s.end.is_some());
+        let drawn = u64::try_from(drawn.unwrap().at.as_millis()).unwrap();
+        cases.push((
+            "on the rows while cut, back to the unmoved plan when the agent draws again",
+            recast(&j, |t, top| {
+                if (605..drawn).contains(&t) {
+                    rows_at(&j, t)
+                } else {
+                    top
+                }
+            }),
         ));
         // First shown on the agent's rows once a resize came in, and with
         // them to the last row: shown as typed (no plan), no move of its
