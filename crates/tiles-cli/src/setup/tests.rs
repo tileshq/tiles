@@ -113,6 +113,7 @@ fn every_harness_on_path_is_planned_and_an_install_that_matches_is_current() {
         dirs: &dirs,
         spec: &spec,
         claude_tiles: &has,
+        opencode: &|_| None,
     };
     assert_eq!(plan(Harness::OpenCode, &inputs), Plan::Missing);
     for h in [Harness::Pi, Harness::Claude, Harness::Codex] {
@@ -180,6 +181,7 @@ fn a_codex_install_with_a_warehouse_waits_out_its_query_and_a_second_run_changes
         dirs: &dirs,
         spec: &warehouse,
         claude_tiles: &|_| None,
+        opencode: &|_| None,
     };
     let Plan::Install(_, steps) = plan(Harness::Codex, &inputs) else {
         panic!("Codex should be planned");
@@ -264,6 +266,7 @@ fn a_user_scope_claude_server_for_another_tiles_is_replaced_and_any_other_is_lef
             dirs: &dirs,
             spec: &spec,
             claude_tiles: &has,
+            opencode: &|_| None,
         };
         plan(Harness::Claude, &inputs)
     };
@@ -461,6 +464,7 @@ fn a_stale_claude_server_is_replaced_and_a_current_one_is_untouched() {
         dirs: &dirs,
         spec: &spec,
         claude_tiles: &has,
+        opencode: &|_| None,
     };
     let Plan::Replace(_, _, steps) = plan(Harness::Claude, &inputs) else {
         panic!("a stale server is replaced");
@@ -575,12 +579,133 @@ fn a_config_of_the_users_is_refused_never_planned() {
         dirs: &dirs,
         spec: &spec,
         claude_tiles: &|_| None,
+        opencode: &|_| None,
     };
     let Plan::Refused(_, why) = plan(Harness::OpenCode, &inputs) else {
         panic!("planned over the user's config.json");
     };
     assert!(why.contains("holds settings of yours"), "{why}");
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+/// ADR-127: an `OpenCode` launcher gets no `config.json`, whose tiles server
+/// `tiles check` cannot prove a `tiles run` session replaces; one an earlier
+/// install wrote is named with its `mv` and left, and sst/opencode's CLI, or
+/// one whose `--help` does not answer, is installed as before.
+#[test]
+fn an_opencode_launcher_gets_no_config_file_and_an_old_one_is_named() {
+    use crate::opencode::Cli;
+    let dirs = dirs("launcher");
+    let file = dirs.config_home.join("opencode/config.json");
+    let inputs = |cli: Option<Cli>| {
+        plan(
+            Harness::OpenCode,
+            &Inputs {
+                which: &|name| Some(on_path(name)),
+                dirs: &dirs,
+                spec: &spec,
+                claude_tiles: &|_| None,
+                opencode: &|path| {
+                    assert_eq!(path, on_path("opencode"));
+                    cli
+                },
+            },
+        )
+    };
+    assert_eq!(
+        inputs(Some(Cli::Launcher)),
+        Plan::ByRun(on_path("opencode"), super::LAUNCHER.into())
+    );
+    for other in [Some(Cli::Public), None] {
+        let Plan::Install(_, steps) = inputs(other) else {
+            panic!("{other:?} should be installed");
+        };
+        assert!(
+            steps
+                .iter()
+                .any(|s| matches!(s, Step::Write(p, _) if *p == file)),
+            "{steps:?}"
+        );
+    }
+
+    // A config.json of the user's with no tiles server is no concern of a
+    // launcher's.
+    crate::addons::write_file(&file, br#"{"theme":"mine"}"#).unwrap();
+    assert!(matches!(inputs(Some(Cli::Launcher)), Plan::ByRun(..)));
+
+    // What an earlier install wrote, or a file naming tiles that does not
+    // parse, is named with the command that moves it aside.
+    std::fs::remove_file(&file).unwrap();
+    let Plan::Install(_, steps) = inputs(Some(Cli::Public)) else {
+        panic!("sst/opencode should be installed");
+    };
+    install::apply(&steps, &|_, _| Ok(())).unwrap();
+    for text in [None, Some(&b"{\"mcp\": {\"tiles\": {}}"[..])] {
+        if let Some(text) = text {
+            crate::addons::write_file(&file, text).unwrap();
+        }
+        let Plan::Other(path, why) = inputs(Some(Cli::Launcher)) else {
+            panic!("an old tiles server is not named: {text:?}");
+        };
+        assert_eq!(path, on_path("opencode"));
+        assert_eq!(
+            why,
+            format!(
+                "a launcher with a background service, and {f} holds a tiles server from an earlier install, which tiles setup no longer writes for a launcher; run: mv -n {f} {f}.aside",
+                f = file.display()
+            )
+        );
+    }
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+/// ADR-127: a launcher's row says why there is nothing to install, asks
+/// nothing, counts as set up in the closing line, and gives `tiles doctor`
+/// no hint.
+#[test]
+fn a_launcher_reads_nothing_to_install_and_is_set_up() {
+    let plans = vec![
+        (Harness::Pi, Plan::Missing),
+        (
+            Harness::OpenCode,
+            Plan::ByRun(PathBuf::from("/bin/opencode"), super::LAUNCHER.into()),
+        ),
+    ];
+    let copies = Copies {
+        this: PathBuf::from("/opt/homebrew/bin/tiles"),
+        current: "0.2.0".into(),
+        on_path: true,
+        ..Copies::default()
+    };
+    let r = report(plans.clone(), warp(), &copies, &[]);
+    for args in [
+        Args::default(),
+        answered(true, false),
+        answered(false, true),
+    ] {
+        let (text, installed, ok) = drive(args, &r, None);
+        assert!(installed.is_empty() && ok, "{args:?}");
+        assert!(!text.contains("[y/N]"), "{text}");
+        assert!(
+            text.contains(
+                "  OpenCode       (nothing to install: a launcher with a background service, so tiles run opencode gives each session a private server with Tiles)\n"
+            ),
+            "{text}"
+        );
+        if !args.dry_run {
+            assert!(
+                text.contains("  Tiles on PATH  (already set up)\n"),
+                "{text}"
+            );
+            assert!(
+                text.ends_with(
+                    "Next: run tiles check, then start a session with tiles run opencode.\n"
+                ),
+                "{text}"
+            );
+        }
+    }
+    assert_eq!(hints(&plans), Vec::<String>::new());
 }
 
 /// A store that records each account read, and holds `url` and maybe a
@@ -637,6 +762,7 @@ fn codex_is_out_of_date_until_it_forwards_the_omni_cli_login() {
         dirs: &dirs,
         spec: &cli,
         claude_tiles: &|_| None,
+        opencode: &|_| None,
     };
     let Plan::Install(_, steps) = plan(Harness::Codex, &inputs) else {
         panic!("not set up yet");
@@ -713,6 +839,7 @@ fn a_keychain_login_with_a_model_limit_plans_no_codex_reinstall() {
         dirs: &dirs,
         spec: &keychain,
         claude_tiles: &|_| None,
+        opencode: &|_| None,
     };
     let Plan::Install(_, steps) = plan(Harness::Codex, &inputs) else {
         panic!("not set up yet");
