@@ -599,6 +599,81 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A saved picture that takes a disk long enough to write that a clear
+    /// meets it half written.
+    fn slow_picture() -> Vec<u8> {
+        vec![7; 4 * 1024 * 1024]
+    }
+
+    /// Saves a card as `card::save` does, every file of it.
+    fn save(cache: &Cache, id: &str, png: &[u8]) {
+        let saved = cache.add_card(id, png).unwrap();
+        assert!(saved.is_some(), "{id} is free");
+        cache.write_frames(id, &[png.to_vec()]).unwrap();
+        cache.write_call(id, &serde_json::json!({})).unwrap();
+        cache.write_meta(id, &serde_json::json!({})).unwrap();
+    }
+
+    /// Clears `dir` again and again until `saving` is over, then once more;
+    /// how many cards the clears counted.
+    fn clear_beside(dir: &std::path::Path, saving: impl FnOnce() + Send) -> usize {
+        let over = std::sync::atomic::AtomicBool::new(false);
+        let cache = Cache::open(dir).unwrap();
+        let counted = std::thread::scope(|s| {
+            let clears = s.spawn(|| {
+                let mut counted = 0;
+                while !over.load(std::sync::atomic::Ordering::Relaxed) {
+                    counted += cache.clear().unwrap();
+                }
+                counted
+            });
+            let saved = s.spawn(saving).join();
+            over.store(true, std::sync::atomic::Ordering::Relaxed);
+            let counted = clears.join().unwrap();
+            saved.unwrap();
+            counted
+        });
+        counted + cache.clear().unwrap()
+    }
+
+    // A clear took the temporary file of a card that was being saved, and the
+    // card failed with "cannot save the card: No such file or directory".
+    #[test]
+    fn a_card_saved_while_clears_run_is_saved_and_counted_once() {
+        let dir = temp("clear-beside-one");
+        let png = slow_picture();
+        let counted = clear_beside(&dir, || {
+            let cache = Cache::open(&dir).unwrap();
+            for i in 0..12 {
+                save(&cache, &format!("{i:06x}"), &png);
+            }
+        });
+        assert_eq!(counted, 12);
+        assert_eq!(std::fs::read_dir(dir.join("cards")).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn six_savers_beside_clears_lose_no_card_and_each_is_counted_once() {
+        let dir = temp("clear-beside-six");
+        let png = slow_picture();
+        let counted = clear_beside(&dir, || {
+            std::thread::scope(|s| {
+                for w in 0..6 {
+                    let (dir, png) = (&dir, &png);
+                    s.spawn(move || {
+                        let cache = Cache::open(dir).unwrap();
+                        for i in 0..4 {
+                            save(&cache, &format!("{:06x}", w * 16 + i), png);
+                        }
+                    });
+                }
+            });
+        });
+        assert_eq!(counted, 24);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn default_dir_follows_the_override_then_home() {
         let env = |k: &str| match k {
