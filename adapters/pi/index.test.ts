@@ -307,6 +307,16 @@ test("a row is measured by pi-tui's own visibleWidth, whatever it counts", () =>
   } finally {
     widthIn(true);
   }
+  // No count of fit's own gives a character three columns, so with a pi-tui
+  // that does, eight columns hold two characters of any script, not three.
+  widthIn((text: string) => 3 * Array.from(text).length);
+  try {
+    for (const title of ["Caf", "\u00e9\u00e8\u00ea", "\u03b1\u03b2\u03b3", "\u0935\u0915\u0930", "\ub9e4\ucd9c\ubcf4", "\uff21\uff42\uff43", "\u{1F4C8}\u{1F4C9}\u{1F4CA}"]) {
+      assert.equal(fit(`${title} x`, 8), Array.from(title).slice(0, 2).join(""), title);
+    }
+  } finally {
+    widthIn(true);
+  }
   assert.equal(fit("\ub9e4\ucd9c \ubcf4\uace0\uc11c", 6), "\ub9e4\ucd9c ", "Hangul is two columns, as pi-tui counts it");
   assert.equal(fit("\uff21\uff42\uff43 full", 5), "\uff21\uff42", "a fullwidth letter is two columns");
 });
