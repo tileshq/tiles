@@ -1161,6 +1161,9 @@ struct Talk {
     wheel: Vec<(u64, i32)>,
     /// The model stops: from when (ms), for how long, no row comes.
     pause: Option<(u64, u64)>,
+    /// Through the pause the agent draws its screen again, unchanged,
+    /// every 100 ms.
+    idle: bool,
 }
 
 /// A log of a made-up `OpenCode` session on 80 columns: 12 lines of talk,
@@ -1204,6 +1207,18 @@ fn talk_log(talk: &Talk) -> Vec<u8> {
     let paused = |t: u64| t + talk.pause.filter(|p| t >= p.0).map_or(0, |p| p.1);
     for k in 0..=n {
         let t = paused(200 + 40 * k);
+        // The first row the pause holds back: the agent's same screen
+        // through the pause, where it draws.
+        let held_back = |p: &(u64, u64)| (p.0..p.0 + 40).contains(&(200 + 40 * k));
+        if let Some((p, long)) = talk.pause.filter(|p| talk.idle && held_back(p)) {
+            for at in (p + 100..p + long).step_by(100) {
+                w.write(
+                    at * 1000,
+                    &Rec::Out(&talk_screen(&shown(&lines, at), h, from)),
+                )
+                .unwrap();
+            }
+        }
         while let Some(&(at, r)) = sizes.first().filter(|s| s.0 <= t) {
             w.write(at * 1000, &Rec::Resize { rows: r, cols: 80 })
                 .unwrap();
@@ -1367,6 +1382,14 @@ fn right_talks() -> Vec<(&'static str, Talk)> {
             },
         ),
         (
+            "a stall of 2 s, the agent drawing",
+            Talk {
+                pause: Some((600, 2000)),
+                idle: true,
+                ..Talk::default()
+            },
+        ),
+        (
             "the wheel",
             Talk {
                 wheel: vec![(900, 3), (1000, 3), (1150, -3), (1250, -99)],
@@ -1469,17 +1492,17 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
                 }
             }),
         ));
-        // On a 48-row screen the block's top and plan stand still for more
-        // than a second while it types: no stall, its rows still come.
-        let tall = Talk {
+        // On a 48-row screen the block's top and plan stand still from
+        // 200 ms to 1240 ms while it types: no stall, its rows still come.
+        let high = Talk {
             sizes: vec![(150, 48)],
             redraw: 0,
             ..Talk::default()
         };
-        let j = framed(&replayed(&tall, when), &[1300]);
+        let j = framed(&replayed(&high, when), &[1210]);
         cases.push((
             "onto the rows while it types, its top and plan unmoved a second",
-            recast(&j, |t, top| if t == 1300 { rows_at(&j, t) } else { top }),
+            recast(&j, |t, top| if t == 1210 { rows_at(&j, t) } else { top }),
         ));
         // First shown on the agent's rows, away from its plan: no wheel,
         // resize, cut or stall took it there. It goes to the plan the two
@@ -1591,11 +1614,21 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             "onto the wheel's rows and back on the same screen",
             recast(&k, |t, top| if t == w { rows_at(&k, t) } else { top }),
         ));
+        // The agent's next screen after the wheel's reads as that one did:
+        // nothing moved, though the agent drew.
+        let next = j.screens.iter().find(|s| s.at > ms(w)).unwrap().at;
+        let next = u64::try_from(next.as_millis()).unwrap() + 5;
+        let l = framed(&j, &[next]);
+        cases.push((
+            "onto the wheel's rows a screen after it moved them",
+            recast(&l, |t, top| if t == next { rows_at(&l, t) } else { top }),
+        ));
         // Right, each a move the rule allows: on the agent's rows on the
         // screen a resize cut, then to the block's new end when the agent
         // draws it at the new size; onto the rows after the block stood
-        // still a second, back when it types again; first shown there; first
-        // shown on the rows of a screen the wheel just moved.
+        // still a second, back when it types again, the agent silent or
+        // drawing the same screen; first shown there; onto the rows of a
+        // screen the wheel just moved, or first shown there.
         let mut rights: Vec<(&str, Judged)> = Vec::new();
         let j = framed(&replayed(talk("one resize"), when), &[650]);
         rights.push((
@@ -1624,6 +1657,34 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
                 _ => top,
             }),
         ));
+        let idle = framed(
+            &replayed(talk("a stall of 2 s, the agent drawing"), when),
+            &[1700],
+        );
+        rights.push((
+            "onto the rows after a second's stall while the agent draws, back when it types",
+            recast(&idle, |t, top| match t {
+                1700..2600 => rows_at(&idle, t),
+                _ => top,
+            }),
+        ));
+        let held = |t: u64| {
+            j.screens
+                .iter()
+                .rev()
+                .find(|s| s.at <= ms(t))
+                .is_some_and(|s| s.held)
+        };
+        rights.push((
+            "onto the wheel's rows as it moves them, with them till its foot",
+            recast(&j, |t, top| {
+                if t >= w && held(t) {
+                    rows_at(&j, t)
+                } else {
+                    top
+                }
+            }),
+        ));
         rights.push((
             "first shown on the wheel's rows",
             recast(&k, |t, top| match t {
@@ -1636,6 +1697,23 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             let v = verdict(&j, j.last.unwrap()).expect("shown early");
             assert_eq!(v.class, Class::Exact, "{name} {when:?}: {v:?}");
         }
+        // First shown on the agent's rows once a resize came in, and with
+        // them to the last row: shown as typed (no plan), no move of its
+        // own.
+        let j = replayed(talk("one resize"), when);
+        let drawn = j.screens.iter().find(|s| s.at > ms(605) && s.end.is_some());
+        let drawn = drawn.unwrap().at;
+        let mut typed = recast(&j, |t, _| {
+            (ms(t) >= drawn).then(|| rows_at(&j, t)).flatten()
+        });
+        let shown = typed.frames.iter().position(|f| f.1.is_some()).unwrap();
+        typed.frames.drain(..shown);
+        let v = verdict(&typed, typed.last.unwrap()).expect("shown early");
+        assert_eq!(
+            v.class,
+            Class::Typed,
+            "first shown on the rows after a resize {when:?}: {v:?}"
+        );
         for (name, j) in cases {
             let v = verdict(&j, j.last.unwrap()).expect("shown early");
             assert_eq!(
