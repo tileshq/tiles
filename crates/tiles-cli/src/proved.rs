@@ -45,7 +45,7 @@ pub const PROVED: [Row; 5] = [
     Row {
         harness: Harness::Codex,
         cli: None,
-        versions: &["0.163.0", "0.164.0", "0.166.0", "0.172.0"],
+        versions: &["0.163.0", "0.164.0", "0.166.0", "0.172.0", "0.174.0"],
         record: "ADR-032",
     },
     Row {
