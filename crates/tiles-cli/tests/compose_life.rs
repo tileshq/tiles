@@ -598,13 +598,6 @@ fn as_job(shell: &JobShell, slow: u32, script: &str) -> String {
     shell.runs(&format!("TILES_JOB_SLOW={slow} {script}"))
 }
 
-/// An agent's first line, so its shell ends on the SIGINT a Ctrl-C sends,
-/// killed by it. Without it, bash (macOS's `/bin/sh`) looping on short sleeps
-/// lives on when the SIGINT comes as a sleep ends by itself: bash takes the
-/// sleep to have dealt with it, and goes on. A test would then judge bash,
-/// not whether the Ctrl-C reached the agent.
-const ENDS_ON_INT: &str = "trap 'trap - INT; kill -INT $$' INT\n";
-
 /// What `echo "stopped $?"` prints for a job a stop signal stopped: 128 and
 /// the number of SIGTSTP, which is 20 on Linux and 18 on macOS.
 fn stopped() -> String {
@@ -624,8 +617,10 @@ fn ended(text: &str, code: i32) -> bool {
 // leader's own group had it, a resize and a typed Ctrl-Z went to the
 // leader's group: the agent ran on at the old size, and the stop was lost.
 // Agents that wait for a Ctrl-C wait in short sleeps: dash acts on a SIGINT
-// it caught only once the child it waits for has ended. Each that a Ctrl-C
-// ends starts with `ENDS_ON_INT`.
+// it caught only once the child it waits for has ended. An agent a Ctrl-C
+// ends waits in one `sleep 30`, which the SIGINT always finds running: bash,
+// macOS's `/bin/sh`, lets a loop of short sleeps live on when the SIGINT
+// comes as a sleep ends by itself, an INT trap or not.
 #[test]
 fn a_resize_typed_as_the_agent_starts_reaches_it() {
     let s = Session::under(
@@ -653,8 +648,8 @@ fn a_ctrl_z_typed_as_the_agent_starts_stops_it_and_fg_brings_it_back() {
         let mut s = Session::under(
             &name,
             &format!(
-                "{ENDS_ON_INT}echo $$ >\"$D/started\"\n{FULL}printf \" ready\"\nread -r line\n\
-                 printf \" heard %s.\" \"$line\"\nwhile :; do sleep 0.05; done"
+                "echo $$ >\"$D/started\"\n{FULL}printf \" ready\"\nread -r line\n\
+                 printf \" heard %s.\" \"$line\"\nsleep 30"
             ),
             true,
             &as_job(
@@ -847,8 +842,8 @@ fn a_resize_and_a_ctrl_z_typed_before_the_agent_runs_reach_it() {
         let mut s = Session::under(
             &name,
             &format!(
-                "{ENDS_ON_INT}stty size >\"$D/size\"\n{FULL}printf \" ready\"\nread -r line\n\
-                 printf \" heard %s.\" \"$line\"\nwhile :; do sleep 0.05; done"
+                "stty size >\"$D/size\"\n{FULL}printf \" ready\"\nread -r line\n\
+                 printf \" heard %s.\" \"$line\"\nsleep 30"
             ),
             true,
             &as_job(
