@@ -1360,6 +1360,22 @@ fn right_talks() -> Vec<(&'static str, Talk)> {
         ),
         ("a drag", sized(&[(605, 38), (635, 36), (665, 34)], 100)),
         ("silent 450 ms after a resize", sized(&[(605, 34)], 450)),
+        // The agent's first screen at the new size is the one with the
+        // block's last row (1360 ms), or comes after it.
+        ("a resize, the redraw with the last row", sized(&[(1250, 34)], 100)),
+        (
+            "a resize, the redraw soon with the last row",
+            sized(&[(1300, 34)], 50),
+        ),
+        (
+            "a resize up, the redraw with the last row",
+            sized(&[(1300, 46)], 50),
+        ),
+        ("a resize just before the last row", sized(&[(1330, 34)], 100)),
+        (
+            "a resize, the redraw after the last row",
+            sized(&[(1300, 34)], 200),
+        ),
         ("cut", sized(&[(605, 12)], 100)),
         ("cut and back", sized(&[(605, 12), (905, 40)], 300)),
         (
