@@ -1377,7 +1377,10 @@ fn right_talks() -> Vec<(&'static str, Talk)> {
         ("silent 450 ms after a resize", sized(&[(605, 34)], 450)),
         // The agent's first screen at the new size is the one with the
         // block's last row (1360 ms), or comes after it.
-        ("a resize, the redraw with the last row", sized(&[(1250, 34)], 100)),
+        (
+            "a resize, the redraw with the last row",
+            sized(&[(1250, 34)], 100),
+        ),
         (
             "a resize, the redraw soon with the last row",
             sized(&[(1300, 34)], 50),
@@ -1386,7 +1389,10 @@ fn right_talks() -> Vec<(&'static str, Talk)> {
             "a resize up, the redraw with the last row",
             sized(&[(1300, 46)], 50),
         ),
-        ("a resize just before the last row", sized(&[(1330, 34)], 100)),
+        (
+            "a resize just before the last row",
+            sized(&[(1330, 34)], 100),
+        ),
         (
             "a resize, the redraw after the last row",
             sized(&[(1300, 34)], 200),
@@ -1726,9 +1732,15 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
         let kept = j.frames.iter().rev().find(|f| f.0 < ms(605)).unwrap().1;
         cases.push((
             "at the old plan after the agent drew the new size",
-            recast(&j, |t, top| if (605..800).contains(&t) { kept } else { top }),
+            recast(
+                &j,
+                |t, top| if (605..800).contains(&t) { kept } else { top },
+            ),
         ));
-        let kept_to_redraw = recast(&j, |t, top| if (605..720).contains(&t) { kept } else { top });
+        let kept_to_redraw = recast(
+            &j,
+            |t, top| if (605..720).contains(&t) { kept } else { top },
+        );
         // The two lines under the block at 600 ms move its plan; the card
         // at the old plan a screen late.
         let j = replayed(talk("two lines under it"), when);
@@ -1901,7 +1913,10 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
         let mut same = recast(&j, |t, _| (t >= 720).then(|| rows_at(&j, t)).flatten());
         let shown = same.frames.iter().position(|f| f.1.is_some()).unwrap();
         same.frames.drain(..shown);
-        cases.push(("first shown on the rows after a resize that changes nothing", same));
+        cases.push((
+            "first shown on the rows after a resize that changes nothing",
+            same,
+        ));
         for (name, j) in cases {
             let v = verdict(&j, j.last.unwrap()).expect("shown early");
             assert_eq!(
