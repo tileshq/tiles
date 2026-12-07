@@ -315,12 +315,6 @@ impl CardImages {
         self.ids.insert(card.to_string(), id);
         id
     }
-
-    /// Card `card`'s image id if it has one.
-    #[must_use]
-    pub fn get(&self, card: &str) -> Option<u32> {
-        self.ids.get(card).copied()
-    }
 }
 
 #[cfg(test)]
@@ -486,8 +480,6 @@ mod tests {
         let (a, b) = (ids.id("5fab86"), ids.id("5fab87"));
         assert_ne!(a, b, "ids that fold together in image_id");
         assert_eq!(ids.id("5fab86"), a);
-        assert_eq!(ids.get("5fab87"), Some(b));
-        assert_eq!(ids.get("a1b2c3"), None, "get takes no id");
         assert_eq!(CardImages::new(0x1111).id("5fab86"), a, "the same session");
         assert_ne!(CardImages::new(0x1112).id("5fab86"), a, "another session");
     }

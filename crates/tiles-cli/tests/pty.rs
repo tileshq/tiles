@@ -107,8 +107,6 @@ fn fake_harness(session: &str) -> String {
     )
 }
 
-/// Runs `tiles run --terminal <terminal> codex` in a 40x120 pseudo-terminal
-/// and returns everything it wrote.
 /// The image id card `name` is sent under: the first of its session's
 /// card image ids, the session named in the card's file.
 fn card_image(lab: &Lab, name: &str) -> u32 {
@@ -120,6 +118,8 @@ fn card_image(lab: &Lab, name: &str) -> u32 {
     tiles_term::kitty::CardImages::new(session).id(name)
 }
 
+/// Runs `tiles run --terminal <terminal> codex` in a 40x120 pseudo-terminal
+/// and returns everything it wrote.
 fn run(lab: &Lab, terminal: &str) -> Vec<u8> {
     run_with(lab, terminal, &[])
 }
