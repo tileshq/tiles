@@ -296,8 +296,26 @@ pub trait Memory {
     fn rebuilds(&self) -> u32;
 }
 
-/// [`crate::kitty::image_id`] of a card this session's server made.
+/// A card this session's server made, by its id.
 pub type CardId = u32;
+
+/// The card `id` names, as its block's token writes it: six hex digits,
+/// every one of them kept, so two cards are never one. The picture a
+/// terminal shows it by is the sink's to name (ADR-130).
+#[must_use]
+pub fn card_id(id: &str) -> Option<CardId> {
+    u32::from_str_radix(id, 16)
+        .ok()
+        .filter(|n| *n <= 0x00ff_ffff)
+}
+
+/// The ids a session's log may have recorded card `id` under: [`card_id`]'s,
+/// then the one folded by `kitty::image_id` that logs made before
+/// ADR-130 recorded, so those replay as they were.
+pub fn logged_ids(id: &str) -> impl Iterator<Item = CardId> {
+    let folded = u64::from_str_radix(id, 16).ok().map(crate::kitty::image_id);
+    card_id(id).into_iter().chain(folded)
+}
 
 /// A rectangle of one card on screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

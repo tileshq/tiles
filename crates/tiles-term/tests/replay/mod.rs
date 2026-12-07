@@ -71,9 +71,10 @@ impl Art for Cards {
 
 impl Deck for Cards {
     fn card(&mut self, id: &str) -> Option<Card> {
-        let id = tiles_term::kitty::image_id(u64::from_str_radix(id, 16).ok()?);
-        let (cols, rows) = *self.known.get(&id)?;
-        Some(Card { id, cols, rows })
+        tiles_term::compose::logged_ids(id).find_map(|id| {
+            let (cols, rows) = *self.known.get(&id)?;
+            Some(Card { id, cols, rows })
+        })
     }
     fn missing(&mut self) -> bool {
         false
