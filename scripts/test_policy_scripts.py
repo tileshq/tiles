@@ -1673,7 +1673,11 @@ class HarnessWatch(unittest.TestCase):
         rows = harness_watch.rows(proved_rs, (root / "opencode.rs").read_text())
         self.assertEqual(set(rows), set(harness_watch.WATCHED) | set(harness_watch.UNWATCHED))
         declared = re.search(r"pub const PROVED: \[Row; (\d+)\]", proved_rs)
-        self.assertIsNotNone(declared, "proved.rs declares PROVED's length")
+        self.assertIsNotNone(
+            declared,
+            "proved.rs no longer declares PROVED as `[Row; N]`: the declaration changed shape, "
+            "so update this count check to read the number of rows from the new declaration",
+        )
         self.assertEqual(len(rows), int(declared[1]), "a row of PROVED was not read")
         # ADR-032, "The table": the versions each row was proved on, oldest first.
         for key, versions in rows.items():
