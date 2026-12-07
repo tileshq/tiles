@@ -687,6 +687,7 @@ fn one_shot_scripted_and_management_uses_start_the_harness_untouched() {
         (Harness::Claude, "--output-format=json -p hi"),
         (Harness::Claude, "mcp list"),
         (Harness::Claude, "update"),
+        (Harness::Claude, "accept-program /usr/bin/git"),
         (Harness::Claude, "--version"),
         (Harness::Claude, "-v"),
         (Harness::Claude, "--help"),

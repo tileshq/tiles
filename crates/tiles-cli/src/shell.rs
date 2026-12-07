@@ -854,9 +854,10 @@ fn harness_clauses(plan: &Plan, wired: bool, line: &mut String) {
     }
 }
 
-/// Claude Code's subcommands (2.1.332's `--help`); none opens a conversation
+/// Claude Code's subcommands (2.1.337's `--help`); none opens a conversation
 /// Tiles can join.
 const CLAUDE_COMMANDS: &[&str] = &[
+    "accept-program",
     "agents",
     "attach",
     "auth",
