@@ -88,9 +88,8 @@ struct Judged {
     typed: Option<(Duration, usize, i32)>,
     /// The card's top row in every frame from its first, `None` for away.
     frames: Vec<(Duration, Option<i32>)>,
-    /// What each screen this reader read said of the block, where that
-    /// changed: the agent's after each of its outputs, and its own at each
-    /// resize.
+    /// What each screen this reader read said of the block: the agent's
+    /// after each of its outputs, and its own at each resize.
     screens: Vec<Screen>,
 }
 
@@ -110,6 +109,8 @@ struct Screen {
     /// on past its last row shown, with nothing of the conversation under
     /// it.
     held: bool,
+    /// Its last row shown, by its own row number: how far it came.
+    last: Option<i32>,
 }
 
 /// The rows `OpenCode` keeps empty over its input box.
@@ -133,6 +134,7 @@ fn read_end(lines: &[String], id: &str, at: Duration) -> Option<Screen> {
         top: Some(top),
         end: None,
         held: false,
+        last: Some(i32::from(end.row)),
     };
     let Some(input) = lines.iter().skip(end_y + 1).position(|l| l.contains('┃')) else {
         return Some(screen);
@@ -230,16 +232,6 @@ fn seen(j: &mut Judged, id: &str, lines: &[String], now: Duration) {
     }
 }
 
-/// Keeps what screen `s` says of block `j`, where that changed.
-fn read(j: &mut Judged, s: Screen) {
-    if j.screens
-        .last()
-        .is_none_or(|l| (l.top, l.end, l.held) != (s.top, s.end, s.held))
-    {
-        j.screens.push(s);
-    }
-}
-
 /// What the agent's screen showed of a block not yet whole when the stall
 /// clock started, as in [`Judged::rows`]: `None` while it shows none.
 fn stall(j: &Judged) -> Option<(Duration, usize, i32)> {
@@ -250,17 +242,18 @@ fn stall(j: &Judged) -> Option<(Duration, usize, i32)> {
 /// place for the agent's own rows: a model that stalls.
 const GIVE: Duration = Duration::from_secs(1);
 
-/// The places a card may stand at by its plan at screen `n` of `j`: where
+/// The place a card may stand at by its plan at screen `n` of `j`: where
 /// that screen has the block end; on a screen with no input box under the
-/// block (a resize cut it, and the agent has not drawn again), the place
-/// before it and the place after.
+/// block (a resize cut it, and the agent has not drawn again), where the
+/// screen before it had the block end. A card that goes on to where the
+/// agent will draw it is ahead of the agent.
 fn plans(j: &Judged, n: usize) -> Vec<i32> {
-    if let Some(end) = j.screens[n].end {
-        return vec![end];
-    }
-    let before = j.screens[..n].iter().rev().find_map(|s| s.end);
-    let after = j.screens[n..].iter().find_map(|s| s.end);
-    before.into_iter().chain(after).collect()
+    j.screens[..=n]
+        .iter()
+        .rev()
+        .find_map(|s| s.end)
+        .into_iter()
+        .collect()
 }
 
 /// The first frame, from the card's first to the last before the block's
@@ -270,16 +263,19 @@ fn plans(j: &Judged, n: usize) -> Vec<i32> {
 /// In every frame the card stands where the agent's latest screen has the
 /// block end (its plan, [`plans`]), or on the agent's own rows of it. It
 /// moves only with the block: to the plan's new place where the plan
-/// moved, with the rows where they moved; once from the place before a
-/// cut screen to the place after it. It leaves its plan for the rows only
-/// on a screen the wheel holds, at a resize or on a cut screen, or after
-/// the block stood still for [`GIVE`]; it goes back to a plan only on a
-/// screen the wheel holds, to a new plan, or after a stall.
+/// moved, with the rows where they moved. It goes from its plan onto the
+/// rows only on a screen the wheel has just moved to and holds, on a cut
+/// screen, or where the block stood still for [`GIVE`]; it comes onto
+/// the rows from nowhere (its first frame, or after away) for the same, or
+/// once a resize came in after its first frame (shown as typed). It goes
+/// back to a plan only where the agent drew since its frame before: on a
+/// screen the wheel holds, to a new plan, or after a stall took it onto
+/// the rows.
 fn moved(j: &Judged, last: Option<Duration>) -> Option<String> {
     let first = j.first?;
-    // The frame before: when, the card's top, at its plan, on the rows,
-    // the screen it was read on.
-    let mut was: Option<(Duration, i32, bool, bool, usize)> = None;
+    // The frame before: the card's top, at its plan, on the rows, the
+    // screen it was read on.
+    let mut was: Option<(i32, bool, bool, usize)> = None;
     // Where the plan stood when the card went onto the rows, and whether
     // a stall took it there.
     let mut left: (Option<i32>, bool) = (None, false);
@@ -304,44 +300,54 @@ fn moved(j: &Judged, last: Option<Duration>) -> Option<String> {
                 s.top
             ));
         }
-        let since = was.map_or(first, |w| w.0);
-        let resized = j.resized.iter().any(|r| since < *r && *r <= at);
-        let stalled = at.saturating_sub(s.at) >= GIVE;
+        // The block stood still since the first of the reads running up
+        // to this one that read it as this one does.
+        let still = j.screens[..=n]
+            .iter()
+            .rev()
+            .take_while(|r| (r.top, r.end, r.held, r.last) == (s.top, s.end, s.held, s.last))
+            .last()
+            .map_or(s.at, |r| r.at);
+        let stalled = at.saturating_sub(still) >= GIVE;
         let cut = s.end.is_none();
         let ok = match was {
-            None => planned || s.held || cut || resized || stalled,
-            Some((_, was_at, at_plan, on_rows, m)) => {
-                let changed = m != n;
-                // With the plan: it stays, or its place is no longer one.
-                (at_plan && planned
-                    && (card == was_at
-                        || !plans.contains(&was_at)
-                        || (cut && plans.len() == 2 && [was_at, card] == [plans[0], plans[1]])))
-                    // With the rows: they moved.
-                    || (on_rows && typed && (card == was_at || Some(was_at) != s.top))
+            None => {
+                planned
+                    || s.held
+                    || cut
+                    || stalled
+                    || j.resized.iter().any(|r| first < *r && *r <= at)
+            }
+            Some((_, at_plan, on_rows, m)) => {
+                // The agent drew since the frame before; what it drew reads
+                // other than then (the wheel moved the view, or the block).
+                let drew = m != n;
+                let w = j.screens[m];
+                let changed = (w.top, w.end, w.held) != (s.top, s.end, s.held);
+                // With the plan, where it stays or moves.
+                (at_plan && planned)
+                    // With the rows.
+                    || (on_rows && typed)
                     // Onto the rows.
-                    || (at_plan && typed && (s.held && changed || cut || resized || !changed && stalled))
+                    || (at_plan && typed && (s.held && changed || cut || stalled))
                     // Back to a plan.
                     || (on_rows
                         && planned
-                        && changed
-                        && (s.held || s.end != left.0 || left.1))
+                        && drew
+                        && (s.held || plans.first().copied() != left.0 || left.1))
             }
         };
         if !ok {
-            let before = was.map_or_else(|| "nowhere".to_string(), |w| w.1.to_string());
+            let before = was.map_or_else(|| "nowhere".to_string(), |w| w.0.to_string());
             return Some(format!(
                 "{ms} ms: card {before} to {card}, a move the agent did not make (rows {:?}, plan {plans:?})",
                 s.top
             ));
         }
-        if typed && !planned && was.is_none_or(|w| w.2) {
-            left = (
-                plans.first().copied(),
-                stalled && !s.held && !cut && !resized,
-            );
+        if typed && !planned && was.is_none_or(|w| w.1) {
+            left = (plans.first().copied(), stalled && !s.held && !cut);
         }
-        was = Some((at, card, planned, typed, n));
+        was = Some((card, planned, typed, n));
     }
     None
 }
@@ -402,8 +408,9 @@ fn replay(bytes: &[u8], when: When, panel: bool) -> BTreeMap<String, Judged> {
                             top: None,
                             end: None,
                             held: false,
+                            last: None,
                         });
-                        read(j, s);
+                        j.screens.push(s);
                     }
                 }
             }
@@ -463,7 +470,7 @@ fn replay(bytes: &[u8], when: When, panel: bool) -> BTreeMap<String, Judged> {
                             && j.last.is_none_or(|l| l == *now)
                             && let Some(s) = read_end(&lines, id, *now)
                         {
-                            read(j, s);
+                            j.screens.push(s);
                         }
                     }
                 }
@@ -881,6 +888,7 @@ fn judged(agent: &[(u64, i32)], frames: &[(u64, Option<i32>)], resized: &[u64]) 
                 top: Some(*top),
                 end: None,
                 held: false,
+                last: None,
             })
             .collect(),
         ..Judged::default()
@@ -1151,6 +1159,8 @@ struct Talk {
     /// The person's wheel: when (ms), and how many rows the view goes up
     /// (down where less than 0); back at its foot it follows the talk.
     wheel: Vec<(u64, i32)>,
+    /// The model stops: from when (ms), for how long, no row comes.
+    pause: Option<(u64, u64)>,
 }
 
 /// A log of a made-up `OpenCode` session on 80 columns: 12 lines of talk,
@@ -1191,8 +1201,9 @@ fn talk_log(talk: &Talk) -> Vec<u8> {
         s
     };
     let n = rows.len() as u64;
+    let paused = |t: u64| t + talk.pause.filter(|p| t >= p.0).map_or(0, |p| p.1);
     for k in 0..=n {
-        let t = 200 + 40 * k;
+        let t = paused(200 + 40 * k);
         while let Some(&(at, r)) = sizes.first().filter(|s| s.0 <= t) {
             w.write(at * 1000, &Rec::Resize { rows: r, cols: 80 })
                 .unwrap();
@@ -1221,7 +1232,7 @@ fn talk_log(talk: &Talk) -> Vec<u8> {
                 .unwrap();
         }
     }
-    let t = 200 + 40 * n + 3000;
+    let t = paused(200 + 40 * n) + 3000;
     if let Some((_, size)) = due {
         h = size;
     }
@@ -1349,6 +1360,13 @@ fn right_talks() -> Vec<(&'static str, Talk)> {
             },
         ),
         (
+            "a stall of 2 s",
+            Talk {
+                pause: Some((600, 2000)),
+                ..Talk::default()
+            },
+        ),
+        (
             "the wheel",
             Talk {
                 wheel: vec![(900, 3), (1000, 3), (1150, -3), (1250, -99)],
@@ -1451,6 +1469,18 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
                 }
             }),
         ));
+        // On a 48-row screen the block's top and plan stand still for more
+        // than a second while it types: no stall, its rows still come.
+        let tall = Talk {
+            sizes: vec![(150, 48)],
+            redraw: 0,
+            ..Talk::default()
+        };
+        let j = framed(&replayed(&tall, when), &[1300]);
+        cases.push((
+            "onto the rows while it types, its top and plan unmoved a second",
+            recast(&j, |t, top| if t == 1300 { rows_at(&j, t) } else { top }),
+        ));
         // First shown on the agent's rows, away from its plan: no wheel,
         // resize, cut or stall took it there. It goes to the plan the two
         // lines under the block make at 600 ms, which alone would be right.
@@ -1461,6 +1491,29 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             recast(&j, |t, top| match t {
                 ..520 => None,
                 _ if t < 600 || top == old => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        // From its plan onto the agent's rows with no wheel, cut or stall,
+        // then to the plan the lines under the block make at 600 ms.
+        cases.push((
+            "onto the rows with no reason, then to the new plan",
+            recast(&j, |t, top| match t {
+                520..600 => rows_at(&j, t),
+                600.. if top == old => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        // A resize down and back before the agent draws: onto the rows on
+        // the first look, back where it stood on the next: a flick, not a
+        // move of the block's.
+        let j = framed(&replayed(talk("down and back fast"), when), &[650, 750]);
+        let kept = j.frames.iter().rev().find(|f| f.0 < ms(605)).unwrap().1;
+        cases.push((
+            "the rows on one look, back where it stood on the next",
+            recast(&j, |t, top| match t {
+                605..705 => rows_at(&j, t),
+                705..905 => kept,
                 _ => top,
             }),
         ));
@@ -1521,6 +1574,68 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
         // The wheel: on its rows a row off, or onto them a frame late.
         let j = replayed(talk("the wheel"), when);
         cases.push(("a row off the wheel's rows", bent(&j, 900, 1250, 1)));
+        // The wheel moves the block, and the card with it, at frame `w`;
+        // a frame is put in 5 ms later, on the same screen.
+        let w = j
+            .frames
+            .windows(2)
+            .find(|f| f[1].0 >= ms(900) && f[1].1 != f[0].1)
+            .map(|f| u64::try_from(f[1].0.as_millis()).unwrap())
+            .unwrap();
+        let k = framed(&j, &[w + 5]);
+        cases.push((
+            "onto the rows a frame after the wheel",
+            recast(&k, |t, top| if t == w + 5 { rows_at(&k, t) } else { top }),
+        ));
+        cases.push((
+            "onto the wheel's rows and back on the same screen",
+            recast(&k, |t, top| if t == w { rows_at(&k, t) } else { top }),
+        ));
+        // Right, each a move the rule allows: on the agent's rows on the
+        // screen a resize cut, then to the block's new end when the agent
+        // draws it at the new size; onto the rows after the block stood
+        // still a second, back when it types again; first shown there; first
+        // shown on the rows of a screen the wheel just moved.
+        let mut rights: Vec<(&str, Judged)> = Vec::new();
+        let j = framed(&replayed(talk("one resize"), when), &[650]);
+        rights.push((
+            "on the rows while cut, to the new end at the redraw",
+            recast(&j, |t, top| {
+                if (605..705).contains(&t) {
+                    rows_at(&j, t)
+                } else {
+                    top
+                }
+            }),
+        ));
+        let j = framed(&replayed(talk("a stall of 2 s"), when), &[1700]);
+        rights.push((
+            "onto the rows after a second's stall, back when it types again",
+            recast(&j, |t, top| match t {
+                1700..2600 => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        rights.push((
+            "first shown on the rows after a second's stall",
+            recast(&j, |t, top| match t {
+                ..1700 => None,
+                1700..2600 => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        rights.push((
+            "first shown on the wheel's rows",
+            recast(&k, |t, top| match t {
+                _ if t < w => None,
+                _ if t <= w + 5 => rows_at(&k, t),
+                _ => top,
+            }),
+        ));
+        for (name, j) in rights {
+            let v = verdict(&j, j.last.unwrap()).expect("shown early");
+            assert_eq!(v.class, Class::Exact, "{name} {when:?}: {v:?}");
+        }
         for (name, j) in cases {
             let v = verdict(&j, j.last.unwrap()).expect("shown early");
             assert_eq!(
