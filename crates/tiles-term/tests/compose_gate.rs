@@ -1635,12 +1635,37 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             "onto the wheel's rows a screen after it moved them",
             recast(&j, |t, top| if t == next { rows_at(&j, t) } else { top }),
         ));
+        // Onto the wheel's rows as it moves them, then back to the plan on
+        // the agent's next screen, which reads the same: a flick with
+        // nothing moved, one unchanged screen between.
+        let r = u64::try_from(read.at.as_millis()).unwrap();
+        cases.push((
+            "onto the wheel's rows, back on the agent's next screen, which reads the same",
+            recast(&j, |t, top| {
+                if (w..r).contains(&t) {
+                    rows_at(&j, t)
+                } else {
+                    top
+                }
+            }),
+        ));
+        // The same flick from nowhere: first shown on the wheel's rows,
+        // then on the plan on the agent's next screen, which reads the same.
+        cases.push((
+            "first shown on the wheel's rows, back on the agent's next screen",
+            recast(&k, |t, top| match t {
+                _ if t < w => None,
+                _ if t <= w + 5 => rows_at(&k, t),
+                _ => top,
+            }),
+        ));
         // Right, each a move the rule allows: on the agent's rows on the
         // screen a resize cut, then to the block's new end when the agent
         // draws it at the new size; onto the rows after the block stood
         // still a second, back when it types again, the agent silent or
         // drawing the same screen; first shown there; onto the rows of a
-        // screen the wheel just moved, or first shown there.
+        // screen the wheel just moved, or first shown there, with them
+        // till the view is back at its foot.
         let mut rights: Vec<(&str, Judged)> = Vec::new();
         let j = framed(&replayed(talk("one resize"), when), &[650]);
         rights.push((
@@ -1701,10 +1726,10 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             onto,
         ));
         rights.push((
-            "first shown on the wheel's rows",
+            "first shown on the wheel's rows, with them till its foot",
             recast(&k, |t, top| match t {
                 _ if t < w => None,
-                _ if t <= w + 5 => rows_at(&k, t),
+                _ if held(t) => rows_at(&k, t),
                 _ => top,
             }),
         ));
