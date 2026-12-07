@@ -1607,18 +1607,84 @@ class HarnessWatch(unittest.TestCase):
         metadata.update({name.replace("_", "/"): doc for name, doc in packages.items()})
         return harness_watch.plan(self.PROVED, metadata, list(issues))
 
+    # A table written as crates/tiles-cli/src/proved.rs and opencode.rs write
+    # theirs, with made-up versions: the exact rows the script reads are pinned
+    # here, so proving a new release changes the real table and no test.
+    TABLE_PROVED_RS = textwrap.dedent("""\
+        pub struct Row {
+            pub harness: Harness,
+            pub cli: Option<Cli>,
+            pub versions: &'static [&'static str],
+            pub record: &'static str,
+        }
+
+        pub const PROVED: [Row; 5] = [
+            Row {
+                harness: Harness::Pi,
+                cli: None,
+                versions: &["0.9.0", "0.10.0", "1.0.2"],
+                record: "ADR-032",
+            },
+            Row {
+                harness: Harness::Claude,
+                cli: None,
+                versions: &["3.0.41"],
+                record: "ADR-032",
+            },
+            Row {
+                harness: Harness::Codex,
+                cli: None,
+                versions: &["0.1.0", "0.20.0", "0.20.3", "1.0.0"],
+                record: "ADR-032",
+            },
+            Row {
+                harness: Harness::OpenCode,
+                cli: Some(Cli::Public),
+                versions: &[opencode::PROVED_PUBLIC],
+                record: "ADR-032",
+            },
+            Row {
+                harness: Harness::OpenCode,
+                cli: Some(Cli::Launcher),
+                versions: &["5.0.0", opencode::PROVED_LAUNCHER],
+                record: "ADR-029",
+            },
+        ];
+        """)
+    TABLE_OPENCODE_RS = textwrap.dedent("""\
+        /// The `OpenCode` versions Tiles was proved on, per command line.
+        pub const PROVED_PUBLIC: &str = "4.12.7";
+        /// See [`PROVED_PUBLIC`]: the launcher.
+        pub const PROVED_LAUNCHER: &str = "6.3.10";
+        """)
+
+    def test_reads_each_row_and_version_of_a_table(self):
+        self.assertEqual(harness_watch.rows(self.TABLE_PROVED_RS, self.TABLE_OPENCODE_RS), {
+            "Pi": ["0.9.0", "0.10.0", "1.0.2"],
+            "Claude": ["3.0.41"],
+            "Codex": ["0.1.0", "0.20.0", "0.20.3", "1.0.0"],
+            "OpenCode/Public": ["4.12.7"],
+            "OpenCode/Launcher": ["5.0.0", "6.3.10"],
+        })
+
     def test_reads_every_row_of_the_repository_table(self):
         root = HERE.parent / "crates/tiles-cli/src"
-        rows = harness_watch.rows((root / "proved.rs").read_text(), (root / "opencode.rs").read_text())
+        proved_rs = (root / "proved.rs").read_text()
+        rows = harness_watch.rows(proved_rs, (root / "opencode.rs").read_text())
         self.assertEqual(set(rows), set(harness_watch.WATCHED) | set(harness_watch.UNWATCHED))
+        declared = re.search(r"pub const PROVED: \[Row; (\d+)\]", proved_rs)
+        self.assertIsNotNone(
+            declared,
+            "proved.rs no longer declares PROVED as `[Row; N]`: the declaration changed shape, "
+            "so update this count check to read the number of rows from the new declaration",
+        )
+        self.assertEqual(len(rows), int(declared[1]), "a row of PROVED was not read")
         # ADR-032, "The table": the versions each row was proved on, oldest first.
-        self.assertEqual(rows, {
-            "Pi": ["1.0.0", "1.2.0", "1.3.0", "1.4.0", "1.7.0", "1.8.0"],
-            "Claude": ["2.1.337"],
-            "Codex": ["0.163.0", "0.164.0", "0.166.0", "0.172.0", "0.174.0"],
-            "OpenCode/Public": ["1.19.6"],
-            "OpenCode/Launcher": ["2.0.32"],
-        })
+        for key, versions in rows.items():
+            with self.subTest(key):
+                read = [harness_watch.release(v) for v in versions]
+                self.assertNotIn(None, read, f"{key}: {versions} has a version that is not a release")
+                self.assertEqual(read, sorted(set(read)), f"{key}: {versions} is not ascending and unique")
 
     def test_refuses_a_row_it_cannot_read_or_does_not_watch(self):
         row = 'Row {{\n    harness: Harness::{0},\n    cli: None,\n    versions: &[{1}],\n    record: "ADR-032",\n}},\n'

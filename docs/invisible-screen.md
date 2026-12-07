@@ -116,7 +116,6 @@ Places are in `crates/`. **Before default** marks what the gate of ADR-100 waits
 
 | What | Where | The older path |
 |---|---|---|
-| Two card ids that differ only in the low bit of a byte share a picture id: one card can show the other's picture | `tiles-term/src/kitty.rs` (`image_id`) | the same |
 | The harness can plant a card file that names its session, and so choose a card's picture; the picture's bytes go to the terminal unread, up to 16 MB | `tiles-cli/src/wrap/pictures.rs` | the same |
 | `TILES_TRACE` is made with the usual file mode (often readable by others on the machine), follows a symlink, and holds the session's token | `tiles-cli/src/wrap/mod.rs` | the same |
 | After `kill -9` the terminal is restored, but its memory keeps the pictures until it drops them | `tiles-cli/src/wrap/compose/guard.rs` | |

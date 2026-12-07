@@ -13,9 +13,10 @@
 //! get there ahead shows settled: an entrance is never sent late. At 60 fps
 //! main's frames go first and the ones between them after (ADR-104).
 
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
 
-use super::{Ids, SETTLED, frame_of, moving, order, picture};
+use super::{Ids, SETTLED, frame_of, moving, order, picture, session_start};
 use crate::compose::types::{Art, Band, BandSink, CardId, Colour};
 use crate::diacritics::DIACRITICS;
 use crate::kitty;
@@ -100,6 +101,22 @@ fn marks(row: usize, cols: u16) -> String {
     out
 }
 
+/// A session's card image ids, by card.
+struct Images {
+    run: kitty::CardImages,
+    of: HashMap<CardId, u32>,
+}
+
+impl Images {
+    fn of(&mut self, card: CardId) -> u32 {
+        let run = &mut self.run;
+        *self
+            .of
+            .entry(card)
+            .or_insert_with(|| run.id(&format!("{card:06x}")))
+    }
+}
+
 /// The placeholder sink.
 pub struct Placeholder {
     /// kitty: the steps are one picture's animation frames.
@@ -108,6 +125,9 @@ pub struct Placeholder {
     /// a card with a count of its own, a dashboard, sends its own.
     steps: u8,
     ids: Ids,
+    /// The image id each card's cells name: the next of the session's
+    /// (ADR-130), taken the first time a frame or an upload names the card.
+    images: RefCell<Images>,
     /// Cards sent. `None`: the art had no picture of it.
     cards: BTreeMap<CardId, Option<Sent>>,
     /// Engine frames drawn to each of main's (ADR-104).
@@ -118,14 +138,32 @@ pub struct Placeholder {
 }
 
 impl Placeholder {
-    /// A sink of entrances of `steps` frames (0 for none). `animates`: the
-    /// terminal has kitty's animation.
+    /// A sink of entrances of `steps` frames (0 for none), for a session
+    /// of number 0. `animates`: the terminal has kitty's animation.
     #[must_use]
     pub fn new(animates: bool, steps: u8) -> Self {
+        Self::of_session(animates, steps, 0)
+    }
+
+    /// [`Placeholder::new`] for session `session`. A picture stays in the
+    /// window after its session when the session is killed, and a picture
+    /// sent under its id again repaints every cell that names it, so each
+    /// session takes its ids from a place of its own: its cards' from the
+    /// session's run (ADR-130), the rest from a start drawn from it.
+    #[must_use]
+    pub fn of_session(animates: bool, steps: u8, session: u64) -> Self {
         Self {
             animates,
             steps,
-            ids: Ids::new(FIRST_IMAGE, FIRST_IMAGE, LAST_IMAGE),
+            ids: Ids::new(
+                session_start(session, FIRST_IMAGE, LAST_IMAGE),
+                FIRST_IMAGE,
+                LAST_IMAGE,
+            ),
+            images: RefCell::new(Images {
+                run: kitty::CardImages::new(session),
+                of: HashMap::new(),
+            }),
             cards: BTreeMap::new(),
             split: 1,
             later: Vec::new(),
@@ -140,10 +178,15 @@ impl Placeholder {
         self
     }
 
+    /// Card `card`'s image id.
+    fn image(&self, card: CardId) -> u32 {
+        self.images.borrow_mut().of(card)
+    }
+
     /// The picture `band`'s cells name: an entrance frame, else the card.
     fn picture(&self, band: &Band) -> u32 {
         let Some(Some(sent)) = self.cards.get(&band.card) else {
-            return band.card;
+            return self.image(band.card);
         };
         // The entrance is of the first size only.
         sent.entrance
@@ -190,11 +233,12 @@ impl Placeholder {
             return false;
         };
         let (cols, rows) = clamp(cols, rows);
-        out.extend(kitty::virtual_png_fitted(card, &png, cols, rows));
+        let image = self.image(card);
+        out.extend(kitty::virtual_png_fitted(image, &png, cols, rows));
         self.cards.insert(
             card,
             Some(Sent {
-                image: card,
+                image,
                 size: (cols, rows),
                 fitted: (cols, rows),
                 newer: None,

@@ -27,7 +27,7 @@ pub mod types;
 
 pub use types::{
     Art, Band, BandSink, CardId, Cell, Colour, Cursor, CursorShape, Frame, Grid, Memory, Rec,
-    Style, Text, Underline,
+    Style, Text, Underline, card_id, logged_ids,
 };
 
 use std::cell::Cell as Flag;

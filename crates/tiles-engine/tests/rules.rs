@@ -4498,6 +4498,66 @@ fn a_dumbbell_names_its_periods_only_where_they_stay_on_the_card() {
     }
 }
 
+/// Pi's model sent its highlight as text holding a list
+/// (`"highlight":"[\"W3\"]"`); the card highlights what the list names on
+/// the first call, and the result says how Tiles read it, not that the
+/// highlight named nothing.
+#[test]
+fn a_highlight_text_holding_a_list_highlights_on_the_first_call() {
+    let engine = engine();
+    let mut v = fixture("column");
+    let x = v["fields"]["x"].as_str().unwrap().to_string();
+    let label = v["data"]["rows"][1][&x].as_str().unwrap().to_string();
+    v["highlight"] = serde_json::json!([label.clone()]).to_string().into();
+    v["note"] = "Launch week".into();
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    engine.mend(&mut intent);
+    assert_eq!(intent.highlight, [label.as_str()]);
+    assert_eq!(intent.note.as_deref(), Some("Launch week"));
+    assert_eq!(
+        intent.notes,
+        ["Tiles read the highlight text as the list it holds."]
+    );
+    assert!(engine.scene(&intent, &Options::default()).is_ok());
+}
+
+/// A category labelled like a closed bin, `[10, 20]`, sent alone as text
+/// is that bin: the card colours it and carries the note, the same as the
+/// label sent in a list, and colours no bar whose value is 10 or 20.
+#[test]
+fn a_highlight_text_that_names_a_category_highlights_that_category() {
+    let engine = engine();
+    let bins = serde_json::json!({
+        "v": 1,
+        "form": "column",
+        "title": "Most tickets close in 10 to 20 minutes",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "bin", "y": "tickets" },
+        "note": "The busy bin",
+        "data": { "rows": [
+            { "bin": "[0, 10]", "tickets": 10 },
+            { "bin": "[10, 20]", "tickets": 4 },
+            { "bin": "[20, 30]", "tickets": 20 },
+            { "bin": "[]", "tickets": 2 }
+        ] }
+    });
+    let one = "Tiles read highlight as a list of one value.";
+    for (sent, want, notes) in [
+        (serde_json::json!("[10, 20]"), "[10, 20]", vec![one]),
+        (serde_json::json!("[]"), "[]", vec![one]),
+        (serde_json::json!(["[10, 20]"]), "[10, 20]", vec![]),
+    ] {
+        let mut v = bins.clone();
+        v["highlight"] = sent.clone();
+        let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+        engine.mend(&mut intent);
+        assert_eq!(intent.highlight, [want], "{sent}");
+        assert_eq!(intent.note.as_deref(), Some("The busy bin"), "{sent}");
+        assert_eq!(intent.notes, notes, "{sent}");
+        assert!(engine.scene(&intent, &Options::default()).is_ok());
+    }
+}
+
 /// A model's slip draws a card with a note instead of a refusal wherever
 /// the card shows no wrong number (ADR-020), and the card path's `mend`
 /// leaves nothing for the form rules to refuse.

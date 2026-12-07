@@ -257,8 +257,9 @@ pub fn placeholder_rows(id: u32, cols: u16, rows: u16) -> Vec<String> {
 
 /// An image id for a card: never 0, and with all three colour bytes used,
 /// so the 24-bit foreground encoding is unambiguous. It folds eight seeds
-/// into one id and knows no session; the wrapper's painter sends cards
-/// under their session's [`CardImages`] instead (ADR-130).
+/// into one id and knows no session; the wrapper's painter and the composed
+/// path's kitty sink send cards under their session's [`CardImages`]
+/// instead (ADR-130).
 #[must_use]
 pub fn image_id(seed: u64) -> u32 {
     let folded = u32::try_from((seed ^ (seed >> 24) ^ (seed >> 48)) & 0x00ff_ffff).unwrap_or(0);

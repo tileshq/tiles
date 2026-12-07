@@ -73,8 +73,9 @@ fn block() -> String {
         .concat()
 }
 
-/// A card on screen and modes of the agent's on.
-fn with_a_card(deck: &mut One) -> Pipe {
+/// A card on screen and modes of the agent's on, and the id of the picture
+/// sent of it.
+fn with_a_card(deck: &mut One) -> (Pipe, u32) {
     let mut p = pipe();
     p.feed(b"\x1b[?1049h\x1b[2J\x1b[H\x1b[?1002h\x1b[?2004h", ms(0));
     p.feed(block().as_bytes(), ms(0));
@@ -88,13 +89,21 @@ fn with_a_card(deck: &mut One) -> Pipe {
     let out = String::from_utf8(out).unwrap();
     assert!(out.contains(kitty::PLACEHOLDER), "the card is on screen");
     assert_eq!(p.failures(), 0, "nothing failed on the way");
-    p
+    let sent = out
+        .split("\x1b_G")
+        .filter_map(|c| c.split([';', '\x1b']).next())
+        .filter(|head| head.starts_with("a=T") && head.contains("U=1"))
+        .filter_map(|head| head.split(',').find_map(|k| k.strip_prefix("i=")))
+        .map(|i| i.parse().unwrap())
+        .collect::<Vec<u32>>();
+    assert_eq!(sent.len(), 1, "one picture of the card: {sent:?}");
+    (p, sent[0])
 }
 
 #[test]
 fn every_way_out_undoes_the_agents_modes_or_keeps_them_for_the_next_writer() {
     for (name, undone) in [("leave", true), ("suspend", true), ("hand over", false)] {
-        let mut p = with_a_card(&mut One::default());
+        let (mut p, picture) = with_a_card(&mut One::default());
         let out = match name {
             "leave" => p.leave(),
             "suspend" => p.suspend(),
@@ -104,7 +113,7 @@ fn every_way_out_undoes_the_agents_modes_or_keeps_them_for_the_next_writer() {
         for mode in ["\x1b[?1002l", "\x1b[?2004l"] {
             assert_eq!(out.contains(mode), undone, "{name} {mode:?}: {out:?}");
         }
-        let gone = String::from_utf8(kitty::delete(image())).unwrap();
+        let gone = String::from_utf8(kitty::delete(picture)).unwrap();
         assert_eq!(out.matches(&gone).count(), 1, "{name}: the picture goes");
         assert!(out.contains("\x1b[m"), "{name}: no colour stays");
         // Nothing the second time, whatever is asked.

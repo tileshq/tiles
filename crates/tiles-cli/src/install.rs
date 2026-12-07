@@ -99,9 +99,11 @@ impl Dirs {
     }
 }
 
-/// The global `OpenCode` config file Tiles owns. `OpenCode` merges
+/// The global `OpenCode` config file Tiles owns. sst/opencode merges
 /// `config.json`, `opencode.json` and `opencode.jsonc` from its config
-/// directory, so the user's own `opencode.json` is never edited.
+/// directory, so the user's own `opencode.json` is never edited. The
+/// launcher (2.4.4) reads no tiles server from it, and `tiles setup` writes
+/// it for sst/opencode alone (ADR-127).
 pub const OPENCODE_FILE: &str = "config.json";
 
 /// The instruction file `tiles install opencode` writes beside [`OPENCODE_FILE`].

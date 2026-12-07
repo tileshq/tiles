@@ -362,6 +362,18 @@ impl Lab {
         }
     }
 
+    /// The card a log's record of `logged` is, by the id this session
+    /// knows it by: a log made before ADR-130 recorded the folded one.
+    fn live(&self, logged: CardId) -> CardId {
+        let (hex, _) = self
+            .run
+            .charts
+            .iter()
+            .find(|(hex, _)| tiles_term::compose::logged_ids(hex).any(|c| c == logged))
+            .unwrap();
+        card_id(hex)
+    }
+
     /// Card `id` reaches the cache as the server writes it: its geometry
     /// last.
     fn arrive(&self, id: CardId) {
@@ -454,6 +466,7 @@ fn replay_ahead(run: &'static Run, motion: Motion, ahead: bool) -> (Sent, Cells,
                 lab.pipe.resize(rows, cols, *at);
             }
             Rec::Card { id, cols, rows } => {
+                let id = lab.live(id);
                 lab.arrive(id);
                 cells.insert(id, ((cols, rows), None));
             }

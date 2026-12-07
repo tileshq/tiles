@@ -1079,6 +1079,11 @@ mod tests {
             cli: Some(Cli::Public),
             version: Some("1.19.3".into()),
         };
+        let out = lines(&public, None);
+        assert!(
+            !out.iter().any(|l| l.contains("opencode install")),
+            "{out:#?}"
+        );
         let out = lines(&public, Some("/u/.config/opencode/config.json"));
         assert!(
             has(
@@ -1248,11 +1253,13 @@ mod tests {
         }
 
         crate::addons::write_file(&file, b"{\"mcp\": {\"db\": {\"port\": {env:PORT}}}}").unwrap();
-        let out = run_check(&launcher);
-        assert!(
-            !out.iter().any(|l| l.contains("opencode install")),
-            "{out:#?}"
-        );
+        for found in [&launcher, &public] {
+            let out = run_check(found);
+            assert!(
+                !out.iter().any(|l| l.contains("opencode install")),
+                "{out:#?}"
+            );
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }
