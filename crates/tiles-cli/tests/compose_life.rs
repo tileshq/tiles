@@ -271,7 +271,12 @@ impl Session {
             if let Some(status) = self.child.try_wait().unwrap() {
                 return status;
             }
-            assert!(at.elapsed() < WAIT, "still running: {:?}", self.text());
+            assert!(
+                at.elapsed() < WAIT,
+                "still running: {:?}\nthe session's processes:\n{}",
+                self.text(),
+                processes(self.child.id())
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     }
