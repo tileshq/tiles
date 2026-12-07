@@ -1,13 +1,22 @@
-//! An entrance under `OpenCode`'s moving view: `OpenCode` 1.19.6 with a
-//! scripted model, recorded in foot 1.16.2
+//! An entrance under an agent's moving view. Every entrance plays main's
+//! frames in order, each step after the one before: never the settled card
+//! for a frame and its entrance again after it.
+//!
+//! `OpenCode` 1.19.6 with a scripted model, recorded in foot 1.16.2
 //! (`fixtures/compose/foot/opencode-moved.txt`: `OpenCode`'s setup, then from
 //! its whole screen drawn anew after the last resize to the next chart's
 //! card). A block of 41 rows, taller than the view, is typed while the person
 //! wheels `OpenCode`'s own view up 3 and down 6; its card enters with its
 //! last row. As it enters, the next chart's card exists and `OpenCode` moves
-//! its view two rows on, opening rows under its conversation. Every entrance
-//! plays main's frames in order, each step after the one before: never the
-//! settled card for a frame and its entrance again after it.
+//! its view two rows on, opening rows under its conversation.
+//!
+//! Pi 1.7.0 with a scripted model, recorded in `WezTerm` 20240203
+//! (`fixtures/compose/wezterm/pi-moved.txt`: Pi's setup, then from its whole
+//! screen drawn anew after the last resize to its exit). The person wheels
+//! Pi's view and asks for two more charts; Pi's view stays on the first two
+//! cards while the new ones are typed below it. As the person sends `/quit`,
+//! Pi draws its screen at the latest message and moves its view a row, then
+//! two more, as the last chart's card enters.
 #![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
@@ -24,9 +33,9 @@ use tiles_term::kitty;
 /// `OpenCode`'s session sidebar: shown above 120 columns, 42 wide.
 const PANEL: (u16, u16) = (120, 42);
 
-fn log_text() -> Vec<u8> {
+fn log_text(name: &str) -> Vec<u8> {
     let path = format!(
-        "{}/../../fixtures/compose/foot/opencode-moved.txt",
+        "{}/../../fixtures/compose/{name}",
         env!("CARGO_MANIFEST_DIR")
     );
     log::from_text(&std::fs::read(path).expect("the fixture")).expect("a text log")
@@ -100,8 +109,9 @@ impl Lab {
     }
 }
 
-/// A log through the pipe, as the session's loop runs it.
-fn replay(bytes: &[u8]) -> Lab {
+/// A log through the pipe, as the session's loop runs it, beside the
+/// agent's own panel when it has one.
+fn replay(bytes: &[u8], panel: Option<(u16, u16)>) -> Lab {
     let recs: Vec<(Duration, Rec<'_>)> = log::read(bytes)
         .map(|(us, r)| (Duration::from_micros(us), r))
         .collect();
@@ -121,7 +131,7 @@ fn replay(bytes: &[u8]) -> Lab {
         .expect("a size");
     let made = sink::make(Sink::PlaceholderKitty, 10, &facts);
     let steps = made.steps();
-    let mut pipe = Pipe::new(size, facts, made, Some(PANEL));
+    let mut pipe = Pipe::new(size, facts, made, panel);
     pipe.scene.entrance(Some((10, 50)), steps);
     let mut lab = Lab {
         pipe,
@@ -134,7 +144,7 @@ fn replay(bytes: &[u8]) -> Lab {
         now = now.max(*at);
         match *rec {
             Rec::In(_) => {
-                // OpenCode asked for the mouse: the wheel is its own.
+                // The agent asked for the mouse: the wheel is its own.
                 if lab.pipe.touched(*at) {
                     lab.frame(*at);
                 }
@@ -193,29 +203,26 @@ fn entrances(lab: &Lab) -> Vec<(CardId, Vec<u8>, Option<String>)> {
     out
 }
 
-#[test]
-fn an_entrance_under_opencode_s_moving_view_plays_its_frames_in_order() {
-    let lab = replay(&log_text());
+/// The entrances of a fixture, judged.
+fn judge(name: &str, panel: Option<(u16, u16)>) {
+    let lab = replay(&log_text(name), panel);
     let all = entrances(&lab);
-    // The next chart's card enters in the recording, whatever the wheel did
-    // to the one before.
+    // The next chart's card enters in the recording, whatever came before.
     assert!(!all.is_empty(), "{:?}", lab.steps.keys());
     for (card, steps, wrong) in &all {
         assert_eq!(*wrong, None, "card {card}: {steps:?}");
     }
 }
 
-/// The same on recorded runs of `OpenCode`: `TILES_OC_MOVED` names their
-/// logs, a `:` between, as `tiles run` writes them or as text.
-#[test]
-#[ignore = "needs recordings, which are never in the repository"]
-fn every_recorded_opencode_run_plays_its_entrances_in_order() {
-    let paths = std::env::var("TILES_OC_MOVED").expect("logs");
+/// Recorded runs: `var` names their logs, a `:` between, as `tiles run`
+/// writes them or as text.
+fn judge_runs(var: &str, panel: Option<(u16, u16)>) {
+    let paths = std::env::var(var).expect("logs");
     let mut red = Vec::new();
     for path in paths.split(':') {
         let file = std::fs::read(path).expect("a log");
         let bytes = log::from_text(&file).unwrap_or(file);
-        let all = entrances(&replay(&bytes));
+        let all = entrances(&replay(&bytes, panel));
         let wrong: Vec<_> = all.iter().filter_map(|(_, _, w)| w.clone()).collect();
         println!("{path}: {} entrances, {wrong:?}", all.len());
         if !wrong.is_empty() {
@@ -223,4 +230,28 @@ fn every_recorded_opencode_run_plays_its_entrances_in_order() {
         }
     }
     assert!(red.is_empty(), "{red:?}");
+}
+
+#[test]
+fn an_entrance_under_opencode_s_moving_view_plays_its_frames_in_order() {
+    judge("foot/opencode-moved.txt", Some(PANEL));
+}
+
+#[test]
+fn an_entrance_under_pi_s_moving_view_plays_its_frames_in_order() {
+    judge("wezterm/pi-moved.txt", None);
+}
+
+/// The same on recorded runs of `OpenCode`, named by `TILES_OC_MOVED`.
+#[test]
+#[ignore = "needs recordings, which are never in the repository"]
+fn every_recorded_opencode_run_plays_its_entrances_in_order() {
+    judge_runs("TILES_OC_MOVED", Some(PANEL));
+}
+
+/// The same on recorded runs of Pi, named by `TILES_PI_MOVED`.
+#[test]
+#[ignore = "needs recordings, which are never in the repository"]
+fn every_recorded_pi_run_plays_its_entrances_in_order() {
+    judge_runs("TILES_PI_MOVED", None);
 }
