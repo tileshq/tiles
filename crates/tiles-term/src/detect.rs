@@ -400,6 +400,13 @@ fn answer_len(bytes: &[u8]) -> Option<usize> {
 /// The keys the person typed among `bytes`, the terminal's answers to
 /// [`QUERIES`] taken out, in the order they were typed: what Tiles read
 /// while it waited is passed on, never lost (ADR-109).
+///
+/// An answer cut by the end of the wait is dropped here, unlike in the
+/// second round's filter, `wrap::compose::input::typed` in tiles-cli,
+/// which keeps it. In this first round a cut answer means the wait ran
+/// out while the terminal was still answering, so its rest arrives after
+/// Tiles let go and would reach the agent as keys. In the second round
+/// the rest of a cut answer comes in the same live stream as the keys.
 #[must_use]
 pub fn typed(bytes: &[u8]) -> Vec<u8> {
     let mut keys = Vec::new();
