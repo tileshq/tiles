@@ -1659,6 +1659,32 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
                 _ => top,
             }),
         ));
+        // On the agent's rows from the screen a resize cut, still there
+        // when the agent draws the new size (705 ms) and on, then to the
+        // plan at 905 ms, where the plan stood still since that redraw: a
+        // move the block did not make.
+        let j = framed(&replayed(talk("one resize"), when), &[650]);
+        cases.push((
+            "on the rows while cut and after the redraw, to the plan later",
+            recast(&j, |t, top| {
+                if (605..905).contains(&t) {
+                    rows_at(&j, t)
+                } else {
+                    top
+                }
+            }),
+        ));
+        // Onto the rows after a second's stall, still there when it types
+        // again (2600 ms), then to the plan at 3000 ms, which stood still
+        // all that time.
+        let j = framed(&replayed(talk("a stall of 2 s"), when), &[1700]);
+        cases.push((
+            "onto the rows after a stall, to the plan long after it types again",
+            recast(&j, |t, top| match t {
+                1700..3000 => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
         // Right, each a move the rule allows: on the agent's rows on the
         // screen a resize cut, then to the block's new end when the agent
         // draws it at the new size; onto the rows after the block stood
