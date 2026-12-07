@@ -436,13 +436,45 @@ impl Probe {
     }
 }
 
+/// What `poll` says of the terminal within the time left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ready {
+    /// A byte can be read.
+    Byte,
+    /// Nothing came in time, or the poll failed.
+    Nothing,
+    /// The terminal cannot be watched: macOS's `poll` refuses devices, so
+    /// `/dev/tty` there is reported invalid (`POLLNVAL`) at once.
+    Unwatched,
+}
+
+/// Whether `input` has a byte to read within `left`.
+fn ready(input: BorrowedFd<'_>, left: &rustix::event::Timespec) -> Ready {
+    use rustix::event::{PollFd, PollFlags, poll};
+    let mut fds = [PollFd::from_borrowed_fd(input, PollFlags::IN)];
+    match poll(&mut fds, Some(left)) {
+        Ok(0) | Err(_) => Ready::Nothing,
+        Ok(_) if fds[0].revents().contains(PollFlags::NVAL) => Ready::Unwatched,
+        Ok(_) => Ready::Byte,
+    }
+}
+
 /// Reads one byte at a time and stops at the device attributes reply, so
 /// keys that arrive in the same write as it are left for the next reader,
 /// or with none after [`NAMED_WAIT`] where the terminal is `named` or its
 /// XTVERSION names it, else after [`ANSWER_WAIT`]. Returns the answers, and
 /// the keys typed among them, in order.
 fn collect_replies(input: BorrowedFd<'_>, named: bool) -> (Replies, Vec<u8>) {
-    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    collect_replies_by(input, named, ready)
+}
+
+/// [`collect_replies`], asking `ready` whether a byte has come.
+fn collect_replies_by(
+    input: BorrowedFd<'_>,
+    named: bool,
+    ready: impl Fn(BorrowedFd<'_>, &rustix::event::Timespec) -> Ready,
+) -> (Replies, Vec<u8>) {
+    use rustix::event::Timespec;
     let start = Instant::now();
     let mut seen = Vec::new();
     let mut byte = [0u8; 1];
@@ -451,12 +483,8 @@ fn collect_replies(input: BorrowedFd<'_>, named: bool) -> (Replies, Vec<u8>) {
         let Ok(left) = Timespec::try_from(left) else {
             break;
         };
-        match poll(
-            &mut [PollFd::from_borrowed_fd(input, PollFlags::IN)],
-            Some(&left),
-        ) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
+        if ready(input, &left) == Ready::Nothing {
+            break;
         }
         match rustix::io::read(input, &mut byte) {
             Ok(0) | Err(_) => break,
@@ -727,6 +755,59 @@ mod tests {
                 ),
                 "{stdio:?}: {err}"
             );
+        }
+    }
+
+    /// A terminal in raw mode, as Tiles holds it while it asks, and the
+    /// side that writes to it as the person's terminal does.
+    fn raw_terminal() -> (pty_process::blocking::Pty, pty_process::blocking::Pts) {
+        let (pty, pts) = pty_process::blocking::open().unwrap();
+        let mut raw = rustix::termios::tcgetattr(&pts).unwrap();
+        raw.make_raw();
+        rustix::termios::tcsetattr(&pts, rustix::termios::OptionalActions::Now, &raw).unwrap();
+        (pty, pts)
+    }
+
+    #[test]
+    fn a_terminal_poll_cannot_watch_is_waited_for_no_longer_than_one_it_can() {
+        // macOS's poll reports `/dev/tty` invalid at once: the wait must
+        // still end by its time, and the answers still be read.
+        let unwatched = |_: std::os::fd::BorrowedFd<'_>, _: &rustix::event::Timespec| {
+            super::Ready::Unwatched
+        };
+        for (answers, named, most) in [
+            (None, false, super::ANSWER_WAIT),
+            (None, true, super::NAMED_WAIT),
+            (Some(LATE_KITTY), false, super::ANSWER_WAIT),
+        ] {
+            let (mut pty, pts) = raw_terminal();
+            let before = rustix::termios::tcgetattr(&pts).unwrap();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let reader = std::thread::spawn(move || {
+                let start = std::time::Instant::now();
+                let got = super::collect_replies_by(pts.as_fd(), named, unwatched);
+                let after = rustix::termios::tcgetattr(&pts).unwrap();
+                tx.send((got, start.elapsed(), after)).unwrap();
+            });
+            if let Some(answers) = answers {
+                std::thread::sleep(std::time::Duration::from_millis(1200));
+                pty.write_all(b"k").unwrap();
+                pty.write_all(answers).unwrap();
+            }
+            let Ok(((replies, typed), took, after)) =
+                rx.recv_timeout(most + std::time::Duration::from_secs(2))
+            else {
+                panic!("named {named}: the wait on a terminal poll cannot watch never ended");
+            };
+            reader.join().unwrap();
+            assert!(took < most + std::time::Duration::from_millis(500), "{took:?}");
+            assert_eq!(replies.complete, answers.is_some(), "named {named}");
+            assert_eq!(typed, if answers.is_some() { &b"k"[..] } else { b"" });
+            // The terminal's line settings are as they were.
+            use rustix::termios::SpecialCodeIndex;
+            for i in [SpecialCodeIndex::VMIN, SpecialCodeIndex::VTIME] {
+                assert_eq!(after.special_codes[i], before.special_codes[i]);
+            }
         }
     }
 
