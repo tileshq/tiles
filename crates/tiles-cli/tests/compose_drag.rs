@@ -245,11 +245,48 @@ fn pictures(bytes: &[u8]) -> usize {
     text.matches("\x1b_Ga=t,").count() + text.matches("\x1b_Ga=T,").count()
 }
 
+/// Longest a drag goes on without a fresh picture, as Tiles draws them.
+const EVERY: Duration = Duration::from_millis(250);
+/// How long a size stands still before Tiles draws for it.
+const STILL: Duration = Duration::from_millis(100);
+
+/// The most pictures a drag may draw whose steps came at `steps`:
+/// `ceil(measured / EVERY) + 1`, plus one for each gap of [`STILL`] or more
+/// between two steps. That is one every [`EVERY`] at the most from its first
+/// step to its last and one when it stands at its end; a runner that holds
+/// the drag for [`STILL`] lets the window stand there too, and Tiles draws
+/// for a window that stands that long, so each such pause is one more.
+fn most_for(steps: &[Duration]) -> usize {
+    let (Some(first), Some(last)) = (steps.first(), steps.last()) else {
+        return 0;
+    };
+    let every = last
+        .saturating_sub(*first)
+        .as_nanos()
+        .div_ceil(EVERY.as_nanos());
+    let stood = steps
+        .windows(2)
+        .filter(|w| w[1].saturating_sub(w[0]) >= STILL)
+        .count();
+    usize::try_from(every).unwrap() + 1 + stood
+}
+
 #[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "this test judges by the wall clock without measuring how long its own drag took: slow macOS runners stretch the drag and draw 9 or 10 pictures where it allows 8; the judge fix lands in v0.3.1 (ADR-125)"
-)]
+fn a_drag_is_allowed_a_picture_for_each_250_ms_its_pauses_and_its_end() {
+    let ms = |n: u64| Duration::from_millis(n);
+    let every = |gap: u64, n: u64| (0..n).map(|i| ms(i * gap)).collect::<Vec<_>>();
+    assert_eq!(most_for(&[]), 0);
+    assert_eq!(most_for(&[ms(5)]), 1);
+    assert_eq!(most_for(&every(20, 13)), 2, "240 ms");
+    assert_eq!(most_for(&every(25, 11)), 2, "250 ms");
+    assert_eq!(most_for(&every(20, 72)), 7, "1.42 s");
+    assert_eq!(most_for(&every(30, 72)), 10, "2.13 s");
+    // A runner that stops the drag for 100 ms lets it stand there.
+    assert_eq!(most_for(&[ms(0), ms(20), ms(120), ms(140)]), 3);
+    assert_eq!(most_for(&[ms(0), ms(20), ms(119), ms(139)]), 2);
+}
+
+#[test]
 fn a_dragged_windows_card_follows_and_is_drawn_again_when_it_stands() {
     let s = Session::start("follow", 42, 120);
     s.until("\u{10EEEE}");
@@ -257,20 +294,42 @@ fn a_dragged_windows_card_follows_and_is_drawn_again_when_it_stands() {
     let first = s.bytes();
     let (before, wide) = (pictures(&first), widest(&first));
     assert!(wide >= 50, "{wide} columns");
-    // A drag from 120 to 48 columns, a step every 20 ms: 1.4 s.
+    // A drag from 120 to 48 columns, a step every 20 ms: 1.4 s where the
+    // machine keeps time, longer where it does not. It is judged by when its
+    // steps came.
+    let mut steps = Vec::new();
     for cols in (48..120).rev() {
         s.resize(42, cols);
+        steps.push(s.at.elapsed());
         std::thread::sleep(Duration::from_millis(20));
     }
-    let stopped = s.at.elapsed();
+    let (began, stopped) = (steps[0], steps[steps.len() - 1]);
+    let longest = steps
+        .windows(2)
+        .map(|w| w[1].saturating_sub(w[0]))
+        .max()
+        .unwrap();
     s.settle(Duration::from_millis(900));
     let all = s.bytes();
     let narrow = widest(&all);
     assert!((30..=46).contains(&narrow), "{narrow} columns in 48");
     // Every 250 ms at the most, and once it stands.
     let drawn = pictures(&all) - before;
-    assert!((1..=8).contains(&drawn), "{drawn} pictures for the drag");
+    let most = most_for(&steps);
     let out = s.out.lock().unwrap().clone();
+    let times: Vec<_> = out
+        .iter()
+        .filter(|(t, b)| *t >= began && pictures(b) > 0)
+        .map(|(t, _)| t.saturating_sub(began))
+        .collect();
+    let drag = stopped.saturating_sub(began);
+    eprintln!(
+        "{drawn} pictures in a drag of {drag:?} (its longest step {longest:?}), {most} at the most, at {times:?}"
+    );
+    assert!(
+        (1..=most).contains(&drawn),
+        "{drawn} pictures for a drag of {drag:?} (its longest step {longest:?}), at {times:?}: one every {EVERY:?}, one where it stood and one at its end make {most}"
+    );
     let last = out
         .iter()
         .filter(|(_, b)| pictures(b) > 0)
@@ -278,7 +337,7 @@ fn a_dragged_windows_card_follows_and_is_drawn_again_when_it_stands() {
         .max()
         .unwrap();
     let after = last.saturating_sub(stopped);
-    eprintln!("{drawn} pictures; the last {after:?} after the drag");
+    eprintln!("the last picture {after:?} after the drag");
     assert!(after < Duration::from_secs(3), "{after:?}");
     // Wide again: the card has its width back, drawn for it.
     s.resize(42, 120);

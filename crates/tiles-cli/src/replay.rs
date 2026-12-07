@@ -18,7 +18,6 @@ use tiles_term::compose::route::Sink;
 use tiles_term::compose::sink;
 use tiles_term::compose::types::{Art, CardId, LOG_HEAD, Rec};
 use tiles_term::image::Rgba;
-use tiles_term::kitty;
 
 const USAGE: &str = "usage: tiles replay <log> [--sink <kitty|steps|precut|sixel>] [--no-motion] [--out <file>] [--text <file>] [--frames]";
 
@@ -68,8 +67,7 @@ impl Art for Logged {
 
 impl Deck for Logged {
     fn card(&mut self, id: &str) -> Option<Card> {
-        let image = kitty::image_id(u64::from_str_radix(id, 16).ok()?);
-        self.cards.get(&image).copied()
+        tiles_term::compose::logged_ids(id).find_map(|c| self.cards.get(&c).copied())
     }
 
     fn missing(&mut self) -> bool {
@@ -277,8 +275,8 @@ impl Play {
             return after.is_none_or(|d| d > now);
         };
         for (id, _, first) in self.out.blocks.iter_mut().filter(|b| b.2.is_none()) {
-            let image = u64::from_str_radix(id, 16).map(kitty::image_id).ok();
-            if shown.bands.iter().any(|b| Some(b.card) == image) {
+            let ids: Vec<CardId> = tiles_term::compose::logged_ids(id).collect();
+            if shown.bands.iter().any(|b| ids.contains(&b.card)) {
                 *first = Some(now);
             }
         }

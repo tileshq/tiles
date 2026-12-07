@@ -11,7 +11,7 @@ use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
 /// Signed steps from zero to a total. The last row an intent's `total`
 /// names is the closing total the person wrote, so it is drawn as the
-/// total under its own name rather than as one more step (ADR-127).
+/// total under its own name rather than as one more step (ADR-134).
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,

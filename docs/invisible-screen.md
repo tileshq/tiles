@@ -20,7 +20,7 @@ Without `TILES_COMPOSE=1` that build runs as a release does, and so does every s
 | foot | Sixel pictures at cells; each frame of the entrance a whole picture, drawn by the clock, at main's 50 ms frames |
 | Windows Terminal | Refused: sixel pictures are not tried there yet |
 | Terminal.app, Alacritty, GNOME Terminal, any terminal Tiles knows that shows no pictures | Refused |
-| A terminal Tiles does not know, such as Konsole | By what it answers when the session starts: kitty graphics gives cut pictures (Konsole), sixel alone gives sixel pictures, and neither gives the cards as text, their summary and the saved file's path. One that has not answered within 600 ms is refused. `TILES_ROUTE` or `--route` still chooses for it |
+| A terminal Tiles does not know, such as Konsole | By what it answers when the session starts: kitty graphics gives cut pictures (Konsole), sixel alone gives sixel pictures, and neither gives the cards as text, their summary and the saved file's path. One that has not answered within 3 s is refused ([ADR-109](adr/ADR-109-a-slow-terminal-is-waited-for.md)). `TILES_ROUTE` or `--route` still chooses for it |
 | tmux, screen, herdr in between | Refused |
 
 Refused means the older path of [surfaces.md](surfaces.md), with no message. With `TILES_TRACE=<file>` the file says why, as `compose: refused, <reason>`.
@@ -81,8 +81,8 @@ Places are in `crates/`. **Before default** marks what the gate of ADR-100 waits
 | On the cut route each width of a drag sends the card's whole picture again: 135 pictures, 5 MB, in a drag through every width from 120 to 20 columns and back (a pseudo-terminal, one run) | `tiles-term/src/compose/sink/precut.rs` | |
 | A resize while a block is typed drops the held screen: it is made again from the harness's new screen, where the block's rows show the page until it is whole; when they would be half of the conversation's view or more, the card shows as far as the block is typed, settled, with no entrance | `tiles-term/src/compose/scene.rs` | |
 | On a loaded machine some steps of an entrance are skipped | `tiles-term/src/compose/scene.rs` | |
-| The reveal comes 115 to 251 ms after the block's last row (OpenCode, a loaded machine), because the harness's lines under it are waited for; a key, a paste or a click ends the wait, and the held lines are drawn before it reaches the harness | `tiles-term/src/compose/scene.rs` (`SETTLE`, `Scene::touched`), `tiles-cli/src/wrap/compose/mod.rs` (`pass`) | |
-| The card may move once after the reveal when the harness writes the end of its reply later than that wait | `tiles-term/src/compose/scene.rs` | **before default** |
+| The reveal comes 115 to 251 ms after the block's last row (OpenCode, a loaded machine), because the harness's lines under it are waited for, and up to 1 s after it while the harness shows its turn going on (over the recorded sessions: median 135 ms, nine in ten by 308 ms); a key, a paste or a click ends the wait, and the held lines are drawn before it reaches the harness | `tiles-term/src/compose/scene.rs` (`SETTLE`, `Scene::touched`), `tiles-cli/src/wrap/compose/mod.rs` (`pass`) | |
+| The card may move once after the reveal when the harness's reply goes on more than 1 s after the block, or when a harness shows nothing while its turn goes on and writes the end of its reply after the settle: the reply's text moves it, as it moves any line above it | `tiles-term/src/compose/scene.rs` (`TURN`, `WORKING`) | |
 | A block whose rows stop for a second after its first four seconds, or that is still typed after sixteen, is no longer held: its place shows blank until it is whole, or, when the block fills the conversation's view, its card shows as far as the block is typed, settled, with no entrance | `tiles-term/src/compose/scene.rs` (`MOST`, `STEADY`, `LONGEST`) | |
 | Emoji of several characters may push a row's end by a column in a terminal whose widths were not measured | `tiles-term/src/compose/widths.rs` | |
 | Lines kept for Tiles' scroll are not wrapped again after a resize | `tiles-term/src/compose/memory.rs` | |
@@ -116,7 +116,6 @@ Places are in `crates/`. **Before default** marks what the gate of ADR-100 waits
 
 | What | Where | The older path |
 |---|---|---|
-| Two card ids that differ only in the low bit of a byte share a picture id: one card can show the other's picture | `tiles-term/src/kitty.rs` (`image_id`) | the same |
 | The harness can plant a card file that names its session, and so choose a card's picture; the picture's bytes go to the terminal unread, up to 16 MB | `tiles-cli/src/wrap/pictures.rs` | the same |
 | `TILES_TRACE` is made with the usual file mode (often readable by others on the machine), follows a symlink, and holds the session's token | `tiles-cli/src/wrap/mod.rs` | the same |
 | After `kill -9` the terminal is restored, but its memory keeps the pictures until it drops them | `tiles-cli/src/wrap/compose/guard.rs` | |

@@ -29,6 +29,11 @@
 // - @earendil-works/pi-coding-agent 1.7.0, read for the tool row only: the
 //   render context's outputPad is the panel's side padding, which a tool that
 //   draws its own row applies itself (ADR-083).
+// - @earendil-works/pi-tui 1.7.0, dist/utils.js and dist/index.js:
+//   visibleWidth(text) is the columns pi-tui gives text, per grapheme: none
+//   for a mark, two for an emoji or an East Asian wide character, one for
+//   any other. Pi 1.0.0's was not read, so a pi-tui without it is met with
+//   the older count, which is never narrower than pi-tui's.
 //
 // - dist/core/extensions/types.d.ts: registerCommand(name, { description,
 //   handler(args, ctx) }) adds a `/` command; ctx.ui.notify() shows a
@@ -81,13 +86,28 @@ export interface LookupSpec {
 /** The choices before a call that fetches rows from Omni (ADR-028). */
 export const OMNI_CHOICES = ["Allow", "Allow for this session", "Decline"];
 
-/** A call's cards in call order: the top card, the cards beside it under
- * `row` and those under `rows`. */
+/** Whether `value` is a JSON object: not null and not a list. */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A call, or one card under `row` or `rows`, as the server reads it:
+ * sent as exactly one `intent` key holding an object, it is that object, as
+ * tiles_intent::unnest lifts it (ADR-045); anything else is read as sent.
+ * `fixtures/intent/unnest.json` holds the two to one list. */
+export function unnest(value: unknown): unknown {
+  if (!isObject(value)) return value;
+  const keys = Object.keys(value);
+  return keys.length === 1 && keys[0] === "intent" && isObject(value.intent) ? value.intent : value;
+}
+
+/** A call's cards in call order, each as the server reads it: the top
+ * card, the cards beside it under `row` and those under `rows`. */
 function cardsOf(params: unknown): unknown[] {
-  const p = (params ?? {}) as { row?: unknown; rows?: unknown };
+  const p = (unnest(params) ?? {}) as { row?: unknown; rows?: unknown };
   const cards: unknown[] = [p];
-  if (Array.isArray(p.row)) cards.push(...p.row);
-  if (Array.isArray(p.rows)) p.rows.forEach((r) => Array.isArray(r) && cards.push(...r));
+  if (Array.isArray(p.row)) cards.push(...p.row.map(unnest));
+  if (Array.isArray(p.rows)) p.rows.forEach((r) => Array.isArray(r) && cards.push(...r.map(unnest)));
   return cards;
 }
 
@@ -531,11 +551,10 @@ class CardImage extends Image {
 const TOO_SHORT = "Window too short for this card.";
 
 /** `text` cleaned and cut to `width` columns, ending in an ellipsis where it
- * is cut and there is room for one, counted as two columns like any
- * character outside ASCII. */
+ * is cut and the width is at least three columns. */
 function elided(text: string, width: number): string {
   const cut = fit(text, width);
-  return width < 3 || cut === clean(text) ? cut : `${fit(text, width - 2).trimEnd()}\u2026`;
+  return width < 3 || cut === clean(text) ? cut : `${fit(text, width - columns("\u2026")).trimEnd()}\u2026`;
 }
 
 /** The text in place of a card the window is too short for, within `width`
@@ -549,11 +568,27 @@ export function tooShort(title: string, theme: Theme, width: number): string[] {
 /** The SGR codes a Pi theme wraps text in. */
 const SGR = /(\u001b\[[0-9;:]*m)/;
 
-/** `text` cut to `width` columns. The theme's SGR codes are kept, even past
- * the cut, so every style still closes; any other unsafe character is
- * dropped. A character outside ASCII counts two columns, so the row never
- * runs wider than pi-tui allows; the middle dot Tiles puts between a call's
- * title and its form counts one, as pi-tui and the terminal count it. */
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** The columns pi-tui gives `text`, by its own visibleWidth. A pi-tui without
+ * it gets the older count: one column for ASCII and the middle dot Tiles puts
+ * between a call's title and its form, two for any other character, never
+ * fewer than pi-tui gives. */
+function columns(text: string): number {
+  const visibleWidth = (tui as { visibleWidth?: unknown }).visibleWidth;
+  if (typeof visibleWidth === "function") return visibleWidth(text);
+  let n = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    n += code < 0x7f || code === 0xb7 ? 1 : 2;
+  }
+  return n;
+}
+
+/** `text` cut to `width` columns, a whole grapheme at a time and where pi-tui
+ * would cut it, so an accented title loses no column. The theme's SGR codes
+ * are kept, even past the cut, so every style still closes; any other unsafe
+ * character is dropped. */
 export function fit(text: string, width: number): string {
   let out = "";
   let used = 0;
@@ -562,14 +597,13 @@ export function fit(text: string, width: number): string {
       out += part;
       return;
     }
-    for (const ch of clean(part)) {
-      const code = ch.codePointAt(0) ?? 0;
-      const w = code < 0x7f || code === 0xb7 ? 1 : 2;
+    for (const { segment } of graphemes.segment(clean(part))) {
+      const w = columns(segment);
       if (used + w > width) {
         used = width;
         break;
       }
-      out += ch;
+      out += segment;
       used += w;
     }
   });

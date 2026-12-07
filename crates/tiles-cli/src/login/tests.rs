@@ -216,6 +216,7 @@ fn setup_plan(h: Harness, dirs: &Dirs, vars: &[(&str, &str)], store: &Store) -> 
         dirs,
         spec: &spec,
         claude_tiles: &|_| None,
+        opencode: &|_| None,
     };
     setup::plan(h, &inputs)
 }

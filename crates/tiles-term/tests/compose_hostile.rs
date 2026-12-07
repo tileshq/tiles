@@ -4,7 +4,7 @@
 //! says which. Run them with `--ignored`.
 #![cfg(feature = "compose")]
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -27,7 +27,7 @@ struct Cards {
 }
 
 fn image(id: &str) -> CardId {
-    kitty::image_id(u64::from_str_radix(id, 16).unwrap_or(1))
+    tiles_term::compose::card_id(id).unwrap_or(1)
 }
 
 impl Art for Cards {
@@ -73,8 +73,12 @@ fn ms(n: u64) -> Duration {
 
 impl Lab {
     fn new(rows: u16, cols: u16) -> Self {
+        Self::of_session(rows, cols, 7)
+    }
+    /// [`Lab::new`] of session `session`, in kitty.
+    fn of_session(rows: u16, cols: u16, session: u64) -> Self {
         let facts = Facts::default();
-        let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+        let sink = sink::make_for(Sink::PlaceholderKitty, 10, session, &facts);
         let mut pipe = Pipe::new((rows, cols), facts, sink, None);
         pipe.scene.entrance(Some((10, 50)), 8);
         Self {
@@ -135,10 +139,92 @@ fn a_block_dripped_row_by_row_holds_the_screen_no_longer_than_its_limit() {
 
 // Which card is drawn.
 
+/// A block of card `id`, `rows` rows.
+fn block(id: &str, rows: u16) -> String {
+    let mut out = String::new();
+    for n in 1..=rows {
+        let _ = write!(out, "[tile:{id} {n:02}/{rows:02}]\r\n");
+    }
+    out
+}
+
+/// The colours of the placeholder cells on screen: each names a picture.
+fn pictures_named(seen: &vt100::Parser) -> BTreeSet<(u8, u8, u8)> {
+    let screen = seen.screen();
+    let (rows, cols) = screen.size();
+    let mut out = BTreeSet::new();
+    for (row, col) in (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))) {
+        let Some(cell) = screen.cell(row, col) else {
+            continue;
+        };
+        if let (true, vt100::Color::Rgb(r, g, b)) = (
+            cell.contents().starts_with(kitty::PLACEHOLDER),
+            cell.fgcolor(),
+        ) {
+            out.insert((r, g, b));
+        }
+    }
+    out
+}
+
+/// The image ids that `out` sends a picture or a frame of one under.
+fn pictures_sent(out: &[u8]) -> BTreeSet<u32> {
+    let text = String::from_utf8_lossy(out);
+    let mut ids = BTreeSet::new();
+    for command in text.split("\x1b_G").skip(1) {
+        let keys = command.split([';', '\x1b']).next().unwrap_or_default();
+        let key = |k: &str| {
+            keys.split(',')
+                .find_map(|kv| kv.strip_prefix(k)?.strip_prefix('='))
+        };
+        if matches!(key("a"), Some("T" | "t" | "f"))
+            && let Some(id) = key("i").and_then(|i| i.parse().ok())
+        {
+            ids.insert(id);
+        }
+    }
+    ids
+}
+
+/// Two cards whose ids differ only in the low bit of a byte are two
+/// pictures, each its own.
 #[test]
-#[ignore = "finding 4: two cards of a session can share a picture"]
 fn two_cards_never_share_a_picture() {
-    assert_ne!(image("5fab86"), image("5fab87"));
+    let mut lab = Lab::new(24, 80).know("5fab86", 3).know("5fab87", 3);
+    lab.feed(format!(
+        "{}between\r\n{}after\r\n",
+        block("5fab86", 3),
+        block("5fab87", 3)
+    ));
+    lab.run(ms(3000));
+    let shown = lab.pipe.shown().unwrap();
+    let cards: BTreeSet<CardId> = shown.bands.iter().map(|b| b.card).collect();
+    assert_eq!(cards.len(), 2, "{:?}", shown.bands);
+    assert_eq!(pictures_named(&lab.seen).len(), 2);
+}
+
+/// A later session in the same window draws the same card under pictures
+/// of its own: none it sends repaints an earlier session's, which the
+/// window keeps after a `kill -9` (SECURITY.md: a card from one session
+/// shown in another).
+#[test]
+fn a_later_session_sends_no_picture_under_an_earlier_ones_id() {
+    let run = |session| {
+        let mut lab = Lab::of_session(24, 80, session).know("a1b2c3", 3);
+        // New: its entrance goes too, as pictures of their own.
+        lab.cards.fresh.push(image("a1b2c3"));
+        lab.feed(format!("{}after\r\n", block("a1b2c3", 3)));
+        lab.run(ms(3000));
+        assert_eq!(pictures_named(&lab.seen).len(), 1, "session {session}");
+        pictures_sent(&lab.out)
+    };
+    let (first, second) = (run(7), run(8));
+    assert!(!first.is_empty() && !second.is_empty());
+    assert!(
+        first.is_disjoint(&second),
+        "both send {:?}",
+        first.intersection(&second).collect::<Vec<_>>()
+    );
 }
 
 #[test]

@@ -35,13 +35,7 @@ const TICK: Duration = Duration::from_millis(50);
 /// across the sessions of one tab, and an id sent again repaints every
 /// placement of it, so each session starts somewhere of its own.
 fn session_first(session: u64) -> u32 {
-    // splitmix64's finaliser: neighbouring tokens land far apart.
-    let mut z = session.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^= z >> 31;
-    let even = u64::from((LAST_IMAGE - FIRST_IMAGE) / 2 + 1);
-    FIRST_IMAGE + 2 * u32::try_from(z % even).unwrap_or(0)
+    super::session_start(session, FIRST_IMAGE, LAST_IMAGE)
 }
 
 /// A band on screen.

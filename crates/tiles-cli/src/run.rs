@@ -643,9 +643,10 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
     let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
     let mut asked = Asked::start(args.harness, args.dry_run);
-    let mut session = Session::start();
-    let replies = session.as_mut().map(Session::query);
     let env = overridden(&args);
+    let mut session = Session::start();
+    let knows = detect::names(&env, None);
+    let replies = session.as_mut().map(|s| s.query(knows));
     let detected = match detect::detect(&env, replies.as_ref()) {
         Ok(d) => d,
         Err(e) => return Err(Early::Failed(e.to_string())),
