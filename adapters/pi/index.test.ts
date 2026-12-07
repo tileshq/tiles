@@ -72,11 +72,11 @@ export class Image {
   }
 }
 // pi-tui's visibleWidth (1.7.0, dist/utils.js), as far as these tests reach:
-// per grapheme, a mark, format or control character takes no column, an emoji
-// or an East Asian wide character two, any other one, é, the em dash, the
-// middle dot and the ellipsis among them. widthIn(false) stands for a pi-tui
-// that exports no visibleWidth.
-const wide = /^(?:\\p{RGI_Emoji}|[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\u3000-\\u303f\\uff01-\\uff60])/v;
+// per grapheme, a mark, format or control character takes no column, an emoji,
+// a regional indicator or an East Asian wide character two, any other one, é,
+// the em dash, the middle dot and the ellipsis among them. widthIn(false)
+// stands for a pi-tui that exports no visibleWidth.
+const wide = /^(?:\\p{RGI_Emoji}|[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\u3000-\\u303f\\uff01-\\uff60\\u{1F1E6}-\\u{1F1FF}])/v;
 function measure(text) {
   let n = 0;
   for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
@@ -280,6 +280,9 @@ test("an accented or Hangul title is cut where pi-tui's own count cuts it", () =
   assert.equal(fit("ok \u{1F4C8} up", 5), "ok \u{1F4C8}");
   assert.equal(fit("\ub9e4\ucd9c \u2014 \uc11c\uc6b8 \uc9c0\uc810 · bar", 21), "\ub9e4\ucd9c \u2014 \uc11c\uc6b8 \uc9c0\uc810 · ba");
   assert.equal(fit(`${report} · bar`, 16), `${report} · ba`, "a syllable and its letters are two columns");
+  const flag = "\u{1F1EF}\u{1F1F5}";
+  assert.equal(fit(`${flag} sales`, 4), `${flag} s`, "a flag is one grapheme of two columns");
+  assert.equal(fit(`${flag} sales`, 1), "", "never half a flag");
   const registered: any[] = [];
   tiles({ registerTool: (t: any) => registered.push(t), on: () => {}, registerCommand: () => {} }, fakeTiles(""));
   const [cut] = registered[0].renderCall({ title: "naïve résumé", form: "area" }, ansiTheme).render(24);
