@@ -223,7 +223,9 @@ fn restore<V: Clone>(into: &mut BTreeMap<usize, V>, from: &BTreeMap<usize, V>, c
     };
 }
 
-/// The distinct labels of `intent`'s series column, in row order.
+/// The distinct labels of `intent`'s series column, in row order. On a
+/// card with a line of its own, a row that gives only the line's value is
+/// no series.
 #[must_use]
 pub fn series(intent: &Intent) -> Vec<String> {
     let Some(c) = intent.column("series") else {
@@ -231,6 +233,9 @@ pub fn series(intent: &Intent) -> Vec<String> {
     };
     let mut seen = Vec::new();
     for row in &intent.table.rows {
+        if only_line(intent, row) {
+            continue;
+        }
         let label = row.get(c).map(Cell::label).unwrap_or_default();
         if !seen.contains(&label) {
             seen.push(label);
@@ -255,17 +260,42 @@ pub fn legend_series(intent: &Intent, label: &str) -> Option<String> {
     }
 }
 
+/// Whether `row` gives `intent`'s line a value and its columns none.
+fn only_line(intent: &Intent, row: &[Cell]) -> bool {
+    let number = |role| {
+        intent
+            .column(role)
+            .and_then(|c| row.get(c))
+            .is_some_and(|v| matches!(v, Cell::Number(_)))
+    };
+    intent.column("line").is_some() && !number("y")
+}
+
 /// `intent` without the rows of the series `names`, and without the
-/// highlights only those rows held.
+/// highlights only those rows held. On a card with a line of its own, a
+/// hidden row that carries the line's value keeps it, with no column.
 #[must_use]
 pub fn without(intent: &Intent, names: &BTreeSet<String>) -> Intent {
     let Some(c) = intent.column("series") else {
         return intent.clone();
     };
     let mut out = intent.clone();
-    out.table
-        .rows
-        .retain(|r| r.get(c).is_none_or(|cell| !names.contains(&cell.label())));
+    let line = intent.column("line");
+    let y = intent.column("y");
+    out.table.rows.retain_mut(|r| {
+        if r.get(c).is_none_or(|cell| !names.contains(&cell.label())) {
+            return true;
+        }
+        let keeps = line.is_some_and(|l| matches!(r.get(l), Some(Cell::Number(_))));
+        if keeps {
+            for i in [Some(c), y].into_iter().flatten() {
+                if let Some(cell) = r.get_mut(i) {
+                    *cell = Cell::Null;
+                }
+            }
+        }
+        keeps
+    });
     out.highlight.retain(|h| {
         !names.contains(h)
             && out
@@ -492,6 +522,47 @@ mod tests {
         assert_eq!(
             state.apply(&call, &tiles_engine::forms::load(None).unwrap()),
             call
+        );
+    }
+
+    fn bar_line() -> Intent {
+        intent(
+            r#"{"v":1,"form":"bar-line","title":"Trial rate rose","claim":{"kind":"trend","tone":"good"},
+            "fields":{"x":"month","y":"people","series":"measure","line":"trial rate"},"line_unit":"percent",
+            "data":{"rows":[
+            {"month":"Jan","measure":"Trials","people":312,"trial rate":7.6},{"month":"Jan","measure":"Visitors","people":4100},
+            {"month":"Feb","measure":"Trials","people":298,"trial rate":7.5},{"month":"Feb","measure":"Visitors","people":3950},
+            {"month":"Mar","trial rate":7.9},{"month":"Mar","measure":"Trials","people":344},{"month":"Mar","measure":"Visitors","people":4380}]}}"#,
+        )
+    }
+
+    #[test]
+    fn a_hidden_column_series_keeps_the_line_it_carried() {
+        let call = [bar_line()];
+        // A row that gives only the line's value is no series of its own.
+        assert_eq!(series(&call[0]), ["Trials", "Visitors"]);
+        let mut state = State::default();
+        state.toggle(&call, 0, "Trials").unwrap();
+        assert!(
+            state.toggle(&call, 0, "Visitors").is_err(),
+            "the last column series stays"
+        );
+        let shown = state.apply(&call, &tiles_engine::forms::load(None).unwrap());
+        let rate = shown[0].column("line").unwrap();
+        let months: Vec<String> = shown[0]
+            .table
+            .rows
+            .iter()
+            .filter(|r| matches!(r[rate], tiles_intent::Cell::Number(_)))
+            .map(|r| r[shown[0].column("x").unwrap()].label())
+            .collect();
+        assert_eq!(months, ["Jan", "Feb", "Mar"], "every month keeps its rate");
+        assert_eq!(series(&shown[0]), ["Visitors"]);
+        let engine = tiles_engine::Engine::new().unwrap();
+        assert!(
+            engine
+                .scene(&shown[0], &tiles_engine::Options::default())
+                .is_ok()
         );
     }
 
