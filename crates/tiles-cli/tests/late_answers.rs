@@ -1,0 +1,350 @@
+//! A terminal that answers the first round late, as kitty does as the first
+//! command in a weston output at `--scale=2` on a host under load (3687 ms
+//! measured): on every way Tiles leaves the terminal, its answers are read
+//! and used, and none of them reaches the screen as text or the harness as
+//! keys (ADR-109).
+
+use std::io::{Read as _, Write as _};
+use std::os::fd::AsFd as _;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const TILES: &str = env!("CARGO_BIN_EXE_tiles");
+
+/// kitty 0.32.2's answers in a weston output at `--scale=2`, byte for byte,
+/// as it sent them 1172 ms after the questions.
+const KITTY_2X: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.32.2)\x1b\\\x1b[6;36;18t\
+    \x1b]11;rgb:1010/1414/1818\x1b\\\
+    \x1bP0+r6b697474792d71756572792d6470695f78\x1b\\\
+    \x1bP0+r6b697474792d71756572792d6f735f6e616d65\x1b\\\
+    \x1bP1+r6b697474792d71756572792d666f6e745f73697a65=3131\x1b\\\x1b[?62;c";
+
+/// kitty 0.32.2's answers under X11 at 96 dpi, a 1x display, as recorded.
+const KITTY_1X: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.32.2)\x1b\\\x1b[6;18;9t\
+    \x1bP0+r6b697474792d71756572792d6470695f78\x1b\\\
+    \x1bP0+r6b697474792d71756572792d6f735f6e616d65\x1b\\\
+    \x1bP1+r6b697474792d71756572792d666f6e745f73697a65=3131\x1b\\\x1b[?62;c";
+
+/// How long after the questions the terminal answers: the slowest of 44
+/// fresh kitty windows measured under load (3687 ms), past the 600 ms Tiles
+/// waited and past the 3 s it waited next.
+const LATE: Duration = Duration::from_millis(3700);
+
+/// Pieces of the answers that are never Tiles' own text: the screen shows
+/// them only when the terminal's answers are echoed back to it.
+const ECHOED: [&[u8]; 7] = [
+    b"Gi=31;OK",
+    b"P>|kitty",
+    b";36;18t",
+    b";18;9t",
+    b"rgb:1010",
+    b"0+r6b69",
+    b"1+r6b69",
+];
+
+/// A fake `codex`: answers `--version` as Codex 0.163.0 does and otherwise
+/// takes its terminal raw half a second after it starts, as every harness
+/// does once it has loaded (Node in tenths of a second), waits 3 s for its
+/// first prompt, keeps every byte it reads in the file `"$READ"`, whatever
+/// it ends with, and the keys typed to it up to Enter in the file
+/// `"$KEYS"`. Enter typed before it went raw reaches it as its terminal
+/// made it then, a newline.
+const CODEX: &str = r#"#!/usr/bin/python3
+import os, select, sys, termios, time, tty
+if sys.argv[1:2] == ["--version"]:
+    print("codex-cli 0.163.0")
+    sys.exit(0)
+time.sleep(0.5)
+saved = termios.tcgetattr(0)
+tty.setraw(0, termios.TCSADRAIN)
+got, end = b"", time.time() + 3
+read = open(os.environ["READ"], "ab", buffering=0)
+while not got.endswith((b"\r", b"\n")) and select.select([0], [], [], max(0, end - time.time()))[0]:
+    b = os.read(0, 1024)
+    if not b:
+        break
+    read.write(b)
+    got += b
+termios.tcsetattr(0, termios.TCSADRAIN, saved)
+if got.endswith((b"\r", b"\n")):
+    open(os.environ["KEYS"], "wb").write(got[:-1])
+"#;
+
+/// What the shell prints once Tiles has ended.
+const DONE: &[u8] = b"tiles-done";
+
+struct Lab(PathBuf);
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// What the screen showed, what Tiles wrote to the file `report`, every
+/// byte the harness read and the line it was typed, and how long after its
+/// questions Tiles ended.
+struct Seen {
+    screen: Vec<u8>,
+    report: String,
+    read: Vec<u8>,
+    keys: Option<String>,
+    took: Option<Duration>,
+}
+
+/// The terminal a session runs in: kitty, named by its environment, or one
+/// Tiles cannot name.
+#[derive(Clone, Copy)]
+enum Named {
+    Kitty,
+    Unnamed,
+}
+
+fn has(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|w| w == needle)
+}
+
+/// [`session_of`] in kitty, answering Tiles' questions with `answers`,
+/// [`LATE`].
+fn session(name: &str, args: &str, answers: &'static [u8]) -> Seen {
+    session_of(name, args, Named::Kitty, &[(LATE, answers)])
+}
+
+/// Runs `sh -c '<tiles> <args>; echo tiles-done; sleep 2'` in a
+/// pseudo-terminal of `terminal`, as a person's shell runs a command and
+/// waits for the next one, and writes each of `writes` to it that long after
+/// Tiles' questions: the terminal's answers, or keys the person types.
+/// `args` may send the output to `"$REPORT"`, as a report piped to a file
+/// asks the terminal still.
+fn session_of(
+    name: &str,
+    args: &str,
+    terminal: Named,
+    writes: &[(Duration, &'static [u8])],
+) -> Seen {
+    let dir =
+        std::env::temp_dir().join(format!("tiles-late-answers-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    let lab = Lab(dir);
+    let codex = lab.0.join("bin/codex");
+    std::fs::write(&codex, CODEX).unwrap();
+    std::fs::set_permissions(&codex, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let report = lab.0.join("report");
+    let read_by = lab.0.join("read");
+    let keys = lab.0.join("keys");
+    let (mut pty, pts) = pty_process::blocking::open().unwrap();
+    pty.resize(pty_process::Size::new(38, 111)).unwrap();
+    // Only what the session sets: nothing of the machine's own terminal.
+    let mut command = pty_process::blocking::Command::new("/bin/sh")
+        .args([
+            "-c",
+            &format!("\"$TILES\" {args}; echo tiles-done; sleep 2"),
+        ])
+        .env_clear()
+        .env("TILES", TILES)
+        .env("REPORT", &report)
+        .env("READ", &read_by)
+        .env("KEYS", &keys)
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", lab.0.join("bin").display()),
+        )
+        .env("HOME", &lab.0)
+        .env("TILES_CACHE_DIR", lab.0.join("cache"))
+        .env("TILES_UPDATE_CHECK", "off");
+    command = match terminal {
+        Named::Kitty => command
+            .env("TERM", "xterm-kitty")
+            .env("KITTY_WINDOW_ID", "1"),
+        Named::Unnamed => command.env("TERM", "xterm-256color"),
+    };
+    let mut child = command.spawn(pts).unwrap();
+    let screen = Arc::new(Mutex::new(Vec::new()));
+    let done = Arc::new(Mutex::new(None));
+    let mut reader = std::fs::File::from(pty.as_fd().try_clone_to_owned().unwrap());
+    let read = {
+        let (screen, done) = (Arc::clone(&screen), Arc::clone(&done));
+        std::thread::spawn(move || {
+            let mut buf = vec![0u8; 65536];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let mut screen = screen.lock().unwrap();
+                screen.extend_from_slice(&buf[..n]);
+                let mut done = done.lock().unwrap();
+                if done.is_none() && has(&screen, DONE) {
+                    *done = Some(Instant::now());
+                }
+            }
+        })
+    };
+    let questions = tiles_term::detect::QUERIES.as_bytes();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !has(&screen.lock().unwrap(), questions) {
+        assert!(Instant::now() < deadline, "{name}: Tiles asked nothing");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let asked = Instant::now();
+    for (at, bytes) in writes {
+        std::thread::sleep(at.saturating_sub(asked.elapsed()));
+        pty.write_all(bytes).unwrap();
+    }
+    child.wait().unwrap();
+    drop(pty);
+    read.join().unwrap();
+    let screen = screen.lock().unwrap().clone();
+    let took = done.lock().unwrap().map(|at| at - asked);
+    Seen {
+        screen,
+        report: std::fs::read_to_string(&report).unwrap_or_default(),
+        read: std::fs::read(&read_by).unwrap_or_default(),
+        keys: std::fs::read_to_string(&keys).ok(),
+        took,
+    }
+}
+
+/// What of the answers is on the screen, as a fault's words.
+fn echoed(name: &str, seen: &Seen) -> Option<String> {
+    let piece = ECHOED.iter().find(|p| has(&seen.screen, p))?;
+    Some(format!(
+        "{name}: the terminal's answers reached the screen as text ({:?}): {:?}",
+        String::from_utf8_lossy(piece),
+        String::from_utf8_lossy(&seen.screen)
+    ))
+}
+
+/// What of the answers the harness read, as a fault's words: typed into
+/// the agent as keys, whether or not its terminal showed them.
+fn typed_in(name: &str, seen: &Seen) -> Option<String> {
+    let piece = ECHOED.iter().find(|p| has(&seen.read, p))?;
+    Some(format!(
+        "{name}: the terminal's answers reached the harness as keys ({:?}): {:?}",
+        String::from_utf8_lossy(piece),
+        String::from_utf8_lossy(&seen.read)
+    ))
+}
+
+/// The report `tiles doctor` writes to the file `"$REPORT"`.
+const DOCTOR: &str = "doctor > \"$REPORT\" 2>&1";
+
+#[test]
+fn late_answers_never_reach_the_screen_or_the_harness_on_any_way_out() {
+    let ways = [
+        ("doctor", DOCTOR),
+        ("check", "check > \"$REPORT\" 2>&1"),
+        ("dry-run", "run --dry-run codex"),
+        ("wrapped", "run --terminal kitty codex"),
+        ("direct", "run --terminal apple-terminal codex"),
+    ];
+    let runs: Vec<_> = ways
+        .into_iter()
+        .map(|(name, args)| {
+            (
+                name,
+                std::thread::spawn(move || session(name, args, KITTY_2X)),
+            )
+        })
+        .collect();
+    let faults: Vec<String> = runs
+        .into_iter()
+        .flat_map(|(name, run)| {
+            let seen = run
+                .join()
+                .unwrap_or_else(|_| panic!("{name}: the session failed"));
+            [echoed(name, &seen), typed_in(name, &seen)]
+        })
+        .flatten()
+        .collect();
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn late_answers_are_read_and_prove_the_scale() {
+    for (name, answers, cell, scale) in [
+        (
+            "2x",
+            KITTY_2X,
+            "cell 18x36 px",
+            "scale: 2 device px a CSS px, from kitty's cell height",
+        ),
+        (
+            "1x",
+            KITTY_1X,
+            "cell 9x18 px",
+            "scale: 1 device px a CSS px, from kitty's cell height",
+        ),
+    ] {
+        let seen = session(name, DOCTOR, answers);
+        assert_eq!(echoed(name, &seen), None);
+        for line in [
+            "kitty graphics yes",
+            "XTVERSION kitty(0.32.2)",
+            cell,
+            "font 11.0 pt",
+            scale,
+        ] {
+            assert!(
+                seen.report.contains(line),
+                "{name}: no {line:?} in\n{}",
+                seen.report
+            );
+        }
+    }
+}
+
+#[test]
+fn keys_typed_while_tiles_waits_reach_the_agent_in_order() {
+    // Typed 0.1, 1 and 5 s into the wait; the terminal answers at 6 s.
+    let seen = session_of(
+        "keys",
+        "run --terminal kitty codex",
+        Named::Kitty,
+        &[
+            (Duration::from_millis(100), b"a"),
+            (Duration::from_secs(1), b"b"),
+            (Duration::from_secs(5), b"c\r"),
+            (Duration::from_secs(6), KITTY_2X),
+        ],
+    );
+    assert_eq!(echoed("keys", &seen), None);
+    assert_eq!(
+        seen.keys.as_deref(),
+        Some("abc"),
+        "the keys typed while Tiles waited did not all reach the agent, in order: {:?}",
+        String::from_utf8_lossy(&seen.screen)
+    );
+}
+
+#[test]
+fn a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows() {
+    // `tiles check`: its report takes a tenth of a second past the wait.
+    let check = "check > \"$REPORT\" 2>&1";
+    let named = std::thread::spawn(move || session_of("silent-kitty", check, Named::Kitty, &[]));
+    let unnamed = session_of("silent", check, Named::Unnamed, &[]);
+    let named = named.join().unwrap();
+    for (name, seen, least, most) in [
+        // The wait, and up to 3 s of the report's own work on a busy host.
+        ("a named terminal", &named, 9.5, 13.0),
+        ("a terminal Tiles cannot name", &unnamed, 2.5, 6.0),
+    ] {
+        let took = seen.took.expect("Tiles never ended").as_secs_f32();
+        assert!(
+            (least..most).contains(&took),
+            "{name} that never answers was waited for {took:.1} s, not {least} to {most}"
+        );
+        // Nothing but the questions reaches the screen while Tiles waits.
+        let end = seen
+            .screen
+            .windows(DONE.len())
+            .position(|w| w == DONE)
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&seen.screen[..end]).trim_end(),
+            tiles_term::detect::QUERIES,
+            "{name}: the screen showed more than the questions while Tiles waited"
+        );
+    }
+}

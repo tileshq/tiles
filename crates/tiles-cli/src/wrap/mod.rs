@@ -702,6 +702,35 @@ mod tests {
         assert!(!collect_replies(reader.as_fd()).complete);
     }
 
+    /// kitty 0.32.2's answers to the first round, byte for byte, as it sent
+    /// them 1172 ms after the questions: its first command in a weston
+    /// output at `--scale=2` on a host under load.
+    const LATE_KITTY: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.32.2)\x1b\\\x1b[6;36;18t\
+        \x1b]11;rgb:1010/1414/1818\x1b\\\
+        \x1bP0+r6b697474792d71756572792d6470695f78\x1b\\\
+        \x1bP0+r6b697474792d71756572792d6f735f6e616d65\x1b\\\
+        \x1bP1+r6b697474792d71756572792d666f6e745f73697a65=3131\x1b\\\x1b[?62;c";
+
+    #[test]
+    fn answers_later_than_600_ms_are_read_and_used() {
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        let terminal = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            writer.write_all(LATE_KITTY).unwrap();
+            writer.write_all(b"ls\r").unwrap();
+        });
+        let replies = collect_replies(reader.as_fd());
+        terminal.join().unwrap();
+        assert!(replies.complete, "the device attributes reply was not read");
+        assert!(replies.kitty_graphics);
+        assert_eq!(replies.cell_px, Some((18, 36)));
+        assert_eq!(replies.font_tenths, Some(110));
+        // Nothing of the answers is left for the next reader, or the screen.
+        let mut later = Vec::new();
+        reader.read_to_end(&mut later).unwrap();
+        assert_eq!(String::from_utf8_lossy(&later), "ls\r");
+    }
+
     #[test]
     fn keys_typed_after_the_query_reach_the_next_reader() {
         let (mut reader, mut writer) = std::io::pipe().unwrap();
