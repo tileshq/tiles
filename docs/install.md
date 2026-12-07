@@ -131,6 +131,10 @@ The signed `SHA256SUMS` lists it as well, so the commands above check it the sam
 
 The key above signs releases from v0.3.0 on ([ADR-124](adr/ADR-124-releases-from-v0-3-0-sign-with-a-new-key.md)). Releases before v0.3.0 were signed with an earlier key, fingerprint `SHA256:PoJflLMy3GoOM5xsIUXgQFQUn8hCPW4GKA0DTpUNeDQ`; check one of those with the key that release's own `docs/install.md` prints. An `install.sh` saved from a release before v0.3.0 pins the earlier key, so it refuses v0.3.0 and later with `tiles: SHA256SUMS is not signed by the Tiles release key; not installed` and installs nothing: use the `install.sh` of the release you install. A statement signed with the earlier key and naming this one follows after the v0.3.0 release; this section will say where to find it and how to check it.
 
+### Where the key is kept
+
+The key's private half is a secret of the release workflow, which only release tags reach. From the next key on, the project owner also keeps two offline copies of it, so the key stays the same when the repository that publishes Tiles moves ([ADR-133](adr/ADR-133-release-keys-keep-an-offline-escrow-copy.md)). A key changes only when a copy of it may have been exposed or both offline copies are lost. This section then names the new key; when the old key was not exposed, it signs a statement naming the new one, and when it was, this section names it as withdrawn.
+
 ## Then
 
 ```sh
