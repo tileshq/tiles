@@ -551,7 +551,7 @@ class CardImage extends Image {
 const TOO_SHORT = "Window too short for this card.";
 
 /** `text` cleaned and cut to `width` columns, ending in an ellipsis where it
- * is cut and there is room for it and a character. */
+ * is cut and the width is at least three columns. */
 function elided(text: string, width: number): string {
   const cut = fit(text, width);
   return width < 3 || cut === clean(text) ? cut : `${fit(text, width - columns("\u2026")).trimEnd()}\u2026`;
