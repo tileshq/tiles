@@ -1798,6 +1798,14 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             Class::Typed,
             "first shown on the rows after a resize {when:?}: {v:?}"
         );
+        // The same after a resize that changes nothing: it takes away
+        // nothing a plan stands on, so the card off its plan is a plan
+        // wrong, as with no resize at all.
+        let j = replayed(talk("one that changes nothing"), when);
+        let mut same = recast(&j, |t, _| (t >= 720).then(|| rows_at(&j, t)).flatten());
+        let shown = same.frames.iter().position(|f| f.1.is_some()).unwrap();
+        same.frames.drain(..shown);
+        cases.push(("first shown on the rows after a resize that changes nothing", same));
         for (name, j) in cases {
             let v = verdict(&j, j.last.unwrap()).expect("shown early");
             assert_eq!(
