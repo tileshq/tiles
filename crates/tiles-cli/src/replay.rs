@@ -270,6 +270,7 @@ impl Play {
         let bytes = self.pipe.frame(&mut self.deck, now);
         self.out.took.push(start.elapsed());
         self.write(&bytes);
+        self.pipe.landed(now);
         let after = self.pipe.due();
         let Some(shown) = self.pipe.shown().cloned() else {
             return after.is_none_or(|d| d > now);

@@ -594,6 +594,38 @@ fn a_cut_that_changed_on_the_way_goes_up_as_it_was_sent() {
     assert!(String::from_utf8(next).unwrap().starts_with("\x1b[3;3H"));
 }
 
+/// A card that comes back to its copy before the picture sent ahead for
+/// its move is placed has no move left: that picture goes, and a later
+/// move never places it where the card stood long before.
+#[test]
+fn a_card_that_comes_back_drops_the_picture_sent_for_its_move() {
+    let mut sink = Precut::new(STEPS);
+    let mut art = Fake::default();
+    let first = keys(&draw_at(&mut sink, 1000, &[settled(10)], &mut art), "i")[0].clone();
+    let out = draw_at(&mut sink, 1100, &[settled(12)], &mut art);
+    assert_eq!(keys(&out, "a"), ["t"], "sent ahead, the copy kept");
+    let ahead = keys(&out, "i")[0].clone();
+    let back = draw_at(&mut sink, 1120, &[settled(10)], &mut art);
+    assert_eq!(keys(&back, "a"), ["d"], "the move's picture goes");
+    assert_eq!(keys(&back, "i"), [ahead]);
+    assert!(!sink.pending());
+    let clipped = Band {
+        first: 1,
+        rows: 3,
+        ..settled(9)
+    };
+    let out = draw_at(&mut sink, 2000, &[clipped], &mut art);
+    assert_eq!(keys(&out, "a"), ["t"], "sent ahead, the copy kept");
+    let ahead = keys(&out, "i")[0].clone();
+    let next = draw_at(&mut sink, 2050, &[clipped], &mut art);
+    assert_eq!(keys(&next, "a"), ["p", "d"]);
+    assert_eq!(keys(&next, "i"), [ahead, first]);
+    assert!(
+        String::from_utf8(next).unwrap().starts_with("\x1b[10;3H"),
+        "where the card stands, never at row 12"
+    );
+}
+
 /// A picture sent ahead was cut for the screen before a reset: it goes.
 #[test]
 fn a_reset_deletes_the_pictures_sent_ahead() {

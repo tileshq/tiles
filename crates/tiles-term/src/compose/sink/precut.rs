@@ -391,7 +391,9 @@ impl Precut {
             cup(out, band.row, band.col);
             out.extend(kitty::place(image, 1, band.cols, band.rows, z, crop));
             Some(image)
-        } else if let Some(spare) = spare.filter(|s| alone && !entrance && ready(s)) {
+        } else if let Some(spare) =
+            spare.filter(|s| alone && !entrance && was.waits.is_some() && ready(s))
+        {
             // The card's cut changed while its picture was on its way, as
             // it moves past the screen's edge: the picture goes up as it
             // is, where the card stood with that cut, a frame behind and
@@ -850,12 +852,20 @@ impl BandSink for Precut {
         }
         let cards: Vec<CardId> = next.iter().map(|b| b.card).collect();
         self.cuts.retain(|card, _| cards.contains(card));
-        let left: Vec<CardId> = self
+        // A picture sent ahead is for a move under way: a card that left,
+        // or whose copies no longer wait, has none.
+        let moving: Vec<CardId> = self
+            .placed
+            .iter()
+            .filter(|p| p.waits.is_some())
+            .map(|p| p.band.card)
+            .collect();
+        let idle: Vec<CardId> = self
             .spared()
             .into_iter()
-            .filter(|card| !cards.contains(card))
+            .filter(|card| !moving.contains(card))
             .collect();
-        for card in left {
+        for card in idle {
             self.unspare(card, out);
         }
         // A card shown settled has played its entrance.
