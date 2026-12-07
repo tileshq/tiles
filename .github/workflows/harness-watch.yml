@@ -1,0 +1,37 @@
+# Harness watch (ADR-131): every six hours and on demand, read the npm
+# registry's metadata for each coding tool in crates/tiles-cli/src/proved.rs
+# and open one issue for a release newer than the newest proved one, unless
+# an issue for that version exists. It downloads and installs nothing. The
+# scheduled run waits for the repository variable PUBLIC to be "true"
+# (ADR-101); `gh workflow disable harness-watch.yml` switches it off.
+name: Harness watch
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# One run at a time, never cancelled, so two runs cannot both open an issue
+# for the same version.
+concurrency:
+  group: harness-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: newer harness releases
+    if: github.event_name != 'schedule' || vars.PUBLIC == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open an issue for each newer release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/harness-watch.py
