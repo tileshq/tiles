@@ -200,9 +200,9 @@ mod tests {
         assert_eq!(row(Harness::Claude, None).unwrap().versions, ["2.1.337"]);
         assert_eq!(
             row(Harness::Codex, None).unwrap().versions,
-            ["0.163.0", "0.164.0", "0.166.0", "0.172.0"]
+            ["0.163.0", "0.164.0", "0.166.0", "0.172.0", "0.174.0"]
         );
-        assert_eq!(row(Harness::Codex, None).unwrap().newest(), "0.172.0");
+        assert_eq!(row(Harness::Codex, None).unwrap().newest(), "0.174.0");
         assert_eq!(
             row(Harness::OpenCode, Some(Cli::Public)).unwrap().versions,
             [crate::opencode::PROVED_PUBLIC]
@@ -250,6 +250,9 @@ mod tests {
         assert!(matches(codex, "0.172.0"));
         assert!(matches(codex, "0.172.1"));
         assert!(!matches(codex, "0.173.0"));
+        assert!(matches(codex, "0.174.0"));
+        assert!(matches(codex, "0.174.2"));
+        assert!(!matches(codex, "0.175.0"));
         assert!(!matches(codex, "0.16.3"));
         let pi = row(Harness::Pi, None).unwrap();
         assert!(matches(pi, "1.4.0"));
@@ -289,12 +292,19 @@ mod tests {
                 "Tiles was proved on Claude Code 2.1.337, and this is 2.2.0; if a card misdraws, run tiles check"
             )
         );
+        assert_eq!(run_line(Harness::Codex, None, Some("0.174.0")), None);
         assert_eq!(run_line(Harness::Codex, None, Some("0.172.0")), None);
         assert_eq!(run_line(Harness::Codex, None, Some("0.166.0")), None);
         assert_eq!(
             run_line(Harness::Codex, None, Some("0.170.1")).as_deref(),
             Some(
-                "Tiles was proved on Codex 0.172.0, and this is 0.170.1; if a card misdraws, run tiles check"
+                "Tiles was proved on Codex 0.174.0, and this is 0.170.1; if a card misdraws, run tiles check"
+            )
+        );
+        assert_eq!(
+            run_line(Harness::Codex, None, Some("0.173.0")).as_deref(),
+            Some(
+                "Tiles was proved on Codex 0.174.0, and this is 0.173.0; if a card misdraws, run tiles check"
             )
         );
         assert!(
@@ -336,38 +346,45 @@ mod tests {
             ))
         );
         assert_eq!(
+            check_line(Harness::Codex, Some("0.174.0")),
+            Some((
+                true,
+                "codex version: Codex 0.174.0, proved on 0.174.0 (ADR-032)".into()
+            ))
+        );
+        assert_eq!(
             check_line(Harness::Codex, Some("0.172.0")),
             Some((
                 true,
-                "codex version: Codex 0.172.0, proved on 0.172.0 (ADR-032)".into()
+                "codex version: Codex 0.172.0, proved on 0.174.0 (ADR-032)".into()
             ))
         );
         assert_eq!(
             check_line(Harness::Codex, Some("0.166.0")),
             Some((
                 true,
-                "codex version: Codex 0.166.0, proved on 0.172.0 (ADR-032)".into()
+                "codex version: Codex 0.166.0, proved on 0.174.0 (ADR-032)".into()
             ))
         );
         assert_eq!(
             check_line(Harness::Codex, Some("0.163.0")),
             Some((
                 true,
-                "codex version: Codex 0.163.0, proved on 0.172.0 (ADR-032)".into()
+                "codex version: Codex 0.163.0, proved on 0.174.0 (ADR-032)".into()
             ))
         );
         assert_eq!(
             check_line(Harness::Codex, Some("0.165.0")),
             Some((
                 false,
-                "codex version: Codex 0.165.0, not the major and minor version Tiles was proved on, 0.172.0 (ADR-032)".into()
+                "codex version: Codex 0.165.0, not the major and minor version Tiles was proved on, 0.174.0 (ADR-032)".into()
             ))
         );
         assert_eq!(
-            check_line(Harness::Codex, Some("0.171.0")),
+            check_line(Harness::Codex, Some("0.173.0")),
             Some((
                 false,
-                "codex version: Codex 0.171.0, not the major and minor version Tiles was proved on, 0.172.0 (ADR-032)".into()
+                "codex version: Codex 0.173.0, not the major and minor version Tiles was proved on, 0.174.0 (ADR-032)".into()
             ))
         );
         assert_eq!(
@@ -416,7 +433,7 @@ mod tests {
         );
         assert_eq!(
             doctor_note(Harness::Codex, None, None),
-            "version unknown (proved on 0.172.0)"
+            "version unknown (proved on 0.174.0)"
         );
         assert_eq!(
             doctor_note(Harness::OpenCode, Some(Cli::Launcher), Some("2.0.32")),
