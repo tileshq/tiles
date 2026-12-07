@@ -269,8 +269,8 @@ fn plans(j: &Judged, n: usize) -> Vec<i32> {
 /// the rows from nowhere (its first frame, or after away) for the same, or
 /// once a resize came in after its first frame (shown as typed). It goes
 /// back to a plan only where the agent drew since its frame before: on a
-/// screen the wheel holds, to a new plan, or after a stall took it onto
-/// the rows.
+/// screen the wheel has just moved to and holds, to a new plan, or after a
+/// stall took it onto the rows.
 fn moved(j: &Judged, last: Option<Duration>) -> Option<String> {
     let first = j.first?;
     // The frame before: the card's top, at its plan, on the rows, the
@@ -334,7 +334,7 @@ fn moved(j: &Judged, last: Option<Duration>) -> Option<String> {
                     || (on_rows
                         && planned
                         && drew
-                        && (s.held || plans.first().copied() != left.0 || left.1))
+                        && (s.held && changed || plans.first().copied() != left.0 || left.1))
             }
         };
         if !ok {
