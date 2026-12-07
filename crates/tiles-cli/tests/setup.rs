@@ -812,8 +812,8 @@ fn an_older_tiles_ahead_on_path_is_named_and_without_a_terminal_left_with_its_mv
 }
 
 /// ADR-127: on an `OpenCode` launcher a fresh `tiles setup` writes no
-/// `config.json`, so its own `tiles check` passes the `opencode install` line,
-/// and a second setup still changes nothing.
+/// `config.json`, so its own `tiles check` prints no `opencode install` line
+/// and fails nothing for `OpenCode`, and a second setup still changes nothing.
 #[test]
 fn a_fresh_setup_on_the_opencode_launcher_passes_its_own_check() {
     let root = machine("launcher");
@@ -842,8 +842,7 @@ fn a_fresh_setup_on_the_opencode_launcher_passes_its_own_check() {
 
     let check = text(&tiles(&root, &["check"], None));
     assert!(
-        check.lines().any(|l| l
-            == "pass opencode install: none, as tiles setup installs none for a launcher; tiles run opencode gives each session its own tiles server"),
+        !check.lines().any(|l| l.contains("opencode install")),
         "{check}"
     );
     assert!(

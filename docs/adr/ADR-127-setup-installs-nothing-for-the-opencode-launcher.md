@@ -1,8 +1,8 @@
-# ADR-127: `tiles setup` installs nothing for the OpenCode launcher, and `tiles check` says so
+# ADR-127: `tiles setup` installs nothing for the OpenCode launcher
 
-- Status: Accepted; amends [ADR-035](ADR-035-macos-package-and-tiles-setup.md)'s plan for OpenCode and [ADR-029](ADR-029-opencode-launcher-standalone.md)'s `opencode install:` line
+- Status: Accepted; amends [ADR-035](ADR-035-macos-package-and-tiles-setup.md)'s plan for OpenCode, so [ADR-029](ADR-029-opencode-launcher-standalone.md)'s `opencode install:` line has no file to fail on after a fresh setup on a launcher
 - Date: 2026-12-07
-- Decision: Where `opencode --help` lists `--standalone`, `tiles setup` writes no `~/.config/opencode/config.json`, reads `(nothing to install: ...)` on OpenCode's line and counts OpenCode as set up, and `tiles check` passes an `opencode install: none` line; a tiles server already in that file is named with the `mv` that moves it aside and left
+- Decision: Where `opencode --help` lists `--standalone`, `tiles setup` writes no `~/.config/opencode/config.json`, reads `(nothing to install: ...)` on OpenCode's line and counts OpenCode as set up, so `tiles check` prints no `opencode install:` line there; a tiles server already in that file is named with the `mv` that moves it aside and left
 
 ## Context
 
@@ -16,14 +16,14 @@ Read for this record: the text of the 2.4.4 release's binary (`@opencode/cli-lin
 
 - **Setup asks `opencode --help`** (as `tiles run` does, at most 5 s) before it plans OpenCode. A launcher's plan is `ByRun`: no steps, no question, the line `OpenCode (nothing to install: a launcher with a background service, so tiles run opencode gives each session a private server with Tiles)`, and OpenCode counts as set up in the closing line, so it reads `Next: run tiles check, then start a session with tiles run opencode.` `tiles doctor` passes the command line it already read and prints no `setup:` hint for it.
 - **A tiles server already in the file**, from an older setup or `tiles install opencode`, is not removed: setup's line reads `(left as it is: a launcher with a background service, and <file> holds a tiles server from an earlier install, which tiles setup no longer writes for a launcher; run: mv -n <file> <file>.aside)`, and `tiles check` still fails its `opencode install:` line until it is moved. A `config.json` of the user's with no tiles server is left alone and not refused.
-- **`tiles check`** on a launcher with no tiles server in that file passes `opencode install: none, as tiles setup installs none for a launcher; tiles run opencode gives each session its own tiles server`. sst/opencode's lines are unchanged.
+- **`tiles check` is unchanged.** On a launcher with no tiles server in that file it prints no `opencode install:` line, so after a fresh setup it prints no `fail opencode` line.
 - sst/opencode's CLI, and an `opencode` whose `--help` does not answer, are set up as before.
 
 ## Consequences
 
-- A fresh install on the launcher passes its own check, and a second `tiles setup` changes nothing.
+- A fresh install on the launcher passes its own check, with no `opencode install:` line and no `fail opencode` line, and a second `tiles setup` changes nothing.
 - On the launcher, an OpenCode started without `tiles run` (by an editor or a script, not at a wired prompt) gets no Tiles. On 2.4.4 it got none before either, since the launcher never read the file; on the 2.0.32 build of ADR-029 its background service kept whatever tiles server it started with, without the session's rows or token.
 - `tiles install opencode` still writes the file when asked; on the launcher its check line fails as before.
 - Setup spends up to the `--help` answer's time on OpenCode, 0.3 s for the launcher by ADR-029.
 - The live proof is a laptop check: on the launcher, `tiles setup` then `tiles check` in a fresh `HOME` ([laptop-check.md](../laptop-check.md#opencodes-launcher)).
-- Tests: `an_opencode_launcher_gets_no_config_file_and_an_old_one_is_named` and `a_launcher_reads_nothing_to_install_and_is_set_up` in `crates/tiles-cli/src/setup/tests.rs`; `the_opencode_lines_name_its_server_and_an_install_beside_it` in `crates/tiles-cli/src/check.rs`; `a_fresh_setup_on_the_opencode_launcher_passes_its_own_check` in `crates/tiles-cli/tests/setup.rs`.
+- Tests: `an_opencode_launcher_gets_no_config_file_and_an_old_one_is_named` and `a_launcher_reads_nothing_to_install_and_is_set_up` in `crates/tiles-cli/src/setup/tests.rs`; `the_opencode_lines_name_its_server_and_an_install_beside_it` (no `opencode install:` line on a launcher without one) in `crates/tiles-cli/src/check.rs`; `a_fresh_setup_on_the_opencode_launcher_passes_its_own_check` in `crates/tiles-cli/tests/setup.rs`.
