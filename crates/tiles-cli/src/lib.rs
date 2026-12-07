@@ -534,7 +534,8 @@ fn ask_terminal() -> (
     Option<String>,
 ) {
     let mut probe = wrap::Probe::open();
-    let replies = probe.as_mut().ok().map(wrap::Probe::query);
+    let named = tiles_term::detect::names(&serve::env, None);
+    let replies = probe.as_mut().ok().map(|p| p.query(named));
     let screen = run::Screen::of(probe.as_ref().ok());
     (replies, screen, probe.err())
 }
