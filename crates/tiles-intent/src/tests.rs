@@ -323,6 +323,24 @@ fn a_highlight_text_that_names_a_category_is_that_category() {
     }
 }
 
+/// A highlight a caller left out or changed after the call was read, such
+/// as a drill's, stays as the caller left it once the rows are read.
+#[test]
+fn a_highlight_changed_after_reading_stays_as_changed() {
+    for sent in ["[10, 20]", "[]"] {
+        let mut r = parse_request(&bins(sent)).unwrap();
+        r.clear_highlight();
+        let i = r.into_intent().unwrap();
+        assert!(i.highlight.is_empty() && i.note.is_none(), "{sent}: {i:?}");
+    }
+    let mut r = parse_request(&bins("[10, 20]")).unwrap();
+    r.highlight.clear();
+    assert_eq!(r.into_intent().unwrap().highlight, Vec::<String>::new());
+    let mut r = parse_request(&bins("[10, 20]")).unwrap();
+    r.highlight = vec!["[0, 10]".into()];
+    assert_eq!(r.into_intent().unwrap().highlight, ["[0, 10]"]);
+}
+
 /// A value of a highlight text's list that Tiles refuses is refused with
 /// the same words as before the rows were read, the keys left out named.
 #[test]
