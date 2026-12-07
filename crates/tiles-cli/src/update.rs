@@ -3,12 +3,16 @@
 //!
 //! `tiles update` fetches a release from the releases location: with
 //! `gh release download` when `gh` is on `PATH` and signed in, else from an
-//! archive downloaded by hand and named by `TILES_ARCHIVE` and `TILES_SUMS`. It checks the archive against the
-//! release's `SHA256SUMS`, removes macOS's quarantine flag from a by-hand
-//! archive and from the unpacked binary, writes the binary beside the
-//! installed one, runs its `--version`, and renames it over. A shell script
-//! `tiles setup` wrote that runs another `tiles` is pointed at the new one
-//! ([`crate::shell::follow`]). Nothing updates without the command.
+//! archive downloaded by hand and named by `TILES_ARCHIVE` and `TILES_SUMS`,
+//! with `SHA256SUMS.sig` beside `SHA256SUMS`. It checks `SHA256SUMS.sig`
+//! against the release key `scripts/install.sh` pins, with macOS's own
+//! `/usr/bin/ssh-keygen`, before it reads `SHA256SUMS`, and then the archive
+//! against `SHA256SUMS` (ADR-129). Only then does it remove macOS's
+//! quarantine flag from a by-hand download and from the unpacked binary,
+//! write the binary beside the installed one, run its `--version`, and
+//! rename it over. A shell script `tiles setup` wrote that runs another
+//! `tiles` is pointed at the new one ([`crate::shell::follow`]). Nothing
+//! updates without the command.
 //!
 //! The notice: at most once a day, `tiles run` and `tiles doctor` send one
 //! anonymous `GET` of the releases location's latest-release metadata to
@@ -50,6 +54,8 @@ const MAX_METADATA_BYTES: u64 = 1024 * 1024;
 const MAX_STATE_BYTES: u64 = 4 * 1024;
 /// Most bytes read of `SHA256SUMS`.
 const MAX_SUMS_BYTES: u64 = 64 * 1024;
+/// Most bytes read of `SHA256SUMS.sig`.
+const MAX_SIG_BYTES: u64 = 16 * 1024;
 /// Most bytes read of a release archive or its binary.
 const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 /// The extended attribute a browser download carries on macOS.
@@ -58,6 +64,19 @@ const QUARANTINE: &str = "com.apple.quarantine";
 const STATE_FILE: &str = "update-check.json";
 /// How many names a temporary file or directory tries.
 const NAMES: u32 = 8;
+/// The signature of `SHA256SUMS`, as a release names it and as a browser
+/// saves it beside `SHA256SUMS`.
+const SIG: &str = "SHA256SUMS.sig";
+/// The signer and signature namespace the release job signs `SHA256SUMS`
+/// with (ADR-056).
+const SIGNER: &str = "tiles-release";
+/// The `ssh-keygen` every Mac ships, by its path, so that no `ssh-keygen`
+/// earlier on `PATH` can stand in for it.
+pub const SSH_KEYGEN: &str = "/usr/bin/ssh-keygen";
+/// `scripts/install.sh`, whose `signing_key` line is the one place the
+/// release key's public half is pinned (ADR-056, ADR-124): the release job,
+/// the Homebrew step and `tiles update` all read it there.
+const INSTALL_SH: &str = include_str!("../../../scripts/install.sh");
 
 /// Temporary names made by this process, numbered.
 static MADE: AtomicU32 = AtomicU32::new(0);
@@ -125,6 +144,16 @@ pub fn repo(env: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
             sanitize::line(&value, 80)
         ))
     }
+}
+
+/// The public half of the release key, as `scripts/install.sh` pins it;
+/// empty, so that no signature checks out, if it pins none.
+#[must_use]
+pub fn release_key() -> &'static str {
+    INSTALL_SH
+        .lines()
+        .find_map(|l| l.strip_prefix("signing_key='")?.strip_suffix('\''))
+        .unwrap_or_default()
 }
 
 /// The release build for this Mac.
@@ -285,19 +314,35 @@ pub struct Context<'a> {
     /// The latest release by the anonymous metadata `GET`, for `--check`
     /// without `gh`.
     pub latest: &'a dyn Fn(&str) -> Result<Version, String>,
+    /// The public half of the key `SHA256SUMS.sig` must be made with:
+    /// [`release_key`].
+    pub release_key: &'a str,
+    /// The `ssh-keygen` that checks it: [`SSH_KEYGEN`].
+    pub ssh_keygen: &'a Path,
 }
 
-/// The two files of a release downloaded by hand.
+/// The three files of a release downloaded by hand.
 struct ByHand {
     archive: PathBuf,
     sums: PathBuf,
+    /// `$TILES_SUMS.sig`, the name a browser gives `SHA256SUMS.sig`
+    /// downloaded beside `SHA256SUMS`, as `scripts/install.sh` reads it.
+    sig: PathBuf,
 }
 
 fn by_hand(env: &dyn Fn(&str) -> Option<String>) -> Result<Option<ByHand>, String> {
     let set = |k: &str| env(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     match (set("TILES_ARCHIVE"), set("TILES_SUMS")) {
         (None, None) => Ok(None),
-        (Some(archive), Some(sums)) => Ok(Some(ByHand { archive, sums })),
+        (Some(archive), Some(sums)) => {
+            let mut sig = sums.clone().into_os_string();
+            sig.push(".sig");
+            Ok(Some(ByHand {
+                archive,
+                sums,
+                sig: PathBuf::from(sig),
+            }))
+        }
         (Some(_), None) => Err("set TILES_SUMS to the release's SHA256SUMS file too".into()),
         (None, Some(_)) => {
             Err("set TILES_ARCHIVE to the downloaded tiles-<tag>-<target>.tar.gz too".into())
@@ -380,7 +425,7 @@ fn steps(repo: &str, target: &str, tag: Option<Version>, why: &str) -> String {
         format!(
             "  1. open {page} in a browser signed in to GitHub as an account that can read {repo}"
         ),
-        format!("  2. download {file} and SHA256SUMS"),
+        format!("  2. download {file}, SHA256SUMS and {SIG}"),
         format!(
             "  3. run TILES_ARCHIVE=~/Downloads/{file} TILES_SUMS=~/Downloads/SHA256SUMS tiles update"
         ),
@@ -388,7 +433,7 @@ fn steps(repo: &str, target: &str, tag: Option<Version>, why: &str) -> String {
     if tag.is_none() {
         out.push("     with <tag> the release's tag, such as v0.1.5".into());
     }
-    out.push("tiles update checks the archive against SHA256SUMS and removes the quarantine flag the browser adds. Or install gh, run gh auth login, then tiles update".into());
+    out.push(format!("tiles update checks {SIG} against the Tiles release key and the archive against SHA256SUMS, then removes the quarantine flag the browser adds. Or install gh, run gh auth login, then tiles update"));
     out.join("\n")
 }
 
@@ -602,20 +647,27 @@ impl<'a> Source<'a> {
         }
     }
 
-    /// The archive and `SHA256SUMS` of `version`, as bytes; a by-hand
-    /// download loses its quarantine flag first.
+    /// The archive, `SHA256SUMS` and `SHA256SUMS.sig` of `version`, as
+    /// bytes. A by-hand download keeps its quarantine flag until
+    /// [`Self::unquarantine`].
     fn fetch(
         &self,
         work: &Path,
         repo: &str,
         version: Version,
         name: &str,
-    ) -> Result<(Vec<u8>, Vec<u8>), String> {
-        let (archive, sums) = match self {
+    ) -> Result<Fetched, String> {
+        let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
+        let (archive, sums, sig) = match self {
             Self::ByHand(hand) => {
-                strip_quarantine(&hand.archive)?;
-                strip_quarantine(&hand.sums)?;
-                (hand.archive.clone(), hand.sums.clone())
+                if !hand.sig.is_file() {
+                    return Err(format!(
+                        "no signature {} for {}; download {SIG} from the same release beside it; nothing was replaced",
+                        shown(&hand.sig),
+                        shown(&hand.sums)
+                    ));
+                }
+                (hand.archive.clone(), hand.sums.clone(), hand.sig.clone())
             }
             Self::Gh(gh) => {
                 let dir = work.join("download");
@@ -639,17 +691,108 @@ impl<'a> Source<'a> {
                         name,
                         "--pattern",
                         "SHA256SUMS",
+                        "--pattern",
+                        SIG,
                     ],
                 )?;
-                (dir.join(name), dir.join("SHA256SUMS"))
+                let sig = dir.join(SIG);
+                if !sig.is_file() {
+                    return Err(format!(
+                        "release {tag} of {repo} has no {SIG}, the signature of SHA256SUMS, so its checksums cannot be trusted; nothing was replaced"
+                    ));
+                }
+                (dir.join(name), dir.join("SHA256SUMS"), sig)
             }
             Self::Neither(_) => return Err("no release to fetch".into()),
         };
-        Ok((
-            read_capped(&archive, MAX_ARCHIVE_BYTES)?,
-            read_capped(&sums, MAX_SUMS_BYTES)?,
-        ))
+        Ok(Fetched {
+            archive: read_capped(&archive, MAX_ARCHIVE_BYTES)?,
+            sums: read_capped(&sums, MAX_SUMS_BYTES)?,
+            sig: read_capped(&sig, MAX_SIG_BYTES)?,
+        })
     }
+
+    /// Removes the quarantine flag from a by-hand download, once its files
+    /// have checked out; files `gh` fetched carry none.
+    fn unquarantine(&self) -> Result<(), String> {
+        if let Self::ByHand(hand) = self {
+            for path in [&hand.archive, &hand.sums, &hand.sig] {
+                strip_quarantine(path)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A release's files, read once: the bytes checked are the bytes used.
+struct Fetched {
+    archive: Vec<u8>,
+    sums: Vec<u8>,
+    sig: Vec<u8>,
+}
+
+/// Checks that `sig` is the release key's signature over `sums`, as
+/// `scripts/install.sh` does: an allowed-signers line for `key`, then
+/// `ssh-keygen -Y verify -I tiles-release -n tiles-release` with `sums` on
+/// its input (ADR-056, ADR-129).
+///
+/// # Errors
+///
+/// When `ssh-keygen` cannot be run or the signature does not check out: one
+/// made by another key or for another namespace, a damaged one, or `sums`
+/// changed after signing.
+fn verify_sums(
+    work: &Path,
+    ssh_keygen: &Path,
+    key: &str,
+    sums: &[u8],
+    sig: &[u8],
+) -> Result<(), String> {
+    let dir = work.join("signature");
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|e| format!("cannot make a directory to check the signature in: {e}"))?;
+    let write = |name: &str, bytes: &[u8]| {
+        let path = dir.join(name);
+        fs::File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .and_then(|mut f| f.write_all(bytes))
+            .map(|()| path)
+            .map_err(|e| format!("cannot write {name} to check its signature: {e}"))
+    };
+    let allowed = write(
+        "allowed_signers",
+        format!("{SIGNER} namespaces=\"{SIGNER}\" {key}\n").as_bytes(),
+    )?;
+    let sums_path = write("SHA256SUMS", sums)?;
+    let sig_path = write(SIG, sig)?;
+    let input = fs::File::open(&sums_path)
+        .map_err(|e| format!("cannot read SHA256SUMS to check its signature: {e}"))?;
+    let status = Command::new(ssh_keygen)
+        .args(["-Y", "verify", "-f"])
+        .arg(&allowed)
+        .args(["-I", SIGNER, "-n", SIGNER, "-s"])
+        .arg(&sig_path)
+        .stdin(input)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| {
+            format!(
+                "cannot run {} to check the signature of SHA256SUMS: {e}; nothing was replaced",
+                sanitize::line(&ssh_keygen.display().to_string(), 200)
+            )
+        })?;
+    if !status.success() {
+        return Err(
+            "SHA256SUMS is not signed by the Tiles release key; nothing was replaced".into(),
+        );
+    }
+    Ok(())
 }
 
 /// Runs `tiles update` and returns the lines it prints.
@@ -683,13 +826,24 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     }
     let work = WorkDir::new(&cx.work)?;
     let name = archive_name(new, cx.target);
-    let (archive, sums) = source.fetch(&work.0, &repo, new, &name)?;
-    if sha256(&archive) != expected_sum(&String::from_utf8_lossy(&sums), &name)? {
+    let fetched = source.fetch(&work.0, &repo, new, &name)?;
+    // SHA256SUMS counts only once the release key's signature over it
+    // checks out, as in scripts/install.sh.
+    verify_sums(
+        &work.0,
+        cx.ssh_keygen,
+        cx.release_key,
+        &fetched.sums,
+        &fetched.sig,
+    )?;
+    let expected = expected_sum(&String::from_utf8_lossy(&fetched.sums), &name)?;
+    if sha256(&fetched.archive) != expected {
         return Err(format!(
             "{name} does not match SHA256SUMS; nothing was replaced"
         ));
     }
-    let binary = unpack(&work.0, &archive, &name)?;
+    source.unquarantine()?;
+    let binary = unpack(&work.0, &fetched.archive, &name)?;
     strip_quarantine(&binary)?;
     let beside = Beside::write(&cx.dest, &read_capped(&binary, MAX_ARCHIVE_BYTES)?)?;
     let says = crate::opencode::ask(beside.path(), "--version")
@@ -897,6 +1051,8 @@ pub fn main(args: &[String]) -> ExitCode {
         running: std::env::current_exe().ok(),
         work: std::env::temp_dir(),
         latest: &fetch_latest,
+        release_key: release_key(),
+        ssh_keygen: Path::new(SSH_KEYGEN),
     };
     match update(&args, &cx) {
         Ok(lines) => {
