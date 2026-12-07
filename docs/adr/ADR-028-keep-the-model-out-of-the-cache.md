@@ -1,6 +1,6 @@
 # ADR-028: `tiles run` keeps the model's own tools out of the card cache, `tiles cache clear` empties it, and Pi asks before an Omni-backed chart
 
-- Status: Accepted; supersedes the consequence of [ADR-013](ADR-013-data-stays-local.md) that Omni tools run in Pi without a prompt
+- Status: Accepted; supersedes the consequence of [ADR-013](ADR-013-data-stays-local.md) that Omni tools run in Pi without a prompt; amended by [ADR-128](ADR-128-pi-asks-before-a-fetch-nested-under-intent.md) for a Pi call nested under `intent`
 - Date: 2026-10-19
 - Decision: `tiles run` denies Claude Code's and OpenCode's file and shell tools the card cache; `tiles cache clear` empties it; Pi's extension asks before a chart that fetches from Omni
 

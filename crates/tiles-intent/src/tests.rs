@@ -79,6 +79,31 @@ fn unnest_lifts_only_a_lone_intent_object() {
     );
 }
 
+/// The list Pi's extension walks too, so it asks before every fetch the
+/// server makes from a call or card it lifts.
+#[test]
+fn the_pi_extensions_unnest_cases_lift_here() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/intent/unnest.json"
+    );
+    let list: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let cases = list["cases"].as_array().unwrap();
+    assert!(cases.len() >= 10);
+    for case in cases {
+        let mut v = case["sent"].clone();
+        let lifted = &case["lifted"];
+        assert_eq!(super::unnest(&mut v), !lifted.is_null(), "{case}");
+        let want = if lifted.is_null() {
+            &case["sent"]
+        } else {
+            lifted
+        };
+        assert_eq!(&v, want, "{case}");
+    }
+}
+
 #[test]
 fn a_refusal_names_the_keys_tiles_left_out() {
     let e = err(&format!(r#"{{"chart":{GOOD}}}"#));

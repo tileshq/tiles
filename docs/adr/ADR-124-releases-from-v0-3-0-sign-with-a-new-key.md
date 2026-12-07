@@ -11,7 +11,7 @@ v0.3.0 is published from a repository other than the one that published v0.2.x. 
 Which clients read the key:
 
 - `install.sh` pins one key and checks `SHA256SUMS.sig` against it; the documented command downloads the `install.sh` of the latest release, so it carries that release's key.
-- `tiles update` checks `SHA256SUMS` but not its signature ([ADR-056](ADR-056-signed-sums-and-weekly-advisories.md)), and a Homebrew formula pins hashes only, so neither reads the key. The job that bumps the formula checks the signature against the `install.sh` of the tag it bumps to.
+- `tiles update` checks `SHA256SUMS` but not its signature ([ADR-056](ADR-056-signed-sums-and-weekly-advisories.md)), and a Homebrew formula pins hashes only, so neither reads the key. [ADR-129](ADR-129-tiles-update-checks-the-release-key-signature.md) later has `tiles update` check the signature against the key `install.sh` pins. The job that bumps the formula checks the signature against the `install.sh` of the tag it bumps to.
 - A person checking by hand uses the key `docs/install.md` prints.
 
 ## Decision

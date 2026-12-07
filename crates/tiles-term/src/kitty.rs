@@ -7,6 +7,7 @@
 //! (ADR-009). Responses are suppressed (`q=2`) so a terminal's `OK` never lands
 //! in the harness's input.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use crate::b64;
@@ -255,19 +256,73 @@ pub fn placeholder_rows(id: u32, cols: u16, rows: u16) -> Vec<String> {
 }
 
 /// An image id for a card: never 0, and with all three colour bytes used,
-/// so the 24-bit foreground encoding is unambiguous.
+/// so the 24-bit foreground encoding is unambiguous. It folds eight seeds
+/// into one id and knows no session; the wrapper's painter sends cards
+/// under their session's [`CardImages`] instead (ADR-130).
 #[must_use]
 pub fn image_id(seed: u64) -> u32 {
     let folded = u32::try_from((seed ^ (seed >> 24) ^ (seed >> 48)) & 0x00ff_ffff).unwrap_or(0);
     folded | 0x0001_0101
 }
 
+/// How many card image ids there are: 24 bits with the low bit of each
+/// byte set, as [`image_id`]'s, leaving 21 bits free.
+const CARD_IMAGES: u32 = 1 << 21;
+
+/// The `n`th card image id: `n`'s 21 bits in the high seven of each byte.
+fn card_image(n: u32) -> u32 {
+    let n = n % CARD_IMAGES;
+    ((n >> 14) << 17) | (((n >> 7) & 0x7f) << 9) | ((n & 0x7f) << 1) | 0x0001_0101
+}
+
+/// One session's card image ids. A card's placeholder cells name its image
+/// id, in the window's scrollback too once the session has ended, and a
+/// picture sent under that id again, by any session in the window,
+/// repaints every one of them. So each card a session draws takes the next
+/// id of a run that starts at a point drawn from the session's token: no
+/// two cards of a session share an id, and two sessions' runs, a few
+/// hundred ids each of two million, meet only by a rare chance. Every id
+/// has the low bit of each byte set, as [`image_id`]'s, so it is never 0,
+/// uses all three colour bytes and is odd.
+#[derive(Debug, Default)]
+pub struct CardImages {
+    next: u32,
+    ids: HashMap<String, u32>,
+}
+
+impl CardImages {
+    /// The ids of session `session`.
+    #[must_use]
+    pub fn new(session: u64) -> Self {
+        // splitmix64's finaliser: neighbouring tokens land far apart.
+        let mut z = session.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^= z >> 31;
+        Self {
+            next: u32::try_from(z % u64::from(CARD_IMAGES)).unwrap_or(0),
+            ids: HashMap::new(),
+        }
+    }
+
+    /// Card `card`'s image id, taking the next one the first time.
+    pub fn id(&mut self, card: &str) -> u32 {
+        if let Some(id) = self.ids.get(card) {
+            return *id;
+        }
+        let id = card_image(self.next);
+        self.next = (self.next + 1) % CARD_IMAGES;
+        self.ids.insert(card.to_string(), id);
+        id
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        CHUNK, Crop, MAX_CELLS, PLACEHOLDER, delete, delete_placement, frame_png, image_id, place,
-        placeholder_rows, show_frame, show_png, show_png_over, transmit_png, virtual_place,
-        virtual_png,
+        CARD_IMAGES, CHUNK, CardImages, Crop, MAX_CELLS, PLACEHOLDER, card_image, delete,
+        delete_placement, frame_png, image_id, place, placeholder_rows, show_frame, show_png,
+        show_png_over, transmit_png, virtual_place, virtual_png,
     };
     use crate::diacritics::DIACRITICS;
 
@@ -405,6 +460,42 @@ mod tests {
     #[test]
     fn max_cells_is_the_number_of_marks() {
         assert_eq!(usize::from(MAX_CELLS), DIACRITICS.len());
+    }
+
+    #[test]
+    fn card_images_are_every_id_image_id_can_make_and_only_those() {
+        let ids: std::collections::HashSet<u32> = (0..CARD_IMAGES).map(card_image).collect();
+        assert_eq!(ids.len(), 1 << 21, "no two share an id");
+        for id in &ids {
+            assert_eq!(*id & 0x0001_0101, 0x0001_0101, "{id:#x}");
+            assert!(*id <= 0x00ff_ffff, "{id:#x}");
+            assert!(ids.contains(&image_id(u64::from(*id))));
+        }
+        assert_eq!(card_image(CARD_IMAGES), card_image(0), "the run wraps");
+    }
+
+    #[test]
+    fn a_session_names_each_card_apart_and_the_same_card_alike() {
+        let mut ids = CardImages::new(0x1111);
+        let (a, b) = (ids.id("5fab86"), ids.id("5fab87"));
+        assert_ne!(a, b, "ids that fold together in image_id");
+        assert_eq!(ids.id("5fab86"), a);
+        assert_eq!(CardImages::new(0x1111).id("5fab86"), a, "the same session");
+        assert_ne!(CardImages::new(0x1112).id("5fab86"), a, "another session");
+    }
+
+    #[test]
+    fn neighbouring_sessions_runs_of_ids_never_meet() {
+        // As many cards as the cache keeps.
+        let run = |session: u64| {
+            let mut ids = CardImages::new(session);
+            (0..300)
+                .map(|n| ids.id(&format!("{n:06x}")))
+                .collect::<std::collections::HashSet<u32>>()
+        };
+        let (a, b) = (run(0x1111), run(0x1112));
+        assert_eq!((a.len(), b.len()), (300, 300));
+        assert!(a.is_disjoint(&b));
     }
 
     #[test]
