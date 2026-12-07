@@ -13,10 +13,15 @@
 //! and beside its place it floats) and how far it spreads on each axis (its
 //! scale), against the settled card's. What fades or grows inside the card
 //! moves no ink, so it is read by colour: each bar of the settled card and
-//! its value above it are found there, and a frame's marks have grown by as
-//! much of the bars' colour as it shows where the bars stand, its values
-//! faded in by as much of their colour as it shows in their rows. And each
-//! frame is nearer the settled card than the one before.
+//! its value above it are found there. Each bar is read alone, in the
+//! settled card's pixels: it has grown by as much of its colour as the
+//! frame shows where it stands, up from its base as far as its colour's
+//! mean row has risen from there, and it is as wide as its colour spreads
+//! across; so bars that fade in at full height, hang from their tops, grow
+//! sideways or one after another are each read for what they are. The
+//! values have faded in by as much of their colour as the frame shows in
+//! their rows. And each frame is nearer the settled card than the one
+//! before.
 //!
 //! The judge reads the frames the server's own painter draws, the frames a
 //! terminal is sent on every route; the routes' own replays name each
@@ -44,12 +49,16 @@ pub(crate) const CHART: &str = r#"{"claim":{"kind":"change","tone":"bad"},"data"
 /// pixel of the frame if that is more ([`scale_within`]); a float on either
 /// axis to half a pixel of the frame (the engine places the card on whole
 /// pixels: at 1x a frame's pixel is 2 CSS px) and a quarter of a CSS px
-/// more; the marks' growth and the values' fade each to 0.06 (the real
-/// frames read within 0.02). Each is under what a person can tell apart in
-/// one frame, and well under one of main's 50 ms steps early on.
+/// more; each bar's growth, how far up from its base it reaches (as a share
+/// of its settled height) and its width (as a share of its settled width),
+/// and the values' fade, each to 0.06 (the real frames read within 0.02).
+/// Each is under what a person can tell apart in one frame, and well under
+/// one of main's 50 ms steps early on.
 const OPACITY: f64 = 0.03;
 const SCALE: f64 = 0.004;
 const GROW: f64 = 0.06;
+const REACH: f64 = 0.06;
+const WIDTH: f64 = 0.06;
 const FADE: f64 = 0.06;
 
 /// The float's tolerance, in CSS px, for frames drawn `px` pixels to a CSS
@@ -221,16 +230,29 @@ pub(crate) fn mains(entrance: Entrance, split: u8) -> Vec<Moment> {
 }
 
 /// A frame's card as its pixels say: its opacity; how far below and to the
-/// right of its place it is, in CSS px; its scale across and down; how far
-/// its marks have grown and its values faded in, 0 to 1.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// right of its place it is, in CSS px; its scale across and down; how each
+/// bar's colour stands, in the settled card's pixels; how far its values
+/// have faded in, 0 to 1.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Shown {
     pub opacity: f64,
     pub lift: f64,
     pub beside: f64,
     pub scale: (f64, f64),
-    pub grow: f64,
+    pub bars: Vec<Stand>,
     pub fade: f64,
+}
+
+/// How a bar's colour stands in a picture, in the settled card's pixels:
+/// how much of it there is (each pixel counts as much of the bar's colour
+/// as it shows), the mean row it stands on and how far it spreads across.
+/// A bar grown from its base by `g` shows `g` of its settled colour, its
+/// mean row `g` as far from its base, its spread across the same.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Stand {
+    pub mass: f64,
+    pub row: f64,
+    pub spread: f64,
 }
 
 /// A picture's ink: its alpha's sum, middle and spread.
@@ -301,8 +323,10 @@ struct Part {
 /// The marks and the values of the settled card, and its ink.
 pub(crate) struct Parts {
     card: [f64; 3],
-    /// The bars, each as [`bars`] found it, in the marks' order.
+    /// The bars, each as [`bars`] found it, in the marks' order, and how
+    /// each one's colour stands in the settled card.
     bars: Vec<Bar>,
+    stands: Vec<Stand>,
     marks: Vec<Part>,
     values: Vec<Part>,
     ink: Ink,
@@ -331,25 +355,68 @@ fn card_colour(picture: &Rgba) -> [f64; 3] {
 /// counts as far as its colour lies that way, unpremultiplied, so the
 /// card's own opacity is taken out.
 fn amount(picture: &Rgba, card: [f64; 3], toward: [f64; 3], across: Span, down: Span) -> f64 {
-    let pixels = |(from, to): Span, most: u32| {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Clamped.
-        let from = from.ceil().max(0.0) as u32;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Clamped.
-        let to = (to.floor().max(-1.0) + 1.0).min(f64::from(most)) as u32;
-        from..to.max(from)
-    };
     let mut sum = 0.0;
     for y in pixels(down, picture.height) {
         for x in pixels(across, picture.width) {
-            let p = picture.pixel(x, y);
-            if p[3] == 0 {
-                continue;
-            }
-            let c = rgb(p);
-            sum += (0..3).map(|i| (c[i] - card[i]) * toward[i]).sum::<f64>();
+            sum += toward_of(picture.pixel(x, y), card, toward);
         }
     }
     sum
+}
+
+/// The pixels a window spans on an axis `most` pixels long.
+fn pixels((from, to): Span, most: u32) -> std::ops::Range<u32> {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Clamped.
+    let from = from.ceil().max(0.0) as u32;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Clamped.
+    let to = (to.floor().max(-1.0) + 1.0).min(f64::from(most)) as u32;
+    from..to.max(from)
+}
+
+/// How far pixel `p`'s colour lies `toward`'s way from the card's colour
+/// `card`; none where the card does not cover it.
+fn toward_of(p: [u8; 4], card: [f64; 3], toward: [f64; 3]) -> f64 {
+    if p[3] == 0 {
+        return 0.0;
+    }
+    let c = rgb(p);
+    (0..3).map(|i| (c[i] - card[i]) * toward[i]).sum()
+}
+
+/// How the colour of the bar whose window is `part` stands in `picture`,
+/// whose card's colour is `card` and which [`Place`] puts against the
+/// settled card: each pixel of the window, found where `place` puts it, is
+/// taken back to the settled card's pixels.
+#[allow(clippy::cast_precision_loss)] // Pixel coordinates.
+fn stand(picture: &Rgba, card: [f64; 3], part: &Part, place: &Place) -> Stand {
+    let (across, down) = (place.across(part.across), place.down(part.down));
+    let (mut mass, mut weight, mut row, mut x, mut xx) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for py in pixels(down, picture.height) {
+        for px in pixels(across, picture.width) {
+            let c = toward_of(picture.pixel(px, py), card, part.toward);
+            mass += c;
+            // Where the colour stands is read from the pixels that show it.
+            let c = c.max(0.0);
+            let (sx, sy) = place.settled_at((f64::from(px), f64::from(py)));
+            weight += c;
+            row += c * sy;
+            x += c * sx;
+            xx += c * sx * sx;
+        }
+    }
+    if weight == 0.0 {
+        return Stand {
+            mass,
+            row: f64::NAN,
+            spread: f64::NAN,
+        };
+    }
+    let middle = x / weight;
+    Stand {
+        mass: mass / (place.scale.0 * place.scale.1),
+        row: row / weight,
+        spread: (xx / weight - middle * middle).max(0.0).sqrt(),
+    }
 }
 
 /// A bar of the settled card: its colour, first and last column, first
@@ -469,12 +536,19 @@ pub(crate) fn parts(settled: &Rgba) -> Result<Parts, String> {
             whole: amount(settled, card, toward, across, rows),
         });
     }
+    let ink = ink(settled);
+    let place = Place::of(&ink, &ink);
+    let stands = marks
+        .iter()
+        .map(|mark| stand(settled, card, mark, &place))
+        .collect();
     Ok(Parts {
         card,
         bars,
+        stands,
         marks,
         values,
-        ink: ink(settled),
+        ink,
     })
 }
 
@@ -508,11 +582,18 @@ impl Place {
         (at(a), at(b))
     }
 
+    /// Where the frame's `at` is on the settled card.
+    fn settled_at(&self, at: (f64, f64)) -> (f64, f64) {
+        (
+            self.settled.0 + (at.0 - self.middle.0) / self.scale.0,
+            self.settled.1 + (at.1 - self.middle.1) / self.scale.1,
+        )
+    }
+
     /// The settled card's pixel nearest to where the frame's `at` is.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Clamped.
     fn back(&self, at: (f64, f64)) -> (u32, u32) {
-        let x = self.settled.0 + (at.0 - self.middle.0) / self.scale.0;
-        let y = self.settled.1 + (at.1 - self.middle.1) / self.scale.1;
+        let (x, y) = self.settled_at(at);
         (x.round().max(0.0) as u32, y.round().max(0.0) as u32)
     }
 }
@@ -528,7 +609,7 @@ pub(crate) fn measure(frame: &Rgba, parts: &Parts, px: f64) -> Shown {
             lift: 0.0,
             beside: 0.0,
             scale: (0.0, 0.0),
-            grow: 0.0,
+            bars: Vec::new(),
             fade: 0.0,
         };
     }
@@ -555,7 +636,11 @@ pub(crate) fn measure(frame: &Rgba, parts: &Parts, px: f64) -> Shown {
         lift: (now.middle.1 - end.middle.1) / px,
         beside: (now.middle.0 - end.middle.0) / px,
         scale,
-        grow: shown(&parts.marks),
+        bars: parts
+            .marks
+            .iter()
+            .map(|mark| stand(frame, card, mark, &place))
+            .collect(),
         fade: shown(&parts.values),
     }
 }
@@ -601,10 +686,47 @@ fn apart(a: &Moment, b: &Moment, px: f64) -> bool {
         || (a.fade - b.fade).abs() > 0.01
 }
 
+/// `what` read as `got` where main's is `main`, when it is further from it
+/// than `within`; a reading that is no number is off too.
+fn off(what: &str, got: f64, main: f64, within: f64) -> Option<String> {
+    let near = (got - main).abs() <= within;
+    (!near).then(|| format!("{what} {got:.3} (main's {main:.3})"))
+}
+
+/// Every way the bars of `shown`, a frame read against the settled card's
+/// `parts`, are not grown as main's are at growth `grow`: each bar alone
+/// grown by `grow`, up from its base and as wide as it settles.
+fn bars_off(shown: &Shown, parts: &Parts, grow: f64) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for (i, (now, end)) in shown.bars.iter().zip(&parts.stands).enumerate() {
+        let bar = i + 1;
+        let base = f64::from(parts.bars[i].4) + 0.5;
+        // The settled bar's height, in the frame's pixels: where a grown bar
+        // is under a pixel tall, where it stands and how wide it is cannot
+        // be read.
+        let tall = 2.0 * (base - end.row) * shown.scale.1;
+        let grown = now.mass / end.mass;
+        let reach = (base - now.row) / (base - end.row);
+        let width = now.spread / end.spread;
+        wrong.extend(off(&format!("bar {bar} grown"), grown, grow, GROW));
+        if grow * tall >= 1.0 {
+            wrong.extend(off(
+                &format!("bar {bar} grown up from its base"),
+                reach,
+                grow,
+                REACH,
+            ));
+            wrong.extend(off(&format!("bar {bar} as wide"), width, 1.0, WIDTH));
+        }
+    }
+    wrong
+}
+
 /// Every way `frames`, an entrance drawn `px` pixels to a CSS px with the
 /// settled card last, is not main's `moments`: each frame's card at its
-/// moment's opacity, float (down and across) and scale (on each axis), its
-/// marks grown and its values faded in by its moment's amounts; frame 0
+/// moment's opacity, float (down and across) and scale (on each axis), each
+/// of its bars grown by its moment's growth, up from its base and as wide
+/// as it settles, and its values faded in by its moment's fade; frame 0
 /// empty; each frame nearer the settled card than the one before wherever
 /// main's moments differ, and none the settled card before main's is.
 /// Empty when it is main's, frame for frame.
@@ -645,13 +767,10 @@ pub(crate) fn judge(frames: &[Rgba], moments: &[Moment], px: f64) -> Vec<String>
                 lift: f64::from(moment.lift),
                 beside: 0.0,
                 scale: (f64::from(moment.scale), f64::from(moment.scale)),
-                grow: f64::from(moment.grow),
+                bars: Vec::new(),
                 fade: f64::from(moment.fade),
             };
-            let off = |what: &str, got: f64, main: f64, within: f64| {
-                ((got - main).abs() > within).then(|| format!("{what} {got:.3} (main's {main:.3})"))
-            };
-            let wrong: Vec<String> = [
+            let mut wrong: Vec<String> = [
                 off("opacity", shown.opacity, want.opacity, OPACITY),
                 off("float down", shown.lift, want.lift, lift_within(px)),
                 off("float across", shown.beside, want.beside, lift_within(px)),
@@ -667,12 +786,12 @@ pub(crate) fn judge(frames: &[Rgba], moments: &[Moment], px: f64) -> Vec<String>
                     want.scale.1,
                     scale_within(parts.ink.spread.1),
                 ),
-                off("marks grown", shown.grow, want.grow, GROW),
                 off("values faded in", shown.fade, want.fade, FADE),
             ]
             .into_iter()
             .flatten()
             .collect();
+            wrong.extend(bars_off(&shown, &parts, f64::from(moment.grow)));
             if !wrong.is_empty() {
                 faults.push(format!("frame {k}: {}", wrong.join(", ")));
             }
