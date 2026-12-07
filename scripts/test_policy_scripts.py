@@ -35,6 +35,7 @@ ci_plan = load("ci-plan")
 ci_budget = load("ci-budget")
 no_network = load("no-network")
 pane_trace = load("pane-trace")
+harness_watch = load("harness-watch")
 
 
 CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
@@ -1411,6 +1412,18 @@ class CiWorkflow(unittest.TestCase):
                 self.assertIn(self.field(block, "needs"), blocks, job)
                 self.assertIsNone(self.field(block, "if"), job)
 
+    def test_the_harness_watch_reads_metadata_with_the_least_it_needs(self):
+        text = self.workflow("harness-watch.yml")
+        self.assertIn("\npermissions:\n  contents: read\n  issues: write\n\n", text)
+        self.assertEqual(text.count("permissions:"), 1)
+        self.assertEqual(re.findall(r"secrets\.(\w+)", text), ["GITHUB_TOKEN"])
+        self.assertIn("run: python3 scripts/harness-watch.py\n", text)
+        self.assertIn("persist-credentials: false", text)
+        self.assertIn("if: github.event_name != 'schedule' || vars.PUBLIC == 'true'", text)
+        self.assertIn("cancel-in-progress: false", text)
+        for word in ("npm ", "npx ", "curl ", "wget ", ".tgz", "pull-requests:", "contents: write"):
+            self.assertNotIn(word, text)
+
     def test_every_action_is_pinned_to_a_commit(self):
         for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
             for used in re.findall(r"uses: (\S+)", path.read_text()):
@@ -1500,6 +1513,217 @@ A plain revert undoes the change and leaves nothing behind.
         self.assertEqual(self.failed(body=self.BODY + "\nSee /tmp/out.\n"), ["P1"])
         self.assertEqual(self.failed(body=self.BODY + "\nStacked on another change.\n"), ["P2"])
         self.assertEqual(self.failed(body=self.BODY + "\nFor Northwind.\n", deny=["northwind"]), ["P3"])
+
+
+def npm(*versions: str, deprecated: tuple[str, ...] = ()) -> dict:
+    """An abbreviated npm document listing `versions`."""
+    return {
+        "dist-tags": {"latest": versions[-1]} if versions else {},
+        "versions": {v: {"version": v, **({"deprecated": "do not use"} if v in deprecated else {})} for v in versions},
+    }
+
+
+class HarnessWatch(unittest.TestCase):
+    """scripts/harness-watch.py opens one issue for each newer harness release (ADR-131)."""
+
+    PROVED = {"Pi": ["1.7.0", "1.8.0"], "Claude": ["2.1.337"], "Codex": ["0.166.0", "0.172.0"], "OpenCode/Public": ["1.19.6"], "OpenCode/Launcher": ["2.0.32"]}
+    SAME = {
+        "@earendil-works/pi-coding-agent": npm("1.7.0", "1.8.0"),
+        "@anthropic-ai/claude-code": npm("2.1.336", "2.1.337"),
+        "@openai/codex": npm("0.172.0"),
+        "opencode-ai": npm("1.19.5", "1.19.6"),
+    }
+
+    def planned(self, issues: list[dict] = (), **packages: dict) -> tuple[list[dict], list[str]]:
+        metadata = dict(self.SAME)
+        metadata.update({name.replace("_", "/"): doc for name, doc in packages.items()})
+        return harness_watch.plan(self.PROVED, metadata, list(issues))
+
+    def test_reads_every_row_of_the_repository_table(self):
+        root = HERE.parent / "crates/tiles-cli/src"
+        rows = harness_watch.rows((root / "proved.rs").read_text(), (root / "opencode.rs").read_text())
+        self.assertEqual(set(rows), set(harness_watch.WATCHED) | set(harness_watch.UNWATCHED))
+        claude = re.search(r'harness: Harness::Claude,.*?versions: &\[(.*?)\]', (root / "proved.rs").read_text(), re.S)
+        self.assertEqual(rows["Claude"], re.findall(r'"([^"]+)"', claude[1]))
+        public = re.search(r'PROVED_PUBLIC: &str = "([^"]+)"', (root / "opencode.rs").read_text())[1]
+        self.assertEqual(rows["OpenCode/Public"], [public])
+
+    def test_refuses_a_row_it_cannot_read_or_does_not_watch(self):
+        row = 'Row {{\n    harness: Harness::{0},\n    cli: None,\n    versions: &[{1}],\n    record: "ADR-032",\n}},\n'
+        with self.assertRaisesRegex(ValueError, "cannot read the version SOME_CONST"):
+            harness_watch.rows(row.format("Pi", "SOME_CONST"), "")
+        with self.assertRaisesRegex(ValueError, "repeated or empty"):
+            harness_watch.rows(row.format("Pi", '"1.8.0"') * 2, "")
+        with self.assertRaisesRegex(ValueError, "no row"):
+            harness_watch.rows("", "")
+        with self.assertRaisesRegex(ValueError, "neither watched nor named as unwatched: Gemini"):
+            harness_watch.plan({**self.PROVED, "Gemini": ["1.0.0"]}, self.SAME, [])
+        proved = dict(self.PROVED)
+        del proved["Codex"]
+        with self.assertRaisesRegex(ValueError, "no row for Codex"):
+            harness_watch.plan(proved, self.SAME, [])
+
+    def test_opens_nothing_when_every_newest_release_is_proved(self):
+        opened, lines = self.planned()
+        self.assertEqual(opened, [])
+        self.assertIn("Codex: @openai/codex 0.172.0, proved on 0.172.0", lines)
+        self.assertIn("OpenCode/Launcher: not watched, the OpenCode launcher (ADR-029) publishes no npm package", lines)
+
+    def test_a_newer_patch_minor_or_major_release_opens_one_issue(self):
+        for package, versions, title in (
+            ("@anthropic-ai/claude-code", ("2.1.337", "2.1.338"), "Claude Code 2.1.338 is out; Tiles was proved on 2.1.337"),
+            ("@openai/codex", ("0.172.0", "0.173.0", "0.174.0"), "Codex 0.174.0 is out; Tiles was proved on 0.172.0"),
+            ("@earendil-works/pi-coding-agent", ("1.8.0", "2.0.0"), "Pi 2.0.0 is out; Tiles was proved on 1.8.0"),
+            ("opencode-ai", ("1.19.6", "1.20.0"), "OpenCode 1.20.0 is out; Tiles was proved on 1.19.6"),
+            ("@openai/codex", ("0.172.0", "0.172.10", "0.172.9"), "Codex 0.172.10 is out; Tiles was proved on 0.172.0"),
+        ):
+            with self.subTest(title):
+                opened, lines = harness_watch.plan(self.PROVED, {**self.SAME, package: npm(*versions)}, [])
+                self.assertEqual([i["title"] for i in opened], [title])
+                self.assertEqual(opened[0]["labels"], ["area: tools"])
+                self.assertTrue(any(line.endswith("; opening an issue") for line in lines))
+
+    def test_an_older_release_than_the_proved_one_opens_nothing(self):
+        opened, _ = self.planned(**{"@openai_codex": npm("0.166.0", "0.171.0")})
+        self.assertEqual(opened, [])
+
+    def test_never_opens_a_second_issue_for_a_version(self):
+        newer = {"@openai_codex": npm("0.174.0")}
+        first, _ = self.planned(**newer)
+        self.assertEqual(len(first), 1)
+        for state in ("open", "closed"):
+            with self.subTest(state):
+                again, lines = self.planned([{"state": state, "title": "renamed", "body": "edited\n" + first[0]["body"]}], **newer)
+                self.assertEqual(again, [])
+                self.assertIn("Codex: @openai/codex 0.174.0 already has an issue", lines)
+        later, _ = self.planned([{"body": first[0]["body"]}], **{"@openai_codex": npm("0.174.0", "0.175.0")})
+        self.assertEqual([i["title"] for i in later], ["Codex 0.175.0 is out; Tiles was proved on 0.172.0"])
+        other, _ = self.planned([{"body": None}, {"body": harness_watch.marker("@openai/codex", "0.174.1")}], **newer)
+        self.assertEqual(len(other), 1, "another version's marker is not this one's")
+
+    def test_a_pre_release_or_deprecated_release_is_never_counted(self):
+        doc = npm(
+            "0.172.0", "0.175.0-alpha.3", "0.174.0-linux-x64", "0.0.0-dev-202611170722", "0.176.0",
+            "0.177.0-rc.1", "v0.178.0", "0.179", "latest", deprecated=("0.176.0",),
+        )
+        self.assertEqual(harness_watch.newest(doc), "0.172.0")
+        opened, _ = self.planned(**{"@openai_codex": doc})
+        self.assertEqual(opened, [])
+        self.assertIsNone(harness_watch.newest(npm("1.0.0-beta.1")))
+        with self.assertRaisesRegex(ValueError, "opencode-ai: the registry lists no release"):
+            self.planned(**{"opencode-ai": npm("0.0.0-dev-1")})
+
+    def test_the_issue_names_the_package_versions_notes_and_steps(self):
+        opened, _ = self.planned(**{"@openai_codex": npm("0.174.0")})
+        body = opened[0]["body"]
+        for text in (
+            "`@openai/codex` published 0.174.0. Tiles was proved on Codex 0.172.0.",
+            "- Proved: 0.166.0, 0.172.0 (`crates/tiles-cli/src/proved.rs`)",
+            "- Release notes: https://github.com/openai/codex/releases/tag/rust-v0.174.0",
+            "https://www.npmjs.com/package/@openai/codex/v/0.174.0",
+            "`tiles check` fails its version line",
+            "## Prove Tiles on it (ADR-032)",
+            "1. Install `@openai/codex@0.174.0` under a scratch npm prefix",
+            '"Versions proved since" in ADR-032',
+            "<!-- harness-watch: @openai/codex@0.174.0 -->",
+        ):
+            self.assertIn(text, body)
+        patch, _ = self.planned(**{"@anthropic-ai_claude-code": npm("2.1.338")})
+        self.assertIn("shares its major and minor version with a proved release", patch[0]["body"])
+        opencode, _ = self.planned(**{"opencode-ai": npm("1.20.0")})
+        self.assertIn("shares its major version with a proved release", opencode[0]["body"])
+
+    def test_the_whole_run_reads_every_page_and_posts_only_the_new_issue(self):
+        import http.server
+        import threading
+        import urllib.parse
+
+        root = HERE.parent / "crates/tiles-cli/src"
+        rows = harness_watch.rows((root / "proved.rs").read_text(), (root / "opencode.rs").read_text())
+        docs = {package: npm(rows[key][-1]) for key, (_, package, _, _) in harness_watch.WATCHED.items()}
+        claude, codex = rows["Claude"][-1].split("."), rows["Codex"][-1].split(".")
+        newer_claude = ".".join(claude[:2] + [str(int(claude[2]) + 1)])
+        newer_codex = ".".join([codex[0], str(int(codex[1]) + 2), "0"])
+        docs["@anthropic-ai/claude-code"] = npm(rows["Claude"][-1], newer_claude)
+        docs["@openai/codex"] = npm(rows["Codex"][-1], newer_codex, newer_codex + "-linux-x64")
+        # The Claude Code release already has an issue, on the second page.
+        pages = [
+            [{"number": n, "body": "unrelated"} for n in range(100)],
+            [{"number": 100, "state": "closed", "body": harness_watch.marker("@anthropic-ai/claude-code", newer_claude)}],
+        ]
+        posted, seen = [], []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def reply(self, payload, link: str | None = None):
+                data = json.dumps(payload).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                if link:
+                    self.send_header("Link", link)
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Accept"), self.headers.get("Authorization")))
+                url = urllib.parse.urlsplit(self.path)
+                if url.path == "/api/repos/example/tiles/issues":
+                    query = dict(urllib.parse.parse_qsl(url.query))
+                    page, state = int(query.get("page", "1")), query.get("state", "open")
+                    base = f"http://127.0.0.1:{self.server.server_port}/api/repos/example/tiles/issues?state={state}&per_page=100"
+                    link = f'<{base}&page=2>; rel="next", <{base}&page=2>; rel="last"' if page == 1 else None
+                    # GitHub's default lists open issues only.
+                    kept = [i for i in pages[page - 1] if state == "all" or i.get("state", "open") == state]
+                    return self.reply(kept, link)
+                package = urllib.parse.unquote(url.path.removeprefix("/npm/"))
+                if package in docs:
+                    return self.reply(docs[package])
+                self.send_error(404)
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                posted.append((self.path, self.headers.get("Authorization"), body))
+                self.reply({"html_url": "https://example.test/issues/101"})
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            env = {
+                "PATH": "/usr/bin:/bin",
+                "NPM_REGISTRY": f"http://127.0.0.1:{server.server_port}/npm",
+                "GITHUB_API_URL": f"http://127.0.0.1:{server.server_port}/api",
+                "GITHUB_REPOSITORY": "example/tiles",
+                "GITHUB_TOKEN": "token-for-the-test",
+            }
+            script = str(HERE / "harness-watch.py")
+            dry = subprocess.run([sys.executable, script, "--dry-run"], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(dry.returncode, 0, dry.stderr)
+            self.assertEqual(posted, [])
+            self.assertIn(f"Would open: Codex {newer_codex} is out", dry.stdout)
+            self.assertIn(f"Claude Code: @anthropic-ai/claude-code {newer_claude} already has an issue", dry.stdout)
+            result = subprocess.run([sys.executable, script], env=env, capture_output=True, text=True, timeout=60)
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(posted), 1, result.stdout)
+        path, auth, body = posted[0]
+        self.assertEqual((path, auth), ("/api/repos/example/tiles/issues", "Bearer token-for-the-test"))
+        self.assertEqual(body["title"], f"Codex {newer_codex} is out; Tiles was proved on {rows['Codex'][-1]}")
+        self.assertIn(f"Opened https://example.test/issues/101: Codex {newer_codex}", result.stdout)
+        npm_gets = [(p, accept, auth) for p, accept, auth in seen if p.startswith("/npm/")]
+        self.assertIn(("/npm/@openai%2Fcodex", harness_watch.ABBREVIATED, None), npm_gets, "metadata only, no token sent to npm")
+        self.assertTrue(all(accept == harness_watch.ABBREVIATED and auth is None for _, accept, auth in npm_gets))
+        self.assertFalse([p for p, _, _ in seen if p.endswith(".tgz")], "no tarball is fetched")
+
+    def test_refuses_to_open_issues_without_a_token(self):
+        env = {"PATH": "/usr/bin:/bin", "NPM_REGISTRY": "http://127.0.0.1:9", "GITHUB_API_URL": "http://127.0.0.1:9"}
+        result = subprocess.run([sys.executable, str(HERE / "harness-watch.py")], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("GITHUB_TOKEN is not set", result.stderr)
 
 
 def sandbox_ready() -> bool:
