@@ -45,6 +45,50 @@ pub const CUT: &[Cut] = &[(
     "sixel pictures are not tried in Windows Terminal yet",
 )];
 
+/// What `TILES_COMPOSE` asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Switch {
+    /// `1`: composed wherever [`route`] can draw.
+    On,
+    /// `0`, or any other value: main's path.
+    Off,
+    /// Unset: composed for the pairs in [`PROVED`].
+    Default,
+}
+
+impl Switch {
+    /// The switch from the variable's value, `None` when it is unset.
+    #[must_use]
+    pub fn read(value: Option<&std::ffi::OsStr>) -> Self {
+        match value {
+            None => Self::Default,
+            Some(v) if v == "1" => Self::On,
+            Some(_) => Self::Off,
+        }
+    }
+
+    /// Whether a session of `harness` in `terminal` is composed, if its
+    /// route can draw there.
+    #[must_use]
+    pub fn wants(self, harness: &str, terminal: Terminal) -> bool {
+        match self {
+            Self::On => true,
+            Self::Off => false,
+            Self::Default => on_by_default(harness, terminal),
+        }
+    }
+}
+
+/// The pairs composed with `TILES_COMPOSE` unset: a harness by its name on
+/// the command line and a terminal, each proved live with a real model.
+pub const PROVED: &[(&str, Terminal)] = &[("claude", Terminal::Kitty), ("claude", Terminal::Foot)];
+
+/// Whether `harness` in `terminal` is in [`PROVED`].
+#[must_use]
+pub fn on_by_default(harness: &str, terminal: Terminal) -> bool {
+    PROVED.iter().any(|(h, t)| *h == harness && *t == terminal)
+}
+
 /// Whether the sixel sink draws in this build.
 pub const SIXEL: bool = true;
 

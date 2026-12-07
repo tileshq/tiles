@@ -574,6 +574,20 @@ fn launch_direct(launch: &wrap::Launch) -> Result<i32, String> {
         .map_err(|e| format!("cannot start {}: {e}", launch.program))
 }
 
+/// What `TILES_COMPOSE` asks for.
+#[cfg(feature = "compose")]
+fn switch() -> tiles_term::compose::route::Switch {
+    tiles_term::compose::route::Switch::read(std::env::var_os("TILES_COMPOSE").as_deref())
+}
+
+/// Whether the session will likely be composed, told before the terminal
+/// answers: by the switch, and by the terminal its environment names.
+#[cfg(feature = "compose")]
+fn composed_likely(harness: Harness, env: &dyn Fn(&str) -> Option<String>) -> bool {
+    let terminal = detect::detect(env, None).map_or(detect::Terminal::Unknown, |d| d.terminal);
+    switch().wants(harness.name(), terminal)
+}
+
 /// The environment with `--terminal` and `--route` laid over it.
 fn overridden(args: &Args) -> impl Fn(&str) -> Option<String> + use<> {
     let overrides = [
@@ -738,8 +752,15 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     crate::displays::start();
     let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
     let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
-    let mut asked = Asked::start(args.harness, args.dry_run);
     let env = overridden(&args);
+    #[cfg(feature = "compose")]
+    let mut asked = Asked::start(
+        args.harness,
+        args.dry_run,
+        composed_likely(args.harness, &env),
+    );
+    #[cfg(not(feature = "compose"))]
+    let mut asked = Asked::start(args.harness, args.dry_run);
     // Read while the terminal is asked, and waited for at the setup below
     // no longer than its deadline from here (ADR-182).
     let reduce_motion = crate::motion::Read::unless_chosen(&env);
@@ -770,10 +791,9 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         )));
     }
     #[cfg(feature = "compose")]
-    let composed = session
-        .as_mut()
-        .filter(|_| !args.dry_run)
-        .and_then(|s| wrap::compose::choose(s, args.harness, &detected, replies.as_ref()));
+    let composed = session.as_mut().filter(|_| !args.dry_run).and_then(|s| {
+        wrap::compose::choose(s, args.harness, &detected, replies.as_ref(), switch())
+    });
     // The invisible screen draws a terminal Tiles does not know by what it
     // answered; main's path draws it no picture (ADR-196).
     #[cfg(feature = "compose")]
