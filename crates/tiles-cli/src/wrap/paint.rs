@@ -405,6 +405,8 @@ pub struct Painter<P: Pictures> {
     seen: HashMap<String, HashSet<u16>>,
     placed: HashMap<String, (Copy, u32)>,
     uploaded: HashSet<String>,
+    /// The image id each card is sent and drawn under: the session's own.
+    cards: kitty::CardImages,
     painted: HashMap<u16, u64>,
     /// The cells the last paint blanked: row, first column, length.
     blanked: Vec<(u16, u16, u16)>,
@@ -484,13 +486,13 @@ pub struct Painter<P: Pictures> {
 
 /// First image id the painter's own pictures use (pre-cut and sixel
 /// pictures, entrances, backings); ids count up from here over even ids
-/// only. Every [`card_image_id`] has the low bit of each byte set, so it is
-/// odd and never one of them.
+/// only. Every card's image id ([`kitty::CardImages`]) has the low bit of
+/// each byte set, so it is odd and never one of them.
 const FIRST_IMAGE: u32 = 0x50_0000;
 /// Last image id before the painter's own ids wrap.
 const LAST_IMAGE: u32 = 0x7f_fffe;
 /// Pre-cut: first image id a session's own ids may take, above every
-/// [`card_image_id`] (24 bits).
+/// card's image id ([`kitty::CardImages`], 24 bits).
 const SESSION_IMAGES: u32 = 0x0100_0000;
 /// Pre-cut: last image id a session's own ids may take.
 const LAST_SESSION_IMAGE: u32 = 0xffff_fffe;
@@ -708,10 +710,6 @@ fn left_part(band: Rgba, cols: u16, of: u16) -> Rgba {
     Rgba::new(w, band.height, data).unwrap_or(band)
 }
 
-fn card_image_id(id: &str) -> u32 {
-    kitty::image_id(u64::from_str_radix(id, 16).unwrap_or(1))
-}
-
 /// Columns left of a harness's side `panel`
 /// ([`crate::harness::Harness::side_panel`]) in a terminal `cols` wide:
 /// where its conversation ends.
@@ -737,6 +735,7 @@ impl<P: Pictures> Painter<P> {
             seen: HashMap::new(),
             placed: HashMap::new(),
             uploaded: HashSet::new(),
+            cards: kitty::CardImages::default(),
             painted: HashMap::new(),
             blanked: Vec::new(),
             next_image: FIRST_IMAGE,
@@ -774,11 +773,14 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
-    /// Pre-cut: numbers the painter's own pictures from session `session`'s
-    /// first image id ([`session_first_image`]), so no earlier session's
-    /// card in the same tab shares an id with this one's.
+    /// Sends and draws cards under session `session`'s image ids
+    /// ([`kitty::CardImages`]) and, pre-cut, numbers the painter's own
+    /// pictures from the session's first image id ([`session_first_image`]),
+    /// so no earlier session's card in the same tab shares an id with this
+    /// one's.
     #[must_use]
     pub fn with_session(mut self, session: u64) -> Self {
+        self.cards = kitty::CardImages::new(session);
         if self.route == Route::KittyPrecut {
             self.first_image = SESSION_IMAGES;
             self.next_image = session_first_image(session);
@@ -1954,7 +1956,7 @@ impl<P: Pictures> Painter<P> {
         }
         let at = out.len();
         out.extend(kitty::virtual_png(
-            card_image_id(id),
+            self.cards.id(id),
             &card.png,
             card.cols,
             card.rows,
@@ -2016,7 +2018,7 @@ impl<P: Pictures> Painter<P> {
             self.settle(out, &id);
             if let Some(card) = self.pictures.card(&id) {
                 out.extend(kitty::virtual_png(
-                    card_image_id(&id),
+                    self.cards.id(&id),
                     &card.png,
                     card.cols,
                     card.rows,
@@ -2199,9 +2201,9 @@ impl<P: Pictures> Painter<P> {
         let (image, (px_w, px_h)) = match (before, self.entrances.get(id)) {
             (Some(e), Some(a)) if e.image == a.image => (a.image, a.size_px),
             (None, Some(a)) if a.state == Play::Ready => (a.image, a.size_px),
-            _ => (card_image_id(id), card.size_px),
+            _ => (self.cards.id(id), card.size_px),
         };
-        if image == card_image_id(id) {
+        if image == self.cards.id(id) {
             self.settle(out, id);
         }
         let per_row = f64::from(px_h) / f64::from(card.rows);
@@ -2220,14 +2222,14 @@ impl<P: Pictures> Painter<P> {
             crop_h,
             color,
         };
-        if image != card_image_id(id) {
+        if image != self.cards.id(id) {
             self.start(out, id);
         }
         if before.is_some_and(|e| e.at == at) {
             return;
         }
         if before.is_none() {
-            let what = if image == card_image_id(id) {
+            let what = if image == self.cards.id(id) {
                 "settled"
             } else {
                 "with its entrance"
@@ -2279,7 +2281,7 @@ impl<P: Pictures> Painter<P> {
             self.note(|| format!("{id} early placement removed"));
             out.extend(kitty::delete_placement(early.image, EARLY_PLACEMENT));
             out.extend(kitty::delete(early.mask));
-            if early.image != card_image_id(id) {
+            if early.image != self.cards.id(id) {
                 out.extend(kitty::delete(early.image));
                 self.entrances.remove(id);
             }
@@ -2365,7 +2367,7 @@ impl<P: Pictures> Painter<P> {
         }
         // Cells past `width` are the harness's own: a card cut there
         // shows its left part rather than drawing over a panel.
-        let lines = kitty::placeholder_rows(card_image_id(id), width, card.rows);
+        let lines = kitty::placeholder_rows(self.cards.id(id), width, card.rows);
         for i in 0..visible {
             let y = copy.y + i;
             if self.painted.get(&y) == Some(&sigs[usize::from(y)]) && !moved {
@@ -2380,7 +2382,7 @@ impl<P: Pictures> Painter<P> {
         // images are never deleted, since scrollback still shows them.
         if let Some((old, _)) = self
             .placed
-            .insert(id.to_string(), (copy, card_image_id(id)))
+            .insert(id.to_string(), (copy, self.cards.id(id)))
             && old != copy
         {
             let now = copy.y..copy.y + visible;

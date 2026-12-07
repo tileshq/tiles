@@ -1847,7 +1847,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
     }
 
-    /// Adds the key `OpenCode` 1.19.3 and 1.19.5 add to the `config.json`
+    /// Adds the key `OpenCode` 1.19.3, 1.19.5 and 1.19.6 add to the `config.json`
     /// Tiles wrote, the first time they load it.
     fn opencode_loads(dirs: &Dirs) {
         let file = dirs.opencode_file();

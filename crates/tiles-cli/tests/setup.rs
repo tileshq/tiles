@@ -441,7 +441,7 @@ fn no_login_or_a_blank_one_installs_as_before() {
     }
 }
 
-/// A `tiles setup` after `OpenCode` 1.19.3 or 1.19.5 first loaded the
+/// A `tiles setup` after `OpenCode` 1.19.3, 1.19.5 or 1.19.6 first loaded the
 /// `config.json` Tiles wrote, which adds `$schema` to it.
 #[test]
 fn opencodes_schema_key_reads_as_already_set_up() {

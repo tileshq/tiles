@@ -837,7 +837,9 @@ pub const UNNESTED: &str = "Tiles read the keys under intent as the call's own; 
 /// Lifts a call sent as exactly one `intent` key holding an object to that
 /// object, and says whether it did. A model that read the tool's text as a
 /// "chart intent" nested its keys under `intent` (ADR-045). [`parse_request`]
-/// does not lift; the MCP server lifts each card before reading it.
+/// does not lift; the MCP server lifts each card before reading it. Pi's
+/// extension lifts by the same rule before it asks about a fetch, and
+/// `fixtures/intent/unnest.json` holds the two to one list (ADR-128).
 pub fn unnest(value: &mut Value) -> bool {
     let Value::Object(o) = value else {
         return false;
