@@ -1451,6 +1451,31 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
                 }
             }),
         ));
+        // First shown on the agent's rows, away from its plan: no wheel,
+        // resize, cut or stall took it there. It goes to the plan the two
+        // lines under the block make at 600 ms, which alone would be right.
+        let j = replayed(talk("two lines under it"), when);
+        let old = j.frames.iter().rev().find(|f| f.0 < ms(520)).unwrap().1;
+        cases.push((
+            "first shown on the rows, then to the new plan",
+            recast(&j, |t, top| match t {
+                ..520 => None,
+                _ if t < 600 || top == old => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        // A resize cuts the block's rows off; the card away a frame, three
+        // rows off its place a frame, away, then back where it stood.
+        let j = framed(&replayed(talk("cut"), when), &[640, 650, 660, 670]);
+        let before = j.frames.iter().rev().find(|f| f.0 < ms(605)).unwrap().1;
+        cases.push((
+            "off its place between two away frames on a cut screen",
+            recast(&j, |t, top| match t {
+                640..650 | 660..670 => None,
+                650..660 => before.map(|b| b + 3),
+                _ => top,
+            }),
+        ));
         // A resize, the agent silent 450 ms: before it draws, a third place
         // (P1′), the look's rows and back (J1), the new place and back
         // (read5's flick).
