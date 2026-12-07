@@ -382,8 +382,7 @@ pub fn drill(request: &Request, label: &str) -> Result<Request, String> {
         limit: None,
     });
     out.fields.insert("x".into(), next.clone());
-    out.highlight.clear();
-    out.note = None;
+    out.clear_highlight();
     out.subtitle = Some(tiles_intent::text::sanitize_truncated(
         &format!("{label} by {frame}"),
         tiles_intent::MAX_SUBTITLE_CHARS,
@@ -649,6 +648,32 @@ mod tests {
         assert_eq!(deeper.omni().unwrap().fields.len(), 4);
         assert_eq!(deeper.fields["x"], "orders.created_at[date]");
         assert!(drill(&deeper, "2026-08-03").unwrap_err().contains("finest"));
+    }
+
+    /// A drilled card leaves the highlight out even when the call's text
+    /// read as an empty list is a label of the finer timeframe.
+    #[test]
+    fn a_drill_leaves_out_a_highlight_read_from_text() {
+        let month = tiles_intent::parse_request(
+            r#"{"v":1,"form":"column","title":"August is busiest","claim":{"kind":"rank","tone":"good"},
+            "fields":{"x":"orders.created_at[month]","y":"orders.count"},"highlight":"[]",
+            "note":"Peak","data":{"omni":{"topic":"orders",
+            "fields":["orders.created_at[month]","orders.count"]}}}"#,
+        )
+        .unwrap();
+        let r = drill(&month, "2026-08").unwrap();
+        let rows = serde_json::json!([
+            {"orders.created_at[month]": "2026-08", "orders.created_at[week]": "[]", "orders.count": 3},
+            {"orders.created_at[month]": "2026-08", "orders.created_at[week]": "2026-08-10", "orders.count": 5}
+        ]);
+        let rows: Vec<serde_json::Map<String, serde_json::Value>> =
+            serde_json::from_value(rows).unwrap();
+        let table = tiles_intent::source::Table::from_json_rows(rows, None, "omni.query").unwrap();
+        let intent = r.with_table(&table).unwrap();
+        assert!(
+            intent.highlight.is_empty() && intent.note.is_none(),
+            "{intent:?}"
+        );
     }
 
     #[test]
