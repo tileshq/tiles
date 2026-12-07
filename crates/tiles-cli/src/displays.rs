@@ -4,8 +4,9 @@
 //! has the same scale, a card on any of them is drawn at it, whatever the
 //! terminal; with displays of mixed scales the window could be on either,
 //! so it proves nothing. Off macOS and over SSH, where the displays are not
-//! the terminal's, nothing is asked, nor where `TILES_DISPLAYS=off` says
-//! not to.
+//! the terminal's, nothing is asked, nor where `TILES_DISPLAYS=off`, the
+//! switch tests and scripts use, says not to; a person sets the scale with
+//! `tiles setup --scale` instead.
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -51,20 +52,16 @@ pub fn none() -> Option<f32> {
     None
 }
 
-/// The environment variable that, set to `off`, `0`, `false` or `no`,
-/// leaves the displays unasked, for scripts and tests whose cards must not
-/// follow the machine's displays.
+/// The environment variable that, set to exactly `off`, leaves the displays
+/// unasked: the switch tests and scripts use so their cards do not follow
+/// the machine's displays, not a user setting (that is `tiles setup
+/// --scale`).
 pub const ENV_DISPLAYS: &str = "TILES_DISPLAYS";
 
 /// Whether [`ENV_DISPLAYS`] leaves the question on: unset, or anything but
-/// `off`, `0`, `false` or `no` in any case.
+/// exactly `off`.
 fn on(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    env(ENV_DISPLAYS).is_none_or(|v| {
-        !matches!(
-            v.trim().to_ascii_lowercase().as_str(),
-            "off" | "0" | "false" | "no"
-        )
-    })
+    env(ENV_DISPLAYS).as_deref() != Some("off")
 }
 
 /// Whether this process runs in an SSH session, where the displays this
@@ -127,13 +124,13 @@ mod tests {
 
     #[test]
     fn tiles_displays_off_asks_nothing() {
-        for v in ["off", "0", "false", "No"] {
+        assert!(!on(&|k| (k == "TILES_DISPLAYS").then(|| "off".to_string())));
+        for v in ["on", "0", "false", "no", "OFF", " off "] {
             assert!(
-                !on(&|k| (k == "TILES_DISPLAYS").then(|| v.to_string())),
+                on(&|k| (k == "TILES_DISPLAYS").then(|| v.to_string())),
                 "{v}"
             );
         }
-        assert!(on(&|k| (k == "TILES_DISPLAYS").then(|| "on".to_string())));
         assert!(on(&|_| None));
     }
 }
