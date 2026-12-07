@@ -691,6 +691,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Bump | Layout::Multiples => periods(form, intent)?,
         Layout::Bands => band_rows(intent)?,
         Layout::Histogram => histogram::check(intent)?,
+        Layout::Waterfall => waterfall::check(intent)?,
         _ => {}
     }
     if intent.note.is_some() && !takes_note(form.layout) {
@@ -705,6 +706,13 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             "axis",
             format!("form {} draws no value axis along the bottom", form.name),
             "drop axis and name the unit in the subtitle",
+        ));
+    }
+    if intent.total.is_some() && form.layout != Layout::Waterfall {
+        return Err(IntentError::new(
+            "total",
+            format!("form {} draws no closing total", form.name),
+            "drop total, or use waterfall",
         ));
     }
     // A big number has one value and no category to colour: a highlight
@@ -842,7 +850,8 @@ fn takes_axis(layout: Layout) -> bool {
 /// draws shows no wrong number, noting each change in `intent.notes`
 /// (ADR-020), so a model's slip draws a card rather than a refusal: a role
 /// the form does not have is left out; text in a number column is the
-/// number it spells, or a gap when it holds no digit; a note the form does not draw is left out; a
+/// number it spells, or a gap when it holds no digit; a note, axis or
+/// closing total the form does not draw is left out; a
 /// highlight on a form without categories is ignored; a highlight value
 /// that names a measure's value highlights that value's row; one that names
 /// nothing on the card is left out; and of several series named where one
@@ -910,6 +919,13 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         intent.axis = None;
         intent.notes.push(format!(
             "Form {} draws no value axis along the bottom, so Tiles left axis out.",
+            form.name
+        ));
+    }
+    if intent.total.is_some() && form.layout != Layout::Waterfall {
+        intent.total = None;
+        intent.notes.push(format!(
+            "Form {} draws no closing total, so Tiles left total out.",
             form.name
         ));
     }

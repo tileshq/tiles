@@ -2,14 +2,16 @@
 
 use skia_safe::Rect;
 
-use super::{Ctx, MIDDLE, PAD, Point, Under};
+use tiles_intent::{Intent, IntentError};
+
+use super::{Ctx, MIDDLE, PAD, Under};
 use crate::format::NumberFormat;
 use crate::scale::{Band, Linear, nice};
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
-/// Signed steps from zero to a total. A last row that is the sum of the
-/// rows before it is the closing total a person wrote, so it is drawn as
-/// the total under its own name rather than as one more step.
+/// Signed steps from zero to a total. The last row an intent's `total`
+/// names is the closing total the person wrote, so it is drawn as the
+/// total under its own name rather than as one more step (ADR-127).
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -17,15 +19,13 @@ use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 )] // A layout reads top to bottom as geometry: x, y, h are scales and sizes.
 pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     let mut pts = c.categories("y");
-    let closing = closing_total(&pts).then(|| pts.pop()).flatten();
+    let closing = pts.pop_if(|p| c.intent.total.as_ref() == Some(&p.label));
     let mut steps: Vec<(f64, f64)> = Vec::new();
     let mut acc = 0.0;
     for p in &pts {
         steps.push((acc, acc + p.value));
         acc += p.value;
     }
-    // A closing total is drawn at the value the person wrote, which is the
-    // steps' sum to within rounding.
     let total = closing.as_ref().map_or(acc, |p| p.value);
     let mut all: Vec<f64> = steps.iter().flat_map(|(a, b)| [*a, *b]).collect();
     all.push(0.0);
@@ -187,21 +187,38 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     bottom + below + PAD - c.top
 }
 
-/// Whether the last point is the closing total of the ones before it: its
-/// value is their sum, and at least two come before it (a start and one
-/// step), so two equal steps stay steps.
-fn closing_total(pts: &[Point]) -> bool {
-    let [before @ .., last] = pts else {
-        return false;
+/// Refuses a `total` that does not name the last category with a value:
+/// a closing total drawn anywhere else, or nowhere, would leave the steps
+/// adding up to a different figure than the card's total.
+pub(super) fn check(intent: &Intent) -> Result<(), IntentError> {
+    let (Some(total), Some(x), Some(y)) = (
+        intent.total.as_deref(),
+        intent.column("x"),
+        intent.column("y"),
+    ) else {
+        return Ok(());
     };
-    if before.len() < 2 {
-        return false;
+    let mut labels: Vec<String> = Vec::new();
+    for row in &intent.table.rows {
+        let l = row[x].label();
+        if row[y].number().is_some() && !labels.contains(&l) {
+            labels.push(l);
+        }
     }
-    let sum: f64 = before.iter().map(|p| p.value).sum();
-    let scale = before
-        .iter()
-        .map(|p| p.value.abs())
-        .fold(last.value.abs(), f64::max)
-        .max(f64::MIN_POSITIVE);
-    (last.value - sum).abs() <= scale * 1e-9
+    if labels.last().is_some_and(|l| l == total) {
+        return Ok(());
+    }
+    let problem = if labels.iter().any(|l| l == total) {
+        format!("\"{total}\" is not the last row")
+    } else {
+        format!(
+            "\"{total}\" occurs in no row of {} that holds a number",
+            intent.table.columns[x]
+        )
+    };
+    Err(IntentError::new(
+        "total",
+        problem,
+        "put the closing total row last and name its x value exactly, or drop total",
+    ))
 }

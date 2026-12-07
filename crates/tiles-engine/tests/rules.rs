@@ -4361,7 +4361,8 @@ fn one_long_category_name_hides_only_its_neighbours() {
 }
 
 /// A bill's bridge from last month to this month, made up, ending on the
-/// closing total a person writes as its last row.
+/// closing total a person writes as its last row: 120,000 + 41,000 +
+/// 9,000 - 12,000 - 5,000 is 153,000.
 fn closing_bridge() -> Vec<serde_json::Value> {
     [
         ("Last month", 120_000),
@@ -4381,12 +4382,13 @@ fn a_waterfalls_closing_total_row_is_its_total_not_another_step() {
     let fields = serde_json::json!({"x": "s", "y": "v"});
     let mut v = intent("waterfall", &fields, &closing_bridge());
     v["unit"] = "usd".into();
+    v["total"] = "This month".into();
     let s = scene_of(&v).unwrap();
     let values = texts(&s, Part::Value);
     assert_eq!(
         values.last().map(String::as_str),
         Some("$153,000"),
-        "the last row, equal to the sum of the rows before it, is the total, {values:?}"
+        "the row total names is the total, {values:?}"
     );
     assert!(
         !values
@@ -4428,33 +4430,73 @@ fn a_waterfalls_closing_total_row_is_its_total_not_another_step() {
         total.highlighted && total.emphasis == Emphasis::Accent,
         "the named total takes the accent, {total:?}"
     );
-    // A last row that is not the sum of the rows before it stays a step,
-    // and Tiles adds the total.
-    let mut rows = closing_bridge();
-    rows[5]["v"] = 150_000.into();
-    let s = scene_of(&intent("waterfall", &fields, &rows)).unwrap();
-    assert_eq!(
-        texts(&s, Part::Value).last().map(String::as_str),
-        Some("303,000"),
-        "a last row off the sum is a step"
+    // A closing row rounded on its own (9.3 where the changes sum to 9.2)
+    // is still the total, drawn once at the figure written.
+    let bridge: Vec<serde_json::Value> = [
+        ("Jun ARR", 8.2),
+        ("New", 1.1),
+        ("Expansion", 0.6),
+        ("Contraction", -0.2),
+        ("Churn", -0.5),
+        ("Sep ARR", 9.3),
+    ]
+    .iter()
+    .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+    .collect();
+    let mut v = intent("waterfall", &fields, &bridge);
+    v["total"] = "Sep ARR".into();
+    let s = scene_of(&v).unwrap();
+    let values = texts(&s, Part::Value);
+    assert_eq!(values.last().map(String::as_str), Some("9.3"), "{values:?}");
+    assert!(
+        !values.iter().any(|t| t == "+9.3" || t == "18.5"),
+        "a marked closing row is never doubled, {values:?}"
     );
+    assert_eq!(s.marks().count(), 6, "five steps and one total bar");
+    // Without total every row is a step, however its values add up.
+    let quarters: Vec<serde_json::Value> = [("Q1", 1), ("Q2", 2), ("Q3", 3)]
+        .iter()
+        .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+        .collect();
+    let s = scene_of(&intent("waterfall", &fields, &quarters)).unwrap();
+    assert_eq!(texts(&s, Part::Value), ["+1", "+2", "+3", "6"]);
     assert!(texts(&s, Part::AxisLabel).contains(&"Total".to_string()));
-    // Two rows are a step and its total only with a step between them, so
-    // two equal steps stay two steps.
-    let s = scene_of(&intent(
-        "waterfall",
-        &fields,
-        &closing_bridge()[..2]
-            .iter()
-            .map(|r| {
-                let mut r = r.clone();
-                r["v"] = 5.into();
-                r
-            })
-            .collect::<Vec<_>>(),
-    ))
-    .unwrap();
-    assert_eq!(texts(&s, Part::Value), ["+5", "+5", "10"]);
+}
+
+/// A total naming a row that is not last, or no row, is refused: the steps
+/// would add up to another figure than the total drawn.
+#[test]
+fn a_closing_total_must_name_a_waterfalls_last_row() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mut v = intent("waterfall", &fields, &closing_bridge());
+    v["total"] = "Compute".into();
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        "total: \"Compute\" is not the last row; put the closing total row last and name its x \
+         value exactly, or drop total"
+    );
+    v["total"] = "Next month".into();
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        "total: \"Next month\" occurs in no row of s that holds a number; put the closing total \
+         row last and name its x value exactly, or drop total"
+    );
+    // Another form refuses a closing total, and the MCP route leaves it out
+    // with a note.
+    let mut v = fixture("column");
+    v["total"] = "W3".into();
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        "total: form column draws no closing total; drop total, or use waterfall"
+    );
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    engine().mend(&mut intent);
+    assert_eq!(intent.total, None);
+    assert!(
+        intent
+            .notes
+            .contains(&"Form column draws no closing total, so Tiles left total out.".into())
+    );
 }
 
 #[test]

@@ -303,6 +303,9 @@ pub struct Intent {
     /// The value axis's title, such as `Minutes`, written under the axis of
     /// a form that draws one along the bottom.
     pub axis: Option<String>,
+    /// The x value of a waterfall's last row when that row is the closing
+    /// total the person wrote rather than one more step (ADR-127).
+    pub total: Option<String>,
     /// The rows.
     pub table: Table,
     /// What Tiles corrected or left out of the intent rather than refusing
@@ -364,6 +367,8 @@ struct RawIntent {
     note: Option<String>,
     #[serde(default)]
     axis: Option<String>,
+    #[serde(default)]
+    total: Option<String>,
     data: source::DataSource,
 }
 
@@ -398,6 +403,8 @@ pub struct Request {
     pub note: Option<String>,
     /// The value axis's title.
     pub axis: Option<String>,
+    /// The x value of a waterfall's closing total row (ADR-127).
+    pub total: Option<String>,
     /// Where the rows come from.
     pub data: source::DataSource,
     /// What Tiles corrected or left out so far, one sentence each.
@@ -562,6 +569,7 @@ impl Request {
             unit: self.unit,
             note: self.note,
             axis: self.axis,
+            total: self.total,
             table,
             notes: self.notes,
         })
@@ -803,7 +811,7 @@ pub fn parse_request(json: &str) -> Result<Request, IntentError> {
             ARGUMENTS,
             format!("not a valid chart: {e}"),
             "send v, form, title, claim, fields and data as keys of this object itself, \
-             not nested under another key, and optionally subtitle, highlight, unit, note and axis",
+             not nested under another key, and optionally subtitle, highlight, unit, note, axis and total",
         )
     };
     let mut value: Value = serde_json::from_str(json).map_err(invalid)?;
@@ -852,7 +860,7 @@ pub fn unnest(value: &mut Value) -> bool {
 }
 
 /// The keys an intent takes.
-const KEYS: [&str; 11] = [
+const KEYS: [&str; 12] = [
     "v",
     "form",
     "title",
@@ -863,6 +871,7 @@ const KEYS: [&str; 11] = [
     "unit",
     "note",
     "axis",
+    "total",
     "data",
 ];
 
@@ -1065,6 +1074,13 @@ fn validate(raw: RawIntent, mut notes: Vec<String>) -> Result<Request, IntentErr
         None => None,
     }
     .filter(|a| !a.is_empty());
+    let total = match raw.total.as_deref().map(str::trim) {
+        Some(t) => {
+            text("total", t, MAX_TEXT_CHARS)?;
+            Some(t.to_string()).filter(|t| !t.is_empty())
+        }
+        None => None,
+    };
     for (role, column) in &raw.fields {
         text(&format!("fields.{}", clip(role)), role, MAX_TEXT_CHARS)?;
         text(&format!("fields.{}", clip(role)), column, MAX_TEXT_CHARS)?;
@@ -1117,6 +1133,7 @@ fn validate(raw: RawIntent, mut notes: Vec<String>) -> Result<Request, IntentErr
         unit: raw.unit,
         note,
         axis,
+        total,
         data: raw.data,
         notes,
     })

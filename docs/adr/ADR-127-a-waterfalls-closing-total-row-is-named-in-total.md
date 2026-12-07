@@ -1,0 +1,28 @@
+# ADR-127: A waterfall's closing total row is named in an optional `total` key
+
+- Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md) with an optional `total` key
+- Date: 2026-12-07
+- Decision: An intent may name its waterfall's closing total row in `total`; that row is drawn as the total bar under its own name and Tiles adds no total of its own. Without `total`, every row is a step
+
+## Context
+
+A waterfall reads each row as a signed step and adds a bar named `Total` at the sum. People write a bridge the way they read it, opening value, the changes, then the closing value: `Last month 120,000`, four changes, `This month 153,000`. The engine drew `This month` as one more rising step and then its own total of 306,000, twice the real figure, on a card that otherwise looked right.
+
+The engine cannot tell a closing row from a step by its value. A last row equal to the sum of the rows before it is often a step by chance (`Q1 +1, Q2 +2, Q3 +3`), and a closing row from figures rounded on their own often misses the sum (`8.2, 1.1, 0.6, -0.2, -0.5` closing on `9.3`). Only the person, or the model writing for them, knows which they meant.
+
+## Decision
+
+- **`total` names the closing row.** An optional top-level key holding the x value of the waterfall's last row when that row is the closing total, exactly as it appears in the data. The engine draws that row as the total: a bar from zero in the total's colour, the row's value written unsigned, the row's own name under it, and the row's own tooltip. No `Total` bar is added.
+- **The total is the figure written.** The bar stands at the row's own value, even where it differs from the changes' sum by rounding, so a rounded closing row is drawn once and never doubled.
+- **Without `total`, every row is a step,** and the engine adds the `Total` bar as before, whatever the values add up to. The engine never guesses from the values.
+- **`total` must name the last row.** A `total` that names a row other than the last one holding a number, or no row, is refused with a one-line fix: a closing total drawn anywhere else would leave the steps adding up to a figure the card does not show.
+- **Other forms draw no closing total.** They refuse `total`, and the MCP route leaves it out with a note, as it does `axis` (ADR-020).
+- **A highlight that names the closing row** colours the total bar as named, as a named step is coloured.
+- **The model is told.** The schema describes `total`, the waterfall's form summary says it takes one, and its `y` role says the last row may be the closing total named in `total`.
+
+## Consequences
+
+- No golden changes: no fixture, gallery or worst-case waterfall names a `total`.
+- An intent that writes a closing row but leaves out `total` still draws it as a step and adds a Total; the tool description is what keeps models from doing so.
+- `a_waterfalls_closing_total_row_is_its_total_not_another_step` in `crates/tiles-engine/tests/rules.rs` checks a named closing row, a highlight that names it, a rounded closing row drawn once, and steps that sum by chance staying steps without `total`; `a_closing_total_must_name_a_waterfalls_last_row` checks the refusals and another form leaving `total` out.
+- Related: [ADR-010](ADR-010-engine-v0-1.md), which ships the waterfall form; [ADR-066](ADR-066-distribution-forms-and-an-axis-title.md), whose `axis` key `total` follows.
