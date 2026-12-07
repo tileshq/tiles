@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `forms-list` lists all 25 forms in a stable order.
+- `forms-list` lists all 26 forms in a stable order.
 - `forms-roles` lists each form's roles with kind and requirement.
 
 ## How a user gets there
