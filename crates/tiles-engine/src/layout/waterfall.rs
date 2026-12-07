@@ -2,26 +2,31 @@
 
 use skia_safe::Rect;
 
-use super::{Ctx, MIDDLE, PAD, Under};
+use super::{Ctx, MIDDLE, PAD, Point, Under};
 use crate::format::NumberFormat;
 use crate::scale::{Band, Linear, nice};
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
-/// Signed steps from zero to a total.
+/// Signed steps from zero to a total. A last row that is the sum of the
+/// rows before it is the closing total a person wrote, so it is drawn as
+/// the total under its own name rather than as one more step.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
     clippy::similar_names
 )] // A layout reads top to bottom as geometry: x, y, h are scales and sizes.
 pub(super) fn waterfall(c: &mut Ctx) -> f32 {
-    let pts = c.categories("y");
+    let mut pts = c.categories("y");
+    let closing = closing_total(&pts).then(|| pts.pop()).flatten();
     let mut steps: Vec<(f64, f64)> = Vec::new();
     let mut acc = 0.0;
     for p in &pts {
         steps.push((acc, acc + p.value));
         acc += p.value;
     }
-    let total = acc;
+    // A closing total is drawn at the value the person wrote, which is the
+    // steps' sum to within rounding.
+    let total = closing.as_ref().map_or(acc, |p| p.value);
     let mut all: Vec<f64> = steps.iter().flat_map(|(a, b)| [*a, *b]).collect();
     all.push(0.0);
     let deltas: Vec<f64> = pts.iter().map(|p| p.value).chain([total]).collect();
@@ -126,16 +131,28 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     } else {
         Corners::Bottom
     };
-    let tip = format!("Total: {}", nf.format(total));
     let shape = Shape::Rect {
         rect,
         radius: c.t.marks.bar_radius,
         corners,
     };
-    let mut item =
-        Item::new(Part::Mark, shape, Emphasis::Muted, c.pal.muted).grow(Grow::FromY(zero));
-    item.tip = Some(tip);
-    c.items.push(item);
+    let item = if let Some(p) = &closing {
+        let hl = c.is_highlight(&p.label);
+        let (e, col) = if hl {
+            c.named()
+        } else {
+            (Emphasis::Muted, c.pal.muted)
+        };
+        let tip = c.tip(&p.rows, &nf);
+        Item::new(Part::Mark, shape, e, col)
+            .datum(p.rows[0], tip)
+            .highlighted(hl)
+    } else {
+        let mut item = Item::new(Part::Mark, shape, Emphasis::Muted, c.pal.muted);
+        item.tip = Some(format!("Total: {}", nf.format(total)));
+        item
+    };
+    c.items.push(item.grow(Grow::FromY(zero)));
     let cy = if total >= 0.0 { yt - off } else { yt + off };
     let ink = (Emphasis::Ink, c.pal.ink);
     let at = c.items.len();
@@ -164,7 +181,27 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
         .enumerate()
         .map(|(i, p)| (p.label.clone(), band.center(i)))
         .collect();
-    labels.push(("Total".to_string(), band.center(i)));
+    let name = closing.map_or_else(|| "Total".to_string(), |p| p.label);
+    labels.push((name, band.center(i)));
     let below = c.bottom_labels(&labels, bottom, Under::Bands);
     bottom + below + PAD - c.top
+}
+
+/// Whether the last point is the closing total of the ones before it: its
+/// value is their sum, and at least two come before it (a start and one
+/// step), so two equal steps stay steps.
+fn closing_total(pts: &[Point]) -> bool {
+    let [before @ .., last] = pts else {
+        return false;
+    };
+    if before.len() < 2 {
+        return false;
+    }
+    let sum: f64 = before.iter().map(|p| p.value).sum();
+    let scale = before
+        .iter()
+        .map(|p| p.value.abs())
+        .fold(last.value.abs(), f64::max)
+        .max(f64::MIN_POSITIVE);
+    (last.value - sum).abs() <= scale * 1e-9
 }

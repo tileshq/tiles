@@ -4360,6 +4360,103 @@ fn one_long_category_name_hides_only_its_neighbours() {
     }
 }
 
+/// A bill's bridge from last month to this month, made up, ending on the
+/// closing total a person writes as its last row.
+fn closing_bridge() -> Vec<serde_json::Value> {
+    [
+        ("Last month", 120_000),
+        ("Compute", 41_000),
+        ("Storage", 9_000),
+        ("Reserved", -12_000),
+        ("Egress", -5_000),
+        ("This month", 153_000),
+    ]
+    .iter()
+    .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+    .collect()
+}
+
+#[test]
+fn a_waterfalls_closing_total_row_is_its_total_not_another_step() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mut v = intent("waterfall", &fields, &closing_bridge());
+    v["unit"] = "usd".into();
+    let s = scene_of(&v).unwrap();
+    let values = texts(&s, Part::Value);
+    assert_eq!(
+        values.last().map(String::as_str),
+        Some("$153,000"),
+        "the last row, equal to the sum of the rows before it, is the total, {values:?}"
+    );
+    assert!(
+        !values
+            .iter()
+            .any(|t| t.contains("306,000") || t == "+$153,000"),
+        "the closing total is neither a step nor added again, {values:?}"
+    );
+    let labels = texts(&s, Part::AxisLabel);
+    assert!(
+        labels.contains(&"This month".to_string()) && !labels.contains(&"Total".to_string()),
+        "the total bar keeps the row's own name, {labels:?}"
+    );
+    let marks: Vec<&Item> = s.marks().collect();
+    assert_eq!(marks.len(), 6, "five steps and one total bar");
+    let total = marks[5];
+    assert_eq!(
+        total.emphasis,
+        Emphasis::Muted,
+        "the total is drawn as a total"
+    );
+    assert_eq!(total.datum, Some(5), "the total bar is the row's own mark");
+    assert!(
+        total.tip.as_deref().is_some_and(|t| t.contains("153,000")),
+        "{:?}",
+        total.tip
+    );
+    // The total stands from zero, as high as the last step ends.
+    let step = rect(marks[4]);
+    let bar = rect(total);
+    assert!(
+        (bar.top - step.bottom).abs() < 0.5 && (bar.bottom - rect(marks[0]).bottom).abs() < 0.5,
+        "the total runs from zero to where the steps end, {bar:?} after {step:?}"
+    );
+    // A highlight that names the closing row colours its total bar.
+    v["highlight"] = serde_json::json!(["This month"]);
+    let s = scene_of(&v).unwrap();
+    let total = s.marks().last().unwrap();
+    assert!(
+        total.highlighted && total.emphasis == Emphasis::Accent,
+        "the named total takes the accent, {total:?}"
+    );
+    // A last row that is not the sum of the rows before it stays a step,
+    // and Tiles adds the total.
+    let mut rows = closing_bridge();
+    rows[5]["v"] = 150_000.into();
+    let s = scene_of(&intent("waterfall", &fields, &rows)).unwrap();
+    assert_eq!(
+        texts(&s, Part::Value).last().map(String::as_str),
+        Some("303,000"),
+        "a last row off the sum is a step"
+    );
+    assert!(texts(&s, Part::AxisLabel).contains(&"Total".to_string()));
+    // Two rows are a step and its total only with a step between them, so
+    // two equal steps stay two steps.
+    let s = scene_of(&intent(
+        "waterfall",
+        &fields,
+        &closing_bridge()[..2]
+            .iter()
+            .map(|r| {
+                let mut r = r.clone();
+                r["v"] = 5.into();
+                r
+            })
+            .collect::<Vec<_>>(),
+    ))
+    .unwrap();
+    assert_eq!(texts(&s, Part::Value), ["+5", "+5", "10"]);
+}
+
 #[test]
 fn a_big_number_counts_months_ago_from_its_first_to_its_last_period() {
     let quarters: Vec<serde_json::Value> = ["2025-01", "2025-04", "2025-07", "2025-10", "2026-01"]
