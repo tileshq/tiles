@@ -1366,6 +1366,66 @@ class CiBudget(unittest.TestCase):
         self.assertIn("::warning title=CI budget::The job times could not be read (URLError", result.stdout)
 
 
+KEY = re.compile(r"^([\w.-]+):(?:\s+(.*))?$")
+
+
+def yaml_subset(text: str):
+    """A workflow file as data: block mappings and sequences, flow collections, plain or quoted scalars."""
+    lines = []
+    for raw in text.split("\n"):
+        line = re.sub(r"\s+#[^'\"]*$", "", raw).rstrip()
+        if line.strip() and not line.lstrip().startswith("#"):
+            lines.append((len(line) - len(line.lstrip()), line.strip()))
+
+    def item(content: str) -> bool:
+        return content == "-" or content.startswith("- ")
+
+    def scalar(s: str):
+        if s[:1] in "|>&*!":
+            raise ValueError(f"not in the subset: {s}")
+        if s[:1] in "{[":
+            parts = [part.strip() for part in s[1:-1].split(",") if part.strip()]
+            if s[0] == "[":
+                return [scalar(part) for part in parts]
+            return {k.strip(): scalar(v.strip()) for k, v in (part.split(":", 1) for part in parts)}
+        if len(s) >= 2 and s[0] == s[-1] and s[0] in "'\"":
+            return s[1:-1]
+        return {"true": True, "false": False, "null": None, "~": None}.get(s, s)
+
+    def block(i: int, indent: int):
+        if item(lines[i][1]):
+            out = []
+            while i < len(lines) and lines[i][0] == indent and item(lines[i][1]):
+                rest = lines[i][1][1:].strip()
+                if KEY.match(rest):
+                    lines[i] = (indent + 2, rest)
+                    value, i = block(i, indent + 2)
+                elif rest:
+                    value, i = scalar(rest), i + 1
+                else:
+                    value, i = block(i + 1, lines[i + 1][0])
+                out.append(value)
+            return out, i
+        out = {}
+        while i < len(lines) and lines[i][0] == indent:
+            match = KEY.match(lines[i][1])
+            if not match or match[1] in out:
+                raise ValueError(f"not in the subset or repeated: {lines[i][1]}")
+            i += 1
+            if match[2]:
+                out[match[1]] = scalar(match[2])
+            elif i < len(lines) and (lines[i][0] > indent or lines[i][0] == indent and item(lines[i][1])):
+                out[match[1]], i = block(i, lines[i][0])
+            else:
+                out[match[1]] = None
+        return out, i
+
+    doc, end = block(0, lines[0][0])
+    if end != len(lines):
+        raise ValueError(f"not in the subset: {lines[end][1]}")
+    return doc
+
+
 class CiWorkflow(unittest.TestCase):
     """.github/workflows/ci.yml keeps the ruleset's one required check (ADR-101)."""
 
@@ -1413,16 +1473,24 @@ class CiWorkflow(unittest.TestCase):
                 self.assertIsNone(self.field(block, "if"), job)
 
     def test_the_harness_watch_reads_metadata_with_the_least_it_needs(self):
-        text = self.workflow("harness-watch.yml")
-        self.assertIn("\npermissions:\n  contents: read\n  issues: write\n\n", text)
-        self.assertEqual(text.count("permissions:"), 1)
-        self.assertEqual(re.findall(r"secrets\.(\w+)", text), ["GITHUB_TOKEN"])
-        self.assertIn("run: python3 scripts/harness-watch.py\n", text)
-        self.assertIn("persist-credentials: false", text)
-        self.assertIn("if: github.event_name != 'schedule' || vars.PUBLIC == 'true'", text)
-        self.assertIn("cancel-in-progress: false", text)
-        for word in ("npm ", "npx ", "curl ", "wget ", ".tgz", "pull-requests:", "contents: write"):
-            self.assertNotIn(word, text)
+        doc = yaml_subset(self.workflow("harness-watch.yml"))
+        self.assertEqual(set(doc), {"name", "on", "permissions", "concurrency", "jobs"})
+        self.assertEqual(set(doc["on"]), {"schedule", "workflow_dispatch"})
+        self.assertEqual(doc["permissions"], {"contents": "read", "issues": "write"})
+        self.assertEqual(doc["concurrency"], {"group": "harness-watch", "cancel-in-progress": False})
+        self.assertEqual(list(doc["jobs"]), ["watch"])
+        job = doc["jobs"]["watch"]
+        self.assertEqual(set(job), {"name", "if", "runs-on", "timeout-minutes", "steps"})
+        self.assertEqual(job["if"], "github.event_name != 'schedule' || vars.PUBLIC == 'true'")
+        steps = job["steps"]
+        self.assertEqual([step["run"] for step in steps if "run" in step], ["python3 scripts/harness-watch.py"])
+        for step in steps:
+            self.assertLessEqual(set(step), {"name", "uses", "with", "run", "env"})
+            if "uses" in step:
+                self.assertRegex(step["uses"], r"^actions/checkout@")
+                self.assertEqual(step["with"], {"persist-credentials": False})
+            token = {"GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}"} if "run" in step else None
+            self.assertEqual(step.get("env"), token)
 
     def test_every_action_is_pinned_to_a_commit(self):
         for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
@@ -1543,10 +1611,14 @@ class HarnessWatch(unittest.TestCase):
         root = HERE.parent / "crates/tiles-cli/src"
         rows = harness_watch.rows((root / "proved.rs").read_text(), (root / "opencode.rs").read_text())
         self.assertEqual(set(rows), set(harness_watch.WATCHED) | set(harness_watch.UNWATCHED))
-        claude = re.search(r'harness: Harness::Claude,.*?versions: &\[(.*?)\]', (root / "proved.rs").read_text(), re.S)
-        self.assertEqual(rows["Claude"], re.findall(r'"([^"]+)"', claude[1]))
-        public = re.search(r'PROVED_PUBLIC: &str = "([^"]+)"', (root / "opencode.rs").read_text())[1]
-        self.assertEqual(rows["OpenCode/Public"], [public])
+        # ADR-032, "The table": the versions each row was proved on, oldest first.
+        self.assertEqual(rows, {
+            "Pi": ["1.0.0", "1.2.0", "1.3.0", "1.4.0", "1.7.0", "1.8.0"],
+            "Claude": ["2.1.337"],
+            "Codex": ["0.163.0", "0.164.0", "0.166.0", "0.172.0"],
+            "OpenCode/Public": ["1.19.6"],
+            "OpenCode/Launcher": ["2.0.32"],
+        })
 
     def test_refuses_a_row_it_cannot_read_or_does_not_watch(self):
         row = 'Row {{\n    harness: Harness::{0},\n    cli: None,\n    versions: &[{1}],\n    record: "ADR-032",\n}},\n'
