@@ -245,7 +245,7 @@ jobs:
       # binary. Pinned to the newest version in crates/tiles-cli/src/proved.rs.
       - name: Claude Code mod tests
         run: |
-          npm install --prefix "$RUNNER_TEMP/claude" --no-audit --no-fund @anthropic-ai/claude-code@2.1.332
+          npm install --prefix "$RUNNER_TEMP/claude" --no-audit --no-fund @anthropic-ai/claude-code@2.1.337
           "$RUNNER_TEMP/claude/node_modules/.bin/claude" plugin test adapters/claude
 
   # The add-ons' tests and the release-binary job's tiles drawing the repo's
