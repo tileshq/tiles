@@ -10,7 +10,9 @@
 //! has it removed and this one added, named before the question (ADR-039). A
 //! server in a project's or a folder's config, one that sets a variable of the
 //! user's, or one that lacks `mcp` and the draw variable, is reported with the
-//! commands that replace it, and left as it is. Each other `tiles` on `PATH`
+//! commands that replace it, and left as it is. An `OpenCode` launcher, told
+//! by its `--help`, gets nothing installed, since `tiles run` gives each of
+//! its sessions a private server with Tiles (ADR-127). Each other `tiles` on `PATH`
 //! is named with its version, and an older one ahead of this one that the user
 //! owns is offered to be moved aside after a question of its own, in a
 //! terminal only ([`crate::copies`]). The same question covers the shell
@@ -42,6 +44,7 @@ use crate::copies::{Copies, Other, Place};
 use crate::harness::Harness;
 use crate::install::{self, Dirs, Step};
 use crate::login;
+use crate::opencode::Cli;
 use crate::proved::title;
 
 /// Usage of `tiles setup`.
@@ -103,6 +106,9 @@ pub enum Plan {
     /// On `PATH` here, with a user-scope `tiles` server for another `tiles`;
     /// what it runs, and the steps that remove it and add this one.
     Replace(PathBuf, String, Vec<Step>),
+    /// On `PATH` here, with nothing to install: its sessions get Tiles from
+    /// `tiles run` alone, and why.
+    ByRun(PathBuf, String),
 }
 
 /// What a harness's plan is read from.
@@ -116,6 +122,9 @@ pub struct Inputs<'a> {
     /// The `tiles` server the Claude Code at this path has, `None` when it
     /// has none.
     pub claude_tiles: &'a dyn Fn(&Path) -> Option<Registered>,
+    /// Which command line the `OpenCode` at this path is, by its `--help`;
+    /// `None` when it does not answer.
+    pub opencode: &'a dyn Fn(&Path) -> Option<Cli>,
 }
 
 /// A `tiles` MCP server registered in Claude Code: its command, its
@@ -207,6 +216,9 @@ pub fn plan(harness: Harness, i: &Inputs<'_>) -> Plan {
     let Some(path) = (i.which)(harness.name()) else {
         return Plan::Missing;
     };
+    if harness == Harness::OpenCode && (i.opencode)(&path) == Some(Cli::Launcher) {
+        return launcher_plan(path, i.dirs);
+    }
     let spec = (i.spec)(harness);
     let steps = install::steps(
         harness,
@@ -249,6 +261,35 @@ pub fn plan(harness: Harness, i: &Inputs<'_>) -> Plan {
         Ok(()) => Plan::Install(path, steps),
         Err(why) => Plan::Refused(path, why),
     }
+}
+
+/// Why setup installs nothing for an `OpenCode` launcher (ADR-127).
+pub(crate) const LAUNCHER: &str = "nothing to install: a launcher with a background service, so tiles run opencode gives each session a private server with Tiles";
+
+/// The plan for an `OpenCode` launcher at `path` (ADR-127): its TUI attaches
+/// to a background service that loaded its configuration when it started,
+/// and `tiles run` gives each session a private server with the session's
+/// tiles server, so setup writes no `config.json` for it. One that holds a
+/// tiles server already, from an older setup or `tiles install opencode`,
+/// is named with the command that moves it aside, and left.
+fn launcher_plan(path: PathBuf, dirs: &Dirs) -> Plan {
+    let file = match dirs.opencode_install() {
+        None => return Plan::ByRun(path, LAUNCHER.into()),
+        Some(
+            install::OpencodeInstall::Installed(file)
+            | install::OpencodeInstall::Unparseable { file, .. },
+        ) => file,
+    };
+    let aside = file.with_extension("json.aside");
+    Plan::Other(
+        path,
+        format!(
+            "a launcher with a background service, and {} holds a tiles server from an earlier install, which tiles setup no longer writes for a launcher; run: mv -n {} {}",
+            file.display(),
+            file.display(),
+            aside.display()
+        ),
+    )
 }
 
 /// Whether `step` would change nothing: the file already holds those
@@ -748,6 +789,7 @@ fn harness_row(harness: Harness, plan: &Plan, change: Change<'_>) -> Row {
         Plan::Other(path, other) => {
             Row::new(Mark::Attention, label, format!("left as it is: {other}")).with([shown(path)])
         }
+        Plan::ByRun(path, why) => Row::new(Mark::Done, label, why.as_str()).with([shown(path)]),
         Plan::Install(path, steps) => changing(label, None, change)
             .with([shown(path)])
             .with(steps.iter().map(Step::describe)),
@@ -1157,7 +1199,7 @@ pub fn run(
         && report
             .plans
             .iter()
-            .any(|(_, p)| matches!(p, Plan::Current(_)));
+            .any(|(_, p)| matches!(p, Plan::Current(_) | Plan::ByRun(..)));
     printer.print(&binary_row(&report.copies, already), out)?;
     let (copies_ok, stale_left) = copy_rows(&report.copies, &to_move, printer, out)?;
     ok &= copies_ok;
@@ -1235,7 +1277,12 @@ fn closing(
         let set_up: Vec<Harness> = report
             .plans
             .iter()
-            .filter(|(_, p)| matches!(p, Plan::Current(_) | Plan::Install(..) | Plan::Replace(..)))
+            .filter(|(_, p)| {
+                matches!(
+                    p,
+                    Plan::Current(_) | Plan::ByRun(..) | Plan::Install(..) | Plan::Replace(..)
+                )
+            })
             .map(|(h, _)| *h)
             .collect();
         let next = if blocked.is_some() {
@@ -1334,6 +1381,7 @@ fn this_machine(
     forms: &[FormEntry],
     harnesses: &[Harness],
     claude_tiles: &dyn Fn(&Path) -> Option<Registered>,
+    opencode: &dyn Fn(&Path) -> Option<Cli>,
 ) -> Vec<(Harness, Plan)> {
     let this = crate::this_tiles();
     let spec = |h: Harness| install::spec(h, this.clone(), reach.clone(), login, forms.to_vec());
@@ -1342,6 +1390,7 @@ fn this_machine(
         dirs,
         spec: &spec,
         claude_tiles,
+        opencode,
     };
     harnesses.iter().map(|h| (*h, plan(*h, &inputs))).collect()
 }
@@ -1383,8 +1432,13 @@ pub fn hints(plans: &[(Harness, Plan)]) -> Vec<String> {
 
 /// [`hints`] on this machine, for `tiles doctor`. Claude Code's
 /// registration comes from `~/.claude.json`, so no server starts; without
-/// that file in the shape it expects, Claude Code is left out.
-pub(crate) fn doctor_hints(dirs: &Dirs, sources: &[&dyn Source]) -> Vec<String> {
+/// that file in the shape it expects, Claude Code is left out. `opencode`
+/// is the command line `tiles doctor` already read from `opencode --help`.
+pub(crate) fn doctor_hints(
+    dirs: &Dirs,
+    sources: &[&dyn Source],
+    opencode: Option<Cli>,
+) -> Vec<String> {
     let Ok(forms) = crate::engine_forms() else {
         return Vec::new();
     };
@@ -1395,9 +1449,14 @@ pub(crate) fn doctor_hints(dirs: &Dirs, sources: &[&dyn Source]) -> Vec<String> 
         .collect();
     let registered = claude.ok().flatten();
     let reach = crate::serve::reach(sources, false);
-    let plans = this_machine(dirs, (&reach, &login::here()), &forms, &harnesses, &|_| {
-        registered.clone()
-    });
+    let plans = this_machine(
+        dirs,
+        (&reach, &login::here()),
+        &forms,
+        &harnesses,
+        &|_| registered.clone(),
+        &|_| opencode,
+    );
     hints(&plans)
 }
 
@@ -1432,6 +1491,7 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
         &forms,
         &Harness::ALL,
         &claude_tiles,
+        &crate::opencode::read_cli,
     );
     let copies = crate::copies::here();
     let mut data = vec![omni(&crate::serve::env, &login)];

@@ -9,9 +9,10 @@ use tiles_term::detect::Route;
 use tiles_term::image::Rgba;
 use tiles_term::kitty;
 
-use super::{
-    CardInfo, FIRST_IMAGE, LAST_SESSION_IMAGE, Painter, Pictures, SESSION_IMAGES, card_image_id,
-};
+use super::{CardInfo, FIRST_IMAGE, LAST_SESSION_IMAGE, Painter, Pictures, SESSION_IMAGES};
+
+/// The image id a painter with no session sends its first card under.
+const FIRST_CARD: u32 = 0x01_0101;
 
 #[derive(Default)]
 struct Fake {
@@ -41,6 +42,10 @@ const PNG: &[u8] = b"\x89PNG whole card";
 /// A second card the fake has, the same size as the first.
 const SECOND: &str = "b0b0b0";
 
+/// Two more cards the fake has, whose ids differ only in the low bit of a
+/// byte.
+const NEIGHBOURS: [&str; 2] = ["5fab86", "5fab87"];
+
 /// The settled card at half resolution, the entrance's last frame: a PNG
 /// header 20 pixels wide and 3 a row.
 fn half(rows: u16) -> Vec<u8> {
@@ -53,7 +58,7 @@ fn half(rows: u16) -> Vec<u8> {
 impl Pictures for Fake {
     fn card(&mut self, id: &str) -> Option<CardInfo> {
         let rows = if self.rows == 0 { 3 } else { self.rows };
-        (id == "a1b2c3" || id == SECOND).then(|| CardInfo {
+        (id == "a1b2c3" || id == SECOND || NEIGHBOURS.contains(&id)).then(|| CardInfo {
             cols: if self.cols == 0 { 20 } else { self.cols },
             rows,
             png: Rc::new(self.png.clone().unwrap_or_else(|| PNG.to_vec())),
@@ -137,7 +142,7 @@ fn placeholders_upload_once_and_draw_every_row() {
     let mut p = painter(Route::KittyPlaceholders);
     let out = p.feed(BLOCK);
     let paint = added(BLOCK, &out);
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     assert!(paint.starts_with(b"\x1b[?2026h"));
     assert!(contains(&paint, &kitty::virtual_png(id, PNG, 20, 3)));
     let rows = kitty::placeholder_rows(id, 20, 3);
@@ -779,7 +784,7 @@ fn blanks_and_card_rows_sit_on_the_background_beside_the_block() {
     );
     let rest = b"b2c3 03/03]\r\n";
     let paint = added(rest, &p.feed(rest));
-    let rows = kitty::placeholder_rows(card_image_id("a1b2c3"), 20, 3);
+    let rows = kitty::placeholder_rows(FIRST_CARD, 20, 3);
     for (y, row) in rows.iter().enumerate() {
         let expected = [format!("\x1b[{};3H", y + 1).as_bytes(), sgr, row.as_bytes()].concat();
         assert!(contains(&paint, &expected), "row {y}");
@@ -848,7 +853,7 @@ fn animation(rows: u16) -> Vec<u8> {
 #[test]
 fn a_new_card_is_sent_settled_then_its_entrance_follows() {
     let mut p = animated(3);
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     p.pictures.fresh = vec!["a1b2c3".into()];
     let ahead = p.tick(Duration::from_millis(50));
     assert_eq!(
@@ -862,7 +867,7 @@ fn a_new_card_is_sent_settled_then_its_entrance_follows() {
 #[test]
 fn in_kitty_the_whole_card_shows_on_its_first_row_and_plays_its_entrance() {
     let mut p = sent_ahead(3);
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     let anim = FIRST_IMAGE;
     let first = b"[tile:a1b2c3 01/03] Signups\r\n";
     let paint = added(first, &p.feed(first));
@@ -1030,7 +1035,7 @@ fn the_run_waits_for_the_harness_to_end_its_synchronized_update() {
 #[test]
 fn a_block_typed_before_its_entrance_arrives_shows_the_crisp_card_settled() {
     let mut p = animated(3);
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     let first = b"[tile:a1b2c3 01/03] Signups\r\n";
     let paint = added(first, &p.feed(first));
     assert!(contains(&paint, &kitty::virtual_png(id, PNG, 20, 3)));
@@ -1049,7 +1054,7 @@ fn a_block_typed_before_its_entrance_arrives_shows_the_crisp_card_settled() {
 #[test]
 fn a_card_stops_short_of_text_the_harness_writes_beside_its_block() {
     let mut p = painter(Route::KittyPlaceholders);
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     // A side panel's line at column 19, right of the block's second row,
     // inside the card's 20 columns.
     let block = "[tile:a1b2c3 01/03] T\r\n[tile:a1b2c3 02/03]\x1b[2;20H\u{2502}Context\r\n[tile:a1b2c3 03/03]\r\n";
@@ -1066,7 +1071,7 @@ fn a_card_stops_short_of_text_the_harness_writes_beside_its_block() {
 fn a_card_stops_at_the_harness_side_panel() {
     let mut p = Painter::new(10, 140, Route::KittyPlaceholders, Fake::default())
         .with_panel(Some((120, 130)));
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     let paint = added(BLOCK, &p.feed(BLOCK));
     // A 140-column terminal keeps 10 columns left of a 130-column panel.
     assert!(contains(
@@ -1095,7 +1100,7 @@ fn a_cut_picture_blanks_only_the_columns_it_covers() {
 #[test]
 fn the_early_card_stops_at_the_harness_footer() {
     let mut p = animated(6);
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     // Row 1 typed, then the harness's own input box four rows down.
     let chunk = "[tile:a1b2c3 01/06] T\r\n\r\n\r\n\r\n\u{256d}\u{2500}\u{2500}\u{256e}\r\n";
     let paint = added(chunk.as_bytes(), &p.feed(chunk.as_bytes()));
@@ -1120,7 +1125,7 @@ fn a_folded_copy_is_not_placed_early() {
 #[test]
 fn an_early_card_whose_block_leaves_the_screen_is_removed() {
     let mut p = animated(3);
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     let first = b"[tile:a1b2c3 01/03] Signups\r\n";
     let _ = p.feed(first);
     let clear = b"\x1b[2J\x1b[H";
@@ -1146,7 +1151,7 @@ fn the_backing_takes_the_colour_beside_the_block() {
 fn a_card_without_frames_still_shows_early_and_hands_over_when_whole() {
     let fake = Fake::default();
     let mut p = Painter::new(10, 40, Route::KittyPlaceholders, fake).with_motion(Some(GREY));
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     let first = b"[tile:a1b2c3 01/03] Signups\r\n";
     let paint = added(first, &p.feed(first));
     assert!(contains(&paint, &kitty::virtual_png(id, PNG, 20, 3)));
@@ -1165,7 +1170,7 @@ fn a_card_drawn_again_is_swapped_in_place_under_its_image_id() {
     const DARK: &[u8] = b"\x89PNG whole card, dark";
     let fake = Fake::default();
     let mut p = Painter::new(10, 40, Route::KittyPlaceholders, fake).with_motion(Some(GREY));
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     let _ = p.feed(BLOCK);
     let _ = p.tick(Duration::from_millis(50));
     p.pictures.png = Some(DARK.to_vec());
@@ -1187,7 +1192,7 @@ fn a_card_drawn_again_is_swapped_in_place_under_its_image_id() {
 fn a_card_drawn_again_mid_entrance_is_swapped_once_it_settles() {
     // The entrance reaches kitty before the block, so it plays over it.
     let mut p = sent_ahead(3);
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     let _ = p.feed(BLOCK);
     p.pictures.png = Some(b"new".to_vec());
     p.pictures.redrawn = vec!["a1b2c3".into()];
@@ -1264,7 +1269,7 @@ fn cells_a_moved_block_left_get_the_harness_text_back() {
         !String::from_utf8_lossy(&row).contains('\u{10EEEE}'),
         "no placeholder left on the row the block left"
     );
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     assert!(contains(
         &paint,
         kitty::placeholder_rows(id, 20, 3)[0].as_bytes()
@@ -1371,7 +1376,7 @@ fn an_early_card_follows_its_block_when_its_top_scrolls_off() {
         },
     )
     .with_motion(Some(GREY));
-    let id = card_image_id("a1b2c3");
+    let id = FIRST_CARD;
     let first = b"[tile:a1b2c3 01/06] T\r\n[tile:a1b2c3 02/06]\r\n[tile:a1b2c3 03/06]\r\n";
     let paint = added(first, &p.feed(first));
     assert!(contains(
@@ -1513,9 +1518,51 @@ fn a_block_seen_only_in_part_is_never_whole_and_never_placed() {
     );
 }
 
+/// The image ids `out` sends cards under through placeholders (`U=1`), in
+/// order.
+fn card_images(out: &[u8]) -> Vec<u32> {
+    String::from_utf8_lossy(out)
+        .split("U=1,i=")
+        .skip(1)
+        .filter_map(|rest| {
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse().ok()
+        })
+        .collect()
+}
+
+/// Card `id`'s block of three rows.
+fn block(id: &str) -> Vec<u8> {
+    format!("[tile:{id} 01/03]\r\n[tile:{id} 02/03]\r\n[tile:{id} 03/03]\r\n").into_bytes()
+}
+
+#[test]
+fn two_sessions_send_one_card_id_under_pictures_of_their_own() {
+    // An earlier session's card in the window's scrollback keeps naming its
+    // image id after that session ends; a later session sending a picture
+    // under it would repaint that card.
+    let sent = |session: u64| {
+        let mut p = painter(Route::KittyPlaceholders).with_session(session);
+        card_images(&p.feed(BLOCK))
+    };
+    let (a, b) = (sent(0x1111), sent(0x1112));
+    assert_eq!((a.len(), b.len()), (1, 1), "{a:?} {b:?}");
+    assert_ne!(a, b, "two sessions sent card a1b2c3 under one image id");
+    assert_eq!(a, sent(0x1111), "the same session, the same id");
+}
+
+#[test]
+fn two_cards_whose_ids_differ_in_a_low_bit_get_pictures_of_their_own() {
+    let mut p = painter(Route::KittyPlaceholders).with_session(0x1111);
+    let mut ids = card_images(&p.feed(&block(NEIGHBOURS[0])));
+    ids.extend(card_images(&p.feed(&block(NEIGHBOURS[1]))));
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_ne!(ids[0], ids[1], "{NEIGHBOURS:?} sent under one image id");
+}
+
 #[test]
 fn no_painter_image_id_is_a_cards_image_id() {
-    // Every card_image_id has the low bit of each byte set; a painter id
+    // Every card's image id has the low bit of each byte set; a painter id
     // that did too would, once deleted, take a card's picture with it.
     let mut p = painter(Route::KittyPlaceholders);
     let first = p.take_image_id();
@@ -1529,7 +1576,10 @@ fn no_painter_image_id_is_a_cards_image_id() {
             break;
         }
     }
-    assert_eq!(card_image_id("510101") & 0x01_0101, 0x01_0101);
+    let mut cards = kitty::CardImages::new(0x1111);
+    for card in ["510101", "a1b2c3", "000000"] {
+        assert_eq!(cards.id(card) & 0x01_0101, 0x01_0101);
+    }
 }
 
 // The pre-cut route: the conversation's background, and the card growing

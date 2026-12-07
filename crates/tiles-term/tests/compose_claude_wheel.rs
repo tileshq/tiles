@@ -8,7 +8,8 @@
 //! second chart's block of 43 rows is typed and held. Our view moves over
 //! the held screen the person looks at, never blank and with no piece of
 //! the card; and the card comes whole, with its entrance, with its block's
-//! last row.
+//! last row, or, while Claude shows its turn going on under it, once the
+//! turn has ended, a second at most after the last row.
 #![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
+use tiles_term::compose::scene::TURN;
 use tiles_term::compose::types::{Art, CardId, Frame, Rec};
 use tiles_term::compose::{log, sink};
 use tiles_term::kitty;
@@ -54,9 +56,12 @@ const SCENES: [(&str, [(u64, i32); 9]); 2] = [
         ],
     ),
 ];
-/// The longest the card may come after its block's last row: a frame or
-/// two.
+/// The longest the card may come after its block's last row, past the
+/// wait for Claude's turn ([`TURN`] at most): a frame or two.
 const MOST: Duration = Duration::from_millis(300);
+
+/// What Claude shows under the conversation while its turn goes on.
+const WORKING: &str = "esc to interrupt";
 
 fn log_text(name: &str) -> Vec<u8> {
     let path = format!(
@@ -158,6 +163,9 @@ struct Lab {
     held: Option<(Vec<String>, Vec<Placed>)>,
     /// When Claude first showed each card's last row.
     last_row: BTreeMap<CardId, Duration>,
+    /// When Claude's turn ended after each card's last row: the first of
+    /// its screens with no [`WORKING`] on it.
+    turn_end: BTreeMap<CardId, Duration>,
     /// When each card was first on our screen, and its entrance's step.
     first_band: BTreeMap<CardId, (Duration, u8)>,
     /// Frames drawn while our view was up over a held screen.
@@ -283,16 +291,20 @@ fn a_block_under_a_wheel_on_claude_s_main_screen_is_never_blank() {
         // The recording is the scene: our view was up over a held screen.
         assert!(lab.scrolled > 3, "{name}: {}", lab.scrolled);
         assert!(lab.faults.is_empty(), "{name}: {:#?}", lab.faults);
-        // Each chart's card: with its entrance's first step, with its
-        // block's last row; never before it.
+        // Each chart's card: with its entrance's first step; never before
+        // its block's last row, nor before Claude's turn has ended within a
+        // second of it; and a second and a frame or two after it at most.
         assert_eq!(lab.last_row.len(), 2, "{name}: {:?}", lab.last_row);
         for (card, last) in &lab.last_row {
             let Some(&(first, step)) = lab.first_band.get(card) else {
                 panic!("{name}: card {card} never came; its last row at {last:?}");
             };
+            let ended = lab.turn_end.get(card).copied().unwrap_or(*last + TURN);
+            let waited = ended.clamp(*last, *last + TURN);
             assert!(
-                first >= *last && first <= *last + MOST,
-                "{name}: card {card} first at {first:?}, its last row at {last:?}"
+                first >= waited && first <= *last + TURN + MOST,
+                "{name}: card {card} first at {first:?}, its last row at {last:?}, \
+                 Claude's turn ended at {ended:?}"
             );
             assert_eq!(step, 1, "{name}: card {card} came without its entrance");
         }
@@ -349,6 +361,7 @@ fn replay(name: &str, steps: &[(u64, i32)]) -> Lab {
         agent: vt100::Parser::new(size.0, size.1, 0),
         held: None,
         last_row: BTreeMap::new(),
+        turn_end: BTreeMap::new(),
         first_band: BTreeMap::new(),
         scrolled: 0,
         faults: Vec::new(),
@@ -380,6 +393,16 @@ fn replay(name: &str, steps: &[(u64, i32)]) -> Lab {
             }
             Some(Rec::Out(b)) => {
                 lab.agent.process(b);
+                if !lab.agent.screen().contents().contains(WORKING) {
+                    for (card, _, last) in token_rows(&lab.agent) {
+                        if last {
+                            lab.turn_end.entry(card).or_insert(*at);
+                        }
+                    }
+                    for card in lab.last_row.keys() {
+                        lab.turn_end.entry(*card).or_insert(*at);
+                    }
+                }
                 let _ = lab.pipe.feed(b, *at);
                 // As the session's loop does after each read.
                 let _ = lab.pipe.mouse();

@@ -1,0 +1,18 @@
+{
+  "_about": "Calls as a model sent them, and what the server reads from each when it lifts a lone intent key (ADR-045): `lifted` is the object read, or null when the call is read as sent. crates/tiles-intent/src/tests.rs and adapters/pi/index.test.ts walk this list, so Pi's extension asks before every fetch the server makes.",
+  "cases": [
+    { "sent": { "intent": { "form": "bar", "data": { "omni": { "topic": "orders" } } } }, "lifted": { "form": "bar", "data": { "omni": { "topic": "orders" } } } },
+    { "sent": { "intent": {} }, "lifted": {} },
+    { "sent": { "intent": { "intent": { "form": "bar" } } }, "lifted": { "intent": { "form": "bar" } } },
+    { "sent": { "intent": { "form": "bar" }, "v": 1 }, "lifted": null },
+    { "sent": { "intent": "a chart" }, "lifted": null },
+    { "sent": { "intent": null }, "lifted": null },
+    { "sent": { "intent": [{ "form": "bar" }] }, "lifted": null },
+    { "sent": { "Intent": { "form": "bar" } }, "lifted": null },
+    { "sent": { "form": "bar" }, "lifted": null },
+    { "sent": {}, "lifted": null },
+    { "sent": [{ "intent": { "form": "bar" } }], "lifted": null },
+    { "sent": "intent", "lifted": null },
+    { "sent": null, "lifted": null }
+  ]
+}

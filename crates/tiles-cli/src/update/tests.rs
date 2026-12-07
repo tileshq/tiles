@@ -5,12 +5,12 @@
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use super::{
-    Args, Context, RELEASES_REPO, State, Version, archive_version, doctor_line, due, expected_sum,
-    from_package, latest_from_metadata, metadata_url, notice, parse, read_state, refresh, repo,
-    sha256, state_path, update,
+    Args, Context, RELEASES_REPO, SSH_KEYGEN, State, Version, archive_version, doctor_line, due,
+    expected_sum, from_package, latest_from_metadata, metadata_url, notice, parse, read_state,
+    refresh, release_key, repo, sha256, state_path, update,
 };
 
 const TARGET: &str = "aarch64-apple-darwin";
@@ -51,16 +51,74 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
+/// A throwaway release key, `key`, and another, `other`, made once for
+/// this test process with the `ssh-keygen` `tiles update` runs. No test
+/// reads the real release key's private half, which exists only in the
+/// release workflow.
+fn keys() -> &'static Path {
+    static KEYS: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    KEYS.get_or_init(|| {
+        let dir = scratch("keys");
+        for (name, comment) in [("key", "tiles-release"), ("other", "other")] {
+            let made = Command::new(SSH_KEYGEN)
+                .args(["-q", "-t", "ed25519", "-N", "", "-C", comment, "-f"])
+                .arg(dir.join(name))
+                .stdin(Stdio::null())
+                .status()
+                .unwrap();
+            assert!(made.success());
+        }
+        dir
+    })
+}
+
+/// The throwaway release key's public half, as `scripts/install.sh` pins
+/// the real one.
+fn test_key() -> String {
+    std::fs::read_to_string(keys().join("key.pub"))
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+/// `<sums>.sig`.
+fn sig_of(sums: &Path) -> PathBuf {
+    let mut sig = sums.as_os_str().to_owned();
+    sig.push(".sig");
+    PathBuf::from(sig)
+}
+
+/// Signs `sums` into `<sums>.sig` with `key` of [`keys`] for `namespace`.
+fn sign(sums: &Path, key: &str, namespace: &str) {
+    let _ = std::fs::remove_file(sig_of(sums));
+    let signed = Command::new(SSH_KEYGEN)
+        .args(["-q", "-Y", "sign", "-f"])
+        .arg(keys().join(key))
+        .args(["-n", namespace])
+        .arg(sums)
+        .stdin(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(signed.success());
+}
+
 /// A release of `version` in `dir`: its archive, whose `tiles` answers
-/// `--version` with `says`, and `SHA256SUMS`.
+/// `--version` with `says`, `SHA256SUMS` and `SHA256SUMS.sig` by the test
+/// release key.
 fn release(dir: &Path, version: &str, says: &str) -> (PathBuf, PathBuf) {
+    release_running(
+        dir,
+        version,
+        &format!("echo \"tiles {says} (intent schema 1)\""),
+    )
+}
+
+/// [`release`] with a `tiles` that runs `body`.
+fn release_running(dir: &Path, version: &str, body: &str) -> (PathBuf, PathBuf) {
     let name = format!("tiles-v{version}-{TARGET}");
     let stage = dir.join(format!("stage-{version}"));
     std::fs::create_dir_all(stage.join(&name)).unwrap();
-    script(
-        &stage.join(&name).join("tiles"),
-        &format!("echo \"tiles {says} (intent schema 1)\""),
-    );
+    script(&stage.join(&name).join("tiles"), body);
     let archive = dir.join(format!("{name}.tar.gz"));
     let made = Command::new("tar")
         .arg("-czf")
@@ -80,6 +138,7 @@ fn release(dir: &Path, version: &str, says: &str) -> (PathBuf, PathBuf) {
         ),
     )
     .unwrap();
+    sign(&sums, "key", "tiles-release");
     std::fs::remove_dir_all(&stage).unwrap();
     (archive, sums)
 }
@@ -115,6 +174,9 @@ struct Machine {
     vars: HashMap<String, String>,
     gh: Option<PathBuf>,
     current: &'static str,
+    /// The release key this `tiles` pins: the test key.
+    key: String,
+    ssh_keygen: PathBuf,
 }
 
 impl Machine {
@@ -138,6 +200,8 @@ impl Machine {
             vars,
             gh: Some(gh),
             current: "0.1.4",
+            key: test_key(),
+            ssh_keygen: PathBuf::from(SSH_KEYGEN),
         }
     }
 
@@ -158,6 +222,8 @@ impl Machine {
                 running: Some(self.dest()),
                 work: self.root.join("work"),
                 latest: &|_| Err("GitHub answered 404".into()),
+                release_key: &self.key,
+                ssh_keygen: &self.ssh_keygen,
             },
         )
     }
@@ -316,7 +382,7 @@ fn gh_downloads_the_latest_release_and_it_replaces_tiles_in_one_rename() {
     );
     assert!(
         log.contains(&format!(
-            "--pattern tiles-v9.9.9-{TARGET}.tar.gz --pattern SHA256SUMS"
+            "--pattern tiles-v9.9.9-{TARGET}.tar.gz --pattern SHA256SUMS --pattern SHA256SUMS.sig\n"
         )),
         "{log}"
     );
@@ -332,8 +398,8 @@ fn a_tampered_sum_or_archive_is_refused_and_nothing_is_replaced() {
     std::fs::write(&sums, format!("{flipped}{}", &text[1..])).unwrap();
     let e = m.run(&Args::default()).unwrap_err();
     assert_eq!(
-        e,
-        format!("tiles-v9.9.9-{TARGET}.tar.gz does not match SHA256SUMS; nothing was replaced")
+        e, "SHA256SUMS is not signed by the Tiles release key; nothing was replaced",
+        "a sum changed after signing"
     );
     assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
     m.assert_clean();
@@ -345,22 +411,138 @@ fn a_tampered_sum_or_archive_is_refused_and_nothing_is_replaced() {
     let mut bytes = std::fs::read(&archive).unwrap();
     bytes.push(0);
     std::fs::write(&archive, bytes).unwrap();
-    assert!(
-        m.run(&Args::default())
-            .unwrap_err()
-            .contains("does not match SHA256SUMS")
+    assert_eq!(
+        m.run(&Args::default()).unwrap_err(),
+        format!("tiles-v9.9.9-{TARGET}.tar.gz does not match SHA256SUMS; nothing was replaced")
     );
     assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
     m.assert_clean();
 
     let m = Machine::new("no-sum");
     std::fs::write(m.root.join("releases/SHA256SUMS"), "").unwrap();
+    sign(&m.root.join("releases/SHA256SUMS"), "key", "tiles-release");
     assert!(
         m.run(&Args::default())
             .unwrap_err()
             .contains("SHA256SUMS has no line for")
     );
     m.assert_clean();
+}
+
+/// A machine whose release v9.9.9 holds a `tiles` that leaves a mark when
+/// it runs, and the mark's path.
+fn marked(name: &str) -> (Machine, PathBuf) {
+    let m = Machine::new(name);
+    let mark = m.root.join("ran");
+    let releases = m.root.join("releases");
+    std::fs::remove_dir_all(&releases).unwrap();
+    std::fs::create_dir_all(&releases).unwrap();
+    release_running(&releases, "9.9.9", &leaves(&mark));
+    (m, mark)
+}
+
+/// The body of a `tiles` 9.9.9 that leaves `mark` when it runs.
+fn leaves(mark: &Path) -> String {
+    format!(
+        "touch \"{}\"\necho \"tiles 9.9.9 (intent schema 1)\"",
+        mark.display()
+    )
+}
+
+/// `m` refuses its release with `why`: the new `tiles` never ran, the
+/// installed one is untouched and nothing is left behind.
+fn assert_refused(m: &Machine, mark: &Path, why: &str) {
+    assert_eq!(m.run(&Args::default()).unwrap_err(), why);
+    assert!(!mark.exists(), "the refused release's tiles ran");
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    m.assert_clean();
+}
+
+const NOT_SIGNED: &str = "SHA256SUMS is not signed by the Tiles release key; nothing was replaced";
+
+/// `scripts/install.sh` refuses each of these releases, and so does
+/// `tiles update`, before its `tiles` runs (ADR-056, ADR-129).
+#[test]
+fn only_a_release_the_release_key_signed_runs_or_is_installed() {
+    let (m, mark) = marked("unsigned");
+    std::fs::remove_file(m.root.join("releases/SHA256SUMS.sig")).unwrap();
+    assert_refused(
+        &m,
+        &mark,
+        "release v9.9.9 of tileshq/tiles has no SHA256SUMS.sig, the signature of SHA256SUMS, so its checksums cannot be trusted; nothing was replaced",
+    );
+
+    let (m, mark) = marked("wrong-key");
+    sign(
+        &m.root.join("releases/SHA256SUMS"),
+        "other",
+        "tiles-release",
+    );
+    assert_refused(&m, &mark, NOT_SIGNED);
+
+    let (m, mark) = marked("wrong-namespace");
+    sign(&m.root.join("releases/SHA256SUMS"), "key", "file");
+    assert_refused(&m, &mark, NOT_SIGNED);
+
+    let (m, mark) = marked("damaged");
+    std::fs::write(m.root.join("releases/SHA256SUMS.sig"), "not a signature\n").unwrap();
+    assert_refused(&m, &mark, NOT_SIGNED);
+
+    // The wrong file: an honest release's signature beside a SHA256SUMS
+    // rewritten for another archive.
+    let m = Machine::new("wrong-file");
+    let releases = m.root.join("releases");
+    let honest = std::fs::read(releases.join("SHA256SUMS.sig")).unwrap();
+    let mark = m.root.join("ran");
+    release_running(&releases, "9.9.9", &leaves(&mark));
+    std::fs::write(releases.join("SHA256SUMS.sig"), honest).unwrap();
+    assert_refused(&m, &mark, NOT_SIGNED);
+
+    // A tiles whose install.sh pinned no key checks nothing out.
+    let (mut m, mark) = marked("no-key");
+    m.key = String::new();
+    assert_refused(&m, &mark, NOT_SIGNED);
+
+    let (mut m, mark) = marked("no-ssh-keygen");
+    m.ssh_keygen = m.root.join("ssh-keygen");
+    assert_refused(
+        &m,
+        &mark,
+        &format!(
+            "cannot run {} to check the signature of SHA256SUMS: No such file or directory (os error 2); nothing was replaced",
+            m.root.join("ssh-keygen").display()
+        ),
+    );
+}
+
+/// The key `tiles update` checks with is the one `scripts/install.sh` pins,
+/// read from it, and the release key of ADR-124.
+#[test]
+fn the_release_key_is_the_one_install_sh_pins() {
+    let script = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.sh"),
+    )
+    .unwrap();
+    assert!(
+        script
+            .lines()
+            .any(|l| l == format!("signing_key='{}'", release_key())),
+        "{}",
+        release_key()
+    );
+    let dir = scratch("pinned");
+    std::fs::write(dir.join("pinned.pub"), format!("{}\n", release_key())).unwrap();
+    let fingerprint = Command::new(SSH_KEYGEN)
+        .arg("-l")
+        .arg("-f")
+        .arg(dir.join("pinned.pub"))
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&fingerprint.stdout),
+        "256 SHA256:YFAW2h5ejCHXIXfesiMBPviN1ZSHN7OplGiuVal3W3M tiles-release (ED25519)\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -457,10 +639,10 @@ fn without_gh_signed_in_the_steps_for_a_download_by_hand_are_printed() {
         format!(
             "gh is not on PATH, so tiles update cannot download the release itself. Download it by hand:
   1. open https://github.com/tileshq/tiles/releases/latest in a browser signed in to GitHub as an account that can read tileshq/tiles
-  2. download tiles-<tag>-{TARGET}.tar.gz and SHA256SUMS
+  2. download tiles-<tag>-{TARGET}.tar.gz, SHA256SUMS and SHA256SUMS.sig
   3. run TILES_ARCHIVE=~/Downloads/tiles-<tag>-{TARGET}.tar.gz TILES_SUMS=~/Downloads/SHA256SUMS tiles update
      with <tag> the release's tag, such as v0.1.5
-tiles update checks the archive against SHA256SUMS and removes the quarantine flag the browser adds. Or install gh, run gh auth login, then tiles update"
+tiles update checks SHA256SUMS.sig against the Tiles release key and the archive against SHA256SUMS, then removes the quarantine flag the browser adds. Or install gh, run gh auth login, then tiles update"
         )
     );
     let mut m = Machine::new("signed-out");
@@ -656,13 +838,46 @@ fn a_download_by_hand_is_checked_unquarantined_and_installed() {
         })
         .unwrap_err();
     assert_eq!(e, "TILES_ARCHIVE holds v9.9.9, not the v9.9.8 named");
+
+    // SHA256SUMS.sig is read beside SHA256SUMS, and the download keeps its
+    // flag until it checks out.
+    let sig = sig_of(&sums);
+    let kept = std::fs::read(&sig).unwrap();
+    std::fs::remove_file(&sig).unwrap();
+    let e = m.run(&Args::default()).unwrap_err();
+    assert_eq!(
+        e,
+        format!(
+            "no signature {} for {}; download SHA256SUMS.sig from the same release beside it; nothing was replaced",
+            sig.display(),
+            sums.display()
+        )
+    );
+    sign(&sums, "other", "tiles-release");
+    quarantine(&sums);
+    quarantine(&sig);
+    let e = m.run(&Args::default()).unwrap_err();
+    assert_eq!(
+        e,
+        "SHA256SUMS is not signed by the Tiles release key; nothing was replaced"
+    );
+    for file in [&archive, &sums, &sig] {
+        assert_eq!(quarantined(file), cfg!(target_os = "macos"), "{file:?}");
+    }
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    m.assert_clean();
+
+    std::fs::write(&sig, kept).unwrap();
+    quarantine(&sig);
     let lines = m.run(&Args::default()).unwrap();
     assert!(
         lines[0].starts_with("updated tiles from 0.1.4 to 9.9.9 at "),
         "{lines:?}"
     );
     assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
-    assert!(!quarantined(&archive), "the archive's flag is removed");
+    for file in [&archive, &sums, &sig] {
+        assert!(!quarantined(file), "{file:?} keeps its flag");
+    }
     m.assert_clean();
 
     m.vars.insert(
@@ -715,6 +930,8 @@ fn a_tiles_off_path_or_run_from_elsewhere_is_named() {
             running: Some(PathBuf::from("/opt/homebrew/bin/tiles")),
             work: m.root.join("work"),
             latest: &|_| Err(String::new()),
+            release_key: &m.key,
+            ssh_keygen: &m.ssh_keygen,
         },
     )
     .unwrap();

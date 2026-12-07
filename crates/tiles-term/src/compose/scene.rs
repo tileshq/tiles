@@ -38,6 +38,14 @@ pub const TEXT_UNDER: Duration = Duration::from_millis(500);
 /// tokens is hidden but these lines, and a key, a paste or a click of the
 /// person's ends the wait at once ([`Scene::touched`]).
 pub const SETTLE: (Duration, Duration) = (Duration::from_millis(130), Duration::from_millis(200));
+/// How long after its last row a block is held at most while the agent
+/// shows that its turn goes on, so that the end of its reply is in the
+/// reveal's own frame.
+pub const TURN: Duration = Duration::from_secs(1);
+/// What an agent shows below the conversation while its turn goes on:
+/// `OpenCode`'s "esc interrupt", Claude Code's and Codex's "esc to
+/// interrupt", Pi's "escape interrupt".
+const WORKING: [&str; 3] = ["esc interrupt", "esc to interrupt", "escape interrupt"];
 /// Rows of the block missing for this long: the person scrolled them away.
 pub const SCROLLED: Duration = Duration::from_millis(100);
 /// How long one card's entrance lasts at main's frames, reveal to settled
@@ -175,6 +183,8 @@ struct Still {
     /// Since when the block is whole, what stood under it then, and since
     /// when.
     whole: Option<(Duration, u64, Duration)>,
+    /// When the agent last showed its turn going on while the block settled.
+    working: Option<Duration>,
     /// The fit of the last held grid, and how many rows the block had.
     fit: Fit,
     rows: u16,
@@ -689,21 +699,24 @@ impl Scene {
             return Show::Blank;
         }
         let steps = self.clock(card.id).frames.saturating_sub(1);
+        // Its rows in the grid just arranged, from the first in view.
+        let above = rows.saturating_sub(block.y);
+        let first = block.first.saturating_add(above);
+        let at = block.y.saturating_add(above) - rows;
+        // Where the agent has its card's first row, read from the first of
+        // its rows that is the agent's own: a held grid may keep rows as
+        // they stood while the agent's view moves under them.
+        let top = (0..block.count.saturating_sub(above)).find_map(|i| {
+            let y = self.grid_row(at.checked_add(i)?)?;
+            Some(i32::from(y) - i32::from(first.saturating_add(i)))
+        });
         let step = self
             .entering
             .iter()
             .find(|e| {
                 // A card ahead is on screen once: there is no other copy.
                 let ahead = self.ahead.as_ref().is_some_and(|a| a.card == e.card);
-                // Its first row in the grid just arranged.
-                let above = rows.saturating_sub(block.y);
-                let first = block.first.saturating_add(above);
-                let at = block.y.saturating_add(above) - rows;
-                let top = |y: u16| i32::from(y) - i32::from(first);
-                e.card == card.id
-                    && (ahead
-                        || above < block.count
-                            && self.grid_row(at).is_some_and(|y| top(y) == e.top))
+                e.card == card.id && (ahead || top == Some(e.top))
             })
             .and_then(|e| step_at(e.clock, now, e.times()))
             .map_or(steps, |(step, _)| step);
@@ -1161,7 +1174,18 @@ impl Scene {
         if self.touched.is_some_and(|t| t >= since) {
             return None;
         }
-        let due = (since + most).min(at + quiet).min(still.grew + MOST);
+        // While the agent shows its turn going on, the end of its reply is
+        // waited for, [`TURN`] at most; once it is over, until what is under
+        // the block is quiet.
+        if working(grid, to) {
+            still.working = Some(now);
+        }
+        let due = match still.working {
+            Some(seen) if seen == now => since + TURN,
+            Some(_) => (since + TURN).min(at + quiet),
+            None => (since + most).min(at + quiet),
+        };
+        let due = due.min(still.grew + MOST);
         self.settles = now < due;
         (now < due).then(|| Growing {
             id: b.id.clone(),
@@ -1581,6 +1605,7 @@ impl Scene {
                 card: None,
                 under: None,
                 whole: None,
+                working: None,
                 fit: Fit::default(),
                 rows: 0,
             });
@@ -1831,6 +1856,14 @@ fn remember<T: PartialEq>(list: &mut VecDeque<T>, item: T) {
         list.pop_front();
     }
     list.push_back(item);
+}
+
+/// Whether a row from `from` down shows the agent's turn going on.
+fn working(grid: &Grid, from: u16) -> bool {
+    (from..grid.rows).any(|y| {
+        let row: String = grid.chars(y).into_iter().collect();
+        WORKING.iter().any(|w| row.contains(w))
+    })
 }
 
 fn blank(row: &[Cell]) -> bool {
