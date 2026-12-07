@@ -1719,6 +1719,51 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
                 _ => top,
             }),
         ));
+        // Left behind: a resize at 605 ms, the agent's first screen at the
+        // new size at 720 ms; the card at the old plan to 800 ms, two of
+        // the agent's screens late. (To 720 ms it is right: below.)
+        let j = framed(&replayed(talk("one resize"), when), &[650]);
+        let kept = j.frames.iter().rev().find(|f| f.0 < ms(605)).unwrap().1;
+        cases.push((
+            "at the old plan after the agent drew the new size",
+            recast(&j, |t, top| if (605..800).contains(&t) { kept } else { top }),
+        ));
+        let kept_to_redraw = recast(&j, |t, top| if (605..720).contains(&t) { kept } else { top });
+        // The two lines under the block at 600 ms move its plan; the card
+        // at the old plan a screen late.
+        let j = replayed(talk("two lines under it"), when);
+        let old = j.frames.iter().rev().find(|f| f.0 < ms(600)).unwrap().1;
+        cases.push((
+            "at the old plan a screen after the lines under it moved it",
+            recast(&j, |t, top| if (600..640).contains(&t) { old } else { top }),
+        ));
+        // On 34 rows, onto the rows after a stall; when it types again at
+        // the foot its rows move, and the card stays on the old rows a
+        // screen.
+        let low = Talk {
+            sizes: vec![(150, 34)],
+            pause: Some((900, 2000)),
+            ..Talk::default()
+        };
+        let j = framed(&replayed(&low, when), &[2000]);
+        cases.push((
+            "on the rows after a stall, a screen behind them as they move",
+            recast(&j, |t, top| match t {
+                2000..2900 => rows_at(&j, t),
+                2900..2940 => rows_at(&j, 2899),
+                _ => top,
+            }),
+        ));
+        // Onto the rows 0.61 s into a stall: the block stood still less
+        // than a second.
+        let j = framed(&replayed(talk("a stall of 2 s"), when), &[1210]);
+        cases.push((
+            "onto the rows before the block stood still a second",
+            recast(&j, |t, top| match t {
+                1210..2600 => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
         // Right, each a move the rule allows: on the agent's rows on the
         // screen a resize cut, then to the block's new end when the agent
         // draws it at the new size; onto the rows after the block stood
@@ -1727,6 +1772,10 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
         // screen the wheel just moved, or first shown there, with them
         // till the view is back at its foot.
         let mut rights: Vec<(&str, Judged)> = Vec::new();
+        rights.push((
+            "at the old plan till the agent draws the new size",
+            kept_to_redraw,
+        ));
         let j = framed(&replayed(talk("one resize"), when), &[650]);
         rights.push((
             "on the rows while cut, to the new end at the redraw",
