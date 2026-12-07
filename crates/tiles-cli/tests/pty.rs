@@ -802,6 +802,27 @@ const ASKED_BEFORE: &str = concat!(
     "\x1b[c"
 );
 
+/// The XTGETTCAP questions (kitty's `dpi_x`, `os_name`, `font_size`), which
+/// Terminal.app prints.
+const XTGETTCAP: [&str; 3] = [
+    "\x1bP+q6b697474792d71756572792d6470695f78\x1b\\",
+    "\x1bP+q6b697474792d71756572792d6f735f6e616d65\x1b\\",
+    "\x1bP+q6b697474792d71756572792d666f6e745f73697a65\x1b\\",
+];
+
+/// What a plain terminal named `name` in [`PLAIN`] is asked: the questions
+/// of before but the kitty graphics question, and for Terminal.app but the
+/// XTGETTCAP questions too.
+fn plain_asked(name: &str) -> String {
+    let mut asked = ASKED_BEFORE[GRAPHICS.len()..].to_string();
+    if name.starts_with("Terminal.app") {
+        for q in XTGETTCAP {
+            asked = asked.replace(q, "");
+        }
+    }
+    asked
+}
+
 /// The variables a terminal sets, as a list of its name and value.
 type Vars = &'static [(&'static str, &'static str)];
 
@@ -984,14 +1005,20 @@ fn typed(lab: &Lab, line: &str, vars: Vars) -> Vec<u8> {
     out
 }
 
-/// What a terminal that knows no string sequence but OSC and DCS shows, as
-/// Terminal.app does: of any other it drops the introducer and prints the
-/// body.
+/// What Terminal.app shows: it knows no string sequence but OSC, and of any
+/// other (APC, PM, SOS, DCS) it drops the introducer and the closing ST and
+/// prints the body.
 fn printed(bytes: &[u8]) -> String {
     let mut kept = Vec::new();
+    let mut in_body = false;
     let mut at = 0;
     while at < bytes.len() {
-        if bytes[at] == 0x1b && matches!(bytes.get(at + 1), Some(b'_' | b'^' | b'X' | b'\\')) {
+        let next = bytes.get(at + 1);
+        if bytes[at] == 0x1b && matches!(next, Some(b'_' | b'^' | b'X' | b'P')) {
+            in_body = true;
+            at += 2;
+        } else if in_body && bytes[at] == 0x1b && next == Some(&b'\\') {
+            in_body = false;
             at += 2;
         } else {
             kept.push(bytes[at]);
@@ -1029,8 +1056,11 @@ fn a_plain_terminal_is_never_shown_the_kitty_graphics_question() {
             assert!(!shown.contains("Gi=31"), "{name}, {way}: {shown}");
             assert!(!has(&out, b"\x1b_"), "{name}, {way}: a sequence it has not");
             // The rest is asked as it was, in one write.
-            let rest = &ASKED_BEFORE[GRAPHICS.len()..];
+            let rest = plain_asked(name);
             assert!(out.starts_with(rest.as_bytes()), "{name}, {way}: {shown}");
+            if name.starts_with("Terminal.app") {
+                assert!(!shown.contains("+q"), "{name}, {way}: {shown}");
+            }
         }
     }
     done(&lab);
@@ -1149,6 +1179,7 @@ fn every_harness_starts_on_a_plain_terminal_with_its_arguments() {
                 "{line}: {shown}"
             );
             assert!(!shown.contains("Gi=31"), "{line}: {shown}");
+            assert!(!shown.contains("+q"), "{line}: {shown}");
             assert!(!has(&out, b"\x1b_"), "{line}");
         }
     }
@@ -1160,6 +1191,7 @@ fn doctor_and_check_say_the_graphics_question_was_not_asked() {
     let lab = quiet_lab("not-asked");
     let vars = PLAIN[0].1;
     let doctor = printed(&typed(&lab, "\"$TILES\" doctor | head -5", vars));
+    assert!(doctor.starts_with("tiles "), "{doctor}");
     assert!(
         doctor.contains("terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)"),
         "{doctor}"
@@ -1169,6 +1201,7 @@ fn doctor_and_check_say_the_graphics_question_was_not_asked() {
         "{doctor}"
     );
     let check = printed(&typed(&lab, "\"$TILES\" check | head -5", vars));
+    assert!(check.starts_with("fail version: "), "{check}");
     assert!(
         check.contains("fail graphics: kitty not asked, sixel no, for the text route"),
         "{check}"
