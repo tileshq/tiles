@@ -1669,21 +1669,24 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             }),
         ));
         let held = |t: u64| {
-            j.screens
+            k.screens
                 .iter()
                 .rev()
                 .find(|s| s.at <= ms(t))
                 .is_some_and(|s| s.held)
         };
+        let onto = recast(&k, |t, top| {
+            if t >= w && held(t) {
+                rows_at(&k, t)
+            } else {
+                top
+            }
+        });
+        // Not the product's own frames: the card leaves its plan here.
+        assert_ne!(onto.frames, k.frames, "{when:?}");
         rights.push((
             "onto the wheel's rows as it moves them, with them till its foot",
-            recast(&j, |t, top| {
-                if t >= w && held(t) {
-                    rows_at(&j, t)
-                } else {
-                    top
-                }
-            }),
+            onto,
         ));
         rights.push((
             "first shown on the wheel's rows",
@@ -1697,6 +1700,25 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             let v = verdict(&j, j.last.unwrap()).expect("shown early");
             assert_eq!(v.class, Class::Exact, "{name} {when:?}: {v:?}");
         }
+        // Two lines of the reply come in the last row's own update and
+        // push the block up; in the frame at that update the card is
+        // still where the frame before had it, a frame late (as recorded
+        // in two real sessions): the verdict's push, not a move of its own.
+        let pushed = Talk {
+            under: Some(1360),
+            ..Talk::default()
+        };
+        let j = replayed(&pushed, when);
+        let last = j.last.unwrap();
+        let before = j.frames.iter().rev().find(|f| f.0 < last).unwrap().1;
+        let late = recast(&j, |t, top| if ms(t) == last { before } else { top });
+        assert!(late.frames.iter().any(|f| f.0 == last), "{when:?}");
+        let v = verdict(&late, last).expect("shown early");
+        assert_eq!(
+            v.class,
+            Class::Pushed,
+            "a frame late in the last row's update {when:?}: {v:?}"
+        );
         // First shown on the agent's rows once a resize came in, and with
         // them to the last row: shown as typed (no plan), no move of its
         // own.
