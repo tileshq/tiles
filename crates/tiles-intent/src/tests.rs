@@ -181,6 +181,198 @@ fn numeric_highlights_match_whole_number_categories() {
     );
 }
 
+/// Pi's schema lets highlight be text, and its model sent
+/// `"highlight":"[\"W3\"]"`: text holding a list. Tiles reads the list it
+/// holds and says so, so the first call draws the card the model meant.
+#[test]
+fn a_highlight_text_holding_a_list_is_read_as_that_list() {
+    let read = "Tiles read the highlight text as the list it holds.";
+    let mut v: serde_json::Value = serde_json::from_str(GOOD).unwrap();
+    v["highlight"] = r#"["W3"]"#.into();
+    v["note"] = "Launch week".into();
+    let i = parse(&v.to_string()).unwrap();
+    assert_eq!(i.highlight, ["W3"]);
+    assert_eq!(i.note.as_deref(), Some("Launch week"));
+    assert_eq!(i.notes, [read]);
+    assert!(i.require_category_values(&[i.column("x").unwrap()]).is_ok());
+    for (sent, want) in [
+        (r#" ["W1", "W3"] "#, vec!["W1", "W3"]),
+        (r#"["W3", 2024, 2.5]"#, vec!["W3", "2024", "2.5"]),
+        ("[2024]", vec!["2024"]),
+        ("[]", vec![]),
+    ] {
+        let i = parse(&with("highlight", &serde_json::to_string(sent).unwrap())).unwrap();
+        assert_eq!(i.highlight, want, "{sent}");
+        assert_eq!(i.notes, [read], "{sent}");
+    }
+}
+
+/// Text that is not a list of names or numbers is still one value, read
+/// as a list of one, and a real list is read as sent with no note.
+#[test]
+fn other_lone_highlights_are_a_list_of_one() {
+    let one = "Tiles read highlight as a list of one value.";
+    for sent in [
+        "W3",
+        "[W3]",
+        "[0, 10)",
+        r#"[["W3"]]"#,
+        r#"[{"week":"W3"}]"#,
+        r#"["W3", null]"#,
+        r#"["W3", true]"#,
+        r#"{"week":"W3"}"#,
+        r#""W3""#,
+    ] {
+        let i = parse(&with("highlight", &serde_json::to_string(sent).unwrap())).unwrap();
+        assert_eq!(i.highlight, [sent.trim()], "{sent}");
+        assert_eq!(i.notes, [one], "{sent}");
+    }
+    let i = parse(&with("highlight", "2024")).unwrap();
+    assert_eq!(
+        (i.highlight, i.notes),
+        (vec!["2024".to_string()], vec![one.to_string()])
+    );
+    let i = parse(&with("highlight", "null")).unwrap();
+    assert!(
+        i.highlight.is_empty() && i.notes.is_empty(),
+        "{:?}",
+        i.notes
+    );
+    let i = parse(&with("highlight", r#"["[\"W3\"]"]"#)).unwrap();
+    assert_eq!(i.highlight, [r#"["W3"]"#]);
+    assert!(i.notes.is_empty(), "{:?}", i.notes);
+}
+
+/// Ticket counts by bins whose labels are themselves JSON list text, such as
+/// closed intervals; the `tag` column is not on the card.
+fn bins(highlight: &str) -> String {
+    let row = |bin: &str, tickets: u32, tag: &str| serde_json::json!({ "bin": bin, "tickets": tickets, "tag": tag });
+    serde_json::json!({
+        "v": 1,
+        "form": "column",
+        "title": "Most tickets close in 10 to 20 minutes",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "bin", "y": "tickets" },
+        "highlight": highlight,
+        "note": "Busy",
+        "data": { "rows": [
+            row("[0, 10]", 10, "[1, 2]"),
+            row("[10, 20]", 4, "-"),
+            row("[]", 2, "-"),
+            row(r#"["[0, 10]", ""]"#, 1, "-"),
+            row(r#"["\u001b[31mW3"]"#, 3, "-"),
+            row("1", 5, "-"),
+            row("2", 6, "-")
+        ] }
+    })
+    .to_string()
+}
+
+/// A lone highlight text that names a category on the card is that
+/// category, read as any lone value is, even when it would also read as a
+/// list: a closed bin `"[10, 20]"` is the bin, not the bars 10 and 20, and
+/// the reading leaves no note about values it did not read.
+#[test]
+fn a_highlight_text_that_names_a_category_is_that_category() {
+    let one = "Tiles read highlight as a list of one value.";
+    for sent in [
+        "[10, 20]",
+        " [10, 20] ",
+        "[]",
+        r#"["[0, 10]", ""]"#,
+        r#"["\u001b[31mW3"]"#,
+    ] {
+        let i = parse(&bins(sent)).unwrap_or_else(|e| panic!("{sent}: {e}"));
+        assert_eq!(i.highlight, [sent.trim()], "{sent}");
+        assert_eq!(i.notes, [one], "{sent}");
+        assert_eq!(i.note.as_deref(), Some("Busy"), "{sent}");
+    }
+    // Rows fetched for a query name categories the same way, in the column
+    // a field names with other capitals; a label too long to be a highlight
+    // value is still not read as the list it holds.
+    let long = format!(r#"["W2", "{}"]"#, "a".repeat(super::MAX_TEXT_CHARS));
+    let fold =
+        r#"Tiles read fields.x "Orders.Created_At[Week]" as the column "orders.created_at[week]"."#;
+    for (label, want, notes) in [
+        ("[10, 20]", vec!["[10, 20]"], vec![one, fold]),
+        (
+            long.as_str(),
+            vec![],
+            vec![
+                one,
+                "Tiles left out 1 highlight value that named nothing it can draw.",
+                fold,
+            ],
+        ),
+    ] {
+        let mut v: serde_json::Value = serde_json::from_str(OMNI).unwrap();
+        v["highlight"] = label.into();
+        v["fields"]["x"] = "Orders.Created_At[Week]".into();
+        let table = omni_table(
+            &serde_json::json!([
+                { "orders.created_at[week]": label, "orders.count": 3 },
+                { "orders.created_at[week]": "W2", "orders.count": 9 },
+                { "orders.created_at[week]": "10", "orders.count": 4 }
+            ])
+            .to_string(),
+        );
+        let request = parse_request(&v.to_string()).unwrap();
+        let i = request.with_table(&table).unwrap();
+        assert_eq!(i.highlight, want, "{label}");
+        assert_eq!(i.notes, notes, "{label}");
+    }
+}
+
+/// A value of a highlight text's list that Tiles refuses is refused with
+/// the same words as before the rows were read, the keys left out named.
+#[test]
+fn a_refused_value_of_a_highlight_text_names_the_keys_left_out() {
+    let mut v: serde_json::Value = serde_json::from_str(GOOD).unwrap();
+    v["highlight"] = r#"["W3\u0000"]"#.into();
+    v["colour"] = "red".into();
+    let e = err(&v.to_string());
+    assert_eq!(e.key, "highlight[0]");
+    assert_eq!(
+        e.problem,
+        "contains the control character U+0000, and Tiles left out the keys it does not take: colour"
+    );
+}
+
+/// A lone highlight text that names no category on the card, and holds a
+/// list of names and numbers, is still read as that list: a label in a
+/// column the card does not draw names nothing on it.
+#[test]
+fn a_highlight_text_that_names_no_category_is_read_as_its_list() {
+    let read = "Tiles read the highlight text as the list it holds.";
+    for (sent, want) in [
+        (r#"["[0, 10]"]"#, vec!["[0, 10]"]),
+        ("[1, 2]", vec!["1", "2"]),
+    ] {
+        let i = parse(&bins(sent)).unwrap();
+        assert_eq!(i.highlight, want, "{sent}");
+        assert_eq!(i.notes, [read], "{sent}");
+        assert_eq!(i.note.as_deref(), Some("Busy"), "{sent}");
+    }
+    let mut v: serde_json::Value = serde_json::from_str(GOOD).unwrap();
+    v["highlight"] = "[]".into();
+    v["note"] = "Launch week".into();
+    let i = parse(&v.to_string()).unwrap();
+    assert!(i.highlight.is_empty() && i.note.is_none(), "{i:?}");
+    assert_eq!(
+        i.notes,
+        [
+            read,
+            "Tiles left the note out, since no highlighted mark carries it."
+        ]
+    );
+    // An item Tiles refuses in a list is refused in text holding one.
+    let e = err(&with(
+        "highlight",
+        &serde_json::to_string(r#"["\u001b[31mW3"]"#).unwrap(),
+    ));
+    assert_eq!(e.key, "highlight[0]");
+}
+
 #[test]
 fn control_characters_are_refused_everywhere() {
     for (key, value, what) in [
