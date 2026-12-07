@@ -1584,7 +1584,6 @@ A plain revert undoes the change and leaves nothing behind.
         self.assertEqual(self.failed(body=self.BODY + "\nFor Northwind.\n", deny=["northwind"]), ["P3"])
 
 
-
 class CheckPrAppendix(unittest.TestCase):
     """Style rules skip the review pipeline's appendix; leak rules still read it."""
 
