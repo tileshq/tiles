@@ -4453,6 +4453,23 @@ fn a_waterfalls_closing_total_row_is_its_total_not_another_step() {
         "a marked closing row is never doubled, {values:?}"
     );
     assert_eq!(s.marks().count(), 6, "five steps and one total bar");
+    // A closing total above every running sum still stands inside the plot:
+    // 153,000 over an opening 120,000 with no change between them.
+    let rows = [&closing_bridge()[0], &closing_bridge()[5]].map(Clone::clone);
+    let mut v = intent("waterfall", &fields, &rows);
+    v["total"] = "This month".into();
+    let s = scene_of(&v).unwrap();
+    let bar = rect(s.marks().last().unwrap());
+    assert!(
+        bar.top >= s.plot.top - 0.5 && bar.bottom <= s.plot.bottom + 0.5,
+        "the total bar stays inside the plot, {bar:?} in {:?}",
+        s.plot
+    );
+    let step = rect(s.marks().next().unwrap());
+    assert!(
+        bar.top < step.top - 1.0,
+        "153,000 stands taller than 120,000, {bar:?} beside {step:?}"
+    );
     // Without total every row is a step, however its values add up.
     let quarters: Vec<serde_json::Value> = [("Q1", 1), ("Q2", 2), ("Q3", 3)]
         .iter()

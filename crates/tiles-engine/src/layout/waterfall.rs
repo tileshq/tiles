@@ -28,7 +28,7 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     }
     let total = closing.as_ref().map_or(acc, |p| p.value);
     let mut all: Vec<f64> = steps.iter().flat_map(|(a, b)| [*a, *b]).collect();
-    all.push(0.0);
+    all.extend([0.0, total]);
     let deltas: Vec<f64> = pts.iter().map(|p| p.value).chain([total]).collect();
     let nf = NumberFormat::for_values(&deltas).with_unit(c.intent.unit);
     let (lo, hi) = nice(
