@@ -23,7 +23,7 @@ members = ["."]
 libfuzzer-sys = "0.4.13"
 # Reads an intent apart from the parser under test, at the version the main
 # build locks.
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 tiles-intent = { path = "../crates/tiles-intent" }
 tiles-term = { path = "../crates/tiles-term", features = ["compose"] }
 # The wrapper's screen model, at the version tiles-cli locks.
