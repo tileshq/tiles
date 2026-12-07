@@ -232,8 +232,9 @@ pub(super) fn check(intent: &Intent) -> Result<(), IntentError> {
 }
 
 /// Notes a closing total that the steps miss by more than the figures'
-/// rounding: half a unit in the last decimal place of the least precise
-/// figure, for each figure. The card still draws the total as written.
+/// rounding: half a unit in the last decimal place of the most precise
+/// figure written, for each figure. The card still draws the total as
+/// written.
 pub(super) fn mend(intent: &mut Intent) {
     let cats = categories(intent);
     let Some(((label, total), steps)) = cats.split_last() else {
@@ -243,10 +244,22 @@ pub(super) fn mend(intent: &mut Intent) {
         return;
     }
     let end: f64 = steps.iter().map(|(_, v)| v).sum();
-    let places = cats.iter().map(|(_, v)| decimals(*v)).min().unwrap_or(0);
-    #[allow(clippy::cast_precision_loss)] // A count of at most 10,000 categories.
-    let slack = 0.5 * 10_f64.powi(-places) * cats.len() as f64;
-    if (total - end).abs() <= slack * (1.0 + 1e-9) {
+    let figures: Vec<f64> = intent
+        .column("y")
+        .map(|y| {
+            intent
+                .table
+                .rows
+                .iter()
+                .filter_map(|row| row[y].number())
+                .collect()
+        })
+        .unwrap_or_default();
+    let places = figures.iter().map(|v| decimals(*v)).max().unwrap_or(0);
+    let scale = figures.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    #[allow(clippy::cast_precision_loss)] // A count of at most 10,000 rows.
+    let slack = 0.5 * 10_f64.powi(-places) * figures.len() as f64 + scale * 1e-9;
+    if (total - end).abs() <= slack {
         return;
     }
     let nf = NumberFormat::for_values(&[end, *total]).with_unit(intent.unit);
