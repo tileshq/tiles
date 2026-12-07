@@ -287,7 +287,12 @@ impl Session {
         });
         assert_eq!(left_on(&text), BTreeSet::new(), "{name}: {text:?}");
         let keys = |s: &str| text.rfind(s).unwrap_or_else(|| panic!("{name}: no {s:?}"));
-        assert!(keys("\x1b[<") > keys("\x1b[>1u"), "{name}: keyboard flags");
+        // Flags are pushed only once the terminal's answers say it has
+        // them; the answers written at the start can miss Tiles, as an
+        // interactive shell starts, and then no flag is pushed to pop.
+        if let Some(pushed) = text.rfind("\x1b[>1u") {
+            assert!(keys("\x1b[<") > pushed, "{name}: keyboard flags");
+        }
         assert!(
             keys("\x1b[?25h") > text.rfind("\x1b[?25l").unwrap_or(0),
             "{name}"
