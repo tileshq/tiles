@@ -1615,13 +1615,25 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             recast(&k, |t, top| if t == w { rows_at(&k, t) } else { top }),
         ));
         // The agent's next screen after the wheel's reads as that one did:
-        // nothing moved, though the agent drew.
-        let next = j.screens.iter().find(|s| s.at > ms(w)).unwrap().at;
-        let next = u64::try_from(next.as_millis()).unwrap() + 5;
-        let l = framed(&j, &[next]);
+        // nothing moved, though the agent drew. The card's first frame on
+        // it, the frame before on the wheel's screen, goes onto the rows.
+        let read = j.screens.iter().find(|s| s.at > ms(w)).unwrap();
+        let wheel = j.screens.iter().rev().find(|s| s.at <= ms(w)).unwrap();
+        assert!(read.held, "{when:?}");
+        assert_eq!(
+            (read.top, read.end, read.held),
+            (wheel.top, wheel.end, wheel.held),
+            "{when:?}"
+        );
+        let next = j.frames.iter().find(|f| f.0 >= read.at).unwrap().0;
+        assert!(
+            j.frames.iter().any(|f| ms(w) <= f.0 && f.0 < read.at),
+            "{when:?}"
+        );
+        let next = u64::try_from(next.as_millis()).unwrap();
         cases.push((
             "onto the wheel's rows a screen after it moved them",
-            recast(&l, |t, top| if t == next { rows_at(&l, t) } else { top }),
+            recast(&j, |t, top| if t == next { rows_at(&j, t) } else { top }),
         ));
         // Right, each a move the rule allows: on the agent's rows on the
         // screen a resize cut, then to the block's new end when the agent
