@@ -43,7 +43,7 @@ Each is read when the session starts, in a build with the feature.
 
 | Variable | Read by | Values |
 |---|---|---|
-| `TILES_COMPOSE` | `tiles run` | `1` turns it on. Anything else, and unset, is off |
+| `TILES_COMPOSE` | `tiles run` | `1` turns it on wherever the terminal can show it. `0`, and any other value, turns it off. Unset, it is on for the harness and terminal pairs proved live with a real model (`route::PROVED`: Claude Code in kitty and in foot) and off for the rest |
 | `TILES_COMPOSE_EARLY` | `tiles run` | Unset, Claude Code's, Codex's and Pi's cards show in the block's own place from its second row ([ADR-137](adr/ADR-137-a-card-stands-in-its-blocks-own-place-from-its-second-row.md)), and OpenCode's blocks are held to their last row until its early card is proved for Escape, a drag and the wheel. `1` tells every agent's screen ahead where it can be told, and shows the rest in the block's own place; `0` holds every block to its last row |
 | `TILES_COMPOSE_SHORT` | `tiles run` | `1` asks the chart server for the short block: a whole token on every eighth row and `[t02]` on the others, so the model types less. Anything else, and unset, is off |
 | `TILES_COMPOSE_RECORD` | `tiles run` | A file to record the session to. The file must not exist. It holds everything shown and typed, passwords included, and only you can read it. `tiles replay <file>` plays it |

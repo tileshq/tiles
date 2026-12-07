@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::{CUT, Choice, SIXEL, Sink, ask, pick, route};
+use super::{CUT, Choice, SIXEL, Sink, Switch, ask, on_by_default, pick, route};
 use crate::compose::facts::{Facts, QUERIES};
 use crate::detect::{Detected, Replies, Route, Terminal, detect};
 
@@ -360,5 +360,58 @@ fn the_second_round_is_asked_only_where_composed_and_answered() {
     // Terminal.app prints a question it does not know.
     for (env, _) in REFUSED {
         assert_eq!(ask("opencode", &found(env), Some(&whole)), None, "{env:?}");
+    }
+}
+
+#[test]
+fn the_switch_reads_one_as_on_zero_as_off_and_unset_as_the_default() {
+    use std::ffi::OsStr;
+    assert_eq!(Switch::read(None), Switch::Default);
+    assert_eq!(Switch::read(Some(OsStr::new("1"))), Switch::On);
+    assert_eq!(Switch::read(Some(OsStr::new("0"))), Switch::Off);
+    // Anything else is off: a word that is not one of the two turns
+    // nothing on by surprise.
+    for other in ["", "yes", "true", "on", "2"] {
+        assert_eq!(
+            Switch::read(Some(OsStr::new(other))),
+            Switch::Off,
+            "{other}"
+        );
+    }
+}
+
+#[test]
+fn unset_turns_it_on_only_for_the_pairs_proved() {
+    assert!(on_by_default("claude", Terminal::Kitty));
+    assert!(on_by_default("claude", Terminal::Foot));
+    for (harness, terminal) in [
+        ("codex", Terminal::Kitty),
+        ("opencode", Terminal::Kitty),
+        ("pi", Terminal::Kitty),
+        ("claude", Terminal::WindowsTerminal),
+        ("claude", Terminal::Unknown),
+        ("claude", Terminal::AppleTerminal),
+    ] {
+        assert!(!on_by_default(harness, terminal), "{harness} {terminal:?}");
+    }
+}
+
+#[test]
+fn every_pair_on_by_default_is_composed_by_its_route() {
+    // A pair the default turns on that its route refuses would be on in
+    // name only.
+    for (harness, terminal) in super::PROVED {
+        let env: &[(&str, &str)] = match terminal {
+            Terminal::Kitty => &[("TERM", "xterm-kitty")],
+            Terminal::Foot => &[("TERM", "foot")],
+            Terminal::Ghostty => &[("TERM_PROGRAM", "ghostty")],
+            Terminal::Iterm2 => &[("TERM_PROGRAM", "iTerm.app")],
+            other => panic!("no environment for {other:?}"),
+        };
+        let choice = route(harness, &found(env), &Facts::default());
+        assert!(
+            matches!(choice, Choice::Compose(_)),
+            "{harness} {terminal:?}: {choice:?}"
+        );
     }
 }

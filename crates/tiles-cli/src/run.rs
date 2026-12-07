@@ -489,6 +489,20 @@ fn launch_direct(launch: &wrap::Launch) -> Result<i32, String> {
 }
 
 /// The environment with `--terminal` and `--route` laid over it.
+/// What `TILES_COMPOSE` asks for.
+#[cfg(feature = "compose")]
+fn switch() -> tiles_term::compose::route::Switch {
+    tiles_term::compose::route::Switch::read(std::env::var_os("TILES_COMPOSE").as_deref())
+}
+
+/// Whether the session will likely be composed, told before the terminal
+/// answers: by the switch, and by the terminal its environment names.
+#[cfg(feature = "compose")]
+fn composed_likely(harness: Harness, env: &dyn Fn(&str) -> Option<String>) -> bool {
+    let terminal = detect::detect(env, None).map_or(detect::Terminal::Unknown, |d| d.terminal);
+    switch().wants(harness.name(), terminal)
+}
+
 fn overridden(args: &Args) -> impl Fn(&str) -> Option<String> + use<> {
     let overrides = [
         ("TILES_TERMINAL", args.terminal.clone()),
@@ -642,8 +656,15 @@ fn run_composed(
 fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<ExitCode, Early> {
     let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
     let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
-    let mut asked = Asked::start(args.harness, args.dry_run);
     let env = overridden(&args);
+    #[cfg(feature = "compose")]
+    let mut asked = Asked::start(
+        args.harness,
+        args.dry_run,
+        composed_likely(args.harness, &env),
+    );
+    #[cfg(not(feature = "compose"))]
+    let mut asked = Asked::start(args.harness, args.dry_run);
     let mut session = Session::start();
     let knows = detect::names(&env, None);
     let replies = session.as_mut().map(|s| s.query(knows));
@@ -670,7 +691,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     );
     #[cfg(feature = "compose")]
     let composed = (session.is_some() && !args.dry_run)
-        .then(|| wrap::compose::choose(args.harness, &detected, replies.as_ref()))
+        .then(|| wrap::compose::choose(args.harness, &detected, replies.as_ref(), switch()))
         .flatten();
     #[cfg(feature = "compose")]
     let look_env = block_env(look_env, composed.is_some());

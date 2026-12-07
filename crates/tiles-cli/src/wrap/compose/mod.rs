@@ -23,7 +23,7 @@ use rustix::process::{Pid, Signal, kill_process};
 use tiles_term::compose::facts::{Facts, QUERIES};
 use tiles_term::compose::log::Writer;
 use tiles_term::compose::pipe::{Deck, Pipe};
-use tiles_term::compose::route::{Choice, Sink, route};
+use tiles_term::compose::route::{Choice, Sink, Switch, route};
 use tiles_term::compose::scene::When;
 use tiles_term::compose::sink;
 use tiles_term::compose::types::Rec;
@@ -83,8 +83,9 @@ pub fn choose(
     harness: Harness,
     detected: &Detected,
     replies: Option<&Replies>,
+    switch: Switch,
 ) -> Option<Composed> {
-    if std::env::var_os("TILES_COMPOSE").is_none_or(|v| v != "1") {
+    if !switch.wants(harness.name(), detected.terminal) {
         return None;
     }
     let mut facts = known(replies);
@@ -1181,6 +1182,24 @@ mod tests {
         assert_eq!(super::early_of(None, Harness::Codex), When::ByDefault);
         assert_eq!(super::early_of(None, Harness::Pi), When::ByDefault);
         assert_eq!(super::early_of(None, Harness::OpenCode), When::Never);
+    }
+
+    #[test]
+    fn unset_composes_only_the_pairs_proved_and_zero_composes_none() {
+        use tiles_term::compose::route::Switch;
+        use tiles_term::detect::detect;
+
+        use crate::harness::Harness;
+        let kitty = detect(
+            &|k: &str| (k == "TERM").then(|| "xterm-kitty".to_string()),
+            None,
+        )
+        .unwrap();
+        let chosen = |h, s| super::choose(h, &kitty, None, s).is_some();
+        assert!(chosen(Harness::Claude, Switch::Default));
+        assert!(!chosen(Harness::Codex, Switch::Default));
+        assert!(chosen(Harness::Codex, Switch::On));
+        assert!(!chosen(Harness::Claude, Switch::Off));
     }
 
     #[test]
