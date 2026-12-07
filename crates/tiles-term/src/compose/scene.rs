@@ -699,21 +699,24 @@ impl Scene {
             return Show::Blank;
         }
         let steps = self.clock(card.id).frames.saturating_sub(1);
+        // Its rows in the grid just arranged, from the first in view.
+        let above = rows.saturating_sub(block.y);
+        let first = block.first.saturating_add(above);
+        let at = block.y.saturating_add(above) - rows;
+        // Where the agent has its card's first row, read from the first of
+        // its rows that is the agent's own: a held grid may keep rows as
+        // they stood while the agent's view moves under them.
+        let top = (0..block.count.saturating_sub(above)).find_map(|i| {
+            let y = self.grid_row(at.checked_add(i)?)?;
+            Some(i32::from(y) - i32::from(first.saturating_add(i)))
+        });
         let step = self
             .entering
             .iter()
             .find(|e| {
                 // A card ahead is on screen once: there is no other copy.
                 let ahead = self.ahead.as_ref().is_some_and(|a| a.card == e.card);
-                // Its first row in the grid just arranged.
-                let above = rows.saturating_sub(block.y);
-                let first = block.first.saturating_add(above);
-                let at = block.y.saturating_add(above) - rows;
-                let top = |y: u16| i32::from(y) - i32::from(first);
-                e.card == card.id
-                    && (ahead
-                        || above < block.count
-                            && self.grid_row(at).is_some_and(|y| top(y) == e.top))
+                e.card == card.id && (ahead || top == Some(e.top))
             })
             .and_then(|e| step_at(e.clock, now, e.times()))
             .map_or(steps, |(step, _)| step);

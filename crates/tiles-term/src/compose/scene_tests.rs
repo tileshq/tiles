@@ -745,6 +745,80 @@ fn an_entrance_goes_on_in_our_own_scrolled_view() {
     assert_eq!(lab.at(t0 + 5000 * MS, &view).bands[0].3, steps);
 }
 
+/// `OpenCode` moves its view two rows down its conversation while a card
+/// taller than the view enters, and opens rows under the conversation for
+/// the next chart, whose card exists: the space is held, the block's top
+/// two rows as they stood, the rest the agent's own, two rows higher. The
+/// entrance goes on by its clock: never the settled card for a frame, then
+/// its entrance again (`OpenCode` 1.19.6 in foot, 30.02 s).
+#[test]
+fn an_entrance_goes_on_while_the_agent_s_view_moves_under_held_space() {
+    let mut lab = Lab::new(40, 60);
+    lab.card_rows = 40;
+    let all = typed(OPENCODE, 40);
+    let mut whole = None;
+    for s in &all {
+        whole = lab.step(s).bands.first().copied();
+    }
+    let (card, row, rows, step, steps) = whole.expect("the card");
+    assert_eq!((row, step), (0, 1), "{rows}");
+    let t0 = lab.now;
+    lab.scene.expect(0x00d4_e5f6);
+    // The view two rows on: the block's top two rows go, two blank rows
+    // open under it, over the box.
+    let last = &all[all.len() - 1];
+    let end = last
+        .iter()
+        .rposition(|l| l.contains("[tile:"))
+        .expect("its row");
+    let mut moved = last[2..=end].to_vec();
+    moved.extend([String::new(), String::new()]);
+    moved.extend(last[end + 1..].iter().cloned());
+    // A step late: the next frame, not the clock's (no frame left out).
+    let s = lab.at(t0 + STEP * 2 + 10 * MS, &moved);
+    assert_eq!(s.bands.len(), 1, "{:#?}", s.text);
+    assert_eq!((s.bands[0].0, s.bands[0].3), (card, 2), "{:?}", s.bands);
+    let s = lab.at(t0 + STEP * 3 + 10 * MS, &moved);
+    assert_eq!((s.bands[0].0, s.bands[0].3), (card, 3), "{:?}", s.bands);
+    assert_eq!(lab.at(t0 + 5000 * MS, &moved).bands[0].3, steps);
+}
+
+/// The person wheels Tiles' own view up during the entrance of a card
+/// taller than the view: its rows above the agent's screen show on top, the
+/// rest are the agent's, and the entrance goes on by its clock.
+#[test]
+fn an_entrance_goes_on_in_our_own_view_scrolled_over_a_tall_card_s_top() {
+    let mut lab = Lab::new(40, 60);
+    lab.card_rows = 50;
+    let all = typed(FULL, 50);
+    let mut whole = None;
+    for s in &all {
+        whole = lab.step(s).bands.first().copied();
+    }
+    let (card, row, rows, step, steps) = whole.expect("the card");
+    let t0 = lab.now;
+    let last = &all[all.len() - 1];
+    let top = last
+        .iter()
+        .position(|l| l.contains("[tile:"))
+        .expect("a row");
+    let k: u16 = last[top]
+        .split(' ')
+        .find_map(|w| w.split('/').next()?.parse().ok())
+        .expect("its number");
+    assert_eq!((row, step, top), (0, 1, 0), "{rows}");
+    // The three rows of the card above the agent's screen, then its own.
+    lab.up = 3;
+    let mut view: Vec<String> = (k - 3..k)
+        .map(|j| format!("  [tile:a1b2c3 {j:02}/50]"))
+        .collect();
+    view.extend(last[..37].iter().cloned());
+    // A step late: the next frame, not the clock's (no frame left out).
+    let s = lab.at(t0 + STEP * 2 + 10 * MS, &view);
+    assert_eq!((s.bands[0].0, s.bands[0].3), (card, 2), "{:?}", s.bands);
+    assert_eq!(lab.at(t0 + 5000 * MS, &view).bands[0].3, steps);
+}
+
 #[test]
 fn the_cursor_and_the_mouse_go_through_the_order_of_the_rows() {
     for (pinned, said) in [(true, 80), (false, 4)] {
