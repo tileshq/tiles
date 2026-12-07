@@ -1,7 +1,8 @@
 //! Tiles' local settings file (ADR-021): the theme the user picked with
-//! `tiles theme <name>` or the `theme` tool, and a data source's own
-//! settings under its key (`warehouse`, ADR-033), kept in one small JSON
-//! file on this machine. Nothing in it leaves the machine.
+//! `tiles theme <name>` or the `theme` tool, the display scale saved with
+//! `tiles setup --scale` (ADR-134), and a data source's own settings under
+//! its key (`warehouse`, ADR-033), kept in one small JSON file on this
+//! machine. Nothing in it leaves the machine.
 //!
 //! A card's theme is, first to last: the card's own `--theme` (`tiles
 //! render`), `TILES_THEME` for a session, this file, then the design
@@ -65,6 +66,41 @@ pub fn saved_theme(env: &dyn Fn(&str) -> Option<String>) -> Option<Theme> {
     let settings = read(&path(env)?)?;
     Theme::from_name(settings.get("theme")?.as_str()?)
 }
+
+/// The display scale saved with `tiles setup --scale`, device pixels a CSS
+/// pixel, a whole number from 1 to 4; `None` when none is saved or the file
+/// cannot be read. `tiles run` draws at it only where neither the terminal
+/// nor the Mac's displays prove a scale (ADR-134).
+#[must_use]
+pub fn saved_scale(env: &dyn Fn(&str) -> Option<String>) -> Option<f32> {
+    let settings = read(&path(env)?)?;
+    let n = settings.get(SCALE_KEY)?.as_u64()?;
+    #[allow(clippy::cast_precision_loss)] // 1 to 4.
+    (1..=4).contains(&n).then_some(n as f32)
+}
+
+/// Saves `scale`, a whole number from 1 to 4, as [`saved_scale`], or
+/// removes it for `None`, keeping the other keys.
+///
+/// # Errors
+///
+/// For a scale outside 1 to 4, when there is no home to keep the file
+/// under, or when it cannot be written.
+pub fn save_scale(
+    env: &dyn Fn(&str) -> Option<String>,
+    scale: Option<u8>,
+) -> Result<PathBuf, Failure> {
+    match scale {
+        Some(n) if !(1..=4).contains(&n) => Err(Failure::from(
+            format!("scale {n} is not 1, 2, 3 or 4").as_str(),
+        )),
+        Some(n) => save(env, SCALE_KEY, n.into()),
+        None => save(env, SCALE_KEY, serde_json::Value::Null),
+    }
+}
+
+/// The settings file's key for [`saved_scale`].
+const SCALE_KEY: &str = "scale";
 
 /// The theme in force for a card that names none, and where it came from.
 #[must_use]
@@ -152,7 +188,7 @@ mod tests {
 
     use tiles_engine::Theme;
 
-    use super::{Source, all, path, save, save_theme, saved_theme, theme};
+    use super::{Source, all, path, save, save_scale, save_theme, saved_scale, saved_theme, theme};
 
     fn temp(name: &str) -> std::path::PathBuf {
         let dir =
@@ -236,6 +272,33 @@ mod tests {
         std::fs::write(dir.join("config.json"), b"not json").unwrap();
         assert_eq!(theme(&env).1, Source::Default);
         assert_eq!(all(&env), serde_json::Value::Null);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_saved_scale_is_a_whole_number_from_one_to_four_and_keeps_the_other_keys() {
+        let dir = temp("scale");
+        let d = dir.display().to_string();
+        let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+        assert_eq!(saved_scale(&env), None);
+        save_theme(&env, Theme::from_name("light").unwrap()).unwrap();
+        save_scale(&env, Some(1)).unwrap();
+        assert_eq!(saved_scale(&env), Some(1.0));
+        assert_eq!(all(&env)["theme"], "light");
+        assert!(save_scale(&env, Some(5)).is_err());
+        assert!(save_scale(&env, Some(0)).is_err());
+        assert_eq!(
+            saved_scale(&env),
+            Some(1.0),
+            "a refused scale changes nothing"
+        );
+        save_scale(&env, None).unwrap();
+        assert_eq!(saved_scale(&env), None);
+        assert_eq!(all(&env)["theme"], "light");
+        for bad in [r#"{"scale": 1.5}"#, r#"{"scale": 9}"#, r#"{"scale": "1"}"#] {
+            std::fs::write(dir.join("config.json"), bad).unwrap();
+            assert_eq!(saved_scale(&env), None, "{bad}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

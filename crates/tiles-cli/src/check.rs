@@ -224,8 +224,14 @@ fn graphics(i: &Inputs<'_>, route: Route, window: bool) -> String {
 /// from. None found fails, except where cards show in the window beside
 /// the terminal (`window`), which shows them at the default size.
 fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
-    let scale = crate::run::scale(i.replies, i.env, terminal, i.screen.window)
-        .map_or_else(|| tiles_mcp::look_from_env(i.env).scale, |(s, _)| s);
+    let scale = crate::run::scale(
+        i.replies,
+        i.env,
+        terminal,
+        i.screen.window,
+        i.screen.displays,
+    )
+    .map_or_else(|| tiles_mcp::look_from_env(i.env).scale, |(s, _)| s);
     let size = |(w, h): (u16, u16)| format!("{w}x{h}");
     let reply = i
         .replies
@@ -243,7 +249,25 @@ fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
         (Some(w), Some((c, _))) => format!("{} per cell, as device px {}", size(w), size(c)),
     };
     let candidates = format!("(cell-size reply: {reply}; window size: {window_size})");
-    match crate::run::cell(i.replies, i.env, terminal, i.screen.window) {
+    let none = if i.replies.is_none() {
+        "the terminal was not asked"
+    } else {
+        "the terminal reported none"
+    };
+    match crate::run::cell(
+        i.replies,
+        i.env,
+        terminal,
+        i.screen.window,
+        i.screen.displays,
+    ) {
+        Some((c, from)) if from == crate::run::FROM_DEFAULT_CELL => line(
+            window,
+            &format!(
+                "cell size: {none}, so cards use {c} device px, the default 8x16 CSS px at the \
+                 scale {candidates}"
+            ),
+        ),
         Some((c, from)) => line(
             true,
             &format!("cell size: TILES_CELL_PX={c}, from {from} {candidates}"),
@@ -264,16 +288,25 @@ fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
 }
 
 /// The display's scale cards are drawn at, and what proved it
-/// (`detect::scale`); 2 where the terminal reports none, as before.
+/// ([`crate::run::scale`]); 2 where nothing proves one, with the setting
+/// that says otherwise.
 fn scale(i: &Inputs<'_>, terminal: Terminal) -> String {
-    let fact = match crate::run::scale(i.replies, i.env, terminal, i.screen.window) {
+    let fact = match crate::run::scale(
+        i.replies,
+        i.env,
+        terminal,
+        i.screen.window,
+        i.screen.displays,
+    ) {
         Some((s, from)) => format!("scale: {s} device px per CSS px, from {from}"),
-        None if i.replies.is_none() => {
-            "scale: 2 device px per CSS px, the default; the terminal was not asked".to_string()
-        }
-        None => {
-            "scale: 2 device px per CSS px, the default; the terminal reported no scale".to_string()
-        }
+        None if i.replies.is_none() => format!(
+            "scale: 2 device px per CSS px, the default; the terminal was not asked; {}",
+            crate::run::SCALE_HOW
+        ),
+        None => format!(
+            "scale: 2 device px per CSS px, the default; the terminal reported no scale; {}",
+            crate::run::SCALE_HOW
+        ),
     };
     line(true, &fact)
 }
@@ -739,6 +772,7 @@ mod tests {
             screen: crate::run::Screen {
                 size: (50, 154),
                 window,
+                displays: crate::displays::none,
             },
             which: &which,
             cache: Ok(cache.to_path_buf()),
@@ -801,6 +835,58 @@ mod tests {
                 .any(|l| l.starts_with("pass terminal: rex, route kitty-precut")),
             "{lines:#?}"
         );
+    }
+
+    #[test]
+    fn a_terminal_that_proves_no_scale_names_the_setting_and_a_saved_one_is_named() {
+        // Warp proves none, and on this machine no display is asked.
+        let dir = cache("scale");
+        let lines = run(&[("TERM_PROGRAM", "WarpTerminal")], &dir, Some((8, 16)));
+        assert!(
+            has(
+                &lines,
+                "pass scale: 2 device px per CSS px, the default; the terminal reported no scale; \
+                 on a 1x display, set it to 1 with tiles setup --scale 1"
+            ),
+            "{lines:#?}"
+        );
+        let config = dir.join("config");
+        let c = config.display().to_string();
+        tiles_mcp::settings::save_scale(&|k| (k == "TILES_CONFIG_DIR").then(|| c.clone()), Some(1))
+            .unwrap();
+        let lines = run(
+            &[("TERM_PROGRAM", "WarpTerminal"), ("TILES_CONFIG_DIR", &c)],
+            &dir,
+            Some((8, 16)),
+        );
+        assert!(
+            has(
+                &lines,
+                "pass scale: 1 device px per CSS px, from the saved setting (tiles setup --scale)"
+            ),
+            "{lines:#?}"
+        );
+        // Warp's window is read as points at the saved scale.
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("pass cell size: TILES_CELL_PX=8x16, from")),
+            "{lines:#?}"
+        );
+        // With no window either, the server's default cell at that scale.
+        let lines = run(
+            &[("TERM_PROGRAM", "WarpTerminal"), ("TILES_CONFIG_DIR", &c)],
+            &dir,
+            None,
+        );
+        assert!(
+            lines.iter().any(|l| l.starts_with(
+                "fail cell size: the terminal reported none, so cards use 8x16 device px, the \
+                 default 8x16 CSS px at the scale (cell-size reply: none;"
+            )),
+            "{lines:#?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1243,6 +1329,7 @@ mod tests {
                 screen: crate::run::Screen {
                     size: (24, 100),
                     window: None,
+                    displays: crate::displays::none,
                 },
                 which: &which,
                 cache: Ok(dir.clone()),
@@ -1332,6 +1419,7 @@ mod tests {
                 screen: crate::run::Screen {
                     size: (24, 100),
                     window: None,
+                    displays: crate::displays::none,
                 },
                 which: &which,
                 cache: Ok(dir.clone()),
@@ -1437,6 +1525,7 @@ mod tests {
                 screen: crate::run::Screen {
                     size: (24, 100),
                     window: None,
+                    displays: crate::displays::none,
                 },
                 which: &which,
                 cache: Ok(dir.clone()),
@@ -1506,6 +1595,7 @@ mod tests {
             screen: crate::run::Screen {
                 size: (24, 100),
                 window: None,
+                displays: crate::displays::none,
             },
             which: &which,
             cache: Ok(dir.clone()),
@@ -1648,6 +1738,7 @@ mod tests {
                     screen: crate::run::Screen {
                         size: (24, 100),
                         window: None,
+                        displays: crate::displays::none,
                     },
                     which: &which,
                     cache: Ok(dir.clone()),
@@ -1740,6 +1831,7 @@ mod snapshot_tests {
             screen: crate::run::Screen {
                 size: (50, 154),
                 window,
+                displays: crate::displays::none,
             },
             which: &which,
             cache: Ok(cache.to_path_buf()),
@@ -1799,7 +1891,7 @@ pass version: tiles 0.0.0 is release v0.0.0
 pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
 pass graphics: kitty yes, sixel no, for the kitty-precut route
 pass cell size: TILES_CELL_PX=16x32, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
-pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows
 pass motion: entrance on the kitty-precut route, 10 frames at 50 ms
 pass claude: /opt/homebrew/bin/claude, drawn by tiles run
@@ -1838,7 +1930,7 @@ pass version: tiles 0.0.0 is release v0.0.0
 pass terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); cards show in a window beside the terminal
 pass graphics: kitty not asked, sixel no; the window beside the terminal needs neither
 pass cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)
-pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: the text route needs no TILES_ROWS
 pass motion: no entrance on the text route
 pass claude: /opt/homebrew/bin/claude, shown in the window beside the terminal
@@ -1903,7 +1995,7 @@ pass version: tiles 0.0.0 is release v0.0.0
 pass terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); cards show in a window beside the terminal
 pass graphics: not asked (stdin and stdout are not terminals); the window beside the terminal needs no answer
 pass cell size: the terminal was not asked, so cards use 16x32 device px (window size: none)
-pass scale: 2 device px per CSS px, the default; the terminal was not asked
+pass scale: 2 device px per CSS px, the default; the terminal was not asked; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: the text route needs no TILES_ROWS
 pass motion: no entrance on the text route
 pass claude: /opt/homebrew/bin/claude, shown in the window beside the terminal
@@ -1990,7 +2082,7 @@ pass version: tiles 0.0.0 is release v0.0.0
 pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
 pass graphics: kitty yes, sixel no, for the kitty-precut route
 pass cell size: TILES_CELL_PX=16x32, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
-pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+pass scale: 2 device px per CSS px, the default; the terminal reported no scale; on a 1x display, set it to 1 with tiles setup --scale 1
 pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows
 pass motion: entrance on the kitty-precut route, 10 frames at 50 ms
 pass claude: /opt/homebrew/bin/claude, drawn by tiles run
@@ -2033,6 +2125,7 @@ mod motion_tests {
             screen: crate::run::Screen {
                 size: (50, 154),
                 window: Some((8, 16)),
+                displays: crate::displays::none,
             },
             which: &which,
             cache: Err("no cache".into()),

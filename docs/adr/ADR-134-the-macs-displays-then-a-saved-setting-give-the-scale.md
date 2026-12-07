@@ -1,0 +1,26 @@
+# ADR-134: Where the terminal proves no scale, the Mac's displays prove it when they all share one, else a saved setting gives it
+
+- Status: Accepted; amends [ADR-108](ADR-108-the-scale-is-what-the-terminal-proves.md)
+- Date: 2026-12-07
+- Decision: `run::scale` takes, after `TILES_SCALE` and what the terminal proves, the backing scale every display of the Mac has when they all have the same one, read from `NSScreen` through `osascript` on macOS outside SSH, then the scale saved with `tiles setup --scale <1-4|auto>`; `tiles doctor` and `tiles check` name where it came from, and where nothing proves one they say how to set it
+
+## Context
+
+[ADR-108](ADR-108-the-scale-is-what-the-terminal-proves.md) draws a card at the scale the terminal proves and at 2 where it proves none. Ghostty proves none: on a Retina Mac it answers `CSI 16 t` with its cell in device pixels (13 by 29) and DA1, and states nothing of its display. On a 1x display its cell is half that in device pixels, read at 2 as a cell half as tall in CSS pixels, so its first column card takes about 50 rows, 750 points on the screen, where the Retina one takes 377. Warp, VS Code, Windows Terminal and Rex prove none either.
+
+The options weighed were a default per terminal (silently wrong at a changed font size), a saved setting, a question at the first `tiles run`, the Mac's own word, and asking each terminal upstream to answer `ReportCellSize`. The Mac's own word proves the scale wherever every display has the same one, the common case; a saved setting covers the rest, and `tiles doctor` and `tiles check` say how to set it.
+
+## Decision
+
+- **The order.** `run::scale` is `TILES_SCALE` when set; else what the terminal proves (`detect::scale`, ADR-108); else the scale every display of this Mac shares; else the scale saved with `tiles setup --scale`; else nothing, and the server draws at 2 as before. A terminal's proof comes before the displays: it speaks for the display its window is on.
+- **The Mac's displays** (`displays::scale`). On macOS, `/usr/bin/osascript -l JavaScript` reads `backingScaleFactor` of each `NSScreen`, one line each, with two seconds to answer, once a process and only when the terminal proved none. When every line is the same whole number from 1 to 4, that is the scale. Displays of mixed scales, no display, an answer that is not a scale, or no answer prove nothing. Over SSH (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` set) nothing is asked: the Mac's displays are not the terminal's. Off macOS nothing is asked, nor where `TILES_DISPLAYS` is `off`, `0`, `false` or `no`, for scripts and tests whose cards must not follow the machine's displays; the tests that start `tiles run`, `tiles doctor` or `tiles check` set it. Nothing is compiled or linked for it, as for the card window of [ADR-023](ADR-023-open-in-a-window.md).
+- **The saved setting.** `tiles setup --scale <n>` saves `"scale": n`, 1 to 4, in the settings file of [ADR-021](ADR-021-obsidian-default-and-theme-switch.md), keeping its other keys, and sets up nothing else; `--scale auto` removes it; `--dry-run` says what it would save and changes nothing. Any other value, or `--yes` or `--verbose` beside it, is refused with the usage line. A value in the file that is not a whole number from 1 to 4 is ignored.
+- **What is passed.** A scale from the displays or the setting goes to the server as `TILES_SCALE`, as a proven one does, and Warp's window is read as points at it. Where the terminal reports no cell at all, a scale other than 2 from the terminal, the displays or the setting also passes the server's default cell at that scale, 8 by 16 CSS px (the server's own 16 by 32 device px is that cell at 2), so such a card keeps its rows; `tiles check` still fails its cell line there.
+- **What is said.** `tiles doctor`'s and `tiles check`'s `scale:` line names `the Mac's displays, all of one scale` or `the saved setting (tiles setup --scale)`; where nothing gives one it reads `scale: 2 device px a CSS px, as the terminal proves none; on a 1x display, set it to 1 with tiles setup --scale 1`.
+
+## Consequences
+
+- Ghostty, Warp, VS Code and Rex on a Mac whose displays are all 1x draw a card as tall on the screen as on a Retina display (`run::tests::a_ghostty_card_on_a_1x_display_is_as_tall_as_on_a_retina_one_from_the_mac_or_the_setting`); on an all-Retina Mac they draw the card of before.
+- A Mac with displays of mixed scales, a session over SSH, and Linux and Windows terminals that prove none draw at 2 until the person saves a scale. A terminal set to open in low resolution on a Retina display is drawn at the display's 2, as before: `osascript` is not in that mode; `TILES_SCALE=1` covers it. A saved scale is one for every display: a window moved to a display of another scale draws at the saved one.
+- On macOS, a `tiles run`, `tiles doctor` or `tiles check` in a terminal that proves no scale starts `osascript` once and waits at most two seconds for it; how long it takes on a Mac is not yet measured.
+- This record was written on Linux: the `osascript` answer, one display and mixed displays, is for a Mac to show. Until it does, only the reading of the answer is tested, on the lines it is expected to print (`displays::tests`).
