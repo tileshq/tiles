@@ -208,19 +208,24 @@ pub struct Replies {
     pub complete: bool,
 }
 
-/// Every question of [`QUERIES`] after the kitty graphics question.
+/// The questions of [`QUERIES`] after the kitty graphics question, with the
+/// XTGETTCAP ones (kitty's `dpi_x`, `os_name`, `font_size`, as DCS strings)
+/// or, given `no_xtgettcap`, without them.
 macro_rules! after_graphics {
     () => {
         concat!(
-            "\x1b[>0q",
-            "\x1b[16t",
-            "\x1b]11;?\x1b\\",
+            "\x1b[>0q\x1b[16t\x1b]11;?\x1b\\",
             // kitty-query-dpi_x, kitty-query-os_name, kitty-query-font_size.
             "\x1bP+q6b697474792d71756572792d6470695f78\x1b\\",
             "\x1bP+q6b697474792d71756572792d6f735f6e616d65\x1b\\",
             "\x1bP+q6b697474792d71756572792d666f6e745f73697a65\x1b\\",
-            "\x1b]1337;ReportCellSize\x1b\\",
-            "\x1b[c"
+            "\x1b]1337;ReportCellSize\x1b\\\x1b[c"
+        )
+    };
+    (no_xtgettcap) => {
+        concat!(
+            "\x1b[>0q\x1b[16t\x1b]11;?\x1b\\",
+            "\x1b]1337;ReportCellSize\x1b\\\x1b[c"
         )
     };
 }
@@ -286,6 +291,10 @@ fn capabilities(text: &str) -> Vec<(String, String)> {
 /// [`QUERIES`] without the kitty graphics question.
 const QUERIES_NO_GRAPHICS: &str = after_graphics!();
 
+/// [`QUERIES_NO_GRAPHICS`] without the XTGETTCAP questions: no string but
+/// OSC is left.
+const QUERIES_NO_DCS: &str = after_graphics!(no_xtgettcap);
+
 /// A terminal that is not sent the kitty graphics question.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Plain {
@@ -303,7 +312,7 @@ pub struct Plain {
 /// question can only show. [`plain`] says which one this is; a terminal not
 /// here is sent all of [`QUERIES`].
 mod plain_terminals {
-    use super::{Plain, QUERIES_NO_GRAPHICS};
+    use super::{Plain, QUERIES_NO_DCS, QUERIES_NO_GRAPHICS};
 
     /// `TERM=dumb`, such as Emacs' `shell`.
     pub const DUMB: Plain = Plain {
@@ -327,7 +336,8 @@ mod plain_terminals {
     pub const APPLE: Plain = Plain {
         name: "Terminal.app",
         why: "it prints the question",
-        asked: QUERIES_NO_GRAPHICS,
+        // It prints a DCS string's body too, and answers no XTGETTCAP.
+        asked: QUERIES_NO_DCS,
     };
     /// Alacritty.
     pub const ALACRITTY: Plain = Plain {
@@ -1278,6 +1288,20 @@ mod tests {
     fn the_questions_without_graphics_are_the_rest_of_all_of_them() {
         let all = format!("{}{}", crate::kitty::QUERY, super::QUERIES_NO_GRAPHICS);
         assert_eq!(super::QUERIES, all);
+        // Terminal.app's are those but the three XTGETTCAP questions, in order.
+        let mut dcs = super::QUERIES_NO_GRAPHICS.to_string();
+        for q in [
+            "\x1bP+q6b697474792d71756572792d6470695f78\x1b\\",
+            "\x1bP+q6b697474792d71756572792d6f735f6e616d65\x1b\\",
+            "\x1bP+q6b697474792d71756572792d666f6e745f73697a65\x1b\\",
+        ] {
+            assert_eq!(dcs.matches(q).count(), 1, "{q:?}");
+            dcs = dcs.replace(q, "");
+        }
+        assert_eq!(super::QUERIES_NO_DCS, dcs);
+        assert!(
+            !super::QUERIES_NO_DCS.contains("\x1bP") && !super::QUERIES_NO_DCS.contains("\x1b_")
+        );
     }
 
     fn plain(pairs: &[(&str, &str)]) -> Option<&'static str> {
@@ -1313,7 +1337,11 @@ mod tests {
             assert_eq!(plain(pairs), Some(name), "{pairs:?}");
         }
         assert_eq!(super::questions(&env(&[("TERM", "dumb")])), "");
-        assert_eq!(super::questions(&env(&[apple])), super::QUERIES_NO_GRAPHICS);
+        assert_eq!(super::questions(&env(&[apple])), super::QUERIES_NO_DCS);
+        assert_eq!(
+            super::questions(&env(&[("TMUX", "/t,1,0")])),
+            super::QUERIES_NO_GRAPHICS
+        );
     }
 
     #[test]
