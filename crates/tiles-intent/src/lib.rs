@@ -298,6 +298,9 @@ pub struct Intent {
     pub highlight: Vec<String>,
     /// What the measure counts (ADR-012).
     pub unit: Option<Unit>,
+    /// What the `line` measure counts, on a form that draws a line on its
+    /// own scale beside its bars.
+    pub line_unit: Option<Unit>,
     /// A short callout drawn beside the first highlighted mark (ADR-012).
     pub note: Option<String>,
     /// The value axis's title, such as `Minutes`, written under the axis of
@@ -360,6 +363,8 @@ struct RawIntent {
     highlight: Vec<Value>,
     #[serde(default, deserialize_with = "blank_unit")]
     unit: Option<Unit>,
+    #[serde(default, deserialize_with = "blank_unit")]
+    line_unit: Option<Unit>,
     #[serde(default)]
     note: Option<String>,
     #[serde(default)]
@@ -394,6 +399,8 @@ pub struct Request {
     pub highlight: Vec<String>,
     /// What the measure counts (ADR-012).
     pub unit: Option<Unit>,
+    /// What the `line` measure counts.
+    pub line_unit: Option<Unit>,
     /// A short callout beside the first highlighted mark (ADR-012).
     pub note: Option<String>,
     /// The value axis's title.
@@ -543,12 +550,27 @@ impl Request {
         magnitudes(&table, fetched)?;
         prescaled(&self.title, &table, self.fields.get("y"))?;
         if fetched.is_none() {
-            fractions(&self.title, self.unit, &table, &self.fields)?;
+            fractions(
+                &self.title,
+                self.unit,
+                &table,
+                &self.fields,
+                &["y", "lo", "hi"],
+            )?;
+            fractions(&self.title, self.line_unit, &table, &self.fields, &["line"])?;
         }
         if counts_as_percent(self.unit, &table, self.fields.get("y")) {
             self.unit = None;
             self.notes.push(
                 "The measure reaches 1,000 or more, so Tiles drew it as a count, not a percentage."
+                    .into(),
+            );
+        }
+        if counts_as_percent(self.line_unit, &table, self.fields.get("line")) {
+            self.line_unit = None;
+            self.notes.push(
+                "The line's measure reaches 1,000 or more, so Tiles drew it as a count, not a \
+                 percentage."
                     .into(),
             );
         }
@@ -560,6 +582,7 @@ impl Request {
             fields: self.fields,
             highlight: self.highlight,
             unit: self.unit,
+            line_unit: self.line_unit,
             note: self.note,
             axis: self.axis,
             table,
@@ -689,15 +712,16 @@ fn title_percents(title: &str) -> Vec<f64> {
 /// -1 and 1, the title or that measure's column name decides, never a row:
 /// points or a written percent of 1 or less mark small points, while a
 /// written percent above 1, or a rate, share or percent word, marks
-/// fractions. Each measure the unit is written on (y, or lo and hi on a
-/// dumbbell) is checked on its own, and the refusal names every one that
-/// fails. Tiles never multiplies, and the refusal names no row value
-/// (ADR-048).
+/// fractions. Each measure the unit is written on (`roles`: y, or lo and hi
+/// on a dumbbell, or the line that `line_unit` is written on) is checked on
+/// its own, and the refusal names every one that fails. Tiles never
+/// multiplies, and the refusal names no row value (ADR-048).
 fn fractions(
     title: &str,
     unit: Option<Unit>,
     table: &Table,
     fields: &BTreeMap<String, String>,
+    roles: &[&str],
 ) -> Result<(), IntentError> {
     if unit != Some(Unit::Percent) {
         return Ok(());
@@ -712,9 +736,9 @@ fn fractions(
         "pct",
         "ratio",
     ];
-    let refused: Vec<String> = ["y", "lo", "hi"]
-        .into_iter()
-        .filter_map(|role| fields.get(role))
+    let refused: Vec<String> = roles
+        .iter()
+        .filter_map(|role| fields.get(*role))
         .filter_map(|column| Some((column, table.index(column)?)))
         .filter(|(column, c)| {
             let values: Vec<f64> = table
@@ -803,7 +827,8 @@ pub fn parse_request(json: &str) -> Result<Request, IntentError> {
             ARGUMENTS,
             format!("not a valid chart: {e}"),
             "send v, form, title, claim, fields and data as keys of this object itself, \
-             not nested under another key, and optionally subtitle, highlight, unit, note and axis",
+             not nested under another key, and optionally subtitle, highlight, unit, line_unit, \
+             note and axis",
         )
     };
     let mut value: Value = serde_json::from_str(json).map_err(invalid)?;
@@ -852,7 +877,7 @@ pub fn unnest(value: &mut Value) -> bool {
 }
 
 /// The keys an intent takes.
-const KEYS: [&str; 11] = [
+const KEYS: [&str; 12] = [
     "v",
     "form",
     "title",
@@ -861,6 +886,7 @@ const KEYS: [&str; 11] = [
     "fields",
     "highlight",
     "unit",
+    "line_unit",
     "note",
     "axis",
     "data",
@@ -936,7 +962,8 @@ fn loosen(value: &mut Value, notes: &mut Vec<String>) -> Vec<String> {
         ));
     }
     o.insert("claim".into(), Value::Object(claim));
-    loosen_unit(o, notes);
+    loosen_unit(o, "unit", notes);
+    loosen_unit(o, "line_unit", notes);
     match o.get("highlight").cloned() {
         Some(Value::Null) => {
             o.remove("highlight");
@@ -950,16 +977,18 @@ fn loosen(value: &mut Value, notes: &mut Vec<String>) -> Vec<String> {
     names
 }
 
-/// [`loosen`] for the unit: a symbol or a word is read as that unit, and an
-/// unknown one, or one that is not text, is left out.
-fn loosen_unit(o: &mut serde_json::Map<String, Value>, notes: &mut Vec<String>) {
-    match o.get("unit").cloned() {
+/// [`loosen`] for a unit key (`unit` or `line_unit`): a symbol or a word is
+/// read as that unit, and an unknown one, or one that is not text, is left
+/// out.
+fn loosen_unit(o: &mut serde_json::Map<String, Value>, key: &str, notes: &mut Vec<String>) {
+    let line = if key == "unit" { "" } else { "line's " };
+    match o.get(key).cloned() {
         None | Some(Value::Null) => {}
         Some(Value::String(u)) => {
             let shown = clip(&one_line(&u));
             let read = match u.trim().to_lowercase().as_str() {
                 "" | "count" | "number" | "none" => {
-                    notes.push(format!("Tiles read unit \"{shown}\" as no unit."));
+                    notes.push(format!("Tiles read {key} \"{shown}\" as no unit."));
                     None
                 }
                 "%" | "percent" | "percentage" | "pct" | "pp" | "points" => Some("percent"),
@@ -968,23 +997,25 @@ fn loosen_unit(o: &mut serde_json::Map<String, Value>, notes: &mut Vec<String>) 
                 "£" | "gbp" | "pound" | "pounds" => Some("gbp"),
                 _ => {
                     notes.push(format!(
-                        "Tiles drew the values without a unit, since \"{shown}\" is not one it \
-                         writes (percent, eur, usd, gbp)."
+                        "Tiles drew the {line}values without a unit, since \"{shown}\" is not \
+                         one it writes (percent, eur, usd, gbp)."
                     ));
                     None
                 }
             };
             if let Some(name) = read.filter(|name| *name != u) {
-                notes.push(format!("Tiles read unit \"{shown}\" as {name}."));
+                notes.push(format!("Tiles read {key} \"{shown}\" as {name}."));
             }
             match read {
-                Some(name) => o.insert("unit".into(), name.into()),
-                None => o.remove("unit"),
+                Some(name) => o.insert(key.into(), name.into()),
+                None => o.remove(key),
             };
         }
         Some(_) => {
-            o.remove("unit");
-            notes.push("Tiles drew the values without a unit, since unit was not text.".into());
+            o.remove(key);
+            notes.push(format!(
+                "Tiles drew the {line}values without a unit, since {key} was not text."
+            ));
         }
     }
 }
@@ -1115,6 +1146,7 @@ fn validate(raw: RawIntent, mut notes: Vec<String>) -> Result<Request, IntentErr
         fields: raw.fields,
         highlight,
         unit: raw.unit,
+        line_unit: raw.line_unit,
         note,
         axis,
         data: raw.data,

@@ -6088,3 +6088,372 @@ fn the_panes_chip_on_its_own_line_is_centred_in_the_room_left_for_it() {
         }
     }
 }
+
+/// The bar-line fixture's rows as a column series and its line, each row
+/// giving `trial rate` where the fixture gives it.
+fn bar_line_rows(v: &serde_json::Value) -> Vec<serde_json::Value> {
+    v["data"]["rows"].as_array().unwrap().clone()
+}
+
+/// The centres of the line's points, in data order.
+fn line_points(s: &Scene) -> Vec<(f32, f32)> {
+    s.marks()
+        .filter_map(|m| match m.shape {
+            Shape::Circle { cx, cy, .. } => Some((cx, cy)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own() {
+    let e = engine();
+    let s = scene("bar-line");
+    assert_eq!(
+        texts(&s, Part::Legend),
+        ["Trials", "Visitors", "trial rate"],
+        "M22: each column series and the line named"
+    );
+    let columns: Vec<&Item> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+        .collect();
+    assert_eq!(columns.len(), 12, "M22: two columns a month");
+    let lines: Vec<&Item> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Line { .. }))
+        .collect();
+    assert_eq!(lines.len(), 1, "M22: one line");
+    assert_eq!(lines[0].emphasis, Emphasis::Muted, "M22: the line is light");
+    let points = line_points(&s);
+    assert_eq!(points.len(), 6, "M22: a point a month");
+    let values = texts(&s, Part::Value);
+    assert_eq!(
+        values.len(),
+        18,
+        "M22: every column's value and every point's"
+    );
+    for v in ["312", "4,100", "498", "4,700", "7.6%", "10.6%"] {
+        assert!(
+            values.iter().any(|t| t == v),
+            "M22: {v} written: {values:?}"
+        );
+    }
+    assert_eq!(
+        texts(&s, Part::AxisLabel),
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+        "M1: values on the columns, so no value axis"
+    );
+    // The line runs in a band of its own over every column and its value.
+    let lowest_point = points.iter().map(|p| p.1).fold(f32::MIN, f32::max);
+    let column_values = s
+        .part(Part::Value)
+        .filter(|t| !t.text().unwrap().ends_with('%'))
+        .map(|t| text_box(&e, t).top)
+        .fold(f32::MAX, f32::min);
+    assert!(
+        lowest_point + 4.0 < column_values,
+        "M22: the line clears the columns' values ({lowest_point} vs {column_values})"
+    );
+    // Each point stands over the middle of its month's group.
+    for (i, (x, _)) in points.iter().enumerate() {
+        let (a, b) = (rect(columns[2 * i]), rect(columns[2 * i + 1]));
+        assert!(
+            (x - f32::midpoint(a.left, b.right)).abs() < 1.0,
+            "M22: point {i} over its group"
+        );
+    }
+    // Hover text names the month, the series, the value and the line's.
+    let tip = columns[0].tip.as_deref().unwrap();
+    assert_eq!(
+        tip, "month: Jan\nmeasure: Trials\npeople: 312\ntrial rate: 7.6%",
+        "M22"
+    );
+}
+
+#[test]
+fn m22_the_line_and_the_columns_keep_their_own_scales() {
+    let base = scene("bar-line");
+    let mut v = fixture("bar-line");
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        row["people"] = (row["people"].as_f64().unwrap() * 10.0).into();
+    }
+    let bigger = scene_of(&v).unwrap();
+    assert_eq!(
+        line_points(&base),
+        line_points(&bigger),
+        "M22: the columns' scale does not move the line"
+    );
+    let mut v = fixture("bar-line");
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        if let Some(r) = row["trial rate"].as_f64() {
+            row["trial rate"] = (r / 2.0).into();
+        }
+    }
+    let halved = scene_of(&v).unwrap();
+    let bars = |s: &Scene| -> Vec<skia_safe::Rect> {
+        s.marks()
+            .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+            .map(rect)
+            .collect()
+    };
+    assert_eq!(
+        bars(&base),
+        bars(&halved),
+        "M22: the line's scale does not move the columns"
+    );
+}
+
+#[test]
+fn m22_the_line_takes_one_value_per_category_from_any_of_its_rows() {
+    // Given on every row of its month, the value is drawn once, not added.
+    let mut v = fixture("bar-line");
+    let rows = bar_line_rows(&v);
+    let mut repeated = rows.clone();
+    for pair in repeated.chunks_mut(2) {
+        let rate = pair[0]["trial rate"].clone();
+        pair[1]["trial rate"] = rate;
+    }
+    v["data"]["rows"] = repeated.clone().into();
+    let s = scene_of(&v).unwrap();
+    assert_eq!(
+        line_points(&s),
+        line_points(&scene("bar-line")),
+        "M22: a repeated value is the same point"
+    );
+    assert!(texts(&s, Part::Value).contains(&"7.6%".to_string()));
+    // Two different values for one month are refused, naming the row.
+    repeated[1]["trial rate"] = 9.9.into();
+    v["data"]["rows"] = repeated.into();
+    let e = scene_of(&v).unwrap_err().to_string();
+    assert_eq!(
+        e,
+        "data.rows[1]: gives the line \"trial rate\" a second, different value for its \
+         category, and a line takes one value per category; send the line's value once per \
+         category, or the same value on each of its rows"
+    );
+    // A row that gives only the line's value is no column of its own.
+    let mut v = fixture("bar-line");
+    let mut rows: Vec<serde_json::Value> = bar_line_rows(&v)
+        .into_iter()
+        .map(|mut r| {
+            r.as_object_mut().unwrap().remove("trial rate");
+            r
+        })
+        .collect();
+    for (m, rate) in ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+        .iter()
+        .zip([7.6, 7.5, 7.9, 8.9, 9.9, 10.6])
+    {
+        rows.push(serde_json::json!({"month": m, "trial rate": rate}));
+    }
+    v["data"]["rows"] = rows.into();
+    let s = scene_of(&v).unwrap();
+    assert_eq!(
+        texts(&s, Part::Legend),
+        ["Trials", "Visitors", "trial rate"],
+        "M22: line-only rows add no series"
+    );
+    assert_eq!(line_points(&s), line_points(&scene("bar-line")), "M22");
+}
+
+#[test]
+fn m22_one_column_per_category_takes_the_highlight_as_a_column_chart() {
+    let rows: Vec<serde_json::Value> = [(820, 2.1), (910, 2.4), (870, 3.9), (940, 2.2)]
+        .iter()
+        .enumerate()
+        .map(|(i, (o, r))| serde_json::json!({"week": format!("W{}", i + 1), "orders": o, "refund rate": r}))
+        .collect();
+    let mut v = intent(
+        "bar-line",
+        &serde_json::json!({"x": "week", "y": "orders", "line": "refund rate"}),
+        &rows,
+    );
+    v["line_unit"] = "percent".into();
+    v["highlight"] = serde_json::json!(["W3"]);
+    v["claim"]["tone"] = "bad".into();
+    let s = scene_of(&v).unwrap();
+    assert_eq!(
+        texts(&s, Part::Legend),
+        ["orders", "refund rate"],
+        "M22: the column's measure and the line named"
+    );
+    let columns: Vec<Emphasis> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+        .map(|m| m.emphasis)
+        .collect();
+    assert_eq!(
+        columns,
+        [
+            Emphasis::Grey,
+            Emphasis::Grey,
+            Emphasis::Bad,
+            Emphasis::Grey
+        ],
+        "K1, K2: the named week in red, the rest grey"
+    );
+    let named_point = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Circle { .. }) && m.emphasis == Emphasis::Bad)
+        .count();
+    assert_eq!(named_point, 1, "M22: the named week's point in red");
+    let named_values: Vec<String> = s
+        .part(Part::Value)
+        .filter(|t| t.emphasis == Emphasis::Bad)
+        .filter_map(|t| t.text().map(String::from))
+        .collect();
+    assert_eq!(named_values, ["870", "3.9%"], "K4: the named values in red");
+}
+
+#[test]
+fn m22_bar_line_refuses_what_grouped_columns_refuse() {
+    let rows: Vec<serde_json::Value> = (0..6)
+        .flat_map(|s| {
+            ["Q1", "Q2"]
+                .map(|q| serde_json::json!({"q": q, "s": format!("S{s}"), "v": s + 1, "r": 3}))
+        })
+        .collect();
+    let fields = serde_json::json!({"x": "q", "y": "v", "series": "s", "line": "r"});
+    let e = scene_of(&intent("bar-line", &fields, &rows)).unwrap_err();
+    assert!(
+        e.to_string()
+            .starts_with("fields.series: 6 distinct values, at most"),
+        "{e}"
+    );
+    let rows: Vec<serde_json::Value> = (0..61)
+        .map(|i| serde_json::json!({"q": format!("D{i}"), "v": i, "r": 1}))
+        .collect();
+    let e = scene_of(&intent(
+        "bar-line",
+        &serde_json::json!({"x": "q", "y": "v", "line": "r"}),
+        &rows,
+    ))
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .starts_with("data.rows: 61 categories is more than form bar-line can label"),
+        "{e}"
+    );
+}
+
+#[test]
+fn m22_crowded_values_take_an_axis_and_the_line_keeps_its_last_value() {
+    let e = engine();
+    let rows: Vec<serde_json::Value> = (0..24)
+        .flat_map(|i| {
+            let base = 184_000 + 4_200 * i;
+            [
+                serde_json::json!({"m": format!("M{i:02}"), "k": "Count", "n": 11_800 + 350 * i, "rate": 6.0 + f64::from(i % 5) * 0.37}),
+                serde_json::json!({"m": format!("M{i:02}"), "k": "Base", "n": base}),
+            ]
+        })
+        .collect();
+    let mut v = intent(
+        "bar-line",
+        &serde_json::json!({"x": "m", "y": "n", "series": "k", "line": "rate"}),
+        &rows,
+    );
+    v["line_unit"] = "percent".into();
+    let s = scene_of(&v).unwrap();
+    let ticks = texts(&s, Part::AxisLabel);
+    assert!(
+        ticks.iter().any(|t| t.ends_with('k') || t.ends_with('K')),
+        "M22: the columns read from an axis: {ticks:?}"
+    );
+    let values: Vec<&Item> = s.part(Part::Value).collect();
+    assert!(
+        values.iter().all(|t| t.text().unwrap().ends_with('%')),
+        "M22: no column value is written where they do not fit"
+    );
+    let boxes: Vec<skia_safe::Rect> = values.iter().map(|t| text_box(&e, t)).collect();
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            assert!(
+                a.right <= b.left || b.right <= a.left,
+                "M9: the line's values never overlap"
+            );
+        }
+    }
+    let last = line_points(&s).last().copied().unwrap();
+    assert!(
+        boxes.iter().any(|b| (b.center_x() - last.0).abs() < 1.0),
+        "M22: the last point keeps its value"
+    );
+}
+
+#[test]
+fn a_line_unit_is_refused_or_left_out_where_no_line_has_its_own_scale() {
+    let mut v = fixture("column");
+    v["line_unit"] = "percent".into();
+    let e = scene_of(&v).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "line_unit: form column draws no line on a scale of its own; drop line_unit and give \
+         the measure's unit in unit, or use bar-line"
+    );
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    engine().mend(&mut intent);
+    assert_eq!(intent.line_unit, None);
+    assert!(intent.notes.contains(
+        &"Form column draws no line on a scale of its own, so Tiles left line_unit out.".into()
+    ));
+}
+
+#[test]
+fn m22_the_line_never_runs_through_its_own_values() {
+    let e = engine();
+    // A sharp peak between two low weeks: the steep sides pass over the
+    // neighbours' values unless those rise clear of them.
+    let rows: Vec<serde_json::Value> = [(820, 2.1), (910, 2.4), (870, 3.9), (940, 2.2), (1010, 2.0), (990, 1.8)]
+        .iter()
+        .enumerate()
+        .map(|(i, (o, r))| serde_json::json!({"week": format!("W{}", i + 1), "orders": o, "refund rate": r}))
+        .collect();
+    let mut v = intent(
+        "bar-line",
+        &serde_json::json!({"x": "week", "y": "orders", "line": "refund rate"}),
+        &rows,
+    );
+    v["line_unit"] = "percent".into();
+    v["highlight"] = serde_json::json!(["W3"]);
+    for width in [432.0, 640.0, 856.0] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let path: Vec<(f32, f32)> = s
+            .marks()
+            .find_map(|m| match &m.shape {
+                Shape::Line { points, .. } => Some(points.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let labels: Vec<(String, skia_safe::Rect)> = s
+            .part(Part::Value)
+            .filter(|t| t.text().unwrap().ends_with('%'))
+            .map(|t| (t.text().unwrap().to_string(), text_box(&e, t)))
+            .collect();
+        assert_eq!(labels.len(), 6, "{width}: every week's rate written");
+        for (text, b) in &labels {
+            for pair in path.windows(2) {
+                let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+                for k in 0..=100 {
+                    #[allow(clippy::cast_precision_loss)]
+                    let t = k as f32 / 100.0;
+                    let (x, y) = (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+                    assert!(
+                        !(x > b.left && x < b.right && y > b.top - 1.0 && y < b.bottom + 1.0),
+                        "{width}: the line runs through {text} at ({x}, {y}), box {b:?}"
+                    );
+                }
+            }
+        }
+    }
+}

@@ -6,6 +6,7 @@
 //! engine's card lands close to the approved HTML card.
 
 mod bands;
+mod barline;
 mod bars;
 mod boxes;
 mod bullet;
@@ -39,6 +40,7 @@ use crate::text::{Fonts, Style};
 use crate::tokens::{Palette, Tokens};
 
 use bands::bands;
+use barline::barline;
 use bars::{BarStyle, bars};
 use boxes::boxes;
 use bullet::bullet;
@@ -300,6 +302,7 @@ pub(crate) fn scene(
         Layout::Bump => bump(&mut ctx),
         Layout::Multiples => multiples(&mut ctx),
         Layout::Heatmap => heatmap(&mut ctx),
+        Layout::BarLine => barline(&mut ctx),
     };
     if ctx.note_unplaced {
         return Err(IntentError::new(
@@ -598,6 +601,20 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("x").unwrap_or_default(),
             col("row").unwrap_or_default()
         ),
+        Layout::BarLine => match col("series") {
+            Some(series) => format!(
+                "{} by {} and {series}, with {}",
+                col("y").unwrap_or_default(),
+                col("x").unwrap_or_default(),
+                col("line").unwrap_or_default()
+            ),
+            None => format!(
+                "{} and {} by {}",
+                col("y").unwrap_or_default(),
+                col("line").unwrap_or_default(),
+                col("x").unwrap_or_default()
+            ),
+        },
         _ => match (col("y"), col("x")) {
             (Some(y), Some(x)) => format!("{y} by {x}"),
             (Some(y), None) => y,
@@ -691,6 +708,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Bump | Layout::Multiples => periods(form, intent)?,
         Layout::Bands => band_rows(intent)?,
         Layout::Histogram => histogram::check(intent)?,
+        Layout::BarLine => line_rows(intent)?,
         _ => {}
     }
     if intent.note.is_some() && !takes_note(form.layout) {
@@ -705,6 +723,13 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             "axis",
             format!("form {} draws no value axis along the bottom", form.name),
             "drop axis and name the unit in the subtitle",
+        ));
+    }
+    if intent.line_unit.is_some() && !takes_line_unit(form) {
+        return Err(IntentError::new(
+            "line_unit",
+            format!("form {} draws no line on a scale of its own", form.name),
+            "drop line_unit and give the measure's unit in unit, or use bar-line",
         ));
     }
     // A big number has one value and no category to colour: a highlight
@@ -741,6 +766,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             | Layout::Funnel
             | Layout::Diverging
             | Layout::Heatmap
+            | Layout::BarLine
     ) && let Some(x) = intent.column("x")
     {
         let mut seen: Vec<String> = Vec::new();
@@ -763,13 +789,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         }
     }
     if let Some(sc) = intent.column("series") {
-        let mut seen: Vec<String> = Vec::new();
-        for row in &intent.table.rows {
-            let l = row[sc].label();
-            if !seen.contains(&l) {
-                seen.push(l);
-            }
-        }
+        let seen = series_labels(form, intent, sc);
         // Small multiples part their series by panel, not by colour.
         if form.layout == Layout::Multiples {
             multiples::check(&seen)?;
@@ -777,7 +797,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             let named: Vec<bool> = seen.iter().map(|s| intent.highlight.contains(s)).collect();
             let filled = matches!(
                 form.layout,
-                Layout::Grouped | Layout::Stacked | Layout::Shares
+                Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
             );
             distinct_series_colours(form, &named, filled, pal, intent.claim.tone)?;
         }
@@ -822,6 +842,32 @@ fn takes_note(layout: Layout) -> bool {
             | Layout::Line
             | Layout::Dumbbell
     )
+}
+
+/// Whether a form draws a line on a scale of its own, whose values an
+/// intent's `line_unit` is written on.
+fn takes_line_unit(form: &Form) -> bool {
+    form.roles.iter().any(|r| r.name == "line")
+}
+
+/// The labels of series column `sc` in order of first appearance. A
+/// bar-line chart's series are those of the rows with a column value: a row
+/// that only gives the line's value is no column of its own.
+fn series_labels(form: &Form, intent: &Intent, sc: usize) -> Vec<String> {
+    let y = intent
+        .column("y")
+        .filter(|_| form.layout == Layout::BarLine);
+    let mut seen: Vec<String> = Vec::new();
+    for row in &intent.table.rows {
+        if y.is_some_and(|y| row[y].number().is_none()) {
+            continue;
+        }
+        let l = row[sc].label();
+        if !seen.contains(&l) {
+            seen.push(l);
+        }
+    }
+    seen
 }
 
 /// Whether a layout draws a value axis along the bottom, which an intent's
@@ -913,6 +959,13 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             form.name
         ));
     }
+    if intent.line_unit.is_some() && !takes_line_unit(form) {
+        intent.line_unit = None;
+        intent.notes.push(format!(
+            "Form {} draws no line on a scale of its own, so Tiles left line_unit out.",
+            form.name
+        ));
+    }
     mend_highlight(form, intent, pal);
     if intent.note.is_some() && intent.highlight.is_empty() {
         intent.note = None;
@@ -990,20 +1043,14 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
         .column("series")
         .filter(|_| form.layout != Layout::Multiples)
     {
-        let mut series: Vec<String> = Vec::new();
-        for row in &intent.table.rows {
-            let l = row[sc].label();
-            if !series.contains(&l) {
-                series.push(l);
-            }
-        }
+        let series = series_labels(form, intent, sc);
         let named: Vec<bool> = series
             .iter()
             .map(|s| intent.highlight.contains(s))
             .collect();
         let filled = matches!(
             form.layout,
-            Layout::Grouped | Layout::Stacked | Layout::Shares
+            Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
         );
         let crowded = distinct_series_colours(form, &named, filled, pal, intent.claim.tone)
             .is_err_and(|e| e.key == "highlight");
@@ -1136,6 +1183,40 @@ fn band_rows(intent: &Intent) -> Result<(), IntentError> {
             "no row holds both a lo and a hi number",
             "fill both columns in at least one row",
         ));
+    }
+    Ok(())
+}
+
+/// A bar-line chart's line takes one value per category, which any of the
+/// category's rows may give and the others may repeat: a rate cannot be
+/// added up, so rows that give it two values are refused rather than summed
+/// or one of them dropped.
+fn line_rows(intent: &Intent) -> Result<(), IntentError> {
+    let (Some(x), Some(line)) = (intent.column("x"), intent.column("line")) else {
+        return Ok(());
+    };
+    let mut seen: Vec<(String, f64)> = Vec::new();
+    for (r, row) in intent.table.rows.iter().enumerate() {
+        let Some(v) = row[line].number() else {
+            continue;
+        };
+        let label = row[x].label();
+        match seen.iter().find(|(l, _)| *l == label) {
+            Some((_, w)) if (v - w).abs() > 1e-9 * v.abs().max(w.abs()).max(1.0) => {
+                return Err(IntentError::new(
+                    format!("data.rows[{r}]"),
+                    format!(
+                        "gives the line \"{}\" a second, different value for its category, and \
+                         a line takes one value per category",
+                        intent.table.columns[line]
+                    ),
+                    "send the line's value once per category, or the same value on each of \
+                     its rows",
+                ));
+            }
+            Some(_) => {}
+            None => seen.push((label, v)),
+        }
     }
     Ok(())
 }
@@ -1975,6 +2056,21 @@ impl Ctx<'_> {
     /// Legend rows as [`Ctx::legend`] sets them, with square swatches when
     /// `square`, as the gallery's share bars key their segments.
     fn legend_with(&mut self, entries: &[(String, (Emphasis, Rgba))], y: f32, square: bool) -> f32 {
+        let swatch = if square {
+            Swatch::Square
+        } else {
+            Swatch::Circle
+        };
+        let entries: Vec<(String, (Emphasis, Rgba), Swatch)> = entries
+            .iter()
+            .map(|(l, c)| (l.clone(), *c, swatch))
+            .collect();
+        self.legend_swatches(&entries, y)
+    }
+
+    /// Legend rows as [`Ctx::legend`] sets them, each entry keyed by its
+    /// own swatch: a line beside columns keys as a short stroke.
+    fn legend_swatches(&mut self, entries: &[(String, (Emphasis, Rgba), Swatch)], y: f32) -> f32 {
         let style = Style::new(self.t.text.legend_size, 400);
         let r = self.t.marks.legend_swatch / 2.0;
         let (start, end) = (self.left + PAD, self.left + self.width - PAD);
@@ -1982,30 +2078,37 @@ impl Ctx<'_> {
         let mut x = start;
         let mut mid = y + row / 2.0 - 4.0;
         let mut height = row;
-        let names: Vec<String> = entries.iter().map(|(l, _)| l.clone()).collect();
+        let names: Vec<String> = entries.iter().map(|(l, _, _)| l.clone()).collect();
         let names = self.fit_all(&names, style, LABEL_SHARE);
-        for (label, (_, (e, c))) in names.into_iter().zip(entries) {
+        for (label, (_, (e, c), kind)) in names.into_iter().zip(entries) {
             let text_w = self.width_of(&label, style);
-            if x > start && x + 2.0 * r + 5.0 + text_w > end {
+            let key_w = match kind {
+                Swatch::Line => LINE_SWATCH,
+                Swatch::Circle | Swatch::Square => 2.0 * r,
+            };
+            if x > start && x + key_w + 5.0 + text_w > end {
                 x = start;
                 mid += row;
                 height += row;
             }
-            let swatch = if square {
-                Shape::Rect {
+            let swatch = match kind {
+                Swatch::Square => Shape::Rect {
                     rect: Rect::from_xywh(x, mid - r, 2.0 * r, 2.0 * r),
                     radius: 0.0,
                     corners: Corners::All,
-                }
-            } else {
-                Shape::Circle {
+                },
+                Swatch::Circle => Shape::Circle {
                     cx: x + r,
                     cy: mid,
                     r,
-                }
+                },
+                Swatch::Line => Shape::Line {
+                    points: vec![(x, mid), (x + LINE_SWATCH, mid)],
+                    width: self.t.marks.line_width,
+                },
             };
             self.items.push(Item::new(Part::Legend, swatch, *e, *c));
-            x += 2.0 * r + 5.0;
+            x += key_w + 5.0;
             let muted = (Emphasis::Muted, self.pal.muted);
             self.text(
                 Part::Legend,
@@ -2021,6 +2124,20 @@ impl Ctx<'_> {
         height
     }
 }
+
+/// How a legend entry keys its mark.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Swatch {
+    /// A dot, for lines and columns.
+    Circle,
+    /// A square, as the gallery's share bars key their segments.
+    Square,
+    /// A short stroke, for a line beside columns.
+    Line,
+}
+
+/// A line's legend stroke, as long as two swatches are wide.
+const LINE_SWATCH: f32 = 14.0;
 
 /// The axis a row of labels under the plot names.
 #[derive(Clone, Copy, PartialEq, Eq)]

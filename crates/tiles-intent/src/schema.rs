@@ -185,6 +185,11 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
         "enum": Unit::ALL.iter().map(|u| u.name()).collect::<Vec<_>>(),
         "description": "Optional: the currency or percent sign written on every value, tick and tooltip of the y measure (31%, $262K, €8.2M). Leave it out for counts such as users or orders. Give values in full units, not thousands or millions; percent values are given in points (4.1 for 4.1%, not 0.041)",
     });
+    schema["properties"]["line_unit"] = json!({
+        "type": "string",
+        "enum": Unit::ALL.iter().map(|u| u.name()).collect::<Vec<_>>(),
+        "description": "Optional, for a form with a line role drawn on its own scale beside bars: the sign written on every value of the line measure, as unit is for y (a count as bars with its rate as a percent line). Percent values are given in points",
+    });
     schema["properties"]["note"] = text(
         MAX_NOTE_CHARS,
         "Optional short callout beside the first highlighted mark, such as \"Checkout bug, 4 to 9 Nov\". Needs highlight; refused where it cannot fit",
@@ -246,12 +251,14 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
         },
     });
     let units = names(Unit::ALL.iter().map(|u| u.name()).collect());
-    props["unit"] = json!({
-        "description": format!(
-            "{}. One of {units}; Tiles reads a sign or a word for one of them as that unit and draws the values without a unit for any other",
-            said(&props["unit"])
-        ),
-    });
+    for key in ["unit", "line_unit"] {
+        props[key] = json!({
+            "description": format!(
+                "{}. One of {units}; Tiles reads a sign or a word for one of them as that unit and draws the values without a unit for any other",
+                said(&props[key])
+            ),
+        });
+    }
     props["highlight"] = json!({
         "type": ["array", "string", "number", "null"],
         "description": format!(
@@ -352,7 +359,8 @@ mod tests {
             "v": 1, "form": "column", "title": "Signups dipped in W3", "subtitle": "Weekly",
             "claim": { "kind": "change", "tone": "bad" },
             "fields": { "x": "week", "y": "signups" },
-            "highlight": ["W3"], "unit": "percent", "note": "Checkout bug", "axis": "Signups",
+            "highlight": ["W3"], "unit": "percent", "line_unit": "percent",
+            "note": "Checkout bug", "axis": "Signups",
             "data": { "rows": [{ "week": "W3", "signups": 298 }] }
         })
     }
@@ -498,6 +506,7 @@ mod tests {
             ("v", json!("two")),
             ("claim", json!("growth")),
             ("unit", json!(["euro"])),
+            ("line_unit", json!(["euro"])),
         ] {
             let constraints: Vec<&String> = p[key]
                 .as_object()
@@ -691,6 +700,15 @@ mod tests {
             let mut intent = full();
             intent["unit"] = json!(unit.name());
             assert_eq!(parse(&intent.to_string()).unwrap().unit, Some(unit));
+        }
+        let line_units = schema["properties"]["line_unit"]["enum"]
+            .as_array()
+            .unwrap();
+        assert_eq!(line_units, units);
+        for unit in Unit::ALL {
+            let mut intent = full();
+            intent["line_unit"] = json!(unit.name());
+            assert_eq!(parse(&intent.to_string()).unwrap().line_unit, Some(unit));
         }
     }
 }

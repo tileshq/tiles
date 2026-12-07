@@ -785,6 +785,52 @@ fn an_empty_unit_means_none() {
     );
 }
 
+#[test]
+fn a_line_unit_is_read_as_the_unit_is_and_checked_on_the_line() {
+    let card = |line_unit: &str, rates: [&str; 2]| {
+        format!(
+            r#"{{"v":1,"form":"bar-line","title":"Trials rose","claim":{{"kind":"trend","tone":"good"}},
+            "fields":{{"x":"month","y":"trials","line":"trial rate"}},"line_unit":{line_unit},
+            "data":{{"rows":[{{"month":"Sep","trials":310,"trial rate":{}}},{{"month":"Oct","trials":340,"trial rate":{}}}]}}}}"#,
+            rates[0], rates[1]
+        )
+    };
+    let i = parse(&card("\"percent\"", ["7.6", "8.1"])).unwrap();
+    assert_eq!((i.unit, i.line_unit), (None, Some(Unit::Percent)));
+    assert!(i.notes.is_empty(), "{:?}", i.notes);
+    let i = parse(&card("\"%\"", ["7.6", "8.1"])).unwrap();
+    assert_eq!(i.line_unit, Some(Unit::Percent));
+    assert_eq!(i.notes, ["Tiles read line_unit \"%\" as percent."]);
+    let i = parse(&card("\"\"", ["7.6", "8.1"])).unwrap();
+    assert_eq!(i.line_unit, None);
+    assert_eq!(i.notes, ["Tiles read line_unit \"\" as no unit."]);
+    let i = parse(&card("\"per mille\"", ["7.6", "8.1"])).unwrap();
+    assert_eq!(i.line_unit, None);
+    assert!(
+        i.notes[0].starts_with("Tiles drew the line's values without a unit"),
+        "{:?}",
+        i.notes
+    );
+    // A rate given as fractions of 1 under the percent sign is refused as
+    // the unit's own measure is (ADR-048), naming the line's column.
+    let e = parse(&card("\"percent\"", ["0.076", "0.081"])).unwrap_err();
+    assert_eq!(e.key, "data.rows");
+    assert!(
+        e.problem
+            .starts_with("every \"trial rate\" value lies between -1 and 1"),
+        "{e}"
+    );
+    // A line that reaches 1,000 is a count, not a percentage.
+    let i = parse(&card("\"percent\"", ["1200", "1310"])).unwrap();
+    assert_eq!(i.line_unit, None);
+    assert_eq!(
+        i.notes,
+        [
+            "The line's measure reaches 1,000 or more, so Tiles drew it as a count, not a percentage."
+        ]
+    );
+}
+
 const WAREHOUSE: &str = r#"{
   "v": 1,
   "form": "column",
