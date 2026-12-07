@@ -109,6 +109,17 @@ fn fake_harness(session: &str) -> String {
 
 /// Runs `tiles run --terminal <terminal> codex` in a 40x120 pseudo-terminal
 /// and returns everything it wrote.
+/// The image id card `name` is sent under: the first of its session's
+/// card image ids, the session named in the card's file.
+fn card_image(lab: &Lab, name: &str) -> u32 {
+    let meta: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(lab.cache.join(format!("cards/{name}.json"))).unwrap(),
+    )
+    .unwrap();
+    let session = u64::from_str_radix(meta["session"].as_str().unwrap(), 16).unwrap();
+    tiles_term::kitty::CardImages::new(session).id(name)
+}
+
 fn run(lab: &Lab, terminal: &str) -> Vec<u8> {
     run_with(lab, terminal, &[])
 }
@@ -537,8 +548,7 @@ fn kitty_places_the_card_on_its_first_row_and_plays_its_entrance() {
     let card: serde_json::Value =
         serde_json::from_slice(&std::fs::read(lab.dir.join("card.json")).unwrap()).unwrap();
     let rows = card["rows"].as_u64().unwrap();
-    let id = u64::from_str_radix(card["card"].as_str().unwrap(), 16).unwrap();
-    let crisp = tiles_term::kitty::image_id(id);
+    let crisp = card_image(&lab, card["card"].as_str().unwrap());
     // The wrapper's first image id (paint.rs FIRST_IMAGE) is the entrance's.
     let image = 0x50_0000;
     let settled = at(format!("\x1b_Ga=T,f=100,t=d,q=2,U=1,i={crisp},").as_bytes());
@@ -738,7 +748,7 @@ fn kitty_swaps_a_card_in_place_when_the_theme_changes() {
         u16::try_from(card["cols"].as_u64().unwrap()).unwrap(),
         u16::try_from(card["rows"].as_u64().unwrap()).unwrap(),
     );
-    let image = tiles_term::kitty::image_id(u64::from_str_radix(name, 16).unwrap());
+    let image = card_image(&lab, name);
     let before = std::fs::read(lab.dir.join("before.png")).unwrap();
     let after = std::fs::read(lab.cache.join(format!("cards/{name}.png"))).unwrap();
     assert_ne!(before, after, "the card was drawn again");
