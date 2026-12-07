@@ -1,6 +1,6 @@
 # ADR-133: Every release key after ADR-124's has an offline escrow copy on a hardware token with the project owner, so it survives a repository move
 
-- Status: Accepted; amends [ADR-124](ADR-124-releases-from-v0-3-0-sign-with-a-new-key.md)'s "no copy is kept on disk" and its consequence that a later key change takes the secret and the pinned files together, for every key made after ADR-124's; keeps [ADR-056](ADR-056-signed-sums-and-weekly-advisories.md)'s signing, check and namespace
+- Status: Accepted; amends [ADR-124](ADR-124-releases-from-v0-3-0-sign-with-a-new-key.md)'s "no copy is kept on disk" for every key made after ADR-124's, so a repository move no longer forces a key change; keeps [ADR-056](ADR-056-signed-sums-and-weekly-advisories.md)'s signing, check and namespace
 - Date: 2026-12-07
 - Decision: Each release signing key made after ADR-124's is made offline by the project owner, who keeps one offline escrow copy of its private half, readable only with a hardware token and its PIN; the copy is checked against the new public half when the key is made, and against the pinned key once a year and before a move or a key change; and the `release` environment's secret is set again from it when the secret is lost or the repository moves
 
@@ -29,6 +29,6 @@ The copy in the `release` environment has to stay a plain key file: the `publish
 - A move of the publishing repository keeps the key: the owner sets the secret in the new repository's `release` environment from the escrow, and no `install.sh`, `tiles update` or check by hand notices.
 - The key now exists in two places instead of one: the secret and the escrow copy. Someone with the escrow copy, the token and its PIN can sign a release every client accepts, as someone who can run a workflow in the `release` environment already can. A leak of the offline copy leaves no trace, as a leak of the secret leaves none ([ADR-056](ADR-056-signed-sums-and-weekly-advisories.md)).
 - Until ADR-124's key is replaced, a move of the publishing repository again needs a key change like ADR-124's.
-- The escrow rests on one person. If the owner cannot reach the escrow copy, the secret still signs releases, but a move again needs a key change.
+- The escrow rests on one person. While the owner cannot be reached, the secret still signs releases, but a move again needs a key change; a lost escrow copy changes the key at the next release (above).
 - The steps on the owner's own machine are not kept in this repository; this record fixes what they must achieve.
 - Related: [ADR-014](ADR-014-release-integrity.md), [ADR-056](ADR-056-signed-sums-and-weekly-advisories.md), [ADR-059](ADR-059-public-cut.md), [ADR-124](ADR-124-releases-from-v0-3-0-sign-with-a-new-key.md), [ADR-129](ADR-129-tiles-update-checks-the-release-key-signature.md).
