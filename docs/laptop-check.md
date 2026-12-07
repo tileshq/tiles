@@ -70,7 +70,7 @@ In kitty, Ghostty and iTerm2 Pi draws the card itself, no taller than the window
 
 ## OpenCode's launcher
 
-Some OpenCode builds start a launcher whose TUI attaches to a background service ([ADR-029](adr/ADR-029-opencode-launcher-standalone.md)). Where `opencode --help` lists `--standalone`, run the signups chart and the mini dashboard above through `tiles run opencode`: both cards draw, fitted, and `tiles check --tag <tag>` passes its `opencode server:` line. A `tiles run opencode --server <url>` stops with one line, since that server never loads the session's tiles server.
+Some OpenCode builds start a launcher whose TUI attaches to a background service ([ADR-029](adr/ADR-029-opencode-launcher-standalone.md)). Where `opencode --help` lists `--standalone`, run the signups chart and the mini dashboard above through `tiles run opencode`: both cards draw, fitted, and `tiles check --tag <tag>` passes its `opencode server:` line. A `tiles run opencode --server <url>` stops with one line, since that server never loads the session's tiles server. In a fresh `HOME` (`HOME=$(mktemp -d)`), `tiles setup --yes` reads `OpenCode (nothing to install: ...)` and writes no `~/.config/opencode/config.json`, and `tiles check` passes `opencode install: none, ...` with no `fail opencode` line ([ADR-127](adr/ADR-127-setup-installs-nothing-for-the-opencode-launcher.md)).
 
 ## Codex
 

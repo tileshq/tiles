@@ -308,7 +308,8 @@ fn harnesses(
 
 /// Which server a `tiles run opencode` session's model calls, on the
 /// `OpenCode` on `PATH`, and whether an installed tiles server could take
-/// its place (ADR-029).
+/// its place (ADR-029); on a launcher with none, that setup installs none
+/// (ADR-127).
 fn opencode(i: &Inputs<'_>) -> Vec<String> {
     use crate::opencode::Cli;
     let Some(found) = i.opencode else {
@@ -317,6 +318,10 @@ fn opencode(i: &Inputs<'_>) -> Vec<String> {
     let (ok, said) = found.describe();
     let mut out = vec![line(ok, &format!("opencode server: {said}"))];
     match (&i.opencode_install, found.cli) {
+        (None, Some(Cli::Launcher)) => out.push(line(
+            true,
+            "opencode install: none, as tiles setup installs none for a launcher; tiles run opencode gives each session its own tiles server",
+        )),
         (None, _) => {}
         (Some(OpencodeInstall::Installed(file)), Some(Cli::Public)) => out.push(line(
             true,
@@ -1067,7 +1072,13 @@ mod tests {
             ),
             "{out:#?}"
         );
-        assert!(!out.iter().any(|l| l.contains("opencode install")));
+        assert!(
+            has(
+                &out,
+                "pass opencode install: none, as tiles setup installs none for a launcher; tiles run opencode gives each session its own tiles server"
+            ),
+            "{out:#?}"
+        );
         let out = lines(&launcher, Some("/u/.config/opencode/config.json"));
         assert!(
             out.iter().any(|l| l.starts_with(
@@ -1079,6 +1090,11 @@ mod tests {
             cli: Some(Cli::Public),
             version: Some("1.19.3".into()),
         };
+        let out = lines(&public, None);
+        assert!(
+            !out.iter().any(|l| l.contains("opencode install")),
+            "{out:#?}"
+        );
         let out = lines(&public, Some("/u/.config/opencode/config.json"));
         assert!(
             has(
@@ -1175,7 +1191,10 @@ mod tests {
         crate::addons::write_file(&file, without_tiles).unwrap();
         let out = run_check(&launcher);
         assert!(
-            !out.iter().any(|l| l.contains("opencode install")),
+            has(
+                &out,
+                "pass opencode install: none, as tiles setup installs none for a launcher; tiles run opencode gives each session its own tiles server"
+            ),
             "{out:#?}"
         );
 
@@ -1248,7 +1267,7 @@ mod tests {
         }
 
         crate::addons::write_file(&file, b"{\"mcp\": {\"db\": {\"port\": {env:PORT}}}}").unwrap();
-        let out = run_check(&launcher);
+        let out = run_check(&public);
         assert!(
             !out.iter().any(|l| l.contains("opencode install")),
             "{out:#?}"

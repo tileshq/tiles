@@ -811,6 +811,54 @@ fn an_older_tiles_ahead_on_path_is_named_and_without_a_terminal_left_with_its_mv
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// ADR-127: on an `OpenCode` launcher a fresh `tiles setup` writes no
+/// `config.json`, so its own `tiles check` passes the `opencode install` line,
+/// and a second setup still changes nothing.
+#[test]
+fn a_fresh_setup_on_the_opencode_launcher_passes_its_own_check() {
+    let root = machine("launcher");
+    // The launcher 2.4.4's own flag line and version answer.
+    script(
+        &root.join("path/opencode"),
+        "case \"$1\" in\n  --help) echo '  --standalone           Run with a private server instead of the background service' ;;\n  --version) echo 'opencode v2.4.4' ;;\nesac",
+    );
+    for h in ["pi", "claude", "codex"] {
+        std::fs::remove_file(root.join("path").join(h)).unwrap();
+    }
+    let out = tiles(&root, &["setup", "--yes"], None);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(
+        said.contains(
+            "  OpenCode       (nothing to install: a launcher with a background service, so tiles run opencode gives each session a private server with Tiles)\n"
+        ),
+        "{said}"
+    );
+    assert!(
+        said.contains("run tiles check, then start a session with tiles run opencode.\n"),
+        "{said}"
+    );
+    assert_eq!(installed(&root), Vec::<&str>::new());
+
+    let check = text(&tiles(&root, &["check"], None));
+    assert!(
+        check.lines().any(|l| l
+            == "pass opencode install: none, as tiles setup installs none for a launcher; tiles run opencode gives each session its own tiles server"),
+        "{check}"
+    );
+    assert!(
+        !check.lines().any(|l| l.starts_with("fail opencode")),
+        "{check}"
+    );
+
+    let doctor = text(&tiles(&root, &["doctor"], None));
+    assert!(!doctor.contains("  setup: "), "{doctor}");
+    let again = text(&tiles(&root, &["setup"], None));
+    assert!(!again.contains("[y/N]"), "{again}");
+    assert_eq!(installed(&root), Vec::<&str>::new());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn check_reads_commented_opencode_config_json() {
     let root = machine("check-opencode-jsonc");
