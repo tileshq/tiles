@@ -1221,6 +1221,7 @@ fn a_scale_saved_by_setup_reaches_the_server_and_auto_forgets_it() {
         Command::new(TILES)
             .args(args)
             .env("TILES_DISPLAYS", "off")
+            .env("TERM_PROGRAM", "WarpTerminal")
             .env("TILES_CACHE_DIR", dir.join("cache"))
             .env("TILES_CONFIG_DIR", dir.join("config"))
             .env("TILES_UPDATE_CHECK", "off")
