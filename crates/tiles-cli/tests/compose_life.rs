@@ -242,7 +242,17 @@ impl Session {
     fn wait(&self, what: &str, mut done: impl FnMut() -> bool) {
         let at = Instant::now();
         while !done() {
-            assert!(at.elapsed() < WAIT, "no {what:?} in {:?}", self.text());
+            assert!(
+                at.elapsed() < WAIT,
+                "no {what:?} in {:?}\nthe terminal's output {}; the session's processes:\n{}",
+                self.text(),
+                if self.ended.load(Ordering::SeqCst) {
+                    "had ended"
+                } else {
+                    "had not ended"
+                },
+                processes(self.child.id())
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -683,6 +693,39 @@ fn below_listed(ancestor: u32, arg: &str) -> Option<u32> {
         now = next;
     }
     None
+}
+
+/// The processes below `top`, and `top`, as `ps` lists them, with their
+/// state and where each waits: what a test that waited in vain shows.
+fn processes(top: u32) -> String {
+    let Ok(out) = std::process::Command::new("ps")
+        .args(["-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "tpgid="])
+        .args(["-o", "stat=", "-o", "wchan=", "-o", "args="])
+        .output()
+    else {
+        return "(no ps)".to_owned();
+    };
+    let listed = String::from_utf8_lossy(&out.stdout).into_owned();
+    let rows: Vec<(u32, u32, &str)> = listed
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?, line))
+        })
+        .collect();
+    let mut kept = vec![top];
+    let mut i = 0;
+    while i < kept.len() {
+        let parent = kept[i];
+        kept.extend(rows.iter().filter(|r| r.1 == parent).map(|r| r.0));
+        i += 1;
+    }
+    let shown: Vec<&str> = rows
+        .iter()
+        .filter(|r| kept.contains(&r.0))
+        .map(|r| r.2)
+        .collect();
+    format!("  pid ppid pgid tpgid stat wchan args\n{}", shown.join("\n"))
 }
 
 /// [`below`] from `/proc`.
