@@ -19,6 +19,7 @@ Two probes on the runner, with no Tiles in them, found the cause in the tests' s
 
 ## Consequences
 
-- Tiles is unchanged: nothing on the runner was a fault of the composed screen's stop.
-- The five tests take longer where zsh is: each runs once more.
+- Tiles is unchanged. What the runner showed is that Tiles, its job leader and the agent were stopped in the terminal's group with every byte Tiles writes to give the terminal back written, the test still reading, and the shell asleep: the stall was the non-interactive shells never seeing the stop.
+- An interactive bash or zsh puts back its own saved line settings when a job stops, so under them the tests cannot see raw mode left on at the stop: neither the stop test's `icanon` check nor the `read -r x` after a stop can fail on it. Only the dash run, `/bin/sh` on Debian and Ubuntu, checks the stop's line settings; no macOS run does, as macOS's `/bin/sh` is bash.
+- The tests take longer: the three that already ran under each shell run once more where zsh is, and the two that ran once under the test's own `/bin/sh` now run once per shell present.
 - A non-interactive job-control shell is no longer tested. On GitHub's macOS runners it does not see any job stop, so a test there would judge the shell, not Tiles.

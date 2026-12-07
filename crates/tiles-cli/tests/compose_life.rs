@@ -568,6 +568,10 @@ impl JobShell {
 /// interactive, as a person's is: on GitHub's macOS runners a shell that is
 /// not, its job control set on with `set -m`, never sees a job stop, whatever
 /// the job (bash 3.2), or never runs one as a job of its own (zsh).
+/// An interactive bash or zsh puts back its own saved line settings when a
+/// job stops, so under them a test cannot see raw mode left on at the stop:
+/// only dash, `/bin/sh` on Debian and Ubuntu, checks the stop's line
+/// settings, and no macOS run does, its `/bin/sh` being bash.
 fn job_shells() -> Vec<JobShell> {
     [
         JobShell {
@@ -656,6 +660,8 @@ fn a_ctrl_z_typed_as_the_agent_starts_stops_it_and_fg_brings_it_back() {
         s.until(0, &stopped());
         let at = s.text().find(&stopped()).unwrap();
         // The shell's line, then fg: the agent goes on where it stopped.
+        // A raw line left on would hold `read -r x` under dash only, as
+        // bash and zsh put back their own line settings (`job_shells`).
         s.pty.write_all(b"\r").unwrap();
         s.until(at, "ready");
         s.pty.write_all(b"x\r").unwrap();
@@ -861,6 +867,8 @@ fn a_resize_and_a_ctrl_z_typed_before_the_agent_runs_reach_it() {
             shell.name()
         );
         let at = s.text().find(&stopped()).unwrap();
+        // A raw line left on would hold `read -r x` under dash only, as
+        // bash and zsh put back their own line settings (`job_shells`).
         s.pty.write_all(b"\r").unwrap();
         s.until(at, "ready");
         assert_eq!(s.file("size").trim(), "30 100", "{}", shell.name());
@@ -1070,6 +1078,8 @@ fn stops_and_comes_back(s: &mut Session, name: &str) {
     let at = text.find(&stopped()).unwrap();
     assert_eq!(left_on(&text[..at]), BTreeSet::new(), "{text:?}");
     assert_eq!(text.matches("\x1b[?1049l").count(), 1);
+    // A canonical line: checked under dash only, as bash and zsh put back
+    // their own line settings at the stop (`job_shells`).
     s.wait("the line settings", || s.file("line").contains(" icanon"));
     // Back: taken again, drawn whole, and the agent hears keys.
     s.pty.write_all(b"\r").unwrap();
@@ -1109,7 +1119,9 @@ fn typed_stop_then_fg(s: &mut Session, name: &str) {
     s.pty.write_all(b"\x1a").unwrap();
     s.until(0, &stopped());
     let at = s.text().find(&stopped()).unwrap();
-    // The shell's line, then fg.
+    // The shell's line, then fg. A raw line left on would hold `read -r x`
+    // under dash only, as bash and zsh put back their own line settings
+    // (`job_shells`).
     s.pty.write_all(b"\r").unwrap();
     s.until(at, "\x1b[?1049h");
     s.pty.write_all(b"x\r").unwrap();
