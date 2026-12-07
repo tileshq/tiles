@@ -41,6 +41,10 @@ const PNG: &[u8] = b"\x89PNG whole card";
 /// A second card the fake has, the same size as the first.
 const SECOND: &str = "b0b0b0";
 
+/// Two more cards the fake has, whose ids differ only in the low bit of a
+/// byte.
+const NEIGHBOURS: [&str; 2] = ["5fab86", "5fab87"];
+
 /// The settled card at half resolution, the entrance's last frame: a PNG
 /// header 20 pixels wide and 3 a row.
 fn half(rows: u16) -> Vec<u8> {
@@ -53,7 +57,7 @@ fn half(rows: u16) -> Vec<u8> {
 impl Pictures for Fake {
     fn card(&mut self, id: &str) -> Option<CardInfo> {
         let rows = if self.rows == 0 { 3 } else { self.rows };
-        (id == "a1b2c3" || id == SECOND).then(|| CardInfo {
+        (id == "a1b2c3" || id == SECOND || NEIGHBOURS.contains(&id)).then(|| CardInfo {
             cols: if self.cols == 0 { 20 } else { self.cols },
             rows,
             png: Rc::new(self.png.clone().unwrap_or_else(|| PNG.to_vec())),
@@ -1511,6 +1515,48 @@ fn a_block_seen_only_in_part_is_never_whole_and_never_placed() {
         (1..=18).collect::<Vec<u16>>(),
         "every token on screen is blank"
     );
+}
+
+/// The image ids `out` sends cards under through placeholders (`U=1`), in
+/// order.
+fn card_images(out: &[u8]) -> Vec<u32> {
+    String::from_utf8_lossy(out)
+        .split("U=1,i=")
+        .skip(1)
+        .filter_map(|rest| {
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse().ok()
+        })
+        .collect()
+}
+
+/// Card `id`'s block of three rows.
+fn block(id: &str) -> Vec<u8> {
+    format!("[tile:{id} 01/03]\r\n[tile:{id} 02/03]\r\n[tile:{id} 03/03]\r\n").into_bytes()
+}
+
+#[test]
+fn two_sessions_send_one_card_id_under_pictures_of_their_own() {
+    // An earlier session's card in the window's scrollback keeps naming its
+    // image id after that session ends; a later session sending a picture
+    // under it would repaint that card.
+    let sent = |session: u64| {
+        let mut p = painter(Route::KittyPlaceholders).with_session(session);
+        card_images(&p.feed(BLOCK))
+    };
+    let (a, b) = (sent(0x1111), sent(0x1112));
+    assert_eq!((a.len(), b.len()), (1, 1), "{a:?} {b:?}");
+    assert_ne!(a, b, "two sessions sent card a1b2c3 under one image id");
+    assert_eq!(a, sent(0x1111), "the same session, the same id");
+}
+
+#[test]
+fn two_cards_whose_ids_differ_in_a_low_bit_get_pictures_of_their_own() {
+    let mut p = painter(Route::KittyPlaceholders).with_session(0x1111);
+    let mut ids = card_images(&p.feed(&block(NEIGHBOURS[0])));
+    ids.extend(card_images(&p.feed(&block(NEIGHBOURS[1]))));
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_ne!(ids[0], ids[1], "{NEIGHBOURS:?} sent under one image id");
 }
 
 #[test]
