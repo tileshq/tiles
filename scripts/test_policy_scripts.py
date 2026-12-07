@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import re
@@ -1581,6 +1582,156 @@ A plain revert undoes the change and leaves nothing behind.
         self.assertEqual(self.failed(body=self.BODY + "\nSee /tmp/out.\n"), ["P1"])
         self.assertEqual(self.failed(body=self.BODY + "\nStacked on another change.\n"), ["P2"])
         self.assertEqual(self.failed(body=self.BODY + "\nFor Northwind.\n", deny=["northwind"]), ["P3"])
+
+
+
+class CheckPrAppendix(unittest.TestCase):
+    """Style rules skip the review pipeline's appendix; leak rules still read it."""
+
+    # Two descriptions as the pipeline left them, verbatim: each failed P2 only
+    # on "round 1", which is inside the appendix and which the author may not edit.
+    SLOW_TERMINAL = ("fix(cli): wait for a slow terminal's answers before the agent starts", """## Problem
+
+On a busy machine a freshly started kitty answers Tiles' first terminal questions up to 3.7 s late. Tiles waited 600 ms and started the agent, so kitty's late reply reached it as keys: `_Gi=31;OK` stood typed in Pi's editor.
+
+No issue: a known fault in the v0.3.0 release notes.
+
+## Change
+
+The first round of questions now reads until the terminal's device attributes reply, which ends its answers: up to 10 s for a terminal Tiles can name (by its environment or version reply), 3 s otherwise. A terminal that answers in time goes on at once, as before. Keys typed during the wait reach a wrapped or composed agent first, in order.
+
+Decision record: [ADR-109](docs/adr/ADR-109-a-slow-terminal-is-waited-for.md), amending ADR-103's 600 ms.
+
+## Verification
+
+- `cargo test -p tiles-cli --test late_answers` fails on main: the wrapped and direct agents read kitty's answers as keys, and a silent kitty was waited for 0.6 s. Now 4 passed, compose off and on.
+- `cargo test -p tiles-cli --features compose --test compose_life keys_typed`: the new first-round test fails on main (those keys were dropped) and passes now.
+- `cargo test -p tiles-cli --lib wrap::`: 159 passed; `cargo test -p tiles-term --lib detect::`: 28 passed.
+- Real kitty 0.32.2 on Linux with Pi 1.8.0, kitty's reply held 3.7 s: main left `_Gi=31;OK` in Pi's editor; this change started Pi after the reply, editor empty.
+
+Not checked: macOS terminals by hand; Ghostty, iTerm2, WezTerm.
+
+## Risk
+
+**Level:** Low
+
+A terminal that never answers device attributes now holds each start 3 s (10 s when named) instead of 600 ms; every terminal Tiles knows answers it. Keys typed during the wait still do not reach `tiles doctor`, `tiles check`, a dry run or an agent started directly, as before. Undo with a revert; nothing is stored.
+
+
+<!-- no-mistakes-pr-appendix:v1 sha256=a64909a22f19bb8d85a787c0823cc441f3ad01ef0f626e0fa5c34b73f029ef6c -->
+✅ Low: The change is bounded and matches the intent. The first round now reads until the DA1 reply, for up to 10 s from a named terminal and 3 s otherwise, on every caller: doctor, check, dry-run, the wrapper, the invisible screen and a harness started directly. Keys typed during the wait reach the harness in order, and the late-answer tests drive the real binary in a pseudo-terminal. Both fixes from round 1 are in place and accurate: the doc comment on `detect::typed` and the corrected row in docs/invisible-screen.md.
+
+Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
+
+<!-- no-mistakes-pipeline-attestation:v1 {"head_sha":"f854b307a0a7c419a1314ccda741bdc0467ca919","steps":[{"step":"intent","status":"completed"},{"step":"rebase","status":"completed"},{"step":"review","status":"completed"},{"step":"test","status":"completed"},{"step":"document","status":"completed"},{"step":"lint","status":"completed"},{"step":"push","status":"completed"},{"step":"pr","status":"running"},{"step":"ci","status":"pending"}],"live_validation":{"verdict":"go","live":7,"total":7}} -->
+<!-- /no-mistakes-pr-appendix:v1 -->
+""")
+    GHOSTTY_CARDS = ("fix(cli,mcp): stop drawing Ghostty cards twice their size at 1x", """## Problem
+
+Ghostty says nothing about the display it is on, so Tiles drew every card at 2 device pixels a CSS pixel. On a 1x display its cards took twice the rows: the first column card stood 735 points tall where a Retina one stands 377.
+
+No issue: found while measuring card sizes on 1x displays.
+
+## Change
+
+Where the terminal proves no display scale, Tiles asks the Mac: when every display has the same backing scale, cards are drawn at it. With mixed displays, over SSH, or off macOS, a scale saved with `tiles setup --scale 1` (2, 3, 4; `auto` forgets it) is used. `tiles doctor` and `tiles check` name the source, and where nothing gives one say `on a 1x display, set it to 1 with tiles setup --scale 1`.
+
+The Mac is asked through the system's `osascript`, once per process. A terminal that reports no cell gets the default cell at that scale. `TILES_DISPLAYS=off` is the switch tests use to leave the displays unasked. Decision record: ADR-134.
+
+## Verification
+
+- `run::tests::a_ghostty_card_on_a_1x_display_is_as_tall_as_on_a_retina_one_from_the_mac_or_the_setting` fails on main (49 rows, 735 points) and passes here.
+- New tests cover the order, the default cell, the `osascript` answer, SSH, `tiles setup --scale` and the doctor and check lines.
+- Real terminal: kitty at 1x, told it is Ghostty. Before, the card was twice the text size; after, with 1 saved, it matches.
+- On a Retina Mac in Ghostty: `osascript` answered `2` in 0.3 to 0.8 s, doctor named the displays, and the card kept its 22 rows.
+- fmt, clippy and the whole suite, with and without compose, on Linux.
+- For the reviewer: `doctor::tests::a_harness_on_path_without_tiles_set_up_is_offered_tiles_setup` asserted no line says `tiles setup`; the scale hint does, so it now asserts no `run tiles setup` offer.
+
+Not checked: a Mac with a 1x display, alone or beside a Retina one, and over SSH.
+
+## Risk
+
+**Level:** Medium
+
+On macOS a terminal that proves no scale now starts `osascript` once per process, waiting at most two seconds. A wrong or missing answer falls back to the saved setting or 2. To undo it, revert this change; a saved `scale` key is then ignored.
+
+
+<!-- no-mistakes-pr-appendix:v1 sha256=f13b6c0dcc29e83df4e1257cb0cd555b4697aa7cf099b40266656aa14981f6f0 -->
+⚠️ Medium: The logic is bounded and fails closed: the order is TILES_SCALE, then the terminal, then the Mac's displays when they share one scale, then the saved setting, and doctor and check now name each source and the fix. Both fixes from round 1 are in the code as instructed. The risk is medium rather than low because the new osascript path for the Mac's displays has never run on a Mac, and on macOS it changes the scale passed to the server for every terminal that proves none.
+
+Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)
+
+<!-- no-mistakes-pipeline-attestation:v1 {"head_sha":"24f9bfe8a9415e22f484bbf31e26955e035e4f2f","steps":[{"step":"intent","status":"completed"},{"step":"rebase","status":"completed"},{"step":"review","status":"completed"},{"step":"test","status":"completed"},{"step":"document","status":"completed"},{"step":"lint","status":"completed"},{"step":"push","status":"completed"},{"step":"pr","status":"running"},{"step":"ci","status":"pending"}]} -->
+<!-- /no-mistakes-pr-appendix:v1 -->
+
+""")
+    MARK = "no-mistakes-pr-appendix:v1"
+
+    def failed(self, title: str, body: str, **options) -> list[str]:
+        return [rule.split(" ")[0] for rule, ok, _ in check_pr.check(title, body, **options) if not ok]
+
+    def block(self, inner: str, digest: str | None = None) -> str:
+        """An appendix as the pipeline writes one, its digest of `inner` unless one is given."""
+        digest = digest or hashlib.sha256(inner.strip().encode()).hexdigest()
+        return f"\n\n<!-- {self.MARK} sha256={digest} -->\n{inner}\n<!-- /{self.MARK} -->\n"
+
+    def authored(self, case: tuple[str, str]) -> str:
+        return case[1][: case[1].index(f"<!-- {self.MARK}")].rstrip() + "\n"
+
+    def test_passes_the_two_descriptions_the_pipeline_left_red(self):
+        for title, body in (self.SLOW_TERMINAL, self.GHOSTTY_CARDS):
+            with self.subTest(title):
+                self.assertIn("round 1", body)
+                self.assertEqual(self.failed(title, body), [])
+
+    def test_judges_the_text_outside_the_appendix_as_before(self):
+        title, body = self.GHOSTTY_CARDS
+        authored = self.authored(self.GHOSTTY_CARDS)
+        appendix = body[len(authored.rstrip()):]
+        self.assertEqual(self.failed(title, authored + "Stacked on another change.\n" + appendix), ["P2"])
+        self.assertEqual(self.failed(title, authored.replace("**Level:** Medium", "") + appendix), ["B9"])
+        # The appendix does not supply what the author's text leaves out.
+        self.assertIn("B9", self.failed(title, authored.replace("**Level:** Medium", "") + self.block("**Level:** Medium")))
+        self.assertEqual(self.failed(title, authored + "\nSee /tmp/out.\n" + appendix), ["P1"])
+
+    def test_refuses_a_leak_inside_the_appendix(self):
+        title = self.GHOSTTY_CARDS[0]
+        body = self.authored(self.GHOSTTY_CARDS) + self.block(
+            "Low: checked in round 1 by northwind-runner; its log is in /tmp/review-7/out.log."
+        )
+        self.assertEqual(self.failed(title, body, deny=["northwind"]), ["P1", "P3"])
+
+    def test_judges_markers_it_cannot_trust_as_plain_text(self):
+        title = self.GHOSTTY_CARDS[0]
+        authored = self.authored(self.GHOSTTY_CARDS)
+        note = "Checked in round 1."
+        good = self.block(note)
+        opening, closing = good.strip().split(f"\n{note}\n")
+        self.assertEqual(self.failed(title, authored + good), [])
+        for name, body in (
+            ("no closing marker", authored + "\n" + opening + "\n" + note + "\n"),
+            ("no opening marker", authored + "\n" + note + "\n" + closing + "\n"),
+            ("closing before opening", authored + "\n" + closing + "\n" + note + "\n" + opening + "\n"),
+            ("text after the closing marker", authored + good + "One more line.\n"),
+            ("the author's text inside, mid-description", authored.replace("## Risk", good + "\n## Risk")),
+            ("two blocks", authored + self.block("Low.") + good),
+            ("markers inside its own block", authored + self.block(f"Low.\n{closing}\n{opening}\n{note}")),
+            ("an opening marker inside a line", authored + "\nSee " + good.lstrip()),
+            ("edited inside", authored + good.replace(note, note + " Edited.")),
+            ("a digest that is not one", authored + self.block(note, "0" * 64)),
+            ("a different marker", authored + good.replace(self.MARK, "other-pr-appendix:v1")),
+        ):
+            with self.subTest(name):
+                self.assertIn("P2", self.failed(title, body))
+
+    def test_reads_an_appendix_with_windows_line_endings(self):
+        title, body = self.SLOW_TERMINAL
+        self.assertEqual(self.failed(title, body.replace("\n", "\r\n")), [])
+
+    def test_names_only_rules_that_exist_as_leak_rules(self):
+        rules = {rule.split(" ")[0] for rule, _, _ in check_pr.check(CheckPr.TITLE, CheckPr.BODY)}
+        self.assertLessEqual(check_pr.LEAK, rules)
+        self.assertEqual(check_pr.LEAK, {"T5", "P1", "P3"})
 
 
 def npm(*versions: str, deprecated: tuple[str, ...] = ()) -> dict:
