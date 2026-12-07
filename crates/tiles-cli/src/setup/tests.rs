@@ -32,6 +32,7 @@ fn answered(yes: bool, dry_run: bool) -> Args {
         yes,
         dry_run,
         verbose: false,
+        scale: None,
     }
 }
 
@@ -95,12 +96,70 @@ fn it_takes_yes_dry_run_and_verbose_only() {
             yes: true,
             dry_run: true,
             verbose: true,
+            scale: None,
         }
     );
     assert!(args(&["-y"]).is_err(), "--yes is the one spelling");
     let e = args(&["--force\u{1b}[2J"]).unwrap_err();
     assert!(e.contains("usage: tiles setup"), "{e}");
     assert!(!e.contains('\u{1b}'), "{e:?}");
+}
+
+#[test]
+fn scale_takes_one_to_four_or_auto_and_only_dry_run_beside_it() {
+    use super::Scale;
+    let args = |a: &[&str]| parse(&a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
+    assert_eq!(
+        args(&["--scale", "1"]).unwrap().scale,
+        Some(Scale::Whole(1))
+    );
+    assert_eq!(
+        args(&["--scale", "4"]).unwrap().scale,
+        Some(Scale::Whole(4))
+    );
+    assert_eq!(args(&["--scale", "auto"]).unwrap().scale, Some(Scale::Auto));
+    let dry = args(&["--dry-run", "--scale", "2"]).unwrap();
+    assert!(dry.dry_run && dry.scale == Some(Scale::Whole(2)));
+    for bad in [
+        &["--scale"][..],
+        &["--scale", "0"],
+        &["--scale", "5"],
+        &["--scale", "1.5"],
+        &["--scale", "\u{1b}[2J"],
+        &["--scale", "1", "--yes"],
+        &["--verbose", "--scale", "1"],
+    ] {
+        let e = args(bad).unwrap_err();
+        assert!(
+            e.contains("tiles setup --scale <1|2|3|4|auto>"),
+            "{bad:?}: {e}"
+        );
+        assert!(!e.contains('\u{1b}'), "{e:?}");
+    }
+}
+
+#[test]
+fn scale_saves_in_the_settings_file_and_auto_forgets_it() {
+    use super::{Scale, save_scale};
+    let dir = std::env::temp_dir().join(format!("tiles-setup-scale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let d = dir.display().to_string();
+    let env = |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone());
+    let said = save_scale(Scale::Whole(1), true, &env).unwrap();
+    assert!(said.starts_with("Would save scale 1 in "), "{said}");
+    assert!(!dir.exists(), "a dry run writes nothing");
+    let said = save_scale(Scale::Whole(1), false, &env).unwrap();
+    assert!(said.starts_with("Scale 1 saved in "), "{said}");
+    assert!(
+        said.ends_with("tiles setup --scale auto forgets it."),
+        "{said}"
+    );
+    assert_eq!(tiles_mcp::settings::saved_scale(&env), Some(1.0));
+    let said = save_scale(Scale::Auto, false, &env).unwrap();
+    assert!(said.starts_with("The saved scale is gone from "), "{said}");
+    assert_eq!(tiles_mcp::settings::saved_scale(&env), None);
+    assert!(save_scale(Scale::Whole(2), false, &|_| None).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

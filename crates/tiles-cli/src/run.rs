@@ -108,49 +108,90 @@ pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
     Err(format!("run needs a harness: {USAGE}"))
 }
 
+/// Where [`scale`] found a scale the Mac's displays share.
+pub const FROM_DISPLAYS: &str = "the Mac's displays, all of one scale";
+/// Where [`scale`] found the scale saved with `tiles setup --scale`.
+pub const FROM_SAVED: &str = "the saved setting (tiles setup --scale)";
+
 /// The display's scale, device pixels a CSS pixel, that cards are drawn
 /// at, and where it came from: `TILES_SCALE` when set, else what the
-/// terminal's answers and window prove ([`detect::scale`]). `None` leaves
-/// the MCP server's 2.
+/// terminal's answers and window prove ([`detect::scale`]), else the scale
+/// every one of the Mac's displays has (`displays`,
+/// [`crate::displays::scale`]), else the one saved with `tiles setup
+/// --scale` (ADR-134). `None` leaves the MCP server's 2.
 #[must_use]
 pub fn scale(
     replies: Option<&Replies>,
     env: &dyn Fn(&str) -> Option<String>,
     terminal: detect::Terminal,
     window: Option<(u16, u16)>,
+    displays: fn() -> Option<f32>,
 ) -> Option<(f32, &'static str)> {
     if env("TILES_SCALE").is_some() {
         return Some((tiles_mcp::look_from_env(env).scale, "TILES_SCALE"));
     }
-    detect::scale(terminal, replies, window).map(|(s, source)| (s, source.name()))
+    detect::scale(terminal, replies, window)
+        .map(|(s, source)| (s, source.name()))
+        .or_else(|| displays().map(|s| (s, FROM_DISPLAYS)))
+        .or_else(|| tiles_mcp::settings::saved_scale(env).map(|s| (s, FROM_SAVED)))
 }
+
+/// The `scale:` line of `tiles doctor` and `tiles check`: the scale and
+/// where it came from, or, where nothing proves one, the 2 cards are drawn
+/// at and how to say otherwise (ADR-134).
+#[must_use]
+pub fn scale_fact(found: Option<(f32, &str)>) -> String {
+    match found {
+        Some((s, from)) => format!("scale: {s} device px a CSS px, from {from}"),
+        None => "scale: 2 device px a CSS px, as the terminal proves none; on a 1x display, \
+                 set it to 1 with tiles setup --scale 1"
+            .to_string(),
+    }
+}
+
+/// Where [`cell`] found no cell, but a scale other than the server's 2 is
+/// passed: the server's own default cell, 8 by 16 CSS px, at that scale.
+pub const FROM_DEFAULT_CELL: &str = "no cell reported: the default 8x16 CSS px at the scale";
 
 /// The cell size `tiles run` passes as `TILES_CELL_PX`, and where it came
 /// from: the variable when set, else [`detect::cell_px`] over the terminal's
-/// reply and window size at the session's [`scale`].
+/// reply and window size at the session's [`scale`]. With neither, a scale
+/// the terminal, the displays or the setting gave makes it the server's
+/// default cell, 8 by 16 CSS px, at that scale (ADR-134): the server's own
+/// 16 by 32 device px is that cell at 2.
 #[must_use]
 pub fn cell(
     replies: Option<&Replies>,
     env: &dyn Fn(&str) -> Option<String>,
     terminal: detect::Terminal,
     window: Option<(u16, u16)>,
+    displays: fn() -> Option<f32>,
 ) -> Option<(String, &'static str)> {
     if let Some(v) = env("TILES_CELL_PX") {
         return Some((v, "TILES_CELL_PX"));
     }
-    let scale = scale(replies, env, terminal, window)
-        .map_or_else(|| tiles_mcp::look_from_env(env).scale, |(s, _)| s);
+    let found = scale(replies, env, terminal, window, displays);
+    let scale = found.map_or_else(|| tiles_mcp::look_from_env(env).scale, |(s, _)| s);
     detect::cell_px(terminal, replies.and_then(|r| r.cell_px), window, scale)
         .map(|((w, h), source)| (format!("{w}x{h}"), source.name()))
+        .or_else(|| {
+            found
+                .filter(|(s, from)| *from != "TILES_SCALE" && (s - 2.0).abs() > f32::EPSILON)
+                .map(|(s, _)| (format!("{}x{}", 8.0 * s, 16.0 * s), FROM_DEFAULT_CELL))
+        })
 }
 
-/// The terminal's size, as `tiles run` reads it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The terminal's size, as `tiles run` reads it, and the displays it may
+/// be on.
+#[derive(Debug, Clone, Copy)]
 pub struct Screen {
     /// Rows and columns.
     pub size: (u16, u16),
     /// One cell from the window size, when the terminal reports it.
     pub window: Option<(u16, u16)>,
+    /// The scale every display shares, asked only when the terminal proves
+    /// none ([`crate::displays::scale`]).
+    pub displays: fn() -> Option<f32>,
 }
 
 impl Screen {
@@ -161,6 +202,7 @@ impl Screen {
             size: rustix::termios::tcgetwinsize(rustix::stdio::stdout())
                 .map_or((24, 100), |w| (w.ws_row, w.ws_col)),
             window: wrap::winsize_cell_px(),
+            displays: crate::displays::scale,
         }
     }
 
@@ -173,6 +215,7 @@ impl Screen {
         Self {
             size: probe.rows_cols().unwrap_or((24, 100)),
             window: probe.cell_px(),
+            displays: crate::displays::scale,
         }
     }
 }
@@ -188,7 +231,14 @@ pub fn look_env(
     screen: Screen,
 ) -> Vec<(String, String)> {
     let (rows, cols) = screen.size;
-    let cell = cell(replies, env, detected.terminal, screen.window).map(|(c, _)| c);
+    let cell = cell(
+        replies,
+        env,
+        detected.terminal,
+        screen.window,
+        screen.displays,
+    )
+    .map(|(c, _)| c);
     // A theme the user set for this session passes through; otherwise the
     // server reads the saved theme on every card, so `/theme` applies to
     // the next one (ADR-021). The terminal's background no longer picks it.
@@ -203,10 +253,16 @@ pub fn look_env(
         ("TILES_CACHE_DIR".to_string(), cache.display().to_string()),
     ];
     out.extend(cell.map(|c| ("TILES_CELL_PX".to_string(), c)));
-    // A scale the terminal proves goes to the server; one the person set is
-    // in its environment already, and with neither it draws at 2.
-    if let Some((s, from)) = scale(replies, env, detected.terminal, screen.window)
-        && from != "TILES_SCALE"
+    // A scale the terminal or the displays prove, or one saved, goes to the
+    // server; one the person set is in its environment already, and with
+    // none it draws at 2.
+    if let Some((s, from)) = scale(
+        replies,
+        env,
+        detected.terminal,
+        screen.window,
+        screen.displays,
+    ) && from != "TILES_SCALE"
     {
         out.push(("TILES_SCALE".to_string(), s.to_string()));
     }
@@ -791,6 +847,7 @@ mod tests {
         let screen = Screen {
             size: (30, 120),
             window: Some((16, 32)),
+            displays: crate::displays::none,
         };
         let env = |_: &str| None;
         look_env(
@@ -829,11 +886,23 @@ mod tests {
         let replies =
             Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|iTerm2 3.7.9\x1b\\\x1b[6;13;7t\x1b[?62;4c");
         let env = |_: &str| None;
-        let cell = super::cell(Some(&replies), &env, Terminal::Iterm2, Some((14, 26)));
+        let cell = super::cell(
+            Some(&replies),
+            &env,
+            Terminal::Iterm2,
+            Some((14, 26)),
+            crate::displays::none,
+        );
         assert_eq!(cell.map(|(c, _)| c).as_deref(), Some("14x26"));
         // kitty's reply is its window's cell, as before.
         let replies = Replies::parse(b"\x1b[6;18;9t\x1b[?62;c");
-        let cell = super::cell(Some(&replies), &env, Terminal::Kitty, Some((9, 18)));
+        let cell = super::cell(
+            Some(&replies),
+            &env,
+            Terminal::Kitty,
+            Some((9, 18)),
+            crate::displays::none,
+        );
         assert_eq!(cell.map(|(c, _)| c).as_deref(), Some("9x18"));
     }
 
@@ -932,18 +1001,25 @@ mod tests {
 
     /// What `tiles run` gives the MCP server in the terminal `r` recorded.
     fn server_env(r: &Recorded) -> Vec<(String, String)> {
+        server_env_on(r, crate::displays::none, None)
+    }
+
+    /// [`server_env`] on a machine whose displays all have the scale
+    /// `displays` returns, with the settings file of `config`, when given.
+    fn server_env_on(
+        r: &Recorded,
+        displays: fn() -> Option<f32>,
+        config: Option<&Path>,
+    ) -> Vec<(String, String)> {
         let replies = tiles_term::detect::Replies::parse(r.answers);
-        let pairs = [r.env];
-        let env = |k: &str| {
-            pairs
-                .iter()
-                .find(|(n, _)| *n == k)
-                .map(|(_, v)| (*v).to_string())
-        };
+        let mut pairs = vec![(r.env.0.to_string(), r.env.1.to_string())];
+        pairs.extend(config.map(|c| ("TILES_CONFIG_DIR".to_string(), c.display().to_string())));
+        let env = |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
         let detected = tiles_term::detect::detect(&env, Some(&replies)).unwrap();
         let screen = Screen {
             size: (40, 120),
             window: Some(r.window),
+            displays,
         };
         look_env(
             Some(&replies),
@@ -953,6 +1029,28 @@ mod tests {
             &detected,
             screen,
         )
+    }
+
+    /// A settings folder of its own holding `scale`, saved as `tiles setup
+    /// --scale` saves it.
+    fn saved(name: &str, scale: u8) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("tiles-run-saved-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let d = dir.display().to_string();
+        tiles_mcp::settings::save_scale(
+            &|k| (k == "TILES_CONFIG_DIR").then(|| d.clone()),
+            Some(scale),
+        )
+        .unwrap();
+        dir
+    }
+
+    /// The scale the server is given in `vars`, `None` for its own 2.
+    fn given(vars: &[(String, String)]) -> Option<&str> {
+        vars.iter()
+            .find(|(k, _)| k == "TILES_SCALE")
+            .map(|(_, v)| v.as_str())
     }
 
     /// The first card the server draws under `vars`, in a fresh cache.
@@ -1036,6 +1134,141 @@ mod tests {
             );
             assert!(now.png == then.png, "{}: the picture's bytes", r.name);
         }
+    }
+
+    /// Ghostty on a 1x display. None was recorded: its cell is the Retina
+    /// record's halved, in device pixels as there, since Ghostty answers
+    /// `CSI 16 t` in device pixels and states nothing of its display.
+    const GHOSTTY_1X: Recorded = Recorded {
+        name: "Ghostty, 1x",
+        env: ("TERM_PROGRAM", "ghostty"),
+        answers: b"\x1b[6;15;7t\x1b[?62;22c",
+        window: (7, 15),
+        display: 1,
+    };
+
+    #[test]
+    fn a_ghostty_card_on_a_1x_display_is_as_tall_as_on_a_retina_one_from_the_mac_or_the_setting() {
+        let retina = &ON_2X[3];
+        let reference = points_tall(&first_card(&server_env(retina), retina.name), (14, 26), 2);
+        let r = &GHOSTTY_1X;
+        let one = saved("ghostty-1x", 1);
+        for (how, vars) in [
+            (
+                "every display of the Mac at 1x",
+                server_env_on(r, || Some(1.0), None),
+            ),
+            (
+                "displays of mixed scales, with 1 saved",
+                server_env_on(r, crate::displays::none, Some(&one)),
+            ),
+        ] {
+            let card = first_card(&vars, how);
+            let tall = points_tall(&card, r.window, r.display);
+            assert!(
+                given(&vars) == Some("1") && tall.abs_diff(reference) <= u32::from(r.window.1),
+                "Ghostty at 1x, {how}: drawn at scale {:?}, {} rows = {tall} points on the \
+                 screen; the Retina card is {reference} points",
+                given(&vars),
+                card.cells.1
+            );
+        }
+        let _ = std::fs::remove_dir_all(&one);
+        // With neither, it is drawn at 2, twice its size, and doctor and
+        // check name the setting.
+        assert_eq!(given(&server_env(r)), None);
+    }
+
+    #[test]
+    fn the_terminal_s_proof_comes_first_then_the_displays_then_the_saved_scale() {
+        let two = saved("order-2", 2);
+        // kitty states 96 dpi: a Mac at 2 and a saved 2 change nothing.
+        let kitty = &ON_1X[1];
+        assert_eq!(
+            given(&server_env_on(kitty, || Some(2.0), Some(&two))),
+            Some("1")
+        );
+        // Ghostty on Retina proves none: the displays' 2 stands over a saved
+        // 1, and draws the card of before.
+        let one = saved("order-1", 1);
+        let ghostty = &ON_2X[4];
+        let vars = server_env_on(ghostty, || Some(2.0), Some(&one));
+        assert_eq!(given(&vars), Some("2"));
+        let before = first_card(&server_env(ghostty), ghostty.name);
+        let now = first_card(&vars, ghostty.name);
+        assert_eq!((now.cells, now.size_px), (before.cells, before.size_px));
+        // Where each came from, as doctor and check name it.
+        let replies = tiles_term::detect::Replies::parse(GHOSTTY_1X.answers);
+        let at = |dir: &Path| {
+            let d = dir.display().to_string();
+            move |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone())
+        };
+        let from = |env: &dyn Fn(&str) -> Option<String>, displays: fn() -> Option<f32>| {
+            super::scale(
+                Some(&replies),
+                env,
+                Terminal::Ghostty,
+                Some(GHOSTTY_1X.window),
+                displays,
+            )
+        };
+        assert_eq!(
+            from(&at(&one), || Some(1.0)),
+            Some((1.0, super::FROM_DISPLAYS))
+        );
+        assert_eq!(
+            from(&at(&two), crate::displays::none),
+            Some((2.0, super::FROM_SAVED))
+        );
+        let set = |k: &str| (k == "TILES_SCALE").then(|| "3".to_string());
+        assert_eq!(from(&set, || Some(1.0)), Some((3.0, "TILES_SCALE")));
+        assert_eq!(from(&|_| None, crate::displays::none), None);
+        let _ = std::fs::remove_dir_all(&one);
+        let _ = std::fs::remove_dir_all(&two);
+    }
+
+    #[test]
+    fn a_terminal_that_reports_no_cell_gets_the_default_cell_at_the_scale_given() {
+        // As VS Code may answer: device attributes alone, no window pixels.
+        let replies = tiles_term::detect::Replies::parse(b"\x1b[?62;22c");
+        let none = |_: &str| None;
+        let cell = |displays: fn() -> Option<f32>| {
+            super::cell(Some(&replies), &none, Terminal::Vscode, None, displays)
+        };
+        assert_eq!(
+            cell(|| Some(1.0)),
+            Some(("8x16".to_string(), super::FROM_DEFAULT_CELL))
+        );
+        assert_eq!(cell(|| Some(2.0)), None, "the server's own 16x32");
+        assert_eq!(cell(crate::displays::none), None);
+        // So its first card is as tall on a 1x display as on a Retina one.
+        let vars = |displays: fn() -> Option<f32>| {
+            let detected = Detected {
+                terminal: Terminal::Vscode,
+                multiplexer: None,
+                route: Route::KittyPrecut,
+                reason: String::new(),
+            };
+            let screen = Screen {
+                size: (40, 120),
+                window: None,
+                displays,
+            };
+            look_env(
+                Some(&replies),
+                &none,
+                Path::new("/c"),
+                Harness::Claude,
+                &detected,
+                screen,
+            )
+        };
+        let at_1x = first_card(&vars(|| Some(1.0)), "no-cell-1x");
+        let at_2x = first_card(&vars(|| Some(2.0)), "no-cell-2x");
+        assert_eq!(
+            points_tall(&at_1x, (8, 16), 1),
+            points_tall(&at_2x, (16, 32), 2)
+        );
     }
 
     #[test]

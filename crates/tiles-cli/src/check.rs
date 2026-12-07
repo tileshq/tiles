@@ -178,8 +178,14 @@ fn graphics(replies: Option<&Replies>, not_asked: Option<&str>, route: Route) ->
 /// The cell size `tiles run` would pass, and the two candidates it chose
 /// from.
 fn cell(i: &Inputs<'_>, terminal: Terminal) -> String {
-    let scale = crate::run::scale(i.replies, i.env, terminal, i.screen.window)
-        .map_or_else(|| tiles_mcp::look_from_env(i.env).scale, |(s, _)| s);
+    let scale = crate::run::scale(
+        i.replies,
+        i.env,
+        terminal,
+        i.screen.window,
+        i.screen.displays,
+    )
+    .map_or_else(|| tiles_mcp::look_from_env(i.env).scale, |(s, _)| s);
     let size = |(w, h): (u16, u16)| format!("{w}x{h}");
     let reply = i
         .replies
@@ -197,7 +203,20 @@ fn cell(i: &Inputs<'_>, terminal: Terminal) -> String {
         (Some(w), Some((c, _))) => format!("{} per cell, as device px {}", size(w), size(c)),
     };
     let candidates = format!("CSI 16 t reply {reply}; window size {window}");
-    match crate::run::cell(i.replies, i.env, terminal, i.screen.window) {
+    match crate::run::cell(
+        i.replies,
+        i.env,
+        terminal,
+        i.screen.window,
+        i.screen.displays,
+    ) {
+        Some((c, from)) if from == crate::run::FROM_DEFAULT_CELL => line(
+            false,
+            &format!(
+                "cell size: none found, so cards use {c} device px, the default 8x16 CSS px at \
+                 the scale; {candidates}"
+            ),
+        ),
         Some((c, from)) => line(
             true,
             &format!("cell size: TILES_CELL_PX={c}, from {from}; {candidates}"),
@@ -210,13 +229,19 @@ fn cell(i: &Inputs<'_>, terminal: Terminal) -> String {
 }
 
 /// The display's scale cards are drawn at, and what proved it
-/// (`detect::scale`); 2 where the terminal proves none, as before.
+/// ([`crate::run::scale`]); 2 where nothing proves one, with the setting
+/// that says otherwise.
 fn scale(i: &Inputs<'_>, terminal: Terminal) -> String {
-    let fact = match crate::run::scale(i.replies, i.env, terminal, i.screen.window) {
-        Some((s, from)) => format!("scale: {s} device px a CSS px, from {from}"),
-        None => "scale: 2 device px a CSS px, as the terminal proves none".to_string(),
-    };
-    line(true, &fact)
+    line(
+        true,
+        &crate::run::scale_fact(crate::run::scale(
+            i.replies,
+            i.env,
+            terminal,
+            i.screen.window,
+            i.screen.displays,
+        )),
+    )
 }
 
 /// Whether a route that shows only a card's visible rows gets the rows, and
@@ -630,6 +655,7 @@ mod tests {
             screen: crate::run::Screen {
                 size: (50, 154),
                 window,
+                displays: crate::displays::none,
             },
             which: &which,
             cache: Ok(cache.to_path_buf()),
@@ -679,6 +705,58 @@ mod tests {
                 .any(|l| l.starts_with("pass terminal: rex, route kitty-precut")),
             "{lines:#?}"
         );
+    }
+
+    #[test]
+    fn a_terminal_that_proves_no_scale_names_the_setting_and_a_saved_one_is_named() {
+        // Warp proves none, and on this machine no display is asked.
+        let dir = cache("scale");
+        let lines = run(&[("TERM_PROGRAM", "WarpTerminal")], &dir, Some((8, 16)));
+        assert!(
+            has(
+                &lines,
+                "pass scale: 2 device px a CSS px, as the terminal proves none; on a 1x display, \
+                 set it to 1 with tiles setup --scale 1"
+            ),
+            "{lines:#?}"
+        );
+        let config = dir.join("config");
+        let c = config.display().to_string();
+        tiles_mcp::settings::save_scale(&|k| (k == "TILES_CONFIG_DIR").then(|| c.clone()), Some(1))
+            .unwrap();
+        let lines = run(
+            &[("TERM_PROGRAM", "WarpTerminal"), ("TILES_CONFIG_DIR", &c)],
+            &dir,
+            Some((8, 16)),
+        );
+        assert!(
+            has(
+                &lines,
+                "pass scale: 1 device px a CSS px, from the saved setting (tiles setup --scale)"
+            ),
+            "{lines:#?}"
+        );
+        // Warp's window is read as points at the saved scale.
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("pass cell size: TILES_CELL_PX=8x16, from")),
+            "{lines:#?}"
+        );
+        // With no window either, the server's default cell at that scale.
+        let lines = run(
+            &[("TERM_PROGRAM", "WarpTerminal"), ("TILES_CONFIG_DIR", &c)],
+            &dir,
+            None,
+        );
+        assert!(
+            lines.iter().any(|l| l.starts_with(
+                "fail cell size: none found, so cards use 8x16 device px, the default 8x16 CSS px \
+                 at the scale;"
+            )),
+            "{lines:#?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1045,6 +1123,7 @@ mod tests {
                 screen: crate::run::Screen {
                     size: (24, 100),
                     window: None,
+                    displays: crate::displays::none,
                 },
                 which: &which,
                 cache: Ok(dir.clone()),
@@ -1132,6 +1211,7 @@ mod tests {
                 screen: crate::run::Screen {
                     size: (24, 100),
                     window: None,
+                    displays: crate::displays::none,
                 },
                 which: &which,
                 cache: Ok(dir.clone()),
@@ -1209,6 +1289,7 @@ mod tests {
                 screen: crate::run::Screen {
                     size: (24, 100),
                     window: None,
+                    displays: crate::displays::none,
                 },
                 which: &which,
                 cache: Ok(dir.clone()),
@@ -1277,6 +1358,7 @@ mod tests {
             screen: crate::run::Screen {
                 size: (24, 100),
                 window: None,
+                displays: crate::displays::none,
             },
             which: &which,
             cache: Ok(dir.clone()),
@@ -1418,6 +1500,7 @@ mod tests {
                     screen: crate::run::Screen {
                         size: (24, 100),
                         window: None,
+                        displays: crate::displays::none,
                     },
                     which: &which,
                     cache: Ok(dir.clone()),
@@ -1467,6 +1550,7 @@ mod motion_tests {
             screen: crate::run::Screen {
                 size: (50, 154),
                 window: Some((8, 16)),
+                displays: crate::displays::none,
             },
             which: &which,
             cache: Err("no cache".into()),

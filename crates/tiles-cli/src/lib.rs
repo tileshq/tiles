@@ -42,6 +42,7 @@ mod asked;
 mod check;
 mod companion;
 mod copies;
+mod displays;
 mod doctor;
 mod harness;
 mod install;
@@ -70,6 +71,7 @@ const USAGE: &str = "usage: tiles render <intent.json|-> -o <out.png> [--theme <
        tiles omni <topics | fields <topic> | rows <intent.json | ->>
        tiles run [--wrapper] [--allow-omni] [--terminal <name>] [--route <name>] [--dry-run] <pi|opencode|claude|codex> [harness arguments]
        tiles setup [--yes] [--dry-run] [--verbose]
+       tiles setup --scale <1|2|3|4|auto> [--dry-run]
        tiles shell off [--dry-run]
        tiles install [--dry-run] <pi|opencode|claude|codex>
        tiles doctor
@@ -576,6 +578,7 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
         replies: replies.as_ref(),
         not_asked: not_asked.as_deref(),
         window: screen.window,
+        displays: screen.displays,
         which: &which,
         secrets: &tiles_omni::Keychain,
         cache: serve::cache_dir(),

@@ -23,6 +23,10 @@
 //! change under its step. `tiles doctor` gets a hint from the same plan,
 //! reading Claude Code's registration from `~/.claude.json` so it starts no
 //! server.
+//!
+//! `tiles setup --scale <1|2|3|4|auto> [--dry-run]` saves the display scale
+//! cards are drawn at where neither the terminal nor the Mac's displays
+//! prove one, or forgets it, and sets up nothing else (ADR-134).
 
 use std::cmp::Ordering;
 use std::fs;
@@ -49,6 +53,8 @@ use crate::proved::title;
 
 /// Usage of `tiles setup`.
 pub const USAGE: &str = "tiles setup [--yes] [--dry-run] [--verbose]";
+/// Usage of `tiles setup --scale`.
+pub const SCALE_USAGE: &str = "tiles setup --scale <1|2|3|4|auto> [--dry-run]";
 
 /// The longest `claude mcp get tiles` may take; it starts the server it
 /// finds to check it.
@@ -63,6 +69,18 @@ pub struct Args {
     pub dry_run: bool,
     /// `--verbose`: add the paths and each change under its step.
     pub verbose: bool,
+    /// `--scale`: save the display scale, and set up nothing else.
+    pub scale: Option<Scale>,
+}
+
+/// What `tiles setup --scale` saves (ADR-134): the display scale cards are
+/// drawn at where neither the terminal nor the Mac's displays prove one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scale {
+    /// `auto`: forget a saved scale.
+    Auto,
+    /// 1 to 4 device pixels a CSS pixel.
+    Whole(u8),
 }
 
 /// Parses the arguments after `tiles setup`.
@@ -72,20 +90,92 @@ pub struct Args {
 /// For an argument it does not take.
 pub fn parse(args: &[String]) -> Result<Args, String> {
     let mut out = Args::default();
-    for a in args {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
         match a.as_str() {
             "--yes" => out.yes = true,
             "--dry-run" => out.dry_run = true,
             "--verbose" => out.verbose = true,
+            "--scale" => {
+                let v = it
+                    .next()
+                    .ok_or_else(|| format!("--scale needs a value; usage: {SCALE_USAGE}"))?;
+                out.scale = Some(match v.as_str() {
+                    "auto" => Scale::Auto,
+                    n => n
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|n| (1..=4).contains(n))
+                        .map(Scale::Whole)
+                        .ok_or_else(|| {
+                            format!(
+                                "--scale \"{}\" is not 1, 2, 3, 4 or auto; usage: {SCALE_USAGE}",
+                                sanitize::line(n, 40)
+                            )
+                        })?,
+                });
+            }
             other => {
                 return Err(format!(
-                    "tiles setup does not take \"{}\"; usage: {USAGE}",
+                    "tiles setup does not take \"{}\"; usage: {USAGE}, or {SCALE_USAGE}",
                     sanitize::line(other, 40)
                 ));
             }
         }
     }
+    if out.scale.is_some() && (out.yes || out.verbose) {
+        return Err(format!(
+            "--scale saves the scale and sets up nothing else; usage: {SCALE_USAGE}"
+        ));
+    }
     Ok(out)
+}
+
+/// `tiles setup --scale`: saves `scale` in the settings file, or with
+/// `dry_run` says what it would save, and sets up nothing else.
+///
+/// # Errors
+///
+/// When there is no home to keep the settings file under, or it cannot be
+/// written.
+pub fn save_scale(
+    scale: Scale,
+    dry_run: bool,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, String> {
+    let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
+    let saving = match scale {
+        Scale::Auto => None,
+        Scale::Whole(n) => Some(n),
+    };
+    if dry_run {
+        let path = tiles_mcp::settings::path(env).ok_or_else(|| {
+            format!(
+                "no HOME to keep settings under; set {}",
+                tiles_mcp::settings::ENV_CONFIG_DIR
+            )
+        })?;
+        return Ok(match saving {
+            Some(n) => format!("Would save scale {n} in {}; nothing changed.", shown(&path)),
+            None => format!(
+                "Would remove the saved scale from {}; nothing changed.",
+                shown(&path)
+            ),
+        });
+    }
+    let path = tiles_mcp::settings::save_scale(env, saving).map_err(|e| e.to_person())?;
+    Ok(match saving {
+        Some(n) => format!(
+            "Scale {n} saved in {}. Where neither the terminal nor the Mac's displays prove a \
+             scale, cards are drawn at {n} device px a CSS px; tiles setup --scale auto forgets it.",
+            shown(&path)
+        ),
+        None => format!(
+            "The saved scale is gone from {}. Where nothing proves a scale, cards are drawn at 2 \
+             device px a CSS px.",
+            shown(&path)
+        ),
+    })
 }
 
 /// What setup does for one harness.
@@ -1470,6 +1560,18 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
             return ExitCode::from(2);
         }
     };
+    if let Some(scale) = args.scale {
+        return match save_scale(scale, args.dry_run, &crate::serve::env) {
+            Ok(said) => {
+                println!("{said}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("tiles: {}", sanitize::line(&e, 400));
+                ExitCode::FAILURE
+            }
+        };
+    }
     let Some(dirs) = Dirs::from_env(&crate::serve::env) else {
         eprintln!("tiles: HOME is not set");
         return ExitCode::FAILURE;

@@ -124,6 +124,7 @@ impl Session {
             .env("TILES_MOTION", "off")
             .env("TILES_CACHE_DIR", dir.join("cache"))
             .env("TILES_UPDATE_CHECK", "off")
+            .env("TILES_DISPLAYS", "off")
             .env("TERM", "xterm-256color")
             .env("TILES_CELL_PX", "18x36")
             .env_remove("TERM_PROGRAM")

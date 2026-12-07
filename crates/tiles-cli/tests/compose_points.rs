@@ -152,6 +152,7 @@ fn spawn(lab: &Path, intent: &Path) -> (pty_process::blocking::Pty, std::process
         .env("TILES_COMPOSE", "1")
         .env("TILES_CACHE_DIR", lab.join("cache"))
         .env("TILES_UPDATE_CHECK", "off")
+        .env("TILES_DISPLAYS", "off")
         .env("TERM", "xterm-256color")
         .env_remove("TILES_CELL_PX")
         .env_remove("TILES_SCALE")

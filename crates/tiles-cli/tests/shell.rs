@@ -63,6 +63,7 @@ fn command(root: &Path, program: &str) -> Command {
         .env("TILES_STATE_DIR", root.join("config"))
         .env("TILES_CACHE_DIR", root.join("cache"))
         .env("TILES_UPDATE_CHECK", "off")
+        .env("TILES_DISPLAYS", "off")
         .env("TERM_PROGRAM", "WarpTerminal")
         .current_dir(root)
         .stdout(Stdio::piped())
@@ -414,6 +415,7 @@ fn at_prompt(root: &Path, shell: &str, read: &str, path: &str, run: Option<&str>
         .env("TILES_STATE_DIR", root.join("config"))
         .env("TILES_CACHE_DIR", root.join("cache"))
         .env("TILES_UPDATE_CHECK", "off")
+        .env("TILES_DISPLAYS", "off")
         .env("TERM_PROGRAM", "WarpTerminal")
         .env("TERM", "xterm-256color")
         .current_dir(root);
