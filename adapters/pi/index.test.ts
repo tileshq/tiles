@@ -101,7 +101,7 @@ register(
     return next(specifier, context);
   }`)}`,
 );
-const { default: tiles, OMNI_CHOICES, approveLookup, approveOmni, approveWarehouse, clean, fit, isCardPath, line, loadSpec, omniTopics, readCard, runTiles, specFile, standsDown, tooShort, toolResult, warehouseLookup, warehouseTargets, why } =
+const { default: tiles, OMNI_CHOICES, approveLookup, approveOmni, approveWarehouse, clean, fit, isCardPath, line, loadSpec, omniTopics, readCard, runTiles, specFile, standsDown, tooShort, toolResult, unnest, warehouseLookup, warehouseTargets, why } =
   await import("./index.ts");
 const { Image, Box, pi, exportCapabilities } = (await import("@earendil-works/pi-tui" as string)) as { Image: any; Box: any; pi: any; exportCapabilities: (on: boolean) => void };
 
@@ -1420,6 +1420,46 @@ test("with no one to ask, a warehouse-backed call is refused unless tiles run al
   }
   assert.equal(await approveWarehouse(warehouseCard("dev"), undefined, session, { TILES_ALLOW_WAREHOUSE: "1" }), null);
   assert.equal(await approveWarehouse(warehouseCard("dev"), undefined, session, { TILES_ALLOW_OMNI: "1" }), "Tiles asks before it runs a warehouse query, and this Pi session has no one to ask. Draw the chart from rows you already have, or tell the user to run Pi interactively or start it with tiles run --allow-warehouse pi.");
+});
+
+test("unnest lifts a call as the server's tiles_intent::unnest does", () => {
+  const list = JSON.parse(readFileSync(new URL("../../fixtures/intent/unnest.json", import.meta.url), "utf8")).cases as Array<{ sent: unknown; lifted: unknown }>;
+  assert.ok(list.length >= 10);
+  for (const { sent, lifted } of list) assert.deepEqual(unnest(sent), lifted ?? sent, JSON.stringify(sent));
+});
+
+// The security audit's lead 1: the server lifts a call, or a card under row
+// or rows, sent as one `intent` key (ADR-045), and Pi's checked schema takes
+// that shape (ADR-102), so the question read only the unwrapped shape and a
+// nested Omni or warehouse card was fetched without asking.
+test("a call or a card nested under intent asks before it fetches, as one sent unwrapped does", async () => {
+  const inline = { title: "T", form: "bar", data: { rows: [{ a: 1 }] } };
+  const shapes = (card: object) => [
+    card,
+    { intent: card },
+    { ...inline, row: [{ intent: card }] },
+    { ...inline, rows: [[inline, { intent: card }]] },
+    { intent: { ...inline, row: [card] } },
+    { intent: { ...inline, rows: [[{ intent: card }]] } },
+  ];
+  const asks = [
+    { approve: approveOmni, card: omniCard("orders"), title: "Tiles wants to fetch rows from Omni (orders) to draw a chart" },
+    { approve: approveWarehouse, card: warehouseCard("dev"), title: "Tiles wants to run a warehouse query (dev build) to draw a chart" },
+  ];
+  for (const { approve, card, title } of asks) {
+    for (const params of shapes(card)) {
+      const asked: string[] = [];
+      const ctx = { hasUI: true, ui: { select: async (t: string) => (asked.push(t), "Decline") } };
+      const refused = await approve(params, ctx, { allowed: false }, {});
+      assert.deepEqual(asked, [title], JSON.stringify(params));
+      assert.match(refused ?? "", /^The user declined/, JSON.stringify(params));
+      assert.match((await approve(params, undefined, { allowed: false }, {})) ?? "", /no one to ask/, JSON.stringify(params));
+    }
+  }
+  // What the server reads as sent asks as sent: intent beside another key is
+  // not lifted, so it fetches nothing.
+  assert.deepEqual(omniTopics({ intent: omniCard("orders"), v: 1 }), []);
+  assert.deepEqual(warehouseTargets({ intent: warehouseCard("dev"), v: 1 }), []);
 });
 
 const lookups = [

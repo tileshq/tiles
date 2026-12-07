@@ -81,13 +81,28 @@ export interface LookupSpec {
 /** The choices before a call that fetches rows from Omni (ADR-028). */
 export const OMNI_CHOICES = ["Allow", "Allow for this session", "Decline"];
 
-/** A call's cards in call order: the top card, the cards beside it under
- * `row` and those under `rows`. */
+/** Whether `value` is a JSON object: not null and not a list. */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A call, or one card under `row` or `rows`, as the server reads it:
+ * sent as exactly one `intent` key holding an object, it is that object, as
+ * tiles_intent::unnest lifts it (ADR-045); anything else is read as sent.
+ * `fixtures/intent/unnest.json` holds the two to one list. */
+export function unnest(value: unknown): unknown {
+  if (!isObject(value)) return value;
+  const keys = Object.keys(value);
+  return keys.length === 1 && keys[0] === "intent" && isObject(value.intent) ? value.intent : value;
+}
+
+/** A call's cards in call order, each as the server reads it: the top
+ * card, the cards beside it under `row` and those under `rows`. */
 function cardsOf(params: unknown): unknown[] {
-  const p = (params ?? {}) as { row?: unknown; rows?: unknown };
+  const p = (unnest(params) ?? {}) as { row?: unknown; rows?: unknown };
   const cards: unknown[] = [p];
-  if (Array.isArray(p.row)) cards.push(...p.row);
-  if (Array.isArray(p.rows)) p.rows.forEach((r) => Array.isArray(r) && cards.push(...r));
+  if (Array.isArray(p.row)) cards.push(...p.row.map(unnest));
+  if (Array.isArray(p.rows)) p.rows.forEach((r) => Array.isArray(r) && cards.push(...r.map(unnest)));
   return cards;
 }
 
