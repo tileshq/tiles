@@ -74,7 +74,7 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
         }
     };
     if let Some(d) = &detected {
-        out.push(graphics(i.replies, i.not_asked, d.route));
+        out.push(graphics(i, d.route));
         out.push(cell(i, d.terminal));
         out.push(scale(i, d.terminal));
         out.push(rows(i, d));
@@ -148,13 +148,13 @@ fn version(tag: Option<&str>) -> String {
     }
 }
 
-fn graphics(replies: Option<&Replies>, not_asked: Option<&str>, route: Route) -> String {
-    let Some(r) = replies else {
+fn graphics(i: &Inputs<'_>, route: Route) -> String {
+    let Some(r) = i.replies else {
         return line(
             false,
             &format!(
                 "graphics: not asked; {}",
-                not_asked.unwrap_or("stdin or stdout is not a terminal")
+                i.not_asked.unwrap_or("stdin or stdout is not a terminal")
             ),
         );
     };
@@ -168,7 +168,7 @@ fn graphics(replies: Option<&Replies>, not_asked: Option<&str>, route: Route) ->
         ok,
         &format!(
             "graphics: kitty {}, sixel {}, for the {} route",
-            yes(r.kitty_graphics),
+            crate::doctor::graphics_answer(r, i.env),
             yes(r.sixel),
             route.name()
         ),

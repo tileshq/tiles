@@ -208,22 +208,32 @@ pub struct Replies {
     pub complete: bool,
 }
 
+/// Every question of [`QUERIES`] after the kitty graphics question.
+macro_rules! after_graphics {
+    () => {
+        concat!(
+            "\x1b[>0q",
+            "\x1b[16t",
+            "\x1b]11;?\x1b\\",
+            // kitty-query-dpi_x, kitty-query-os_name, kitty-query-font_size.
+            "\x1bP+q6b697474792d71756572792d6470695f78\x1b\\",
+            "\x1bP+q6b697474792d71756572792d6f735f6e616d65\x1b\\",
+            "\x1bP+q6b697474792d71756572792d666f6e745f73697a65\x1b\\",
+            "\x1b]1337;ReportCellSize\x1b\\",
+            "\x1b[c"
+        )
+    };
+}
+
 /// The queries Tiles sends, kitty graphics and XTVERSION first and primary
 /// device attributes last: every terminal answers DA1, and answers in order,
 /// so its reply marks the end. kitty's `dpi_x`, `os_name` and `font_size`
 /// (XTGETTCAP) and `ReportCellSize` (OSC 1337) prove the display's scale
 /// ([`scale`]); a terminal that knows neither answers `0+r` or nothing.
+/// [`questions`] says which of them a terminal is sent.
 pub const QUERIES: &str = concat!(
     "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
-    "\x1b[>0q",
-    "\x1b[16t",
-    "\x1b]11;?\x1b\\",
-    // kitty-query-dpi_x, kitty-query-os_name, kitty-query-font_size.
-    "\x1bP+q6b697474792d71756572792d6470695f78\x1b\\",
-    "\x1bP+q6b697474792d71756572792d6f735f6e616d65\x1b\\",
-    "\x1bP+q6b697474792d71756572792d666f6e745f73697a65\x1b\\",
-    "\x1b]1337;ReportCellSize\x1b\\",
-    "\x1b[c"
+    after_graphics!()
 );
 
 /// The start of the `ReportCellSize` answer.
@@ -271,6 +281,120 @@ fn capabilities(text: &str) -> Vec<(String, String)> {
         rest = &rest[end..];
     }
     out
+}
+
+/// [`QUERIES`] without the kitty graphics question.
+const QUERIES_NO_GRAPHICS: &str = after_graphics!();
+
+/// A terminal that is not sent the kitty graphics question.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Plain {
+    /// What it is.
+    pub name: &'static str,
+    /// Why it is not asked.
+    pub why: &'static str,
+    /// What it is asked instead.
+    pub asked: &'static str,
+}
+
+/// The terminals that are not sent the kitty graphics question. Each draws
+/// text whatever it would answer ([`detect`] reads that answer only where
+/// nothing names the terminal and no multiplexer drops graphics), so the
+/// question can only show. [`plain`] says which one this is; a terminal not
+/// here is sent all of [`QUERIES`].
+mod plain_terminals {
+    use super::{Plain, QUERIES_NO_GRAPHICS};
+
+    /// `TERM=dumb`, such as Emacs' `shell`.
+    pub const DUMB: Plain = Plain {
+        name: "a dumb terminal",
+        why: "TERM=dumb, which prints every question",
+        asked: "",
+    };
+    /// tmux.
+    pub const TMUX: Plain = Plain {
+        name: "tmux",
+        why: "it takes the question as the pane's title and shows it in the status line",
+        asked: QUERIES_NO_GRAPHICS,
+    };
+    /// GNU screen.
+    pub const SCREEN: Plain = Plain {
+        name: "GNU screen",
+        why: "it passes no graphics",
+        asked: QUERIES_NO_GRAPHICS,
+    };
+    /// Terminal.app.
+    pub const APPLE: Plain = Plain {
+        name: "Terminal.app",
+        why: "it prints the question",
+        asked: QUERIES_NO_GRAPHICS,
+    };
+    /// Alacritty.
+    pub const ALACRITTY: Plain = Plain {
+        name: "Alacritty",
+        why: "it draws no pictures",
+        asked: QUERIES_NO_GRAPHICS,
+    };
+    /// A VTE terminal such as GNOME Terminal.
+    pub const VTE: Plain = Plain {
+        name: "a VTE terminal",
+        why: "Tiles draws text there whatever it answers",
+        asked: QUERIES_NO_GRAPHICS,
+    };
+    /// The Linux console.
+    pub const LINUX: Plain = Plain {
+        name: "the Linux console",
+        why: "it draws no pictures",
+        asked: QUERIES_NO_GRAPHICS,
+    };
+}
+
+/// Which terminal of the list above this is, by what the environment says
+/// before anything is written.
+#[must_use]
+pub fn plain(env: &dyn Fn(&str) -> Option<String>) -> Option<&'static Plain> {
+    use plain_terminals::{ALACRITTY, APPLE, DUMB, LINUX, SCREEN, TMUX, VTE};
+    let term = env("TERM").unwrap_or_default().to_ascii_lowercase();
+    let program = env("TERM_PROGRAM").unwrap_or_default().to_ascii_lowercase();
+    let forced = env(ENV_TERMINAL).and_then(|name| Terminal::from_name(&name));
+    if forced.is_none() && term == "dumb" {
+        return Some(&DUMB);
+    }
+    match multiplexer_from_env(env) {
+        Some(Multiplexer::Tmux) => return Some(&TMUX),
+        Some(Multiplexer::Screen) => return Some(&SCREEN),
+        Some(Multiplexer::Herdr) | None => {}
+    }
+    let named = forced.or_else(|| {
+        // Terminal.app keeps the variables of the shell it was opened from,
+        // and a terminal opened from it keeps its TERM_PROGRAM, so TERM
+        // decides: Terminal.app's names no other terminal.
+        let apple = (program == "apple_terminal" && term_names(&term).is_none())
+            || term.starts_with("nsterm");
+        apple
+            .then_some(Terminal::AppleTerminal)
+            .or_else(|| terminal_from_env(env).map(|(t, _)| t))
+    });
+    match named {
+        Some(Terminal::AppleTerminal) => Some(&APPLE),
+        Some(Terminal::Alacritty) => Some(&ALACRITTY),
+        Some(Terminal::Vte) => Some(&VTE),
+        None if term == "linux" => Some(&LINUX),
+        _ => None,
+    }
+}
+
+/// The terminal a `TERM` of its own names.
+fn term_names(term: &str) -> Option<Terminal> {
+    let only_term = |k: &str| (k == "TERM").then(|| term.to_string());
+    terminal_from_env(&only_term).map(|(t, _)| t)
+}
+
+/// The questions to send this terminal: all of [`QUERIES`] unless it is
+/// [`plain`]; empty where nothing may be asked.
+#[must_use]
+pub fn questions(env: &dyn Fn(&str) -> Option<String>) -> &'static str {
+    plain(env).map_or(QUERIES, |p| p.asked)
 }
 
 impl Replies {
@@ -1148,6 +1272,136 @@ mod tests {
                 "{other:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_questions_without_graphics_are_the_rest_of_all_of_them() {
+        let all = format!("{}{}", crate::kitty::QUERY, super::QUERIES_NO_GRAPHICS);
+        assert_eq!(super::QUERIES, all);
+    }
+
+    fn plain(pairs: &[(&str, &str)]) -> Option<&'static str> {
+        super::plain(&env(pairs)).map(|p| p.name)
+    }
+
+    #[test]
+    fn each_plain_terminal_is_named_before_it_is_asked() {
+        let apple = ("TERM_PROGRAM", "Apple_Terminal");
+        let named: [(&[(&str, &str)], &str); 14] = [
+            (&[apple, ("TERM", "xterm-256color")], "Terminal.app"),
+            (&[apple], "Terminal.app"),
+            (&[apple, ("KITTY_WINDOW_ID", "1")], "Terminal.app"),
+            (&[apple, ("TILES_TERMINAL", "no-such")], "Terminal.app"),
+            (&[("TERM", "nsterm-256color")], "Terminal.app"),
+            (&[("TILES_TERMINAL", "apple-terminal")], "Terminal.app"),
+            (
+                &[("TERM_PROGRAM", "tmux"), ("TERM", "dumb")],
+                "a dumb terminal",
+            ),
+            (&[("KITTY_WINDOW_ID", "1"), ("TMUX", "/t,1,0")], "tmux"),
+            (&[("TILES_TERMINAL", "kitty"), ("TMUX", "/t,1,0")], "tmux"),
+            (&[("TERM", "screen")], "GNU screen"),
+            (&[("TERM", "alacritty")], "Alacritty"),
+            (&[("VTE_VERSION", "7600")], "a VTE terminal"),
+            (&[("TERM", "linux")], "the Linux console"),
+            (
+                &[("TERM", "DUMB"), ("WARP_SESSION_ID", "w")],
+                "a dumb terminal",
+            ),
+        ];
+        for (pairs, name) in named {
+            assert_eq!(plain(pairs), Some(name), "{pairs:?}");
+        }
+        assert_eq!(super::questions(&env(&[("TERM", "dumb")])), "");
+        assert_eq!(super::questions(&env(&[apple])), super::QUERIES_NO_GRAPHICS);
+    }
+
+    #[test]
+    fn a_terminal_not_named_plain_is_asked_everything() {
+        let apple = ("TERM_PROGRAM", "Apple_Terminal");
+        let asked: [&[(&str, &str)]; 10] = [
+            &[],
+            &[("TERM", "xterm-256color")],
+            &[apple, ("TERM", "xterm-kitty")],
+            &[apple, ("TERM", "xterm-ghostty")],
+            &[apple, ("TERM", "xterm-rex")],
+            &[apple, ("TILES_TERMINAL", "unknown")],
+            &[("TERM", "dumb"), ("TILES_TERMINAL", "kitty")],
+            &[("TERM", "linux"), ("KITTY_WINDOW_ID", "1")],
+            &[("TERM_PROGRAM", "herdr"), ("TMUX", "/t,1,0")],
+            &[("TERM", "xterm"), ("XTERM_VERSION", "XTerm(390)")],
+        ];
+        for pairs in asked {
+            assert_eq!(plain(pairs), None, "{pairs:?}");
+            assert_eq!(super::questions(&env(pairs)), super::QUERIES);
+        }
+    }
+
+    /// Nothing is lost by not asking: over every mix of the variables that
+    /// name a terminal, a plain one is detected the same whatever it would
+    /// have answered. `TERM` values that can belong to no other terminal
+    /// are left out: an answer there is not possible.
+    #[test]
+    fn a_plain_terminal_is_detected_the_same_without_the_question() {
+        let yes = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1b[?62c");
+        let no = Replies::parse(b"\x1b[?62c");
+        let choices: [(&str, &[&str]); 9] = [
+            (
+                "TERM",
+                &[
+                    "",
+                    "xterm-256color",
+                    "xterm-kitty",
+                    "tmux",
+                    "screen",
+                    "alacritty",
+                    "xterm-ghostty",
+                    "foot",
+                    "xterm-rex",
+                ],
+            ),
+            (
+                "TERM_PROGRAM",
+                &[
+                    "",
+                    "Apple_Terminal",
+                    "tmux",
+                    "herdr",
+                    "WarpTerminal",
+                    "rex",
+                    "iTerm.app",
+                    "WezTerm",
+                    "vscode",
+                ],
+            ),
+            ("TMUX", &["", "/t,1,0"]),
+            ("STY", &["", "1.a"]),
+            ("HERDR_PANE_ID", &["", "p1"]),
+            ("KITTY_WINDOW_ID", &["", "1"]),
+            ("VTE_VERSION", &["", "7600"]),
+            (
+                "TILES_TERMINAL",
+                &["", "unknown", "apple-terminal", "kitty"],
+            ),
+            ("TILES_ROUTE", &["", "kitty-precut"]),
+        ];
+        let total: usize = choices.iter().map(|(_, v)| v.len()).product();
+        let mut plain_seen = 0;
+        for case in 0..total {
+            let mut rest = case;
+            let pairs = choices.map(|(k, v)| {
+                let pick = v[rest % v.len()];
+                rest /= v.len();
+                (k, pick)
+            });
+            let env = env(&pairs);
+            if super::plain(&env).is_some() {
+                plain_seen += 1;
+                let found = |r| detect(&env, Some(r)).map(|d| (d.terminal, d.multiplexer, d.route));
+                assert_eq!(found(&yes), found(&no), "{pairs:?}");
+            }
+        }
+        assert!(plain_seen > 1000 && plain_seen < total, "{plain_seen}");
     }
 
     #[test]

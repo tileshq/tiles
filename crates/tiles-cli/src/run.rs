@@ -651,7 +651,11 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     let env = overridden(&args);
     let mut session = Session::start();
     let knows = detect::names(&env, None);
-    let replies = session.as_mut().map(|s| s.query(knows));
+    let questions = detect::questions(&env);
+    let replies = session
+        .as_mut()
+        .filter(|_| !questions.is_empty())
+        .map(|s| s.query(questions, knows));
     let detected = match detect::detect(&env, replies.as_ref()) {
         Ok(d) => d,
         Err(e) => return Err(Early::Failed(e.to_string())),

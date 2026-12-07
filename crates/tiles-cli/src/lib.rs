@@ -542,10 +542,19 @@ fn ask_terminal() -> (
 ) {
     let mut probe = wrap::Probe::open();
     let named = tiles_term::detect::names(&serve::env, None);
-    let replies = probe.as_mut().ok().map(|p| p.query(named));
+    let plain = tiles_term::detect::plain(&serve::env);
+    let questions = tiles_term::detect::questions(&serve::env);
+    let replies = probe
+        .as_mut()
+        .ok()
+        .filter(|_| !questions.is_empty())
+        .map(|p| p.query(questions, named));
     let typed = probe.as_mut().is_ok_and(|p| !p.take_typed().is_empty());
     let screen = run::Screen::of(probe.as_ref().ok());
-    (replies, screen, probe.err(), typed)
+    let unasked = plain
+        .filter(|p| p.asked.is_empty())
+        .map(|p| p.why.to_string());
+    (replies, screen, probe.err().or(unasked), typed)
 }
 
 fn doctor_main(sources: &[&dyn Source]) -> String {
