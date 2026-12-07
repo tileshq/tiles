@@ -1153,6 +1153,8 @@ fn talk_screen(lines: &[String], h: usize, from: Option<usize>) -> Vec<u8> {
     rows.extend(["  ┃", "  ┃", "  ┃  Build · scripted loop"].map(String::from));
     rows.push(format!("  ╹{}", "▀".repeat(75)));
     rows.push("   esc interrupt".into());
+    // Every row written, as an agent redraws: none left from before.
+    rows.push(String::new());
     let mut out = "\x1b[?2026h".to_string();
     for (y, row) in rows.iter().enumerate() {
         out += &format!("\x1b[{};1H\x1b[48;2;10;10;10m\x1b[K{row}", y + 1);
