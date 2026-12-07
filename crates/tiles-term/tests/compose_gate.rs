@@ -1,6 +1,8 @@
 //! The gate for the early card: in each log, where the card stands in the
 //! last frame before its block's last row, against where the agent then has
-//! it, and whether it is ever away. The logs are not in the repository.
+//! it, whether it is ever away, and whether in every frame from its first it
+//! stood where the agent's screen had the block and moved only with it. The
+//! logs are not in the repository.
 #![cfg(feature = "compose")]
 #![allow(
     clippy::too_many_lines,
@@ -86,6 +88,65 @@ struct Judged {
     typed: Option<(Duration, usize, i32)>,
     /// The card's top row in every frame from its first, `None` for away.
     frames: Vec<(Duration, Option<i32>)>,
+    /// What each screen this reader read said of the block: the agent's
+    /// after each of its outputs, and its own at each resize.
+    screens: Vec<Screen>,
+}
+
+/// What one screen says of a block not yet whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Screen {
+    at: Duration,
+    /// Its top row on the screen, from its first row shown; `None` where it
+    /// shows none of its rows.
+    top: Option<i32>,
+    /// Where its top will stand once it is whole, as the screen lays it
+    /// out: the rows still to come take the free rows over the input box,
+    /// then move the conversation up. `None` where no input box stands
+    /// under it, as on a screen a resize cut before the agent drew again.
+    end: Option<i32>,
+    /// The view is held off the foot (the person's wheel): the block runs
+    /// on past its last row shown, with nothing of the conversation under
+    /// it.
+    held: bool,
+    /// Its last row shown, by its own row number: how far it came.
+    last: Option<i32>,
+}
+
+/// The rows `OpenCode` keeps empty over its input box.
+const PAD: usize = 1;
+
+/// What the screen `lines` says of block `id` at `at`; `None` where it
+/// shows no row of it.
+fn read_end(lines: &[String], id: &str, at: Duration) -> Option<Screen> {
+    let mut rows = lines.iter().enumerate().flat_map(|(y, l)| {
+        let chars: Vec<char> = l.chars().collect();
+        block::find(&chars)
+            .into_iter()
+            .filter(|t| t.id == id)
+            .map(move |t| (y, t))
+    });
+    let (y, first) = rows.next()?;
+    let (end_y, end) = rows.last().unwrap_or((y, first.clone()));
+    let top = i32::try_from(y).unwrap() + 1 - i32::from(first.row);
+    let mut screen = Screen {
+        at,
+        top: Some(top),
+        end: None,
+        held: false,
+        last: Some(i32::from(end.row)),
+    };
+    let Some(input) = lines.iter().skip(end_y + 1).position(|l| l.contains('┃')) else {
+        return Some(screen);
+    };
+    let under = &lines[end_y + 1..end_y + 1 + input];
+    let text = under.iter().rposition(|l| !l.trim().is_empty());
+    let free = input - text.map_or(0, |n| n + 1);
+    let to_come = i32::from(end.rows) - i32::from(end.row);
+    let free = i32::try_from(free.saturating_sub(PAD)).unwrap();
+    screen.end = Some(top - (to_come - free).max(0));
+    screen.held = text.is_none() && end.row < end.rows;
+    Some(screen)
 }
 
 /// How long an abandoned block may keep the conversation from showing.
@@ -177,6 +238,119 @@ fn stall(j: &Judged) -> Option<(Duration, usize, i32)> {
     j.typed.filter(|r| r.1 > 0)
 }
 
+/// How long the block may stand still before the card may leave its
+/// place for the agent's own rows: a model that stalls.
+const GIVE: Duration = Duration::from_secs(1);
+
+/// The place a card may stand at by its plan at screen `n` of `j`: where
+/// that screen has the block end; on a screen with no input box under the
+/// block (a resize cut it, and the agent has not drawn again), where the
+/// screen before it had the block end. A card that goes on to where the
+/// agent will draw it is ahead of the agent.
+fn plans(j: &Judged, n: usize) -> Vec<i32> {
+    j.screens[..=n]
+        .iter()
+        .rev()
+        .find_map(|s| s.end)
+        .into_iter()
+        .collect()
+}
+
+/// The first frame, from the card's first to the last before the block's
+/// last row (all of them where it never comes), where the card is not
+/// where the block is, or moved other than with it; with what it did.
+///
+/// In every frame the card stands where the agent's latest screen has the
+/// block end (its plan, [`plans`]), or on the agent's own rows of it. It
+/// moves only with the block: to the plan's new place where the plan
+/// moved, with the rows where they moved. It goes from its plan onto the
+/// rows only on a screen the wheel has just moved to and holds, on a cut
+/// screen, or where the block stood still for [`GIVE`]; it comes onto
+/// the rows from nowhere (its first frame, or after away) for the same, or
+/// once a resize came in after its first frame (shown as typed). It goes
+/// back to a plan only where the agent's screen moved it since its frame
+/// before: on a screen the wheel has just moved to and holds, where the
+/// plan moved, or where the block types again straight out of a stall.
+fn moved(j: &Judged, last: Option<Duration>) -> Option<String> {
+    let first = j.first?;
+    // The frame before: the card's top, at its plan, on the rows, the
+    // screen it was read on, and whether the block had stalled by then.
+    let mut was: Option<(i32, bool, bool, usize, bool)> = None;
+    for &(at, card) in &j.frames {
+        if last.is_some_and(|l| at >= l) {
+            break;
+        }
+        let ms = at.as_millis();
+        let Some(card) = card else {
+            was = None;
+            continue;
+        };
+        let Some(n) = j.screens.iter().rposition(|s| s.at <= at) else {
+            return Some(format!("{ms} ms: card {card} before the block was read"));
+        };
+        let s = j.screens[n];
+        let plans = plans(j, n);
+        let (planned, typed) = (plans.contains(&card), Some(card) == s.top);
+        if !planned && !typed {
+            return Some(format!(
+                "{ms} ms: card {card}, the block's rows at {:?} and to end at {plans:?}",
+                s.top
+            ));
+        }
+        // The block stood still since the first of the reads running up
+        // to this one that read it as this one does.
+        let still = j.screens[..=n]
+            .iter()
+            .rev()
+            .take_while(|r| (r.top, r.end, r.held, r.last) == (s.top, s.end, s.held, s.last))
+            .last()
+            .map_or(s.at, |r| r.at);
+        let stalled = at.saturating_sub(still) >= GIVE;
+        let cut = s.end.is_none();
+        let ok = match was {
+            None => {
+                planned
+                    || s.held
+                    || cut
+                    || stalled
+                    || j.resized.iter().any(|r| first < *r && *r <= at)
+            }
+            Some((_, at_plan, on_rows, m, was_stalled)) => {
+                // What the agent drew since the frame before reads other
+                // than then: the wheel moved the view, or the block.
+                let w = j.screens[m];
+                let changed = (w.top, w.end, w.held) != (s.top, s.end, s.held);
+                // The block came on since the frame before: a row more, or
+                // moved.
+                let typed_on = changed || w.last != s.last;
+                // With the plan, where it stays or moves.
+                (at_plan && planned)
+                    // With the rows.
+                    || (on_rows && typed)
+                    // Onto the rows.
+                    || (at_plan && typed && (s.held && changed || cut || stalled))
+                    // Back to a plan: where the wheel just moved the view,
+                    // the plan moved since the frame before, or the block
+                    // types again out of a stall.
+                    || (on_rows
+                        && planned
+                        && (s.held && changed
+                            || plans.first() != crate::plans(j, m).first()
+                            || was_stalled && typed_on))
+            }
+        };
+        if !ok {
+            let before = was.map_or_else(|| "nowhere".to_string(), |w| w.0.to_string());
+            return Some(format!(
+                "{ms} ms: card {before} to {card}, a move the agent did not make (rows {:?}, plan {plans:?})",
+                s.top
+            ));
+        }
+        was = Some((card, planned, typed, n, stalled));
+    }
+    None
+}
+
 fn review(path: &Path, when: When, panel: bool) -> BTreeMap<String, Judged> {
     let read = std::fs::read(path).unwrap();
     let bytes = log::from_text(&read).unwrap_or(read);
@@ -212,18 +386,33 @@ fn replay(bytes: &[u8], when: When, panel: bool) -> BTreeMap<String, Judged> {
             .map_or(*now + Duration::from_secs(3), |r| r.0);
         match rec {
             Rec::Resize { rows, cols } => {
-                resized.push(*now);
+                // A resize that changes nothing takes nothing away.
+                if direct.screen().size() != (*rows, *cols) {
+                    resized.push(*now);
+                }
                 pipe.resize(*rows, *cols, *now);
                 direct.screen_mut().set_size(*rows, *cols);
                 look(direct.screen(), &mut out, *now);
+                let w = direct.screen().size().1;
+                let lines: Vec<String> = direct.screen().rows(0, w).collect();
                 // A screen cut shorter loses the rows under its new foot at
                 // once: how many of each block's the agent shows is read
                 // again.
                 if !inside {
-                    let w = direct.screen().size().1;
-                    let lines: Vec<String> = direct.screen().rows(0, w).collect();
                     for (id, j) in &mut out {
                         seen(j, id, &lines, *now);
+                    }
+                }
+                for (id, j) in &mut out {
+                    if j.first.is_some() && j.last.is_none() {
+                        let s = read_end(&lines, id, *now).unwrap_or(Screen {
+                            at: *now,
+                            top: None,
+                            end: None,
+                            held: false,
+                            last: None,
+                        });
+                        j.screens.push(s);
                     }
                 }
             }
@@ -276,6 +465,14 @@ fn replay(bytes: &[u8], when: When, panel: bool) -> BTreeMap<String, Judged> {
                                     _ => j.agent.push((*now, top, t.row)),
                                 }
                             }
+                        }
+                    }
+                    for (id, j) in &mut out {
+                        if j.first.is_some()
+                            && j.last.is_none_or(|l| l == *now)
+                            && let Some(s) = read_end(&lines, id, *now)
+                        {
+                            j.screens.push(s);
                         }
                     }
                 }
@@ -370,11 +567,16 @@ struct Verdict {
     gone: bool,
     /// Rows of the reply that came in the last row's own update.
     grew: i32,
+    /// The first frame where the card was not where the block is, or
+    /// moved other than with it ([`moved`]).
+    moved: Option<String>,
 }
 
 /// The verdict on a block, `None` where its card was not shown before its
 /// last row. A card away in the last frame before it is a verdict too:
-/// away where the agent then shows rows of it, else a plan wrong.
+/// away where the agent then shows rows of it, else a plan wrong. Where
+/// the last row's own update is the agent's first screen at a new size,
+/// the card is judged in that update's frame: exact on the agent's top.
 fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
     let at = j.shown.iter().rev().find(|s| s.0 < last)?;
     let top = at.1;
@@ -399,7 +601,20 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
         .map_or(0, |(a, b)| {
             i32::try_from(*a).unwrap() - i32::try_from(*b).unwrap()
         });
+    let moved = moved(j, Some(last));
+    // The last row's own update is the agent's first screen since the
+    // window last changed size: till then the card rightly kept to the cut
+    // screen, so it is judged in the frame at that update.
+    let first_at_size = j
+        .resized
+        .iter()
+        .rev()
+        .find(|r| **r < last)
+        .is_some_and(|r| !j.screens.iter().any(|s| *r < s.at && s.at < last));
+    let landed = first_at_size && j.frames.iter().any(|f| f.0 == last && f.1 == Some(agent));
     let class = match top {
+        _ if moved.is_some() => Class::Wrong,
+        _ if landed && !gone => Class::Exact,
         Some(top) if top != agent && !gone && grew > 0 && top - agent == grew => Class::Pushed,
         Some(top) if top == agent && !gone => Class::Exact,
         Some(_) if !gone && along(j, last) => Class::Typed,
@@ -411,6 +626,7 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
         agent,
         gone,
         grew,
+        moved,
     })
 }
 
@@ -425,7 +641,7 @@ fn the_early_card_at_every_last_row() {
     };
     let (mut blocks, mut early, mut exact, mut away, mut pushed, mut never, mut covered) =
         (0, 0, 0, 0, 0, 0, 0);
-    let mut typed = 0;
+    let (mut typed, mut moves) = (0, 0);
     for path in std::env::var("TILES_GATE").unwrap().split(':') {
         for (id, j) in review(Path::new(path), when, true) {
             blocks += 1;
@@ -452,6 +668,10 @@ fn the_early_card_at_every_last_row() {
                 away += usize::from(gone > 0);
                 if !j.shown.is_empty() {
                     never += 1;
+                }
+                if let Some(m) = moved(&j, None) {
+                    moves += 1;
+                    println!("MOVED {path} {id}, never whole: {m}");
                 }
                 if !j.shown.is_empty() {
                     println!(
@@ -495,6 +715,10 @@ fn the_early_card_at_every_last_row() {
                 }
                 Class::Wrong => {}
             }
+            if let Some(m) = &v.moved {
+                moves += 1;
+                println!("MOVED {path} {id}: {m}");
+            }
             println!(
                 "{} {path} {id} of {}: card {top}, agent {agent} at the last row, rows to the status line {:?}{}",
                 if v.top == Some(agent) {
@@ -523,11 +747,11 @@ fn the_early_card_at_every_last_row() {
         }
     }
     println!(
-        "{blocks} blocks, {early} early: {exact} exact, {pushed} pushed by the reply in the last row's own update, {never} never whole, {typed} shown as typed, {away} away, {covered} keep the conversation covered after a stall"
+        "{blocks} blocks, {early} early: {exact} exact, {pushed} pushed by the reply in the last row's own update, {never} never whole, {typed} shown as typed, {away} away, {covered} keep the conversation covered after a stall, {moves} moved other than with the block"
     );
     if std::env::var("TILES_GATE_HOLDS").is_ok() {
         assert_eq!(exact + pushed + never + typed, early, "a plan was wrong");
-        assert_eq!((away, covered), (0, 0));
+        assert_eq!((away, covered, moves), (0, 0, 0));
     }
 }
 
@@ -671,6 +895,17 @@ fn judged(agent: &[(u64, i32)], frames: &[(u64, Option<i32>)], resized: &[u64]) 
         shown,
         resized: resized.iter().map(|t| ms(*t)).collect(),
         frames: frames.iter().map(|(t, top)| (ms(*t), *top)).collect(),
+        // Each top as a screen that lays out no end.
+        screens: agent
+            .iter()
+            .map(|(t, top)| Screen {
+                at: ms(*t),
+                top: Some(*top),
+                end: None,
+                held: false,
+                last: None,
+            })
+            .collect(),
         ..Judged::default()
     }
 }
@@ -903,5 +1138,903 @@ fn a_drag_after_the_block_stalls_does_not_cover_the_conversation() {
             j.shown,
             j.notes
         );
+    }
+}
+
+/// `OpenCode`'s screen of `h` rows: the conversation `lines`, from `from`
+/// when the person's wheel holds the view off its foot, over its box.
+fn talk_screen(lines: &[String], h: usize, from: Option<usize>) -> Vec<u8> {
+    let mut all = lines.to_vec();
+    all.extend([String::new(), "     ▣  Build · scripted".into()]);
+    let foot = all.len().saturating_sub(h - 7);
+    let from = from.map_or(foot, |f| f.min(foot));
+    let mut rows: Vec<String> = all[from..].iter().take(h - 7).cloned().collect();
+    rows.resize(h - 6, String::new());
+    rows.extend(["  ┃", "  ┃", "  ┃  Build · scripted loop"].map(String::from));
+    rows.push(format!("  ╹{}", "▀".repeat(75)));
+    rows.push("   esc interrupt".into());
+    // Every row written, as an agent redraws: none left from before.
+    rows.push(String::new());
+    let mut out = "\x1b[?2026h".to_string();
+    for (y, row) in rows.iter().enumerate() {
+        out += &format!("\x1b[{};1H\x1b[48;2;10;10;10m\x1b[K{row}", y + 1);
+    }
+    out += &format!("\x1b[{};6H\x1b[?2026l", h - 4);
+    out.into_bytes()
+}
+
+/// How a made-up `OpenCode` session goes, for [`talk_log`].
+#[derive(Default)]
+struct Talk {
+    /// Resizes: when (ms), to how many rows.
+    sizes: Vec<(u64, u16)>,
+    /// How long after the last of a run of resizes the agent draws again
+    /// at the new size; it is silent until then.
+    redraw: u64,
+    /// From when two lines of the agent's stand under the block.
+    under: Option<u64>,
+    /// The person's wheel: when (ms), and how many rows the view goes up
+    /// (down where less than 0); back at its foot it follows the talk.
+    wheel: Vec<(u64, i32)>,
+    /// The model stops: from when (ms), for how long, no row comes.
+    pause: Option<(u64, u64)>,
+    /// Through the pause the agent draws its screen again, unchanged,
+    /// every 100 ms.
+    idle: bool,
+}
+
+/// A log of a made-up `OpenCode` session on 80 columns: 12 lines of talk,
+/// then block c0ffee of 30 rows typed one every 40 ms from 200 ms, as
+/// `talk` has it (read5's and read6's synthetic logs).
+fn talk_log(talk: &Talk) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut w = log::Writer::new(&mut bytes).unwrap();
+    w.write(0, &Rec::Resize { rows: 40, cols: 80 }).unwrap();
+    let mut lines: Vec<String> = (0..12)
+        .map(|n| format!("     Line {n} of the talk."))
+        .collect();
+    let mut h = 40usize;
+    let mut out = b"\x1b[?1049h".to_vec();
+    out.extend(talk_screen(&lines, h, None));
+    w.write(100_000, &Rec::Out(&out)).unwrap();
+    w.write(
+        150_000,
+        &Rec::Card {
+            id: image("c0ffee"),
+            cols: 56,
+            rows: 30,
+        },
+    )
+    .unwrap();
+    lines.push(String::new());
+    let rows = block::lines("c0ffee", 30, "", 60);
+    let mut sizes = talk.sizes.clone();
+    let mut wheel = talk.wheel.clone();
+    let mut due: Option<(u64, usize)> = None;
+    let mut from: Option<usize> = None;
+    let shown = |lines: &[String], t: u64| -> Vec<String> {
+        let mut s = lines.to_vec();
+        if talk.under.is_some_and(|e| t >= e) {
+            s.push("     ~ working".into());
+            s.push("     ~ still working".into());
+        }
+        s
+    };
+    let n = rows.len() as u64;
+    let paused = |t: u64| t + talk.pause.filter(|p| t >= p.0).map_or(0, |p| p.1);
+    for k in 0..=n {
+        let t = paused(200 + 40 * k);
+        // The first row the pause holds back: the agent's same screen
+        // through the pause, where it draws.
+        let held_back = |p: &(u64, u64)| (p.0..p.0 + 40).contains(&(200 + 40 * k));
+        if let Some((p, long)) = talk.pause.filter(|p| talk.idle && held_back(p)) {
+            for at in (p + 100..p + long).step_by(100) {
+                w.write(
+                    at * 1000,
+                    &Rec::Out(&talk_screen(&shown(&lines, at), h, from)),
+                )
+                .unwrap();
+            }
+        }
+        while let Some(&(at, r)) = sizes.first().filter(|s| s.0 <= t) {
+            w.write(at * 1000, &Rec::Resize { rows: r, cols: 80 })
+                .unwrap();
+            due = Some((at + talk.redraw, usize::from(r)));
+            sizes.remove(0);
+        }
+        if let Some((_, size)) = due.filter(|d| d.0 <= t) {
+            h = size;
+            due = None;
+        }
+        if let Some(row) = rows.get(usize::try_from(k).unwrap()) {
+            lines.push(format!("     {}", row.trim_end()));
+        } else {
+            lines.push(String::new());
+            lines.push("     The chart is above.".into());
+        }
+        let all = shown(&lines, t);
+        while let Some(&(_, up)) = wheel.first().filter(|s| s.0 <= t) {
+            let foot = (all.len() + 2).saturating_sub(h - 7);
+            let to = i64::try_from(from.unwrap_or(foot)).unwrap() - i64::from(up);
+            from = usize::try_from(to).ok().filter(|f| *f < foot);
+            wheel.remove(0);
+        }
+        if due.is_none() {
+            w.write(t * 1000, &Rec::Out(&talk_screen(&all, h, from)))
+                .unwrap();
+        }
+    }
+    let t = paused(200 + 40 * n) + 3000;
+    if let Some((_, size)) = due {
+        h = size;
+    }
+    w.write(
+        t * 1000,
+        &Rec::Out(&talk_screen(&shown(&lines, t), h, None)),
+    )
+    .unwrap();
+    bytes
+}
+
+/// Block c0ffee of the made-up session `talk`, as the product shows it in
+/// either mode.
+fn replayed(talk: &Talk, when: When) -> Judged {
+    let mut out = replay(&talk_log(talk), when, true);
+    out.remove("c0ffee").expect("the block")
+}
+
+/// `j` with its card's top in each frame put by `to` (ms, top), the
+/// product's own frames otherwise: a mutant of the product's place, as
+/// the gate reads it.
+fn recast(j: &Judged, to: impl Fn(u64, Option<i32>) -> Option<i32>) -> Judged {
+    let frames: Vec<(Duration, Option<i32>)> = j
+        .frames
+        .iter()
+        .map(|f| (f.0, to(u64::try_from(f.0.as_millis()).unwrap(), f.1)))
+        .collect();
+    let mut shown: Vec<(Duration, Option<i32>)> = Vec::new();
+    for f in &frames {
+        if shown.last().map(|s| s.1) != Some(f.1) && (f.1.is_some() || !shown.is_empty()) {
+            shown.push(*f);
+        }
+    }
+    Judged {
+        total: j.total,
+        first: j.first,
+        last: j.last,
+        shown,
+        agent: j.agent.clone(),
+        under: j.under.clone(),
+        rows: j.rows.clone(),
+        resized: j.resized.clone(),
+        typed: j.typed,
+        frames,
+        screens: j.screens.clone(),
+        ..Judged::default()
+    }
+}
+
+/// `j` with a frame more at each of `at` (ms), the card where it stood in
+/// the frame before: frames a product may draw while the agent is silent.
+fn framed(j: &Judged, at: &[u64]) -> Judged {
+    let mut out = recast(j, |_, top| top);
+    for t in at {
+        let place = out.frames.iter().rev().find(|f| f.0 < ms(*t)).map(|f| f.1);
+        if let Some(place) = place {
+            let n = out.frames.partition_point(|f| f.0 < ms(*t));
+            out.frames.insert(n, (ms(*t), place));
+        }
+    }
+    recast(&out, |_, top| top)
+}
+
+/// `j` with its card `k` rows lower in every frame shown from `from` to
+/// before `to` (ms): read4's at-off mutant.
+fn bent(j: &Judged, from: u64, to: u64, k: i32) -> Judged {
+    recast(j, |t, top| {
+        top.map(|top| {
+            if (from..to).contains(&t) {
+                top + k
+            } else {
+                top
+            }
+        })
+    })
+}
+
+/// Made-up sessions where the product's card is right in every frame:
+/// read5's and read6's synthetic logs, and the person's wheel.
+fn right_talks() -> Vec<(&'static str, Talk)> {
+    let sized = |sizes: &[(u64, u16)], redraw: u64| Talk {
+        sizes: sizes.to_vec(),
+        redraw,
+        ..Talk::default()
+    };
+    vec![
+        ("none", Talk::default()),
+        ("one resize", sized(&[(605, 34)], 100)),
+        ("one that changes nothing", sized(&[(605, 40)], 100)),
+        (
+            "three that change nothing",
+            sized(&[(605, 40), (805, 40), (1005, 40)], 100),
+        ),
+        ("three", sized(&[(605, 36), (805, 32), (1005, 38)], 100)),
+        (
+            "two, a redraw after each",
+            sized(&[(605, 34), (1005, 40)], 100),
+        ),
+        ("two down", sized(&[(605, 36), (1005, 32)], 100)),
+        ("down and back", sized(&[(605, 34), (905, 40)], 300)),
+        ("down and back fast", sized(&[(605, 34), (705, 40)], 200)),
+        (
+            "a drag down and back",
+            sized(
+                &[(605, 38), (635, 36), (665, 34), (695, 36), (725, 40)],
+                100,
+            ),
+        ),
+        ("a drag", sized(&[(605, 38), (635, 36), (665, 34)], 100)),
+        ("silent 450 ms after a resize", sized(&[(605, 34)], 450)),
+        // The agent's first screen at the new size is the one with the
+        // block's last row (1360 ms), or comes after it.
+        (
+            "a resize, the redraw with the last row",
+            sized(&[(1250, 34)], 100),
+        ),
+        (
+            "a resize, the redraw soon with the last row",
+            sized(&[(1300, 34)], 50),
+        ),
+        (
+            "a resize up, the redraw with the last row",
+            sized(&[(1300, 46)], 50),
+        ),
+        (
+            "a resize just before the last row",
+            sized(&[(1330, 34)], 100),
+        ),
+        (
+            "a resize, the redraw after the last row",
+            sized(&[(1300, 34)], 200),
+        ),
+        ("cut", sized(&[(605, 12)], 100)),
+        ("cut to 20", sized(&[(605, 20)], 100)),
+        ("cut and back", sized(&[(605, 12), (905, 40)], 300)),
+        (
+            "two lines under it",
+            Talk {
+                under: Some(600),
+                ..Talk::default()
+            },
+        ),
+        (
+            "two lines under it after a resize",
+            Talk {
+                under: Some(900),
+                ..sized(&[(605, 34)], 100)
+            },
+        ),
+        (
+            "a stall of 2 s",
+            Talk {
+                pause: Some((600, 2000)),
+                ..Talk::default()
+            },
+        ),
+        (
+            "a stall of 2 s, the agent drawing",
+            Talk {
+                pause: Some((600, 2000)),
+                idle: true,
+                ..Talk::default()
+            },
+        ),
+        (
+            "the wheel",
+            Talk {
+                wheel: vec![(900, 3), (1000, 3), (1150, -3), (1250, -99)],
+                ..Talk::default()
+            },
+        ),
+        (
+            "the wheel after a resize",
+            Talk {
+                wheel: vec![(900, 3), (1200, -99)],
+                ..sized(&[(605, 34)], 100)
+            },
+        ),
+        (
+            "the wheel over two lines under it",
+            Talk {
+                under: Some(600),
+                wheel: vec![(1000, 3), (1200, -99)],
+                ..Talk::default()
+            },
+        ),
+    ]
+}
+
+/// A card the product shows right in every frame is exact, in either
+/// mode: through resizes that change nothing or a size, a drag, a cut,
+/// lines the agent writes under the block, and the person's wheel.
+#[test]
+fn a_card_right_in_every_frame_is_exact() {
+    for (name, talk) in right_talks() {
+        for when in [When::ByDefault, When::Always] {
+            let j = replayed(&talk, when);
+            let last = j.last.expect("whole");
+            let v = verdict(&j, last).expect("shown early");
+            assert_eq!(
+                v.class,
+                Class::Exact,
+                "{name} {when:?}: {v:?} {:?}",
+                j.shown
+            );
+        }
+    }
+}
+
+/// The card three rows off in some frames, and right in its last before
+/// the last row: wrong, whatever puts it right, a resize that changes
+/// nothing or a size, the wheel, or nothing at all (read6's t1 to t8 and
+/// till-resize, read4's at-off, gate-g3's mid-block).
+#[test]
+fn a_card_off_in_any_frame_is_wrong_whatever_puts_it_right() {
+    let talks = right_talks();
+    let talk = |name: &str| &talks.iter().find(|t| t.0 == name).unwrap().1;
+    let cases: [(&str, u64, u64); 9] = [
+        ("one that changes nothing", 0, 605),
+        ("three that change nothing", 0, 605),
+        ("three that change nothing", 605, 1005),
+        ("three that change nothing", 805, 1005),
+        ("three", 0, 605),
+        ("one resize", 0, 605),
+        ("none", 600, 900),
+        ("the wheel", 0, 900),
+        ("two lines under it", 0, 600),
+    ];
+    for (name, from, to) in cases {
+        for when in [When::ByDefault, When::Always] {
+            let j = bent(&replayed(talk(name), when), from, to, 3);
+            let v = verdict(&j, j.last.unwrap()).expect("shown early");
+            assert_eq!(v.class, Class::Wrong, "{name} {from}..{to} {when:?}: {v:?}");
+        }
+    }
+}
+
+/// The agent's own rows of the block at `t` (ms), as the latest screen
+/// the reader read then has them.
+fn rows_at(j: &Judged, t: u64) -> Option<i32> {
+    let s = j.screens.iter().rev().find(|s| s.at <= ms(t))?;
+    s.top
+}
+
+/// The card moves only with the block: one that leaves its place for
+/// another right one with nothing moved is wrong (read5's flick, read6's
+/// J1), as is one at a third place while the agent has not drawn for a
+/// new size (P1, P1′), or one a frame ahead of the agent (read6's K1).
+#[test]
+fn a_card_that_moves_other_than_with_the_block_is_wrong() {
+    let talks = right_talks();
+    let talk = |name: &str| &talks.iter().find(|t| t.0 == name).unwrap().1;
+    for when in [When::ByDefault, When::Always] {
+        let mut cases: Vec<(&str, Judged)> = Vec::new();
+        // The view at its foot: the card onto the agent's rows and back to
+        // its plan, nothing held, nothing resized.
+        let j = replayed(talk("none"), when);
+        cases.push((
+            "onto the rows in typing",
+            recast(&j, |t, top| {
+                if (600..700).contains(&t) {
+                    rows_at(&j, t)
+                } else {
+                    top
+                }
+            }),
+        ));
+        // On a 48-row screen the block's top and plan stand still from
+        // 200 ms to 1240 ms while it types: no stall, its rows still come.
+        let high = Talk {
+            sizes: vec![(150, 48)],
+            redraw: 0,
+            ..Talk::default()
+        };
+        let j = framed(&replayed(&high, when), &[1210]);
+        cases.push((
+            "onto the rows while it types, its top and plan unmoved a second",
+            recast(&j, |t, top| if t == 1210 { rows_at(&j, t) } else { top }),
+        ));
+        // First shown on the agent's rows, away from its plan: no wheel,
+        // resize, cut or stall took it there. It goes to the plan the two
+        // lines under the block make at 600 ms, which alone would be right.
+        let j = replayed(talk("two lines under it"), when);
+        let old = j.frames.iter().rev().find(|f| f.0 < ms(520)).unwrap().1;
+        cases.push((
+            "first shown on the rows, then to the new plan",
+            recast(&j, |t, top| match t {
+                ..520 => None,
+                _ if t < 600 || top == old => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        // From its plan onto the agent's rows with no wheel, cut or stall,
+        // then to the plan the lines under the block make at 600 ms.
+        cases.push((
+            "onto the rows with no reason, then to the new plan",
+            recast(&j, |t, top| match t {
+                520..600 => rows_at(&j, t),
+                600.. if top == old => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        // A resize down and back before the agent draws: onto the rows on
+        // the first look, back where it stood on the next: a flick, not a
+        // move of the block's.
+        let j = framed(&replayed(talk("down and back fast"), when), &[650, 750]);
+        let kept = j.frames.iter().rev().find(|f| f.0 < ms(605)).unwrap().1;
+        cases.push((
+            "the rows on one look, back where it stood on the next",
+            recast(&j, |t, top| match t {
+                605..705 => rows_at(&j, t),
+                705..905 => kept,
+                _ => top,
+            }),
+        ));
+        // A resize cuts the block's rows off; the card away a frame, three
+        // rows off its place a frame, away, then back where it stood.
+        let j = framed(&replayed(talk("cut"), when), &[640, 650, 660, 670]);
+        let before = j.frames.iter().rev().find(|f| f.0 < ms(605)).unwrap().1;
+        cases.push((
+            "off its place between two away frames on a cut screen",
+            recast(&j, |t, top| match t {
+                640..650 | 660..670 => None,
+                650..660 => before.map(|b| b + 3),
+                _ => top,
+            }),
+        ));
+        // A resize, the agent silent 450 ms: before it draws, a third place
+        // (P1′), the look's rows and back (J1), the new place and back
+        // (read5's flick).
+        // The agent draws again 450 ms after the resize; the product shows
+        // no frame while it is silent, so three are put in, the card where
+        // it stood: still right.
+        let j = framed(
+            &replayed(talk("silent 450 ms after a resize"), when),
+            &[650, 750, 850, 950],
+        );
+        let v = verdict(&j, j.last.unwrap()).unwrap();
+        assert_eq!(v.class, Class::Exact, "framed {when:?}: {v:?}");
+        let end = v.top;
+        let kept = j.frames.iter().rev().find(|f| f.0 < ms(605)).unwrap().1;
+        cases.push((
+            "a third place before the agent draws",
+            bent(&j, 650, 1000, 2),
+        ));
+        cases.push((
+            "the look's rows, then back where it stood",
+            recast(&j, |t, top| match t {
+                605..700 => rows_at(&j, t),
+                700..1000 => kept,
+                _ => top,
+            }),
+        ));
+        cases.push((
+            "its new place, then back where it stood",
+            recast(&j, |t, top| match t {
+                700..800 => kept,
+                605..1000 => end,
+                _ => top,
+            }),
+        ));
+        // Two lines under the block at 600 ms: the card to its new end a
+        // frame before the agent wrote them.
+        let j = replayed(talk("two lines under it"), when);
+        let end = verdict(&j, j.last.unwrap()).unwrap().top;
+        cases.push((
+            "ahead of the agent",
+            recast(&j, |t, top| if (560..600).contains(&t) { end } else { top }),
+        ));
+        // The wheel: on its rows a row off, or onto them a frame late.
+        let j = replayed(talk("the wheel"), when);
+        cases.push(("a row off the wheel's rows", bent(&j, 900, 1250, 1)));
+        // The wheel moves the block, and the card with it, at frame `w`;
+        // a frame is put in 5 ms later, on the same screen.
+        let w = j
+            .frames
+            .windows(2)
+            .find(|f| f[1].0 >= ms(900) && f[1].1 != f[0].1)
+            .map(|f| u64::try_from(f[1].0.as_millis()).unwrap())
+            .unwrap();
+        let k = framed(&j, &[w + 5]);
+        cases.push((
+            "onto the rows a frame after the wheel",
+            recast(&k, |t, top| if t == w + 5 { rows_at(&k, t) } else { top }),
+        ));
+        cases.push((
+            "onto the wheel's rows and back on the same screen",
+            recast(&k, |t, top| if t == w { rows_at(&k, t) } else { top }),
+        ));
+        // The agent's next screen after the wheel's reads as that one did:
+        // nothing moved, though the agent drew. The card's first frame on
+        // it, the frame before on the wheel's screen, goes onto the rows.
+        let read = j.screens.iter().find(|s| s.at > ms(w)).unwrap();
+        let wheel = j.screens.iter().rev().find(|s| s.at <= ms(w)).unwrap();
+        assert!(read.held, "{when:?}");
+        assert_eq!(
+            (read.top, read.end, read.held),
+            (wheel.top, wheel.end, wheel.held),
+            "{when:?}"
+        );
+        let next = j.frames.iter().find(|f| f.0 >= read.at).unwrap().0;
+        assert!(
+            j.frames.iter().any(|f| ms(w) <= f.0 && f.0 < read.at),
+            "{when:?}"
+        );
+        let next = u64::try_from(next.as_millis()).unwrap();
+        cases.push((
+            "onto the wheel's rows a screen after it moved them",
+            recast(&j, |t, top| if t == next { rows_at(&j, t) } else { top }),
+        ));
+        let on_held = |t: u64| {
+            j.screens
+                .iter()
+                .rev()
+                .find(|s| s.at <= ms(t))
+                .is_some_and(|s| s.held)
+        };
+        // The same, then with the rows till the view is back at its foot.
+        cases.push((
+            "onto the wheel's rows a screen after it moved them, with them till its foot",
+            recast(&j, |t, top| {
+                if t >= next && on_held(t) {
+                    rows_at(&j, t)
+                } else {
+                    top
+                }
+            }),
+        ));
+        // With the wheel's rows from where it moved them, but a screen
+        // behind them where the wheel moves them again (1000 ms).
+        let again = j
+            .frames
+            .windows(2)
+            .find(|f| {
+                let t = |n: usize| u64::try_from(f[n].0.as_millis()).unwrap();
+                f[1].0 >= ms(1000) && on_held(t(0)) && rows_at(&j, t(1)) != rows_at(&j, t(0))
+            })
+            .map(|f| {
+                let t = |n: usize| u64::try_from(f[n].0.as_millis()).unwrap();
+                (t(0), t(1))
+            })
+            .unwrap();
+        cases.push((
+            "with the wheel's rows, a screen behind them where it moves them again",
+            recast(&j, |t, top| match t {
+                _ if t == again.1 => rows_at(&j, again.0),
+                _ if t >= w && on_held(t) => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        // Onto the wheel's rows as it moves them, then back to the plan on
+        // the agent's next screen, which reads the same: a flick with
+        // nothing moved, one unchanged screen between.
+        let r = u64::try_from(read.at.as_millis()).unwrap();
+        cases.push((
+            "onto the wheel's rows, back on the agent's next screen, which reads the same",
+            recast(&j, |t, top| {
+                if (w..r).contains(&t) {
+                    rows_at(&j, t)
+                } else {
+                    top
+                }
+            }),
+        ));
+        // The same flick from nowhere: first shown on the wheel's rows,
+        // then on the plan on the agent's next screen, which reads the same.
+        cases.push((
+            "first shown on the wheel's rows, back on the agent's next screen",
+            recast(&k, |t, top| match t {
+                _ if t < w => None,
+                _ if t <= w + 5 => rows_at(&k, t),
+                _ => top,
+            }),
+        ));
+        // On the agent's rows from the screen a resize cut, still there
+        // when the agent draws the new size (705 ms) and on, then to the
+        // plan at 905 ms, where the plan stood still since that redraw: a
+        // move the block did not make.
+        let j = framed(&replayed(talk("one resize"), when), &[650]);
+        cases.push((
+            "on the rows while cut and after the redraw, to the plan later",
+            recast(&j, |t, top| {
+                if (605..905).contains(&t) {
+                    rows_at(&j, t)
+                } else {
+                    top
+                }
+            }),
+        ));
+        // Onto the rows after a second's stall, still there when it types
+        // again (2600 ms), then to the plan at 3000 ms, which stood still
+        // all that time.
+        let j = framed(&replayed(talk("a stall of 2 s"), when), &[1700]);
+        cases.push((
+            "onto the rows after a stall, to the plan long after it types again",
+            recast(&j, |t, top| match t {
+                1700..3000 => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        // Left behind: a resize at 605 ms, the agent's first screen at the
+        // new size at 720 ms; the card at the old plan to 800 ms, two of
+        // the agent's screens late. (To 720 ms it is right: below.)
+        let j = framed(&replayed(talk("one resize"), when), &[650]);
+        let kept = j.frames.iter().rev().find(|f| f.0 < ms(605)).unwrap().1;
+        cases.push((
+            "at the old plan after the agent drew the new size",
+            recast(
+                &j,
+                |t, top| if (605..800).contains(&t) { kept } else { top },
+            ),
+        ));
+        let kept_to_redraw = recast(
+            &j,
+            |t, top| if (605..720).contains(&t) { kept } else { top },
+        );
+        // The two lines under the block at 600 ms move its plan; the card
+        // at the old plan a screen late.
+        let j = replayed(talk("two lines under it"), when);
+        let old = j.frames.iter().rev().find(|f| f.0 < ms(600)).unwrap().1;
+        cases.push((
+            "at the old plan a screen after the lines under it moved it",
+            recast(&j, |t, top| if (600..640).contains(&t) { old } else { top }),
+        ));
+        // On 34 rows, onto the rows after a stall; when it types again at
+        // the foot its rows move, and the card stays on the old rows a
+        // screen.
+        let low = Talk {
+            sizes: vec![(150, 34)],
+            pause: Some((900, 2000)),
+            ..Talk::default()
+        };
+        let j = framed(&replayed(&low, when), &[2000]);
+        cases.push((
+            "on the rows after a stall, a screen behind them as they move",
+            recast(&j, |t, top| match t {
+                2000..2900 => rows_at(&j, t),
+                2900..2940 => rows_at(&j, 2899),
+                _ => top,
+            }),
+        ));
+        // Onto the rows 0.61 s into a stall: the block stood still less
+        // than a second.
+        let j = framed(&replayed(talk("a stall of 2 s"), when), &[1210]);
+        cases.push((
+            "onto the rows before the block stood still a second",
+            recast(&j, |t, top| match t {
+                1210..2600 => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        // Right, each a move the rule allows: on the agent's rows on the
+        // screen a resize cut, then to the block's new end when the agent
+        // draws it at the new size; onto the rows after the block stood
+        // still a second, back when it types again, the agent silent or
+        // drawing the same screen; first shown there; onto the rows of a
+        // screen the wheel just moved, or first shown there, with them
+        // till the view is back at its foot.
+        let mut rights: Vec<(&str, Judged)> = Vec::new();
+        rights.push((
+            "at the old plan till the agent draws the new size",
+            kept_to_redraw,
+        ));
+        let j = framed(&replayed(talk("one resize"), when), &[650]);
+        rights.push((
+            "on the rows while cut, to the new end at the redraw",
+            recast(&j, |t, top| {
+                if (605..705).contains(&t) {
+                    rows_at(&j, t)
+                } else {
+                    top
+                }
+            }),
+        ));
+        let j = framed(&replayed(talk("a stall of 2 s"), when), &[1700]);
+        rights.push((
+            "onto the rows after a second's stall, back when it types again",
+            recast(&j, |t, top| match t {
+                1700..2600 => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        rights.push((
+            "first shown on the rows after a second's stall",
+            recast(&j, |t, top| match t {
+                ..1700 => None,
+                1700..2600 => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        let idle = framed(
+            &replayed(talk("a stall of 2 s, the agent drawing"), when),
+            &[1700],
+        );
+        rights.push((
+            "onto the rows after a second's stall while the agent draws, back when it types",
+            recast(&idle, |t, top| match t {
+                1700..2600 => rows_at(&idle, t),
+                _ => top,
+            }),
+        ));
+        let held = |t: u64| {
+            k.screens
+                .iter()
+                .rev()
+                .find(|s| s.at <= ms(t))
+                .is_some_and(|s| s.held)
+        };
+        let onto = recast(&k, |t, top| {
+            if t >= w && held(t) {
+                rows_at(&k, t)
+            } else {
+                top
+            }
+        });
+        // Not the product's own frames: the card leaves its plan here.
+        assert_ne!(onto.frames, k.frames, "{when:?}");
+        rights.push((
+            "onto the wheel's rows as it moves them, with them till its foot",
+            onto,
+        ));
+        rights.push((
+            "first shown on the wheel's rows, with them till its foot",
+            recast(&k, |t, top| match t {
+                _ if t < w => None,
+                _ if held(t) => rows_at(&k, t),
+                _ => top,
+            }),
+        ));
+        rights.push((
+            "onto the wheel's rows as it moves them, back to the plan as it moves them again",
+            recast(&k, |t, top| {
+                if t >= w && t < again.1 && held(t) {
+                    rows_at(&k, t)
+                } else {
+                    top
+                }
+            }),
+        ));
+        for (name, j) in rights {
+            let v = verdict(&j, j.last.unwrap()).expect("shown early");
+            assert_eq!(v.class, Class::Exact, "{name} {when:?}: {v:?}");
+        }
+        // Two lines of the reply come in the last row's own update and
+        // push the block up; in the frame at that update the card is
+        // still where the frame before had it, a frame late (as recorded
+        // in two real sessions): the verdict's push, not a move of its own.
+        let pushed = Talk {
+            under: Some(1360),
+            ..Talk::default()
+        };
+        let j = replayed(&pushed, when);
+        let last = j.last.unwrap();
+        let before = j.frames.iter().rev().find(|f| f.0 < last).unwrap().1;
+        let late = recast(&j, |t, top| if ms(t) == last { before } else { top });
+        assert!(late.frames.iter().any(|f| f.0 == last), "{when:?}");
+        let v = verdict(&late, last).expect("shown early");
+        assert_eq!(
+            v.class,
+            Class::Pushed,
+            "a frame late in the last row's update {when:?}: {v:?}"
+        );
+        // A resize, the agent silent till its screen with the block's last
+        // row: the card must land on the agent's top in that update's own
+        // frame; a frame late there is no push, nothing came under it.
+        let j = replayed(talk("a resize, the redraw with the last row"), when);
+        let last = j.last.unwrap();
+        let before = j.frames.iter().rev().find(|f| f.0 < last).unwrap().1;
+        let late = recast(&j, |t, top| if ms(t) == last { before } else { top });
+        assert!(late.frames.iter().any(|f| f.0 == last), "{when:?}");
+        cases.push((
+            "a frame late in the last row's update, the agent's first at a new size",
+            late,
+        ));
+        // The same log, the card away from the resize while the cut
+        // screen still shows rows of the block, then on the agent's top in
+        // the last row's update.
+        let back = recast(
+            &j,
+            |t, top| if (1250..1360).contains(&t) { None } else { top },
+        );
+        cases.push((
+            "away while the agent shows its rows, then on its top in the last row's update",
+            back,
+        ));
+        // Onto the rows after a second's stall, back to the plan while it
+        // still stands still: a flick with nothing moved.
+        let j = framed(&replayed(talk("a stall of 2 s"), when), &[1700, 2000]);
+        cases.push((
+            "onto the rows after a stall, back to the plan within the stall",
+            recast(&j, |t, top| match t {
+                1700..2000 => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        // Cut to 20 rows at 605 ms and back to 40 at 905 ms, the agent
+        // drawing again at 1205 ms where the block ends where it did: on
+        // the rows the cut screen keeps, then back to the plan that never
+        // moved.
+        let cut_back = Talk {
+            sizes: vec![(605, 20), (905, 40)],
+            redraw: 300,
+            ..Talk::default()
+        };
+        let j = framed(&replayed(&cut_back, when), &[650, 950]);
+        let drawn = j.screens.iter().find(|s| s.at > ms(905) && s.end.is_some());
+        let drawn = u64::try_from(drawn.unwrap().at.as_millis()).unwrap();
+        cases.push((
+            "on the rows while cut, back to the unmoved plan when the agent draws again",
+            recast(&j, |t, top| {
+                if (605..drawn).contains(&t) {
+                    rows_at(&j, t)
+                } else {
+                    top
+                }
+            }),
+        ));
+        // First shown on the agent's rows once a resize came in, and with
+        // them to the last row: shown as typed (no plan), no move of its
+        // own.
+        let j = replayed(talk("one resize"), when);
+        let drawn = j.screens.iter().find(|s| s.at > ms(605) && s.end.is_some());
+        let drawn = drawn.unwrap().at;
+        let mut typed = recast(&j, |t, _| {
+            (ms(t) >= drawn).then(|| rows_at(&j, t)).flatten()
+        });
+        let shown = typed.frames.iter().position(|f| f.1.is_some()).unwrap();
+        typed.frames.drain(..shown);
+        let v = verdict(&typed, typed.last.unwrap()).expect("shown early");
+        assert_eq!(
+            v.class,
+            Class::Typed,
+            "first shown on the rows after a resize {when:?}: {v:?}"
+        );
+        // A resize before the block's first row takes nothing of it away:
+        // first shown on its rows, off its plan, is a plan wrong, though a
+        // stall then takes the card to its plan as it types again.
+        let before = Talk {
+            sizes: vec![(150, 38)],
+            pause: Some((600, 2000)),
+            ..Talk::default()
+        };
+        let j = framed(&replayed(&before, when), &[1700]);
+        cases.push((
+            "first shown on the rows after a resize before the block's first row",
+            recast(&j, |t, top| match t {
+                ..400 => None,
+                400..2600 => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
+        // The same after a resize that changes nothing: it takes away
+        // nothing a plan stands on, so the card off its plan is a plan
+        // wrong, as with no resize at all.
+        let j = replayed(talk("one that changes nothing"), when);
+        let mut same = recast(&j, |t, _| (t >= 720).then(|| rows_at(&j, t)).flatten());
+        let shown = same.frames.iter().position(|f| f.1.is_some()).unwrap();
+        same.frames.drain(..shown);
+        cases.push((
+            "first shown on the rows after a resize that changes nothing",
+            same,
+        ));
+        for (name, j) in cases {
+            let v = verdict(&j, j.last.unwrap()).expect("shown early");
+            assert_eq!(
+                v.class,
+                Class::Wrong,
+                "{name} {when:?}: {v:?} {:?}",
+                j.shown
+            );
+        }
     }
 }
