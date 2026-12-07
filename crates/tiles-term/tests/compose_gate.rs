@@ -574,7 +574,9 @@ struct Verdict {
 
 /// The verdict on a block, `None` where its card was not shown before its
 /// last row. A card away in the last frame before it is a verdict too:
-/// away where the agent then shows rows of it, else a plan wrong.
+/// away where the agent then shows rows of it, else a plan wrong. Where
+/// the last row's own update is the agent's first screen at a new size,
+/// the card is judged in that update's frame: exact on the agent's top.
 fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
     let at = j.shown.iter().rev().find(|s| s.0 < last)?;
     let top = at.1;
@@ -600,8 +602,19 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
             i32::try_from(*a).unwrap() - i32::try_from(*b).unwrap()
         });
     let moved = moved(j, Some(last));
+    // The last row's own update is the agent's first screen since the
+    // window last changed size: till then the card rightly kept to the cut
+    // screen, so it is judged in the frame at that update.
+    let first_at_size = j
+        .resized
+        .iter()
+        .rev()
+        .find(|r| **r < last)
+        .is_some_and(|r| !j.screens.iter().any(|s| *r < s.at && s.at < last));
+    let landed = first_at_size && j.frames.iter().any(|f| f.0 == last && f.1 == Some(agent));
     let class = match top {
         _ if moved.is_some() => Class::Wrong,
+        _ if landed && !gone => Class::Exact,
         Some(top) if top != agent && !gone && grew > 0 && top - agent == grew => Class::Pushed,
         Some(top) if top == agent && !gone => Class::Exact,
         Some(_) if !gone && along(j, last) => Class::Typed,
@@ -1800,6 +1813,18 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             Class::Pushed,
             "a frame late in the last row's update {when:?}: {v:?}"
         );
+        // A resize, the agent silent till its screen with the block's last
+        // row: the card must land on the agent's top in that update's own
+        // frame; a frame late there is no push, nothing came under it.
+        let j = replayed(talk("a resize, the redraw with the last row"), when);
+        let last = j.last.unwrap();
+        let before = j.frames.iter().rev().find(|f| f.0 < last).unwrap().1;
+        let late = recast(&j, |t, top| if ms(t) == last { before } else { top });
+        assert!(late.frames.iter().any(|f| f.0 == last), "{when:?}");
+        cases.push((
+            "a frame late in the last row's update, the agent's first at a new size",
+            late,
+        ));
         // First shown on the agent's rows once a resize came in, and with
         // them to the last row: shown as typed (no plan), no move of its
         // own.
