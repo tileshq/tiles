@@ -1675,6 +1675,46 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             "onto the wheel's rows a screen after it moved them",
             recast(&j, |t, top| if t == next { rows_at(&j, t) } else { top }),
         ));
+        let on_held = |t: u64| {
+            j.screens
+                .iter()
+                .rev()
+                .find(|s| s.at <= ms(t))
+                .is_some_and(|s| s.held)
+        };
+        // The same, then with the rows till the view is back at its foot.
+        cases.push((
+            "onto the wheel's rows a screen after it moved them, with them till its foot",
+            recast(&j, |t, top| {
+                if t >= next && on_held(t) {
+                    rows_at(&j, t)
+                } else {
+                    top
+                }
+            }),
+        ));
+        // With the wheel's rows from where it moved them, but a screen
+        // behind them where the wheel moves them again (1000 ms).
+        let again = j
+            .frames
+            .windows(2)
+            .find(|f| {
+                let t = |n: usize| u64::try_from(f[n].0.as_millis()).unwrap();
+                f[1].0 >= ms(1000) && on_held(t(0)) && rows_at(&j, t(1)) != rows_at(&j, t(0))
+            })
+            .map(|f| {
+                let t = |n: usize| u64::try_from(f[n].0.as_millis()).unwrap();
+                (t(0), t(1))
+            })
+            .unwrap();
+        cases.push((
+            "with the wheel's rows, a screen behind them where it moves them again",
+            recast(&j, |t, top| match t {
+                _ if t == again.1 => rows_at(&j, again.0),
+                _ if t >= w && on_held(t) => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
         // Onto the wheel's rows as it moves them, then back to the plan on
         // the agent's next screen, which reads the same: a flick with
         // nothing moved, one unchanged screen between.
@@ -1906,6 +1946,23 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             Class::Typed,
             "first shown on the rows after a resize {when:?}: {v:?}"
         );
+        // A resize before the block's first row takes nothing of it away:
+        // first shown on its rows, off its plan, is a plan wrong, though a
+        // stall then takes the card to its plan as it types again.
+        let before = Talk {
+            sizes: vec![(150, 38)],
+            pause: Some((600, 2000)),
+            ..Talk::default()
+        };
+        let j = framed(&replayed(&before, when), &[1700]);
+        cases.push((
+            "first shown on the rows after a resize before the block's first row",
+            recast(&j, |t, top| match t {
+                ..400 => None,
+                400..2600 => rows_at(&j, t),
+                _ => top,
+            }),
+        ));
         // The same after a resize that changes nothing: it takes away
         // nothing a plan stands on, so the card off its plan is a plan
         // wrong, as with no resize at all.
