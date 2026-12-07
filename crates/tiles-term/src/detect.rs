@@ -356,6 +356,80 @@ impl Replies {
     }
 }
 
+/// The answer to one of [`QUERIES`] that `bytes` starts with, and its
+/// length: to its end, or to the end of `bytes` where it is cut there.
+/// Only answers to Tiles' own questions count, so a key's sequence (an
+/// arrow's `ESC [ A`, Alt and a letter) never does.
+fn answer_len(bytes: &[u8]) -> Option<usize> {
+    const STRINGS: [&[u8]; 6] = [
+        b"\x1b_G",
+        b"\x1bP>|",
+        b"\x1bP0+r",
+        b"\x1bP1+r",
+        b"\x1b]11;",
+        b"\x1b]1337;",
+    ];
+    let starts = |head: &[u8]| {
+        bytes.starts_with(head) || (bytes.len() < head.len() && head.starts_with(bytes))
+    };
+    if STRINGS.iter().any(|head| starts(head)) {
+        // A string ends at ST (ESC \\), or BEL for OSC.
+        let end = (2..bytes.len())
+            .find(|&i| bytes[i] == 0x07 || (bytes[i] == b'\\' && bytes[i - 1] == 0x1b));
+        return Some(end.map_or(bytes.len(), |i| i + 1));
+    }
+    // `CSI 6 ; h ; w t` and `CSI ? … c`.
+    for (head, last) in [(&b"\x1b[6;"[..], b't'), (&b"\x1b[?"[..], b'c')] {
+        if !starts(head) {
+            continue;
+        }
+        let params = bytes.len().min(head.len());
+        let mut i = params;
+        while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b';') {
+            i += 1;
+        }
+        return match bytes.get(i) {
+            Some(&b) if b == last => Some(i + 1),
+            Some(_) => None,
+            None => Some(bytes.len()),
+        };
+    }
+    None
+}
+
+/// The keys the person typed among `bytes`, the terminal's answers to
+/// [`QUERIES`] taken out, in the order they were typed: what Tiles read
+/// while it waited is passed on, never lost (ADR-109).
+///
+/// An answer cut by the end of the wait is dropped here, unlike in the
+/// second round's filter, `wrap::compose::input::typed` in tiles-cli,
+/// which keeps it. In this first round a cut answer means the wait ran
+/// out while the terminal was still answering, so its rest arrives after
+/// Tiles let go and would reach the agent as keys. In the second round
+/// the rest of a cut answer comes in the same live stream as the keys.
+#[must_use]
+pub fn typed(bytes: &[u8]) -> Vec<u8> {
+    let mut keys = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if let Some(n) = answer_len(&bytes[i..]) {
+            i += n;
+        } else {
+            keys.push(bytes[i]);
+            i += 1;
+        }
+    }
+    keys
+}
+
+/// Whether the environment `env`, or the terminal's answers so far
+/// `replies`, name a terminal Tiles knows: such a terminal is waited for
+/// longer, as it answers device attributes (ADR-109).
+#[must_use]
+pub fn names(env: &dyn Fn(&str) -> Option<String>, replies: Option<&Replies>) -> bool {
+    detect(env, replies).is_ok_and(|d| d.terminal != Terminal::Unknown)
+}
+
 /// Where a cell size came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CellSource {
@@ -1408,5 +1482,34 @@ mod tests {
             (r.px_per_point_tenths, r.cell_px),
             (Some(13), Some((8, 16)))
         );
+    }
+
+    #[test]
+    fn the_keys_typed_among_the_answers_are_kept_in_order() {
+        let answers = b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.32.2)\x1b\\\x1b[6;36;18t\
+            \x1b]11;rgb:1010/1414/1818\x1b\\\x1bP0+r6b69\x1b\\\
+            \x1bP1+r6b69=3131\x1b\\\x1b]1337;ReportCellSize=17.0;8.0;2.0\x07\x1b[?62;c";
+        assert_eq!(super::typed(answers), b"");
+        let mut mixed = b"a".to_vec();
+        mixed.extend_from_slice(&answers[..31]);
+        mixed.extend_from_slice(b"\x1b[A");
+        mixed.extend_from_slice(&answers[31..]);
+        mixed.extend_from_slice(b"b\r\x1bb");
+        assert_eq!(super::typed(&mixed), b"a\x1b[Ab\r\x1bb");
+        // An answer cut where the wait ended is no key.
+        assert_eq!(super::typed(b"x\x1bP>|kit"), b"x");
+        assert_eq!(super::typed(b"x\x1b[6;36"), b"x");
+        assert_eq!(super::typed(b"x\x1b"), b"x");
+        // Keys that only look like an answer's start are keys.
+        assert_eq!(super::typed(b"\x1b[6;5~\x1b[?"), b"\x1b[6;5~");
+    }
+
+    #[test]
+    fn a_terminal_is_named_by_its_environment_or_its_xtversion() {
+        assert!(super::names(&env(&[("KITTY_WINDOW_ID", "1")]), None));
+        assert!(!super::names(&env(&[("TERM", "xterm-256color")]), None));
+        let replies = Replies::parse(b"\x1bP>|WezTerm 20240203\x1b\\");
+        assert!(super::names(&env(&[]), Some(&replies)));
+        assert!(!super::names(&env(&[]), Some(&Replies::default())));
     }
 }

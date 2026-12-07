@@ -1,0 +1,36 @@
+# ADR-109: A slow terminal is waited for, so its answers are used and never typed into the agent
+
+- Status: Accepted; amends [ADR-103](ADR-103-an-unknown-terminal-is-composed-by-its-answers.md)'s 600 ms for the first answers
+- Date: 2026-12-02
+- Decision: `tiles run`, `tiles doctor` and `tiles check` read the terminal's answers to the first round of questions until its device attributes reply, for up to 10 s from a terminal Tiles names and 3 s from one it cannot, so a slow terminal's answers are read and used and none is echoed on the screen or typed into the harness; the keys the person types meanwhile reach a wrapped agent, or one on the invisible screen, first and in order
+
+## Context
+
+Every session first asks the terminal a round of questions (`detect::QUERIES`), device attributes last: every terminal answers DA1, and answers in order, so its reply ends the answers. Tiles read them for 600 ms (`QUERY_WAIT`) and went on with what had come.
+
+kitty in a weston output at `--scale=2` on a host under load missed that wait in one of three `tiles doctor` runs on 2 December. Its answers came after Tiles had put the terminal back in its own mode, and the terminal's line discipline echoed them: the screen showed `^[_Gi=31;OK^[\^[P>|kitty(0.32.2)^[\^[[6;36;18t...` after `tiles doctor` ended, and the report said `kitty graphics no` and `scale: 2 ..., as the terminal proves none`. Under `tiles run` the same answers reach the harness as keys: under heavy load kitty's late reply was typed into Pi's editor. On a 1x display the card would also have been drawn at 2, since the answers that prove the scale ([ADR-108](ADR-108-the-scale-is-what-the-terminal-proves.md)) never arrived.
+
+Measured the same day, kitty 0.32.2 and 0.51.1 started fresh in weston at `--scale=2`, Tiles' questions as their first command:
+
+- at a load of 7 to 10, 4 of 22 answered after 600 ms (613, 692, 695 and 1172 ms);
+- with the load held under 12 before each start, 2 of 44 answered after 3 s: 3687 ms, and a `tiles doctor` that waited 3050 ms and then had kitty's answers echoed after it.
+
+In every start kitty read the questions within 3 ms (the terminal's unread count, `TIOCOUTQ`, was 0 at once) and answered when its main loop ran: nothing Tiles can read tells a slow terminal from one that will never answer. Every terminal ever recorded for Tiles answers DA1; none that never does is known.
+
+Waiting is reading: the keys the person types while Tiles waits come on the same stream as the answers, and Tiles reads them with the answers. Before this record they were dropped.
+
+## Decision
+
+- **How long.** The first round reads until the device attributes reply. A terminal its environment names (`detect::names`: kitty, Ghostty, iTerm2, Warp, WezTerm, VS Code, Rex, Apple Terminal, Windows Terminal, Alacritty, foot, VTE, or `TILES_TERMINAL`), or whose XTVERSION reply names it while Tiles reads, is waited for up to `wrap::NAMED_WAIT`, 10 s; any other terminal up to `wrap::ANSWER_WAIT`, 3 s. A terminal that answers goes on the moment its DA1 reply is read: the wait costs nothing there. A terminal that never answers shows nothing on the screen while it is waited for but Tiles' own questions, which the terminal does not print.
+- **One wait for every way on.** The answers are read in `wrap::collect_replies` before `tiles doctor`, `tiles check`, `tiles run --dry-run`, the wrapper, the invisible screen or a harness started directly takes the terminal.
+- **The wait ends by its time where `poll` cannot watch the terminal.** macOS's `poll` refuses devices and reports `/dev/tty`, which `tiles check` and `tiles doctor` ask when their output goes to a file, invalid at once (`POLLNVAL`). There the terminal is read with a timeout instead: its line settings return each read after a tenth of a second with nothing (`VMIN` 0, `VTIME` 1), and the settings it had are put back when the wait ends (`wrap::TimedReads`). Before this, the read after that poll waited for ever on a terminal that sends nothing.
+- **The keys typed meanwhile are kept** (`detect::typed` takes the answers to Tiles' own questions out of what was read, and leaves every other byte, in order): the wrapper writes them to the harness's pseudo-terminal before any key typed later, and the invisible screen gives them to the agent before the second round's.
+- **The second round** of the invisible screen keeps `QUERY_WAIT`'s 600 ms: it is asked only of a terminal that answered the first round, and its late answers are read and dropped as not keys.
+
+## Consequences
+
+- kitty answering 3.7 s late is read whole on every way out: the screen shows nothing of its answers, and a harness, wrapped or started directly, reads none of them (`crates/tiles-cli/tests/late_answers.rs`; `wrap::tests`).
+- Keys typed 0.1, 1 and 5 s into a wait reach a wrapped agent in order (`late_answers.rs`), and keys typed among the first round's answers reach an agent on the invisible screen before the second round's (`compose_life.rs`).
+- A named terminal that never answers holds every start for 10 s, an unnamed one for 3 s (`late_answers.rs` times both), on Linux and on macOS; a terminal `poll` cannot watch is waited for no longer (`wrap::tests`). An unknown terminal on the invisible screen is refused after 3 s instead of 600 ms.
+- This record does not change what becomes of keys typed during the wait when no wrapper or invisible screen takes them: `tiles doctor`, `tiles check`, `tiles run --dry-run` and a harness started directly still drop them, as they dropped those typed in the 600 ms before. A terminal that answers in time leaves that wait as short as before.
+- A terminal slower than its wait still has its answers echoed; under the run rule's load none was slower than 3.7 s.

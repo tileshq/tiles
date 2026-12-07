@@ -1267,6 +1267,24 @@ fn keys_typed_while_the_terminal_is_asked_reach_the_agent_in_order() {
 }
 
 #[test]
+fn keys_typed_among_the_first_rounds_answers_reach_the_agent_first() {
+    // Typed while the first round was answered, then while the second was.
+    let answers = "k1\x1b_Gi=31;OK\x1b\\2\x1b[?62;4cab\x1b[?0u\x1b[?62;4c";
+    let mut s = Session::answered(
+        "typed-first",
+        "stty raw -echo\nprintf ready\nhead -c 6 >\"$D/seen\"; exit 0",
+        true,
+        "exec \"$T\" run --terminal kitty codex",
+        answers.as_bytes(),
+    );
+    s.until(0, "ready");
+    std::thread::sleep(Duration::from_millis(200));
+    s.pty.write_all(b"!").unwrap();
+    assert_eq!(s.exit().code(), Some(0));
+    assert_eq!(s.file("seen"), "k12ab!");
+}
+
+#[test]
 fn a_terminal_that_is_not_composed_is_not_asked_the_second_round() {
     for (terminal, asked) in [("kitty", true), ("apple-terminal", false), ("xterm", false)] {
         let mut s = Session::under(
