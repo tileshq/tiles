@@ -71,6 +71,23 @@ export class Image {
     this.lines = undefined;
   }
 }
+// pi-tui's visibleWidth (1.7.0, dist/utils.js), as far as these tests reach:
+// per grapheme, a mark, format or control character takes no column, an emoji
+// or an East Asian wide character two, any other one, é, the em dash, the
+// middle dot and the ellipsis among them. widthIn(false) stands for a pi-tui
+// that exports no visibleWidth.
+const wide = /^(?:\\p{RGI_Emoji}|[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\u3000-\\u303f\\uff01-\\uff60])/v;
+function measure(text) {
+  let n = 0;
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
+    n += /^[\\p{Mark}\\p{Cf}\\p{Cc}]+$/u.test(segment) ? 0 : wide.test(segment) ? 2 : 1;
+  }
+  return n;
+}
+export let visibleWidth = measure;
+export function widthIn(on) {
+  visibleWidth = on ? measure : undefined;
+}
 // The calls of pi-tui's Box Pi's tool-execution.js makes; its rows are padded
 // to the width and styled, which is what its name says and what stands in for
 // the panel seen on screen: the file itself was not read.
@@ -103,7 +120,14 @@ register(
 );
 const { default: tiles, OMNI_CHOICES, approveLookup, approveOmni, approveWarehouse, clean, fit, isCardPath, line, loadSpec, omniTopics, readCard, runTiles, specFile, standsDown, tooShort, toolResult, unnest, warehouseLookup, warehouseTargets, why } =
   await import("./index.ts");
-const { Image, Box, pi, exportCapabilities } = (await import("@earendil-works/pi-tui" as string)) as { Image: any; Box: any; pi: any; exportCapabilities: (on: boolean) => void };
+const { Image, Box, pi, exportCapabilities, visibleWidth, widthIn } = (await import("@earendil-works/pi-tui" as string)) as {
+  Image: any;
+  Box: any;
+  pi: any;
+  exportCapabilities: (on: boolean) => void;
+  visibleWidth: (text: string) => number;
+  widthIn: (on: boolean) => void;
+};
 
 /** Where the fake binaries and saved cards go, removed after the last test. */
 const scratch = mkdtempSync(join(tmpdir(), "tiles-pi-"));
@@ -241,6 +265,44 @@ test("rows are cut by visible width and keep closing their styles", () => {
   assert.equal(visible(fit("週報 sales", 5)), "週報 ");
   assert.equal(visible(fit("ab週", 3)), "ab");
   assert.equal(fit("\u001b[1mx\u001b[22m", 0), "\u001b[1m\u001b[22m");
+});
+
+// pi-tui counts é, ï and the em dash as one column, as the terminal does, and
+// a Hangul syllable as two, whether written whole or as its letters (NFD, as
+// macOS keeps file names), so a title is cut where pi-tui would cut it, not up
+// to three columns early. Each width below is the title's pi-tui width less one.
+test("an accented or Hangul title is cut where pi-tui's own count cuts it", () => {
+  const report = "\ub9e4\ucd9c \ubcf4\uace0\uc11c".normalize("NFD");
+  assert.equal(fit("naïve résumé · area", 18), "naïve résumé · are");
+  assert.equal(fit("Café sales · bar", 15), "Café sales · ba");
+  assert.equal(fit("Q3 \u2014 revenue · line", 18), "Q3 \u2014 revenue · lin");
+  assert.equal(fit("cafe\u0301 bar", 5), "cafe\u0301 ", "a letter and its accent are one column");
+  assert.equal(fit("ok \u{1F4C8} up", 5), "ok \u{1F4C8}");
+  assert.equal(fit("\ub9e4\ucd9c \u2014 \uc11c\uc6b8 \uc9c0\uc810 · bar", 21), "\ub9e4\ucd9c \u2014 \uc11c\uc6b8 \uc9c0\uc810 · ba");
+  assert.equal(fit(`${report} · bar`, 16), `${report} · ba`, "a syllable and its letters are two columns");
+  const registered: any[] = [];
+  tiles({ registerTool: (t: any) => registered.push(t), on: () => {}, registerCommand: () => {} }, fakeTiles(""));
+  const [cut] = registered[0].renderCall({ title: "naïve résumé", form: "area" }, ansiTheme).render(24);
+  assert.equal(visible(cut), "tiles naïve résumé · are");
+  for (const title of ["naïve résumé · area", "Q3 \u2014 revenue", "週報 sales", report, "cafe\u0301\u{1F4C8}"]) {
+    for (let width = 0; width <= 24; width += 1) {
+      const shown = fit(title, width);
+      assert.ok(visibleWidth(shown) <= width, `${title} at ${width}`);
+      const [next] = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(title.slice(shown.length));
+      assert.ok(shown === title || visibleWidth(shown + next.segment) > width, `${title} at ${width}: ${shown}`);
+    }
+  }
+});
+
+test("with a pi-tui that has no visibleWidth, a row still never runs wider than the pane", () => {
+  widthIn(false);
+  try {
+    assert.equal(fit("Café · bar", 10), "Café · ba");
+    assert.equal(fit("週報", 3), "週");
+    assert.equal(visible(tooShort("Café sales", ansiTheme, 9)[0]), "Café s\u2026");
+  } finally {
+    widthIn(true);
+  }
 });
 
 test("renderResult draws the saved card alone, with no header line", async () => {
@@ -649,15 +711,15 @@ test("the text's title is the card's, cleaned, else the result's first line", ()
 });
 
 test("every row of the text stays within the pane, whole clause or none", () => {
-  const columns = (row: string) => Array.from(visible(row)).reduce((n, ch) => n + (/[ -~]/.test(ch) ? 1 : 2), 0);
-  for (const title of ["T", "Revenue by month ".repeat(20), "週報の売上".repeat(20), ""]) {
+  const columns = (row: string) => visibleWidth(visible(row));
+  for (const title of ["T", "Revenue by month ".repeat(20), "週報の売上".repeat(20), "Café sales ".repeat(20), ""]) {
     for (let width = -1; width <= 100; width += 1) {
       const rows = tooShort(title, ansiTheme, width);
       assert.equal(rows.length, width >= 31 ? 2 : 1, `${width} columns`);
       for (const row of rows) assert.ok(columns(row) <= Math.max(0, width), `${width} columns: ${visible(row)}`);
     }
   }
-  assert.equal(visible(tooShort("週報の売上", ansiTheme, 5)[0]), "週…");
+  assert.equal(visible(tooShort("週報の売上", ansiTheme, 5)[0]), "週報…");
   assert.equal(visible(tooShort("T", ansiTheme, 31)[1]), SHORT);
 });
 
@@ -988,9 +1050,10 @@ test("the picture is not moved by the padding", () => {
 test("a title cut at the pane's edge ends in an ellipsis, one that fits does not", () => {
   const at = (title: string, width: number) => tooShort(title, plainTheme, width)[0];
   assert.equal(at("Our year", 8), "Our year");
-  assert.equal(at("Our year", 7), "Our y…");
-  assert.equal(at("Our year", 6), "Our…", "no space before it");
-  assert.equal(at("x".repeat(300), 40), `${"x".repeat(38)}…`);
+  assert.equal(at("Our year", 7), "Our ye…", "the ellipsis takes one column, as pi-tui counts it");
+  assert.equal(at("Our year", 5), "Our…", "no space before it");
+  assert.equal(at("x".repeat(300), 40), `${"x".repeat(39)}…`);
+  assert.equal(at("Café sales", 9), "Café sal…");
   assert.equal(at("週報週報", 6), "週報…");
   assert.equal(at("Our year", 2), "Ou", "no room for it");
   assert.equal(at("Our year", 0), "");
