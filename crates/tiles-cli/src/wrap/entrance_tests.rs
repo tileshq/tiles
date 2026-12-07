@@ -301,6 +301,8 @@ struct Part {
 /// The marks and the values of the settled card, and its ink.
 pub(crate) struct Parts {
     card: [f64; 3],
+    /// The bars, each as [`bars`] found it, in the marks' order.
+    bars: Vec<Bar>,
     marks: Vec<Part>,
     values: Vec<Part>,
     ink: Ink,
@@ -416,7 +418,7 @@ pub(crate) fn parts(settled: &Rgba) -> Result<Parts, String> {
         })
     };
     let (mut marks, mut values) = (Vec::new(), Vec::new());
-    for (colour, x0, x1, top, base) in bars {
+    for &(colour, x0, x1, top, base) in &bars {
         let mut y = top;
         while y > 0 && !inked(x0, x1, y - 1) {
             y -= 1;
@@ -469,6 +471,7 @@ pub(crate) fn parts(settled: &Rgba) -> Result<Parts, String> {
     }
     Ok(Parts {
         card,
+        bars,
         marks,
         values,
         ink: ink(settled),
@@ -1094,4 +1097,150 @@ fn the_judge_fails_an_entrance_wrong_inside_the_card_or_across() {
             assert!(!faults.is_empty(), "{scale}x: {what} passes the judge");
         }
     }
+}
+
+/// How the marks of a frame come in: main's way, each bar grown up from its
+/// base, or another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Arrival {
+    /// Main's: each bar grown up from its base by the moment's growth.
+    Grown,
+    /// Every bar at its full height, faded in by the growth: no growth.
+    Faded,
+    /// Each bar grown down from its top.
+    FromTop,
+    /// Each bar grown sideways about its middle, at its full height.
+    Across,
+    /// The left half of the bars grown over the first half of the time, the
+    /// right half over the second.
+    Staggered,
+    /// The bars uncovered left to right, as a line is drawn in.
+    Wiped,
+}
+
+/// `frame` with each bar of the card repainted as `arrival` shows it once
+/// main's marks have grown by `grow`: each pixel of a bar's window, found in
+/// the frame as the judge finds it, takes the settled card's colour where
+/// the arrival puts it (the bar's, the card's where it puts none), at the
+/// frame's own opacity.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // In the picture.
+fn arrived(frame: &Rgba, settled: &Rgba, parts: &Parts, grow: f64, arrival: Arrival) -> Rgba {
+    let place = Place::of(&ink(frame), &parts.ink);
+    let card = card_colour(frame);
+    let n = parts.bars.len();
+    // The bars' first and last columns, where a wipe starts and ends.
+    let from = f64::from(parts.bars[0].1);
+    let to = f64::from(parts.bars[n - 1].2) + 1.0;
+    let mut out = frame.clone();
+    for (i, (&(_, x0, x1, top, base), part)) in parts.bars.iter().zip(&parts.marks).enumerate() {
+        let (left, right) = (f64::from(x0), f64::from(x1) + 1.0);
+        let (top, base) = (f64::from(top), f64::from(base) + 1.0);
+        let middle = f64::midpoint(left, right);
+        let grow = match arrival {
+            Arrival::Staggered if 2 * i < n => (2.0 * grow).min(1.0),
+            Arrival::Staggered => (2.0 * grow - 1.0).max(0.0),
+            _ => grow,
+        };
+        let (across, down) = (place.across(part.across), place.down(part.down));
+        // The window's pixels, as `amount` takes them.
+        let span = |(a, b): Span, most: u32| {
+            let a = a.ceil().max(0.0) as u32;
+            a..((b.floor().max(-1.0) + 1.0).min(f64::from(most)) as u32).max(a)
+        };
+        for y in span(down, out.height) {
+            for x in span(across, out.width) {
+                let (fx, fy) = (f64::from(x), f64::from(y));
+                // The settled card's point under this pixel's middle.
+                let sx = place.settled.0 + (fx + 0.5 - place.middle.0) / place.scale.0;
+                let sy = place.settled.1 + (fy + 0.5 - place.middle.1) / place.scale.1;
+                // Where the arrival takes this point's colour from, and how
+                // much of it.
+                let (sx, sy, much) = match arrival {
+                    Arrival::Grown | Arrival::Staggered if grow > 0.0 => {
+                        (sx, base - (base - sy) / grow, 1.0)
+                    }
+                    Arrival::Grown | Arrival::Staggered => (sx, f64::NAN, 1.0),
+                    Arrival::Faded => (sx, sy, grow),
+                    Arrival::FromTop if grow > 0.0 => (sx, top + (sy - top) / grow, 1.0),
+                    Arrival::Across if grow > 0.0 => (middle + (sx - middle) / grow, sy, 1.0),
+                    Arrival::FromTop | Arrival::Across => (f64::NAN, sy, 1.0),
+                    Arrival::Wiped => {
+                        let reveal = from + (to - from) * grow;
+                        (if sx < reveal { sx } else { f64::NAN }, sy, 1.0)
+                    }
+                };
+                let inside = (left..right).contains(&sx) && (top..base).contains(&sy);
+                let colour: [f64; 3] = if inside {
+                    let bar = rgb(settled.pixel(sx as u32, sy as u32));
+                    std::array::from_fn(|c| card[c] + much * (bar[c] - card[c]))
+                } else {
+                    card
+                };
+                let alpha = out.pixel(x, y)[3];
+                let i = ((y * out.width + x) * 4) as usize;
+                out.data[i..i + 4].copy_from_slice(&[
+                    colour[0].round() as u8,
+                    colour[1].round() as u8,
+                    colour[2].round() as u8,
+                    alpha,
+                ]);
+            }
+        }
+    }
+    out
+}
+
+/// The judge's own bar for the marks: the server's real frames with every
+/// bar repainted as it would stand had the marks come in another way, each
+/// fail it, at 1x and 2x, at 50 ms and 60 fps; repainted main's way, they
+/// pass.
+#[test]
+fn the_judge_fails_marks_that_arrive_another_way() {
+    use crate::motion::Motion;
+    // Every look and every arrival is tried, and each that passes named.
+    let mut passed = Vec::new();
+    for scale in ["1", "2"] {
+        let px = frame_px(scale.parse().unwrap());
+        for &split in splits() {
+            let look = format!("{scale}x split {split}");
+            let drawn = painted(
+                CHART,
+                &env(scale, Motion::On, split),
+                &format!("arrive-{scale}-{split}"),
+            );
+            let moments = mains(Entrance::Full, split);
+            let real = drawn.frames;
+            let settled = &real[real.len() - 1];
+            let parts = parts(settled).unwrap();
+            let frames = |arrival| -> Vec<Rgba> {
+                real.iter()
+                    .zip(&moments)
+                    .map(|(frame, m)| {
+                        if m.opacity == 0.0 || m.grow >= 1.0 {
+                            frame.clone()
+                        } else {
+                            arrived(frame, settled, &parts, f64::from(m.grow), arrival)
+                        }
+                    })
+                    .collect()
+            };
+            let faults = judge(&frames(Arrival::Grown), &moments, px);
+            assert!(
+                faults.is_empty(),
+                "{look}: main's growth, repainted: {faults:#?}"
+            );
+            for arrival in [
+                Arrival::Faded,
+                Arrival::FromTop,
+                Arrival::Across,
+                Arrival::Staggered,
+                Arrival::Wiped,
+            ] {
+                if judge(&frames(arrival), &moments, px).is_empty() {
+                    passed.push(format!("{look}: marks {arrival:?}"));
+                }
+            }
+        }
+    }
+    assert!(passed.is_empty(), "these pass the judge: {passed:#?}");
 }
