@@ -133,7 +133,7 @@ The key above signs releases from v0.3.0 on ([ADR-124](adr/ADR-124-releases-from
 
 ### Where the key is kept
 
-The key's private half is a secret of the release workflow, which only release tags reach. From the next key on, the project owner also keeps two offline copies of it, so the key stays the same when the repository that publishes Tiles moves ([ADR-133](adr/ADR-133-release-keys-keep-an-offline-escrow-copy.md)). A key changes only when a copy of it may have been exposed or both offline copies are lost. This section then names the new key; when the old key was not exposed, it signs a statement naming the new one, and when it was, this section names it as withdrawn.
+The key's private half is a secret of the release workflow, which only release tags reach. The key above has no other copy, so a move of the repository that publishes Tiles would still change it. From the next key on, the project owner also keeps an offline copy of each key, so the key stays the same when that repository moves ([ADR-133](adr/ADR-133-release-keys-keep-an-offline-escrow-copy.md)). When a key does change, this section names the new key; when the old key was not exposed, it signs a statement naming the new one, and when it was, this section names it as withdrawn.
 
 ## Then
 
