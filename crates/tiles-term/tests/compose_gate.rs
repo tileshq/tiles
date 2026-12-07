@@ -1390,6 +1390,7 @@ fn right_talks() -> Vec<(&'static str, Talk)> {
             sized(&[(1300, 34)], 200),
         ),
         ("cut", sized(&[(605, 12)], 100)),
+        ("cut to 20", sized(&[(605, 20)], 100)),
         ("cut and back", sized(&[(605, 12), (905, 40)], 300)),
         (
             "two lines under it",
