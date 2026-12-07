@@ -250,10 +250,12 @@ const EVERY: Duration = Duration::from_millis(250);
 /// How long a size stands still before Tiles draws for it.
 const STILL: Duration = Duration::from_millis(100);
 
-/// The most pictures a drag may draw whose steps came at `steps`: one every
-/// [`EVERY`] at the most from its first step to its last, one when it stands
-/// at its end, and one for each pause of [`STILL`] on its way, where it stood
-/// too.
+/// The most pictures a drag may draw whose steps came at `steps`:
+/// `ceil(measured / EVERY) + 1`, plus one for each gap of [`STILL`] or more
+/// between two steps. That is one every [`EVERY`] at the most from its first
+/// step to its last and one when it stands at its end; a runner that holds
+/// the drag for [`STILL`] lets the window stand there too, and Tiles draws
+/// for a window that stands that long, so each such pause is one more.
 fn most_for(steps: &[Duration]) -> usize {
     let (Some(first), Some(last)) = (steps.first(), steps.last()) else {
         return 0;
