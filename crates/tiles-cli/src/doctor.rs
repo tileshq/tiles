@@ -31,7 +31,7 @@ pub struct Inputs<'a> {
     /// The terminal's answers, when it was asked.
     pub replies: Option<&'a Replies>,
     /// Why it was not asked: neither standard input nor output is a
-    /// terminal, or one is not and `/dev/tty` is no terminal either.
+    /// terminal, or one is not and the other cannot be opened by its name.
     pub not_asked: Option<&'a str>,
     /// One cell in pixels from the window size, when the terminal sets it.
     pub window: Option<(u16, u16)>,

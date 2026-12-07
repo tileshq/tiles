@@ -286,17 +286,15 @@ impl Session {
     }
 }
 
-/// The controlling terminal, `/dev/tty`, in raw mode until dropped, for
-/// `tiles check` and `tiles doctor` when their output goes to a pipe.
+/// The terminal one of standard input and output is, opened by its own
+/// name and in raw mode until dropped, for `tiles check` and `tiles doctor`
+/// when their output goes to a pipe.
 pub struct Tty {
     file: std::fs::File,
     saved: Option<rustix::termios::Termios>,
 }
 
 impl Tty {
-    /// The controlling terminal.
-    pub const PATH: &str = "/dev/tty";
-
     /// Opens `path` and puts it in raw mode.
     ///
     /// # Errors
@@ -354,14 +352,14 @@ impl Drop for Tty {
 }
 
 /// The terminal `tiles check` and `tiles doctor` ask: standard input and
-/// output when both are one, else `/dev/tty` when one of them is, so a
-/// report piped into a file still describes the terminal it ran in, and
-/// none when neither is. `tiles run` keeps [`Session`], since the wrapper
+/// output when both are one, else the terminal one of them is, opened by
+/// its own name, so a report piped into a file still describes the
+/// terminal it ran in, and none when neither is. `tiles run` keeps [`Session`], since the wrapper
 /// owns standard input and output.
 pub enum Probe {
     /// Standard input and output.
     Stdio(Session),
-    /// The controlling terminal.
+    /// The terminal one of them is.
     Tty(Tty),
 }
 
@@ -370,37 +368,43 @@ impl Probe {
     ///
     /// # Errors
     ///
-    /// Why neither standard input and output nor `/dev/tty` can be asked.
+    /// Why neither standard input and output nor the terminal one of them
+    /// is can be asked.
     pub fn open() -> Result<Self, String> {
-        Self::open_at(std::path::Path::new(Tty::PATH))
-    }
-
-    /// [`Probe::open`] with `tty` as the controlling terminal.
-    ///
-    /// # Errors
-    ///
-    /// As [`Probe::open`].
-    pub fn open_at(tty: &std::path::Path) -> Result<Self, String> {
         if let Some(s) = Session::start() {
             return Ok(Self::Stdio(s));
         }
-        let terminal = |fd| rustix::termios::isatty(fd);
+        let (input, output) = (rustix::stdio::stdin(), rustix::stdio::stdout());
         let stdio = (
-            terminal(rustix::stdio::stdin()),
-            terminal(rustix::stdio::stdout()),
+            rustix::termios::isatty(input),
+            rustix::termios::isatty(output),
         );
-        Self::beside(stdio, tty)
+        // By its own name, not `/dev/tty`: macOS cannot poll `/dev/tty`, so
+        // a terminal that never answers would hold the wait for ever.
+        let terminal = if stdio.0 { input } else { output };
+        Self::beside(stdio, || {
+            use std::os::unix::ffi::OsStringExt as _;
+            rustix::termios::ttyname(terminal, Vec::new())
+                .map(|name| std::ffi::OsString::from_vec(name.into_bytes()).into())
+        })
     }
 
-    /// `tty` when one of standard input and output (`stdio`) is a
-    /// terminal: a report piped from a shell (`tiles check | tee`) still
-    /// describes the terminal it ran in, while a run with neither, such as
-    /// an agent's, asks no terminal and writes nothing to one.
-    fn beside(stdio: (bool, bool), tty: &std::path::Path) -> Result<Self, String> {
+    /// The terminal `tty` names when one of standard input and output
+    /// (`stdio`) is a terminal: a report piped from a shell (`tiles check |
+    /// tee`) still describes the terminal it ran in, while a run with
+    /// neither, such as an agent's, asks no terminal and writes nothing to
+    /// one.
+    fn beside(
+        stdio: (bool, bool),
+        tty: impl FnOnce() -> rustix::io::Result<std::path::PathBuf>,
+    ) -> Result<Self, String> {
         if stdio == (false, false) {
             return Err("stdin and stdout are not terminals".to_string());
         }
-        Tty::open(tty)
+        let tty = tty().map_err(|e| {
+            format!("stdin or stdout is not a terminal and its name is unknown: {e}")
+        })?;
+        Tty::open(&tty)
             .map(Self::Tty)
             .map_err(|e| format!("stdin or stdout is not a terminal and {e}"))
     }
@@ -716,11 +720,15 @@ mod tests {
     fn dev_tty_is_asked_only_beside_a_terminal() {
         let gone = std::path::Path::new("/nonexistent/tiles-tty");
         // An agent's run: neither is a terminal, and nothing is opened.
-        let err = super::Probe::beside((false, false), gone).err().unwrap();
+        let err = super::Probe::beside((false, false), || panic!("a terminal was named"))
+            .err()
+            .unwrap();
         assert_eq!(err, "stdin and stdout are not terminals");
         // A report piped from a shell, or read from a file in one.
         for stdio in [(true, false), (false, true)] {
-            let err = super::Probe::beside(stdio, gone).err().unwrap();
+            let err = super::Probe::beside(stdio, || Ok(gone.into()))
+                .err()
+                .unwrap();
             assert!(
                 err.starts_with(
                     "stdin or stdout is not a terminal and /nonexistent/tiles-tty cannot be opened: "

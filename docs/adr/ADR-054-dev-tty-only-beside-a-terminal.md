@@ -1,6 +1,6 @@
 # ADR-054: `tiles check` and `tiles doctor` ask `/dev/tty` only when stdin or stdout is a terminal
 
-- Status: Accepted; amends [ADR-025](ADR-025-warp-cell-size-rows-and-laptop-check.md)'s `/dev/tty` rule
+- Status: Accepted; amends [ADR-025](ADR-025-warp-cell-size-rows-and-laptop-check.md)'s `/dev/tty` rule; amended by [ADR-109](ADR-109-a-slow-terminal-is-waited-for.md): the terminal one of stdin and stdout is is opened by its own name, not as `/dev/tty`, which macOS cannot poll
 - Date: 2026-10-21
 - Decision: `tiles check` and `tiles doctor` ask `/dev/tty` only when one of stdin and stdout is a terminal, so a report piped from a shell still describes its terminal and a run with neither, an agent's, asks no terminal and says `not asked`
 
@@ -10,7 +10,7 @@
 
 ## Decision
 
-`tiles check` and `tiles doctor` ask stdin and stdout when both are terminals, `/dev/tty` when exactly one is, and no terminal when neither is (`wrap::Probe::open_at`). With neither, the `graphics:` and `answers:` lines say `not asked` with the reason `stdin and stdout are not terminals`. `tiles run` is unchanged.
+`tiles check` and `tiles doctor` ask stdin and stdout when both are terminals, `/dev/tty` when exactly one is, and no terminal when neither is (`wrap::Probe::open`). With neither, the `graphics:` and `answers:` lines say `not asked` with the reason `stdin and stdout are not terminals`. `tiles run` is unchanged.
 
 ## Consequences
 
