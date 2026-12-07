@@ -38,6 +38,14 @@ pub const TEXT_UNDER: Duration = Duration::from_millis(500);
 /// tokens is hidden but these lines, and a key, a paste or a click of the
 /// person's ends the wait at once ([`Scene::touched`]).
 pub const SETTLE: (Duration, Duration) = (Duration::from_millis(130), Duration::from_millis(200));
+/// How long after its last row a block is held at most while the agent
+/// shows that its turn goes on, so that the end of its reply is in the
+/// reveal's own frame.
+pub const TURN: Duration = Duration::from_secs(1);
+/// What an agent shows below the conversation while its turn goes on:
+/// `OpenCode`'s "esc interrupt", Claude Code's and Codex's "esc to
+/// interrupt", Pi's "escape interrupt".
+const WORKING: [&str; 3] = ["esc interrupt", "esc to interrupt", "escape interrupt"];
 /// Rows of the block missing for this long: the person scrolled them away.
 pub const SCROLLED: Duration = Duration::from_millis(100);
 /// How long one card's entrance lasts at main's frames, reveal to settled
@@ -175,6 +183,8 @@ struct Still {
     /// Since when the block is whole, what stood under it then, and since
     /// when.
     whole: Option<(Duration, u64, Duration)>,
+    /// When the agent last showed its turn going on while the block settled.
+    working: Option<Duration>,
     /// The fit of the last held grid, and how many rows the block had.
     fit: Fit,
     rows: u16,
@@ -1161,7 +1171,18 @@ impl Scene {
         if self.touched.is_some_and(|t| t >= since) {
             return None;
         }
-        let due = (since + most).min(at + quiet).min(still.grew + MOST);
+        // While the agent shows its turn going on, the end of its reply is
+        // waited for, [`TURN`] at most; once it is over, until what is under
+        // the block is quiet.
+        if working(grid, to) {
+            still.working = Some(now);
+        }
+        let due = match still.working {
+            Some(seen) if seen == now => since + TURN,
+            Some(_) => (since + TURN).min(at + quiet),
+            None => (since + most).min(at + quiet),
+        };
+        let due = due.min(still.grew + MOST);
         self.settles = now < due;
         (now < due).then(|| Growing {
             id: b.id.clone(),
@@ -1581,6 +1602,7 @@ impl Scene {
                 card: None,
                 under: None,
                 whole: None,
+                working: None,
                 fit: Fit::default(),
                 rows: 0,
             });
@@ -1831,6 +1853,14 @@ fn remember<T: PartialEq>(list: &mut VecDeque<T>, item: T) {
         list.pop_front();
     }
     list.push_back(item);
+}
+
+/// Whether a row from `from` down shows the agent's turn going on.
+fn working(grid: &Grid, from: u16) -> bool {
+    (from..grid.rows).any(|y| {
+        let row: String = grid.chars(y).into_iter().collect();
+        WORKING.iter().any(|w| row.contains(w))
+    })
 }
 
 fn blank(row: &[Cell]) -> bool {
