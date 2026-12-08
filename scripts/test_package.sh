@@ -60,6 +60,7 @@ case "$codename" in
 esac
 HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 brew ruby -e "require \"macos_version\"; v = MacOSVersion.new(MacOSVersion::SYMBOLS.fetch(:$codename)); oldest = defined?(HOMEBREW_MACOS_OLDEST_ALLOWED) ? HOMEBREW_MACOS_OLDEST_ALLOWED : ENV[\"HOMEBREW_MACOS_OLDEST_ALLOWED\"]; exit(v >= MacOSVersion.new(\"11\") && (oldest.nil? || v >= MacOSVersion.new(oldest.to_s)) ? 0 : 1)" \
   || { echo "FAIL: the bottle codename $codename is older than macOS 11 or Homebrew's oldest allowed macOS"; exit 1; }
+echo "bottle codename from Homebrew: $codename"
 
 # Homebrew bottles built on macOS carry each arch's binary in tiles/<version>/bin/tiles
 # with no AppleDouble entries, tagged with that codename, and matching .sha256
@@ -103,8 +104,9 @@ if [ -n "${GITHUB_ACTIONS:-}" ]; then
     *) runner_bottle_tag="$codename" ;;
   esac
   brew install --formula tiles-ci-test/bottle-pour/tiles > "$work/pour.txt" 2>&1 || { cat "$work/pour.txt"; echo "FAIL: brew install did not pour the bottle"; exit 1; }
-  grep -q "Pouring tiles-*${tag#v}\.$runner_bottle_tag\.bottle" "$work/pour.txt" || { cat "$work/pour.txt"; echo "FAIL: brew did not pour tiles ${tag#v} $runner_bottle_tag"; exit 1; }
+  poured="$(grep -m 1 "Pouring tiles-*${tag#v}\.$runner_bottle_tag\.bottle" "$work/pour.txt")" || { cat "$work/pour.txt"; echo "FAIL: brew did not pour tiles ${tag#v} $runner_bottle_tag"; exit 1; }
   [ "$("$brew_prefix/bin/tiles" --version)" = "tiles 1.2.3 (intent schema 1)" ] || { echo "FAIL: the poured tiles does not run"; exit 1; }
+  echo "Homebrew poured this Mac's bottle: $poured"
   brew uninstall --formula tiles-ci-test/bottle-pour/tiles > "$work/unpour.txt" 2>&1 || { cat "$work/unpour.txt"; echo "FAIL: brew uninstall failed"; exit 1; }
   [ ! -e "$brew_prefix/Cellar/tiles/${tag#v}" ] && [ ! -e "$brew_prefix/bin/tiles" ] || { echo "FAIL: brew uninstall left tiles behind"; exit 1; }
   rm -rf "$pour_user"

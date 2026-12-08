@@ -13,8 +13,9 @@ class Tiles < Formula
   license "FSL-1.1-ALv2"
 
   # Release builds pin prebuilt macOS bottles here from signed SHA256SUMS so
-  # installs pour a bottle without Command Line Tools; releases without bottle
-  # sha256 entries fall back to the release tarball above.
+  # installs pour a bottle without requiring up-to-date Command Line Tools.
+  # The release tarballs above are used only when no bottle tag matches or with
+  # --build-from-source.
   bottle do
     root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"
   end
