@@ -1,6 +1,6 @@
 //! Drawing a call as one picture, fitted to the terminal.
 
-use tiles_intent::IntentError;
+use tiles_intent::{Intent, IntentError};
 
 use super::request::{asks, label, load, requests};
 use super::{Drawn, Fetch, Heading, Look, Painted, Painter, Refusal, Tile, whole};
@@ -45,12 +45,102 @@ pub(super) fn draw(
     let shape: Vec<usize> = asked.rows.iter().map(Vec::len).collect();
     let rows = std::mem::take(&mut asked.rows);
     let (keys, mut intents, tables) = load(rows, painter, fetch)?;
+    let noted = asked.heading.as_ref().is_some_and(|h| h.note.is_some());
     label(&mut intents, asked.heading.as_mut(), &tables);
     let among = intents.len() > 1;
+    let headed = asked.heading.is_some();
+    let lay = |intents: &[Intent], heading: Option<&Heading>| {
+        picture(intents, &keys, &shape, heading, painter, look)
+    };
+    let (mut plan, mut art, dropped) = lay(&intents, asked.heading.as_ref())?;
+    let mut heading = asked.heading;
+    if let Some(tall) = dropped {
+        let mut moved = false;
+        if let Some(build) = heading.take().and_then(|h| h.note).filter(|_| !noted) {
+            for (intent, fetched) in intents.iter_mut().zip(&tables) {
+                if fetched.is_some() && intent.subtitle.is_none() {
+                    intent.subtitle = Some(build.clone());
+                    moved = true;
+                }
+            }
+            // The build stays in the picture, or the dashboard is refused
+            // as with its heading whole.
+            if !moved {
+                return Err(too_tall(&shape, tall));
+            }
+            (plan, art, _) = lay(&intents, None)?;
+        }
+        asked.notes.push(format!(
+            "The dashboard's heading took it over the {} rows a picture may cover in this \
+             terminal, so Tiles drew its cards without it{}.",
+            tiles_term::block::MAX_ROWS,
+            if moved {
+                ", and put its note, the build their rows were read from, as the subtitle \
+                 of each card read from that build that had none"
+            } else {
+                ""
+            }
+        ));
+    }
+    let order: Vec<usize> = plan.rows.iter().flatten().map(|(i, _)| *i).collect();
+    for (face, i) in art.faces.iter_mut().zip(&order) {
+        face.fetched = tables[*i].as_ref().map(|f| f.origin.clone());
+    }
+    if (among || headed) && art.cells.1 > tiles_term::block::MAX_ROWS {
+        return Err(too_tall(&shape, art.cells.1));
+    }
+    let mut stacked = split_note(
+        &plan.split,
+        if plan.moved { 2 } else { shape.len() },
+        look.term_cols,
+    );
+    if plan.moved {
+        let note = "Tiles put the scorecards in a row of their own above the charts, so each \
+                    card keeps its own height."
+            .to_string();
+        stacked = Some(stacked.map_or_else(|| note.clone(), |s| format!("{note} {s}")));
+    }
+    Ok(Drawn {
+        art,
+        stacked,
+        notes: asked.notes,
+        tables,
+        heading: heading.map(|h| h.title),
+        lines: plan.rows.len(),
+    })
+}
+
+/// The refusal of a call whose cards stack `rows` tall, over the rows a
+/// picture may cover.
+fn too_tall(shape: &[usize], rows: u16) -> Refusal {
+    Refusal::Intent(IntentError::new(
+        if shape.len() > 1 { "rows" } else { "row" },
+        format!(
+            "the cards stack {rows} rows tall in this terminal, over {}",
+            tiles_term::block::MAX_ROWS
+        ),
+        "draw fewer cards in this call",
+    ))
+}
+
+/// The cards packed to the terminal's width and painted, with `heading`
+/// above them where it keeps the picture within the rows it may cover
+/// (ADR-138): its bar gives back the rows it is over, and no more, and
+/// where even its least bar cannot, the cards are painted without it.
+/// Where they were, the rows the picture with its heading whole took come
+/// last.
+fn picture(
+    intents: &[Intent],
+    keys: &[String],
+    shape: &[usize],
+    heading: Option<&Heading>,
+    painter: &dyn Painter,
+    look: &Look,
+) -> Result<(board::Plan, Painted, Option<u16>), Refusal> {
     let asks = asks(
-        &intents,
-        &keys,
-        &shape,
+        intents,
+        keys,
+        shape,
         painter,
         #[cfg(feature = "compose")]
         look,
@@ -69,84 +159,106 @@ pub(super) fn draw(
                 .collect()
         })
         .collect();
-    let mut art = painter.paint(&rows, asked.heading.as_ref(), look)?;
-    if let Some(most) = look.card_rows() {
-        art = fit_rows(art, &rows, asked.heading.as_ref(), painter, look, most)?;
+    let fitted = |tall: u16, heading: Option<&Heading>| match look.card_rows() {
+        Some(most) => fit_rows(tall, &rows, heading, painter, look, most),
+        None => Ok((tall, 1.0)),
+    };
+    let unfitted = painter.cells(&rows, heading, look)?.1;
+    let (tall, zoom) = fitted(unfitted, heading)?;
+    let Some(whole) = heading.filter(|_| tall > tiles_term::block::MAX_ROWS) else {
+        return Ok((plan, paint_at(&rows, heading, painter, look, zoom)?, None));
+    };
+    let short = |over: u16| Heading {
+        give: over.saturating_sub(tiles_term::block::MAX_ROWS),
+        ..whole.clone()
+    };
+    // The rows over at the terminal's own cells, so that a dashboard its
+    // bar brings within 99 rows is drawn with no fit to the window at all.
+    let crisp = short(unfitted);
+    if painter.cells(&rows, Some(&crisp), look)?.1 <= tiles_term::block::MAX_ROWS {
+        return Ok((plan, painter.paint(&rows, Some(&crisp), look)?, None));
     }
-    let order: Vec<usize> = plan.rows.iter().flatten().map(|(i, _)| *i).collect();
-    for (face, i) in art.faces.iter_mut().zip(&order) {
-        face.fetched = tables[*i].as_ref().map(|f| f.origin.clone());
+    // Else the rows over at the cells it was fitted to: the same cards on
+    // the same cells, under a heading that many rows shorter.
+    if zoom > 1.0 {
+        let (fewer, larger) = zoomed(&rows, look, zoom);
+        let tight = short(tall);
+        if painter.cells(&fewer, Some(&tight), &larger)?.1 <= tiles_term::block::MAX_ROWS {
+            return Ok((plan, painter.paint(&fewer, Some(&tight), &larger)?, None));
+        }
     }
-    if (among || asked.heading.is_some()) && art.cells.1 > tiles_term::block::MAX_ROWS {
-        return Err(Refusal::Intent(IntentError::new(
-            if shape.len() > 1 { "rows" } else { "row" },
-            format!(
-                "the cards stack {} rows tall in this terminal, over {}",
-                art.cells.1,
-                tiles_term::block::MAX_ROWS
-            ),
-            "draw fewer cards in this call",
-        )));
-    }
-    let mut stacked = split_note(
-        &plan.split,
-        if plan.moved { 2 } else { shape.len() },
-        look.term_cols,
-    );
-    if plan.moved {
-        let note = "Tiles put the scorecards in a row of their own above the charts, so each \
-                    card keeps its own height."
-            .to_string();
-        stacked = Some(stacked.map_or_else(|| note.clone(), |s| format!("{note} {s}")));
-    }
-    Ok(Drawn {
-        art,
-        stacked,
-        notes: asked.notes,
-        tables,
-        heading: asked.heading.map(|h| h.title),
-        lines: plan.rows.len(),
-    })
+    let (_, zoom) = fitted(painter.cells(&rows, None, look)?.1, None)?;
+    Ok((
+        plan,
+        paint_at(&rows, None, painter, look, zoom)?,
+        Some(tall),
+    ))
 }
 
-/// `art` drawn smaller when it is more than `most` rows tall: the same
-/// layout over fewer cells, as if each cell were larger, so the terminal
-/// shows it whole. The pixels stay as sharp; only the cells change.
+/// The zoom at which a picture `tall` rows is drawn smaller when it is
+/// more than `most` rows tall: the same layout over fewer cells, as if
+/// each cell were larger, so the terminal shows it whole. The pixels stay
+/// as sharp; only the cells change. The rows it covers at that zoom come
+/// first; the zoom is 1 where it was not drawn smaller. Only its layout is
+/// measured; nothing is painted.
 fn fit_rows(
-    art: Painted,
+    tall: u16,
     rows: &[Vec<Tile<'_>>],
     heading: Option<&Heading>,
     painter: &dyn Painter,
     look: &Look,
     most: u16,
-) -> Result<Painted, Refusal> {
-    let mut art = art;
+) -> Result<(u16, f32), Refusal> {
+    let mut tall = tall;
     let mut zoom = 1.0_f32;
     // The engine snaps a height up to whole cells, so a first try can come
     // out a row over; a few more always settle it.
     for _ in 0..4 {
-        if art.cells.1 <= most {
+        if tall <= most {
             break;
         }
-        zoom *= f32::from(art.cells.1) / f32::from(most);
-        let larger = Look {
-            cell_px: (look.cell_px.0 * zoom, look.cell_px.1 * zoom),
-            ..*look
-        };
-        let fewer: Vec<Vec<Tile<'_>>> = rows
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|t| Tile {
-                        cols: smaller(t.cols, zoom),
-                        ..*t
-                    })
-                    .collect()
-            })
-            .collect();
-        art = painter.paint(&fewer, heading, &larger)?;
+        zoom *= f32::from(tall) / f32::from(most);
+        let (fewer, larger) = zoomed(rows, look, zoom);
+        tall = painter.cells(&fewer, heading, &larger)?.1;
     }
-    Ok(art)
+    Ok((tall, zoom))
+}
+
+/// `rows` under `heading` painted at `zoom`, as [`fit_rows`] measured it.
+fn paint_at(
+    rows: &[Vec<Tile<'_>>],
+    heading: Option<&Heading>,
+    painter: &dyn Painter,
+    look: &Look,
+    zoom: f32,
+) -> Result<Painted, Refusal> {
+    if zoom > 1.0 {
+        let (fewer, larger) = zoomed(rows, look, zoom);
+        painter.paint(&fewer, heading, &larger)
+    } else {
+        painter.paint(rows, heading, look)
+    }
+}
+
+/// `rows` and `look` at `zoom`: each cell that much larger, and each card
+/// that many fewer columns.
+fn zoomed<'a>(rows: &[Vec<Tile<'a>>], look: &Look, zoom: f32) -> (Vec<Vec<Tile<'a>>>, Look) {
+    let fewer = rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|t| Tile {
+                    cols: smaller(t.cols, zoom),
+                    ..*t
+                })
+                .collect()
+        })
+        .collect();
+    let larger = Look {
+        cell_px: (look.cell_px.0 * zoom, look.cell_px.1 * zoom),
+        ..*look
+    };
+    (fewer, larger)
 }
 
 /// `cols` over `zoom`, rounded up so the card keeps at least its width.

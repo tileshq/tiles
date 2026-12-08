@@ -204,25 +204,34 @@ fn every_form_matches_its_baselines_in_every_theme() {
 }
 
 /// A dashboard's heading in every theme: its note beside its title, under
-/// it, and absent (ADR-086).
+/// it, and absent (ADR-086), and with two rows of its bar given back (ADR-138).
 #[test]
 fn every_heading_matches_its_baselines_in_every_theme() {
     let engine = Engine::new().expect("the embedded assets should load");
     let long = "Payments by region and method, second quarter 2026 (EUR)";
-    for (name, width, title, note) in [
+    for (name, width, title, note, give) in [
         (
             "heading",
             856.0,
             "Shop, last 12 months",
             Some("Example data"),
+            0.0,
         ),
         (
             "heading-wrapped",
             432.0,
             long,
             Some("Read from the dev build"),
+            0.0,
         ),
-        ("heading-alone", 432.0, "Shop, last 12 months", None),
+        ("heading-alone", 432.0, "Shop, last 12 months", None, 0.0),
+        (
+            "heading-short",
+            432.0,
+            "Shop, last 12 months",
+            Some("Example data"),
+            32.0,
+        ),
     ] {
         for &theme in Theme::all() {
             let opts = Options {
@@ -230,7 +239,7 @@ fn every_heading_matches_its_baselines_in_every_theme() {
                 theme,
                 cell_height: Some(16.0),
             };
-            let scene = engine.heading(title, note, &opts);
+            let scene = engine.short_heading(title, note, give, &opts);
             let png = engine.png(&scene, 1.0).expect("the heading should draw");
             assert_golden(&format!("{name}-{}", theme.name()), &png);
         }

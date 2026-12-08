@@ -448,7 +448,24 @@ impl Engine {
     /// the top of a [`Board`].
     #[must_use]
     pub fn heading(&self, title: &str, note: Option<&str>, opts: &Options) -> Scene {
-        layout::heading(&self.tokens, &self.fonts, title, note, opts)
+        self.short_heading(title, note, 0.0, opts)
+    }
+
+    /// [`Engine::heading`] with `give` CSS pixels of its height given back,
+    /// for a dashboard its bar would take over the rows a picture may cover
+    /// (ADR-138). Its margins and padding narrow first, down to a fifth, and
+    /// its text is drawn smaller only where they cannot give enough, never
+    /// below three fifths of its size; where even that is not enough it is
+    /// that least heading, and the dashboard goes without it.
+    #[must_use]
+    pub fn short_heading(
+        &self,
+        title: &str,
+        note: Option<&str>,
+        give: f32,
+        opts: &Options,
+    ) -> Scene {
+        layout::short_heading(&self.tokens, &self.fonts, title, note, give, opts)
     }
 
     /// When card `k` of a board of `tiles` starts its entrance, in

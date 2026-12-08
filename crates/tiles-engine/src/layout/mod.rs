@@ -358,6 +358,27 @@ fn heading_style() -> Style {
         ..Style::new(HEADING_SIZE, HEADING_WEIGHT)
     }
 }
+
+/// The share of its sizes a dashboard heading keeps, in hundredths: its
+/// text's (letters, lines and gaps) and its bar's (the margins and padding
+/// above and below its text). A short heading keeps less ([`short_heading`]).
+#[derive(Clone, Copy)]
+struct Keep {
+    text: u8,
+    bar: u8,
+}
+
+/// A heading as ADR-086 draws it.
+const WHOLE: Keep = Keep {
+    text: 100,
+    bar: 100,
+};
+
+/// The least a short heading keeps (ADR-138): a fifth of its margins and
+/// padding, so its bar still stands clear of its text and of the cards, and
+/// three fifths of its letters' size, below which they no longer read
+/// well. A dashboard that needs less goes without its heading.
+const LEAST: Keep = Keep { text: 60, bar: 20 };
 /// Space under the pane heading's last line, above the first row's own
 /// margin.
 const HEADING_GAP: f32 = 4.0;
@@ -371,11 +392,14 @@ const HEADING_CLEAR: f32 = 24.0;
 /// it reads on any terminal background (ADR-086), its title on the cards'
 /// title edge and the shared note at the right of the same baseline. Where
 /// the two do not fit one line, the title wraps and the note goes under it.
-pub(crate) fn heading(
+/// `keep` is the share of its sizes it keeps ([`WHOLE`] but where it is
+/// short).
+fn heading(
     tokens: &Tokens,
     fonts: &Fonts,
     title: &str,
     note: Option<&str>,
+    keep: Keep,
     opts: &Options,
 ) -> Scene {
     let t = tokens;
@@ -384,10 +408,15 @@ pub(crate) fn heading(
     let left = t.card.margin_x + inset;
     let right = opts.width - left;
     let width = right - left;
-    let size = HEADING_SIZE;
-    let line = HEADING_LINE;
-    let title_style = heading_style();
-    let note_style = Style::new(t.text.subtitle_size, 400);
+    let (text, bar) = (f32::from(keep.text) / 100.0, f32::from(keep.bar) / 100.0);
+    let size = HEADING_SIZE * text;
+    let line = HEADING_LINE * text;
+    let title_style = Style {
+        size,
+        ..heading_style()
+    };
+    let note_style = Style::new(t.text.subtitle_size * text, 400);
+    let (note_line, note_gap) = (t.text.subtitle_line * text, t.text.subtitle_gap * text);
     let titles = fonts.wrap_balanced(title, title_style, width);
     let notes = note.map_or_else(Vec::new, |n| fonts.wrap_balanced(n, note_style, width));
     let inline = match (titles.as_slice(), notes.as_slice()) {
@@ -397,20 +426,17 @@ pub(crate) fn heading(
         _ => false,
     };
     #[allow(clippy::cast_precision_loss)] // A handful of lines.
-    let (title_height, note_height) = (
-        titles.len() as f32 * line,
-        notes.len() as f32 * t.text.subtitle_line,
-    );
+    let (title_height, note_height) = (titles.len() as f32 * line, notes.len() as f32 * note_line);
     let text_height = if inline || notes.is_empty() {
         title_height
     } else {
-        title_height + t.text.subtitle_gap + note_height
+        title_height + note_gap + note_height
     };
 
-    let top = t.card.margin_top;
     // Whole CSS pixels, so the bar's edge lands on a pixel at any scale.
-    let mut bottom = (top + text_height + 2.0 * (HEADING_PAD + t.card.border)).ceil();
-    let mut height = bottom + t.card.margin_bottom;
+    let top = (t.card.margin_top * bar).floor();
+    let mut bottom = (top + text_height + 2.0 * (HEADING_PAD * bar + t.card.border)).ceil();
+    let mut height = bottom + (t.card.margin_bottom * bar).floor();
     if let Some(cell) = opts.cell_height.filter(|c| *c > 0.0) {
         let snapped = (height / cell - 0.01).ceil() * cell;
         bottom += snapped - height;
@@ -435,12 +461,12 @@ pub(crate) fn heading(
         ));
         y += line;
     }
-    y += t.text.subtitle_gap;
+    y += note_gap;
     for text in notes {
         let (x, at, anchor) = if inline {
             (right, baseline, Anchor::End)
         } else {
-            let at = y + fonts.baseline_in_line(t.text.subtitle_size, t.text.subtitle_line);
+            let at = y + fonts.baseline_in_line(note_style.size, note_line);
             (left, at, Anchor::Start)
         };
         items.push(text_item(
@@ -453,7 +479,7 @@ pub(crate) fn heading(
             Emphasis::Muted,
             pal.muted,
         ));
-        y += t.text.subtitle_line;
+        y += note_line;
     }
     Scene {
         form: "heading".into(),
@@ -466,6 +492,37 @@ pub(crate) fn heading(
         y_axis: false,
         items,
     }
+}
+
+/// A dashboard's heading with `give` CSS pixels of its height given back,
+/// for a dashboard its bar would take over the rows a picture may cover
+/// (ADR-138). Its margins and padding narrow first, and its text is drawn
+/// smaller only where they cannot give enough: the largest text, then the
+/// widest bar, that fits. Where nothing fits it is the least it can be,
+/// [`LEAST`]. With nothing to give it is [`heading`]'s, pixel for pixel.
+pub(crate) fn short_heading(
+    tokens: &Tokens,
+    fonts: &Fonts,
+    title: &str,
+    note: Option<&str>,
+    give: f32,
+    opts: &Options,
+) -> Scene {
+    let short = |keep| heading(tokens, fonts, title, note, keep, opts);
+    let whole = short(WHOLE);
+    if give <= 0.0 {
+        return whole;
+    }
+    let most = whole.height - give;
+    let fit = |text: u8, bar: u8| {
+        let scene = short(Keep { text, bar });
+        (scene.height < most + 0.5).then_some(scene)
+    };
+    let shares = |least: u8| (least..=100).rev().step_by(2);
+    shares(LEAST.text)
+        .find(|text| fit(*text, LEAST.bar).is_some())
+        .and_then(|text| shares(LEAST.bar).find_map(|bar| fit(text, bar)))
+        .unwrap_or_else(|| short(LEAST))
 }
 
 /// The interactive pane's heading, text with no box on the page colour the
