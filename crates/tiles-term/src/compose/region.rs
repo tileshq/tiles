@@ -10,7 +10,8 @@
 //! still; from then on each row moves everything above it up by one, and
 //! the box stands. Codex alone shows something over that: the prompt the
 //! reply answers, on its first row, once it has gone off the top
-//! ([`Region::pin`]). Read unless `TILES_COMPOSE_EARLY=0`.
+//! ([`Region::pin`]). Read unless no card shows early: `TILES_COMPOSE_EARLY=0`,
+//! and `OpenCode` unless it is 1.
 
 use super::types::Grid;
 
