@@ -4,17 +4,18 @@
 # tarball is first checked against its hash, then repacked into Homebrew's
 # keg layout (`tiles/<version>/bin/tiles`, `LICENSE`, `LICENSE-design`) with
 # COPYFILE_DISABLE=1 so macOS writes no AppleDouble entries. The macOS bottle
-# codename is evaluated from Homebrew's MacOSVersion::SYMBOLS via `brew ruby`
-# (oldest supported version) so releases never silently emit a retired tag;
-# missing Homebrew or an unreadable symbol fails the build. Writes
+# codename is an argument, read by scripts/homebrew-bottle-tag.sh in the
+# secret-free `bottle-tag` job, so no Homebrew code runs here. Writes
 # tiles-<version>.arm64_<codename>.bottle.tar.gz,
 # tiles-<version>.<codename>.bottle.tar.gz and their .sha256 beside the
 # tarballs.
 #
-#   sh scripts/bottle-macos.sh <dir holding the two tiles-<tag>-*.tar.gz> <tag>
+#   sh scripts/bottle-macos.sh <dir holding the two tiles-<tag>-*.tar.gz> <tag> <codename>
 set -eu
-dir="${1:?usage: bottle-macos.sh <dir> <tag>}"
-tag="${2:?usage: bottle-macos.sh <dir> <tag>}"
+usage="usage: bottle-macos.sh <dir> <tag> <codename>"
+dir="${1:?$usage}"
+tag="${2:?$usage}"
+codename="${3:-}"
 case "$tag" in
   v*) version="${tag#v}" ;;
   *) version= ;;
@@ -25,25 +26,9 @@ case "$version" in
   *) version= ;;
 esac
 [ -n "$version" ] || { echo "bottle-macos: $tag is not a vX.Y.Z tag" >&2; exit 1; }
-
-brew_bin="$(command -v brew 2>/dev/null || true)"
-if [ -z "$brew_bin" ]; then
-  for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
-    if [ -x "$candidate" ]; then
-      brew_bin="$candidate"
-      break
-    fi
-  done
-fi
-[ -n "$brew_bin" ] || { echo "bottle-macos: Homebrew (brew) is not on PATH; cannot read MacOSVersion::SYMBOLS" >&2; exit 1; }
-
-if ! codename="$(HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 "$brew_bin" ruby -e 'require "macos_version"; puts MacOSVersion::SYMBOLS.reject { |k, _| k.to_s.start_with?("arm64_") }.min_by { |_, v| MacOSVersion.new(v) }&.first')"; then
-  echo "bottle-macos: brew ruby failed; cannot read MacOSVersion::SYMBOLS" >&2
-  exit 1
-fi
 case "$codename" in
   "" | arm64_* | [!a-z]* | *[!a-z0-9_]*)
-    echo "bottle-macos: could not read oldest supported macOS tag from Homebrew MacOSVersion::SYMBOLS" >&2
+    echo "bottle-macos: \"$codename\" is not a macOS codename such as big_sur" >&2
     exit 1
     ;;
 esac

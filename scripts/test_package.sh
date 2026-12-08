@@ -50,20 +50,21 @@ grep -q 'hostArchitectures="arm64,x86_64"' "$work/expanded/Distribution" || { ca
 grep -q '<conclusion file="conclusion.html"' "$work/expanded/Distribution" || { echo "FAIL: no conclusion page"; exit 1; }
 grep -q 'tiles setup' "$work/expanded/Resources/conclusion.html" || { echo "FAIL: the last page does not name tiles setup"; exit 1; }
 
+# The bottle codename read from the real Homebrew is macOS 11 (Big Sur, the
+# first release with an arm64 bottle tag) or newer and no older than the oldest
+# macOS that Homebrew allows, never a retired release such as catalina (ADR-136).
+codename="$(sh "$here/homebrew-bottle-tag.sh" 2> "$work/tag.txt")" || { cat "$work/tag.txt"; echo "FAIL: no bottle codename from Homebrew"; exit 1; }
+case "$codename" in
+  catalina | mojave | high_sierra | sierra | el_capitan | yosemite | mavericks | "")
+    echo "FAIL: the bottle codename \"$codename\" is a retired macOS"; exit 1 ;;
+esac
+HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 brew ruby -e "require \"macos_version\"; v = MacOSVersion.new(MacOSVersion::SYMBOLS.fetch(:$codename)); oldest = defined?(HOMEBREW_MACOS_OLDEST_ALLOWED) ? HOMEBREW_MACOS_OLDEST_ALLOWED : ENV[\"HOMEBREW_MACOS_OLDEST_ALLOWED\"]; exit(v >= MacOSVersion.new(\"11\") && (oldest.nil? || v >= MacOSVersion.new(oldest.to_s)) ? 0 : 1)" \
+  || { echo "FAIL: the bottle codename $codename is older than macOS 11 or Homebrew's oldest allowed macOS"; exit 1; }
+
 # Homebrew bottles built on macOS carry each arch's binary in tiles/<version>/bin/tiles
-# with no AppleDouble entries, using the oldest macOS tag Homebrew lists, and
-# matching .sha256 files (ADR-136).
-sh "$here/bottle-macos.sh" "$work/dist" "$tag" > "$work/bottle.txt" 2>&1 || { cat "$work/bottle.txt"; echo "FAIL: bottles not built"; exit 1; }
-arm_bottle=""
-bottle_count=0
-for candidate in "$work/dist/tiles-${tag#v}".arm64_*.bottle.tar.gz; do
-  [ -f "$candidate" ] || continue
-  arm_bottle="$(basename "$candidate")"
-  bottle_count=$((bottle_count + 1))
-done
-[ "$bottle_count" -eq 1 ] || { cat "$work/bottle.txt"; echo "FAIL: expected 1 arm64 bottle, got $bottle_count"; exit 1; }
-codename="${arm_bottle#tiles-${tag#v}.arm64_}"
-codename="${codename%.bottle.tar.gz}"
+# with no AppleDouble entries, tagged with that codename, and matching .sha256
+# files (ADR-136).
+sh "$here/bottle-macos.sh" "$work/dist" "$tag" "$codename" > "$work/bottle.txt" 2>&1 || { cat "$work/bottle.txt"; echo "FAIL: bottles not built"; exit 1; }
 for pair in "arm64_$codename:arm64" "$codename:x86_64"; do
   bottle_tag="${pair%%:*}"
   arch="${pair##*:}"

@@ -8,7 +8,9 @@
 # hashes, signs and notarises the binaries when the Apple secrets exist,
 # hashes the result, builds one installer package for every Mac from the two
 # binaries (scripts/package-macos.sh, ADR-035), and repacks each architecture's
-# binary into a Homebrew bottle (scripts/bottle-macos.sh, ADR-136). A publish
+# binary into a Homebrew bottle (scripts/bottle-macos.sh, ADR-136), tagged with
+# the macOS codename a secret-free job reads from the runner's Homebrew
+# (scripts/homebrew-bottle-tag.sh). A publish
 # job checks those hashes and creates the release in this repository, with the
 # package, the tarballs, the bottles, a SHA256SUMS made from the jobs' own
 # hashes and signed with the release key, and scripts/install.sh, which checks
@@ -155,11 +157,33 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # Reads the oldest supported macOS codename for the bottle tags from the
+  # runner's Homebrew (ADR-136). It holds no secret and no token that can
+  # write, so Homebrew's code never runs in `sign`, which gets the codename
+  # from this job's output.
+  bottle-tag:
+    needs: preflight
+    runs-on: macos-15
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      codename: ${{ steps.tag.outputs.codename }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the oldest supported macOS codename from Homebrew
+        id: tag
+        run: |
+          codename="$(sh scripts/homebrew-bottle-tag.sh)"
+          echo "codename=$codename" >> "$GITHUB_OUTPUT"
+
   # Runs no dependency code: only Apple's codesign, notarytool, lipo, pkgbuild
   # and productbuild touch the binaries, so the Apple secrets live here and
   # nowhere else.
   sign:
-    needs: build
+    needs: [build, bottle-tag]
     runs-on: macos-15
     timeout-minutes: 30
     environment: release
@@ -192,7 +216,8 @@ jobs:
       - name: Build the Homebrew bottles for every Mac
         env:
           TAG: ${{ github.ref_name }}
-        run: sh scripts/bottle-macos.sh dist "$TAG"
+          BOTTLE_CODENAME: ${{ needs.bottle-tag.outputs.codename }}
+        run: sh scripts/bottle-macos.sh dist "$TAG" "$BOTTLE_CODENAME"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tiles-release
