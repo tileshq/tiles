@@ -430,9 +430,10 @@ pub trait BandSink {
         false
     }
     /// Whether each step writes a whole picture, as the reveal does: the
-    /// terminal shows the step before until a frame's write lands, so the
-    /// time it took to make and to land puts every entrance begun back by
-    /// as much, the settled card too (ADR-114, ADR-142).
+    /// terminal shows the step before until the write of a frame that
+    /// writes a step's picture, or the reveal's, lands, so the time that
+    /// frame took to make and to land puts every entrance begun back by as
+    /// much, the settled card too ([`BandSink::wrote`]; ADR-114, ADR-142).
     fn whole_late(&self) -> bool {
         false
     }
@@ -501,6 +502,10 @@ pub trait BandSink {
     }
     /// The cards on screen whose picture a frame owes.
     fn owed(&self) -> Vec<CardId> {
+        Vec::new()
+    }
+    /// The cards whose picture was written since this was last asked.
+    fn wrote(&mut self) -> Vec<CardId> {
         Vec::new()
     }
     /// What goes before the frame at the clock's time, outside its update:

@@ -200,9 +200,12 @@ pub struct Pipe {
     /// Since when the cards whose picture the last frame owes have waited
     /// for it: that frame's making, however long it took (ADR-142).
     owed_since: Option<Duration>,
-    /// When the last frame's write began, where each step writes a whole
-    /// picture: until it lands, the screen shows what was there before.
-    written: Option<Duration>,
+    /// When the last frame was made, where it wrote a step's picture or the
+    /// reveal's, each a whole picture, until it is told it was written.
+    stepped: Option<Duration>,
+    /// When that frame was made and when its write began: until it lands,
+    /// the terminal shows the step before.
+    written: Option<(Duration, Duration)>,
 }
 
 impl Pipe {
@@ -248,6 +251,7 @@ impl Pipe {
             ahead_panics: 0,
             kept: None,
             owed_since: None,
+            stepped: None,
             written: None,
         }
     }
@@ -500,18 +504,18 @@ impl Pipe {
     }
 
     /// The last frame's bytes were made by `at`, before they were written.
-    /// Where each step writes a whole picture, the terminal shows the step
-    /// before until they land: every entrance begun waits for as long as
-    /// the frame took to make, the one it revealed too, however long that
-    /// took, but a card's whose picture the frame owes, which waits from its
-    /// making already. A frame held in its making is no loop away, and no
-    /// step is lost to it (ADR-142).
+    /// Where each step writes a whole picture and the frame wrote a step's
+    /// picture or the reveal's, the terminal shows the step before until
+    /// they land: every entrance begun waits for as long as the frame took
+    /// to make, the one it revealed too, however long that took, but a
+    /// card's whose picture the frame owes, which waits from its making
+    /// already. A frame held in its making is no loop away, and no step is
+    /// lost to it. A frame that wrote no such picture, or none made, puts
+    /// no entrance back (ADR-142).
     pub fn drawn(&mut self, at: Duration) {
-        if let Some(made) = self.last_frame
-            && self.sink.whole_late()
-        {
+        if let Some(made) = self.stepped.take() {
             self.stalled(made, at.saturating_sub(made));
-            self.written = Some(at);
+            self.written = Some((made, at));
         }
     }
 
@@ -584,24 +588,24 @@ impl Pipe {
     /// The last frame's bytes were all written by `at`: a slow terminal took
     /// them in after the frame was made. An entrance it revealed counts its
     /// moving frames from then, where a step is lighter than the reveal.
-    /// Where each step writes a whole picture, every entrance waits for as
-    /// long as the write took to land, but a card's whose picture the frame
-    /// owes, which waits from its making: a terminal slow to take a step is
-    /// no loop away, and no step is lost to it (ADR-142).
+    /// Where each step writes a whole picture and the frame wrote a step's
+    /// picture or the reveal's, every entrance waits for as long as the
+    /// write took to land, but a card's whose picture the frame owes, which
+    /// waits from its making: a terminal slow to take a step is no loop
+    /// away, and no step is lost to it (ADR-142).
     pub fn landed(&mut self, at: Duration) {
         // A frame kept is told when it is written.
         if self.kept.is_some() {
             return;
         }
         self.sink.landed(at);
-        let Some(made) = self.last_frame else {
-            return;
-        };
-        if self.sink.light_steps() {
+        if let Some(made) = self.last_frame
+            && self.sink.light_steps()
+        {
             let moved = self.scene.landed(made, at);
             self.moved(moved);
         }
-        if let Some(from) = self.written.take() {
+        if let Some((made, from)) = self.written.take() {
             self.stalled(made, at.saturating_sub(from));
         }
     }
@@ -618,6 +622,7 @@ impl Pipe {
             self.sink.expired(&mut gone);
             return first(gone, kept);
         }
+        self.stepped = None;
         let held = self.held(now);
         if held && self.stale() {
             return Vec::new();
@@ -677,6 +682,9 @@ impl Pipe {
             self.panics += 1;
             self.encoder.reset();
         }
+        let wrote = self.sink.wrote();
+        let stepped = wrote.iter().any(|c| self.scene.entering(*c));
+        self.stepped = (stepped && self.sink.whole_late()).then_some(now);
         self.owed_since = (!self.sink.owed().is_empty()).then_some(now);
         // A slow terminal would read the deletes of the replaced pictures
         // only after a heavy frame: it waits until they may go, a tick at

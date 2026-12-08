@@ -97,6 +97,8 @@ pub struct Sixel {
     asked: Vec<(u64, CardId, Cut)>,
     /// The last key given.
     key: u64,
+    /// The cards whose picture was written since [`BandSink::wrote`].
+    wrote: Vec<CardId>,
 }
 
 impl Sixel {
@@ -117,6 +119,7 @@ impl Sixel {
             owing: false,
             asked: Vec::new(),
             key: 0,
+            wrote: Vec::new(),
         }
     }
 
@@ -536,6 +539,10 @@ impl BandSink for Sixel {
         out
     }
 
+    fn wrote(&mut self) -> Vec<CardId> {
+        std::mem::take(&mut self.wrote)
+    }
+
     /// Each step writes a whole picture, as the reveal does, and a reveal's
     /// may be made in the frame that shows it.
     fn whole_late(&self) -> bool {
@@ -568,6 +575,7 @@ impl BandSink for Sixel {
                     Some(bytes) => {
                         cup(out, band.row, band.col);
                         out.extend(bytes);
+                        self.wrote.push(band.card);
                     }
                     // Its text goes now, its picture once made (ADR-142).
                     None if self.owing => placed = Placed::Owed,

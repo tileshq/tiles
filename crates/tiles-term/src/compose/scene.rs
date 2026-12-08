@@ -731,13 +731,13 @@ impl Scene {
         (before, self.step_due(made))
     }
 
-    /// The frame made at `made` was held `late` more, in its making or until
-    /// its write landed, each of its steps a whole picture: every entrance
-    /// begun by then waits as long, the one it reveals and the settled card
-    /// too, but an `owed` card's, which waits from `made` ([`Scene::wait`]).
-    /// The terminal showed what it had until then, and a late step is no
-    /// loop away ([`Scene::keep_pace`]). The next step's due time before and
-    /// after.
+    /// The frame made at `made`, which wrote a step's picture or the
+    /// reveal's, each a whole picture, was held `late` more, in its making
+    /// or until its write landed: every entrance begun by then waits as
+    /// long, the one it reveals and the settled card too, but an `owed`
+    /// card's, which waits from `made` ([`Scene::wait`]). The terminal
+    /// showed the step before until then, and a late step is no loop away
+    /// ([`Scene::keep_pace`]). The next step's due time before and after.
     pub fn stalled(
         &mut self,
         made: Duration,
@@ -751,6 +751,13 @@ impl Scene {
             }
         }
         (before, self.step_due(made))
+    }
+
+    /// Whether card `card` is entering: a picture of it is a step's, or
+    /// the reveal's.
+    #[must_use]
+    pub fn entering(&self, card: CardId) -> bool {
+        self.entering.iter().any(|e| e.card == card)
     }
 
     /// Card `card`'s picture is not on screen though its frames show it: a
