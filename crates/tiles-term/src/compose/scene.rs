@@ -746,6 +746,15 @@ impl Scene {
         (before, self.step_due(made))
     }
 
+    /// Card `card`'s picture is not on screen though its frames show it: a
+    /// sink whose pictures are made away from the loop writes it once made
+    /// (ADR-119). Its entrance waits `late` more, the settled card too.
+    pub fn wait(&mut self, card: CardId, late: Duration) {
+        for e in self.entering.iter_mut().filter(|e| e.card == card) {
+            e.behind += late;
+        }
+    }
+
     /// When a card is shown whole at its block's first row, where it will
     /// end, if that can be told; else a block is held. Never at first.
     pub fn early(&mut self, when: When) {

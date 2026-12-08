@@ -3,10 +3,13 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use tiles_term::image::Rgba;
 
+#[cfg(feature = "compose")]
+use super::paint::RgbaSource;
 use super::paint::{CardInfo, Pictures};
 
 /// Largest card file the wrapper reads.
@@ -206,7 +209,9 @@ struct Listed {
 pub struct CachePictures {
     folder: Folder,
     loaded: HashMap<String, Option<CardInfo>>,
-    pixels: HashMap<String, Rc<Rgba>>,
+    /// Each card's pixels as decoded once, here or by the thread a
+    /// [`Pictures::band_source`] went to.
+    pixels: Decoded,
     /// Each card listed so far, those from before the session among them.
     seen: HashMap<String, Listed>,
     /// This session's cards drawn again since the last call, such as in a
@@ -230,7 +235,7 @@ impl CachePictures {
         Self {
             folder,
             loaded: HashMap::new(),
-            pixels: HashMap::new(),
+            pixels: Decoded::default(),
             seen,
             redrawn: Vec::new(),
             session,
@@ -252,18 +257,67 @@ impl CachePictures {
         read_file(&self.folder.cards.join(name), MAX_CARD_BYTES).ok()?
     }
 
-    fn rgba(&mut self, id: &str) -> Option<Rc<Rgba>> {
+    fn rgba(&mut self, id: &str) -> Option<Arc<Rgba>> {
         if let Some(p) = self.pixels.get(id) {
-            return Some(p.clone());
+            return Some(p);
         }
         let card = self.card(id)?;
-        let decoded = Rc::new(decode(&card.png)?);
-        if self.pixels.len() > 8 {
-            self.pixels.clear();
-        }
-        self.pixels.insert(id.to_string(), decoded.clone());
+        let seen = self.pixels.dropped();
+        let decoded = Arc::new(decode(&card.png)?);
+        self.pixels.keep(id, &decoded, seen);
         Some(decoded)
     }
+}
+
+/// Cards' pixels as decoded, shared with the thread that makes pictures.
+#[derive(Clone, Default)]
+struct Decoded(Arc<Mutex<Kept>>);
+
+/// What [`Decoded`] holds.
+#[derive(Default)]
+struct Kept {
+    /// How many times a card was dropped.
+    dropped: u64,
+    pixels: HashMap<String, Arc<Rgba>>,
+}
+
+impl Decoded {
+    fn get(&self, id: &str) -> Option<Arc<Rgba>> {
+        self.0.lock().ok()?.pixels.get(id).cloned()
+    }
+
+    /// How many times a card was dropped so far.
+    fn dropped(&self) -> u64 {
+        self.0.lock().map_or(0, |d| d.dropped)
+    }
+
+    /// Keeps card `id`'s pixels, the last nine cards' at most, unless a
+    /// card was dropped since `seen` [`Decoded::dropped`]: then they may be
+    /// of its picture before it was drawn again.
+    fn keep(&self, id: &str, pixels: &Arc<Rgba>, seen: u64) {
+        if let Ok(mut d) = self.0.lock()
+            && d.dropped == seen
+        {
+            if d.pixels.len() > 8 {
+                d.pixels.clear();
+            }
+            d.pixels.insert(id.to_string(), pixels.clone());
+        }
+    }
+
+    /// Drops card `id`'s pixels: it was drawn again.
+    fn remove(&self, id: &str) {
+        if let Ok(mut d) = self.0.lock() {
+            d.dropped += 1;
+            d.pixels.remove(id);
+        }
+    }
+}
+
+/// Rows `first` to `first + count` of a card of `rows` rows drawn as `img`.
+fn rows_of(img: &Rgba, rows: u16, first: u16, count: u16) -> Rgba {
+    let per_row = img.height / u32::from(rows.max(1));
+    img.rows(u32::from(first) * per_row, u32::from(count) * per_row)
 }
 
 /// Longest side of a card picture the wrapper decodes: the engine's widest
@@ -355,8 +409,50 @@ impl Pictures for CachePictures {
     fn band(&mut self, id: &str, first: u16, count: u16) -> Option<Rgba> {
         let card = self.card(id)?;
         let img = self.rgba(id)?;
-        let per_row = img.height / u32::from(card.rows.max(1));
-        Some(img.rows(u32::from(first) * per_row, u32::from(count) * per_row))
+        Some(rows_of(&img, card.rows, first, count))
+    }
+
+    /// The card's pixels as decoded once; where they are not yet, its PNG
+    /// decoded by the source's caller and kept.
+    #[cfg(feature = "compose")]
+    fn band_source(&mut self, id: &str, first: u16, count: u16) -> Option<RgbaSource> {
+        let card = self.card(id)?;
+        let rows = card.rows;
+        let (pixels, id) = (self.pixels.clone(), id.to_string());
+        let (decoded, seen) = (pixels.get(&id), pixels.dropped());
+        let png = decoded.is_none().then(|| card.png.as_ref().clone());
+        Some(Box::new(move || {
+            let img = if let Some(img) = decoded {
+                img
+            } else {
+                let img = Arc::new(decode(&png?)?);
+                pixels.keep(&id, &img, seen);
+                img
+            };
+            Some(rows_of(&img, rows, first, count))
+        }))
+    }
+
+    /// The frame's file read, decoded and cut by the source's caller. None
+    /// where it is not there, as [`Pictures::frame_band_png`].
+    #[cfg(feature = "compose")]
+    fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<RgbaSource> {
+        let card = self.card(id)?;
+        if n >= card.frames {
+            return None;
+        }
+        let path = self.folder.cards.join(format!("{id}-anim-{n:02}.png"));
+        if !std::fs::metadata(&path).ok()?.is_file() {
+            return None;
+        }
+        let rows = card.rows;
+        Some(Box::new(move || {
+            let frame = decode(&read_file(&path, MAX_CARD_BYTES).ok()??)?;
+            if first == 0 && count >= rows {
+                return Some(frame);
+            }
+            Some(rows_of(&frame, rows, first, count))
+        }))
     }
 
     fn band_png(&mut self, id: &str, first: u16, count: u16) -> Option<Vec<u8>> {
@@ -546,6 +642,37 @@ mod tests {
         let flat = pictures.flat_png(8, 4, (10, 10, 10)).unwrap();
         let rgba = decode(&flat).unwrap();
         assert_eq!(&rgba.data[..4], &[10, 10, 10, 255]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The sources the maker reads give the pixels `band` and
+    /// `frame_band_png` give, had on the maker's thread (ADR-119); a frame
+    /// not there has none, so the settled card is taken instead.
+    #[cfg(feature = "compose")]
+    #[test]
+    fn a_cards_sources_give_its_bands_pixels_on_another_thread() {
+        let (dir, mut pictures) = folder("sources");
+        let cards = dir.join("cards");
+        let whole = pictures.flat_png(64, 32, (10, 20, 30)).unwrap();
+        std::fs::write(cards.join("a1b2c3.png"), &whole).unwrap();
+        let frame = pictures.flat_png(64, 32, (40, 50, 60)).unwrap();
+        std::fs::write(cards.join("a1b2c3-anim-00.png"), &frame).unwrap();
+        std::fs::write(
+            cards.join("a1b2c3.json"),
+            r#"{"cols": 4, "rows": 2, "frames": 2, "session": "0000000000000007"}"#,
+        )
+        .unwrap();
+        let away = |source: super::RgbaSource| std::thread::spawn(source).join().unwrap();
+        let band = pictures.band_source("a1b2c3", 1, 1).unwrap();
+        assert_eq!(away(band), pictures.band("a1b2c3", 1, 1));
+        let first = pictures.frame_source("a1b2c3", 0, 0, 1).unwrap();
+        let png = pictures.frame_band_png("a1b2c3", 0, 0, 1).unwrap();
+        assert_eq!(away(first), decode(&png));
+        assert!(
+            pictures.frame_source("a1b2c3", 1, 0, 1).is_none(),
+            "not there"
+        );
+        assert!(pictures.frame_band_png("a1b2c3", 1, 0, 1).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

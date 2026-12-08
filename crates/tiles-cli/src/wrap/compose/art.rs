@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::Deck;
-use tiles_term::compose::types::{Art, CardId};
+use tiles_term::compose::types::{Art, CardId, Source};
 use tiles_term::image::Rgba;
 
 use super::refit::{Wanted, Zoom};
@@ -196,6 +196,26 @@ impl<P: Pictures> Art for Cards<P> {
             return self.pictures.band(&id, first, count);
         }
         crate::wrap::pictures::decode(&self.png(card, step, first, count)?)
+    }
+
+    /// [`Art::rgba`]'s pixels for the thread that makes pictures (ADR-119):
+    /// a frame's file, a card drawn again for the window, or the settled
+    /// card, read and decoded there.
+    fn source(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Source> {
+        let id = self.ids.get(&card)?.clone();
+        let info = self.pictures.card(&id)?;
+        let count = count.min(info.rows.checked_sub(first)?);
+        let frame = u16::from(step);
+        if frame + 1 < info.frames {
+            return self.pictures.frame_source(&id, frame, first, count);
+        }
+        if let Some((png, _)) = self.fitted.get(&card) {
+            let (png, rows) = (png.clone(), info.rows);
+            return Some(Box::new(move || {
+                crate::wrap::pictures::decode(&super::refit::band(&png, rows, first, count)?)
+            }));
+        }
+        self.pictures.band_source(&id, first, count)
     }
 }
 

@@ -16,7 +16,7 @@ use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::sink;
-use tiles_term::compose::types::{Art, CardId};
+use tiles_term::compose::types::{Art, CardId, Source};
 use tiles_term::image::Rgba;
 use tiles_term::kitty;
 
@@ -1065,7 +1065,9 @@ fn play_made(
         let room = due.is_none_or(|d| d > now + ms(made));
         if pipe.making().is_some_and(|next| next || room) {
             art.spent = 0;
-            pipe.ahead(&mut art);
+            if let Some(job) = pipe.ahead(&mut art) {
+                pipe.made(job.run());
+            }
             made = art.spent;
             now += ms(made);
             continue;
@@ -1172,7 +1174,9 @@ fn only_foot_makes_pictures_ahead() {
             "{name}: once the card exists"
         );
         while pipe.making().is_some() {
-            pipe.ahead(&mut deck);
+            if let Some(job) = pipe.ahead(&mut deck) {
+                pipe.made(job.run());
+            }
         }
         let seen = play(&mut pipe, &mut deck, &mut reader, "a1b2c3", 1000);
         assert_eq!(seen, mains(10, 50), "{name}");
@@ -1208,6 +1212,83 @@ impl Deck for Broken<'_> {
     fn fresh(&mut self) -> Vec<CardId> {
         self.0.fresh()
     }
+}
+
+/// [`Frames`] whose every picture panics as it is made away from the loop.
+struct Unmade<'a>(&'a mut Frames);
+
+impl Art for Unmade<'_> {
+    fn png(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>> {
+        self.0.png(card, step, first, count)
+    }
+    fn rgba(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Rgba> {
+        self.0.rgba(card, step, first, count)
+    }
+    fn source(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Source> {
+        Some(Box::new(|| panic!("a picture that cannot be made")))
+    }
+    fn frames(&mut self, card: CardId) -> Option<u16> {
+        self.0.frames(card)
+    }
+    fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
+        self.0.size(card)
+    }
+}
+
+impl Deck for Unmade<'_> {
+    fn card(&mut self, id: &str) -> Option<Card> {
+        self.0.card(id)
+    }
+    fn missing(&mut self) -> bool {
+        self.0.missing()
+    }
+    fn fresh(&mut self) -> Vec<CardId> {
+        self.0.fresh()
+    }
+}
+
+/// On foot every picture is made away from the loop (ADR-119): a card shown
+/// before its picture was made has its text written and no picture. One
+/// that panics as it is made is counted, none is made away again, and the
+/// frame after it makes the card's picture itself, as before ADR-119.
+#[test]
+fn a_picture_that_panics_as_it_is_made_away_is_made_in_its_frame() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let mut pipe = pipe(which, &facts, 10, 50);
+    pipe.owing(true);
+    let mut deck = Frames {
+        ids: vec!["a1b2c3"],
+        fresh: vec![image("a1b2c3")],
+        own: Vec::new(),
+    };
+    let mut now = Duration::ZERO;
+    let mut sent = pipe.frame(&mut Unmade(&mut deck), now);
+    pipe.feed(&block("a1b2c3"), now);
+    while pipe.shown().is_none_or(|f| f.bands.is_empty()) && now < Duration::from_secs(2) {
+        now = pipe
+            .due()
+            .unwrap_or(now + Duration::from_millis(10))
+            .max(now);
+        sent.extend(pipe.frame(&mut Unmade(&mut deck), now));
+    }
+    assert!(pipe.shown().is_some_and(|f| !f.bands.is_empty()), "shown");
+    assert!(!has_sixel(&sent), "no picture made in a frame");
+    let job = pipe
+        .ahead(&mut Unmade(&mut deck))
+        .expect("the owed picture");
+    pipe.made(job.run());
+    assert_eq!(pipe.failures(), 1);
+    assert_eq!(pipe.making(), None);
+    assert!(pipe.due().is_some(), "a frame is due");
+    now = pipe.due().unwrap().max(now);
+    assert!(has_sixel(&pipe.frame(&mut deck, now)), "made in its frame");
+}
+
+fn has_sixel(bytes: &[u8]) -> bool {
+    bytes.windows(2).any(|w| w == b"\x1bP")
 }
 
 /// A picture made ahead that panics is counted, and none is made ahead

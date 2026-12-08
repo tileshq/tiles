@@ -124,6 +124,10 @@ pub struct CardInfo {
     pub frame_ms: u16,
 }
 
+/// Pixels any thread can have: see [`Pictures::band_source`].
+#[cfg(feature = "compose")]
+pub type RgbaSource = Box<dyn FnOnce() -> Option<Rgba> + Send>;
+
 /// Where the painter gets cards.
 pub trait Pictures {
     /// Card `id`, if it was made on this machine.
@@ -140,6 +144,21 @@ pub trait Pictures {
     /// entrance frame `n` as PNG: the frame's own file when that is all of
     /// it.
     fn frame_band_png(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Vec<u8>>;
+    /// [`Pictures::band`] for another thread to have: what is cheap had
+    /// now, the reading and decoding left to whoever calls it (ADR-119).
+    /// Here all had now.
+    #[cfg(feature = "compose")]
+    fn band_source(&mut self, id: &str, first: u16, count: u16) -> Option<RgbaSource> {
+        let band = self.band(id, first, count)?;
+        Some(Box::new(move || Some(band)))
+    }
+    /// [`Pictures::frame_band_png`]'s pixels as [`Pictures::band_source`]
+    /// has the card's. Here the PNG had now.
+    #[cfg(feature = "compose")]
+    fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<RgbaSource> {
+        let png = self.frame_band_png(id, n, first, count)?;
+        Some(Box::new(move || crate::wrap::pictures::decode(&png)))
+    }
     /// A flat picture `w` by `h` pixels in one colour, as PNG.
     fn flat_png(&mut self, w: u32, h: u32, rgb: (u8, u8, u8)) -> Option<Vec<u8>>;
     /// Cards that arrived in the cache since the last call, so their

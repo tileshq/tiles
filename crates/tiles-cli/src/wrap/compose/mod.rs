@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use rustix::process::{Pid, Signal, kill_process};
 use tiles_term::compose::facts::{Facts, QUERIES};
 use tiles_term::compose::log::Writer;
-use tiles_term::compose::pipe::{Deck, Pipe};
+use tiles_term::compose::pipe::{Deck, Job, Made, Pipe};
 use tiles_term::compose::route::{Choice, Sink, route};
 use tiles_term::compose::scene::When;
 use tiles_term::compose::sink;
@@ -207,6 +207,8 @@ enum Event {
     /// The harness stopped itself (Ctrl-Z).
     Stopped,
     Signal(i32),
+    /// The maker made a picture (ADR-119).
+    Made(Made),
 }
 
 /// Asks the terminal the second round and reads its answers into `facts`,
@@ -546,6 +548,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             let _ = woke.try_send(Event::Drawn);
         })
     };
+    let maker = maker(tx.clone());
     drop(tx);
     let mut cell = composed.cell;
     // The person's own size stands, whatever the window does.
@@ -593,6 +596,9 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     }
     screen.pipe.scene.entrance(entrance, sink_steps);
     screen.pipe.scene.paced(split);
+    // No frame makes a picture: the maker does, and the agent's text never
+    // waits for one (ADR-119).
+    screen.pipe.owing(maker.is_some());
     screen.pipe.scene.early(composed.early);
     let enter = screen.pipe.enter();
     screen.write(&enter);
@@ -606,19 +612,15 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     let mut closed = false;
     let mut over = false;
     let mut stopping: Option<Instant> = None;
-    // How long the last picture made ahead took.
-    let mut make_took = Duration::ZERO;
-    // An event make_ahead took: the next turn handles it first.
-    let mut held: Option<Event> = None;
+    // The maker is making a picture.
+    let mut busy = false;
     'run: loop {
         let wake = screen
             .pipe
             .due()
             .map(|d| d.saturating_sub(started.elapsed()));
-        // A picture on its way goes at once, between two frames, and one to
-        // make ahead is made.
-        let wake = if screen.pipe.sending() || makes_now(&screen.pipe, started.elapsed(), make_took)
-        {
+        // A picture on its way goes at once, between two frames.
+        let wake = if screen.pipe.sending() {
             Some(Duration::ZERO)
         } else {
             wake
@@ -637,18 +639,15 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             .chain(screen.pipe.router.due())
             .min()
             .map(|d| d.saturating_sub(started.elapsed()));
-        let event = match held.take() {
-            Some(e) => Some(e),
-            None => match wake.into_iter().chain(left).chain(cut).min() {
-                Some(wait) => match rx.recv_timeout(wait) {
-                    Ok(e) => Some(e),
-                    Err(mpsc::RecvTimeoutError::Timeout) => None,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                },
-                None => match rx.recv() {
-                    Ok(e) => Some(e),
-                    Err(_) => break,
-                },
+        let event = match wake.into_iter().chain(left).chain(cut).min() {
+            Some(wait) => match rx.recv_timeout(wait) {
+                Ok(e) => Some(e),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(e) => Some(e),
+                Err(_) => break,
             },
         };
         let batch = Instant::now();
@@ -704,6 +703,10 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
                 Event::Signal(s) => {
                     code = Some(life::signal_code(s));
                     break 'run;
+                }
+                Event::Made(made) => {
+                    busy = false;
+                    screen.pipe.made(made);
                 }
             }
             if batch.elapsed() >= BATCH {
@@ -855,15 +858,9 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
         {
             break;
         }
-        // A picture a coming step writes is made between frames, so that
-        // the step is only a write (ADR-114).
-        held = make_ahead(
-            &mut screen.pipe,
-            &mut cards,
-            &rx,
-            started.elapsed(),
-            &mut make_took,
-        );
+        // A picture a coming step writes, or one a frame owes, goes to the
+        // maker (ADR-114, ADR-119).
+        give(&mut screen.pipe, &mut cards, maker.as_ref(), &mut busy);
         if (closed && code.is_some()) || until.is_some_and(|u| Instant::now() >= u) {
             break;
         }
@@ -919,43 +916,35 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     Ok(code.unwrap_or(1))
 }
 
-/// Makes one picture ahead where [`makes_now`] says so, and how long it
-/// took into `took`, only while no event waits in `rx`: what the agent
-/// wrote, or a key, goes on screen first, as a picture made now would keep
-/// it off for as long as the make takes (ADR-114). An event it took is
-/// handed back.
-fn make_ahead(
-    pipe: &mut Pipe,
-    deck: &mut dyn Deck,
-    rx: &mpsc::Receiver<Event>,
-    now: Duration,
-    took: &mut Duration,
-) -> Option<Event> {
-    if !makes_now(pipe, now, *took) {
-        return None;
-    }
-    match rx.try_recv() {
-        Ok(event) => return Some(event),
-        // The loop ends at its next wait.
-        Err(mpsc::TryRecvError::Disconnected) => return None,
-        Err(mpsc::TryRecvError::Empty) => {}
-    }
-    let from = Instant::now();
-    pipe.ahead(deck);
-    *took = from.elapsed();
-    None
+/// The thread that makes pictures away from the loop (ADR-119): it runs
+/// each [`Job`] it is given and sends what it made back as an event, until
+/// the loop lets it go. `None` where no thread could be had: then each
+/// picture is made in its frame.
+fn maker(woke: mpsc::SyncSender<Event>) -> Option<mpsc::Sender<Job>> {
+    let (tx, rx) = mpsc::channel::<Job>();
+    std::thread::Builder::new()
+        .name("tiles-maker".into())
+        .spawn(move || {
+            for job in rx {
+                if woke.send(Event::Made(job.run())).is_err() {
+                    break;
+                }
+            }
+        })
+        .ok()?;
+    Some(tx)
 }
 
-/// Whether the loop makes a picture ahead at `now` (ADR-114): one waits and
-/// no frame is due, and it is the one the next step writes, or the last one
-/// made, `last` long, would be made before the next frame is due.
-fn makes_now(pipe: &Pipe, now: Duration, last: Duration) -> bool {
-    let due = pipe.due();
-    if due.is_some_and(|d| d <= now) {
-        return false;
+/// Gives the maker the next picture to make where it is idle: one a frame
+/// owes first, then one a coming step writes (ADR-114, ADR-119). The loop
+/// makes none itself.
+fn give(pipe: &mut Pipe, deck: &mut dyn Deck, maker: Option<&mpsc::Sender<Job>>, busy: &mut bool) {
+    let Some(maker) = maker.filter(|_| !*busy) else {
+        return;
+    };
+    if let Some(job) = pipe.ahead(deck) {
+        *busy = maker.send(job).is_ok();
     }
-    pipe.making()
-        .is_some_and(|next| next || due.is_none_or(|d| d > now + last))
 }
 
 /// Writes the conversation's size and what is known of the cell's for the
@@ -1091,7 +1080,7 @@ fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u
                 let _ = kill_process(wires.agent, Signal::CONT);
                 Vec::new()
             }
-            Ok(Event::Keys | Event::Resize | Event::Drawn) => Vec::new(),
+            Ok(Event::Keys | Event::Resize | Event::Drawn | Event::Made(_)) => Vec::new(),
             Err(mpsc::RecvTimeoutError::Timeout) => painter.tick(started.elapsed()),
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
@@ -1131,7 +1120,7 @@ mod tests {
     use std::cell::RefCell;
     use std::io::Write;
     use std::rc::Rc;
-    use std::sync::mpsc;
+    use std::sync::{Arc, Mutex, mpsc};
     use std::time::Duration;
 
     use tiles_term::compose::facts::Facts;
@@ -1355,30 +1344,36 @@ mod tests {
         }
     }
 
-    /// One card that has just come, drawn flat in every frame.
-    struct Come(Vec<CardId>);
+    /// One card that has just come, its pixels had only where its source is
+    /// called, each time with the name of the thread that called it.
+    struct Away(Vec<CardId>, Arc<Mutex<Vec<String>>>);
 
-    impl Art for Come {
+    impl Art for Away {
         fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
             None
         }
         fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
             Some((40, 9))
         }
-        fn rgba(
+        fn source(
             &mut self,
             _: CardId,
             _: u8,
             _: u16,
             count: u16,
-        ) -> Option<tiles_term::image::Rgba> {
-            let (w, h) = (400, u32::from(count) * 20);
-            let px = [40, 90, 160, 255].repeat(usize::try_from(w * h).ok()?);
-            tiles_term::image::Rgba::new(w, h, px)
+        ) -> Option<tiles_term::compose::types::Source> {
+            let made = self.1.clone();
+            Some(Box::new(move || {
+                let here = std::thread::current().name().unwrap_or("").to_string();
+                made.lock().ok()?.push(here);
+                let (w, h) = (400, u32::from(count) * 20);
+                let px = [40, 90, 160, 255].repeat(usize::try_from(w * h).ok()?);
+                tiles_term::image::Rgba::new(w, h, px)
+            }))
         }
     }
 
-    impl Deck for Come {
+    impl Deck for Away {
         fn card(&mut self, _: &str) -> Option<Card> {
             None
         }
@@ -1390,12 +1385,11 @@ mod tests {
         }
     }
 
-    /// foot makes a picture ahead between frames (ADR-114): the one the
-    /// next step writes at once, however long the last make took, and a
-    /// later one only where the last make would end before the next frame
-    /// is due; none while a frame is due.
+    /// On foot no picture is made on the loop (ADR-119): the loop hands the
+    /// next one to the maker while it is idle, the maker's thread makes it,
+    /// and what it made comes back as an event, one picture at a time.
     #[test]
-    fn a_picture_is_made_ahead_only_where_it_holds_no_frame_back() {
+    fn the_loop_hands_pictures_to_the_maker_and_makes_none() {
         let facts = Facts {
             cell_px: Some((10, 20)),
             colours: [None, Some((16, 20, 24)), None],
@@ -1406,59 +1400,27 @@ mod tests {
         let (entrance, steps) = sink::entrance(sink.as_ref(), Some((10, 50)));
         let mut pipe = Pipe::new((24, 80), facts, sink, None);
         pipe.scene.entrance(entrance, steps);
-        let mut deck = Come(vec![kitty::image_id(0x00a1_b2c3)]);
+        pipe.owing(true);
+        let made = Arc::new(Mutex::new(Vec::new()));
+        let mut deck = Away(vec![kitty::image_id(0x00a1_b2c3)], made.clone());
         let _ = pipe.frame(&mut deck, Duration::ZERO);
-        let ms = Duration::from_millis;
         assert_eq!(pipe.making(), Some(true), "the reveal's picture");
-        assert!(super::makes_now(&pipe, ms(1), ms(1000)), "made at once");
-        pipe.ahead(&mut deck);
-        assert_eq!(pipe.making(), Some(false), "a later step's");
-        // The agent writes: a frame is due 8 ms after the last.
-        let _ = pipe.feed(b"x", ms(1));
-        assert_eq!(pipe.due(), Some(ms(8)));
-        assert!(!super::makes_now(&pipe, ms(1), ms(30)), "it would hold it");
-        assert!(super::makes_now(&pipe, ms(1), ms(2)), "it ends before");
-        assert!(!super::makes_now(&pipe, ms(8), Duration::ZERO), "it is due");
-    }
-
-    /// What the agent wrote while a frame was made goes on screen before
-    /// any picture is made ahead (ADR-114): on foot, the agent's last write
-    /// came 16 ms before a board's reveal, while its picture was made, and
-    /// showed 34 ms after it, behind the next step's picture made ahead.
-    /// A picture is made ahead only while no event waits.
-    #[test]
-    fn output_the_agent_wrote_goes_before_any_picture_made_ahead() {
-        let facts = Facts {
-            cell_px: Some((10, 20)),
-            colours: [None, Some((16, 20, 24)), None],
-            sixel: true,
-            ..Facts::default()
-        };
-        let sink = sink::make_for(Sink::Sixel, 10, 0, &facts);
-        let (entrance, steps) = sink::entrance(sink.as_ref(), Some((10, 50)));
-        let mut pipe = Pipe::new((24, 80), facts, sink, None);
-        pipe.scene.entrance(entrance, steps);
-        let mut deck = Come(vec![kitty::image_id(0x00a1_b2c3)]);
-        let _ = pipe.frame(&mut deck, Duration::ZERO);
-        let ms = Duration::from_millis;
         let (tx, rx) = mpsc::sync_channel(4);
-        tx.send(Event::Output(b"the reply goes on".to_vec()))
-            .unwrap();
-        let mut took = Duration::ZERO;
-        let held = super::make_ahead(&mut pipe, &mut deck, &rx, ms(1), &mut took);
+        let maker = super::maker(tx).expect("a thread");
+        let mut busy = false;
+        super::give(&mut pipe, &mut deck, Some(&maker), &mut busy);
+        assert!(busy, "handed to the maker");
+        super::give(&mut pipe, &mut deck, Some(&maker), &mut busy);
+        let Ok(Event::Made(one)) = rx.recv_timeout(Duration::from_secs(10)) else {
+            panic!("the maker's picture");
+        };
+        pipe.made(one);
         assert!(
-            matches!(held, Some(Event::Output(ref b)) if b == b"the reply goes on"),
-            "the agent's write is handed back first"
+            rx.recv_timeout(Duration::from_millis(200)).is_err(),
+            "one at a time"
         );
-        assert_eq!(pipe.making(), Some(true), "and nothing is made");
-        assert!(rx.try_recv().is_err(), "it was taken once");
-        let held = super::make_ahead(&mut pipe, &mut deck, &rx, ms(1), &mut took);
-        assert!(held.is_none());
-        assert_eq!(
-            pipe.making(),
-            Some(false),
-            "with nothing waiting it is made"
-        );
+        assert_eq!(*made.lock().unwrap(), ["tiles-maker"], "made by the maker");
+        assert_eq!(pipe.making(), Some(false), "a later step's next");
     }
 
     /// The terminal, as it shows what it is sent.

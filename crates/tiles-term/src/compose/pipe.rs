@@ -197,6 +197,9 @@ pub struct Pipe {
     /// bytes and when it can: written then, after that delete, and shown
     /// from then.
     kept: Option<(Vec<u8>, Duration, Frame)>,
+    /// Since when the cards whose picture the last frame owes have waited
+    /// for it (ADR-119).
+    owed_since: Option<Duration>,
 }
 
 impl Pipe {
@@ -241,6 +244,7 @@ impl Pipe {
             top: 0,
             ahead_panics: 0,
             kept: None,
+            owed_since: None,
         }
     }
 
@@ -425,11 +429,10 @@ impl Pipe {
         self.router.ledger.own_mouse(want)
     }
 
-    /// Whether a picture waits to be made ahead, between frames, so that a
-    /// step of an entrance is only a write (ADR-114): `Some(true)` where it
-    /// is the one the next step writes, made at once; `Some(false)` a later
-    /// one's, made only where the loop's last make fits before the next
-    /// frame is due.
+    /// Whether a picture waits to be made: ahead, so that a step of an
+    /// entrance is only a write (ADR-114), or owed by a frame (ADR-119).
+    /// `Some(true)` where a frame owes it or the next step writes it,
+    /// `Some(false)` a later one's.
     #[must_use]
     pub fn making(&self) -> Option<bool> {
         if self.ahead_panics > 0 {
@@ -438,19 +441,42 @@ impl Pipe {
         self.sink.making()
     }
 
-    /// Pictures are made by [`Job`]s on another thread, the frames writing
-    /// none (ADR-119). Not yet: a no-op.
+    /// Whether every picture is made by a [`Job`] the caller runs on another
+    /// thread (ADR-119): a frame makes none, its text goes at once, and a
+    /// picture not made yet goes in a later frame, its entrance waiting for
+    /// it. Off after a picture panicked as it was made: each is made in its
+    /// frame again.
     pub fn owing(&mut self, on: bool) {
-        let _ = on;
+        self.sink.owing(on && self.ahead_panics == 0);
     }
 
-    /// Takes what a [`Job`] made. Not yet: a no-op.
+    /// Takes what a [`Job`] made: a picture a frame owes makes the next frame
+    /// due, which writes it.
     pub fn made(&mut self, made: Made) {
-        let _ = (made.key, made.bytes, made.panicked);
+        if made.panicked {
+            self.made_panicked();
+            return;
+        }
+        let sink = &mut self.sink;
+        match contained(|| sink.made(made.key, made.bytes)) {
+            Some(true) => self.body.ready = true,
+            Some(false) => {}
+            None => self.panics += 1,
+        }
     }
 
-    /// Makes the picture [`Pipe::making`] names. A frame that is due goes
-    /// before it. Not yet a [`Job`]: made here, and none given.
+    /// A picture panicked as it was made: none is made ahead again, and
+    /// each is made in its frame, the next frame first.
+    fn made_panicked(&mut self) {
+        self.panics += 1;
+        self.ahead_panics += 1;
+        self.sink.owing(false);
+        self.body.ready = true;
+    }
+
+    /// The making of the picture [`Pipe::making`] names, for the caller to
+    /// run as a [`Job`] and give back by [`Pipe::made`]. A frame that is due
+    /// goes before it.
     pub fn ahead(&mut self, deck: &mut dyn Deck) -> Option<Job> {
         // A card not shown yet will likely sit on the colour most of the
         // screen is on.
@@ -458,12 +484,15 @@ impl Pipe {
             .shown
             .as_ref()
             .map_or(Colour::Default, |f| frame::page_of(&f.cells));
-        let sink = &mut self.sink;
-        if contained(|| sink.ahead(deck, ground)).is_none() {
-            self.panics += 1;
-            self.ahead_panics += 1;
+        if self.ahead_panics > 0 {
+            return None;
         }
-        None
+        let sink = &mut self.sink;
+        let Some(job) = contained(|| sink.ahead(deck, ground)) else {
+            self.made_panicked();
+            return None;
+        };
+        job.map(|(key, work)| Job { key, work })
     }
 
     /// The last frame's bytes were made by `at`, before they were written:
@@ -476,6 +505,10 @@ impl Pipe {
             && self.sink.whole_late()
         {
             self.put_back(made, at, true);
+        }
+        // What the frame owes waits from its write.
+        if self.owed_since.is_some() {
+            self.owed_since = Some(at);
         }
     }
 
@@ -572,6 +605,13 @@ impl Pipe {
         }
         self.body.now = now;
         self.last_frame = Some(now);
+        // A card whose picture is not on screen yet waits for it, its
+        // entrance from when it is written (ADR-119).
+        if let Some(since) = self.owed_since.take() {
+            for card in self.sink.owed() {
+                self.scene.wait(card, now.saturating_sub(since));
+            }
+        }
         let mut out = Vec::new();
         self.sink.at(now);
         // What may go as the terminal stands, before this frame's draw.
@@ -618,6 +658,7 @@ impl Pipe {
             self.panics += 1;
             self.encoder.reset();
         }
+        self.owed_since = (!self.sink.owed().is_empty()).then_some(now);
         // A slow terminal would read the deletes of the replaced pictures
         // only after a heavy frame: it waits until they may go, a tick at
         // most, and they go first.
