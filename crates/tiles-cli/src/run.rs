@@ -1054,7 +1054,12 @@ mod tests {
             display: 1,
         };
         let retina = &ON_2X[3];
-        let reference = points_tall(&first_card(&server_env(retina), retina.name), (14, 26), 2);
+        // Its own cache, apart from the other tests' card of the same name.
+        let reference = points_tall(
+            &first_card(&server_env(retina), "warp-reference"),
+            (14, 26),
+            2,
+        );
         let vars = server_env(&warp);
         let var = |k: &str| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(
