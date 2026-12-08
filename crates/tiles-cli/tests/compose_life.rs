@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{Signal, kill_process};
 use rustix::termios::{LocalModes, Termios, Winsize, tcgetattr, tcsetwinsize};
 
@@ -23,6 +24,12 @@ const LIMIT: Duration = Duration::from_secs(180);
 /// counts as ended: after a session's end the guard opens it again to give
 /// it back, and macOS leaves it with none in between.
 const QUIET: Duration = Duration::from_secs(2);
+/// How long a read of the terminal waits for bytes before it looks again
+/// whether the terminal is paused.
+const LOOK: Timespec = Timespec {
+    tv_sec: 0,
+    tv_nsec: 10_000_000,
+};
 
 /// A folder with a fake `codex` that runs `script`, the folder as `$D`.
 fn lab(name: &str, script: &str) -> PathBuf {
@@ -165,6 +172,16 @@ impl Session {
                 if paused.load(Ordering::SeqCst) {
                     none = None;
                     std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                // A read waits only while something is there to read: one
+                // under way when the terminal is paused would take the next
+                // bytes all the same.
+                let mut fds = [PollFd::new(&from, PollFlags::IN)];
+                if matches!(poll(&mut fds, Some(&LOOK)), Ok(0)) {
+                    if none.is_some_and(|at| at.elapsed() >= QUIET) {
+                        break;
+                    }
                     continue;
                 }
                 // The end: every process that held the terminal is gone, and
