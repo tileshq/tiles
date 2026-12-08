@@ -1099,6 +1099,9 @@ fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u
 mod foot_tests;
 
 #[cfg(test)]
+mod route_entrance_tests;
+
+#[cfg(test)]
 mod tests {
     use std::cell::RefCell;
     use std::io::Write;

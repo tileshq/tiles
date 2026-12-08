@@ -5,7 +5,9 @@
 //! foot 1.16.2 on a 1x display, to its first chart's card (the scratch path
 //! written over). The lab's own cards draw any frame they are asked for;
 //! these are the server's, so a frame the server never drew cannot show.
-//! Judged by each sixel's bytes.
+//! Judged by each sixel's bytes: each is named by the painter's frame whose
+//! own sixel it is, made apart from the painter's files, and each of those
+//! frames shows what main's frame shows (`entrance_tests::judge`).
 //!
 //! Two runs: one recorded before ADR-108, when every card was drawn at scale
 //! 2, and one recorded on ADR-108's cure, where `tiles run` tells the server
@@ -32,10 +34,13 @@ use super::art::{Cards, card_id};
 use crate::harness::{self, Harness, Setup};
 use crate::motion::Motion;
 use crate::run::{Screen, look_env};
+use crate::wrap::entrance_tests::{Painted, frame_px, judge, mains as mains_moments, read};
 use crate::wrap::pictures::CachePictures;
 
 /// The engine frame step a settled card shows.
 const SETTLED: u8 = u8::MAX;
+/// A sixel that is no frame of the painter's.
+const UNNAMED: u8 = 0;
 
 /// The chart the model asked for in both runs, as the runs' own caches kept
 /// it. Its card is as many cells in the plain theme as in the one a run drew.
@@ -248,8 +253,41 @@ fn find_last(hay: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// What foot is sent of one card: each sixel's time and bytes, and the
-/// settled card's own sixel at that place, made apart by a sink of its own.
-type Sent = BTreeMap<CardId, Vec<(Duration, Vec<u8>, Vec<u8>)>>;
+/// painter's frame whose own sixel at that place, made apart by a sink of
+/// its own from the painter's files, it is (`SETTLED` the crisp card);
+/// `None` for none.
+type Sent = BTreeMap<CardId, Vec<(Duration, Vec<u8>, Option<u8>)>>;
+
+/// The painter's pictures of the run's cards as its files hold them, not
+/// through the wrapper's cards: engine frame `step` is the painter's frame
+/// of that number, the crisp card from its last on.
+struct Files(BTreeMap<CardId, Painted>);
+
+impl Art for Files {
+    fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+        None
+    }
+    /// The sixel sink draws by the band it is given and never asks.
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        None
+    }
+    fn rgba(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Rgba> {
+        let p = self.0.get(&card)?;
+        let rows = u16::try_from(p.rows).ok()?;
+        let count = count.min(rows.checked_sub(first)?);
+        let whole = if usize::from(step) + 1 < p.frames.len() {
+            &p.frames[usize::from(step)]
+        } else {
+            &p.crisp
+        };
+        let per_row = whole.height / u32::from(rows.max(1));
+        Some(if first == 0 && count >= rows {
+            whole.clone()
+        } else {
+            whole.rows(u32::from(first) * per_row, u32::from(count) * per_row)
+        })
+    }
+}
 
 /// The session's cards, counting the pictures asked of them.
 struct Counted<'a> {
@@ -306,6 +344,10 @@ struct Lab {
     /// For each sixel sent, how many pictures the frame that sent it asked
     /// the cards for.
     asked: Vec<usize>,
+    /// The painter's own pictures, and each frame's sixel made from them at
+    /// a band's place.
+    files: Files,
+    own: BTreeMap<String, Vec<u8>>,
 }
 
 impl Lab {
@@ -330,34 +372,27 @@ impl Lab {
         }
     }
 
-    /// The sixels in `out`, each with the settled card at its place, from a
-    /// sink that never drew it before; the frame that sent them asked the
-    /// cards for `asked` pictures.
+    /// The sixels in `out`, each named by the frame whose own sixel at its
+    /// place it is: each of the band's steps and the settled card drawn
+    /// from the painter's files by a sink that never drew it before; the
+    /// frame that sent them asked the cards for `asked` pictures.
     fn note(&mut self, out: &[u8], asked: usize) {
         let Some(shown) = self.pipe.shown() else {
             return;
         };
+        let shown = shown.clone();
         for (row, bytes) in sixels(out) {
             let Some(band) = shown.bands.iter().find(|b| b.row == row) else {
                 continue;
             };
-            let mut own = sink::make_for(Sink::Sixel, self.steps, self.run.session, &self.facts);
-            own.screen(self.screen.0, self.screen.1, self.facts.cell_px);
-            let settled = Band {
-                step: band.steps,
-                ..*band
-            };
-            let mut alone = Vec::new();
-            own.draw(&[], &[settled], &mut self.deck, &mut alone);
-            let settled = sixels(&alone)
-                .into_iter()
-                .next()
-                .map(|(_, b)| b)
-                .unwrap_or_default();
+            let name = (1..band.steps)
+                .chain([band.steps])
+                .find(|step| self.own(band, *step) == bytes)
+                .map(|step| if step == band.steps { SETTLED } else { step });
             self.sent
                 .entry(band.card)
                 .or_default()
-                .push((self.now, bytes, settled));
+                .push((self.now, bytes, name));
             self.asked.push(asked);
         }
     }
@@ -374,15 +409,37 @@ impl Lab {
         card_id(hex)
     }
 
+    /// Step `step` of `band` as a sixel sink of its own draws it from the
+    /// painter's files, made once a place.
+    fn own(&mut self, band: &Band, step: u8) -> Vec<u8> {
+        let band = Band { step, ..*band };
+        let key = format!("{band:?} {:?}", self.screen);
+        if let Some(bytes) = self.own.get(&key) {
+            return bytes.clone();
+        }
+        let mut own = sink::make_for(Sink::Sixel, self.steps, self.run.session, &self.facts);
+        own.screen(self.screen.0, self.screen.1, self.facts.cell_px);
+        let mut alone = Vec::new();
+        own.draw(&[], &[band], &mut self.files, &mut alone);
+        let bytes = sixels(&alone)
+            .into_iter()
+            .next()
+            .map(|(_, b)| b)
+            .unwrap_or_default();
+        self.own.insert(key, bytes.clone());
+        bytes
+    }
+
     /// Card `id` reaches the cache as the server writes it: its geometry
     /// last.
-    fn arrive(&self, id: CardId) {
+    fn arrive(&mut self, id: CardId) {
         let (hex, _) = self
             .run
             .charts
             .iter()
             .find(|(hex, _)| card_id(hex) == id)
             .unwrap();
+        self.files.0.insert(id, read(&self.made, hex));
         let mut names: Vec<String> = std::fs::read_dir(&self.made)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -399,17 +456,24 @@ impl Lab {
 /// server drew them.
 type Cells = BTreeMap<CardId, ((u16, u16), Option<(u16, u16)>)>;
 
+/// What a replay gives: what foot is sent, each card's cells, the painter's
+/// own frames of each card, and the server's look.
+struct Replayed {
+    sent: Sent,
+    cells: Cells,
+    painted: BTreeMap<CardId, Painted>,
+    look: tiles_mcp::card::Look,
+}
+
 /// `run`'s log through the pipe as `tiles run` sets it up on foot with
-/// `motion`, over the cards the server drew for it: what foot is sent, and
-/// each card's cells.
-fn replay(run: &'static Run, motion: Motion) -> (Sent, Cells) {
-    let (sent, cells, _) = replay_ahead(run, motion, false);
-    (sent, cells)
+/// `motion`, over the cards the server drew for it.
+fn replay(run: &'static Run, motion: Motion) -> Replayed {
+    replay_ahead(run, motion, false).0
 }
 
 /// [`replay`], with pictures made ahead between frames where `ahead`; and
 /// for each sixel sent, how many pictures the frame that sent it asked for.
-fn replay_ahead(run: &'static Run, motion: Motion, ahead: bool) -> (Sent, Cells, Vec<usize>) {
+fn replay_ahead(run: &'static Run, motion: Motion, ahead: bool) -> (Replayed, Vec<usize>) {
     let bytes = log(run);
     let recs: Vec<(Duration, Rec<'_>)> = log::read(&bytes)
         .map(|(us, r)| (Duration::from_micros(us), r))
@@ -429,11 +493,9 @@ fn replay_ahead(run: &'static Run, motion: Motion, ahead: bool) -> (Sent, Cells,
         })
         .unwrap();
     let dir = scratch(&format!("{}-{}", run.file, motion.name()));
-    made(
-        run,
-        &server_env(run, motion, &facts, size),
-        &dir.join("made"),
-    );
+    let env = server_env(run, motion, &facts, size);
+    let look = tiles_mcp::look_from_env(&|k| env.get(k).cloned());
+    made(run, &env, &dir.join("made"));
     let cache = dir.join("session");
     std::fs::create_dir_all(cache.join("cards")).unwrap();
     let frames = motion.frames();
@@ -455,6 +517,8 @@ fn replay_ahead(run: &'static Run, motion: Motion, ahead: bool) -> (Sent, Cells,
         sent: Sent::new(),
         ahead,
         asked: Vec::new(),
+        files: Files(BTreeMap::new()),
+        own: BTreeMap::new(),
     };
     let mut cells = Cells::new();
     for (at, rec) in &recs {
@@ -482,34 +546,56 @@ fn replay_ahead(run: &'static Run, motion: Motion, ahead: bool) -> (Sent, Cells,
         *drawn = lab.deck.size(*id);
     }
     let _ = std::fs::remove_dir_all(&dir);
-    (lab.sent, cells, lab.asked)
+    (
+        Replayed {
+            sent: lab.sent,
+            cells,
+            painted: lab.files.0,
+            look,
+        },
+        lab.asked,
+    )
 }
 
 /// Each entrance one card played, by its sixels' bytes: from its first
 /// sixel to the first that is the settled card, each picture as it changed,
-/// numbered from 1 in the order they came, `SETTLED` for the settled card,
-/// in milliseconds from the first.
-fn played(sent: &[(Duration, Vec<u8>, Vec<u8>)]) -> Vec<(u64, u8)> {
+/// named by the painter's frame it is (`UNNAMED` for none), `SETTLED` for
+/// the settled card, in milliseconds from the first.
+fn played(sent: &[(Duration, Vec<u8>, Option<u8>)]) -> Vec<(u64, u8)> {
     let Some((first, ..)) = sent.first() else {
         return Vec::new();
     };
     let mut out: Vec<(u64, u8)> = Vec::new();
     let mut last: Option<&[u8]> = None;
-    let mut moving = 0u8;
-    for (at, bytes, settled) in sent {
+    for (at, bytes, name) in sent {
         let ms = u64::try_from(at.saturating_sub(*first).as_millis()).unwrap();
         if last == Some(bytes.as_slice()) {
             continue;
         }
         last = Some(bytes);
-        if bytes == settled {
-            out.push((ms, SETTLED));
+        let name = name.unwrap_or(UNNAMED);
+        out.push((ms, name));
+        if name == SETTLED {
             break;
         }
-        moving += 1;
-        out.push((ms, moving));
     }
     out
+}
+
+/// Each of `replayed`'s cards' painter frames shows what main's frame
+/// shows, read from its pixels.
+fn judged(replayed: &Replayed, motion: Motion) -> Vec<String> {
+    let moments = mains_moments(motion.entrance().unwrap(), replayed.look.split);
+    let px = frame_px(replayed.look.scale);
+    replayed
+        .painted
+        .iter()
+        .flat_map(|(card, painted)| {
+            judge(&painted.frames, &moments, px)
+                .into_iter()
+                .map(move |f| format!("card {card:?}: {f}"))
+        })
+        .collect()
 }
 
 /// Main's frames for one card of `frames` engine frames 50 ms apart, from
@@ -526,7 +612,16 @@ fn mains(frames: u16) -> Vec<(u64, u8)> {
 fn foots_live_run_plays_mains_entrance_on_the_cards_its_server_drew() {
     for motion in [Motion::On, Motion::Reduce] {
         let (frames, _) = motion.frames().unwrap();
-        let (sent, _) = replay(&AT_2X, motion);
+        let replayed = replay(&AT_2X, motion);
+        let sent = &replayed.sent;
+        assert_eq!(
+            replayed.painted.len(),
+            AT_2X.charts.len(),
+            "{}: the server drew every chart",
+            motion.name()
+        );
+        let faults = judged(&replayed, motion);
+        assert!(faults.is_empty(), "{}: {faults:#?}", motion.name());
         assert_eq!(
             sent.len(),
             AT_2X.charts.len(),
@@ -552,14 +647,23 @@ fn foots_live_run_plays_mains_entrance_on_the_cards_its_server_drew() {
 fn foots_live_run_at_1x_plays_mains_entrance_on_the_cards_its_server_drew_at_scale_1() {
     for motion in [Motion::On, Motion::Reduce] {
         let (frames, _) = motion.frames().unwrap();
-        let (sent, cells) = replay(&AT_1X, motion);
+        let replayed = replay(&AT_1X, motion);
+        let (sent, cells) = (&replayed.sent, &replayed.cells);
+        assert_eq!(
+            replayed.painted.len(),
+            AT_1X.charts.len(),
+            "{}: the server drew every chart",
+            motion.name()
+        );
+        let faults = judged(&replayed, motion);
+        assert!(faults.is_empty(), "{}: {faults:#?}", motion.name());
         assert_eq!(
             cells.len(),
             AT_1X.charts.len(),
             "{}: the live run's log names every chart's card",
             motion.name()
         );
-        for (id, (live, drawn)) in &cells {
+        for (id, (live, drawn)) in cells {
             assert_eq!(
                 *drawn,
                 Some(*live),
@@ -594,9 +698,14 @@ fn foots_live_run_at_1x_plays_mains_entrance_on_the_cards_its_server_drew_at_sca
 #[test]
 fn foots_live_run_makes_every_picture_ahead_and_sends_the_same_sixels() {
     for motion in [Motion::On, Motion::Reduce] {
-        let (with, _, asked) = replay_ahead(&AT_2X, motion, true);
-        let (without, _) = replay(&AT_2X, motion);
-        assert_eq!(with, without, "{}: the same sixels", motion.name());
+        let (with, asked) = replay_ahead(&AT_2X, motion, true);
+        let without = replay(&AT_2X, motion);
+        assert_eq!(
+            with.sent,
+            without.sent,
+            "{}: the same sixels",
+            motion.name()
+        );
         assert!(!asked.is_empty(), "{}: a sixel is sent", motion.name());
         assert!(
             asked.iter().all(|n| *n == 0),
