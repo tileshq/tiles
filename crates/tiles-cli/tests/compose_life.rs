@@ -1384,6 +1384,31 @@ fn keys_typed_while_the_terminal_is_asked_are_not_echoed_by_an_agent_slow_to_sta
 }
 
 #[test]
+fn with_a_key_kept_ctrl_c_and_ctrl_z_typed_as_the_agent_starts_reach_it_as_keys() {
+    // Once a key is kept, the agent's terminal takes every key as typed
+    // until the agent sets its own modes: a Ctrl-C or Ctrl-Z typed then
+    // follows the kept keys in, as the byte it is, and neither ends nor
+    // stops the agent before it has read them (ADR-109). With no key kept,
+    // they are the agent's signals (ADR-118).
+    let answers = "\x1b_Gi=31;OK\x1b\\\x1b[?62;4czq\x1b[?0u\x1b]11;rgb:0000/0000/0000\x1b\\\
+        \x1b[?2026;2$y\x1b[>1;4000;32c\x1b[?62;4c";
+    let mut s = Session::answered(
+        "kept-signals",
+        "printf started\nsleep 2\nstty raw -echo\nprintf ready\nhead -c 5 >\"$D/seen\"; exit 0",
+        true,
+        "exec \"$T\" run --terminal kitty codex",
+        answers.as_bytes(),
+    );
+    s.until(0, "started");
+    s.pty.write_all(b"\x03\x1a").unwrap();
+    s.until(0, "ready");
+    std::thread::sleep(Duration::from_millis(200));
+    s.pty.write_all(b"!").unwrap();
+    assert_eq!(s.exit().code(), Some(0), "{:?}", s.text());
+    assert_eq!(s.file("seen"), "zq\x03\x1a!");
+}
+
+#[test]
 fn a_terminal_that_is_not_composed_is_not_asked_the_second_round() {
     for (terminal, asked) in [("kitty", true), ("apple-terminal", false), ("xterm", false)] {
         let mut s = Session::under(

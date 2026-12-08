@@ -14,11 +14,13 @@ use std::time::{Duration, Instant};
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
 /// A fake `codex` that answers `--version` and otherwise notes its terminal
-/// and each size it is given in `"$HLOG"`, takes its terminal raw, writes
-/// its output, and keeps every byte it reads in `"$HKEYS"` until `QUIT`,
-/// then gives its terminal its modes back, as a harness does, and exits 7.
+/// in `"$HLOG"`, takes its terminal raw `"$HSLOW"` seconds later (half a
+/// second unless set: every harness loads before it does, Node in tenths
+/// of a second), notes each size it is given, writes its output, and keeps
+/// every byte it reads in `"$HKEYS"` until `QUIT`, then gives its terminal
+/// its modes back, as a harness does, and exits 7.
 const HARNESS: &str = r#"#!/usr/bin/python3
-import fcntl, os, signal, struct, sys, termios, tty
+import fcntl, os, signal, struct, sys, termios, time, tty
 if sys.argv[1:2] == ["--version"]:
     print("codex-cli 0.163.0")
     sys.exit(0)
@@ -26,6 +28,7 @@ log = open(os.environ["HLOG"], "ab", buffering=0)
 def size(*_):
     log.write(b"size %d %d %d %d\n" % struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8)))
 log.write(b"tty %s\n" % os.ttyname(0).encode())
+time.sleep(float(os.environ.get("HSLOW", "0.5")))
 saved = termios.tcgetattr(0)
 # As libuv takes it raw for Node (Claude Code, Pi): no pending key flushed.
 tty.setraw(0, termios.TCSADRAIN)
@@ -85,9 +88,10 @@ struct Seen {
 
 /// `tiles run --terminal apple-terminal codex` in a shell in a
 /// pseudo-terminal: `early` typed 0.1 and 1 s into Tiles' wait, Apple
-/// Terminal's answer at 2 s, then, once the harness runs, the window
-/// resized and [`later_keys`] and `QUIT` typed.
-fn session(name: &str, early: &[&'static [u8]]) -> Seen {
+/// Terminal's answer at 2 s, `starting` typed once the harness runs and
+/// before it takes its terminal raw, then, once it has, the window resized
+/// and [`later_keys`] and `QUIT` typed.
+fn session(name: &str, early: &[&'static [u8]], starting: &[u8]) -> Seen {
     let dir = std::env::temp_dir().join(format!("tiles-relay-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("bin")).unwrap();
@@ -113,6 +117,9 @@ fn session(name: &str, early: &[&'static [u8]]) -> Seen {
         .env_clear()
         .env("TILES", TILES)
         .env("HLOG", &log)
+        // Time enough to type `starting` before the harness takes its
+        // terminal, on a loaded host.
+        .env("HSLOW", if starting.is_empty() { "0.5" } else { "2" })
         .env("HKEYS", &keys)
         .env("AFTER", &after)
         .env(
@@ -153,6 +160,10 @@ fn session(name: &str, early: &[&'static [u8]]) -> Seen {
     std::thread::sleep(Duration::from_secs(2).saturating_sub(asked.elapsed()));
     // Apple Terminal answers device attributes alone.
     pty.write_all(b"\x1b[?1;2c").unwrap();
+    if !starting.is_empty() {
+        wait_for(&log, "tty ", name);
+        pty.write_all(starting).unwrap();
+    }
     wait_for(&log, "size 38 111 999 722", name);
     rustix::termios::tcsetwinsize(&pty, ws(30, 100, 1000, 600)).unwrap();
     wait_for(&log, "size 30 100 1000 600", name);
@@ -213,7 +224,7 @@ fn passes_through(name: &str, seen: &Seen, early: &[u8]) {
 fn keys_typed_while_tiles_waits_reach_a_harness_it_launches_directly() {
     // Enter, Ctrl-C, Ctrl-U and DEL among them: keys, not line editing or a
     // signal, before the harness has taken its terminal.
-    let seen = session("kept", &[b"zq\r", b"\x03\x15\x7fwk"]);
+    let seen = session("kept", &[b"zq\r", b"\x03\x15\x7fwk"], b"");
     passes_through("kept", &seen, b"zq\r\x03\x15\x7fwk");
     // The harness ran one pseudo-terminal away, behind the relay.
     let outer = seen.after.lines().next().unwrap_or_default();
@@ -241,8 +252,18 @@ fn keys_typed_while_tiles_waits_reach_a_harness_it_launches_directly() {
 }
 
 #[test]
+fn with_a_key_kept_ctrl_c_and_ctrl_z_typed_as_the_harness_starts_reach_it_as_keys() {
+    // Once a key is kept, the harness's terminal takes every key as typed
+    // until the harness sets its own modes: a Ctrl-C or Ctrl-Z typed then
+    // follows the kept keys in, as the byte it is, and neither ends nor
+    // stops the harness before it has read them (ADR-109).
+    let seen = session("kept-signals", &[b"zq"], b"\x03\x1a");
+    passes_through("kept-signals", &seen, b"zq\x03\x1a");
+}
+
+#[test]
 fn with_no_key_typed_the_harness_has_the_terminal_itself() {
-    let seen = session("none", &[]);
+    let seen = session("none", &[], b"");
     passes_through("none", &seen, b"");
     let outer = seen.after.lines().next().unwrap_or_default();
     assert_eq!(harness_tty(&seen), outer);
