@@ -3924,6 +3924,111 @@ fn the_next_small_block_keeps_claude_codes_box_under_a_large_room() {
     next_block_keeps_claude_codes_box(3, 2);
 }
 
+/// Claude Code's first chart stopped short at its `k`th row on a screen of
+/// `rows`, and its next chart of `n` rows typed under the lines the agent
+/// adds, told ahead (`expect`) or not. However the next chart's rows compare
+/// with the room left, in every frame the box never goes up, its status line
+/// shows once, and the lines over the chart show where the agent has them.
+/// Once the next chart is whole the box is on the kept row, or with the
+/// agent's when the agent's own rows have taken the room; and then with the
+/// agent's once they take it.
+fn claude_codes_box_never_goes_up(k: u16, n: u16, rows: u16, expect: bool) {
+    let id = "d4e5f6";
+    for esc in [false, true] {
+        let mut lab = Lab::new(rows, 60);
+        let kept = claude_stopped_short(&mut lab, esc, k);
+        lab.heights.insert(id.into(), n);
+        if expect {
+            lab.scene.expect(0x00d4_e5f6);
+        }
+        let said: Vec<String> = vec![
+            "  ⎿  Interrupted · What should Claude do instead?".into(),
+            String::new(),
+            "> draw another one".into(),
+            String::new(),
+            "● Here is another.".into(),
+        ];
+        let mut was = kept;
+        let mut frame = |lab: &mut Lab, under: &[String], what: &str| {
+            let (s, cursor) = claude_inline(usize::from(k), under);
+            lab.cursor = (cursor, true);
+            let f = lab.step(&s);
+            let what = format!("k{k} n{n} rows {rows} {esc} {what}");
+            let status = f.text.iter().filter(|l| l.trim_end() == CLAUDE_STATUS);
+            assert_eq!(status.count(), 1, "{what}: one status line {:#?}", f.text);
+            let ours = row_of(&f.text, CLAUDE_STATUS).expect("our status line");
+            let theirs = row_of(&f.live, CLAUDE_STATUS).expect("the agent's");
+            assert!(ours >= was, "{what}: up from {was} to {ours} {:#?}", f.text);
+            for line in said.iter().filter(|l| !l.is_empty()) {
+                assert_eq!(row_of(&f.text, line), row_of(&f.live, line), "{what}");
+            }
+            was = ours;
+            (f, ours, theirs)
+        };
+        let mut under = Vec::new();
+        for (i, line) in said.iter().enumerate() {
+            under.push(line.clone());
+            for j in 0..3 {
+                frame(&mut lab, &under, &format!("said {i}, {j}"));
+            }
+        }
+        for r in 1..=n {
+            under.push(format!("  [tile:{id} {r:02}/{n:02}]"));
+            for i in 0..3 {
+                frame(&mut lab, &under, &format!("row {r}, {i}"));
+            }
+        }
+        let mut last = None;
+        for i in 0..60 {
+            last = Some(frame(&mut lab, &under, &format!("whole, {i}")));
+        }
+        let (f, ours, theirs) = last.expect("a frame");
+        assert_eq!(f.bands.len(), 2, "k{k} n{n} rows {rows} {esc}: both cards");
+        assert_eq!(ours, theirs.max(kept), "k{k} n{n} rows {rows} {esc}: whole");
+        let mut m = 0;
+        loop {
+            let (_, ours, theirs) = frame(&mut lab, &under, &format!("line {m}"));
+            if theirs >= kept {
+                assert_eq!(ours, theirs, "k{k} n{n} rows {rows} {esc} line {m}");
+                break;
+            }
+            assert_eq!(ours, kept, "k{k} n{n} rows {rows} {esc} line {m}");
+            under.push(format!("  reply line {m}"));
+            m += 1;
+        }
+    }
+}
+
+/// The first chart cut at its 8th row keeps 14 rows of room; the next chart
+/// is 14 rows, all of the room and more once the agent's lines over it come.
+#[test]
+fn a_next_chart_of_the_whole_room_never_moves_claude_codes_box_up() {
+    claude_codes_box_never_goes_up(8, 14, 50, true);
+    claude_codes_box_never_goes_up(8, 14, 40, true);
+}
+
+/// Next charts of 9 and 10 rows: more than the room the agent's lines leave.
+#[test]
+fn a_next_chart_taller_than_the_room_left_never_moves_claude_codes_box_up() {
+    claude_codes_box_never_goes_up(8, 9, 40, true);
+    claude_codes_box_never_goes_up(8, 10, 40, true);
+}
+
+/// The first chart cut at its 3rd row, 19 rows of room, and a 14-row chart.
+#[test]
+fn a_next_chart_under_a_large_room_never_moves_claude_codes_box_up() {
+    claude_codes_box_never_goes_up(3, 14, 40, true);
+}
+
+/// The first chart cut late, 4 rows of room, and a 12-row chart; and the
+/// small next chart not told ahead.
+#[test]
+fn a_next_chart_past_a_small_room_never_moves_claude_codes_box_up() {
+    claude_codes_box_never_goes_up(18, 12, 50, true);
+    claude_codes_box_never_goes_up(18, 12, 50, false);
+    claude_codes_box_never_goes_up(8, 4, 40, false);
+}
+
 /// A proved agent's card shows in the frame of its first whole row. If the
 /// next row then says otherwise it is laid out anew, and stays.
 #[test]

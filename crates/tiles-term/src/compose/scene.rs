@@ -2176,13 +2176,14 @@ impl Scene {
             return None;
         }
         (still.fit, still.rows, still.until) = (fit, g.to - g.from, Some(due));
-        let kept = self.keep_box(grid, (&shown, &rows_of(&order)), g.to, edge);
-        self.keys = kept.is_none().then_some((edge, keys_shown));
-        (shown, self.order) = kept.unwrap_or_else(|| (shown, rows_of(&order)));
-        // What is shown now is what the next held grid must not move: a
+        // What the hold lays out is what the next held grid must not move: a
         // line typed with the block's first row is in it, and may leave the
-        // agent's own grid while the block grows.
+        // agent's own grid while the block grows. The box a stopped block's
+        // room kept lower is shown there, and the hold goes on from its own.
+        let kept = self.keep_box(grid, (&shown, &rows_of(&order)), g.to, edge);
+        self.keys = Some((edge, keys_shown));
         self.before = Some(shown.clone());
+        (shown, self.order) = kept.unwrap_or_else(|| (shown, rows_of(&order)));
         self.standing = true;
         Some(Arranged {
             grid: Some(shown),
