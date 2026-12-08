@@ -815,8 +815,9 @@ impl<P: Pictures> Painter<P> {
     /// with its block row: up to the harness's side panel, and short of any
     /// text the harness wrote right of a token on those rows (a panel's
     /// lines), within the screen. The first block row is left out once later
-    /// rows exist, since the title follows its token; when only the first row
-    /// is typed, text past a gap of two spaces still bounds the card's width.
+    /// rows exist, since the title follows its token; on the pre-cut route,
+    /// when only the first row is typed, text past a gap of two spaces still
+    /// bounds the card's width.
     fn free_cols(&self, col: u16, ys: impl Iterator<Item = (u16, u16)>) -> u16 {
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
@@ -841,7 +842,10 @@ impl<P: Pictures> Painter<P> {
                 edge = x;
             }
         }
-        if !later && let Some(y) = first_row {
+        if !later
+            && self.route == Route::KittyPrecut
+            && let Some(y) = first_row
+        {
             let blank = |x: u16| {
                 screen
                     .cell(y, x)

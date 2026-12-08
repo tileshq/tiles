@@ -26,7 +26,7 @@ Record the Warp window (Cmd-Shift-5) for both prompts. Ask "Chart our weekly sig
 
 What the recording shows ([ADR-044](adr/ADR-044-precut-card-whole-from-its-first-row.md)):
 
-- The whole card appears at once and fades and floats in over about half a second, where its block starts. No row of it appears a band at a time while the reply is typed under it. A card typed near the bottom of a full screen shows nothing until the reply has scrolled up far enough for all of it and the card has stopped moving, or the block is done, then comes in whole and plays its entrance in one place; the dashboard plays all of it, never jumping to the crisp card halfway ([ADR-053](adr/ADR-053-precut-entrance-waits-for-a-still-card.md)).
+- The whole card appears at once and fades and floats in over about half a second, where its block starts. No row of it appears a band at a time while the reply is typed under it. A card typed near the bottom of a full screen shows from its block's first row and grows with its typed rows while the reply scrolls it up, with no empty hole for more than 0.3 s, and Claude Code's input rule under it is never cut [ADR-138](adr/ADR-138-inline-card-shows-from-the-foot-without-a-blank-hole.md).
 - Press Esc while a card's rows are being typed: within 1.5 s the card is cut to the rows typed and the Interrupted line and input box show under it.
 - Under the card, while its block is typed, the harness's own lines (Pi's editor, OpenCode's "Build" line) are hidden, and they come back below the card once the block is done.
 - No frame shows the card's place empty, and no frame shows another card's picture there, in either theme. Step the recording (`ffmpeg -ss <t> -frames:v 1`) across the card's arrival and across a scroll.
@@ -40,7 +40,7 @@ Quit the harness and run the check again with the same trace:
 TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles check --tag v0.1.1
 ```
 
-Its `trace:` line says whether the wrapper saw every card of that session whole; a card it never saw whole is one that stayed blank, and a card whose last placement, loss or scroll was `copy lost at screen row N` is one whose tokens left the screen while its block was still there ([ADR-053](adr/ADR-053-precut-entrance-waits-for-a-still-card.md)). The trace itself says when a card waited for room and how many rows it needed, when it was held until it stopped moving, and why an entrance was dropped. A session that made no card but saw others whole was answered by another session's tiles server, and the line names those cards. If a card looks stretched or too tall, the `cell size` line shows both candidates, and `TILES_CELL_PX=16x32 tiles run claude` tries a measured size for one session.
+Its `trace:` line says whether the wrapper saw every card of that session whole; a card it never saw whole is one that stayed blank, and a card whose last placement, loss or scroll was `copy lost at screen row N` is one whose tokens left the screen while its block was still there ([ADR-053](adr/ADR-053-precut-entrance-waits-for-a-still-card.md)). The trace itself says why an entrance was dropped. A session that made no card but saw others whole was answered by another session's tiles server, and the line names those cards. If a card looks stretched or too tall, the `cell size` line shows both candidates, and `TILES_CELL_PX=16x32 tiles run claude` tries a measured size for one session.
 
 ## Apple Terminal
 
