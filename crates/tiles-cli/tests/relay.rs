@@ -67,7 +67,11 @@ fn has(hay: &[u8], needle: &[u8]) -> bool {
 fn wait_for(file: &Path, text: &str, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !std::fs::read_to_string(file).is_ok_and(|s| s.contains(text)) {
-        assert!(Instant::now() < deadline, "{what}: no {text:?} in {file:?}");
+        assert!(
+            Instant::now() < deadline,
+            "{what}: no {text:?} in {}",
+            file.display()
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
