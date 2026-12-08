@@ -154,12 +154,18 @@ pub struct Run<'a> {
     pub split: u8,
 }
 
-/// Whose cards show at their block's first row:
-/// `TILES_COMPOSE_EARLY` 1 is every agent's whose screen can be told, 0
-/// nobody's, and unset nobody's until the agents proved for it are opened.
+/// Whose cards show at their block's first row, as `TILES_COMPOSE_EARLY`
+/// says ([`early_of`]).
 fn early_cards() -> When {
-    match std::env::var("TILES_COMPOSE_EARLY").as_deref() {
-        Ok("1") => When::Always,
+    early_of(std::env::var("TILES_COMPOSE_EARLY").ok().as_deref())
+}
+
+/// Whose cards show at their block's first row: `TILES_COMPOSE_EARLY` 1 is
+/// every agent's whose screen can be told, 0 nobody's, and unset nobody's
+/// until the agents proved for it are opened.
+fn early_of(value: Option<&str>) -> When {
+    match value {
+        Some("1") => When::Always,
         _ => When::Never,
     }
 }
@@ -1119,6 +1125,18 @@ mod tests {
 
     use super::input::Input;
     use super::{Event, SLICE, in_slices, pass, typed};
+
+    /// Unset, `tiles run` shows the cards of the agents the first row is
+    /// proved for at their block's first row, and every other agent's in its
+    /// block's own place, so no first chart stands blank until its last row.
+    #[test]
+    fn the_first_row_is_on_unless_it_is_turned_off() {
+        use tiles_term::compose::scene::When;
+        assert_eq!(super::early_of(None), When::ByDefault);
+        assert_eq!(super::early_of(Some("")), When::ByDefault);
+        assert_eq!(super::early_of(Some("1")), When::Always);
+        assert_eq!(super::early_of(Some("0")), When::Never);
+    }
 
     #[test]
     fn an_unknown_terminal_is_routed_by_whether_its_answers_ended() {
