@@ -503,6 +503,34 @@ fn a_block_taller_than_the_screen_that_stops_shows_what_is_typed() {
     assert_eq!((s.held, s.bands.len()), (false, 1));
 }
 
+/// A block as tall as the view under Pi's working line, below the
+/// conversation, that the agent stops typing two thirds down for
+/// [`STALL`]: its place is the whole view, though it does not open at the
+/// view's top, so what is typed of it shows, never its place blank.
+#[test]
+fn a_block_as_tall_as_the_view_below_the_conversation_that_stops_shows_what_is_typed() {
+    let l = Layout {
+        rows: 48,
+        pi: true,
+        ..FULL
+    };
+    let n = pauses("the view", l, (93, 60), 100 * MS);
+    let mut lab = Lab::new(l.rows, 60);
+    lab.card_rows = n;
+    let all = typed(l, n);
+    let at = 5 + 3 * usize::from(n * 2 / 3) - 1;
+    for s in &all[..=at] {
+        lab.step(s);
+    }
+    let stopped = lab.now;
+    let s = lab.at(stopped + STALL - MS, &all[at]);
+    assert!(s.held && s.bands.is_empty(), "{s:#?}");
+    let s = lab.at(stopped + STALL, &all[at]);
+    assert!(!s.held, "{s:#?}");
+    assert_eq!(lab.scene.notes(), ["hold: stalled"]);
+    assert_eq!(s.bands.len(), 1, "its place blank: {s:#?}");
+}
+
 /// The block of 93 rows in 48 when the agent pauses for `pause` after its
 /// row 60, past the hold's four seconds, and then types the rest: the
 /// conversation stands in every frame, never a card before its last row,
@@ -896,8 +924,8 @@ fn a_half_drawn_screen_in_a_hold_is_held_as_it_stood() {
 /// view, the screen read half drawn, and no row after it: the hold stands
 /// as it stood, waking by its stall ([`STALL`]), and no longer. An update
 /// that never ends does not keep the conversation held: past the stall its
-/// screen is read as any other, a change in the view, and the block is
-/// given up a stall after it.
+/// screen is read as any other, its fewer rows in view are no growth, and
+/// the block is given up.
 #[test]
 fn a_half_drawn_screen_does_not_hold_past_the_stall() {
     let l = Layout {
@@ -933,23 +961,17 @@ fn a_half_drawn_screen_does_not_hold_past_the_stall() {
         );
     }
     // Past the stall the half-drawn screen is read as any other, and the
-    // held grid does not stand again: its rows missing from the view a
-    // moment are the view's, shown as the agent has them, the block's rows
-    // blank (a wheel changes nothing of the hold), and what changed in the
-    // view is the block's last change: it is given up a stall after it.
-    let read = stopped + STALL + SCROLLED;
-    let s = lab.at(read, &torn);
-    assert!(s.held, "{s:#?}");
-    let mut t = read;
-    while t + 100 * MS < read + STALL {
+    // held grid does not stand again: fewer rows in view are no growth, so
+    // the block's rows stalled a stall after its furthest row, and it is
+    // given up, shown as the agent has it, and never held again.
+    let mut t = stopped + STALL;
+    while t < stopped + 3 * STALL {
         t += 100 * MS;
         let s = lab.at(t, &torn);
-        assert!(s.held && s.bands.is_empty(), "{t:?}: {s:#?}");
+        assert!(!s.held, "{t:?}: held past the stall: {s:#?}");
         assert_ne!(s.text, held.text, "{t:?}: the held grid again");
     }
-    let s = lab.at(read + STALL, &torn);
-    assert!(!s.held, "held past the stall: {s:#?}");
-    assert_eq!(lab.scene.notes(), ["hold: scrolled", "hold: stalled"]);
+    assert_eq!(lab.scene.notes(), ["hold: stalled"]);
 }
 
 /// The person scrolls Tiles' own view up a frame while a block taller than

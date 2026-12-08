@@ -202,6 +202,11 @@ struct Still {
     /// When the hold began, and when the block last grew.
     began: Duration,
     grew: Duration,
+    /// Its furthest whole row, and when it came: a block as tall as the
+    /// view stalls when no row past it has come for [`STALL`]. A row it
+    /// had already, typed again or back in view, is no growth.
+    furthest: u16,
+    rose: Duration,
     /// The person asked for a stop at this time.
     stop: Option<Duration>,
     /// Its most rows in view, and since when there are fewer.
@@ -278,14 +283,33 @@ impl Still {
         g.total >= view
     }
 
+    /// Takes in `g` as typed at `now`: any change to its rows in view or to
+    /// what its last row reads is a change of the block ([`Still::grew`]);
+    /// only a row past its furthest is growth ([`Still::rose`]).
+    fn seen(&mut self, g: &Growing, now: Duration) {
+        if self.id != g.id || self.typed != g.typed || self.end != g.end {
+            if self.id != g.id {
+                self.furthest = 0;
+            }
+            (self.id, self.typed, self.end) = (g.id.clone(), g.typed, g.end);
+            self.grew = now;
+            self.under = None;
+        }
+        if g.typed > self.furthest {
+            (self.furthest, self.rose) = (g.typed, now);
+        }
+    }
+
     /// When the hold of `g` ends unless its last row comes first, and
     /// whether the block is as tall as the view: past [`MOST`] while its
     /// rows keep coming, [`LONGEST`] at most; a block as tall as the view
-    /// until its rows stall ([`STALL`]), as its place would be a blank
-    /// screen and, as far as it is typed, it would come a row at a time.
+    /// until no row past its furthest has come for [`STALL`], as its place
+    /// would be a blank screen and, as far as it is typed, it would come a
+    /// row at a time. Its last row rewritten, or fewer rows in view, is no
+    /// growth: such a hold lasts its rows' count of stalls at most.
     fn end(&self, g: &Growing, rows: u16) -> (Duration, bool) {
         if self.tall(g, rows) {
-            return (self.grew + STALL, true);
+            return (self.rose + STALL, true);
         }
         let most = (self.grew + STEADY).clamp(self.began + MOST, self.began + LONGEST);
         (most, false)
@@ -1886,6 +1910,8 @@ impl Scene {
                 half: false,
                 began: now,
                 grew: now,
+                furthest: g.typed,
+                rose: now,
                 stop: None,
                 peak: g.typed,
                 fewer: None,
@@ -1962,11 +1988,7 @@ impl Scene {
         let wheel = self.wheel;
         let still = self.still.as_mut()?;
         still.half |= g.half;
-        if still.id != g.id || still.typed != g.typed || still.end != g.end {
-            (still.id, still.typed, still.end) = (g.id.clone(), g.typed, g.end);
-            still.grew = now;
-            still.under = None;
-        }
+        still.seen(g, now);
         // The snapshot holds that line from its second frame on.
         still.under = match (still.under, keys.0.at(g.to)) {
             (Some((k, since)), Some(key)) if k == key => Some((k, since)),
