@@ -1222,8 +1222,8 @@ fn a_resize_inside_a_held_update_deletes_the_early_card_before_the_paint() {
 }
 
 // The same deletes, when the screen model panics later in the read that
-// ends the sequence: the output they went out in is dropped, so they are
-// owed still.
+// ends the sequence, before the paint that would send them: they are owed
+// still, and the painter sends them once as it gives up.
 #[test]
 fn deletes_owed_by_a_resize_survive_a_panic_in_the_read_that_ends_the_sequence() {
     let fake = Fake {
@@ -1251,6 +1251,70 @@ fn deletes_owed_by_a_resize_survive_a_panic_in_the_read_that_ends_the_sequence()
         [chunk.as_slice(), &removed].concat(),
         "{}",
         String::from_utf8_lossy(&out)
+    );
+}
+
+// The same panic, after the deletes went out: the read also ends the
+// harness's update, so they go right after its bytes, and the panic later in
+// the read drops that output. They are owed again and go out as it gives up.
+#[test]
+fn deletes_owed_by_a_resize_survive_a_panic_after_they_went_out() {
+    let fake = Fake {
+        frames: 3,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(10, 80, Route::KittyPlaceholders, fake).with_motion(Some(GREY));
+    let id = FIRST_CARD;
+    let _ = p.feed(format!("{}✅\r\n", "x".repeat(58)).as_bytes());
+    let first = b"[tile:a1b2c3 01/03] Signups";
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, b"a=p,"), "placed early");
+    assert_eq!(p.feed(b"\x1b[?2026h\x1b[3"), b"\x1b[?2026h\x1b[3");
+    assert_eq!(p.resize(10, 59), b"");
+    let chunk = b"1m\x1b[?2026l\x1b[1;59HK";
+    let out = p.feed(chunk);
+    assert!(p.broken());
+    let removed = [
+        kitty::delete_placement(id, 2),
+        kitty::delete(FIRST_IMAGE + 2),
+    ]
+    .concat();
+    assert!(
+        out.starts_with(&[chunk.as_slice(), &removed].concat()),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+}
+
+// The harness holds its update across the sequence's end, so the read
+// paints nothing: the next tick at ground sends the owed deletes first, and
+// the update's end does not send them again.
+#[test]
+fn a_resize_inside_a_held_update_deletes_the_early_card_at_the_next_tick() {
+    let mut p = animated(3);
+    let id = FIRST_CARD;
+    let first = b"[tile:a1b2c3 01/03] Signups";
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, b"a=p,"), "placed early");
+    assert_eq!(p.feed(b"\x1b[?2026h\x1b[3"), b"\x1b[?2026h\x1b[3");
+    assert_eq!(p.resize(12, 40), b"", "nothing inside the sequence");
+    assert_eq!(p.feed(b"1m more"), b"1m more", "nothing painted while held");
+    let removed = [
+        kitty::delete_placement(id, 2),
+        kitty::delete(FIRST_IMAGE + 2),
+    ]
+    .concat();
+    let tick = p.tick(Duration::from_millis(60));
+    assert!(
+        tick.starts_with(&removed),
+        "{}",
+        String::from_utf8_lossy(&tick)
+    );
+    let end = p.feed(b"\x1b[?2026l");
+    assert!(
+        !contains(&end, &removed),
+        "sent once: {}",
+        String::from_utf8_lossy(&end)
     );
 }
 
