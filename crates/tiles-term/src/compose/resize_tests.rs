@@ -8,6 +8,7 @@ use crate::block;
 use crate::compose::facts::Facts;
 use crate::compose::frame::Card;
 use crate::compose::pipe::{Deck, Pipe};
+use crate::compose::scene::When;
 use crate::compose::sink::precut::Precut;
 use crate::compose::types::{Art, CardId, Frame};
 
@@ -221,6 +222,56 @@ fn a_resize_in_a_half_typed_block_shows_no_marker_and_ends_with_the_card_whole()
             }
         }
     }
+}
+
+/// A resize to the size the window has already, as a signal that repeats
+/// it or a drag that ends where it began, changes nothing: every frame is
+/// the one the same session shows without it, the block held or its card
+/// shown early, and the card comes when it would have.
+#[test]
+fn a_resize_to_the_same_size_changes_no_frame() {
+    let whole = block::lines("5fab86", ROWS, "", 30).join("\n").len();
+    let (mut moved, mut told) = (Vec::new(), Vec::new());
+    for when in [When::Never, When::ByDefault, When::Always] {
+        // Before the block, through its rows, at its end and after it.
+        for at in [0, 7, 35, 70, 112, whole - 3, whole + 4] {
+            let run = |same: bool| {
+                let mut s = Seen::new((24, 80));
+                s.pipe.scene.early(when);
+                s.what = format!("{when:?} at {at}");
+                s.feed(&agent((24, 80), 0), 50);
+                let (mut frames, mut notes) = (Vec::new(), Vec::new());
+                for typed in (0..whole + 30).step_by(7) {
+                    if typed == at && same {
+                        s.resize((24, 80));
+                    } else if typed == at {
+                        s.feed(b"", 9);
+                    }
+                    let text = s.feed(&agent((24, 80), typed), 30);
+                    frames.push((typed, text, s.pipe.shown().unwrap().clone()));
+                    notes.extend(s.pipe.scene.notes());
+                }
+                for _ in 0..12 {
+                    let text = s.feed(b"", 100);
+                    frames.push((whole + 30, text, s.pipe.shown().unwrap().clone()));
+                }
+                (frames, notes)
+            };
+            let (without, _) = run(false);
+            let (with, notes) = run(true);
+            if let Some((a, b)) = without.iter().zip(&with).find(|(a, b)| a != b) {
+                moved.push(format!(
+                    "{when:?} at {at}, {} typed:\n{}\n-- with the resize --\n{}",
+                    a.0, a.1, b.1
+                ));
+            }
+            if notes.iter().any(|n| n.contains("resized")) {
+                told.push(format!("{when:?} at {at}: {notes:?}"));
+            }
+        }
+    }
+    assert!(moved.is_empty(), "{}", moved.join("\n\n"));
+    assert!(told.is_empty(), "{told:?}");
 }
 
 /// Between the resize and the last row the conversation stays on screen and
