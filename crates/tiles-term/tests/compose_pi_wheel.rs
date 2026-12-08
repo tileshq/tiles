@@ -31,6 +31,10 @@ use tiles_term::compose::{card_id, log, logged_ids, sink};
 const SCROLLED: &str = "Jump to latest message";
 /// What Pi shows after its spinner while its turn goes on.
 const WORKING: &str = "Working";
+/// How often Pi turns its spinner while its turn goes on. Its sign gone for
+/// no longer is a read that ended in the middle of its redraw, not the end
+/// of its turn.
+const TICK: Duration = Duration::from_millis(80);
 /// The longest a row of a block Pi shows may be off our screen or out of
 /// its place, in Pi's scrolled view or while no block is typed or held: the
 /// scene's own wait for a scroll (100 ms) and a frame or two.
@@ -41,12 +45,16 @@ const MOST: Duration = Duration::from_millis(300);
 /// arrive in the wrong place.
 const PLACE: Duration = Duration::from_millis(60);
 
-fn log_text() -> Vec<u8> {
+fn fixture() -> String {
     let path = format!(
         "{}/../../fixtures/compose/wheel/pi.txt",
         env!("CARGO_MANIFEST_DIR")
     );
-    log::from_text(&std::fs::read(path).expect("the fixture")).expect("a text log")
+    std::fs::read_to_string(path).expect("the fixture")
+}
+
+fn log_text() -> Vec<u8> {
+    log::from_text(fixture().as_bytes()).expect("a text log")
 }
 
 #[derive(Default)]
@@ -209,6 +217,8 @@ struct Lab {
     last_row: BTreeMap<CardId, Duration>,
     /// When Pi last showed its turn going on.
     working: Option<Duration>,
+    /// Each stretch Pi's sign of its turn going on was gone ([`gaps`]).
+    gaps: Vec<(Duration, Duration)>,
     /// When Pi's turn was over with rows of each card's block in its view
     /// and its last row not: the block is whole in Pi's, out of its view.
     over: BTreeMap<CardId, Duration>,
@@ -259,12 +269,20 @@ impl Lab {
         }
     }
 
-    /// Pi's turn is over at `now`: each block of `rows` it showed going on
-    /// since it was first typed is whole, its last row in view or not.
-    fn turn(&mut self, rows: &[Token], now: Duration) {
+    /// Pi's turn is over at `now`, its sign gone for longer than a
+    /// [`TICK`], with its view `scrolled`: each block of `rows` it showed
+    /// going on since it was first typed is whole, its last row in view or
+    /// not.
+    fn turn(&mut self, rows: &[Token], now: Duration, scrolled: bool) {
+        let over = |(from, to): &(Duration, Duration)| {
+            (*from..*to).contains(&now) && to.saturating_sub(*from) > TICK
+        };
         if working(self.agent.screen()) {
             self.working = Some(now);
-        } else if let Some(seen) = self.working {
+        } else if let Some(seen) = self
+            .working
+            .filter(|_| scrolled && self.gaps.iter().any(over))
+        {
             for t in rows {
                 let since = self.typed.get(&t.card).is_some_and(|from| *from <= seen);
                 if since && !self.last_row.contains_key(&t.card) {
@@ -285,7 +303,7 @@ impl Lab {
                 self.typed.entry(t.card).or_insert(now);
             }
         }
-        self.turn(&rows, now);
+        self.turn(&rows, now, scrolled);
         let (last_row, over) = (&self.last_row.clone(), &self.over.clone());
         let Some(shown) = self.pipe.shown() else {
             return;
@@ -466,6 +484,7 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
         typed: BTreeMap::new(),
         last_row: BTreeMap::new(),
         working: None,
+        gaps: gaps(&recs, size),
         over: BTreeMap::new(),
         first_band: BTreeMap::new(),
         steps: BTreeMap::new(),
@@ -514,6 +533,31 @@ fn done(
         .flatten()
         .copied()
         .min()
+}
+
+/// Each stretch Pi's sign of its turn going on was gone in `recs`, a log
+/// on a screen of `size`: from the read that took it away to the one that
+/// brought it back, or for good.
+fn gaps(recs: &[(Duration, Rec<'_>)], size: (u16, u16)) -> Vec<(Duration, Duration)> {
+    let mut agent = vt100::Parser::new(size.0, size.1, 0);
+    let (mut on, mut gone, mut out) = (false, None, Vec::new());
+    for (at, rec) in recs {
+        match *rec {
+            Rec::Resize { rows, cols } => agent.screen_mut().set_size(rows, cols),
+            Rec::Out(b) => agent.process(b),
+            _ => continue,
+        }
+        let now_on = working(agent.screen());
+        if on && !now_on {
+            gone = Some(*at);
+        } else if let (true, Some(from)) = (now_on, gone) {
+            out.push((from, *at));
+            gone = None;
+        }
+        on = now_on;
+    }
+    out.extend(gone.map(|from| (from, Duration::MAX)));
+    out
 }
 
 /// Whether Pi shows its turn going on: its spinner, then "Working".
@@ -706,6 +750,47 @@ fn a_block_in_pi_s_scrolled_view_enters_whole_when_pi_s_turn_ends() {
     let (card, whole) = typed[0];
     assert_eq!(lab.over.get(&card), Some(&whole), "{:?}", lab.last_row);
     assert_eq!(judge(&lab), Ok(()));
+}
+
+/// The scene with Pi's sign gone for 40 ms while its turn goes on, as when
+/// a read ends in the middle of its redraw: its turn ends where it did, and
+/// the card enters then.
+#[test]
+fn pi_s_sign_gone_for_less_than_a_tick_mid_turn_does_not_end_it() {
+    let text = fixture();
+    let at = text.find("\no 28413238 ").expect("Pi's sign mid-turn") + 1;
+    let line = &text[at..at + text[at..].find('\n').expect("a line")];
+    let sign = line.splitn(3, ' ').nth(2).expect("its bytes");
+    let gone = format!("{line}\no 28414000 \\1b[52;1H\\1b[2K\no 28454000 {sign}");
+    let text = text.replacen(line, &gone, 1);
+    let lab = replay(
+        &log::from_text(text.as_bytes()).expect("a text log"),
+        Tamper::None,
+    );
+    let gaps: Vec<_> = lab
+        .gaps
+        .iter()
+        .filter(|g| g.1.saturating_sub(g.0) <= TICK)
+        .collect();
+    assert_eq!(gaps.len(), 1, "{:?}", lab.gaps);
+    let typed = typed(&lab);
+    assert_eq!(typed.len(), 1, "{:?} {:?}", lab.typed, lab.last_row);
+    assert_eq!(typed[0].1, Duration::from_micros(28_638_846));
+    assert_eq!(judge(&lab), Ok(()));
+}
+
+#[test]
+fn pi_s_sign_gone_for_a_read_is_a_gap_too_short_to_end_its_turn() {
+    let ms = Duration::from_millis;
+    let recs = [
+        (ms(0), Rec::Out("\x1b[1;1H\u{280b} Working".as_bytes())),
+        (ms(80), Rec::Out(b"\x1b[1;1H\x1b[2K")),
+        (ms(81), Rec::Out("\x1b[1;1H\u{2819} Working".as_bytes())),
+        (ms(2000), Rec::Out(b"\x1b[1;1H\x1b[2K")),
+    ];
+    let gaps = gaps(&recs, (5, 20));
+    assert_eq!(gaps, [(ms(80), ms(81)), (ms(2000), Duration::MAX)]);
+    assert!(gaps[0].1.saturating_sub(gaps[0].0) <= TICK);
 }
 
 /// The judge fails the scene with `tamper` put into every frame it reads.
