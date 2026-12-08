@@ -460,18 +460,23 @@ fn a_headings_bar_refuses_no_dashboard_its_cards_fit() {
 
 /// A window taller than the 99 rows a picture may cover fits a dashboard
 /// to its own rows first; its heading still gives back the rows the
-/// dashboard is over as drawn at the terminal's cells, so it keeps every
-/// heading a screen whose height is not told keeps, within 99 rows, and is
-/// never refused for it. Three scorecards over a line chart at 80 columns
-/// of 9 by 22.5 pixels take 97 rows and their heading 8: fitted to a window
-/// of 110 rows that is 100, one over, though the bar must give back 6.
+/// dashboard is over, and no more, so it keeps every heading a screen whose
+/// height is not told keeps, covers exactly 99 rows wherever its whole
+/// heading was over, and is never refused for it. Three scorecards over a
+/// line chart at 80 columns of 9 by 22.5 pixels take 97 rows and their
+/// heading 8: fitted to a window of 110 rows that is 100, one over, though
+/// the bar must give back 6. Two lines of a card read from a dev build
+/// beside one with its own subtitle, under "Payments", at 40 columns of 8
+/// by 16 pixels, take 124 rows: fitted to that window they are 100, and
+/// the bar gives back the one row over at the cells they are fitted to.
 #[test]
 fn a_tall_window_takes_no_dashboard_its_heading_fits_over_99() {
-    let layout = Layout {
+    let layout = |give| Layout {
         painter: EnginePainter::new().unwrap(),
-        give: None,
+        give,
         paints: std::cell::Cell::new((0, 0)),
     };
+    let (layout, whole) = (layout(None), layout(Some(0)));
     let mut three = dashboard();
     three.as_object_mut().unwrap().remove("rows");
     let mut wraps = three.clone();
@@ -510,35 +515,65 @@ fn a_tall_window_takes_no_dashboard_its_heading_fits_over_99() {
             assert_eq!(card.cells, (alone.cells.0, 99), "{at}");
         }
     }
-    let (mut seen, mut given) = (0, 0);
-    for json in [&three, &wraps, &dashboard()] {
+    let tall = Look {
+        term_cols: 40,
+        term_rows: Some(110),
+        cell_px: (8.0, 16.0),
+        ..Look::default()
+    };
+    let pairs = payments(2).to_string();
+    let untold = Look {
+        term_rows: None,
+        ..tall
+    };
+    let over = make(&pairs, &painter, &dev_build, &cache(), &untold).unwrap_err();
+    assert!(over.to_string().contains("stack 124 rows tall"), "{over}");
+    let card = make(&pairs, &painter, &dev_build, &cache(), &tall)
+        .unwrap_or_else(|e| panic!("refused in a window of 110 rows: {e}"));
+    assert_eq!(card.cells.1, 99, "{:?}", card.cells);
+    assert_eq!(card.heading.as_deref(), Some("Payments"));
+    let (mut seen, mut given, mut fitted) = (0, 0, 0);
+    for json in [&three, &wraps, &dashboard(), &payments(2), &payments(3)] {
         let json = json.to_string();
-        for half_px in (24..=56_u8).step_by(2) {
-            let told = |term_rows| {
-                let look = Look {
-                    cell_px: (9.0, f32::from(half_px) / 2.0),
-                    ..look(term_rows)
+        for (term_cols, cell_w) in [(40, 8.0), (80, 9.0), (80, 8.0)] {
+            for half_px in (24..=56_u8).step_by(2) {
+                let told = |painter: &Layout, term_rows| {
+                    let look = Look {
+                        term_cols,
+                        cell_px: (cell_w, f32::from(half_px) / 2.0),
+                        ..look(term_rows)
+                    };
+                    super::draw(&json, painter, &dev_build, &look)
+                        .map(|d| (d.art.cells.1, d.heading.is_some()))
+                        .map_err(|e| e.to_string())
                 };
-                super::draw(&json, &layout, &no_omni, &look)
-                    .map(|d| (d.art.cells.1, d.heading.is_some()))
-                    .map_err(|e| e.to_string())
-            };
-            let Ok((rows, headed)) = told(None) else {
-                continue;
-            };
-            for term_rows in [110, 111, 130, 200] {
-                let at = format!("{half_px} half pixels, {term_rows} rows");
-                let (fits, kept) = told(Some(term_rows)).unwrap_or_else(|e| panic!("{at}: {e}"));
-                assert!(fits <= 99, "{at}: {fits}");
-                assert!(kept || !headed, "{at}: the heading was dropped");
-                seen += 1;
-                given += u32::from(headed && rows == 99);
+                let untold = told(&layout, None);
+                let headed = matches!(untold, Ok((_, true)));
+                for term_rows in [110, 111, 130, 200] {
+                    let at = format!(
+                        "{term_cols} columns of {cell_w} by {half_px} half pixels, {term_rows} rows"
+                    );
+                    let Ok((fits, kept)) = told(&layout, Some(term_rows)) else {
+                        // Refused only where it is with the height not told.
+                        assert!(untold.is_err(), "{at}: refused");
+                        continue;
+                    };
+                    assert!(fits <= 99, "{at}: {fits}");
+                    assert!(kept || !headed, "{at}: the heading was dropped");
+                    // The bar gives back the rows over, and no more.
+                    if kept && !matches!(told(&whole, Some(term_rows)), Ok((_, true))) {
+                        assert_eq!(fits, 99, "{at}");
+                        fitted += u32::from(!headed);
+                    }
+                    seen += 1;
+                    given += u32::from(untold == Ok((99, true)));
+                }
             }
         }
     }
     assert!(
-        seen > 50 && given > 10,
-        "{seen} drawn, {given} gave rows back"
+        seen > 50 && given > 10 && fitted > 0,
+        "{seen} drawn, {given} gave rows back, {fitted} gave them back as fitted"
     );
 }
 
