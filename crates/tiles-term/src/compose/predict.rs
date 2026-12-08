@@ -48,6 +48,25 @@ pub enum Refuse {
 }
 
 impl Refuse {
+    /// Whether the block still stands whole in view, one of its kind, its
+    /// card known: then the card is drawn in the block's own place as the
+    /// agent lays it out, with no plan ([`super::scene`]), and not held.
+    /// Beside a side panel the block is held as before.
+    #[must_use]
+    pub fn in_place(self) -> bool {
+        match self {
+            Self::Region | Self::Clipped | Self::Pin | Self::Agent | Self::Changed => true,
+            Self::Panel
+            | Self::NoBlock
+            | Self::Two
+            | Self::Copy
+            | Self::NoCard
+            | Self::Cut
+            | Self::Scrolled
+            | Self::Resized => false,
+        }
+    }
+
     /// Its name in the trace.
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -399,7 +418,6 @@ pub(super) const GAP: usize = 8;
 /// draws a notice or a list so, and it would not move with the row.
 fn over(grid: &Grid, b: &Block, y: u16, page: Colour) -> bool {
     let row = grid.row(y);
-    let half = row.len() / 2;
     let token = (b.y..b.y + b.count).contains(&y);
     if token && y > b.y {
         let after = usize::from(b.col) + block::TOKEN_LEN;
@@ -409,6 +427,15 @@ fn over(grid: &Grid, b: &Block, y: u16, page: Colour) -> bool {
             .enumerate()
             .any(|(n, c)| !c.text.is_blank() && after + n < edge);
     }
+    noticed(row, page, true)
+}
+
+/// Whether something lies over `row` that would not move with it: text in
+/// its right half past a gap, a colour that begins right of where the
+/// conversation does, as a harness draws a notice or a list, and with
+/// `edges` a border there met with no gap.
+pub(super) fn noticed(row: &[Cell], page: Colour, edges: bool) -> bool {
+    let half = row.len() / 2;
     let mut gap = 0;
     let mut own = Colour::Default;
     for (x, c) in row.iter().enumerate() {
@@ -423,7 +450,7 @@ fn over(grid: &Grid, b: &Block, y: u16, page: Colour) -> bool {
             gap += 1;
             continue;
         }
-        let edge = c.text.as_str().starts_with(is_box) && x > GAP && x + 1 < row.len();
+        let edge = edges && c.text.as_str().starts_with(is_box) && x > GAP && x + 1 < row.len();
         if x >= half && (gap >= GAP || edge) {
             return true;
         }

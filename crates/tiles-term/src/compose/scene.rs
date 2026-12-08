@@ -259,6 +259,8 @@ struct Ahead {
     plan: Option<Plan>,
     /// The plan failed: the card is laid out from the agent's own rows.
     loose: bool,
+    /// Whether the conversation may go up for its rows to come.
+    rise: Rise,
     /// Its last frame was a layout of ours, not cut in the agent's view.
     laid: bool,
     /// The most rows of it that were in view.
@@ -275,6 +277,16 @@ struct Ahead {
     /// row in view is the new screen's, which may cut it off. That is not
     /// growth, and the stall clock goes on from the last row typed.
     resized: bool,
+}
+
+/// Whether the conversation over a card goes up for the rows still to come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rise {
+    /// Ahead of the agent, as a plan of the block's end told it.
+    Ahead,
+    /// Only with the agent's own scroll: no plan foretold where the block
+    /// ends, as for a card shown in its own place from its first frame.
+    WithAgent,
 }
 
 /// The last layout of a card shown ahead when the window changed size: shown
@@ -1389,10 +1401,10 @@ impl Scene {
             return None;
         }
         let block = typed_piece(look, &g.id)?;
-        let card = block.card?.id;
+        block.card?;
         let col = u16::try_from(edge).unwrap_or(u16::MAX);
         let Some(mut ahead) = self.ahead.take() else {
-            return self.first_ahead((grid, look, col), g, card, now);
+            return self.first_ahead((grid, look, col), g, block, now);
         };
         if ahead.end != g.end {
             // A resize types no row: a last row cut off, or back in view,
@@ -1450,10 +1462,10 @@ impl Scene {
             Some(Err(why)) => {
                 self.note(why.name());
                 (ahead.plan, ahead.loose) = (None, true);
-                Some(loose(grid, block, edge))
+                Some(loose(grid, block, edge, Rise::Ahead))
             }
             None if cut => None,
-            None => Some(loose(grid, block, edge)),
+            None => Some(loose(grid, block, edge, ahead.rise)),
         };
         ahead.laid = layout.is_some();
         self.ahead = Some(ahead);
@@ -1477,9 +1489,10 @@ impl Scene {
         &mut self,
         (grid, look, col): (&Grid, &Look, u16),
         g: &Growing,
-        card: CardId,
+        block: &Block,
         now: Duration,
     ) -> Option<Arranged> {
+        let card = block.card?.id;
         let rows = g.to - g.from;
         let trial = self.trial.take().filter(|(id, ..)| *id == g.id);
         let plan = match &trial {
@@ -1489,6 +1502,15 @@ impl Scene {
         let early = plan.and_then(|p| p.show(grid, look, col).map(|early| (p, early)));
         let (plan, early) = match early {
             Ok(both) => both,
+            Err(why) if why.in_place() => {
+                // A first row can still take text beside its token, which
+                // parts it from the block: the card waits for the second.
+                if g.typed < 2 {
+                    return None;
+                }
+                self.note(why.name());
+                return self.first_loose((grid, look, usize::from(col)), g, block, now);
+            }
             Err(why) => {
                 self.note(why.name());
                 self.refused = Some(g.id.clone());
@@ -1520,6 +1542,7 @@ impl Scene {
             card,
             plan: Some(plan),
             loose: false,
+            rise: Rise::Ahead,
             laid: true,
             peak: g.typed,
             end: g.end,
@@ -1532,6 +1555,60 @@ impl Scene {
         let due = now + MOST;
         Some(Arranged {
             grid: Some(early.grid),
+            held: false,
+            next: Some(self.step_due(now).map_or(due, |n| n.min(due))),
+        })
+    }
+
+    /// The first frame of a card no plan is shown for: in its block's own
+    /// place as the agent lays it out, its rows to come in the blank room
+    /// under it ([`loose`]). Nothing is foretold, so nothing is put right
+    /// later. The card enters here, once.
+    fn first_loose(
+        &mut self,
+        (grid, look, edge): (&Grid, &Look, usize),
+        g: &Growing,
+        block: &Block,
+        now: Duration,
+    ) -> Option<Arranged> {
+        let card = block.card?.id;
+        let (shown, order) = loose(grid, block, edge, Rise::WithAgent);
+        if moves_notice(grid, &order, edge) {
+            // The rows to come would move a notice of the agent's with the
+            // line it stands over, and the typed rows alone would grow row
+            // by row: the block is held, as any refusal.
+            self.refused = Some(g.id.clone());
+            return None;
+        }
+        // What parts the block stays in view, or the agent's own shows.
+        let kept = between(look, block).all(|y| order.contains(&Some(y)));
+        let laid = !parted(look, block) || kept;
+        self.still = None;
+        self.keys = None;
+        self.enter(card, now);
+        let grid = laid.then(|| {
+            self.order = order;
+            self.before = Some(shown.clone());
+            shown
+        });
+        self.ahead = Some(Ahead {
+            id: g.id.clone(),
+            card,
+            plan: None,
+            loose: true,
+            rise: Rise::WithAgent,
+            laid,
+            peak: g.typed,
+            end: g.end,
+            grew: now,
+            stop: None,
+            top: top_of(block, block.y),
+            kept: None,
+            resized: false,
+        });
+        let due = now + MOST;
+        Some(Arranged {
+            grid,
             held: false,
             next: Some(self.step_due(now).map_or(due, |n| n.min(due))),
         })
@@ -2161,8 +2238,11 @@ fn fitted(kept: &Grid, order: &[Option<u16>], grid: &Grid) -> (Grid, Vec<Option<
 
 /// `grid` with the rows of `b` that are to come put in under those it has,
 /// and each row's row of the agent's. They take the longest stretch of blank
-/// rows under it but one, and what stands over them goes up for the rest.
-fn loose(grid: &Grid, b: &Block, edge: usize) -> (Grid, Vec<Option<u16>>) {
+/// rows under it but one. Where it may `rise` ahead, what stands over them
+/// goes up for the rest; where only with the agent, nothing goes up before
+/// the agent takes it there, and for the rest blank rows under it are given
+/// up, and then its last ones.
+fn loose(grid: &Grid, b: &Block, edge: usize, rise: Rise) -> (Grid, Vec<Option<u16>>) {
     let end = b.y + b.count;
     let half = end < grid.rows && half_typed(grid, end, edge);
     let below = end + u16::from(half);
@@ -2196,15 +2276,53 @@ fn loose(grid: &Grid, b: &Block, edge: usize) -> (Grid, Vec<Option<u16>>) {
         y += run.max(1);
     }
     let take = need.min(best.0);
-    let up = usize::from(need - take);
+    if rise == Rise::Ahead {
+        let up = usize::from(need - take);
+        let mut order: Vec<From> = (0..end).map(From::Live).collect();
+        order.extend((0..more).map(From::Kept));
+        order.extend((below..best.1).map(From::Live));
+        order.extend((best.1 + take..grid.rows).map(From::Live));
+        order.drain(..up.min(order.len()));
+        order.truncate(usize::from(grid.rows));
+        let rows = rows_of(&order);
+        return (build(grid, &made, &order, edge), rows);
+    }
+    let mut short = need - take;
+    let mut under: Vec<u16> = (below..best.1).collect();
+    let rest = (best.1 + best.0 + 1).min(grid.rows);
+    under.extend(best.1 + take..rest);
+    while short > 0
+        && let Some(at) = under.iter().rposition(|y| blank(&grid.row(*y)[..edge]))
+    {
+        under.remove(at);
+        short -= 1;
+    }
     let mut order: Vec<From> = (0..end).map(From::Live).collect();
-    order.extend((0..more).map(From::Kept));
-    order.extend((below..best.1).map(From::Live));
-    order.extend((best.1 + take..grid.rows).map(From::Live));
-    order.drain(..up.min(order.len()));
+    order.extend((0..more.saturating_sub(short)).map(From::Kept));
+    order.extend(under.into_iter().map(From::Live));
+    order.extend((rest..grid.rows).map(From::Live));
     order.truncate(usize::from(grid.rows));
     let rows = rows_of(&order);
     (build(grid, &made, &order, edge), rows)
+}
+
+/// Whether a layout of `order` moves a row of `grid` that something lies
+/// over at its right, as a full-screen harness's notice. On the main screen
+/// a line's text moves with it, as the terminal scrolls whole lines: a
+/// status line's right half is its own. A rule across the row, as an input
+/// box's, moves with it too and does not count.
+fn moves_notice(grid: &Grid, order: &[Option<u16>], edge: usize) -> bool {
+    if !grid.alternate {
+        return false;
+    }
+    let page = super::frame::page_of(&grid.cells);
+    order.iter().zip(0..).any(|(from, y)| match from {
+        Some(at) if *at != y => grid
+            .row(*at)
+            .get(..edge)
+            .is_some_and(|row| predict::noticed(row, page, false)),
+        _ => false,
+    })
 }
 
 /// Row `n` of block `b`, from 1, as the agent draws those it has typed.
@@ -2261,6 +2379,16 @@ fn parted(look: &Look, b: &Block) -> bool {
 fn ends_under(look: &Look, b: &Block) -> bool {
     let lower = |o: &Block| o.id == b.id && o.y > b.y && o.ends() && b.first + b.count <= o.first;
     look.blocks.iter().any(lower)
+}
+
+/// The rows from a parted block's first piece to its last, `b`, that are no
+/// row of it.
+fn between<'a>(look: &'a Look, b: &'a Block) -> impl Iterator<Item = u16> + 'a {
+    let upper = look.blocks.iter().filter(|o| o.id == b.id && o.y < b.y);
+    let from = upper.map(|o| o.y).min().unwrap_or(b.y);
+    let its = |i: usize| look.blocks.get(i).is_some_and(|o| o.id == b.id);
+    (from..b.y)
+        .filter(move |y| !matches!(look.rows.get(usize::from(*y)), Some(Row::Block(i)) if its(*i)))
 }
 
 /// Whether row `y` reads `[` and no more.
