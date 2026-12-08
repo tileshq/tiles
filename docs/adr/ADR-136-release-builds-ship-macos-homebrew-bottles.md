@@ -1,6 +1,6 @@
 # ADR-136: Release builds ship prebuilt macOS Homebrew bottles in signed SHA256SUMS and pin the formula's bottle block
 
-- Status: Accepted; amends [ADR-061](ADR-061-release-job-owns-the-formula-bump.md) and [ADR-035](ADR-035-macos-package-and-tiles-setup.md)
+- Status: Accepted; amends [ADR-061](ADR-061-release-job-owns-the-formula-bump.md), [ADR-035](ADR-035-macos-package-and-tiles-setup.md) and what [ADR-056](ADR-056-signed-sums-and-weekly-advisories.md)'s `SHA256SUMS` holds
 - Date: 2026-12-08
 - Decision: Starting with v0.3.1, `.github/workflows/release.yml` repacks each signed macOS release tarball into a Homebrew bottle (`tiles-<version>.arm64_<codename>.bottle.tar.gz` and `tiles-<version>.<codename>.bottle.tar.gz`, picking `<codename>` as the oldest macOS 11 or newer entry in the runner's Homebrew `MacOSVersion::SYMBOLS`, read in a secret-free job) via `scripts/bottle-macos.sh`, lists both bottles in the signed `SHA256SUMS`, uploads them with the release, verifies the published release assets carry both bottles before reading the tap key, and has `scripts/bump-formula.py` rewrite `Formula/tiles.rb`'s `bottle do` block alongside the tarball pins from those signed sums
 
