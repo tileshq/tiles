@@ -10,8 +10,8 @@ use std::time::Duration;
 use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
-    ENTRANCE, FOLLOWS, IDLE, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, SPACE, STEADY,
-    Scene, TEXT_UNDER, TURN, When,
+    ENTRANCE, FOLLOWS, Fit, IDLE, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, SPACE,
+    STALL, STEADY, Scene, TEXT_UNDER, TURN, When,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -89,6 +89,8 @@ struct Lab {
     learn: bool,
     /// The agent is on its alternate screen.
     alternate: bool,
+    /// The grid is read inside the agent's own synchronized update.
+    torn: bool,
 }
 
 impl Lab {
@@ -110,6 +112,7 @@ impl Lab {
             heights: BTreeMap::new(),
             learn: false,
             alternate: false,
+            torn: false,
         }
     }
 
@@ -119,6 +122,7 @@ impl Lab {
         (live.cursor.row, live.cursor.shown) = self.cursor;
         live.up = self.up;
         live.alternate = self.alternate;
+        live.in_update = self.torn;
         self.show(&live)
     }
 
@@ -165,6 +169,7 @@ impl Lab {
 
 /// How an agent lays its screen out.
 #[derive(Clone, Copy)]
+#[allow(clippy::struct_excessive_bools)] // Each a way a harness draws its screen.
 struct Layout {
     rows: u16,
     /// Rows pinned to the top, the second of them a clock.
@@ -179,6 +184,9 @@ struct Layout {
     gap: usize,
     /// The box is `OpenCode`'s, which a card can be shown ahead over.
     opencode: bool,
+    /// The box is Pi's: its working line, whose spinner turns, a blank row
+    /// and its editor under it.
+    pi: bool,
 }
 
 const N: u16 = 22;
@@ -192,6 +200,14 @@ fn screen(l: Layout, talk: &[String], tick: usize) -> Vec<String> {
             .map(String::from)
             .to_vec();
         foot.push(format!("spin {tick}"));
+    }
+    if l.pi {
+        foot = vec![
+            format!("── spin {tick} Working ──"),
+            String::new(),
+            "────────".to_owned(),
+            "~/work".to_owned(),
+        ];
     }
     let mut body = talk.to_vec();
     if l.status {
@@ -347,6 +363,7 @@ const FULL: Layout = Layout {
     pinned: true,
     gap: 0,
     opencode: false,
+    pi: false,
 };
 
 const OPENCODE: Layout = Layout {
@@ -372,6 +389,7 @@ fn layouts() -> BTreeMap<String, Layout> {
                             pinned,
                             gap,
                             opencode: false,
+                            pi: false,
                         };
                         out.insert(
                             format!(
@@ -451,9 +469,9 @@ fn a_block_taller_than_the_screen_typed_slowly_never_blanks_the_screen() {
     }
 }
 
-/// The same block when the agent stops typing it for longer than [`MOST`]:
-/// its place is the whole view, so what is typed of it shows, never a blank
-/// screen.
+/// The same block when the agent stops typing it for [`STALL`]: its place
+/// is the whole view, so what is typed of it shows, never a blank screen.
+/// Until then the conversation stands, past the four seconds.
 #[test]
 fn a_block_taller_than_the_screen_that_stops_shows_what_is_typed() {
     let l = Layout {
@@ -469,8 +487,14 @@ fn a_block_taller_than_the_screen_that_stops_shows_what_is_typed() {
     for s in &all[..=at] {
         lab.step(s);
     }
-    let s = lab.at(lab.now + MOST, &all[at]);
+    let stopped = lab.now;
+    for wait in [MOST, STALL - MS] {
+        let s = lab.at(stopped + wait, &all[at]);
+        assert!(s.held && s.bands.is_empty(), "{wait:?}: {s:#?}");
+    }
+    let s = lab.at(stopped + STALL, &all[at]);
     assert!(!s.held);
+    assert_eq!(lab.scene.notes(), ["hold: stalled"]);
     let blank = s.text.iter().take(40).all(String::is_empty);
     assert!(!(blank && s.bands.is_empty()), "a blank screen: {s:#?}");
     assert_eq!(s.bands.len(), 1, "{s:#?}");
@@ -484,14 +508,29 @@ fn a_block_taller_than_the_screen_that_stops_shows_what_is_typed() {
 /// conversation stands in every frame, never a card before its last row,
 /// and the card comes whole with it, entering.
 fn tall_pauses(name: &str, l: Layout, pause: Duration) {
-    let mut lab = Lab::new(l.rows, 60);
-    lab.card_rows = 93;
-    let all = typed(l, 93);
+    pauses(name, l, (93, 60), pause);
+}
+
+/// A block of `n.0` rows that the agent pauses in for `pause` after its row
+/// `n.1`, as [`tall_pauses`]; the conversation's view at the pause, as the
+/// held grid has it, is returned.
+fn pauses(name: &str, l: Layout, n: (u16, usize), pause: Duration) -> u16 {
+    let fit = pauses_in(name, l.rows, &typed(l, n.0), n, pause);
+    fit.foot - fit.head
+}
+
+/// [`pauses`] over the agent's screens `all`, `rows` high; the held grid's
+/// fit at the pause is returned.
+fn pauses_in(name: &str, rows: u16, all: &[Vec<String>], n: (u16, usize), pause: Duration) -> Fit {
+    let mut lab = Lab::new(rows, 60);
+    lab.card_rows = n.0;
     let (last, before) = all.split_last().expect("states");
-    let at = 5 + 3 * 60 - 1;
+    let at = 5 + 3 * n.1 - 1;
     let mut began = None;
+    let mut fit = Fit::default();
     for (i, s) in before.iter().enumerate() {
         let shown = if i == at + 1 {
+            fit = lab.scene.still.as_ref().expect("a hold").fit;
             // Its spinner turns through the pause, a frame each 100 ms.
             let end = lab.now + pause;
             while lab.now + 100 * MS < end {
@@ -515,6 +554,7 @@ fn tall_pauses(name: &str, l: Layout, pause: Duration) {
     assert!(!s.held, "{name}");
     assert_eq!(s.bands.len(), 1, "{name}: {s:#?}");
     assert_eq!((s.bands[0].3, s.bands[0].4), (1, 9), "{name}");
+    fit
 }
 
 /// Pi pauses inside a board taller than its view, past the four seconds
@@ -533,6 +573,244 @@ fn a_block_taller_than_the_screen_that_pauses_past_the_four_seconds_is_held_to_i
             let name = format!("pause {pause} ms, opencode {opencode}");
             tall_pauses(&name, l, pause * MS);
         }
+    }
+}
+
+/// A block exactly as tall as the conversation's view, and one taller than
+/// the view but shorter than the screen, that the agent pauses in for 4.9 s
+/// past the hold's four seconds: each is as tall as the view, so each is
+/// held to its last row and its card comes whole with it, never as typed.
+#[test]
+fn a_block_as_tall_as_the_view_but_shorter_than_the_screen_that_pauses_is_held_to_its_last_row() {
+    for opencode in [true, false] {
+        let l = Layout {
+            rows: 48,
+            opencode,
+            ..FULL
+        };
+        // The view under the agent's pinned box, read from a block taller.
+        let view = pauses("the view", l, (93, 60), 100 * MS);
+        assert!(view + 2 < l.rows, "opencode {opencode}: view {view}");
+        for n in [view, view + 2] {
+            let name = format!("{n} rows, view {view} in 48, opencode {opencode}");
+            let seen = pauses(&name, l, (n, usize::from(n) * 2 / 3), 4_900 * MS);
+            assert_eq!(seen, view, "{name}");
+        }
+    }
+}
+
+/// The same under Pi's box once the conversation fills its view: a blank
+/// row, its working line, a blank row and its editor. The working line's
+/// spinner turns through the pause, so it stands where it was but not as
+/// it was; the view ends over the blank row above it. A block as tall as
+/// the view, and one a row taller, paused 4.9 s, is held to its last row.
+#[test]
+fn a_block_as_tall_as_the_view_under_pis_working_line_is_held_to_its_last_row() {
+    let l = Layout {
+        rows: 48,
+        pi: true,
+        ..FULL
+    };
+    let view = pauses("the view", l, (93, 60), 100 * MS);
+    for n in [view, view + 1] {
+        let name = format!("{n} rows, view {view} in 48, Pi");
+        let mut lab = Lab::new(l.rows, 60);
+        lab.card_rows = n;
+        let all = typed(l, n);
+        let (last, before) = all.split_last().expect("states");
+        let at = 5 + 3 * usize::from(n * 2 / 3) - 1;
+        for s in &before[..=at] {
+            lab.step(s);
+        }
+        let paused = lab.now;
+        for k in 1..49 {
+            let mut s = before[at].clone();
+            for row in s.iter_mut().filter(|r| r.contains(" Working ")) {
+                *row = format!("── spin {} Working ──", 1000 + k);
+            }
+            let s = lab.at(paused + 100 * MS * k, &s);
+            assert!(s.held && s.bands.is_empty(), "{name}, {k}: {s:#?}");
+        }
+        for s in &before[at + 1..] {
+            let s = lab.step(s);
+            assert!(s.held && s.bands.is_empty(), "{name}: {s:#?}");
+        }
+        let s = lab.step(last);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{name}: {s:#?}");
+        assert_eq!((s.bands[0].3, s.bands[0].4), (1, 9), "{name}");
+    }
+}
+
+/// A bare stream under rows pinned at its top, as a scroll region keeps
+/// them: nothing under the block stands, so the conversation's view runs
+/// from under those rows to the screen's foot. A block as tall as that view,
+/// shorter than the screen, paused 4.9 s past the four seconds, is held to
+/// its last row.
+#[test]
+fn a_block_as_tall_as_a_bare_streams_view_under_a_pinned_head_is_held_to_its_last_row() {
+    let l = Layout { head: 3, ..FULL };
+    let n = l.rows - 3;
+    let fit = pauses_in(
+        "bare, a head of 3",
+        l.rows,
+        &streamed(l, n),
+        (n, 25),
+        4_900 * MS,
+    );
+    assert!(!fit.stands && fit.head == 3, "{fit:?}");
+}
+
+/// [`typed`] as a bare stream: the agent's screens with nothing under the
+/// conversation.
+fn streamed(l: Layout, n: u16) -> Vec<Vec<String>> {
+    let foot = |r: &String| r.starts_with("+ box") || r.starts_with("spin ");
+    let rows = |s: Vec<String>| {
+        s.into_iter()
+            .map(|r| if foot(&r) { String::new() } else { r })
+    };
+    typed(l, n).into_iter().map(|s| rows(s).collect()).collect()
+}
+
+/// A block far shorter than the view, 10 rows in 40, under a short
+/// conversation: blank rows lie between it and a box pinned to the foot, as
+/// early in an `OpenCode` session. Its rows come a row every 3.9 s. It is not
+/// as tall as the view, the rows over the box, so it keeps the four seconds
+/// (past them while its rows keep coming, [`STEADY`] after the last): never
+/// held to its last row. Then its place stands blank until it is whole, and
+/// the card comes whole with its last row. The same with the box right
+/// under it, with it following the conversation, and with ten lines said.
+#[test]
+fn a_short_block_over_blank_rows_under_a_pinned_box_keeps_the_four_seconds() {
+    for (pinned, said, opencode) in [
+        (true, 1, false),
+        (true, 4, false),
+        (true, 1, true),
+        (true, 4, true),
+        (true, 10, false),
+        (true, 80, false),
+        (false, 1, false),
+    ] {
+        let name = format!("pinned {pinned}, said {said}, opencode {opencode}");
+        let l = Layout {
+            said,
+            pinned,
+            opencode,
+            ..FULL
+        };
+        let mut lab = Lab::new(l.rows, 60);
+        lab.card_rows = 10;
+        let all = typed(l, 10);
+        let (last, before) = all.split_last().expect("states");
+        let (mut first, mut held, mut over) = (None, None, false);
+        for (i, s) in before.iter().enumerate() {
+            // Each row whole 3.9 s after the one before, from the second on.
+            let whole = i > 4 && (i - 4) % 3 == 0;
+            let end = lab.now + if whole { 3_900 * MS } else { 45 * MS };
+            loop {
+                let step = if whole { 100 * MS } else { 45 * MS };
+                let shown = lab.at(lab.now + step, s);
+                assert!(shown.bands.is_empty(), "{name}, state {i}: {shown:#?}");
+                if shown.held {
+                    assert!(!over, "{name}, state {i}: held again");
+                    first.get_or_insert(shown.at);
+                    held = Some(shown.at);
+                } else {
+                    over |= held.is_some();
+                }
+                if lab.now >= end {
+                    break;
+                }
+            }
+        }
+        let held = held.zip(first).map(|(a, b)| a - b).expect("a hold");
+        assert!(
+            held + 200 * MS >= MOST && held <= MOST + STEADY + 200 * MS,
+            "{name}: held {held:?}, notes {:?}",
+            lab.scene.notes()
+        );
+        let s = lab.step(last);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{name}: {s:#?}");
+    }
+}
+
+/// A block as tall as the view under a short conversation, blank rows
+/// between it and the box pinned to the foot, and one taller, paused 4.9 s
+/// past the four seconds: the view is the rows over the box less the
+/// harness's blank row over it, as when the conversation fills it, so each
+/// is held to its last row.
+#[test]
+fn a_block_as_tall_as_the_view_over_blank_rows_under_a_pinned_box_is_held_to_its_last_row() {
+    for opencode in [false, true] {
+        let l = Layout { opencode, ..FULL };
+        let view = pauses("the view", l, (93, 60), 100 * MS);
+        let l = Layout { said: 1, ..l };
+        for n in [view, view + 2] {
+            let name = format!("{n} rows, view {view} in 40, said 1, opencode {opencode}");
+            let fit = pauses_in(&name, l.rows, &typed(l, n), (n, 2), 4_900 * MS);
+            assert!(fit.stands, "{name}: {fit:?}");
+        }
+    }
+}
+
+/// A block one row shorter than the view, paused 4.9 s past the four
+/// seconds: it is not as tall as the view, so its hold ends with the four
+/// seconds, [`STEADY`] after its last row, in the pause. Under a box pinned
+/// right under the conversation, under one with blank rows between, under
+/// one with no blank row over it, and in a bare stream under a pinned head.
+#[test]
+fn a_block_one_row_shorter_than_its_view_keeps_the_four_seconds() {
+    let pinned = |opencode: bool| Layout {
+        rows: 48,
+        opencode,
+        ..FULL
+    };
+    let mut cases = Vec::new();
+    for opencode in [false, true] {
+        let l = pinned(opencode);
+        let view = pauses("the view", l, (93, 60), 100 * MS);
+        let n = view - 1;
+        cases.push((format!("pinned, opencode {opencode}"), l, n, typed(l, n)));
+        let l = Layout { said: 1, ..l };
+        cases.push((format!("said 1, opencode {opencode}"), l, n, typed(l, n)));
+    }
+    // A harness that keeps no blank row over its box.
+    let l = pinned(false);
+    let n = pauses("the view", l, (93, 60), 100 * MS) - 1;
+    let gapless = typed(l, n).into_iter().map(|mut s| {
+        let at = s.iter().position(|r| r == "+ box").expect("its box");
+        s.remove(at - 1);
+        s.push(String::new());
+        s
+    });
+    cases.push(("no blank row over the box".into(), l, n, gapless.collect()));
+    let l = Layout { head: 3, ..FULL };
+    let n = l.rows - 3 - 1;
+    cases.push(("bare, a head of 3".into(), l, n, streamed(l, n)));
+    for (name, l, n, all) in cases {
+        let mut lab = Lab::new(l.rows, 60);
+        lab.card_rows = n;
+        let at = 5 + 3 * usize::from(n * 2 / 3) - 1;
+        let mut began = None;
+        for s in &all[..=at] {
+            if lab.step(s).held {
+                began.get_or_insert(lab.now);
+            }
+        }
+        assert!(began.is_some(), "{name}: no hold");
+        let paused = lab.now;
+        let mut let_go = None;
+        while lab.now < paused + 4_900 * MS {
+            let s = lab.at(lab.now + 100 * MS, &all[at]);
+            if !s.held {
+                let_go.get_or_insert(lab.now - paused);
+            }
+        }
+        let let_go = let_go.unwrap_or_else(|| panic!("{name}, {n} rows: held through the pause"));
+        assert!(
+            let_go <= STEADY + 100 * MS,
+            "{name}: let go {let_go:?} into the pause"
+        );
+        assert_eq!(lab.scene.notes(), ["hold: 4 s"], "{name}");
     }
 }
 
@@ -564,6 +842,374 @@ fn a_block_taller_than_the_screen_typed_past_sixteen_seconds_is_held_to_its_last
     assert!(!s.held);
     assert_eq!(s.bands.len(), 1, "{s:#?}");
     assert_eq!((s.bands[0].3, s.bands[0].4), (1, 9));
+}
+
+/// Pi leaves its synchronized update open inside a held block taller than
+/// the view, for 1.9 s: the screen read once the pipe's wait for its end is
+/// over is half drawn, its top rows already moved up a row, the rest not,
+/// so one block row stands twice. The hold stands as it stood: nothing of
+/// the half-drawn screen is read as a wheel or as text over the block, and
+/// the card comes whole with the block's last row.
+#[test]
+fn a_half_drawn_screen_in_a_hold_is_held_as_it_stood() {
+    let l = Layout {
+        rows: 48,
+        opencode: true,
+        ..FULL
+    };
+    let mut lab = Lab::new(48, 60);
+    lab.card_rows = 93;
+    let all = typed(l, 93);
+    let (last, before) = all.split_last().expect("states");
+    // At row 50, the conversation already scrolled under the block.
+    let at = 5 + 3 * 50 - 1;
+    let mut held = None;
+    for s in &before[..=at] {
+        held = Some(lab.step(s));
+    }
+    let held = held.expect("a frame");
+    assert!(held.held, "{held:#?}");
+    // Row 51 drawn in its top 13 rows only.
+    let next = &before[at + 3];
+    let mut torn = before[at].clone();
+    torn[..13].clone_from_slice(&next[..13]);
+    assert_ne!(torn, before[at]);
+    lab.torn = true;
+    for k in 0..19 {
+        let s = lab.at(lab.now + 100 * MS, &torn);
+        assert!(s.held && s.bands.is_empty(), "{k}: {s:#?}");
+        assert_eq!(s.text, held.text, "{k}");
+        assert!(lab.scene.notes().is_empty(), "{k}: {:?}", lab.scene.notes());
+    }
+    lab.torn = false;
+    for (i, s) in before.iter().enumerate().skip(at + 1) {
+        let s = lab.step(s);
+        assert!(s.held && s.bands.is_empty(), "state {i}: {s:#?}");
+    }
+    let s = lab.step(last);
+    assert!(!s.held);
+    assert_eq!(s.bands.len(), 1, "{s:#?}");
+    assert_eq!((s.bands[0].3, s.bands[0].4), (1, 9));
+}
+
+/// Pi's synchronized update left open inside a held block taller than the
+/// view, the screen read half drawn, and no row after it: the hold stands
+/// as it stood, waking by its stall ([`STALL`]), and no longer. An update
+/// that never ends does not keep the conversation held: past the stall its
+/// screen is read as any other, a change in the view, and the block is
+/// given up a stall after it.
+#[test]
+fn a_half_drawn_screen_does_not_hold_past_the_stall() {
+    let l = Layout {
+        rows: 48,
+        opencode: true,
+        ..FULL
+    };
+    let mut lab = Lab::new(48, 60);
+    lab.card_rows = 93;
+    let all = typed(l, 93);
+    let at = 5 + 3 * 50 - 1;
+    let mut held = None;
+    for s in &all[..=at] {
+        held = Some(lab.step(s));
+    }
+    let held = held.expect("a frame");
+    assert!(held.held, "{held:#?}");
+    let stopped = lab.now;
+    let mut torn = all[at].clone();
+    torn[..13].clone_from_slice(&all[at + 3][..13]);
+    lab.torn = true;
+    let mut t = stopped;
+    while t + 100 * MS < stopped + STALL {
+        t += 100 * MS;
+        let s = lab.at(t, &torn);
+        assert!(s.held && s.bands.is_empty(), "{t:?}: {s:#?}");
+        assert_eq!(s.text, held.text, "{t:?}");
+        // It wakes by the stall, whatever comes from the agent.
+        assert!(
+            s.next.is_some_and(|n| n <= stopped + STALL),
+            "{t:?}: {:?}",
+            s.next
+        );
+    }
+    // Past the stall the half-drawn screen is read as any other, and the
+    // held grid does not stand again: its rows missing from the view a
+    // moment are the view's, shown as the agent has them, the block's rows
+    // blank (a wheel changes nothing of the hold), and what changed in the
+    // view is the block's last change: it is given up a stall after it.
+    let read = stopped + STALL + SCROLLED;
+    let s = lab.at(read, &torn);
+    assert!(s.held, "{s:#?}");
+    let mut t = read;
+    while t + 100 * MS < read + STALL {
+        t += 100 * MS;
+        let s = lab.at(t, &torn);
+        assert!(s.held && s.bands.is_empty(), "{t:?}: {s:#?}");
+        assert_ne!(s.text, held.text, "{t:?}: the held grid again");
+    }
+    let s = lab.at(read + STALL, &torn);
+    assert!(!s.held, "held past the stall: {s:#?}");
+    assert_eq!(lab.scene.notes(), ["hold: scrolled", "hold: stalled"]);
+}
+
+/// The person scrolls Tiles' own view up a frame while a block taller than
+/// the view is held, and back while the agent's synchronized update is
+/// open: the half-drawn screen read then stands as the hold showed it, as
+/// it would had the last frame been the hold's, and the card comes whole
+/// with the block's last row.
+#[test]
+fn a_half_drawn_screen_after_tiles_own_scroll_is_held_as_it_stood() {
+    let l = Layout {
+        rows: 48,
+        opencode: true,
+        ..FULL
+    };
+    let mut lab = Lab::new(48, 60);
+    lab.card_rows = 93;
+    let all = typed(l, 93);
+    let (last, before) = all.split_last().expect("states");
+    let at = 5 + 3 * 50 - 1;
+    let mut held = None;
+    for s in &before[..=at] {
+        held = Some(lab.step(s));
+    }
+    let held = held.expect("a frame");
+    assert!(held.held, "{held:#?}");
+    // Tiles' own view, three rows up, for a frame.
+    lab.up = 3;
+    let s = lab.at(lab.now + 100 * MS, &before[at]);
+    assert!(!s.held, "{s:#?}");
+    lab.up = 0;
+    let mut torn = before[at].clone();
+    torn[..13].clone_from_slice(&before[at + 3][..13]);
+    lab.torn = true;
+    for k in 0..19 {
+        let s = lab.at(lab.now + 100 * MS, &torn);
+        assert!(s.held && s.bands.is_empty(), "{k}: {s:#?}");
+        assert_eq!(s.text, held.text, "{k}");
+        // The screen the person looks at is the held one.
+        assert!(lab.scene.held_view().is_some(), "{k}");
+        assert!(lab.scene.notes().is_empty(), "{k}: {:?}", lab.scene.notes());
+    }
+    lab.torn = false;
+    for (i, s) in before.iter().enumerate().skip(at + 1) {
+        let s = lab.step(s);
+        assert!(s.held && s.bands.is_empty(), "state {i}: {s:#?}");
+    }
+    let s = lab.step(last);
+    assert!(!s.held);
+    assert_eq!(s.bands.len(), 1, "{s:#?}");
+    assert_eq!((s.bands[0].3, s.bands[0].4), (1, 9));
+}
+
+/// The person scrolls Tiles' own view up while a block taller than the view
+/// is held and the agent's synchronized update is open: the view they
+/// scroll to shows, not the held screen.
+#[test]
+fn a_scroll_of_tiles_own_view_during_a_half_drawn_screen_shows_it() {
+    let l = Layout {
+        rows: 48,
+        opencode: true,
+        ..FULL
+    };
+    let mut lab = Lab::new(48, 60);
+    lab.card_rows = 93;
+    let all = typed(l, 93);
+    let at = 5 + 3 * 50 - 1;
+    let mut held = None;
+    for s in &all[..=at] {
+        held = Some(lab.step(s));
+    }
+    let held = held.expect("a frame");
+    assert!(held.held, "{held:#?}");
+    let mut torn = all[at].clone();
+    torn[..13].clone_from_slice(&all[at + 3][..13]);
+    lab.torn = true;
+    let s = lab.at(lab.now + 100 * MS, &torn);
+    assert!(s.held, "{s:#?}");
+    lab.up = 3;
+    let s = lab.at(lab.now + 100 * MS, &torn);
+    assert!(!s.held, "{s:#?}");
+    assert_ne!(s.text, held.text);
+    assert!(lab.scene.held_view().is_none());
+}
+
+/// A card enters while the next block's hold stands, and the screen is read
+/// half drawn inside the agent's open synchronized update meanwhile: its
+/// entrance goes on by the clock through those frames and after them, no
+/// step put back as late.
+#[test]
+fn an_entrance_across_a_half_drawn_screen_in_a_hold_goes_on_by_the_clock() {
+    let mut lab = Lab::new(40, 60);
+    lab.card_rows = 4;
+    let first = typed(FULL, 4);
+    let (whole, before) = first.split_last().expect("states");
+    for s in before {
+        lab.step(s);
+    }
+    let s = lab.step(whole);
+    let t0 = lab.now;
+    assert_eq!((s.held, s.bands.len()), (false, 1), "{s:#?}");
+    assert_eq!(s.bands[0].3, 1);
+    // The next block opens under it and is held.
+    let mut talk: Vec<String> = (1..=FULL.said).map(|i| format!("  line {i}")).collect();
+    talk.push("  Here is the chart.".into());
+    talk.push("  ```tiles".into());
+    talk.extend((1..=4).map(|k| format!("  [tile:a1b2c3 {k:02}/04]")));
+    talk.push("  And another.".into());
+    talk.push("  ```tiles".into());
+    let next: Vec<Vec<String>> = (1..=3)
+        .map(|k| {
+            let rows = (1..=k).map(|r| format!("  [tile:d4e5f6 {r:02}/04]"));
+            let talk: Vec<String> = talk.iter().cloned().chain(rows).collect();
+            screen(FULL, &talk, 100 + k)
+        })
+        .collect();
+    let s = lab.at(t0 + 50 * MS, &next[0]);
+    assert!(s.held, "{s:#?}");
+    let step = |s: &Shown| s.bands.iter().find(|b| b.0 == 0xa1_b2c3).map(|b| b.3);
+    // Read half drawn: its top rows already the next state's.
+    let mut torn = next[0].clone();
+    torn[..13].clone_from_slice(&next[1][..13]);
+    lab.torn = true;
+    // A step each 50 ms from the first.
+    for (k, want) in [(100, 3), (150, 4), (200, 5)] {
+        let s = lab.at(t0 + k * MS, &torn);
+        assert!(s.held, "{k}: {s:#?}");
+        assert_eq!(step(&s), Some(want), "{k}: {s:#?}");
+    }
+    lab.torn = false;
+    for (k, want, state) in [(250, 6, &next[1]), (300, 7, &next[2])] {
+        let s = lab.at(t0 + k * MS, state);
+        assert!(s.held, "{k}: {s:#?}");
+        assert_eq!(step(&s), Some(want), "{k}: {s:#?}");
+    }
+    let late = lab.scene.notes().iter().any(|n| n.contains("came late"));
+    assert!(!late, "{:?}", lab.scene.notes());
+}
+
+/// The window changes size while a block is held and the agent's
+/// synchronized update is open: the screen read at the new size is not
+/// stood over by the held grid of the old one.
+#[test]
+fn a_resize_during_a_half_drawn_screen_in_a_hold_is_not_stood_over() {
+    let mut lab = Lab::new(40, 60);
+    let (_, held) = half(&mut lab, FULL, 5 + 30);
+    assert!(held.held, "{held:#?}");
+    let wide = Layout { rows: 44, ..FULL };
+    let resized = &typed(wide, N)[5 + 30];
+    lab.rows = 44;
+    lab.torn = true;
+    let s = lab.at(lab.now + 100 * MS, resized);
+    assert_eq!(s.text.len(), 44, "{s:#?}");
+    assert_ne!(s.text[..40], held.text[..], "the held grid of the old size");
+}
+
+/// The block of 93 rows in 48, paused 2.5 s after its row 60, with the
+/// reveal waiting for the screen to settle ([`SETTLE`]), as the pipe has it:
+/// held to its last row, the conversation stands through that wait, and the
+/// card is never drawn before its entrance's first step.
+#[test]
+fn a_block_taller_than_the_screen_held_to_its_last_row_shows_no_card_before_it_enters() {
+    for opencode in [true, false] {
+        let l = Layout {
+            rows: 48,
+            opencode,
+            ..FULL
+        };
+        let mut lab = Lab::new(l.rows, 60);
+        lab.scene.settle = SETTLE;
+        lab.card_rows = 93;
+        let all = typed(l, 93);
+        let (last, before) = all.split_last().expect("states");
+        let at = 5 + 3 * 60 - 1;
+        for (i, s) in before.iter().enumerate() {
+            let t = lab.now + if i == at + 1 { 2_500 * MS } else { 45 * MS };
+            let s = lab.at(t, s);
+            assert!(s.bands.is_empty(), "opencode {opencode}, state {i}: {s:#?}");
+        }
+        // Its last row, a frame each 10 ms: nothing of it but its entrance.
+        let t0 = lab.now + 45 * MS;
+        let mut entered = None;
+        for k in 0..=30 {
+            let s = lab.at(t0 + 10 * MS * k, last);
+            match (entered, s.bands.first()) {
+                (None, None) => assert!(s.held, "opencode {opencode}, {k}: {s:#?}"),
+                (None, Some(b)) => {
+                    assert_eq!(b.3, 1, "opencode {opencode}, {k}: drawn before it enters");
+                    entered = Some(k);
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            entered.is_some_and(|k| 10 * MS * k <= SETTLE.1),
+            "opencode {opencode}: {entered:?}"
+        );
+    }
+}
+
+/// The states of a reply whose block opens at the conversation's top, as on
+/// a fresh screen, with no line above it; the last is the first with the
+/// block whole.
+fn typed_at_top(l: Layout, n: u16) -> Vec<Vec<String>> {
+    let mut talk: Vec<String> = Vec::new();
+    let mut out: Vec<Vec<String>> = Vec::new();
+    let mut tick = 0;
+    let mut draw = |talk: &[String]| {
+        tick += 1;
+        out.push(screen(l, talk, tick));
+    };
+    draw(&talk);
+    talk.push("  ```ti".into());
+    draw(&talk);
+    talk.pop();
+    talk.push("  ```tiles".into());
+    draw(&talk);
+    for k in 1..=n {
+        let line = format!("  [tile:a1b2c3 {k:02}/{n:02}]");
+        for cut in [5, 15] {
+            talk.push(line[..cut].into());
+            draw(&talk);
+            talk.pop();
+        }
+        talk.push(line);
+        draw(&talk);
+    }
+    out
+}
+
+/// A block shorter than the view that opens at its top, as on a fresh
+/// screen, the agent's box following it, and pauses past the four seconds:
+/// only a block as tall as the view is held to its last row (ADR-120). This
+/// one keeps the four seconds and, as its place would be the whole view,
+/// shows as far as it is typed.
+#[test]
+fn a_block_shorter_than_the_view_from_its_top_keeps_the_four_seconds() {
+    let l = Layout {
+        pinned: false,
+        ..FULL
+    };
+    let mut lab = Lab::new(l.rows, 60);
+    let all = typed_at_top(l, N);
+    assert_eq!(all[2][0], "  ```tiles", "the block opens at the top");
+    // Stopped at row 10 of 22, in a view of more than 30 rows.
+    let at = 2 + 3 * 10;
+    let mut began = None;
+    for (i, s) in all[..=at].iter().enumerate() {
+        let s = lab.step(s);
+        assert!(s.bands.is_empty(), "state {i}: {s:#?}");
+        if s.held {
+            began.get_or_insert(s.at);
+        }
+    }
+    let began = began.expect("a hold");
+    let s = lab.at(began + MOST - MS, &all[at]);
+    assert!(s.held && s.bands.is_empty(), "{s:#?}");
+    let s = lab.at(began + MOST, &all[at]);
+    assert!(!s.held, "held past the four seconds: {s:#?}");
+    assert_eq!(lab.scene.notes(), ["hold: 4 s"]);
+    assert_eq!(s.bands.len(), 1, "as far as it is typed: {s:#?}");
 }
 
 /// Plays the first `states` of a reply, to the middle of its block.
@@ -1211,6 +1857,105 @@ fn a_dialog_over_the_conversation_shows_and_the_hold_goes_on_after() {
     let s = lab.step(&all[35]);
     assert!(s.held);
     assert_eq!(s.text[..36], held.text[..36]);
+}
+
+/// A dialog over the conversation while a block is held, then read inside
+/// the agent's open synchronized update: the dialog is what the agent's
+/// screen holds and what the person was shown, and the held grid does not
+/// come back over it. The hold goes on once the conversation is back.
+#[test]
+fn a_dialog_read_half_drawn_in_a_hold_shows_the_dialog() {
+    let mut lab = Lab::new(40, 60);
+    let (all, held) = half(&mut lab, FULL, 5 + 30);
+    let dialog: Vec<String> = (0..40).map(|i| format!("dialog {i}")).collect();
+    let s = lab.step(&dialog);
+    assert_eq!((s.held, &s.text), (false, &dialog));
+    lab.torn = true;
+    let s = lab.step(&dialog);
+    assert_ne!(s.text, held.text, "the held grid over the dialog: {s:#?}");
+    assert_eq!((s.held, &s.text), (false, &dialog));
+    lab.torn = false;
+    let s = lab.step(&all[35]);
+    assert!(s.held);
+}
+
+/// A dialog over the conversation while a block is held, then Tiles' own
+/// view scrolled up a frame and back while the agent's update is open: what
+/// stood under the person's view was the dialog, and it shows, not the held
+/// grid.
+#[test]
+fn a_dialog_then_tiles_own_scroll_and_back_read_half_drawn_shows_the_dialog() {
+    let mut lab = Lab::new(40, 60);
+    let (_, held) = half(&mut lab, FULL, 5 + 30);
+    assert!(held.held, "{held:#?}");
+    let dialog: Vec<String> = (0..40).map(|i| format!("dialog {i}")).collect();
+    let s = lab.step(&dialog);
+    assert_eq!((s.held, &s.text), (false, &dialog));
+    lab.up = 3;
+    let s = lab.step(&dialog);
+    assert!(!s.held, "{s:#?}");
+    lab.up = 0;
+    lab.torn = true;
+    let s = lab.step(&dialog);
+    assert_ne!(s.text, held.text, "the held grid over the dialog");
+    assert_eq!((s.held, &s.text), (false, &dialog));
+}
+
+/// A dialog over the conversation above a held block, the block's rows
+/// still in view, then read inside the agent's open update: the hold goes
+/// on under the agent's own grid, and what the person was shown is the
+/// dialog; the held grid does not come back over it.
+#[test]
+fn a_dialog_over_the_conversation_above_a_held_block_read_half_drawn_shows_the_dialog() {
+    let mut lab = Lab::new(40, 60);
+    let (all, held) = half(&mut lab, FULL, 5 + 30);
+    assert!(held.held, "{held:#?}");
+    let top = all[34]
+        .iter()
+        .position(|r| r.contains("[t"))
+        .expect("a row");
+    let mut covered = all[34].clone();
+    for (y, row) in covered[..top].iter_mut().enumerate() {
+        *row = format!("dialog {y}");
+    }
+    let s = lab.step(&covered);
+    assert!(s.held && s.text[..top] == covered[..top], "{s:#?}");
+    lab.torn = true;
+    for k in 0..3 {
+        let t = lab.at(lab.now + 100 * MS, &covered);
+        assert_ne!(t.text, held.text, "{k}: the held grid over the dialog");
+        assert_eq!(t.text, s.text, "{k}");
+    }
+}
+
+/// The same while a block taller than the view (93 rows in 48) is held to
+/// its last row: the dialog stands in every frame read inside the update.
+#[test]
+fn a_dialog_read_half_drawn_in_a_hold_of_a_block_taller_than_the_view_shows_the_dialog() {
+    let l = Layout {
+        rows: 48,
+        opencode: true,
+        ..FULL
+    };
+    let mut lab = Lab::new(48, 60);
+    lab.card_rows = 93;
+    let all = typed(l, 93);
+    let at = 5 + 3 * 50 - 1;
+    let mut held = None;
+    for s in &all[..=at] {
+        held = Some(lab.step(s));
+    }
+    let held = held.expect("a frame");
+    assert!(held.held, "{held:#?}");
+    let dialog: Vec<String> = (0..48).map(|i| format!("dialog {i}")).collect();
+    let s = lab.step(&dialog);
+    assert_eq!((s.held, &s.text), (false, &dialog));
+    lab.torn = true;
+    for k in 0..5 {
+        let s = lab.at(lab.now + 100 * MS, &dialog);
+        assert_ne!(s.text, held.text, "{k}: the held grid over the dialog");
+        assert_eq!(s.text, dialog, "{k}");
+    }
 }
 
 #[test]
