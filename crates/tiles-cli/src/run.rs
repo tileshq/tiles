@@ -673,6 +673,15 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         &detected,
         Screen::now(),
     );
+    // Not there: said before the terminal is asked anything more or any
+    // screen of Tiles' opens for it, and the keys kept for it said to be
+    // lost as the session goes.
+    if !args.dry_run && crate::which(args.harness.name()).is_none() {
+        return Err(Early::Failed(format!(
+            "cannot start {}: not found",
+            args.harness.name()
+        )));
+    }
     #[cfg(feature = "compose")]
     let composed = (session.is_some() && !args.dry_run)
         .then(|| wrap::compose::choose(args.harness, &detected, replies.as_ref()))
@@ -738,14 +747,6 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             eprintln!("{}", crate::KEYS_NOT_KEPT);
         }
         return Ok(ExitCode::SUCCESS);
-    }
-    // Not there: said before any screen of Tiles' opens for it, and the
-    // keys kept for it said to be lost as the session goes.
-    if crate::which(&plan.launch.program).is_none() {
-        return Err(Early::Failed(format!(
-            "cannot start {}: not found",
-            tiles_term::sanitize::line(&plan.launch.program, 80)
-        )));
     }
     write_addons(&cache, &addons, &spec, &plan, args.harness).map_err(Early::Failed)?;
     say(&said, session.is_some());

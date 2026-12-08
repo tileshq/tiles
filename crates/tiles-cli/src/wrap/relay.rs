@@ -135,25 +135,44 @@ fn pass_out(
 /// Writes `typed` to the harness's pseudo-terminal `pty`, then every key the
 /// person types, until `done`: it reads only what is there, and only while
 /// the terminal is Tiles', so a key typed after the harness ended, or while
-/// it is stopped, stays for the shell.
+/// it is stopped, stays for the shell. A read that fails or ends is made
+/// again as the wrapper's is ([`super::keys_from`]).
 fn forward_keys(
     typed: Vec<u8>,
     pty: OwnedFd,
     done: Arc<AtomicBool>,
 ) -> std::thread::JoinHandle<()> {
-    use rustix::event::{PollFd, PollFlags, Timespec, poll};
     std::thread::spawn(move || {
         let mut to_child = std::fs::File::from(pty);
         if to_child.write_all(&typed).is_err() {
             return;
         }
+        let ours = || {
+            if done.load(Ordering::SeqCst) {
+                None
+            } else {
+                super::ours()
+            }
+        };
+        super::keys_from(&mut Keys(&done), ours, LOOK, |bytes| {
+            to_child.write_all(&bytes).is_ok()
+        });
+    })
+}
+
+/// The person's keys on standard input until `.0`, when a read ends: read
+/// only once there are some, while the terminal is not another group's.
+struct Keys<'a>(&'a AtomicBool);
+
+impl io::Read for Keys<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
         let stdin = rustix::stdio::stdin();
         let look = Timespec::try_from(LOOK).unwrap_or(Timespec {
             tv_sec: 0,
             tv_nsec: 50_000_000,
         });
-        let mut buf = [0u8; 4096];
-        while !done.load(Ordering::SeqCst) {
+        while !self.0.load(Ordering::SeqCst) {
             match poll(
                 &mut [PollFd::from_borrowed_fd(stdin, PollFlags::IN)],
                 Some(&look),
@@ -161,24 +180,17 @@ fn forward_keys(
                 // A signal (the SIGCONT of `fg`) only woke it.
                 Ok(0) | Err(rustix::io::Errno::INTR) => continue,
                 Ok(_) => {}
-                Err(_) => break,
+                Err(e) => return Err(e.into()),
             }
             // A read while the shell has the terminal would stop Tiles.
             if super::ours() == Some(false) {
                 std::thread::sleep(LOOK);
                 continue;
             }
-            match rustix::io::read(stdin, &mut buf) {
-                Err(rustix::io::Errno::INTR) => {}
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if to_child.write_all(&buf[..n]).is_err() {
-                        break;
-                    }
-                }
-            }
+            return Ok(rustix::io::read(stdin, buf)?);
         }
-    })
+        Ok(0)
+    }
 }
 
 /// Gives the harness's pseudo-terminal `pty` the person's window size,

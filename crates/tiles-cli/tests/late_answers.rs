@@ -122,6 +122,17 @@ fn session_of(
     terminal: Named,
     writes: &[(Duration, &'static [u8])],
 ) -> Seen {
+    session_in(name, args, terminal, &[], writes)
+}
+
+/// [`session_of`] with each of `env` set in the session too.
+fn session_in(
+    name: &str,
+    args: &str,
+    terminal: Named,
+    env: &[(&str, &str)],
+    writes: &[(Duration, &'static [u8])],
+) -> Seen {
     let dir =
         std::env::temp_dir().join(format!("tiles-late-answers-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -159,6 +170,9 @@ fn session_of(
             .env("KITTY_WINDOW_ID", "1"),
         Named::Unnamed => command.env("TERM", "xterm-256color"),
     };
+    for (k, v) in env {
+        command = command.env(k, v);
+    }
     let mut child = command.spawn(pts).unwrap();
     let screen = Arc::new(Mutex::new(Vec::new()));
     let done = Arc::new(Mutex::new(None));
@@ -390,4 +404,41 @@ fn every_way_that_starts_no_harness_says_the_keys_typed_during_its_wait_were_not
             seen.report
         );
     }
+}
+
+#[cfg(feature = "compose")]
+#[test]
+fn a_harness_not_on_the_path_is_said_before_the_invisible_screen_asks_the_terminal_more() {
+    // `claude` is not on the path. Keys typed during the first round are
+    // lost and said to be; the second round, whose own wait would take any
+    // typed next with nothing said, is never asked.
+    let seen = session_in(
+        "missing-composed",
+        "run --terminal kitty claude 2> \"$REPORT\"",
+        Named::Kitty,
+        &[("TILES_COMPOSE", "1")],
+        &[
+            (Duration::from_millis(100), b"l"),
+            (Duration::from_secs(1), KITTY_2X),
+        ],
+    );
+    assert_eq!(echoed("missing-composed", &seen), None);
+    assert!(
+        seen.report.contains("cannot start claude: not found"),
+        "no early error for the missing harness:\n{}",
+        seen.report
+    );
+    assert!(
+        seen.report.contains(
+            "tiles: the keys typed while Tiles asked the terminal were not kept; type them again"
+        ),
+        "the report does not say the keys were not kept:\n{}",
+        seen.report
+    );
+    let second = tiles_term::compose::facts::QUERIES.as_bytes();
+    assert!(
+        !has(&seen.screen, second),
+        "the terminal was asked a second round for a harness that is not there: {:?}",
+        String::from_utf8_lossy(&seen.screen)
+    );
 }
