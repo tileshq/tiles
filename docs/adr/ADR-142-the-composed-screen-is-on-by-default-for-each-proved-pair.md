@@ -16,11 +16,11 @@ Claude Code with a real model passed that live run in kitty and in foot on Linux
 - **The default.** Unset, a session is composed only where `route::PROVED` lists its harness by its name on the command line, its terminal as detected, the operating system the binary runs on (`std::env::consts::OS`) and the sink its route resolves to. The list holds `("claude", kitty, "linux", placeholder cells)` and `("claude", foot, "linux", sixel)`. Every other session, a forced route to another sink included, keeps the older path.
 - **Asked by the same rule.** Before the terminal answers, the switch and the route the environment names decide whether the session will likely be composed, and only then is the harness asked what a composed session needs; the second round of terminal questions goes only to a session the switch wants. A session that takes the older path asks nothing new.
 - **Releases.** The release job and CI's release build build `tiles-cli` with `--features compose`, and the release job runs the suites with and without the feature on the tag before it builds.
-- **A pair joins the list one at a time.** A harness, terminal and operating system pair is added to `PROVED` in a change of its own, once it meets ADR-100's gate on that operating system; macOS pairs join this way, one by one, once proved live on a Mac.
+- **A pair joins the list one at a time.** A harness, terminal and operating system pair is added to `PROVED` in a change of its own, once it meets ADR-100's gate on that operating system; macOS pairs join this way, one by one, each with the sink it was proved with, once proved live on a Mac.
 
 ## Consequences
 
-- A released tiles composes Claude Code in kitty and foot on Linux with no variable set. On macOS, which is where releases are installed today, nothing is composed by default until a pair is proved there; `TILES_COMPOSE=1` composes there as before.
+- Releases are built only for macOS, so a released tiles composes nothing by default until a macOS pair is proved live and added to the list; `TILES_COMPOSE=1` composes there as before. On Linux, a build with the `compose` feature composes Claude Code in kitty and foot by default.
 - `TILES_COMPOSE=0` turns the composed screen off for any session, and a build without the feature never composes.
 - The release job runs both suites, so its time-out rises from 40 to 60 minutes.
 - Tests: `route_tests.rs` checks each value of the switch, that each listed pair is on by default only on its operating system and with its sink, that its route draws it with that sink, that a forced pre-cut route in kitty is not composed by default, and that `1` and `0` read the same on Linux and macOS.
