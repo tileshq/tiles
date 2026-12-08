@@ -7053,6 +7053,61 @@ fn m22_a_last_value_beside_a_named_dip_written_below_keeps_its_place_over_its_po
 }
 
 #[test]
+fn m22_a_named_trough_with_no_room_below_keeps_its_value_over_its_point() {
+    // Oracle, from the ADR's rule that a named or the last value that would
+    // read as a neighbour's, and cannot go below its point, stays over it:
+    // twelve months at 432 px with M06 (8.6%) and M07 (7.8%) named. M07 is
+    // a trough between peaks at the foot of the line's band, so raised clear
+    // of the line its value sits nearer M08 than its own point, and the band
+    // leaves no room under it. It is written all the same, over its own
+    // point, as M06's is, and the line runs through neither.
+    let e = engine();
+    let rates = [7.8, 7.9, 8.2, 7.9, 8.5, 8.5, 8.6, 7.8, 8.4, 7.8, 8.3, 8.4];
+    let rows: Vec<serde_json::Value> = rates
+        .iter()
+        .zip(0u32..)
+        .map(|(r, k)| {
+            serde_json::json!({"m": format!("M{k:02}"), "a": 120 + (k % 7) * 9, "rate": r})
+        })
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "A made-up card",
+        "claim": {"kind": "trend", "tone": "neutral"},
+        "fields": {"x": "m", "y": "a", "line": "rate"},
+        "line_unit": "percent",
+        "highlight": ["M06", "M07"],
+        "data": {"rows": rows}
+    });
+    let (points, labels) = line_values(&e, &v, 432.0);
+    let at = |i: usize| labels.iter().find(|(at, _)| *at == i).map(|(_, b)| *b);
+    for named in [6usize, 7] {
+        let b = at(named).unwrap_or_else(|| panic!("M{named:02}'s value written"));
+        assert!(
+            b.bottom < points[named].1,
+            "M{named:02}'s value over its point, {b:?}"
+        );
+        for pair in points.windows(2) {
+            let (from, to) = (pair[0], pair[1]);
+            for step in 0..=40u8 {
+                let t = f32::from(step) / 40.0;
+                let (ax, ay) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                assert!(
+                    !(ax > b.left && ax < b.right && ay > b.top - 0.5 && ay < b.bottom + 0.5),
+                    "line crosses M{named:02}'s value at ({ax:.1},{ay:.1}), box {b:?}"
+                );
+            }
+        }
+    }
+    // The case the rule is for: M07's value over its point reads nearer M08.
+    let b = at(7).unwrap();
+    let from = |(x, y): (f32, f32)| (x - b.center_x()).hypot(y - b.center_y());
+    assert!(
+        from(points[8]) < from(points[7]),
+        "M07's value is the one a neighbour's point sits nearer, {b:?}"
+    );
+}
+
+#[test]
 fn m22_a_dense_smooth_or_flat_line_writes_its_named_last_and_spaced_values() {
     // Oracle: the ADR's rule that where values do not fit side by side, the
     // named point's, the last point's and as many more as fit are written.
