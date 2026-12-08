@@ -303,20 +303,57 @@ termios.tcsetattr(0, termios.TCSADRAIN, saved)
 sys.exit(5)
 "#;
 
-/// The shells a person's `tiles run` is a job of, with job control on:
-/// dash as `/bin/sh` is on Debian and Ubuntu, and bash where it is.
-fn job_shells() -> Vec<&'static str> {
-    ["/bin/sh", "/bin/bash"]
-        .into_iter()
-        .filter(|sh| Path::new(sh).exists())
-        .collect()
+/// A shell a person's `tiles run` is a job of.
+struct JobShell {
+    path: &'static str,
+    /// Interactive, as a person's is, and with no startup file.
+    flags: &'static [&'static str],
+}
+
+impl JobShell {
+    fn name(&self) -> &'static str {
+        self.path.rsplit('/').next().unwrap_or(self.path)
+    }
+}
+
+/// The shells a person's `tiles run` is a job of, where they are: dash as
+/// `/bin/sh` on Debian and Ubuntu, bash, and zsh, macOS's own. Each is
+/// interactive, as a person's is: on GitHub's macOS runners a shell that is
+/// not, its job control set on with `set -m`, never sees a job stop (ADR-132).
+/// An interactive bash or zsh puts back its own saved line settings when a
+/// job stops, so only under dash, `/bin/sh` on Debian and Ubuntu, would a raw
+/// line left on at the stop hold the shell's `read -r x`.
+fn job_shells() -> Vec<JobShell> {
+    [
+        JobShell {
+            path: "/bin/sh",
+            flags: &["-i"],
+        },
+        JobShell {
+            path: "/bin/bash",
+            flags: &["--norc", "--noprofile", "-i"],
+        },
+        JobShell {
+            path: "/bin/zsh",
+            flags: &["-f", "-i"],
+        },
+    ]
+    .into_iter()
+    .filter(|sh| Path::new(sh.path).exists())
+    .collect()
+}
+
+/// What `echo "stopped $?"` prints for a job a stop signal stopped: 128 and
+/// the number of SIGTSTP, which is 20 on Linux and 18 on macOS.
+fn stopped() -> String {
+    format!("stopped {}", 128 + rustix::process::Signal::TSTP.as_raw())
 }
 
 /// `tiles run --terminal apple-terminal` with [`STOPS`] as `codex`, a job
 /// of `shell` with job control on: `early` typed during Tiles' wait, then
 /// Ctrl-Z once the harness is ready, the shell's line, `fg`, and `QUIT`.
 /// What the screen showed, or why the job did not stop and come back.
-fn stopped_and_back(shell: &str, name: &str, early: &[u8]) -> Result<String, String> {
+fn stopped_and_back(shell: &JobShell, name: &str, early: &[u8]) -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!("tiles-relay-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("bin")).unwrap();
@@ -326,7 +363,8 @@ fn stopped_and_back(shell: &str, name: &str, early: &[u8]) -> Result<String, Str
     std::fs::set_permissions(&codex, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
     pty.resize(pty_process::Size::new(38, 111)).unwrap();
-    let mut child = pty_process::blocking::Command::new(shell)
+    let mut child = pty_process::blocking::Command::new(shell.path)
+        .args(shell.flags)
         .args([
             "-c",
             "set -m\n\"$TILES\" run --terminal apple-terminal codex\necho \"stopped $?\"; \
@@ -378,8 +416,10 @@ fn stopped_and_back(shell: &str, name: &str, early: &[u8]) -> Result<String, Str
     pty.write_all(b"\x1b[?1;2c").unwrap();
     assert!(until(b"ready", 20), "{name}: the harness never started");
     pty.write_all(b"\x1a").unwrap();
-    let verdict = if until(b"stopped 148", 8) {
+    let verdict = if until(stopped().as_bytes(), 8) {
         // The shell's line, then fg: the harness goes on where it stopped.
+        // A raw line left on would hold `read -r x` under dash only, as
+        // bash and zsh put back their own line settings (`job_shells`).
         pty.write_all(b"\r").unwrap();
         if until(b"and back", 10) {
             pty.write_all(b"QUIT").unwrap();
@@ -413,12 +453,12 @@ fn stopped_and_back(shell: &str, name: &str, early: &[u8]) -> Result<String, Str
 #[test]
 fn a_harness_that_stops_itself_on_ctrl_z_stops_the_job_and_fg_brings_it_back() {
     for shell in job_shells() {
-        let sh = shell.rsplit('/').next().unwrap_or(shell);
+        let sh = shell.name();
         // With no key typed the harness has the terminal itself; with one,
         // it runs behind the relay, and stops and comes back the same.
         for (name, early) in [("none", &b""[..]), ("kept", b"zq")] {
             let name = format!("stop-{name}-{sh}");
-            let screen = stopped_and_back(shell, &name, early).unwrap_or_else(|e| panic!("{e}"));
+            let screen = stopped_and_back(&shell, &name, early).unwrap_or_else(|e| panic!("{e}"));
             assert!(
                 !screen.contains("never continued"),
                 "{name}: the harness was never continued: {screen:?}"
