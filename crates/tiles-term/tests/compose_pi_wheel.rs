@@ -7,10 +7,11 @@
 //! until Ctrl+End. In Pi's scrolled view the block grows row by row until
 //! Ctrl+End shows its last. While it is typed, the rows Pi shows of it are
 //! blank on our screen, with Pi's own lines and scrollbar on them; its card
-//! comes whole with its block's last row, entering. Every row Pi shows of a
-//! whole block is on our screen as the card's, as Pi has it, and never
-//! blank; a row Pi draws its own line over, as 'Jump to latest message',
-//! shows that line.
+//! comes whole with its block's last row, entering, every step of main's
+//! entrance in order and whole in each. Every row Pi shows of a whole block
+//! is on our screen as the card's own row of it, at the token's column, as
+//! Pi has it, and never blank; a row Pi draws its own line over, as 'Jump to
+//! latest message', shows that line.
 #![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
@@ -20,14 +21,15 @@ use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
-use tiles_term::compose::types::{Art, CardId, Frame, Rec};
+use tiles_term::compose::types::{Art, Band, CardId, Frame, Rec};
 use tiles_term::compose::{log, sink};
 use tiles_term::{block, kitty};
 
 /// What Pi writes under a scrolled view.
 const SCROLLED: &str = "Jump to latest message";
-/// The longest a row of a block in Pi's scrolled view may be off our
-/// screen: the scene's own wait for a scroll (100 ms) and a frame or two.
+/// The longest a row of a block Pi shows may be off our screen or out of
+/// its place, in Pi's scrolled view or while no block is typed or held: the
+/// scene's own wait for a scroll (100 ms) and a frame or two.
 const MOST: Duration = Duration::from_millis(300);
 
 fn log_text() -> Vec<u8> {
@@ -67,13 +69,40 @@ impl Deck for Cards {
     }
 }
 
-/// Each block row on Pi's own screen: its card, its screen row, what
-/// stands on it but the token, and its number in the block (0 when it
-/// reads none) and whether it is the block's last.
-fn token_rows(agent: &vt100::Parser) -> Vec<(CardId, u16, String, (u16, bool))> {
-    let cols = agent.screen().size().1;
+/// A block row on Pi's own screen.
+struct Token {
+    /// Its card.
+    card: CardId,
+    /// Its screen row.
+    y: u16,
+    /// The token's column: the card's left edge.
+    col: u16,
+    /// What stands on the row but the token.
+    rest: String,
+    /// Its number in the block, from 1; 0 when it reads none.
+    n: u16,
+    /// Whether it is the block's last.
+    last: bool,
+}
+
+/// The column of the token on row `y` of `screen`.
+fn column(screen: &vt100::Screen, y: u16) -> Option<u16> {
+    let cols = screen.size().1;
+    (0..cols).find(|x| {
+        "[tile:".chars().zip(*x..).all(|(want, x)| {
+            screen
+                .cell(y, x)
+                .is_some_and(|c| c.contents() == want.to_string())
+        })
+    })
+}
+
+/// Each block row on Pi's own screen.
+fn token_rows(agent: &vt100::Parser) -> Vec<Token> {
+    let screen = agent.screen();
+    let cols = screen.size().1;
     let mut out = Vec::new();
-    for (y, row) in agent.screen().rows(0, cols).enumerate() {
+    for (y, row) in screen.rows(0, cols).enumerate() {
         let Some(at) = row.find("[tile:") else {
             continue;
         };
@@ -82,9 +111,18 @@ fn token_rows(agent: &vt100::Parser) -> Vec<(CardId, u16, String, (u16, bool))> 
         let rest = format!("{}{:w$}{}", &row[..at], "", &row[end..], w = end - at);
         let count = row.get(at + 13..at + 18).unwrap_or_default();
         let (n, of) = count.split_once('/').unwrap_or_default();
-        let at = (n.parse().unwrap_or(0), !n.is_empty() && n == of);
-        if let (Ok(id), Ok(y)) = (u64::from_str_radix(id, 16), u16::try_from(y)) {
-            out.push((kitty::image_id(id), y, rest.trim_end().to_string(), at));
+        let Ok(y) = u16::try_from(y) else {
+            continue;
+        };
+        if let (Ok(id), Some(col)) = (u64::from_str_radix(id, 16), column(screen, y)) {
+            out.push(Token {
+                card: kitty::image_id(id),
+                y,
+                col,
+                rest: rest.trim_end().to_string(),
+                n: n.parse().unwrap_or(0),
+                last: !n.is_empty() && n == of,
+            });
         }
     }
     out
@@ -93,6 +131,15 @@ fn token_rows(agent: &vt100::Parser) -> Vec<(CardId, u16, String, (u16, bool))> 
 /// Whether `c` is one of the box-drawing characters a scrollbar is made of.
 fn lines(c: char) -> bool {
     ('\u{2500}'..='\u{259f}').contains(&c)
+}
+
+/// Whether band `b` stands on `t`: its card's own row of the block, at the
+/// token's column.
+fn on(b: &Band, t: &Token) -> bool {
+    b.card == t.card
+        && (b.row..b.row + b.rows).contains(&t.y)
+        && b.col == t.col
+        && (t.n == 0 || b.first + (t.y - b.row) + 1 == t.n)
 }
 
 /// The text of row `y` of our frame.
@@ -107,9 +154,9 @@ fn ours(f: &Frame, y: u16) -> String {
     row.trim_end().to_string()
 }
 
-/// A stretch of frames in which a block row Pi shows in its scrolled view
-/// was not on our screen as it should be: a whole block's as its card's, a
-/// typed block's blank.
+/// A stretch of frames in which a block row Pi shows was not on our screen
+/// as it should be: a whole block's as its card's row in its place, a typed
+/// block's blank; or a card's row stood where Pi has none of its block.
 #[derive(Debug, Default, Clone, Copy)]
 struct Hole {
     from: Duration,
@@ -139,8 +186,10 @@ struct Lab {
     last_row: BTreeMap<CardId, Duration>,
     /// When each card was first on our screen, and its entrance's step.
     first_band: BTreeMap<CardId, (Duration, u8)>,
-    /// The furthest entrance step each card reached, and its settled step.
-    settled: BTreeMap<CardId, (u8, u8)>,
+    /// The entrance steps each card showed, in order, each once, and its
+    /// settled step. A frame's step is the lowest of the card's copies: a
+    /// chart written twice has a settled copy beside the entering one.
+    steps: BTreeMap<CardId, (Vec<u8>, u8)>,
     /// A typed block's card on our screen before its last row, or a card
     /// that came cut.
     faults: Vec<String>,
@@ -163,15 +212,34 @@ impl Lab {
         }
     }
 
+    /// Each card's entrance step in frame `f`.
+    fn step(&mut self, f: &Frame) {
+        for b in &f.bands {
+            let step = f
+                .bands
+                .iter()
+                .filter(|o| o.card == b.card)
+                .map(|o| o.step)
+                .min();
+            let (seen, _) = self
+                .steps
+                .entry(b.card)
+                .or_insert_with(|| (Vec::new(), b.steps));
+            if seen.last() != step.as_ref() {
+                seen.extend(step);
+            }
+        }
+    }
+
     /// Our frame at `now` against Pi's screen.
     fn look(&mut self, now: Duration) {
         let scrolled = self.agent.screen().contents().contains(SCROLLED);
         let rows = token_rows(&self.agent);
-        for (card, _, _, (_, last)) in &rows {
-            if *last {
-                self.last_row.entry(*card).or_insert(now);
-            } else if !self.last_row.contains_key(card) {
-                self.typed.entry(*card).or_insert(now);
+        for t in &rows {
+            if t.last {
+                self.last_row.entry(t.card).or_insert(now);
+            } else if !self.last_row.contains_key(&t.card) {
+                self.typed.entry(t.card).or_insert(now);
             }
         }
         let Some(shown) = self.pipe.shown() else {
@@ -187,16 +255,18 @@ impl Lab {
         let typing = self.typed.keys().any(|c| !self.last_row.contains_key(c));
         self.tampered += usize::from(self.tamper.put(&mut f, typed, typing));
         let f = &f;
-        let fresh: Vec<CardId> = f
+        self.step(f);
+        // A card is whole in each frame of its entrance, the first too.
+        let mut entering: Vec<CardId> = f
             .bands
             .iter()
+            .filter(|b| b.step < b.steps || !self.first_band.contains_key(&b.card))
             .map(|b| b.card)
-            .filter(|c| !self.first_band.contains_key(c))
             .collect();
+        entering.sort_unstable();
+        entering.dedup();
         for b in &f.bands {
             self.first_band.entry(b.card).or_insert((now, b.step));
-            let reached = self.settled.entry(b.card).or_insert((b.step, b.steps));
-            reached.0 = reached.0.max(b.step);
             if self.typed.contains_key(&b.card) && !self.last_row.contains_key(&b.card) {
                 self.faults.push(format!(
                     "{now:?}: card {} at step {}, rows {}..{}, before its block's last row{}",
@@ -208,35 +278,32 @@ impl Lab {
                 ));
             }
         }
-        let covered = |card: CardId, y: u16| {
-            f.bands
-                .iter()
-                .any(|b| b.card == card && (b.row..b.row + b.rows).contains(&y))
-        };
-        // The card's, or the line Pi drew over it, as Pi has it; its
-        // scrollbar alone is no line.
+        // The card's own row of the block, at the token's column, or the
+        // line Pi drew over it, as Pi has it; its scrollbar alone is no
+        // line.
         let words = |rest: &str| rest.chars().any(|c| !c.is_whitespace() && !lines(c));
-        let shown = |card: CardId, y: u16, rest: &str| {
-            covered(card, y) || (words(rest) && ours(f, y) == rest)
+        let shown = |t: &Token| {
+            f.bands.iter().any(|b| on(b, t)) || (words(&t.rest) && ours(f, t.y) == t.rest)
         };
         // A whole block's rows are the card's; a typed block's are blank
         // where the token stands, Pi's own lines kept.
-        let right = |(card, y, rest, _): &(CardId, u16, String, (u16, bool))| {
-            if self.last_row.contains_key(card) {
-                shown(*card, *y, rest)
+        let right = |t: &Token| {
+            if self.last_row.contains_key(&t.card) {
+                shown(t)
             } else {
-                ours(f, *y) == *rest
+                ours(f, t.y) == t.rest
             }
         };
-        // A card comes whole: at its first frame it shows as many of its
-        // rows as Pi shows of its block but under Pi's own lines. Pi's
-        // screen may be read in the middle of its redraw, a row or two off
-        // ours, so rows are counted, not matched.
-        for card in fresh {
+        // A card comes whole: in each frame of its entrance it shows as
+        // many of its rows as Pi shows of its block but under Pi's own
+        // lines. Pi's screen may be read in the middle of its redraw, a row
+        // or two off ours, so rows are counted here, and a row out of place
+        // is a hole, which may last a frame or two.
+        for card in entering {
             let mut of: Vec<u16> = rows
                 .iter()
-                .filter(|r| r.0 == card && !words(&r.2))
-                .map(|r| r.3.0)
+                .filter(|t| t.card == card && !words(&t.rest))
+                .map(|t| t.n)
                 .collect();
             of.sort_unstable();
             of.dedup();
@@ -253,9 +320,23 @@ impl Lab {
                 ));
             }
         }
-        let missing = rows.iter().filter(|r| !right(r)).count();
+        // No card's row stands where Pi has none of its block.
+        let stray: usize = f
+            .bands
+            .iter()
+            .map(|b| {
+                (b.row..b.row + b.rows)
+                    .filter(|y| !rows.iter().any(|t| t.y == *y && on(b, t)))
+                    .count()
+            })
+            .sum();
+        // Judged while Pi's view is scrolled, and in Pi's own view
+        // whenever no block is typed or held: while one is, our
+        // conversation holds still as Pi's moves up, from the block's
+        // opening line on, before any row of it.
+        let missing = rows.iter().filter(|t| !right(t)).count() + stray;
         self.scrolled += usize::from(scrolled);
-        if scrolled && missing > 0 {
+        if (scrolled || !(typing || f.held)) && missing > 0 {
             let hole = self.open.get_or_insert(Hole {
                 from: now,
                 to: now,
@@ -304,7 +385,7 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
         typed: BTreeMap::new(),
         last_row: BTreeMap::new(),
         first_band: BTreeMap::new(),
-        settled: BTreeMap::new(),
+        steps: BTreeMap::new(),
         faults: Vec::new(),
         now: Duration::ZERO,
         tamper,
@@ -352,7 +433,7 @@ fn typed(lab: &Lab) -> Vec<(CardId, Duration)> {
 }
 
 /// What is wrong with a typed block's card: it came early, late, or
-/// without its whole entrance.
+/// without its whole entrance, every step of it in order.
 fn entrance(lab: &Lab, card: CardId, last: Duration) -> Option<String> {
     match lab.first_band.get(&card) {
         None => Some(format!("card {card} never came; its last row at {last:?}")),
@@ -360,12 +441,22 @@ fn entrance(lab: &Lab, card: CardId, last: Duration) -> Option<String> {
             "card {card} first at {first:?}, its last row at {last:?}"
         )),
         Some(&(_, step)) if step != 1 => Some(format!("card {card} came at step {step}")),
-        Some(_) => match lab.settled.get(&card) {
-            Some(&(reached, steps)) if reached < steps => Some(format!(
-                "card {card}'s entrance stopped at step {reached} of {steps}"
-            )),
-            _ => None,
-        },
+        Some(_) => {
+            let (seen, steps) = lab.steps.get(&card)?;
+            let skip = seen.windows(2).find_map(|w| match *w {
+                [from, to] if to != from + 1 => Some((from, to)),
+                _ => None,
+            });
+            if let Some((from, to)) = skip {
+                Some(format!(
+                    "card {card}'s entrance went from step {from} to {to}: {seen:?}"
+                ))
+            } else {
+                let reached = seen.last().copied().unwrap_or_default();
+                (reached != *steps)
+                    .then(|| format!("card {card}'s entrance stopped at step {reached} of {steps}"))
+            }
+        }
     }
 }
 

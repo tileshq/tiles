@@ -8,7 +8,9 @@
 //! second chart's block is typed and held, and `OpenCode` moves its view. The
 //! card comes whole, with its entrance, with its block's last row: never cut
 //! as far as its block is typed, never growing row by row, never settled at
-//! its first showing.
+//! its first showing, every step of main's entrance in order and whole in
+//! each. Every card's row stands on its own row of its block, at the
+//! token's column, and a whole card stays shown while a block is held.
 #![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
@@ -18,9 +20,9 @@ use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
-use tiles_term::compose::types::{Art, CardId, Frame, Rec};
+use tiles_term::compose::types::{Art, Band, CardId, Frame, Rec};
 use tiles_term::compose::{log, sink};
-use tiles_term::kitty;
+use tiles_term::{block, kitty};
 
 /// The runs, under `fixtures/compose`.
 const SCENES: [&str; 3] = [
@@ -30,8 +32,9 @@ const SCENES: [&str; 3] = [
 ];
 /// `OpenCode`'s session sidebar: shown above 120 columns, 42 wide.
 const PANEL: (u16, u16) = (120, 42);
-/// The longest the card may come after its block's last row: a frame or
-/// two.
+/// The longest the card may come after its block's last row, and the
+/// longest our screen may stand apart from `OpenCode`'s while no block is
+/// typed: a frame or two.
 const MOST: Duration = Duration::from_millis(300);
 /// A wheel step's rows are on `OpenCode`'s screen by then.
 const MOVED: Duration = Duration::from_millis(200);
@@ -73,23 +76,105 @@ impl Deck for Cards {
     }
 }
 
-/// Each block row on `OpenCode`'s own screen: its card, its screen row, and
-/// whether it is the block's last.
-fn token_rows(agent: &vt100::Parser) -> Vec<(CardId, u16, bool)> {
-    let cols = agent.screen().size().1;
+/// A block row on `OpenCode`'s own screen.
+struct Token {
+    /// Its card.
+    card: CardId,
+    /// Its screen row.
+    y: u16,
+    /// The token's column: the card's left edge.
+    col: u16,
+    /// What stands on the row left of the panel but the token.
+    rest: String,
+    /// Its number in the block, from 1; 0 when it reads none.
+    n: u16,
+    /// Whether it is the block's last.
+    last: bool,
+}
+
+/// The column of the token on row `y` of `screen`.
+fn column(screen: &vt100::Screen, y: u16) -> Option<u16> {
+    let cols = screen.size().1;
+    (0..cols).find(|x| {
+        "[tile:".chars().zip(*x..).all(|(want, x)| {
+            screen
+                .cell(y, x)
+                .is_some_and(|c| c.contents() == want.to_string())
+        })
+    })
+}
+
+/// The columns left of `OpenCode`'s panel on a screen `cols` wide.
+fn edge(cols: u16) -> usize {
+    usize::from(cols.saturating_sub(PANEL.1))
+}
+
+/// Each block row on `OpenCode`'s own screen.
+fn token_rows(agent: &vt100::Parser) -> Vec<Token> {
+    let screen = agent.screen();
+    let cols = screen.size().1;
     let mut out = Vec::new();
-    for (y, row) in agent.screen().rows(0, cols).enumerate() {
+    for (y, row) in screen.rows(0, cols).enumerate() {
         let Some(at) = row.find("[tile:") else {
             continue;
         };
         let id = row.get(at + 6..at + 12).unwrap_or_default();
+        let end = (at + block::TOKEN_LEN).min(row.len());
+        let rest = format!("{}{:w$}{}", &row[..at], "", &row[end..], w = end - at);
+        let rest: String = rest.chars().take(edge(cols)).collect();
         let count = row.get(at + 13..at + 18).unwrap_or_default();
-        let last = count.split_once('/').is_some_and(|(n, of)| n == of);
-        if let (Ok(id), Ok(y)) = (u64::from_str_radix(id, 16), u16::try_from(y)) {
-            out.push((kitty::image_id(id), y, last));
+        let (n, of) = count.split_once('/').unwrap_or_default();
+        let Ok(y) = u16::try_from(y) else {
+            continue;
+        };
+        if let (Ok(id), Some(col)) = (u64::from_str_radix(id, 16), column(screen, y)) {
+            out.push(Token {
+                card: kitty::image_id(id),
+                y,
+                col,
+                rest: rest.trim_end().to_string(),
+                n: n.parse().unwrap_or(0),
+                last: !n.is_empty() && n == of,
+            });
         }
     }
     out
+}
+
+/// Whether `c` is one of the box-drawing characters `OpenCode`'s borders
+/// are made of.
+fn lines(c: char) -> bool {
+    ('\u{2500}'..='\u{259f}').contains(&c)
+}
+
+/// Whether `rest` holds words, not only `OpenCode`'s borders.
+fn words(rest: &str) -> bool {
+    rest.chars().any(|c| !c.is_whitespace() && !lines(c))
+}
+
+/// Whether band `b` stands on `t`: its card's own row of the block, at the
+/// token's column.
+fn on(b: &Band, t: &Token) -> bool {
+    b.card == t.card
+        && (b.row..b.row + b.rows).contains(&t.y)
+        && b.col == t.col
+        && (t.n == 0 || b.first + (t.y - b.row) + 1 == t.n)
+}
+
+/// A stretch of frames in which our screen was not `OpenCode`'s as it should
+/// be: a whole block's row not its card's row in its place, a typed block's
+/// not blank, or a card's row where `OpenCode` has none of its block.
+#[derive(Debug, Default, Clone, Copy)]
+struct Hole {
+    from: Duration,
+    to: Duration,
+    rows: usize,
+}
+
+impl Hole {
+    fn long(&self) -> Duration {
+        self.to.saturating_sub(self.from)
+    }
 }
 
 /// The text of row `y` of our frame, `cols` columns.
@@ -116,6 +201,13 @@ struct Lab {
     last_row: BTreeMap<CardId, Duration>,
     /// When each card was first on our screen, and its entrance's step.
     first_band: BTreeMap<CardId, (Duration, u8)>,
+    /// The entrance steps each card showed, in order, each once, and its
+    /// settled step. A frame's step is the lowest of the card's copies: a
+    /// chart written twice has a settled copy beside the entering one.
+    steps: BTreeMap<CardId, (Vec<u8>, u8)>,
+    /// The stretch of frames now wrong, and every one before.
+    open: Option<Hole>,
+    holes: Vec<Hole>,
     /// When the person's wheel went to `OpenCode`.
     wheel: Vec<Duration>,
     /// Frames drawn while a block was held after the wheel moved `OpenCode`'s
@@ -142,61 +234,28 @@ impl Lab {
         }
     }
 
-    /// Our frame at `now` against `OpenCode`'s screen: a card of a block typed
-    /// here shows on ours only once `OpenCode` shows its block's last row.
-    fn look(&mut self, now: Duration) {
-        for (card, _, last) in token_rows(&self.agent) {
-            if last {
-                self.last_row.entry(card).or_insert(now);
-            } else if !self.last_row.contains_key(&card) {
-                self.typed.entry(card).or_insert(now);
+    /// Each card's entrance step in frame `f`.
+    fn step(&mut self, f: &Frame) {
+        for b in &f.bands {
+            let step = f
+                .bands
+                .iter()
+                .filter(|o| o.card == b.card)
+                .map(|o| o.step)
+                .min();
+            let (seen, _) = self
+                .steps
+                .entry(b.card)
+                .or_insert_with(|| (Vec::new(), b.steps));
+            if seen.last() != step.as_ref() {
+                seen.extend(step);
             }
         }
-        let Some(shown) = self.pipe.shown() else {
-            return;
-        };
-        let mut f = shown.clone();
-        let typed = |c: CardId| {
-            let last = self.last_row.get(&c);
-            self.typed
-                .get(&c)
-                .is_some_and(|from| last.is_some_and(|l| from < l))
-        };
-        let typing = self.typed.keys().any(|c| !self.last_row.contains_key(c));
-        self.tampered += usize::from(self.tamper.put(&mut f, typed, typing));
-        let f = &f;
-        // While the block is held after a wheel, our rows are OpenCode's,
-        // left of its panel, and its block's rows blank where it has them.
-        let typing = self
-            .typed
-            .iter()
-            .filter(|(c, _)| !self.last_row.contains_key(c))
-            .map(|(_, from)| *from)
-            .min();
-        let wheeled = typing.is_some_and(|from| {
-            let mut wheels = self.wheel.iter().filter(|w| **w >= from);
-            wheels.any(|w| now >= *w + MOVED)
-        });
-        if wheeled && f.held {
-            self.scrolled += 1;
-            let cols = self.agent.screen().size().1;
-            let edge = usize::from(cols.saturating_sub(PANEL.1));
-            for (y, theirs) in self.agent.screen().rows(0, cols).enumerate() {
-                let theirs: String = theirs.chars().take(edge).collect();
-                let want = if theirs.contains("[tile:") {
-                    String::new()
-                } else {
-                    theirs.trim_end().to_string()
-                };
-                let ours = text(f, u16::try_from(y).unwrap_or(u16::MAX), edge);
-                if ours != want {
-                    self.faults.push(format!(
-                        "{now:?}: held after the wheel, row {y} is {ours:?}, OpenCode's {want:?}"
-                    ));
-                    break;
-                }
-            }
-        }
+    }
+
+    /// Each card's first frame, and a typed block's card shown before its
+    /// block's last row.
+    fn early(&mut self, f: &Frame, now: Duration) {
         for b in &f.bands {
             self.first_band.entry(b.card).or_insert((now, b.step));
             let typed = self.typed.contains_key(&b.card);
@@ -212,6 +271,147 @@ impl Lab {
                 ));
             }
         }
+    }
+
+    /// A card comes whole: in each frame of its entrance it shows as many
+    /// of its rows as `OpenCode` shows of its block.
+    fn whole(&mut self, f: &Frame, rows: &[Token], now: Duration) {
+        let mut entering: Vec<CardId> = f
+            .bands
+            .iter()
+            .filter(|b| b.step < b.steps || !self.first_band.contains_key(&b.card))
+            .map(|b| b.card)
+            .collect();
+        entering.sort_unstable();
+        entering.dedup();
+        for card in entering {
+            let mut of: Vec<u16> = rows
+                .iter()
+                .filter(|t| t.card == card && !words(&t.rest))
+                .map(|t| t.n)
+                .collect();
+            of.sort_unstable();
+            of.dedup();
+            let has: u16 = f
+                .bands
+                .iter()
+                .filter(|b| b.card == card)
+                .map(|b| b.rows)
+                .sum();
+            if usize::from(has) < of.len() {
+                self.faults.push(format!(
+                    "{now:?}: card {card} came cut, {has} rows of the {} OpenCode shows",
+                    of.len()
+                ));
+            }
+        }
+    }
+
+    /// Our frame at `now` against `OpenCode`'s screen: a card of a block typed
+    /// here shows on ours only once `OpenCode` shows its block's last row,
+    /// whole and in its place.
+    fn look(&mut self, now: Duration) {
+        let rows = token_rows(&self.agent);
+        for t in &rows {
+            if t.last {
+                self.last_row.entry(t.card).or_insert(now);
+            } else if !self.last_row.contains_key(&t.card) {
+                self.typed.entry(t.card).or_insert(now);
+            }
+        }
+        let Some(shown) = self.pipe.shown() else {
+            return;
+        };
+        let mut f = shown.clone();
+        let typed = |c: CardId| {
+            let last = self.last_row.get(&c);
+            self.typed
+                .get(&c)
+                .is_some_and(|from| last.is_some_and(|l| from < l))
+        };
+        let typing = self.typed.keys().any(|c| !self.last_row.contains_key(c));
+        self.tampered += usize::from(self.tamper.put(&mut f, typed, typing));
+        let f = &f;
+        let cols = self.agent.screen().size().1;
+        let edge = edge(cols);
+        // The card's, or the line `OpenCode` drew over it, as it has it.
+        let shown = |t: &Token| {
+            f.bands.iter().any(|b| on(b, t)) || (words(&t.rest) && text(f, t.y, edge) == t.rest)
+        };
+        // A whole block's rows are the card's, in their place; a typed
+        // block's are blank, and no card's row stands where `OpenCode` has
+        // none of its block.
+        let right = |t: &Token| {
+            if self.last_row.contains_key(&t.card) {
+                shown(t)
+            } else {
+                text(f, t.y, edge).is_empty() && !f.bands.iter().any(|b| b.card == t.card)
+            }
+        };
+        let stray: usize = f
+            .bands
+            .iter()
+            .map(|b| {
+                (b.row..b.row + b.rows)
+                    .filter(|y| !rows.iter().any(|t| t.y == *y && on(b, t)))
+                    .count()
+            })
+            .sum();
+        let missing = rows.iter().filter(|t| !right(t)).count() + stray;
+        // While the block is held after a wheel, our rows are OpenCode's,
+        // left of its panel, its block's rows blank where it has them and a
+        // whole block's its card's.
+        let from = self
+            .typed
+            .iter()
+            .filter(|(c, _)| !self.last_row.contains_key(c))
+            .map(|(_, from)| *from)
+            .min();
+        let wheeled = from.is_some_and(|from| {
+            let mut wheels = self.wheel.iter().filter(|w| **w >= from);
+            wheels.any(|w| now >= *w + MOVED)
+        });
+        if wheeled && f.held {
+            self.scrolled += 1;
+            for (y, theirs) in self.agent.screen().rows(0, cols).enumerate() {
+                let theirs: String = theirs.chars().take(edge).collect();
+                let want = if theirs.contains("[tile:") {
+                    String::new()
+                } else {
+                    theirs.trim_end().to_string()
+                };
+                let ours = text(f, u16::try_from(y).unwrap_or(u16::MAX), edge);
+                if ours != want {
+                    self.faults.push(format!(
+                        "{now:?}: held after the wheel, row {y} is {ours:?}, OpenCode's {want:?}"
+                    ));
+                    break;
+                }
+            }
+            if missing > 0 {
+                self.faults.push(format!(
+                    "{now:?}: held after the wheel, {missing} rows not as OpenCode has its blocks"
+                ));
+            }
+        }
+        // Judged in every frame no block is typed in: while one is, our
+        // conversation holds still as `OpenCode`'s moves up, and after a
+        // wheel the held frame is judged above.
+        if !typing && missing > 0 {
+            let hole = self.open.get_or_insert(Hole {
+                from: now,
+                to: now,
+                rows: 0,
+            });
+            hole.to = now;
+            hole.rows = hole.rows.max(missing);
+        } else if let Some(mut hole) = self.open.take() {
+            hole.to = now;
+            self.holes.push(hole);
+        }
+        self.step(f);
+        self.whole(f, &rows, now);
+        self.early(f, now);
     }
 }
 
@@ -304,6 +504,9 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
         typed: BTreeMap::new(),
         last_row: BTreeMap::new(),
         first_band: BTreeMap::new(),
+        steps: BTreeMap::new(),
+        open: None,
+        holes: Vec::new(),
         wheel: Vec::new(),
         scrolled: 0,
         faults: Vec::new(),
@@ -350,6 +553,10 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
     }
     let end = recs.last().expect("records").0 + Duration::from_secs(1);
     lab.run(end);
+    if let Some(mut hole) = lab.open.take() {
+        hole.to = end;
+        lab.holes.push(hole);
+    }
     lab
 }
 
@@ -363,8 +570,8 @@ fn typed(lab: &Lab) -> Vec<(CardId, Duration, Duration)> {
         .collect()
 }
 
-/// What is wrong with a typed block's card: it came early, late or without
-/// its entrance.
+/// What is wrong with a typed block's card: it came early, late, or
+/// without its whole entrance, every step of it in order.
 fn entrance(lab: &Lab, card: CardId, last: Duration) -> Option<String> {
     match lab.first_band.get(&card) {
         None => Some(format!("card {card} never came; its last row at {last:?}")),
@@ -372,12 +579,36 @@ fn entrance(lab: &Lab, card: CardId, last: Duration) -> Option<String> {
             "card {card} first at {first:?}, its last row at {last:?}"
         )),
         Some(&(_, step)) if step != 1 => Some(format!("card {card} came at step {step}")),
-        Some(_) => None,
+        Some(_) => {
+            let (seen, steps) = lab.steps.get(&card)?;
+            let skip = seen.windows(2).find_map(|w| match *w {
+                [from, to] if to != from + 1 => Some((from, to)),
+                _ => None,
+            });
+            if let Some((from, to)) = skip {
+                Some(format!(
+                    "card {card}'s entrance went from step {from} to {to}: {seen:?}"
+                ))
+            } else {
+                let reached = seen.last().copied().unwrap_or_default();
+                (reached != *steps)
+                    .then(|| format!("card {card}'s entrance stopped at step {reached} of {steps}"))
+            }
+        }
     }
 }
 
-/// What the judge finds wrong in a replay: a fault, or a typed block's card
-/// that came wrong.
+/// The longest hole.
+fn worst(holes: &[Hole]) -> Hole {
+    holes
+        .iter()
+        .copied()
+        .max_by_key(Hole::long)
+        .unwrap_or_default()
+}
+
+/// What the judge finds wrong in a replay: a fault, a typed block's card
+/// that came wrong, or a hole longer than `MOST`.
 fn judge(lab: &Lab) -> Result<(), String> {
     if !lab.faults.is_empty() {
         return Err(format!("{:#?}", lab.faults));
@@ -388,6 +619,17 @@ fn judge(lab: &Lab) -> Result<(), String> {
         .collect();
     if !wrong.is_empty() {
         return Err(format!("{wrong:?}"));
+    }
+    let worst = worst(&lab.holes);
+    if worst.long() > MOST {
+        return Err(format!(
+            "block rows OpenCode shows were not as it has them on our screen for {:?} \
+             (up to {} rows, from {:?}); every hole: {:?}",
+            worst.long(),
+            worst.rows,
+            worst.from,
+            lab.holes
+        ));
     }
     Ok(())
 }
