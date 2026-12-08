@@ -729,9 +729,11 @@ impl Scene {
         // Text over one of its rows, as a notice, parts a block: no piece of
         // the one being typed is drawn.
         let typed = self.still.as_ref().is_some_and(|s| s.id == block.id);
-        let waits =
-            typed || self.hidden.as_ref() == Some(&block.id) || self.reserved.contains(&block.id);
-        if !block.ends() && waits {
+        let hidden = self.hidden.as_ref() == Some(&block.id);
+        let waits = typed || hidden || self.reserved.contains(&block.id);
+        // The block held in the agent's own view is not drawn, whole or not,
+        // while what comes under it settles: its card enters at the reveal.
+        if hidden || !block.ends() && waits {
             return Show::Blank;
         }
         let steps = self.clock(card.id).frames.saturating_sub(1);
