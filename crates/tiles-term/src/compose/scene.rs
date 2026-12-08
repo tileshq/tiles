@@ -712,33 +712,16 @@ impl Scene {
     /// counts from a card's first showing (ADR-030): an entrance that frame
     /// began shows its moving frames from `at`, so its first has its whole
     /// time, and its settled card, as large a write as the reveal, is made
-    /// as early as the reveal landed late. Less than one frame's time. With
-    /// `whole`, where each step writes as much as the reveal and the
-    /// reveal's frame took until `at` to make, the whole entrance from `at`,
-    /// the settled card too, short of one later than the whole entrance: the
-    /// loop away, as for a late step ([`Scene::keep_pace`]). Not an `owed`
-    /// card's: its picture is not on screen, and it waits from `made`
-    /// ([`Scene::wait`]). The next step's due time before and after.
-    pub fn landed(
-        &mut self,
-        made: Duration,
-        at: Duration,
-        whole: bool,
-        owed: &[CardId],
-    ) -> (Option<Duration>, Option<Duration>) {
+    /// as early as the reveal landed late. Less than one frame's time. The
+    /// next step's due time before and after.
+    pub fn landed(&mut self, made: Duration, at: Duration) -> (Option<Duration>, Option<Duration>) {
         let before = self.step_due(made);
         for e in &mut self.entering {
             let Clock { lasts, picks, .. } = e.clock;
-            if e.since != made || picks == 0 || owed.contains(&e.card) {
+            if e.since != made || picks == 0 {
                 continue;
             }
             let late = at.saturating_sub(made);
-            if whole {
-                if late < lasts {
-                    e.behind += late;
-                }
-                continue;
-            }
             // Up to main's frame late (ADR-030), at 60 fps too: a reveal
             // that lands later than a sixtieth still shows its first frame
             // for a sixtieth (ADR-104).
@@ -748,12 +731,13 @@ impl Scene {
         (before, self.step_due(made))
     }
 
-    /// The frame made at `made` took `late` to land after its write began,
-    /// each of its steps a whole picture: every entrance begun by then waits
-    /// as long, the settled card too, but an `owed` card's, which waits from
-    /// `made` ([`Scene::wait`]). The terminal showed what it had until then,
-    /// and a late step is no loop away ([`Scene::keep_pace`]). The next
-    /// step's due time before and after.
+    /// The frame made at `made` was held `late` more, in its making or until
+    /// its write landed, each of its steps a whole picture: every entrance
+    /// begun by then waits as long, the one it reveals and the settled card
+    /// too, but an `owed` card's, which waits from `made` ([`Scene::wait`]).
+    /// The terminal showed what it had until then, and a late step is no
+    /// loop away ([`Scene::keep_pace`]). The next step's due time before and
+    /// after.
     pub fn stalled(
         &mut self,
         made: Duration,

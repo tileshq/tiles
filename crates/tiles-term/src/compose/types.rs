@@ -429,10 +429,10 @@ pub trait BandSink {
     fn light_steps(&self) -> bool {
         false
     }
-    /// Whether a reveal whose frame took long to make puts its whole
-    /// entrance back by as much, the settled card too: each step writes as
-    /// much as the reveal, and the reveal's picture may have been made in
-    /// the frame that shows it where its steps' were made ahead (ADR-114).
+    /// Whether each step writes a whole picture, as the reveal does: the
+    /// terminal shows the step before until a frame's write lands, so the
+    /// time it took to make and to land puts every entrance begun back by
+    /// as much, the settled card too (ADR-114, ADR-119).
     fn whole_late(&self) -> bool {
         false
     }

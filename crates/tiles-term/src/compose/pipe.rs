@@ -499,27 +499,27 @@ impl Pipe {
         job.map(|(key, work)| Job { key, work })
     }
 
-    /// The last frame's bytes were made by `at`, before they were written:
-    /// a picture made in the frame that shows it took the loop that long.
-    /// Where each step writes a whole picture, as the reveal does, and the
-    /// reveal's may be made in its frame where its steps' were made ahead,
-    /// an entrance that frame revealed counts from then, whole (ADR-114).
-    /// A card whose picture the frame owes waits from the frame's making
-    /// instead, however long that took (ADR-119).
+    /// The last frame's bytes were made by `at`, before they were written.
+    /// Where each step writes a whole picture, the terminal shows the step
+    /// before until they land: every entrance begun waits for as long as
+    /// the frame took to make, the one it revealed too, however long that
+    /// took, but a card's whose picture the frame owes, which waits from its
+    /// making already. A frame held in its making is no loop away, and no
+    /// step is lost to it (ADR-119).
     pub fn drawn(&mut self, at: Duration) {
         if let Some(made) = self.last_frame
             && self.sink.whole_late()
         {
-            self.put_back(made, at, true);
+            self.stalled(made, at.saturating_sub(made));
             self.written = Some(at);
         }
     }
 
-    /// An entrance revealed by the frame made at `made` counts from `at`,
-    /// but a card's whose picture that frame owes: it waits from `made`.
-    fn put_back(&mut self, made: Duration, at: Duration, whole: bool) {
+    /// Every entrance begun by the frame made at `made` waits `late` more,
+    /// but an owed card's.
+    fn stalled(&mut self, made: Duration, late: Duration) {
         let owed = self.sink.owed();
-        let moved = self.scene.landed(made, at, whole, &owed);
+        let moved = self.scene.stalled(made, late, &owed);
         self.moved(moved);
     }
 
@@ -598,12 +598,11 @@ impl Pipe {
             return;
         };
         if self.sink.light_steps() {
-            self.put_back(made, at, false);
+            let moved = self.scene.landed(made, at);
+            self.moved(moved);
         }
         if let Some(from) = self.written.take() {
-            let owed = self.sink.owed();
-            let moved = self.scene.stalled(made, at.saturating_sub(from), &owed);
-            self.moved(moved);
+            self.stalled(made, at.saturating_sub(from));
         }
     }
 
