@@ -10,8 +10,8 @@ use std::time::Duration;
 use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
-    ENTRANCE, FOLLOWS, IDLE, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, SPACE, STEADY,
-    Scene, TEXT_UNDER, TURN, When,
+    ENTRANCE, FOLLOWS, Fit, Growing, IDLE, INTERRUPTED, Keys, LONGEST, MOST, REDRAW, SCROLLED,
+    SETTLE, SPACE, STEADY, Scene, TEXT_UNDER, TURN, When,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -2987,6 +2987,64 @@ fn space_before_a_card(
         lab.step(&draw(&talk));
         lab.now += Duration::from_secs(1);
     }
+}
+
+/// Rows as keys, 0 blank.
+fn keys(rows: &[u64]) -> Keys {
+    Keys(rows.iter().map(|k| (*k != 0).then_some(*k)).collect())
+}
+
+/// The rows shown while the block at `from..to` is held, as keys, 0 blank.
+fn held(before: &[u64], live: &[u64], (from, to): (u16, u16), had: u16) -> (Fit, Vec<u64>) {
+    let (before, live, g) = (keys(before), keys(live), Growing::space(from, to));
+    let fit = live.fit(&before, &g, &Fit::default(), had, true);
+    let shown = live.ordered(&before, &live.order(&before, &g, &fit, true));
+    (fit, shown.0.iter().map(|k| k.unwrap_or(0)).collect())
+}
+
+/// A held block's space is taken back only over blank rows. A line right
+/// under the block that goes has gone: the rows under it are shown moved
+/// up, and it does not come back.
+#[test]
+fn a_line_under_a_held_block_that_goes_is_no_space_taken_back() {
+    let before = [1, 2, 3, 0, 0, 9, 0, 7, 8, 0, 0, 0];
+    let live = [1, 2, 3, 50, 51, 0, 7, 8, 0, 0, 0, 0];
+    let (fit, shown) = held(&before, &live, (3, 5), 2);
+    assert_eq!(fit.rise, 0, "{fit:?}");
+    assert_eq!(shown, [1, 2, 3, 0, 0, 7, 8, 0, 0, 0, 0, 0], "{fit:?}");
+}
+
+/// The same over it: a line right over the block that goes has gone, and
+/// the conversation is shown come down.
+#[test]
+fn a_line_over_a_held_block_that_goes_is_no_space_taken_back() {
+    let before = [1, 2, 3, 4, 9, 0, 0, 20, 21, 22, 23, 24];
+    let live = [60, 1, 2, 3, 4, 70, 71, 20, 21, 22, 23, 24];
+    let (fit, shown) = held(&before, &live, (5, 7), 2);
+    assert_eq!(fit.sink, 0, "{fit:?}");
+    assert_eq!(shown, [60, 1, 2, 3, 4, 0, 0, 20, 21, 22, 23, 24], "{fit:?}");
+}
+
+/// Rows under a held block that seem to have risen are no space taken back
+/// when the conversation over it has moved up: the held screen stays.
+#[test]
+fn a_space_is_taken_back_only_under_a_conversation_that_stays() {
+    let before = [2, 4, 4, 0, 0, 0, 0, 4];
+    let live = [4, 0, 0, 0, 0, 55, 4, 0];
+    let (fit, shown) = held(&before, &live, (5, 6), 2);
+    assert_eq!((fit.up, fit.rise), (1, 0), "{fit:?}");
+    assert_eq!(shown, before, "{fit:?}");
+}
+
+/// Of equal fits the nearest: equal lines under a held block, one pushed
+/// down a row, are not the one further down risen two.
+#[test]
+fn equal_lines_under_a_held_block_take_the_nearest_move() {
+    let before = [5, 0, 0, 0, 0, 0, 5, 0, 0, 5];
+    let live = [5, 0, 52, 0, 0, 0, 0, 5, 0, 0];
+    let (fit, shown) = held(&before, &live, (2, 4), 2);
+    assert_eq!((fit.down, fit.rise), (1, 0), "{fit:?}");
+    assert_eq!(shown, before, "{fit:?}");
 }
 
 /// The same with the words before it in the same frame, as seen live: the
