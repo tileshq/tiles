@@ -1,6 +1,6 @@
 # ADR-108: Cards are drawn at the display scale the terminal proves, and at 2 only where it proves none
 
-- Status: Accepted
+- Status: Accepted; its 2 where the terminal proves none is amended by [ADR-134](ADR-134-the-macs-displays-then-a-saved-setting-give-the-scale.md): there the Mac's displays, when all share one scale, then a scale saved with `tiles setup --scale`, give it first
 - Date: 2026-12-02
 - Decision: `tiles run` gives the MCP server `TILES_SCALE` from what the terminal proves about its display (kitty's dots per inch, the `ReportCellSize` answer, its `CSI 16 t` reply against its window, or kitty's cell against its font size), so a card on a 1x display is as tall on the screen as on a Retina one; a terminal that proves nothing keeps the server's 2
 - Supersedes: [ADR-025](ADR-025-warp-cell-size-rows-and-laptop-check.md)'s assumption of a 2x display everywhere, and [ADR-107](ADR-107-a-cell-answered-in-points-is-read-by-the-window.md)'s "no new question is asked"

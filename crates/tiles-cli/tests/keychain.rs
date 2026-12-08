@@ -300,6 +300,7 @@ esac",
             .env("TILES_STATE_DIR", self.root.join("config"))
             .env("TILES_CACHE_DIR", self.root.join("cache"))
             .env("TILES_UPDATE_CHECK", "off")
+            .env("TILES_DISPLAYS", "off")
             .env("TERM_PROGRAM", "WarpTerminal")
             .env("DYLD_INSERT_LIBRARIES", self.root.join("quiet.dylib"))
             .current_dir(&self.root)

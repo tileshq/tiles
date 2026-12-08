@@ -135,6 +135,7 @@ fn run_with(lab: &Lab, terminal: &str, vars: &[(&str, &Path)]) -> Vec<u8> {
     );
     let mut child = pty_process::blocking::Command::new(TILES)
         .args(["run", "--terminal", terminal, "codex"])
+        .env("TILES_DISPLAYS", "off")
         .env("PATH", path)
         .env("TILES_CACHE_DIR", &lab.cache)
         .env("TILES_CELL_PX", "16x32")
@@ -329,6 +330,7 @@ fn rex_blanks_a_block_drawn_again_unchanged_after_a_resize() {
     );
     let mut child = pty_process::blocking::Command::new(TILES)
         .args(["run", "--terminal", "rex", "codex"])
+        .env("TILES_DISPLAYS", "off")
         .env("PATH", path)
         .env("TILES_CACHE_DIR", &lab.cache)
         .env("TILES_CELL_PX", "16x32")
@@ -457,6 +459,7 @@ fn narrowing_the_pane_past_a_wide_character_keeps_the_harness_alive() {
     );
     let mut child = pty_process::blocking::Command::new(TILES)
         .args(["run", "--terminal", "warp", "codex"])
+        .env("TILES_DISPLAYS", "off")
         .env("PATH", path)
         .env("TILES_CACHE_DIR", &lab.cache)
         .env("TILES_CELL_PX", "16x32")

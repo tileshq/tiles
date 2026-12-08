@@ -491,6 +491,7 @@ fn session(
         .env("TILES_CACHE_DIR", dir.join("cache"))
         .env("TILES_CELL_PX", "16x32")
         .env("TILES_UPDATE_CHECK", "off")
+        .env("TILES_DISPLAYS", "off")
         .env("TERM", "xterm-256color")
         .env_remove("TERM_PROGRAM")
         .env_remove("TMUX")

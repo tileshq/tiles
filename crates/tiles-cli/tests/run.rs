@@ -12,6 +12,7 @@ const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 fn dry_run(dir: &Path, args: &[&str]) -> Output {
     Command::new(TILES)
         .args(["run", "--dry-run", "--terminal", "warp", "claude"])
+        .env("TILES_DISPLAYS", "off")
         .args(args)
         .env("TILES_CACHE_DIR", dir.join("cache"))
         .env("TILES_CONFIG_DIR", dir.join("config"))
@@ -182,6 +183,7 @@ fn a_dry_run_names_an_unproved_harness_version_and_nothing_else() {
         std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
         let out = Command::new(TILES)
             .args(["run", "--dry-run", "--terminal", "warp", "claude"])
+            .env("TILES_DISPLAYS", "off")
             .env(
                 "PATH",
                 format!("{}:/usr/bin:/bin", dir.join("bin").display()),
@@ -252,6 +254,7 @@ fn the_version_line_shows_again_after_the_harness_exits() {
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
     let out = Command::new(TILES)
         .args(["run", "--terminal", "warp", "claude"])
+        .env("TILES_DISPLAYS", "off")
         .env(
             "PATH",
             format!("{}:/usr/bin:/bin", dir.join("bin").display()),
@@ -288,6 +291,7 @@ fn omni_cli_environment_variables_enable_omni_approvals_without_leaking_the_toke
     let run_with = |extra: &[&str]| {
         Command::new(TILES)
             .args(["run", "--dry-run", "--terminal", "warp"])
+            .env("TILES_DISPLAYS", "off")
             .args(extra)
             .arg("claude")
             .env("TILES_CACHE_DIR", dir.join("cache"))
@@ -349,6 +353,7 @@ fn tiles_in(root: &Path) -> Command {
         .env("TILES_CACHE_DIR", root.join("cache"))
         .env("TILES_CONFIG_DIR", root.join("config"))
         .env("TILES_UPDATE_CHECK", "off")
+        .env("TILES_DISPLAYS", "off")
         .current_dir(root.join("project"));
     c
 }
@@ -1202,4 +1207,61 @@ fn a_server_whose_session_was_pre_approved_without_omni_refuses_omni() {
         "Tiles' own variables need no launcher: {tools:?}"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `tiles setup --scale 1` saves the scale cards are drawn at where the
+/// terminal proves none, a dry run hands it to the server, and `--scale
+/// auto` forgets it (ADR-134). Warp proves none, and no display is asked.
+#[test]
+fn a_scale_saved_by_setup_reaches_the_server_and_auto_forgets_it() {
+    let dir = std::env::temp_dir().join(format!("tiles-run-saved-scale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let tiles = |args: &[&str]| {
+        Command::new(TILES)
+            .args(args)
+            .env("TILES_DISPLAYS", "off")
+            .env("TERM_PROGRAM", "WarpTerminal")
+            .env("TILES_CACHE_DIR", dir.join("cache"))
+            .env("TILES_CONFIG_DIR", dir.join("config"))
+            .env("TILES_UPDATE_CHECK", "off")
+            .env_remove("TILES_SCALE")
+            .env_remove("TILES_CELL_PX")
+            .env_remove("TILES_DRAW")
+            .env_remove("SSH_CONNECTION")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let given = || {
+        let out = tiles(&["run", "--dry-run", "--terminal", "warp", "claude"]);
+        assert!(out.status.success(), "{}", text_of(&out));
+        let text = text_of(&out);
+        ["1", "2"]
+            .into_iter()
+            .find(|s| text.contains(&format!("\"TILES_SCALE\":\"{s}\"")))
+    };
+    assert_eq!(given(), None, "nothing proves a scale: the server's 2");
+    let out = tiles(&["setup", "--scale", "1"]);
+    assert!(out.status.success(), "{}", text_of(&out));
+    assert!(
+        text_of(&out).starts_with("Scale 1 saved in "),
+        "{}",
+        text_of(&out)
+    );
+    assert_eq!(given(), Some("1"));
+    let out = tiles(&["check"]);
+    assert!(
+        text_of(&out).contains(
+            "pass scale: 1 device px a CSS px, from the saved setting (tiles setup --scale)\n"
+        ),
+        "{}",
+        text_of(&out)
+    );
+    let out = tiles(&["setup", "--scale", "auto"]);
+    assert!(out.status.success(), "{}", text_of(&out));
+    assert_eq!(given(), None);
+    let out = tiles(&["setup", "--scale", "7"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text_of(&out));
+    let _ = std::fs::remove_dir_all(&dir);
 }
