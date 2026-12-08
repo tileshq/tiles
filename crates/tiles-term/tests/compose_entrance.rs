@@ -1287,6 +1287,38 @@ fn a_picture_that_panics_as_it_is_made_away_is_made_in_its_frame() {
     assert!(has_sixel(&pipe.frame(&mut deck, now)), "made in its frame");
 }
 
+/// A picture a frame owed makes the next frame due as it comes back, at
+/// the loop's floor, not at the entrance's next step: its card waits for it.
+#[test]
+fn an_owed_picture_made_away_makes_a_frame_due_at_once() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let mut pipe = pipe(which, &facts, 10, 50);
+    pipe.owing(true);
+    let mut deck = Frames {
+        ids: vec!["a1b2c3"],
+        fresh: vec![image("a1b2c3")],
+        own: Vec::new(),
+    };
+    let mut now = Duration::ZERO;
+    pipe.frame(&mut deck, now);
+    pipe.feed(&block("a1b2c3"), now);
+    while pipe.shown().is_none_or(|f| f.bands.is_empty()) && now < Duration::from_secs(2) {
+        now = pipe
+            .due()
+            .unwrap_or(now + Duration::from_millis(10))
+            .max(now);
+        assert!(!has_sixel(&pipe.frame(&mut deck, now)), "none made in a frame");
+    }
+    let job = pipe.ahead(&mut deck).expect("the owed picture");
+    pipe.made(job.run());
+    let due = pipe.due().expect("a frame is due");
+    assert!(due <= now + Duration::from_millis(8), "due at {due:?}, shown at {now:?}");
+    assert!(has_sixel(&pipe.frame(&mut deck, due.max(now))), "written");
+}
+
 fn has_sixel(bytes: &[u8]) -> bool {
     bytes.windows(2).any(|w| w == b"\x1bP")
 }

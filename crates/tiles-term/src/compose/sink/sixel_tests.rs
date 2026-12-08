@@ -530,6 +530,26 @@ fn a_picture_made_of_what_a_band_no_longer_shows_is_not_written() {
     assert_eq!(pictures(&out), [(21, 5, 10, 18)]);
 }
 
+/// A picture a frame owes is made before any made ahead: the agent's text
+/// went on without it, and its card's entrance waits for it.
+#[test]
+fn an_owed_picture_is_made_before_those_ahead() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.owing(true);
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    // Revealed at the screen's foot before anything was made: cut, so the
+    // guesses go and its later steps are queued at its band.
+    let low = Band { step: 1, ..band(20, 4) };
+    assert_eq!(pictures(&draw(&mut s, &mut art, &[low])), []);
+    assert_eq!(s.owed(), [CARD]);
+    assert!(!s.ahead.is_empty(), "later steps wait to be made ahead");
+    assert_eq!(s.making(), Some(true));
+    let (key, work) = s.ahead(&mut art, GROUND).unwrap();
+    assert_eq!(art.asked, [(1, 0, 3)], "the owed step's first");
+    assert!(s.made(key, work()), "the owed one");
+    assert_eq!(pictures(&draw(&mut s, &mut art, &[low])), [(21, 5, 10, 18)]);
+}
+
 /// Not owing, a band's picture is made in its frame, as before ADR-119.
 #[test]
 fn a_sink_not_owing_makes_a_picture_in_its_frame() {
