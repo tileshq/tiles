@@ -148,9 +148,17 @@ impl Lab {
         };
         // While the block is held after a wheel, our rows are OpenCode's,
         // left of its panel, and its block's rows blank where it has them.
-        let typing = self.typed.keys().any(|c| !self.last_row.contains_key(c));
-        let wheeled = self.wheel.first().is_some_and(|w| now >= *w + MOVED);
-        if typing && wheeled && f.held {
+        let typing = self
+            .typed
+            .iter()
+            .filter(|(c, _)| !self.last_row.contains_key(c))
+            .map(|(_, from)| *from)
+            .min();
+        let wheeled = typing.is_some_and(|from| {
+            let mut wheels = self.wheel.iter().filter(|w| **w >= from);
+            wheels.any(|w| now >= *w + MOVED)
+        });
+        if wheeled && f.held {
             self.scrolled += 1;
             let cols = self.agent.screen().size().1;
             let edge = usize::from(cols.saturating_sub(PANEL.1));
@@ -188,10 +196,14 @@ impl Lab {
     }
 }
 
-/// The recording `name` through the pipe, as the session's loop runs it.
-fn replay(name: &str) -> Lab {
-    let bytes = log_text(name);
-    let recs: Vec<(Duration, Rec<'_>)> = log::read(&bytes)
+/// Whether `input` is a turn of the wheel, as SGR mouse reports it.
+fn wheel(input: &[u8]) -> bool {
+    input.starts_with(b"\x1b[<64;") || input.starts_with(b"\x1b[<65;")
+}
+
+/// A log through the pipe, as the session's loop runs it.
+fn replay(bytes: &[u8]) -> Lab {
+    let recs: Vec<(Duration, Rec<'_>)> = log::read(bytes)
         .map(|(us, r)| (Duration::from_micros(us), r))
         .collect();
     let facts = recs
@@ -201,7 +213,13 @@ fn replay(name: &str) -> Lab {
             _ => None,
         })
         .expect("facts");
-    let size = (57, 122);
+    let size = recs
+        .iter()
+        .find_map(|(_, r)| match r {
+            Rec::Resize { rows, cols } => Some((*rows, *cols)),
+            _ => None,
+        })
+        .expect("a size");
     let made = sink::make(Sink::PlaceholderKitty, 10, &facts);
     let steps = made.steps();
     let mut pipe = Pipe::new(size, facts, made, Some(PANEL));
@@ -222,11 +240,13 @@ fn replay(name: &str) -> Lab {
         lab.run(*at);
         lab.now = lab.now.max(*at);
         match *rec {
-            Rec::In(_) => {
+            Rec::In(input) => {
                 // OpenCode asked for the mouse: the wheel is its own, and
                 // the person's input touches the scene as it goes by.
-                assert!(!lab.pipe.owns_mouse(), "the wheel is ours");
-                lab.wheel.push(*at);
+                if wheel(input) {
+                    assert!(!lab.pipe.owns_mouse(), "the wheel is ours");
+                    lab.wheel.push(*at);
+                }
                 if lab.pipe.touched(*at) {
                     lab.pipe.frame(&mut lab.cards, *at);
                     lab.look(*at);
@@ -256,32 +276,85 @@ fn replay(name: &str) -> Lab {
     lab
 }
 
+/// The cards of blocks typed in the recording: each with when its block's
+/// first and last rows came.
+fn typed(lab: &Lab) -> Vec<(CardId, Duration, Duration)> {
+    lab.typed
+        .iter()
+        .filter_map(|(card, from)| Some((*card, *from, *lab.last_row.get(card)?)))
+        .filter(|(_, from, last)| from < last)
+        .collect()
+}
+
+/// What is wrong with a typed block's card: it came early, late or without
+/// its entrance.
+fn entrance(lab: &Lab, card: CardId, last: Duration) -> Option<String> {
+    match lab.first_band.get(&card) {
+        None => Some(format!("card {card} never came; its last row at {last:?}")),
+        Some(&(first, _)) if first < last || first > last + MOST => Some(format!(
+            "card {card} first at {first:?}, its last row at {last:?}"
+        )),
+        Some(&(_, step)) if step != 1 => Some(format!("card {card} came at step {step}")),
+        Some(_) => None,
+    }
+}
+
 #[test]
 fn a_block_under_opencode_s_own_wheel_comes_whole_with_its_entrance() {
     for name in SCENES {
-        let lab = replay(name);
+        let lab = replay(&log_text(name));
         // The recording is the scene: a block typed here, and the wheel in
         // OpenCode's view while it was.
-        let typed: Vec<_> = lab
-            .typed
-            .iter()
-            .filter_map(|(card, from)| Some((*card, *from, *lab.last_row.get(card)?)))
-            .filter(|(_, from, last)| from < last)
-            .collect();
+        let typed = typed(&lab);
         assert_eq!(typed.len(), 1, "{name}: {:?} {:?}", lab.typed, lab.last_row);
         let (card, from, last) = typed[0];
         let wheeled = lab.wheel.iter().filter(|w| (from..last).contains(w));
         assert_eq!(wheeled.count(), 9, "{name}: {:?}", lab.wheel);
         assert!(lab.faults.is_empty(), "{name}: {:#?}", lab.faults);
-        let Some(&(first, step)) = lab.first_band.get(&card) else {
-            panic!("{name}: card {card} never came; its last row at {last:?}");
-        };
-        assert!(
-            first >= last && first <= last + MOST,
-            "{name}: card {card} first at {first:?}, its last row at {last:?}"
-        );
-        assert_eq!(step, 1, "{name}: card {card} came without its entrance");
-        // Held, as OpenCode has its view, while the wheel moved it.
+        assert_eq!(entrance(&lab, card, last), None, "{name}");
+        // Held, as `OpenCode` has its view, while the wheel moved it.
         assert!(lab.scrolled > 10, "{name}: {}", lab.scrolled);
     }
+}
+
+/// The same on recorded runs of `OpenCode` with its side panel:
+/// `TILES_OC_WHEEL` names their logs, a `:` between, as `tiles run` writes
+/// them or as text. Every block typed in a run is judged, wheeled or not.
+#[test]
+#[ignore = "needs recordings, which are never in the repository"]
+fn every_recorded_opencode_run_brings_its_cards_whole() {
+    let paths = std::env::var("TILES_OC_WHEEL").expect("logs");
+    let mut red = Vec::new();
+    for path in paths.split(':') {
+        let file = std::fs::read(path).expect("a log");
+        let bytes = log::from_text(&file).unwrap_or(file);
+        let lab = replay(&bytes);
+        let typed = typed(&lab);
+        let wrong: Vec<_> = typed
+            .iter()
+            .filter_map(|(card, _, last)| entrance(&lab, *card, *last))
+            .collect();
+        let wheeled = typed.iter().map(|(_, from, last)| {
+            lab.wheel
+                .iter()
+                .filter(|w| (*from..*last).contains(w))
+                .count()
+        });
+        for (card, from, last) in &typed {
+            let first = lab.first_band.get(card);
+            println!("{path}: card {card} typed {from:?}..{last:?}, first frame {first:?}");
+        }
+        println!(
+            "{path}: {} blocks typed, wheels in each {:?}, {} frames held after a wheel, {} faults {:?}, {wrong:?}",
+            typed.len(),
+            wheeled.collect::<Vec<_>>(),
+            lab.scrolled,
+            lab.faults.len(),
+            lab.faults.first()
+        );
+        if typed.is_empty() || !lab.faults.is_empty() || !wrong.is_empty() {
+            red.push(path);
+        }
+    }
+    assert!(red.is_empty(), "{red:?}");
 }
