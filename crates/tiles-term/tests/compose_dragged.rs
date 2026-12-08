@@ -440,15 +440,18 @@ fn drags(agent: Agent, early: When, judge: fn(&Judged) -> bool) {
 }
 
 #[test]
-#[ignore = "OpenCode's early card (held on main) still moves the text a drag leaves beside \
-            it; cured with the agent-place design: tiles-early-card-agent-place"]
+#[ignore = "OpenCode's early card is off by default on main; its moved leftover text is cured \
+            when the early card stands at the agent's own place (planned after v0.3.1)"]
 fn a_drag_under_an_early_card_moves_no_row() {
     drags(Agent::OpenCode, When::ByDefault, Judged::good);
 }
 
+/// The early card in `OpenCode`'s box shows and loses no row of itself under a
+/// drag. This does not judge moved text: `a_drag_under_an_early_card_moves_no_row`
+/// does.
 #[test]
-fn a_drag_under_an_early_card_in_opencodes_box_loses_no_row() {
-    drags(Agent::OpenCode, When::ByDefault, |_| true);
+fn a_drag_under_opencodes_early_card_loses_no_card_row() {
+    drags(Agent::OpenCode, When::ByDefault, Judged::whole);
 }
 
 #[test]
