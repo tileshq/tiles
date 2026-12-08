@@ -764,8 +764,12 @@ fn the_judge_reads_pi_s_update_whole_at_its_end() {
         }
         if *at == Duration::from_micros(39_510_501) {
             // Two of its three reads: the screen the update found, until it
-            // has been open SYNC_WAIT.
+            // has been open SYNC_WAIT, and not a microsecond less.
             assert_eq!(block(&agent, &known, *at), whole(8));
+            let just_before = (begun + SYNC_WAIT)
+                .checked_sub(Duration::from_micros(1))
+                .expect("a wait");
+            assert_eq!(block(&agent, &known, just_before), whole(8));
             let (top, half) = block(&agent, &known, begun + SYNC_WAIT);
             assert_eq!(top, Some(6));
             assert_ne!(half, whole(6).1, "the update half written");
