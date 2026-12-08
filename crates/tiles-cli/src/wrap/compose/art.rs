@@ -200,22 +200,27 @@ impl<P: Pictures> Art for Cards<P> {
 
     /// [`Art::rgba`]'s pixels for the thread that makes pictures (ADR-119):
     /// a frame's file, a card drawn again for the window, or the settled
-    /// card, read and decoded there.
+    /// card, read and decoded there. A frame that gives none where it is
+    /// read gives the settled card's, as one not there does.
     fn source(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Source> {
         let id = self.ids.get(&card)?.clone();
         let info = self.pictures.card(&id)?;
         let count = count.min(info.rows.checked_sub(first)?);
         let frame = u16::from(step);
-        if frame + 1 < info.frames {
-            return self.pictures.frame_source(&id, frame, first, count);
-        }
-        if let Some((png, _)) = self.fitted.get(&card) {
+        let settled = if let Some((png, _)) = self.fitted.get(&card) {
             let (png, rows) = (png.clone(), info.rows);
-            return Some(Box::new(move || {
+            Some(Box::new(move || {
                 crate::wrap::pictures::decode(&super::refit::band(&png, rows, first, count)?)
-            }));
+            }) as Source)
+        } else {
+            self.pictures.band_source(&id, first, count)
+        };
+        if frame + 1 < info.frames
+            && let Some(step) = self.pictures.frame_source(&id, frame, first, count)
+        {
+            return Some(Box::new(move || step().or_else(|| settled?())));
         }
-        self.pictures.band_source(&id, first, count)
+        settled
     }
 }
 
