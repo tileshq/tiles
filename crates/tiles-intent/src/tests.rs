@@ -1055,6 +1055,19 @@ fn a_line_unit_is_read_as_the_unit_is_and_checked_on_the_line() {
             .starts_with("every \"trial rate\" value lies between -1 and 1"),
         "{e}"
     );
+    // When the bars' rate and the line's rate are both fractions of 1, the
+    // one refusal names both columns, so the model resends them together.
+    let both = r#"{"v":1,"form":"bar-line","title":"Trial rate rose","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"month","y":"signup rate","line":"trial rate"},"unit":"percent","line_unit":"percent",
+        "data":{"rows":[{"month":"Sep","signup rate":0.31,"trial rate":0.076},{"month":"Oct","signup rate":0.34,"trial rate":0.081}]}}"#;
+    let e = parse(both).unwrap_err();
+    assert_eq!(e.key, "data.rows");
+    assert!(
+        e.problem.starts_with(
+            "every \"signup rate\" and \"trial rate\" value lies between -1 and 1"
+        ),
+        "{e}"
+    );
     // A line that reaches 1,000 is a count, not a percentage.
     let i = parse(&card("\"percent\"", ["1200", "1310"])).unwrap();
     assert_eq!(i.line_unit, None);

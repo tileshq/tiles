@@ -597,12 +597,10 @@ impl Request {
         if fetched.is_none() {
             fractions(
                 &self.title,
-                self.unit,
                 &table,
                 &self.fields,
-                &["y", "lo", "hi"],
+                &[(self.unit, &["y", "lo", "hi"]), (self.line_unit, &["line"])],
             )?;
-            fractions(&self.title, self.line_unit, &table, &self.fields, &["line"])?;
         }
         if counts_as_percent(self.unit, &table, self.fields.get("y")) {
             self.unit = None;
@@ -805,20 +803,17 @@ fn title_percents(title: &str) -> Vec<f64> {
 /// -1 and 1, the title or that measure's column name decides, never a row:
 /// points or a written percent of 1 or less mark small points, while a
 /// written percent above 1, or a rate, share or percent word, marks
-/// fractions. Each measure the unit is written on (`roles`: y, or lo and hi
-/// on a dumbbell, or the line that `line_unit` is written on) is checked on
-/// its own, and the refusal names every one that fails. Tiles never
-/// multiplies, and the refusal names no row value (ADR-048).
+/// fractions. Each measure a percent unit is written on (`checks` pairs a
+/// unit with its roles: `unit` on y, or lo and hi on a dumbbell, and
+/// `line_unit` on the line) is checked on its own, and the one refusal names
+/// every one that fails. Tiles never multiplies, and the refusal names no row
+/// value (ADR-048).
 fn fractions(
     title: &str,
-    unit: Option<Unit>,
     table: &Table,
     fields: &BTreeMap<String, String>,
-    roles: &[&str],
+    checks: &[(Option<Unit>, &[&str])],
 ) -> Result<(), IntentError> {
-    if unit != Some(Unit::Percent) {
-        return Ok(());
-    }
     let percents = title_percents(title);
     let share = [
         "rate",
@@ -829,8 +824,10 @@ fn fractions(
         "pct",
         "ratio",
     ];
-    let refused: Vec<String> = roles
+    let refused: Vec<String> = checks
         .iter()
+        .filter(|(unit, _)| *unit == Some(Unit::Percent))
+        .flat_map(|(_, roles)| roles.iter())
         .filter_map(|role| fields.get(*role))
         .filter_map(|column| Some((column, table.index(column)?)))
         .filter(|(column, c)| {
