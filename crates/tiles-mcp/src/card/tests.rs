@@ -272,6 +272,45 @@ fn a_dashboard_refused_without_the_rows_fits_with_the_sessions() {
     }
 }
 
+/// Dashboards whose cards stand within the 99 rows a picture may cover,
+/// with the screen's height not told (kitty's placeholders, and sixel
+/// before it is measured): the heading's bar, its padding and the lines it
+/// wraps to, took each over 99 and had it refused.
+#[test]
+fn a_headings_bar_never_takes_a_dashboard_over_the_rows_it_may_cover() {
+    let painter = EnginePainter::new().unwrap();
+    let mut three = dashboard();
+    three.as_object_mut().unwrap().remove("rows");
+    let mut wraps = dashboard();
+    wraps["dashboard"] = serde_json::json!({
+        "title": "Revenue, active users and churn across every region this year",
+        "note": "Example data, refreshed hourly from the warehouse",
+    });
+    for (json, term_cols, cell_px, frames) in [
+        (&three, 80, (9.0, 17.0), 0),
+        (&three, 80, (9.0, 17.0), 2),
+        (&three, 80, (8.0, 16.0), 0),
+        (&dashboard(), 140, (9.0, 18.0), 0),
+        (&wraps, 80, (9.0, 24.0), 0),
+    ] {
+        let look = Look {
+            term_cols,
+            frames,
+            cell_px,
+            ..Look::default()
+        };
+        let at = format!("{term_cols} columns of {cell_px:?}");
+        let made = make(&json.to_string(), &painter, &no_omni, &cache(), &look);
+        let card = made.unwrap_or_else(|e| panic!("{at}: {e}"));
+        assert!(card.cells.1 <= 99, "{at}: {:?}", card.cells);
+        assert_eq!(
+            card.heading.as_deref(),
+            json["dashboard"]["title"].as_str(),
+            "{at}"
+        );
+    }
+}
+
 /// Whether a result's text names the card's file, or any other.
 fn names_a_file(text: &str) -> bool {
     text.contains("PNG:") || text.split_whitespace().any(|w| w.starts_with('/'))
