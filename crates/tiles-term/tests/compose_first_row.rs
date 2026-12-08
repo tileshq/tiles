@@ -51,8 +51,19 @@ impl Deck for Cards {
     }
 }
 
-/// The block rows on the agent's own screen: card and screen row.
-fn token_rows(agent: &vt100::Parser) -> Vec<(CardId, u16)> {
+/// A block row on the agent's own screen.
+#[derive(Debug, Clone, Copy)]
+struct Token {
+    card: CardId,
+    /// Its screen row.
+    y: u16,
+    /// Which row of the block it is, from 1, and how many there are; `None`
+    /// while it is still being typed.
+    n: Option<(u16, u16)>,
+}
+
+/// The block rows on the agent's own screen, top first.
+fn token_rows(agent: &vt100::Parser) -> Vec<Token> {
     let cols = agent.screen().size().1;
     let mut out = Vec::new();
     for (y, row) in agent.screen().rows(0, cols).enumerate() {
@@ -60,11 +71,28 @@ fn token_rows(agent: &vt100::Parser) -> Vec<(CardId, u16)> {
             continue;
         };
         let id = row.get(at + 6..at + 12).unwrap_or_default();
+        let n = row
+            .get(at + 13..at + 18)
+            .and_then(|t| Some((t.get(0..2)?.parse().ok()?, t.get(3..5)?.parse().ok()?)));
         if let (Ok(id), Ok(y)) = (u64::from_str_radix(id, 16), u16::try_from(y)) {
-            out.push((kitty::image_id(id), y));
+            out.push(Token {
+                card: kitty::image_id(id),
+                y,
+                n,
+            });
         }
     }
     out
+}
+
+/// Whether row `y` of the agent's own screen shows nothing.
+fn agent_blank(agent: &vt100::Parser, y: u16) -> bool {
+    let cols = agent.screen().size().1;
+    agent
+        .screen()
+        .rows(0, cols)
+        .nth(usize::from(y))
+        .is_none_or(|row| row.trim().is_empty())
 }
 
 /// Whether row `y` of our frame shows nothing: no text and no card.
@@ -74,7 +102,7 @@ fn blank(f: &Frame, y: u16) -> bool {
 }
 
 /// One block's space before its card.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 struct Space {
     card: CardId,
     /// When its first row was on the agent's screen.
@@ -87,6 +115,11 @@ struct Space {
     rows: usize,
     /// The stretch open now.
     open: Option<(Duration, usize)>,
+    /// Frames on which its card, shown while the block was typed, stood
+    /// shorter than its room.
+    short: usize,
+    /// The first of them.
+    first_short: Option<String>,
 }
 
 impl Space {
@@ -119,9 +152,9 @@ impl Lab {
     /// Our frame at `now` against the agent's screen.
     fn look(&mut self, now: Duration) {
         let rows = token_rows(&self.agent);
-        for (card, _) in &rows {
-            let s = self.blocks.entry(*card).or_insert(Space {
-                card: *card,
+        for t in &rows {
+            let s = self.blocks.entry(t.card).or_insert(Space {
+                card: t.card,
                 ..Space::default()
             });
             s.first.get_or_insert(now);
@@ -129,17 +162,18 @@ impl Lab {
         let Some(f) = self.pipe.shown() else {
             return;
         };
-        for s in self.blocks.values_mut().filter(|s| s.shown.is_none()) {
-            if f.bands.iter().any(|b| b.card == s.card) {
-                s.shown = Some(now);
+        for s in self.blocks.values_mut() {
+            if s.shown.is_some() || f.bands.iter().any(|b| b.card == s.card) {
+                s.shown.get_or_insert(now);
                 if let Some((from, n)) = s.open.take() {
                     close(s, from, now, n);
                 }
+                keeps_room(s, f, &self.agent, &rows, now);
                 continue;
             }
             let n = rows
                 .iter()
-                .filter(|(c, y)| *c == s.card && blank(f, *y))
+                .filter(|t| t.card == s.card && blank(f, t.y))
                 .count();
             match (n >= 2, s.open) {
                 (true, None) => s.open = Some((now, n)),
@@ -151,6 +185,60 @@ impl Lab {
                 (false, None) => {}
             }
         }
+    }
+}
+
+/// Whether the card of `s`, shown while its block is typed, takes its room
+/// on frame `f`: every row of the block the agent shows, and as many of
+/// the rows still to come as the longest stretch of blank rows the agent
+/// has under them holds, but one, as ADR-137 lays a card out. Counted on
+/// `s` when it does not.
+fn keeps_room(s: &mut Space, f: &Frame, agent: &vt100::Parser, rows: &[Token], now: Duration) {
+    let typed: Vec<&Token> = rows.iter().filter(|t| t.card == s.card).collect();
+    let Some((at, n, total)) = typed
+        .iter()
+        .rev()
+        .find_map(|t| t.n.map(|(n, total)| (t.y, n, total)))
+    else {
+        return;
+    };
+    let last = typed.last().map_or(at, |t| t.y);
+    // A row typed in part after the last whole one is a row to come.
+    let more = total.saturating_sub(n + (last - at));
+    if more == 0 {
+        return;
+    }
+    let screen = agent.screen().size().0;
+    let mut free = 0;
+    let mut y = last + 1;
+    while y < screen {
+        let run = (y..screen).take_while(|y| agent_blank(agent, *y)).count();
+        let run = u16::try_from(run).unwrap_or(u16::MAX);
+        // One row of a stretch stays, and the screen's foot keeps a short
+        // one whole.
+        if !(y + run == screen && run <= 2) {
+            free = free.max(run.saturating_sub(1));
+        }
+        y += run.max(1);
+    }
+    let room = more.min(free);
+    let shown: u16 = f
+        .bands
+        .iter()
+        .filter(|b| b.card == s.card)
+        .map(|b| b.rows)
+        .sum();
+    let want = u16::try_from(typed.len()).unwrap_or(u16::MAX) + room;
+    if shown < want {
+        s.short += 1;
+        s.first_short.get_or_insert_with(|| {
+            format!(
+                "{} ms: the card stood {shown} rows, its {} typed rows and {room} of room \
+                 are {want}",
+                now.as_millis(),
+                typed.len(),
+            )
+        });
     }
 }
 
@@ -294,10 +382,47 @@ fn pi_draws_its_first_card_at_the_first_row() {
     first_chart_has_no_space("pi");
 }
 
+/// The first chart of `name` as `tiles run` shows it when
+/// `TILES_COMPOSE_EARLY` is unset: on every frame while the block is typed,
+/// its card keeps the room it stands in, not only on its first, and never
+/// drops back to the rows typed so far to grow row by row from there.
+fn first_card_keeps_its_room(name: &str) {
+    let spaces = replay(&fixture(name), When::ByDefault);
+    let s = spaces.first().expect("a block");
+    assert!(s.shown.is_some(), "{name}: the card never showed: {s:?}");
+    assert_eq!(
+        s.short,
+        0,
+        "{name}: on {} frames the card stood shorter than its room, first at {}",
+        s.short,
+        s.first_short.as_deref().unwrap_or_default(),
+    );
+}
+
+#[test]
+fn claude_inline_keeps_its_first_cards_room_while_it_is_typed() {
+    first_card_keeps_its_room("claude-inline");
+}
+
+#[test]
+fn claude_full_screen_keeps_its_first_cards_room_while_it_is_typed() {
+    first_card_keeps_its_room("claude-full");
+}
+
+#[test]
+fn codex_keeps_its_first_cards_room_while_it_is_typed() {
+    first_card_keeps_its_room("codex");
+}
+
+#[test]
+fn pi_keeps_its_first_cards_room_while_it_is_typed() {
+    first_card_keeps_its_room("pi");
+}
+
 /// Recorded runs of any agent: `TILES_FIRST_ROW` names their logs, a `:`
 /// between, as `tiles run` writes them or as text. Each block's space and
 /// its first row to card are printed; none may have two or more rows blank
-/// for longer than [`MOST`].
+/// for longer than [`MOST`], and no card may stand shorter than its room.
 #[test]
 #[ignore = "needs recordings, which are never in the repository"]
 fn every_recorded_run_draws_its_card_at_the_first_row() {
@@ -309,13 +434,15 @@ fn every_recorded_run_draws_its_card_at_the_first_row() {
         let spaces = replay(&bytes, when());
         for (n, s) in spaces.iter().enumerate() {
             println!(
-                "{path}: chart {}: {} rows blank for {:?}; first row to card {:?}",
+                "{path}: chart {}: {} rows blank for {:?}; first row to card {:?}; \
+                 {} frames shorter than its room",
                 n + 1,
                 s.rows,
                 s.long,
                 s.first_to_card(),
+                s.short,
             );
-            if s.long > MOST || s.shown.is_none() {
+            if s.long > MOST || s.shown.is_none() || s.short > 0 {
                 red.push(format!("{path} chart {}", n + 1));
             }
         }
