@@ -110,6 +110,7 @@ impl Host for Feeding<'_> {
     fn update(&mut self, on: bool) {
         if !on {
             self.body.in_update = None;
+            self.body.dirty |= self.body.grid.in_update;
             return;
         }
         if self.body.in_update.is_some() {

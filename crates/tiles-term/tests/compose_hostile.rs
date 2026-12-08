@@ -247,6 +247,36 @@ fn a_block_shorter_than_its_view_in_a_bare_stream_shows_its_place_blank_after_it
     }
 }
 
+/// A block as tall as its view, held, then the agent's synchronized update
+/// left open past the pipe's wait with the block's last rows in it, a frame
+/// read then, and the update's end alone in the next read: the next frame
+/// shows the agent's whole screen, the card whole, not the held screen read
+/// half-drawn until the hold's stall.
+#[test]
+fn a_tall_block_whose_update_ends_alone_after_a_half_drawn_read_shows_its_card() {
+    let card = 40u16;
+    let mut lab = Lab::new(24, 80).know("a1b2c3", card);
+    lab.feed("one\r\ntwo\r\nthree\r\n");
+    lab.run(ms(200));
+    for n in 1..30 {
+        lab.feed(format!("[tile:a1b2c3 {n:02}/{card:02}]\r\n"));
+        lab.run(ms(100));
+    }
+    assert!(lab.pipe.shown().is_some_and(|f| f.held), "held");
+    lab.feed("\x1b[?2026h");
+    for n in 30..=card {
+        lab.feed(format!("[tile:a1b2c3 {n:02}/{card:02}]\r\n"));
+    }
+    lab.run(ms(1100));
+    let f = lab.pipe.shown().expect("a frame");
+    assert!(f.held, "the half-drawn screen read is held");
+    lab.feed("\x1b[?2026l");
+    lab.run(ms(1000));
+    let f = lab.pipe.shown().expect("a frame");
+    assert!(!f.held, "held past the update's end");
+    assert_eq!(f.bands.len(), 1, "the card whole");
+}
+
 // Which card is drawn.
 
 /// A block of card `id`, `rows` rows.

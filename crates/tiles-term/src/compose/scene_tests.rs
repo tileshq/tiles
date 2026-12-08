@@ -72,6 +72,7 @@ struct Shown {
     next: Option<Duration>,
 }
 
+#[allow(clippy::struct_excessive_bools)] // One thing set each.
 struct Lab {
     scene: Scene,
     rows: u16,
