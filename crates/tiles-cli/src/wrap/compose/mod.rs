@@ -34,6 +34,7 @@ use self::guard::Guard;
 use self::input::Input;
 use self::life::{CellSize, Told};
 use self::refit::Refit;
+use super::job;
 use super::pictures::CachePictures;
 use super::{
     Launch, Motion, RawGuard, Session, note_size, open_trace, read_keys, size, winsize_cell_px,
@@ -181,14 +182,12 @@ fn early_of(value: Option<&str>, harness: Harness) -> When {
     }
 }
 
-/// What `tiles run <first>` does when Tiles started it for itself: the
-/// guard, the agent's job leader, and the agent on its way.
+/// What `tiles run <first>` does when Tiles started it as the invisible
+/// screen's guard.
 #[must_use]
 pub fn helper(first: &str, rest: &[String]) -> Option<ExitCode> {
     match first {
         guard::ARG => Some(guard::main(rest)),
-        life::JOB => Some(life::job(rest)),
-        life::AGENT => Some(life::agent(rest)),
         _ => None,
     }
 }
@@ -352,7 +351,7 @@ impl Screen<'_> {
         let bytes = self.pipe.suspend();
         self.write(&bytes);
         drop(self.raw.take());
-        let _ = life::stop();
+        let _ = job::stop();
         // Continued in the background (`bg`, or the HUP and CONT a shell
         // sends its stopped jobs as its terminal goes): the terminal is
         // another group's, and setting it would stop Tiles again, maybe
@@ -460,7 +459,7 @@ fn watch(
     let exited = tx.clone();
     let pid = Pid::from_child(child);
     std::thread::spawn(move || {
-        let code = life::follow(pid, |_| {
+        let code = job::follow(pid, |_| {
             let _ = exited.send(Event::Stopped);
         });
         let _ = exited.send(Event::Exited(code));
@@ -512,7 +511,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
         motion.session,
     );
     let child = pty_process::blocking::Command::new(std::env::current_exe()?)
-        .args(["run", life::JOB, &launch.program])
+        .args(["run", job::JOB, &launch.program])
         .args(&launch.args)
         .envs(launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .spawn(pts)
@@ -697,7 +696,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
                 // What it wrote before it stopped may still be on its way.
                 Event::Stopped => stopping = Some(Instant::now() + LAST_WORDS),
                 Event::Signal(s) => {
-                    code = Some(life::signal_code(s));
+                    code = Some(job::signal_code(s));
                     break 'run;
                 }
             }
@@ -711,7 +710,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             let ended = screen.stop();
             let _ = kill_process(agent, Signal::CONT);
             if let Some(signal) = ended {
-                code = Some(life::signal_code(signal));
+                code = Some(job::signal_code(signal));
                 break 'run;
             }
         }
@@ -1069,7 +1068,7 @@ fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u
         painter.set_now(started.elapsed());
         let bytes = match wires.rx.recv_timeout(TICK) {
             Ok(Event::Output(chunk)) => painter.feed(&chunk),
-            Ok(Event::Signal(s)) => return life::signal_code(s),
+            Ok(Event::Signal(s)) => return job::signal_code(s),
             Ok(Event::Exited(c)) => {
                 code = Some(c);
                 until = Some(Instant::now() + LAST_WORDS);

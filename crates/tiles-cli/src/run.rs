@@ -532,6 +532,11 @@ fn plain(harness: Harness, rest: &[String]) -> ExitCode {
 
 /// Runs `tiles run` with the registered `sources`.
 pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
+    if let Some((first, rest)) = args.split_first()
+        && let Some(code) = wrap::job::helper(first, rest)
+    {
+        return code;
+    }
     #[cfg(feature = "compose")]
     if let Some((first, rest)) = args.split_first()
         && let Some(code) = wrap::compose::helper(first, rest)

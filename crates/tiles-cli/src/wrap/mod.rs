@@ -7,6 +7,7 @@
 //! in a terminal moves off it there.
 
 pub mod escape;
+pub mod job;
 pub mod paint;
 pub mod pictures;
 pub mod relay;
