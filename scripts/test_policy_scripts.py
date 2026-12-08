@@ -1002,7 +1002,9 @@ class HomebrewBottleTag(unittest.TestCase):
 
     The stub `brew` stands in for Homebrew's `brew ruby`, printing Homebrew's
     oldest allowed macOS (`oldest-allowed <version>` or `oldest-allowed none`)
-    and the `<codename> <version>` pairs of MacOSVersion::SYMBOLS. The oracle
+    and the `<codename> <version>` pairs of MacOSVersion::SYMBOLS; one test
+    instead runs the script's own `brew ruby` expression under a real Ruby
+    against a stub MacOSVersion::SYMBOLS. The oracle
     for the floor is Apple's: macOS 11 Big Sur is the first release on Apple
     Silicon, so no arm64 bottle tag older than big_sur exists. Homebrew's own
     floor can only raise it.
@@ -1022,17 +1024,16 @@ class HomebrewBottleTag(unittest.TestCase):
             '  echo "stub brew: expected brew ruby -e <expr>, got: $*" >&2\n'
             "  exit 2\n"
             "fi\n"
-            f'printf "%s" "$3" > "{root / "brew.expr"}"\n'
             f'cat "{out_file}"\n'
             f"exit {exit_code}\n"
         )
         brew.chmod(0o755)
         return root, log_file
 
-    def run_tag(self, path: str):
+    def run_tag(self, path: str, env: dict[str, str] | None = None):
         return subprocess.run(
             ["/bin/sh", str(HERE / "homebrew-bottle-tag.sh")],
-            env={"PATH": path},
+            env={"PATH": path, **(env or {})},
             capture_output=True,
             text=True,
             check=False,
@@ -1048,20 +1049,58 @@ class HomebrewBottleTag(unittest.TestCase):
         self.assertEqual(result.stdout, "big_sur\n")
         self.assertEqual(log_file.read_text(), "HOMEBREW_NO_AUTO_UPDATE=1\n")
 
-    def test_asks_homebrew_for_its_oldest_allowed_macos_and_filters_nothing_in_ruby(self):
-        # The stub cannot run Ruby, so this reads the expression the script hands
-        # `brew ruby`: it must print Homebrew's own floor, from the constant or
-        # the environment, and every SYMBOLS pair unfiltered, so that the choice
-        # stays in the shell the tests above run.
-        _, log_file = self.tag_from("oldest-allowed 11\nbig_sur 11\n")
-        expr = (log_file.parent / "brew.expr").read_text()
-        self.assertIn(
-            'oldest = defined?(HOMEBREW_MACOS_OLDEST_ALLOWED) ? HOMEBREW_MACOS_OLDEST_ALLOWED : ENV["HOMEBREW_MACOS_OLDEST_ALLOWED"];',
-            expr,
+    def tag_from_ruby(self, ruby: str, env: dict[str, str], requires: tuple[str, ...] = ()):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        lib = root / "lib"
+        lib.mkdir()
+        (lib / "macos_version.rb").write_text(
+            'module MacOSVersion\n  SYMBOLS = { tahoe: "26", monterey: "12", big_sur: "11", catalina: "10.15" }.freeze\nend\n'
         )
-        self.assertIn('puts "oldest-allowed #{oldest.nil? ? "none" : oldest}";', expr)
-        self.assertTrue(expr.endswith('MacOSVersion::SYMBOLS.each { |k, v| puts "#{k} #{v}" }'), expr)
-        self.assertEqual(expr.count("puts"), 2, expr)
+        require_args = ""
+        for i, source in enumerate(requires):
+            required = root / f"require{i}.rb"
+            required.write_text(source)
+            require_args += f' -r "{required}"'
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        ruby_out = root / "ruby.out"
+        brew = bin_dir / "brew"
+        brew.write_text(
+            "#!/bin/sh\n"
+            'if [ "${1:-}" != ruby ] || [ "${2:-}" != -e ] || [ -z "${3:-}" ]; then\n'
+            '  echo "stub brew: expected brew ruby -e <expr>, got: $*" >&2\n'
+            "  exit 2\n"
+            "fi\n"
+            f'"{ruby}" -I "{lib}"{require_args} -e "$3" > "{ruby_out}" || exit $?\n'
+            f'cat "{ruby_out}"\n'
+        )
+        brew.chmod(0o755)
+        result = self.run_tag(f"{bin_dir}:{Path(ruby).parent}:/usr/bin:/bin", env)
+        return result, ruby_out.read_text() if ruby_out.exists() else ""
+
+    def test_homebrews_ruby_hands_its_floor_and_every_codename_to_the_choice(self):
+        import os
+
+        ruby = shutil.which("ruby")
+        if ruby is None:
+            if os.environ.get("GITHUB_ACTIONS"):
+                self.fail("ruby is not on PATH, so the brew ruby expression cannot run on CI")
+            self.skipTest("ruby is not on PATH; the brew ruby expression is checked on CI")
+        for case, env, requires, expected in (
+            ("floor unset", {}, (), "big_sur"),
+            ("floor in the environment", {"HOMEBREW_MACOS_OLDEST_ALLOWED": "12"}, (), "monterey"),
+            ("constant beats the environment", {"HOMEBREW_MACOS_OLDEST_ALLOWED": "11"}, ('HOMEBREW_MACOS_OLDEST_ALLOWED = "12"\n',), "monterey"),
+        ):
+            with self.subTest(case=case):
+                result, ruby_stdout = self.tag_from_ruby(ruby, env, requires)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{expected}\n")
+                if case == "floor unset":
+                    self.assertCountEqual(
+                        ruby_stdout.splitlines(),
+                        ["oldest-allowed none", "tahoe 26", "monterey 12", "big_sur 11", "catalina 10.15"],
+                    )
 
     def test_moves_to_the_next_codename_once_homebrew_drops_big_sur(self):
         result, _ = self.tag_from("oldest-allowed 11\ntahoe 26\nsequoia 15\nsonoma 14\nventura 13\nmonterey 12\ncatalina 10.15\n")
