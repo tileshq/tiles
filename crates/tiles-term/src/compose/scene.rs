@@ -85,9 +85,10 @@ pub enum When {
     /// Nobody's: every block is held.
     #[default]
     Never,
-    /// The agents' it is proved for.
+    /// The agents' it is proved for; every other agent's card stands in
+    /// its block's own place from the block's second row (ADR-137).
     ByDefault,
-    /// Every agent's whose screen can be told.
+    /// Every agent's whose screen can be told; the rest as by default.
     Always,
 }
 
