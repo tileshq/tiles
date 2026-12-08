@@ -472,10 +472,44 @@ pub trait BandSink {
     fn ahead(&mut self, art: &mut dyn Art, ground: Colour) {
         let _ = (art, ground);
     }
+    /// What goes before the frame at the clock's time, outside its update:
+    /// replaced pictures whose time is up, which a slow terminal then reads
+    /// before the frame's own pictures.
+    fn expired(&mut self, out: &mut Vec<u8>) {
+        let _ = out;
+    }
+    /// The terminal took the last frame's bytes in by `at`, on the loop's
+    /// clock: a slow one reads a frame well after it was made.
+    fn landed(&mut self, at: Duration) {
+        let _ = at;
+    }
     /// Whether a picture is still to be taken away though no frame changes:
     /// the loop calls for one more frame 50 ms later.
     fn pending(&self) -> bool {
         false
+    }
+    /// When the loop owes the sink that draw: `tick`, 50 ms after the last
+    /// frame, unless a picture's own time comes sooner or later; `None`
+    /// while nothing is owed.
+    fn wake(&self, tick: Duration) -> Option<Duration> {
+        self.pending().then_some(tick)
+    }
+    /// Whether a replaced picture waits to be taken away: no picture goes
+    /// up between two frames meanwhile, since a slow terminal reads that
+    /// delete only after it.
+    fn going(&self) -> bool {
+        false
+    }
+    /// When every replaced picture on screen may be taken away; `None`
+    /// when none waits. A heavy frame made before then waits for it, since
+    /// a slow terminal would read their deletes only after it.
+    fn holds(&self) -> Option<Duration> {
+        None
+    }
+    /// A frame kept for [`BandSink::holds`] is written now: the pictures
+    /// its draw takes away that may go by now go first.
+    fn freed(&mut self, out: &mut Vec<u8>) {
+        let _ = out;
     }
     /// The screen was cleared, by the encoder's own whole repaint: called
     /// by the encoder only.
