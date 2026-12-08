@@ -860,6 +860,27 @@ fn a_harness_s_box_right_of_a_token_leaves_its_row_a_card_row() {
     }
 }
 
+/// What a narrower frame wrapped to the start of a block's rows, and
+/// `OpenCode`'s notice after a copy right of some of them: the block is
+/// whole, and the box stays.
+#[test]
+fn a_harness_s_box_right_of_a_row_with_text_left_of_it_leaves_it_a_card_row() {
+    let mut g = Grid::blank(10, 90);
+    put_block(&mut g, 1, 5, &card("00aa11", 5));
+    for y in 1..4 {
+        put(&mut g, y, 0, "ll in");
+    }
+    put(&mut g, 2, 60, "┃                       ┃");
+    put(&mut g, 3, 60, "┃  Copied to clipboard  ┃");
+    put(&mut g, 4, 60, "┃                       ┃");
+    let blocks = look(&g).blocks;
+    let shape: Vec<_> = blocks.iter().map(|b| (b.y, b.count, b.first)).collect();
+    assert_eq!(shape, [(1, 5, 0)]);
+    let row = text(&show(&g), 3);
+    let kept = row.starts_with("ll in") && row.trim_end().ends_with("Copied to clipboard  ┃");
+    assert!(kept, "{row}");
+}
+
 #[test]
 fn two_blocks_side_by_side_hide_nothing_and_do_not_overlap() {
     let mut g = Grid::blank(6, 60);

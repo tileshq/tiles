@@ -355,8 +355,7 @@ impl Read {
         let mut blocks: Vec<Block> = Vec::new();
         // The block that ends on the row above.
         let mut open: Option<usize> = None;
-        let own = self.tokens.iter().zip(&self.owns).filter(|(_, own)| **own);
-        for ((y, t), _) in own {
+        for (i, ((y, t), own)) in self.tokens.iter().zip(&self.owns).enumerate() {
             let col = u16::try_from(t.col).unwrap_or(u16::MAX);
             let above = open.filter(|n| {
                 let b = &blocks[*n];
@@ -364,8 +363,17 @@ impl Read {
                     && b.first + b.count + 1 == t.row
                     && b.id == t.id
             });
+            // What a narrower frame wrapped to the row's start, whatever it
+            // is, where the agent never draws again, stands beside the card:
+            // the row is still its.
+            if !own && !stray_left(self.left(*y), t, self.edge) {
+                continue;
+            }
             if let Some(n) = above {
                 blocks[n].count += 1;
+                continue;
+            }
+            if !self.anchored(i) {
                 continue;
             }
             open = Some(blocks.len());
@@ -384,6 +392,27 @@ impl Read {
             b.folded = !b.ends() && folded(self.left(b.end()));
         }
         self.blocks = blocks;
+    }
+
+    /// Whether token `i`, or one in the run of its block's next rows right
+    /// under it with such text beside each, is the agent's own.
+    fn anchored(&self, mut i: usize) -> bool {
+        loop {
+            let (y, t) = &self.tokens[i];
+            if self.owns[i] {
+                return true;
+            }
+            if !stray_left(self.left(*y), t, self.edge) {
+                return false;
+            }
+            let next = self.tokens.iter().position(|(v, u)| {
+                v.checked_sub(1) == Some(*y)
+                    && (u.col, u.rows, u.row) == (t.col, t.rows, t.row + 1)
+                    && u.id == t.id
+            });
+            let Some(n) = next else { return false };
+            i = n;
+        }
     }
 
     /// Row `y` left of the edge; empty when there is none.
@@ -687,6 +716,15 @@ fn own(row: &[char], t: &Token, edge: usize) -> bool {
     let empty = after.iter().all(|c| *c == ' ');
     let bullet = t.row == 1 && after_bullet(row) == Some(t.col) && empty;
     (blank(before) && (blank(after) || boxed(after))) || bullet
+}
+
+/// Whether `t`, right under its block, continues it though text stands left
+/// of it: nothing right of it but a harness's box, as for its own row, and
+/// left of it what a line the agent drew for a wider window leaves at the
+/// row's start once it wraps, whatever it is, and never draws over.
+fn stray_left(row: &[char], t: &Token, edge: usize) -> bool {
+    let end = t.col + block::TOKEN_LEN;
+    end <= edge && row.get(end..).is_some_and(|a| blank(a) || boxed(a))
 }
 
 /// Whether what stands right of a token is a gap and then a box a harness

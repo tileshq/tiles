@@ -13,7 +13,8 @@
 //! entrance in order and whole in each. Every row Pi shows of a whole block
 //! is on our screen as the card's own row of it, at the token's column, as
 //! Pi has it, and never blank; a row Pi draws its own line over, as 'Jump to
-//! latest message', shows that line.
+//! latest message', shows that line. Pi's screen is judged as a terminal
+//! shows it: an update Pi has begun, at its end.
 #![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
@@ -22,7 +23,7 @@ use std::time::Duration;
 use tiles_term::block;
 use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
-use tiles_term::compose::pipe::{Deck, Pipe};
+use tiles_term::compose::pipe::{Deck, Pipe, SYNC_WAIT};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::types::{Art, Band, CardId, Frame, Rec};
 use tiles_term::compose::{card_id, log, logged_ids, sink};
@@ -45,16 +46,32 @@ const MOST: Duration = Duration::from_millis(300);
 /// arrive in the wrong place.
 const PLACE: Duration = Duration::from_millis(60);
 
-fn fixture() -> String {
+/// Pi 1.7.0 in kitty 0.51.1, a held card's block whole on Pi's screen: at
+/// 39.414 s Pi begins an update that moves the block two rows up, and its
+/// bytes come in three reads over 100 ms; the card enters at 39.464 s, in
+/// the middle of them, and a second update moves the block two rows more.
+/// Cut from a recorded session: its cards, and 36.65 s to 39.70 s, which
+/// begins with an update in which Pi draws its whole screen.
+const IN_UPDATE: &str = "kitty/pi-entry-in-update.txt";
+
+fn fixture_at(name: &str) -> String {
     let path = format!(
-        "{}/../../fixtures/compose/wheel/pi.txt",
+        "{}/../../fixtures/compose/{name}",
         env!("CARGO_MANIFEST_DIR")
     );
     std::fs::read_to_string(path).expect("the fixture")
 }
 
+fn fixture() -> String {
+    fixture_at("wheel/pi.txt")
+}
+
 fn log_text() -> Vec<u8> {
     log::from_text(fixture().as_bytes()).expect("a text log")
+}
+
+fn in_update() -> Vec<u8> {
+    log::from_text(fixture_at(IN_UPDATE).as_bytes()).expect("a text log")
 }
 
 #[derive(Default)]
@@ -124,9 +141,50 @@ fn card_of(id: &str, known: &BTreeMap<CardId, (u16, u16)>) -> Option<CardId> {
         .or_else(|| card_id(id))
 }
 
-/// Each block row on Pi's own screen.
-fn token_rows(agent: &vt100::Parser, known: &BTreeMap<CardId, (u16, u16)>) -> Vec<Token> {
-    let screen = agent.screen();
+/// Pi's screen as a terminal shows it: an update Pi has begun shows whole
+/// at its end, the screen it found till then, as our pipe reads it; one
+/// open [`SYNC_WAIT`] shows as it stands.
+#[derive(Default)]
+struct Shown {
+    /// When the bytes being read came.
+    at: Duration,
+    /// The screen Pi's open update found, and when it began.
+    before: Option<(vt100::Screen, Duration)>,
+}
+
+impl vt100::Callbacks for Shown {
+    fn unhandled_csi(
+        &mut self,
+        screen: &mut vt100::Screen,
+        i1: Option<u8>,
+        _: Option<u8>,
+        params: &[&[u16]],
+        c: char,
+    ) {
+        if i1 != Some(b'?') || !params.contains(&&[2026][..]) {
+            return;
+        }
+        match c {
+            'h' => {
+                let at = self.at;
+                self.before.get_or_insert_with(|| (screen.clone(), at));
+            }
+            'l' => self.before = None,
+            _ => {}
+        }
+    }
+}
+
+/// Pi's screen at `now`, as a terminal shows it.
+fn seen(agent: &vt100::Parser<Shown>, now: Duration) -> &vt100::Screen {
+    match &agent.callbacks().before {
+        Some((screen, since)) if now.saturating_sub(*since) < SYNC_WAIT => screen,
+        _ => agent.screen(),
+    }
+}
+
+/// Each block row on Pi's `screen`.
+fn token_rows(screen: &vt100::Screen, known: &BTreeMap<CardId, (u16, u16)>) -> Vec<Token> {
     let cols = screen.size().1;
     let mut out = Vec::new();
     for (y, row) in screen.rows(0, cols).enumerate() {
@@ -201,7 +259,7 @@ impl Hole {
 struct Lab {
     pipe: Pipe,
     cards: Cards,
-    agent: vt100::Parser,
+    agent: vt100::Parser<Shown>,
     open: Option<Hole>,
     holes: Vec<Hole>,
     /// The stretch of frames now showing an entering card out of its place,
@@ -294,8 +352,9 @@ impl Lab {
 
     /// Our frame at `now` against Pi's screen.
     fn look(&mut self, now: Duration) {
-        let scrolled = self.agent.screen().contents().contains(SCROLLED);
-        let rows = token_rows(&self.agent, &self.cards.known);
+        let screen = seen(&self.agent, now);
+        let scrolled = screen.contents().contains(SCROLLED);
+        let rows = token_rows(screen, &self.cards.known);
         for t in &rows {
             if t.last {
                 self.last_row.entry(t.card).or_insert(now);
@@ -475,7 +534,7 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
     let mut lab = Lab {
         pipe,
         cards: Cards::default(),
-        agent: vt100::Parser::new(size.0, size.1, 0),
+        agent: vt100::Parser::new_with_callbacks(size.0, size.1, 0, Shown::default()),
         open: None,
         holes: Vec::new(),
         away: None,
@@ -508,6 +567,7 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
                 lab.cards.fresh.push(id);
             }
             Rec::Out(b) => {
+                lab.agent.callbacks_mut().at = *at;
                 lab.agent.process(b);
                 let _ = lab.pipe.feed(b, *at);
             }
@@ -791,6 +851,87 @@ fn pi_s_sign_gone_for_a_read_is_a_gap_too_short_to_end_its_turn() {
     let gaps = gaps(&recs, (5, 20));
     assert_eq!(gaps, [(ms(80), ms(81)), (ms(2000), Duration::MAX)]);
     assert!(gaps[0].1.saturating_sub(gaps[0].0) <= TICK);
+}
+
+/// The card that enters while Pi's update is half read stands where Pi's
+/// finished screen has its block's rows: where the update found them, then,
+/// at each update's end, where it left them.
+#[test]
+fn a_card_entering_in_pi_s_update_stands_where_pi_s_screen_shows_its_block() {
+    let lab = replay(&in_update(), Tamper::None);
+    // The recording is the scene: the block's card entered at 39.464 s, in
+    // the middle of Pi's update.
+    let card = card_of("4668ff", &lab.cards.known).expect("the block's card");
+    assert_eq!(
+        lab.first_band.get(&card),
+        Some(&(Duration::from_micros(39_464_227), 1))
+    );
+    assert_eq!(judge(&lab), Ok(()));
+}
+
+/// The judge reads Pi's screen as a terminal shows it: in the middle of
+/// Pi's update at 39.414 s, the screen the update found; the update's own
+/// once it has been open [`SYNC_WAIT`]; at its end, the screen it left.
+#[test]
+fn the_judge_reads_pi_s_update_whole_at_its_end() {
+    let bytes = in_update();
+    let recs: Vec<(Duration, Rec<'_>)> = log::read(&bytes)
+        .map(|(us, r)| (Duration::from_micros(us), r))
+        .collect();
+    let (rows, cols) = recs
+        .iter()
+        .find_map(|(_, r)| match r {
+            Rec::Resize { rows, cols } => Some((*rows, *cols)),
+            _ => None,
+        })
+        .expect("a size");
+    let mut agent = vt100::Parser::new_with_callbacks(rows, cols, 0, Shown::default());
+    let mut known = BTreeMap::new();
+    // The block's rows Pi's screen shows at `now`, each row's number in
+    // the block from its top row down.
+    let block = |agent: &vt100::Parser<Shown>, known: &_, now| {
+        let rows = token_rows(seen(agent, now), known);
+        let top = rows.first().map(|t| t.y);
+        (top, rows.iter().map(|t| t.n).collect::<Vec<u16>>())
+    };
+    let whole = |top: u16| (Some(top), (1..=41).collect::<Vec<u16>>());
+    let begun = Duration::from_micros(39_414_032);
+    let mut read = 0;
+    for (at, rec) in &recs {
+        match *rec {
+            Rec::Card { id, cols, rows } => {
+                known.insert(id, (cols, rows));
+            }
+            Rec::Out(b) => {
+                agent.callbacks_mut().at = *at;
+                agent.process(b);
+            }
+            _ => {}
+        }
+        if *at == begun {
+            assert_eq!(block(&agent, &known, *at), whole(8));
+            read += 1;
+        }
+        if *at == Duration::from_micros(39_510_501) {
+            // Two of its three reads: the screen the update found, until it
+            // has been open SYNC_WAIT, and not a microsecond less.
+            assert_eq!(block(&agent, &known, *at), whole(8));
+            let just_before = (begun + SYNC_WAIT)
+                .checked_sub(Duration::from_micros(1))
+                .expect("a wait");
+            assert_eq!(block(&agent, &known, just_before), whole(8));
+            let (top, half) = block(&agent, &known, begun + SYNC_WAIT);
+            assert_eq!(top, Some(6));
+            assert_ne!(half, whole(6).1, "the update half written");
+            read += 1;
+        }
+        if *at == Duration::from_micros(39_515_849) {
+            assert_eq!(block(&agent, &known, *at), whole(6));
+            read += 1;
+        }
+    }
+    assert_eq!(read, 3, "each of the update's reads");
+    assert_eq!(block(&agent, &known, Duration::MAX), whole(4));
 }
 
 /// The judge fails the scene with `tamper` put into every frame it reads.
