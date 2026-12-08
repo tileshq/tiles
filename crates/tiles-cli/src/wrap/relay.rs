@@ -107,12 +107,16 @@ fn pass_out(
             raw = Some(RawGuard::enter());
             go_on();
         }
-        match poll(&mut [PollFd::new(&from_child, PollFlags::IN)], look.as_ref()) {
+        match poll(
+            &mut [PollFd::new(&from_child, PollFlags::IN)],
+            look.as_ref(),
+        ) {
             Ok(0) | Err(rustix::io::Errno::INTR) => continue,
             Ok(_) => {}
             Err(_) => break,
         }
         match from_child.read(&mut buf) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Ok(0) | Err(_) => break,
             Ok(n) => {
                 if stdout
@@ -154,7 +158,8 @@ fn forward_keys(
                 &mut [PollFd::from_borrowed_fd(stdin, PollFlags::IN)],
                 Some(&look),
             ) {
-                Ok(0) => continue,
+                // A signal (the SIGCONT of `fg`) only woke it.
+                Ok(0) | Err(rustix::io::Errno::INTR) => continue,
                 Ok(_) => {}
                 Err(_) => break,
             }
@@ -164,6 +169,7 @@ fn forward_keys(
                 continue;
             }
             match rustix::io::read(stdin, &mut buf) {
+                Err(rustix::io::Errno::INTR) => {}
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
                     if to_child.write_all(&buf[..n]).is_err() {
