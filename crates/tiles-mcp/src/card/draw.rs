@@ -69,9 +69,26 @@ pub(super) fn draw(
                 .collect()
         })
         .collect();
-    let mut art = painter.paint(&rows, asked.heading.as_ref(), look)?;
-    if let Some(most) = look.card_rows() {
-        art = fit_rows(art, &rows, asked.heading.as_ref(), painter, look, most)?;
+    let paint = |heading: Option<&Heading>| {
+        let art = painter.paint(&rows, heading, look)?;
+        match look.card_rows() {
+            Some(most) => fit_rows(art, &rows, heading, painter, look, most),
+            None => Ok(art),
+        }
+    };
+    let mut art = paint(asked.heading.as_ref())?;
+    // The heading's bar never takes a dashboard over the rows a picture may
+    // cover (ADR-134): it gives back the rows over, where it can.
+    if let Some(heading) = &asked.heading
+        && art.cells.1 > tiles_term::block::MAX_ROWS
+    {
+        let short = paint(Some(&Heading {
+            give: art.cells.1 - tiles_term::block::MAX_ROWS,
+            ..heading.clone()
+        }))?;
+        if short.cells.1 <= tiles_term::block::MAX_ROWS {
+            art = short;
+        }
     }
     let order: Vec<usize> = plan.rows.iter().flatten().map(|(i, _)| *i).collect();
     for (face, i) in art.faces.iter_mut().zip(&order) {

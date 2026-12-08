@@ -295,20 +295,175 @@ fn a_headings_bar_never_takes_a_dashboard_over_the_rows_it_may_cover() {
     ] {
         let look = Look {
             term_cols,
-            frames,
             cell_px,
+            frames,
             ..Look::default()
         };
         let at = format!("{term_cols} columns of {cell_px:?}");
         let made = make(&json.to_string(), &painter, &no_omni, &cache(), &look);
         let card = made.unwrap_or_else(|e| panic!("{at}: {e}"));
-        assert!(card.cells.1 <= 99, "{at}: {:?}", card.cells);
+        // The bar gives back the rows over, and no more.
+        assert_eq!(card.cells.1, 99, "{at}: {:?}", card.cells);
         assert_eq!(
             card.heading.as_deref(),
             json["dashboard"]["title"].as_str(),
             "{at}"
         );
     }
+}
+
+/// The engine's layout with no pixels drawn, so many dashboards are cheap;
+/// with `give`, every heading gives back that many rows of its bar. It
+/// counts its paints, and those with no heading.
+struct Layout {
+    painter: EnginePainter,
+    give: Option<u16>,
+    paints: std::cell::Cell<(u32, u32)>,
+}
+
+impl Painter for Layout {
+    fn forms(&self) -> Vec<FormEntry> {
+        self.painter.forms()
+    }
+    fn mend(&self, intent: &mut Intent) {
+        self.painter.mend(intent);
+    }
+    fn scorecard(&self, intent: &Intent) -> bool {
+        self.painter.scorecard(intent)
+    }
+    fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
+        self.painter.fit(intent, among)
+    }
+    fn paint(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<Painted, Refusal> {
+        let (all, bare) = self.paints.get();
+        self.paints
+            .set((all + 1, bare + u32::from(heading.is_none())));
+        let forced = heading.map(|h| Heading {
+            give: self.give.unwrap_or(h.give),
+            ..h.clone()
+        });
+        let cells = self.painter.lay_out(rows, forced.as_ref(), look)?.cells;
+        Ok(Painted {
+            png: b"\x89PNG fake".to_vec(),
+            width_px: 1,
+            height_px: 1,
+            cells,
+            faces: Vec::new(),
+            frames: Vec::new(),
+            frame_ms: 50,
+        })
+    }
+}
+
+/// Every dashboard is drawn as before where its heading's bar is whole
+/// within the 99 rows a picture may cover; where it is not but the least
+/// bar (ADR-134) is, the bar gives back the rows over, so it covers 99;
+/// and where even the least is over, it is refused in the same words.
+#[test]
+fn a_headings_bar_refuses_no_dashboard_its_least_bar_fits() {
+    let layout = |give| Layout {
+        painter: EnginePainter::new().unwrap(),
+        give,
+        paints: std::cell::Cell::new((0, 0)),
+    };
+    let (whole, least, head) = (layout(Some(0)), layout(Some(u16::MAX)), layout(None));
+    let mut three = dashboard();
+    three.as_object_mut().unwrap().remove("rows");
+    let headings = [
+        ("Shop", ""),
+        ("Business, last 12 months", "Example data"),
+        (
+            "Payments by region and method, second quarter 2026 (EUR)",
+            "Read from the dev build of the payments model, built two hours ago",
+        ),
+        (
+            "第二四半期の売上高は前年同期比で十八パーセント増加しました。",
+            "例",
+        ),
+    ];
+    // The composed screen draws charts three in a row (`Look::beside`).
+    let screens = |half_px| {
+        let beside: &[bool] = if cfg!(feature = "compose") {
+            &[false, true]
+        } else {
+            &[false]
+        };
+        beside.iter().map(move |b| (half_px, *b))
+    };
+    let (mut kept, mut given, mut refused) = (0, 0, 0);
+    for (title, note) in headings {
+        for mut json in [three.clone(), dashboard()] {
+            json["dashboard"] = serde_json::json!({ "title": title, "note": note });
+            let json = json.to_string();
+            for term_cols in [80, 110, 140] {
+                for (half_px, beside) in (24..=56_u8).step_by(2).flat_map(screens) {
+                    let look = Look {
+                        term_cols,
+                        cell_px: (9.0, f32::from(half_px) / 2.0),
+                        #[cfg(feature = "compose")]
+                        beside,
+                        ..Look::default()
+                    };
+                    let at = format!(
+                        "{title:?}, {term_cols} columns, {:?}, beside {beside}",
+                        look.cell_px
+                    );
+                    let cells = |painter: &Layout| {
+                        super::draw(&json, painter, &no_omni, &look)
+                            .map(|d| d.art.cells)
+                            .map_err(|e| e.to_string())
+                    };
+                    match (cells(&whole), cells(&least), cells(&head)) {
+                        (Ok(was), _, now) => {
+                            assert_eq!(now, Ok(was), "{at}");
+                            kept += 1;
+                        }
+                        (Err(_), Ok(fits), now) => {
+                            assert!(fits.1 <= 99, "{at}: {fits:?}");
+                            assert_eq!(now, Ok((fits.0, 99)), "{at}");
+                            given += 1;
+                        }
+                        (Err(was), Err(_), now) => {
+                            assert!(was.contains("rows tall in this terminal, over 99"), "{at}");
+                            assert_eq!(now, Err(was), "{at}");
+                            refused += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        kept > 10 && given > 10 && refused > 10,
+        "{kept} as they were, {given} gave rows back, {refused} refused"
+    );
+}
+
+/// A dashboard drawn smaller to fit the window's rows is drawn with its
+/// heading every time.
+#[test]
+fn a_dashboard_fitted_to_the_windows_rows_keeps_its_heading() {
+    let layout = Layout {
+        painter: EnginePainter::new().unwrap(),
+        give: None,
+        paints: std::cell::Cell::new((0, 0)),
+    };
+    let look = Look {
+        term_cols: 108,
+        term_rows: Some(51),
+        cell_px: (8.0, 16.0),
+        ..Look::default()
+    };
+    let drawn = super::draw(&dashboard().to_string(), &layout, &no_omni, &look).unwrap();
+    assert!(drawn.art.cells.1 <= look.card_rows().unwrap());
+    let (all, bare) = layout.paints.get();
+    assert!(all > 1, "drawn once, so never fitted");
+    assert_eq!(bare, 0, "{bare} of {all} paints had no heading");
 }
 
 /// Whether a result's text names the card's file, or any other.
@@ -805,6 +960,7 @@ fn a_fetched_build_labels_a_lone_card_or_a_dashboard_that_has_none() {
     let mut heading = Heading {
         title: "Payments".into(),
         note: None,
+        give: 0,
     };
     super::request::label(&mut cards, Some(&mut heading), &[dev(), dev()]);
     assert_eq!(
@@ -818,6 +974,7 @@ fn a_fetched_build_labels_a_lone_card_or_a_dashboard_that_has_none() {
     let mut mixed = Heading {
         title: "Payments".into(),
         note: None,
+        give: 0,
     };
     super::request::label(
         &mut cards,
@@ -828,6 +985,7 @@ fn a_fetched_build_labels_a_lone_card_or_a_dashboard_that_has_none() {
     let mut partly = Heading {
         title: "Payments".into(),
         note: None,
+        give: 0,
     };
     super::request::label(&mut cards, Some(&mut partly), &[dev(), fetched(None)]);
     assert_eq!(partly.note, None, "a card read from tables named in full");
@@ -1401,6 +1559,7 @@ fn a_headings_bar_ends_where_the_cards_end() {
     let heading = super::Heading {
         title: "Business".into(),
         note: Some("Example data".into()),
+        give: 0,
     };
     for (cards, cols, cell_px) in [
         (4, 72, (11.0, 22.0)),

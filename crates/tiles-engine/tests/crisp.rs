@@ -300,9 +300,14 @@ fn a_heading_reads_on_any_terminal_background() {
     for &theme in Theme::all() {
         for hex in ["#000000", "#1e1e2e", "#282c34", "#fdf6e3", "#ffffff"] {
             let behind = Rgba::parse(hex).unwrap();
-            for (part, ratio) in heading_contrast(&engine, theme, behind) {
-                if ratio < 4.5 {
-                    failures.push(format!("{theme:?} on {hex}: {part:?} at {ratio:.1}:1"));
+            // Whole, and with all its bar can give back (ADR-134).
+            for give in [0.0, f32::MAX] {
+                for (part, ratio) in heading_contrast(&engine, theme, behind, give) {
+                    if ratio < 4.5 {
+                        failures.push(format!(
+                            "{theme:?} on {hex}: {part:?} at {ratio:.1}:1, {give} px given back"
+                        ));
+                    }
                 }
             }
         }
@@ -318,13 +323,18 @@ fn a_heading_reads_on_any_terminal_background() {
     clippy::cast_sign_loss,
     clippy::cast_precision_loss
 )] // Pixel coordinates and channel counts on a small picture.
-fn heading_contrast(engine: &Engine, theme: Theme, behind: Rgba) -> Vec<(Part, f32)> {
+fn heading_contrast(engine: &Engine, theme: Theme, behind: Rgba, give: f32) -> Vec<(Part, f32)> {
     let opts = Options {
         width: 600.0,
         theme,
         cell_height: Some(16.0),
     };
-    let heading = engine.heading("Business, last 12 months", Some("Example data"), &opts);
+    let heading = engine.short_heading(
+        "Business, last 12 months",
+        Some("Example data"),
+        give,
+        &opts,
+    );
     let scale = 2.0;
     let frame = engine.frame_at(&heading, scale, Moment::FINAL).unwrap();
     let over = |p: &[u8]| {

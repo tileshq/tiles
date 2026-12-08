@@ -1,6 +1,6 @@
 # ADR-086: A dashboard's heading stands in a slim bar of the cards' surface
 
-- Status: Accepted; supersedes "text with no card box" in [ADR-020](ADR-020-dashboards.md)
+- Status: Accepted; supersedes "text with no card box" in [ADR-020](ADR-020-dashboards.md); its 10 px above and below the text is amended by [ADR-134](ADR-134-a-headings-bar-gives-back-the-rows-a-dashboard-is-over.md) where the bar would have the dashboard refused
 - Date: 2026-11-30
 - Decision: A dashboard's heading is drawn in a bar with the cards' surface, border, radius and shadow, its title on the cards' title edge and its note at the right of the same line, so its contrast is the cards' own on any terminal background
 

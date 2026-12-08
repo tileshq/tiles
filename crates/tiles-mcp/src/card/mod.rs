@@ -197,6 +197,9 @@ pub struct Heading {
     pub title: String,
     /// The shared note.
     pub note: Option<String>,
+    /// The rows of its bar it gives back, so the dashboard stays within the
+    /// rows a picture may cover ([`tiles_engine::Engine::short_heading`]).
+    pub give: u16,
 }
 
 /// What one card on a picture shows, for the result text.
