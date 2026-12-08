@@ -90,7 +90,7 @@ jobs:
           - runner: macos-15-intel
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 120
     environment: release
     # Build scripts and proc macros of every dependency run here, so this job
     # holds no token that can write anywhere and no signing secret. The
@@ -144,8 +144,10 @@ jobs:
         run: |
           if [ "$TARGET" = "$(rustc -vV | sed -n 's/^host: //p')" ]; then
             cargo test --workspace --locked
+            cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked
           else
             cargo test --workspace --locked --target "$TARGET" --no-run
+            cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked --target "$TARGET" --no-run
           fi
       - name: Build, with every source path remapped and the tag as the version
         env:

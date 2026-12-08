@@ -1,6 +1,7 @@
 //! The invisible screen: the harness draws on a screen only Tiles sees, and
 //! the terminal receives finished frames, cards included. Built with the
-//! `compose` feature and chosen by `TILES_COMPOSE=1`.
+//! `compose` feature, and chosen by `TILES_COMPOSE` ([`Switch`]): `1` on,
+//! `0` off, unset for the pairs proved live (`route::PROVED`).
 //!
 //! No byte of the harness's reaches the terminal: [`Pipe`] builds every one.
 //! This file is the part that cannot be pure: the pseudo-terminal, the
@@ -110,11 +111,12 @@ impl Composed {
     }
 }
 
-/// Whether the run is composed, and how: `TILES_COMPOSE=1`, and a harness
-/// and terminal [`route`] takes. Only a terminal it takes is asked the
-/// second round of questions: others may print them. Keys typed while it
-/// answers are kept in `session` with the first round's, whichever way the
-/// run goes on. A refusal goes to the trace only.
+/// Whether the run is composed, and how: a harness and terminal [`route`]
+/// takes, which `switch` wants (`TILES_COMPOSE=1`, or unset and proved). Only
+/// a terminal it takes and the switch wants is asked the second round of
+/// questions: others may print them. Keys typed while it answers are kept in
+/// `session` with the first round's, whichever way the run goes on. A refusal
+/// goes to the trace only.
 pub fn choose(
     session: &mut Session,
     harness: Harness,
@@ -122,9 +124,6 @@ pub fn choose(
     replies: Option<&Replies>,
     switch: Switch,
 ) -> Option<Composed> {
-    if !switch.wants(harness.name(), detected.terminal) {
-        return None;
-    }
     let mut facts = known(replies);
     // The person's own size, or the first round's, is in the server's
     // environment already.
@@ -137,6 +136,14 @@ pub fn choose(
     };
     let mut late = None;
     let mut choice = route(harness.name(), detected, &facts);
+    if !switch.wants(
+        harness.name(),
+        detected.terminal,
+        choice,
+        std::env::consts::OS,
+    ) {
+        return None;
+    }
     if matches!(choice, Choice::Compose(_)) {
         // Where the router says only: a terminal Tiles does not know is
         // asked nothing main does not ask it.
@@ -1334,7 +1341,11 @@ mod tests {
             };
             super::choose(&mut session, h, &kitty, None, s).is_some()
         };
-        assert!(chosen(Harness::Claude, Switch::Default));
+        // Claude Code in kitty is proved on Linux only.
+        assert_eq!(
+            chosen(Harness::Claude, Switch::Default),
+            cfg!(target_os = "linux")
+        );
         assert!(!chosen(Harness::Codex, Switch::Default));
         assert!(chosen(Harness::Codex, Switch::On));
         assert!(!chosen(Harness::Claude, Switch::Off));

@@ -1,6 +1,7 @@
 //! The invisible screen: the agent draws on a terminal held in memory, and
 //! Tiles writes every byte the real terminal receives, cards included
-//! (the `compose` feature, `TILES_COMPOSE=1`).
+//! (the `compose` feature; `TILES_COMPOSE` and [`route::PROVED`] say which
+//! sessions).
 //!
 //! ```text
 //! agent's pty -> table::Router -> memory -> Grid -> frame::compose -> Frame -> encode::Encoder + BandSink -> terminal
