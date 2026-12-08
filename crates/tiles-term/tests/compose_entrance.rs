@@ -1310,12 +1310,18 @@ fn an_owed_picture_made_away_makes_a_frame_due_at_once() {
             .due()
             .unwrap_or(now + Duration::from_millis(10))
             .max(now);
-        assert!(!has_sixel(&pipe.frame(&mut deck, now)), "none made in a frame");
+        assert!(
+            !has_sixel(&pipe.frame(&mut deck, now)),
+            "none made in a frame"
+        );
     }
     let job = pipe.ahead(&mut deck).expect("the owed picture");
     pipe.made(job.run());
     let due = pipe.due().expect("a frame is due");
-    assert!(due <= now + Duration::from_millis(8), "due at {due:?}, shown at {now:?}");
+    assert!(
+        due <= now + Duration::from_millis(8),
+        "due at {due:?}, shown at {now:?}"
+    );
     assert!(has_sixel(&pipe.frame(&mut deck, due.max(now))), "written");
 }
 

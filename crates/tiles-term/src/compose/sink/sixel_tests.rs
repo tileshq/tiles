@@ -539,7 +539,10 @@ fn an_owed_picture_is_made_before_those_ahead() {
     s.prepare(CARD, &mut art, &mut Vec::new());
     // Revealed at the screen's foot before anything was made: cut, so the
     // guesses go and its later steps are queued at its band.
-    let low = Band { step: 1, ..band(20, 4) };
+    let low = Band {
+        step: 1,
+        ..band(20, 4)
+    };
     assert_eq!(pictures(&draw(&mut s, &mut art, &[low])), []);
     assert_eq!(s.owed(), [CARD]);
     assert!(!s.ahead.is_empty(), "later steps wait to be made ahead");
