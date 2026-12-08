@@ -483,7 +483,7 @@ fn cards_entering_on_screen_leave_no_room_for_a_guess_past_the_bound() {
     assert!(s.ahead.iter().all(|a| a.band.card != CARD));
 }
 
-/// While owing (ADR-141), a band whose picture is not made writes none and
+/// While owing (ADR-142), a band whose picture is not made writes none and
 /// asks for nothing in its frame: its making is handed out, and the frame
 /// after it came back writes it, at the band's place then.
 #[test]
@@ -553,7 +553,7 @@ fn an_owed_picture_is_made_before_those_ahead() {
     assert_eq!(pictures(&draw(&mut s, &mut art, &[low])), [(21, 5, 10, 18)]);
 }
 
-/// Not owing, a band's picture is made in its frame, as before ADR-141.
+/// Not owing, a band's picture is made in its frame, as before ADR-142.
 #[test]
 fn a_sink_not_owing_makes_a_picture_in_its_frame() {
     let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
@@ -564,7 +564,7 @@ fn a_sink_not_owing_makes_a_picture_in_its_frame() {
     assert_eq!(s.owed(), Vec::<CardId>::new());
 }
 
-/// A picture a frame owes that the maker made none of (ADR-141): its band
+/// A picture a frame owes that the maker made none of (ADR-142): its band
 /// shows as it would have, nothing, and is not asked for again.
 #[test]
 fn an_owed_picture_none_was_made_of_is_not_asked_for_again() {
