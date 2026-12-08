@@ -575,7 +575,7 @@ fn an_owed_picture_none_was_made_of_is_not_asked_for_again() {
     assert!(!s.made(key, None), "nothing to write");
     assert_eq!(s.owed(), Vec::<CardId>::new());
     assert_eq!(s.making(), None, "not asked for again");
-    assert!(draw(&mut s, &mut art, &[band(3, 4)]).is_empty());
+    assert_eq!(draw(&mut s, &mut art, &[band(3, 4)]), "");
 }
 
 /// A picture made ahead that came back as none leaves the queue: the next

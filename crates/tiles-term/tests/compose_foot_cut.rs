@@ -411,7 +411,7 @@ fn fed<'a>(
         .iter()
         .filter(|(_, r)| matches!(r, Rec::Card { .. }))
         .map(|(at, _)| *at)
-        .last()
+        .next_back()
         .expect("the board");
     let end = recs.last().expect("records").0;
     let mut at = from;
@@ -455,9 +455,9 @@ fn replay_with(name: &str, make: Duration, owing: bool, probed: bool) -> Lab {
         })
         .expect("a size");
     let cell = facts.cell_px.expect("foot's cell");
-    let made = sink::make(Sink::Sixel, 10, &facts);
-    let (entrance, steps) = sink::entrance(made.as_ref(), Some((10, 50)));
-    let mut pipe = Pipe::new(size, facts, made, None);
+    let sixel = sink::make(Sink::Sixel, 10, &facts);
+    let (entrance, steps) = sink::entrance(sixel.as_ref(), Some((10, 50)));
+    let mut pipe = Pipe::new(size, facts, sixel, None);
     pipe.scene.entrance(entrance, steps);
     // As `tiles run` has it: pictures are made by its maker.
     pipe.owing(owing);
