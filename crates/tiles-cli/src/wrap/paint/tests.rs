@@ -1135,6 +1135,31 @@ fn an_early_card_whose_block_leaves_the_screen_is_removed() {
     assert!(contains(&paint, &kitty::delete(FIRST_IMAGE + 2)));
 }
 
+// A resize that comes while the harness's read ended inside a sequence: the
+// early card's deletes went out at once, inside the harness's `CSI 3`, so
+// the colour it was setting was lost and `1m` showed as text.
+#[test]
+fn a_resize_inside_a_sequence_deletes_the_early_card_only_at_ground() {
+    let mut p = animated(3);
+    let id = FIRST_CARD;
+    let first = b"[tile:a1b2c3 01/03] Signups";
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, b"a=p,"), "placed early");
+    assert_eq!(p.feed(b"\x1b[3"), b"\x1b[3");
+    assert_eq!(p.resize(12, 40), b"", "nothing inside the sequence");
+    let out = p.feed(b"1m");
+    let removed = [
+        kitty::delete_placement(id, 2),
+        kitty::delete(FIRST_IMAGE + 2),
+    ]
+    .concat();
+    assert!(
+        out.starts_with(&[b"1m".as_slice(), &removed].concat()),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+}
+
 #[test]
 fn the_backing_takes_the_colour_beside_the_block() {
     let mut p = animated(3);
