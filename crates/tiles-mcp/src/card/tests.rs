@@ -471,10 +471,7 @@ fn a_headings_bar_refuses_no_dashboard_its_cards_fit() {
 /// heading was over, and is never refused for it. Three scorecards over a
 /// line chart at 80 columns of 9 by 22.5 pixels take 97 rows and their
 /// heading 8: fitted to a window of 110 rows that is 100, one over, though
-/// the bar must give back 6. Two lines of a card read from a dev build
-/// beside one with its own subtitle, under "Payments", at 40 columns of 8
-/// by 16 pixels, take 124 rows: fitted to that window they are 100, and
-/// the bar gives back the one row over at the cells they are fitted to.
+/// the bar must give back 6.
 #[test]
 fn a_tall_window_takes_no_dashboard_its_heading_fits_over_99() {
     let layout = |give| Layout {
@@ -522,23 +519,6 @@ fn a_tall_window_takes_no_dashboard_its_heading_fits_over_99() {
             assert_eq!(card.cells, (alone.cells.0, 99), "{at}");
         }
     }
-    let tall = Look {
-        term_cols: 40,
-        term_rows: Some(110),
-        cell_px: (8.0, 16.0),
-        ..Look::default()
-    };
-    let pairs = payments(2).to_string();
-    let untold = Look {
-        term_rows: None,
-        ..tall
-    };
-    let over = make(&pairs, &painter, &dev_build, &cache(), &untold).unwrap_err();
-    assert!(over.to_string().contains("stack 124 rows tall"), "{over}");
-    let card = make(&pairs, &painter, &dev_build, &cache(), &tall)
-        .unwrap_or_else(|e| panic!("refused in a window of 110 rows: {e}"));
-    assert_eq!(card.cells.1, 99, "{:?}", card.cells);
-    assert_eq!(card.heading.as_deref(), Some("Payments"));
     let (mut seen, mut given, mut fitted) = (0, 0, 0);
     for json in [&three, &wraps, &dashboard(), &payments(2), &payments(3)] {
         let json = json.to_string();
@@ -582,6 +562,34 @@ fn a_tall_window_takes_no_dashboard_its_heading_fits_over_99() {
         seen > 50 && given > 10 && fitted > 0,
         "{seen} drawn, {given} gave rows back, {fitted} gave them back as fitted"
     );
+}
+
+/// A dashboard fitted to a window taller than 99 rows, whose heading cannot
+/// give back the rows over at the terminal's own cells, gives them back at
+/// the cells it was fitted to, so it covers exactly 99 rows (ADR-138): two
+/// lines of a card read from a dev build beside one with its own subtitle,
+/// under "Payments", at 40 columns of 8 by 16 pixels, take 124 rows; fitted
+/// to a window of 110 rows they are 100, and the bar gives back one.
+#[test]
+fn a_fitted_dashboards_heading_gives_back_the_rows_over_at_its_cells() {
+    let painter = EnginePainter::new().unwrap();
+    let tall = Look {
+        term_cols: 40,
+        term_rows: Some(110),
+        cell_px: (8.0, 16.0),
+        ..Look::default()
+    };
+    let pairs = payments(2).to_string();
+    let untold = Look {
+        term_rows: None,
+        ..tall
+    };
+    let over = make(&pairs, &painter, &dev_build, &cache(), &untold).unwrap_err();
+    assert!(over.to_string().contains("stack 124 rows tall"), "{over}");
+    let card = make(&pairs, &painter, &dev_build, &cache(), &tall)
+        .unwrap_or_else(|e| panic!("refused in a window of 110 rows: {e}"));
+    assert_eq!(card.cells.1, 99, "{:?}", card.cells);
+    assert_eq!(card.heading.as_deref(), Some("Payments"));
 }
 
 /// A dashboard whose heading would take it over 99 rows even at three
