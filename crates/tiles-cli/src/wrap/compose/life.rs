@@ -152,8 +152,10 @@ pub enum CellSize {
     Given,
     /// The terminal has not answered; whether it was asked a second time.
     Asked(bool),
-    /// Answered after the server's start, width first.
-    Late(u16, u16),
+    /// Answered after the server's start, width first, with the display's
+    /// scale where the answers prove it (ADR-140): the server was started
+    /// with no cell, so with no scale either.
+    Late(u16, u16, Option<u8>),
 }
 
 /// When the terminal is asked its cell's size a second time, once: before
@@ -167,7 +169,8 @@ impl CellSize {
         match self {
             Self::Given => format!("{cols} {rows}"),
             Self::Asked(_) => format!("{cols} {rows} ?"),
-            Self::Late(w, h) => format!("{cols} {rows} {w}x{h}"),
+            Self::Late(w, h, None) => format!("{cols} {rows} {w}x{h}"),
+            Self::Late(w, h, Some(scale)) => format!("{cols} {rows} {w}x{h} {scale}"),
         }
     }
 }

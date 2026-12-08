@@ -27,7 +27,7 @@ use tiles_term::compose::route::{Choice, Sink, route};
 use tiles_term::compose::scene::When;
 use tiles_term::compose::sink;
 use tiles_term::compose::types::Rec;
-use tiles_term::detect::{Detected, Replies, Route};
+use tiles_term::detect::{Detected, Replies, Route, Terminal};
 
 use self::art::Cards;
 use self::guard::Guard;
@@ -65,9 +65,45 @@ pub struct Composed {
     cell: CellSize,
     /// Whose cards show at their block's first row.
     early: When,
+    /// The terminal, and its first round of answers, which with a cell
+    /// answered late prove the display's scale ([`Composed::late_scale`]).
+    terminal: Terminal,
+    first: Replies,
+    /// The first round proved the scale, so the server has it from its start.
+    proven: bool,
 }
 
 impl Composed {
+    /// The display's scale, a whole number, that the first round's answers
+    /// prove with the terminal's late answer `reply` to `CSI 16 t`, in a
+    /// window of `window` px a cell ([`tiles_term::detect::scale`]); `None`
+    /// where they prove none, and where the server has one from its start:
+    /// the first round's, or the person's `TILES_SCALE`.
+    fn late_scale(&self, reply: (u16, u16), window: Option<(u16, u16)>) -> Option<u8> {
+        if self.proven || std::env::var_os("TILES_SCALE").is_some() {
+            return None;
+        }
+        let replies = Replies {
+            cell_px: Some(reply),
+            ..self.first.clone()
+        };
+        let (scale, _) = tiles_term::detect::scale(self.terminal, Some(&replies), window)?;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A whole 1 to 4.
+        let scale = scale as u8;
+        Some(scale)
+    }
+
+    /// The cell the server is told of when the terminal answers `reply` to
+    /// `CSI 16 t` after its start, in a window of `window` px a cell: the
+    /// cell drawn for ([`input::drawn_cell`]), and the scale `told` before,
+    /// else the one it proves. The scale is worked out once, as the first
+    /// round's is: kitty's font size, which proves it with the cell, is the
+    /// one it started with, not one zoomed to since.
+    fn late(&self, reply: (u16, u16), window: Option<(u16, u16)>, told: Option<u8>) -> CellSize {
+        let (w, h) = input::drawn_cell(reply, window);
+        CellSize::Late(w, h, told.or_else(|| self.late_scale(reply, window)))
+    }
+
     /// The entrance's frames drawn to each of main's on this terminal: 3
     /// for 60 fps where it keeps up, else 1 (ADR-104).
     #[must_use]
@@ -94,11 +130,12 @@ pub fn choose(
     // environment already.
     let given =
         std::env::var_os("TILES_CELL_PX").is_some() || replies.is_some_and(|r| r.cell_px.is_some());
-    let mut cell = if given {
+    let cell = if given {
         CellSize::Given
     } else {
         CellSize::Asked(false)
     };
+    let mut late = None;
     let mut choice = route(harness.name(), detected, &facts);
     if matches!(choice, Choice::Compose(_)) {
         // Where the router says only: a terminal Tiles does not know is
@@ -112,19 +149,28 @@ pub fn choose(
         typed = input::typed(&answers);
         if let (false, Some(answer)) = (given, input::cell_of(&answers)) {
             facts.cell_px = Some(answer);
-            let (w, h) = input::drawn_cell(answer, winsize_cell_px());
-            cell = CellSize::Late(w, h);
+            late = Some(answer);
         }
         choice = route(harness.name(), detected, &facts);
     }
     match choice {
-        Choice::Compose(sink) => Some(Composed {
-            facts,
-            sink,
-            typed,
-            cell,
-            early: early_cards(harness),
-        }),
+        Choice::Compose(sink) => {
+            let mut composed = Composed {
+                facts,
+                sink,
+                typed,
+                cell,
+                early: early_cards(harness),
+                terminal: detected.terminal,
+                first: replies.cloned().unwrap_or_default(),
+                proven: tiles_term::detect::scale(detected.terminal, replies, winsize_cell_px())
+                    .is_some(),
+            };
+            if let Some(answer) = late {
+                composed.cell = composed.late(answer, winsize_cell_px(), None);
+            }
+            Some(composed)
+        }
         Choice::Refused(why) => {
             if let Some(path) = std::env::var_os("TILES_TRACE")
                 && let Ok(mut file) = std::fs::OpenOptions::new()
@@ -731,8 +777,14 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
         if !to_agent.reply(told) {
             screen.pipe.router.drop_named("replies past 64 KB");
         }
-        if let (Some((w, h)), false) = (input.cell(), own_cell) {
-            cell = CellSize::Late(w, h);
+        if let (Some(_), Some(reply), false) =
+            (input.cell(), screen.pipe.router.facts.cell_px, own_cell)
+        {
+            let before = match cell {
+                CellSize::Late(_, _, scale) => scale,
+                _ => None,
+            };
+            cell = composed.late(reply, winsize_cell_px(), before);
             note(run, at, cell);
         } else if cell == CellSize::Asked(false) && started.elapsed() >= life::ASK_AGAIN {
             cell = CellSize::Asked(true);

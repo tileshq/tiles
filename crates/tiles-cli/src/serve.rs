@@ -104,8 +104,20 @@ fn late_cell(size: String, look: &mut Look) -> String {
     }
     if let Some((w, h)) = cell_in(&size) {
         look.cell_px = (f32::from(w), f32::from(h));
+        // The scale the late answers prove comes with the cell (ADR-140).
+        if let Some(scale) = scale_in(&size) {
+            look.scale = f32::from(scale);
+        }
     }
     size
+}
+
+/// The display's scale in the session's file, after the cell: a whole
+/// number from 1 to 4.
+#[cfg(feature = "compose")]
+fn scale_in(size: &str) -> Option<u8> {
+    let scale = size.split_whitespace().nth(3)?.parse().ok()?;
+    (1..=4).contains(&scale).then_some(scale)
 }
 
 /// The cell's size in the session's file, width first.
@@ -130,6 +142,22 @@ fn a_late_cell_size_is_read_and_anything_else_is_not() {
         "",
     ] {
         assert_eq!(cell_in(bad), None, "{bad:?}");
+    }
+}
+
+#[cfg(all(test, feature = "compose"))]
+#[test]
+fn a_late_scale_is_read_and_anything_else_is_not() {
+    assert_eq!(scale_in("84 42 9x18 1"), Some(1));
+    assert_eq!(scale_in("84 42 18x36 2"), Some(2));
+    for bad in [
+        "84 42 9x18",
+        "84 42 9x18 0",
+        "84 42 9x18 5",
+        "84 42 9x18 1.5",
+        "84 42 ? 1x",
+    ] {
+        assert_eq!(scale_in(bad), None, "{bad:?}");
     }
 }
 

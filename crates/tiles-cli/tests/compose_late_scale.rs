@@ -1,7 +1,7 @@
 //! A terminal on a 1x display whose cell size comes only after the MCP
 //! server has started: the scale its answers prove reaches the server with
 //! the cell, so its card is the one an answer in time draws (ADR-108,
-//! ADR-109).
+//! ADR-140).
 #![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
