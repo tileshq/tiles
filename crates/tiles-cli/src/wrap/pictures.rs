@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -392,7 +391,7 @@ impl Pictures for CachePictures {
             Some(CardInfo {
                 cols: num("cols")?,
                 rows: num("rows")?.min(tiles_term::block::MAX_ROWS),
-                png: Rc::new(png),
+                png: Arc::new(png),
                 size_px,
                 frames: small("frames").min(MAX_FRAMES),
                 frame_ms: small("frame_ms").min(1000),
@@ -420,7 +419,7 @@ impl Pictures for CachePictures {
         let rows = card.rows;
         let (pixels, id) = (self.pixels.clone(), id.to_string());
         let (decoded, seen) = (pixels.get(&id), pixels.dropped());
-        let png = decoded.is_none().then(|| card.png.as_ref().clone());
+        let png = decoded.is_none().then(|| Arc::clone(&card.png));
         Some(Box::new(move || {
             let img = if let Some(img) = decoded {
                 img

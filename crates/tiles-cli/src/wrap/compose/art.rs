@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::Deck;
@@ -20,7 +21,7 @@ pub struct Cards<P> {
     foreign: HashSet<String>,
     missing: bool,
     /// Cards drawn again for the window: the picture and its columns.
-    fitted: HashMap<CardId, (Vec<u8>, u16)>,
+    fitted: HashMap<CardId, (Arc<Vec<u8>>, u16)>,
     /// What each card was last drawn for, or is being: its columns and how
     /// many times larger a cell is than at the session's start.
     drawn: HashMap<CardId, (u16, Zoom)>,
@@ -63,7 +64,7 @@ impl<P: Pictures> Cards<P> {
     /// Card `id` was drawn again `cols` columns wide, on its own rows.
     pub fn fit(&mut self, id: &str, png: Vec<u8>, cols: u16) {
         let card = card_id(id);
-        self.fitted.insert(card, (png, cols));
+        self.fitted.insert(card, (Arc::new(png), cols));
         self.told.push(card);
     }
 
@@ -208,7 +209,7 @@ impl<P: Pictures> Art for Cards<P> {
         let count = count.min(info.rows.checked_sub(first)?);
         let frame = u16::from(step);
         let settled = if let Some((png, _)) = self.fitted.get(&card) {
-            let (png, rows) = (png.clone(), info.rows);
+            let (png, rows) = (Arc::clone(png), info.rows);
             Some(Box::new(move || {
                 crate::wrap::pictures::decode(&super::refit::band(&png, rows, first, count)?)
             }) as Source)
@@ -265,7 +266,7 @@ impl<P: Pictures> Deck for Cards<P> {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use tiles_term::compose::pipe::Deck as _;
     use tiles_term::compose::types::Art as _;
@@ -282,7 +283,7 @@ mod tests {
             (id == "5fab86").then(|| CardInfo {
                 cols: 60,
                 rows: 22,
-                png: Rc::new(b"settled".to_vec()),
+                png: Arc::new(b"settled".to_vec()),
                 size_px: (960, 704),
                 frames: self.0,
                 frame_ms: 50,

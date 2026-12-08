@@ -93,7 +93,7 @@ use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
-use std::sync::Once;
+use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use tiles_term::block::{self, Token};
@@ -115,7 +115,7 @@ pub struct CardInfo {
     /// Rows the card covers.
     pub rows: u16,
     /// The whole card as PNG.
-    pub png: Rc<Vec<u8>>,
+    pub png: Arc<Vec<u8>>,
     /// The PNG's size in pixels: width, height.
     pub size_px: (u32, u32),
     /// Entrance frames in the cache beside it ([`Pictures::frames`]).
