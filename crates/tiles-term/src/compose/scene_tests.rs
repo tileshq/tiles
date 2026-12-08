@@ -4606,6 +4606,44 @@ fn an_agents_view_wheeled_up_and_held_still_is_given_up_at_the_stall() {
     }
 }
 
+/// The agent's own view wheeled up a row just after the card first shows,
+/// with no resize, and held there: the move is the last change in view, so
+/// the stall comes [`MOST`] after it, not after the last row typed.
+#[test]
+fn an_agents_view_wheeled_up_as_the_card_first_shows_puts_the_stall_off() {
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(when);
+        lab.cursor = (INPUT, true);
+        let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+        talk.push("  Here is the chart.".into());
+        lab.step(&screen(OPENCODE, &talk, 1));
+        let mut r = 0;
+        let mut first = None;
+        while r < 2 || first.is_none() {
+            r += 1;
+            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+            lab.step(&screen(OPENCODE, &talk, 2));
+            if first.is_none() && lab.scene.ahead.is_some() {
+                first = Some(lab.now);
+            }
+        }
+        let first = first.expect("the card shown");
+        let last = lab.now;
+        let moved = last + 100 * MS;
+        assert!(moved < first + REDRAW, "{when:?}: {first:?} {moved:?}");
+        let _ = lab.scene.notes();
+        let up = screen(OPENCODE, &talk[..talk.len() - 1], 3);
+        lab.at(moved, &up);
+        assert_eq!(grew(&lab), moved, "{when:?}");
+        lab.at(last + MOST, &up);
+        assert!(!lab.scene.notes().contains(&"early: stalled"), "{when:?}");
+        lab.at(moved + MOST, &up);
+        assert!(lab.scene.notes().contains(&"early: stalled"), "{when:?}");
+        assert!(lab.scene.ahead.is_none(), "{when:?}");
+    }
+}
+
 /// Half a row begun under the block's last, in the look of a resize: it is
 /// typed, so it is growth.
 #[test]
