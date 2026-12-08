@@ -413,7 +413,8 @@ pub struct Painter<P: Pictures> {
     next_image: u32,
     alternate: bool,
     broken: bool,
-    /// Deletes owed until the stream is at ground ([`Painter::pass`]).
+    /// Deletes owed until the stream is at ground: [`Painter::pass`] sends
+    /// them, or the next paint or tick first.
     pending: Vec<u8>,
     motion: bool,
     default_bg: Option<(u8, u8, u8)>,
@@ -894,6 +895,7 @@ impl<P: Pictures> Painter<P> {
             return self.pass(&[]);
         }
         let cut = self.tracker.take_cut();
+        let owed = self.pending.clone();
         let out = contained(|| {
             let mut out = Vec::new();
             let fresh = self.pictures.fresh();
@@ -904,6 +906,8 @@ impl<P: Pictures> Painter<P> {
             if !self.tracker.ground() {
                 return out;
             }
+            // Owed deletes before anything that may place a card again.
+            out.append(&mut self.pending);
             if self.precut || due {
                 self.tick_precut(&mut out);
                 return out;
@@ -919,6 +923,9 @@ impl<P: Pictures> Painter<P> {
             self.step(&mut out);
             out
         });
+        if out.is_none() {
+            self.pending = owed;
+        }
         self.after_cut(cut, out)
     }
 
@@ -1098,9 +1105,6 @@ impl<P: Pictures> Painter<P> {
         out.extend_from_slice(open);
         self.tracker.feed(open);
         self.follow(open);
-        // The deletes a resize inside a sequence owed: at its end, before
-        // the paint, which may place a card under the same ids again.
-        out.extend(self.pass(&[]));
         out.extend(self.feed_at_ground(rest));
         out.extend_from_slice(tail);
         self.tracker.feed(tail);
@@ -1304,7 +1308,11 @@ impl<P: Pictures> Painter<P> {
     }
 
     fn paint(&mut self) -> Vec<u8> {
-        let mut out = Vec::new();
+        // The deletes a resize inside a sequence owed go first, in the
+        // paint's update after the harness's bytes at ground: before them
+        // they split the harness's bytes, and after a placement they
+        // removed a card placed again under the same ids.
+        let mut out = std::mem::take(&mut self.pending);
         // A row the harness wrote shows what it wrote, whatever this paint
         // last drew or blanked there.
         for y in std::mem::take(&mut self.written) {

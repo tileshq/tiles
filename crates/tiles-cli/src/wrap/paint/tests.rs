@@ -1154,9 +1154,45 @@ fn a_resize_inside_a_sequence_deletes_the_early_card_only_at_ground() {
     ]
     .concat();
     assert!(
-        out.starts_with(&[b"1m".as_slice(), &removed].concat()),
+        out.starts_with(&[b"1m".as_slice(), SYNC_ON, &removed].concat()),
         "{}",
         String::from_utf8_lossy(&out)
+    );
+}
+
+// The same with text after the sequence's end: the deletes go in the
+// paint's update after that text, so the harness's bytes up to ground stay
+// whole right after the update's start, and before any placement, which
+// may use the same ids again.
+#[test]
+fn a_resize_inside_a_sequence_deletes_the_early_card_in_the_paint_after_the_text() {
+    let mut p = animated(3);
+    let id = FIRST_CARD;
+    let first = b"[tile:a1b2c3 01/03] Signups";
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, b"a=p,"), "placed early");
+    assert_eq!(p.feed(b"\x1b[3"), b"\x1b[3");
+    assert_eq!(p.resize(12, 40), b"", "nothing inside the sequence");
+    let text = b" dipped";
+    let out = p.feed(&[b"1m".as_slice(), text].concat());
+    let shown = String::from_utf8_lossy(&out).into_owned();
+    let paint = out
+        .strip_prefix(b"1m".as_slice())
+        .and_then(|o| o.strip_prefix(SYNC_ON))
+        .and_then(|o| o.strip_prefix(text.as_slice()))
+        .unwrap_or_else(|| panic!("the harness's bytes whole and in order: {shown}"));
+    let removed = [
+        kitty::delete_placement(id, 2),
+        kitty::delete(FIRST_IMAGE + 2),
+    ]
+    .concat();
+    let at = paint
+        .windows(removed.len())
+        .position(|w| w == removed.as_slice())
+        .unwrap_or_else(|| panic!("the deletes go in the paint: {shown}"));
+    assert!(
+        !contains(&paint[..at], b"a=p,"),
+        "no placement before the deletes: {shown}"
     );
 }
 
