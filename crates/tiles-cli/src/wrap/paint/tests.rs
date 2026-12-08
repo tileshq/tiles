@@ -1160,6 +1160,64 @@ fn a_resize_inside_a_sequence_deletes_the_early_card_only_at_ground() {
     );
 }
 
+// The same deletes when the read that ends the sequence also ends the
+// harness's synchronized update: before the paint that goes in just before
+// the update's end, which places the card again under the same ids.
+#[test]
+fn a_resize_inside_a_held_update_deletes_the_early_card_before_the_paint() {
+    let mut p = animated(3);
+    let id = FIRST_CARD;
+    let first = b"[tile:a1b2c3 01/03] Signups";
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, b"a=p,"), "placed early");
+    assert_eq!(p.feed(b"\x1b[?2026h\x1b[3"), b"\x1b[?2026h\x1b[3");
+    assert_eq!(p.resize(12, 40), b"", "nothing inside the sequence");
+    let out = p.feed(b"1m\x1b[?2026l");
+    let removed = [
+        kitty::delete_placement(id, 2),
+        kitty::delete(FIRST_IMAGE + 2),
+    ]
+    .concat();
+    assert!(
+        out.starts_with(&[b"1m".as_slice(), &removed].concat()),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+}
+
+// The same deletes, when the screen model panics later in the read that
+// ends the sequence: the output they went out in is dropped, so they are
+// owed still.
+#[test]
+fn deletes_owed_by_a_resize_survive_a_panic_in_the_read_that_ends_the_sequence() {
+    let fake = Fake {
+        frames: 3,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(10, 80, Route::KittyPlaceholders, fake).with_motion(Some(GREY));
+    let id = FIRST_CARD;
+    let _ = p.feed(format!("{}✅\r\n", "x".repeat(58)).as_bytes());
+    let first = b"[tile:a1b2c3 01/03] Signups";
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, b"a=p,"), "placed early");
+    assert_eq!(p.feed(b"\x1b[3"), b"\x1b[3");
+    assert_eq!(p.resize(10, 59), b"");
+    let chunk = b"1m\x1b[1;59HK";
+    let out = p.feed(chunk);
+    assert!(p.broken());
+    let removed = [
+        kitty::delete_placement(id, 2),
+        kitty::delete(FIRST_IMAGE + 2),
+    ]
+    .concat();
+    assert_eq!(
+        out,
+        [chunk.as_slice(), &removed].concat(),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+}
+
 #[test]
 fn the_backing_takes_the_colour_beside_the_block() {
     let mut p = animated(3);

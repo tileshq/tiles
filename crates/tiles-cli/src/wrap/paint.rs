@@ -413,6 +413,7 @@ pub struct Painter<P: Pictures> {
     next_image: u32,
     alternate: bool,
     broken: bool,
+    /// Deletes owed until the stream is at ground ([`Painter::pass`]).
     pending: Vec<u8>,
     motion: bool,
     default_bg: Option<(u8, u8, u8)>,
@@ -948,9 +949,13 @@ impl<P: Pictures> Painter<P> {
         }
         // A panic can come after part of the chunk was read, and the deletes
         // owed go out only at ground, so the tracker reads all of it first.
+        // Deletes owed from before that went out in the lost output are owed
+        // still.
         let before = self.tracker.clone();
+        let owed = self.pending.clone();
         contained(|| self.feed_painted(chunk)).unwrap_or_else(|| {
             self.tracker = before;
+            self.pending = owed;
             self.tracker.feed(chunk);
             self.give_up(chunk)
         })
@@ -962,6 +967,11 @@ impl<P: Pictures> Painter<P> {
     /// here, every card blinked out for about 70 ms in Warp before the
     /// harness drew the screen again, and a card whose harness stayed
     /// quiet never came back.
+    ///
+    /// The deletes of the other routes go out at ground, as any write: a
+    /// resize can come while the harness's last read ended inside a
+    /// sequence, and a delete inside it lost the colour it set and showed
+    /// the rest of it as text.
     pub fn resize(&mut self, rows: u16, cols: u16) -> Vec<u8> {
         if self.broken {
             return self.pass(&[]);
@@ -971,7 +981,9 @@ impl<P: Pictures> Painter<P> {
             self.parser.screen_mut().set_size(rows, cols);
             self.painted.clear();
             if self.route != Route::KittyPrecut {
-                return self.forget_placements();
+                let mut owed = self.forget_placements();
+                self.pending.append(&mut owed);
+                return self.pass(&[]);
             }
             self.blanked.clear();
             self.resized.extend(self.strips.keys().cloned());
@@ -1045,6 +1057,7 @@ impl<P: Pictures> Painter<P> {
                 out.extend_from_slice(head);
                 self.tracker.feed(head);
                 self.follow(head);
+                out.extend(self.pass(&[]));
                 if self.tracker.ground() && self.tracker.harness_sync {
                     self.sync_since = None;
                     out.extend(self.paint_now(&[]));
@@ -1085,6 +1098,9 @@ impl<P: Pictures> Painter<P> {
         out.extend_from_slice(open);
         self.tracker.feed(open);
         self.follow(open);
+        // The deletes a resize inside a sequence owed: at its end, before
+        // the paint, which may place a card under the same ids again.
+        out.extend(self.pass(&[]));
         out.extend(self.feed_at_ground(rest));
         out.extend_from_slice(tail);
         self.tracker.feed(tail);
