@@ -4317,9 +4317,9 @@ fn half_a_row_cut_off_and_back_is_not_typed() {
 }
 
 /// A last row typed a few letters at a time, slower than the rows come:
-/// each letter is growth, though no row is added, and the card stays.
-#[test]
-fn half_a_row_typed_slowly_keeps_the_card() {
+/// each letter is growth, though no row is added, and the card stays; in
+/// the look of a resize too, when `resize`.
+fn half_a_row_typed_slowly(resize: bool) {
     let mut lab = Lab::new(40, 60);
     lab.scene.early(When::ByDefault);
     lab.cursor = (INPUT, true);
@@ -4338,15 +4338,57 @@ fn half_a_row_typed_slowly_keeps_the_card() {
         let mut on = all[35].clone();
         on[y] = row[..cut].to_owned();
         t += 700 * MS;
+        if resize {
+            lab.scene.resized();
+        }
         let s = lab.at(t, &on);
         assert_eq!(
             (s.held, s.bands.len(), s.bands[0].2),
             (false, 1, N),
-            "{cut}"
+            "{resize} {cut}"
         );
     }
+    assert!(!lab.scene.notes().contains(&"early: stalled"), "{resize}");
+    assert!(lab.scene.ahead.is_some(), "{resize}");
+}
+
+#[test]
+fn half_a_row_typed_slowly_keeps_the_card() {
+    half_a_row_typed_slowly(false);
+}
+
+#[test]
+fn half_a_row_typed_slowly_in_the_looks_of_resizes_keeps_the_card() {
+    half_a_row_typed_slowly(true);
+}
+
+/// After a resize that cut the block's last rows off, the agent draws its
+/// screen for the new size in a look of its own, the block still cut, but a
+/// row further down in view: no row is typed until they are back, so the
+/// stall comes [`MOST`] after the last row typed.
+#[test]
+fn a_screen_drawn_for_the_new_size_with_the_block_still_cut_types_no_row() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    let last = lab.now;
+    let _ = lab.scene.notes();
+    lab.scene.resized();
+    (lab.rows, lab.cursor) = (30, (29, false));
+    // The old screen cut at the foot: rows 7 to 10 off.
+    lab.at(last + 100 * MS, &all[34][..30]);
+    assert_eq!(grew(&lab), last);
+    // The agent's screen for 30 rows, a row lower: row 7 in view, not 8.
+    let drawn = all[34][1..31].to_vec();
+    lab.at(last + 210 * MS, &drawn);
+    assert_eq!(grew(&lab), last);
+    lab.at(last + MOST - MS, &drawn);
     assert!(!lab.scene.notes().contains(&"early: stalled"));
-    assert!(lab.scene.ahead.is_some());
+    lab.at(last + MOST, &drawn);
+    assert!(lab.scene.notes().contains(&"early: stalled"));
+    assert!(lab.scene.ahead.is_none());
 }
 
 /// The person wheels the agent's own view up and down for 4.8 s while the
