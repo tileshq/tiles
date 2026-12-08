@@ -14,7 +14,7 @@ In recordings of scripted models in kitty, every other agent's first chart left 
 
 Where the plan is refused for the screen around a block that still stands whole in view, one of its kind with its card known (a region it cannot tell, a pinned row, a clipped view, an agent not proved for it, a screen that changed), the card shows from the block's second typed row in the block's own place as the agent lays it out (`Scene::first_loose` over `scene::loose`): its typed rows, and as many of the rows to come as the blank room under the block takes. Nothing is foretold, so nothing goes up before the agent takes it there: where there is not room enough, the card stops at the agent's last typed row, over the agent's own lines, and rises with the agent's own scroll. The card enters once, at that first frame. A card whose layout is told ahead keeps it.
 
-The first row alone still waits, because text can yet come beside its token. A block refused for anything else (two blocks of one card, a copy, an unknown card, a block cut by the screen, a scrolled view, a resize, a side panel beside it) is held as before. On a full-screen agent, a notice of the agent's over a line the rows to come would move keeps the block held: the card would otherwise grow with the rows as they are typed.
+The first row alone still waits, because text can yet come beside its token. A block refused for anything else (two blocks of one card, a copy, an unknown card, a block cut by the screen, a scrolled view, a resize, a side panel beside it) is held as before. On a full-screen agent, a notice of the agent's over a line the rows to come would move keeps the block held: the card would otherwise grow with the rows as they are typed. A notice that comes there once the card shows is never moved either: from that frame the card grows with its typed rows alone, over the agent's own screen, and is not given the room under it again.
 
 `TILES_COMPOSE_EARLY` unset now means the agents it is proved for, and this place for every other agent; `1` tells every agent's screen ahead where it can be told; `0` holds every block to its last row, as unset did before.
 
@@ -22,6 +22,7 @@ The first row alone still waits, because text can yet come beside its token. A b
 
 - On the recorded first charts (Claude Code on both screens, Codex, Pi; `tests/compose_first_row.rs`) no row of the block stands blank, and the card shows 25 to 155 ms after the block's first row. The gate of recorded blocks gives the same counts as before in both modes.
 - A card taller than the room under it shows only as far as the agent has typed it until the agent scrolls.
-- OpenCode beside its side panel (over 120 columns) is held to its last row as before; that block's blank space is mended separately.
-- A full-screen agent's notice over a line under the block keeps that block's space until its last row.
+- OpenCode beside its side panel (over 120 columns) still keeps its block blank until its last row, as before this decision. It fails the 0.3 s limit and is follow-up work.
+- A full-screen agent's notice over a line under the block, at the block's second row, still keeps that block blank until its last row, as before this decision. It fails the 0.3 s limit and is follow-up work.
+- A full-screen agent's notice that comes over such a line once the card shows stops the room under it: the card grows row by row from then on.
 - Proved on recordings of scripted models; live runs are owed before the gate of ADR-100 counts it.

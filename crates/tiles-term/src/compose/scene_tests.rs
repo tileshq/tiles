@@ -2745,6 +2745,59 @@ fn by_default_only_an_agent_proved_for_it_is_shown_ahead() {
     }
 }
 
+/// A full-screen agent's card in the block's own place, with room under it
+/// for the rows to come: a notice the agent then draws at the right of its
+/// status line under the block stays on that line, where the agent drew it.
+/// From then on the card grows with its typed rows alone, row by row, and
+/// is not given the room again once the notice goes.
+#[test]
+fn a_notice_under_a_card_in_its_own_place_is_never_moved() {
+    let draw = |k: usize, notice: bool| {
+        let mut s: Vec<String> = (1..=5).map(|i| format!("  line {i}")).collect();
+        s.push("  Here is the chart.".into());
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+        s.push(String::new());
+        s.push(if notice {
+            format!("{:50}saved", "  Build")
+        } else {
+            "  Build".into()
+        });
+        s.resize(30, String::new());
+        s.extend([String::new(), "─".repeat(60), "> ".into(), "─".repeat(60)]);
+        s.extend(["~/work".into(), "0.1%".into()]);
+        s
+    };
+    let mut lab = Lab::new(36, 60);
+    lab.alternate = true;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (32, true);
+    lab.step(&draw(0, false));
+    lab.step(&draw(1, false));
+    // Its second row: in its own place, the room under it taken.
+    let s = lab.step(&draw(2, false));
+    assert_eq!(
+        (s.held, s.bands.len()),
+        (false, 1),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert!(s.bands[0].2 > 2, "{:?}", s.bands);
+    for k in 3..8 {
+        let notice = k < 6;
+        let own = draw(k, notice);
+        let s = lab.step(&own);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{k}");
+        // The card on the block's typed rows, the agent's own lines under it.
+        assert_eq!((s.bands[0].1, s.bands[0].2), (6, k as u16), "{k}");
+        for (y, row) in own.iter().enumerate() {
+            assert_eq!(s.text[y], agents(row), "{k} row {y}");
+        }
+        if notice {
+            assert!(s.text[7 + k].ends_with("saved"), "{k}: {:?}", s.text);
+        }
+    }
+}
+
 /// A proved agent's card shows in the frame of its first whole row. If the
 /// next row then says otherwise it is laid out anew, and stays.
 #[test]

@@ -265,26 +265,30 @@ fn first_chart_has_no_space(name: &str) {
 }
 
 /// Claude Code 2.1.333 on the main screen, kitty 0.51.1: a 41-row card
-/// in a 40-row window. Held, its rows stood blank for 1.3 s.
+/// in a 40-row window. Held, its longest stretch with two or more of its
+/// rows blank was 35 rows for 1.39 s.
 #[test]
 fn claude_inline_draws_its_first_card_at_the_first_row() {
     first_chart_has_no_space("claude-inline");
 }
 
-/// Claude Code 2.1.333 on the alternate screen, kitty 0.32.2. Held, 39
-/// rows stood blank for 1.2 s.
+/// Claude Code 2.1.333 on the alternate screen, kitty 0.32.2. Held, its
+/// longest stretch with two or more of its rows blank was 39 rows for
+/// 1.45 s.
 #[test]
 fn claude_full_screen_draws_its_first_card_at_the_first_row() {
     first_chart_has_no_space("claude-full");
 }
 
-/// Codex, kitty 0.51.1. Held, 33 rows stood blank for 1.4 s.
+/// Codex, kitty 0.51.1. Held, its longest stretch with two or more of its
+/// rows blank was 33 rows for 1.40 s.
 #[test]
 fn codex_draws_its_first_card_at_the_first_row() {
     first_chart_has_no_space("codex");
 }
 
-/// Pi 1.7.0, kitty 0.32.2. Held, 37 rows stood blank for 1.4 s.
+/// Pi 1.7.0, kitty 0.32.2. Held, its longest stretch with two or more of
+/// its rows blank was 37 rows for 1.43 s.
 #[test]
 fn pi_draws_its_first_card_at_the_first_row() {
     first_chart_has_no_space("pi");

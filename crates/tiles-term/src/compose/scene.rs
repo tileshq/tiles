@@ -288,6 +288,9 @@ enum Rise {
     /// Only with the agent's own scroll: no plan foretold where the block
     /// ends, as for a card shown in its own place from its first frame.
     WithAgent,
+    /// Not at all: the room for its rows to come would move a notice of the
+    /// agent's, so the card grows with its typed rows alone from then on.
+    Typed,
 }
 
 /// The last layout of a card shown ahead when the window changed size: shown
@@ -1465,8 +1468,15 @@ impl Scene {
                 (ahead.plan, ahead.loose) = (None, true);
                 Some(loose(grid, block, edge, Rise::Ahead))
             }
-            None if cut => None,
-            None => Some(loose(grid, block, edge, ahead.rise)),
+            None if cut || ahead.rise == Rise::Typed => None,
+            None => {
+                let layout = loose(grid, block, edge, ahead.rise);
+                let moved = ahead.rise == Rise::WithAgent && moves_notice(grid, &layout.1, edge);
+                if moved {
+                    ahead.rise = Rise::Typed;
+                }
+                (!moved).then_some(layout)
+            }
         };
         ahead.laid = layout.is_some();
         self.ahead = Some(ahead);
@@ -1510,7 +1520,7 @@ impl Scene {
                     return None;
                 }
                 self.note(why.name());
-                return self.first_loose((grid, look, usize::from(col)), g, block, now);
+                return self.first_loose((grid, usize::from(col)), g, block, now);
             }
             Err(why) => {
                 self.note(why.name());
@@ -1567,7 +1577,7 @@ impl Scene {
     /// later. The card enters here, once.
     fn first_loose(
         &mut self,
-        (grid, look, edge): (&Grid, &Look, usize),
+        (grid, edge): (&Grid, usize),
         g: &Growing,
         block: &Block,
         now: Duration,
@@ -1581,24 +1591,18 @@ impl Scene {
             self.refused = Some(g.id.clone());
             return None;
         }
-        // What parts the block stays in view, or the agent's own shows.
-        let kept = between(look, block).all(|y| order.contains(&Some(y)));
-        let laid = !parted(look, block) || kept;
         self.still = None;
         self.keys = None;
         self.enter(card, now);
-        let grid = laid.then(|| {
-            self.order = order;
-            self.before = Some(shown.clone());
-            shown
-        });
+        self.order = order;
+        self.before = Some(shown.clone());
         self.ahead = Some(Ahead {
             id: g.id.clone(),
             card,
             plan: None,
             loose: true,
             rise: Rise::WithAgent,
-            laid,
+            laid: true,
             peak: g.typed,
             end: g.end,
             grew: now,
@@ -1609,7 +1613,7 @@ impl Scene {
         });
         let due = now + MOST;
         Some(Arranged {
-            grid,
+            grid: Some(shown),
             held: false,
             next: Some(self.step_due(now).map_or(due, |n| n.min(due))),
         })
@@ -2380,16 +2384,6 @@ fn parted(look: &Look, b: &Block) -> bool {
 fn ends_under(look: &Look, b: &Block) -> bool {
     let lower = |o: &Block| o.id == b.id && o.y > b.y && o.ends() && b.first + b.count <= o.first;
     look.blocks.iter().any(lower)
-}
-
-/// The rows from a parted block's first piece to its last, `b`, that are no
-/// row of it.
-fn between<'a>(look: &'a Look, b: &'a Block) -> impl Iterator<Item = u16> + 'a {
-    let upper = look.blocks.iter().filter(|o| o.id == b.id && o.y < b.y);
-    let from = upper.map(|o| o.y).min().unwrap_or(b.y);
-    let its = |i: usize| look.blocks.get(i).is_some_and(|o| o.id == b.id);
-    (from..b.y)
-        .filter(move |y| !matches!(look.rows.get(usize::from(*y)), Some(Row::Block(i)) if its(*i)))
 }
 
 /// Whether row `y` reads `[` and no more.
