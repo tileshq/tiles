@@ -17,13 +17,13 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use tiles_term::block;
 use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::types::{Art, Band, CardId, Frame, Rec};
 use tiles_term::compose::{card_id, log, logged_ids, sink};
-use tiles_term::block;
 
 /// What Pi writes under a scrolled view.
 const SCROLLED: &str = "Jump to latest message";
@@ -356,7 +356,12 @@ impl Lab {
         let missing = rows.iter().filter(|t| !right(t)).count() + stray;
         self.scrolled += usize::from(scrolled);
         let judged = scrolled || !(typing || f.held);
-        stretch(&mut self.open, &mut self.holes, judged.then_some(missing), now);
+        stretch(
+            &mut self.open,
+            &mut self.holes,
+            judged.then_some(missing),
+            now,
+        );
         // An entering card stands in its place in each frame judged, each
         // of its rows on its own row of the block: a card a row off for a
         // few steps of its entrance is no hole a frame or two long.
@@ -370,7 +375,12 @@ impl Lab {
                     .count()
             })
             .sum();
-        stretch(&mut self.away, &mut self.misplaced, judged.then_some(off), now);
+        stretch(
+            &mut self.away,
+            &mut self.misplaced,
+            judged.then_some(off),
+            now,
+        );
     }
 }
 

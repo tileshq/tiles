@@ -18,6 +18,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use tiles_term::block;
 use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
@@ -25,7 +26,6 @@ use tiles_term::compose::route::Sink;
 use tiles_term::compose::scene::TURN;
 use tiles_term::compose::types::{Art, Band, CardId, Frame, Rec};
 use tiles_term::compose::{card_id, log, logged_ids, sink};
-use tiles_term::block;
 
 /// The runs, under `fixtures/compose`, each with the wheel reports the
 /// person sent while its block was typed.
@@ -257,7 +257,10 @@ impl Lab {
         if self.agent.screen().contents().contains(WORKING) {
             return;
         }
-        for t in token_rows(&self.agent, &self.cards.known).iter().filter(|t| t.last) {
+        for t in token_rows(&self.agent, &self.cards.known)
+            .iter()
+            .filter(|t| t.last)
+        {
             self.turn_end.entry(t.card).or_insert(at);
         }
         for card in self.last_row.keys() {
@@ -447,7 +450,12 @@ impl Lab {
             .iter()
             .any(|(c, last)| now < waited(self, *c, *last));
         let judged = !(typing || waiting);
-        stretch(&mut self.open, &mut self.holes, judged.then_some(missing), now);
+        stretch(
+            &mut self.open,
+            &mut self.holes,
+            judged.then_some(missing),
+            now,
+        );
         // An entering card stands in its place in each frame judged, each
         // of its rows on its own row of the block: a card a row off for a
         // few steps of its entrance is no hole a frame or two long.
@@ -465,7 +473,12 @@ impl Lab {
                     .count()
             })
             .sum();
-        stretch(&mut self.away, &mut self.misplaced, judged.then_some(off), now);
+        stretch(
+            &mut self.away,
+            &mut self.misplaced,
+            judged.then_some(off),
+            now,
+        );
         self.step(f);
         self.whole(f, &rows, now);
         self.early(f, now);
@@ -682,8 +695,7 @@ fn entrance(lab: &Lab, card: CardId, last: Duration) -> Option<String> {
         None => Some(format!("card {card} never came; its last row at {last:?}")),
         // Never before its block's last row, and a frame or two after the
         // wait for the turn's end, if any ([`waited`]).
-        Some(&(first, _)) if first < last || first > waited(lab, card, last) + MOST =>
-        {
+        Some(&(first, _)) if first < last || first > waited(lab, card, last) + MOST => {
             Some(format!(
                 "card {card} first at {first:?}, its last row at {last:?}, the turn's end at {:?}",
                 lab.turn_end.get(&card)
