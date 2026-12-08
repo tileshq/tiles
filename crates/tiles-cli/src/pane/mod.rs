@@ -1616,6 +1616,54 @@ mod tests {
         assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
     }
 
+    /// The pane draws a bill's bridge, its closing row last and no
+    /// `total`, with that row as the total: never a Total of twice its
+    /// value (ADR-135).
+    #[test]
+    fn the_pane_draws_a_closing_row_sent_without_total_once() {
+        use tiles_engine::scene::Part;
+        use tiles_mcp::card::{EnginePainter, Look};
+
+        let rows: Vec<serde_json::Value> = [
+            ("Last month", 120_000),
+            ("Compute", 41_000),
+            ("Storage", 9_000),
+            ("Reserved instances", -12_000),
+            ("Egress", -5_000),
+            ("This month", 153_000),
+        ]
+        .iter()
+        .map(|(s, v)| serde_json::json!({ "service": s, "usd": v }))
+        .collect();
+        let json = serde_json::json!({
+            "v": 1, "form": "waterfall", "title": "The bill rose to $153,000",
+            "claim": { "kind": "change", "tone": "bad" },
+            "fields": { "x": "service", "y": "usd" }, "unit": "usd",
+            "data": { "rows": rows }
+        })
+        .to_string();
+        let painter = EnginePainter::new().unwrap();
+        let refuse = |_: tiles_mcp::card::Query<'_>, _: std::time::Instant| -> Result<_, String> {
+            panic!("an inline card reaches no source")
+        };
+        let super::Content::Dashboard { call, shown, .. } =
+            super::content(&json, &painter, &refuse).unwrap()
+        else {
+            panic!("a chart call is a dashboard of one card")
+        };
+        let (laid, _) = call
+            .lay_out_pane(&shown, &painter, &Look::default())
+            .unwrap();
+        let values: Vec<&str> = laid
+            .cards
+            .iter()
+            .flat_map(|c| c.scene.part(Part::Value))
+            .filter_map(|i| i.text())
+            .collect();
+        assert!(!values.iter().any(|v| v.contains("306,000")), "{values:?}");
+        assert_eq!(values.last(), Some(&"$153,000"), "{values:?}");
+    }
+
     #[test]
     fn a_card_with_rows_of_its_own_does_not_drill() {
         use super::state::State;

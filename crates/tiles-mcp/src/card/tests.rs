@@ -3149,3 +3149,50 @@ fn a_card_is_drawn_again_as_it_was_whoever_draws_it() {
     }
     assert_ne!(drawn[0], drawn[1]);
 }
+
+/// A bill's bridge as a model sends it, its closing row last and no
+/// `total`: the card draws that row once, as the total, never a Total of
+/// twice its value, and the result tells the model it did (ADR-135).
+#[test]
+fn a_closing_row_sent_without_total_is_drawn_once_and_said() {
+    use tiles_engine::scene::Part;
+    let note = "Tiles drew the last row as the closing total, since the rows before it add up \
+                to it; if it is one more step, send the chart again with total false.";
+    let rows: Vec<serde_json::Value> = [
+        ("Last month", 120_000),
+        ("Compute", 41_000),
+        ("Storage", 9_000),
+        ("Reserved instances", -12_000),
+        ("Egress", -5_000),
+        ("This month", 153_000),
+    ]
+    .iter()
+    .map(|(s, v)| serde_json::json!({ "service": s, "usd": v }))
+    .collect();
+    let json = serde_json::json!({
+        "v": 1, "form": "waterfall", "title": "The bill rose to $153,000",
+        "claim": { "kind": "change", "tone": "bad" },
+        "fields": { "x": "service", "y": "usd" }, "unit": "usd",
+        "data": { "rows": rows }
+    })
+    .to_string();
+    let painter = EnginePainter::new().unwrap();
+    let call = super::Call::read(&json, &painter, &no_omni).unwrap();
+    let tile = [Tile {
+        intent: &call.intents[0],
+        cols: 61,
+        key: "",
+    }];
+    let faces = painter.row_faces(&tile, &Look::default(), false).unwrap();
+    let values: Vec<&str> = faces[0]
+        .0
+        .part(Part::Value)
+        .filter_map(|i| i.text())
+        .collect();
+    assert!(!values.iter().any(|v| v.contains("306,000")), "{values:?}");
+    assert_eq!(values.last(), Some(&"$153,000"), "{values:?}");
+    let card = make(&json, &painter, &no_omni, &cache(), &Look::default()).unwrap();
+    assert_eq!(card.faces[0].notes, [note]);
+    let text = text_result(&card, Draw::Block, false, &[]);
+    assert!(text.contains(note), "{text}");
+}

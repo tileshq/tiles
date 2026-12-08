@@ -1,5 +1,6 @@
 use super::{
-    Cell, ClaimKind, IntentError, MAX_PAYLOAD_BYTES, MAX_ROWS, Tone, Unit, parse, parse_request,
+    Cell, ClaimKind, IntentError, MAX_PAYLOAD_BYTES, MAX_ROWS, Tone, Total, Unit, parse,
+    parse_request,
 };
 
 const GOOD: &str = r#"{
@@ -182,8 +183,8 @@ fn numeric_highlights_match_whole_number_categories() {
 }
 
 /// A closing total row whose x value is a year can be named by the number
-/// itself, read as the label its cell gives; anything but a name or a number
-/// is refused.
+/// itself, read as the label its cell gives; false says every row is a
+/// step; anything else is refused.
 #[test]
 fn a_numeric_total_names_the_row_its_number_labels() {
     let year = |total: &str| {
@@ -194,11 +195,14 @@ fn a_numeric_total_names_the_row_its_number_labels() {
         );
         parse(&json)
     };
+    let row = |s: &str| Some(Total::Row(s.into()));
     let intent = year("2024").unwrap();
     let x = intent.column("x").unwrap();
-    assert_eq!(intent.total.as_deref(), Some("2024"));
-    assert_eq!(intent.total, Some(intent.table.rows[2][x].label()));
-    assert_eq!(year("2024.5").unwrap().total.as_deref(), Some("2024.5"));
+    assert_eq!(intent.total, row("2024"));
+    assert_eq!(intent.total, row(&intent.table.rows[2][x].label()));
+    assert_eq!(year("2024.5").unwrap().total, row("2024.5"));
+    assert_eq!(year("\" 2024 \"").unwrap().total, row("2024"));
+    assert_eq!(year("false").unwrap().total, Some(Total::Steps));
     assert_eq!(year("null").unwrap().total, None);
     assert_eq!(year("true").unwrap_err().key, "total");
     assert_eq!(year("[2024]").unwrap_err().key, "total");

@@ -303,14 +303,24 @@ pub struct Intent {
     /// The value axis's title, such as `Minutes`, written under the axis of
     /// a form that draws one along the bottom.
     pub axis: Option<String>,
-    /// The x value of a waterfall's last row when that row is the closing
-    /// total the person wrote rather than one more step (ADR-135).
-    pub total: Option<String>,
+    /// What the intent says of a waterfall's last row: the closing total
+    /// it names, or that every row is a step (ADR-135). Without it the
+    /// engine reads the last row from the values.
+    pub total: Option<Total>,
     /// The rows.
     pub table: Table,
     /// What Tiles corrected or left out of the intent rather than refusing
     /// it, one sentence each, for the result text (ADR-020).
     pub notes: Vec<String>,
+}
+
+/// What an intent says of a waterfall's last row (ADR-135).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Total {
+    /// The closing total: the last row, by its x value as a label.
+    Row(String),
+    /// `false`: every row is a step, whatever the rows add up to.
+    Steps,
 }
 
 impl Intent {
@@ -403,8 +413,8 @@ pub struct Request {
     pub note: Option<String>,
     /// The value axis's title.
     pub axis: Option<String>,
-    /// The x value of a waterfall's closing total row (ADR-135).
-    pub total: Option<String>,
+    /// What the intent says of a waterfall's last row (ADR-135).
+    pub total: Option<Total>,
     /// Where the rows come from.
     pub data: source::DataSource,
     /// What Tiles corrected or left out so far, one sentence each.
@@ -1162,6 +1172,31 @@ fn note(
     Ok(Some(n))
 }
 
+/// What `total` says of a waterfall's last row: a name or a number names
+/// the closing total row, as a highlight value names a category, and
+/// `false` says every row is a step (ADR-135).
+fn total(raw: Option<&Value>) -> Result<Option<Total>, IntentError> {
+    let row = match raw {
+        Some(Value::String(t)) => {
+            let t = t.trim();
+            text("total", t, MAX_TEXT_CHARS)?;
+            Some(t.to_string()).filter(|t| !t.is_empty())
+        }
+        Some(Value::Number(n)) => n.as_f64().filter(|f| f.is_finite()).map(number_label),
+        Some(Value::Bool(false)) => return Ok(Some(Total::Steps)),
+        Some(Value::Null) | None => None,
+        Some(_) => {
+            return Err(IntentError::new(
+                "total",
+                "is neither a name, a number nor false",
+                "name the closing total row's x value, write false when every row is a step, \
+                 or drop total",
+            ));
+        }
+    };
+    Ok(row.map(Total::Row))
+}
+
 /// `listed` is the lone highlight text [`loosen`] read as a list, if it
 /// read one: its note is kept, and a value of it Tiles refuses is held,
 /// until the rows show whether the text names a category.
@@ -1204,22 +1239,7 @@ fn validate(
         None => None,
     }
     .filter(|a| !a.is_empty());
-    let total = match &raw.total {
-        Some(Value::String(t)) => {
-            let t = t.trim();
-            text("total", t, MAX_TEXT_CHARS)?;
-            Some(t.to_string()).filter(|t| !t.is_empty())
-        }
-        Some(Value::Number(n)) => n.as_f64().filter(|f| f.is_finite()).map(number_label),
-        Some(Value::Null) | None => None,
-        Some(_) => {
-            return Err(IntentError::new(
-                "total",
-                "is neither a name nor a number",
-                "name the closing total row's x value, or drop total",
-            ));
-        }
-    };
+    let total = total(raw.total.as_ref())?;
     for (role, column) in &raw.fields {
         text(&format!("fields.{}", clip(role)), role, MAX_TEXT_CHARS)?;
         text(&format!("fields.{}", clip(role)), column, MAX_TEXT_CHARS)?;
