@@ -376,6 +376,17 @@ impl Strip {
     }
 }
 
+/// A card drawn on screen on the placeholder or sixel route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Placed {
+    copy: Copy,
+    image: u32,
+    /// Columns covered, after any panel or text cut.
+    width: u16,
+    /// The card's full width in columns, for [`Painter::surround`].
+    card_cols: u16,
+}
+
 /// One screen read: each row's characters and signature, the tokens on it,
 /// and where a half-typed token starts.
 struct Scan {
@@ -403,7 +414,7 @@ pub struct Painter<P: Pictures> {
     whole: HashSet<String>,
     /// The block rows of each card not yet whole that some copy has shown.
     seen: HashMap<String, HashSet<u16>>,
-    placed: HashMap<String, (Copy, u32)>,
+    placed: HashMap<String, Placed>,
     uploaded: HashSet<String>,
     /// The image id each card is sent and drawn under: the session's own.
     cards: kitty::CardImages,
@@ -558,6 +569,57 @@ fn sgr_background(color: vt100::Color) -> Vec<u8> {
             format!("\x1b[0;48;2;{red};{green};{blue}m").into_bytes()
         }
     }
+}
+
+/// Resets attributes and sets `cell`'s own drawing attributes.
+fn write_cell_sgr(out: &mut Vec<u8>, cell: &vt100::Cell) {
+    out.extend_from_slice(b"\x1b[0");
+    match cell.fgcolor() {
+        vt100::Color::Default => {}
+        vt100::Color::Idx(i) if i < 8 => {
+            let _ = write!(Sink(out), ";{}", 30 + i);
+        }
+        vt100::Color::Idx(i) if i < 16 => {
+            let _ = write!(Sink(out), ";{}", 82 + i);
+        }
+        vt100::Color::Idx(i) => {
+            let _ = write!(Sink(out), ";38;5;{i}");
+        }
+        vt100::Color::Rgb(r, g, b) => {
+            let _ = write!(Sink(out), ";38;2;{r};{g};{b}");
+        }
+    }
+    match cell.bgcolor() {
+        vt100::Color::Default => {}
+        vt100::Color::Idx(i) if i < 8 => {
+            let _ = write!(Sink(out), ";{}", 40 + i);
+        }
+        vt100::Color::Idx(i) if i < 16 => {
+            let _ = write!(Sink(out), ";{}", 92 + i);
+        }
+        vt100::Color::Idx(i) => {
+            let _ = write!(Sink(out), ";48;5;{i}");
+        }
+        vt100::Color::Rgb(r, g, b) => {
+            let _ = write!(Sink(out), ";48;2;{r};{g};{b}");
+        }
+    }
+    if cell.bold() {
+        out.extend_from_slice(b";1");
+    }
+    if cell.dim() {
+        out.extend_from_slice(b";2");
+    }
+    if cell.italic() {
+        out.extend_from_slice(b";3");
+    }
+    if cell.underline() {
+        out.extend_from_slice(b";4");
+    }
+    if cell.inverse() {
+        out.extend_from_slice(b";7");
+    }
+    out.push(b'm');
 }
 
 /// The screen's own background: the colour most of its cells are on, when
@@ -1182,14 +1244,128 @@ impl<P: Pictures> Painter<P> {
             out.extend_from_slice(ST);
         }
         out.extend_from_slice(&paint);
-        let screen = self.parser.screen();
-        out.extend_from_slice(&screen.attributes_formatted());
-        let (y, x) = screen.cursor_position();
-        cup(&mut out, y, x.min(screen.size().1.saturating_sub(1)));
+        self.restore_cursor(&mut out);
         if sync {
             out.extend_from_slice(b"\x1b[?2026l");
         }
         out
+    }
+
+    /// The placeholder card drawn on top at screen cell `(y, x)`, if any.
+    fn placeholder_at(&self, y: u16, x: u16) -> Option<&Placed> {
+        if self.route != Route::KittyPlaceholders {
+            return None;
+        }
+        self.placed
+            .iter()
+            .filter(|(_, p)| {
+                let rows = p.copy.hi - p.copy.lo + 1;
+                y >= p.copy.y
+                    && y < p.copy.y.saturating_add(rows)
+                    && x >= p.copy.col
+                    && x < p.copy.col.saturating_add(p.width)
+            })
+            .max_by_key(|(id, _)| *id)
+            .map(|(_, p)| p)
+    }
+
+    /// The blank, pre-cut strip or sixel card covering screen cell `(y, x)`,
+    /// as the `(col, width)` pair for [`Painter::surround`].
+    fn blank_at(&self, y: u16, x: u16) -> Option<(u16, usize)> {
+        if let Some(&(_, col, len)) = self
+            .blanked
+            .iter()
+            .find(|&&(by, bx, blen)| by == y && x >= bx && x < bx.saturating_add(blen))
+        {
+            return Some((col, usize::from(len)));
+        }
+        if let Some(s) = self
+            .strips
+            .iter()
+            .flat_map(|(id, strips)| strips.iter().map(move |s| (id, s)))
+            .filter(|(_, s)| {
+                let rows = s.hi - s.lo + 1;
+                y >= s.y
+                    && y < s.y.saturating_add(rows)
+                    && x >= s.col
+                    && x < s.col.saturating_add(s.width)
+            })
+            .max_by_key(|(id, _)| *id)
+            .map(|(_, s)| s)
+        {
+            return Some((s.col, usize::from(s.width)));
+        }
+        if self.route == Route::Sixel
+            && let Some(p) = self
+                .placed
+                .iter()
+                .filter(|(_, p)| {
+                    let rows = p.copy.hi - p.copy.lo + 1;
+                    y >= p.copy.y
+                        && y < p.copy.y.saturating_add(rows)
+                        && x >= p.copy.col
+                        && x < p.copy.col.saturating_add(p.width)
+                })
+                .max_by_key(|(id, _)| *id)
+                .map(|(_, p)| p)
+        {
+            return Some((p.copy.col, usize::from(p.card_cols)));
+        }
+        None
+    }
+
+    /// Puts the harness's drawing attributes and cursor back, keeping a
+    /// pending wrap at the last column: a plain CUP cancels it, so the
+    /// harness's next character would overwrite the last cell and shift every
+    /// later cell out of step with the screen model.
+    fn restore_cursor(&self, out: &mut Vec<u8>) {
+        let screen = self.parser.screen();
+        let (rows, cols) = screen.size();
+        let (y, x) = screen.cursor_position();
+        if cols == 0 || y >= rows || x < cols {
+            out.extend_from_slice(&screen.attributes_formatted());
+            cup(out, y, x.min(cols.saturating_sub(1)));
+            return;
+        }
+        let last = cols - 1;
+        if let Some(p) = self.placeholder_at(y, last)
+            && let Some(cell) = kitty::placeholder_cell(
+                p.image,
+                p.copy.lo.saturating_sub(1).saturating_add(y - p.copy.y),
+                last - p.copy.col,
+            )
+        {
+            cup(out, y, last);
+            out.extend(self.surround(y, p.copy.col, usize::from(p.card_cols)));
+            out.extend_from_slice(cell.as_bytes());
+            out.extend_from_slice(&screen.attributes_formatted());
+            return;
+        }
+        if let Some((col, width)) = self.blank_at(y, last) {
+            cup(out, y, last);
+            out.extend(self.surround(y, col, width));
+            out.push(b' ');
+            out.extend_from_slice(&screen.attributes_formatted());
+            return;
+        }
+        let wide = cols >= 2
+            && screen
+                .cell(y, last)
+                .is_some_and(vt100::Cell::is_wide_continuation);
+        let col = if wide { cols - 2 } else { last };
+        if let Some(cell) = screen.cell(y, col).filter(|c| c.has_contents()) {
+            cup(out, y, col);
+            write_cell_sgr(out, cell);
+            out.extend_from_slice(cell.contents().as_bytes());
+        } else {
+            let bg = screen
+                .cell(y, last)
+                .map_or(vt100::Color::Default, vt100::Cell::bgcolor);
+            cup(out, y, last);
+            out.extend(sgr_background(bg));
+            out.push(b' ');
+        }
+        out.extend_from_slice(&screen.attributes_formatted());
     }
 
     fn forget_placements(&mut self) -> Vec<u8> {
@@ -1820,11 +1996,11 @@ impl<P: Pictures> Painter<P> {
             .cloned()
             .collect();
         for id in gone {
-            if let Some((old, _)) = self.placed.remove(&id)
+            if let Some(old) = self.placed.remove(&id)
                 && self.route == Route::KittyPlaceholders
                 && let Some(card) = self.pictures.card(&id)
             {
-                self.restore(out, old, card.cols, |_| false);
+                self.restore(out, old.copy, card.cols, |_| false);
             }
         }
         let gone: Vec<String> = self
@@ -2380,13 +2556,18 @@ impl<P: Pictures> Painter<P> {
         }
         // Remembered so an unchanged card is not repainted; placeholder
         // images are never deleted, since scrollback still shows them.
-        if let Some((old, _)) = self
-            .placed
-            .insert(id.to_string(), (copy, self.cards.id(id)))
-            && old != copy
+        if let Some(old) = self.placed.insert(
+            id.to_string(),
+            Placed {
+                copy,
+                image: self.cards.id(id),
+                width,
+                card_cols: card.cols,
+            },
+        ) && old.copy != copy
         {
             let now = copy.y..copy.y + visible;
-            self.restore(out, old, card.cols, |y| now.contains(&y));
+            self.restore(out, old.copy, card.cols, |y| now.contains(&y));
         }
     }
 
@@ -2789,7 +2970,7 @@ impl<P: Pictures> Painter<P> {
         }
         let touched =
             (copy.y..copy.y + visible).any(|y| self.painted.get(&y) != Some(&sigs[usize::from(y)]));
-        let moved = self.placed.get(id).is_none_or(|(c, _)| *c != copy);
+        let moved = self.placed.get(id).is_none_or(|p| p.copy != copy);
         match self.route {
             Route::KittyPlaceholders => {
                 self.draw_placeholders(out, id, copy, card, sigs, width, moved);
@@ -2820,7 +3001,15 @@ impl<P: Pictures> Painter<P> {
                 };
                 cup(out, copy.y, copy.col);
                 out.extend(bytes);
-                self.placed.insert(id.to_string(), (copy, image));
+                self.placed.insert(
+                    id.to_string(),
+                    Placed {
+                        copy,
+                        image,
+                        width,
+                        card_cols: card.cols,
+                    },
+                );
             }
             Route::Text => {}
         }
