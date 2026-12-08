@@ -1665,6 +1665,196 @@ fn has_sixel(bytes: &[u8]) -> bool {
     bytes.windows(2).any(|w| w == b"\x1bP")
 }
 
+fn has(bytes: &[u8], text: &str) -> bool {
+    bytes.windows(text.len()).any(|w| w == text.as_bytes())
+}
+
+/// What the agent does at one millisecond of [`on_foot`]: told the step on
+/// screen and how long since it showed, it may feed the pipe, or run it, and
+/// gives the milliseconds that took.
+type Agent<'a> = &'a mut dyn FnMut(&mut Pipe, &mut Frames, Option<u8>, u64, Duration) -> u64;
+
+/// Card `a1b2c3` played on foot as the run loop does, every picture made
+/// ahead: a frame when one is due, its making and then its landing taking
+/// the milliseconds `cost` gives for its bytes, and `agent` at every
+/// millisecond. The steps as the terminal shows them.
+fn on_foot(agent: Agent<'_>, cost: &mut dyn FnMut(&[u8]) -> (u64, u64)) -> Seen {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let mut pipe = pipe(which, &facts, 10, 50);
+    pipe.owing(true);
+    let mut deck = Frames {
+        ids: vec!["a1b2c3"],
+        fresh: vec![image("a1b2c3")],
+        own: Vec::new(),
+    };
+    let mut reader = Reader::new(&deck.ids);
+    let card = image("a1b2c3");
+    let mut now = Duration::ZERO;
+    reader.read(&pipe.frame(&mut deck, now));
+    // The tool returned before its block: every picture made ahead.
+    while pipe.making().is_some() {
+        if let Some(job) = pipe.ahead(&mut deck) {
+            pipe.made(job.run());
+        }
+    }
+    pipe.feed(&block("a1b2c3"), now);
+    let (mut seen, mut first, mut last, mut since): (Seen, Option<u64>, Option<u8>, u64) =
+        (Vec::new(), None, None, 0);
+    let millis = |t: Duration| u64::try_from(t.as_millis()).unwrap();
+    let end = now + Duration::from_secs(2);
+    while now < end {
+        now += ms(agent(&mut pipe, &mut deck, last, millis(now) - since, now));
+        if pipe.due().is_some_and(|d| d <= now) {
+            let bytes = pipe.frame(&mut deck, now);
+            let (making, landing) = cost(&bytes);
+            now += ms(making);
+            pipe.drawn(now);
+            now += ms(landing);
+            pipe.landed(now);
+            reader.read(&bytes);
+            let shown = reader.shown(card);
+            if shown != last
+                && let Some(step) = shown
+            {
+                since = millis(now);
+                let at = *first.get_or_insert(since);
+                seen.push((since - at, step));
+            }
+            last = shown;
+        }
+        while let Some(job) = pipe.ahead(&mut deck) {
+            pipe.made(job.run());
+        }
+        now += ms(1);
+    }
+    seen
+}
+
+/// The line the agent writes in [`on_foot`]'s text frames, over the last.
+fn line(n: u64) -> Vec<u8> {
+    format!("\r\x1b[Kthe agent writes, {n} tokens").into_bytes()
+}
+
+/// A frame that writes no step's picture is no step held: on foot at a host
+/// load of 17 a frame of the agent's text, made 10 ms after a step, was
+/// held 40 ms in its making, and the entrance waited as long, that step on
+/// screen 90 ms (ADR-142). Only a frame that writes a step's picture, or
+/// the reveal, puts the entrance back: the agent writes a line 2 ms into
+/// a step, the frame that writes it, no picture in it, takes tens of ms to
+/// make and to land, and every step still shows at main's times.
+#[test]
+fn on_foot_a_slow_frame_of_the_agents_text_puts_no_step_back() {
+    let mut bad = Vec::new();
+    for step in [1, 3, 7] {
+        for (making, landing) in [(20, 0), (0, 20), (15, 15), (20, 20)] {
+            let mut wrote = false;
+            let seen = on_foot(
+                &mut |pipe, _, shown, since, now| {
+                    if shown == Some(step) && since == 2 && !wrote {
+                        wrote = true;
+                        pipe.feed(&line(1), now);
+                    }
+                    0
+                },
+                &mut |bytes| {
+                    if !has(bytes, "the agent writes") {
+                        return (0, 0);
+                    }
+                    assert!(!has_sixel(bytes), "the line's frame writes no picture");
+                    (making, landing)
+                },
+            );
+            if seen != mains(10, 50) {
+                bad.push(format!(
+                    "a line in step {step}, its frame {making} ms in its making \
+                     and {landing} ms landing: {seen:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "main's {:?}; a slow frame of text:\n{}",
+        mains(10, 50),
+        bad.join("\n")
+    );
+}
+
+/// The agent streams its answer while a card enters: a frame of its text
+/// every 8 ms, the loop's floor, until 10 ms before each step is due, each
+/// taking 1 ms to make and 1 to land, no picture in any. None of them puts
+/// the entrance back (ADR-142): it does not drift, every step at main's
+/// times.
+#[test]
+fn on_foot_the_agent_streaming_at_the_floor_does_not_make_the_entrance_drift() {
+    let mut n = 0;
+    let seen = on_foot(
+        &mut |pipe, _, shown, since, now| {
+            if shown.is_some_and(|s| s != SETTLED) && since < 40 {
+                n += 1;
+                pipe.feed(&line(n), now);
+            }
+            0
+        },
+        &mut |bytes| {
+            if !has(bytes, "the agent writes") {
+                return (0, 0);
+            }
+            assert!(!has_sixel(bytes), "a frame of text writes no picture");
+            (1, 1)
+        },
+    );
+    assert!(n > 0, "the agent wrote");
+    assert_eq!(seen, mains(10, 50), "the agent streaming at the floor");
+}
+
+/// A call for a frame while the agent's update is open after a resize makes
+/// none (ADR-142): it writes nothing, and the loop telling it was written
+/// and landed, 10 and 20 ms on, moves no step. The update ends at once
+/// after, the screen is drawn at its new size, and every step shows at
+/// main's times.
+#[test]
+fn on_foot_no_frame_made_puts_no_step_back() {
+    let ms = Duration::from_millis;
+    let mut stage = 0;
+    let seen = on_foot(
+        &mut |pipe, deck, shown, since, now| {
+            if shown != Some(3) {
+                return 0;
+            }
+            match (stage, since) {
+                (0, 2) => {
+                    pipe.feed(b"\x1b[?2026h", now);
+                    let _ = pipe.resize(ROWS + 1, COLS, now);
+                }
+                (1, _) => {
+                    assert!(pipe.frame(deck, now).is_empty(), "no frame is made");
+                    pipe.drawn(now + ms(10));
+                    pipe.landed(now + ms(20));
+                    stage += 1;
+                    return 20;
+                }
+                (2, _) => {
+                    pipe.feed(b"\x1b[?2026l", now);
+                }
+                _ => return 0,
+            }
+            stage += 1;
+            0
+        },
+        &mut |_| (0, 0),
+    );
+    assert_eq!(
+        stage, 3,
+        "the update opened, a frame asked for, the update closed"
+    );
+    assert_eq!(seen, mains(10, 50), "no frame made");
+}
+
 /// A picture made ahead that panics is counted, and none is made ahead
 /// again: the loop never wakes for one it cannot make.
 #[test]
