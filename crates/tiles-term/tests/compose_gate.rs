@@ -1490,7 +1490,11 @@ fn right_talks() -> Vec<(&'static str, Talk)> {
 /// till the block ends: followed; at its plan in every frame, exact.
 #[test]
 fn a_card_right_in_every_frame_is_exact() {
-    let scrolled = ["the wheel", "the wheel after a resize"];
+    let scrolled = [
+        "the wheel",
+        "the wheel after a resize",
+        "the wheel over two lines under it",
+    ];
     for (name, talk) in right_talks() {
         for when in [When::ByDefault, When::Always] {
             let j = replayed(&talk, when);
