@@ -285,13 +285,30 @@ impl Session {
     /// judged on every byte the session wrote: an earlier `1049l`, such as
     /// the one written at the agent's stop, is no restore.
     fn is_restored(&self, name: &str) {
+        self.restored(name, true);
+    }
+
+    /// [`Self::is_restored`] for a terminal that took no bytes: a forced end
+    /// threw away what it had not taken, the keyboard flags' push among it,
+    /// so the pop is judged after the push only where the push reached it.
+    fn is_restored_taking_nothing(&self, name: &str) {
+        self.restored(name, false);
+    }
+
+    fn restored(&self, name: &str, whole: bool) {
         let text = self.all();
         self.wait("the line settings", || {
             given_back(&self.before, &tcgetattr(&self.pty).unwrap())
         });
         assert_eq!(left_on(&text), BTreeSet::new(), "{name}: {text:?}");
         let keys = |s: &str| text.rfind(s).unwrap_or_else(|| panic!("{name}: no {s:?}"));
-        assert!(keys("\x1b[<") > keys("\x1b[>1u"), "{name}: keyboard flags");
+        let popped = keys("\x1b[<");
+        let pushed = if whole {
+            Some(keys("\x1b[>1u"))
+        } else {
+            text.rfind("\x1b[>1u")
+        };
+        assert!(pushed.is_none_or(|p| popped > p), "{name}: keyboard flags");
         assert!(
             keys("\x1b[?25h") > text.rfind("\x1b[?25l").unwrap_or(0),
             "{name}"
@@ -1010,7 +1027,7 @@ fn a_terminal_that_takes_no_bytes_does_not_keep_a_killed_session() {
     assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
     // The guard waited for the terminal and gave it back.
     s.read();
-    s.is_restored("stuck");
+    s.is_restored_taking_nothing("stuck");
 }
 
 #[test]
