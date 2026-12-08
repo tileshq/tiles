@@ -21,7 +21,7 @@ use std::time::Duration;
 use tiles_term::block;
 use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
-use tiles_term::compose::pipe::{Deck, Pipe};
+use tiles_term::compose::pipe::{Deck, Pipe, SYNC_WAIT};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::scene::TURN;
 use tiles_term::compose::types::{Art, Band, CardId, Frame, Rec};
@@ -132,8 +132,7 @@ fn card_of(id: &str, known: &BTreeMap<CardId, (u16, u16)>) -> Option<CardId> {
 }
 
 /// Each block row on `OpenCode`'s own screen.
-fn token_rows(agent: &vt100::Parser, known: &BTreeMap<CardId, (u16, u16)>) -> Vec<Token> {
-    let screen = agent.screen();
+fn token_rows(screen: &vt100::Screen, known: &BTreeMap<CardId, (u16, u16)>) -> Vec<Token> {
     let cols = screen.size().1;
     let mut out = Vec::new();
     for (y, row) in screen.rows(0, cols).enumerate() {
@@ -211,11 +210,90 @@ fn text(f: &Frame, y: u16, cols: usize) -> String {
     row.trim_end().to_string()
 }
 
+/// `OpenCode`'s screen as its terminal shows it. Its bytes are read at
+/// once, but what it writes in a synchronized update shows when the update
+/// ends, or once the update has been open [`SYNC_WAIT`], as the pipe does:
+/// till then the screen from before the update stands.
+struct Agent {
+    parser: vt100::Parser,
+    /// When the open update began.
+    since: Option<Duration>,
+    /// The screen shown while the update is open, till [`SYNC_WAIT`].
+    shown: Option<vt100::Screen>,
+    /// The last bytes read: a mark may be cut between two reads.
+    tail: Vec<u8>,
+}
+
+impl Agent {
+    const BEGIN: &[u8] = b"\x1b[?2026h";
+    const END: &[u8] = b"\x1b[?2026l";
+
+    fn new(rows: u16, cols: u16) -> Self {
+        Self {
+            parser: vt100::Parser::new(rows, cols, 0),
+            since: None,
+            shown: None,
+            tail: Vec::new(),
+        }
+    }
+
+    /// The screen shown.
+    fn screen(&self) -> &vt100::Screen {
+        self.shown.as_ref().unwrap_or_else(|| self.parser.screen())
+    }
+
+    fn resize(&mut self, rows: u16, cols: u16) {
+        self.parser.screen_mut().set_size(rows, cols);
+        if let Some(shown) = &mut self.shown {
+            shown.set_size(rows, cols);
+        }
+    }
+
+    /// When the open update stops holding the screen, if it does.
+    fn due(&self) -> Option<Duration> {
+        self.shown.as_ref().and(self.since).map(|t| t + SYNC_WAIT)
+    }
+
+    /// Past [`Agent::due`]: what is written shows as it comes.
+    fn waited(&mut self) {
+        self.shown = None;
+    }
+
+    /// `bytes` read at `at`, each mark acted on where it ends.
+    fn process(&mut self, bytes: &[u8], at: Duration) {
+        let cut = self.tail.len();
+        let joined = [self.tail.as_slice(), bytes].concat();
+        let marks: Vec<(usize, bool)> = (0..joined.len())
+            .filter_map(|i| {
+                let rest = &joined[i..];
+                let begin = rest.starts_with(Self::BEGIN);
+                let end = i + Self::BEGIN.len();
+                (end > cut && (begin || rest.starts_with(Self::END))).then_some((end - cut, begin))
+            })
+            .collect();
+        let mut from = 0;
+        for (to, begin) in marks {
+            self.parser.process(&bytes[from..to]);
+            from = to;
+            if !begin {
+                self.since = None;
+                self.shown = None;
+            } else if self.since.is_none() {
+                self.since = Some(at);
+                self.shown = Some(self.parser.screen().clone());
+            }
+        }
+        self.parser.process(&bytes[from..]);
+        let keep = joined.len().saturating_sub(Self::BEGIN.len() - 1);
+        self.tail = joined[keep..].to_vec();
+    }
+}
+
 /// The replay, and what it saw.
 struct Lab {
     pipe: Pipe,
     cards: Cards,
-    agent: vt100::Parser,
+    agent: Agent,
     /// When `OpenCode` first showed a row of each card's block that was not
     /// its last: the block is typed in the recording.
     typed: BTreeMap<CardId, Duration>,
@@ -257,7 +335,7 @@ impl Lab {
         if self.agent.screen().contents().contains(WORKING) {
             return;
         }
-        for t in token_rows(&self.agent, &self.cards.known)
+        for t in token_rows(self.agent.screen(), &self.cards.known)
             .iter()
             .filter(|t| t.last)
         {
@@ -357,7 +435,7 @@ impl Lab {
     /// here shows on ours only once `OpenCode` shows its block's last row,
     /// whole and in its place.
     fn look(&mut self, now: Duration) {
-        let rows = token_rows(&self.agent, &self.cards.known);
+        let rows = token_rows(self.agent.screen(), &self.cards.known);
         for t in &rows {
             if t.last {
                 self.last_row.entry(t.card).or_insert(now);
@@ -599,7 +677,7 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
     let mut lab = Lab {
         pipe,
         cards: Cards::default(),
-        agent: vt100::Parser::new(size.0, size.1, 0),
+        agent: Agent::new(size.0, size.1),
         typed: BTreeMap::new(),
         last_row: BTreeMap::new(),
         turn_end: BTreeMap::new(),
@@ -617,6 +695,10 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
         tampered: 0,
     };
     for (at, rec) in &recs {
+        if let Some(due) = lab.agent.due().filter(|t| t <= at) {
+            lab.run(due);
+            lab.agent.waited();
+        }
         lab.run(*at);
         lab.now = lab.now.max(*at);
         match *rec {
@@ -638,14 +720,14 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
                 if lab.pipe.resize(rows, cols, *at) {
                     lab.look(*at);
                 }
-                lab.agent.screen_mut().set_size(rows, cols);
+                lab.agent.resize(rows, cols);
             }
             Rec::Card { id, cols, rows } => {
                 lab.cards.known.insert(id, (cols, rows));
                 lab.cards.fresh.push(id);
             }
             Rec::Out(b) => {
-                lab.agent.process(b);
+                lab.agent.process(b, *at);
                 lab.turn(*at);
                 let _ = lab.pipe.feed(b, *at);
                 // As the session's loop does after each read.
@@ -655,6 +737,10 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
         }
     }
     let end = recs.last().expect("records").0 + Duration::from_secs(1);
+    if let Some(due) = lab.agent.due().filter(|t| *t <= end) {
+        lab.run(due);
+        lab.agent.waited();
+    }
     lab.run(end);
     stretch(&mut lab.open, &mut lab.holes, None, end);
     stretch(&mut lab.away, &mut lab.misplaced, None, end);
@@ -775,6 +861,62 @@ fn judge(lab: &Lab) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// The judge reads `OpenCode`'s screen as its terminal shows it: an update
+/// whole when it ends, the screen from before it till then, a mark cut
+/// between two reads as one; bytes read at once, so a resize inside an
+/// update cuts what was written for the old size; past [`SYNC_WAIT`] what
+/// is written shows as it comes, till the update ends.
+#[test]
+fn the_judge_reads_a_synchronized_update_whole() {
+    let ms = |n: u64| Duration::from_millis(n);
+    let rows = |a: &Agent| {
+        a.screen()
+            .rows(0, 20)
+            .map(|r| r.trim_end().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let mut a = Agent::new(3, 20);
+    a.process(b"one\r\nline", ms(0));
+    assert_eq!(rows(&a), ["one", "line", ""]);
+    a.process(b"\x1b[?2026h\x1b[H\x1b[2Ktw", ms(10));
+    assert_eq!(
+        (rows(&a), a.due()),
+        (
+            vec!["one".into(), "line".into(), String::new()],
+            Some(ms(10) + SYNC_WAIT)
+        )
+    );
+    a.process(b"o\x1b[?20", ms(20));
+    assert_eq!(rows(&a)[0], "one");
+    a.process(b"26l", ms(30));
+    assert_eq!(
+        (rows(&a), a.due()),
+        (vec!["two".into(), "line".into(), String::new()], None)
+    );
+    // Resized inside an update: the rows written before it are cut.
+    a.process(b"\x1b[?2026h\x1b[3;1Hthree", ms(40));
+    a.resize(2, 20);
+    assert_eq!(rows(&a), ["two", "line"]);
+    a.process(b"\x1b[?2026l", ms(50));
+    assert_eq!(rows(&a), ["two", "line"]);
+    // An update open past SYNC_WAIT: shown as it comes, a second begin in it
+    // no new hold.
+    a.process(b"\x1b[?2026h\x1b[H\x1b[2Kfive", ms(60));
+    assert_eq!(rows(&a)[0], "two");
+    a.waited();
+    assert_eq!((rows(&a)[0].as_str(), a.due()), ("five", None));
+    a.process(b"\x1b[?2026h\x1b[H\x1b[2Ksix", ms(70) + SYNC_WAIT);
+    assert_eq!((rows(&a)[0].as_str(), a.due()), ("six", None));
+    a.process(
+        b"\x1b[?2026l\x1b[?2026h\x1b[H\x1b[2Kseven",
+        ms(80) + SYNC_WAIT,
+    );
+    assert_eq!(
+        (rows(&a)[0].as_str(), a.due()),
+        ("six", Some(ms(80) + SYNC_WAIT * 2))
+    );
 }
 
 #[test]

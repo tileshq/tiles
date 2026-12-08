@@ -1,21 +1,25 @@
-# Release builds (ADR-007, ADR-009, ADR-014, ADR-036, ADR-056, ADR-059, ADR-061): a
-# `v*` tag builds `tiles` on GitHub's macOS arm64 and Intel runners from this
-# repository's source and design pack 1, which the build job fetches from
-# the private design repository at the commit DESIGN_COMMIT names with a
+# Release builds (ADR-007, ADR-009, ADR-014, ADR-036, ADR-056, ADR-059, ADR-061,
+# ADR-136): a `v*` tag builds `tiles` on GitHub's macOS arm64 and Intel runners
+# from this repository's source and design pack 1, which the build job fetches
+# from the private design repository at the commit DESIGN_COMMIT names with a
 # read-only deploy key and checks against scripts/design-pack.sha256. It
 # stamps the tag in as the version `tiles --version` prints and checks it
 # (ADR-025), each job hashing the tarball it built. A sign job checks those
 # hashes, signs and notarises the binaries when the Apple secrets exist,
-# hashes the result, and builds one installer package for every Mac from
-# the two binaries (scripts/package-macos.sh, ADR-035). A publish job checks
-# those hashes and creates the release in this repository, with the package,
-# the tarballs, a SHA256SUMS made from the jobs' own hashes and signed with
-# the release key, and scripts/install.sh, which checks that signature and
-# then SHA256SUMS. A last job checks that signature on the published release
-# and pins the Homebrew formula in the tap repository to it (ADR-061). Every
-# secret lives in the `release` environment, which only `v*` tags may deploy
-# to. Binaries are built only here. Nothing runs until the repository variable
-# PUBLIC is "true" (ADR-101): every job waits for preflight, which waits for it.
+# hashes the result, builds one installer package for every Mac from the two
+# binaries (scripts/package-macos.sh, ADR-035), and repacks each architecture's
+# binary into a Homebrew bottle (scripts/bottle-macos.sh, ADR-136), tagged with
+# the macOS codename a secret-free job reads from the runner's Homebrew
+# (scripts/homebrew-bottle-tag.sh). A publish
+# job checks those hashes and creates the release in this repository, with the
+# package, the tarballs, the bottles, a SHA256SUMS made from the jobs' own
+# hashes and signed with the release key, and scripts/install.sh, which checks
+# that signature and then SHA256SUMS. A last job checks that signature on the
+# published release and pins the Homebrew formula and its bottles in the tap
+# repository to it (ADR-061, ADR-136). Every secret lives in the `release`
+# environment, which only `v*` tags may deploy to. Binaries are built only here.
+# Nothing runs until the repository variable PUBLIC is "true" (ADR-101): every
+# job waits for preflight, which waits for it.
 name: Release
 
 on:
@@ -153,11 +157,33 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # Reads the oldest supported macOS codename for the bottle tags from the
+  # runner's Homebrew (ADR-136). It holds no secret and no token that can
+  # write, so Homebrew's code never runs in `sign`, which gets the codename
+  # from this job's output.
+  bottle-tag:
+    needs: preflight
+    runs-on: macos-15
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      codename: ${{ steps.tag.outputs.codename }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the oldest supported macOS codename from Homebrew
+        id: tag
+        run: |
+          codename="$(sh scripts/homebrew-bottle-tag.sh)"
+          echo "codename=$codename" >> "$GITHUB_OUTPUT"
+
   # Runs no dependency code: only Apple's codesign, notarytool, lipo, pkgbuild
   # and productbuild touch the binaries, so the Apple secrets live here and
   # nowhere else.
   sign:
-    needs: build
+    needs: [build, bottle-tag]
     runs-on: macos-15
     timeout-minutes: 30
     environment: release
@@ -187,6 +213,11 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: sh scripts/package-macos.sh dist "$TAG"
+      - name: Build the Homebrew bottles for every Mac
+        env:
+          TAG: ${{ github.ref_name }}
+          BOTTLE_CODENAME: ${{ needs.bottle-tag.outputs.codename }}
+        run: sh scripts/bottle-macos.sh dist "$TAG" "$BOTTLE_CODENAME"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tiles-release
@@ -210,12 +241,33 @@ jobs:
         with:
           name: tiles-release
           path: dist
-      - name: Check every tarball and the package against its hash
+      - name: Check every tarball, bottle and the package against its hash
+        env:
+          TAG: ${{ github.ref_name }}
         working-directory: dist
         run: |
           set -eu
-          ls tiles-*.tar.gz tiles-*-macos.pkg >/dev/null
-          for file in tiles-*.tar.gz tiles-*-macos.pkg; do
+          version="${TAG#v}"
+          arm_bottle=""
+          count=0
+          for candidate in "tiles-$version".arm64_*.bottle.tar.gz; do
+            [ -f "$candidate" ] || continue
+            arm_bottle="$candidate"
+            count=$((count + 1))
+          done
+          [ "$count" -eq 1 ] || { echo "expected 1 arm64 bottle for $TAG, found $count"; exit 1; }
+          codename="${arm_bottle#tiles-$version.arm64_}"
+          codename="${codename%.bottle.tar.gz}"
+          case "$codename" in
+            "" | arm64_* | *[!a-z0-9_]*) echo "invalid bottle codename: $codename"; exit 1 ;;
+          esac
+          for file in \
+            "tiles-$TAG-aarch64-apple-darwin.tar.gz" \
+            "tiles-$TAG-x86_64-apple-darwin.tar.gz" \
+            "tiles-$version.arm64_$codename.bottle.tar.gz" \
+            "tiles-$version.$codename.bottle.tar.gz" \
+            "tiles-$TAG-macos.pkg"; do
+            [ -f "$file" ] || { echo "missing release file $file"; exit 1; }
             [ -f "$file.sha256" ] || { echo "no hash for $file"; exit 1; }
           done
           cat tiles-*.tar.gz.sha256 tiles-*-macos.pkg.sha256 > SHA256SUMS
@@ -288,7 +340,8 @@ jobs:
             echo "::error::The published SHA256SUMS is not signed by the key install.sh pins, so the formula stays as it is (ADR-056)."
             exit 1
           }
-          python3 scripts/bump-formula.py "$TAG" "$sums/SHA256SUMS"
+          gh release view "$TAG" --repo "$RELEASES_REPO" --json assets --jq '.assets[].name' > "$sums/assets.txt"
+          python3 scripts/bump-formula.py "$TAG" "$sums/SHA256SUMS" --assets "$sums/assets.txt"
       # The only step that reads the secret's value. GitHub's host key is pinned, not
       # learned.
       - name: Write the tap's deploy key
