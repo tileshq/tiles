@@ -1311,13 +1311,16 @@ class BumpFormula(unittest.TestCase):
         self.assertIn("    environment: release\n", job)
         self.assertNotRegex(job, r"\n  [a-z-]+:\n", "bump-formula must be the last job")
         self.assertNotIn("contents: write", job)
-        sign_job = before.split("\n  sign:\n", 1)[1].split("\n  publish:\n", 1)[0]
-        self.assertIn("sh scripts/bottle-macos.sh dist \"$TAG\"", sign_job)
-        self.assertLess(sign_job.index("scripts/sign-macos.sh"), sign_job.index("scripts/bottle-macos.sh"))
-        publish_job = before.split("\n  publish:\n", 1)[1]
-        self.assertIn("tiles-$version.arm64_big_sur.bottle.tar.gz", publish_job)
-        self.assertIn("tiles-$version.big_sur.bottle.tar.gz", publish_job)
-        self.assertLess(publish_job.index("arm64_big_sur.bottle.tar.gz"), publish_job.index("ssh-keygen -q -Y sign"))
+        sign_text = "  sign:\n" + before.split("\n  sign:\n", 1)[1].split("\n  publish:\n", 1)[0]
+        steps = yaml_subset(sign_text)["sign"]["steps"]
+        runs = [str(step.get("run", "")).split() for step in steps]
+        signs = [i for i, run in enumerate(runs) if "scripts/sign-macos.sh" in run]
+        bottles = [i for i, run in enumerate(runs) if "scripts/bottle-macos.sh" in run]
+        self.assertEqual(len(signs), 1)
+        self.assertEqual(len(bottles), 1)
+        self.assertLess(signs[0], bottles[0])
+        self.assertNotIn("if", steps[bottles[0]])
+        self.assertEqual(runs[bottles[0]], ["sh", "scripts/bottle-macos.sh", "dist", '"$TAG"'])
 
     def test_release_bottle_pipeline_dry_run_end_to_end(self):
         """Dry-run of release.yml's sign -> bottle -> publish sums/sig -> bump-formula path with a throwaway key."""

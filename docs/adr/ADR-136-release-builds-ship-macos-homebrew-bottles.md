@@ -23,6 +23,6 @@ Moving to a Homebrew cask would change the user's install command, force existin
 ## Consequences
 
 - `brew install tileshq/tap/tiles` pours a prebuilt bottle on Apple Silicon and Intel Macs running macOS 11 and later without triggering Homebrew's build-from-source Command Line Tools checks.
-- The tap formula must carry the `bottle do` block before the first release that runs the updated `scripts/bump-formula.py` (v0.3.1); otherwise `bump-formula` fails closed with the release published and leaves the tap untouched until the formula matches.
+- Rollout order: this change merges first; then the companion `tileshq/homebrew-tap` change that adds a `bottle do` block holding only `root_url` to `Formula/tiles.rb` merges; only then is v0.3.1 tagged. `scripts/bump-formula.py` refuses a formula without that block, so tagging out of order publishes the release but leaves the tap untouched until the block is added.
 - Release assets grow by two small tarballs per release, both covered by the same signed `SHA256SUMS` as the package and architecture tarballs ([install.md](../install.md)).
 - Related: [ADR-014](ADR-014-release-integrity.md), [ADR-035](ADR-035-macos-package-and-tiles-setup.md), [ADR-056](ADR-056-signed-sums-and-weekly-advisories.md), [ADR-059](ADR-059-public-cut.md), [ADR-061](ADR-061-release-job-owns-the-formula-bump.md).

@@ -232,9 +232,6 @@ jobs:
             [ -f "$file" ] || { echo "missing release file $file"; exit 1; }
             [ -f "$file.sha256" ] || { echo "no hash for $file"; exit 1; }
           done
-          for file in tiles-*.tar.gz tiles-*-macos.pkg; do
-            [ -f "$file.sha256" ] || { echo "no hash for $file"; exit 1; }
-          done
           cat tiles-*.tar.gz.sha256 tiles-*-macos.pkg.sha256 > SHA256SUMS
           sha256sum --check --strict SHA256SUMS
           [ "$(wc -l < SHA256SUMS)" -eq 5 ]
