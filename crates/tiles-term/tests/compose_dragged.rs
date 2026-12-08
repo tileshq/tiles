@@ -357,25 +357,38 @@ fn screen(lines: &[String], agent: Agent) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// How the line before the block ends: what of it wraps at 60 columns to the
-/// start of the row under it, where the agent never draws again. None; a
-/// tail with a blank column before the block's; one right up to it.
-const TAILS: [&str; 3] = [
-    "]",
-    "title=Signups dipped in W3]",
-    "title=Signups fell in W3]",
+/// How the last line said and the line before the block end: what of each
+/// wraps at 60 columns to the start of the row under it, where the agent
+/// never draws again. None; a tail with a blank column before the block's;
+/// one right up to it; and one beside each of two rows.
+const TAILS: [(&str, &str); 4] = [
+    ("", "]"),
+    ("", "title=Signups dipped in W3]"),
+    ("", "title=Signups fell in W3]"),
+    (
+        ", which runs on past where a narrower window wraps it",
+        "title=Signups fell in W3]",
+    ),
 ];
 
 /// A block of 22 rows under `said` lines, the window dragged to 60 columns
-/// and back at its 8th row, the agent drawing for 80 at 60; the line before
-/// it ends with `tail`.
-fn dragged((agent, early): (Agent, When), said: usize, to: usize, tail: &str) -> Judged {
+/// and back at its 8th row, the agent drawing for 80 at 60; the last line
+/// said and the line before the block end with `tails`.
+fn dragged(
+    (agent, early): (Agent, When),
+    said: usize,
+    to: usize,
+    (last, tail): (&str, &str),
+) -> Judged {
     let mut p = pipe((40, 80), early);
     let mut d = Cards::default();
     let mut direct = vt100::Parser::new(40, 80, 0);
     let mut now = Duration::ZERO;
     let mut lines = vec![String::new()];
-    lines.extend((0..said).map(|n| format!("     Line {n:02} of the talk.")));
+    lines.extend((0..said).map(|n| {
+        let end = if n + 1 == said { last } else { "" };
+        format!("     Line {n:02} of the talk{end}.")
+    }));
     lines.push(format!(
         "     * tiles_tiles_chart [v=1, form=column, {tail}"
     ));
@@ -437,13 +450,13 @@ fn drags(agent: Agent, early: When, judge: fn(&Judged) -> bool) {
     let mut shown = 0;
     for said in [8, 14, 20, 40] {
         for to in [12, 22] {
-            for tail in TAILS {
-                let j = dragged((agent, early), said, to, tail);
+            for tails in TAILS {
+                let j = dragged((agent, early), said, to, tails);
                 shown += usize::from(j.frames > 0);
                 let held = early == When::Never && j.frames == 0;
                 let right = j.whole() && judge(&j);
                 if !right && !held {
-                    wrong += &format!("{said} {to} {tail}: {j:?}\n");
+                    wrong += &format!("{said} {to} {tails:?}: {j:?}\n");
                 }
             }
         }

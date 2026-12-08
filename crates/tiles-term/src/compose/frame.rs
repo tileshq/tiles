@@ -355,7 +355,7 @@ impl Read {
         let mut blocks: Vec<Block> = Vec::new();
         // The block that ends on the row above.
         let mut open: Option<usize> = None;
-        for ((y, t), own) in self.tokens.iter().zip(&self.owns) {
+        for (i, ((y, t), own)) in self.tokens.iter().zip(&self.owns).enumerate() {
             let col = u16::try_from(t.col).unwrap_or(u16::MAX);
             let above = open.filter(|n| {
                 let b = &blocks[*n];
@@ -366,15 +366,14 @@ impl Read {
             // What a narrower frame wrapped to the row's start, whatever it
             // is, where the agent never draws again, stands beside the card:
             // the row is still its.
-            let beside = || stray_left(self.left(*y), t, self.edge);
-            if let Some(n) = above.filter(|_| *own || beside()) {
+            if !own && !stray_left(self.left(*y), t, self.edge) {
+                continue;
+            }
+            if let Some(n) = above {
                 blocks[n].count += 1;
                 continue;
             }
-            // A first row with such text opens the block when the agent's own
-            // second row is right under it.
-            let first = t.row == 1 && beside() && self.goes_on(*y, t);
-            if !own && !first {
+            if !self.anchored(i) {
                 continue;
             }
             open = Some(blocks.len());
@@ -395,15 +394,25 @@ impl Read {
         self.blocks = blocks;
     }
 
-    /// Whether the agent's own token for the row after `t`'s stands right
-    /// under it.
-    fn goes_on(&self, y: u16, t: &Token) -> bool {
-        let mut tokens = self.tokens.iter().zip(&self.owns);
-        tokens.any(|((v, u), own)| {
-            *own && v.checked_sub(1) == Some(y)
-                && (u.col, u.rows, u.row) == (t.col, t.rows, t.row + 1)
-                && u.id == t.id
-        })
+    /// Whether token `i`, or one in the run of its block's next rows right
+    /// under it with such text beside each, is the agent's own.
+    fn anchored(&self, mut i: usize) -> bool {
+        loop {
+            let (y, t) = &self.tokens[i];
+            if self.owns[i] {
+                return true;
+            }
+            if !stray_left(self.left(*y), t, self.edge) {
+                return false;
+            }
+            let next = self.tokens.iter().position(|(v, u)| {
+                v.checked_sub(1) == Some(*y)
+                    && (u.col, u.rows, u.row) == (t.col, t.rows, t.row + 1)
+                    && u.id == t.id
+            });
+            let Some(n) = next else { return false };
+            i = n;
+        }
     }
 
     /// Row `y` left of the edge; empty when there is none.
