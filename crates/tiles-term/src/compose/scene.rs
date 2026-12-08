@@ -1595,8 +1595,10 @@ impl Scene {
 
     /// The first frame of a card no plan is shown for: in its block's own
     /// place as the agent lays it out, its rows to come in the blank room
-    /// under it ([`loose`]). Nothing is foretold, so nothing is put right
-    /// later. The card enters here, once.
+    /// under it ([`loose`]), or on its typed rows alone where that room
+    /// would move a notice of the agent's ([`Ahead::loose_layout`]). Nothing
+    /// is foretold, so nothing is put right later. The card enters here,
+    /// once.
     fn first_loose(
         &mut self,
         (grid, edge): (&Grid, usize),
