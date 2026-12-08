@@ -719,12 +719,12 @@ fn own(row: &[char], t: &Token, edge: usize) -> bool {
 }
 
 /// Whether `t`, right under its block, continues it though text stands left
-/// of it: nothing right of it, as a line the agent drew for a wider window
-/// leaves at the row's start once it wraps, whatever it is, and never draws
-/// over.
+/// of it: nothing right of it but a harness's box, as for its own row, and
+/// left of it what a line the agent drew for a wider window leaves at the
+/// row's start once it wraps, whatever it is, and never draws over.
 fn stray_left(row: &[char], t: &Token, edge: usize) -> bool {
     let end = t.col + block::TOKEN_LEN;
-    end <= edge && row.get(end..).is_some_and(blank)
+    end <= edge && row.get(end..).is_some_and(|a| blank(a) || boxed(a))
 }
 
 /// Whether what stands right of a token is a gap and then a box a harness
