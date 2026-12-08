@@ -8,7 +8,7 @@
 
 [ADR-100](ADR-100-the-invisible-screen.md) holds a block while it is typed and opens its rows with the card when its last row lands. The card shown at a block's first row lays the card out at its final place, but only where that place can be told ahead: by default for OpenCode alone, and never for Claude Code, whose input box and status line stand under the block on either screen. That early card was also off unless `TILES_COMPOSE_EARLY=1`.
 
-In recordings of scripted models in kitty, every other agent's first chart left 33 to 39 rows of the conversation blank for 1.4 to 1.5 s before its card: Claude Code on its main screen and on its alternate screen, Codex and Pi. Blank space over 0.3 s before the first chart is a failure.
+In recordings of scripted models in kitty, every other agent's first chart left 33 to 39 rows of the conversation blank for 1.39 to 1.45 s before its card (its longest stretch with two or more of the block's rows blank): Claude Code on its main screen and on its alternate screen, Codex and Pi. Blank space over 0.3 s before the first chart is a failure.
 
 ## Decision
 

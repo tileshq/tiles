@@ -64,7 +64,7 @@ It is turned on for one harness in one terminal at a time. Each needs all of the
 7. Every fault in [invisible-screen.md](../invisible-screen.md#what-does-not-work-yet) marked **before default** is mended.
 8. `TILES_COMPOSE=0` turns it off again. Today an unset variable means off; the switch must be read before the default changes.
 
-The card that shows at a block's first row (`TILES_COMPOSE_EARLY=1`) has a gate of its own: 0 predictions that differ at the last row over that harness's recordings, and a live run.
+The card that shows at a block's first row (`TILES_COMPOSE_EARLY`) has a gate of its own: 0 predictions that differ at the last row over that harness's recordings, and a live run.
 
 ## Consequences
 

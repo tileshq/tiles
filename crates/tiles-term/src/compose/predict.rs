@@ -1,4 +1,5 @@
-//! The final layout from a block's first row (`TILES_COMPOSE_EARLY=1`).
+//! The final layout from a block's first row (`TILES_COMPOSE_EARLY`,
+//! [`super::scene::When`]).
 //!
 //! The first row of a block names how many there are, and a harness makes
 //! room for the rest in one way: what stands under the block moves down into
