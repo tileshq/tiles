@@ -7,8 +7,15 @@
 --deny     one regular expression a line: private words to refuse (names, hosts,
            customers, working notes). Keep that file outside the repository.
 Exit status 0 when every line passes. The rules are in docs/commit-and-title-rules.md.
+
+The review pipeline ends a description with its own block between appendix markers,
+and the author may not edit inside it. Style rules skip that block; the LEAK rules
+(local paths, internal words, denied words) judge the whole text, the block included.
+Only one block is skipped: it must end the description and match its own sha256, so
+markers that are malformed, repeated, unmatched, followed by text or edited are judged
+as plain text.
 """
-import argparse, re, sys
+import argparse, hashlib, re, sys
 
 TYPES = "feat|fix|perf|refactor|docs|test|build|ci|chore|revert"
 SCOPES = "engine|intent|term|cli|mcp|net|omni|claude|codex|opencode|pi|install|release|docs|deps|adr|ci"
@@ -17,12 +24,31 @@ INTERNAL = r"\b(painter|second screen|ground tracking|oracle|mutant)\b|ADR-\d|[A
 PATHS = r"(/Users/|/Volumes/|/private/|/var/folders/|/tmp/|/home/)[\w.<]"
 PROCESS = (r"\b(this text|earlier (text|head|push)|at this head|round \d|rebased? (on|onto)|stacked on|on top of https)")
 HEADS = ["Problem", "Change", "Verification", "Risk"]
+# Rules that refuse a leak run on the whole description; every other rule is a style rule.
+LEAK = {"T5", "P1", "P3"}
+MARK = "no-mistakes-pr-appendix:v1"
+APPENDIX = re.compile(rf"^<!-- {MARK} sha256=([0-9a-f]{{64}}) -->\r?\n(.*?)\r?\n<!-- /{MARK} -->\s*\Z", re.S | re.M)
+
+def authored(body):
+    """The description without the pipeline's appendix, or all of it when there is none."""
+    m = APPENDIX.search(body)
+    if not m or body.count(MARK) != 2:
+        return body
+    inner = m.group(2).replace("\r\n", "\n").strip()
+    return body[:m.start()] if hashlib.sha256(inner.encode()).hexdigest() == m.group(1) else body
 
 def prose(body):
     b = re.sub(r"<!--.*?-->", "", body, flags=re.S)
     return b, re.sub(r"<details>.*?</details>", "", b, flags=re.S)
 
 def check(title, body, visual=False, deny=()):
+    whole, kept = rules(title, body, visual, deny), authored(body)
+    if kept == body:
+        return whole
+    style = rules(title, kept, visual, deny)
+    return [w if w[0].split()[0] in LEAK else s for w, s in zip(whole, style)]
+
+def rules(title, body, visual, deny):
     full, open_ = prose(body)
     r = []
     def t(rule, ok, why=""): r.append((rule, bool(ok), why))
