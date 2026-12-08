@@ -4527,6 +4527,147 @@ fn one_long_category_name_hides_only_its_neighbours() {
     }
 }
 
+/// A waterfall names each step and its closing total under its own column
+/// at every width a card takes, in both themes: whole, wrapped between words
+/// onto two lines, or cut with an ellipsis, never left out and never touching
+/// a neighbour. The closing total's name is set first and keeps whole: a
+/// 21-letter one from 340 px, where two lines of it fit, and on one line
+/// from 640 px, where that keeps clear of the step before it.
+#[test]
+fn a_waterfall_names_every_step_at_every_width() {
+    let e = engine();
+    let bridge = |last: &str| {
+        let steps = [
+            ("Last month", 120_000),
+            ("Compute", 41_000),
+            ("Storage", 9_000),
+            ("Reserved instances", -12_000),
+            ("Egress", -5_000),
+            (last, 153_000),
+        ];
+        let rows: Vec<serde_json::Value> = steps
+            .iter()
+            .map(|(n, v)| serde_json::json!({"n": n, "v": v}))
+            .collect();
+        let names: Vec<String> = steps.iter().map(|(n, _)| (*n).to_string()).collect();
+        let v = intent("waterfall", &serde_json::json!({"x": "n", "y": "v"}), &rows);
+        (tiles_intent::parse(&v.to_string()).unwrap(), names)
+    };
+    for (intent, names) in [bridge("This month"), bridge("December closing bill")] {
+        for width in (320..=1200).step_by(20) {
+            for &theme in Theme::all() {
+                #[allow(clippy::cast_precision_loss)] // A card's width.
+                let opts = Options {
+                    width: width as f32,
+                    theme,
+                    ..Options::default()
+                };
+                let s = e.scene(&intent, &opts).unwrap();
+                let at = format!("{width} px, {theme:?}");
+                let labels: Vec<&Item> = s.part(Part::AxisLabel).collect();
+                let boxes: Vec<skia_safe::Rect> = labels.iter().map(|i| text_box(&e, i)).collect();
+                let columns: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
+                assert_eq!(columns.len(), names.len(), "{at}: one column a step");
+                let mut owned = 0;
+                for (k, (name, column)) in names.iter().zip(&columns).enumerate() {
+                    // The closing name may sit in from its column's centre to
+                    // stay on the card, still over its column.
+                    let closing = k + 1 == names.len();
+                    let cx = column.center_x();
+                    let mut lines: Vec<(f32, &str)> = labels
+                        .iter()
+                        .zip(&boxes)
+                        .filter(|(_, b)| {
+                            (b.center_x() - cx).abs() < 0.5
+                                || (closing && b.left <= cx && cx <= b.right)
+                        })
+                        .map(|(i, b)| (b.top, i.text().unwrap()))
+                        .collect();
+                    lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    owned += lines.len();
+                    let read = lines.iter().map(|(_, t)| *t).collect::<Vec<_>>().join(" ");
+                    assert!(
+                        (1..=2).contains(&lines.len()),
+                        "{at}: {name:?} is named under its own column in one or two lines, {read:?}"
+                    );
+                    let cut = read.strip_suffix('…').map(str::trim_end);
+                    assert!(
+                        read == *name || cut.is_some_and(|c| !c.is_empty() && name.starts_with(c)),
+                        "{at}: {name:?} reads whole or as its start with an ellipsis, {read:?}"
+                    );
+                    if closing && (name.len() < 21 || width >= 340) {
+                        assert_eq!(read, *name, "{at}: the closing total keeps its name whole");
+                    }
+                    if closing && width >= 640 {
+                        assert_eq!(
+                            lines.len(),
+                            1,
+                            "{at}: {name:?} is on one line where that keeps clear of the step \
+                             before it"
+                        );
+                    }
+                }
+                assert_eq!(owned, labels.len(), "{at}: every name sits under a column");
+                for (i, a) in boxes.iter().enumerate() {
+                    assert!(
+                        a.left >= s.card.left
+                            && a.right <= s.card.right
+                            && a.bottom <= s.card.bottom,
+                        "{at}: {:?} stays on the card",
+                        labels[i].text()
+                    );
+                    for (j, b) in boxes.iter().enumerate().skip(i + 1) {
+                        assert!(
+                            !overlaps(a, b),
+                            "{at}: {:?} and {:?} touch",
+                            labels[i].text(),
+                            labels[j].text()
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A waterfall of more steps than its columns can name, even cut to one
+/// letter, thins the steps' names but always names its total, and an empty
+/// step name draws.
+#[test]
+fn a_crowded_waterfall_thins_its_steps_but_names_its_total() {
+    let e = engine();
+    let rows: Vec<serde_json::Value> = (0..30)
+        .map(|i| serde_json::json!({"n": if i == 3 { String::new() } else { format!("S{i}") }, "v": 10 - i}))
+        .collect();
+    let v = intent("waterfall", &serde_json::json!({"x": "n", "y": "v"}), &rows);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in (320..=1200).step_by(40) {
+        #[allow(clippy::cast_precision_loss)] // A card's width.
+        let opts = Options {
+            width: width as f32,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let labels: Vec<&Item> = s.part(Part::AxisLabel).collect();
+        let boxes: Vec<skia_safe::Rect> = labels.iter().map(|i| text_box(&e, i)).collect();
+        let total = s.marks().map(rect).last().unwrap();
+        assert!(
+            labels
+                .iter()
+                .zip(&boxes)
+                .any(|(i, b)| i.text() == Some("Total")
+                    && b.left <= total.center_x()
+                    && total.center_x() <= b.right),
+            "{width} px: the total is named under its column"
+        );
+        for (i, a) in boxes.iter().enumerate() {
+            for b in &boxes[i + 1..] {
+                assert!(!overlaps(a, b), "{width} px: two step names touch");
+            }
+        }
+    }
+}
+
 /// A bill's bridge from last month to this month, made up, ending on the
 /// closing total a person writes as its last row: 120,000 + 41,000 +
 /// 9,000 - 12,000 - 5,000 is 153,000.
@@ -4913,24 +5054,43 @@ fn a_waterfalls_closing_name_is_never_thinned_out() {
                 };
                 let scene = eng.scene(&parsed, &opts).unwrap();
                 let labels = texts(&scene, Part::AxisLabel);
-                let last = labels.last().map(String::as_str).unwrap_or_default();
+                // The closing name's lines, wrapped or not, are drawn at its x.
+                let at = |label: &Item| match &label.shape {
+                    Shape::Text { x, y, .. } => (*x, *y),
+                    _ => panic!("{label:?}"),
+                };
+                let items: Vec<&Item> = scene.part(Part::AxisLabel).collect();
+                let x_last = items.last().map(|l| at(l).0);
+                let last = items
+                    .iter()
+                    .filter(|l| x_last.is_some_and(|x| (at(l).0 - x).abs() < 0.5))
+                    .map(|l| l.text().unwrap())
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 assert!(
                     last == name
                         || (last.ends_with('…') && name.starts_with(last.trim_end_matches('…'))),
                     "{closing:?}, total {total:?} at {width}: {labels:?}"
                 );
-                let boxes: Vec<(f32, f32)> = scene
-                    .part(Part::AxisLabel)
+                // Names side by side on one line do not touch.
+                let mut boxes: Vec<(f32, f32, f32)> = items
+                    .iter()
                     .map(|label| {
-                        let Shape::Text { x, text, style, .. } = &label.shape else {
+                        let Shape::Text {
+                            x, y, text, style, ..
+                        } = &label.shape
+                        else {
                             panic!("{label:?}")
                         };
                         let half = eng.text_width(text, *style) / 2.0;
-                        (x - half, x + half)
+                        (*y, x - half, x + half)
                     })
                     .collect();
+                boxes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
                 assert!(
-                    boxes.windows(2).all(|pair| pair[0].1 <= pair[1].0),
+                    boxes
+                        .windows(2)
+                        .all(|pair| (pair[0].0 - pair[1].0).abs() > 0.5 || pair[0].2 <= pair[1].1),
                     "no two names touch at {width}: {labels:?}"
                 );
             }
