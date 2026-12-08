@@ -124,6 +124,9 @@ struct Lab {
     /// What went wrong, frame by frame.
     faults: Vec<String>,
     now: Duration,
+    /// The fault put into each frame read, and how many it changed.
+    tamper: Tamper,
+    tampered: usize,
 }
 
 impl Lab {
@@ -149,9 +152,19 @@ impl Lab {
                 self.typed.entry(card).or_insert(now);
             }
         }
-        let Some(f) = self.pipe.shown() else {
+        let Some(shown) = self.pipe.shown() else {
             return;
         };
+        let mut f = shown.clone();
+        let typed = |c: CardId| {
+            let last = self.last_row.get(&c);
+            self.typed
+                .get(&c)
+                .is_some_and(|from| last.is_some_and(|l| from < l))
+        };
+        let typing = self.typed.keys().any(|c| !self.last_row.contains_key(c));
+        self.tampered += usize::from(self.tamper.put(&mut f, typed, typing));
+        let f = &f;
         // While the block is held after a wheel, our rows are OpenCode's,
         // left of its panel, and its block's rows blank where it has them.
         let typing = self
@@ -202,13 +215,67 @@ impl Lab {
     }
 }
 
+/// A fault put into every frame the judge reads, as a product with it would
+/// draw that frame: the judge must fail each. The typed block's card is the
+/// one each moves or cuts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Tamper {
+    /// The frame as the product drew it.
+    None,
+    /// The card a row off.
+    Row,
+    /// The card a column off.
+    Col,
+    /// Its entrance goes from its first step straight to settled.
+    SkipMid,
+    /// Its entrance stops a step short of settled.
+    StopShort,
+    /// Its first frame shows half its rows.
+    CutFirst,
+    /// It comes four rows a step until settled.
+    RowsIn,
+    /// Whole at its first step, then half its rows until settled.
+    CutMid,
+    /// Every other card is hidden while a block is typed.
+    HideWhole,
+}
+
+impl Tamper {
+    /// Puts the fault into `f`, `typed` telling the card of a block typed
+    /// in the recording whose last row has come, `typing` whether a block
+    /// is being typed; whether it changed the frame.
+    fn put(self, f: &mut Frame, typed: impl Fn(CardId) -> bool, typing: bool) -> bool {
+        let before = f.bands.clone();
+        if self == Self::HideWhole && typing {
+            f.bands.retain(|b| typed(b.card));
+        }
+        let (rows, cols) = (f.rows, f.cols);
+        for b in f.bands.iter_mut().filter(|b| typed(b.card)) {
+            match self {
+                Self::Row if b.row > 0 => b.row -= 1,
+                Self::Row if b.row + b.rows < rows => b.row += 1,
+                Self::Col if b.col > 0 => b.col -= 1,
+                Self::Col if b.col + b.cols < cols => b.col += 1,
+                Self::SkipMid if b.step > 1 => b.step = b.steps,
+                Self::StopShort if b.step == b.steps && b.steps > 1 => b.step -= 1,
+                Self::CutFirst if b.step == 1 => b.rows = b.rows.div_ceil(2),
+                Self::RowsIn if b.step < b.steps => b.rows = b.rows.min(u16::from(b.step) * 4),
+                Self::CutMid if b.step > 1 && b.step < b.steps => b.rows = b.rows.div_ceil(2),
+                _ => {}
+            }
+        }
+        f.bands != before
+    }
+}
+
 /// Whether `input` is a turn of the wheel, as SGR mouse reports it.
 fn wheel(input: &[u8]) -> bool {
     input.starts_with(b"\x1b[<64;") || input.starts_with(b"\x1b[<65;")
 }
 
-/// A log through the pipe, as the session's loop runs it.
-fn replay(bytes: &[u8]) -> Lab {
+/// A log through the pipe, as the session's loop runs it, each frame read
+/// with `tamper` put into it.
+fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
     let recs: Vec<(Duration, Rec<'_>)> = log::read(bytes)
         .map(|(us, r)| (Duration::from_micros(us), r))
         .collect();
@@ -241,6 +308,8 @@ fn replay(bytes: &[u8]) -> Lab {
         scrolled: 0,
         faults: Vec::new(),
         now: Duration::ZERO,
+        tamper,
+        tampered: 0,
     };
     for (at, rec) in &recs {
         lab.run(*at);
@@ -307,22 +376,92 @@ fn entrance(lab: &Lab, card: CardId, last: Duration) -> Option<String> {
     }
 }
 
+/// What the judge finds wrong in a replay: a fault, or a typed block's card
+/// that came wrong.
+fn judge(lab: &Lab) -> Result<(), String> {
+    if !lab.faults.is_empty() {
+        return Err(format!("{:#?}", lab.faults));
+    }
+    let wrong: Vec<String> = typed(lab)
+        .into_iter()
+        .filter_map(|(card, _, last)| entrance(lab, card, last))
+        .collect();
+    if !wrong.is_empty() {
+        return Err(format!("{wrong:?}"));
+    }
+    Ok(())
+}
+
 #[test]
 fn a_block_under_opencode_s_own_wheel_comes_whole_with_its_entrance() {
     for name in SCENES {
-        let lab = replay(&log_text(name));
+        let lab = replay(&log_text(name), Tamper::None);
         // The recording is the scene: a block typed here, and the wheel in
         // OpenCode's view while it was.
         let typed = typed(&lab);
         assert_eq!(typed.len(), 1, "{name}: {:?} {:?}", lab.typed, lab.last_row);
-        let (card, from, last) = typed[0];
+        let (_, from, last) = typed[0];
         let wheeled = lab.wheel.iter().filter(|w| (from..last).contains(w));
         assert_eq!(wheeled.count(), 9, "{name}: {:?}", lab.wheel);
-        assert!(lab.faults.is_empty(), "{name}: {:#?}", lab.faults);
-        assert_eq!(entrance(&lab, card, last), None, "{name}");
+        assert_eq!(judge(&lab), Ok(()), "{name}");
         // Held, as `OpenCode` has its view, while the wheel moved it.
         assert!(lab.scrolled > 10, "{name}: {}", lab.scrolled);
     }
+}
+
+/// The judge fails every scene with `tamper` put into every frame it reads.
+fn bites(tamper: Tamper) {
+    for name in SCENES {
+        let lab = replay(&log_text(name), tamper);
+        assert!(lab.tampered > 0, "{name}: {tamper:?} changed no frame");
+        let verdict = judge(&lab);
+        println!(
+            "typed {:?}, last rows {:?}, {} frames changed",
+            lab.typed, lab.last_row, lab.tampered
+        );
+        println!("{name}: {tamper:?}: {verdict:?}");
+        assert!(verdict.is_err(), "{name}: the judge passes {tamper:?}");
+    }
+}
+
+#[test]
+fn the_judge_fails_a_card_a_row_off() {
+    bites(Tamper::Row);
+}
+
+#[test]
+fn the_judge_fails_a_card_a_column_off() {
+    bites(Tamper::Col);
+}
+
+#[test]
+fn the_judge_fails_an_entrance_that_skips_its_middle() {
+    bites(Tamper::SkipMid);
+}
+
+#[test]
+fn the_judge_fails_an_entrance_that_stops_short() {
+    bites(Tamper::StopShort);
+}
+
+#[test]
+fn the_judge_fails_a_first_frame_cut() {
+    bites(Tamper::CutFirst);
+}
+
+#[test]
+fn the_judge_fails_a_card_that_comes_row_by_row() {
+    bites(Tamper::RowsIn);
+}
+
+#[test]
+fn the_judge_fails_a_card_cut_after_its_first_frame() {
+    bites(Tamper::CutMid);
+}
+
+#[test]
+fn the_judge_fails_a_whole_card_hidden_in_a_hold() {
+    bites(Tamper::HideWhole);
 }
 
 /// The same on recorded runs of `OpenCode` with its side panel:
@@ -336,7 +475,7 @@ fn every_recorded_opencode_run_brings_its_cards_whole() {
     for path in paths.split(':') {
         let file = std::fs::read(path).expect("a log");
         let bytes = log::from_text(&file).unwrap_or(file);
-        let lab = replay(&bytes);
+        let lab = replay(&bytes, Tamper::None);
         let typed = typed(&lab);
         let wrong: Vec<_> = typed
             .iter()
@@ -360,7 +499,7 @@ fn every_recorded_opencode_run_brings_its_cards_whole() {
             lab.faults.len(),
             lab.faults.first()
         );
-        if typed.is_empty() || !lab.faults.is_empty() || !wrong.is_empty() {
+        if typed.is_empty() || judge(&lab).is_err() {
             red.push(path);
         }
     }
