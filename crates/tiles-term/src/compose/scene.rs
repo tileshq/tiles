@@ -842,7 +842,7 @@ impl Scene {
                 none => *none = Some(grid.clone()),
             }
         }
-        self.keep_room((grid, look, edge), revealed, now)
+        self.keep_room((grid, look, edge), now)
             .unwrap_or_else(|| self.live(now))
     }
 
@@ -1901,17 +1901,17 @@ impl Scene {
     /// the agent's own, where it has them, and the room between them and
     /// the box is blank. The agent's own lines take the room as they come,
     /// and the box moves only once they have taken it all, with the agent's.
-    /// `None` once the room is gone, the block is out of view, another
-    /// block is shown or `revealed`, or the screen is another.
+    /// `None` while another block is shown ahead or held, and once the room
+    /// is gone, the block is out of view, or the screen is another.
     fn keep_room(
         &mut self,
         (grid, look, edge): (&Grid, &Look, usize),
-        revealed: bool,
         now: Duration,
     ) -> Option<Arranged> {
-        let other = revealed || self.ahead.is_some() || self.still.is_some();
-        let room = self.room.as_mut().filter(|r| r.alternate == grid.alternate);
-        let kept = room.filter(|_| !other).and_then(|room| {
+        if self.ahead.is_some() || self.still.is_some() {
+            return None;
+        }
+        let end = self.room.as_ref().and_then(|room| {
             let b = typed_piece(look, &room.id)?;
             let mut end = b.y + b.count;
             while matches!(
@@ -1920,20 +1920,15 @@ impl Scene {
             ) {
                 end += 1;
             }
-            let (foot, free) = boxed(grid, end, edge)?;
-            let rows = room.pin.saturating_sub(foot).min(free);
-            room.pin = foot + rows;
-            (rows > 0).then_some((foot, rows))
+            Some(end)
         });
-        let Some((foot, rows)) = kept else {
+        let Some(end) = end else {
             self.room = None;
             return None;
         };
-        let mut order: Vec<From> = (0..foot).map(From::Live).collect();
-        order.extend((0..rows).map(|_| From::Page));
-        order.extend((foot..grid.rows - rows).map(From::Live));
-        let shown = build(grid, grid, &order, edge);
-        self.order = rows_of(&order);
+        let order: Vec<_> = (0..grid.rows).map(Some).collect();
+        let (shown, order) = self.keep_box(grid, (grid, &order), end, edge)?;
+        self.order = order;
         self.before = Some(shown.clone());
         self.keys = None;
         Some(Arranged {
@@ -1941,6 +1936,43 @@ impl Scene {
             held: false,
             next: self.step_due(now),
         })
+    }
+
+    /// A layout of `grid`, `shown` with each row's row of the agent's, with
+    /// the agent's box under the rows that end over row `from` no higher
+    /// than the room kept it ([`Room`]): blank rows over it, as many as the
+    /// blank rows under it allow. `None` when the layout is to stand as it
+    /// is: no room is kept, or it does not show the box; and once the box
+    /// stands on that row or under it, the room is gone.
+    fn keep_box(
+        &mut self,
+        grid: &Grid,
+        (shown, order): (&Grid, &[Option<u16>]),
+        from: u16,
+        edge: usize,
+    ) -> Option<(Grid, Vec<Option<u16>>)> {
+        let room = self.room.as_mut()?;
+        let Some(foot) = boxed(grid, from, edge).filter(|_| room.alternate == grid.alternate)
+        else {
+            self.room = None;
+            return None;
+        };
+        let at = order.iter().position(|r| *r == Some(foot))?;
+        let at = u16::try_from(at).ok()?;
+        let by = room.pin.saturating_sub(at).min(blank_up(shown, edge));
+        if by == 0 {
+            self.room = None;
+            return None;
+        }
+        room.pin = at + by;
+        let mut moved: Vec<From> = (0..at).map(From::Live).collect();
+        moved.extend((0..by).map(|_| From::Page));
+        moved.extend((at..shown.rows - by).map(From::Live));
+        let rows = rows_of(&moved)
+            .into_iter()
+            .map(|y| y.and_then(|y| order.get(usize::from(y)).copied().flatten()))
+            .collect();
+        Some((build(shown, shown, &moved, edge), rows))
     }
 
     /// The block shows as far as it is typed, and is not held again.
@@ -1966,7 +1998,6 @@ impl Scene {
                 self.give_up(&g.id);
                 return false;
             }
-            self.room = None;
             self.still = Some(Still {
                 id: g.id.clone(),
                 typed: g.typed,
@@ -2127,7 +2158,7 @@ impl Scene {
             });
         }
         let keys_shown = shown;
-        let shown = build(grid, &before, &order, edge);
+        let mut shown = build(grid, &before, &order, edge);
         // The conversation's view, under what is pinned at its top.
         let view = if fit.foot > fit.head {
             fit.foot - fit.head
@@ -2145,8 +2176,9 @@ impl Scene {
             return None;
         }
         (still.fit, still.rows, still.until) = (fit, g.to - g.from, Some(due));
-        self.keys = Some((edge, keys_shown));
-        self.order = rows_of(&order);
+        let kept = self.keep_box(grid, (&shown, &rows_of(&order)), g.to, edge);
+        self.keys = kept.is_none().then_some((edge, keys_shown));
+        (shown, self.order) = kept.unwrap_or_else(|| (shown, rows_of(&order)));
         // What is shown now is what the next held grid must not move: a
         // line typed with the block's first row is in it, and may leave the
         // agent's own grid while the block grows.
@@ -2276,22 +2308,28 @@ fn blank_from(grid: &Grid, y: u16, edge: usize) -> u16 {
     u16::try_from(rows.count()).unwrap_or(u16::MAX)
 }
 
+/// The blank rows of `grid` at its foot, left of `edge`.
+fn blank_up(grid: &Grid, edge: usize) -> u16 {
+    let rows = (0..grid.rows)
+        .rev()
+        .take_while(|y| blank(&grid.row(*y)[..edge]));
+    u16::try_from(rows.count()).unwrap_or(u16::MAX)
+}
+
 /// The agent's box under a block whose rows end over row `from`: the first
 /// row of the last stretch of rows with text, left of `edge`, at `from` or
-/// under it, and how many blank rows stand under that stretch, to the
-/// screen's foot. `None` when there is no such stretch.
-fn boxed(grid: &Grid, from: u16, edge: usize) -> Option<(u16, u16)> {
+/// under it. `None` when there is no such stretch.
+fn boxed(grid: &Grid, from: u16, edge: usize) -> Option<u16> {
     let text = |y: &u16| !blank(&grid.row(*y)[..edge]);
     let last = (from..grid.rows).rfind(text)?;
-    let first = (from..=last).rev().take_while(text).last()?;
-    Some((first, grid.rows - 1 - last))
+    (from..=last).rev().take_while(text).last()
 }
 
 /// The screen row a layout of `order` shows the agent's box under a block
 /// that ends over row `from` on: when it is lower than the agent has it,
 /// the room over it for the block's rows to come put it there.
 fn pinned(grid: &Grid, order: &[Option<u16>], from: u16, edge: usize) -> Option<u16> {
-    let (foot, _) = boxed(grid, from, edge)?;
+    let foot = boxed(grid, from, edge)?;
     let at = order.iter().position(|r| *r == Some(foot))?;
     let at = u16::try_from(at).ok()?;
     (at > foot).then_some(at)
