@@ -1031,12 +1031,40 @@ mod tests {
         )
     }
 
+    /// A fresh, empty folder for one test's settings or card cache, of its
+    /// own for each call: tests run at once in one process.
+    fn scratch(what: &str, name: &str) -> std::path::PathBuf {
+        static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "tiles-run-{what}-{}-{}-{}",
+            name.replace(|c: char| !c.is_ascii_alphanumeric(), "-"),
+            std::process::id(),
+            CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn two_tests_drawing_the_same_terminal_at_once_keep_their_folders_apart() {
+        // Tests run in parallel in one process, and several draw the same
+        // terminal's card: a folder of one name would let a second test
+        // empty the first's cache mid-save ("cannot save the card").
+        let first = scratch("scale", "Ghostty 1.4.0, Retina");
+        std::fs::write(first.join("card.png"), b"saving").unwrap();
+        let second = scratch("scale", "Ghostty 1.4.0, Retina");
+        let kept = first.join("card.png").exists();
+        let _ = std::fs::remove_dir_all(&first);
+        let _ = std::fs::remove_dir_all(&second);
+        assert!(kept, "the second test emptied the first's folder");
+        assert_ne!(first, second);
+    }
+
     /// A settings folder of its own holding `scale`, saved as `tiles setup
     /// --scale` saves it.
     fn saved(name: &str, scale: u8) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("tiles-run-saved-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch("saved", name);
         let d = dir.display().to_string();
         tiles_mcp::settings::save_scale(
             &|k| (k == "TILES_CONFIG_DIR").then(|| d.clone()),
@@ -1053,22 +1081,13 @@ mod tests {
             .map(|(_, v)| v.as_str())
     }
 
-    /// The first card the server draws under `vars`, in a fresh cache of
-    /// its own: tests running at once draw the same terminal's card.
+    /// The first card the server draws under `vars`, in a fresh cache.
     fn first_card(vars: &[(String, String)], name: &str) -> tiles_mcp::card::Card {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use tiles_mcp::card::{self, EnginePainter, Fetched, Query};
-        static CALLS: AtomicUsize = AtomicUsize::new(0);
         let look = tiles_mcp::look_from_env(&|k| {
             vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
         });
-        let dir = std::env::temp_dir().join(format!(
-            "tiles-run-scale-{}-{}-{}",
-            name.replace(|c: char| !c.is_ascii_alphanumeric(), "-"),
-            std::process::id(),
-            CALLS.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = scratch("scale", name);
         let cache = tiles_mcp::cache::Cache::open(&dir).unwrap();
         let painter = EnginePainter::new().unwrap();
         let fetch = |_: Query<'_>, _: std::time::Instant| -> Result<Fetched, String> {

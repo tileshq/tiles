@@ -183,16 +183,13 @@ fn one_agent(shell: &str, way: &str, n: usize) {
     let dir = folder(&format!("agent-{name}-{}-{n}", way.replace(' ', "")));
     // The agent ends on INT, as a harness does, under every shell: bash,
     // sent INT alone while a command runs in the foreground that does not
-    // die of it, takes the command to have handled it and carries on, and
-    // macOS's bash 3.2 can let even a trap pass then. So the agent waits on
-    // its `sleep` with `wait`, which POSIX ends on a trapped signal and
-    // follows with the trap.
+    // die of it, takes the command to have handled it and carries on.
     let script = dir.join("agent.sh");
     std::fs::write(
         &script,
         format!(
             "D='{}'\n{}serve\ntrap 'exit 130' INT\n\
-             while [ ! -e \"$D/end\" ]; do sleep 0.05 & wait $!; done\n",
+             while [ ! -e \"$D/end\" ]; do sleep 0.05; done\n",
             dir.display(),
             serve_function()
         ),
