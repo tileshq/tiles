@@ -14,6 +14,7 @@ use crate::block;
 
 use super::frame::{Block, Look, Row, Show, boxed_at, is_box};
 use super::predict::{self, Plan};
+use super::region;
 use super::types::{CardId, Cell, Colour, Grid, chars};
 
 /// A hold's length when the block's rows stop: past it the block's rows
@@ -356,6 +357,7 @@ impl Still {
 
 /// A card shown at its block's first row, where it will end.
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)] // One thing each.
 struct Ahead {
     id: String,
     card: CardId,
@@ -393,6 +395,21 @@ struct Ahead {
     /// or brings them back where they stood, and types none; until then only
     /// rows past the most, or other text in the last of them, are growth.
     redraw: Duration,
+    /// The first row of the agent's input box and the screen row of the
+    /// block's first row, where they could be told.
+    view: Option<(u16, i32)>,
+    /// The agent has scrolled its view since: its own grid shows, the card
+    /// cut in it, until the block ends.
+    scrolled: bool,
+}
+
+/// The first row of the agent's input box and the screen row of `block`'s
+/// first row, the row under it `below`; `None` where they cannot be told,
+/// as with a dialog or a list in the view.
+fn view(grid: &Grid, block: &Block, below: u16) -> Option<(u16, i32)> {
+    let region = region::region(grid).ok()?;
+    region.tail(grid, below).ok()?;
+    Some((region.foot, top_of(block, block.y)))
 }
 
 impl Ahead {
@@ -830,23 +847,8 @@ impl Scene {
             .or_else(|| self.settling(grid, look, edge, now));
         let mut revealed = self.reveal((grid, look, edge), growing.as_ref(), now);
         self.locate(look);
-        // A card shown ahead is so until its block ends or another begins;
-        // out of view for a while, it comes back as it was.
-        let over = self.ahead.as_ref().is_some_and(|a| {
-            let ended = |b: &Block| b.id == a.id && b.ends();
-            let other = |g: &Growing| !g.id.is_empty() && g.id != a.id;
-            look.blocks.iter().any(ended) || growing.as_ref().is_some_and(other)
-        });
-        if over {
-            let a = self.ahead.take();
-            // Its last layout is the snapshot.
-            self.tail = a.filter(|a| a.laid).map(|a| Tail {
-                id: a.id,
-                since: now,
-                mark: 0,
-                at: now,
-            });
-        }
+        self.ahead_over(look, growing.as_ref(), now);
+        self.ahead_away(grid, look);
         if growing.is_none()
             && let Some(shown) = self.hold_tail((grid, look, edge), now)
         {
@@ -1027,7 +1029,7 @@ impl Scene {
             self.note("hold: resized");
         }
         if let Some(a) = &mut self.ahead {
-            a.plan = None;
+            (a.plan, a.view) = (None, None);
             a.resized = true;
             // Where its card stood, until the agent's screen is drawn for
             // the new size.
@@ -1684,9 +1686,21 @@ impl Scene {
         }
         ahead.loose |= ahead.plan.is_none();
         ahead.top = top;
+        // Typing moves a block up or leaves it where it is: lower over the
+        // same box, the agent's view is scrolled. Once the block has grown
+        // under it, such a view has as many rows of it as before; no layout
+        // of ours is made of it, nor when the view is back at its end, which
+        // would move every row.
+        if !ahead.scrolled
+            && let Some(seen) = view(grid, block, g.to)
+        {
+            let lower = |(foot, top): (u16, i32)| foot == seen.0 && seen.1 > top;
+            ahead.scrolled = ahead.view.is_some_and(lower);
+            ahead.view = Some(seen);
+        }
         // Fewer rows in view than were, or text over one: the person has
         // scrolled it, or something covers it. Cut, where its rows stand.
-        let cut = g.typed < ahead.peak || parted(look, block);
+        let cut = ahead.scrolled || g.typed < ahead.peak || parted(look, block);
         ahead.peak = ahead.peak.max(g.typed);
         let planned = ahead.plan.as_ref().filter(|_| !cut && !ahead.loose);
         let shown = planned.map(|p| p.show(grid, look, col));
@@ -1718,6 +1732,37 @@ impl Scene {
             held: false,
             next,
         })
+    }
+
+    /// A card shown ahead is so until its block ends or another begins;
+    /// out of view for a while, it comes back as it was.
+    fn ahead_over(&mut self, look: &Look, growing: Option<&Growing>, now: Duration) {
+        let over = self.ahead.as_ref().is_some_and(|a| {
+            let ended = |b: &Block| b.id == a.id && b.ends();
+            let other = |g: &Growing| !g.id.is_empty() && g.id != a.id;
+            look.blocks.iter().any(ended) || growing.is_some_and(other)
+        });
+        if over {
+            let a = self.ahead.take();
+            // Its last layout is the snapshot.
+            self.tail = a.filter(|a| a.laid).map(|a| Tail {
+                id: a.id,
+                since: now,
+                mark: 0,
+                at: now,
+            });
+        }
+    }
+
+    /// Out of view over the same box, the block shown ahead is scrolled
+    /// away; back in view it may stand where it stood though it has grown.
+    fn ahead_away(&mut self, grid: &Grid, look: &Look) {
+        if let Some(a) = self.ahead.as_mut().filter(|a| !a.scrolled)
+            && let Some((foot, _)) = a.view
+            && !look.blocks.iter().any(|b| b.id == a.id)
+        {
+            a.scrolled = region::region(grid).is_ok_and(|r| r.foot == foot);
+        }
     }
 
     /// The first frame of a card shown ahead.
@@ -1792,6 +1837,8 @@ impl Scene {
             resized: false,
             pin,
             redraw: now,
+            view: view(grid, block, g.to),
+            scrolled: false,
         });
         let due = now + MOST;
         Some(Arranged {
@@ -1833,6 +1880,10 @@ impl Scene {
             resized: false,
             pin: None,
             redraw: now,
+            // In its own place: nothing is laid out ahead, so the agent's
+            // scrolled view is not followed.
+            view: None,
+            scrolled: false,
         };
         // Where the rows to come would move a notice of the agent's, the card
         // grows with its typed rows alone from this frame, over the agent's
