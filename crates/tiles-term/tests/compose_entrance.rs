@@ -1410,6 +1410,88 @@ fn an_owed_picture_puts_back_its_own_cards_entrance_alone() {
     );
 }
 
+/// An owed picture's wait counts from each frame's making, not its write
+/// (ADR-119): on a loaded machine a frame that owed the first step's
+/// picture took 66 ms to make, and the next frame put the entrance back by
+/// only what came after its write, so the clock passed the first step and
+/// its picture was never written. Here every frame takes `took` ms to make
+/// while the owed picture is made, 150 ms: every step still shows, each
+/// main's 50 ms, from when the first is written.
+#[test]
+fn an_owed_picture_waits_from_each_frames_making_however_long_it_takes() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let mut bad = Vec::new();
+    for took in [0, 8, 30, 66] {
+        let mut pipe = pipe(which, &facts, 10, 50);
+        pipe.owing(true);
+        let mut deck = Frames {
+            ids: vec!["a1b2c3"],
+            fresh: vec![image("a1b2c3")],
+            own: Vec::new(),
+        };
+        let mut reader = Reader::new(&deck.ids);
+        let card = image("a1b2c3");
+        // The card and its block in one frame: nothing was made ahead.
+        let mut now = Duration::ZERO;
+        reader.read(&pipe.frame(&mut deck, now));
+        pipe.feed(&block("a1b2c3"), now);
+        let (mut seen, mut first, mut last): (Seen, Option<u64>, Option<u8>) =
+            (Vec::new(), None, None);
+        let mut makes = 0u64;
+        let mut making: Option<(Duration, tiles_term::compose::pipe::Made)> = None;
+        let end = now + Duration::from_secs(3);
+        while now < end {
+            if making.as_ref().is_some_and(|(done, _)| *done <= now) {
+                let (_, made) = making.take().unwrap();
+                pipe.made(made);
+            }
+            if pipe.due().is_some_and(|d| d <= now) {
+                let bytes = pipe.frame(&mut deck, now);
+                // Made while the owed picture is made: the machine is busy.
+                if makes == 1 && making.is_some() {
+                    now += ms(took);
+                }
+                // Written: it takes no time here.
+                pipe.drawn(now);
+                pipe.landed(now);
+                reader.read(&bytes);
+                let shown = reader.shown(card);
+                if shown != last
+                    && let Some(step) = shown
+                {
+                    let t = u64::try_from(now.as_millis()).unwrap();
+                    let since = *first.get_or_insert(t);
+                    seen.push((t - since, step));
+                }
+                last = shown;
+                continue;
+            }
+            if making.is_none()
+                && let Some(job) = pipe.ahead(&mut deck)
+            {
+                makes += 1;
+                let cost = if makes == 1 { 150 } else { 20 };
+                making = Some((now + ms(cost), job.run()));
+            }
+            now += ms(1);
+        }
+        let want = mains(10, 50);
+        if seen != want {
+            bad.push(format!("frames made in {took} ms: {seen:?}"));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "main's {:?}; an owed card's entrance:\n{}",
+        mains(10, 50),
+        bad.join("\n")
+    );
+}
+
 fn has_sixel(bytes: &[u8]) -> bool {
     bytes.windows(2).any(|w| w == b"\x1bP")
 }
