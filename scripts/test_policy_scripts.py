@@ -1000,6 +1000,38 @@ class SignMacos(unittest.TestCase):
 class BottleMacos(unittest.TestCase):
     """scripts/bottle-macos.sh repacks signed release tarballs into Homebrew bottles (ADR-136)."""
 
+    HOMEBREW_SYMBOLS_BIG_SUR = textwrap.dedent("""\
+        class MacOSVersion
+          SYMBOLS = {
+            tahoe:    "26",
+            sequoia:  "15",
+            sonoma:   "14",
+            ventura:  "13",
+            monterey: "12",
+            big_sur:  "11",
+          }.freeze
+        end
+    """)
+
+    HOMEBREW_SYMBOLS_MONTEREY = textwrap.dedent("""\
+        class MacOSVersion
+          SYMBOLS = {
+            tahoe:    "26",
+            sequoia:  "15",
+            sonoma:   "14",
+            ventura:  "13",
+            monterey: "12",
+          }.freeze
+        end
+    """)
+
+    def make_macos_version_rb(self, content: str = HOMEBREW_SYMBOLS_BIG_SUR) -> Path:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        path = root / "macos_version.rb"
+        path.write_text(content)
+        return path
+
     def make_dist(self, tag: str = "v0.3.1", arm_bytes: bytes = b"#!/bin/sh\necho arm\n", intel_bytes: bytes = b"#!/bin/sh\necho intel\n") -> Path:
         import tarfile
 
@@ -1022,14 +1054,26 @@ class BottleMacos(unittest.TestCase):
             (dist / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
         return dist
 
-    def run_bottle(self, dist: Path, tag: str = "v0.3.1"):
-        env = {"PATH": "/usr/bin:/bin"}
+    def run_bottle(
+        self,
+        dist: Path,
+        tag: str = "v0.3.1",
+        macos_version_rb: Path | None = None,
+        use_default_symbols: bool = True,
+        path_prefix: Path | None = None,
+        umask: int | None = None,
+    ):
+        env = {"PATH": f"{path_prefix}:/usr/bin:/bin" if path_prefix else "/usr/bin:/bin"}
+        if macos_version_rb is not None:
+            env["TILES_HOMEBREW_MACOS_VERSION_RB"] = str(macos_version_rb)
+        elif use_default_symbols:
+            env["TILES_HOMEBREW_MACOS_VERSION_RB"] = str(self.make_macos_version_rb())
+        kwargs: dict = {"env": env, "capture_output": True, "text": True, "check": False}
+        if umask is not None:
+            kwargs["umask"] = umask
         return subprocess.run(
             ["sh", str(HERE / "bottle-macos.sh"), str(dist), tag],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
+            **kwargs,
         )
 
     def test_builds_both_bottles_in_homebrew_keg_layout_with_matching_hashes(self):
@@ -1039,7 +1083,7 @@ class BottleMacos(unittest.TestCase):
         arm_bin = b"\xfe\xed\xfa\xcfarm64-binary"
         intel_bin = b"\xfe\xed\xfa\xcfx86_64-binary"
         dist = self.make_dist("v0.3.1", arm_bin, intel_bin)
-        result = self.run_bottle(dist, "v0.3.1")
+        result = self.run_bottle(dist, "v0.3.1", umask=0o002)
         self.assertEqual(result.returncode, 0, result.stderr)
 
         for bottle_tag, expected_bin in (("arm64_big_sur", arm_bin), ("big_sur", intel_bin)):
@@ -1060,6 +1104,10 @@ class BottleMacos(unittest.TestCase):
                 self.assertEqual(top_levels, {"tiles"}, names)
                 children = {n.split("/", 2)[1] for n in names if "/" in n}
                 self.assertEqual(children, {"0.3.1"}, names)
+                dirs = {m.name.rstrip("/"): m for m in members if m.isdir()}
+                for d in ("tiles", "tiles/0.3.1", "tiles/0.3.1/bin"):
+                    self.assertIn(d, dirs)
+                    self.assertEqual(stat.S_IMODE(dirs[d].mode), 0o755, d)
                 files = {m.name: m for m in members if m.isfile()}
                 self.assertEqual(
                     set(files),
@@ -1071,6 +1119,65 @@ class BottleMacos(unittest.TestCase):
                 self.assertEqual(tf.extractfile("tiles/0.3.1/bin/tiles").read(), expected_bin)
                 self.assertEqual(tf.extractfile("tiles/0.3.1/LICENSE").read(), b"licence text\n")
                 self.assertEqual(tf.extractfile("tiles/0.3.1/LICENSE-design").read(), b"design licence text\n")
+
+    def test_chooses_oldest_supported_tag_from_homebrew_symbols(self):
+        dist = self.make_dist("v0.3.1")
+        monterey = self.make_macos_version_rb(self.HOMEBREW_SYMBOLS_MONTEREY)
+        result = self.run_bottle(dist, "v0.3.1", macos_version_rb=monterey)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((dist / "tiles-0.3.1.arm64_monterey.bottle.tar.gz").exists())
+        self.assertTrue((dist / "tiles-0.3.1.monterey.bottle.tar.gz").exists())
+        self.assertFalse((dist / "tiles-0.3.1.arm64_big_sur.bottle.tar.gz").exists())
+        self.assertFalse((dist / "tiles-0.3.1.big_sur.bottle.tar.gz").exists())
+
+    def test_refuses_missing_or_unparseable_homebrew_symbols(self):
+        dist = self.make_dist("v0.3.1")
+        # No brew on /usr/bin:/bin and no TILES_HOMEBREW_MACOS_VERSION_RB.
+        if not shutil.which("brew", path="/usr/bin:/bin"):
+            no_brew = self.run_bottle(dist, "v0.3.1", use_default_symbols=False)
+            self.assertNotEqual(no_brew.returncode, 0)
+            self.assertIn("Homebrew", no_brew.stderr)
+            self.assertEqual(list(dist.glob("*.bottle.tar.gz*")), [])
+
+        missing = self.run_bottle(dist, "v0.3.1", macos_version_rb=dist / "nope.rb")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("macos_version.rb", missing.stderr)
+        self.assertEqual(list(dist.glob("*.bottle.tar.gz*")), [])
+
+        empty = self.make_macos_version_rb("class MacOSVersion\n  SYMBOLS = {}.freeze\nend\n")
+        bad = self.run_bottle(dist, "v0.3.1", macos_version_rb=empty)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("SYMBOLS", bad.stderr)
+        self.assertEqual(list(dist.glob("*.bottle.tar.gz*")), [])
+
+    def test_passes_copyfile_disable_and_enforces_archive_allow_list(self):
+        dist = self.make_dist("v0.3.1")
+        fakebin = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, fakebin)
+        log = fakebin / "copyfile.log"
+        tar_wrap = fakebin / "tar"
+        tar_wrap.write_text(
+            "#!/bin/sh\n"
+            f'if [ "$1" = -czf ]; then printf "%s\\n" "${{COPYFILE_DISABLE:-}}" >> "{log}"; fi\n'
+            'exec /usr/bin/tar "$@"\n'
+        )
+        tar_wrap.chmod(0o755)
+        ok = self.run_bottle(dist, "v0.3.1", path_prefix=fakebin)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(log.read_text().splitlines(), ["1", "1"])
+
+        dist2 = self.make_dist("v0.3.1")
+        tar_bad = fakebin / "tar"
+        tar_bad.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = -tzf ]; then /usr/bin/tar "$@"; echo "tiles/0.3.1/._tiles"; exit 0; fi\n'
+            'exec /usr/bin/tar "$@"\n'
+        )
+        tar_bad.chmod(0o755)
+        bad = self.run_bottle(dist2, "v0.3.1", path_prefix=fakebin)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("unexpected entry", bad.stderr)
+        self.assertEqual(list(dist2.glob("*.bottle.tar.gz*")), [])
 
     def test_refuses_a_tampered_tarball_and_writes_no_bottles(self):
         dist = self.make_dist("v0.3.1")
@@ -1150,21 +1257,31 @@ class BumpFormula(unittest.TestCase):
         intel_sha: str | None = None,
         arm_bottle_sha: str | None = None,
         intel_bottle_sha: str | None = None,
+        codename: str = "big_sur",
+        intel_codename: str | None = None,
     ) -> str:
         version = tag.removeprefix("v")
+        ic = intel_codename or codename
         lines = []
         if arm:
             lines.append(f"{arm_sha or self.ARM}  tiles-{tag}-aarch64-apple-darwin.tar.gz")
         if intel:
             lines.append(f"{intel_sha or self.INTEL}  tiles-{tag}-x86_64-apple-darwin.tar.gz")
         if arm_bottle:
-            lines.append(f"{arm_bottle_sha or self.ARM_BOTTLE}  tiles-{version}.arm64_big_sur.bottle.tar.gz")
+            lines.append(f"{arm_bottle_sha or self.ARM_BOTTLE}  tiles-{version}.arm64_{codename}.bottle.tar.gz")
         if intel_bottle:
-            lines.append(f"{intel_bottle_sha or self.INTEL_BOTTLE}  tiles-{version}.big_sur.bottle.tar.gz")
+            lines.append(f"{intel_bottle_sha or self.INTEL_BOTTLE}  tiles-{version}.{ic}.bottle.tar.gz")
         lines += [f"{'c' * 64}  tiles-{tag}-macos.pkg", f"{'d' * 64}  install.sh"]
         return "\n".join(lines) + "\n" + extra
 
-    def run_script(self, tag: str, sums: str, formula: str | None = None, check_only: bool = False):
+    def run_script(
+        self,
+        tag: str,
+        sums: str,
+        formula: str | None = None,
+        check_only: bool = False,
+        assets: list[str] | None = None,
+    ):
         """Run the script; return its exit code, stderr and the formula after it."""
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
@@ -1174,6 +1291,9 @@ class BumpFormula(unittest.TestCase):
         if not check_only:
             (root / "tiles.rb").write_text(self.FORMULA if formula is None else formula)
             args.append(str(root / "tiles.rb"))
+        if assets is not None:
+            (root / "assets.txt").write_text("\n".join(assets) + "\n")
+            args.extend(["--assets", str(root / "assets.txt")])
         done = subprocess.run(
             args,
             capture_output=True,
@@ -1183,8 +1303,15 @@ class BumpFormula(unittest.TestCase):
         after = "" if check_only else (root / "tiles.rb").read_text()
         return done.returncode, done.stderr, after
 
-    def assert_refused(self, tag: str, sums: str, needle: str, formula: str | None = None):
-        code, err, after = self.run_script(tag, sums, formula)
+    def assert_refused(
+        self,
+        tag: str,
+        sums: str,
+        needle: str,
+        formula: str | None = None,
+        assets: list[str] | None = None,
+    ):
+        code, err, after = self.run_script(tag, sums, formula, assets=assets)
         self.assertEqual(code, 1, err)
         self.assertIn("::error::bump-formula:", err)
         self.assertIn(needle, err)
@@ -1195,7 +1322,25 @@ class BumpFormula(unittest.TestCase):
         self.assertEqual(code, 0, err)
         code2, err2, _ = self.run_script("v0.3.1", self.sums(arm_bottle=False), check_only=True)
         self.assertEqual(code2, 1)
-        self.assertIn("tiles-0.3.1.arm64_big_sur.bottle.tar.gz", err2)
+        self.assertIn("bottle", err2)
+
+    def test_refuses_when_published_release_assets_omit_either_bottle_or_tarball(self):
+        all_assets = [
+            "tiles-v0.3.1-aarch64-apple-darwin.tar.gz",
+            "tiles-v0.3.1-x86_64-apple-darwin.tar.gz",
+            "tiles-0.3.1.arm64_big_sur.bottle.tar.gz",
+            "tiles-0.3.1.big_sur.bottle.tar.gz",
+            "tiles-v0.3.1-macos.pkg",
+            "SHA256SUMS",
+            "SHA256SUMS.sig",
+            "install.sh",
+        ]
+        code, err, _ = self.run_script("v0.3.1", self.sums(), check_only=True, assets=all_assets)
+        self.assertEqual(code, 0, err)
+        for omit in all_assets[:4]:
+            with self.subTest(omit=omit):
+                remaining = [a for a in all_assets if a != omit]
+                self.assert_refused("v0.3.1", self.sums(), f"missing asset {omit}", assets=remaining)
 
     def test_rewrites_seed_formula_and_populates_bottle_block(self):
         code, err, after = self.run_script("v0.3.1", self.sums())
@@ -1231,9 +1376,33 @@ class BumpFormula(unittest.TestCase):
         )
         self.assertEqual(v032, expected)
 
+    def test_transitions_bottle_tags_when_homebrew_retires_oldest_macos(self):
+        code, err, v031 = self.run_script("v0.3.1", self.sums("v0.3.1", codename="big_sur"))
+        self.assertEqual(code, 0, err)
+        ab2, ib2 = "7" * 64, "8" * 64
+        sums2 = self.sums("v0.3.2", codename="monterey", arm_bottle_sha=ab2, intel_bottle_sha=ib2)
+        code2, err2, v032 = self.run_script("v0.3.2", sums2, v031)
+        self.assertEqual(code2, 0, err2)
+        self.assertIn(f'    sha256 cellar: :any_skip_relocation, arm64_monterey: "{ab2}"\n', v032)
+        self.assertIn(f'    sha256 cellar: :any_skip_relocation, monterey:       "{ib2}"\n', v032)
+        self.assertNotIn("big_sur", v032)
+        mismatched = self.sums("v0.3.2", codename="monterey", intel_codename="big_sur")
+        self.assert_refused("v0.3.2", mismatched, "bottle", v031)
+
+    def test_bumps_across_version_prefix_such_as_0_3_1_to_0_3_10(self):
+        code, err, v031 = self.run_script("v0.3.1", self.sums("v0.3.1"))
+        self.assertEqual(code, 0, err)
+        for next_tag in ("v0.3.10", "v10.3.1"):
+            with self.subTest(next_tag=next_tag):
+                next_ver = next_tag.removeprefix("v")
+                code2, err2, bumped = self.run_script(next_tag, self.sums(next_tag), v031)
+                self.assertEqual(code2, 0, err2)
+                self.assertIn(f'assert_match "{next_ver}"', bumped)
+                self.assertIn(f'root_url "https://github.com/tileshq/tiles/releases/download/{next_tag}"', bumped)
+
     def test_refuses_unbottled_published_sums(self):
         sums = (HERE.parent / "fixtures/homebrew/SHA256SUMS-v0.2.0").read_text()
-        self.assert_refused("v0.2.0", sums, "tiles-0.2.0.arm64_big_sur.bottle.tar.gz")
+        self.assert_refused("v0.2.0", sums, "bottle")
 
     def test_a_second_run_changes_nothing(self):
         _, _, once = self.run_script("v0.3.1", self.sums())
@@ -1247,8 +1416,8 @@ class BumpFormula(unittest.TestCase):
     def test_refuses_sums_without_either_tarball_or_bottle(self):
         self.assert_refused("v0.3.1", self.sums(arm=False), "aarch64-apple-darwin")
         self.assert_refused("v0.3.1", self.sums(intel=False), "x86_64-apple-darwin")
-        self.assert_refused("v0.3.1", self.sums(arm_bottle=False), "arm64_big_sur.bottle.tar.gz")
-        self.assert_refused("v0.3.1", self.sums(intel_bottle=False), "big_sur.bottle.tar.gz")
+        self.assert_refused("v0.3.1", self.sums(arm_bottle=False), "bottle")
+        self.assert_refused("v0.3.1", self.sums(intel_bottle=False), "bottle")
 
     def test_refuses_another_tags_sums(self):
         self.assert_refused("v0.3.1", self.sums("v0.3.0"), "tiles-v0.3.1-aarch64-apple-darwin.tar.gz")
@@ -1257,7 +1426,7 @@ class BumpFormula(unittest.TestCase):
         repeat_tarball = f"{'e' * 64}  tiles-v0.3.1-x86_64-apple-darwin.tar.gz\n"
         self.assert_refused("v0.3.1", self.sums(extra=repeat_tarball), "2 lines")
         repeat_bottle = f"{'f' * 64}  tiles-0.3.1.arm64_big_sur.bottle.tar.gz\n"
-        self.assert_refused("v0.3.1", self.sums(extra=repeat_bottle), "2 lines")
+        self.assert_refused("v0.3.1", self.sums(extra=repeat_bottle), "bottle")
         self.assert_refused("v0.3.1", self.sums(extra="nonsense\n"), "line 7")
 
     def test_refuses_other_hashes_for_the_version_already_pinned(self):
@@ -1293,6 +1462,11 @@ class BumpFormula(unittest.TestCase):
             '  bottle do\n    root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"\n  end\n\n  depends_on :macos',
         )
         self.assert_refused("v0.3.1", self.sums(), "bottle block", two_bottles)
+        valid_plus_malformed = self.FORMULA.replace(
+            "  depends_on :macos",
+            "  bottle do\n    rebuild 1\n  end\n\n  depends_on :macos",
+        )
+        self.assert_refused("v0.3.1", self.sums(), "bottle block", valid_plus_malformed)
         mismatched = self.FORMULA.replace(
             'root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"',
             'root_url "https://github.com/tileshq/tiles/releases/download/v0.2.9"',
@@ -1304,8 +1478,17 @@ class BumpFormula(unittest.TestCase):
         reads = re.findall(r"^ +(\w+): \$\{\{ secrets\.TAP_DEPLOY_KEY( != '')? \}\}$", workflow, re.M)
         self.assertEqual(reads, [("HAS_TAP_KEY", " != ''"), ("TAP_DEPLOY_KEY", "")])
         self.assertEqual(workflow.count("secrets.TAP_DEPLOY_KEY"), 2)
+        sign_reads = re.findall(r"^ +(\w+): \$\{\{ secrets\.TILES_SIGNING_KEY( != '')? \}\}$", workflow, re.M)
+        self.assertEqual(sign_reads, [("HAS_SIGNING_KEY", " != ''"), ("TILES_SIGNING_KEY", "")])
+        self.assertEqual(workflow.count("secrets.TILES_SIGNING_KEY"), 2)
         before, job = workflow.split("\n  bump-formula:\n")
-        self.assertIn("secrets.TAP_DEPLOY_KEY != ''", before.split("\n  build:\n")[0])
+        preflight_text = before.split("\n  build:\n")[0]
+        self.assertIn("secrets.TAP_DEPLOY_KEY != ''", preflight_text)
+        self.assertIn("secrets.TILES_SIGNING_KEY != ''", preflight_text)
+        publish_text = before.split("\n  publish:\n", 1)[1]
+        self.assertIn("secrets.TILES_SIGNING_KEY }}", publish_text)
+        self.assertNotIn("TILES_SIGNING_KEY", before.split("\n  publish:\n", 1)[0].split("\n  build:\n", 1)[1])
+        self.assertNotIn("TILES_SIGNING_KEY", job)
         self.assertIn("secrets.TAP_DEPLOY_KEY }}", job)
         self.assertIn("    needs: publish\n", job)
         self.assertIn("    environment: release\n", job)
@@ -1319,11 +1502,13 @@ class BumpFormula(unittest.TestCase):
         self.assertEqual(len(signs), 1)
         self.assertEqual(len(bottles), 1)
         self.assertLess(signs[0], bottles[0])
-        self.assertNotIn("if", steps[bottles[0]])
-        self.assertEqual(runs[bottles[0]], ["sh", "scripts/bottle-macos.sh", "dist", '"$TAG"'])
+        bottle_step = steps[bottles[0]]
+        self.assertNotIn("if", bottle_step)
+        self.assertEqual(bottle_step.get("env"), {"TAG": "${{ github.ref_name }}"})
+        self.assertEqual(bottle_step.get("run"), 'sh scripts/bottle-macos.sh dist "$TAG"')
 
     def test_release_bottle_pipeline_dry_run_end_to_end(self):
-        """Dry-run of release.yml's sign -> bottle -> publish sums/sig -> bump-formula path with a throwaway key."""
+        """Dry-run of release.yml's sign -> bottle -> publish sums/sig/upload -> bump-formula path with a throwaway key."""
         import tarfile
 
         root = Path(tempfile.mkdtemp())
@@ -1346,7 +1531,9 @@ class BumpFormula(unittest.TestCase):
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
             (dist / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
 
-        env = {"PATH": "/usr/bin:/bin"}
+        symbols_rb = root / "macos_version.rb"
+        symbols_rb.write_text(BottleMacos.HOMEBREW_SYMBOLS_BIG_SUR)
+        env = {"PATH": "/usr/bin:/bin", "TILES_HOMEBREW_MACOS_VERSION_RB": str(symbols_rb)}
         sign = subprocess.run(["sh", str(HERE / "sign-macos.sh"), str(dist)], env=env, capture_output=True, text=True)
         self.assertEqual(sign.returncode, 0, sign.stderr)
 
@@ -1391,11 +1578,128 @@ class BumpFormula(unittest.TestCase):
         )
         self.assertEqual(verify.returncode, 0, verify.stderr.decode())
 
+        # Run release.yml's actual upload step against a stub `gh` and verify both bottles are uploaded.
+        upload_match = re.search(
+            r"      - name: Create the release and upload\n"
+            r"(?:        [^\n]+\n)*?"
+            r"        run: \|\n((?:          [^\n]*\n)+)",
+            workflow,
+        )
+        self.assertIsNotNone(upload_match, "publish upload step not found in release.yml")
+        upload_script = textwrap.dedent(upload_match[1])
+        fakebin = root / "fakebin"
+        fakebin.mkdir()
+        uploaded_file = root / "uploaded.txt"
+        gh_stub = fakebin / "gh"
+        gh_stub.write_text(
+            "#!/bin/sh\n"
+            "for arg in \"$@\"; do\n"
+            f'  [ -f "$arg" ] && printf "%s\\n" "$arg" >> "{uploaded_file}"\n'
+            "done\n"
+        )
+        gh_stub.chmod(0o755)
+        up = subprocess.run(
+            ["sh", "-c", upload_script],
+            cwd=dist,
+            env={**env, "PATH": f"{fakebin}:/usr/bin:/bin", "TAG": tag, "RELEASES_REPO": "tileshq/tiles", "GH_TOKEN": "stub"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(up.returncode, 0, up.stdout + up.stderr)
+        uploaded = set(uploaded_file.read_text().splitlines())
+        self.assertIn(f"tiles-{version}.arm64_big_sur.bottle.tar.gz", uploaded)
+        self.assertIn(f"tiles-{version}.big_sur.bottle.tar.gz", uploaded)
+
+        # Run release.yml's actual bump-formula check step against a stub `gh` + throwaway key:
+        # passes when all uploaded assets are present and refuses when either bottle is missing.
+        bump_check_match = re.search(
+            r"      - name: Check the published release and its signed sums\n"
+            r"(?:        [^\n]+\n)*?"
+            r"        run: \|\n((?:          [^\n]*\n)+)",
+            workflow,
+        )
+        self.assertIsNotNone(bump_check_match, "bump-formula check step not found in release.yml")
+        bump_check_script = textwrap.dedent(bump_check_match[1])
+        bump_ws = root / "bump-ws"
+        (bump_ws / "scripts").mkdir(parents=True)
+        shutil.copy2(HERE / "bump-formula.py", bump_ws / "scripts/bump-formula.py")
+        throwaway_pub = (root / "throwaway-key.pub").read_text().strip()
+        (bump_ws / "scripts/install.sh").write_text(f"signing_key='{throwaway_pub}'\n")
+        bump_gh = fakebin / "gh"
+        bump_gh.write_text(
+            "#!/bin/sh\n"
+            "set -eu\n"
+            'if [ "$1" = release ] && [ "$2" = view ]; then\n'
+            '  case " $* " in\n'
+            '    *" --json isDraft,isPrerelease "*) echo "false false" ;;\n'
+            '    *" --json assets "*) cat "$STUB_ASSETS" ;;\n'
+            '    *) exit 1 ;;\n'
+            '  esac\n'
+            'elif [ "$1" = release ] && [ "$2" = download ]; then\n'
+            '  dir=""\n'
+            '  while [ $# -gt 0 ]; do\n'
+            '    if [ "$1" = --dir ]; then dir="$2"; shift 2; else shift; fi\n'
+            '  done\n'
+            f'  cp "{dist}/SHA256SUMS" "{dist}/SHA256SUMS.sig" "$dir/"\n'
+            "else\n"
+            "  exit 1\n"
+            "fi\n"
+        )
+        bump_gh.chmod(0o755)
+        rt_ok = root / "runner-temp-ok"
+        rt_ok.mkdir()
+        bump_ok = subprocess.run(
+            ["sh", "-c", bump_check_script],
+            cwd=bump_ws,
+            env={
+                "PATH": f"{fakebin}:/usr/bin:/bin",
+                "TAG": tag,
+                "RELEASES_REPO": "tileshq/tiles",
+                "GH_TOKEN": "stub",
+                "RUNNER_TEMP": str(rt_ok),
+                "STUB_ASSETS": str(uploaded_file),
+            },
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(bump_ok.returncode, 0, bump_ok.stdout + bump_ok.stderr)
+
+        missing_bottle_assets = root / "missing-bottle-assets.txt"
+        missing_bottle_assets.write_text(
+            "\n".join(a for a in uploaded_file.read_text().splitlines() if "arm64_big_sur.bottle" not in a) + "\n"
+        )
+        rt_bad = root / "runner-temp-bad"
+        rt_bad.mkdir()
+        bump_missing = subprocess.run(
+            ["sh", "-c", bump_check_script],
+            cwd=bump_ws,
+            env={
+                "PATH": f"{fakebin}:/usr/bin:/bin",
+                "TAG": tag,
+                "RELEASES_REPO": "tileshq/tiles",
+                "GH_TOKEN": "stub",
+                "RUNNER_TEMP": str(rt_bad),
+                "STUB_ASSETS": str(missing_bottle_assets),
+            },
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(bump_missing.returncode, 1, bump_missing.stdout + bump_missing.stderr)
+        self.assertIn("missing asset tiles-0.3.1.arm64_big_sur.bottle.tar.gz", bump_missing.stderr)
+
         formula = root / "tiles.rb"
         formula.write_text(self.FORMULA)
-        check = subprocess.run([sys.executable, str(HERE / "bump-formula.py"), tag, str(dist / "SHA256SUMS")], capture_output=True, text=True)
+        check = subprocess.run(
+            [sys.executable, str(HERE / "bump-formula.py"), tag, str(dist / "SHA256SUMS"), "--assets", str(uploaded_file)],
+            capture_output=True,
+            text=True,
+        )
         self.assertEqual(check.returncode, 0, check.stderr)
-        bump = subprocess.run([sys.executable, str(HERE / "bump-formula.py"), tag, str(dist / "SHA256SUMS"), str(formula)], capture_output=True, text=True)
+        bump = subprocess.run(
+            [sys.executable, str(HERE / "bump-formula.py"), tag, str(dist / "SHA256SUMS"), str(formula), "--assets", str(uploaded_file)],
+            capture_output=True,
+            text=True,
+        )
         self.assertEqual(bump.returncode, 0, bump.stderr)
 
         rewritten = formula.read_text()

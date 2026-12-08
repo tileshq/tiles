@@ -51,9 +51,20 @@ grep -q '<conclusion file="conclusion.html"' "$work/expanded/Distribution" || { 
 grep -q 'tiles setup' "$work/expanded/Resources/conclusion.html" || { echo "FAIL: the last page does not name tiles setup"; exit 1; }
 
 # Homebrew bottles built on macOS carry each arch's binary in tiles/<version>/bin/tiles
-# with no AppleDouble entries, and matching .sha256 files (ADR-136).
+# with no AppleDouble entries, using the oldest macOS tag Homebrew lists, and
+# matching .sha256 files (ADR-136).
 sh "$here/bottle-macos.sh" "$work/dist" "$tag" > "$work/bottle.txt" 2>&1 || { cat "$work/bottle.txt"; echo "FAIL: bottles not built"; exit 1; }
-for pair in arm64_big_sur:arm64 big_sur:x86_64; do
+arm_bottle=""
+bottle_count=0
+for candidate in "$work/dist/tiles-${tag#v}".arm64_*.bottle.tar.gz; do
+  [ -f "$candidate" ] || continue
+  arm_bottle="$(basename "$candidate")"
+  bottle_count=$((bottle_count + 1))
+done
+[ "$bottle_count" -eq 1 ] || { cat "$work/bottle.txt"; echo "FAIL: expected 1 arm64 bottle, got $bottle_count"; exit 1; }
+codename="${arm_bottle#tiles-${tag#v}.arm64_}"
+codename="${codename%.bottle.tar.gz}"
+for pair in "arm64_$codename:arm64" "$codename:x86_64"; do
   bottle_tag="${pair%%:*}"
   arch="${pair##*:}"
   bottle="tiles-${tag#v}.$bottle_tag.bottle.tar.gz"

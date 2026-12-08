@@ -223,11 +223,24 @@ jobs:
         run: |
           set -eu
           version="${TAG#v}"
+          arm_bottle=""
+          count=0
+          for candidate in "tiles-$version".arm64_*.bottle.tar.gz; do
+            [ -f "$candidate" ] || continue
+            arm_bottle="$candidate"
+            count=$((count + 1))
+          done
+          [ "$count" -eq 1 ] || { echo "expected 1 arm64 bottle for $TAG, found $count"; exit 1; }
+          codename="${arm_bottle#tiles-$version.arm64_}"
+          codename="${codename%.bottle.tar.gz}"
+          case "$codename" in
+            "" | arm64_* | *[!a-z0-9_]*) echo "invalid bottle codename: $codename"; exit 1 ;;
+          esac
           for file in \
             "tiles-$TAG-aarch64-apple-darwin.tar.gz" \
             "tiles-$TAG-x86_64-apple-darwin.tar.gz" \
-            "tiles-$version.arm64_big_sur.bottle.tar.gz" \
-            "tiles-$version.big_sur.bottle.tar.gz" \
+            "tiles-$version.arm64_$codename.bottle.tar.gz" \
+            "tiles-$version.$codename.bottle.tar.gz" \
             "tiles-$TAG-macos.pkg"; do
             [ -f "$file" ] || { echo "missing release file $file"; exit 1; }
             [ -f "$file.sha256" ] || { echo "no hash for $file"; exit 1; }
@@ -303,7 +316,8 @@ jobs:
             echo "::error::The published SHA256SUMS is not signed by the key install.sh pins, so the formula stays as it is (ADR-056)."
             exit 1
           }
-          python3 scripts/bump-formula.py "$TAG" "$sums/SHA256SUMS"
+          gh release view "$TAG" --repo "$RELEASES_REPO" --json assets --jq '.assets[].name' > "$sums/assets.txt"
+          python3 scripts/bump-formula.py "$TAG" "$sums/SHA256SUMS" --assets "$sums/assets.txt"
       # The only step that reads the secret's value. GitHub's host key is pinned, not
       # learned.
       - name: Write the tap's deploy key
