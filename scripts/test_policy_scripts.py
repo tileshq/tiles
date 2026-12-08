@@ -1000,10 +1000,14 @@ class SignMacos(unittest.TestCase):
 class HomebrewBottleTag(unittest.TestCase):
     """scripts/homebrew-bottle-tag.sh reads the oldest supported bottle codename from Homebrew (ADR-136).
 
-    The stub `brew` stands in for Homebrew's `brew ruby`, printing the
-    `<codename> <version>` pairs of MacOSVersion::SYMBOLS. The oracle for the
-    floor is Apple's: macOS 11 Big Sur is the first release on Apple Silicon,
-    so no arm64 bottle tag older than big_sur exists.
+    The stub `brew` stands in for Homebrew's `brew ruby`, printing Homebrew's
+    oldest allowed macOS (`oldest-allowed <version>` or `oldest-allowed none`)
+    and the `<codename> <version>` pairs of MacOSVersion::SYMBOLS; one test
+    instead runs the script's own `brew ruby` expression under a real Ruby
+    against a stub MacOSVersion::SYMBOLS. The oracle
+    for the floor is Apple's: macOS 11 Big Sur is the first release on Apple
+    Silicon, so no arm64 bottle tag older than big_sur exists. Homebrew's own
+    floor can only raise it.
     """
 
     def make_brew_stub(self, stdout: str, exit_code: int = 0) -> tuple[Path, Path]:
@@ -1026,10 +1030,10 @@ class HomebrewBottleTag(unittest.TestCase):
         brew.chmod(0o755)
         return root, log_file
 
-    def run_tag(self, path: str):
+    def run_tag(self, path: str, env: dict[str, str] | None = None):
         return subprocess.run(
             ["/bin/sh", str(HERE / "homebrew-bottle-tag.sh")],
-            env={"PATH": path},
+            env={"PATH": path, **(env or {})},
             capture_output=True,
             text=True,
             check=False,
@@ -1040,23 +1044,148 @@ class HomebrewBottleTag(unittest.TestCase):
         return self.run_tag(f"{brew_dir}:/usr/bin:/bin"), log_file
 
     def test_picks_the_oldest_codename_at_or_after_big_sur_and_skips_retired_ones(self):
-        result, log_file = self.tag_from("tahoe 26\nsequoia 15\nmonterey 12\nbig_sur 11\ncatalina 10.15\nmojave 10.14\n")
+        result, log_file = self.tag_from("oldest-allowed 11\ntahoe 26\nsequoia 15\nmonterey 12\nbig_sur 11\ncatalina 10.15\nmojave 10.14\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "big_sur\n")
         self.assertEqual(log_file.read_text(), "HOMEBREW_NO_AUTO_UPDATE=1\n")
 
+    def tag_from_ruby(self, ruby: str, env: dict[str, str], requires: tuple[str, ...] = ()):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        lib = root / "lib"
+        lib.mkdir()
+        (lib / "macos_version.rb").write_text(
+            'module MacOSVersion\n  SYMBOLS = { tahoe: "26", monterey: "12", big_sur: "11", catalina: "10.15" }.freeze\nend\n'
+        )
+        require_args = ""
+        for i, source in enumerate(requires):
+            required = root / f"require{i}.rb"
+            required.write_text(source)
+            require_args += f' -r "{required}"'
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        ruby_out = root / "ruby.out"
+        brew = bin_dir / "brew"
+        brew.write_text(
+            "#!/bin/sh\n"
+            'if [ "${1:-}" != ruby ] || [ "${2:-}" != -e ] || [ -z "${3:-}" ]; then\n'
+            '  echo "stub brew: expected brew ruby -e <expr>, got: $*" >&2\n'
+            "  exit 2\n"
+            "fi\n"
+            f'"{ruby}" -I "{lib}"{require_args} -e "$3" > "{ruby_out}" || exit $?\n'
+            f'cat "{ruby_out}"\n'
+        )
+        brew.chmod(0o755)
+        result = self.run_tag(f"{bin_dir}:{Path(ruby).parent}:/usr/bin:/bin", env)
+        return result, ruby_out.read_text() if ruby_out.exists() else ""
+
+    def test_homebrews_ruby_hands_its_floor_and_every_codename_to_the_choice(self):
+        import os
+
+        ruby = shutil.which("ruby")
+        if ruby is None:
+            if os.environ.get("GITHUB_ACTIONS"):
+                self.fail("ruby is not on PATH, so the brew ruby expression cannot run on CI")
+            self.skipTest("ruby is not on PATH; the brew ruby expression is checked on CI")
+        for case, env, requires, expected in (
+            ("floor unset", {}, (), "big_sur"),
+            ("floor in the environment", {"HOMEBREW_MACOS_OLDEST_ALLOWED": "12"}, (), "monterey"),
+            ("constant beats the environment", {"HOMEBREW_MACOS_OLDEST_ALLOWED": "11"}, ('HOMEBREW_MACOS_OLDEST_ALLOWED = "12"\n',), "monterey"),
+        ):
+            with self.subTest(case=case):
+                result, ruby_stdout = self.tag_from_ruby(ruby, env, requires)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{expected}\n")
+                if case == "floor unset":
+                    self.assertCountEqual(
+                        ruby_stdout.splitlines(),
+                        ["oldest-allowed none", "tahoe 26", "monterey 12", "big_sur 11", "catalina 10.15"],
+                    )
+
     def test_moves_to_the_next_codename_once_homebrew_drops_big_sur(self):
-        result, _ = self.tag_from("tahoe 26\nsequoia 15\nsonoma 14\nventura 13\nmonterey 12\ncatalina 10.15\n")
+        result, _ = self.tag_from("oldest-allowed 11\ntahoe 26\nsequoia 15\nsonoma 14\nventura 13\nmonterey 12\ncatalina 10.15\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "monterey\n")
 
+    # Homebrew 7.0.20's MacOSVersion::SYMBOLS, in its own order.
+    HOMEBREW_SYMBOLS = "golden_gate 27\ntahoe 26\nsequoia 15\nsonoma 14\nventura 13\nmonterey 12\nbig_sur 11\n"
+
+    def test_never_picks_a_codename_older_than_homebrews_oldest_allowed_macos(self):
+        # Worked by hand from MacOSVersion: versions compare part by part
+        # (major, minor, patch) and a missing part is 0, so 12 < 12.0.1 < 13
+        # and 13 < 13.1 < 13.1.2 < 14. The floor is never below macOS 11.
+        for oldest, expected in (
+            ("none", "big_sur"),
+            ("10.15", "big_sur"),
+            ("11", "big_sur"),
+            ("11.0", "big_sur"),
+            ("11.0.0", "big_sur"),
+            ("011", "big_sur"),
+            ("11.0.1", "monterey"),
+            ("11.1", "monterey"),
+            ("12", "monterey"),
+            ("12.0", "monterey"),
+            ("12.0.0", "monterey"),
+            ("12.0.1", "ventura"),
+            ("13.1", "sonoma"),
+            ("13.1.2", "sonoma"),
+            ("15", "sequoia"),
+            ("15.0.1", "tahoe"),
+            ("26", "tahoe"),
+            ("26.0.1", "golden_gate"),
+            ("27", "golden_gate"),
+        ):
+            with self.subTest(oldest=oldest):
+                result, _ = self.tag_from(f"oldest-allowed {oldest}\n{self.HOMEBREW_SYMBOLS}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{expected}\n")
+
+    def test_refuses_an_oldest_allowed_macos_that_homebrew_would_not_accept(self):
+        # MacOSVersion.new raises unless the version is two or more digits
+        # with at most three parts; the release stops instead of guessing.
+        for line in (
+            "oldest-allowed 1",
+            "oldest-allowed 9",
+            "oldest-allowed 12.",
+            "oldest-allowed 12.a",
+            "oldest-allowed 11.0.0.0",
+            "oldest-allowed  11",
+            "oldest-allowed 11 ",
+            " oldest-allowed 11",
+            "oldest-allowed",
+            "oldest-allowed ",
+            "oldest-allowed eleven",
+            "oldest-allowed 12 extra",
+            "oldest-allowed -12",
+        ):
+            with self.subTest(line=line):
+                result, _ = self.tag_from(f"{line}\n{self.HOMEBREW_SYMBOLS}")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("oldest allowed macOS (HOMEBREW_MACOS_OLDEST_ALLOWED) is not a macOS version Homebrew accepts", result.stderr)
+                self.assertIn(f"'{line}'", result.stderr)
+
+    def test_refuses_when_homebrews_oldest_allowed_macos_is_newer_than_every_codename(self):
+        result, _ = self.tag_from("oldest-allowed 27\ntahoe 26\nsequoia 15\nbig_sur 11\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("no supported macOS 11 or newer codename", result.stderr)
+
     def test_compares_versions_by_number_and_ignores_arm64_entries(self):
-        result, _ = self.tag_from("arm64_big_sur 11\nfuture 100\ntahoe 26\nsequoia 15.1\nsequoia_early 15.0\n")
+        result, _ = self.tag_from("oldest-allowed 11\narm64_big_sur 11\nfuture 100\ntahoe 26\nsequoia 15.1\nsequoia_early 15.0\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "sequoia_early\n")
 
+    def test_compares_a_codenames_patch_part_too(self):
+        symbols = "tahoe 26\nsequoia_late 15.0.2\nsequoia_mid 15.0.1\nsonoma 14\n"
+        for oldest, expected in (("15", "sequoia_mid"), ("15.0.1", "sequoia_mid"), ("15.0.2", "sequoia_late"), ("15.0.3", "tahoe")):
+            with self.subTest(oldest=oldest):
+                result, _ = self.tag_from(f"oldest-allowed {oldest}\n{symbols}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{expected}\n")
+
     def test_refuses_when_only_retired_codenames_remain(self):
-        result, _ = self.tag_from("catalina 10.15\nmojave 10.14\nhigh_sierra 10.13\n")
+        result, _ = self.tag_from("oldest-allowed none\ncatalina 10.15\nmojave 10.14\nhigh_sierra 10.13\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
         self.assertIn("no supported macOS 11 or newer codename", result.stderr)
@@ -1070,13 +1199,18 @@ class HomebrewBottleTag(unittest.TestCase):
         self.assertIn("Homebrew (brew) is not on PATH", result.stderr)
 
     def test_refuses_a_failing_brew_ruby(self):
-        result, _ = self.tag_from("big_sur 11\n", exit_code=1)
+        result, _ = self.tag_from("oldest-allowed 11\nbig_sur 11\n", exit_code=1)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
         self.assertIn("brew ruby failed", result.stderr)
 
     def test_refuses_output_it_cannot_read(self):
-        for bad in ("", "\n", "big_sur\n", "big_sur eleven\n", "big_sur 11 extra\n", "../evil 11\n", "Big_Sur 11\n", "123bad 11\n", "big_sur 11\nmonterey\n"):
+        unreadable_symbols = ("", "\n", "big_sur\n", "big_sur eleven\n", "big_sur 11 extra\n", "../evil 11\n", "Big_Sur 11\n", "123bad 11\n", "big_sur 11\nmonterey\n")
+        unreadable_floor = (
+            "big_sur 11\n",
+            "oldest-allowed 11\noldest-allowed 12\nmonterey 12\n",
+        )
+        for bad in tuple(f"oldest-allowed 11\n{symbols}" for symbols in unreadable_symbols) + unreadable_floor:
             with self.subTest(bad=bad):
                 result, _ = self.tag_from(bad)
                 self.assertNotEqual(result.returncode, 0)
@@ -1742,7 +1876,20 @@ class BumpFormula(unittest.TestCase):
         self.assertNotIn("if", tag_step[0])
         self.assertNotIn("env", tag_step[0])
 
+        # No job's checkout leaves its token on disk, least of all where Homebrew's Ruby runs.
+        for job_name, job in jobs.items():
+            for step in job.get("steps", []):
+                if str(step.get("uses", "")).startswith("actions/checkout@"):
+                    self.assertIs(
+                        (step.get("with") or {}).get("persist-credentials"),
+                        False,
+                        f"job {job_name}'s checkout must set persist-credentials: false",
+                    )
+        tag_checkouts = [s for s in tag_job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
+        self.assertEqual(len(tag_checkouts), 1)
+
         sign_job = jobs["sign"]
+        self.assertEqual(sign_job.get("permissions"), {"contents": "read"}, "sign holds the Apple secrets and must only read")
         self.assertEqual(sorted(sign_job.get("needs")), ["bottle-tag", "build"])
         sign_steps = sign_job["steps"]
         runs = [re.split(r"[\s;|&()\"'`$]+", str(step.get("run", ""))) for step in sign_steps]
@@ -1792,7 +1939,7 @@ class BumpFormula(unittest.TestCase):
         brew_stub.write_text(
             "#!/bin/sh\n"
             '[ "${1:-}" = ruby ] && [ "${2:-}" = -e ] && [ -n "${3:-}" ] || exit 2\n'
-            "printf 'tahoe 26\\nmonterey 12\\nbig_sur 11\\ncatalina 10.15\\n'\n"
+            "printf 'oldest-allowed 11\\ntahoe 26\\nmonterey 12\\nbig_sur 11\\ncatalina 10.15\\n'\n"
         )
         brew_stub.chmod(0o755)
         env = {"PATH": f"{fakebin}:/usr/bin:/bin"}
@@ -1869,6 +2016,38 @@ class BumpFormula(unittest.TestCase):
         for leftover in ("SHA256SUMS", "install.sh"):
             if (dist / leftover).exists():
                 (dist / leftover).unlink()
+
+        # Each of the five release files, gone together with its hash, stops publish: the
+        # sums would still match the files left, so only the explicit list catches it.
+        aside = root / "aside"
+        aside.mkdir()
+        for missing, message in (
+            (f"tiles-{tag}-aarch64-apple-darwin.tar.gz", f"missing release file tiles-{tag}-aarch64-apple-darwin.tar.gz"),
+            (f"tiles-{tag}-x86_64-apple-darwin.tar.gz", f"missing release file tiles-{tag}-x86_64-apple-darwin.tar.gz"),
+            (f"tiles-{version}.arm64_big_sur.bottle.tar.gz", f"expected 1 arm64 bottle for {tag}, found 0"),
+            (f"tiles-{version}.big_sur.bottle.tar.gz", f"missing release file tiles-{version}.big_sur.bottle.tar.gz"),
+            (f"tiles-{tag}-macos.pkg", f"missing release file tiles-{tag}-macos.pkg"),
+        ):
+            with self.subTest(missing=missing):
+                for name in (missing, f"{missing}.sha256"):
+                    (dist / name).rename(aside / name)
+                try:
+                    pub_missing = subprocess.run(
+                        ["sh", "-c", publish_script],
+                        cwd=dist,
+                        env={**env, "TAG": tag},
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertNotEqual(pub_missing.returncode, 0, f"publish must refuse a release without {missing}")
+                    self.assertIn(message, pub_missing.stdout + pub_missing.stderr)
+                    self.assertFalse((dist / "SHA256SUMS").exists(), f"publish wrote SHA256SUMS without {missing}")
+                finally:
+                    for name in (missing, f"{missing}.sha256"):
+                        (aside / name).rename(dist / name)
+                    for leftover in ("SHA256SUMS", "install.sh"):
+                        if (dist / leftover).exists():
+                            (dist / leftover).unlink()
 
         pub = subprocess.run(
             ["sh", "-c", publish_script],
