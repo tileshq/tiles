@@ -394,15 +394,7 @@ impl Lab {
                 text(f, t.y, edge).is_empty() && !f.bands.iter().any(|b| b.card == t.card)
             }
         };
-        let stray: usize = f
-            .bands
-            .iter()
-            .map(|b| {
-                (b.row..b.row + b.rows)
-                    .filter(|y| !rows.iter().any(|t| t.y == *y && on(b, t)))
-                    .count()
-            })
-            .sum();
+        let stray = off(f.bands.iter(), &rows);
         let missing = rows.iter().filter(|t| !right(t)).count() + stray;
         // While the block is held after a wheel, our rows are OpenCode's,
         // left of its panel, its block's rows blank where it has them and a
@@ -463,16 +455,7 @@ impl Lab {
             !self.first_band.contains_key(&c)
                 || f.bands.iter().any(|b| b.card == c && b.step < b.steps)
         };
-        let off: usize = f
-            .bands
-            .iter()
-            .filter(|b| entering(b.card))
-            .map(|b| {
-                (b.row..b.row + b.rows)
-                    .filter(|y| !rows.iter().any(|t| t.y == *y && on(b, t)))
-                    .count()
-            })
-            .sum();
+        let off = off(f.bands.iter().filter(|b| entering(b.card)), &rows);
         stretch(
             &mut self.away,
             &mut self.misplaced,
@@ -548,6 +531,18 @@ impl Tamper {
         }
         f.bands != before
     }
+}
+
+/// How many rows of `bands` stand where the agent has no row of their
+/// block: each must stand on its own row of it, at the token's column.
+fn off<'a>(bands: impl Iterator<Item = &'a Band>, rows: &[Token]) -> usize {
+    bands
+        .map(|b| {
+            (b.row..b.row + b.rows)
+                .filter(|y| !rows.iter().any(|t| t.y == *y && on(b, t)))
+                .count()
+        })
+        .sum()
 }
 
 /// Carries the stretch of frames `open` on with `wrong` rows at `now`, or

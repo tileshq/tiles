@@ -340,15 +340,7 @@ impl Lab {
             }
         }
         // No card's row stands where Pi has none of its block.
-        let stray: usize = f
-            .bands
-            .iter()
-            .map(|b| {
-                (b.row..b.row + b.rows)
-                    .filter(|y| !rows.iter().any(|t| t.y == *y && on(b, t)))
-                    .count()
-            })
-            .sum();
+        let stray = off(f.bands.iter(), &rows);
         // Judged while Pi's view is scrolled, and in Pi's own view
         // whenever no block is typed or held: while one is, our
         // conversation holds still as Pi's moves up, from the block's
@@ -365,16 +357,7 @@ impl Lab {
         // An entering card stands in its place in each frame judged, each
         // of its rows on its own row of the block: a card a row off for a
         // few steps of its entrance is no hole a frame or two long.
-        let off: usize = f
-            .bands
-            .iter()
-            .filter(|b| entering.contains(&b.card))
-            .map(|b| {
-                (b.row..b.row + b.rows)
-                    .filter(|y| !rows.iter().any(|t| t.y == *y && on(b, t)))
-                    .count()
-            })
-            .sum();
+        let off = off(f.bands.iter().filter(|b| entering.contains(&b.card)), &rows);
         stretch(
             &mut self.away,
             &mut self.misplaced,
@@ -382,6 +365,18 @@ impl Lab {
             now,
         );
     }
+}
+
+/// How many rows of `bands` stand where the agent has no row of their
+/// block: each must stand on its own row of it, at the token's column.
+fn off<'a>(bands: impl Iterator<Item = &'a Band>, rows: &[Token]) -> usize {
+    bands
+        .map(|b| {
+            (b.row..b.row + b.rows)
+                .filter(|y| !rows.iter().any(|t| t.y == *y && on(b, t)))
+                .count()
+        })
+        .sum()
 }
 
 /// Carries the stretch of frames `open` on with `wrong` rows at `now`, or
