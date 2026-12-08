@@ -525,23 +525,31 @@ fn versions(
     out
 }
 
+/// What `tiles check` and `tiles doctor` say when keys were typed while
+/// they asked the terminal: those keys were read with its answers, and
+/// nothing gives them back to the shell (ADR-109).
+pub const KEYS_NOT_KEPT: &str =
+    "tiles: the keys typed while Tiles asked the terminal were not kept; type them again";
+
 /// Asks the terminal `tiles check` and `tiles doctor` describe
 /// ([`wrap::Probe`]) and lets it go: its answers, its size and window cell,
-/// and why it was not asked.
+/// why it was not asked, and whether keys typed meanwhile were read.
 fn ask_terminal() -> (
     Option<tiles_term::detect::Replies>,
     run::Screen,
     Option<String>,
+    bool,
 ) {
     let mut probe = wrap::Probe::open();
     let named = tiles_term::detect::names(&serve::env, None);
     let replies = probe.as_mut().ok().map(|p| p.query(named));
+    let typed = probe.as_mut().is_ok_and(|p| !p.take_typed().is_empty());
     let screen = run::Screen::of(probe.as_ref().ok());
-    (replies, screen, probe.err())
+    (replies, screen, probe.err(), typed)
 }
 
 fn doctor_main(sources: &[&dyn Source]) -> String {
-    let (replies, screen, not_asked) = ask_terminal();
+    let (replies, screen, not_asked, typed) = ask_terminal();
     let asking = ask_versions(&which);
     let dirs = install::Dirs::from_env(&serve::env);
     let opencode = which("opencode").map(|p| opencode::Found::read(&p));
@@ -596,12 +604,15 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
         copies: copies::here().doctor(),
     });
     lines.extend(source_lines(sources));
+    if typed {
+        lines.push(KEYS_NOT_KEPT.to_string());
+    }
     lines.join("\n")
 }
 
 /// Prints one line per check and fails when any check fails.
 fn check_main(tag: Option<&str>) -> ExitCode {
-    let (replies, screen, not_asked) = ask_terminal();
+    let (replies, screen, not_asked, typed) = ask_terminal();
     let asking = ask_versions(&which);
     let opencode = which("opencode").map(|p| opencode::Found::read(&p));
     let versions = versions(asking, opencode.as_ref());
@@ -620,6 +631,9 @@ fn check_main(tag: Option<&str>) -> ExitCode {
     });
     for l in &lines {
         println!("{l}");
+    }
+    if typed {
+        println!("{KEYS_NOT_KEPT}");
     }
     if lines.iter().all(|l| l.starts_with("pass ")) {
         ExitCode::SUCCESS

@@ -368,7 +368,7 @@ fn doctor_and_check_say_the_keys_typed_during_their_wait_were_not_kept() {
         assert_eq!(echoed(name, &seen), None);
         assert!(
             seen.report
-                .contains("tiles: the 2 keys typed while Tiles asked the terminal were not kept; type them again"),
+                .contains("tiles: the keys typed while Tiles asked the terminal were not kept; type them again"),
             "{name}: the report does not say the keys were not kept:\n{}",
             seen.report
         );

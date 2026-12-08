@@ -300,6 +300,8 @@ impl Session {
 pub struct Tty {
     file: std::fs::File,
     saved: Option<rustix::termios::Termios>,
+    /// Keys typed while Tiles waited for the terminal's answers.
+    typed: Vec<u8>,
 }
 
 impl Tty {
@@ -327,7 +329,11 @@ impl Tty {
             raw.make_raw();
             let _ = rustix::termios::tcsetattr(&file, rustix::termios::OptionalActions::Now, &raw);
         }
-        Ok(Self { file, saved })
+        Ok(Self {
+            file,
+            saved,
+            typed: Vec::new(),
+        })
     }
 
     /// Asks the terminal what it is, as [`Session::query`] does.
@@ -340,7 +346,9 @@ impl Tty {
         {
             return Replies::default();
         }
-        collect_replies(self.file.as_fd(), named).0
+        let (replies, typed) = collect_replies(self.file.as_fd(), named);
+        self.typed.extend(typed);
+        replies
     }
 
     /// The terminal itself, for its window size.
@@ -419,6 +427,15 @@ impl Probe {
         match self {
             Self::Stdio(s) => s.query(named),
             Self::Tty(t) => t.query(named),
+        }
+    }
+
+    /// The keys typed while Tiles waited for the terminal's answers: meant
+    /// for the shell, which cannot have them back (ADR-109).
+    pub fn take_typed(&mut self) -> Vec<u8> {
+        match self {
+            Self::Stdio(s) => std::mem::take(&mut s.typed),
+            Self::Tty(t) => std::mem::take(&mut t.typed),
         }
     }
 
