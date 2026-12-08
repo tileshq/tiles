@@ -62,6 +62,48 @@ fn clear_removes_the_cards_and_says_how_many() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// Cards drawn in six processes while another clears the cache again and
+// again: each card is saved, and the clears count each once.
+#[test]
+fn cards_made_beside_a_loop_of_clears_are_saved_and_counted_once() {
+    let dir = std::env::temp_dir().join(format!("tiles-cache-beside-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = dir.join("cache");
+    let intent =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../tiles-engine/tests/intents/column.json");
+    let clear = || {
+        let out = tiles(&cache, &["cache", "clear"]);
+        assert!(out.status.success(), "{}", text(&out));
+        let said = String::from_utf8(out.stdout).unwrap();
+        let n = said.split(' ').nth(1).unwrap();
+        n.parse::<usize>().unwrap()
+    };
+    let over = std::sync::atomic::AtomicBool::new(false);
+    let (drawn, counted) = std::thread::scope(|s| {
+        let clears = s.spawn(|| {
+            let mut counted = 0;
+            while !over.load(std::sync::atomic::Ordering::Relaxed) {
+                counted += clear();
+            }
+            counted
+        });
+        let cards = [(); 6].map(|()| {
+            s.spawn(|| [(); 6].map(|()| tiles(&cache, &["card", intent.to_str().unwrap()])))
+        });
+        let drawn: Vec<Output> = cards.into_iter().flat_map(|c| c.join().unwrap()).collect();
+        over.store(true, std::sync::atomic::Ordering::Relaxed);
+        (drawn, clears.join().unwrap())
+    });
+    let failed: Vec<String> = drawn
+        .iter()
+        .filter(|out| !out.status.success())
+        .map(text)
+        .collect();
+    assert!(failed.is_empty(), "{} of 36: {failed:?}", failed.len());
+    assert_eq!(counted + clear(), 36);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn anything_but_clear_prints_the_usage_line_and_hostile_text_stays_out() {
     let dir = std::env::temp_dir().join(format!("tiles-cache-usage-{}", std::process::id()));

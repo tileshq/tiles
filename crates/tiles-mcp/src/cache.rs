@@ -5,8 +5,8 @@
 //! in memory for its own cards (ADR-027).
 
 use std::collections::VecDeque;
-use std::fs;
-use std::io::Write as _;
+use std::fs::{self, TryLockError};
+use std::io::{self, Write as _};
 use std::os::unix::fs::{
     DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
 };
@@ -21,6 +21,8 @@ use crate::failure::Failure;
 pub const ENV_CACHE_DIR: &str = "TILES_CACHE_DIR";
 /// Most cards kept; older ones are removed as new ones are written.
 pub const KEEP_CARDS: usize = 300;
+/// Most temporary files a save writes when they are removed under it.
+const TRIES: usize = 16;
 
 /// The cache directory Tiles uses by default: `$TILES_CACHE_DIR`, else
 /// `~/Library/Caches/tiles` on macOS, else `$XDG_CACHE_HOME/tiles` or
@@ -59,9 +61,10 @@ fn read_json(path: &Path) -> Option<serde_json::Value> {
 enum CardFile {
     /// `<id>.png`.
     Card,
-    /// `<id>.json`, `<id>.call.json`, `<id>-anim-NN.png`, or a write's
-    /// leftover `.<id>.<pid>-<n>.tmp`.
+    /// `<id>.json`, `<id>.call.json` or `<id>-anim-NN.png`.
     Beside,
+    /// A write's `.<id>.<pid>-<n>.tmp`, or one it left behind.
+    Temporary,
 }
 
 fn card_file(name: &str) -> Option<CardFile> {
@@ -70,7 +73,7 @@ fn card_file(name: &str) -> Option<CardFile> {
         let write = rest
             .strip_suffix(".tmp")
             .is_some_and(|r| r.starts_with('.'));
-        return (tiles_term::block::is_card_id(id) && write).then_some(CardFile::Beside);
+        return (tiles_term::block::is_card_id(id) && write).then_some(CardFile::Temporary);
     }
     let (id, rest) = name.split_at_checked(6)?;
     if !tiles_term::block::is_card_id(id) {
@@ -85,6 +88,19 @@ fn card_file(name: &str) -> Option<CardFile> {
         ".json" | ".call.json" => Some(CardFile::Beside),
         _ => frame.then_some(CardFile::Beside),
     }
+}
+
+/// Whether the temporary file at `path` is locked, as the process that
+/// writes it keeps it until it is in place. The kernel ends a lock with its
+/// process, so a file nobody will finish never is, whatever its name says.
+fn being_written(path: &Path) -> bool {
+    let plain = path
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_file());
+    // Opened to write, which a disk on the network may ask of a lock.
+    let file = plain.then(|| fs::OpenOptions::new().write(true).open(path));
+    file.and_then(Result::ok)
+        .is_some_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
 /// The rows fetched from Omni for one card, in call order; `None` for a card
@@ -205,15 +221,17 @@ impl Cache {
     /// When the file cannot be written.
     pub fn add_card(&self, id: &str, png: &[u8]) -> Result<Option<PathBuf>, Failure> {
         let path = self.card_path(id);
-        let tmp = self.write_tmp(&path, id, png)?;
-        let linked = fs::hard_link(&tmp, &path);
-        let _ = fs::remove_file(&tmp);
+        let linked = self.place(id, png, |tmp| {
+            let linked = fs::hard_link(tmp, &path);
+            let _ = fs::remove_file(tmp);
+            linked
+        });
         match linked {
             Ok(()) => {
                 self.prune();
                 Ok(Some(path))
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(None),
             Err(e) => Err(unsaved(&path, &e)),
         }
     }
@@ -357,8 +375,9 @@ impl Cache {
 
     /// Removes every card with its geometry, call and entrance frames, and
     /// any temporary file a write left behind, and returns how many cards
-    /// went. The cards directory stays, and so does `run/`, where a live
-    /// `tiles run` keeps its add-ons.
+    /// went. A temporary file that is still being written stays, so no
+    /// card being saved fails for it. The cards directory stays, and so does
+    /// `run/`, where a live `tiles run` keeps its add-ons.
     ///
     /// # Errors
     ///
@@ -375,9 +394,15 @@ impl Cache {
                 continue;
             };
             let path = entry.path();
-            fs::remove_file(&path).map_err(|e| format!("cannot remove {}: {e}", show(&path)))?;
-            if kind == CardFile::Card {
-                cards += 1;
+            if kind == CardFile::Temporary && being_written(&path) {
+                continue;
+            }
+            match fs::remove_file(&path) {
+                Ok(()) if kind == CardFile::Card => cards += 1,
+                Ok(()) => {}
+                // Another process removed or renamed it since the listing.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("cannot remove {}: {e}", show(&path))),
             }
         }
         if let Ok(mut held) = self.held.lock() {
@@ -387,17 +412,37 @@ impl Cache {
     }
 
     fn write_file(&self, path: &Path, id: &str, bytes: &[u8]) -> Result<(), Failure> {
-        let tmp = self.write_tmp(path, id, bytes)?;
-        if let Err(e) = fs::rename(&tmp, path) {
-            let _ = fs::remove_file(&tmp);
-            return Err(unsaved(path, &e));
-        }
-        Ok(())
+        self.place(id, bytes, |tmp| {
+            fs::rename(tmp, path).inspect_err(|_| {
+                let _ = fs::remove_file(tmp);
+            })
+        })
+        .map_err(|e| unsaved(path, &e))
     }
 
-    /// `bytes` in a fresh owner-only temporary file beside the cards, for
-    /// renaming or linking to `path`.
-    fn write_tmp(&self, path: &Path, id: &str, bytes: &[u8]) -> Result<PathBuf, Failure> {
+    /// Writes `bytes` to a temporary file and has `put` rename or link it
+    /// into place. Its lock is held until then, so a [`Cache::clear`] leaves
+    /// it; one removed all the same, in the moment before it is locked or
+    /// where a disk has no locks, is written again.
+    fn place(
+        &self,
+        id: &str,
+        bytes: &[u8],
+        put: impl Fn(&Path) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let mut tries = 1..TRIES;
+        loop {
+            let (tmp, _locked) = self.write_tmp(id, bytes)?;
+            match put(&tmp) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound && tries.next().is_some() => {}
+                done => return done,
+            }
+        }
+    }
+
+    /// `bytes` in a fresh owner-only temporary file beside the cards, and
+    /// that file, locked where the disk has locks.
+    fn write_tmp(&self, id: &str, bytes: &[u8]) -> io::Result<(PathBuf, fs::File)> {
         static TMPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = TMPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let tmp = self
@@ -409,12 +454,20 @@ impl Cache {
             .create_new(true)
             .mode(0o600)
             .open(&tmp)
-            .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()));
-        if let Err(e) = written {
-            let _ = fs::remove_file(&tmp);
-            return Err(unsaved(path, &e));
+            .and_then(|mut f| {
+                // Never waits: only a clear that is removing this file can
+                // hold the lock, and then it is written again.
+                let _ = f.try_lock();
+                f.write_all(bytes).and_then(|()| f.sync_all())?;
+                Ok(f)
+            });
+        match written {
+            Ok(file) => Ok((tmp, file)),
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                Err(e)
+            }
         }
-        Ok(tmp)
     }
 
     fn prune(&self) {
@@ -596,6 +649,337 @@ mod tests {
         assert!(dir.join("run/42").is_dir(), "a live session's add-ons stay");
         assert!(!cache.holds("000001") && cache.held("000001").is_none());
         assert_eq!(cache.clear().unwrap(), 0, "an empty cache clears to zero");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A saved picture that takes a disk long enough to write that a clear
+    /// meets it half written.
+    fn slow_picture() -> Vec<u8> {
+        vec![7; 4 * 1024 * 1024]
+    }
+
+    /// Saves a card as `card::save` does, every file of it.
+    fn save(cache: &Cache, id: &str, png: &[u8]) {
+        let saved = cache.add_card(id, png).unwrap();
+        assert!(saved.is_some(), "{id} is free");
+        cache.write_frames(id, &[png.to_vec()]).unwrap();
+        cache.write_call(id, &serde_json::json!({})).unwrap();
+        cache.write_meta(id, &serde_json::json!({})).unwrap();
+    }
+
+    /// Clears `dir` again and again until `saving` is over, then once more;
+    /// how many cards the clears counted.
+    fn clear_beside(dir: &std::path::Path, saving: impl FnOnce() + Send) -> usize {
+        let over = std::sync::atomic::AtomicBool::new(false);
+        let cache = Cache::open(dir).unwrap();
+        let counted = std::thread::scope(|s| {
+            let clears = s.spawn(|| {
+                let mut counted = 0;
+                while !over.load(std::sync::atomic::Ordering::Relaxed) {
+                    counted += cache.clear().unwrap();
+                }
+                counted
+            });
+            let saved = s.spawn(saving).join();
+            over.store(true, std::sync::atomic::Ordering::Relaxed);
+            let counted = clears.join().unwrap();
+            saved.unwrap();
+            counted
+        });
+        counted + cache.clear().unwrap()
+    }
+
+    // A clear took the temporary file of a card that was being saved, and the
+    // card failed with "cannot save the card: No such file or directory".
+    #[test]
+    fn a_card_saved_while_clears_run_is_saved_and_counted_once() {
+        let dir = temp("clear-beside-one");
+        let png = slow_picture();
+        let counted = clear_beside(&dir, || {
+            let cache = Cache::open(&dir).unwrap();
+            for i in 0..12 {
+                save(&cache, &format!("{i:06x}"), &png);
+            }
+        });
+        assert_eq!(counted, 12);
+        assert_eq!(std::fs::read_dir(dir.join("cards")).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn six_savers_beside_clears_lose_no_card_and_each_is_counted_once() {
+        let dir = temp("clear-beside-six");
+        let png = slow_picture();
+        let counted = clear_beside(&dir, || {
+            std::thread::scope(|s| {
+                for w in 0..6 {
+                    let (dir, png) = (&dir, &png);
+                    s.spawn(move || {
+                        let cache = Cache::open(dir).unwrap();
+                        for i in 0..4 {
+                            save(&cache, &format!("{:06x}", w * 16 + i), png);
+                        }
+                    });
+                }
+            });
+        });
+        assert_eq!(counted, 24);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn temporaries(cache: &Cache) -> usize {
+        let names = std::fs::read_dir(&cache.cards).unwrap();
+        names
+            .filter(|e| e.as_ref().unwrap().path().extension() == Some("tmp".as_ref()))
+            .count()
+    }
+
+    // Every step of one file, with a clear at it and another process's lock
+    // told by the file, not by its name.
+    #[test]
+    fn a_clear_at_each_step_of_a_write_leaves_its_file_to_it() {
+        let dir = temp("clear-steps");
+        let cache = Cache::open(&dir).unwrap();
+        // Made and written.
+        let (tmp, file) = cache.write_tmp("abc123", b"png").unwrap();
+        assert_eq!(cache.clear().unwrap(), 0);
+        assert!(tmp.exists(), "a file being written stays");
+        // Under a name whose process is gone, as another container's.
+        let other = cache.cards.join(".abc123.4294967295-0.tmp");
+        std::fs::rename(&tmp, &other).unwrap();
+        assert_eq!(cache.clear().unwrap(), 0);
+        assert!(other.exists());
+        // Its process ends. A command another test starts may hold a copy of
+        // the file for the moment before it runs.
+        drop(file);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while temporaries(&cache) > 0 {
+            assert!(std::time::Instant::now() < until, "a dead writer's stays");
+            assert_eq!(cache.clear().unwrap(), 0);
+        }
+
+        // Before it is put in place, and after, with its temporary name
+        // still there.
+        let tries = std::cell::Cell::new(0);
+        let path = cache.card_path("abc123");
+        let put = |tmp: &std::path::Path| {
+            tries.set(tries.get() + 1);
+            assert_eq!(cache.clear().unwrap(), 0);
+            std::fs::hard_link(tmp, &path)?;
+            assert_eq!(cache.clear().unwrap(), 1);
+            assert!(tmp.exists() && !path.exists());
+            std::fs::rename(tmp, &path)
+        };
+        cache.place("abc123", b"png", put).unwrap();
+        assert_eq!(tries.get(), 1, "nothing was written twice");
+        assert_eq!(std::fs::read(&path).unwrap(), b"png");
+        assert_eq!(cache.clear().unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A file that stays, or that went by itself, ends no clear.
+    #[test]
+    fn a_clear_goes_on_past_a_file_that_stays_and_one_that_went() {
+        let dir = temp("clear-on");
+        let cache = Cache::open(&dir).unwrap();
+        let fill = |n: usize| {
+            for i in 0..n {
+                std::fs::write(cache.card_path(&format!("{i:06x}")), b"p").unwrap();
+            }
+        };
+        fill(120);
+        let held: Vec<_> = (0..8)
+            .map(|i| cache.write_tmp(&format!("{i:06x}"), b"p").unwrap())
+            .collect();
+        assert_eq!(cache.clear().unwrap(), 120);
+        assert_eq!(temporaries(&cache), held.len());
+        for (tmp, _) in &held {
+            std::fs::remove_file(tmp).unwrap();
+        }
+        for round in 0..5 {
+            fill(4000);
+            let start = std::sync::Barrier::new(2);
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    start.wait();
+                    for i in (0..4000).step_by(2) {
+                        let _ = std::fs::remove_file(cache.card_path(&format!("{i:06x}")));
+                    }
+                });
+                start.wait();
+                cache.clear().unwrap();
+            });
+            let left = std::fs::read_dir(&cache.cards).unwrap().count();
+            assert_eq!(left, 0, "round {round}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Where a disk has no locks, or a clear came between a file and its lock,
+    // the file is removed all the same: it is written again, and a save that
+    // loses it every time says what it always said.
+    #[test]
+    fn a_temporary_file_removed_all_the_same_is_written_again() {
+        let dir = temp("clear-again");
+        let cache = Cache::open(&dir).unwrap();
+        let path = cache.card_path("abc123");
+        for lost in [0, 1, 15, 16] {
+            let tries = std::cell::Cell::new(0);
+            let put = |tmp: &std::path::Path| {
+                tries.set(tries.get() + 1);
+                if tries.get() <= lost {
+                    std::fs::remove_file(tmp).unwrap();
+                }
+                std::fs::rename(tmp, &path)
+            };
+            let placed = cache.place("abc123", b"png", put);
+            assert_eq!(tries.get(), (lost + 1).min(16));
+            if lost < 16 {
+                placed.unwrap();
+                assert_eq!(std::fs::read(&path).unwrap(), b"png");
+            } else {
+                let e = super::unsaved(&path, &placed.unwrap_err()).to_string();
+                assert!(e.contains("No such file or directory"), "{e}");
+            }
+            assert_eq!(temporaries(&cache), 0);
+        }
+        // Any other failure is told at once.
+        let tries = std::cell::Cell::new(0);
+        let full = |_: &std::path::Path| {
+            tries.set(tries.get() + 1);
+            Err(std::io::Error::from(std::io::ErrorKind::StorageFull))
+        };
+        let e = cache.place("abc123", b"png", full).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::StorageFull);
+        assert_eq!(tries.get(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_put_in_place_or_removed_is_told() {
+        let dir = temp("no-place");
+        let cache = Cache::open(&dir).unwrap();
+        std::fs::create_dir(cache.card_path("abc123")).unwrap();
+        assert!(cache.write_card("abc123", b"png").is_err());
+        assert_eq!(cache.add_card("abc123", b"png").unwrap(), None);
+        assert_eq!(temporaries(&cache), 0);
+        let e = cache.clear().unwrap_err();
+        assert!(e.starts_with("cannot remove "), "{e}");
+        std::fs::remove_dir_all(&dir).unwrap();
+        for e in [
+            cache.write_card("abc123", b"png").unwrap_err(),
+            cache.add_card("abc123", b"png").unwrap_err(),
+        ] {
+            let said = e.to_string();
+            assert!(said.starts_with("cannot save the card: No such"), "{said}");
+        }
+    }
+
+    // The picture is in place and its other files are not yet: the card goes
+    // and is counted, the rest of it is saved all the same, and the next
+    // clear takes that and counts nothing.
+    #[test]
+    fn a_clear_between_a_picture_and_its_other_files_counts_the_card_once() {
+        let dir = temp("clear-between");
+        let cache = Cache::open(&dir).unwrap();
+        cache.add_card("abc123", b"png").unwrap().unwrap();
+        assert_eq!(cache.clear().unwrap(), 1);
+        cache.write_frames("abc123", &[b"f0".to_vec()]).unwrap();
+        assert_eq!(cache.clear().unwrap(), 0);
+        cache.write_call("abc123", &serde_json::json!({})).unwrap();
+        assert_eq!(cache.clear().unwrap(), 0);
+        cache.write_meta("abc123", &serde_json::json!({})).unwrap();
+        assert_eq!(cache.clear().unwrap(), 0);
+        assert_eq!(std::fs::read_dir(dir.join("cards")).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Two clears at once both succeed and leave nothing. Their counts add up
+    // on Linux; where they may not is macOS, whose cause is not known.
+    #[test]
+    fn two_clears_at_once_both_succeed_and_leave_nothing() {
+        for round in 0..5 {
+            let dir = temp(&format!("clears-{round}"));
+            let cards = Cache::open(&dir).unwrap().cards;
+            for i in 0..400 {
+                std::fs::write(cards.join(format!("{i:06x}.png")), b"p").unwrap();
+                std::fs::write(cards.join(format!(".{i:06x}.1-0.tmp")), b"p").unwrap();
+            }
+            let start = std::sync::Barrier::new(2);
+            let removed: usize = std::thread::scope(|s| {
+                let clears = [(); 2].map(|()| {
+                    s.spawn(|| {
+                        let cache = Cache::open(&dir).unwrap();
+                        start.wait();
+                        cache.clear().unwrap()
+                    })
+                });
+                clears.into_iter().map(|c| c.join().unwrap()).sum()
+            });
+            assert!(removed >= 400, "round {round}: {removed}");
+            if cfg!(target_os = "linux") {
+                assert_eq!(removed, 400, "round {round}");
+            }
+            assert_eq!(std::fs::read_dir(&cards).unwrap().count(), 0);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_clear_counts_none_one_many_and_very_many() {
+        let dir = temp("clear-counts");
+        let cache = Cache::open(&dir).unwrap();
+        for n in [0, 1, 120, 20_000] {
+            for i in 0..n {
+                std::fs::write(cache.card_path(&format!("{i:06x}")), b"p").unwrap();
+            }
+            assert_eq!(cache.clear().unwrap(), n);
+            assert_eq!(std::fs::read_dir(&cache.cards).unwrap().count(), 0);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A writer that is gone holds nothing, whatever its name says: a process
+    // id that lives again is not its own, and an old file of another machine
+    // names a process that was never here.
+    #[test]
+    fn a_clear_removes_what_a_dead_writer_left_whatever_its_name_says() {
+        let dir = temp("clear-left");
+        let cache = Cache::open(&dir).unwrap();
+        let names = [
+            format!(".abc123.{}-7.tmp", std::process::id()),
+            ".abc123.1-0.tmp".to_string(),
+            ".abc123.4294967295-0.tmp".to_string(),
+            ".abc123.host-0.tmp".to_string(),
+        ];
+        for name in &names {
+            std::fs::write(cache.cards.join(name), b"half").unwrap();
+        }
+        // One a person made unreadable, and a planted link, which is not followed.
+        let shut = cache.cards.join(".abc124.1-0.tmp");
+        std::fs::write(&shut, b"half").unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let mine = dir.join("mine");
+        std::fs::write(&mine, b"keep").unwrap();
+        let held = std::fs::File::open(&mine).unwrap();
+        held.lock().unwrap();
+        std::os::unix::fs::symlink(&mine, cache.cards.join(".abc125.1-0.tmp")).unwrap();
+        // A pipe, whose other end is not waited for.
+        let pipe = cache.cards.join(".abc126.1-0.tmp");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        let clear = std::thread::spawn({
+            let cache = cache.clone();
+            move || cache.clear()
+        });
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !clear.is_finished() {
+            assert!(std::time::Instant::now() < until, "the clear waits");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(clear.join().unwrap().unwrap(), 0);
+        assert_eq!(std::fs::read_dir(&cache.cards).unwrap().count(), 0);
+        assert_eq!(std::fs::read(&mine).unwrap(), b"keep");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
