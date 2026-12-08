@@ -364,6 +364,10 @@ struct Ahead {
     /// row in view is the new screen's, which may cut it off. That is not
     /// growth, and the stall clock goes on from the last row typed.
     resized: bool,
+    /// The screen row its last layout showed the agent's box on, when the
+    /// room for the rows to come stood over it and put it lower than the
+    /// agent has it ([`pinned`]).
+    pin: Option<u16>,
 }
 
 /// Whether the conversation over a card goes up for the rows still to come.
@@ -398,6 +402,19 @@ struct Tail {
     /// What stood under it, and since when.
     mark: u64,
     at: Duration,
+}
+
+/// The room a card shown in its own place kept for its rows to come, after
+/// its block stopped short of them: the person's Escape, or the agent's
+/// stall. The agent's box stays on the row the room put it on, and the
+/// agent's own lines take the room as they come ([`Scene::keep_room`]).
+#[derive(Debug)]
+struct Room {
+    id: String,
+    /// The screen row the box's first row stands on.
+    pin: u16,
+    /// Whether it is on the alternate screen.
+    alternate: bool,
 }
 
 /// A card's entrance.
@@ -476,6 +493,7 @@ pub struct Scene {
     when: When,
     ahead: Option<Ahead>,
     tail: Option<Tail>,
+    room: Option<Room>,
     /// Cards whose block has not been seen.
     expected: VecDeque<CardId>,
     /// Since when rows that are only blank are held back.
@@ -537,6 +555,7 @@ impl Default for Scene {
             when: When::Never,
             ahead: None,
             tail: None,
+            room: None,
             expected: VecDeque::new(),
             opening: None,
             trial: None,
@@ -823,7 +842,8 @@ impl Scene {
                 none => *none = Some(grid.clone()),
             }
         }
-        self.live(now)
+        self.keep_room((grid, look, edge), revealed, now)
+            .unwrap_or_else(|| self.live(now))
     }
 
     /// Remembers each block whole twice in `look`. A screen holds few
@@ -952,6 +972,7 @@ impl Scene {
 
     /// The terminal changed size: what is kept does not fit any more.
     pub fn resized(&mut self) {
+        self.room = None;
         if let Some(s) = &mut self.still {
             s.resized = true;
             self.note("hold: resized");
@@ -1567,6 +1588,12 @@ impl Scene {
                 "early: stalled"
             });
             self.give_up(&g.id);
+            // The box the room put lower stays there.
+            self.room = ahead.pin.map(|pin| Room {
+                id: g.id.clone(),
+                pin,
+                alternate: grid.alternate,
+            });
             return None;
         }
         let top = top_of(block, block.y);
@@ -1580,6 +1607,7 @@ impl Scene {
             }
         }
         if let Some(shown) = self.keep_place(&mut ahead, grid, top, now) {
+            ahead.pin = None;
             let next = self.step_due(now).map_or(due, |n| n.min(due));
             self.ahead = Some(ahead);
             return Some(Arranged {
@@ -1614,6 +1642,9 @@ impl Scene {
             }
         };
         ahead.laid = layout.is_some();
+        ahead.pin = layout
+            .as_ref()
+            .and_then(|(_, order)| pinned(grid, order, g.to, edge));
         self.ahead = Some(ahead);
         let next = self.step_due(now);
         let next = Some(next.map_or(due, |n| n.min(due)));
@@ -1681,6 +1712,7 @@ impl Scene {
         self.still = None;
         self.keys = None;
         self.enter(card, now);
+        let pin = pinned(grid, &early.order, g.to, usize::from(col));
         self.order = early.order;
         self.before = Some(early.grid.clone());
         self.ahead = Some(Ahead {
@@ -1697,6 +1729,7 @@ impl Scene {
             top,
             kept: None,
             resized: false,
+            pin,
         });
         let due = now + MOST;
         Some(Arranged {
@@ -1729,6 +1762,7 @@ impl Scene {
         self.still = None;
         self.keys = None;
         self.enter(card, now);
+        let pin = pinned(grid, &order, g.to, edge);
         self.order = order;
         self.before = Some(shown.clone());
         self.ahead = Some(Ahead {
@@ -1745,6 +1779,7 @@ impl Scene {
             top: top_of(block, block.y),
             kept: None,
             resized: false,
+            pin,
         });
         let due = now + MOST;
         Some(Arranged {
@@ -1861,6 +1896,53 @@ impl Scene {
         })
     }
 
+    /// The agent's grid with the box of a block that stopped short on the
+    /// row the card's room put it on ([`Room`]): the rows over the box are
+    /// the agent's own, where it has them, and the room between them and
+    /// the box is blank. The agent's own lines take the room as they come,
+    /// and the box moves only once they have taken it all, with the agent's.
+    /// `None` once the room is gone, the block is out of view, another
+    /// block is shown or `revealed`, or the screen is another.
+    fn keep_room(
+        &mut self,
+        (grid, look, edge): (&Grid, &Look, usize),
+        revealed: bool,
+        now: Duration,
+    ) -> Option<Arranged> {
+        let other = revealed || self.ahead.is_some() || self.still.is_some();
+        let room = self.room.as_mut().filter(|r| r.alternate == grid.alternate);
+        let kept = room.filter(|_| !other).and_then(|room| {
+            let b = typed_piece(look, &room.id)?;
+            let mut end = b.y + b.count;
+            while matches!(
+                look.rows.get(usize::from(end)),
+                Some(Row::Fence(_) | Row::Typing)
+            ) {
+                end += 1;
+            }
+            let (foot, free) = boxed(grid, end, edge)?;
+            let rows = room.pin.saturating_sub(foot).min(free);
+            room.pin = foot + rows;
+            (rows > 0).then_some((foot, rows))
+        });
+        let Some((foot, rows)) = kept else {
+            self.room = None;
+            return None;
+        };
+        let mut order: Vec<From> = (0..foot).map(From::Live).collect();
+        order.extend((0..rows).map(|_| From::Page));
+        order.extend((foot..grid.rows - rows).map(From::Live));
+        let shown = build(grid, grid, &order, edge);
+        self.order = rows_of(&order);
+        self.before = Some(shown.clone());
+        self.keys = None;
+        Some(Arranged {
+            grid: Some(shown),
+            held: false,
+            next: self.step_due(now),
+        })
+    }
+
     /// The block shows as far as it is typed, and is not held again.
     fn give_up(&mut self, id: &str) {
         if id.is_empty() {
@@ -1884,6 +1966,7 @@ impl Scene {
                 self.give_up(&g.id);
                 return false;
             }
+            self.room = None;
             self.still = Some(Still {
                 id: g.id.clone(),
                 typed: g.typed,
@@ -2191,6 +2274,27 @@ fn blank(row: &[Cell]) -> bool {
 fn blank_from(grid: &Grid, y: u16, edge: usize) -> u16 {
     let rows = (y..grid.rows).take_while(|y| blank(&grid.row(*y)[..edge]));
     u16::try_from(rows.count()).unwrap_or(u16::MAX)
+}
+
+/// The agent's box under a block whose rows end over row `from`: the first
+/// row of the last stretch of rows with text, left of `edge`, at `from` or
+/// under it, and how many blank rows stand under that stretch, to the
+/// screen's foot. `None` when there is no such stretch.
+fn boxed(grid: &Grid, from: u16, edge: usize) -> Option<(u16, u16)> {
+    let text = |y: &u16| !blank(&grid.row(*y)[..edge]);
+    let last = (from..grid.rows).rfind(text)?;
+    let first = (from..=last).rev().take_while(text).last()?;
+    Some((first, grid.rows - 1 - last))
+}
+
+/// The screen row a layout of `order` shows the agent's box under a block
+/// that ends over row `from` on: when it is lower than the agent has it,
+/// the room over it for the block's rows to come put it there.
+fn pinned(grid: &Grid, order: &[Option<u16>], from: u16, edge: usize) -> Option<u16> {
+    let (foot, _) = boxed(grid, from, edge)?;
+    let at = order.iter().position(|r| *r == Some(foot))?;
+    let at = u16::try_from(at).ok()?;
+    (at > foot).then_some(at)
 }
 
 /// Whether half the lines over row `end` are the snapshot's, in their place
