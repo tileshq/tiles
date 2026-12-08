@@ -3089,7 +3089,9 @@ fn a_log_through_the_pipe_frame_by_frame() {
             _ => {}
         }
     }
-    let mut p = Pipe::new(size, facts, Box::new(Precut::new(0)), None);
+    // OpenCode's sidebar, with TILES_HOLD_PANEL.
+    let panel = std::env::var_os("TILES_HOLD_PANEL").map(|_| (120, 42));
+    let mut p = Pipe::new(size, facts, Box::new(Precut::new(0)), panel);
     p.scene.entrance(Some(FRAMES), 8);
     let mut out = String::new();
     let mut was: Option<Frame> = None;
