@@ -309,11 +309,24 @@ pub struct Intent {
     /// The value axis's title, such as `Minutes`, written under the axis of
     /// a form that draws one along the bottom.
     pub axis: Option<String>,
+    /// What the intent says of a waterfall's last row: the closing total
+    /// it names, or that every row is a step (ADR-135). Without it the
+    /// engine reads the last row from the values.
+    pub total: Option<Total>,
     /// The rows.
     pub table: Table,
     /// What Tiles corrected or left out of the intent rather than refusing
     /// it, one sentence each, for the result text (ADR-020).
     pub notes: Vec<String>,
+}
+
+/// What an intent says of a waterfall's last row (ADR-135).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Total {
+    /// The closing total: the last row, by its x value as a label.
+    Row(String),
+    /// `false`: every row is a step, whatever the rows add up to.
+    Steps,
 }
 
 impl Intent {
@@ -423,6 +436,8 @@ struct RawIntent {
     note: Option<String>,
     #[serde(default)]
     axis: Option<String>,
+    #[serde(default)]
+    total: Option<Value>,
     data: source::DataSource,
 }
 
@@ -462,6 +477,8 @@ pub struct Request {
     pub note: Option<String>,
     /// The value axis's title.
     pub axis: Option<String>,
+    /// What the intent says of a waterfall's last row (ADR-135).
+    pub total: Option<Total>,
     /// Where the rows come from.
     pub data: source::DataSource,
     /// What Tiles corrected or left out so far, one sentence each.
@@ -799,6 +816,7 @@ impl Request {
             line_unit: self.line_unit,
             note: self.note,
             axis: self.axis,
+            total: self.total,
             table,
             notes: self.notes,
         })
@@ -1087,7 +1105,7 @@ pub fn parse_request(json: &str) -> Result<Request, IntentError> {
             format!("not a valid chart: {e}"),
             "send v, form, title, claim, fields and data as keys of this object itself, \
              not nested under another key, and optionally subtitle, highlight, unit, line_unit, \
-             note and axis",
+             note, axis and total",
         )
     };
     let mut value: Value = serde_json::from_str(json).map_err(invalid)?;
@@ -1143,7 +1161,7 @@ pub fn unnest(value: &mut Value) -> bool {
 }
 
 /// The keys an intent takes.
-const KEYS: [&str; 12] = [
+const KEYS: [&str; 13] = [
     "v",
     "form",
     "title",
@@ -1155,6 +1173,7 @@ const KEYS: [&str; 12] = [
     "line_unit",
     "note",
     "axis",
+    "total",
     "data",
 ];
 
@@ -1478,6 +1497,31 @@ fn parse_fields(
     Ok((fields, y_columns))
 }
 
+/// What `total` says of a waterfall's last row: a name or a number names
+/// the closing total row, as a highlight value names a category, and
+/// `false` says every row is a step (ADR-135).
+fn total(raw: Option<&Value>) -> Result<Option<Total>, IntentError> {
+    let row = match raw {
+        Some(Value::String(t)) => {
+            let t = t.trim();
+            text("total", t, MAX_TEXT_CHARS)?;
+            Some(t.to_string()).filter(|t| !t.is_empty())
+        }
+        Some(Value::Number(n)) => n.as_f64().filter(|f| f.is_finite()).map(number_label),
+        Some(Value::Bool(false)) => return Ok(Some(Total::Steps)),
+        Some(Value::Null) | None => None,
+        Some(_) => {
+            return Err(IntentError::new(
+                "total",
+                "is neither a name, a number nor false",
+                "name the closing total row's x value, write false when every row is a step, \
+                 or drop total",
+            ));
+        }
+    };
+    Ok(row.map(Total::Row))
+}
+
 /// `listed` is the lone highlight text [`loosen`] read as a list, if it
 /// read one: its note is kept, and a value of it Tiles refuses is held,
 /// until the rows show whether the text names a category.
@@ -1528,6 +1572,7 @@ fn validate(
         None => None,
     }
     .filter(|a| !a.is_empty());
+    let total = total(raw.total.as_ref())?;
     let (fields, y_columns) = parse_fields(raw.fields)?;
     let checked = match &raw.data {
         source::DataSource::Omni(omni) => omni.validate(),
@@ -1559,6 +1604,7 @@ fn validate(
         line_unit: raw.line_unit,
         note,
         axis,
+        total,
         data: raw.data,
         notes,
         listed,

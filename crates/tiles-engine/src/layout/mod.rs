@@ -768,6 +768,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Bands => band_rows(intent)?,
         Layout::Histogram => histogram::check(intent)?,
         Layout::BarLine => line_rows(intent)?,
+        Layout::Waterfall => waterfall::check(intent)?,
         _ => {}
     }
     if intent.note.is_some() && !takes_note(form.layout) {
@@ -789,6 +790,13 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             "line_unit",
             format!("form {} draws no line on a scale of its own", form.name),
             "drop line_unit and give the measure's unit in unit, or use bar-line",
+        ));
+    }
+    if intent.total.is_some() && form.layout != Layout::Waterfall {
+        return Err(IntentError::new(
+            "total",
+            format!("form {} draws no closing total", form.name),
+            "drop total, or use waterfall",
         ));
     }
     // A big number has one value and no category to colour: a highlight
@@ -943,11 +951,29 @@ fn takes_axis(layout: Layout) -> bool {
     )
 }
 
+/// What `form` reads from `intent`'s rows rather than from what it says,
+/// one sentence each, for a route that draws an intent unmended (`tiles
+/// render`): a waterfall's last row drawn as its closing total because the
+/// rows before it add up to it (ADR-135). [`mend`] notes the same.
+pub(crate) fn read_notes(form: &Form, intent: &Intent) -> Vec<String> {
+    if form.layout == Layout::Waterfall {
+        waterfall::read_note(intent)
+            .into_iter()
+            .map(String::from)
+            .collect()
+    } else {
+        Vec::new()
+    }
+}
+
 /// Corrects what an intent asks of its form wherever the card it then
 /// draws shows no wrong number, noting each change in `intent.notes`
 /// (ADR-020), so a model's slip draws a card rather than a refusal: a role
 /// the form does not have is left out; text in a number column is the
-/// number it spells, or a gap when it holds no digit; a note the form does not draw is left out; a
+/// number it spells, or a gap when it holds no digit; a note, axis or
+/// closing total the form does not draw is left out, and one a waterfall's
+/// steps miss by more than rounding is noted, as is a last row drawn as
+/// the closing total because the rows before it add up to it; a
 /// highlight on a form without categories is ignored; a highlight value
 /// that names a measure's value highlights that value's row; one that names
 /// nothing on the card is left out; and of several series named where one
@@ -970,6 +996,51 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             form.name
         ));
     }
+    mend_numbers(form, intent);
+    if intent.note.is_some() && !takes_note(form.layout) {
+        intent.note = None;
+        intent.notes.push(format!(
+            "Form {} draws no note, so Tiles left it out.",
+            form.name
+        ));
+    }
+    if intent.axis.is_some() && !takes_axis(form.layout) {
+        intent.axis = None;
+        intent.notes.push(format!(
+            "Form {} draws no value axis along the bottom, so Tiles left axis out.",
+            form.name
+        ));
+    }
+    if intent.line_unit.is_some() && !takes_line_unit(form) {
+        intent.line_unit = None;
+        intent.notes.push(format!(
+            "Form {} draws no line on a scale of its own, so Tiles left line_unit out.",
+            form.name
+        ));
+    }
+    if intent.total.is_some() && form.layout != Layout::Waterfall {
+        intent.total = None;
+        intent.notes.push(format!(
+            "Form {} draws no closing total, so Tiles left total out.",
+            form.name
+        ));
+    }
+    if form.layout == Layout::Waterfall {
+        waterfall::mend(intent);
+    }
+    mend_highlight(form, intent, pal);
+    if intent.note.is_some() && intent.highlight.is_empty() {
+        intent.note = None;
+        intent
+            .notes
+            .push("Tiles left the note out, since no highlighted mark carries it.".into());
+    }
+}
+
+/// [`mend`] for the number roles: text in a number column is the number
+/// it spells, or a gap when it holds no digit, each counted once per cell
+/// as it was sent.
+fn mend_numbers(form: &Form, intent: &mut Intent) {
     for role in form.roles.iter().filter(|r| r.kind == RoleKind::Number) {
         let Some(c) = intent.column(&role.name) else {
             continue;
@@ -1025,34 +1096,6 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
                 ));
             }
         }
-    }
-    if intent.note.is_some() && !takes_note(form.layout) {
-        intent.note = None;
-        intent.notes.push(format!(
-            "Form {} draws no note, so Tiles left it out.",
-            form.name
-        ));
-    }
-    if intent.axis.is_some() && !takes_axis(form.layout) {
-        intent.axis = None;
-        intent.notes.push(format!(
-            "Form {} draws no value axis along the bottom, so Tiles left axis out.",
-            form.name
-        ));
-    }
-    if intent.line_unit.is_some() && !takes_line_unit(form) {
-        intent.line_unit = None;
-        intent.notes.push(format!(
-            "Form {} draws no line on a scale of its own, so Tiles left line_unit out.",
-            form.name
-        ));
-    }
-    mend_highlight(form, intent, pal);
-    if intent.note.is_some() && intent.highlight.is_empty() {
-        intent.note = None;
-        intent
-            .notes
-            .push("Tiles left the note out, since no highlighted mark carries it.".into());
     }
 }
 
@@ -2018,11 +2061,24 @@ impl Ctx<'_> {
         // 8 px, so a long name hides only its own neighbours. A label wider
         // than the band beside the card's edge moves in to stay on the card
         // first.
+        // A waterfall's last name is placed before the rest, which then
+        // stop 8 px short of it.
+        let placed: Vec<(f32, f32)> = labels
+            .iter()
+            .map(|(label, x)| {
+                let half = self.width_of(label, style) / 2.0;
+                let x = x.min(self.left + self.width - half).max(self.left + half);
+                (x, half)
+            })
+            .collect();
+        let kept = placed.last().filter(|_| under == Under::Closing);
+        let stop = kept.map_or(f32::INFINITY, |(x, half)| x - half - 8.0);
         let mut drawn_to = f32::NEG_INFINITY;
-        for (label, x) in labels.iter().step_by(every) {
-            let half = self.width_of(label, style) / 2.0;
-            let x = x.min(self.left + self.width - half).max(self.left + half);
-            if x - half < drawn_to + 8.0 {
+        for (k, (label, _)) in labels.iter().enumerate().step_by(every) {
+            let (x, half) = placed[k];
+            let last = k + 1 == labels.len();
+            let clear = x - half >= drawn_to + 8.0 && x + half <= stop;
+            if !(clear || (kept.is_some() && last)) {
                 continue;
             }
             drawn_to = x + half;
@@ -2233,6 +2289,9 @@ const LINE_SWATCH: f32 = 14.0;
 enum Under {
     /// One category per band.
     Bands,
+    /// One category per band, the last a waterfall's total, whose name is
+    /// drawn first and is never the one thinned out (ADR-135).
+    Closing,
     /// Points in time, whose months thin to a calendar step.
     Points,
     /// Ticks on a value axis.

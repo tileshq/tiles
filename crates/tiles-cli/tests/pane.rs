@@ -665,6 +665,82 @@ fn a_card_id_opens_the_call_its_card_was_drawn_from() {
     assert!(trace.contains("kind=first bytes="), "{trace}");
     assert!(trace.contains("cards=1"), "{trace}");
 }
+// ADR-135: the status line says when the pane read a waterfall's last row
+// as its closing total, for a file and for a card the chart tool saved; a
+// closing row the call names, or `false`, is read from nothing and says
+// nothing.
+#[test]
+fn the_status_line_says_when_the_pane_read_a_closing_total() {
+    const READ: &[u8] = b"Tiles drew the last row as the closing total";
+    let dir = std::env::temp_dir().join(format!("tiles-pane-closing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cache = dir.join("cache");
+    let bridge = |total: Option<serde_json::Value>| {
+        let mut call = serde_json::json!({
+            "v": 1, "form": "waterfall", "title": "The bill rose to $153,000",
+            "claim": { "kind": "change", "tone": "bad" },
+            "fields": { "x": "step", "y": "usd" }, "unit": "usd",
+            "data": { "rows": [
+                { "step": "Last month", "usd": 120_000 }, { "step": "Compute", "usd": 41_000 },
+                { "step": "Storage", "usd": 9_000 }, { "step": "Reserved", "usd": -12_000 },
+                { "step": "Egress", "usd": -5_000 }, { "step": "This month", "usd": 153_000 } ] }
+        });
+        if let Some(t) = total {
+            call["total"] = t;
+        }
+        call.to_string()
+    };
+    // The first frame ends with the status line; a note that leaves the
+    // keys no room drops them (ADR-070), so wait for the line itself.
+    let first_frame = |name: &str, input: &Path, env: &[(&str, &str)]| {
+        let mut pane = Pane::start(name, input, env);
+        let status = pane.wait_from(0, b"tiles pane\x1b[0m");
+        pane.wait_from(status, b"\x1b[?2026l");
+        pane.send(b"q");
+        let (status, out, _) = pane.finish();
+        assert!(status.success(), "{name}: {status:?}");
+        out
+    };
+    for (name, total, says) in [
+        ("closing-read", None, true),
+        (
+            "closing-named",
+            Some(serde_json::json!("This month")),
+            false,
+        ),
+        ("closing-steps", Some(serde_json::json!(false)), false),
+    ] {
+        let file = dir.join(format!("{name}.json"));
+        std::fs::write(&file, bridge(total)).unwrap();
+        let out = first_frame(name, &file, &[]);
+        assert_eq!(has(&out, READ), says, "{name}");
+    }
+    // The same call drawn by the chart tool, then opened by its card id.
+    let call = dir.join("card.json");
+    std::fs::write(&call, bridge(None)).unwrap();
+    let drawn = std::process::Command::new(TILES)
+        .args(["card", call.to_str().unwrap()])
+        .env("TILES_CACHE_DIR", &cache)
+        .env_remove("TILES_OMNI_URL")
+        .env_remove("TILES_OMNI_API_KEY")
+        .env_remove("OMNI_BASE_URL")
+        .env_remove("OMNI_API_TOKEN")
+        .output()
+        .unwrap();
+    assert!(drawn.status.success(), "{drawn:?}");
+    let reply: serde_json::Value = serde_json::from_slice(&drawn.stdout).unwrap();
+    let id = reply["card"].as_str().unwrap().to_string();
+    let cache = cache.to_str().unwrap().to_string();
+    let out = first_frame(
+        "closing-card",
+        Path::new(&id),
+        &[("TILES_CACHE_DIR", cache.as_str())],
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(has(&out, format!("card {id}").as_bytes()));
+    assert!(has(&out, READ), "a saved card says it too");
+}
 
 #[test]
 fn a_missing_card_id_is_refused_in_one_line() {

@@ -1,5 +1,6 @@
 use super::{
-    Cell, ClaimKind, IntentError, MAX_PAYLOAD_BYTES, MAX_ROWS, Tone, Unit, parse, parse_request,
+    Cell, ClaimKind, IntentError, MAX_PAYLOAD_BYTES, MAX_ROWS, Tone, Total, Unit, parse,
+    parse_request,
 };
 
 const GOOD: &str = r#"{
@@ -179,6 +180,32 @@ fn numeric_highlights_match_whole_number_categories() {
             .require_category_values(&[intent.column("x").unwrap()])
             .is_ok()
     );
+}
+
+/// A closing total row whose x value is a year can be named by the number
+/// itself, read as the label its cell gives; false says every row is a
+/// step; anything else is refused.
+#[test]
+fn a_numeric_total_names_the_row_its_number_labels() {
+    let year = |total: &str| {
+        let json = format!(
+            r#"{{"v":1,"form":"waterfall","title":"2024 closed higher","claim":{{"kind":"change","tone":"good"}},
+              "fields":{{"x":"year","y":"n"}},"total":{total},
+              "data":{{"rows":[{{"year":2023,"n":100}},{{"year":"Price","n":20}},{{"year":2024,"n":120}}]}}}}"#
+        );
+        parse(&json)
+    };
+    let row = |s: &str| Some(Total::Row(s.into()));
+    let intent = year("2024").unwrap();
+    let x = intent.column("x").unwrap();
+    assert_eq!(intent.total, row("2024"));
+    assert_eq!(intent.total, row(&intent.table.rows[2][x].label()));
+    assert_eq!(year("2024.5").unwrap().total, row("2024.5"));
+    assert_eq!(year("\" 2024 \"").unwrap().total, row("2024"));
+    assert_eq!(year("false").unwrap().total, Some(Total::Steps));
+    assert_eq!(year("null").unwrap().total, None);
+    assert_eq!(year("true").unwrap_err().key, "total");
+    assert_eq!(year("[2024]").unwrap_err().key, "total");
 }
 
 /// Pi's schema lets highlight be text, and its model sent

@@ -383,7 +383,7 @@ fn render(r: &Render, sources: &[&dyn Source]) -> Result<String, String> {
     for note in &fetched_notes {
         eprintln!("tiles: {}", one_line(note));
     }
-    for note in &intent.notes {
+    for note in intent.notes.iter().chain(&engine.read_notes(&intent)) {
         eprintln!("tiles: {}", one_line(note));
     }
     let mut opts = r.opts;
