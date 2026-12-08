@@ -955,6 +955,69 @@ fn an_interrupt_during_a_half_drawn_screen_ends_the_hold_in_300_ms() {
     assert_ne!(s.text, held.text, "the held grid past the stop");
 }
 
+/// The person typed their prompt before a block taller than the view is
+/// held: a key before the settle is not one in it, and a half-drawn screen
+/// read in the hold still stands as held.
+#[test]
+fn a_key_before_the_hold_leaves_a_half_drawn_hold_standing() {
+    let l = Layout {
+        rows: 48,
+        opencode: true,
+        ..FULL
+    };
+    let mut lab = Lab::new(48, 60);
+    lab.card_rows = 93;
+    let all = typed(l, 93);
+    lab.scene.touched(Duration::ZERO);
+    let at = 5 + 3 * 50 - 1;
+    let mut held = None;
+    for s in &all[..=at] {
+        held = Some(lab.step(s));
+    }
+    let held = held.expect("a frame");
+    assert!(held.held, "{held:#?}");
+    let mut torn = all[at].clone();
+    torn[..13].clone_from_slice(&all[at + 3][..13]);
+    lab.torn = true;
+    for k in 0..19 {
+        let s = lab.at(lab.now + 100 * MS, &torn);
+        assert!(s.held && s.text == held.text, "{k}: {s:#?}");
+    }
+}
+
+/// The person types in the editor while a block taller than the view is
+/// typed and held, before its last row: no settle has begun, so the key is
+/// not one in it, and a half-drawn screen read after it still stands as
+/// held.
+#[test]
+fn a_key_during_the_hold_leaves_a_half_drawn_hold_standing() {
+    let l = Layout {
+        rows: 48,
+        opencode: true,
+        ..FULL
+    };
+    let mut lab = Lab::new(48, 60);
+    lab.card_rows = 93;
+    let all = typed(l, 93);
+    let at = 5 + 3 * 50 - 1;
+    let mut held = None;
+    for s in &all[..=at] {
+        held = Some(lab.step(s));
+    }
+    let held = held.expect("a frame");
+    assert!(held.held, "{held:#?}");
+    lab.scene.touched(lab.now);
+    let s = lab.step(&all[at]);
+    assert!(s.held && s.text == held.text, "after the key: {s:#?}");
+    let mut torn = all[at].clone();
+    torn[..13].clone_from_slice(&all[at + 3][..13]);
+    lab.torn = true;
+    for k in 0..19 {
+        let s = lab.at(lab.now + 100 * MS, &torn);
+        assert!(s.held && s.text == held.text, "{k}: {s:#?}");
+    }
+}
+
 /// Pi's synchronized update left open inside a held block taller than the
 /// view, the screen read half drawn, and no row after it: the hold stands
 /// as it stood, waking by its stall ([`STALL`]), and no longer. An update
