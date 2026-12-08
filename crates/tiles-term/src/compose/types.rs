@@ -504,7 +504,9 @@ pub trait BandSink {
     fn owed(&self) -> Vec<CardId> {
         Vec::new()
     }
-    /// The cards whose picture was written since this was last asked.
+    /// The cards a new picture of which was written since this was last
+    /// asked: a step's, the reveal's, the settled card's or a new cut's,
+    /// not the one last written of it sent again where its card moved.
     fn wrote(&mut self) -> Vec<CardId> {
         Vec::new()
     }

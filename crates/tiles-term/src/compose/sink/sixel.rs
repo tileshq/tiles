@@ -97,7 +97,9 @@ pub struct Sixel {
     asked: Vec<(u64, CardId, Cut)>,
     /// The last key given.
     key: u64,
-    /// The cards whose picture was written since [`BandSink::wrote`].
+    /// The cut last written of each card on screen.
+    written: BTreeMap<CardId, Cut>,
+    /// The cards a new cut of which was written since [`BandSink::wrote`].
     wrote: Vec<CardId>,
 }
 
@@ -119,6 +121,7 @@ impl Sixel {
             owing: false,
             asked: Vec::new(),
             key: 0,
+            written: BTreeMap::new(),
             wrote: Vec::new(),
         }
     }
@@ -575,7 +578,10 @@ impl BandSink for Sixel {
                     Some(bytes) => {
                         cup(out, band.row, band.col);
                         out.extend(bytes);
-                        self.wrote.push(band.card);
+                        let cut = self.cut(&band, rows);
+                        if self.written.insert(band.card, cut) != Some(cut) {
+                            self.wrote.push(band.card);
+                        }
                     }
                     // Its text goes now, its picture once made (ADR-142).
                     None if self.owing => placed = Placed::Owed,
@@ -586,6 +592,7 @@ impl BandSink for Sixel {
         }
         let cards: Vec<CardId> = next.iter().map(|b| b.card).collect();
         self.cuts.retain(|card, _| cards.contains(card));
+        self.written.retain(|card, _| cards.contains(card));
         self.queue(&shown);
     }
 
@@ -598,6 +605,7 @@ impl BandSink for Sixel {
     fn leave(&mut self, _out: &mut Vec<u8>) {
         self.placed.clear();
         self.cuts.clear();
+        self.written.clear();
         self.ahead.clear();
         self.asked.clear();
     }
