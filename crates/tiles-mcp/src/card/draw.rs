@@ -159,71 +159,85 @@ fn picture(
                 .collect()
         })
         .collect();
-    let fitted = |art: Painted, heading: Option<&Heading>| match look.card_rows() {
-        Some(most) => fit_rows(art, &rows, heading, painter, look, most),
-        None => Ok((art, 1.0)),
+    let fitted = |tall: u16, heading: Option<&Heading>| match look.card_rows() {
+        Some(most) => fit_rows(tall, &rows, heading, painter, look, most),
+        None => Ok((tall, 1.0)),
     };
-    let first = painter.paint(&rows, heading, look)?;
-    let unfitted = first.cells.1;
-    let (art, zoom) = fitted(first, heading)?;
-    let Some(whole) = heading.filter(|_| art.cells.1 > tiles_term::block::MAX_ROWS) else {
-        return Ok((plan, art, None));
+    let unfitted = painter.cells(&rows, heading, look)?.1;
+    let (tall, zoom) = fitted(unfitted, heading)?;
+    let Some(whole) = heading.filter(|_| tall > tiles_term::block::MAX_ROWS) else {
+        return Ok((plan, paint_at(&rows, heading, painter, look, zoom)?, None));
     };
-    let short = |over: u16, rows: &[Vec<Tile<'_>>], look: &Look| {
-        let give = over.saturating_sub(tiles_term::block::MAX_ROWS);
-        painter.paint(
-            rows,
-            Some(&Heading {
-                give,
-                ..whole.clone()
-            }),
-            look,
-        )
+    let short = |over: u16| Heading {
+        give: over.saturating_sub(tiles_term::block::MAX_ROWS),
+        ..whole.clone()
     };
     // The rows over at the terminal's own cells, so that a dashboard its
     // bar brings within 99 rows is drawn with no fit to the window at all.
-    let crisp = short(unfitted, &rows, look)?;
-    if crisp.cells.1 <= tiles_term::block::MAX_ROWS {
-        return Ok((plan, crisp, None));
+    let crisp = short(unfitted);
+    if painter.cells(&rows, Some(&crisp), look)?.1 <= tiles_term::block::MAX_ROWS {
+        return Ok((plan, painter.paint(&rows, Some(&crisp), look)?, None));
     }
     // Else the rows over at the cells it was fitted to: the same cards on
     // the same cells, under a heading that many rows shorter.
     if zoom > 1.0 {
         let (fewer, larger) = zoomed(&rows, look, zoom);
-        let tight = short(art.cells.1, &fewer, &larger)?;
-        if tight.cells.1 <= tiles_term::block::MAX_ROWS {
-            return Ok((plan, tight, None));
+        let tight = short(tall);
+        if painter.cells(&fewer, Some(&tight), &larger)?.1 <= tiles_term::block::MAX_ROWS {
+            return Ok((plan, painter.paint(&fewer, Some(&tight), &larger)?, None));
         }
     }
-    let (bare, _) = fitted(painter.paint(&rows, None, look)?, None)?;
-    Ok((plan, bare, Some(art.cells.1)))
+    let (_, zoom) = fitted(painter.cells(&rows, None, look)?.1, None)?;
+    Ok((
+        plan,
+        paint_at(&rows, None, painter, look, zoom)?,
+        Some(tall),
+    ))
 }
 
-/// `art` drawn smaller when it is more than `most` rows tall: the same
-/// layout over fewer cells, as if each cell were larger, so the terminal
-/// shows it whole. The pixels stay as sharp; only the cells change. The
-/// zoom it was drawn at comes last, 1 where it was not.
+/// The zoom at which a picture `tall` rows is drawn smaller when it is
+/// more than `most` rows tall: the same layout over fewer cells, as if
+/// each cell were larger, so the terminal shows it whole. The pixels stay
+/// as sharp; only the cells change. The rows it covers at that zoom come
+/// first; the zoom is 1 where it was not drawn smaller. Only its layout is
+/// measured; nothing is painted.
 fn fit_rows(
-    art: Painted,
+    tall: u16,
     rows: &[Vec<Tile<'_>>],
     heading: Option<&Heading>,
     painter: &dyn Painter,
     look: &Look,
     most: u16,
-) -> Result<(Painted, f32), Refusal> {
-    let mut art = art;
+) -> Result<(u16, f32), Refusal> {
+    let mut tall = tall;
     let mut zoom = 1.0_f32;
     // The engine snaps a height up to whole cells, so a first try can come
     // out a row over; a few more always settle it.
     for _ in 0..4 {
-        if art.cells.1 <= most {
+        if tall <= most {
             break;
         }
-        zoom *= f32::from(art.cells.1) / f32::from(most);
+        zoom *= f32::from(tall) / f32::from(most);
         let (fewer, larger) = zoomed(rows, look, zoom);
-        art = painter.paint(&fewer, heading, &larger)?;
+        tall = painter.cells(&fewer, heading, &larger)?.1;
     }
-    Ok((art, zoom))
+    Ok((tall, zoom))
+}
+
+/// `rows` under `heading` painted at `zoom`, as [`fit_rows`] measured it.
+fn paint_at(
+    rows: &[Vec<Tile<'_>>],
+    heading: Option<&Heading>,
+    painter: &dyn Painter,
+    look: &Look,
+    zoom: f32,
+) -> Result<Painted, Refusal> {
+    if zoom > 1.0 {
+        let (fewer, larger) = zoomed(rows, look, zoom);
+        painter.paint(&fewer, heading, &larger)
+    } else {
+        painter.paint(rows, heading, look)
+    }
 }
 
 /// `rows` and `look` at `zoom`: each cell that much larger, and each card

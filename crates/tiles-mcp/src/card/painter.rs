@@ -516,4 +516,13 @@ impl Painter for EnginePainter {
             frame_ms,
         })
     }
+
+    fn cells(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<(u16, u16), Refusal> {
+        self.lay_out(rows, heading, look).map(|l| l.cells)
+    }
 }
