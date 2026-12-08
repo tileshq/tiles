@@ -184,6 +184,10 @@ impl Session {
                     }
                     continue;
                 }
+                // Paused while it waited: the bytes stay where they are.
+                if paused.load(Ordering::SeqCst) {
+                    continue;
+                }
                 // The end: every process that held the terminal is gone, and
                 // none has come back for it.
                 let n = match from.read(&mut buf) {
@@ -1079,6 +1083,8 @@ fn a_terminal_that_stops_reading_does_not_keep_a_killed_session() {
     // Nothing more is drawn for a quiet agent.
     std::thread::sleep(Duration::from_millis(500));
     s.pause();
+    // Long enough for a read under way to see the pause.
+    std::thread::sleep(Duration::from_millis(50));
     let at = Instant::now();
     s.signal(Signal::TERM);
     assert_eq!(s.exit().code(), Some(143));
