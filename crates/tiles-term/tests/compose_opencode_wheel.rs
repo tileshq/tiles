@@ -438,6 +438,8 @@ enum Tamper {
     CutMid,
     /// Every other card is hidden while a block is typed.
     HideWhole,
+    /// A row off in its first four steps only, about 200 ms of its entrance.
+    HalfEnterRow,
 }
 
 impl Tamper {
@@ -461,6 +463,8 @@ impl Tamper {
                 Self::CutFirst if b.step == 1 => b.rows = b.rows.div_ceil(2),
                 Self::RowsIn if b.step < b.steps => b.rows = b.rows.min(u16::from(b.step) * 4),
                 Self::CutMid if b.step > 1 && b.step < b.steps => b.rows = b.rows.div_ceil(2),
+                Self::HalfEnterRow if b.step <= 4 && b.row > 0 => b.row -= 1,
+                Self::HalfEnterRow if b.step <= 4 && b.row + b.rows < rows => b.row += 1,
                 _ => {}
             }
         }
@@ -704,6 +708,11 @@ fn the_judge_fails_a_card_cut_after_its_first_frame() {
 #[test]
 fn the_judge_fails_a_whole_card_hidden_in_a_hold() {
     bites(Tamper::HideWhole);
+}
+
+#[test]
+fn the_judge_fails_a_card_a_row_off_for_its_first_steps() {
+    bites(Tamper::HalfEnterRow);
 }
 
 /// The same on recorded runs of `OpenCode` with its side panel:
