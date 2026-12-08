@@ -3781,6 +3781,95 @@ fn claude_codes_box_stays_on_its_row_when_the_block_stops_short() {
     }
 }
 
+/// Claude Code's status line.
+const CLAUDE_STATUS: &str = "  ⏵⏵ auto mode on";
+
+/// Claude Code's first block typed to its 8th row in its own place, then
+/// stopped short by the person's Escape (`esc`) or the agent's stall: the box
+/// kept on the row the room put it on, lower than the agent has it. That row.
+fn claude_stopped_short(lab: &mut Lab, esc: bool) -> usize {
+    lab.scene.early(When::ByDefault);
+    let mut shown = None;
+    for k in 0..=8 {
+        let (s, cursor) = claude_inline(k, &[]);
+        lab.cursor = (cursor, true);
+        shown = Some(lab.step(&s));
+    }
+    let was = shown.expect("a frame");
+    let at = row_of(&was.text, CLAUDE_STATUS).expect("the status line");
+    let (s, _) = claude_inline(8, &[]);
+    let t = lab.now;
+    let stop = if esc {
+        lab.scene.interrupt(t);
+        t + INTERRUPTED
+    } else {
+        t + MOST
+    };
+    let f = lab.at(stop, &s);
+    assert_eq!(row_of(&f.text, CLAUDE_STATUS), Some(at), "{esc}");
+    let theirs = row_of(&f.live, CLAUDE_STATUS).expect("the agent's");
+    assert!(at > theirs, "{esc}: kept {at}, the agent's {theirs}");
+    at
+}
+
+/// A resize ends the room a stopped block kept over Claude Code's box: the
+/// next frames show the box where the agent has it.
+#[test]
+fn a_resize_ends_the_room_kept_over_claude_codes_box() {
+    for esc in [false, true] {
+        let mut lab = Lab::new(40, 60);
+        claude_stopped_short(&mut lab, esc);
+        lab.rows = 44;
+        let under = vec!["  ⎿  Interrupted · What should Claude do instead?".to_owned()];
+        let mut f = None;
+        for _ in 0..20 {
+            let (s, cursor) = claude_inline(8, &under);
+            lab.cursor = (cursor, true);
+            f = Some(lab.step(&s));
+        }
+        let f = f.expect("a frame");
+        let ours = row_of(&f.text, CLAUDE_STATUS);
+        assert_eq!(ours, row_of(&f.live, CLAUDE_STATUS), "{esc} {:#?}", f.text);
+    }
+}
+
+/// Another block ends the room a stopped block kept over Claude Code's box:
+/// once the second chart is whole, the box is where the agent has it.
+#[test]
+fn another_block_ends_the_room_kept_over_claude_codes_box() {
+    for esc in [false, true] {
+        let mut lab = Lab::new(40, 60);
+        claude_stopped_short(&mut lab, esc);
+        lab.heights.insert("d4e5f6".into(), 4);
+        let mut under: Vec<String> = vec![
+            "  ⎿  Interrupted · What should Claude do instead?".into(),
+            String::new(),
+            "> draw another one".into(),
+            String::new(),
+            "● Here is another.".into(),
+        ];
+        let mut f = None;
+        for r in 0..=4 {
+            if r > 0 {
+                under.push(format!("  [tile:d4e5f6 {r:02}/04]"));
+            }
+            for _ in 0..3 {
+                let (s, cursor) = claude_inline(8, &under);
+                lab.cursor = (cursor, true);
+                f = Some(lab.step(&s));
+            }
+        }
+        for _ in 0..60 {
+            let (s, cursor) = claude_inline(8, &under);
+            lab.cursor = (cursor, true);
+            f = Some(lab.step(&s));
+        }
+        let f = f.expect("a frame");
+        let ours = row_of(&f.text, CLAUDE_STATUS);
+        assert_eq!(ours, row_of(&f.live, CLAUDE_STATUS), "{esc} {:#?}", f.text);
+    }
+}
+
 /// A proved agent's card shows in the frame of its first whole row. If the
 /// next row then says otherwise it is laid out anew, and stays.
 #[test]
