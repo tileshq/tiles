@@ -10,7 +10,7 @@ use std::time::Duration;
 use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
-    ENTRANCE, FOLLOWS, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, STEADY, Scene,
+    ENTRANCE, FOLLOWS, IDLE, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, STEADY, Scene,
     TEXT_UNDER, TURN, When,
 };
 
@@ -2430,6 +2430,130 @@ fn a_block_scrolled_in_a_hold_under_pi_s_scrollbar_enters_whole() {
     let s = lab.step(&pi(43, false, 0));
     assert_eq!((s.held, s.bands.len()), (false, 1));
     assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - 43, 43, 1, 9));
+}
+
+/// [`pi`]'s screen with Pi's row under the conversation that says its turn
+/// goes on, `sign` after its spinner, while `busy`.
+fn pi_turn(last: u16, scrolled: bool, busy: bool, sign: &str) -> Vec<String> {
+    let mut out = pi(last, scrolled, 22);
+    if busy {
+        out[51] = format!("\u{2500}\u{2500} \u{280b} {sign} {}", "\u{2500}".repeat(40));
+    }
+    out
+}
+
+/// The scene of `a_block_scrolled_in_a_hold_under_pi_s_scrollbar_enters_whole`
+/// with Pi's 'Working' under it while its turn goes on: the block wheeled up
+/// in its hold and its rows to 18 in Pi's view by `ms` after its row 15, Pi
+/// keeping its view there (Pi 1.7.0 in kitty 0.32.2: Ctrl+End shows the
+/// rest). The time of its row 15.
+fn pi_wheeled(lab: &mut Lab, ms: u32, sign: &str) -> Duration {
+    lab.card_rows = 43;
+    lab.cursor = (52, true);
+    lab.step(&pi_turn(0, false, true, sign));
+    lab.scene.expect(0x00a1_b2c3);
+    let mut t = lab.now;
+    for last in 1..=15 {
+        t += 80 * MS;
+        assert!(lab.at(t, &pi_turn(last, false, true, sign)).held, "{last}");
+    }
+    let t0 = t;
+    lab.scene.wheel(t0);
+    for (at, last) in [(15, 14), (340, 13), (1815, 13), (2146, 14), (ms, 18)] {
+        let s = lab.at(t0 + at * MS, &pi_turn(last, true, true, sign));
+        assert_eq!(s.bands.len(), 0, "{at}");
+    }
+    t0
+}
+
+/// Pi's turn ends while the block the person wheeled in its hold has rows
+/// in Pi's view and its last row out of it, there until Ctrl+End: the block
+/// is whole in Pi's, and its card enters at once as far as it is in view,
+/// in its hold or past it, and does not enter again when its last row is
+/// in view.
+#[test]
+fn a_block_wheeled_in_its_hold_enters_when_pi_s_turn_ends() {
+    // In its hold, and 4 s past its rows' last change.
+    for (ms, ends, notes) in [
+        (
+            2500_u32,
+            2700_u32,
+            &["hold: scrolled", "hold: turn over"][..],
+        ),
+        (
+            2500,
+            9000,
+            &["hold: scrolled", "hold: 4 s", "hold: turn over"][..],
+        ),
+    ] {
+        let mut lab = Lab::new(56, 120);
+        let t0 = pi_wheeled(&mut lab, ms, "Working");
+        let s = lab.at(t0 + (ends - 1) * MS, &pi_turn(18, true, true, "Working"));
+        assert_eq!(s.bands.len(), 0, "{ends}");
+        // The spinner gone: a frame is due when it has been for IDLE, though
+        // Pi draws nothing more.
+        let gone = t0 + ends * MS;
+        let s = lab.at(gone, &pi_turn(18, true, false, "Working"));
+        assert_eq!((s.bands.len(), s.next), (0, Some(gone + IDLE)), "{ends}");
+        // Its rows 1 to 18 on Pi's screen, from row 32.
+        let s = lab.at(gone + IDLE, &pi_turn(18, true, false, "Working"));
+        assert_eq!(s.bands, [(0x00a1_b2c3, 32, 18, 1, 9)], "{ends}");
+        assert!(!s.held, "{ends}");
+        assert_eq!(lab.scene.notes(), notes, "{ends}");
+        // Its entrance goes on, Pi's screen unchanged.
+        let s = lab.at(gone + IDLE + 60 * MS, &pi_turn(18, true, false, "Working"));
+        assert_eq!(s.bands, [(0x00a1_b2c3, 32, 18, 2, 9)], "{ends}");
+        // Ctrl+End: whole in view, settled, no second entrance.
+        let s = lab.at(
+            t0 + (ends + 2000) * MS,
+            &pi_turn(43, false, false, "Working"),
+        );
+        assert_eq!(s.bands, [(0x00a1_b2c3, 50 - 43, 43, 9, 9)], "{ends}");
+    }
+}
+
+/// The end of a turn is read from Pi's spinner and 'Working' alone, gone
+/// for `IDLE`: gone for a read in the middle of Pi's redraw is no end (Pi
+/// 1.7.0 in kitty 0.51.1, fh-kitty51-pi: 0.7 ms); an agent's "esc interrupt"
+/// gone with the block wheeled is none, as `OpenCode`'s goes for a frame
+/// while it lays out its last rows anew; and with no wheel a block whose
+/// last row is not in view is held as before.
+#[test]
+fn a_block_is_whole_at_the_turn_s_end_only_under_pi_s_wheel() {
+    let mut lab = Lab::new(56, 120);
+    let t0 = pi_wheeled(&mut lab, 2500, "Working");
+    lab.at(t0 + 2700 * MS, &pi_turn(18, true, false, "Working"));
+    for ms in [2701, 2780, 3000] {
+        let s = lab.at(t0 + ms * MS, &pi_turn(18, true, true, "Working"));
+        assert_eq!((s.held, s.bands.len()), (true, 0), "{ms}");
+    }
+    assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
+    let mut lab = Lab::new(56, 120);
+    let t0 = pi_wheeled(&mut lab, 2500, "esc interrupt");
+    for ms in [2700, 3000] {
+        let s = lab.at(t0 + ms * MS, &pi_turn(18, true, false, "esc interrupt"));
+        assert_eq!((s.held, s.bands.len()), (true, 0), "{ms}");
+    }
+    assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
+    // No wheel: Pi's turn ends at row 15 of the block, in view.
+    let mut lab = Lab::new(56, 120);
+    lab.card_rows = 43;
+    lab.cursor = (52, true);
+    lab.step(&pi_turn(0, false, true, "Working"));
+    lab.scene.expect(0x00a1_b2c3);
+    let mut t = lab.now;
+    for last in 1..=15 {
+        t += 80 * MS;
+        assert!(
+            lab.at(t, &pi_turn(last, false, true, "Working")).held,
+            "{last}"
+        );
+    }
+    for ms in [80, 1000] {
+        let s = lab.at(t + ms * MS, &pi_turn(15, false, false, "Working"));
+        assert_eq!((s.held, s.bands.len()), (true, 0), "{ms}");
+    }
+    assert!(lab.scene.notes().is_empty());
 }
 
 /// The person wheels the block out of view in its hold, past the hold's end,
