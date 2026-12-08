@@ -884,6 +884,70 @@ fn a_resize_and_a_ctrl_z_typed_before_the_agent_runs_reach_it() {
     }
 }
 
+/// Whether process `pid` has ended: gone, or dead and not yet waited for.
+fn has_ended(pid: u32) -> bool {
+    let state = if Path::new("/proc/self/stat").exists() {
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .unwrap_or_default()
+            .rsplit(") ")
+            .next()
+            .and_then(|s| s.chars().next())
+    } else {
+        std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .ok()
+            .and_then(|out| String::from_utf8_lossy(&out.stdout).trim().chars().next())
+    };
+    state.is_none_or(|state| state == 'Z')
+}
+
+// The job leader passes every end it is sent on to the agent's group, but
+// the sessions above send it only the hangup: an INT, a QUIT or a TERM sent
+// to its pid alone, as `kill` sends one, must end the agent too. Each is
+// sent before the agent's group has the terminal, while the agent is still
+// Tiles waiting for it: nothing else tells the agent then. The hand-over is
+// held 2 s, so that the end comes before it on a loaded host.
+#[test]
+fn an_end_sent_to_the_job_leader_before_the_agent_runs_ends_the_agent() {
+    for (name, signal) in [
+        ("INT", Signal::INT),
+        ("QUIT", Signal::QUIT),
+        ("TERM", Signal::TERM),
+    ] {
+        let mut s = Session::under(
+            &format!("job-{name}"),
+            "echo $$ >\"$D/started\"\nwhile :; do sleep 0.05; done",
+            true,
+            // No core file for the QUIT.
+            "ulimit -c 0\nTILES_JOB_SLOW=2000 exec \"$T\" run --terminal kitty codex",
+        );
+        let first = s.child.id();
+        let mut found = None;
+        s.wait("the job leader and the agent on its way", || {
+            found = below(first, "__job").zip(below(first, "__agent"));
+            found.is_some()
+        });
+        let (job, agent) = found.unwrap();
+        assert!(
+            below(first, "__agent") == Some(agent) && s.file("started").is_empty(),
+            "{name}: the agent ran before its end was sent"
+        );
+        let pid = |n: u32| rustix::process::Pid::from_raw(i32::try_from(n).unwrap()).unwrap();
+        kill_process(pid(job), signal).unwrap();
+        let at = Instant::now();
+        while !has_ended(agent) {
+            if at.elapsed() > Duration::from_secs(2) {
+                let _ = kill_process(pid(agent), Signal::KILL);
+                panic!("{name}: the agent runs on, untold, after its job leader was sent {name}");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        s.exit();
+        assert_eq!(s.file("started"), "", "{name}: the agent ran after its end");
+    }
+}
+
 #[test]
 fn a_prompt_the_guard_came_too_late_for_is_drawn_again() {
     if !Path::new("/bin/bash").exists() {
