@@ -22,8 +22,8 @@ use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::types::{Art, Band, CardId, Frame, Rec};
-use tiles_term::compose::{log, sink};
-use tiles_term::{block, kitty};
+use tiles_term::compose::{card_id, log, logged_ids, sink};
+use tiles_term::block;
 
 /// What Pi writes under a scrolled view.
 const SCROLLED: &str = "Jump to latest message";
@@ -62,9 +62,10 @@ impl Art for Cards {
 
 impl Deck for Cards {
     fn card(&mut self, id: &str) -> Option<Card> {
-        let id = kitty::image_id(u64::from_str_radix(id, 16).ok()?);
-        let (cols, rows) = *self.known.get(&id)?;
-        Some(Card { id, cols, rows })
+        logged_ids(id).find_map(|id| {
+            let (cols, rows) = *self.known.get(&id)?;
+            Some(Card { id, cols, rows })
+        })
     }
     fn missing(&mut self) -> bool {
         false
@@ -102,8 +103,17 @@ fn column(screen: &vt100::Screen, y: u16) -> Option<u16> {
     })
 }
 
+/// The card a token's `id` names: as the log recorded it, before or since
+/// cards had ids of their own ([`logged_ids`]), or, while it is not known
+/// yet, as this build names it.
+fn card_of(id: &str, known: &BTreeMap<CardId, (u16, u16)>) -> Option<CardId> {
+    logged_ids(id)
+        .find(|c| known.contains_key(c))
+        .or_else(|| card_id(id))
+}
+
 /// Each block row on Pi's own screen.
-fn token_rows(agent: &vt100::Parser) -> Vec<Token> {
+fn token_rows(agent: &vt100::Parser, known: &BTreeMap<CardId, (u16, u16)>) -> Vec<Token> {
     let screen = agent.screen();
     let cols = screen.size().1;
     let mut out = Vec::new();
@@ -119,9 +129,9 @@ fn token_rows(agent: &vt100::Parser) -> Vec<Token> {
         let Ok(y) = u16::try_from(y) else {
             continue;
         };
-        if let (Ok(id), Some(col)) = (u64::from_str_radix(id, 16), column(screen, y)) {
+        if let (Some(card), Some(col)) = (card_of(id, known), column(screen, y)) {
             out.push(Token {
-                card: kitty::image_id(id),
+                card,
                 y,
                 col,
                 rest: rest.trim_end().to_string(),
@@ -243,7 +253,7 @@ impl Lab {
     /// Our frame at `now` against Pi's screen.
     fn look(&mut self, now: Duration) {
         let scrolled = self.agent.screen().contents().contains(SCROLLED);
-        let rows = token_rows(&self.agent);
+        let rows = token_rows(&self.agent, &self.cards.known);
         for t in &rows {
             if t.last {
                 self.last_row.entry(t.card).or_insert(now);

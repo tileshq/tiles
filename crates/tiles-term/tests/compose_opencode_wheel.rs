@@ -2,8 +2,10 @@
 //! recorded in foot 1.16.2 (`fixtures/compose/foot/opencode-wheel*.txt`, two
 //! runs) and Konsole 23.08.5 (`fixtures/compose/konsole/opencode-wheel.txt`,
 //! its first wheel 0.09 s into the block): `OpenCode`'s setup, then from its
-//! whole screen drawn anew after the last resize to the next chart's card,
-//! paths written over. `OpenCode` asks for the mouse,
+//! whole screen drawn anew after the last resize to the next chart's card;
+//! and in kitty 0.32.2 (`fixtures/compose/kitty/opencode-wheel.txt`, a whole
+//! session, `OpenCode` showing its turn going on under the block when its
+//! last row lands); paths written over. `OpenCode` asks for the mouse,
 //! so the wheel is its own: the person wheels up 3 and down 6 while the
 //! second chart's block is typed and held, and `OpenCode` moves its view. The
 //! card comes whole, with its entrance, with its block's last row: never cut
@@ -22,14 +24,16 @@ use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::scene::TURN;
 use tiles_term::compose::types::{Art, Band, CardId, Frame, Rec};
-use tiles_term::compose::{log, sink};
-use tiles_term::{block, kitty};
+use tiles_term::compose::{card_id, log, logged_ids, sink};
+use tiles_term::block;
 
-/// The runs, under `fixtures/compose`.
-const SCENES: [&str; 3] = [
-    "foot/opencode-wheel.txt",
-    "foot/opencode-wheel-2.txt",
-    "konsole/opencode-wheel.txt",
+/// The runs, under `fixtures/compose`, each with the wheel reports the
+/// person sent while its block was typed.
+const SCENES: [(&str, usize); 4] = [
+    ("foot/opencode-wheel.txt", 9),
+    ("foot/opencode-wheel-2.txt", 9),
+    ("konsole/opencode-wheel.txt", 9),
+    ("kitty/opencode-wheel.txt", 8),
 ];
 /// `OpenCode`'s session sidebar: shown above 120 columns, 42 wide.
 const PANEL: (u16, u16) = (120, 42);
@@ -72,9 +76,10 @@ impl Art for Cards {
 
 impl Deck for Cards {
     fn card(&mut self, id: &str) -> Option<Card> {
-        let id = kitty::image_id(u64::from_str_radix(id, 16).ok()?);
-        let (cols, rows) = *self.known.get(&id)?;
-        Some(Card { id, cols, rows })
+        logged_ids(id).find_map(|id| {
+            let (cols, rows) = *self.known.get(&id)?;
+            Some(Card { id, cols, rows })
+        })
     }
     fn missing(&mut self) -> bool {
         false
@@ -117,8 +122,17 @@ fn edge(cols: u16) -> usize {
     usize::from(cols.saturating_sub(PANEL.1))
 }
 
+/// The card a token's `id` names: as the log recorded it, before or since
+/// cards had ids of their own ([`logged_ids`]), or, while it is not known
+/// yet, as this build names it.
+fn card_of(id: &str, known: &BTreeMap<CardId, (u16, u16)>) -> Option<CardId> {
+    logged_ids(id)
+        .find(|c| known.contains_key(c))
+        .or_else(|| card_id(id))
+}
+
 /// Each block row on `OpenCode`'s own screen.
-fn token_rows(agent: &vt100::Parser) -> Vec<Token> {
+fn token_rows(agent: &vt100::Parser, known: &BTreeMap<CardId, (u16, u16)>) -> Vec<Token> {
     let screen = agent.screen();
     let cols = screen.size().1;
     let mut out = Vec::new();
@@ -135,9 +149,9 @@ fn token_rows(agent: &vt100::Parser) -> Vec<Token> {
         let Ok(y) = u16::try_from(y) else {
             continue;
         };
-        if let (Ok(id), Some(col)) = (u64::from_str_radix(id, 16), column(screen, y)) {
+        if let (Some(card), Some(col)) = (card_of(id, known), column(screen, y)) {
             out.push(Token {
-                card: kitty::image_id(id),
+                card,
                 y,
                 col,
                 rest: rest.trim_end().to_string(),
@@ -243,7 +257,7 @@ impl Lab {
         if self.agent.screen().contents().contains(WORKING) {
             return;
         }
-        for t in token_rows(&self.agent).iter().filter(|t| t.last) {
+        for t in token_rows(&self.agent, &self.cards.known).iter().filter(|t| t.last) {
             self.turn_end.entry(t.card).or_insert(at);
         }
         for card in self.last_row.keys() {
@@ -340,7 +354,7 @@ impl Lab {
     /// here shows on ours only once `OpenCode` shows its block's last row,
     /// whole and in its place.
     fn look(&mut self, now: Duration) {
-        let rows = token_rows(&self.agent);
+        let rows = token_rows(&self.agent, &self.cards.known);
         for t in &rows {
             if t.last {
                 self.last_row.entry(t.card).or_insert(now);
@@ -758,26 +772,36 @@ fn judge(lab: &Lab) -> Result<(), String> {
 
 #[test]
 fn a_block_under_opencode_s_own_wheel_comes_whole_with_its_entrance() {
-    for name in SCENES {
+    for (name, wheels) in SCENES {
         let lab = replay(&log_text(name), Tamper::None);
-        // The recording is the scene: a block typed here, and the wheel in
-        // OpenCode's view while it was.
-        let typed = typed(&lab);
-        assert_eq!(typed.len(), 1, "{name}: {:?} {:?}", lab.typed, lab.last_row);
-        let (_, from, last) = typed[0];
-        let wheeled = lab.wheel.iter().filter(|w| (from..last).contains(w));
-        assert_eq!(wheeled.count(), 9, "{name}: {:?}", lab.wheel);
+        // The recording is the scene: one block typed here with the wheel
+        // in OpenCode's view while it was.
+        let counts: Vec<usize> = typed(&lab)
+            .into_iter()
+            .map(|(_, from, last)| {
+                let wheeled = lab.wheel.iter().filter(|w| (from..last).contains(w));
+                wheeled.count()
+            })
+            .filter(|n| *n > 0)
+            .collect();
+        assert_eq!(counts, [wheels], "{name}: {:?} {:?}", lab.typed, lab.wheel);
         assert_eq!(judge(&lab), Ok(()), "{name}");
         // Held, as `OpenCode` has its view, while the wheel moved it.
         assert!(lab.scrolled > 10, "{name}: {}", lab.scrolled);
     }
 }
 
-/// The judge fails every scene with `tamper` put into every frame it reads.
+/// The judge fails every scene `tamper` put into any frame it reads, and
+/// the tamper changes a frame of one scene at least: some scenes have no
+/// card it can reach.
 fn bites(tamper: Tamper) {
-    for name in SCENES {
+    let mut changed = 0;
+    for (name, _) in SCENES {
         let lab = replay(&log_text(name), tamper);
-        assert!(lab.tampered > 0, "{name}: {tamper:?} changed no frame");
+        if lab.tampered == 0 {
+            continue;
+        }
+        changed += 1;
         let verdict = judge(&lab);
         println!(
             "typed {:?}, last rows {:?}, {} frames changed",
@@ -786,6 +810,7 @@ fn bites(tamper: Tamper) {
         println!("{name}: {tamper:?}: {verdict:?}");
         assert!(verdict.is_err(), "{name}: the judge passes {tamper:?}");
     }
+    assert!(changed > 0, "{tamper:?} changed no frame");
 }
 
 #[test]
