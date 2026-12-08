@@ -368,7 +368,7 @@ struct RawIntent {
     #[serde(default)]
     axis: Option<String>,
     #[serde(default)]
-    total: Option<String>,
+    total: Option<Value>,
     data: source::DataSource,
 }
 
@@ -1204,12 +1204,21 @@ fn validate(
         None => None,
     }
     .filter(|a| !a.is_empty());
-    let total = match raw.total.as_deref().map(str::trim) {
-        Some(t) => {
+    let total = match &raw.total {
+        Some(Value::String(t)) => {
+            let t = t.trim();
             text("total", t, MAX_TEXT_CHARS)?;
             Some(t.to_string()).filter(|t| !t.is_empty())
         }
-        None => None,
+        Some(Value::Number(n)) => n.as_f64().filter(|f| f.is_finite()).map(number_label),
+        Some(Value::Null) | None => None,
+        Some(_) => {
+            return Err(IntentError::new(
+                "total",
+                "is neither a name nor a number",
+                "name the closing total row's x value, or drop total",
+            ));
+        }
     };
     for (role, column) in &raw.fields {
         text(&format!("fields.{}", clip(role)), role, MAX_TEXT_CHARS)?;

@@ -4567,6 +4567,70 @@ fn a_closing_total_the_steps_miss_is_noted() {
     );
 }
 
+/// Without total, a last row the rows before it sum to may be a closing total
+/// drawn as a step: the card draws every row as a step as before, and the
+/// result tells the model to name it in total if it is one.
+#[test]
+fn a_last_row_the_rows_before_sum_to_is_noted_without_total() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |v: &serde_json::Value| {
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        i.notes
+    };
+    // The 6 December bridge: 120,000 + 41,000 + 9,000 - 12,000 - 5,000 is
+    // the 153,000 its last row says.
+    let v = intent("waterfall", &fields, &closing_bridge());
+    assert_eq!(
+        mended(&v),
+        [
+            "The last row \"This month\" equals the sum of the rows before it, so Tiles drew it \
+             as a step; if it is the closing total, send the chart again with total \"This month\"."
+        ]
+    );
+    let s = scene_of(&v).unwrap();
+    assert_eq!(
+        texts(&s, Part::Value).last().map(String::as_str),
+        Some("306,000"),
+        "the card still draws every row as a step"
+    );
+    assert!(texts(&s, Part::AxisLabel).contains(&"Total".to_string()));
+    // A last row the others do not sum to says nothing.
+    let mut rows = closing_bridge();
+    rows[5]["v"] = 160_000.into();
+    assert_eq!(
+        mended(&intent("waterfall", &fields, &rows)),
+        Vec::<String>::new()
+    );
+    // Named in total, it is the total: no note, and drawn once.
+    let mut v = intent("waterfall", &fields, &closing_bridge());
+    v["total"] = "This month".into();
+    assert_eq!(mended(&v), Vec::<String>::new());
+    let values = texts(&scene_of(&v).unwrap(), Part::Value);
+    assert_eq!(values.last().map(String::as_str), Some("153,000"));
+    assert!(!values.iter().any(|t| t.contains("306,000")), "{values:?}");
+}
+
+/// A closing total row whose x value is a number is named by that number.
+#[test]
+fn a_numeric_total_names_a_numeric_closing_row() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let rows = [
+        serde_json::json!({"s": 2023, "v": 100}),
+        serde_json::json!({"s": "Price", "v": 20}),
+        serde_json::json!({"s": 2024, "v": 120}),
+    ];
+    let mut v = intent("waterfall", &fields, &rows);
+    v["total"] = 2024.into();
+    let s = scene_of(&v).unwrap();
+    let labels = texts(&s, Part::AxisLabel);
+    assert!(
+        labels.contains(&"2024".to_string()) && !labels.contains(&"Total".to_string()),
+        "{labels:?}"
+    );
+    assert_eq!(texts(&s, Part::Value), ["+100", "+20", "120"]);
+}
+
 /// A total naming a row that is not last, or no row, is refused: the steps
 /// would add up to another figure than the total drawn.
 #[test]

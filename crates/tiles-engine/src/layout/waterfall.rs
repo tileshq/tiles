@@ -234,13 +234,16 @@ pub(super) fn check(intent: &Intent) -> Result<(), IntentError> {
 /// Notes a closing total that the steps miss by more than the figures'
 /// rounding: half a unit in the last decimal place of the most precise
 /// figure written, for each figure. The card still draws the total as
-/// written.
+/// written. Without `total`, notes a last row the rows before it sum to
+/// within that rounding, since it may be a closing total drawn as a step;
+/// the card still draws every row as a step.
 pub(super) fn mend(intent: &mut Intent) {
     let cats = categories(intent);
-    let Some(((label, total), steps)) = cats.split_last() else {
+    let Some(((label, last), steps)) = cats.split_last() else {
         return;
     };
-    if intent.total.as_ref() != Some(label) {
+    let named = intent.total.as_ref() == Some(label);
+    if !named && (intent.total.is_some() || steps.is_empty()) {
         return;
     }
     let end: f64 = steps.iter().map(|(_, v)| v).sum();
@@ -259,16 +262,21 @@ pub(super) fn mend(intent: &mut Intent) {
     let scale = figures.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
     #[allow(clippy::cast_precision_loss)] // A count of at most 10,000 rows.
     let slack = 0.5 * 10_f64.powi(-places) * figures.len() as f64 + scale * 1e-9;
-    if (total - end).abs() <= slack {
-        return;
+    let missed = (last - end).abs() > slack;
+    if named && missed {
+        let nf = NumberFormat::for_values(&[end, *last]).with_unit(intent.unit);
+        intent.notes.push(format!(
+            "The steps end at {}, but the total row \"{label}\" says {}; Tiles drew the total \
+             as written.",
+            nf.format(end),
+            nf.format(*last)
+        ));
+    } else if !named && !missed {
+        intent.notes.push(format!(
+            "The last row \"{label}\" equals the sum of the rows before it, so Tiles drew it as a \
+             step; if it is the closing total, send the chart again with total \"{label}\"."
+        ));
     }
-    let nf = NumberFormat::for_values(&[end, *total]).with_unit(intent.unit);
-    intent.notes.push(format!(
-        "The steps end at {}, but the total row \"{label}\" says {}; Tiles drew the total as \
-         written.",
-        nf.format(end),
-        nf.format(*total)
-    ));
 }
 
 /// How many decimal places `v` is written with.

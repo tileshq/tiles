@@ -193,10 +193,11 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
         MAX_AXIS_CHARS,
         "Optional title under a value axis drawn along the bottom, such as \"Minutes\" or \"€ thousand\": what the axis numbers count when unit cannot say it. The forms that draw one say so in the form list",
     );
-    schema["properties"]["total"] = text(
-        MAX_TEXT_CHARS,
-        "Waterfall only: the x value of the last row when that row is the closing total, the opening value plus every change (such as \"This month\"), exactly as it appears in the data. Tiles draws that row as the total bar under its own name instead of adding a Total of its own. Leave it out when every row is a change",
-    );
+    schema["properties"]["total"] = json!({
+        "type": ["string", "number"],
+        "maxLength": MAX_TEXT_CHARS,
+        "description": "Waterfall only: the x value of the last row when that row is the closing total, the opening value plus every change (such as \"This month\"), exactly as it appears in the data. Tiles draws that row as the total bar under its own name instead of adding a Total of its own. Leave it out when every row is a change",
+    });
     schema
 }
 
@@ -239,7 +240,7 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
         .into();
     }
     if let Some(o) = props["total"].as_object_mut() {
-        o.insert("type".into(), json!(["string", "null"]));
+        o.insert("type".into(), json!(["string", "number", "null"]));
     }
     let names = |list: Vec<&str>| list.join(", ");
     let kinds = names(ClaimKind::ALL.iter().map(|k| k.name()).collect());

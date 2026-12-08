@@ -181,6 +181,29 @@ fn numeric_highlights_match_whole_number_categories() {
     );
 }
 
+/// A closing total row whose x value is a year can be named by the number
+/// itself, read as the label its cell gives; anything but a name or a number
+/// is refused.
+#[test]
+fn a_numeric_total_names_the_row_its_number_labels() {
+    let year = |total: &str| {
+        let json = format!(
+            r#"{{"v":1,"form":"waterfall","title":"2024 closed higher","claim":{{"kind":"change","tone":"good"}},
+              "fields":{{"x":"year","y":"n"}},"total":{total},
+              "data":{{"rows":[{{"year":2023,"n":100}},{{"year":"Price","n":20}},{{"year":2024,"n":120}}]}}}}"#
+        );
+        parse(&json)
+    };
+    let intent = year("2024").unwrap();
+    let x = intent.column("x").unwrap();
+    assert_eq!(intent.total.as_deref(), Some("2024"));
+    assert_eq!(intent.total, Some(intent.table.rows[2][x].label()));
+    assert_eq!(year("2024.5").unwrap().total.as_deref(), Some("2024.5"));
+    assert_eq!(year("null").unwrap().total, None);
+    assert_eq!(year("true").unwrap_err().key, "total");
+    assert_eq!(year("[2024]").unwrap_err().key, "total");
+}
+
 /// Pi's schema lets highlight be text, and its model sent
 /// `"highlight":"[\"W3\"]"`: text holding a list. Tiles reads the list it
 /// holds and says so, so the first call draws the card the model meant.
