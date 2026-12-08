@@ -4644,6 +4644,49 @@ fn an_agents_view_wheeled_up_as_the_card_first_shows_puts_the_stall_off() {
     }
 }
 
+/// As above, for a card that first shows in its block's own place, with no
+/// plan (Pi, by default): the move is growth there too.
+#[test]
+fn an_agents_view_wheeled_up_as_a_card_first_shows_in_its_own_place_puts_the_stall_off() {
+    // Pi's screen, between two rules, with `k` rows of the block typed.
+    let draw = |k: usize| {
+        let mut s: Vec<String> = (1..=30).map(|i| format!("  line {i}")).collect();
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+        let mut s = s[s.len() - 30..].to_vec();
+        s.extend([String::new(), "─".repeat(60), String::new()]);
+        s.extend(["─".repeat(60), "~/work".into(), "0.1%".into()]);
+        s
+    };
+    let mut lab = Lab::new(36, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (32, true);
+    lab.step(&draw(0));
+    let mut k = 0;
+    let mut first = None;
+    while k < 2 || first.is_none() {
+        k += 1;
+        assert!(k < usize::from(N), "the card never shown");
+        lab.step(&draw(k));
+        if first.is_none() && lab.scene.ahead.is_some() {
+            first = Some(lab.now);
+        }
+    }
+    assert!(lab.scene.ahead.as_ref().is_some_and(|a| a.loose));
+    let first = first.expect("the card shown");
+    let last = lab.now;
+    let moved = last + 100 * MS;
+    assert!(moved < first + REDRAW, "{first:?} {moved:?}");
+    let _ = lab.scene.notes();
+    let up = draw(k - 1);
+    lab.at(moved, &up);
+    assert_eq!(grew(&lab), moved);
+    lab.at(last + MOST, &up);
+    assert!(!lab.scene.notes().contains(&"early: stalled"));
+    lab.at(moved + MOST, &up);
+    assert!(lab.scene.notes().contains(&"early: stalled"));
+    assert!(lab.scene.ahead.is_none());
+}
+
 /// Half a row begun under the block's last, in the look of a resize: it is
 /// typed, so it is growth.
 #[test]
