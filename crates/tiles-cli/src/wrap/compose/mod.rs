@@ -160,7 +160,10 @@ pub struct Run<'a> {
 /// Whose cards show at their block's first row in `harness`, as
 /// `TILES_COMPOSE_EARLY` says ([`early_of`]).
 fn early_cards(harness: Harness) -> When {
-    early_of(std::env::var("TILES_COMPOSE_EARLY").ok().as_deref(), harness)
+    early_of(
+        std::env::var("TILES_COMPOSE_EARLY").ok().as_deref(),
+        harness,
+    )
 }
 
 /// Whose cards show at their block's first row in `harness`:
@@ -1149,10 +1152,22 @@ mod tests {
                 When::ByDefault
             };
             for unset in [None, Some(""), Some("yes")] {
-                assert_eq!(super::early_of(unset, harness), default, "{harness:?} {unset:?}");
+                assert_eq!(
+                    super::early_of(unset, harness),
+                    default,
+                    "{harness:?} {unset:?}"
+                );
             }
-            assert_eq!(super::early_of(Some("1"), harness), When::Always, "{harness:?}");
-            assert_eq!(super::early_of(Some("0"), harness), When::Never, "{harness:?}");
+            assert_eq!(
+                super::early_of(Some("1"), harness),
+                When::Always,
+                "{harness:?}"
+            );
+            assert_eq!(
+                super::early_of(Some("0"), harness),
+                When::Never,
+                "{harness:?}"
+            );
         }
         assert_eq!(super::early_of(None, Harness::Claude), When::ByDefault);
         assert_eq!(super::early_of(None, Harness::Codex), When::ByDefault);
