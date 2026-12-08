@@ -2022,9 +2022,9 @@ impl Ctx<'_> {
     /// room its neighbours leave, from left to right, and the total's goes
     /// back on one line where the room beside it then holds it. Names cut
     /// so that two read alike show instead where they differ, on one line.
-    /// `None` where the columns are too narrow for each to hold even one
-    /// letter and an ellipsis, or for the total's name to be whole when one
-    /// line of thinned names would keep it whole.
+    /// The total's name is cut with an ellipsis only where even the most
+    /// room it may take is too narrow for it. `None` where the columns are
+    /// too narrow for each to hold even one letter and an ellipsis.
     fn step_names(&self, labels: &[(String, f32)], style: Style) -> Option<Vec<Vec<String>>> {
         let (lo, hi) = (self.left, self.left + self.width);
         let cap = self.width * LABEL_SHARE;
@@ -2064,11 +2064,6 @@ impl Ctx<'_> {
             .find(|&r| self.step_lines(last, style, r).join(" ") == *last)
             .unwrap_or(most);
         let total = self.step_lines(last, style, room);
-        // A total cut here that one line under thinned steps sets whole is
-        // set so instead.
-        if total.join(" ") != *last && self.width_of(last, style) <= cap {
-            return None;
-        }
         let mut lines: Vec<Vec<String>> = labels[..n - 1]
             .iter()
             .map(|(name, x)| self.step_lines(name, style, share.min(within(*x, lo, hi))))

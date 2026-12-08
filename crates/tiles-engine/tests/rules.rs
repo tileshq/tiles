@@ -4564,75 +4564,145 @@ fn a_waterfall_names_every_step_at_every_width() {
                 };
                 let s = e.scene(&intent, &opts).unwrap();
                 let at = format!("{width} px, {theme:?}");
-                let labels: Vec<&Item> = s.part(Part::AxisLabel).collect();
-                let boxes: Vec<skia_safe::Rect> = labels.iter().map(|i| text_box(&e, i)).collect();
-                let columns: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
-                assert_eq!(columns.len(), names.len(), "{at}: one column a step");
-                let mut owned = 0;
-                for (k, (name, column)) in names.iter().zip(&columns).enumerate() {
-                    // The closing name may sit in from its column's centre to
-                    // stay on the card, still over its column.
-                    let closing = k + 1 == names.len();
-                    let cx = column.center_x();
-                    let mut lines: Vec<(f32, &str)> = labels
-                        .iter()
-                        .zip(&boxes)
-                        .filter(|(_, b)| {
-                            (b.center_x() - cx).abs() < 0.5
-                                || (closing && b.left <= cx && cx <= b.right)
-                        })
-                        .map(|(i, b)| (b.top, i.text().unwrap()))
-                        .collect();
-                    lines.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    owned += lines.len();
-                    let read = lines.iter().map(|(_, t)| *t).collect::<Vec<_>>().join(" ");
-                    assert!(
-                        (1..=2).contains(&lines.len()),
-                        "{at}: {name:?} is named under its own column in one or two lines, {read:?}"
-                    );
-                    let cut = read.strip_suffix('…').map(str::trim_end);
-                    assert!(
-                        read == *name || cut.is_some_and(|c| !c.is_empty() && name.starts_with(c)),
-                        "{at}: {name:?} reads whole or as its start with an ellipsis, {read:?}"
-                    );
-                    if closing && (name.len() < 21 || width >= 340) {
-                        assert_eq!(read, *name, "{at}: the closing total keeps its name whole");
-                    }
-                    if closing && width >= 640 {
-                        assert_eq!(
-                            lines.len(),
-                            1,
-                            "{at}: {name:?} is on one line where that keeps clear of the step \
-                             before it"
-                        );
-                    }
+                let named = names_under_columns(&e, &s, &names, &at);
+                let (lines, read) = named.last().unwrap();
+                let name = names.last().unwrap();
+                if name.len() < 21 || width >= 340 {
+                    assert_eq!(read, name, "{at}: the closing total keeps its name whole");
                 }
-                assert_eq!(owned, labels.len(), "{at}: every name sits under a column");
-                for (i, a) in boxes.iter().enumerate() {
-                    assert!(
-                        a.left >= s.card.left
-                            && a.right <= s.card.right
-                            && a.bottom <= s.card.bottom,
-                        "{at}: {:?} stays on the card",
-                        labels[i].text()
+                if width >= 640 {
+                    assert_eq!(
+                        *lines, 1,
+                        "{at}: {name:?} is on one line where that keeps clear of the step \
+                         before it"
                     );
-                    for (j, b) in boxes.iter().enumerate().skip(i + 1) {
-                        assert!(
-                            !overlaps(a, b),
-                            "{at}: {:?} and {:?} touch",
-                            labels[i].text(),
-                            labels[j].text()
-                        );
-                    }
                 }
             }
         }
     }
 }
 
+/// Each waterfall column's name as drawn under it, with how many lines it
+/// takes, checked to be one or two lines, whole or its start with an
+/// ellipsis, with every label under a column and none touching another or
+/// leaving the card (ADR-139).
+fn names_under_columns(e: &Engine, s: &Scene, names: &[String], at: &str) -> Vec<(usize, String)> {
+    let labels: Vec<&Item> = s.part(Part::AxisLabel).collect();
+    let boxes: Vec<skia_safe::Rect> = labels.iter().map(|i| text_box(e, i)).collect();
+    let columns: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
+    assert_eq!(columns.len(), names.len(), "{at}: one column a step");
+    let mut owned = 0;
+    let mut drawn = Vec::new();
+    for (k, (name, column)) in names.iter().zip(&columns).enumerate() {
+        // The closing name may sit in from its column's centre to stay on
+        // the card, still over its column.
+        let closing = k + 1 == names.len();
+        let cx = column.center_x();
+        let mut lines: Vec<(f32, &str)> = labels
+            .iter()
+            .zip(&boxes)
+            .filter(|(_, b)| {
+                (b.center_x() - cx).abs() < 0.5 || (closing && b.left <= cx && cx <= b.right)
+            })
+            .map(|(i, b)| (b.top, i.text().unwrap()))
+            .collect();
+        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        owned += lines.len();
+        let read = lines.iter().map(|(_, t)| *t).collect::<Vec<_>>().join(" ");
+        assert!(
+            (1..=2).contains(&lines.len()),
+            "{at}: {name:?} is named under its own column in one or two lines, {read:?}"
+        );
+        let cut = read.strip_suffix('…').map(str::trim_end);
+        assert!(
+            read == *name || cut.is_some_and(|c| !c.is_empty() && name.starts_with(c)),
+            "{at}: {name:?} reads whole or as its start with an ellipsis, {read:?}"
+        );
+        drawn.push((lines.len(), read));
+    }
+    assert_eq!(owned, labels.len(), "{at}: every name sits under a column");
+    for (i, a) in boxes.iter().enumerate() {
+        assert!(
+            a.left >= s.card.left && a.right <= s.card.right && a.bottom <= s.card.bottom,
+            "{at}: {:?} stays on the card",
+            labels[i].text()
+        );
+        for (j, b) in boxes.iter().enumerate().skip(i + 1) {
+            assert!(
+                !overlaps(a, b),
+                "{at}: {:?} and {:?} touch",
+                labels[i].text(),
+                labels[j].text()
+            );
+        }
+    }
+    drawn
+}
+
+/// A one-word closing name too wide for the most room beside the steps is
+/// cut with an ellipsis there, never kept whole by leaving step names out
+/// (ADR-139): the bill bridge closing on `Outstanding` at 320 px, and ten
+/// steps closing on `Reconciliation` at 640 px, name every step.
+#[test]
+fn a_waterfall_closing_on_one_long_word_still_names_every_step() {
+    let e = engine();
+    let card = |steps: &[(&str, i64)], width: f32| {
+        let rows: Vec<serde_json::Value> = steps
+            .iter()
+            .map(|(n, v)| serde_json::json!({"n": n, "v": v}))
+            .collect();
+        let names: Vec<String> = steps.iter().map(|(n, _)| (*n).to_string()).collect();
+        let mut v = intent("waterfall", &serde_json::json!({"x": "n", "y": "v"}), &rows);
+        v["total"] = steps.last().unwrap().0.into();
+        (tiles_intent::parse(&v.to_string()).unwrap(), names, width)
+    };
+    // 120,000 + 41,000 + 9,000 - 12,000 - 5,000 is 153,000.
+    let bill = card(
+        &[
+            ("Last month", 120_000),
+            ("Compute", 41_000),
+            ("Storage", 9_000),
+            ("Reserved instances", -12_000),
+            ("Egress", -5_000),
+            ("Outstanding", 153_000),
+        ],
+        320.0,
+    );
+    // The ten steps add up to 100.
+    let ledger = card(
+        &[
+            ("Opening", 60),
+            ("Sales", 40),
+            ("Refunds", -5),
+            ("Fees", -3),
+            ("Tax", -8),
+            ("Payroll", -20),
+            ("Rent", -10),
+            ("Grants", 30),
+            ("Interest", 6),
+            ("Travel", 10),
+            ("Reconciliation", 100),
+        ],
+        640.0,
+    );
+    for (intent, names, width) in [bill, ledger] {
+        for &theme in Theme::all() {
+            let opts = Options {
+                width,
+                theme,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            let at = format!("{} at {width} px, {theme:?}", names.last().unwrap());
+            names_under_columns(&e, &s, &names, &at);
+        }
+    }
+}
+
 /// A waterfall of more steps than its columns can name, even cut to one
 /// letter, thins the steps' names but always names its total, and an empty
-/// step name draws.
+/// step name draws. Where every step keeps a letter, the total's name may
+/// instead be cut with an ellipsis.
 #[test]
 fn a_crowded_waterfall_thins_its_steps_but_names_its_total() {
     let e = engine();
@@ -4652,13 +4722,14 @@ fn a_crowded_waterfall_thins_its_steps_but_names_its_total() {
         let boxes: Vec<skia_safe::Rect> = labels.iter().map(|i| text_box(&e, i)).collect();
         let total = s.marks().map(rect).last().unwrap();
         assert!(
-            labels
-                .iter()
-                .zip(&boxes)
-                .any(|(i, b)| i.text() == Some("Total")
+            labels.iter().zip(&boxes).any(|(i, b)| {
+                let read = i.text().unwrap_or_default();
+                let cut = read.strip_suffix('…');
+                (read == "Total" || cut.is_some_and(|c| !c.is_empty() && "Total".starts_with(c)))
                     && b.left <= total.center_x()
-                    && total.center_x() <= b.right),
-            "{width} px: the total is named under its column"
+                    && total.center_x() <= b.right
+            }),
+            "{width} px: the total is named under its column, whole or its start with an ellipsis"
         );
         for (i, a) in boxes.iter().enumerate() {
             for b in &boxes[i + 1..] {
