@@ -314,8 +314,8 @@ fn a_headings_bar_never_takes_a_dashboard_over_the_rows_it_may_cover() {
 
 /// The engine's layout with no pixels drawn, so many dashboards are cheap;
 /// with `give`, every heading gives back that many rows of its bar. It
-/// counts its paints, and those with no heading, and keeps the most rows a
-/// paint with its heading whole took.
+/// counts its paints, and those with no heading, and keeps the rows the
+/// last paint with its heading whole took.
 struct Layout {
     painter: EnginePainter,
     give: Option<u16>,
@@ -351,7 +351,7 @@ impl Painter for Layout {
         });
         let cells = self.painter.lay_out(rows, forced.as_ref(), look)?.cells;
         if forced.is_some_and(|h| h.give == 0) {
-            self.whole.set(self.whole.get().max(cells.1));
+            self.whole.set(cells.1);
         }
         Ok(Painted {
             png: b"\x89PNG fake".to_vec(),
@@ -3767,20 +3767,20 @@ fn a_dashboard_its_build_takes_over_99_without_its_heading_is_refused() {
     assert_eq!(refused, Err(by_hand));
 }
 
-/// A dashboard to be drawn without its heading, whose heading's note was
-/// the build its cards were read from (ADR-034) but whose cards read from
-/// it each have a subtitle of their own, has no card for that build to go
-/// on, so it is refused as with its heading whole, in the same words, and
-/// the build never leaves the picture (ADR-138).
+/// A dashboard not drawn with its heading, whose heading's note was the
+/// build its cards were read from (ADR-034) but whose cards read from it
+/// each have a subtitle of their own, has no card for that build to go on,
+/// so it is refused as with its heading whole, in the same words, with the
+/// rows it took fitted to the window where it was, and the build never
+/// leaves the picture (ADR-138).
 #[test]
 fn a_dashboard_its_build_has_no_card_to_go_on_is_refused_without_its_heading() {
-    let layout = |give| Layout {
+    let head = Layout {
         painter: EnginePainter::new().unwrap(),
-        give,
+        give: None,
         paints: std::cell::Cell::new((0, 0)),
         whole: std::cell::Cell::new(0),
     };
-    let (head, least) = (layout(None), layout(Some(u16::MAX)));
     let own = "Revenue booked at each quarter's end, read from the payments model";
     let mut json = payments(2);
     json["subtitle"] = own.into();
@@ -3789,29 +3789,32 @@ fn a_dashboard_its_build_has_no_card_to_go_on_is_refused_without_its_heading() {
     }
     let mut cards = json.clone();
     cards.as_object_mut().unwrap().remove("dashboard");
-    let mut refused = 0;
+    let (mut refused, mut fitted, mut alone) = (0, 0, 0);
     for (term_cols, cell_w) in [80, 100, 120, 140, 160]
         .into_iter()
         .flat_map(|c| [(c, 8.0), (c, 9.0)])
     {
-        for quarter_px in 36..=72_u8 {
+        for (quarter_px, term_rows) in (36..=72_u8).flat_map(|q| [(q, None), (q, Some(130))]) {
             let look = Look {
                 term_cols,
+                term_rows,
                 cell_px: (cell_w, f32::from(quarter_px) / 4.0),
                 ..Look::default()
             };
-            let at = format!("{term_cols} columns of {:?}", look.cell_px);
+            let at = format!(
+                "{term_cols} columns of {:?}, {term_rows:?} rows",
+                look.cell_px
+            );
             let drawn = |painter: &Layout, json: &serde_json::Value| {
                 super::draw(&json.to_string(), painter, &dev_build, &look)
                     .map(|d| (d.art.cells.1, d.heading.is_some()))
                     .map_err(|e| e.to_string())
             };
-            // Only where even its least heading is over and its cards are not.
-            if matches!(drawn(&least, &json), Ok((_, true))) || drawn(&head, &cards).is_err() {
-                continue;
-            }
             head.whole.set(0);
             let now = drawn(&head, &json);
+            if matches!(now, Ok((_, true))) {
+                continue;
+            }
             let whole = head.whole.get();
             assert!(whole > 99, "{at}: {whole}");
             assert_eq!(
@@ -3823,9 +3826,16 @@ fn a_dashboard_its_build_has_no_card_to_go_on_is_refused_without_its_heading() {
                 "{at}"
             );
             refused += 1;
+            fitted += u32::from(term_rows.is_some());
+            // Those whose cards alone are within 99 rows were drawn with the
+            // build nowhere.
+            alone += u32::from(drawn(&head, &cards).is_ok());
         }
     }
-    assert!(refused > 2, "{refused} refused");
+    assert!(
+        fitted > 2 && alone > 2,
+        "{refused} refused, {fitted} fitted to a window, {alone} with cards within 99 rows"
+    );
 }
 
 /// A dashboard whose heading's note the call gave, so it names no build,
