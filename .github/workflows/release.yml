@@ -1,21 +1,23 @@
-# Release builds (ADR-007, ADR-009, ADR-014, ADR-036, ADR-056, ADR-059, ADR-061): a
-# `v*` tag builds `tiles` on GitHub's macOS arm64 and Intel runners from this
-# repository's source and design pack 1, which the build job fetches from
-# the private design repository at the commit DESIGN_COMMIT names with a
+# Release builds (ADR-007, ADR-009, ADR-014, ADR-036, ADR-056, ADR-059, ADR-061,
+# ADR-136): a `v*` tag builds `tiles` on GitHub's macOS arm64 and Intel runners
+# from this repository's source and design pack 1, which the build job fetches
+# from the private design repository at the commit DESIGN_COMMIT names with a
 # read-only deploy key and checks against scripts/design-pack.sha256. It
 # stamps the tag in as the version `tiles --version` prints and checks it
 # (ADR-025), each job hashing the tarball it built. A sign job checks those
 # hashes, signs and notarises the binaries when the Apple secrets exist,
-# hashes the result, and builds one installer package for every Mac from
-# the two binaries (scripts/package-macos.sh, ADR-035). A publish job checks
-# those hashes and creates the release in this repository, with the package,
-# the tarballs, a SHA256SUMS made from the jobs' own hashes and signed with
-# the release key, and scripts/install.sh, which checks that signature and
-# then SHA256SUMS. A last job checks that signature on the published release
-# and pins the Homebrew formula in the tap repository to it (ADR-061). Every
-# secret lives in the `release` environment, which only `v*` tags may deploy
-# to. Binaries are built only here. Nothing runs until the repository variable
-# PUBLIC is "true" (ADR-101): every job waits for preflight, which waits for it.
+# hashes the result, builds one installer package for every Mac from the two
+# binaries (scripts/package-macos.sh, ADR-035), and repacks each architecture's
+# binary into a Homebrew bottle (scripts/bottle-macos.sh, ADR-136). A publish
+# job checks those hashes and creates the release in this repository, with the
+# package, the tarballs, the bottles, a SHA256SUMS made from the jobs' own
+# hashes and signed with the release key, and scripts/install.sh, which checks
+# that signature and then SHA256SUMS. A last job checks that signature on the
+# published release and pins the Homebrew formula and its bottles in the tap
+# repository to it (ADR-061, ADR-136). Every secret lives in the `release`
+# environment, which only `v*` tags may deploy to. Binaries are built only here.
+# Nothing runs until the repository variable PUBLIC is "true" (ADR-101): every
+# job waits for preflight, which waits for it.
 name: Release
 
 on:
@@ -187,6 +189,10 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: sh scripts/package-macos.sh dist "$TAG"
+      - name: Build the Homebrew bottles for every Mac
+        env:
+          TAG: ${{ github.ref_name }}
+        run: sh scripts/bottle-macos.sh dist "$TAG"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tiles-release
@@ -210,16 +216,28 @@ jobs:
         with:
           name: tiles-release
           path: dist
-      - name: Check every tarball and the package against its hash
+      - name: Check every tarball, bottle and the package against its hash
+        env:
+          TAG: ${{ github.ref_name }}
         working-directory: dist
         run: |
           set -eu
-          ls tiles-*.tar.gz tiles-*-macos.pkg >/dev/null
+          version="${TAG#v}"
+          for file in \
+            "tiles-$TAG-aarch64-apple-darwin.tar.gz" \
+            "tiles-$TAG-x86_64-apple-darwin.tar.gz" \
+            "tiles-$version.arm64_big_sur.bottle.tar.gz" \
+            "tiles-$version.big_sur.bottle.tar.gz" \
+            "tiles-$TAG-macos.pkg"; do
+            [ -f "$file" ] || { echo "missing release file $file"; exit 1; }
+            [ -f "$file.sha256" ] || { echo "no hash for $file"; exit 1; }
+          done
           for file in tiles-*.tar.gz tiles-*-macos.pkg; do
             [ -f "$file.sha256" ] || { echo "no hash for $file"; exit 1; }
           done
           cat tiles-*.tar.gz.sha256 tiles-*-macos.pkg.sha256 > SHA256SUMS
           sha256sum --check --strict SHA256SUMS
+          [ "$(wc -l < SHA256SUMS)" -eq 5 ]
           [ "$(wc -l < SHA256SUMS)" -eq "$(ls tiles-*.tar.gz tiles-*-macos.pkg | wc -l)" ]
           cp ../scripts/install.sh install.sh
           sha256sum install.sh >> SHA256SUMS

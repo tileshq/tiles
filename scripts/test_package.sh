@@ -50,6 +50,24 @@ grep -q 'hostArchitectures="arm64,x86_64"' "$work/expanded/Distribution" || { ca
 grep -q '<conclusion file="conclusion.html"' "$work/expanded/Distribution" || { echo "FAIL: no conclusion page"; exit 1; }
 grep -q 'tiles setup' "$work/expanded/Resources/conclusion.html" || { echo "FAIL: the last page does not name tiles setup"; exit 1; }
 
+# Homebrew bottles built on macOS carry each arch's binary in tiles/<version>/bin/tiles
+# with no AppleDouble entries, and matching .sha256 files (ADR-136).
+sh "$here/bottle-macos.sh" "$work/dist" "$tag" > "$work/bottle.txt" 2>&1 || { cat "$work/bottle.txt"; echo "FAIL: bottles not built"; exit 1; }
+for pair in arm64_big_sur:arm64 big_sur:x86_64; do
+  bottle_tag="${pair%%:*}"
+  arch="${pair##*:}"
+  bottle="tiles-${tag#v}.$bottle_tag.bottle.tar.gz"
+  [ -f "$work/dist/$bottle" ] || { cat "$work/bottle.txt"; echo "FAIL: no $bottle"; exit 1; }
+  ( cd "$work/dist" && shasum -a 256 -c "$bottle.sha256" >/dev/null ) || { echo "FAIL: $bottle.sha256 does not match"; exit 1; }
+  ! tar -tzf "$work/dist/$bottle" | grep -q '/\._\|^\._' || { tar -tzf "$work/dist/$bottle"; echo "FAIL: AppleDouble entry in $bottle"; exit 1; }
+  mkdir -p "$work/bottle-$bottle_tag"
+  tar -xzf "$work/dist/$bottle" -C "$work/bottle-$bottle_tag"
+  keg="$work/bottle-$bottle_tag/tiles/${tag#v}"
+  [ -x "$keg/bin/tiles" ] || { echo "FAIL: no bin/tiles in $bottle"; exit 1; }
+  [ "$(lipo -archs "$keg/bin/tiles")" = "$arch" ] || { echo "FAIL: $bottle holds $(lipo -archs "$keg/bin/tiles"), not $arch"; exit 1; }
+  [ -f "$keg/LICENSE" ] && [ -f "$keg/LICENSE-design" ] || { echo "FAIL: missing licences in $bottle"; exit 1; }
+done
+
 # A tarball that does not match its hash is refused.
 printf 'tampered' >> "$work/dist/tiles-$tag-x86_64-apple-darwin.tar.gz"
 rm "$pkg"

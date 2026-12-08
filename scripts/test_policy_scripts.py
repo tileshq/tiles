@@ -997,34 +997,191 @@ class SignMacos(unittest.TestCase):
         self.assertIn("2 of the 6 Apple signing secrets", result.stderr)
 
 
-class BumpFormula(unittest.TestCase):
-    FORMULA = (HERE.parent / "fixtures/homebrew/tiles.rb").read_text()
-    ARM = "a" * 64
-    INTEL = "b" * 64
+class BottleMacos(unittest.TestCase):
+    """scripts/bottle-macos.sh repacks signed release tarballs into Homebrew bottles (ADR-136)."""
 
-    def sums(self, tag: str = "v0.2.1", arm: bool = True, intel: bool = True, extra: str = "") -> str:
-        lines = []
-        if arm:
-            lines.append(f"{self.ARM}  tiles-{tag}-aarch64-apple-darwin.tar.gz")
-        if intel:
-            lines.append(f"{self.INTEL}  tiles-{tag}-x86_64-apple-darwin.tar.gz")
-        lines += [f"{'c' * 64}  tiles-{tag}-macos.pkg", f"{'d' * 64}  install.sh"]
-        return "\n".join(lines) + "\n" + extra
+    def make_dist(self, tag: str = "v0.3.1", arm_bytes: bytes = b"#!/bin/sh\necho arm\n", intel_bytes: bytes = b"#!/bin/sh\necho intel\n") -> Path:
+        import tarfile
 
-    def run_script(self, tag: str, sums: str, formula: str | None = None):
-        """Run the script; return its exit code, stderr and the formula after it."""
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
-        (root / "SHA256SUMS").write_text(sums)
-        (root / "tiles.rb").write_text(self.FORMULA if formula is None else formula)
-        script = HERE / "bump-formula.py"
-        done = subprocess.run(
-            [sys.executable, str(script), tag, str(root / "SHA256SUMS"), str(root / "tiles.rb")],
+        dist = root / "dist"
+        dist.mkdir()
+        for target, payload in (("aarch64-apple-darwin", arm_bytes), ("x86_64-apple-darwin", intel_bytes)):
+            name = f"tiles-{tag}-{target}"
+            src = root / "src" / name
+            src.mkdir(parents=True)
+            (src / "tiles").write_bytes(payload)
+            (src / "tiles").chmod(0o755)
+            (src / "LICENSE").write_text("licence text\n")
+            (src / "LICENSE-design").write_text("design licence text\n")
+            archive = dist / f"{name}.tar.gz"
+            with tarfile.open(archive, "w:gz") as tf:
+                tf.add(src, arcname=name)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            (dist / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+        return dist
+
+    def run_bottle(self, dist: Path, tag: str = "v0.3.1"):
+        env = {"PATH": "/usr/bin:/bin"}
+        return subprocess.run(
+            ["sh", str(HERE / "bottle-macos.sh"), str(dist), tag],
+            env=env,
             capture_output=True,
             text=True,
             check=False,
         )
-        return done.returncode, done.stderr, (root / "tiles.rb").read_text()
+
+    def test_builds_both_bottles_in_homebrew_keg_layout_with_matching_hashes(self):
+        import stat
+        import tarfile
+
+        arm_bin = b"\xfe\xed\xfa\xcfarm64-binary"
+        intel_bin = b"\xfe\xed\xfa\xcfx86_64-binary"
+        dist = self.make_dist("v0.3.1", arm_bin, intel_bin)
+        result = self.run_bottle(dist, "v0.3.1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        for bottle_tag, expected_bin in (("arm64_big_sur", arm_bin), ("big_sur", intel_bin)):
+            name = f"tiles-0.3.1.{bottle_tag}.bottle.tar.gz"
+            bottle = dist / name
+            sha_file = dist / f"{name}.sha256"
+            self.assertTrue(bottle.exists(), name)
+            self.assertTrue(sha_file.exists(), sha_file.name)
+            digest = hashlib.sha256(bottle.read_bytes()).hexdigest()
+            self.assertEqual(sha_file.read_text(), f"{digest}  {name}\n")
+            self.assertIn(f"{digest}  {name}", result.stdout)
+
+            with tarfile.open(bottle, "r:gz") as tf:
+                members = tf.getmembers()
+                names = [m.name.rstrip("/") for m in members]
+                self.assertFalse(any("._" in n for n in names), names)
+                top_levels = {n.split("/", 1)[0] for n in names}
+                self.assertEqual(top_levels, {"tiles"}, names)
+                children = {n.split("/", 2)[1] for n in names if "/" in n}
+                self.assertEqual(children, {"0.3.1"}, names)
+                files = {m.name: m for m in members if m.isfile()}
+                self.assertEqual(
+                    set(files),
+                    {"tiles/0.3.1/bin/tiles", "tiles/0.3.1/LICENSE", "tiles/0.3.1/LICENSE-design"},
+                )
+                self.assertEqual(stat.S_IMODE(files["tiles/0.3.1/bin/tiles"].mode), 0o755)
+                self.assertEqual(stat.S_IMODE(files["tiles/0.3.1/LICENSE"].mode), 0o644)
+                self.assertEqual(stat.S_IMODE(files["tiles/0.3.1/LICENSE-design"].mode), 0o644)
+                self.assertEqual(tf.extractfile("tiles/0.3.1/bin/tiles").read(), expected_bin)
+                self.assertEqual(tf.extractfile("tiles/0.3.1/LICENSE").read(), b"licence text\n")
+                self.assertEqual(tf.extractfile("tiles/0.3.1/LICENSE-design").read(), b"design licence text\n")
+
+    def test_refuses_a_tampered_tarball_and_writes_no_bottles(self):
+        dist = self.make_dist("v0.3.1")
+        with (dist / "tiles-v0.3.1-x86_64-apple-darwin.tar.gz").open("ab") as fh:
+            fh.write(b"tampered")
+        result = self.run_bottle(dist, "v0.3.1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match its hash", result.stderr)
+        self.assertEqual(list(dist.glob("*.bottle.tar.gz*")), [])
+
+    def test_refuses_a_missing_tarball_or_wrong_sha256_name(self):
+        dist = self.make_dist("v0.3.1")
+        (dist / "tiles-v0.3.1-aarch64-apple-darwin.tar.gz").unlink()
+        result = self.run_bottle(dist, "v0.3.1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing tiles-v0.3.1-aarch64-apple-darwin.tar.gz", result.stderr)
+        self.assertEqual(list(dist.glob("*.bottle.tar.gz*")), [])
+
+        dist2 = self.make_dist("v0.3.1")
+        other = dist2 / "tiles-v0.3.1-x86_64-apple-darwin.tar.gz"
+        (dist2 / "tiles-v0.3.1-aarch64-apple-darwin.tar.gz.sha256").write_text(
+            f"{hashlib.sha256(other.read_bytes()).hexdigest()}  {other.name}\n"
+        )
+        result2 = self.run_bottle(dist2, "v0.3.1")
+        self.assertNotEqual(result2.returncode, 0)
+        self.assertIn("does not pin", result2.stderr)
+        self.assertEqual(list(dist2.glob("*.bottle.tar.gz*")), [])
+
+    def test_refuses_bad_tags(self):
+        dist = self.make_dist("v0.3.1")
+        for bad in ("v0.3", "v0.3.1.0", "0.3.1", "v0.3.1-rc.1", "main", "v0..1"):
+            with self.subTest(bad=bad):
+                result = self.run_bottle(dist, bad)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("is not a vX.Y.Z tag", result.stderr)
+                self.assertEqual(list(dist.glob("*.bottle.tar.gz*")), [])
+
+    def test_refuses_a_symlink_binary_inside_a_tarball(self):
+        import tarfile
+
+        dist = self.make_dist("v0.3.1")
+        name = "tiles-v0.3.1-aarch64-apple-darwin"
+        archive = dist / f"{name}.tar.gz"
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        src = tmp / name
+        src.mkdir()
+        (src / "tiles").symlink_to("/bin/sh")
+        (src / "LICENSE").write_text("licence text\n")
+        (src / "LICENSE-design").write_text("design licence text\n")
+        with tarfile.open(archive, "w:gz") as tf:
+            tf.add(src, arcname=name)
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        (dist / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+        result = self.run_bottle(dist, "v0.3.1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not contain regular file", result.stderr)
+        self.assertEqual(list(dist.glob("*.bottle.tar.gz*")), [])
+
+
+class BumpFormula(unittest.TestCase):
+    FORMULA = (HERE.parent / "fixtures/homebrew/tiles.rb").read_text()
+    ARM = "a" * 64
+    INTEL = "b" * 64
+    ARM_BOTTLE = "1" * 64
+    INTEL_BOTTLE = "2" * 64
+
+    def sums(
+        self,
+        tag: str = "v0.3.1",
+        arm: bool = True,
+        intel: bool = True,
+        arm_bottle: bool = True,
+        intel_bottle: bool = True,
+        extra: str = "",
+        arm_sha: str | None = None,
+        intel_sha: str | None = None,
+        arm_bottle_sha: str | None = None,
+        intel_bottle_sha: str | None = None,
+    ) -> str:
+        version = tag.removeprefix("v")
+        lines = []
+        if arm:
+            lines.append(f"{arm_sha or self.ARM}  tiles-{tag}-aarch64-apple-darwin.tar.gz")
+        if intel:
+            lines.append(f"{intel_sha or self.INTEL}  tiles-{tag}-x86_64-apple-darwin.tar.gz")
+        if arm_bottle:
+            lines.append(f"{arm_bottle_sha or self.ARM_BOTTLE}  tiles-{version}.arm64_big_sur.bottle.tar.gz")
+        if intel_bottle:
+            lines.append(f"{intel_bottle_sha or self.INTEL_BOTTLE}  tiles-{version}.big_sur.bottle.tar.gz")
+        lines += [f"{'c' * 64}  tiles-{tag}-macos.pkg", f"{'d' * 64}  install.sh"]
+        return "\n".join(lines) + "\n" + extra
+
+    def run_script(self, tag: str, sums: str, formula: str | None = None, check_only: bool = False):
+        """Run the script; return its exit code, stderr and the formula after it."""
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "SHA256SUMS").write_text(sums)
+        script = HERE / "bump-formula.py"
+        args = [sys.executable, str(script), tag, str(root / "SHA256SUMS")]
+        if not check_only:
+            (root / "tiles.rb").write_text(self.FORMULA if formula is None else formula)
+            args.append(str(root / "tiles.rb"))
+        done = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        after = "" if check_only else (root / "tiles.rb").read_text()
+        return done.returncode, done.stderr, after
 
     def assert_refused(self, tag: str, sums: str, needle: str, formula: str | None = None):
         code, err, after = self.run_script(tag, sums, formula)
@@ -1033,57 +1190,116 @@ class BumpFormula(unittest.TestCase):
         self.assertIn(needle, err)
         self.assertEqual(after, self.FORMULA if formula is None else formula)
 
-    def test_rewrites_version_urls_hashes_and_test_block(self):
-        code, err, after = self.run_script("v0.2.1", self.sums())
+    def test_check_only_mode_accepts_complete_sums_and_refuses_missing_bottle(self):
+        code, err, _ = self.run_script("v0.3.1", self.sums(), check_only=True)
+        self.assertEqual(code, 0, err)
+        code2, err2, _ = self.run_script("v0.3.1", self.sums(arm_bottle=False), check_only=True)
+        self.assertEqual(code2, 1)
+        self.assertIn("tiles-0.3.1.arm64_big_sur.bottle.tar.gz", err2)
+
+    def test_rewrites_seed_formula_and_populates_bottle_block(self):
+        code, err, after = self.run_script("v0.3.1", self.sums())
         self.assertEqual(code, 0, err)
         expected = (
-            self.FORMULA.replace("0.2.0", "0.2.1")
-            .replace("f00f2127b8eb0520b9351fe5655cd1bdefd795bbcf5ed5840fea543d9f440d06", self.ARM)
-            .replace("49f96aff9e57e91559887a45c5212bd3c9219980bd471639865ade9f22a76b4b", self.INTEL)
+            self.FORMULA.replace("0.3.0", "0.3.1")
+            .replace("1a16da185035491f26869898eff2e9efc7d659c7ae975e4099d03ac08875c542", self.ARM)
+            .replace("03e5e19b56eca007cf590d711c9a580383e5dc13e1935ee5998ebfd854c4ba2e", self.INTEL)
+            .replace(
+                '  bottle do\n    root_url "https://github.com/tileshq/tiles/releases/download/v0.3.1"\n  end',
+                '  bottle do\n'
+                '    root_url "https://github.com/tileshq/tiles/releases/download/v0.3.1"\n'
+                f'    sha256 cellar: :any_skip_relocation, arm64_big_sur: "{self.ARM_BOTTLE}"\n'
+                f'    sha256 cellar: :any_skip_relocation, big_sur:       "{self.INTEL_BOTTLE}"\n'
+                '  end',
+            )
         )
         self.assertEqual(after, expected)
 
-    def test_the_published_sums_of_the_pinned_release_change_nothing(self):
+    def test_rewrites_populated_bottle_formula_to_next_release(self):
+        code, err, v031 = self.run_script("v0.3.1", self.sums("v0.3.1"))
+        self.assertEqual(code, 0, err)
+        arm2, intel2, ab2, ib2 = "3" * 64, "4" * 64, "5" * 64, "6" * 64
+        sums2 = self.sums("v0.3.2", arm_sha=arm2, intel_sha=intel2, arm_bottle_sha=ab2, intel_bottle_sha=ib2)
+        code2, err2, v032 = self.run_script("v0.3.2", sums2, v031)
+        self.assertEqual(code2, 0, err2)
+        expected = (
+            v031.replace("0.3.1", "0.3.2")
+            .replace(self.ARM, arm2)
+            .replace(self.INTEL, intel2)
+            .replace(self.ARM_BOTTLE, ab2)
+            .replace(self.INTEL_BOTTLE, ib2)
+        )
+        self.assertEqual(v032, expected)
+
+    def test_refuses_unbottled_published_sums(self):
         sums = (HERE.parent / "fixtures/homebrew/SHA256SUMS-v0.2.0").read_text()
-        code, err, after = self.run_script("v0.2.0", sums)
-        self.assertEqual((code, after), (0, self.FORMULA), err)
+        self.assert_refused("v0.2.0", sums, "tiles-0.2.0.arm64_big_sur.bottle.tar.gz")
 
     def test_a_second_run_changes_nothing(self):
-        _, _, once = self.run_script("v0.2.1", self.sums())
-        code, err, twice = self.run_script("v0.2.1", self.sums(), once)
+        _, _, once = self.run_script("v0.3.1", self.sums())
+        code, err, twice = self.run_script("v0.3.1", self.sums(), once)
         self.assertEqual((code, twice), (0, once), err)
 
     def test_refuses_a_prerelease(self):
-        for tag in ("v0.2.1-rc.1", "v0.2.1-beta", "0.2.1", "v0.2"):
+        for tag in ("v0.3.1-rc.1", "v0.3.1-beta", "0.3.1", "v0.3"):
             self.assert_refused(tag, self.sums(tag), "prerelease")
 
-    def test_refuses_sums_without_either_tarball(self):
-        self.assert_refused("v0.2.1", self.sums(arm=False), "aarch64-apple-darwin")
-        self.assert_refused("v0.2.1", self.sums(intel=False), "x86_64-apple-darwin")
+    def test_refuses_sums_without_either_tarball_or_bottle(self):
+        self.assert_refused("v0.3.1", self.sums(arm=False), "aarch64-apple-darwin")
+        self.assert_refused("v0.3.1", self.sums(intel=False), "x86_64-apple-darwin")
+        self.assert_refused("v0.3.1", self.sums(arm_bottle=False), "arm64_big_sur.bottle.tar.gz")
+        self.assert_refused("v0.3.1", self.sums(intel_bottle=False), "big_sur.bottle.tar.gz")
 
     def test_refuses_another_tags_sums(self):
-        self.assert_refused("v0.2.1", self.sums("v0.2.0"), "tiles-v0.2.1-aarch64-apple-darwin.tar.gz")
+        self.assert_refused("v0.3.1", self.sums("v0.3.0"), "tiles-v0.3.1-aarch64-apple-darwin.tar.gz")
 
-    def test_refuses_a_repeated_tarball_and_a_line_it_cannot_read(self):
-        repeat = f"{'e' * 64}  tiles-v0.2.1-x86_64-apple-darwin.tar.gz\n"
-        self.assert_refused("v0.2.1", self.sums(extra=repeat), "2 lines")
-        self.assert_refused("v0.2.1", self.sums(extra="nonsense\n"), "line 5")
+    def test_refuses_a_repeated_asset_and_a_line_it_cannot_read(self):
+        repeat_tarball = f"{'e' * 64}  tiles-v0.3.1-x86_64-apple-darwin.tar.gz\n"
+        self.assert_refused("v0.3.1", self.sums(extra=repeat_tarball), "2 lines")
+        repeat_bottle = f"{'f' * 64}  tiles-0.3.1.arm64_big_sur.bottle.tar.gz\n"
+        self.assert_refused("v0.3.1", self.sums(extra=repeat_bottle), "2 lines")
+        self.assert_refused("v0.3.1", self.sums(extra="nonsense\n"), "line 7")
 
     def test_refuses_other_hashes_for_the_version_already_pinned(self):
-        self.assert_refused("v0.2.0", self.sums("v0.2.0"), "would change it")
+        self.assert_refused("v0.3.0", self.sums("v0.3.0"), "would change it")
+        _, _, v031 = self.run_script("v0.3.1", self.sums("v0.3.1"))
+        self.assert_refused("v0.3.1", self.sums("v0.3.1", arm_bottle_sha="9" * 64), "would change it", v031)
 
     def test_refuses_to_move_back_to_an_older_version(self):
-        self.assert_refused("v0.1.9", self.sums("v0.1.9"), "would change it")
+        self.assert_refused("v0.2.9", self.sums("v0.2.9"), "would change it")
 
     def test_refuses_a_formula_of_another_shape(self):
         no_test = re.sub(r"assert_match.*\n", "", self.FORMULA)
-        self.assert_refused("v0.2.1", self.sums(), "test block", no_test)
+        self.assert_refused("v0.3.1", self.sums(), "test block", no_test)
         no_intel = re.sub(r"  else\n.*?\n  end\n", "  end\n", self.FORMULA, flags=re.S)
-        self.assert_refused("v0.2.1", self.sums(), "one url", no_intel)
-        stanza = self.FORMULA.replace('  license "', '  version "0.2.0"\n  license "')
-        self.assert_refused("v0.2.1", self.sums(), "does not rewrite", stanza)
+        self.assert_refused("v0.3.1", self.sums(), "one url", no_intel)
+        stanza = self.FORMULA.replace('  license "', '  version "0.3.0"\n  license "')
+        self.assert_refused("v0.3.1", self.sums(), "does not rewrite", stanza)
+        no_bottle = re.sub(r"\n  # Release builds.*?\n  end\n", "\n", self.FORMULA, flags=re.S)
+        self.assert_refused("v0.3.1", self.sums(), "bottle block", no_bottle)
+        wrong_root = self.FORMULA.replace(
+            'root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"',
+            'root_url "https://ghcr.io/v2/tileshq/tap"',
+        )
+        self.assert_refused("v0.3.1", self.sums(), "bottle block", wrong_root)
+        partial_bottle = self.FORMULA.replace(
+            '    root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"\n',
+            '    root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"\n'
+            f'    sha256 cellar: :any_skip_relocation, arm64_big_sur: "{self.ARM_BOTTLE}"\n',
+        )
+        self.assert_refused("v0.3.1", self.sums(), "bottle block", partial_bottle)
+        two_bottles = self.FORMULA.replace(
+            "  depends_on :macos",
+            '  bottle do\n    root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"\n  end\n\n  depends_on :macos',
+        )
+        self.assert_refused("v0.3.1", self.sums(), "bottle block", two_bottles)
+        mismatched = self.FORMULA.replace(
+            'root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"',
+            'root_url "https://github.com/tileshq/tiles/releases/download/v0.2.9"',
+        )
+        self.assert_refused("v0.3.1", self.sums(), "more than one version", mismatched)
 
-    def test_only_the_last_job_reads_the_tap_key_in_one_step(self):
+    def test_release_workflow_builds_checks_and_signs_bottles_with_tap_key_isolated(self):
         workflow = (HERE.parent / ".github/workflows/release.yml").read_text()
         reads = re.findall(r"^ +(\w+): \$\{\{ secrets\.TAP_DEPLOY_KEY( != '')? \}\}$", workflow, re.M)
         self.assertEqual(reads, [("HAS_TAP_KEY", " != ''"), ("TAP_DEPLOY_KEY", "")])
@@ -1095,6 +1311,101 @@ class BumpFormula(unittest.TestCase):
         self.assertIn("    environment: release\n", job)
         self.assertNotRegex(job, r"\n  [a-z-]+:\n", "bump-formula must be the last job")
         self.assertNotIn("contents: write", job)
+        sign_job = before.split("\n  sign:\n", 1)[1].split("\n  publish:\n", 1)[0]
+        self.assertIn("sh scripts/bottle-macos.sh dist \"$TAG\"", sign_job)
+        self.assertLess(sign_job.index("scripts/sign-macos.sh"), sign_job.index("scripts/bottle-macos.sh"))
+        publish_job = before.split("\n  publish:\n", 1)[1]
+        self.assertIn("tiles-$version.arm64_big_sur.bottle.tar.gz", publish_job)
+        self.assertIn("tiles-$version.big_sur.bottle.tar.gz", publish_job)
+        self.assertLess(publish_job.index("arm64_big_sur.bottle.tar.gz"), publish_job.index("ssh-keygen -q -Y sign"))
+
+    def test_release_bottle_pipeline_dry_run_end_to_end(self):
+        """Dry-run of release.yml's sign -> bottle -> publish sums/sig -> bump-formula path with a throwaway key."""
+        import tarfile
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        dist = root / "dist"
+        dist.mkdir()
+        tag, version = "v0.3.1", "0.3.1"
+
+        for target, body in (("aarch64-apple-darwin", b"arm64-tiles"), ("x86_64-apple-darwin", b"x86_64-tiles")):
+            name = f"tiles-{tag}-{target}"
+            src = root / "src" / name
+            src.mkdir(parents=True)
+            (src / "tiles").write_bytes(body)
+            (src / "tiles").chmod(0o755)
+            (src / "LICENSE").write_text("licence\n")
+            (src / "LICENSE-design").write_text("design\n")
+            archive = dist / f"{name}.tar.gz"
+            with tarfile.open(archive, "w:gz") as tf:
+                tf.add(src, arcname=name)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            (dist / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+
+        env = {"PATH": "/usr/bin:/bin"}
+        sign = subprocess.run(["sh", str(HERE / "sign-macos.sh"), str(dist)], env=env, capture_output=True, text=True)
+        self.assertEqual(sign.returncode, 0, sign.stderr)
+
+        pkg = dist / f"tiles-{tag}-macos.pkg"
+        pkg.write_bytes(b"stub-pkg")
+        (dist / f"{pkg.name}.sha256").write_text(f"{hashlib.sha256(pkg.read_bytes()).hexdigest()}  {pkg.name}\n")
+
+        bottle = subprocess.run(["sh", str(HERE / "bottle-macos.sh"), str(dist), tag], env=env, capture_output=True, text=True)
+        self.assertEqual(bottle.returncode, 0, bottle.stderr)
+
+        # Run release.yml's actual publish hash-check step verbatim, then sign with a throwaway key.
+        workflow = (HERE.parent / ".github/workflows/release.yml").read_text()
+        step_match = re.search(
+            r"      - name: Check every tarball, bottle and the package against its hash\n"
+            r"(?:        [^\n]+\n)*?"
+            r"        run: \|\n((?:          [^\n]*\n)+)",
+            workflow,
+        )
+        self.assertIsNotNone(step_match, "publish hash-check step not found in release.yml")
+        publish_script = textwrap.dedent(step_match[1])
+        (root / "scripts").mkdir()
+        shutil.copy2(HERE / "install.sh", root / "scripts/install.sh")
+        pub = subprocess.run(
+            ["sh", "-c", publish_script],
+            cwd=dist,
+            env={**env, "TAG": tag},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(pub.returncode, 0, pub.stdout + pub.stderr)
+
+        key = root / "throwaway-key"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "tiles-release", "-f", str(key)], check=True, env=env)
+        subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(key), "-n", "tiles-release", str(dist / "SHA256SUMS")], check=True, env=env)
+        allowed = root / "allowed_signers"
+        allowed.write_text(f'tiles-release namespaces="tiles-release" {(root / "throwaway-key.pub").read_text().strip()}\n')
+        verify = subprocess.run(
+            ["ssh-keygen", "-Y", "verify", "-f", str(allowed), "-I", "tiles-release", "-n", "tiles-release", "-s", str(dist / "SHA256SUMS.sig")],
+            input=(dist / "SHA256SUMS").read_bytes(),
+            env=env,
+            capture_output=True,
+        )
+        self.assertEqual(verify.returncode, 0, verify.stderr.decode())
+
+        formula = root / "tiles.rb"
+        formula.write_text(self.FORMULA)
+        check = subprocess.run([sys.executable, str(HERE / "bump-formula.py"), tag, str(dist / "SHA256SUMS")], capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, check.stderr)
+        bump = subprocess.run([sys.executable, str(HERE / "bump-formula.py"), tag, str(dist / "SHA256SUMS"), str(formula)], capture_output=True, text=True)
+        self.assertEqual(bump.returncode, 0, bump.stderr)
+
+        rewritten = formula.read_text()
+        arm_bottle_sha = hashlib.sha256((dist / f"tiles-{version}.arm64_big_sur.bottle.tar.gz").read_bytes()).hexdigest()
+        intel_bottle_sha = hashlib.sha256((dist / f"tiles-{version}.big_sur.bottle.tar.gz").read_bytes()).hexdigest()
+        self.assertIn(f'root_url "https://github.com/tileshq/tiles/releases/download/{tag}"', rewritten)
+        self.assertIn(f'sha256 cellar: :any_skip_relocation, arm64_big_sur: "{arm_bottle_sha}"', rewritten)
+        self.assertIn(f'sha256 cellar: :any_skip_relocation, big_sur:       "{intel_bottle_sha}"', rewritten)
+        self.assertNotIn("0.3.0", rewritten)
+
+        again = subprocess.run([sys.executable, str(HERE / "bump-formula.py"), tag, str(dist / "SHA256SUMS"), str(formula)], capture_output=True, text=True)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(formula.read_text(), rewritten)
 
 
 class CiMainGate(unittest.TestCase):
