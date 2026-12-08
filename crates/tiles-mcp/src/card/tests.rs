@@ -3721,7 +3721,9 @@ fn a_dashboard_drawn_without_its_heading_keeps_its_build_on_its_cards() {
         card.notes,
         [
             "The dashboard's heading took it over the 99 rows a picture may cover in this \
-          terminal, so Tiles drew its cards without it."
+          terminal, so Tiles drew its cards without it, and put its note, the build their \
+          rows were read from, as the subtitle of each card read from that build that had \
+          none."
         ]
     );
 }

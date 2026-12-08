@@ -52,37 +52,42 @@ pub(super) fn draw(
     let lay = |intents: &[Intent], heading: Option<&Heading>| {
         picture(intents, &keys, &shape, heading, painter, look)
     };
-    let (mut plan, mut art, kept) = lay(&intents, asked.heading.as_ref())?;
+    let (mut plan, mut art, dropped) = lay(&intents, asked.heading.as_ref())?;
     let mut heading = asked.heading;
-    if headed && !kept {
-        asked.notes.push(format!(
-            "The dashboard's heading took it over the {} rows a picture may cover in this \
-             terminal, so Tiles drew its cards without it.",
-            tiles_term::block::MAX_ROWS
-        ));
+    if let Some(tall) = dropped {
+        let mut moved = false;
         if let Some(build) = heading.take().and_then(|h| h.note).filter(|_| !noted) {
             for (intent, fetched) in intents.iter_mut().zip(&tables) {
                 if fetched.is_some() && intent.subtitle.is_none() {
                     intent.subtitle = Some(build.clone());
+                    moved = true;
                 }
+            }
+            // The build stays in the picture, or the dashboard is refused
+            // as with its heading whole.
+            if !moved {
+                return Err(too_tall(&shape, tall));
             }
             (plan, art, _) = lay(&intents, None)?;
         }
+        asked.notes.push(format!(
+            "The dashboard's heading took it over the {} rows a picture may cover in this \
+             terminal, so Tiles drew its cards without it{}.",
+            tiles_term::block::MAX_ROWS,
+            if moved {
+                ", and put its note, the build their rows were read from, as the subtitle \
+                 of each card read from that build that had none"
+            } else {
+                ""
+            }
+        ));
     }
     let order: Vec<usize> = plan.rows.iter().flatten().map(|(i, _)| *i).collect();
     for (face, i) in art.faces.iter_mut().zip(&order) {
         face.fetched = tables[*i].as_ref().map(|f| f.origin.clone());
     }
     if (among || headed) && art.cells.1 > tiles_term::block::MAX_ROWS {
-        return Err(Refusal::Intent(IntentError::new(
-            if shape.len() > 1 { "rows" } else { "row" },
-            format!(
-                "the cards stack {} rows tall in this terminal, over {}",
-                art.cells.1,
-                tiles_term::block::MAX_ROWS
-            ),
-            "draw fewer cards in this call",
-        )));
+        return Err(too_tall(&shape, art.cells.1));
     }
     let mut stacked = split_note(
         &plan.split,
@@ -105,11 +110,25 @@ pub(super) fn draw(
     })
 }
 
+/// The refusal of a call whose cards stack `rows` tall, over the rows a
+/// picture may cover.
+fn too_tall(shape: &[usize], rows: u16) -> Refusal {
+    Refusal::Intent(IntentError::new(
+        if shape.len() > 1 { "rows" } else { "row" },
+        format!(
+            "the cards stack {rows} rows tall in this terminal, over {}",
+            tiles_term::block::MAX_ROWS
+        ),
+        "draw fewer cards in this call",
+    ))
+}
+
 /// The cards packed to the terminal's width and painted, with `heading`
 /// above them where it keeps the picture within the rows it may cover
 /// (ADR-134): its bar gives back the rows it is over, and no more, and
 /// where even its least bar cannot, the cards are painted without it.
-/// Whether the heading was kept comes last.
+/// Where they were, the rows the picture with its heading whole took come
+/// last.
 fn picture(
     intents: &[Intent],
     keys: &[String],
@@ -117,7 +136,7 @@ fn picture(
     heading: Option<&Heading>,
     painter: &dyn Painter,
     look: &Look,
-) -> Result<(board::Plan, Painted, bool), Refusal> {
+) -> Result<(board::Plan, Painted, Option<u16>), Refusal> {
     let asks = asks(
         intents,
         keys,
@@ -148,7 +167,7 @@ fn picture(
     let unfitted = first.cells.1;
     let (art, zoom) = fitted(first, heading)?;
     let Some(whole) = heading.filter(|_| art.cells.1 > tiles_term::block::MAX_ROWS) else {
-        return Ok((plan, art, heading.is_some()));
+        return Ok((plan, art, None));
     };
     let short = |over: u16, rows: &[Vec<Tile<'_>>], look: &Look| {
         let give = over.saturating_sub(tiles_term::block::MAX_ROWS);
@@ -165,7 +184,7 @@ fn picture(
     // bar brings within 99 rows is drawn with no fit to the window at all.
     let crisp = short(unfitted, &rows, look)?;
     if crisp.cells.1 <= tiles_term::block::MAX_ROWS {
-        return Ok((plan, crisp, true));
+        return Ok((plan, crisp, None));
     }
     // Else the rows over at the cells it was fitted to: the same cards on
     // the same cells, under a heading that many rows shorter.
@@ -173,11 +192,11 @@ fn picture(
         let (fewer, larger) = zoomed(&rows, look, zoom);
         let tight = short(art.cells.1, &fewer, &larger)?;
         if tight.cells.1 <= tiles_term::block::MAX_ROWS {
-            return Ok((plan, tight, true));
+            return Ok((plan, tight, None));
         }
     }
     let (bare, _) = fitted(painter.paint(&rows, None, look)?, None)?;
-    Ok((plan, bare, false))
+    Ok((plan, bare, Some(art.cells.1)))
 }
 
 /// `art` drawn smaller when it is more than `most` rows tall: the same
