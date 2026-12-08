@@ -936,14 +936,17 @@ fn maker(woke: mpsc::SyncSender<Event>) -> Option<mpsc::Sender<Job>> {
 }
 
 /// Gives the maker the next picture to make where it is idle: one a frame
-/// owes first, then one a coming step writes (ADR-114, ADR-142). The loop
-/// makes none itself.
+/// owes first, then one a coming step writes (ADR-114, ADR-142), past any
+/// there is none to make. The loop makes none itself.
 fn give(pipe: &mut Pipe, deck: &mut dyn Deck, maker: Option<&mpsc::Sender<Job>>, busy: &mut bool) {
     let Some(maker) = maker.filter(|_| !*busy) else {
         return;
     };
-    if let Some(job) = pipe.ahead(deck) {
-        *busy = maker.send(job).is_ok();
+    while pipe.making().is_some() {
+        if let Some(job) = pipe.ahead(deck) {
+            *busy = maker.send(job).is_ok();
+            return;
+        }
     }
 }
 

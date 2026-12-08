@@ -245,6 +245,18 @@ impl Sixel {
         a.made.is_none() && !self.asked(a.band.card, &self.cut(&a.band, self.drawn(&a.band)))
     }
 
+    /// Whether the pictures made ahead hold [`MOST_BYTES`]: none more is
+    /// made ahead until one is written.
+    fn full(&self) -> bool {
+        let held: usize = self
+            .ahead
+            .iter()
+            .filter_map(|a| a.made.as_ref())
+            .map(|(_, bytes)| bytes.len())
+            .sum();
+        held >= self.most_bytes
+    }
+
     /// Gives `work`, for `card` cut so, a key.
     fn ask(&mut self, card: CardId, cut: Cut, work: Work) -> (u64, Work) {
         self.key += 1;
@@ -445,13 +457,7 @@ impl BandSink for Sixel {
         if self.first_owed().is_some() {
             return Some(true);
         }
-        let held: usize = self
-            .ahead
-            .iter()
-            .filter_map(|a| a.made.as_ref())
-            .map(|(_, bytes)| bytes.len())
-            .sum();
-        if held >= self.most_bytes {
+        if self.full() {
             return None;
         }
         let at = self.ahead.iter().position(|a| self.waits(a))?;
@@ -471,6 +477,9 @@ impl BandSink for Sixel {
                 return None;
             };
             return Some(self.ask(band.card, cut, work));
+        }
+        if self.full() {
+            return None;
         }
         let at = self.ahead.iter().position(|a| self.waits(a))?;
         if self.ahead[at].guess {

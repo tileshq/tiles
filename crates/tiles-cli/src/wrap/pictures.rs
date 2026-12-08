@@ -5,10 +5,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+#[cfg(feature = "compose")]
+use tiles_term::compose::types::Source;
 use tiles_term::image::Rgba;
 
-#[cfg(feature = "compose")]
-use super::paint::RgbaSource;
 use super::paint::{CardInfo, Pictures};
 
 /// Largest card file the wrapper reads.
@@ -414,7 +414,7 @@ impl Pictures for CachePictures {
     /// The card's pixels as decoded once; where they are not yet, its PNG
     /// decoded by the source's caller and kept.
     #[cfg(feature = "compose")]
-    fn band_source(&mut self, id: &str, first: u16, count: u16) -> Option<RgbaSource> {
+    fn band_source(&mut self, id: &str, first: u16, count: u16) -> Option<Source> {
         let card = self.card(id)?;
         let rows = card.rows;
         let (pixels, id) = (self.pixels.clone(), id.to_string());
@@ -435,7 +435,7 @@ impl Pictures for CachePictures {
     /// The frame's file read, decoded and cut by the source's caller. None
     /// where it is not there, as [`Pictures::frame_band_png`].
     #[cfg(feature = "compose")]
-    fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<RgbaSource> {
+    fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Source> {
         let card = self.card(id)?;
         if n >= card.frames {
             return None;
@@ -661,7 +661,7 @@ mod tests {
             r#"{"cols": 4, "rows": 2, "frames": 2, "session": "0000000000000007"}"#,
         )
         .unwrap();
-        let away = |source: super::RgbaSource| std::thread::spawn(source).join().unwrap();
+        let away = |source: super::Source| std::thread::spawn(source).join().unwrap();
         let band = pictures.band_source("a1b2c3", 1, 1).unwrap();
         assert_eq!(away(band), pictures.band("a1b2c3", 1, 1));
         let first = pictures.frame_source("a1b2c3", 0, 0, 1).unwrap();

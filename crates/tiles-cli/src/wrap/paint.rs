@@ -97,6 +97,8 @@ use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use tiles_term::block::{self, Token};
+#[cfg(feature = "compose")]
+use tiles_term::compose::types::Source;
 use tiles_term::detect::Route;
 use tiles_term::image::Rgba;
 use tiles_term::{kitty, sixel};
@@ -124,10 +126,6 @@ pub struct CardInfo {
     pub frame_ms: u16,
 }
 
-/// Pixels any thread can have: see [`Pictures::band_source`].
-#[cfg(feature = "compose")]
-pub type RgbaSource = Box<dyn FnOnce() -> Option<Rgba> + Send>;
-
 /// Where the painter gets cards.
 pub trait Pictures {
     /// Card `id`, if it was made on this machine.
@@ -148,14 +146,14 @@ pub trait Pictures {
     /// now, the reading and decoding left to whoever calls it (ADR-142).
     /// Here all had now.
     #[cfg(feature = "compose")]
-    fn band_source(&mut self, id: &str, first: u16, count: u16) -> Option<RgbaSource> {
+    fn band_source(&mut self, id: &str, first: u16, count: u16) -> Option<Source> {
         let band = self.band(id, first, count)?;
         Some(Box::new(move || Some(band)))
     }
     /// [`Pictures::frame_band_png`]'s pixels as [`Pictures::band_source`]
     /// has the card's. Here the PNG had now.
     #[cfg(feature = "compose")]
-    fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<RgbaSource> {
+    fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Source> {
         let png = self.frame_band_png(id, n, first, count)?;
         Some(Box::new(move || crate::wrap::pictures::decode(&png)))
     }
