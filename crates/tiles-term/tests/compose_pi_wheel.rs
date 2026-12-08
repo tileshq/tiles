@@ -37,12 +37,24 @@ const MOST: Duration = Duration::from_millis(300);
 /// arrive in the wrong place.
 const PLACE: Duration = Duration::from_millis(60);
 
-fn log_text() -> Vec<u8> {
+/// Pi 1.7.0 in kitty 0.51.1, a held card's block whole on Pi's screen: at
+/// 39.414 s Pi begins an update that moves the block two rows up, and its
+/// bytes come in three reads over 100 ms; the card enters at 39.464 s, in
+/// the middle of them, and a second update moves the block two rows more.
+/// Cut from a recorded session: its cards, and 36.65 s to 39.70 s, which
+/// begins with an update in which Pi draws its whole screen.
+const IN_UPDATE: &str = "kitty/pi-entry-in-update.txt";
+
+fn fixture(name: &str) -> Vec<u8> {
     let path = format!(
-        "{}/../../fixtures/compose/wheel/pi.txt",
+        "{}/../../fixtures/compose/{name}",
         env!("CARGO_MANIFEST_DIR")
     );
     log::from_text(&std::fs::read(path).expect("the fixture")).expect("a text log")
+}
+
+fn log_text() -> Vec<u8> {
+    fixture("wheel/pi.txt")
 }
 
 #[derive(Default)]
@@ -644,6 +656,22 @@ fn a_block_in_pi_s_scrolled_view_enters_whole_with_its_last_row() {
     assert!(lab.scrolled > 20, "{}", lab.scrolled);
     let typed = typed(&lab);
     assert_eq!(typed.len(), 1, "{:?} {:?}", lab.typed, lab.last_row);
+    assert_eq!(judge(&lab), Ok(()));
+}
+
+/// The card that enters while Pi's update is half read stands where Pi's
+/// finished screen has its block's rows: where the update found them, then,
+/// at each update's end, where it left them.
+#[test]
+fn a_card_entering_in_pi_s_update_stands_where_pi_s_screen_shows_its_block() {
+    let lab = replay(&fixture(IN_UPDATE), Tamper::None);
+    // The recording is the scene: the block's card entered at 39.464 s, in
+    // the middle of Pi's update.
+    let card = card_of("4668ff", &lab.cards.known).expect("the block's card");
+    assert_eq!(
+        lab.first_band.get(&card),
+        Some(&(Duration::from_micros(39_464_227), 1))
+    );
     assert_eq!(judge(&lab), Ok(()));
 }
 
