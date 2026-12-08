@@ -274,8 +274,15 @@ impl Pipe {
     /// when the agent must redraw. A screen the agent is still writing in
     /// its synchronized update is read when the update ends, or has been
     /// held [`SYNC_WAIT`], as for any frame; till then none is drawn.
+    ///
+    /// A resize to the size the pipe has already, as a signal that repeats
+    /// it or a drag that ends where it began, changes nothing: what is kept
+    /// stays, as if it never came.
     pub fn resize(&mut self, rows: u16, cols: u16, now: Duration) -> bool {
         let (rows, cols) = (rows.clamp(1, MAX_SIZE.0), cols.clamp(1, MAX_SIZE.1));
+        if (rows, cols) == self.body.size {
+            return false;
+        }
         self.body.size = (rows, cols);
         self.body.now = now;
         self.body.memory.resize(rows, cols);
