@@ -184,6 +184,22 @@ fn content(json: &str, painter: &EnginePainter, fetch: &Fetch<'_>) -> Result<Con
     })
 }
 
+/// What the cards `content` shows read from their rows rather than from
+/// what the call says, such as a last row drawn as a waterfall's closing
+/// total (ADR-135), as one note for the status line at the first frame.
+fn read_note(content: &Content, painter: &EnginePainter) -> Option<String> {
+    let Content::Dashboard { shown, .. } = content else {
+        return None;
+    };
+    let mut notes: Vec<String> = Vec::new();
+    for note in shown.iter().flat_map(|i| painter.engine().read_notes(i)) {
+        if !notes.contains(&note) {
+            notes.push(note);
+        }
+    }
+    (!notes.is_empty()).then(|| notes.join(" "))
+}
+
 fn stress(v: &serde_json::Value) -> Result<Content, String> {
     if v["stress"] != "table" {
         return Err("stress: the only stress scene is \"table\"".into());
@@ -1287,6 +1303,7 @@ fn run(args: &[String], sources: &[&dyn Source], started: Instant) -> Result<(),
     let fetcher = crate::serve::Fetcher::new(sources, crate::serve::own_login);
     let fetch = |query: Query<'_>, at: Instant| fetcher.fetch(query, at);
     let content = content(&json, &painter, &fetch)?;
+    let note = read_note(&content, &painter);
     let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?);
     let signals = screen::Signals::register()?;
     let screen = screen::Screen::take()?;
@@ -1327,7 +1344,7 @@ fn run(args: &[String], sources: &[&dyn Source], started: Instant) -> Result<(),
         overlay: None,
         pointer: None,
         name,
-        note: None,
+        note,
         trace,
         update: 0,
     };
@@ -1618,7 +1635,8 @@ mod tests {
 
     /// The pane draws a bill's bridge, its closing row last and no
     /// `total`, with that row as the total: never a Total of twice its
-    /// value (ADR-135).
+    /// value, and says on its status line that it read the row so
+    /// (ADR-135).
     #[test]
     fn the_pane_draws_a_closing_row_sent_without_total_once() {
         use tiles_engine::scene::Part;
@@ -1635,20 +1653,32 @@ mod tests {
         .iter()
         .map(|(s, v)| serde_json::json!({ "service": s, "usd": v }))
         .collect();
-        let json = serde_json::json!({
+        let mut json = serde_json::json!({
             "v": 1, "form": "waterfall", "title": "The bill rose to $153,000",
             "claim": { "kind": "change", "tone": "bad" },
             "fields": { "x": "service", "y": "usd" }, "unit": "usd",
             "data": { "rows": rows }
-        })
-        .to_string();
+        });
         let painter = EnginePainter::new().unwrap();
         let refuse = |_: tiles_mcp::card::Query<'_>, _: std::time::Instant| -> Result<_, String> {
             panic!("an inline card reaches no source")
         };
-        let super::Content::Dashboard { call, shown, .. } =
-            super::content(&json, &painter, &refuse).unwrap()
-        else {
+        let content = super::content(&json.to_string(), &painter, &refuse).unwrap();
+        // The sentence ADR-135 gives for a closing total read from the rows.
+        assert_eq!(
+            super::read_note(&content, &painter).as_deref(),
+            Some(
+                "Tiles drew the last row as the closing total, since the rows before it add \
+                 up to it; if it is one more step, send the chart again with total false."
+            )
+        );
+        // A closing row the call names, or `false`, is read from nothing.
+        for total in [serde_json::json!("This month"), serde_json::json!(false)] {
+            json["total"] = total;
+            let named = super::content(&json.to_string(), &painter, &refuse).unwrap();
+            assert_eq!(super::read_note(&named, &painter), None);
+        }
+        let super::Content::Dashboard { call, shown, .. } = content else {
             panic!("a chart call is a dashboard of one card")
         };
         let (laid, _) = call
