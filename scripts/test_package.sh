@@ -80,6 +80,38 @@ for pair in "arm64_$codename:arm64" "$codename:x86_64"; do
   [ -f "$keg/LICENSE" ] && [ -f "$keg/LICENSE-design" ] || { echo "FAIL: missing licences in $bottle"; exit 1; }
 done
 
+# On macOS CI only, never on a person's Mac: Homebrew itself pours this Mac's
+# bottle from the formula bump-formula.py writes, served from a file:// root_url
+# in a throwaway tap, and uninstalls it again (ADR-136). No brew test, which
+# needs Command Line Tools.
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+  export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+  brew_prefix="$(brew --prefix)"
+  pour_user="$(brew --repository)/Library/Taps/tiles-ci-test"
+  pour_tap="$pour_user/homebrew-bottle-pour"
+  [ ! -e "$pour_user" ] || { echo "FAIL: $pour_user already exists"; exit 1; }
+  trap 'brew uninstall --formula tiles-ci-test/bottle-pour/tiles >/dev/null 2>&1 || true; rm -rf "$pour_user" "$work"' EXIT
+  ( cd "$work/dist" && cat tiles-*.tar.gz.sha256 "tiles-$tag-macos.pkg.sha256" > SHA256SUMS )
+  ( cd "$here" && shasum -a 256 install.sh ) >> "$work/dist/SHA256SUMS"
+  cp "$here/../fixtures/homebrew/tiles.rb" "$work/tiles.rb"
+  python3 "$here/bump-formula.py" "$tag" "$work/dist/SHA256SUMS" "$work/tiles.rb" || { echo "FAIL: bump-formula.py did not write the formula"; exit 1; }
+  mkdir -p "$pour_tap/Formula"
+  sed "s|^\( *root_url \)\".*\"\$|\1\"file://$work/dist\"|" "$work/tiles.rb" > "$pour_tap/Formula/tiles.rb"
+  grep -q "root_url \"file://$work/dist\"" "$pour_tap/Formula/tiles.rb" || { cat "$pour_tap/Formula/tiles.rb"; echo "FAIL: root_url not pointed at the local bottles"; exit 1; }
+  case "$(uname -m)" in
+    arm64) runner_bottle_tag="arm64_$codename" ;;
+    *) runner_bottle_tag="$codename" ;;
+  esac
+  brew install --formula tiles-ci-test/bottle-pour/tiles > "$work/pour.txt" 2>&1 || { cat "$work/pour.txt"; echo "FAIL: brew install did not pour the bottle"; exit 1; }
+  grep -q "Pouring tiles-*${tag#v}\.$runner_bottle_tag\.bottle" "$work/pour.txt" || { cat "$work/pour.txt"; echo "FAIL: brew did not pour tiles ${tag#v} $runner_bottle_tag"; exit 1; }
+  [ "$("$brew_prefix/bin/tiles" --version)" = "tiles 1.2.3 (intent schema 1)" ] || { echo "FAIL: the poured tiles does not run"; exit 1; }
+  brew uninstall --formula tiles-ci-test/bottle-pour/tiles > "$work/unpour.txt" 2>&1 || { cat "$work/unpour.txt"; echo "FAIL: brew uninstall failed"; exit 1; }
+  [ ! -e "$brew_prefix/Cellar/tiles/${tag#v}" ] && [ ! -e "$brew_prefix/bin/tiles" ] || { echo "FAIL: brew uninstall left tiles behind"; exit 1; }
+  rm -rf "$pour_user"
+  [ ! -e "$pour_user" ] || { echo "FAIL: the throwaway tap is still there"; exit 1; }
+  rm "$work/dist/SHA256SUMS"
+fi
+
 # A tarball that does not match its hash is refused.
 printf 'tampered' >> "$work/dist/tiles-$tag-x86_64-apple-darwin.tar.gz"
 rm "$pkg"
