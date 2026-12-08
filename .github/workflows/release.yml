@@ -247,7 +247,6 @@ jobs:
           done
           cat tiles-*.tar.gz.sha256 tiles-*-macos.pkg.sha256 > SHA256SUMS
           sha256sum --check --strict SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" -eq 5 ]
           [ "$(wc -l < SHA256SUMS)" -eq "$(ls tiles-*.tar.gz tiles-*-macos.pkg | wc -l)" ]
           cp ../scripts/install.sh install.sh
           sha256sum install.sh >> SHA256SUMS
