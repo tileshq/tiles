@@ -6832,3 +6832,93 @@ fn m22_wide_fields_y_refusals_name_the_measure_column_and_row_as_sent() {
     let err = e.scene(&intent, &opts).unwrap_err().to_string();
     assert!(err.starts_with("data.rows[1]: gives the line"), "{err}");
 }
+
+#[test]
+fn m22_a_raised_line_value_never_reads_as_a_neighbouring_point() {
+    let e = engine();
+    let dist_rect = |r: skia_safe::Rect, x: f32, y: f32| {
+        let dx = (r.left - x).max(0.0).max(x - r.right);
+        let dy = (r.top - y).max(0.0).max(y - r.bottom);
+        dx.hypot(dy)
+    };
+    let check = |v: &serde_json::Value, width: f32| {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let path = line_points(&s);
+        let labels: Vec<(String, skia_safe::Rect)> = s
+            .part(Part::Value)
+            .filter(|t| t.text().unwrap().ends_with('%'))
+            .map(|t| (t.text().unwrap().to_string(), text_box(&e, t)))
+            .collect();
+        assert!(!labels.is_empty(), "{width}: writes line values");
+        for (text, b) in &labels {
+            let &(px, py) = path
+                .iter()
+                .min_by(|a, c| {
+                    (a.0 - b.center_x())
+                        .abs()
+                        .total_cmp(&(c.0 - b.center_x()).abs())
+                })
+                .unwrap();
+            let own_box = dist_rect(*b, px, py);
+            let own_center = (b.center_x() - px).hypot(b.center_y() - py);
+            for &(ox, oy) in &path {
+                if (ox - px).abs() < 0.5 {
+                    continue;
+                }
+                let other_box = dist_rect(*b, ox, oy);
+                let other_center = (b.center_x() - ox).hypot(b.center_y() - oy);
+                assert!(
+                    own_box < other_box && own_center < other_center,
+                    "{width}: label {text:?} at {b:?} for ({px:.1},{py:.1}) reads as neighbour \
+                     ({ox:.1},{oy:.1}) (own box={own_box:.1} center={own_center:.1}, \
+                     other box={other_box:.1} center={other_center:.1})"
+                );
+            }
+            for pair in path.windows(2) {
+                let (from, to) = (pair[0], pair[1]);
+                for step in 0..=40u8 {
+                    let t = f32::from(step) / 40.0;
+                    let (ax, ay) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                    assert!(
+                        !(ax > b.left && ax < b.right && ay > b.top - 0.5 && ay < b.bottom + 0.5),
+                        "{width}: line crosses {text:?} at ({ax:.1},{ay:.1}), box {b:?}"
+                    );
+                }
+            }
+        }
+    };
+    let pattern = [6.6, 7.7, 7.1, 7.8, 6.6, 7.7];
+    let rows: Vec<serde_json::Value> = (0..60usize)
+        .map(|i| {
+            serde_json::json!({
+                "month": format!("M{i:02}"),
+                "contacts": 1200 + (i % 7) * 90,
+                "accounts": 18000 + i * 120,
+                "rate": pattern[i % pattern.len()]
+            })
+        })
+        .collect();
+    let mut v = serde_json::json!({
+        "v": 1,
+        "form": "bar-line",
+        "title": "Contact rate swung between 6.6% and 7.8% across sixty months",
+        "claim": {"kind": "trend", "tone": "neutral"},
+        "fields": {"x": "month", "y": ["contacts", "accounts"], "line": "rate"},
+        "line_unit": "percent",
+        "data": {"rows": rows}
+    });
+    for width in [432.0, 640.0, 856.0] {
+        check(&v, width);
+    }
+    v["highlight"] = serde_json::json!(["M30"]);
+    check(&v, 856.0);
+}

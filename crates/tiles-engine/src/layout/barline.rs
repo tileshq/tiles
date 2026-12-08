@@ -302,6 +302,9 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     }
     // Every point's value over it where the values fit side by side; else
     // the named points', the last's, and as many more as fit from the right.
+    // A raised label that would sit closer to a neighbouring point than to
+    // its own tries below its point if clear of the line and columns, else
+    // is skipped so it never reads as another point's value.
     let widths: Vec<f32> = line
         .iter()
         .map(|cell| {
@@ -309,27 +312,57 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                 .map_or(0.0, |(v, _)| c.width_of(&lf.format(*v), vs))
         })
         .collect();
-    let mut shown = vec![false; xs.len()];
+    let path: Vec<(f32, f32)> = pts.iter().map(|(_, x, y)| (*x, *y)).collect();
+    let max_below_bottom = line_bottom + LINE_GAP - LINE_LABEL_CLEAR;
+    let place = |xi: usize, px: f32, py: f32| -> Option<f32> {
+        let named_point = c.is_highlight(&xs[xi]);
+        let r = if named_point {
+            c.t.marks.point_radius_highlight
+        } else {
+            c.t.marks.point_radius
+        };
+        let w = widths[xi];
+        let half = w / 2.0 + LINE_LABEL_CLEAR;
+        let (under, over) = extrema(&path, px - half, px + half).unwrap_or((py, py));
+        let line_half = c.t.marks.line_width_rest / 2.0;
+        let clear = under - line_half - LINE_LABEL_CLEAR - 0.2 * vs.size;
+        let above = (py - r - off + (MIDDLE * vs.size).round()).min(clear.floor());
+        if belongs_to_point(&path, px, py, w, above, vs.size) {
+            return Some(above);
+        }
+        let top_below = (py + r + LINE_LABEL_CLEAR)
+            .max(over + line_half + LINE_LABEL_CLEAR)
+            .ceil();
+        let below = top_below + (0.85 * vs.size).round();
+        if below + 0.15 * vs.size <= max_below_bottom
+            && belongs_to_point(&path, px, py, w, below, vs.size)
+        {
+            return Some(below);
+        }
+        None
+    };
+    let mut baselines: Vec<Option<f32>> = vec![None; xs.len()];
     let mut taken: Vec<(f32, f32)> = Vec::new();
     let clear = |taken: &[(f32, f32)], x: f32, w: f32| {
         taken
             .iter()
             .all(|(a, b)| x + w / 2.0 + LINE_LABEL_GAP <= *a || x - w / 2.0 >= b + LINE_LABEL_GAP)
     };
-    let named: Vec<usize> = pts
+    let named: Vec<(usize, f32, f32)> = pts
         .iter()
-        .map(|(xi, _, _)| *xi)
-        .filter(|xi| c.is_highlight(&xs[*xi]))
+        .copied()
+        .filter(|(xi, _, _)| c.is_highlight(&xs[*xi]))
         .collect();
-    let rest = pts.iter().rev().map(|(xi, _, _)| *xi);
-    for xi in named.iter().copied().chain(rest) {
-        let x = band.center(xi);
-        if !shown[xi] && clear(&taken, x, widths[xi]) {
-            shown[xi] = true;
-            taken.push((x - widths[xi] / 2.0, x + widths[xi] / 2.0));
+    let rest = pts.iter().rev().copied();
+    for (xi, px, py) in named.into_iter().chain(rest) {
+        if baselines[xi].is_none()
+            && clear(&taken, px, widths[xi])
+            && let Some(baseline) = place(xi, px, py)
+        {
+            baselines[xi] = Some(baseline);
+            taken.push((px - widths[xi] / 2.0, px + widths[xi] / 2.0));
         }
     }
-    let path: Vec<(f32, f32)> = pts.iter().map(|(_, x, y)| (*x, *y)).collect();
     for &(xi, px, py) in &pts {
         let Some((v, rows)) = &line[xi] else { continue };
         let named_point = c.is_highlight(&xs[xi]);
@@ -353,19 +386,8 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                     .grow(Grow::Wipe),
             );
         }
-        if shown[xi] {
-            let r = if named_point {
-                c.t.marks.point_radius_highlight
-            } else {
-                c.t.marks.point_radius
-            };
+        if let Some(baseline) = baselines[xi] {
             let color = if named_point { c.named() } else { line_color };
-            // Over its point, and higher where a steep side of the line
-            // would run through it.
-            let half = widths[xi] / 2.0 + LINE_LABEL_CLEAR;
-            let under = highest(&path, px - half, px + half).unwrap_or(py);
-            let clear = under - c.t.marks.line_width_rest / 2.0 - LINE_LABEL_CLEAR - 0.2 * vs.size;
-            let baseline = (py - r - off + (MIDDLE * vs.size).round()).min(clear.floor());
             let at = c.items.len();
             c.text(
                 Part::Value,
@@ -398,28 +420,58 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     bottom + below + PAD - c.top
 }
 
-/// The highest point (least y) of the polyline `path` between `lo` and `hi`
-/// across, or `None` where it does not reach that span.
-fn highest(path: &[(f32, f32)], lo: f32, hi: f32) -> Option<f32> {
+/// Distance from the axis-aligned rectangle `(left, top, right, bottom)` to `(x, y)`.
+fn box_dist(left: f32, top: f32, right: f32, bottom: f32, x: f32, y: f32) -> f32 {
+    let dx = (left - x).max(0.0).max(x - right);
+    let dy = (top - y).max(0.0).max(y - bottom);
+    dx.hypot(dy)
+}
+
+/// Whether a label of width `w` and size `size` centred at `x` on `baseline`
+/// sits strictly closer to `(x, y)` than to every other point on `path`, so
+/// a raised trough value never reads as a neighbouring peak's value.
+fn belongs_to_point(path: &[(f32, f32)], x: f32, y: f32, w: f32, baseline: f32, size: f32) -> bool {
+    let (left, right) = (x - w / 2.0, x + w / 2.0);
+    let (top, bottom) = (baseline - 0.85 * size, baseline + 0.15 * size);
+    let mid_y = f32::midpoint(top, bottom);
+    let own_box = box_dist(left, top, right, bottom, x, y);
+    let own_center = (mid_y - y).abs();
+    path.iter().all(|&(other_x, other_y)| {
+        if (other_x - x).abs() < 0.5 {
+            return true;
+        }
+        let other_box = box_dist(left, top, right, bottom, other_x, other_y);
+        let other_center = (x - other_x).hypot(mid_y - other_y);
+        own_box + 1.0 < other_box && own_center + 1.0 < other_center
+    })
+}
+
+/// The highest (least y) and lowest (greatest y) points of `path` between
+/// `lo` and `hi` across, or `None` where it does not reach that span.
+fn extrema(path: &[(f32, f32)], lo: f32, hi: f32) -> Option<(f32, f32)> {
     let at = |(x0, y0): (f32, f32), (x1, y1): (f32, f32), x: f32| {
         if (x1 - x0).abs() < f32::EPSILON {
-            y0.min(y1)
+            (y0.min(y1), y0.max(y1))
         } else {
-            y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+            let y = y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+            (y, y)
         }
     };
-    let mut best: Option<f32> = None;
-    let mut take = |y: f32| best = Some(best.map_or(y, |b| b.min(y)));
+    let mut best: Option<(f32, f32)> = None;
+    let mut take = |min_y: f32, max_y: f32| {
+        best = Some(best.map_or((min_y, max_y), |(a, b)| (a.min(min_y), b.max(max_y))));
+    };
     for &(x, y) in path {
         if (lo..=hi).contains(&x) {
-            take(y);
+            take(y, y);
         }
     }
     for pair in path.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         for x in [lo, hi] {
             if (a.0.min(b.0)..=a.0.max(b.0)).contains(&x) {
-                take(at(a, b, x));
+                let (min_y, max_y) = at(a, b, x);
+                take(min_y, max_y);
             }
         }
     }
