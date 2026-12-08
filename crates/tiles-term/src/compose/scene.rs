@@ -172,6 +172,12 @@ struct Fit {
     foot: u16,
     /// Rows that what stands between the block and `foot` has moved down.
     down: u16,
+    /// Rows it has moved up instead: blank rows the agent opened under the
+    /// block and took back, as its rows came.
+    rise: u16,
+    /// Rows the conversation above the block has moved down: the same over
+    /// it, when what is under it stays.
+    sink: u16,
 }
 
 /// The conversation held still.
@@ -1708,7 +1714,7 @@ impl Scene {
             return None;
         }
         let g = Growing::space(to, new + 1);
-        let fit = own.fit(&then, &g, &Fit::default(), 0);
+        let fit = own.fit(&then, &g, &Fit::default(), 0, false);
         let order = own.order(&then, &g, &fit, true);
         let shown = own.ordered(&then, &order);
         let moved = (0..grid.rows).any(|y| {
@@ -1880,7 +1886,7 @@ impl Scene {
             self.hold_over(g, grid.rows, over, note);
             return None;
         }
-        let fit = keys.0.fit(&keys.1, g, &still.fit, still.rows);
+        let fit = keys.0.fit(&keys.1, g, &still.fit, still.rows, true);
         let soon = [entrance, w.due.filter(|_| !w.scrolled)];
         let next = Some(soon.into_iter().flatten().fold(due, Duration::min));
         let order = keys.0.order(&keys.1, g, &fit, true);
@@ -2124,7 +2130,7 @@ impl Words<'_> {
     fn still(&self, keys: (&Keys, &Keys), (from, to): (u16, u16)) -> Option<Vec<From>> {
         let (own, then) = keys;
         let g = Growing::space(from, to);
-        let fit = own.fit(then, &g, &Fit::default(), 0);
+        let fit = own.fit(then, &g, &Fit::default(), 0, false);
         let order = own.order(then, &g, &fit, true);
         let shown = own.ordered(then, &order);
         let cursor = order
@@ -2166,7 +2172,7 @@ impl Words<'_> {
             return None;
         }
         let g = Growing::space(to - more, to);
-        let fit = own.fit(then, &g, &Fit::default(), 0);
+        let fit = own.fit(then, &g, &Fit::default(), 0, false);
         let order = own.order(then, &g, &fit, false);
         // The conversation over it is the one that was shown.
         (fit.above > 0 && placed(&order)).then_some(order)
@@ -2510,8 +2516,9 @@ impl Keys {
 
     /// What has moved since the snapshot, by the most rows that are still
     /// its own. Equal fits go to the one nearest the last, grown by as many
-    /// rows as the block.
-    fn fit(&self, before: &Keys, g: &Growing, last: &Fit, had: u16) -> Fit {
+    /// rows as the block. With `taken`, while a block is held, blank rows
+    /// the agent opened beside it may have gone.
+    fn fit(&self, before: &Keys, g: &Growing, last: &Fit, had: u16, taken: bool) -> Fit {
         let rows = self.rows();
         let add = |a: (usize, usize), b: (usize, usize)| (a.0 + b.0, a.1 + b.1);
         let mut fit = Fit::default();
@@ -2546,6 +2553,28 @@ impl Keys {
                 (fit.up, fit.head, fit.above) = (up, top.1, top.0);
             }
         }
+        // Moved down instead, as many as the blank rows over the block that
+        // have gone: a space the agent opened and took back as the block's
+        // rows came. Rows up to `head` stay, those `sink` under it are new.
+        let mut sunk = Fit::default();
+        for sink in 1..=if taken { g.from } else { 0 } {
+            if (g.from - sink..g.from).any(|y| before.at(y).is_some()) {
+                break;
+            }
+            let stay = |y: u16| self.alike(y, before, Some(y)).0;
+            let moved = |y: u16| self.alike(y, before, y.checked_sub(sink)).0;
+            let mut score: usize = (sink..g.from).map(moved).sum();
+            let mut top = (score, 0);
+            for head in 1..=g.from - sink {
+                score = score + stay(head - 1) - moved(head - 1 + sink);
+                if score > top.0 {
+                    top = (score, head);
+                }
+            }
+            if top.0 > sunk.above.max(fit.above) {
+                (sunk.head, sunk.above, sunk.sink) = (top.1, top.0, sink);
+            }
+        }
         // Rows equal at the top are left where they are.
         while fit.up > 0
             && fit.head < g.from
@@ -2558,17 +2587,36 @@ impl Keys {
         if fit.above == 0 && had > 0 && self.texts(0..g.from) == 0 {
             fit.up = guess;
         }
-        // Below: rows up to `foot` have moved down, those from it stay.
+        // Below: rows up to `foot` have moved down, those from it stay; or
+        // up, when the agent took back blank rows it opened under the block.
+        // Equal fits go to the nearest.
         let stay = |y: u16| self.alike(y, before, Some(y));
         let all = (g.to..rows).map(stay).fold((0, 0), add);
-        let (mut best, mut foot, mut down) = (all, g.to, 0);
-        for d in 1..=g.to {
+        let (mut best, mut foot, mut down, mut rise) = (all, g.to, 0, 0);
+        for d in 1..=g.to.max(rows - g.to) {
+            if d <= g.to {
+                let mut score = all;
+                for y in g.to..rows {
+                    let (s, m) = (stay(y), self.alike(y, before, y.checked_sub(d)));
+                    score = (score.0 + m.0 - s.0, score.1 + m.1 - s.1);
+                    if score > best {
+                        (best, foot, down, rise) = (score, y + 1, d, 0);
+                    }
+                }
+            }
+            // Only blank rows can go: the snapshot's under the block, and the
+            // agent's that came over what stays; and only when what is over
+            // the block stays.
+            let fixed = taken && fit.up == 0 && fit.above > 0;
+            if !fixed || g.to + d >= rows || (g.to..g.to + d).any(|y| before.at(y).is_some()) {
+                continue;
+            }
             let mut score = all;
-            for y in g.to..rows {
-                let (s, m) = (stay(y), self.alike(y, before, y.checked_sub(d)));
+            for y in g.to..rows - d {
+                let (s, m) = (stay(y), self.alike(y, before, Some(y + d)));
                 score = (score.0 + m.0 - s.0, score.1 + m.1 - s.1);
-                if score > best {
-                    (best, foot, down) = (score, y + 1, d);
+                if score > best && self.texts(y + 1..y + 1 + d) == 0 {
+                    (best, foot, down, rise) = (score, y + 1, 0, d);
                 }
             }
         }
@@ -2576,7 +2624,12 @@ impl Keys {
         if down > 0 && !(foot..rows).any(|y| stay(y).0 > 0) {
             foot = rows;
         }
-        (fit.foot, fit.down) = (foot, down);
+        (fit.foot, fit.down, fit.rise) = (foot, down, rise);
+        // The conversation over the block has moved down only when what is
+        // under it stays.
+        if sunk.sink > 0 && down == 0 && rise == 0 {
+            (fit.up, fit.head, fit.above, fit.sink) = (0, sunk.head, sunk.above, sunk.sink);
+        }
         fit
     }
 
@@ -2613,9 +2666,9 @@ impl Keys {
             }
         };
         let down = fit.down.min(out - up);
-        // Rows that stood free where the block now is: they are the
-        // snapshot's again.
-        let free = out - up - down;
+        // Rows that stood free where the block now is, and those of a space
+        // taken back under it: they are the snapshot's again.
+        let free = out - up - down + fit.rise + fit.sink;
         // Rows the conversation moved for another reason are shown moved.
         let shift = if fit.above > 0 { fit.up - up } else { 0 };
         let kept = |y: u16| {
@@ -2635,12 +2688,12 @@ impl Keys {
         let first = (fit.head..until).find(own).unwrap_or(fit.head);
         let first = if up > 0 { first } else { fit.head };
         order.extend((fit.head..first).map(|y| kept(y + fit.up)));
-        order.extend((first..until).map(From::Live));
+        order.extend((first + fit.sink..until).map(From::Live));
         let at = u16::try_from(order.len()).unwrap_or(u16::MAX);
         order.extend((at..at.saturating_add(free)).map(kept));
         order.extend((g.to + under..foot).map(From::Live));
         order.extend((foot - down..foot).map(kept));
-        order.extend((foot..rows).map(From::Live));
+        order.extend((foot + fit.rise..rows).map(From::Live));
         order
     }
 }

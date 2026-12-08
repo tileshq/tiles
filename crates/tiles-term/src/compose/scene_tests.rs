@@ -2854,8 +2854,30 @@ fn a_space_opened_before_a_card_shows_only_once_the_first_row_is_late() {
             for waits in [4, 20] {
                 let name =
                     format!("{when:?} said {said} status {status} opens {opens} waits {waits}");
-                space_before_a_card(&name, when, (said, status, opens), waits);
+                space_before_a_card(&name, when, (said, status, opens), waits, false);
             }
+        }
+    }
+}
+
+/// The same when `OpenCode` takes rows of that space back as the first row
+/// comes, after the space has shown: the line under the block stays where
+/// it was shown, and the conversation over it too, while the block is held.
+#[test]
+fn a_space_taken_back_as_the_first_row_comes_moves_nothing_shown() {
+    for when in [When::Never, When::ByDefault] {
+        for (said, status, opens) in [
+            (4, true, 3),
+            (12, true, 3),
+            (12, false, 3),
+            (12, true, 4),
+            (27, true, 3),
+            (80, true, 3),
+            (80, false, 3),
+            (80, true, 4),
+        ] {
+            let name = format!("{when:?} said {said} status {status} opens {opens}");
+            space_before_a_card(&name, when, (said, status, opens), 20, true);
         }
     }
 }
@@ -2865,6 +2887,7 @@ fn space_before_a_card(
     when: When,
     (said, status, opens): (usize, bool, usize),
     waits: u32,
+    shrinks: bool,
 ) {
     let l = Layout {
         said,
@@ -2927,8 +2950,9 @@ fn space_before_a_card(
         }
         // Its first token, in pieces: held, as last shown. Typed into a
         // space that has shown, it takes that space's last row, as
-        // `OpenCode`'s empty block is as tall as one with a row.
-        let keep = if waits == 4 {
+        // `OpenCode`'s empty block is as tall as one with a row; or the
+        // space shrinks to one blank row over it.
+        let keep = if waits == 4 || shrinks {
             1
         } else {
             opens.saturating_sub(1).max(1)
