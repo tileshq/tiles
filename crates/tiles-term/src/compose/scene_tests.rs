@@ -479,6 +479,93 @@ fn a_block_taller_than_the_screen_that_stops_shows_what_is_typed() {
     assert_eq!((s.held, s.bands.len()), (false, 1));
 }
 
+/// The block of 93 rows in 48 when the agent pauses for `pause` after its
+/// row 60, past the hold's four seconds, and then types the rest: the
+/// conversation stands in every frame, never a card before its last row,
+/// and the card comes whole with it, entering.
+fn tall_pauses(name: &str, l: Layout, pause: Duration) {
+    let mut lab = Lab::new(l.rows, 60);
+    lab.card_rows = 93;
+    let all = typed(l, 93);
+    let (last, before) = all.split_last().expect("states");
+    let at = 5 + 3 * 60 - 1;
+    let mut began = None;
+    for (i, s) in before.iter().enumerate() {
+        let shown = if i == at + 1 {
+            // Its spinner turns through the pause, a frame each 100 ms.
+            let end = lab.now + pause;
+            while lab.now + 100 * MS < end {
+                let mid = lab.at(lab.now + 100 * MS, &before[at]);
+                assert!(mid.held && mid.bands.is_empty(), "{name}: {mid:#?}");
+            }
+            lab.at(end, s)
+        } else {
+            lab.step(s)
+        };
+        assert!(shown.bands.is_empty(), "{name}, state {i}: {shown:#?}");
+        if shown.held {
+            began.get_or_insert(shown.at);
+        } else {
+            assert!(began.is_none(), "{name}, state {i}: let go");
+        }
+    }
+    let began = began.expect("a hold");
+    assert!(lab.now > began + MOST + pause, "{name}");
+    let s = lab.step(last);
+    assert!(!s.held, "{name}");
+    assert_eq!(s.bands.len(), 1, "{name}: {s:#?}");
+    assert_eq!((s.bands[0].3, s.bands[0].4), (1, 9), "{name}");
+}
+
+/// Pi pauses inside a board taller than its view, past the four seconds
+/// (1.9 s and 2.5 s in the recorded runs; `OpenCode` once 4.9 s): the hold
+/// goes on until the block's last row, and the card never comes as far as
+/// it is typed, growing a row at a time.
+#[test]
+fn a_block_taller_than_the_screen_that_pauses_past_the_four_seconds_is_held_to_its_last_row() {
+    for pause in [1_900, 2_500, 4_900] {
+        for opencode in [true, false] {
+            let l = Layout {
+                rows: 48,
+                opencode,
+                ..FULL
+            };
+            let name = format!("pause {pause} ms, opencode {opencode}");
+            tall_pauses(&name, l, pause * MS);
+        }
+    }
+}
+
+/// The same block typed slowly, a state every 200 ms (57 s): the hold goes
+/// on past [`LONGEST`] while its rows come, until its last row.
+#[test]
+fn a_block_taller_than_the_screen_typed_past_sixteen_seconds_is_held_to_its_last_row() {
+    let l = Layout {
+        rows: 48,
+        opencode: true,
+        ..FULL
+    };
+    let mut lab = Lab::new(48, 60);
+    lab.card_rows = 93;
+    let all = typed(l, 93);
+    let (last, before) = all.split_last().expect("states");
+    let mut began = None;
+    for (i, s) in before.iter().enumerate() {
+        let shown = lab.at(lab.now + 200 * MS, s);
+        assert!(shown.bands.is_empty(), "state {i}: {shown:#?}");
+        if shown.held {
+            began.get_or_insert(shown.at);
+        } else {
+            assert!(began.is_none(), "state {i}: let go");
+        }
+    }
+    assert!(lab.now > began.expect("a hold") + 3 * LONGEST);
+    let s = lab.at(lab.now + 200 * MS, last);
+    assert!(!s.held);
+    assert_eq!(s.bands.len(), 1, "{s:#?}");
+    assert_eq!((s.bands[0].3, s.bands[0].4), (1, 9));
+}
+
 /// Plays the first `states` of a reply, to the middle of its block.
 fn half(lab: &mut Lab, l: Layout, states: usize) -> (Vec<Vec<String>>, Shown) {
     let all = typed(l, N);
