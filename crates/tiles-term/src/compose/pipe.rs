@@ -17,6 +17,9 @@ use super::{MAX_REBUILDS, MAX_SIZE, contained};
 
 /// Longest a frame waits for the agent's synchronized update to end.
 pub const SYNC_WAIT: Duration = Duration::from_secs(1);
+/// A frame this long goes in an update of its own, after the pictures
+/// taken away before it.
+const HEAVY: usize = 64 * 1024;
 /// Shortest time between two frames.
 pub const FLOOR: Duration = Duration::from_millis(8);
 /// How often a card named on screen and not in the cache is looked for, and
@@ -154,6 +157,10 @@ pub struct Pipe {
     /// Pictures made ahead that panicked: after one none is made ahead
     /// again, and each is made in its frame.
     ahead_panics: u32,
+    /// A heavy frame made while a replaced picture could not go yet, its
+    /// bytes and when it can: written then, after that delete, and shown
+    /// from then.
+    kept: Option<(Vec<u8>, Duration, Frame)>,
 }
 
 impl Pipe {
@@ -197,6 +204,7 @@ impl Pipe {
             over: 0,
             top: 0,
             ahead_panics: 0,
+            kept: None,
         }
     }
 
@@ -430,10 +438,15 @@ impl Pipe {
 
     /// Whether a picture waits and may be written now: not while a frame
     /// stands ready for its floor's end, or an update of the agent's is half
-    /// read, or that frame would wait for one picture after another.
+    /// read, or that frame would wait for one picture after another, or a
+    /// replaced picture waits to be taken away.
     #[must_use]
     pub fn sending(&self) -> bool {
-        self.uploads.waiting() && !self.body.dirty && !self.body.ready
+        self.uploads.waiting()
+            && !self.body.dirty
+            && !self.body.ready
+            && !self.sink.going()
+            && self.kept.is_none()
     }
 
     /// The next such picture. A frame that is due goes before it.
@@ -448,6 +461,9 @@ impl Pipe {
     #[must_use]
     pub fn due(&self) -> Option<Duration> {
         let floor = self.last_frame.map_or(Duration::ZERO, |t| t + FLOOR);
+        if let Some((_, until, _)) = &self.kept {
+            return Some((*until).max(floor));
+        }
         let after = |t: Duration| self.last_frame.unwrap_or_default() + t;
         let ready = self.body.ready.then_some(floor);
         let dirty = self.body.dirty.then(|| match self.body.in_update {
@@ -462,7 +478,7 @@ impl Pipe {
             .as_ref()
             .and_then(|f| f.next)
             .map(|t| t.max(floor));
-        let gone = self.sink.pending().then(|| after(TICK));
+        let gone = self.sink.wake(after(TICK));
         let card = (self.missing && self.body.now < self.changed + LOOK).then(|| after(TICK));
         [ready, dirty, step, gone, card].into_iter().flatten().min()
     }
@@ -471,6 +487,11 @@ impl Pipe {
     /// them in after the frame was made. An entrance it revealed counts its
     /// moving frames from then, where a step is lighter than the reveal.
     pub fn landed(&mut self, at: Duration) {
+        // A frame kept is told when it is written.
+        if self.kept.is_some() {
+            return;
+        }
+        self.sink.landed(at);
         if let Some(made) = self.last_frame
             && self.sink.light_steps()
         {
@@ -481,6 +502,15 @@ impl Pipe {
     /// The bytes that bring the terminal to the screen as it stands at
     /// `now`.
     pub fn frame(&mut self, deck: &mut dyn Deck, now: Duration) -> Vec<u8> {
+        if let Some((kept, _, frame)) = self.kept.take() {
+            self.body.now = now;
+            self.sink.at(now);
+            self.shown = Some(frame);
+            let mut gone = Vec::new();
+            self.sink.freed(&mut gone);
+            self.sink.expired(&mut gone);
+            return first(gone, kept);
+        }
         let held = self.held(now);
         if held && self.stale() {
             return Vec::new();
@@ -489,6 +519,9 @@ impl Pipe {
         self.last_frame = Some(now);
         let mut out = Vec::new();
         self.sink.at(now);
+        // What may go as the terminal stands, before this frame's draw.
+        let mut gone = Vec::new();
+        self.sink.expired(&mut gone);
         let (rows, cols) = self.body.size;
         self.sink.screen(rows, cols, self.router.facts.cell_px);
         for card in deck.fresh() {
@@ -518,7 +551,7 @@ impl Pipe {
         let Some(frame) = composed else {
             self.panics += 1;
             self.encoder.reset();
-            return out;
+            return first(gone, out);
         };
         self.missing = deck.missing();
         // Only a card shown before its pictures went ahead waits for them.
@@ -530,8 +563,16 @@ impl Pipe {
             self.panics += 1;
             self.encoder.reset();
         }
+        // A slow terminal would read the deletes of the replaced pictures
+        // only after a heavy frame: it waits until they may go, a tick at
+        // most, and they go first.
+        let holds = self.sink.holds().filter(|t| *t > now);
+        if let Some(until) = holds.filter(|_| out.len() >= HEAVY) {
+            self.kept = Some((out, until, frame));
+            return first(gone, Vec::new());
+        }
         self.shown = Some(frame);
-        out
+        first(gone, out)
     }
 
     fn compose(&mut self, deck: &mut dyn Deck, now: Duration) -> Option<Frame> {
@@ -748,10 +789,35 @@ impl Pipe {
 
     fn sink_leave(&mut self, out: &mut Vec<u8>) {
         // What was not sent yet is not sent after the rest was deleted.
+        self.kept = None;
         self.uploads.clear();
         let sink = &mut self.sink;
         let _ = contained(|| sink.leave(out));
     }
+}
+
+/// `frame`'s bytes after `gone`, the deletes of replaced pictures, so that a
+/// slow terminal reads them first: at the start of a light frame's update;
+/// before a heavy frame, or with nothing else to write, in an update of their
+/// own, which the terminal shows before it reads the frame's pictures.
+fn first(gone: Vec<u8>, frame: Vec<u8>) -> Vec<u8> {
+    const BEGIN: &[u8] = b"\x1b[?2026h";
+    const END: &[u8] = b"\x1b[?2026l";
+    if gone.is_empty() {
+        return frame;
+    }
+    let heavy = frame.len() >= HEAVY;
+    let mut out = Vec::with_capacity(gone.len() + frame.len() + 16);
+    out.extend_from_slice(BEGIN);
+    out.extend(gone);
+    match frame.strip_prefix(BEGIN) {
+        Some(rest) if !heavy => out.extend_from_slice(rest),
+        _ => {
+            out.extend_from_slice(END);
+            out.extend(frame);
+        }
+    }
+    out
 }
 
 /// The main screen down to its cursor as plain lines, marker text blank.
