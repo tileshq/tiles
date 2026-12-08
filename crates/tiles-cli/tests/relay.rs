@@ -276,7 +276,7 @@ fn with_no_key_typed_the_harness_has_the_terminal_itself() {
 /// most (then says `never continued` and exits 9), takes the terminal raw
 /// again and says `and back`; it exits 5 at `QUIT`.
 const STOPS: &str = r#"#!/usr/bin/python3
-import os, signal, sys, termios, tty
+import os, signal, sys, termios, time, tty
 if sys.argv[1:2] == ["--version"]:
     print("codex-cli 0.163.0")
     sys.exit(0)
@@ -290,9 +290,13 @@ while not got.endswith(b"QUIT"):
         break
     if b == b"\x1a":
         termios.tcsetattr(0, termios.TCSADRAIN, saved)
-        signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGCONT])
+        continued = []
+        signal.signal(signal.SIGCONT, lambda *_: continued.append(1))
         os.kill(0, signal.SIGTSTP)
-        if signal.sigtimedwait([signal.SIGCONT], 15) is None:
+        until = time.monotonic() + 15
+        while not continued and time.monotonic() < until:
+            time.sleep(0.05)
+        if not continued:
             os.write(1, b" never continued")
             sys.exit(9)
         tty.setraw(0, termios.TCSADRAIN)
