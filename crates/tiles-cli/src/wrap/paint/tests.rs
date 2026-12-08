@@ -1135,6 +1135,189 @@ fn an_early_card_whose_block_leaves_the_screen_is_removed() {
     assert!(contains(&paint, &kitty::delete(FIRST_IMAGE + 2)));
 }
 
+// A resize that comes while the harness's read ended inside a sequence: the
+// early card's deletes went out at once, inside the harness's `CSI 3`, so
+// the colour it was setting was lost and `1m` showed as text.
+#[test]
+fn a_resize_inside_a_sequence_deletes_the_early_card_only_at_ground() {
+    let mut p = animated(3);
+    let id = FIRST_CARD;
+    let first = b"[tile:a1b2c3 01/03] Signups";
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, b"a=p,"), "placed early");
+    assert_eq!(p.feed(b"\x1b[3"), b"\x1b[3");
+    assert_eq!(p.resize(12, 40), b"", "nothing inside the sequence");
+    let out = p.feed(b"1m");
+    let removed = [
+        kitty::delete_placement(id, 2),
+        kitty::delete(FIRST_IMAGE + 2),
+    ]
+    .concat();
+    assert!(
+        out.starts_with(&[b"1m".as_slice(), SYNC_ON, &removed].concat()),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+}
+
+// The same with text after the sequence's end: the deletes go in the
+// paint's update after that text, so the harness's bytes up to ground stay
+// whole right after the update's start, and before any placement, which
+// may use the same ids again.
+#[test]
+fn a_resize_inside_a_sequence_deletes_the_early_card_in_the_paint_after_the_text() {
+    let mut p = animated(3);
+    let id = FIRST_CARD;
+    let first = b"[tile:a1b2c3 01/03] Signups";
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, b"a=p,"), "placed early");
+    assert_eq!(p.feed(b"\x1b[3"), b"\x1b[3");
+    assert_eq!(p.resize(12, 40), b"", "nothing inside the sequence");
+    let text = b" dipped";
+    let out = p.feed(&[b"1m".as_slice(), text].concat());
+    let shown = String::from_utf8_lossy(&out).into_owned();
+    let paint = out
+        .strip_prefix(b"1m".as_slice())
+        .and_then(|o| o.strip_prefix(SYNC_ON))
+        .and_then(|o| o.strip_prefix(text.as_slice()))
+        .unwrap_or_else(|| panic!("the harness's bytes whole and in order: {shown}"));
+    let removed = [
+        kitty::delete_placement(id, 2),
+        kitty::delete(FIRST_IMAGE + 2),
+    ]
+    .concat();
+    let at = paint
+        .windows(removed.len())
+        .position(|w| w == removed.as_slice())
+        .unwrap_or_else(|| panic!("the deletes go in the paint: {shown}"));
+    assert!(
+        !contains(&paint[..at], b"a=p,"),
+        "no placement before the deletes: {shown}"
+    );
+}
+
+// The same deletes when the read that ends the sequence also ends the
+// harness's synchronized update: before the paint that goes in just before
+// the update's end, which places the card again under the same ids.
+#[test]
+fn a_resize_inside_a_held_update_deletes_the_early_card_before_the_paint() {
+    let mut p = animated(3);
+    let id = FIRST_CARD;
+    let first = b"[tile:a1b2c3 01/03] Signups";
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, b"a=p,"), "placed early");
+    assert_eq!(p.feed(b"\x1b[?2026h\x1b[3"), b"\x1b[?2026h\x1b[3");
+    assert_eq!(p.resize(12, 40), b"", "nothing inside the sequence");
+    let out = p.feed(b"1m\x1b[?2026l");
+    let removed = [
+        kitty::delete_placement(id, 2),
+        kitty::delete(FIRST_IMAGE + 2),
+    ]
+    .concat();
+    assert!(
+        out.starts_with(&[b"1m".as_slice(), &removed].concat()),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+}
+
+// The same deletes, when the screen model panics later in the read that
+// ends the sequence, before the paint that would send them: they are owed
+// still, and the painter sends them once as it gives up.
+#[test]
+fn deletes_owed_by_a_resize_survive_a_panic_in_the_read_that_ends_the_sequence() {
+    let fake = Fake {
+        frames: 3,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(10, 80, Route::KittyPlaceholders, fake).with_motion(Some(GREY));
+    let id = FIRST_CARD;
+    let _ = p.feed(format!("{}✅\r\n", "x".repeat(58)).as_bytes());
+    let first = b"[tile:a1b2c3 01/03] Signups";
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, b"a=p,"), "placed early");
+    assert_eq!(p.feed(b"\x1b[3"), b"\x1b[3");
+    assert_eq!(p.resize(10, 59), b"");
+    let chunk = b"1m\x1b[1;59HK";
+    let out = p.feed(chunk);
+    assert!(p.broken());
+    let removed = [
+        kitty::delete_placement(id, 2),
+        kitty::delete(FIRST_IMAGE + 2),
+    ]
+    .concat();
+    assert_eq!(
+        out,
+        [chunk.as_slice(), &removed].concat(),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+}
+
+// The same panic, after the deletes went out: the read also ends the
+// harness's update, so they go right after its bytes, and the panic later in
+// the read drops that output. They are owed again and go out as it gives up.
+#[test]
+fn deletes_owed_by_a_resize_survive_a_panic_after_they_went_out() {
+    let fake = Fake {
+        frames: 3,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(10, 80, Route::KittyPlaceholders, fake).with_motion(Some(GREY));
+    let id = FIRST_CARD;
+    let _ = p.feed(format!("{}✅\r\n", "x".repeat(58)).as_bytes());
+    let first = b"[tile:a1b2c3 01/03] Signups";
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, b"a=p,"), "placed early");
+    assert_eq!(p.feed(b"\x1b[?2026h\x1b[3"), b"\x1b[?2026h\x1b[3");
+    assert_eq!(p.resize(10, 59), b"");
+    let chunk = b"1m\x1b[?2026l\x1b[1;59HK";
+    let out = p.feed(chunk);
+    assert!(p.broken());
+    let removed = [
+        kitty::delete_placement(id, 2),
+        kitty::delete(FIRST_IMAGE + 2),
+    ]
+    .concat();
+    assert!(
+        out.starts_with(&[chunk.as_slice(), &removed].concat()),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+}
+
+// The harness holds its update across the sequence's end, so the read
+// paints nothing: the next tick at ground sends the owed deletes first, and
+// the update's end does not send them again.
+#[test]
+fn a_resize_inside_a_held_update_deletes_the_early_card_at_the_next_tick() {
+    let mut p = animated(3);
+    let id = FIRST_CARD;
+    let first = b"[tile:a1b2c3 01/03] Signups";
+    let paint = added(first, &p.feed(first));
+    assert!(contains(&paint, b"a=p,"), "placed early");
+    assert_eq!(p.feed(b"\x1b[?2026h\x1b[3"), b"\x1b[?2026h\x1b[3");
+    assert_eq!(p.resize(12, 40), b"", "nothing inside the sequence");
+    assert_eq!(p.feed(b"1m more"), b"1m more", "nothing painted while held");
+    let removed = [
+        kitty::delete_placement(id, 2),
+        kitty::delete(FIRST_IMAGE + 2),
+    ]
+    .concat();
+    let tick = p.tick(Duration::from_millis(60));
+    assert!(
+        tick.starts_with(&removed),
+        "{}",
+        String::from_utf8_lossy(&tick)
+    );
+    let end = p.feed(b"\x1b[?2026l");
+    assert!(
+        !contains(&end, &removed),
+        "sent once: {}",
+        String::from_utf8_lossy(&end)
+    );
+}
+
 #[test]
 fn the_backing_takes_the_colour_beside_the_block() {
     let mut p = animated(3);
