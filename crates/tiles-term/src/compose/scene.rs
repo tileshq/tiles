@@ -444,27 +444,6 @@ struct Clock {
     stride: u8,
 }
 
-/// What the last arrangement showed of a hold.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stood {
-    /// The agent's own grid: no hold, or one paused under the person's
-    /// view, a dialog or a notice.
-    Own,
-    /// A held grid: the snapshot is what it shows.
-    Held,
-    /// Tiles' own view scrolled up over a held grid, since the hold's last
-    /// frame: the hold's grid is still what stands under it.
-    Over,
-}
-
-impl Stood {
-    /// What Tiles' own view scrolled up shows of a hold whose last frame
-    /// showed `self`.
-    fn scrolled(self) -> Self {
-        if self == Self::Own { self } else { Self::Over }
-    }
-}
-
 /// One snapshot of the last grid before a block began, and one entrance
 /// clock per card.
 #[derive(Debug)]
@@ -533,8 +512,8 @@ pub struct Scene {
     wheeled: Option<Wheeled>,
     /// The last frame held lines under a block that has just ended.
     settles: bool,
-    /// What the last arrangement showed of a hold.
-    stood: Stood,
+    /// The last arrangement was a held grid: the snapshot is what it shows.
+    standing: bool,
     /// How far Tiles' own view of the grid just arranged is scrolled up.
     up: u16,
     notes: Vec<&'static str>,
@@ -575,7 +554,7 @@ impl Default for Scene {
             wheel: None,
             wheeled: None,
             settles: false,
-            stood: Stood::Own,
+            standing: false,
             up: 0,
             notes: Vec::new(),
         }
@@ -748,14 +727,12 @@ impl Scene {
         self.order.clear();
         self.hidden = None;
         self.settles = false;
-        let was = self.stood;
-        self.stood = Stood::Own;
+        self.standing = false;
         self.up = u16::try_from(grid.up).unwrap_or(u16::MAX);
         self.keep_pace(now);
         self.entering
             .retain(|e| step_at(e.clock, now, e.times()).is_some());
         if grid.up > 0 {
-            self.stood = was.scrolled();
             // The person reads above: nothing is typed in view, and the
             // snapshot stays the live screen's.
             self.locate(look);
@@ -867,12 +844,12 @@ impl Scene {
     /// last's. A hold that stands is not given up on what it reads, as the
     /// person's wheel or as text over the block: it stands as it stood until
     /// the update ends or the hold does, its entrances going on by the
-    /// clock, when the last frame was the hold's or Tiles' own view
-    /// scrolled up over it. Once the person sent Esc or Ctrl-C, or pressed a
-    /// key in a settle, the screen is judged as any other, and the hold ends
-    /// as on a whole screen. When the last frame was the agent's own, as a
-    /// dialog over the conversation, that is what the person was shown, and
-    /// the held grid does not come back over it. `None` for anything else.
+    /// clock, when the last frame was the hold's. Once the person sent Esc
+    /// or Ctrl-C, or pressed a key in a settle, the screen is judged as any
+    /// other, and the hold ends as on a whole screen. When the last frame
+    /// was the agent's own, as a dialog over the conversation, that is what
+    /// the person was shown, and the held grid does not come back over it.
+    /// `None` for anything else.
     fn torn(&mut self, grid: &Grid, now: Duration) -> Option<Arranged> {
         let still = self.still.as_ref()?;
         let until = still.until?;
@@ -884,11 +861,10 @@ impl Scene {
             .before
             .as_ref()
             .filter(|b| (b.rows, b.cols, b.alternate) == (grid.rows, grid.cols, grid.alternate))?;
-        if !grid.in_update || self.stood == Stood::Own || grid.up > 0 || acted || now >= until {
+        if !grid.in_update || !self.standing || grid.up > 0 || acted || now >= until {
             return None;
         }
         let held = held.clone();
-        self.stood = Stood::Held;
         self.keep_pace(now);
         self.entering
             .retain(|e| step_at(e.clock, now, e.times()).is_some());
@@ -907,9 +883,7 @@ impl Scene {
     /// screen the person looks at. `None` when the agent's own grid shows.
     #[must_use]
     pub fn held_view(&self) -> Option<&Grid> {
-        (self.stood == Stood::Held)
-            .then_some(self.before.as_ref())
-            .flatten()
+        self.standing.then_some(self.before.as_ref()).flatten()
     }
 
     /// How a block of the grid just arranged is shown: blank when it draws
@@ -2094,7 +2068,7 @@ impl Scene {
         // line typed with the block's first row is in it, and may leave the
         // agent's own grid while the block grows.
         self.before = Some(shown.clone());
-        self.stood = Stood::Held;
+        self.standing = true;
         Some(Arranged {
             grid: Some(shown),
             held: true,

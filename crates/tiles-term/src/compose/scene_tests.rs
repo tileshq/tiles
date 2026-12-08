@@ -1072,56 +1072,6 @@ fn a_half_drawn_screen_does_not_hold_past_the_stall() {
     assert_eq!(lab.scene.notes(), ["hold: stalled"]);
 }
 
-/// The person scrolls Tiles' own view up a frame while a block taller than
-/// the view is held, and back while the agent's synchronized update is
-/// open: the half-drawn screen read then stands as the hold showed it, as
-/// it would had the last frame been the hold's, and the card comes whole
-/// with the block's last row.
-#[test]
-fn a_half_drawn_screen_after_tiles_own_scroll_is_held_as_it_stood() {
-    let l = Layout {
-        rows: 48,
-        opencode: true,
-        ..FULL
-    };
-    let mut lab = Lab::new(48, 60);
-    lab.card_rows = 93;
-    let all = typed(l, 93);
-    let (last, before) = all.split_last().expect("states");
-    let at = 5 + 3 * 50 - 1;
-    let mut held = None;
-    for s in &before[..=at] {
-        held = Some(lab.step(s));
-    }
-    let held = held.expect("a frame");
-    assert!(held.held, "{held:#?}");
-    // Tiles' own view, three rows up, for a frame.
-    lab.up = 3;
-    let s = lab.at(lab.now + 100 * MS, &before[at]);
-    assert!(!s.held, "{s:#?}");
-    lab.up = 0;
-    let mut torn = before[at].clone();
-    torn[..13].clone_from_slice(&before[at + 3][..13]);
-    lab.torn = true;
-    for k in 0..19 {
-        let s = lab.at(lab.now + 100 * MS, &torn);
-        assert!(s.held && s.bands.is_empty(), "{k}: {s:#?}");
-        assert_eq!(s.text, held.text, "{k}");
-        // The screen the person looks at is the held one.
-        assert!(lab.scene.held_view().is_some(), "{k}");
-        assert!(lab.scene.notes().is_empty(), "{k}: {:?}", lab.scene.notes());
-    }
-    lab.torn = false;
-    for (i, s) in before.iter().enumerate().skip(at + 1) {
-        let s = lab.step(s);
-        assert!(s.held && s.bands.is_empty(), "state {i}: {s:#?}");
-    }
-    let s = lab.step(last);
-    assert!(!s.held);
-    assert_eq!(s.bands.len(), 1, "{s:#?}");
-    assert_eq!((s.bands[0].3, s.bands[0].4), (1, 9));
-}
-
 /// The person scrolls Tiles' own view up while a block taller than the view
 /// is held and the agent's synchronized update is open: the view they
 /// scroll to shows, not the held screen.
@@ -1997,28 +1947,6 @@ fn a_dialog_read_half_drawn_in_a_hold_shows_the_dialog() {
     lab.torn = false;
     let s = lab.step(&all[35]);
     assert!(s.held);
-}
-
-/// A dialog over the conversation while a block is held, then Tiles' own
-/// view scrolled up a frame and back while the agent's update is open: what
-/// stood under the person's view was the dialog, and it shows, not the held
-/// grid.
-#[test]
-fn a_dialog_then_tiles_own_scroll_and_back_read_half_drawn_shows_the_dialog() {
-    let mut lab = Lab::new(40, 60);
-    let (_, held) = half(&mut lab, FULL, 5 + 30);
-    assert!(held.held, "{held:#?}");
-    let dialog: Vec<String> = (0..40).map(|i| format!("dialog {i}")).collect();
-    let s = lab.step(&dialog);
-    assert_eq!((s.held, &s.text), (false, &dialog));
-    lab.up = 3;
-    let s = lab.step(&dialog);
-    assert!(!s.held, "{s:#?}");
-    lab.up = 0;
-    lab.torn = true;
-    let s = lab.step(&dialog);
-    assert_ne!(s.text, held.text, "the held grid over the dialog");
-    assert_eq!((s.held, &s.text), (false, &dialog));
 }
 
 /// A dialog over the conversation above a held block, the block's rows
