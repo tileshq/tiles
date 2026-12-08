@@ -399,7 +399,20 @@ pub trait Art {
         let _ = (card, step, first, count);
         None
     }
+    /// [`Art::rgba`]'s pixels for another thread to have: fetched where that
+    /// is cheap, read and decoded by whoever calls the source (ADR-119).
+    /// Here they are had at once.
+    fn source(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Source> {
+        let img = self.rgba(card, step, first, count)?;
+        Some(Box::new(move || Some(img)))
+    }
 }
+
+/// Pixels any thread can have: see [`Art::source`].
+pub type Source = Box<dyn FnOnce() -> Option<crate::image::Rgba> + Send>;
+
+/// A picture's making, for any thread: its sixel, or none.
+pub type Work = Box<dyn FnOnce() -> Option<Vec<u8>> + Send>;
 
 /// One picture protocol.
 pub trait BandSink {

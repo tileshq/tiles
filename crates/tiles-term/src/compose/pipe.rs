@@ -12,7 +12,7 @@ use super::memory::{KEPT, Vt100Memory, Widths};
 use super::mirror;
 use super::scene::Scene;
 use super::table::{Host, Now, Router};
-use super::types::{Art, BandSink, CardId, Cell, Colour, Frame, Grid, Memory, Style, Text};
+use super::types::{Art, BandSink, CardId, Cell, Colour, Frame, Grid, Memory, Style, Text, Work};
 use super::{MAX_REBUILDS, MAX_SIZE, contained};
 
 /// Longest a frame waits for the agent's synchronized update to end.
@@ -40,6 +40,40 @@ pub trait Deck: Art {
     /// Cards that arrived in the cache, or were drawn again, since the last
     /// call.
     fn fresh(&mut self) -> Vec<CardId>;
+}
+
+/// A picture to be made away from the loop (ADR-119): [`Job::run`] makes it
+/// on any thread, and [`Pipe::made`] takes what it gave.
+pub struct Job {
+    key: u64,
+    work: Work,
+}
+
+impl Job {
+    /// Makes the picture. A make that panics gives none, and says so.
+    #[must_use]
+    pub fn run(self) -> Made {
+        let Self { key, work } = self;
+        match contained(work) {
+            Some(bytes) => Made {
+                key,
+                bytes,
+                panicked: false,
+            },
+            None => Made {
+                key,
+                bytes: None,
+                panicked: true,
+            },
+        }
+    }
+}
+
+/// What a [`Job`] gave.
+pub struct Made {
+    key: u64,
+    bytes: Option<Vec<u8>>,
+    panicked: bool,
 }
 
 /// What one read of the agent's output leads to outside the frame.
@@ -404,9 +438,20 @@ impl Pipe {
         self.sink.making()
     }
 
+    /// Pictures are made by [`Job`]s on another thread, the frames writing
+    /// none (ADR-119). Not yet: a no-op.
+    pub fn owing(&mut self, on: bool) {
+        let _ = on;
+    }
+
+    /// Takes what a [`Job`] made. Not yet: a no-op.
+    pub fn made(&mut self, made: Made) {
+        let _ = (made.key, made.bytes, made.panicked);
+    }
+
     /// Makes the picture [`Pipe::making`] names. A frame that is due goes
-    /// before it.
-    pub fn ahead(&mut self, deck: &mut dyn Deck) {
+    /// before it. Not yet a [`Job`]: made here, and none given.
+    pub fn ahead(&mut self, deck: &mut dyn Deck) -> Option<Job> {
         // A card not shown yet will likely sit on the colour most of the
         // screen is on.
         let ground = self
@@ -418,6 +463,7 @@ impl Pipe {
             self.panics += 1;
             self.ahead_panics += 1;
         }
+        None
     }
 
     /// The last frame's bytes were made by `at`, before they were written:
