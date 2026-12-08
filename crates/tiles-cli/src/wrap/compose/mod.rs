@@ -899,16 +899,18 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
         let code = painted(&wires, run, cards.into_pictures(), at);
         drop(raw);
         drop(pty);
+        eprintln!(
+            "tiles: the invisible screen failed, so cards were drawn over the session instead; the harness was not affected"
+        );
         // A signal ended it with the agent's modes still on: the guard
         // undoes them.
+        // "Clean" comes only once the terminal took the bytes, as in `give_back`.
         if code <= 128
+            && life::taken()
             && let Some(guard) = guard
         {
             guard.clean();
         }
-        eprintln!(
-            "tiles: the invisible screen failed, so cards were drawn over the session instead; the harness was not affected"
-        );
         return Ok(code);
     }
     // The terminal first: the harness is told its own has gone after it.
