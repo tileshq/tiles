@@ -363,9 +363,9 @@ impl Read {
                     && b.first + b.count + 1 == t.row
                     && b.id == t.id
             });
-            // What a narrower frame wrapped to the row's start, where the
-            // agent never draws again, stands beside the card: the row is
-            // still its.
+            // What a narrower frame wrapped to the row's start, whatever it
+            // is, where the agent never draws again, stands beside the card:
+            // the row is still its.
             let beside = || stray_left(self.left(*y), t, self.edge);
             if let Some(n) = above.filter(|_| *own || beside()) {
                 blocks[n].count += 1;
@@ -695,15 +695,13 @@ fn own(row: &[char], t: &Token, edge: usize) -> bool {
     (blank(before) && (blank(after) || boxed(after))) || bullet
 }
 
-/// Whether `t` continues a block though text stands left of it: nothing right
-/// of it and a blank column between, as a line the agent drew for a wider
-/// window leaves at the row's start once it wraps, and never draws over.
+/// Whether `t`, right under its block, continues it though text stands left
+/// of it: nothing right of it, as a line the agent drew for a wider window
+/// leaves at the row's start once it wraps, whatever it is, and never draws
+/// over.
 fn stray_left(row: &[char], t: &Token, edge: usize) -> bool {
     let end = t.col + block::TOKEN_LEN;
-    let (Some(before), Some(after)) = (row.get(..t.col), row.get(end..)) else {
-        return false;
-    };
-    end <= edge && blank(after) && before.last().is_some_and(|c| *c == ' ')
+    end <= edge && row.get(end..).is_some_and(blank)
 }
 
 /// Whether what stands right of a token is a gap and then a box a harness
