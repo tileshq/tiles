@@ -852,7 +852,8 @@ fn takes_axis(layout: Layout) -> bool {
 /// the form does not have is left out; text in a number column is the
 /// number it spells, or a gap when it holds no digit; a note, axis or
 /// closing total the form does not draw is left out, and one a waterfall's
-/// steps miss by more than rounding is noted; a
+/// steps miss by more than rounding is noted, as is a last row the rows
+/// before it sum to when no `total` names it; a
 /// highlight on a form without categories is ignored; a highlight value
 /// that names a measure's value highlights that value's row; one that names
 /// nothing on the card is left out; and of several series named where one
