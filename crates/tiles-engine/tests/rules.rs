@@ -7014,6 +7014,45 @@ fn m22_a_named_value_beside_the_last_moves_the_later_one_below_its_point() {
 }
 
 #[test]
+fn m22_a_last_value_beside_a_named_dip_written_below_keeps_its_place_over_its_point() {
+    // Oracle, worked by hand on a 60-month line at 640 px rising 0.1% a
+    // month, except a named dip to 9.0% in M58 before 10.9% in M59: M58's
+    // value raised over M59's point would sit nearer M59, so it goes under
+    // its own point. M59's value over its point is then far above M58's
+    // under it, so the dip below cannot block it: both are written, M58
+    // under its point and M59 over its own, no two values touch, and the
+    // line runs through neither.
+    let e = engine();
+    let rate = |i: u32| match i {
+        58 => 9.0,
+        59 => 10.9,
+        _ => 5.0 + 0.1 * f64::from(i),
+    };
+    let (points, labels) = line_values(&e, &dense_bar_line(rate, Some("M58")), 640.0);
+    let at = |i: usize| labels.iter().find(|(at, _)| *at == i).map(|(_, b)| *b);
+    let dip = at(58).expect("M58 written");
+    let last = at(59).expect("M59 written");
+    assert!(dip.top > points[58].1, "M58 under its point, {dip:?}");
+    assert!(last.bottom < points[59].1, "M59 over its point, {last:?}");
+    for (n, (one, p)) in labels.iter().enumerate() {
+        for (other, q) in &labels[n + 1..] {
+            assert!(!overlaps(p, q), "M{one:02} and M{other:02} touch");
+        }
+        for pair in points.windows(2) {
+            let (from, to) = (pair[0], pair[1]);
+            for step in 0..=40u8 {
+                let t = f32::from(step) / 40.0;
+                let (ax, ay) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                assert!(
+                    !(ax > p.left && ax < p.right && ay > p.top - 0.5 && ay < p.bottom + 0.5),
+                    "line crosses M{one:02}'s value at ({ax:.1},{ay:.1}), box {p:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn m22_a_dense_smooth_or_flat_line_writes_its_named_last_and_spaced_values() {
     // Oracle: the ADR's rule that where values do not fit side by side, the
     // named point's, the last point's and as many more as fit are written.

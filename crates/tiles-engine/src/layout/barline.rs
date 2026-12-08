@@ -306,9 +306,10 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     // tries below its point if clear of the line and columns; else a named
     // or the last point keeps it over the point, and any other is skipped so
     // it never reads as another point's value. A named or the last point's
-    // value that would sit beside one already written tries below its point,
-    // clear of the line, the columns and every written value, and is left
-    // out only if that fails too.
+    // value that would sit beside one already written keeps its own place if
+    // that is clear of every written value, else tries below its point, clear
+    // of the line, the columns and every written value, and is left out only
+    // if that fails too.
     let widths: Vec<f32> = line
         .iter()
         .map(|cell| {
@@ -388,7 +389,10 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         let baseline = if beside(&written, label_box(xi, px, 0.0)) {
             place(xi, px, py)
         } else if kept(xi) {
-            below_of(xi, px, py).filter(|b| apart(&written, label_box(xi, px, *b)))
+            let fits = |b: &f32| apart(&written, label_box(xi, px, *b));
+            place(xi, px, py)
+                .filter(fits)
+                .or_else(|| below_of(xi, px, py).filter(fits))
         } else {
             None
         };
