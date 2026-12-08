@@ -1038,6 +1038,39 @@ mod tests {
     }
 
     #[test]
+    fn warp_s_card_on_a_1x_display_is_as_tall_though_it_proves_no_scale() {
+        // Warp answers none of the size questions (ADR-025) and reports its
+        // window in points, 8 by 16 at its default font on a Retina Mac; on
+        // a 1x display a point is a pixel, so it reports the same. Nothing
+        // proves its scale, so the server draws at 2, but the card's cells
+        // are counted in those points, and every picture is placed on its
+        // cells (`c=` and `r=`): on a 1x display the card is as tall as the
+        // Retina one, and only its picture holds twice the pixels shown.
+        let warp = Recorded {
+            name: "Warp, any display",
+            env: ("TERM_PROGRAM", "WarpTerminal"),
+            answers: b"\x1b[?62;c",
+            window: (8, 16),
+            display: 1,
+        };
+        let retina = &ON_2X[3];
+        let reference = points_tall(&first_card(&server_env(retina), retina.name), (14, 26), 2);
+        let vars = server_env(&warp);
+        let var = |k: &str| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert_eq!(
+            (var("TILES_SCALE"), var("TILES_CELL_PX")),
+            (None, Some("16x32"))
+        );
+        let card = first_card(&vars, warp.name);
+        let tall = u32::from(card.cells.1) * u32::from(warp.window.1);
+        assert!(
+            tall.abs_diff(reference) <= u32::from(warp.window.1),
+            "Warp: {} rows of 16 points = {tall} points; the Retina card is {reference}",
+            card.cells.1
+        );
+    }
+
+    #[test]
     fn a_card_on_a_2x_display_is_the_card_of_before() {
         for r in ON_2X {
             let vars = server_env(r);
