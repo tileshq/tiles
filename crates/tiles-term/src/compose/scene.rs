@@ -748,6 +748,27 @@ impl Scene {
         (before, self.step_due(made))
     }
 
+    /// The frame made at `made` took `late` to land after its write began,
+    /// each of its steps a whole picture: every entrance begun by then waits
+    /// as long, the settled card too, but an `owed` card's, which waits from
+    /// `made` ([`Scene::wait`]). The terminal showed what it had until then,
+    /// and a late step is no loop away ([`Scene::keep_pace`]). The next
+    /// step's due time before and after.
+    pub fn stalled(
+        &mut self,
+        made: Duration,
+        late: Duration,
+        owed: &[CardId],
+    ) -> (Option<Duration>, Option<Duration>) {
+        let before = self.step_due(made);
+        for e in &mut self.entering {
+            if e.since <= made && e.clock.picks > 0 && !owed.contains(&e.card) {
+                e.behind += late;
+            }
+        }
+        (before, self.step_due(made))
+    }
+
     /// Card `card`'s picture is not on screen though its frames show it: a
     /// sink whose pictures are made away from the loop writes it once made
     /// (ADR-119). Its entrance waits `late` more, the settled card too.

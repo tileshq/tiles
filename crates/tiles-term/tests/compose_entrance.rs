@@ -1415,9 +1415,9 @@ fn an_owed_picture_puts_back_its_own_cards_entrance_alone() {
 /// picture took 66 ms to make, and the next frame put the entrance back by
 /// only what came after its write, so the clock passed the first step and
 /// its picture was never written. Here every frame that owes the picture,
-/// the reveal's too, takes `took` ms to make while the picture is made,
-/// 150 ms: every step still shows, each main's 50 ms, from when the first
-/// is written, and the reveal's making is not counted twice.
+/// the reveal's too, takes `took` ms to make, or its write as long to land,
+/// while the picture is made, 150 ms: every step still shows, each main's
+/// 50 ms, from when the first is written, and no wait is counted twice.
 #[test]
 fn an_owed_picture_waits_from_each_frames_making_however_long_it_takes() {
     let (_, which, facts) = routes()
@@ -1426,7 +1426,10 @@ fn an_owed_picture_waits_from_each_frames_making_however_long_it_takes() {
         .unwrap();
     let ms = Duration::from_millis;
     let mut bad = Vec::new();
-    for took in [0, 8, 30, 66] {
+    for (took, landing) in [0, 8, 30, 66]
+        .into_iter()
+        .flat_map(|t| [(t, false), (t, true)])
+    {
         let mut pipe = pipe(which, &facts, 10, 50);
         pipe.owing(true);
         let mut deck = Frames {
@@ -1452,13 +1455,16 @@ fn an_owed_picture_waits_from_each_frames_making_however_long_it_takes() {
             }
             if pipe.due().is_some_and(|d| d <= now) {
                 let bytes = pipe.frame(&mut deck, now);
-                // Each frame owing the picture, the reveal's too, is made
-                // on a busy machine.
-                if first.is_none() && !has_sixel(&bytes) {
+                // Each frame owing the picture, the reveal's too, is made,
+                // or lands, on a busy machine.
+                let slow = first.is_none() && !has_sixel(&bytes);
+                if slow && !landing {
                     now += ms(took);
                 }
-                // Written: it takes no time here.
                 pipe.drawn(now);
+                if slow && landing {
+                    now += ms(took);
+                }
                 pipe.landed(now);
                 reader.read(&bytes);
                 let shown = reader.shown(card);
@@ -1483,7 +1489,8 @@ fn an_owed_picture_waits_from_each_frames_making_however_long_it_takes() {
         }
         let want = mains(10, 50);
         if seen != want {
-            bad.push(format!("frames made in {took} ms: {seen:?}"));
+            let how = if landing { "landing" } else { "made" };
+            bad.push(format!("frames {how} in {took} ms: {seen:?}"));
         }
     }
     assert!(

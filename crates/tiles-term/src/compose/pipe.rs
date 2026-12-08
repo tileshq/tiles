@@ -200,6 +200,9 @@ pub struct Pipe {
     /// Since when the cards whose picture the last frame owes have waited
     /// for it: that frame's making, however long it took (ADR-119).
     owed_since: Option<Duration>,
+    /// When the last frame's write began, where each step writes a whole
+    /// picture: until it lands, the screen shows what was there before.
+    written: Option<Duration>,
 }
 
 impl Pipe {
@@ -245,6 +248,7 @@ impl Pipe {
             ahead_panics: 0,
             kept: None,
             owed_since: None,
+            written: None,
         }
     }
 
@@ -507,6 +511,7 @@ impl Pipe {
             && self.sink.whole_late()
         {
             self.put_back(made, at, true);
+            self.written = Some(at);
         }
     }
 
@@ -514,7 +519,12 @@ impl Pipe {
     /// but a card's whose picture that frame owes: it waits from `made`.
     fn put_back(&mut self, made: Duration, at: Duration, whole: bool) {
         let owed = self.sink.owed();
-        let (before, after) = self.scene.landed(made, at, whole, &owed);
+        let moved = self.scene.landed(made, at, whole, &owed);
+        self.moved(moved);
+    }
+
+    /// The next step's due time moved from `before` to `after`.
+    fn moved(&mut self, (before, after): (Option<Duration>, Option<Duration>)) {
         // The frame's own wake was that step's: it moves with it.
         if let Some(shown) = &mut self.shown
             && before.is_some()
@@ -574,16 +584,26 @@ impl Pipe {
     /// The last frame's bytes were all written by `at`: a slow terminal took
     /// them in after the frame was made. An entrance it revealed counts its
     /// moving frames from then, where a step is lighter than the reveal.
+    /// Where each step writes a whole picture, every entrance waits for as
+    /// long as the write took to land, but a card's whose picture the frame
+    /// owes, which waits from its making: a terminal slow to take a step is
+    /// no loop away, and no step is lost to it (ADR-119).
     pub fn landed(&mut self, at: Duration) {
         // A frame kept is told when it is written.
         if self.kept.is_some() {
             return;
         }
         self.sink.landed(at);
-        if let Some(made) = self.last_frame
-            && self.sink.light_steps()
-        {
+        let Some(made) = self.last_frame else {
+            return;
+        };
+        if self.sink.light_steps() {
             self.put_back(made, at, false);
+        }
+        if let Some(from) = self.written.take() {
+            let owed = self.sink.owed();
+            let moved = self.scene.stalled(made, at.saturating_sub(from), &owed);
+            self.moved(moved);
         }
     }
 
