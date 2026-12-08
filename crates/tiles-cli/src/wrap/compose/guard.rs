@@ -213,6 +213,7 @@ fn wait<F: Write + AsFd>(
         _ => (args, &[][..]),
     };
     let bytes = [UNCUT, RESTORE, off].concat();
+    output_on(&terminal);
     let wrote = out.write_all(&bytes).and_then(|()| out.flush()).is_ok();
     if wrote && tcgetattr(&terminal).is_ok() {
         give_line(&terminal, args);
@@ -220,8 +221,20 @@ fn wait<F: Write + AsFd>(
     }
     // Taken: the terminal itself is still there, opened again.
     if let Ok(mut fresh) = again() {
+        output_on(&fresh);
         let _ = fresh.write_all(&bytes).and_then(|()| fresh.flush());
         give_line(&fresh, args);
+    }
+}
+
+/// Turns output on again where a forced end of Tiles turned it off
+/// (`FLUSHO`): until then every byte written to the terminal is dropped.
+fn output_on(terminal: impl AsFd) {
+    if let Ok(mut t) = tcgetattr(&terminal)
+        && t.local_modes.contains(LocalModes::FLUSHO)
+    {
+        t.local_modes.remove(LocalModes::FLUSHO);
+        let _ = tcsetattr(&terminal, OptionalActions::Now, &t);
     }
 }
 
@@ -353,6 +366,43 @@ mod tests {
         wait(&mut &b""[..], || false, &mut out, &pty, none, &[]);
         assert!(at.elapsed() < Duration::from_secs(3), "{:?}", at.elapsed());
         assert_eq!(out, [UNCUT, RESTORE].concat());
+    }
+
+    /// A forced end of a session's leader turns the terminal's output off
+    /// (`FLUSHO`) so that its end is not held; the guard's bytes would be
+    /// dropped then, so output is on again before the first of them.
+    #[test]
+    fn output_a_forced_end_turned_off_is_on_before_the_guard_writes() {
+        /// Notes, at each write, whether the terminal drops output.
+        struct Dropping<'a>(&'a pty_process::blocking::Pty, Vec<bool>);
+        impl Write for Dropping<'_> {
+            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+                let now = tcgetattr(self.0)?;
+                self.1.push(now.local_modes.contains(LocalModes::FLUSHO));
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (pty, _pts) = pty_process::blocking::open().unwrap();
+        let before = tcgetattr(&pty).unwrap();
+        let mut raw = before.clone();
+        raw.make_raw();
+        raw.local_modes |= LocalModes::FLUSHO;
+        tcsetattr(&pty, OptionalActions::Now, &raw).unwrap();
+        let mut out = Dropping(&pty, Vec::new());
+        wait(
+            &mut &b""[..],
+            || true,
+            &mut out,
+            &pty,
+            none,
+            &words(&before),
+        );
+        assert_eq!(out.1, [false]);
+        let after = tcgetattr(&pty).unwrap();
+        assert!(!after.local_modes.contains(LocalModes::FLUSHO));
     }
 
     /// A pseudo-terminal whose line is raw, its settings from before, and

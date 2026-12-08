@@ -382,7 +382,13 @@ impl Drop for Screen<'_> {
             return;
         }
         let bytes = self.pipe.leave();
-        life::give_back(&mut self.out, &bytes, self.raw.take(), self.guard.take());
+        life::give_back(
+            &mut self.out,
+            &bytes,
+            self.raw.take(),
+            self.guard.take().map(|guard| move || guard.clean()),
+            life::taken,
+        );
     }
 }
 
