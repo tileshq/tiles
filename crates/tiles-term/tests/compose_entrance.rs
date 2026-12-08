@@ -1784,6 +1784,51 @@ fn on_foot_a_slow_frame_of_the_agents_text_puts_no_step_back() {
     );
 }
 
+/// A frame that only sends again the step on screen, its card moved, is no
+/// step held: the terminal showed that step all along (ADR-142). The agent
+/// opens a line above the block 2 ms into a step, the card moves down a
+/// row, and the frame that writes it there, the same picture, takes tens
+/// of ms to make and to land: every step still shows at main's times.
+#[test]
+fn on_foot_a_slow_frame_that_moves_the_card_puts_no_step_back() {
+    let mut bad = Vec::new();
+    for step in [1, 3, 7] {
+        for (making, landing) in [(20, 0), (0, 20), (15, 15), (20, 20)] {
+            let moved = std::cell::Cell::new(None::<bool>);
+            let seen = on_foot(
+                &mut |pipe, _, shown, since, now| {
+                    if shown == Some(step) && since == 2 && moved.get().is_none() {
+                        moved.set(Some(false));
+                        pipe.feed(b"\x1b[H\x1b[L\x1b[11;1H", now);
+                    }
+                    0
+                },
+                &mut |bytes| {
+                    if moved.get() != Some(false) {
+                        return (0, 0);
+                    }
+                    moved.set(Some(true));
+                    assert!(has_sixel(bytes), "the moved card's picture is sent again");
+                    (making, landing)
+                },
+            );
+            assert_eq!(moved.get(), Some(true), "the card moved in step {step}");
+            if seen != mains(10, 50) {
+                bad.push(format!(
+                    "the card moved in step {step}, its frame {making} ms in its \
+                     making and {landing} ms landing: {seen:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "main's {:?}; a slow frame that moves the card:\n{}",
+        mains(10, 50),
+        bad.join("\n")
+    );
+}
+
 /// The agent streams its answer while a card enters: a frame of its text
 /// every 8 ms, the loop's floor, until 10 ms before each step is due, each
 /// taking 1 ms to make and 1 to land, no picture in any. None of them puts
