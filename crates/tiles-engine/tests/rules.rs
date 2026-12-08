@@ -6600,7 +6600,7 @@ fn m22_wide_fields_y_matches_long_format_and_draws_multi_measure_forms() {
     let sub = default_scene
         .part(Part::Subtitle)
         .next()
-        .and_then(|i| i.text())
+        .and_then(Item::text)
         .unwrap();
     assert_eq!(sub, "Trials and Visitors by month, with trial rate");
 
@@ -6620,13 +6620,9 @@ fn m22_wide_fields_y_matches_long_format_and_draws_multi_measure_forms() {
     let s3 = e
         .scene(&tiles_intent::parse(&three.to_string()).unwrap(), &opts)
         .unwrap();
-    let legend: Vec<&str> = s3.part(Part::Legend).filter_map(|i| i.text()).collect();
+    let legend: Vec<&str> = s3.part(Part::Legend).filter_map(Item::text).collect();
     assert_eq!(legend, ["Contacts", "Signups", "Merchants", "contact rate"]);
-    let sub3 = s3
-        .part(Part::Subtitle)
-        .next()
-        .and_then(|i| i.text())
-        .unwrap();
+    let sub3 = s3.part(Part::Subtitle).next().and_then(Item::text).unwrap();
     assert_eq!(
         sub3,
         "Contacts, Signups and Merchants by month, with contact rate"
@@ -6652,7 +6648,7 @@ fn m22_wide_fields_y_works_on_grouped_bar_and_refuses_single_series() {
         .scene(&tiles_intent::parse(&gb.to_string()).unwrap(), &opts)
         .unwrap();
     assert_eq!(
-        gb_scene.part(Part::Subtitle).next().and_then(|i| i.text()),
+        gb_scene.part(Part::Subtitle).next().and_then(Item::text),
         Some("Trials and Visitors by month")
     );
 

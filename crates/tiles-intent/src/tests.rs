@@ -1713,7 +1713,7 @@ fn fields_y_list_edge_cases_and_guardrails() {
         "fields":{"x":"m","y":["a"],"line":"r"},"data":{"rows":[{"m":"Jan","a":10,"r":2}]}}"#,
     )
     .unwrap();
-    assert!(i.y_measures.is_empty());
+    assert_eq!(i.y_measures, Vec::<String>::new());
     assert_eq!(i.fields.get("y").map(String::as_str), Some("a"));
     assert!(!i.fields.contains_key("series"));
     assert_eq!(i.table.rows.len(), 1);
@@ -1735,7 +1735,7 @@ fn fields_y_list_edge_cases_and_guardrails() {
     );
     assert_eq!(e.key, "fields.y[1]");
     assert!(e.problem.contains("missing"), "{e}");
-    assert!(e.fix.contains("b"), "{e}");
+    assert!(e.fix.contains('b'), "{e}");
 
     // Case/whitespace folding in fields.y resolves with a note; duplicate after folding is refused.
     let i = parse(
