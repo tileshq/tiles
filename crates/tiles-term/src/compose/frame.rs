@@ -355,8 +355,7 @@ impl Read {
         let mut blocks: Vec<Block> = Vec::new();
         // The block that ends on the row above.
         let mut open: Option<usize> = None;
-        let own = self.tokens.iter().zip(&self.owns).filter(|(_, own)| **own);
-        for ((y, t), _) in own {
+        for ((y, t), own) in self.tokens.iter().zip(&self.owns) {
             let col = u16::try_from(t.col).unwrap_or(u16::MAX);
             let above = open.filter(|n| {
                 let b = &blocks[*n];
@@ -364,8 +363,15 @@ impl Read {
                     && b.first + b.count + 1 == t.row
                     && b.id == t.id
             });
-            if let Some(n) = above {
+            // What a narrower frame wrapped to the row's start, where the
+            // agent never draws again, stands beside the card: the row is
+            // still its.
+            let beside = || stray_left(self.left(*y), t, self.edge);
+            if let Some(n) = above.filter(|_| *own || beside()) {
                 blocks[n].count += 1;
+                continue;
+            }
+            if !own {
                 continue;
             }
             open = Some(blocks.len());
@@ -687,6 +693,17 @@ fn own(row: &[char], t: &Token, edge: usize) -> bool {
     let empty = after.iter().all(|c| *c == ' ');
     let bullet = t.row == 1 && after_bullet(row) == Some(t.col) && empty;
     (blank(before) && (blank(after) || boxed(after))) || bullet
+}
+
+/// Whether `t` continues a block though text stands left of it: nothing right
+/// of it and a blank column between, as a line the agent drew for a wider
+/// window leaves at the row's start once it wraps, and never draws over.
+fn stray_left(row: &[char], t: &Token, edge: usize) -> bool {
+    let end = t.col + block::TOKEN_LEN;
+    let (Some(before), Some(after)) = (row.get(..t.col), row.get(end..)) else {
+        return false;
+    };
+    end <= edge && blank(after) && before.last().is_some_and(|c| *c == ' ')
 }
 
 /// Whether what stands right of a token is a gap and then a box a harness
