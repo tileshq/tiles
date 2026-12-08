@@ -131,7 +131,7 @@ impl Drop for RawGuard {
 
 /// Takes the echo, the signal keys, the line editing and Enter's turn into
 /// a newline out of the input of the harness's terminal `pts`, before the
-/// harness starts, when keys were kept for it (ADR-109): the kept keys then
+/// harness starts, when keys were `kept` for it (ADR-109): the kept keys then
 /// reach the harness byte for byte, and are not shown a second time, the
 /// person's terminal having echoed those typed before Tiles took it. Every
 /// harness takes its terminal raw itself; the output modes stay.
@@ -139,8 +139,11 @@ impl Drop for RawGuard {
 /// # Errors
 ///
 /// When the terminal's modes cannot be read or set.
-pub(crate) fn keys_input(pts: &impl AsFd) -> io::Result<()> {
+pub(crate) fn keys_input(pts: &impl AsFd, kept: bool) -> io::Result<()> {
     use rustix::termios::{InputModes, LocalModes, OptionalActions, SpecialCodeIndex};
+    if !kept {
+        return Ok(());
+    }
     let mut modes = rustix::termios::tcgetattr(pts)?;
     modes.input_modes -= InputModes::IGNBRK
         | InputModes::BRKINT
@@ -714,9 +717,7 @@ pub fn run(
     let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
     pty.resize(pty_process::Size::new(rows, cols))
         .map_err(io::Error::other)?;
-    if !typed.is_empty() {
-        keys_input(&pts)?;
-    }
+    keys_input(&pts, !typed.is_empty())?;
     // Before the harness starts, so every card it makes counts as this run's.
     let pictures = pictures::CachePictures::new(cache_dir, motion.session);
     let mut child = pty_process::blocking::Command::new(&launch.program)
