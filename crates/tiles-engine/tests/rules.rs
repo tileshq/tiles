@@ -6680,3 +6680,117 @@ fn m22_wide_fields_y_works_on_grouped_bar_and_refuses_single_series() {
         "{err_after}"
     );
 }
+
+/// A wide card of `form` over two measures, Trials and Visitors, by month.
+fn wide(form: &str, rows: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "v": 1, "form": form, "title": "Trials and Visitors",
+        "claim": {"kind": "compare", "tone": "good"},
+        "fields": {"x": "month", "y": ["Trials", "Visitors"]},
+        "data": {"rows": rows}
+    })
+}
+
+#[test]
+fn m22_wide_fields_y_hover_names_each_measure_on_every_multi_series_form() {
+    // Oracle: bar-line's hover on a wide card (m22 above) writes each value
+    // after the measure column it was sent in, "Trials: 312"; every other
+    // form that splits a wide card into series must do the same, never the
+    // reshaped "measure" and "value" columns.
+    let e = engine();
+    let opts = Options::default();
+    let rows = serde_json::json!([
+        {"month": "Jan", "Trials": 312, "Visitors": 410},
+        {"month": "Feb", "Trials": 298, "Visitors": 395},
+        {"month": "Mar", "Trials": 344, "Visitors": 438}
+    ]);
+    let cases = [
+        ("grouped-bar", "month: Jan\nTrials: 312"),
+        ("stacked-bar", "month: Jan\nTrials: 312"),
+        ("multi-line", "month: Jan\nTrials: 312"),
+        ("small-multiples", "month: Jan\nTrials: 312"),
+        ("bump", "month: Jan\nrank: #2\nTrials: 312"),
+        ("slope", "Trials: 312 → 344"),
+    ];
+    for (form, want) in cases {
+        let intent = tiles_intent::parse(&wide(form, &rows).to_string()).unwrap();
+        let scene = e.scene(&intent, &opts).unwrap();
+        let tips: Vec<&str> = scene
+            .items
+            .iter()
+            .filter_map(|i| i.tip.as_deref())
+            .collect();
+        assert!(tips.contains(&want), "{form}: {want:?} not among {tips:?}");
+        for tip in &tips {
+            assert!(
+                !tip.contains("measure") && !tip.contains("value"),
+                "{form}: hover names a reshaped column: {tip:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn m22_wide_fields_y_refusals_name_the_measure_column_and_row_as_sent() {
+    let e = engine();
+    let opts = Options::default();
+
+    // Text no number can be read from, in row 1's Visitors: the refusal names
+    // fields.y[1], the Visitors column and row 1, as sent, not the reshaped
+    // "value" column's row 3.
+    let rows = serde_json::json!([
+        {"month": "Jan", "Trials": 312, "Visitors": 410},
+        {"month": "Feb", "Trials": 298, "Visitors": "about 395"}
+    ]);
+    let mut intent = tiles_intent::parse(&wide("grouped-bar", &rows).to_string()).unwrap();
+    e.mend(&mut intent);
+    let err = e.scene(&intent, &opts).unwrap_err().to_string();
+    assert!(
+        err.starts_with("fields.y[1]: column \"Visitors\" holds text in row 1"),
+        "{err}"
+    );
+
+    // Text that spells a number is read as one, noted under its own column.
+    let rows = serde_json::json!([
+        {"month": "Jan", "Trials": "312", "Visitors": 410},
+        {"month": "Feb", "Trials": 298, "Visitors": 395}
+    ]);
+    let mut intent = tiles_intent::parse(&wide("grouped-bar", &rows).to_string()).unwrap();
+    e.mend(&mut intent);
+    assert!(
+        intent
+            .notes
+            .iter()
+            .any(|n| n == "Tiles read 1 text value in column \"Trials\" as numbers."),
+        "{:?}",
+        intent.notes
+    );
+    e.scene(&intent, &opts).unwrap();
+
+    // No number in any listed measure names every listed column.
+    let rows = serde_json::json!([
+        {"month": "Jan", "Trials": null, "Visitors": null},
+        {"month": "Feb", "Trials": null, "Visitors": null}
+    ]);
+    let intent = tiles_intent::parse(&wide("grouped-bar", &rows).to_string()).unwrap();
+    let err = e.scene(&intent, &opts).unwrap_err().to_string();
+    assert!(
+        err.starts_with("fields.y: columns \"Trials\", \"Visitors\" have no numbers"),
+        "{err}"
+    );
+
+    // Two different line values for Jan: the second is in row 1 as sent,
+    // which the reshaped rows hold at row 2.
+    let bl = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Trials and Visitors",
+        "claim": {"kind": "trend", "tone": "good"},
+        "fields": {"x": "month", "y": ["Trials", "Visitors"], "line": "rate"},
+        "data": {"rows": [
+            {"month": "Jan", "Trials": 312, "Visitors": 410, "rate": 7.6},
+            {"month": "Jan", "Trials": 298, "Visitors": 395, "rate": 7.5}
+        ]}
+    });
+    let intent = tiles_intent::parse(&bl.to_string()).unwrap();
+    let err = e.scene(&intent, &opts).unwrap_err().to_string();
+    assert!(err.starts_with("data.rows[1]: gives the line"), "{err}");
+}

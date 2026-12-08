@@ -708,12 +708,10 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
                 .iter()
                 .position(|row| matches!(row[c], tiles_intent::Cell::Text(_)))
             {
+                let (key, name) = intent.sent_column(&role.name, r, c);
                 return Err(IntentError::new(
-                    format!("fields.{}", role.name),
-                    format!(
-                        "column \"{}\" holds text in row {r}",
-                        intent.table.columns[c]
-                    ),
+                    key,
+                    format!("column \"{name}\" holds text in row {}", intent.sent_row(r)),
                     "send each value as a plain number, with no separators, symbols or units, \
                      or name a column of numbers",
                 ));
@@ -724,9 +722,19 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
                 .iter()
                 .all(|row| row[c].number().is_none())
             {
+                let names = if role.name == "y" && !intent.y_measures.is_empty() {
+                    intent.y_measures.clone()
+                } else {
+                    vec![intent.table.columns[c].clone()]
+                };
+                let (noun, verb) = if names.len() == 1 {
+                    ("column", "has")
+                } else {
+                    ("columns", "have")
+                };
                 return Err(IntentError::new(
                     format!("fields.{}", role.name),
-                    format!("column \"{}\" has no numbers", intent.table.columns[c]),
+                    format!("{noun} \"{}\" {verb} no numbers", names.join("\", \"")),
                     "name a column of numbers",
                 ));
             }
@@ -966,37 +974,48 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         let Some(c) = intent.column(&role.name) else {
             continue;
         };
-        let (mut read, mut gaps) = (0, 0);
-        for row in &mut intent.table.rows {
-            if let tiles_intent::Cell::Text(t) = &row[c] {
-                match row[c].plain_number() {
-                    Some(n) => {
-                        read += 1;
-                        row[c] = tiles_intent::Cell::Number(n);
-                    }
-                    None if t.chars().any(|ch| ch.is_ascii_digit()) => {}
-                    None => {
-                        gaps += 1;
-                        row[c] = tiles_intent::Cell::Null;
-                    }
-                }
+        let mut counts: Vec<(String, usize, usize)> = Vec::new();
+        for r in 0..intent.table.rows.len() {
+            let cell = &intent.table.rows[r][c];
+            let tiles_intent::Cell::Text(t) = cell else {
+                continue;
+            };
+            let mended = match cell.plain_number() {
+                Some(n) => Some((tiles_intent::Cell::Number(n), true)),
+                None if t.chars().any(|ch| ch.is_ascii_digit()) => None,
+                None => Some((tiles_intent::Cell::Null, false)),
+            };
+            let Some((cell, read)) = mended else { continue };
+            intent.table.rows[r][c] = cell;
+            let name = intent.sent_column(&role.name, r, c).1.to_string();
+            let i = counts
+                .iter()
+                .position(|(n, ..)| *n == name)
+                .unwrap_or_else(|| {
+                    counts.push((name, 0, 0));
+                    counts.len() - 1
+                });
+            if read {
+                counts[i].1 += 1;
+            } else {
+                counts[i].2 += 1;
             }
         }
-        if read > 0 {
-            intent.notes.push(format!(
-                "Tiles read {read} text value{} in column \"{}\" as numbers.",
-                if read == 1 { "" } else { "s" },
-                intent.table.columns[c]
-            ));
-        }
-        if gaps > 0 {
-            intent.notes.push(format!(
-                "Column \"{}\" held {gaps} text value{} where numbers go; Tiles drew {} as \
-                 gaps.",
-                intent.table.columns[c],
-                if gaps == 1 { "" } else { "s" },
-                if gaps == 1 { "it" } else { "them" }
-            ));
+        for (name, read, gaps) in counts {
+            if read > 0 {
+                intent.notes.push(format!(
+                    "Tiles read {read} text value{} in column \"{name}\" as numbers.",
+                    if read == 1 { "" } else { "s" },
+                ));
+            }
+            if gaps > 0 {
+                intent.notes.push(format!(
+                    "Column \"{name}\" held {gaps} text value{} where numbers go; Tiles drew {} \
+                     as gaps.",
+                    if gaps == 1 { "" } else { "s" },
+                    if gaps == 1 { "it" } else { "them" }
+                ));
+            }
         }
     }
     if intent.note.is_some() && !takes_note(form.layout) {
@@ -1258,7 +1277,7 @@ fn line_rows(intent: &Intent) -> Result<(), IntentError> {
         match seen.iter().find(|(l, _)| *l == label) {
             Some((_, w)) if (v - w).abs() > 1e-9 * v.abs().max(w.abs()).max(1.0) => {
                 return Err(IntentError::new(
-                    format!("data.rows[{r}]"),
+                    format!("data.rows[{}]", intent.sent_row(r)),
                     format!(
                         "gives the line \"{}\" a second, different value for its category, and \
                          a line takes one value per category",
@@ -1640,12 +1659,20 @@ impl Ctx<'_> {
 
     /// The hover text for a row, each number written in its role's format.
     fn tip_with(&self, rows: &[usize], nf: impl Fn(&str) -> NumberFormat) -> String {
+        let wide = !self.intent.y_measures.is_empty();
         let mut lines = Vec::new();
         for role in &self.form.roles {
+            if wide && role.name == "series" {
+                continue;
+            }
             let Some(c) = self.col(&role.name) else {
                 continue;
             };
-            let name = self.column_name(&role.name);
+            let measure = self.col("series").filter(|_| wide && role.name == "y");
+            let name = match (measure, rows.first()) {
+                (Some(sc), Some(&r)) => self.intent.table.rows[r][sc].label(),
+                _ => self.column_name(&role.name),
+            };
             let value = match role.kind {
                 RoleKind::Number => {
                     let sum: f64 = rows

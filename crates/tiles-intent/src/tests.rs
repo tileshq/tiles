@@ -1850,3 +1850,23 @@ fn fields_y_list_checks_unpivot_limits_units_and_row_refusals() {
         "{e}"
     );
 }
+
+#[test]
+fn a_field_that_is_no_column_name_says_what_fields_take() {
+    // Oracle: the schema gives each role a column name, and y alone a list
+    // of them; the refusal says so rather than naming how Tiles reads it.
+    for value in ["null", "5", "{\"a\": 1}"] {
+        let e = err(&with(
+            "fields",
+            &format!(r#"{{"x": "week", "y": "signups", "series": {value}}}"#),
+        ));
+        assert!(
+            e.problem
+                .contains("expected a column name, or for y a list of column names"),
+            "{value}: {e}"
+        );
+        assert!(!e.problem.contains("FieldValue"), "{value}: {e}");
+    }
+    let e = err(&with("fields", r#"{"x": "week", "y": ["signups", 5]}"#));
+    assert!(e.problem.contains("expected a string"), "{e}");
+}

@@ -323,6 +323,26 @@ impl Intent {
         self.fields.get(role).and_then(|c| self.table.index(c))
     }
 
+    /// The position in the rows as sent of table row `row`: where `fields.y`
+    /// listed several measures, each sent row became one row per measure.
+    #[must_use]
+    pub fn sent_row(&self, row: usize) -> usize {
+        row / self.y_measures.len().max(1)
+    }
+
+    /// Where the cell at table row `row` and column `col` was sent: its
+    /// `fields` key and column name. A listed measure's value is named by
+    /// `fields.y[i]` and its own column rather than the column that holds it
+    /// once its rows are split per measure.
+    #[must_use]
+    pub fn sent_column(&self, role: &str, row: usize, col: usize) -> (String, &str) {
+        if role == "y" && !self.y_measures.is_empty() {
+            let i = row % self.y_measures.len();
+            return (format!("fields.y[{i}]"), self.y_measures[i].as_str());
+        }
+        (format!("fields.{role}"), self.table.columns[col].as_str())
+    }
+
     /// Refuses a highlight value that names no category in `column`: no
     /// silent wrong highlight (ADR-003).
     ///
@@ -352,11 +372,35 @@ impl Intent {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum FieldValue {
     One(String),
     Many(Vec<String>),
+}
+
+impl<'de> Deserialize<'de> for FieldValue {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Visit;
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = FieldValue;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a column name, or for y a list of column names")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<FieldValue, E> {
+                Ok(FieldValue::One(v.to_string()))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<FieldValue, A::Error> {
+                let mut list = Vec::new();
+                while let Some(column) = seq.next_element::<String>()? {
+                    list.push(column);
+                }
+                Ok(FieldValue::Many(list))
+            }
+        }
+        d.deserialize_any(Visit)
+    }
 }
 
 #[derive(Deserialize)]

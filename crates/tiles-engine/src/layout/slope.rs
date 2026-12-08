@@ -105,13 +105,17 @@ pub(super) fn slope(c: &mut Ctx) -> f32 {
         let (ya, yb) = (y.map(*a), y.map(*b));
         let mut rows = ra.clone();
         rows.extend(rb);
-        let tip = format!(
-            "{}\n{}: {} → {}",
-            series[si],
-            c.column_name("y"),
-            nf.format(*a),
-            nf.format(*b)
-        );
+        let tip = if c.intent.y_measures.is_empty() {
+            format!(
+                "{}\n{}: {} → {}",
+                series[si],
+                c.column_name("y"),
+                nf.format(*a),
+                nf.format(*b)
+            )
+        } else {
+            format!("{}: {} → {}", series[si], nf.format(*a), nf.format(*b))
+        };
         let (width, r) = match (spotlight, series_hl[si]) {
             (true, true) => (c.t.marks.line_width_named, c.t.marks.point_radius_highlight),
             (true, false) => (c.t.marks.line_width_rest, c.t.marks.point_radius),

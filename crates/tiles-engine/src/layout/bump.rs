@@ -152,12 +152,21 @@ pub(super) fn bump(c: &mut Ctx) -> f32 {
             let (Some(r), Some((v, rows))) = (rank[si][xi], grid[xi][si].as_ref()) else {
                 continue;
             };
-            let tip = format!(
-                "{s_name}: {}\n{x_name}: {}\nrank: #{r}\n{y_name}: {}",
-                series[si],
-                xs[xi],
-                nf.format(*v)
-            );
+            let tip = if c.intent.y_measures.is_empty() {
+                format!(
+                    "{s_name}: {}\n{x_name}: {}\nrank: #{r}\n{y_name}: {}",
+                    series[si],
+                    xs[xi],
+                    nf.format(*v)
+                )
+            } else {
+                format!(
+                    "{x_name}: {}\nrank: #{r}\n{}: {}",
+                    xs[xi],
+                    series[si],
+                    nf.format(*v)
+                )
+            };
             let shape = Shape::Circle {
                 cx: xpos[xi],
                 cy: ys[r - 1],
