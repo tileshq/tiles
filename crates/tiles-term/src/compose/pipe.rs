@@ -198,7 +198,7 @@ pub struct Pipe {
     /// from then.
     kept: Option<(Vec<u8>, Duration, Frame)>,
     /// Since when the cards whose picture the last frame owes have waited
-    /// for it (ADR-119).
+    /// for it: that frame's making, however long it took (ADR-119).
     owed_since: Option<Duration>,
 }
 
@@ -500,21 +500,21 @@ impl Pipe {
     /// Where each step writes a whole picture, as the reveal does, and the
     /// reveal's may be made in its frame where its steps' were made ahead,
     /// an entrance that frame revealed counts from then, whole (ADR-114).
+    /// A card whose picture the frame owes waits from the frame's making
+    /// instead, however long that took (ADR-119).
     pub fn drawn(&mut self, at: Duration) {
         if let Some(made) = self.last_frame
             && self.sink.whole_late()
         {
             self.put_back(made, at, true);
         }
-        // What the frame owes waits from its write.
-        if self.owed_since.is_some() {
-            self.owed_since = Some(at);
-        }
     }
 
-    /// An entrance revealed by the frame made at `made` counts from `at`.
+    /// An entrance revealed by the frame made at `made` counts from `at`,
+    /// but a card's whose picture that frame owes: it waits from `made`.
     fn put_back(&mut self, made: Duration, at: Duration, whole: bool) {
-        let (before, after) = self.scene.landed(made, at, whole);
+        let owed = self.sink.owed();
+        let (before, after) = self.scene.landed(made, at, whole, &owed);
         // The frame's own wake was that step's: it moves with it.
         if let Some(shown) = &mut self.shown
             && before.is_some()

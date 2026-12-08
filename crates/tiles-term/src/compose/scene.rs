@@ -716,18 +716,20 @@ impl Scene {
     /// `whole`, where each step writes as much as the reveal and the
     /// reveal's frame took until `at` to make, the whole entrance from `at`,
     /// the settled card too, short of one later than the whole entrance: the
-    /// loop away, as for a late step ([`Scene::keep_pace`]). The next step's
-    /// due time before and after.
+    /// loop away, as for a late step ([`Scene::keep_pace`]). Not an `owed`
+    /// card's: its picture is not on screen, and it waits from `made`
+    /// ([`Scene::wait`]). The next step's due time before and after.
     pub fn landed(
         &mut self,
         made: Duration,
         at: Duration,
         whole: bool,
+        owed: &[CardId],
     ) -> (Option<Duration>, Option<Duration>) {
         let before = self.step_due(made);
         for e in &mut self.entering {
             let Clock { lasts, picks, .. } = e.clock;
-            if e.since != made || picks == 0 {
+            if e.since != made || picks == 0 || owed.contains(&e.card) {
                 continue;
             }
             let late = at.saturating_sub(made);

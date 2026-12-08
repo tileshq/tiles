@@ -1414,9 +1414,10 @@ fn an_owed_picture_puts_back_its_own_cards_entrance_alone() {
 /// (ADR-119): on a loaded machine a frame that owed the first step's
 /// picture took 66 ms to make, and the next frame put the entrance back by
 /// only what came after its write, so the clock passed the first step and
-/// its picture was never written. Here every frame takes `took` ms to make
-/// while the owed picture is made, 150 ms: every step still shows, each
-/// main's 50 ms, from when the first is written.
+/// its picture was never written. Here every frame that owes the picture,
+/// the reveal's too, takes `took` ms to make while the picture is made,
+/// 150 ms: every step still shows, each main's 50 ms, from when the first
+/// is written, and the reveal's making is not counted twice.
 #[test]
 fn an_owed_picture_waits_from_each_frames_making_however_long_it_takes() {
     let (_, which, facts) = routes()
@@ -1451,8 +1452,9 @@ fn an_owed_picture_waits_from_each_frames_making_however_long_it_takes() {
             }
             if pipe.due().is_some_and(|d| d <= now) {
                 let bytes = pipe.frame(&mut deck, now);
-                // Made while the owed picture is made: the machine is busy.
-                if makes == 1 && making.is_some() {
+                // Each frame owing the picture, the reveal's too, is made
+                // on a busy machine.
+                if first.is_none() && !has_sixel(&bytes) {
                     now += ms(took);
                 }
                 // Written: it takes no time here.
