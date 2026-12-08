@@ -3530,3 +3530,226 @@ fn a_closing_row_sent_without_total_is_drawn_once_and_said() {
     let text = text_result(&card, Draw::Block, false, &[]);
     assert!(text.contains(note), "{text}");
 }
+
+const DEV_BUILD: &str = "dev build · personal_ada.fct_payments · built 2 h ago";
+
+/// Rows read from a dev build of the payments model, every card's alike.
+fn dev_build(query: super::Query<'_>, _: std::time::Instant) -> Result<super::Fetched, String> {
+    let super::Query::Omni(source) = query else {
+        return Err("not Omni".to_string());
+    };
+    let rows: Vec<serde_json::Map<String, serde_json::Value>> =
+        serde_json::from_value(serde_json::json!([
+            { "pay.quarter": "Q1 26", "pay.arr": 4_180_000, "pay.goal": 5_000_000 },
+            { "pay.quarter": "Q2 26", "pay.arr": 4_460_000, "pay.goal": 5_000_000 },
+        ]))
+        .unwrap();
+    let table = tiles_intent::source::Table::from_json_rows(rows, Some(&source.fields), "q")
+        .map_err(|e| e.to_string())?;
+    Ok(super::Fetched {
+        table,
+        origin: "BigQuery".into(),
+        notes: Vec::new(),
+        label: Some(DEV_BUILD.into()),
+    })
+}
+
+/// A dashboard titled "Payments" with no note, of `lines` lines of two
+/// scorecards each: one read through [`dev_build`] with no subtitle, and
+/// one with its own rows and a subtitle as long as the build's label.
+fn payments(lines: usize) -> serde_json::Value {
+    let read = serde_json::json!({
+        "v": 1, "form": "big-number", "title": "Revenue",
+        "claim": { "kind": "target", "tone": "good" },
+        "fields": { "x": "pay.quarter", "y": "pay.arr", "target": "pay.goal" },
+        "data": { "omni": { "topic": "pay", "fields": ["pay.quarter", "pay.arr", "pay.goal"] } }
+    });
+    let mut own = big_number("Bookings", 1.0);
+    own["subtitle"] =
+        "ARR in dollars at each quarter's end, read from the finance team's own ledger".into();
+    let mut v = read.clone();
+    v["row"] = serde_json::json!([own.clone()]);
+    if lines > 1 {
+        let pair = serde_json::json!([read, own]);
+        v["rows"] = serde_json::json!(vec![pair; lines - 1]);
+    }
+    v["dashboard"] = serde_json::json!({ "title": "Payments" });
+    v
+}
+
+/// The engine's painter, keeping the subtitle of every card of the last
+/// picture it painted, and whether that picture had a heading.
+struct Subtitles {
+    painter: EnginePainter,
+    last: std::cell::RefCell<(Vec<Option<String>>, bool)>,
+}
+
+impl Painter for Subtitles {
+    fn forms(&self) -> Vec<FormEntry> {
+        self.painter.forms()
+    }
+    fn mend(&self, intent: &mut Intent) {
+        self.painter.mend(intent);
+    }
+    fn scorecard(&self, intent: &Intent) -> bool {
+        self.painter.scorecard(intent)
+    }
+    fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
+        self.painter.fit(intent, among)
+    }
+    fn paint(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<Painted, Refusal> {
+        let subtitles = rows
+            .iter()
+            .flatten()
+            .map(|t| t.intent.subtitle.clone())
+            .collect();
+        *self.last.borrow_mut() = (subtitles, heading.is_some());
+        self.painter.paint(rows, heading, look)
+    }
+}
+
+/// The cards of `json` drawn with no heading, each card read through
+/// [`dev_build`] with no subtitle given its label as its own subtitle, as
+/// the model could have sent them.
+fn labelled_by_hand(json: &serde_json::Value) -> serde_json::Value {
+    let mut v = json.clone();
+    v.as_object_mut().unwrap().remove("dashboard");
+    let label = |card: &mut serde_json::Value| {
+        if card["data"].get("omni").is_some() && card.get("subtitle").is_none() {
+            card["subtitle"] = DEV_BUILD.into();
+        }
+    };
+    label(&mut v);
+    for card in v["row"].as_array_mut().into_iter().flatten() {
+        label(card);
+    }
+    for row in v["rows"].as_array_mut().into_iter().flatten() {
+        for card in row.as_array_mut().unwrap() {
+            label(card);
+        }
+    }
+    v
+}
+
+/// A dashboard whose heading's note was the build its cards were read from
+/// (ADR-034), and whose least heading takes it over 99 rows, is drawn
+/// without its heading with that build as the subtitle of each card read
+/// from it that has none, so the picture still shows it (ADR-134): two
+/// lines of a card read from a dev build beside one with its own subtitle,
+/// at 140 columns of 9 by 11 pixels, take 96 rows with the build on them.
+#[test]
+fn a_dashboard_drawn_without_its_heading_keeps_its_build_on_its_cards() {
+    let painter = Subtitles {
+        painter: EnginePainter::new().unwrap(),
+        last: std::cell::RefCell::new((Vec::new(), true)),
+    };
+    let look = Look {
+        term_cols: 140,
+        cell_px: (9.0, 11.0),
+        ..Look::default()
+    };
+    let json = payments(2);
+    let by_hand = make(
+        &labelled_by_hand(&json).to_string(),
+        &painter,
+        &dev_build,
+        &cache(),
+        &look,
+    )
+    .unwrap();
+    assert_eq!(by_hand.cells.1, 96);
+    let card = make(&json.to_string(), &painter, &dev_build, &cache(), &look)
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    assert_eq!(card.cells, by_hand.cells);
+    assert_eq!(card.heading, None);
+    let own = "ARR in dollars at each quarter's end, read from the finance team's own ledger";
+    let (subtitles, headed) = painter.last.borrow().clone();
+    assert!(!headed, "the last picture painted had a heading");
+    assert_eq!(
+        subtitles,
+        [DEV_BUILD, own, DEV_BUILD, own].map(|s| Some(s.to_string()))
+    );
+    assert_eq!(
+        card.notes,
+        [
+            "The dashboard's heading took it over the 99 rows a picture may cover in this \
+          terminal, so Tiles drew its cards without it."
+        ]
+    );
+}
+
+/// Where the cards with the build of a dropped heading's note on them
+/// (ADR-134) are over 99 rows, the dashboard is refused as one with its
+/// heading whole was, in the words the same cards sent with that build as
+/// their subtitle are refused in: one line of the dev-build card beside one
+/// with its own subtitle, at 100 columns of 9 by 9.75 pixels, takes 94
+/// rows, and 101 with the build on it.
+#[test]
+fn a_dashboard_its_build_takes_over_99_without_its_heading_is_refused() {
+    let painter = EnginePainter::new().unwrap();
+    let look = Look {
+        term_cols: 100,
+        cell_px: (9.0, 9.75),
+        ..Look::default()
+    };
+    let json = payments(1);
+    let mut bare = json.clone();
+    bare.as_object_mut().unwrap().remove("dashboard");
+    let alone = make(&bare.to_string(), &painter, &dev_build, &cache(), &look).unwrap();
+    assert_eq!(alone.cells.1, 94);
+    let by_hand = make(
+        &labelled_by_hand(&json).to_string(),
+        &painter,
+        &dev_build,
+        &cache(),
+        &look,
+    )
+    .unwrap_err()
+    .to_string();
+    assert_eq!(
+        by_hand,
+        "row: the cards stack 101 rows tall in this terminal, over 99; draw fewer cards in \
+         this call"
+    );
+    let refused = make(&json.to_string(), &painter, &dev_build, &cache(), &look)
+        .map(|c| c.cells)
+        .map_err(|e| e.to_string());
+    assert_eq!(refused, Err(by_hand));
+}
+
+/// A dashboard whose heading's note the call gave, so it names no build,
+/// and whose least heading takes it over 99 rows, is drawn without its
+/// heading at exactly its cards' own rows, with no card given a subtitle.
+#[test]
+fn a_dashboard_its_own_note_drops_with_its_heading_gives_no_card_a_build() {
+    let painter = Subtitles {
+        painter: EnginePainter::new().unwrap(),
+        last: std::cell::RefCell::new((Vec::new(), true)),
+    };
+    let look = Look {
+        term_cols: 140,
+        cell_px: (9.0, 11.0),
+        ..Look::default()
+    };
+    let mut json = payments(2);
+    json["dashboard"]["note"] = "Example data".into();
+    let mut bare = json.clone();
+    bare.as_object_mut().unwrap().remove("dashboard");
+    let alone = make(&bare.to_string(), &painter, &dev_build, &cache(), &look).unwrap();
+    let card = make(&json.to_string(), &painter, &dev_build, &cache(), &look)
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    assert_eq!(card.cells, alone.cells);
+    assert_eq!(card.heading, None);
+    let own = "ARR in dollars at each quarter's end, read from the finance team's own ledger";
+    let (subtitles, headed) = painter.last.borrow().clone();
+    assert!(!headed, "the last picture painted had a heading");
+    assert_eq!(
+        subtitles,
+        [None, Some(own), None, Some(own)].map(|s| s.map(str::to_string))
+    );
+}

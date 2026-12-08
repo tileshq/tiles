@@ -1,6 +1,6 @@
 //! Drawing a call as one picture, fitted to the terminal.
 
-use tiles_intent::IntentError;
+use tiles_intent::{Intent, IntentError};
 
 use super::request::{asks, label, load, requests};
 use super::{Drawn, Fetch, Heading, Look, Painted, Painter, Refusal, Tile, whole};
@@ -45,61 +45,28 @@ pub(super) fn draw(
     let shape: Vec<usize> = asked.rows.iter().map(Vec::len).collect();
     let rows = std::mem::take(&mut asked.rows);
     let (keys, mut intents, tables) = load(rows, painter, fetch)?;
+    let noted = asked.heading.as_ref().is_some_and(|h| h.note.is_some());
     label(&mut intents, asked.heading.as_mut(), &tables);
     let among = intents.len() > 1;
-    let asks = asks(
-        &intents,
-        &keys,
-        &shape,
-        painter,
-        #[cfg(feature = "compose")]
-        look,
-    )?;
-    let plan = board::plan(&asks, look);
-    let rows: Vec<Vec<Tile<'_>>> = plan
-        .rows
-        .iter()
-        .map(|row| {
-            row.iter()
-                .map(|(i, cols)| Tile {
-                    intent: &intents[*i],
-                    cols: *cols,
-                    key: &keys[*i],
-                })
-                .collect()
-        })
-        .collect();
-    let fitted = |art: Painted, heading: Option<&Heading>| match look.card_rows() {
-        Some(most) => fit_rows(art, &rows, heading, painter, look, most),
-        None => Ok(art),
-    };
-    let paint = |heading: Option<&Heading>| fitted(painter.paint(&rows, heading, look)?, heading);
     let headed = asked.heading.is_some();
+    let lay = |intents: &[Intent], heading: Option<&Heading>| {
+        picture(intents, &keys, &shape, heading, painter, look)
+    };
+    let (mut plan, mut art, kept) = lay(&intents, asked.heading.as_ref())?;
     let mut heading = asked.heading;
-    let first = painter.paint(&rows, heading.as_ref(), look)?;
-    let unfitted = first.cells.1;
-    let mut art = fitted(first, heading.as_ref())?;
-    // The heading never takes a dashboard over the rows a picture may cover
-    // (ADR-134): its bar gives back the rows it is over before any fit to the
-    // window, and where even its least bar cannot, the cards are drawn
-    // without it.
-    if let Some(asked_heading) = &heading
-        && art.cells.1 > tiles_term::block::MAX_ROWS
-    {
-        let short = paint(Some(&Heading {
-            give: unfitted.saturating_sub(tiles_term::block::MAX_ROWS),
-            ..asked_heading.clone()
-        }))?;
-        if short.cells.1 <= tiles_term::block::MAX_ROWS {
-            art = short;
-        } else {
-            art = paint(None)?;
-            asked.notes.push(format!(
-                "The dashboard's heading took it over the {} rows a picture may cover in this \
-                 terminal, so Tiles drew its cards without it.",
-                tiles_term::block::MAX_ROWS
-            ));
-            heading = None;
+    if headed && !kept {
+        asked.notes.push(format!(
+            "The dashboard's heading took it over the {} rows a picture may cover in this \
+             terminal, so Tiles drew its cards without it.",
+            tiles_term::block::MAX_ROWS
+        ));
+        if let Some(build) = heading.take().and_then(|h| h.note).filter(|_| !noted) {
+            for (intent, fetched) in intents.iter_mut().zip(&tables) {
+                if fetched.is_some() && intent.subtitle.is_none() {
+                    intent.subtitle = Some(build.clone());
+                }
+            }
+            (plan, art, _) = lay(&intents, None)?;
         }
     }
     let order: Vec<usize> = plan.rows.iter().flatten().map(|(i, _)| *i).collect();
@@ -136,6 +103,63 @@ pub(super) fn draw(
         heading: heading.map(|h| h.title),
         lines: plan.rows.len(),
     })
+}
+
+/// The cards packed to the terminal's width and painted, with `heading`
+/// above them where it keeps the picture within the rows it may cover
+/// (ADR-134): its bar gives back the rows it is over before any fit to the
+/// window, and where even its least bar cannot, the cards are painted
+/// without it. Whether the heading was kept comes last.
+fn picture(
+    intents: &[Intent],
+    keys: &[String],
+    shape: &[usize],
+    heading: Option<&Heading>,
+    painter: &dyn Painter,
+    look: &Look,
+) -> Result<(board::Plan, Painted, bool), Refusal> {
+    let asks = asks(
+        intents,
+        keys,
+        shape,
+        painter,
+        #[cfg(feature = "compose")]
+        look,
+    )?;
+    let plan = board::plan(&asks, look);
+    let rows: Vec<Vec<Tile<'_>>> = plan
+        .rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|(i, cols)| Tile {
+                    intent: &intents[*i],
+                    cols: *cols,
+                    key: &keys[*i],
+                })
+                .collect()
+        })
+        .collect();
+    let fitted = |art: Painted, heading: Option<&Heading>| match look.card_rows() {
+        Some(most) => fit_rows(art, &rows, heading, painter, look, most),
+        None => Ok(art),
+    };
+    let paint = |heading: Option<&Heading>| fitted(painter.paint(&rows, heading, look)?, heading);
+    let first = painter.paint(&rows, heading, look)?;
+    let unfitted = first.cells.1;
+    let art = fitted(first, heading)?;
+    let Some(whole) = heading.filter(|_| art.cells.1 > tiles_term::block::MAX_ROWS) else {
+        return Ok((plan, art, heading.is_some()));
+    };
+    let short = paint(Some(&Heading {
+        give: unfitted.saturating_sub(tiles_term::block::MAX_ROWS),
+        ..whole.clone()
+    }))?;
+    if short.cells.1 <= tiles_term::block::MAX_ROWS {
+        return Ok((plan, short, true));
+    }
+    let bare = paint(None)?;
+    Ok((plan, bare, false))
 }
 
 /// `art` drawn smaller when it is more than `most` rows tall: the same
