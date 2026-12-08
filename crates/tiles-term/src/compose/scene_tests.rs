@@ -1723,7 +1723,12 @@ fn an_early_card_is_where_it_will_end_from_its_first_row_on() {
 }
 
 /// `OpenCode` with a notice on its screen, from a live run in foot: the
-/// layout told at the first row was wrong, and the second row said so.
+/// layout told at the first row was wrong, and the second row said so. The
+/// room under the block would move the notice at the right of the line under
+/// it, so from its second row the card grows with its typed rows alone, over
+/// the agent's own view; where the notice comes over a row of the block that
+/// row is the agent's, and the card is drawn round it. Never the plan's
+/// layout, and never a row of the block blank past its first.
 #[test]
 fn a_plan_the_next_row_does_not_bear_out_is_never_shown() {
     let mut lab = Lab::new(43, 120);
@@ -1748,16 +1753,15 @@ fn a_plan_the_next_row_does_not_bear_out_is_never_shown() {
         s
     };
     let was = lab.step(&draw(0));
+    let mut step = 0;
     for k in 1..22 {
         let s = lab.step(&draw(k));
-        assert!(s.bands.is_empty(), "{k}");
-        if k <= 4 {
-            assert!(s.held, "{k}");
-            assert_eq!(s.text[2..10], was.text[2..10], "{k}");
+        if k == 1 {
+            assert!(s.held && s.bands.is_empty());
+            assert_eq!(s.text[2..10], was.text[2..10]);
             continue;
         }
-        // The notice stands over a row of the block now, and it shows: the
-        // agent's own view, the block blank in it.
+        // The agent's own view, the notice where the agent has it.
         assert!(!s.held && s.text[12].ends_with("abled"), "{k}");
         let want: Vec<String> = draw(k)
             .iter()
@@ -1766,16 +1770,20 @@ fn a_plan_the_next_row_does_not_bear_out_is_never_shown() {
         for y in (0..43).filter(|y| *y != 12) {
             assert_eq!(s.text[y], want[y], "{k} row {y}");
         }
+        // The card on every typed row of the block but the one the notice
+        // stands over, from the block's first; one entrance.
+        let over = u16::from(k >= 4);
+        let rows: u16 = s.bands.iter().map(|b| b.2).sum();
+        assert_eq!((s.bands[0].1, rows), (9, k as u16 - over), "{k}");
+        assert!(s.bands.iter().all(|b| b.3 >= step.max(1)), "{k}");
+        step = s.bands[0].3;
     }
-    let notes = lab.scene.notes();
-    assert_eq!(notes.last(), Some(&"hold: text over it"), "{notes:?}");
-    // Its last row: the card, entering, and the notice over it.
+    assert_eq!(lab.scene.notes(), ["early: region"]);
+    // Its last row: the card, round the notice over it.
     let s = lab.step(&draw(22));
-    assert!(
-        !s.bands.is_empty() && s.bands.iter().all(|b| b.3 == 1),
-        "{:?}",
-        s.bands
-    );
+    let rows: u16 = s.bands.iter().map(|b| b.2).sum();
+    assert_eq!(rows, N - 1, "{:?}", s.bands);
+    assert!(s.bands.iter().all(|b| b.3 >= step), "{:?}", s.bands);
 }
 
 #[test]
@@ -2798,6 +2806,129 @@ fn a_notice_under_a_card_in_its_own_place_is_never_moved() {
         if notice {
             assert!(s.text[7 + k].ends_with("saved"), "{k}: {:?}", s.text);
         }
+    }
+}
+
+/// A full-screen agent's notice already over a line under the block at its
+/// second row: the room under the block would move it, so the card grows
+/// with its typed rows alone from that frame, over the agent's own screen.
+/// No row of the block stands blank past the first, and the notice stays
+/// where the agent drew it.
+#[test]
+fn a_notice_under_a_block_at_its_second_row_never_holds_it_blank() {
+    let draw = |k: usize| {
+        let mut s: Vec<String> = (1..=5).map(|i| format!("  line {i}")).collect();
+        s.push("  Here is the chart.".into());
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+        s.push(String::new());
+        s.push(format!("{:50}saved", "  Build"));
+        s.resize(30, String::new());
+        s.extend([String::new(), "─".repeat(60), "> ".into(), "─".repeat(60)]);
+        s.extend(["~/work".into(), "0.1%".into()]);
+        s
+    };
+    let mut lab = Lab::new(36, 60);
+    lab.alternate = true;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (32, true);
+    lab.step(&draw(0));
+    // Its first row alone waits, blank: never past the limit.
+    let blank = lab.step(&draw(1)).at;
+    let all: Vec<Shown> = (2..usize::from(N)).map(|k| lab.step(&draw(k))).collect();
+    let notes = lab.scene.notes();
+    let card = all.iter().find(|s| !s.held && !s.bands.is_empty());
+    let shown = card.map_or(lab.now, |s| s.at);
+    assert!(
+        shown - blank <= JUDGED,
+        "its rows blank for {:?} {notes:?}",
+        shown - blank
+    );
+    let mut step = 0;
+    for (k, s) in (2..).zip(&all) {
+        let own = draw(k);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{k} {notes:?}");
+        // Its typed rows, the agent's own lines under them, the notice
+        // where the agent has it; one entrance from the first frame.
+        assert_eq!((s.bands[0].1, s.bands[0].2), (6, k as u16), "{k}");
+        for (y, row) in own.iter().enumerate() {
+            assert_eq!(s.text[y], agents(row), "{k} row {y}");
+        }
+        assert!(s.text[7 + k].ends_with("saved"), "{k}: {:?}", s.text);
+        assert!(s.bands[0].3 >= step.max(1), "{k} {:?}", s.bands);
+        step = s.bands[0].3;
+    }
+    let s = lab.step(&draw(usize::from(N)));
+    assert_eq!((s.bands.len(), s.bands[0].2), (1, N));
+    assert!(s.bands[0].3 >= step, "it enters once: {:?}", s.bands);
+}
+
+/// `OpenCode`'s card shown ahead, its plan then failed: the card stands
+/// where its rows will, the line under the block moved down for the rows to
+/// come. A notice the agent draws at the right of that line, in the frame
+/// the plan fails or later, stays where the agent drew it: from then on the
+/// card grows with its typed rows alone, over the agent's own screen.
+#[test]
+fn a_notice_under_a_card_whose_plan_failed_is_never_moved() {
+    let draw = |k: usize, notice: bool| {
+        let mut s = vec![String::new(); 43];
+        s[2] = "  ┃  chart first please".into();
+        s[7] = "     Here is the chart.".into();
+        for r in 1..=k {
+            s[8 + r] = format!("     [tile:fa1673 {r:02}/{N}]");
+        }
+        // The block's first row was free: the line under it has not moved.
+        let build = "     ▣  Build · scripted";
+        s[if k < 2 { 11 } else { 10 + k }] = if notice {
+            format!("{build:80}saved")
+        } else {
+            build.into()
+        };
+        s[36..39].fill("  ┃".into());
+        s[39] = "  ┃  Build · scripted loop".into();
+        s[40] = "  ╹▀▀▀▀▀".into();
+        s[41] = format!("   {k}  esc interrupt");
+        s
+    };
+    // The notice from the frame the plan fails, or from the next.
+    for from in [4, 5] {
+        let mut lab = Lab::new(43, 120);
+        lab.alternate = true;
+        lab.scene.early(When::ByDefault);
+        lab.cursor = (37, true);
+        lab.step(&draw(0, false));
+        for k in 1..4 {
+            let s = lab.step(&draw(k, false));
+            assert_eq!((s.held, s.bands.len()), (false, 1), "{from} {k}");
+            assert_eq!(s.bands[0].2, N, "{from} {k}");
+        }
+        // Not told any more, for a reason of the planner's own.
+        lab.edge = 119;
+        let mut step = 0;
+        for k in 4..usize::from(N) {
+            let own = draw(k, k >= from);
+            let s = lab.step(&own);
+            assert_eq!((s.held, s.bands.len()), (false, 1), "{from} {k}");
+            assert!(s.bands[0].3 >= step, "{from} {k}: it enters once");
+            step = s.bands[0].3;
+            if k < from {
+                // The rows to come under the block's own, the line under it
+                // moved down for them.
+                assert_eq!(s.bands[0].2, N, "{from} {k}");
+                continue;
+            }
+            // The notice where the agent has it, the card on the block's
+            // typed rows, the agent's own lines under it.
+            assert!(
+                s.text[10 + k].ends_with("saved"),
+                "{from} {k}: {:?}",
+                s.text
+            );
+            assert_eq!((s.bands[0].1, s.bands[0].2), (9, k as u16), "{from} {k}");
+            for (y, row) in own.iter().enumerate() {
+                assert_eq!(s.text[y], agents(row), "{from} {k} row {y}");
+            }
+        }
+        assert_eq!(lab.scene.notes(), ["early: panel"], "{from}");
     }
 }
 

@@ -285,6 +285,30 @@ struct Ahead {
     resized: bool,
 }
 
+impl Ahead {
+    /// The layout of a card no plan is shown for, its rows to come where it
+    /// may `rise` for them ([`loose`]); `None` once that would move a notice
+    /// of the agent's from the line the agent drew it over, on this frame or
+    /// any before: the card then grows with its typed rows alone, over the
+    /// agent's own screen, and is not given the room again.
+    fn loose_layout(
+        &mut self,
+        grid: &Grid,
+        block: &Block,
+        edge: usize,
+    ) -> Option<(Grid, Vec<Option<u16>>)> {
+        if self.rise == Rise::Typed {
+            return None;
+        }
+        let layout = loose(grid, block, edge, self.rise);
+        if moves_notice(grid, &layout.1, edge) {
+            self.rise = Rise::Typed;
+            return None;
+        }
+        Some(layout)
+    }
+}
+
 /// Whether the conversation over a card goes up for the rows still to come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Rise {
@@ -1471,17 +1495,10 @@ impl Scene {
             Some(Err(why)) => {
                 self.note(why.name());
                 (ahead.plan, ahead.loose) = (None, true);
-                Some(loose(grid, block, edge, Rise::Ahead))
+                ahead.loose_layout(grid, block, edge)
             }
-            None if cut || ahead.rise == Rise::Typed => None,
-            None => {
-                let layout = loose(grid, block, edge, ahead.rise);
-                let moved = ahead.rise == Rise::WithAgent && moves_notice(grid, &layout.1, edge);
-                if moved {
-                    ahead.rise = Rise::Typed;
-                }
-                (!moved).then_some(layout)
-            }
+            None if cut => None,
+            None => ahead.loose_layout(grid, block, edge),
         };
         ahead.laid = layout.is_some();
         self.ahead = Some(ahead);
@@ -1588,20 +1605,7 @@ impl Scene {
         now: Duration,
     ) -> Option<Arranged> {
         let card = block.card?.id;
-        let (shown, order) = loose(grid, block, edge, Rise::WithAgent);
-        if moves_notice(grid, &order, edge) {
-            // The rows to come would move a notice of the agent's with the
-            // line it stands over, and the typed rows alone would grow row
-            // by row: the block is held, as any refusal.
-            self.refused = Some(g.id.clone());
-            return None;
-        }
-        self.still = None;
-        self.keys = None;
-        self.enter(card, now);
-        self.order = order;
-        self.before = Some(shown.clone());
-        self.ahead = Some(Ahead {
+        let mut ahead = Ahead {
             id: g.id.clone(),
             card,
             plan: None,
@@ -1615,10 +1619,24 @@ impl Scene {
             top: top_of(block, block.y),
             kept: None,
             resized: false,
+        };
+        // Where the rows to come would move a notice of the agent's, the card
+        // grows with its typed rows alone from this frame, over the agent's
+        // own screen: never held blank for it.
+        let layout = ahead.loose_layout(grid, block, edge);
+        ahead.laid = layout.is_some();
+        self.still = None;
+        self.keys = None;
+        self.enter(card, now);
+        let shown = layout.map(|(shown, order)| {
+            self.order = order;
+            shown
         });
+        self.before = Some(shown.clone().unwrap_or_else(|| grid.clone()));
+        self.ahead = Some(ahead);
         let due = now + MOST;
         Some(Arranged {
-            grid: Some(shown),
+            grid: shown,
             held: false,
             next: Some(self.step_due(now).map_or(due, |n| n.min(due))),
         })
