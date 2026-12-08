@@ -29,6 +29,7 @@ pub fn run(session: Session, launch: &Launch) -> io::Result<i32> {
     if let Some(ws) = outer {
         rustix::termios::tcsetwinsize(&pty, ws)?;
     }
+    super::keys_input(&pts)?;
     let mut child = pty_process::blocking::Command::new(&launch.program)
         .args(&launch.args)
         .envs(launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))

@@ -501,6 +501,9 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
     pty.resize(pty_process::Size::new(at.0, at.1))
         .map_err(io::Error::other)?;
+    if !first_keys.is_empty() || !composed.typed.is_empty() {
+        super::keys_input(&pts)?;
+    }
     // First, so that it stands by the time the harness has something to show.
     let scroll_off = composed.facts.alternate_scroll == Some(false);
     let guard = raw.0.as_ref().and_then(|t| Guard::start(t, scroll_off));
