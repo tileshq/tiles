@@ -380,6 +380,24 @@ mod tests {
         assert_eq!(cards.rgba(id, u8::MAX, 23, 1), None);
     }
 
+    /// A frame there when looked for that gives no pixels where it is read,
+    /// on the thread that makes pictures (ADR-119), shows the settled card,
+    /// as it did when each was made in its frame: the stand-in's frames are
+    /// no PNG.
+    #[test]
+    fn a_frame_that_gives_no_pixels_where_it_is_read_gives_the_settled_cards() {
+        let mut cards = Cards::new(One(10), std::path::Path::new("/nowhere"), 7);
+        let id = card_id("5fab86");
+        let _ = cards.fresh();
+        let source = cards.source(id, 1, 2, 4).expect("a frame's source");
+        let pixels = std::thread::spawn(source).join().unwrap();
+        assert_eq!(
+            pixels.map(|r| (r.width, r.height)),
+            Some((2, 4)),
+            "the settled card's rows"
+        );
+    }
+
     #[test]
     fn a_card_made_after_the_font_grew_is_not_grown_again() {
         let mut cards = Cards::new(One(10), std::path::Path::new("/nowhere"), 7);
