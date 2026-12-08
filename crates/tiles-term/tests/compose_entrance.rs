@@ -1494,6 +1494,80 @@ fn an_owed_picture_waits_from_each_frames_making_however_long_it_takes() {
     );
 }
 
+/// On foot each step writes a whole picture, and foot may take one in
+/// slowly: on a loaded machine a step's 11 KB sixel reached the terminal
+/// 466 ms after its write began, longer than the whole entrance, and the
+/// next frame took it for the loop away (ADR-113): the clock went on to the
+/// settled card and steps 4 to 8 were never written. A write that lands
+/// late is no loop away: the entrance waits for it, and every step shows,
+/// each 50 ms after the one before reached the terminal.
+#[test]
+fn on_foot_a_step_that_lands_late_puts_the_entrance_back_and_none_is_lost() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let mut bad = Vec::new();
+    for stall in [100, 300, 466, 1500] {
+        let mut pipe = pipe(which, &facts, 10, 50);
+        pipe.owing(true);
+        let mut deck = Frames {
+            ids: vec!["a1b2c3"],
+            fresh: vec![image("a1b2c3")],
+            own: Vec::new(),
+        };
+        let mut reader = Reader::new(&deck.ids);
+        let card = image("a1b2c3");
+        let mut now = Duration::ZERO;
+        reader.read(&pipe.frame(&mut deck, now));
+        // The tool returned before its block: every picture made ahead.
+        while pipe.making().is_some() {
+            if let Some(job) = pipe.ahead(&mut deck) {
+                pipe.made(job.run());
+            }
+        }
+        pipe.feed(&block("a1b2c3"), now);
+        let (mut seen, mut first, mut last): (Seen, Option<u64>, Option<u8>) =
+            (Vec::new(), None, None);
+        let end = now + Duration::from_secs(4);
+        while now < end {
+            if pipe.due().is_some_and(|d| d <= now) {
+                let bytes = pipe.frame(&mut deck, now);
+                pipe.drawn(now);
+                // The third step's write reaches the terminal `stall` late.
+                if reader.shown(card) == Some(2) && has_sixel(&bytes) {
+                    now += ms(stall);
+                }
+                pipe.landed(now);
+                reader.read(&bytes);
+                let shown = reader.shown(card);
+                if shown != last
+                    && let Some(step) = shown
+                {
+                    let t = u64::try_from(now.as_millis()).unwrap();
+                    let since = *first.get_or_insert(t);
+                    seen.push((t - since, step));
+                }
+                last = shown;
+            }
+            // Each is made at once, between frames.
+            while let Some(job) = pipe.ahead(&mut deck) {
+                pipe.made(job.run());
+            }
+            now += ms(1);
+        }
+        let want: Seen = mains(10, 50)
+            .into_iter()
+            .map(|(t, f)| (if f >= 3 { t + stall } else { t }, f))
+            .collect();
+        if seen != want {
+            bad.push(format!("{stall} ms late: {seen:?}, want {want:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "a late step's write:\n{}", bad.join("\n"));
+}
+
 fn has_sixel(bytes: &[u8]) -> bool {
     bytes.windows(2).any(|w| w == b"\x1bP")
 }
