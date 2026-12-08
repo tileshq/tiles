@@ -371,7 +371,10 @@ impl Read {
                 blocks[n].count += 1;
                 continue;
             }
-            if !own {
+            // A first row with such text opens the block when the agent's own
+            // second row is right under it.
+            let first = t.row == 1 && beside() && self.goes_on(*y, t);
+            if !own && !first {
                 continue;
             }
             open = Some(blocks.len());
@@ -390,6 +393,17 @@ impl Read {
             b.folded = !b.ends() && folded(self.left(b.end()));
         }
         self.blocks = blocks;
+    }
+
+    /// Whether the agent's own token for the row after `t`'s stands right
+    /// under it.
+    fn goes_on(&self, y: u16, t: &Token) -> bool {
+        let mut tokens = self.tokens.iter().zip(&self.owns);
+        tokens.any(|((v, u), own)| {
+            *own && v.checked_sub(1) == Some(y)
+                && (u.col, u.rows, u.row) == (t.col, t.rows, t.row + 1)
+                && u.id == t.id
+        })
     }
 
     /// Row `y` left of the edge; empty when there is none.

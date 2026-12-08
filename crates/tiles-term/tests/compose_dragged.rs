@@ -86,13 +86,15 @@ fn rows(f: &Frame) -> Vec<String> {
 
 /// One frame: the card's first row, if a piece of it shows; its rows in view
 /// that are not drawn between two that are, text over them or not, and those
-/// over the box that are blank and not drawn; and the text.
+/// over the box that are blank and not drawn; all its rows over the box that
+/// are not drawn; and the text.
 #[derive(Debug, Clone)]
 struct Seen {
     now: Duration,
     card: Option<i32>,
     holes: usize,
     blank: usize,
+    undrawn: Vec<u16>,
     rows: Vec<String>,
 }
 
@@ -128,6 +130,7 @@ fn seen(p: &Pipe, card: CardId, now: Duration) -> Seen {
         card: top,
         holes,
         blank: blank.count(),
+        undrawn,
         rows,
     }
 }
@@ -169,7 +172,8 @@ struct Judged {
     frames: usize,
     moves: Vec<String>,
     /// Frames with no piece of the card, or a row of it lost: one inside it
-    /// not drawn, or once the agent has its last row a blank one.
+    /// not drawn, one the agent has its token on not drawn, or once the agent
+    /// has its last row a blank one.
     gone: usize,
     lost: Vec<(u128, usize)>,
     /// Where the card's first row was, at each change.
@@ -202,7 +206,12 @@ impl Judged {
         self.frames += 1;
         self.gone += usize::from(now.0.card.is_none());
         let (agent, ends) = agent_top(&now.1);
-        let lost = now.0.holes + if ends { now.0.blank } else { 0 };
+        let token = |y: &&u16| {
+            let row = now.1.get(usize::from(**y)).map_or("", String::as_str);
+            !block::find(&row.chars().collect::<Vec<_>>()).is_empty()
+        };
+        let held = now.0.undrawn.iter().filter(token).count();
+        let lost = now.0.holes + held + if ends { now.0.blank } else { 0 };
         if lost > 0 {
             self.lost.push((ms, lost));
         }
