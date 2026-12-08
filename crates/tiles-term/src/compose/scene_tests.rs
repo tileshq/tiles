@@ -87,6 +87,8 @@ struct Lab {
     heights: BTreeMap<String, u16>,
     /// Those are read from the agent's own screen.
     learn: bool,
+    /// The agent is on its alternate screen.
+    alternate: bool,
 }
 
 impl Lab {
@@ -107,6 +109,7 @@ impl Lab {
             late: false,
             heights: BTreeMap::new(),
             learn: false,
+            alternate: false,
         }
     }
 
@@ -115,6 +118,7 @@ impl Lab {
         let mut live = grid(self.rows, self.cols, lines);
         (live.cursor.row, live.cursor.shown) = self.cursor;
         live.up = self.up;
+        live.alternate = self.alternate;
         self.show(&live)
     }
 
@@ -1724,6 +1728,7 @@ fn an_early_card_is_where_it_will_end_from_its_first_row_on() {
 fn a_plan_the_next_row_does_not_bear_out_is_never_shown() {
     let mut lab = Lab::new(43, 120);
     lab.card_rows = N;
+    lab.alternate = true;
     lab.scene.early(When::Always);
     lab.cursor = (37, true);
     let draw = |k: usize| {
@@ -2096,9 +2101,11 @@ fn the_cursor_and_the_mouse_go_through_an_early_layout() {
 }
 
 /// Codex, from a live run: its prompt's row stays over the card, which is
-/// taller than its view. It is refused, held, and enters at its last row.
+/// taller than its view. Its plan is refused, and from the block's second
+/// row the card stands in the block's own rows, under the prompt: it enters
+/// once, there, and is whole at its last row.
 #[test]
-fn a_card_clipped_under_a_pinned_row_is_held_and_enters() {
+fn a_card_clipped_under_a_pinned_row_stands_in_its_own_rows() {
     let n = 41;
     let mut lab = Lab::new(42, 60);
     lab.card_rows = n;
@@ -2118,10 +2125,20 @@ fn a_card_clipped_under_a_pinned_row_is_held_and_enters() {
         live
     };
     lab.show(&draw(&talk));
+    let mut step = 0;
     for r in 1..n {
         talk.push(format!("  [tile:a1b2c3 {r:02}/{n}]"));
         let s = lab.show_on(&draw(&talk));
-        assert_eq!((s.held, s.bands.len()), (true, 0), "{r}");
+        if r == 1 {
+            assert_eq!((s.held, s.bands.len()), (true, 0));
+            continue;
+        }
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{r}");
+        // Never over the prompt, and one entrance from its first frame.
+        assert_eq!(s.text[0], "› chart please", "{r}");
+        assert!(s.bands[0].1 >= 1, "{r} {:?}", s.bands);
+        assert!(s.bands[0].3 >= step.max(1), "{r} {:?}", s.bands);
+        step = s.bands[0].3;
     }
     let notes = lab.scene.notes();
     assert!(
@@ -2130,7 +2147,8 @@ fn a_card_clipped_under_a_pinned_row_is_held_and_enters() {
     );
     talk.push(format!("  [tile:a1b2c3 {n}/{n}]"));
     let s = lab.show_on(&draw(&talk));
-    assert_eq!((s.bands[0].1, s.bands[0].3), (1, 1));
+    assert_eq!(s.bands[0].1, 1);
+    assert!(s.bands[0].3 >= step, "{:?}", s.bands);
 }
 
 /// The whole block, and the reply under it, in one frame: none of the
@@ -2687,6 +2705,9 @@ fn a_block_scrolled_after_its_hold_keeps_its_place_and_enters_whole() {
     }
 }
 
+/// By default an agent's plan is shown only where it is proved (`OpenCode`);
+/// every other agent's card stands in the block's own rows from its second,
+/// the conversation where the agent has it.
 #[test]
 fn by_default_only_an_agent_proved_for_it_is_shown_ahead() {
     // OpenCode's box, by default and asked for.
@@ -2715,7 +2736,68 @@ fn by_default_only_an_agent_proved_for_it_is_shown_ahead() {
             s = lab.step(&draw(k));
         }
         let notes = lab.scene.notes();
-        assert_eq!(s.held, when == When::ByDefault, "{when:?} {notes:?}");
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{when:?} {notes:?}");
+        if when == When::ByDefault {
+            assert_eq!(notes, ["early: this agent"]);
+            // Its own rows: the conversation over it where Pi has it.
+            let own = draw(5);
+            for (y, row) in own.iter().enumerate().take(25) {
+                assert_eq!(s.text[y], agents(row), "row {y}");
+            }
+        }
+    }
+}
+
+/// A full-screen agent's card in the block's own place, with room under it
+/// for the rows to come: a notice the agent then draws at the right of its
+/// status line under the block stays on that line, where the agent drew it.
+/// From then on the card grows with its typed rows alone, row by row, and
+/// is not given the room again once the notice goes.
+#[test]
+fn a_notice_under_a_card_in_its_own_place_is_never_moved() {
+    let draw = |k: usize, notice: bool| {
+        let mut s: Vec<String> = (1..=5).map(|i| format!("  line {i}")).collect();
+        s.push("  Here is the chart.".into());
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+        s.push(String::new());
+        s.push(if notice {
+            format!("{:50}saved", "  Build")
+        } else {
+            "  Build".into()
+        });
+        s.resize(30, String::new());
+        s.extend([String::new(), "─".repeat(60), "> ".into(), "─".repeat(60)]);
+        s.extend(["~/work".into(), "0.1%".into()]);
+        s
+    };
+    let mut lab = Lab::new(36, 60);
+    lab.alternate = true;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (32, true);
+    lab.step(&draw(0, false));
+    lab.step(&draw(1, false));
+    // Its second row: in its own place, the room under it taken.
+    let s = lab.step(&draw(2, false));
+    assert_eq!(
+        (s.held, s.bands.len()),
+        (false, 1),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert!(s.bands[0].2 > 2, "{:?}", s.bands);
+    for k in 3..8 {
+        let notice = k < 6;
+        let own = draw(k, notice);
+        let s = lab.step(&own);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{k}");
+        // The card on the block's typed rows, the agent's own lines under it.
+        assert_eq!((s.bands[0].1, s.bands[0].2), (6, k as u16), "{k}");
+        for (y, row) in own.iter().enumerate() {
+            assert_eq!(s.text[y], agents(row), "{k} row {y}");
+        }
+        if notice {
+            assert!(s.text[7 + k].ends_with("saved"), "{k}: {:?}", s.text);
+        }
     }
 }
 
