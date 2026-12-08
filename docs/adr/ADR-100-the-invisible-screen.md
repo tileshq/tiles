@@ -45,8 +45,8 @@ Lost, where a person may miss it:
 
 ## What stays as it was
 
-- A build without the `compose` feature. No release is built with it, and the code it guards is absent.
-- The older path in a build that has the feature, unless `TILES_COMPOSE=1` is set.
+- A build without the `compose` feature. No release is built with it, and the code it guards is absent. (Amended by [ADR-142](ADR-142-the-composed-screen-is-on-by-default-for-each-proved-pair.md): releases are built with it.)
+- The older path in a build that has the feature, unless `TILES_COMPOSE=1` is set. (Amended by [ADR-142](ADR-142-the-composed-screen-is-on-by-default-for-each-proved-pair.md): unset, a pair in `route::PROVED` is composed too.)
 - The painter: the older path's, and the one a failed session is handed to. Its frame model ([ADR-026](ADR-026-formal-verification.md)) stays its proof.
 - The chart call, its result and what reaches the model provider ([ADR-013](ADR-013-data-stays-local.md)); the cache and who may read it ([ADR-028](ADR-028-keep-the-model-out-of-the-cache.md)); the engine's pixels.
 - Detection, the encoder of pictures and the sanitizer. They are the same code in `crates/tiles-term`.
@@ -62,7 +62,7 @@ It is turned on for one harness in one terminal at a time. Each needs all of the
 5. The terminal's own text equals the older path's on those sessions, outside the cards' rows.
 6. Key echo, start and idle cost are no worse than the older path's, measured on a quiet machine.
 7. Every fault in [invisible-screen.md](../invisible-screen.md#what-does-not-work-yet) marked **before default** is mended.
-8. `TILES_COMPOSE=0` turns it off again. Today an unset variable means off; the switch must be read before the default changes.
+8. `TILES_COMPOSE=0` turns it off again. Today an unset variable means off; the switch must be read before the default changes. (Read since [ADR-142](ADR-142-the-composed-screen-is-on-by-default-for-each-proved-pair.md), where unset is on only for the pairs proved.)
 
 The card that shows at a block's first row (`TILES_COMPOSE_EARLY`) has a gate of its own: 0 predictions that differ at the last row over that harness's recordings, and a live run.
 
