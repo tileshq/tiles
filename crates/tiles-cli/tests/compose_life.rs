@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{Signal, kill_process};
 use rustix::termios::{LocalModes, Termios, Winsize, tcgetattr, tcsetwinsize};
 
@@ -23,6 +24,12 @@ const LIMIT: Duration = Duration::from_secs(180);
 /// counts as ended: after a session's end the guard opens it again to give
 /// it back, and macOS leaves it with none in between.
 const QUIET: Duration = Duration::from_secs(2);
+/// How long a read of the terminal waits for bytes before it looks again
+/// whether the terminal is paused.
+const LOOK: Timespec = Timespec {
+    tv_sec: 0,
+    tv_nsec: 10_000_000,
+};
 
 /// A folder with a fake `codex` that runs `script`, the folder as `$D`.
 fn lab(name: &str, script: &str) -> PathBuf {
@@ -53,6 +60,8 @@ struct Session {
     ended: Arc<AtomicBool>,
     /// A reader has been started.
     reading: AtomicBool,
+    /// The terminal reads nothing while it is set.
+    paused: Arc<AtomicBool>,
     /// Until the session is dropped: its time limit runs.
     alive: Arc<AtomicBool>,
     before: Termios,
@@ -106,6 +115,7 @@ impl Session {
             out: Arc::default(),
             ended: Arc::default(),
             reading: AtomicBool::new(false),
+            paused: Arc::default(),
             alive: Arc::new(AtomicBool::new(true)),
             before,
         };
@@ -151,6 +161,7 @@ impl Session {
         let mut from = self.pty.try_clone().unwrap();
         let out = Arc::clone(&self.out);
         let ended = Arc::clone(&self.ended);
+        let paused = Arc::clone(&self.paused);
         std::thread::spawn(move || {
             let mut buf = vec![0u8; 65536];
             // What came after `after`, while it is held.
@@ -158,6 +169,25 @@ impl Session {
             // Since when no process has held the terminal.
             let mut none: Option<Instant> = None;
             loop {
+                if paused.load(Ordering::SeqCst) {
+                    none = None;
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                // A read waits only while something is there to read: one
+                // under way when the terminal is paused would take the next
+                // bytes all the same.
+                let mut fds = [PollFd::new(&from, PollFlags::IN)];
+                if matches!(poll(&mut fds, Some(&LOOK)), Ok(0)) {
+                    if none.is_some_and(|at| at.elapsed() >= QUIET) {
+                        break;
+                    }
+                    continue;
+                }
+                // Paused while it waited: the bytes stay where they are.
+                if paused.load(Ordering::SeqCst) {
+                    continue;
+                }
                 // The end: every process that held the terminal is gone, and
                 // none has come back for it.
                 let n = match from.read(&mut buf) {
@@ -192,6 +222,16 @@ impl Session {
             }
             ended.store(true, Ordering::SeqCst);
         });
+    }
+
+    /// The terminal stops reading, as one that hangs does.
+    fn pause(&self) {
+        self.paused.store(true, Ordering::SeqCst);
+    }
+
+    /// The terminal reads again.
+    fn resume(&self) {
+        self.paused.store(false, Ordering::SeqCst);
     }
 
     fn text(&self) -> String {
@@ -271,7 +311,12 @@ impl Session {
             if let Some(status) = self.child.try_wait().unwrap() {
                 return status;
             }
-            assert!(at.elapsed() < WAIT, "still running: {:?}", self.text());
+            assert!(
+                at.elapsed() < WAIT,
+                "still running: {:?}\nthe session's processes:\n{}",
+                self.text(),
+                processes(self.child.id())
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -280,13 +325,30 @@ impl Session {
     /// judged on every byte the session wrote: an earlier `1049l`, such as
     /// the one written at the agent's stop, is no restore.
     fn is_restored(&self, name: &str) {
+        self.restored(name, true);
+    }
+
+    /// [`Self::is_restored`] for a terminal that took no bytes: a forced end
+    /// threw away what it had not taken, the keyboard flags' push among it,
+    /// so the pop is judged after the push only where the push reached it.
+    fn is_restored_taking_nothing(&self, name: &str) {
+        self.restored(name, false);
+    }
+
+    fn restored(&self, name: &str, whole: bool) {
         let text = self.all();
         self.wait("the line settings", || {
             given_back(&self.before, &tcgetattr(&self.pty).unwrap())
         });
         assert_eq!(left_on(&text), BTreeSet::new(), "{name}: {text:?}");
         let keys = |s: &str| text.rfind(s).unwrap_or_else(|| panic!("{name}: no {s:?}"));
-        assert!(keys("\x1b[<") > keys("\x1b[>1u"), "{name}: keyboard flags");
+        let popped = keys("\x1b[<");
+        let pushed = if whole {
+            Some(keys("\x1b[>1u"))
+        } else {
+            text.rfind("\x1b[>1u")
+        };
+        assert!(pushed.is_none_or(|p| popped > p), "{name}: keyboard flags");
         assert!(
             keys("\x1b[?25h") > text.rfind("\x1b[?25l").unwrap_or(0),
             "{name}"
@@ -301,6 +363,7 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.child.kill();
+        self.resume();
         // macOS holds the exit of a session's leader until its terminal has
         // taken every byte, and a kill does not end that wait: the terminal
         // is read before the leader is waited for.
@@ -989,10 +1052,6 @@ fn a_prompt_the_guard_came_too_late_for_is_drawn_again() {
 }
 
 #[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "macOS throws away what a terminal has not read when its last holder closes it, and this test reads only after the session ends; the fix lands in v0.3.1 (ADR-125)"
-)]
 fn a_terminal_that_takes_no_bytes_does_not_keep_a_killed_session() {
     let mut s = Session::start(
         "stuck",
@@ -1009,7 +1068,29 @@ fn a_terminal_that_takes_no_bytes_does_not_keep_a_killed_session() {
     assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
     // The guard waited for the terminal and gave it back.
     s.read();
-    s.is_restored("stuck");
+    s.is_restored_taking_nothing("stuck");
+}
+
+/// A terminal that stops reading as the session is killed, with room left
+/// for the bytes that give it back: the session's orderly end writes them,
+/// but they are not taken, and macOS holds the end of the session's leader
+/// until they are. So they count as given back only once the terminal took
+/// them, and the forced end, not the orderly one, ends the session.
+#[test]
+fn a_terminal_that_stops_reading_does_not_keep_a_killed_session() {
+    let mut s = Session::start("stops", &format!("{FULL}sleep 30"), true);
+    s.until(0, "hello");
+    // Nothing more is drawn for a quiet agent.
+    std::thread::sleep(Duration::from_millis(500));
+    s.pause();
+    // Long enough for a read under way to see the pause.
+    std::thread::sleep(Duration::from_millis(50));
+    let at = Instant::now();
+    s.signal(Signal::TERM);
+    assert_eq!(s.exit().code(), Some(143));
+    assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
+    s.resume();
+    s.is_restored("stops");
 }
 
 #[test]
