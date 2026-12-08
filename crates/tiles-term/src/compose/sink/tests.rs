@@ -1,5 +1,5 @@
 use super::placeholder::{FIRST_IMAGE, LAST_IMAGE, Placeholder};
-use super::precut::Precut;
+use super::precut::{self, Precut};
 use super::{Ids, MAX_PICTURE, make, make_for};
 use crate::compose::facts::Facts;
 use crate::compose::route::Sink;
@@ -764,6 +764,39 @@ fn two_sessions_number_their_pictures_apart() {
     let mut two = Precut::of_session(STEPS, 2);
     let id = |s: &mut Precut| keys(&draw(s, &[settled(3)], &mut Fake::default()), "i")[0].clone();
     assert_ne!(id(&mut one), id(&mut two));
+    // A session's run of ids, thousands long, never meets its neighbour's.
+    let run = |session: u64| {
+        let start = super::session_start(session, precut::FIRST_IMAGE, precut::LAST_IMAGE);
+        let mut ids = Ids::new(start, precut::FIRST_IMAGE, precut::LAST_IMAGE);
+        (0..5000).map(|_| ids.take()).collect::<BTreeSet<u32>>()
+    };
+    for session in 0..64 {
+        assert!(run(session).is_disjoint(&run(session + 1)), "{session}");
+    }
+}
+
+/// The highest picture id Konsole draws: it draws nothing under an id
+/// above 2^31 - 1 (ADR-044).
+const KONSOLE_LAST: u32 = 0x7fff_ffff;
+
+#[test]
+fn every_id_a_precut_session_can_take_is_one_konsole_draws() {
+    // Where each session starts, read from the picture it sends.
+    for session in (0..2048).chain([1 << 31, 1 << 63, u64::MAX - 1, u64::MAX]) {
+        let mut sink = Precut::of_session(STEPS, session);
+        for id in keys(&draw(&mut sink, &[settled(3)], &mut Fake::default()), "i") {
+            let id: u32 = id.parse().unwrap();
+            assert!(
+                id <= KONSOLE_LAST,
+                "session {session:#x} sent picture {id:#x}"
+            );
+        }
+    }
+    // A session's ids count up from there and wrap at the range's last,
+    // never past it.
+    let mut ids = Ids::new(precut::LAST_IMAGE, precut::FIRST_IMAGE, precut::LAST_IMAGE);
+    assert!(ids.take() <= KONSOLE_LAST);
+    assert_eq!(ids.take(), precut::FIRST_IMAGE);
 }
 
 #[test]
