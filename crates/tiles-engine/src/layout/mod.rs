@@ -950,8 +950,8 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         .fields
         .keys()
         .filter(|k| {
-            !form.roles.iter().any(|r| r.name == **k)
-                && !(*k == "series" && !intent.y_measures.is_empty())
+            (intent.y_measures.is_empty() || *k != "series")
+                && !form.roles.iter().any(|r| r.name == **k)
         })
         .cloned()
         .collect();
