@@ -2556,9 +2556,11 @@ impl Keys {
         // Moved down instead, as many as the blank rows over the block that
         // have gone: a space the agent opened and took back as the block's
         // rows came. Rows up to `head` stay, those `sink` under it are new.
+        // The snapshot's rows where the block now is show again, so they
+        // must be blank too: a line there that went shows gone.
         let mut sunk = Fit::default();
         for sink in 1..=if taken { g.from } else { 0 } {
-            if (g.from - sink..g.from).any(|y| before.at(y).is_some()) {
+            if (g.from - sink..g.to).any(|y| before.at(y).is_some()) {
                 break;
             }
             let stay = |y: u16| self.alike(y, before, Some(y)).0;

@@ -3025,6 +3025,19 @@ fn a_line_over_a_held_block_that_goes_is_no_space_taken_back() {
     assert_eq!(shown, [60, 1, 2, 3, 4, 0, 0, 20, 21, 22, 23, 24], "{fit:?}");
 }
 
+/// Nor is a line under the space that goes as the block's first row comes
+/// into its place, as the conversation over a scrolled space comes down:
+/// the line shows gone, not held where the block now is.
+#[test]
+fn a_line_under_a_space_that_goes_as_the_conversation_sinks_shows_gone() {
+    let before = [1, 2, 3, 4, 9, 0, 0, 0, 0, 0, 7, 0, 8];
+    let live = [60, 61, 62, 63, 1, 2, 3, 4, 9, 0, 50, 0, 8];
+    let (fit, shown) = held(&before, &live, (10, 11), 1);
+    assert_eq!(fit.sink, 0, "{fit:?}");
+    assert!(!shown.contains(&7), "{fit:?} {shown:?}");
+    assert_eq!(shown[9..], [9, 0, 0, 8], "{fit:?} {shown:?}");
+}
+
 /// Rows under a held block that seem to have risen are no space taken back
 /// when the conversation over it has moved up: the held screen stays.
 #[test]
