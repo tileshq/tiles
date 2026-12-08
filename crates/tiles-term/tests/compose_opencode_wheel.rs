@@ -483,6 +483,9 @@ enum Tamper {
     HideWhole,
     /// A row off in its first four steps only, about 200 ms of its entrance.
     HalfEnterRow,
+    /// A card whose block came whole in one read shows settled for one step
+    /// in the middle of its entrance.
+    FlashWhole,
 }
 
 impl Tamper {
@@ -495,6 +498,11 @@ impl Tamper {
             f.bands.retain(|b| typed(b.card));
         }
         let (rows, cols) = (f.rows, f.cols);
+        for b in f.bands.iter_mut().filter(|b| !typed(b.card)) {
+            if self == Self::FlashWhole && b.step == 5 && b.steps > 5 {
+                b.step = b.steps;
+            }
+        }
         for b in f.bands.iter_mut().filter(|b| typed(b.card)) {
             match self {
                 Self::Row if b.row > 0 => b.row -= 1,
@@ -809,6 +817,11 @@ fn the_judge_fails_a_whole_card_hidden_in_a_hold() {
 #[test]
 fn the_judge_fails_a_card_a_row_off_for_its_first_steps() {
     bites(Tamper::HalfEnterRow);
+}
+
+#[test]
+fn the_judge_fails_a_whole_block_s_card_that_flashes_settled() {
+    bites(Tamper::FlashWhole);
 }
 
 /// The same on recorded runs of `OpenCode` with its side panel:
