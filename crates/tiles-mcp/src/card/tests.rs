@@ -367,7 +367,7 @@ impl Painter for Layout {
 
 /// Every dashboard is drawn as before where its heading's bar is whole
 /// within the 99 rows a picture may cover; where it is not but the least
-/// bar (ADR-134) is, the bar gives back the rows over, so it covers 99;
+/// bar (ADR-138) is, the bar gives back the rows over, so it covers 99;
 /// where even the least is over, its cards are drawn as they are with no
 /// heading, and refused in the same words only where they alone are over.
 #[test]
@@ -3682,7 +3682,7 @@ fn labelled_by_hand(json: &serde_json::Value) -> serde_json::Value {
 /// A dashboard whose heading's note was the build its cards were read from
 /// (ADR-034), and whose least heading takes it over 99 rows, is drawn
 /// without its heading with that build as the subtitle of each card read
-/// from it that has none, so the picture still shows it (ADR-134): two
+/// from it that has none, so the picture still shows it (ADR-138): two
 /// lines of a card read from a dev build beside one with its own subtitle,
 /// at 140 columns of 9 by 11 pixels, take 96 rows with the build on them.
 #[test]
@@ -3729,7 +3729,7 @@ fn a_dashboard_drawn_without_its_heading_keeps_its_build_on_its_cards() {
 }
 
 /// Where the cards with the build of a dropped heading's note on them
-/// (ADR-134) are over 99 rows, the dashboard is refused as one with its
+/// (ADR-138) are over 99 rows, the dashboard is refused as one with its
 /// heading whole was, in the words the same cards sent with that build as
 /// their subtitle are refused in: one line of the dev-build card beside one
 /// with its own subtitle, at 100 columns of 9 by 9.75 pixels, takes 94
@@ -3771,7 +3771,7 @@ fn a_dashboard_its_build_takes_over_99_without_its_heading_is_refused() {
 /// the build its cards were read from (ADR-034) but whose cards read from
 /// it each have a subtitle of their own, has no card for that build to go
 /// on, so it is refused as with its heading whole, in the same words, and
-/// the build never leaves the picture (ADR-134).
+/// the build never leaves the picture (ADR-138).
 #[test]
 fn a_dashboard_its_build_has_no_card_to_go_on_is_refused_without_its_heading() {
     let layout = |give| Layout {

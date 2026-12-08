@@ -204,7 +204,7 @@ fn every_form_matches_its_baselines_in_every_theme() {
 }
 
 /// A dashboard's heading in every theme: its note beside its title, under
-/// it, and absent (ADR-086), and with two rows of its bar given back (ADR-134).
+/// it, and absent (ADR-086), and with two rows of its bar given back (ADR-138).
 #[test]
 fn every_heading_matches_its_baselines_in_every_theme() {
     let engine = Engine::new().expect("the embedded assets should load");

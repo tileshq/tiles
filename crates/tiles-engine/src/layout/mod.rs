@@ -374,7 +374,7 @@ const WHOLE: Keep = Keep {
     bar: 100,
 };
 
-/// The least a short heading keeps (ADR-134): a fifth of its margins and
+/// The least a short heading keeps (ADR-138): a fifth of its margins and
 /// padding, so its bar still stands clear of its text and of the cards, and
 /// three fifths of its letters' size, below which they no longer read
 /// well. A dashboard that needs less goes without its heading.
@@ -496,7 +496,7 @@ fn heading(
 
 /// A dashboard's heading with `give` CSS pixels of its height given back,
 /// for a dashboard its bar would take over the rows a picture may cover
-/// (ADR-134). Its margins and padding narrow first, and its text is drawn
+/// (ADR-138). Its margins and padding narrow first, and its text is drawn
 /// smaller only where they cannot give enough: the largest text, then the
 /// widest bar, that fits. Where nothing fits it is the least it can be,
 /// [`LEAST`]. With nothing to give it is [`heading`]'s, pixel for pixel.

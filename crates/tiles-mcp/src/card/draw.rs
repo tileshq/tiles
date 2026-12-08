@@ -125,7 +125,7 @@ fn too_tall(shape: &[usize], rows: u16) -> Refusal {
 
 /// The cards packed to the terminal's width and painted, with `heading`
 /// above them where it keeps the picture within the rows it may cover
-/// (ADR-134): its bar gives back the rows it is over, and no more, and
+/// (ADR-138): its bar gives back the rows it is over, and no more, and
 /// where even its least bar cannot, the cards are painted without it.
 /// Where they were, the rows the picture with its heading whole took come
 /// last.

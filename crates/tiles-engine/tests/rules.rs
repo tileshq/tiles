@@ -748,7 +748,7 @@ fn a_dumbbell_writes_no_period_with_nothing_to_see_in_its_name() {
 }
 
 /// A heading gives back the rows of its bar it is asked to, exactly, or all
-/// it can where that is not enough, and stays a heading (ADR-086, ADR-134):
+/// it can where that is not enough, and stays a heading (ADR-086, ADR-138):
 /// in the cards' box with its edges on whole pixels, its text inside the
 /// bar, whole and in order, never smaller than three fifths of its size; and
 /// with nothing to give, it is the whole heading.

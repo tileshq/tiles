@@ -1,4 +1,4 @@
-# ADR-134: A heading's bar gives back the rows a dashboard is over, so the heading never has it refused
+# ADR-138: A heading's bar gives back the rows a dashboard is over, so the heading never has it refused
 
 - Status: Accepted; amends "10 px above and below the text" in [ADR-086](ADR-086-the-heading-stands-on-the-cards-surface.md) where the bar would have the dashboard refused
 - Date: 2026-12-08

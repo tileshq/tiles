@@ -300,7 +300,7 @@ fn a_heading_reads_on_any_terminal_background() {
     for &theme in Theme::all() {
         for hex in ["#000000", "#1e1e2e", "#282c34", "#fdf6e3", "#ffffff"] {
             let behind = Rgba::parse(hex).unwrap();
-            // Whole, and with all its bar can give back (ADR-134).
+            // Whole, and with all its bar can give back (ADR-138).
             for give in [0.0, f32::MAX] {
                 for (part, ratio) in heading_contrast(&engine, theme, behind, give) {
                     if ratio < 4.5 {
@@ -315,7 +315,7 @@ fn a_heading_reads_on_any_terminal_background() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// The least heading a dashboard keeps (ADR-134) draws its title and its
+/// The least heading a dashboard keeps (ADR-138) draws its title and its
 /// note at no less than three fifths of the whole heading's size, as
 /// measured in its pixels: each one's ink as wide and as tall, within the
 /// one device pixel an antialiased edge can add or take on either side.
