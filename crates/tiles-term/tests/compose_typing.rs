@@ -221,7 +221,7 @@ impl Lab {
     fn check(&mut self) {
         let at = self.now.as_millis();
         let bands = self.pipe.shown().map_or(&[][..], |f| &f.bands[..]);
-        for fault in broken(&self.seen, bands) {
+        for fault in broken(&self.seen, bands, &self.plain) {
             self.faults.push(format!("{at} ms: {fault}"));
         }
         let notices = |p: &vt100::Parser| {
@@ -254,8 +254,11 @@ fn row_marks() -> Vec<char> {
 /// and its foot that is not its, a row of it narrower than the card, its
 /// rows out of order, or its first or last row missing where the screen
 /// does not cut it. `bands`, the last frame's, tell how many rows the card
-/// at a place has: kitty's entrance is a picture of another id.
-fn broken(p: &vt100::Parser, bands: &[Band]) -> Vec<String> {
+/// at a place has: kitty's entrance is a picture of another id. A card shown
+/// ahead stops short of its last row only while `agent`, the agent's own
+/// screen, has not typed it: it has every row the agent has typed, and the
+/// agent's own row under it.
+fn broken(p: &vt100::Parser, bands: &[Band], agent: &vt100::Parser) -> Vec<String> {
     let s = p.screen();
     let marks = row_marks();
     // Each card's rows on the screen: placeholder cells and the card row the
@@ -320,7 +323,14 @@ fn broken(p: &vt100::Parser, bands: &[Band]) -> Vec<String> {
             ));
         }
         let last = rows[&foot].1;
-        if foot + 1 < ROWS && total.is_some_and(|n| last != Some(n - 1)) {
+        let typing = total
+            .and_then(|n| typed(agent, n))
+            .filter(|(has, n)| has < n);
+        let rising = typing.is_some_and(|(has, _)| {
+            let own = agent.screen().contents_between(foot + 1, 0, foot + 1, COLS);
+            last.is_some_and(|l| l + 1 >= has) && text(foot + 1) == own.trim_end()
+        });
+        if foot + 1 < ROWS && !rising && total.is_some_and(|n| last != Some(n - 1)) {
             out.push(format!(
                 "card {card:x}: drawn to its row {last:?} of {total:?} at {foot}, the row under it is {:?}",
                 text(foot + 1)
@@ -328,6 +338,21 @@ fn broken(p: &vt100::Parser, bands: &[Band]) -> Vec<String> {
         }
     }
     out
+}
+
+/// How many rows of the block of `total` rows the agent's screen `p` shows
+/// typed, by the highest number on its tokens, and `total`.
+fn typed(p: &vt100::Parser, total: usize) -> Option<(usize, usize)> {
+    let tail = format!("/{total:02}]");
+    let s = p.screen();
+    let has = (0..ROWS)
+        .filter_map(|y| {
+            let line = s.contents_between(y, 0, y, COLS);
+            let at = line.find(&tail)?;
+            line.get(at.checked_sub(2)?..at)?.parse::<usize>().ok()
+        })
+        .max()?;
+    Some((has, total))
 }
 
 const WORDS: &str = "show me four charts and while you are at it tell me why the numbers moved the way they did over the last few weeks ";

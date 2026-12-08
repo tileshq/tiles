@@ -10,11 +10,14 @@ use std::time::Duration;
 use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
-    ENTRANCE, FOLLOWS, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, STEADY, Scene,
-    TEXT_UNDER, TURN, When,
+    ENTRANCE, FOLLOWS, IDLE, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, SPACE, STEADY,
+    Scene, TEXT_UNDER, TURN, When,
 };
 
 const MS: Duration = Duration::from_millis(1);
+/// Longest the recordings' judges let an agent's rows stand on our screen
+/// where the agent does not have them.
+const JUDGED: Duration = Duration::from_millis(300);
 /// The engine's frames and their spacing.
 const FRAMES: (u16, u16) = (10, 50);
 /// Its eight moving frames share [`ENTRANCE`], 50 ms each, as main's.
@@ -84,6 +87,8 @@ struct Lab {
     heights: BTreeMap<String, u16>,
     /// Those are read from the agent's own screen.
     learn: bool,
+    /// The agent is on its alternate screen.
+    alternate: bool,
 }
 
 impl Lab {
@@ -104,6 +109,7 @@ impl Lab {
             late: false,
             heights: BTreeMap::new(),
             learn: false,
+            alternate: false,
         }
     }
 
@@ -112,6 +118,7 @@ impl Lab {
         let mut live = grid(self.rows, self.cols, lines);
         (live.cursor.row, live.cursor.shown) = self.cursor;
         live.up = self.up;
+        live.alternate = self.alternate;
         self.show(&live)
     }
 
@@ -1721,6 +1728,7 @@ fn an_early_card_is_where_it_will_end_from_its_first_row_on() {
 fn a_plan_the_next_row_does_not_bear_out_is_never_shown() {
     let mut lab = Lab::new(43, 120);
     lab.card_rows = N;
+    lab.alternate = true;
     lab.scene.early(When::Always);
     lab.cursor = (37, true);
     let draw = |k: usize| {
@@ -2093,9 +2101,11 @@ fn the_cursor_and_the_mouse_go_through_an_early_layout() {
 }
 
 /// Codex, from a live run: its prompt's row stays over the card, which is
-/// taller than its view. It is refused, held, and enters at its last row.
+/// taller than its view. Its plan is refused, and from the block's second
+/// row the card stands in the block's own rows, under the prompt: it enters
+/// once, there, and is whole at its last row.
 #[test]
-fn a_card_clipped_under_a_pinned_row_is_held_and_enters() {
+fn a_card_clipped_under_a_pinned_row_stands_in_its_own_rows() {
     let n = 41;
     let mut lab = Lab::new(42, 60);
     lab.card_rows = n;
@@ -2115,10 +2125,20 @@ fn a_card_clipped_under_a_pinned_row_is_held_and_enters() {
         live
     };
     lab.show(&draw(&talk));
+    let mut step = 0;
     for r in 1..n {
         talk.push(format!("  [tile:a1b2c3 {r:02}/{n}]"));
         let s = lab.show_on(&draw(&talk));
-        assert_eq!((s.held, s.bands.len()), (true, 0), "{r}");
+        if r == 1 {
+            assert_eq!((s.held, s.bands.len()), (true, 0));
+            continue;
+        }
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{r}");
+        // Never over the prompt, and one entrance from its first frame.
+        assert_eq!(s.text[0], "› chart please", "{r}");
+        assert!(s.bands[0].1 >= 1, "{r} {:?}", s.bands);
+        assert!(s.bands[0].3 >= step.max(1), "{r} {:?}", s.bands);
+        step = s.bands[0].3;
     }
     let notes = lab.scene.notes();
     assert!(
@@ -2127,7 +2147,8 @@ fn a_card_clipped_under_a_pinned_row_is_held_and_enters() {
     );
     talk.push(format!("  [tile:a1b2c3 {n}/{n}]"));
     let s = lab.show_on(&draw(&talk));
-    assert_eq!((s.bands[0].1, s.bands[0].3), (1, 1));
+    assert_eq!(s.bands[0].1, 1);
+    assert!(s.bands[0].3 >= step, "{:?}", s.bands);
 }
 
 /// The whole block, and the reply under it, in one frame: none of the
@@ -2432,6 +2453,130 @@ fn a_block_scrolled_in_a_hold_under_pi_s_scrollbar_enters_whole() {
     assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - 43, 43, 1, 9));
 }
 
+/// [`pi`]'s screen with Pi's row under the conversation that says its turn
+/// goes on, `sign` after its spinner, while `busy`.
+fn pi_turn(last: u16, scrolled: bool, busy: bool, sign: &str) -> Vec<String> {
+    let mut out = pi(last, scrolled, 22);
+    if busy {
+        out[51] = format!("\u{2500}\u{2500} \u{280b} {sign} {}", "\u{2500}".repeat(40));
+    }
+    out
+}
+
+/// The scene of `a_block_scrolled_in_a_hold_under_pi_s_scrollbar_enters_whole`
+/// with Pi's 'Working' under it while its turn goes on: the block wheeled up
+/// in its hold and its rows to 18 in Pi's view by `ms` after its row 15, Pi
+/// keeping its view there (Pi 1.7.0 in kitty 0.32.2: Ctrl+End shows the
+/// rest). The time of its row 15.
+fn pi_wheeled(lab: &mut Lab, ms: u32, sign: &str) -> Duration {
+    lab.card_rows = 43;
+    lab.cursor = (52, true);
+    lab.step(&pi_turn(0, false, true, sign));
+    lab.scene.expect(0x00a1_b2c3);
+    let mut t = lab.now;
+    for last in 1..=15 {
+        t += 80 * MS;
+        assert!(lab.at(t, &pi_turn(last, false, true, sign)).held, "{last}");
+    }
+    let t0 = t;
+    lab.scene.wheel(t0);
+    for (at, last) in [(15, 14), (340, 13), (1815, 13), (2146, 14), (ms, 18)] {
+        let s = lab.at(t0 + at * MS, &pi_turn(last, true, true, sign));
+        assert_eq!(s.bands.len(), 0, "{at}");
+    }
+    t0
+}
+
+/// Pi's turn ends while the block the person wheeled in its hold has rows
+/// in Pi's view and its last row out of it, there until Ctrl+End: the block
+/// is whole in Pi's, and its card enters at once as far as it is in view,
+/// in its hold or past it, and does not enter again when its last row is
+/// in view.
+#[test]
+fn a_block_wheeled_in_its_hold_enters_when_pi_s_turn_ends() {
+    // In its hold, and 4 s past its rows' last change.
+    for (ms, ends, notes) in [
+        (
+            2500_u32,
+            2700_u32,
+            &["hold: scrolled", "hold: turn over"][..],
+        ),
+        (
+            2500,
+            9000,
+            &["hold: scrolled", "hold: 4 s", "hold: turn over"][..],
+        ),
+    ] {
+        let mut lab = Lab::new(56, 120);
+        let t0 = pi_wheeled(&mut lab, ms, "Working");
+        let s = lab.at(t0 + (ends - 1) * MS, &pi_turn(18, true, true, "Working"));
+        assert_eq!(s.bands.len(), 0, "{ends}");
+        // The spinner gone: a frame is due when it has been for IDLE, though
+        // Pi draws nothing more.
+        let gone = t0 + ends * MS;
+        let s = lab.at(gone, &pi_turn(18, true, false, "Working"));
+        assert_eq!((s.bands.len(), s.next), (0, Some(gone + IDLE)), "{ends}");
+        // Its rows 1 to 18 on Pi's screen, from row 32.
+        let s = lab.at(gone + IDLE, &pi_turn(18, true, false, "Working"));
+        assert_eq!(s.bands, [(0x00a1_b2c3, 32, 18, 1, 9)], "{ends}");
+        assert!(!s.held, "{ends}");
+        assert_eq!(lab.scene.notes(), notes, "{ends}");
+        // Its entrance goes on, Pi's screen unchanged.
+        let s = lab.at(gone + IDLE + 60 * MS, &pi_turn(18, true, false, "Working"));
+        assert_eq!(s.bands, [(0x00a1_b2c3, 32, 18, 2, 9)], "{ends}");
+        // Ctrl+End: whole in view, settled, no second entrance.
+        let s = lab.at(
+            t0 + (ends + 2000) * MS,
+            &pi_turn(43, false, false, "Working"),
+        );
+        assert_eq!(s.bands, [(0x00a1_b2c3, 50 - 43, 43, 9, 9)], "{ends}");
+    }
+}
+
+/// The end of a turn is read from Pi's spinner and 'Working' alone, gone
+/// for `IDLE`: gone for a read in the middle of Pi's redraw is no end (Pi
+/// 1.7.0 in kitty 0.51.1, fh-kitty51-pi: 0.7 ms); an agent's "esc interrupt"
+/// gone with the block wheeled is none, as `OpenCode`'s goes for a frame
+/// while it lays out its last rows anew; and with no wheel a block whose
+/// last row is not in view is held as before.
+#[test]
+fn a_block_is_whole_at_the_turn_s_end_only_under_pi_s_wheel() {
+    let mut lab = Lab::new(56, 120);
+    let t0 = pi_wheeled(&mut lab, 2500, "Working");
+    lab.at(t0 + 2700 * MS, &pi_turn(18, true, false, "Working"));
+    for ms in [2701, 2780, 3000] {
+        let s = lab.at(t0 + ms * MS, &pi_turn(18, true, true, "Working"));
+        assert_eq!((s.held, s.bands.len()), (true, 0), "{ms}");
+    }
+    assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
+    let mut lab = Lab::new(56, 120);
+    let t0 = pi_wheeled(&mut lab, 2500, "esc interrupt");
+    for ms in [2700, 3000] {
+        let s = lab.at(t0 + ms * MS, &pi_turn(18, true, false, "esc interrupt"));
+        assert_eq!((s.held, s.bands.len()), (true, 0), "{ms}");
+    }
+    assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
+    // No wheel: Pi's turn ends at row 15 of the block, in view.
+    let mut lab = Lab::new(56, 120);
+    lab.card_rows = 43;
+    lab.cursor = (52, true);
+    lab.step(&pi_turn(0, false, true, "Working"));
+    lab.scene.expect(0x00a1_b2c3);
+    let mut t = lab.now;
+    for last in 1..=15 {
+        t += 80 * MS;
+        assert!(
+            lab.at(t, &pi_turn(last, false, true, "Working")).held,
+            "{last}"
+        );
+    }
+    for ms in [80, 1000] {
+        let s = lab.at(t + ms * MS, &pi_turn(15, false, false, "Working"));
+        assert_eq!((s.held, s.bands.len()), (true, 0), "{ms}");
+    }
+    assert!(lab.scene.notes().is_empty());
+}
+
 /// The person wheels the block out of view in its hold, past the hold's end,
 /// and half of it back: rows it had, and rows it did not have when it left.
 /// Its place is blank where Codex has its rows, and its card comes whole
@@ -2560,6 +2705,9 @@ fn a_block_scrolled_after_its_hold_keeps_its_place_and_enters_whole() {
     }
 }
 
+/// By default an agent's plan is shown only where it is proved (`OpenCode`);
+/// every other agent's card stands in the block's own rows from its second,
+/// the conversation where the agent has it.
 #[test]
 fn by_default_only_an_agent_proved_for_it_is_shown_ahead() {
     // OpenCode's box, by default and asked for.
@@ -2588,7 +2736,68 @@ fn by_default_only_an_agent_proved_for_it_is_shown_ahead() {
             s = lab.step(&draw(k));
         }
         let notes = lab.scene.notes();
-        assert_eq!(s.held, when == When::ByDefault, "{when:?} {notes:?}");
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{when:?} {notes:?}");
+        if when == When::ByDefault {
+            assert_eq!(notes, ["early: this agent"]);
+            // Its own rows: the conversation over it where Pi has it.
+            let own = draw(5);
+            for (y, row) in own.iter().enumerate().take(25) {
+                assert_eq!(s.text[y], agents(row), "row {y}");
+            }
+        }
+    }
+}
+
+/// A full-screen agent's card in the block's own place, with room under it
+/// for the rows to come: a notice the agent then draws at the right of its
+/// status line under the block stays on that line, where the agent drew it.
+/// From then on the card grows with its typed rows alone, row by row, and
+/// is not given the room again once the notice goes.
+#[test]
+fn a_notice_under_a_card_in_its_own_place_is_never_moved() {
+    let draw = |k: usize, notice: bool| {
+        let mut s: Vec<String> = (1..=5).map(|i| format!("  line {i}")).collect();
+        s.push("  Here is the chart.".into());
+        s.extend((1..=k).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+        s.push(String::new());
+        s.push(if notice {
+            format!("{:50}saved", "  Build")
+        } else {
+            "  Build".into()
+        });
+        s.resize(30, String::new());
+        s.extend([String::new(), "─".repeat(60), "> ".into(), "─".repeat(60)]);
+        s.extend(["~/work".into(), "0.1%".into()]);
+        s
+    };
+    let mut lab = Lab::new(36, 60);
+    lab.alternate = true;
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (32, true);
+    lab.step(&draw(0, false));
+    lab.step(&draw(1, false));
+    // Its second row: in its own place, the room under it taken.
+    let s = lab.step(&draw(2, false));
+    assert_eq!(
+        (s.held, s.bands.len()),
+        (false, 1),
+        "{:?}",
+        lab.scene.notes()
+    );
+    assert!(s.bands[0].2 > 2, "{:?}", s.bands);
+    for k in 3..8 {
+        let notice = k < 6;
+        let own = draw(k, notice);
+        let s = lab.step(&own);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{k}");
+        // The card on the block's typed rows, the agent's own lines under it.
+        assert_eq!((s.bands[0].1, s.bands[0].2), (6, k as u16), "{k}");
+        for (y, row) in own.iter().enumerate() {
+            assert_eq!(s.text[y], agents(row), "{k} row {y}");
+        }
+        if notice {
+            assert!(s.text[7 + k].ends_with("saved"), "{k}: {:?}", s.text);
+        }
     }
 }
 
@@ -2625,10 +2834,13 @@ fn an_early_card_the_second_row_does_not_bear_out_stays() {
 }
 
 /// `OpenCode` opens its code block, empty, when the fence is typed: blank
-/// rows under the text, the line under them pushed down, long before the
-/// first token when the model is slow. A small space, for seconds.
+/// rows under the text, the line under them pushed down, its view moved,
+/// long before the first token when the model is slow. That space is kept
+/// off the screen for [`SPACE`] at most: a first token that comes within it
+/// opens no space; past it the screen is as `OpenCode` has it, and stays so
+/// while the block is begun.
 #[test]
-fn no_space_opens_before_a_card() {
+fn a_space_opened_before_a_card_shows_only_once_the_first_row_is_late() {
     for when in [When::Never, When::ByDefault] {
         for (said, status, opens) in [
             (4, true, 2),
@@ -2638,85 +2850,125 @@ fn no_space_opens_before_a_card() {
             (27, true, 2),
             (12, true, 3),
         ] {
-            let name = format!("{when:?} said {said} status {status} opens {opens}");
-            let l = Layout {
-                said,
-                status,
-                ..OPENCODE
-            };
-            let mut lab = Lab::new(40, 60);
-            lab.scene.early(when);
-            lab.cursor = (INPUT, true);
-            let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
-            let mut tick = 0;
-            // Three charts in one session.
-            for id in ["a1b2c3", "0d0e0f", "00aa11"] {
-                let mut draw = |talk: &[String]| {
-                    tick += 1;
-                    screen(l, talk, tick)
-                };
-                lab.step(&draw(&talk));
-                lab.scene
-                    .expect(u32::from_str_radix(id, 16).expect("an id"));
-                // Text before it shows as it is typed.
-                talk.push("  Here".into());
-                let s = lab.step(&draw(&talk));
-                assert!(s.text.contains(&"  Here".to_owned()) && !s.held, "{name}");
-                talk.pop();
-                talk.push("  Here is it.".into());
-                let was = lab.step(&draw(&talk));
-                let still = |s: &Shown, at: &str| {
-                    // Held once a block is begun: words may come until then.
-                    assert_eq!(s.held, at != "open", "{name} {id} {at}");
-                    for (y, (a, b)) in s.text.iter().zip(&was.text).enumerate() {
-                        assert!(
-                            a == b || (turns(a) && turns(b)),
-                            "{name} {id} {at} {y}: {a:?} was {b:?}"
-                        );
-                    }
-                };
-                // The block is open, and a second passes.
-                let open = talk.len();
-                talk.extend(std::iter::repeat_n(String::new(), opens));
-                for _ in 0..20 {
-                    still(&lab.step(&draw(&talk)), "open");
-                }
-                // Its first token, in pieces.
-                talk.truncate(open + 1);
-                let row = |r: u16| format!("  [tile:{id} {r:02}/{N:02}]");
-                for cut in [3, 5, 12] {
-                    talk.push(row(1)[..cut].into());
-                    still(&lab.step(&draw(&talk)), "half");
-                    talk.pop();
-                }
-                for r in 1..N {
-                    talk.push(row(r));
-                    let s = lab.step(&draw(&talk));
-                    if s.held {
-                        still(&s, "typed");
-                    } else {
-                        // Shown ahead, whole.
-                        assert_eq!(
-                            s.bands.last().map(|b| b.0),
-                            u32::from_str_radix(id, 16).ok()
-                        );
-                    }
-                }
-                talk.push(row(N));
-                let s = lab.step(&draw(&talk));
-                assert!(!s.held && !s.bands.is_empty(), "{name}");
-                talk.push("  after".into());
-                lab.step(&draw(&talk));
-                lab.now += Duration::from_secs(1);
+            // The first token 180 ms after the space, inside SPACE, or 900 ms.
+            for waits in [4, 20] {
+                let name =
+                    format!("{when:?} said {said} status {status} opens {opens} waits {waits}");
+                space_before_a_card(&name, when, (said, status, opens), waits);
             }
         }
     }
 }
 
+fn space_before_a_card(
+    name: &str,
+    when: When,
+    (said, status, opens): (usize, bool, usize),
+    waits: u32,
+) {
+    let l = Layout {
+        said,
+        status,
+        ..OPENCODE
+    };
+    let same = |a: &[String], b: &[String], at: &str| {
+        assert_eq!(a.len(), b.len(), "{name} {at}");
+        for (y, (a, b)) in a.iter().zip(b).enumerate() {
+            assert!(
+                a == b || (turns(a) && turns(b)),
+                "{name} {at} {y}: {a:?} was {b:?}"
+            );
+        }
+    };
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(when);
+    lab.cursor = (INPUT, true);
+    let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+    let mut tick = 0;
+    // Three charts in one session.
+    for id in ["a1b2c3", "0d0e0f", "00aa11"] {
+        let mut draw = |talk: &[String]| {
+            tick += 1;
+            screen(l, talk, tick)
+        };
+        lab.step(&draw(&talk));
+        lab.scene
+            .expect(u32::from_str_radix(id, 16).expect("an id"));
+        // Text before it shows as it is typed.
+        talk.push("  Here".into());
+        let s = lab.step(&draw(&talk));
+        assert!(s.text.contains(&"  Here".to_owned()) && !s.held, "{name}");
+        talk.pop();
+        talk.push("  Here is it.".into());
+        let was = lab.step(&draw(&talk));
+        // The block is open; words may come until it is begun.
+        let open = talk.len();
+        talk.extend(std::iter::repeat_n(String::new(), opens));
+        let mut since = None;
+        let mut last = was.text.clone();
+        for k in 0..waits {
+            let s = lab.step(&draw(&talk));
+            assert!(!s.held, "{name} {id} open {k}");
+            let since = *since.get_or_insert(s.at);
+            // The agent's rows, its tokens under the cards shown.
+            let theirs: Vec<String> = s.live.iter().map(|r| agents(r)).collect();
+            if s.at < since + SPACE {
+                same(&s.text, &was.text, &format!("{id} open {k}"));
+            } else {
+                same(&s.text, &theirs, &format!("{id} shown {k}"));
+            }
+            if s.at >= since + JUDGED {
+                same(&s.text, &theirs, &format!("{id} as OpenCode has it {k}"));
+            }
+            last = s.text;
+        }
+        if waits == 4 {
+            same(&last, &was.text, &format!("{id} no space"));
+        }
+        // Its first token, in pieces: held, as last shown. Typed into a
+        // space that has shown, it takes that space's last row, as
+        // `OpenCode`'s empty block is as tall as one with a row.
+        let keep = if waits == 4 {
+            1
+        } else {
+            opens.saturating_sub(1).max(1)
+        };
+        talk.truncate(open + keep);
+        let row = |r: u16| format!("  [tile:{id} {r:02}/{N:02}]");
+        for cut in [3, 5, 12] {
+            talk.push(row(1)[..cut].into());
+            let s = lab.step(&draw(&talk));
+            assert!(s.held, "{name} {id} half {cut}");
+            same(&s.text, &last, &format!("{id} half {cut}"));
+            talk.pop();
+        }
+        for r in 1..N {
+            talk.push(row(r));
+            let s = lab.step(&draw(&talk));
+            if s.held {
+                same(&s.text, &last, &format!("{id} typed {r}"));
+            } else {
+                // Shown ahead, whole.
+                assert_eq!(
+                    s.bands.last().map(|b| b.0),
+                    u32::from_str_radix(id, 16).ok()
+                );
+            }
+        }
+        talk.push(row(N));
+        let s = lab.step(&draw(&talk));
+        assert!(!s.held && !s.bands.is_empty(), "{name}");
+        talk.push("  after".into());
+        lab.step(&draw(&talk));
+        lab.now += Duration::from_secs(1);
+    }
+}
+
 /// The same with the words before it in the same frame, as seen live: the
-/// words show, the rows opened under them do not.
+/// words show, the rows opened under them not for [`SPACE`]; then as the
+/// agent has them, and the block typed into that place changes nothing more.
 #[test]
-fn no_space_opens_under_words_that_come_with_it() {
+fn a_space_opened_under_words_that_come_with_it_shows_only_once_late() {
     for (said, status, opens) in [
         (4, true, 2),
         (4, true, 1),
@@ -2741,14 +2993,24 @@ fn no_space_opens_under_words_that_come_with_it() {
         let want = screen(l, &talk, 2);
         let words = talk.len();
         talk.extend(std::iter::repeat_n(String::new(), opens));
+        let mut since = None;
+        let mut last = want.clone();
         for k in 0..20 {
             let s = lab.step(&screen(l, &talk, 2 + k));
-            for (y, (a, b)) in s.text.iter().zip(&want).enumerate() {
+            let since = *since.get_or_insert(s.at);
+            let live: Vec<String> = s.live.iter().map(|r| agents(r)).collect();
+            let theirs = if s.at < since + SPACE { &want } else { &live };
+            if s.at >= since + JUDGED {
+                assert_eq!(theirs, &live, "{name} {k}: as the agent has it");
+            }
+            assert_eq!(s.text.len(), theirs.len(), "{name} {k}");
+            for (y, (a, b)) in s.text.iter().zip(theirs).enumerate() {
                 assert!(
                     a == b || (turns(a) && turns(b)),
                     "{name} {k} row {y}: {a:?} for {b:?}"
                 );
             }
+            last = s.text;
         }
         // The block, typed into that place, changes nothing more.
         talk.truncate(words + 1);
@@ -2756,7 +3018,7 @@ fn no_space_opens_under_words_that_come_with_it() {
             talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
             let s = lab.step(&screen(l, &talk, 30));
             assert!(s.held, "{name} {r}");
-            for (a, b) in s.text.iter().zip(&want) {
+            for (a, b) in s.text.iter().zip(&last) {
                 assert!(
                     a == b || (turns(a) && turns(b)),
                     "{name} {r}: {a:?} for {b:?}"
@@ -2794,7 +3056,9 @@ fn blank_rows_that_stay_are_shown_in_the_end_and_without_a_card_at_once() {
     let s = lab.step(&screen(l, &talk, 2));
     assert_eq!(s.text, screen(l, &talk, 2));
     talk.truncate(10);
-    // One is, but it never comes: the rows show after four seconds.
+    // One is, but it does not come: the rows show after SPACE, before the
+    // judges' limit.
+    assert!(SPACE < JUDGED);
     let mut lab = Lab::new(40, 60);
     lab.scene.expect(1);
     lab.step(&screen(l, &talk, 1));
@@ -2803,11 +3067,11 @@ fn blank_rows_that_stay_are_shown_in_the_end_and_without_a_card_at_once() {
     let t = lab.now;
     assert_eq!(
         (&s.text, s.next),
-        (&screen(l, &talk[..10], 2), Some(t + MOST))
+        (&screen(l, &talk[..10], 2), Some(t + SPACE))
     );
-    let s = lab.at(t + MOST - MS, &screen(l, &talk, 3));
+    let s = lab.at(t + SPACE - MS, &screen(l, &talk, 3));
     assert_eq!(s.text, screen(l, &talk[..10], 3));
-    let s = lab.at(t + MOST, &screen(l, &talk, 4));
+    let s = lab.at(t + SPACE, &screen(l, &talk, 4));
     assert!(!s.held);
     let want: Vec<String> = screen(l, &talk, 4).iter().map(|r| agents(r)).collect();
     assert_eq!(s.text, want);

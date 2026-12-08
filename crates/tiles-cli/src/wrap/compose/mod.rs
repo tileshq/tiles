@@ -62,6 +62,8 @@ pub struct Composed {
     typed: Vec<u8>,
     /// What is known of the cell's size.
     cell: CellSize,
+    /// Whose cards show at their block's first row.
+    early: When,
 }
 
 impl Composed {
@@ -120,6 +122,7 @@ pub fn choose(
             sink,
             typed,
             cell,
+            early: early_cards(harness),
         }),
         Choice::Refused(why) => {
             if let Some(path) = std::env::var_os("TILES_TRACE")
@@ -154,13 +157,27 @@ pub struct Run<'a> {
     pub split: u8,
 }
 
-/// Whose cards show at their block's first row:
+/// Whose cards show at their block's first row in `harness`, as
+/// `TILES_COMPOSE_EARLY` says ([`early_of`]).
+fn early_cards(harness: Harness) -> When {
+    early_of(
+        std::env::var("TILES_COMPOSE_EARLY").ok().as_deref(),
+        harness,
+    )
+}
+
+/// Whose cards show at their block's first row in `harness`:
 /// `TILES_COMPOSE_EARLY` 1 is every agent's whose screen can be told, 0
-/// nobody's, and unset nobody's until the agents proved for it are opened.
-fn early_cards() -> When {
-    match std::env::var("TILES_COMPOSE_EARLY").as_deref() {
-        Ok("1") => When::Always,
-        _ => When::Never,
+/// nobody's. Anything else, unset too, is [`When::ByDefault`] for the agents
+/// whose card stands in its block's own place from the block's second row
+/// (ADR-137), and nobody's for `OpenCode`: its early card is held as before
+/// until it is proved for Escape, a drag and the wheel.
+fn early_of(value: Option<&str>, harness: Harness) -> When {
+    match value {
+        Some("1") => When::Always,
+        Some("0") => When::Never,
+        _ if harness == Harness::OpenCode => When::Never,
+        _ => When::ByDefault,
     }
 }
 
@@ -570,7 +587,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     }
     screen.pipe.scene.entrance(entrance, sink_steps);
     screen.pipe.scene.paced(split);
-    screen.pipe.scene.early(early_cards());
+    screen.pipe.scene.early(composed.early);
     let enter = screen.pipe.enter();
     screen.write(&enter);
     let mut known = std::collections::HashSet::new();
@@ -1119,6 +1136,44 @@ mod tests {
 
     use super::input::Input;
     use super::{Event, SLICE, in_slices, pass, typed};
+
+    /// Unset, `tiles run` shows Claude Code's, Codex's and Pi's cards in
+    /// their block's own place from its second row, so no first chart
+    /// stands blank until its last row, and holds `OpenCode`'s as before.
+    /// 1 is every agent's, 0 nobody's.
+    #[test]
+    fn the_first_row_is_on_unless_it_is_turned_off() {
+        use crate::harness::Harness;
+        use tiles_term::compose::scene::When;
+        for harness in Harness::ALL {
+            let default = if harness == Harness::OpenCode {
+                When::Never
+            } else {
+                When::ByDefault
+            };
+            for unset in [None, Some(""), Some("yes")] {
+                assert_eq!(
+                    super::early_of(unset, harness),
+                    default,
+                    "{harness:?} {unset:?}"
+                );
+            }
+            assert_eq!(
+                super::early_of(Some("1"), harness),
+                When::Always,
+                "{harness:?}"
+            );
+            assert_eq!(
+                super::early_of(Some("0"), harness),
+                When::Never,
+                "{harness:?}"
+            );
+        }
+        assert_eq!(super::early_of(None, Harness::Claude), When::ByDefault);
+        assert_eq!(super::early_of(None, Harness::Codex), When::ByDefault);
+        assert_eq!(super::early_of(None, Harness::Pi), When::ByDefault);
+        assert_eq!(super::early_of(None, Harness::OpenCode), When::Never);
+    }
 
     #[test]
     fn an_unknown_terminal_is_routed_by_whether_its_answers_ended() {

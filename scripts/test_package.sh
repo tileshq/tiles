@@ -50,6 +50,70 @@ grep -q 'hostArchitectures="arm64,x86_64"' "$work/expanded/Distribution" || { ca
 grep -q '<conclusion file="conclusion.html"' "$work/expanded/Distribution" || { echo "FAIL: no conclusion page"; exit 1; }
 grep -q 'tiles setup' "$work/expanded/Resources/conclusion.html" || { echo "FAIL: the last page does not name tiles setup"; exit 1; }
 
+# The bottle codename read from the real Homebrew is macOS 11 (Big Sur, the
+# first release with an arm64 bottle tag) or newer and no older than the oldest
+# macOS that Homebrew allows, never a retired release such as catalina (ADR-136).
+codename="$(sh "$here/homebrew-bottle-tag.sh" 2> "$work/tag.txt")" || { cat "$work/tag.txt"; echo "FAIL: no bottle codename from Homebrew"; exit 1; }
+case "$codename" in
+  catalina | mojave | high_sierra | sierra | el_capitan | yosemite | mavericks | "")
+    echo "FAIL: the bottle codename \"$codename\" is a retired macOS"; exit 1 ;;
+esac
+HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 brew ruby -e "require \"macos_version\"; v = MacOSVersion.new(MacOSVersion::SYMBOLS.fetch(:$codename)); oldest = defined?(HOMEBREW_MACOS_OLDEST_ALLOWED) ? HOMEBREW_MACOS_OLDEST_ALLOWED : ENV[\"HOMEBREW_MACOS_OLDEST_ALLOWED\"]; exit(v >= MacOSVersion.new(\"11\") && (oldest.nil? || v >= MacOSVersion.new(oldest.to_s)) ? 0 : 1)" \
+  || { echo "FAIL: the bottle codename $codename is older than macOS 11 or Homebrew's oldest allowed macOS"; exit 1; }
+echo "bottle codename from Homebrew: $codename"
+
+# Homebrew bottles built on macOS carry each arch's binary in tiles/<version>/bin/tiles
+# with no AppleDouble entries, tagged with that codename, and matching .sha256
+# files (ADR-136).
+sh "$here/bottle-macos.sh" "$work/dist" "$tag" "$codename" > "$work/bottle.txt" 2>&1 || { cat "$work/bottle.txt"; echo "FAIL: bottles not built"; exit 1; }
+for pair in "arm64_$codename:arm64" "$codename:x86_64"; do
+  bottle_tag="${pair%%:*}"
+  arch="${pair##*:}"
+  bottle="tiles-${tag#v}.$bottle_tag.bottle.tar.gz"
+  [ -f "$work/dist/$bottle" ] || { cat "$work/bottle.txt"; echo "FAIL: no $bottle"; exit 1; }
+  ( cd "$work/dist" && shasum -a 256 -c "$bottle.sha256" >/dev/null ) || { echo "FAIL: $bottle.sha256 does not match"; exit 1; }
+  ! tar -tzf "$work/dist/$bottle" | grep -q '/\._\|^\._' || { tar -tzf "$work/dist/$bottle"; echo "FAIL: AppleDouble entry in $bottle"; exit 1; }
+  mkdir -p "$work/bottle-$bottle_tag"
+  tar -xzf "$work/dist/$bottle" -C "$work/bottle-$bottle_tag"
+  keg="$work/bottle-$bottle_tag/tiles/${tag#v}"
+  [ -x "$keg/bin/tiles" ] || { echo "FAIL: no bin/tiles in $bottle"; exit 1; }
+  [ "$(lipo -archs "$keg/bin/tiles")" = "$arch" ] || { echo "FAIL: $bottle holds $(lipo -archs "$keg/bin/tiles"), not $arch"; exit 1; }
+  [ -f "$keg/LICENSE" ] && [ -f "$keg/LICENSE-design" ] || { echo "FAIL: missing licences in $bottle"; exit 1; }
+done
+
+# On macOS CI only, never on a person's Mac: Homebrew itself pours this Mac's
+# bottle from the formula bump-formula.py writes, served from a file:// root_url
+# in a throwaway tap, and uninstalls it again (ADR-136). No brew test, which
+# needs Command Line Tools.
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+  export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+  brew_prefix="$(brew --prefix)"
+  pour_user="$(brew --repository)/Library/Taps/tiles-ci-test"
+  pour_tap="$pour_user/homebrew-bottle-pour"
+  [ ! -e "$pour_user" ] || { echo "FAIL: $pour_user already exists"; exit 1; }
+  trap 'brew uninstall --formula tiles-ci-test/bottle-pour/tiles >/dev/null 2>&1 || true; rm -rf "$pour_user" "$work"' EXIT
+  ( cd "$work/dist" && cat tiles-*.tar.gz.sha256 "tiles-$tag-macos.pkg.sha256" > SHA256SUMS )
+  ( cd "$here" && shasum -a 256 install.sh ) >> "$work/dist/SHA256SUMS"
+  cp "$here/../fixtures/homebrew/tiles.rb" "$work/tiles.rb"
+  python3 "$here/bump-formula.py" "$tag" "$work/dist/SHA256SUMS" "$work/tiles.rb" || { echo "FAIL: bump-formula.py did not write the formula"; exit 1; }
+  mkdir -p "$pour_tap/Formula"
+  sed "s|^\( *root_url \)\".*\"\$|\1\"file://$work/dist\"|" "$work/tiles.rb" > "$pour_tap/Formula/tiles.rb"
+  grep -q "root_url \"file://$work/dist\"" "$pour_tap/Formula/tiles.rb" || { cat "$pour_tap/Formula/tiles.rb"; echo "FAIL: root_url not pointed at the local bottles"; exit 1; }
+  case "$(uname -m)" in
+    arm64) runner_bottle_tag="arm64_$codename" ;;
+    *) runner_bottle_tag="$codename" ;;
+  esac
+  brew install --formula tiles-ci-test/bottle-pour/tiles > "$work/pour.txt" 2>&1 || { cat "$work/pour.txt"; echo "FAIL: brew install did not pour the bottle"; exit 1; }
+  poured="$(grep -m 1 "Pouring tiles-*${tag#v}\.$runner_bottle_tag\.bottle" "$work/pour.txt")" || { cat "$work/pour.txt"; echo "FAIL: brew did not pour tiles ${tag#v} $runner_bottle_tag"; exit 1; }
+  [ "$("$brew_prefix/bin/tiles" --version)" = "tiles 1.2.3 (intent schema 1)" ] || { echo "FAIL: the poured tiles does not run"; exit 1; }
+  echo "Homebrew poured this Mac's bottle: $poured"
+  brew uninstall --formula tiles-ci-test/bottle-pour/tiles > "$work/unpour.txt" 2>&1 || { cat "$work/unpour.txt"; echo "FAIL: brew uninstall failed"; exit 1; }
+  [ ! -e "$brew_prefix/Cellar/tiles/${tag#v}" ] && [ ! -e "$brew_prefix/bin/tiles" ] || { echo "FAIL: brew uninstall left tiles behind"; exit 1; }
+  rm -rf "$pour_user"
+  [ ! -e "$pour_user" ] || { echo "FAIL: the throwaway tap is still there"; exit 1; }
+  rm "$work/dist/SHA256SUMS"
+fi
+
 # A tarball that does not match its hash is refused.
 printf 'tampered' >> "$work/dist/tiles-$tag-x86_64-apple-darwin.tar.gz"
 rm "$pkg"

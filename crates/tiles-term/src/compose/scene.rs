@@ -46,6 +46,15 @@ pub const TURN: Duration = Duration::from_secs(1);
 /// `OpenCode`'s "esc interrupt", Claude Code's and Codex's "esc to
 /// interrupt", Pi's "escape interrupt".
 const WORKING: [&str; 3] = ["esc interrupt", "esc to interrupt", "escape interrupt"];
+/// What Pi shows after its spinner, a braille character, while its turn
+/// goes on: the end of a wheeled block's turn is read from it
+/// ([`Scene::turn_over`]). Not from [`WORKING`]: `OpenCode` lays its last
+/// rows out anew while its turn goes on, without its "esc interrupt" for a
+/// frame.
+const SPINNING: &str = " Working";
+/// Pi's spinner gone for this long ends its turn: Pi turns it every 80 ms
+/// while the turn goes on, and a read may end in the middle of its redraw.
+pub const IDLE: Duration = Duration::from_millis(200);
 /// Rows of a held block missing for this long: the person wheeled the
 /// agent's own view. The hold goes on, shown as the agent has its view.
 pub const SCROLLED: Duration = Duration::from_millis(100);
@@ -66,6 +75,11 @@ pub const ENTRANCE: Duration = Duration::from_millis(400);
 pub const REDRAW: Duration = Duration::from_millis(500);
 /// Blank stretches looked at for the space an agent opened.
 const RUNS: usize = 4;
+/// Longest the space an agent opens for an expected card's block is kept
+/// off the screen: `OpenCode` opens it, moving its view, before the block's
+/// first row, which mostly comes within this. Past it the screen shows as
+/// the agent has it, so a slow model's view moves with the agent's.
+pub const SPACE: Duration = Duration::from_millis(250);
 /// Most card ids remembered as shown: the oldest is forgotten, and at worst
 /// its card enters once more.
 const REMEMBERED: usize = 512;
@@ -76,9 +90,10 @@ pub enum When {
     /// Nobody's: every block is held.
     #[default]
     Never,
-    /// The agents' it is proved for.
+    /// The agents' it is proved for; every other agent's card stands in
+    /// its block's own place from the block's second row (ADR-137).
     ByDefault,
-    /// Every agent's whose screen can be told.
+    /// Every agent's whose screen can be told; the rest as by default.
     Always,
 }
 
@@ -195,6 +210,17 @@ struct Still {
     rows: u16,
 }
 
+/// A block the person wheeled in its hold ([`Still::wheel`]): the agent's
+/// view may keep its last rows out of view after its turn is over.
+#[derive(Debug)]
+struct Wheeled {
+    id: String,
+    /// The agent has shown its turn going on since.
+    busy: bool,
+    /// Since when it has not, after it did.
+    idle: Option<Duration>,
+}
+
 /// What a hold's rows in view tell of the person's wheel ([`Still::wheel`]).
 struct Wheel {
     /// When fewer rows will have been missing long enough to be a wheel.
@@ -239,6 +265,8 @@ struct Ahead {
     plan: Option<Plan>,
     /// The plan failed: the card is laid out from the agent's own rows.
     loose: bool,
+    /// Whether the conversation may go up for its rows to come.
+    rise: Rise,
     /// Its last frame was a layout of ours, not cut in the agent's view.
     laid: bool,
     /// The most rows of it that were in view.
@@ -255,6 +283,19 @@ struct Ahead {
     /// row in view is the new screen's, which may cut it off. That is not
     /// growth, and the stall clock goes on from the last row typed.
     resized: bool,
+}
+
+/// Whether the conversation over a card goes up for the rows still to come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rise {
+    /// Ahead of the agent, as a plan of the block's end told it.
+    Ahead,
+    /// Only with the agent's own scroll: no plan foretold where the block
+    /// ends, as for a card shown in its own place from its first frame.
+    WithAgent,
+    /// Not at all: the room for its rows to come would move a notice of the
+    /// agent's, so the card grows with its typed rows alone from then on.
+    Typed,
 }
 
 /// The last layout of a card shown ahead when the window changed size: shown
@@ -386,6 +427,8 @@ pub struct Scene {
     touched: Option<Duration>,
     /// When the person's wheel last went to the agent.
     wheel: Option<Duration>,
+    /// The last block the person wheeled in its hold.
+    wheeled: Option<Wheeled>,
     /// The last frame held lines under a block that has just ended.
     settles: bool,
     /// The last arrangement was a held grid: the snapshot is what it shows.
@@ -428,6 +471,7 @@ impl Default for Scene {
             hidden: None,
             touched: None,
             wheel: None,
+            wheeled: None,
             settles: false,
             standing: false,
             up: 0,
@@ -635,6 +679,7 @@ impl Scene {
             }
         }
         self.seen(look);
+        self.turn_over(grid, look, now);
         let growing = self
             .growing(grid, look, edge)
             .or_else(|| self.settling(grid, look, edge, now));
@@ -872,6 +917,42 @@ impl Scene {
         false
     }
 
+    /// The agent's turn is over with the block the person wheeled in its
+    /// hold in view and its last row not: the agent keeps its view where
+    /// the person left it, and the block is whole there, below the view.
+    /// Its card enters as far as it is in view, and it is held no more.
+    fn turn_over(&mut self, grid: &Grid, look: &Look, now: Duration) {
+        let Some(w) = &mut self.wheeled else {
+            return;
+        };
+        let held = self.still.as_ref().is_some_and(|s| s.id == w.id);
+        let Some(b) = look.blocks.iter().rfind(|b| b.id == w.id) else {
+            return;
+        };
+        if b.ends() || (!held && !self.reserved.contains(&w.id)) {
+            // Whole in view, or not held: it shows as any other.
+            self.wheeled = None;
+            return;
+        }
+        if spinning(grid, b.y + b.count) {
+            (w.busy, w.idle) = (true, None);
+            return;
+        }
+        if !w.busy || now < *w.idle.get_or_insert(now) + IDLE {
+            return;
+        }
+        if held {
+            self.still = None;
+        }
+        self.wheeled = None;
+        self.reserved.retain(|id| *id != b.id);
+        self.note("hold: turn over");
+        self.give_up(&b.id);
+        if let Some(card) = b.card {
+            self.enter(card.id, now);
+        }
+    }
+
     /// Whether the block `id` is not whole and is not held any more.
     fn let_go(&self, id: &str) -> bool {
         self.cut.iter().chain(&self.reserved).any(|i| i == id)
@@ -936,12 +1017,15 @@ impl Scene {
         }
     }
 
-    /// When the next entrance step is due.
+    /// When the next entrance step is due, or the end of the turn of a
+    /// block the person wheeled ([`IDLE`]).
     fn step_due(&self, now: Duration) -> Option<Duration> {
+        let idle = self.wheeled.as_ref().and_then(|w| w.idle);
         self.entering
             .iter()
             .filter_map(|e| step_at(e.clock, now, e.times()))
             .map(|(_, next)| next)
+            .chain(idle.map(|t| t + IDLE).filter(|t| *t > now))
             .min()
     }
 
@@ -1083,12 +1167,12 @@ impl Scene {
 
     /// The last grid shown, while all that has changed since is blank rows
     /// under the conversation and a card is expected: an agent opens the
-    /// block's place before its first token.
+    /// block's place before its first token. [`SPACE`] at most.
     fn hold_space(&mut self, grid: &Grid, edge: usize, now: Duration) -> Option<Arranged> {
         let since = self.opening.take();
         if self.expected.is_empty()
             || self.still.is_some()
-            || since.is_some_and(|t| now >= t + MOST)
+            || since.is_some_and(|t| now >= t + SPACE)
         {
             return None;
         }
@@ -1129,7 +1213,7 @@ impl Scene {
         self.keys = Some((edge, shown));
         self.order = rows_of(&order);
         self.before = Some(grid.clone());
-        let due = since + MOST;
+        let due = since + SPACE;
         Some(Arranged {
             grid: Some(grid),
             // No block is being typed yet, and words may come.
@@ -1326,10 +1410,10 @@ impl Scene {
             return None;
         }
         let block = typed_piece(look, &g.id)?;
-        let card = block.card?.id;
+        block.card?;
         let col = u16::try_from(edge).unwrap_or(u16::MAX);
         let Some(mut ahead) = self.ahead.take() else {
-            return self.first_ahead((grid, look, col), g, card, now);
+            return self.first_ahead((grid, look, col), g, block, now);
         };
         if ahead.end != g.end {
             // A resize types no row: a last row cut off, or back in view,
@@ -1387,10 +1471,17 @@ impl Scene {
             Some(Err(why)) => {
                 self.note(why.name());
                 (ahead.plan, ahead.loose) = (None, true);
-                Some(loose(grid, block, edge))
+                Some(loose(grid, block, edge, Rise::Ahead))
             }
-            None if cut => None,
-            None => Some(loose(grid, block, edge)),
+            None if cut || ahead.rise == Rise::Typed => None,
+            None => {
+                let layout = loose(grid, block, edge, ahead.rise);
+                let moved = ahead.rise == Rise::WithAgent && moves_notice(grid, &layout.1, edge);
+                if moved {
+                    ahead.rise = Rise::Typed;
+                }
+                (!moved).then_some(layout)
+            }
         };
         ahead.laid = layout.is_some();
         self.ahead = Some(ahead);
@@ -1414,9 +1505,10 @@ impl Scene {
         &mut self,
         (grid, look, col): (&Grid, &Look, u16),
         g: &Growing,
-        card: CardId,
+        block: &Block,
         now: Duration,
     ) -> Option<Arranged> {
+        let card = block.card?.id;
         let rows = g.to - g.from;
         let trial = self.trial.take().filter(|(id, ..)| *id == g.id);
         let plan = match &trial {
@@ -1426,6 +1518,15 @@ impl Scene {
         let early = plan.and_then(|p| p.show(grid, look, col).map(|early| (p, early)));
         let (plan, early) = match early {
             Ok(both) => both,
+            Err(why) if why.in_place() => {
+                // A first row can still take text beside its token, which
+                // parts it from the block: the card waits for the second.
+                if g.typed < 2 {
+                    return None;
+                }
+                self.note(why.name());
+                return self.first_loose((grid, usize::from(col)), g, block, now);
+            }
             Err(why) => {
                 self.note(why.name());
                 self.refused = Some(g.id.clone());
@@ -1457,6 +1558,7 @@ impl Scene {
             card,
             plan: Some(plan),
             loose: false,
+            rise: Rise::Ahead,
             laid: true,
             peak: g.typed,
             end: g.end,
@@ -1469,6 +1571,54 @@ impl Scene {
         let due = now + MOST;
         Some(Arranged {
             grid: Some(early.grid),
+            held: false,
+            next: Some(self.step_due(now).map_or(due, |n| n.min(due))),
+        })
+    }
+
+    /// The first frame of a card no plan is shown for: in its block's own
+    /// place as the agent lays it out, its rows to come in the blank room
+    /// under it ([`loose`]). Nothing is foretold, so nothing is put right
+    /// later. The card enters here, once.
+    fn first_loose(
+        &mut self,
+        (grid, edge): (&Grid, usize),
+        g: &Growing,
+        block: &Block,
+        now: Duration,
+    ) -> Option<Arranged> {
+        let card = block.card?.id;
+        let (shown, order) = loose(grid, block, edge, Rise::WithAgent);
+        if moves_notice(grid, &order, edge) {
+            // The rows to come would move a notice of the agent's with the
+            // line it stands over, and the typed rows alone would grow row
+            // by row: the block is held, as any refusal.
+            self.refused = Some(g.id.clone());
+            return None;
+        }
+        self.still = None;
+        self.keys = None;
+        self.enter(card, now);
+        self.order = order;
+        self.before = Some(shown.clone());
+        self.ahead = Some(Ahead {
+            id: g.id.clone(),
+            card,
+            plan: None,
+            loose: true,
+            rise: Rise::WithAgent,
+            laid: true,
+            peak: g.typed,
+            end: g.end,
+            grew: now,
+            stop: None,
+            top: top_of(block, block.y),
+            kept: None,
+            resized: false,
+        });
+        let due = now + MOST;
+        Some(Arranged {
+            grid: Some(shown),
             held: false,
             next: Some(self.step_due(now).map_or(due, |n| n.min(due))),
         })
@@ -1631,6 +1781,22 @@ impl Scene {
         true
     }
 
+    /// The block `id` is held as the agent has its view: the person's wheel,
+    /// as `w` tells, is noted, and the block remembered ([`Wheeled`]).
+    fn wheeled(&mut self, id: &str, w: &Wheel) {
+        if w.scrolled && !w.was {
+            self.note("hold: scrolled");
+        }
+        let other = self.wheeled.as_ref().is_none_or(|w| w.id != id);
+        if w.scrolled && other && !id.is_empty() {
+            self.wheeled = Some(Wheeled {
+                id: id.to_owned(),
+                busy: false,
+                idle: None,
+            });
+        }
+    }
+
     /// The hold of `g` on a grid of `rows` is over: `over` its length. The
     /// person's wheel in the agent's own view changes nothing of it: a block
     /// scrolled in its hold is held, blank or revealed as one never scrolled,
@@ -1743,9 +1909,7 @@ impl Scene {
             // hold would move. The agent's grid shows, the block's rows
             // blank where it has them, until it is back; the card comes
             // whole with the block's last row.
-            if w.scrolled && !w.was {
-                self.note("hold: scrolled");
-            }
+            self.wheeled(&g.id, &w);
             self.before = Some(before);
             self.keys = Some((edge, keys.1));
             self.hidden = Some(g.id.clone());
@@ -1881,6 +2045,17 @@ fn working(grid: &Grid, from: u16) -> bool {
     (from..grid.rows).any(|y| {
         let row: String = grid.chars(y).into_iter().collect();
         WORKING.iter().any(|w| row.contains(w))
+    })
+}
+
+/// Whether a row from `from` down shows Pi's spinner and [`SPINNING`].
+fn spinning(grid: &Grid, from: u16) -> bool {
+    (from..grid.rows).any(|y| {
+        let row: String = grid.chars(y).into_iter().collect();
+        row.char_indices().any(|(i, c)| {
+            let after = &row[i + c.len_utf8()..];
+            ('\u{2800}'..='\u{28ff}').contains(&c) && after.starts_with(SPINNING)
+        })
     })
 }
 
@@ -2073,8 +2248,11 @@ fn fitted(kept: &Grid, order: &[Option<u16>], grid: &Grid) -> (Grid, Vec<Option<
 
 /// `grid` with the rows of `b` that are to come put in under those it has,
 /// and each row's row of the agent's. They take the longest stretch of blank
-/// rows under it but one, and what stands over them goes up for the rest.
-fn loose(grid: &Grid, b: &Block, edge: usize) -> (Grid, Vec<Option<u16>>) {
+/// rows under it but one. Where it may `rise` ahead, what stands over them
+/// goes up for the rest; where only with the agent, nothing goes up before
+/// the agent takes it there, and for the rest blank rows under it are given
+/// up, and then its last ones.
+fn loose(grid: &Grid, b: &Block, edge: usize, rise: Rise) -> (Grid, Vec<Option<u16>>) {
     let end = b.y + b.count;
     let half = end < grid.rows && half_typed(grid, end, edge);
     let below = end + u16::from(half);
@@ -2108,15 +2286,53 @@ fn loose(grid: &Grid, b: &Block, edge: usize) -> (Grid, Vec<Option<u16>>) {
         y += run.max(1);
     }
     let take = need.min(best.0);
-    let up = usize::from(need - take);
+    if rise == Rise::Ahead {
+        let up = usize::from(need - take);
+        let mut order: Vec<From> = (0..end).map(From::Live).collect();
+        order.extend((0..more).map(From::Kept));
+        order.extend((below..best.1).map(From::Live));
+        order.extend((best.1 + take..grid.rows).map(From::Live));
+        order.drain(..up.min(order.len()));
+        order.truncate(usize::from(grid.rows));
+        let rows = rows_of(&order);
+        return (build(grid, &made, &order, edge), rows);
+    }
+    let mut short = need - take;
+    let mut under: Vec<u16> = (below..best.1).collect();
+    let rest = (best.1 + best.0 + 1).min(grid.rows);
+    under.extend(best.1 + take..rest);
+    while short > 0
+        && let Some(at) = under.iter().rposition(|y| blank(&grid.row(*y)[..edge]))
+    {
+        under.remove(at);
+        short -= 1;
+    }
     let mut order: Vec<From> = (0..end).map(From::Live).collect();
-    order.extend((0..more).map(From::Kept));
-    order.extend((below..best.1).map(From::Live));
-    order.extend((best.1 + take..grid.rows).map(From::Live));
-    order.drain(..up.min(order.len()));
+    order.extend((0..more.saturating_sub(short)).map(From::Kept));
+    order.extend(under.into_iter().map(From::Live));
+    order.extend((rest..grid.rows).map(From::Live));
     order.truncate(usize::from(grid.rows));
     let rows = rows_of(&order);
     (build(grid, &made, &order, edge), rows)
+}
+
+/// Whether a layout of `order` moves a row of `grid` that something lies
+/// over at its right, as a full-screen harness's notice. On the main screen
+/// a line's text moves with it, as the terminal scrolls whole lines: a
+/// status line's right half is its own. A rule across the row, as an input
+/// box's, moves with it too and does not count.
+fn moves_notice(grid: &Grid, order: &[Option<u16>], edge: usize) -> bool {
+    if !grid.alternate {
+        return false;
+    }
+    let page = super::frame::page_of(&grid.cells);
+    order.iter().zip(0..).any(|(from, y)| match from {
+        Some(at) if *at != y => grid
+            .row(*at)
+            .get(..edge)
+            .is_some_and(|row| predict::noticed(row, page, false)),
+        _ => false,
+    })
 }
 
 /// Row `n` of block `b`, from 1, as the agent draws those it has typed.

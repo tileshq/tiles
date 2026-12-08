@@ -997,104 +997,1199 @@ class SignMacos(unittest.TestCase):
         self.assertIn("2 of the 6 Apple signing secrets", result.stderr)
 
 
-class BumpFormula(unittest.TestCase):
-    FORMULA = (HERE.parent / "fixtures/homebrew/tiles.rb").read_text()
-    ARM = "a" * 64
-    INTEL = "b" * 64
+class HomebrewBottleTag(unittest.TestCase):
+    """scripts/homebrew-bottle-tag.sh reads the oldest supported bottle codename from Homebrew (ADR-136).
 
-    def sums(self, tag: str = "v0.2.1", arm: bool = True, intel: bool = True, extra: str = "") -> str:
-        lines = []
-        if arm:
-            lines.append(f"{self.ARM}  tiles-{tag}-aarch64-apple-darwin.tar.gz")
-        if intel:
-            lines.append(f"{self.INTEL}  tiles-{tag}-x86_64-apple-darwin.tar.gz")
-        lines += [f"{'c' * 64}  tiles-{tag}-macos.pkg", f"{'d' * 64}  install.sh"]
-        return "\n".join(lines) + "\n" + extra
+    The stub `brew` stands in for Homebrew's `brew ruby`, printing Homebrew's
+    oldest allowed macOS (`oldest-allowed <version>` or `oldest-allowed none`)
+    and the `<codename> <version>` pairs of MacOSVersion::SYMBOLS; one test
+    instead runs the script's own `brew ruby` expression under a real Ruby
+    against a stub MacOSVersion::SYMBOLS. The oracle
+    for the floor is Apple's: macOS 11 Big Sur is the first release on Apple
+    Silicon, so no arm64 bottle tag older than big_sur exists. Homebrew's own
+    floor can only raise it.
+    """
 
-    def run_script(self, tag: str, sums: str, formula: str | None = None):
-        """Run the script; return its exit code, stderr and the formula after it."""
+    def make_brew_stub(self, stdout: str, exit_code: int = 0) -> tuple[Path, Path]:
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
-        (root / "SHA256SUMS").write_text(sums)
-        (root / "tiles.rb").write_text(self.FORMULA if formula is None else formula)
-        script = HERE / "bump-formula.py"
-        done = subprocess.run(
-            [sys.executable, str(script), tag, str(root / "SHA256SUMS"), str(root / "tiles.rb")],
+        out_file = root / "brew.out"
+        out_file.write_text(stdout)
+        log_file = root / "brew.log"
+        brew = root / "brew"
+        brew.write_text(
+            "#!/bin/sh\n"
+            f'printf "HOMEBREW_NO_AUTO_UPDATE=%s\\n" "${{HOMEBREW_NO_AUTO_UPDATE:-}}" >> "{log_file}"\n'
+            'if [ "${1:-}" != ruby ] || [ "${2:-}" != -e ] || [ -z "${3:-}" ]; then\n'
+            '  echo "stub brew: expected brew ruby -e <expr>, got: $*" >&2\n'
+            "  exit 2\n"
+            "fi\n"
+            f'cat "{out_file}"\n'
+            f"exit {exit_code}\n"
+        )
+        brew.chmod(0o755)
+        return root, log_file
+
+    def run_tag(self, path: str, env: dict[str, str] | None = None):
+        return subprocess.run(
+            ["/bin/sh", str(HERE / "homebrew-bottle-tag.sh")],
+            env={"PATH": path, **(env or {})},
             capture_output=True,
             text=True,
             check=False,
         )
-        return done.returncode, done.stderr, (root / "tiles.rb").read_text()
 
-    def assert_refused(self, tag: str, sums: str, needle: str, formula: str | None = None):
-        code, err, after = self.run_script(tag, sums, formula)
+    def tag_from(self, symbols: str, exit_code: int = 0):
+        brew_dir, log_file = self.make_brew_stub(symbols, exit_code)
+        return self.run_tag(f"{brew_dir}:/usr/bin:/bin"), log_file
+
+    def test_picks_the_oldest_codename_at_or_after_big_sur_and_skips_retired_ones(self):
+        result, log_file = self.tag_from("oldest-allowed 11\ntahoe 26\nsequoia 15\nmonterey 12\nbig_sur 11\ncatalina 10.15\nmojave 10.14\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "big_sur\n")
+        self.assertEqual(log_file.read_text(), "HOMEBREW_NO_AUTO_UPDATE=1\n")
+
+    def tag_from_ruby(self, ruby: str, env: dict[str, str], requires: tuple[str, ...] = ()):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        lib = root / "lib"
+        lib.mkdir()
+        (lib / "macos_version.rb").write_text(
+            'module MacOSVersion\n  SYMBOLS = { tahoe: "26", monterey: "12", big_sur: "11", catalina: "10.15" }.freeze\nend\n'
+        )
+        require_args = ""
+        for i, source in enumerate(requires):
+            required = root / f"require{i}.rb"
+            required.write_text(source)
+            require_args += f' -r "{required}"'
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        ruby_out = root / "ruby.out"
+        brew = bin_dir / "brew"
+        brew.write_text(
+            "#!/bin/sh\n"
+            'if [ "${1:-}" != ruby ] || [ "${2:-}" != -e ] || [ -z "${3:-}" ]; then\n'
+            '  echo "stub brew: expected brew ruby -e <expr>, got: $*" >&2\n'
+            "  exit 2\n"
+            "fi\n"
+            f'"{ruby}" -I "{lib}"{require_args} -e "$3" > "{ruby_out}" || exit $?\n'
+            f'cat "{ruby_out}"\n'
+        )
+        brew.chmod(0o755)
+        result = self.run_tag(f"{bin_dir}:{Path(ruby).parent}:/usr/bin:/bin", env)
+        return result, ruby_out.read_text() if ruby_out.exists() else ""
+
+    def test_homebrews_ruby_hands_its_floor_and_every_codename_to_the_choice(self):
+        import os
+
+        ruby = shutil.which("ruby")
+        if ruby is None:
+            if os.environ.get("GITHUB_ACTIONS"):
+                self.fail("ruby is not on PATH, so the brew ruby expression cannot run on CI")
+            self.skipTest("ruby is not on PATH; the brew ruby expression is checked on CI")
+        for case, env, requires, expected in (
+            ("floor unset", {}, (), "big_sur"),
+            ("floor in the environment", {"HOMEBREW_MACOS_OLDEST_ALLOWED": "12"}, (), "monterey"),
+            ("constant beats the environment", {"HOMEBREW_MACOS_OLDEST_ALLOWED": "11"}, ('HOMEBREW_MACOS_OLDEST_ALLOWED = "12"\n',), "monterey"),
+        ):
+            with self.subTest(case=case):
+                result, ruby_stdout = self.tag_from_ruby(ruby, env, requires)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{expected}\n")
+                if case == "floor unset":
+                    self.assertCountEqual(
+                        ruby_stdout.splitlines(),
+                        ["oldest-allowed none", "tahoe 26", "monterey 12", "big_sur 11", "catalina 10.15"],
+                    )
+
+    def test_moves_to_the_next_codename_once_homebrew_drops_big_sur(self):
+        result, _ = self.tag_from("oldest-allowed 11\ntahoe 26\nsequoia 15\nsonoma 14\nventura 13\nmonterey 12\ncatalina 10.15\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "monterey\n")
+
+    # Homebrew 7.0.20's MacOSVersion::SYMBOLS, in its own order.
+    HOMEBREW_SYMBOLS = "golden_gate 27\ntahoe 26\nsequoia 15\nsonoma 14\nventura 13\nmonterey 12\nbig_sur 11\n"
+
+    def test_never_picks_a_codename_older_than_homebrews_oldest_allowed_macos(self):
+        # Worked by hand from MacOSVersion: versions compare part by part
+        # (major, minor, patch) and a missing part is 0, so 12 < 12.0.1 < 13
+        # and 13 < 13.1 < 13.1.2 < 14. The floor is never below macOS 11.
+        for oldest, expected in (
+            ("none", "big_sur"),
+            ("10.15", "big_sur"),
+            ("11", "big_sur"),
+            ("11.0", "big_sur"),
+            ("11.0.0", "big_sur"),
+            ("011", "big_sur"),
+            ("11.0.1", "monterey"),
+            ("11.1", "monterey"),
+            ("12", "monterey"),
+            ("12.0", "monterey"),
+            ("12.0.0", "monterey"),
+            ("12.0.1", "ventura"),
+            ("13.1", "sonoma"),
+            ("13.1.2", "sonoma"),
+            ("15", "sequoia"),
+            ("15.0.1", "tahoe"),
+            ("26", "tahoe"),
+            ("26.0.1", "golden_gate"),
+            ("27", "golden_gate"),
+        ):
+            with self.subTest(oldest=oldest):
+                result, _ = self.tag_from(f"oldest-allowed {oldest}\n{self.HOMEBREW_SYMBOLS}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{expected}\n")
+
+    def test_refuses_an_oldest_allowed_macos_that_homebrew_would_not_accept(self):
+        # MacOSVersion.new raises unless the version is two or more digits
+        # with at most three parts; the release stops instead of guessing.
+        for line in (
+            "oldest-allowed 1",
+            "oldest-allowed 9",
+            "oldest-allowed 12.",
+            "oldest-allowed 12.a",
+            "oldest-allowed 11.0.0.0",
+            "oldest-allowed  11",
+            "oldest-allowed 11 ",
+            " oldest-allowed 11",
+            "oldest-allowed",
+            "oldest-allowed ",
+            "oldest-allowed eleven",
+            "oldest-allowed 12 extra",
+            "oldest-allowed -12",
+        ):
+            with self.subTest(line=line):
+                result, _ = self.tag_from(f"{line}\n{self.HOMEBREW_SYMBOLS}")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("oldest allowed macOS (HOMEBREW_MACOS_OLDEST_ALLOWED) is not a macOS version Homebrew accepts", result.stderr)
+                self.assertIn(f"'{line}'", result.stderr)
+
+    def test_refuses_when_homebrews_oldest_allowed_macos_is_newer_than_every_codename(self):
+        result, _ = self.tag_from("oldest-allowed 27\ntahoe 26\nsequoia 15\nbig_sur 11\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("no supported macOS 11 or newer codename", result.stderr)
+
+    def test_compares_versions_by_number_and_ignores_arm64_entries(self):
+        result, _ = self.tag_from("oldest-allowed 11\narm64_big_sur 11\nfuture 100\ntahoe 26\nsequoia 15.1\nsequoia_early 15.0\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "sequoia_early\n")
+
+    def test_compares_a_codenames_patch_part_too(self):
+        symbols = "tahoe 26\nsequoia_late 15.0.2\nsequoia_mid 15.0.1\nsonoma 14\n"
+        for oldest, expected in (("15", "sequoia_mid"), ("15.0.1", "sequoia_mid"), ("15.0.2", "sequoia_late"), ("15.0.3", "tahoe")):
+            with self.subTest(oldest=oldest):
+                result, _ = self.tag_from(f"oldest-allowed {oldest}\n{symbols}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{expected}\n")
+
+    def test_refuses_when_only_retired_codenames_remain(self):
+        result, _ = self.tag_from("oldest-allowed none\ncatalina 10.15\nmojave 10.14\nhigh_sierra 10.13\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("no supported macOS 11 or newer codename", result.stderr)
+
+    def test_refuses_without_homebrew_on_path(self):
+        empty = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, empty)
+        result = self.run_tag(str(empty))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("Homebrew (brew) is not on PATH", result.stderr)
+
+    def test_refuses_a_failing_brew_ruby(self):
+        result, _ = self.tag_from("oldest-allowed 11\nbig_sur 11\n", exit_code=1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("brew ruby failed", result.stderr)
+
+    def test_refuses_output_it_cannot_read(self):
+        unreadable_symbols = ("", "\n", "big_sur\n", "big_sur eleven\n", "big_sur 11 extra\n", "../evil 11\n", "Big_Sur 11\n", "123bad 11\n", "big_sur 11\nmonterey\n")
+        unreadable_floor = (
+            "big_sur 11\n",
+            "oldest-allowed 11\noldest-allowed 12\nmonterey 12\n",
+        )
+        for bad in tuple(f"oldest-allowed 11\n{symbols}" for symbols in unreadable_symbols) + unreadable_floor:
+            with self.subTest(bad=bad):
+                result, _ = self.tag_from(bad)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("SYMBOLS", result.stderr)
+
+
+class BottleMacos(unittest.TestCase):
+    """scripts/bottle-macos.sh repacks signed release tarballs into Homebrew bottles (ADR-136)."""
+
+    def make_dist(self, tag: str = "v0.3.1", arm_bytes: bytes = b"#!/bin/sh\necho arm\n", intel_bytes: bytes = b"#!/bin/sh\necho intel\n") -> Path:
+        import tarfile
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        dist = root / "dist"
+        dist.mkdir()
+        for target, payload in (("aarch64-apple-darwin", arm_bytes), ("x86_64-apple-darwin", intel_bytes)):
+            name = f"tiles-{tag}-{target}"
+            src = root / "src" / name
+            src.mkdir(parents=True)
+            (src / "tiles").write_bytes(payload)
+            (src / "tiles").chmod(0o755)
+            (src / "LICENSE").write_text("licence text\n")
+            (src / "LICENSE-design").write_text("design licence text\n")
+            archive = dist / f"{name}.tar.gz"
+            with tarfile.open(archive, "w:gz") as tf:
+                tf.add(src, arcname=name)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            (dist / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+        return dist
+
+    def run_bottle(
+        self,
+        dist: Path,
+        tag: str = "v0.3.1",
+        codename: str = "big_sur",
+        path_prefix: Path | None = None,
+        umask: int | None = None,
+    ):
+        parts = [str(path_prefix)] if path_prefix is not None else []
+        parts.extend(["/usr/bin", "/bin"])
+        env = {"PATH": ":".join(parts)}
+        kwargs: dict = {"env": env, "capture_output": True, "text": True, "check": False}
+        if umask is not None:
+            kwargs["umask"] = umask
+        return subprocess.run(
+            ["sh", str(HERE / "bottle-macos.sh"), str(dist), tag, codename],
+            **kwargs,
+        )
+
+    def test_builds_both_bottles_in_homebrew_keg_layout_with_matching_hashes(self):
+        import stat
+        import tarfile
+
+        arm_bin = b"\xfe\xed\xfa\xcfarm64-binary"
+        intel_bin = b"\xfe\xed\xfa\xcfx86_64-binary"
+        dist = self.make_dist("v0.3.1", arm_bin, intel_bin)
+        result = self.run_bottle(dist, "v0.3.1", "big_sur", umask=0o002)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        for bottle_tag, expected_bin in (("arm64_big_sur", arm_bin), ("big_sur", intel_bin)):
+            name = f"tiles-0.3.1.{bottle_tag}.bottle.tar.gz"
+            bottle = dist / name
+            sha_file = dist / f"{name}.sha256"
+            self.assertTrue(bottle.exists(), name)
+            self.assertTrue(sha_file.exists(), sha_file.name)
+            digest = hashlib.sha256(bottle.read_bytes()).hexdigest()
+            self.assertEqual(sha_file.read_text(), f"{digest}  {name}\n")
+            self.assertIn(f"{digest}  {name}", result.stdout)
+
+            with tarfile.open(bottle, "r:gz") as tf:
+                members = tf.getmembers()
+                names = [m.name.rstrip("/") for m in members]
+                self.assertFalse(any("._" in n for n in names), names)
+                top_levels = {n.split("/", 1)[0] for n in names}
+                self.assertEqual(top_levels, {"tiles"}, names)
+                children = {n.split("/", 2)[1] for n in names if "/" in n}
+                self.assertEqual(children, {"0.3.1"}, names)
+                dirs = {m.name.rstrip("/"): m for m in members if m.isdir()}
+                for d in ("tiles", "tiles/0.3.1", "tiles/0.3.1/bin"):
+                    self.assertIn(d, dirs)
+                    self.assertEqual(stat.S_IMODE(dirs[d].mode), 0o755, d)
+                files = {m.name: m for m in members if m.isfile()}
+                self.assertEqual(
+                    set(files),
+                    {"tiles/0.3.1/bin/tiles", "tiles/0.3.1/LICENSE", "tiles/0.3.1/LICENSE-design"},
+                )
+                self.assertEqual(stat.S_IMODE(files["tiles/0.3.1/bin/tiles"].mode), 0o755)
+                self.assertEqual(stat.S_IMODE(files["tiles/0.3.1/LICENSE"].mode), 0o644)
+                self.assertEqual(stat.S_IMODE(files["tiles/0.3.1/LICENSE-design"].mode), 0o644)
+                self.assertEqual(tf.extractfile("tiles/0.3.1/bin/tiles").read(), expected_bin)
+                self.assertEqual(tf.extractfile("tiles/0.3.1/LICENSE").read(), b"licence text\n")
+                self.assertEqual(tf.extractfile("tiles/0.3.1/LICENSE-design").read(), b"design licence text\n")
+
+    def test_names_the_bottles_after_the_codename_it_is_given(self):
+        dist = self.make_dist("v0.3.1")
+        result = self.run_bottle(dist, "v0.3.1", "monterey")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            sorted(p.name for p in dist.glob("*.bottle.tar.gz")),
+            ["tiles-0.3.1.arm64_monterey.bottle.tar.gz", "tiles-0.3.1.monterey.bottle.tar.gz"],
+        )
+
+    def test_never_runs_homebrew(self):
+        dist = self.make_dist("v0.3.1")
+        fakebin = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, fakebin)
+        called = fakebin / "brew-called"
+        brew = fakebin / "brew"
+        brew.write_text(f'#!/bin/sh\ntouch "{called}"\nexit 1\n')
+        brew.chmod(0o755)
+        result = self.run_bottle(dist, "v0.3.1", "big_sur", path_prefix=fakebin)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(called.exists(), "bottle-macos.sh must not run brew")
+        self.assertEqual(len(list(dist.glob("*.bottle.tar.gz"))), 2)
+
+    def test_refuses_a_codename_it_cannot_use(self):
+        dist = self.make_dist("v0.3.1")
+        for bad in ("", "arm64_big_sur", "../evil", "123bad", "Big_Sur", "big sur", "big_sur\nmonterey"):
+            with self.subTest(bad=bad):
+                result = self.run_bottle(dist, "v0.3.1", bad)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("is not a macOS codename", result.stderr)
+                self.assertEqual(list(dist.glob("*.bottle.tar.gz*")), [])
+
+    def test_passes_copyfile_disable_and_enforces_archive_allow_list(self):
+        dist = self.make_dist("v0.3.1")
+        fakebin = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, fakebin)
+        log = fakebin / "copyfile.log"
+        tar_wrap = fakebin / "tar"
+        tar_wrap.write_text(
+            "#!/bin/sh\n"
+            f'if [ "$1" = -czf ]; then printf "%s\\n" "${{COPYFILE_DISABLE:-}}" >> "{log}"; fi\n'
+            'exec /usr/bin/tar "$@"\n'
+        )
+        tar_wrap.chmod(0o755)
+        ok = self.run_bottle(dist, "v0.3.1", path_prefix=fakebin)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(log.read_text().splitlines(), ["1", "1"])
+
+        dist2 = self.make_dist("v0.3.1")
+        tar_bad = fakebin / "tar"
+        tar_bad.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = -tzf ]; then /usr/bin/tar "$@"; echo "tiles/0.3.1/._tiles"; exit 0; fi\n'
+            'exec /usr/bin/tar "$@"\n'
+        )
+        tar_bad.chmod(0o755)
+        bad = self.run_bottle(dist2, "v0.3.1", path_prefix=fakebin)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("unexpected entry", bad.stderr)
+        self.assertEqual(list(dist2.glob("*.bottle.tar.gz*")), [])
+
+    def test_refuses_a_tampered_tarball_and_writes_no_bottles(self):
+        dist = self.make_dist("v0.3.1")
+        with (dist / "tiles-v0.3.1-x86_64-apple-darwin.tar.gz").open("ab") as fh:
+            fh.write(b"tampered")
+        result = self.run_bottle(dist, "v0.3.1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match its hash", result.stderr)
+        self.assertEqual(list(dist.glob("*.bottle.tar.gz*")), [])
+
+    def test_refuses_a_missing_tarball_or_wrong_sha256_name(self):
+        dist = self.make_dist("v0.3.1")
+        (dist / "tiles-v0.3.1-aarch64-apple-darwin.tar.gz").unlink()
+        result = self.run_bottle(dist, "v0.3.1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing tiles-v0.3.1-aarch64-apple-darwin.tar.gz", result.stderr)
+        self.assertEqual(list(dist.glob("*.bottle.tar.gz*")), [])
+
+        dist2 = self.make_dist("v0.3.1")
+        other = dist2 / "tiles-v0.3.1-x86_64-apple-darwin.tar.gz"
+        (dist2 / "tiles-v0.3.1-aarch64-apple-darwin.tar.gz.sha256").write_text(
+            f"{hashlib.sha256(other.read_bytes()).hexdigest()}  {other.name}\n"
+        )
+        result2 = self.run_bottle(dist2, "v0.3.1")
+        self.assertNotEqual(result2.returncode, 0)
+        self.assertIn("does not pin", result2.stderr)
+        self.assertEqual(list(dist2.glob("*.bottle.tar.gz*")), [])
+
+    def test_refuses_bad_tags(self):
+        dist = self.make_dist("v0.3.1")
+        for bad in ("v0.3", "v0.3.1.0", "0.3.1", "v0.3.1-rc.1", "main", "v0..1"):
+            with self.subTest(bad=bad):
+                result = self.run_bottle(dist, bad)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("is not a vX.Y.Z tag", result.stderr)
+                self.assertEqual(list(dist.glob("*.bottle.tar.gz*")), [])
+
+    def test_refuses_a_symlink_binary_inside_a_tarball(self):
+        import tarfile
+
+        dist = self.make_dist("v0.3.1")
+        name = "tiles-v0.3.1-aarch64-apple-darwin"
+        archive = dist / f"{name}.tar.gz"
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        src = tmp / name
+        src.mkdir()
+        (src / "tiles").symlink_to("/bin/sh")
+        (src / "LICENSE").write_text("licence text\n")
+        (src / "LICENSE-design").write_text("design licence text\n")
+        with tarfile.open(archive, "w:gz") as tf:
+            tf.add(src, arcname=name)
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        (dist / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+        result = self.run_bottle(dist, "v0.3.1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not contain regular file", result.stderr)
+        self.assertEqual(list(dist.glob("*.bottle.tar.gz*")), [])
+
+
+class BumpFormula(unittest.TestCase):
+    FORMULA = (HERE.parent / "fixtures/homebrew/tiles.rb").read_text()
+    ARM = "a" * 64
+    INTEL = "b" * 64
+    ARM_BOTTLE = "1" * 64
+    INTEL_BOTTLE = "2" * 64
+
+    def sums(
+        self,
+        tag: str = "v0.3.1",
+        arm: bool = True,
+        intel: bool = True,
+        arm_bottle: bool = True,
+        intel_bottle: bool = True,
+        extra: str = "",
+        arm_sha: str | None = None,
+        intel_sha: str | None = None,
+        arm_bottle_sha: str | None = None,
+        intel_bottle_sha: str | None = None,
+        codename: str = "big_sur",
+        intel_codename: str | None = None,
+    ) -> str:
+        version = tag.removeprefix("v")
+        ic = intel_codename or codename
+        lines = []
+        if arm:
+            lines.append(f"{arm_sha or self.ARM}  tiles-{tag}-aarch64-apple-darwin.tar.gz")
+        if intel:
+            lines.append(f"{intel_sha or self.INTEL}  tiles-{tag}-x86_64-apple-darwin.tar.gz")
+        if arm_bottle:
+            lines.append(f"{arm_bottle_sha or self.ARM_BOTTLE}  tiles-{version}.arm64_{codename}.bottle.tar.gz")
+        if intel_bottle:
+            lines.append(f"{intel_bottle_sha or self.INTEL_BOTTLE}  tiles-{version}.{ic}.bottle.tar.gz")
+        lines += [f"{'c' * 64}  tiles-{tag}-macos.pkg", f"{'d' * 64}  install.sh"]
+        return "\n".join(lines) + "\n" + extra
+
+    def run_script(
+        self,
+        tag: str,
+        sums: str,
+        formula: str | None = None,
+        check_only: bool = False,
+        assets: list[str] | None = None,
+    ):
+        """Run the script; return its exit code, stderr and the formula after it."""
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "SHA256SUMS").write_text(sums)
+        script = HERE / "bump-formula.py"
+        args = [sys.executable, str(script), tag, str(root / "SHA256SUMS")]
+        if not check_only:
+            (root / "tiles.rb").write_text(self.FORMULA if formula is None else formula)
+            args.append(str(root / "tiles.rb"))
+        if assets is not None:
+            (root / "assets.txt").write_text("\n".join(assets) + "\n")
+            args.extend(["--assets", str(root / "assets.txt")])
+        done = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        after = "" if check_only else (root / "tiles.rb").read_text()
+        return done.returncode, done.stderr, after
+
+    def assert_refused(
+        self,
+        tag: str,
+        sums: str,
+        needle: str,
+        formula: str | None = None,
+        assets: list[str] | None = None,
+    ):
+        code, err, after = self.run_script(tag, sums, formula, assets=assets)
         self.assertEqual(code, 1, err)
         self.assertIn("::error::bump-formula:", err)
         self.assertIn(needle, err)
         self.assertEqual(after, self.FORMULA if formula is None else formula)
 
-    def test_rewrites_version_urls_hashes_and_test_block(self):
-        code, err, after = self.run_script("v0.2.1", self.sums())
+    def test_check_only_mode_accepts_complete_sums_and_refuses_missing_bottle(self):
+        code, err, _ = self.run_script("v0.3.1", self.sums(), check_only=True)
+        self.assertEqual(code, 0, err)
+        code2, err2, _ = self.run_script("v0.3.1", self.sums(arm_bottle=False), check_only=True)
+        self.assertEqual(code2, 1)
+        self.assertIn("bottle", err2)
+
+    def test_refuses_when_published_release_assets_omit_either_bottle_or_tarball(self):
+        all_assets = [
+            "tiles-v0.3.1-aarch64-apple-darwin.tar.gz",
+            "tiles-v0.3.1-x86_64-apple-darwin.tar.gz",
+            "tiles-0.3.1.arm64_big_sur.bottle.tar.gz",
+            "tiles-0.3.1.big_sur.bottle.tar.gz",
+            "tiles-v0.3.1-macos.pkg",
+            "SHA256SUMS",
+            "SHA256SUMS.sig",
+            "install.sh",
+        ]
+        code, err, _ = self.run_script("v0.3.1", self.sums(), check_only=True, assets=all_assets)
+        self.assertEqual(code, 0, err)
+        for omit in all_assets[:4]:
+            with self.subTest(omit=omit):
+                remaining = [a for a in all_assets if a != omit]
+                self.assert_refused("v0.3.1", self.sums(), f"missing asset {omit}", assets=remaining)
+
+    def test_rewrites_seed_formula_and_populates_bottle_block(self):
+        code, err, after = self.run_script("v0.3.1", self.sums())
         self.assertEqual(code, 0, err)
         expected = (
-            self.FORMULA.replace("0.2.0", "0.2.1")
-            .replace("f00f2127b8eb0520b9351fe5655cd1bdefd795bbcf5ed5840fea543d9f440d06", self.ARM)
-            .replace("49f96aff9e57e91559887a45c5212bd3c9219980bd471639865ade9f22a76b4b", self.INTEL)
+            self.FORMULA.replace("0.3.0", "0.3.1")
+            .replace("1a16da185035491f26869898eff2e9efc7d659c7ae975e4099d03ac08875c542", self.ARM)
+            .replace("03e5e19b56eca007cf590d711c9a580383e5dc13e1935ee5998ebfd854c4ba2e", self.INTEL)
+            .replace(
+                '  bottle do\n    root_url "https://github.com/tileshq/tiles/releases/download/v0.3.1"\n  end',
+                '  bottle do\n'
+                '    root_url "https://github.com/tileshq/tiles/releases/download/v0.3.1"\n'
+                f'    sha256 cellar: :any_skip_relocation, arm64_big_sur: "{self.ARM_BOTTLE}"\n'
+                f'    sha256 cellar: :any_skip_relocation, big_sur:       "{self.INTEL_BOTTLE}"\n'
+                '  end',
+            )
         )
         self.assertEqual(after, expected)
 
-    def test_the_published_sums_of_the_pinned_release_change_nothing(self):
+    def test_rewrites_populated_bottle_formula_to_next_release(self):
+        code, err, v031 = self.run_script("v0.3.1", self.sums("v0.3.1"))
+        self.assertEqual(code, 0, err)
+        arm2, intel2, ab2, ib2 = "3" * 64, "4" * 64, "5" * 64, "6" * 64
+        sums2 = self.sums("v0.3.2", arm_sha=arm2, intel_sha=intel2, arm_bottle_sha=ab2, intel_bottle_sha=ib2)
+        code2, err2, v032 = self.run_script("v0.3.2", sums2, v031)
+        self.assertEqual(code2, 0, err2)
+        expected = (
+            v031.replace("0.3.1", "0.3.2")
+            .replace(self.ARM, arm2)
+            .replace(self.INTEL, intel2)
+            .replace(self.ARM_BOTTLE, ab2)
+            .replace(self.INTEL_BOTTLE, ib2)
+        )
+        self.assertEqual(v032, expected)
+
+    def test_transitions_bottle_tags_when_homebrew_retires_oldest_macos(self):
+        code, err, v031 = self.run_script("v0.3.1", self.sums("v0.3.1", codename="big_sur"))
+        self.assertEqual(code, 0, err)
+        ab2, ib2 = "7" * 64, "8" * 64
+        sums2 = self.sums("v0.3.2", codename="monterey", arm_bottle_sha=ab2, intel_bottle_sha=ib2)
+        code2, err2, v032 = self.run_script("v0.3.2", sums2, v031)
+        self.assertEqual(code2, 0, err2)
+        self.assertIn(f'    sha256 cellar: :any_skip_relocation, arm64_monterey: "{ab2}"\n', v032)
+        self.assertIn(f'    sha256 cellar: :any_skip_relocation, monterey:       "{ib2}"\n', v032)
+        self.assertNotIn("big_sur", v032)
+        mismatched = self.sums("v0.3.2", codename="monterey", intel_codename="big_sur")
+        self.assert_refused("v0.3.2", mismatched, "bottle", v031)
+
+    def test_bumps_across_version_prefix_such_as_0_3_1_to_0_3_10(self):
+        code, err, v031 = self.run_script("v0.3.1", self.sums("v0.3.1"))
+        self.assertEqual(code, 0, err)
+        for next_tag in ("v0.3.10", "v10.3.1"):
+            with self.subTest(next_tag=next_tag):
+                next_ver = next_tag.removeprefix("v")
+                code2, err2, bumped = self.run_script(next_tag, self.sums(next_tag), v031)
+                self.assertEqual(code2, 0, err2)
+                self.assertIn(f'assert_match "{next_ver}"', bumped)
+                self.assertIn(f'root_url "https://github.com/tileshq/tiles/releases/download/{next_tag}"', bumped)
+
+    def test_refuses_unbottled_published_sums(self):
         sums = (HERE.parent / "fixtures/homebrew/SHA256SUMS-v0.2.0").read_text()
-        code, err, after = self.run_script("v0.2.0", sums)
-        self.assertEqual((code, after), (0, self.FORMULA), err)
+        self.assert_refused("v0.2.0", sums, "bottle")
 
     def test_a_second_run_changes_nothing(self):
-        _, _, once = self.run_script("v0.2.1", self.sums())
-        code, err, twice = self.run_script("v0.2.1", self.sums(), once)
+        _, _, once = self.run_script("v0.3.1", self.sums())
+        code, err, twice = self.run_script("v0.3.1", self.sums(), once)
         self.assertEqual((code, twice), (0, once), err)
 
     def test_refuses_a_prerelease(self):
-        for tag in ("v0.2.1-rc.1", "v0.2.1-beta", "0.2.1", "v0.2"):
+        for tag in ("v0.3.1-rc.1", "v0.3.1-beta", "0.3.1", "v0.3"):
             self.assert_refused(tag, self.sums(tag), "prerelease")
 
-    def test_refuses_sums_without_either_tarball(self):
-        self.assert_refused("v0.2.1", self.sums(arm=False), "aarch64-apple-darwin")
-        self.assert_refused("v0.2.1", self.sums(intel=False), "x86_64-apple-darwin")
+    def test_refuses_sums_without_either_tarball_or_bottle(self):
+        self.assert_refused("v0.3.1", self.sums(arm=False), "aarch64-apple-darwin")
+        self.assert_refused("v0.3.1", self.sums(intel=False), "x86_64-apple-darwin")
+        self.assert_refused("v0.3.1", self.sums(arm_bottle=False), "bottle")
+        self.assert_refused("v0.3.1", self.sums(intel_bottle=False), "bottle")
 
     def test_refuses_another_tags_sums(self):
-        self.assert_refused("v0.2.1", self.sums("v0.2.0"), "tiles-v0.2.1-aarch64-apple-darwin.tar.gz")
+        self.assert_refused("v0.3.1", self.sums("v0.3.0"), "tiles-v0.3.1-aarch64-apple-darwin.tar.gz")
 
-    def test_refuses_a_repeated_tarball_and_a_line_it_cannot_read(self):
-        repeat = f"{'e' * 64}  tiles-v0.2.1-x86_64-apple-darwin.tar.gz\n"
-        self.assert_refused("v0.2.1", self.sums(extra=repeat), "2 lines")
-        self.assert_refused("v0.2.1", self.sums(extra="nonsense\n"), "line 5")
+    def test_refuses_a_repeated_asset_and_a_line_it_cannot_read(self):
+        repeat_tarball = f"{'e' * 64}  tiles-v0.3.1-x86_64-apple-darwin.tar.gz\n"
+        self.assert_refused("v0.3.1", self.sums(extra=repeat_tarball), "2 lines")
+        repeat_bottle = f"{'f' * 64}  tiles-0.3.1.arm64_big_sur.bottle.tar.gz\n"
+        self.assert_refused("v0.3.1", self.sums(extra=repeat_bottle), "bottle")
+        self.assert_refused("v0.3.1", self.sums(extra="nonsense\n"), "line 7")
 
     def test_refuses_other_hashes_for_the_version_already_pinned(self):
-        self.assert_refused("v0.2.0", self.sums("v0.2.0"), "would change it")
+        self.assert_refused("v0.3.0", self.sums("v0.3.0"), "would change it")
+        _, _, v031 = self.run_script("v0.3.1", self.sums("v0.3.1"))
+        self.assert_refused("v0.3.1", self.sums("v0.3.1", arm_bottle_sha="9" * 64), "would change it", v031)
 
     def test_refuses_to_move_back_to_an_older_version(self):
-        self.assert_refused("v0.1.9", self.sums("v0.1.9"), "would change it")
+        self.assert_refused("v0.2.9", self.sums("v0.2.9"), "would change it")
 
     def test_refuses_a_formula_of_another_shape(self):
         no_test = re.sub(r"assert_match.*\n", "", self.FORMULA)
-        self.assert_refused("v0.2.1", self.sums(), "test block", no_test)
+        self.assert_refused("v0.3.1", self.sums(), "test block", no_test)
         no_intel = re.sub(r"  else\n.*?\n  end\n", "  end\n", self.FORMULA, flags=re.S)
-        self.assert_refused("v0.2.1", self.sums(), "one url", no_intel)
-        stanza = self.FORMULA.replace('  license "', '  version "0.2.0"\n  license "')
-        self.assert_refused("v0.2.1", self.sums(), "does not rewrite", stanza)
+        self.assert_refused("v0.3.1", self.sums(), "one url", no_intel)
+        stanza = self.FORMULA.replace('  license "', '  version "0.3.0"\n  license "')
+        self.assert_refused("v0.3.1", self.sums(), "does not rewrite", stanza)
+        no_bottle = re.sub(r"\n  # Release builds.*?\n  end\n", "\n", self.FORMULA, flags=re.S)
+        self.assert_refused("v0.3.1", self.sums(), "bottle block", no_bottle)
+        wrong_root = self.FORMULA.replace(
+            'root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"',
+            'root_url "https://ghcr.io/v2/tileshq/tap"',
+        )
+        self.assert_refused("v0.3.1", self.sums(), "bottle block", wrong_root)
+        partial_bottle = self.FORMULA.replace(
+            '    root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"\n',
+            '    root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"\n'
+            f'    sha256 cellar: :any_skip_relocation, arm64_big_sur: "{self.ARM_BOTTLE}"\n',
+        )
+        self.assert_refused("v0.3.1", self.sums(), "bottle block", partial_bottle)
+        two_bottles = self.FORMULA.replace(
+            "  depends_on :macos",
+            '  bottle do\n    root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"\n  end\n\n  depends_on :macos',
+        )
+        self.assert_refused("v0.3.1", self.sums(), "bottle block", two_bottles)
+        valid_plus_malformed = self.FORMULA.replace(
+            "  depends_on :macos",
+            "  bottle do\n    rebuild 1\n  end\n\n  depends_on :macos",
+        )
+        self.assert_refused("v0.3.1", self.sums(), "bottle block", valid_plus_malformed)
+        mismatched = self.FORMULA.replace(
+            'root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"',
+            'root_url "https://github.com/tileshq/tiles/releases/download/v0.2.9"',
+        )
+        self.assert_refused("v0.3.1", self.sums(), "more than one version", mismatched)
 
-    def test_only_the_last_job_reads_the_tap_key_in_one_step(self):
+    def _assert_signing_key_isolated(self, workflow_text: str):
+        """Parse release workflow YAML and assert secrets.TILES_SIGNING_KEY is strictly isolated."""
+        doc = yaml_subset(workflow_text)
+        top_env = doc.get("env") or {}
+        for k, v in top_env.items():
+            self.assertNotIn("TILES_SIGNING_KEY", f"{k}={v}", "top-level env must not read TILES_SIGNING_KEY")
+
+        jobs = doc["jobs"]
+        preflight_reads = []
+        publish_sign_steps = []
+        for job_name, job in jobs.items():
+            job_env = job.get("env") or {}
+            for k, v in job_env.items():
+                self.assertNotIn(
+                    "TILES_SIGNING_KEY",
+                    f"{k}={v}",
+                    f"job {job_name}.env must not reference TILES_SIGNING_KEY",
+                )
+            for field, val in job.items():
+                if field not in ("steps", "env"):
+                    self.assertNotIn(
+                        "secrets.TILES_SIGNING_KEY",
+                        str(val),
+                        f"job {job_name}.{field} must not reference secrets.TILES_SIGNING_KEY",
+                    )
+            for idx, step in enumerate(job.get("steps", [])):
+                step_env = step.get("env") or {}
+                refs_in_env = [
+                    (k, str(v))
+                    for k, v in step_env.items()
+                    if "TILES_SIGNING_KEY" in str(k) or "TILES_SIGNING_KEY" in str(v)
+                ]
+                other_refs = [
+                    field
+                    for field, val in step.items()
+                    if field != "env" and "secrets.TILES_SIGNING_KEY" in str(val)
+                ]
+                self.assertEqual(
+                    other_refs,
+                    [],
+                    f"job {job_name} step {idx} references secrets.TILES_SIGNING_KEY outside env: {other_refs}",
+                )
+                if not refs_in_env:
+                    continue
+                if job_name == "preflight":
+                    self.assertNotIn("if", step, "preflight secret check must not have an if guard")
+                    self.assertEqual(
+                        refs_in_env,
+                        [("HAS_SIGNING_KEY", "${{ secrets.TILES_SIGNING_KEY != '' }}")],
+                        "preflight may check only presence of secrets.TILES_SIGNING_KEY",
+                    )
+                    preflight_reads.append(idx)
+                elif job_name == "publish":
+                    self.assertNotIn("if", step, "publish signing step must not have an if guard")
+                    self.assertEqual(
+                        refs_in_env,
+                        [("TILES_SIGNING_KEY", "${{ secrets.TILES_SIGNING_KEY }}")],
+                        "publish signing step must pass only TILES_SIGNING_KEY",
+                    )
+                    self.assertNotIn("GH_TOKEN", step_env, "publish signing step must not hold GH_TOKEN")
+                    publish_sign_steps.append(idx)
+                else:
+                    self.fail(f"job {job_name} step {idx} must not read TILES_SIGNING_KEY: {refs_in_env}")
+
+        self.assertEqual(len(preflight_reads), 1, "preflight must check TILES_SIGNING_KEY once")
+        self.assertEqual(len(publish_sign_steps), 1, "publish must sign with TILES_SIGNING_KEY in exactly one step")
+        return doc
+
+    def test_signing_key_isolation_guard_rejects_leaks_and_if_guards_and_ignores_comments(self):
         workflow = (HERE.parent / ".github/workflows/release.yml").read_text()
-        reads = re.findall(r"^ +(\w+): \$\{\{ secrets\.TAP_DEPLOY_KEY( != '')? \}\}$", workflow, re.M)
-        self.assertEqual(reads, [("HAS_TAP_KEY", " != ''"), ("TAP_DEPLOY_KEY", "")])
-        self.assertEqual(workflow.count("secrets.TAP_DEPLOY_KEY"), 2)
-        before, job = workflow.split("\n  bump-formula:\n")
-        self.assertIn("secrets.TAP_DEPLOY_KEY != ''", before.split("\n  build:\n")[0])
-        self.assertIn("secrets.TAP_DEPLOY_KEY }}", job)
-        self.assertIn("    needs: publish\n", job)
-        self.assertIn("    environment: release\n", job)
-        self.assertNotRegex(job, r"\n  [a-z-]+:\n", "bump-formula must be the last job")
-        self.assertNotIn("contents: write", job)
+        self._assert_signing_key_isolated(workflow)
+
+        with_comment = workflow.replace(
+            "      - name: Build the Homebrew bottles for every Mac\n",
+            "      # Harmless note mentioning secrets.TILES_SIGNING_KEY\n"
+            "      - name: Build the Homebrew bottles for every Mac\n",
+            1,
+        )
+        self._assert_signing_key_isolated(with_comment)
+
+        with_if_false = workflow.replace(
+            "      - name: Sign SHA256SUMS with the release key\n",
+            "      - name: Sign SHA256SUMS with the release key\n        if: false\n",
+            1,
+        )
+        with self.assertRaises(AssertionError):
+            self._assert_signing_key_isolated(with_if_false)
+
+        job_level_env = workflow.replace(
+            "  publish:\n    needs: sign\n",
+            "  publish:\n    needs: sign\n    env:\n      TILES_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY }}\n",
+            1,
+        ).replace(
+            "        env:\n          TILES_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY }}\n",
+            "",
+            1,
+        )
+        with self.assertRaises(AssertionError):
+            self._assert_signing_key_isolated(job_level_env)
+
+        leaked_to_sign = workflow.replace(
+            "      - name: Build the Homebrew bottles for every Mac\n        env:\n          TAG: ${{ github.ref_name }}\n",
+            "      - name: Build the Homebrew bottles for every Mac\n        env:\n          TAG: ${{ github.ref_name }}\n          TILES_SIGNING_KEY: ${{ secrets.TILES_SIGNING_KEY }}\n",
+            1,
+        )
+        with self.assertRaises(AssertionError):
+            self._assert_signing_key_isolated(leaked_to_sign)
+
+    def _assert_tap_key_isolated(self, workflow_text: str):
+        """Parse release workflow YAML and assert secrets.TAP_DEPLOY_KEY is read only by preflight's presence check and one bump-formula step."""
+        doc = yaml_subset(workflow_text)
+        for k, v in (doc.get("env") or {}).items():
+            self.assertNotIn("TAP_DEPLOY_KEY", f"{k}={v}", "top-level env must not read TAP_DEPLOY_KEY")
+        preflight_reads = []
+        bump_reads = []
+        for job_name, job in doc["jobs"].items():
+            for field, val in job.items():
+                if field != "steps":
+                    self.assertNotIn(
+                        "TAP_DEPLOY_KEY",
+                        str(val),
+                        f"job {job_name}.{field} must not reference TAP_DEPLOY_KEY",
+                    )
+            for idx, step in enumerate(job.get("steps", [])):
+                step_env = step.get("env") or {}
+                refs_in_env = [
+                    (k, str(v))
+                    for k, v in step_env.items()
+                    if "TAP_DEPLOY_KEY" in str(k) or "TAP_DEPLOY_KEY" in str(v)
+                ]
+                other_refs = [
+                    field
+                    for field, val in step.items()
+                    if field != "env" and "secrets.TAP_DEPLOY_KEY" in str(val)
+                ]
+                self.assertEqual(
+                    other_refs,
+                    [],
+                    f"job {job_name} step {idx} references secrets.TAP_DEPLOY_KEY outside env: {other_refs}",
+                )
+                if not refs_in_env:
+                    continue
+                self.assertNotIn("if", step, f"job {job_name} step {idx} reads TAP_DEPLOY_KEY behind an if guard")
+                if job_name == "preflight":
+                    self.assertEqual(
+                        refs_in_env,
+                        [("HAS_TAP_KEY", "${{ secrets.TAP_DEPLOY_KEY != '' }}")],
+                        "preflight may check only presence of secrets.TAP_DEPLOY_KEY",
+                    )
+                    preflight_reads.append(idx)
+                elif job_name == "bump-formula":
+                    self.assertEqual(
+                        refs_in_env,
+                        [("TAP_DEPLOY_KEY", "${{ secrets.TAP_DEPLOY_KEY }}")],
+                        "bump-formula's key step must pass only TAP_DEPLOY_KEY",
+                    )
+                    self.assertNotIn("GH_TOKEN", step_env, "the tap key step must not hold GH_TOKEN")
+                    bump_reads.append(idx)
+                else:
+                    self.fail(f"job {job_name} step {idx} must not read TAP_DEPLOY_KEY: {refs_in_env}")
+        self.assertEqual(len(preflight_reads), 1, "preflight must check TAP_DEPLOY_KEY once")
+        self.assertEqual(len(bump_reads), 1, "bump-formula must read TAP_DEPLOY_KEY in exactly one step")
+        return doc
+
+    def test_tap_key_isolation_guard_rejects_leaks_and_if_guards(self):
+        workflow = (HERE.parent / ".github/workflows/release.yml").read_text()
+        self._assert_tap_key_isolated(workflow)
+
+        key_step = "      - name: Write the tap's deploy key\n"
+        self.assertIn(key_step, workflow)
+        with_if_false = workflow.replace(key_step, key_step + "        if: false\n", 1)
+        with self.assertRaises(AssertionError):
+            self._assert_tap_key_isolated(with_if_false)
+
+        job_level_env = workflow.replace(
+            "  bump-formula:\n    needs: publish\n",
+            "  bump-formula:\n    needs: publish\n    env:\n      TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}\n",
+            1,
+        )
+        self.assertNotEqual(job_level_env, workflow)
+        with self.assertRaises(AssertionError):
+            self._assert_tap_key_isolated(job_level_env)
+
+        bottle_step = "          BOTTLE_CODENAME: ${{ needs.bottle-tag.outputs.codename }}\n"
+        self.assertIn(bottle_step, workflow)
+        leaked_to_sign = workflow.replace(
+            bottle_step, bottle_step + "          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}\n", 1
+        )
+        with self.assertRaises(AssertionError):
+            self._assert_tap_key_isolated(leaked_to_sign)
+
+    def test_release_workflow_builds_checks_and_signs_bottles_with_tap_key_isolated(self):
+        workflow = (HERE.parent / ".github/workflows/release.yml").read_text()
+        self._assert_signing_key_isolated(workflow)
+        doc = self._assert_tap_key_isolated(workflow)
+        jobs = doc["jobs"]
+
+        self.assertEqual(list(jobs)[-1], "bump-formula", "bump-formula must be the last job")
+        bump_job = jobs["bump-formula"]
+        self.assertEqual(bump_job.get("needs"), "publish")
+        self.assertEqual(bump_job.get("environment"), "release")
+        self.assertEqual(bump_job.get("permissions"), {"contents": "read"})
+
+        # Homebrew runs only in a job with no secret and no token that can write.
+        tag_job = jobs["bottle-tag"]
+        self.assertEqual(tag_job.get("needs"), "preflight")
+        self.assertTrue(str(tag_job.get("runs-on")).startswith("macos-"), tag_job.get("runs-on"))
+        self.assertNotIn("environment", tag_job)
+        self.assertEqual(tag_job.get("permissions"), {"contents": "read"})
+        self.assertNotIn("secrets.", str(tag_job))
+        self.assertEqual(tag_job.get("outputs"), {"codename": "${{ steps.tag.outputs.codename }}"})
+        tag_step = [step for step in tag_job["steps"] if step.get("id") == "tag"]
+        self.assertEqual(len(tag_step), 1)
+        self.assertNotIn("if", tag_step[0])
+        self.assertNotIn("env", tag_step[0])
+
+        # No job's checkout leaves its token on disk, least of all where Homebrew's Ruby runs.
+        for job_name, job in jobs.items():
+            for step in job.get("steps", []):
+                if str(step.get("uses", "")).startswith("actions/checkout@"):
+                    self.assertIs(
+                        (step.get("with") or {}).get("persist-credentials"),
+                        False,
+                        f"job {job_name}'s checkout must set persist-credentials: false",
+                    )
+        tag_checkouts = [s for s in tag_job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
+        self.assertEqual(len(tag_checkouts), 1)
+
+        sign_job = jobs["sign"]
+        self.assertEqual(sign_job.get("permissions"), {"contents": "read"}, "sign holds the Apple secrets and must only read")
+        self.assertEqual(sorted(sign_job.get("needs")), ["bottle-tag", "build"])
+        sign_steps = sign_job["steps"]
+        runs = [re.split(r"[\s;|&()\"'`$]+", str(step.get("run", ""))) for step in sign_steps]
+        for run in runs:
+            self.assertNotIn("brew", run, "sign must not run Homebrew")
+            self.assertNotIn("scripts/homebrew-bottle-tag.sh", run, "sign must not run Homebrew")
+        signs = [i for i, run in enumerate(runs) if "scripts/sign-macos.sh" in run]
+        bottles = [i for i, run in enumerate(runs) if "scripts/bottle-macos.sh" in run]
+        self.assertEqual(len(signs), 1)
+        self.assertEqual(len(bottles), 1)
+        self.assertLess(signs[0], bottles[0])
+        bottle_step = sign_steps[bottles[0]]
+        self.assertNotIn("if", bottle_step)
+        self.assertEqual(
+            bottle_step.get("env"),
+            {"TAG": "${{ github.ref_name }}", "BOTTLE_CODENAME": "${{ needs.bottle-tag.outputs.codename }}"},
+        )
+        self.assertEqual(bottle_step.get("run"), 'sh scripts/bottle-macos.sh dist "$TAG" "$BOTTLE_CODENAME"')
+
+    def test_release_bottle_pipeline_dry_run_end_to_end(self):
+        """Dry-run of release.yml's sign -> bottle -> publish sums/sig/upload -> bump-formula path with a throwaway key."""
+        import tarfile
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        dist = root / "dist"
+        dist.mkdir()
+        tag, version = "v0.3.1", "0.3.1"
+
+        for target, body in (("aarch64-apple-darwin", b"arm64-tiles"), ("x86_64-apple-darwin", b"x86_64-tiles")):
+            name = f"tiles-{tag}-{target}"
+            src = root / "src" / name
+            src.mkdir(parents=True)
+            (src / "tiles").write_bytes(body)
+            (src / "tiles").chmod(0o755)
+            (src / "LICENSE").write_text("licence\n")
+            (src / "LICENSE-design").write_text("design\n")
+            archive = dist / f"{name}.tar.gz"
+            with tarfile.open(archive, "w:gz") as tf:
+                tf.add(src, arcname=name)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            (dist / f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+
+        fakebin = root / "fakebin"
+        fakebin.mkdir()
+        brew_stub = fakebin / "brew"
+        brew_stub.write_text(
+            "#!/bin/sh\n"
+            '[ "${1:-}" = ruby ] && [ "${2:-}" = -e ] && [ -n "${3:-}" ] || exit 2\n'
+            "printf 'oldest-allowed 11\\ntahoe 26\\nmonterey 12\\nbig_sur 11\\ncatalina 10.15\\n'\n"
+        )
+        brew_stub.chmod(0o755)
+        env = {"PATH": f"{fakebin}:/usr/bin:/bin"}
+        sign = subprocess.run(["sh", str(HERE / "sign-macos.sh"), str(dist)], env=env, capture_output=True, text=True)
+        self.assertEqual(sign.returncode, 0, sign.stderr)
+
+        pkg = dist / f"tiles-{tag}-macos.pkg"
+        pkg.write_bytes(b"stub-pkg")
+        (dist / f"{pkg.name}.sha256").write_text(f"{hashlib.sha256(pkg.read_bytes()).hexdigest()}  {pkg.name}\n")
+
+        # Run release.yml's bottle-tag step against the stub `brew`, then sign's bottle step with its output.
+        workflow = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())
+        (root / "scripts").mkdir()
+        for name in ("install.sh", "bottle-macos.sh", "homebrew-bottle-tag.sh"):
+            shutil.copy2(HERE / name, root / "scripts" / name)
+        tag_step = next(s for s in workflow["jobs"]["bottle-tag"]["steps"] if s.get("id") == "tag")
+        github_output = root / "github-output"
+        github_output.write_text("")
+        read_tag = subprocess.run(
+            ["bash", "-e", "-c", tag_step["run"]],
+            cwd=root,
+            env={**env, "GITHUB_OUTPUT": str(github_output)},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(read_tag.returncode, 0, read_tag.stderr)
+        self.assertEqual(github_output.read_text(), "codename=big_sur\n")
+        codename = github_output.read_text().strip().split("=", 1)[1]
+        failing_brew = root / "failing-brew"
+        failing_brew.mkdir()
+        (failing_brew / "brew").write_text("#!/bin/sh\nexit 1\n")
+        (failing_brew / "brew").chmod(0o755)
+        failed_output = root / "github-output-failed"
+        failed_output.write_text("")
+        failed_tag = subprocess.run(
+            ["bash", "-e", "-c", tag_step["run"]],
+            cwd=root,
+            env={"PATH": f"{failing_brew}:/usr/bin:/bin", "GITHUB_OUTPUT": str(failed_output)},
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(failed_tag.returncode, 0, "a failing Homebrew query must fail the bottle-tag job")
+        self.assertEqual(failed_output.read_text(), "")
+
+        bottle_step = next(
+            s for s in workflow["jobs"]["sign"]["steps"] if s.get("name") == "Build the Homebrew bottles for every Mac"
+        )
+        bottle = subprocess.run(
+            ["bash", "-e", "-c", bottle_step["run"]],
+            cwd=root,
+            env={"PATH": "/usr/bin:/bin", "TAG": tag, "BOTTLE_CODENAME": codename},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(bottle.returncode, 0, bottle.stderr)
+
+        # Execute publish's actual hash-check, upload, and bump-formula check steps verbatim.
+        publish_steps = {s.get("name"): s for s in workflow["jobs"]["publish"]["steps"] if "name" in s}
+        bump_steps = {s.get("name"): s for s in workflow["jobs"]["bump-formula"]["steps"] if "name" in s}
+        publish_script = publish_steps["Check every tarball, bottle and the package against its hash"]["run"]
+
+        # An extra unhashed tarball must be refused by publish's hash check.
+        extra = dist / f"tiles-{tag}-extra.tar.gz"
+        extra.write_bytes(b"extra")
+        pub_extra = subprocess.run(
+            ["sh", "-c", publish_script],
+            cwd=dist,
+            env={**env, "TAG": tag},
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(pub_extra.returncode, 0, "publish must refuse an extra unhashed tarball")
+        extra.unlink()
+        for leftover in ("SHA256SUMS", "install.sh"):
+            if (dist / leftover).exists():
+                (dist / leftover).unlink()
+
+        # Each of the five release files, gone together with its hash, stops publish: the
+        # sums would still match the files left, so only the explicit list catches it.
+        aside = root / "aside"
+        aside.mkdir()
+        for missing, message in (
+            (f"tiles-{tag}-aarch64-apple-darwin.tar.gz", f"missing release file tiles-{tag}-aarch64-apple-darwin.tar.gz"),
+            (f"tiles-{tag}-x86_64-apple-darwin.tar.gz", f"missing release file tiles-{tag}-x86_64-apple-darwin.tar.gz"),
+            (f"tiles-{version}.arm64_big_sur.bottle.tar.gz", f"expected 1 arm64 bottle for {tag}, found 0"),
+            (f"tiles-{version}.big_sur.bottle.tar.gz", f"missing release file tiles-{version}.big_sur.bottle.tar.gz"),
+            (f"tiles-{tag}-macos.pkg", f"missing release file tiles-{tag}-macos.pkg"),
+        ):
+            with self.subTest(missing=missing):
+                for name in (missing, f"{missing}.sha256"):
+                    (dist / name).rename(aside / name)
+                try:
+                    pub_missing = subprocess.run(
+                        ["sh", "-c", publish_script],
+                        cwd=dist,
+                        env={**env, "TAG": tag},
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertNotEqual(pub_missing.returncode, 0, f"publish must refuse a release without {missing}")
+                    self.assertIn(message, pub_missing.stdout + pub_missing.stderr)
+                    self.assertFalse((dist / "SHA256SUMS").exists(), f"publish wrote SHA256SUMS without {missing}")
+                finally:
+                    for name in (missing, f"{missing}.sha256"):
+                        (aside / name).rename(dist / name)
+                    for leftover in ("SHA256SUMS", "install.sh"):
+                        if (dist / leftover).exists():
+                            (dist / leftover).unlink()
+
+        pub = subprocess.run(
+            ["sh", "-c", publish_script],
+            cwd=dist,
+            env={**env, "TAG": tag},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(pub.returncode, 0, pub.stdout + pub.stderr)
+
+        key = root / "throwaway-key"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "tiles-release", "-f", str(key)], check=True, env=env)
+        subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(key), "-n", "tiles-release", str(dist / "SHA256SUMS")], check=True, env=env)
+        allowed = root / "allowed_signers"
+        allowed.write_text(f'tiles-release namespaces="tiles-release" {(root / "throwaway-key.pub").read_text().strip()}\n')
+        verify = subprocess.run(
+            ["ssh-keygen", "-Y", "verify", "-f", str(allowed), "-I", "tiles-release", "-n", "tiles-release", "-s", str(dist / "SHA256SUMS.sig")],
+            input=(dist / "SHA256SUMS").read_bytes(),
+            env=env,
+            capture_output=True,
+        )
+        self.assertEqual(verify.returncode, 0, verify.stderr.decode())
+
+        # Run release.yml's actual upload step against a stub `gh` and verify both bottles are uploaded.
+        upload_script = publish_steps["Create the release and upload"]["run"]
+        uploaded_file = root / "uploaded.txt"
+        gh_stub = fakebin / "gh"
+        gh_stub.write_text(
+            "#!/bin/sh\n"
+            "for arg in \"$@\"; do\n"
+            f'  [ -f "$arg" ] && printf "%s\\n" "$arg" >> "{uploaded_file}"\n'
+            "done\n"
+        )
+        gh_stub.chmod(0o755)
+        up = subprocess.run(
+            ["sh", "-c", upload_script],
+            cwd=dist,
+            env={**env, "TAG": tag, "RELEASES_REPO": "tileshq/tiles", "GH_TOKEN": "stub"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(up.returncode, 0, up.stdout + up.stderr)
+        uploaded = set(uploaded_file.read_text().splitlines())
+        self.assertIn(f"tiles-{version}.arm64_big_sur.bottle.tar.gz", uploaded)
+        self.assertIn(f"tiles-{version}.big_sur.bottle.tar.gz", uploaded)
+
+        # Run release.yml's actual bump-formula check step against a stub `gh` + throwaway key:
+        # passes when all uploaded assets are present and refuses when either bottle is missing.
+        bump_check_script = bump_steps["Check the published release and its signed sums"]["run"]
+        bump_ws = root / "bump-ws"
+        (bump_ws / "scripts").mkdir(parents=True)
+        shutil.copy2(HERE / "bump-formula.py", bump_ws / "scripts/bump-formula.py")
+        throwaway_pub = (root / "throwaway-key.pub").read_text().strip()
+        (bump_ws / "scripts/install.sh").write_text(f"signing_key='{throwaway_pub}'\n")
+        bump_gh = fakebin / "gh"
+        bump_gh.write_text(
+            "#!/bin/sh\n"
+            "set -eu\n"
+            'if [ "$1" = release ] && [ "$2" = view ]; then\n'
+            '  case " $* " in\n'
+            '    *" --json isDraft,isPrerelease "*) echo "false false" ;;\n'
+            '    *" --json assets "*) cat "$STUB_ASSETS" ;;\n'
+            '    *) exit 1 ;;\n'
+            '  esac\n'
+            'elif [ "$1" = release ] && [ "$2" = download ]; then\n'
+            '  dir=""\n'
+            '  while [ $# -gt 0 ]; do\n'
+            '    if [ "$1" = --dir ]; then dir="$2"; shift 2; else shift; fi\n'
+            '  done\n'
+            f'  cp "{dist}/SHA256SUMS" "{dist}/SHA256SUMS.sig" "$dir/"\n'
+            "else\n"
+            "  exit 1\n"
+            "fi\n"
+        )
+        bump_gh.chmod(0o755)
+        rt_ok = root / "runner-temp-ok"
+        rt_ok.mkdir()
+        bump_ok = subprocess.run(
+            ["sh", "-c", bump_check_script],
+            cwd=bump_ws,
+            env={
+                "PATH": f"{fakebin}:/usr/bin:/bin",
+                "TAG": tag,
+                "RELEASES_REPO": "tileshq/tiles",
+                "GH_TOKEN": "stub",
+                "RUNNER_TEMP": str(rt_ok),
+                "STUB_ASSETS": str(uploaded_file),
+            },
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(bump_ok.returncode, 0, bump_ok.stdout + bump_ok.stderr)
+
+        missing_bottle_assets = root / "missing-bottle-assets.txt"
+        missing_bottle_assets.write_text(
+            "\n".join(a for a in uploaded_file.read_text().splitlines() if "arm64_big_sur.bottle" not in a) + "\n"
+        )
+        rt_bad = root / "runner-temp-bad"
+        rt_bad.mkdir()
+        bump_missing = subprocess.run(
+            ["sh", "-c", bump_check_script],
+            cwd=bump_ws,
+            env={
+                "PATH": f"{fakebin}:/usr/bin:/bin",
+                "TAG": tag,
+                "RELEASES_REPO": "tileshq/tiles",
+                "GH_TOKEN": "stub",
+                "RUNNER_TEMP": str(rt_bad),
+                "STUB_ASSETS": str(missing_bottle_assets),
+            },
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(bump_missing.returncode, 1, bump_missing.stdout + bump_missing.stderr)
+        self.assertIn("missing asset tiles-0.3.1.arm64_big_sur.bottle.tar.gz", bump_missing.stderr)
+
+        formula = root / "tiles.rb"
+        formula.write_text(self.FORMULA)
+        check = subprocess.run(
+            [sys.executable, str(HERE / "bump-formula.py"), tag, str(dist / "SHA256SUMS"), "--assets", str(uploaded_file)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(check.returncode, 0, check.stderr)
+        bump = subprocess.run(
+            [sys.executable, str(HERE / "bump-formula.py"), tag, str(dist / "SHA256SUMS"), str(formula), "--assets", str(uploaded_file)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(bump.returncode, 0, bump.stderr)
+
+        rewritten = formula.read_text()
+        arm_bottle_sha = hashlib.sha256((dist / f"tiles-{version}.arm64_big_sur.bottle.tar.gz").read_bytes()).hexdigest()
+        intel_bottle_sha = hashlib.sha256((dist / f"tiles-{version}.big_sur.bottle.tar.gz").read_bytes()).hexdigest()
+        self.assertIn(f'root_url "https://github.com/tileshq/tiles/releases/download/{tag}"', rewritten)
+        self.assertIn(f'sha256 cellar: :any_skip_relocation, arm64_big_sur: "{arm_bottle_sha}"', rewritten)
+        self.assertIn(f'sha256 cellar: :any_skip_relocation, big_sur:       "{intel_bottle_sha}"', rewritten)
+        self.assertNotIn("0.3.0", rewritten)
+
+        again = subprocess.run([sys.executable, str(HERE / "bump-formula.py"), tag, str(dist / "SHA256SUMS"), str(formula)], capture_output=True, text=True)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(formula.read_text(), rewritten)
 
 
 class CiMainGate(unittest.TestCase):
@@ -1371,12 +2466,61 @@ KEY = re.compile(r"^([\w.-]+):(?:\s+(.*))?$")
 
 
 def yaml_subset(text: str):
-    """A workflow file as data: block mappings and sequences, flow collections, plain or quoted scalars."""
-    lines = []
-    for raw in text.split("\n"):
+    """A workflow file as data: block mappings and sequences, literal block scalars (|), flow collections, plain or quoted scalars."""
+    raw_lines = text.split("\n")
+    lines: list[tuple[int, str, str | None]] = []
+    idx = 0
+    while idx < len(raw_lines):
+        raw = raw_lines[idx]
+        idx += 1
         line = re.sub(r"\s+#[^'\"]*$", "", raw).rstrip()
-        if line.strip() and not line.lstrip().startswith("#"):
-            lines.append((len(line) - len(line.lstrip()), line.strip()))
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        content = line.strip()
+        key_indent = indent
+        probe = content
+        if probe.startswith("- "):
+            key_indent = indent + 2
+            probe = probe[2:].strip()
+        match = KEY.match(probe)
+        if match and match[2] in ("|", "|-", "|+"):
+            chomp = match[2]
+            block_raw: list[str] = []
+            while idx < len(raw_lines):
+                nxt = raw_lines[idx]
+                if not nxt.strip():
+                    block_raw.append("")
+                    idx += 1
+                    continue
+                nxt_indent = len(nxt) - len(nxt.lstrip())
+                if nxt_indent > key_indent:
+                    block_raw.append(nxt)
+                    idx += 1
+                else:
+                    break
+            non_empty = [ln for ln in block_raw if ln]
+            if not non_empty:
+                block_val = ""
+            else:
+                base_indent = len(non_empty[0]) - len(non_empty[0].lstrip())
+                dedented = []
+                for ln in block_raw:
+                    if not ln:
+                        dedented.append("")
+                    else:
+                        if len(ln) - len(ln.lstrip()) < base_indent:
+                            raise ValueError(f"bad literal block indent: {ln}")
+                        dedented.append(ln[base_indent:])
+                if chomp != "|+":
+                    while dedented and dedented[-1] == "":
+                        dedented.pop()
+                block_val = "\n".join(dedented)
+                if chomp != "|-" and (dedented or chomp == "|+"):
+                    block_val += "\n"
+            lines.append((indent, content, block_val))
+        else:
+            lines.append((indent, content, None))
 
     def item(content: str) -> bool:
         return content == "-" or content.startswith("- ")
@@ -1398,8 +2542,9 @@ def yaml_subset(text: str):
             out = []
             while i < len(lines) and lines[i][0] == indent and item(lines[i][1]):
                 rest = lines[i][1][1:].strip()
+                block_val = lines[i][2]
                 if KEY.match(rest):
-                    lines[i] = (indent + 2, rest)
+                    lines[i] = (indent + 2, rest, block_val)
                     value, i = block(i, indent + 2)
                 elif rest:
                     value, i = scalar(rest), i + 1
@@ -1409,11 +2554,15 @@ def yaml_subset(text: str):
             return out, i
         out = {}
         while i < len(lines) and lines[i][0] == indent:
-            match = KEY.match(lines[i][1])
+            content = lines[i][1]
+            block_val = lines[i][2]
+            match = KEY.match(content)
             if not match or match[1] in out:
-                raise ValueError(f"not in the subset or repeated: {lines[i][1]}")
+                raise ValueError(f"not in the subset or repeated: {content}")
             i += 1
-            if match[2]:
+            if block_val is not None:
+                out[match[1]] = block_val
+            elif match[2]:
                 out[match[1]] = scalar(match[2])
             elif i < len(lines) and (lines[i][0] > indent or lines[i][0] == indent and item(lines[i][1])):
                 out[match[1]], i = block(i, lines[i][0])
@@ -1470,7 +2619,8 @@ class CiWorkflow(unittest.TestCase):
         self.assertEqual(self.field(blocks["preflight"], "if"), guard)
         for job, block in blocks.items():
             if job != "preflight":
-                self.assertIn(self.field(block, "needs"), blocks, job)
+                for need in self.field(block, "needs").strip("[]").split(", "):
+                    self.assertIn(need, blocks, job)
                 self.assertIsNone(self.field(block, "if"), job)
 
     def test_the_harness_watch_reads_metadata_with_the_least_it_needs(self):

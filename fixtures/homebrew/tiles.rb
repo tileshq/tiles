@@ -4,13 +4,21 @@ class Tiles < Formula
   # Formulae cannot put `url` inside `on_arm` / `on_intel`, so pick the
   # release tarball for this Mac's architecture here.
   if Hardware::CPU.arm?
-    url "https://github.com/tileshq/tiles/releases/download/v0.2.0/tiles-v0.2.0-aarch64-apple-darwin.tar.gz"
-    sha256 "f00f2127b8eb0520b9351fe5655cd1bdefd795bbcf5ed5840fea543d9f440d06"
+    url "https://github.com/tileshq/tiles/releases/download/v0.3.0/tiles-v0.3.0-aarch64-apple-darwin.tar.gz"
+    sha256 "1a16da185035491f26869898eff2e9efc7d659c7ae975e4099d03ac08875c542"
   else
-    url "https://github.com/tileshq/tiles/releases/download/v0.2.0/tiles-v0.2.0-x86_64-apple-darwin.tar.gz"
-    sha256 "49f96aff9e57e91559887a45c5212bd3c9219980bd471639865ade9f22a76b4b"
+    url "https://github.com/tileshq/tiles/releases/download/v0.3.0/tiles-v0.3.0-x86_64-apple-darwin.tar.gz"
+    sha256 "03e5e19b56eca007cf590d711c9a580383e5dc13e1935ee5998ebfd854c4ba2e"
   end
   license "FSL-1.1-ALv2"
+
+  # Release builds pin prebuilt macOS bottles here from signed SHA256SUMS so
+  # installs pour a bottle without requiring up-to-date Command Line Tools.
+  # The release tarballs above are used only when no bottle tag matches or with
+  # --build-from-source.
+  bottle do
+    root_url "https://github.com/tileshq/tiles/releases/download/v0.3.0"
+  end
 
   depends_on :macos
 
@@ -26,6 +34,6 @@ class Tiles < Formula
   end
 
   test do
-    assert_match "0.2.0", shell_output("#{bin}/tiles --version")
+    assert_match "0.3.0", shell_output("#{bin}/tiles --version")
   end
 end
