@@ -5196,6 +5196,18 @@ fn claude_codes_box_moves_once_at_most_when_it_grows_down_after_a_stop() {
             let line = format!("❯ {prompt}");
             let ours = row_of(&f.text, line.trim_end()).expect("our box");
             let theirs = row_of(&f.live, line.trim_end()).expect("the agent's");
+            if !prompt.is_empty() {
+                for item in below {
+                    let shown = row_of(&f.text, item.trim_end());
+                    let agent = row_of(&f.live, item.trim_end());
+                    assert!(agent.is_some(), "{esc} {what}: {item} not on the agent's");
+                    assert_eq!(
+                        shown, agent,
+                        "{esc} {what}: {item} not where the agent has it {:#?}",
+                        f.text
+                    );
+                }
+            }
             let moved = was.is_some_and(|w| w != ours);
             if moved {
                 assert_eq!(
