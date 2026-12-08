@@ -33,7 +33,7 @@ const LAST_WORDS: Duration = Duration::from_millis(150);
 /// When the pseudo-terminal cannot be opened or the harness's job leader
 /// cannot start.
 pub fn run(session: Session, launch: &Launch) -> io::Result<i32> {
-    let Session { raw, typed } = session;
+    let (raw, typed) = session.into_parts();
     let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
     let outer = rustix::termios::tcgetwinsize(rustix::stdio::stdout()).ok();
     if let Some(ws) = outer {

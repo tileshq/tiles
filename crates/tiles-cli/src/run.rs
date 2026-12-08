@@ -731,10 +731,21 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             .map(|note| format!("tiles: {note}")),
     );
     if args.dry_run {
-        drop(session);
+        let lost = session.is_some_and(Session::let_go);
         print_plan(&detected, &plan);
         say(&said, false);
+        if lost {
+            eprintln!("{}", crate::KEYS_NOT_KEPT);
+        }
         return Ok(ExitCode::SUCCESS);
+    }
+    // Not there: said before any screen of Tiles' opens for it, and the
+    // keys kept for it said to be lost as the session goes.
+    if crate::which(&plan.launch.program).is_none() {
+        return Err(Early::Failed(format!(
+            "cannot start {}: not found",
+            tiles_term::sanitize::line(&plan.launch.program, 80)
+        )));
     }
     write_addons(&cache, &addons, &spec, &plan, args.harness).map_err(Early::Failed)?;
     say(&said, session.is_some());

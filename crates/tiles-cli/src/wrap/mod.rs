@@ -290,6 +290,18 @@ pub struct Session {
     typed: Vec<u8>,
 }
 
+/// Keys kept that no harness took, the session gone (`tiles run` stopped
+/// before a harness started): lost, as `tiles doctor`'s are, and the person
+/// is told so once the terminal has its line settings back (ADR-109).
+impl Drop for Session {
+    fn drop(&mut self) {
+        drop(std::mem::replace(&mut self.raw, RawGuard(None)));
+        if !self.typed.is_empty() {
+            eprintln!("{}", crate::KEYS_NOT_KEPT);
+        }
+    }
+}
+
 impl Session {
     /// Takes the terminal, when standard input and output are one.
     #[must_use]
@@ -302,6 +314,23 @@ impl Session {
             raw: RawGuard::enter(),
             typed: Vec::new(),
         })
+    }
+
+    /// The terminal's saved line settings and the kept keys, for a way on
+    /// that gives the keys to the harness.
+    fn into_parts(mut self) -> (RawGuard, Vec<u8>) {
+        let raw = std::mem::replace(&mut self.raw, RawGuard(None));
+        (raw, std::mem::take(&mut self.typed))
+    }
+
+    /// Gives the terminal back with no harness to take the kept keys:
+    /// whether keys were kept, now lost. The caller says so ([`Drop`]
+    /// would, at once).
+    #[must_use]
+    pub fn let_go(self) -> bool {
+        let (raw, typed) = self.into_parts();
+        drop(raw);
+        !typed.is_empty()
     }
 
     /// Whether keys were typed while Tiles waited for the terminal's
@@ -713,7 +742,7 @@ pub fn run(
     motion: Motion,
     cache_dir: &std::path::Path,
 ) -> io::Result<i32> {
-    let Session { raw, typed } = session;
+    let (raw, typed) = session.into_parts();
     let (rows, cols) = size();
     let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
     pty.resize(pty_process::Size::new(rows, cols))

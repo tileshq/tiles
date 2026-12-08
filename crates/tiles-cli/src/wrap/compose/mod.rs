@@ -481,10 +481,7 @@ fn watch(
 /// When the pseudo-terminal cannot be opened or the harness cannot start.
 #[allow(clippy::too_many_lines)] // One loop, read in one go.
 pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i32> {
-    let Session {
-        raw,
-        typed: first_keys,
-    } = session;
+    let (raw, first_keys) = session.into_parts();
     let Run {
         launch,
         route,
