@@ -717,7 +717,7 @@ impl Request {
         let y_measures = if self.y_columns.is_empty() {
             Vec::new()
         } else {
-            let (unpivoted, series_col, value_col) = unpivot(table, &self.y_columns);
+            let (unpivoted, series_col, value_col) = unpivot(&table, &self.y_columns);
             table = unpivoted;
             self.fields.insert("series".into(), series_col);
             self.fields.insert("y".into(), value_col);
@@ -1316,7 +1316,7 @@ fn fresh_name(taken: &[String], base: &str) -> String {
 /// Reshapes wide rows whose measures sit in `y_columns` into long rows with
 /// a collision-free series column holding each measure's name and a value
 /// column holding its cell, preserving every other column on each row.
-fn unpivot(table: Table, y_columns: &[String]) -> (Table, String, String) {
+fn unpivot(table: &Table, y_columns: &[String]) -> (Table, String, String) {
     let y_indices: Vec<(usize, &String)> = y_columns
         .iter()
         .filter_map(|col| Some((table.index(col)?, col)))

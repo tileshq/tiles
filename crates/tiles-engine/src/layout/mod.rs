@@ -551,30 +551,35 @@ fn shown_column(intent: &Intent, role: &str) -> Option<String> {
     Some(tiles_intent::text::drawable(name))
 }
 
+/// Joined drawable names of `intent.y_measures`, or empty when any measure
+/// name shows nothing.
+fn shown_measures(intent: &Intent) -> String {
+    let names: Vec<String> = intent
+        .y_measures
+        .iter()
+        .map(|m| tiles_intent::text::drawable(m))
+        .collect();
+    if names.iter().any(String::is_empty) {
+        return String::new();
+    }
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 /// The line under the title of a card that was given none: its columns'
 /// names. Empty when one of them shows nothing, since the rest is no
 /// sentence without it.
 fn default_subtitle(form: &Form, intent: &Intent) -> String {
     let blank = std::cell::Cell::new(false);
     let col = |role: &str| {
-        if role == "y" && !intent.y_measures.is_empty() {
-            let names: Vec<String> = intent
-                .y_measures
-                .iter()
-                .map(|m| tiles_intent::text::drawable(m))
-                .collect();
-            if names.iter().any(String::is_empty) {
-                blank.set(true);
-                return Some(String::new());
-            }
-            let joined = match names.as_slice() {
-                [] => String::new(),
-                [one] => one.clone(),
-                [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-            };
-            return Some(joined);
-        }
-        let name = shown_column(intent, role);
+        let name = if role == "y" && !intent.y_measures.is_empty() {
+            Some(shown_measures(intent))
+        } else {
+            shown_column(intent, role)
+        };
         blank.set(blank.get() || name.as_ref().is_some_and(String::is_empty));
         name
     };
