@@ -4349,6 +4349,66 @@ fn half_a_row_typed_slowly_keeps_the_card() {
     assert!(lab.scene.ahead.is_some());
 }
 
+/// The person wheels the agent's own view up and down for 4.8 s while the
+/// agent types on out of view, after a resize that cut nothing when
+/// `resize`: each move of the view puts the stall off, and back at the end
+/// the card stands whole where it ends.
+fn wheeled_in_the_agents_view(resize: bool) {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    talk.push("  Here is the chart.".into());
+    lab.step(&screen(OPENCODE, &talk, 1));
+    for r in 1..=10 {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        lab.step(&screen(OPENCODE, &talk, 2));
+    }
+    if resize {
+        lab.scene.resized();
+        lab.step(&screen(OPENCODE, &talk, 2));
+    }
+    let _ = lab.scene.notes();
+    // The view stays where the person wheels it as rows come under it.
+    let at = talk.len();
+    let mut r = 11;
+    for up in [2, 4, 6, 8, 10, 12, 12, 10, 8, 6, 4, 2] {
+        // Rows 11 to 20 out of view; the last two after.
+        if r <= N - 2 {
+            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+            r += 1;
+        }
+        lab.at(lab.now + 400 * MS, &screen(OPENCODE, &talk[..at - up], 3));
+        let notes = lab.scene.notes();
+        assert!(
+            !notes.contains(&"early: stalled"),
+            "{resize} {up}: {notes:?}"
+        );
+    }
+    let mut shown = Vec::new();
+    for r in r..=N {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        let s = lab.at(lab.now + 400 * MS, &screen(OPENCODE, &talk, 4));
+        let bands: Vec<_> = s.bands.iter().map(|b| (b.1, b.2)).collect();
+        shown.push((bands, lab.scene.notes()));
+    }
+    let end = shown.last().expect("frames").0.clone();
+    assert_eq!(end.iter().map(|b| b.1).collect::<Vec<_>>(), [N], "{resize}");
+    for (n, s) in shown.iter().enumerate() {
+        assert_eq!(s, &(end.clone(), vec![]), "{resize}: frame {n} back");
+    }
+}
+
+#[test]
+fn an_early_card_wheeled_in_the_agents_view_while_it_types_stands_whole_after() {
+    wheeled_in_the_agents_view(false);
+}
+
+#[test]
+fn a_resize_that_cut_nothing_leaves_the_wheel_as_it_was() {
+    wheeled_in_the_agents_view(true);
+}
+
 /// A resize under an early card whose layout can not be told at the new
 /// size: it stays whole, and never climbs a row at a time.
 #[test]
