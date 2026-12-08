@@ -1107,21 +1107,63 @@ class HomebrewBottleTag(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "monterey\n")
 
+    # Homebrew 7.0.20's MacOSVersion::SYMBOLS, in its own order.
+    HOMEBREW_SYMBOLS = "golden_gate 27\ntahoe 26\nsequoia 15\nsonoma 14\nventura 13\nmonterey 12\nbig_sur 11\n"
+
     def test_never_picks_a_codename_older_than_homebrews_oldest_allowed_macos(self):
-        symbols = "tahoe 26\nsequoia 15\nsonoma 14\nventura 13\nmonterey 12\nbig_sur 11\ncatalina 10.15\n"
+        # Worked by hand from MacOSVersion: versions compare part by part
+        # (major, minor, patch) and a missing part is 0, so 12 < 12.0.1 < 13
+        # and 13 < 13.1 < 13.1.2 < 14. The floor is never below macOS 11.
         for oldest, expected in (
+            ("none", "big_sur"),
+            ("10.15", "big_sur"),
+            ("11", "big_sur"),
+            ("11.0", "big_sur"),
+            ("11.0.0", "big_sur"),
+            ("011", "big_sur"),
+            ("11.0.1", "monterey"),
+            ("11.1", "monterey"),
             ("12", "monterey"),
             ("12.0", "monterey"),
+            ("12.0.0", "monterey"),
+            ("12.0.1", "ventura"),
             ("13.1", "sonoma"),
+            ("13.1.2", "sonoma"),
             ("15", "sequoia"),
-            ("11", "big_sur"),
-            ("10.15", "big_sur"),
-            ("none", "big_sur"),
+            ("15.0.1", "tahoe"),
+            ("26", "tahoe"),
+            ("26.0.1", "golden_gate"),
+            ("27", "golden_gate"),
         ):
             with self.subTest(oldest=oldest):
-                result, _ = self.tag_from(f"oldest-allowed {oldest}\n{symbols}")
+                result, _ = self.tag_from(f"oldest-allowed {oldest}\n{self.HOMEBREW_SYMBOLS}")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, f"{expected}\n")
+
+    def test_refuses_an_oldest_allowed_macos_that_homebrew_would_not_accept(self):
+        # MacOSVersion.new raises unless the version is two or more digits
+        # with at most three parts; the release stops instead of guessing.
+        for line in (
+            "oldest-allowed 1",
+            "oldest-allowed 9",
+            "oldest-allowed 12.",
+            "oldest-allowed 12.a",
+            "oldest-allowed 11.0.0.0",
+            "oldest-allowed  11",
+            "oldest-allowed 11 ",
+            " oldest-allowed 11",
+            "oldest-allowed",
+            "oldest-allowed ",
+            "oldest-allowed eleven",
+            "oldest-allowed 12 extra",
+            "oldest-allowed -12",
+        ):
+            with self.subTest(line=line):
+                result, _ = self.tag_from(f"{line}\n{self.HOMEBREW_SYMBOLS}")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("oldest allowed macOS (HOMEBREW_MACOS_OLDEST_ALLOWED) is not a macOS version Homebrew accepts", result.stderr)
+                self.assertIn(f"'{line}'", result.stderr)
 
     def test_refuses_when_homebrews_oldest_allowed_macos_is_newer_than_every_codename(self):
         result, _ = self.tag_from("oldest-allowed 27\ntahoe 26\nsequoia 15\nbig_sur 11\n")
@@ -1133,6 +1175,14 @@ class HomebrewBottleTag(unittest.TestCase):
         result, _ = self.tag_from("oldest-allowed 11\narm64_big_sur 11\nfuture 100\ntahoe 26\nsequoia 15.1\nsequoia_early 15.0\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "sequoia_early\n")
+
+    def test_compares_a_codenames_patch_part_too(self):
+        symbols = "tahoe 26\nsequoia_late 15.0.2\nsequoia_mid 15.0.1\nsonoma 14\n"
+        for oldest, expected in (("15", "sequoia_mid"), ("15.0.1", "sequoia_mid"), ("15.0.2", "sequoia_late"), ("15.0.3", "tahoe")):
+            with self.subTest(oldest=oldest):
+                result, _ = self.tag_from(f"oldest-allowed {oldest}\n{symbols}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{expected}\n")
 
     def test_refuses_when_only_retired_codenames_remain(self):
         result, _ = self.tag_from("oldest-allowed none\ncatalina 10.15\nmojave 10.14\nhigh_sierra 10.13\n")
@@ -1158,11 +1208,7 @@ class HomebrewBottleTag(unittest.TestCase):
         unreadable_symbols = ("", "\n", "big_sur\n", "big_sur eleven\n", "big_sur 11 extra\n", "../evil 11\n", "Big_Sur 11\n", "123bad 11\n", "big_sur 11\nmonterey\n")
         unreadable_floor = (
             "big_sur 11\n",
-            "oldest-allowed\nbig_sur 11\n",
-            "oldest-allowed eleven\nbig_sur 11\n",
-            "oldest-allowed 12 extra\nbig_sur 11\n",
             "oldest-allowed 11\noldest-allowed 12\nmonterey 12\n",
-            "oldest-allowed -12\nbig_sur 11\n",
         )
         for bad in tuple(f"oldest-allowed 11\n{symbols}" for symbols in unreadable_symbols) + unreadable_floor:
             with self.subTest(bad=bad):
