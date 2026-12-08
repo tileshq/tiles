@@ -4602,6 +4602,27 @@ fn a_last_row_the_rows_before_sum_to_is_noted_without_total() {
         mended(&intent("waterfall", &fields, &rows)),
         Vec::<String>::new()
     );
+    // Whole counts that miss their sum by one do not equal it: 3 - 1 + 2 is
+    // 4, not 5, and 12 - 9 + 3 is 6, not 4.
+    for pairs in [
+        [("Q1", 3), ("Q2", -1), ("Q3", 2), ("Q4", 5)],
+        [
+            ("Hires", 12),
+            ("Leavers", -9),
+            ("Transfers", 3),
+            ("Promotions", 4),
+        ],
+    ] {
+        let rows: Vec<serde_json::Value> = pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect();
+        assert_eq!(
+            mended(&intent("waterfall", &fields, &rows)),
+            Vec::<String>::new(),
+            "{pairs:?}"
+        );
+    }
     // Named in total, it is the total: no note, and drawn once.
     let mut v = intent("waterfall", &fields, &closing_bridge());
     v["total"] = "This month".into();

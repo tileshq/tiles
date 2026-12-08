@@ -235,8 +235,8 @@ pub(super) fn check(intent: &Intent) -> Result<(), IntentError> {
 /// rounding: half a unit in the last decimal place of the most precise
 /// figure written, for each figure. The card still draws the total as
 /// written. Without `total`, notes a last row the rows before it sum to
-/// within that rounding, since it may be a closing total drawn as a step;
-/// the card still draws every row as a step.
+/// within half a unit in that last decimal place, since it may be a
+/// closing total drawn as a step; the card still draws every row as a step.
 pub(super) fn mend(intent: &mut Intent) {
     let cats = categories(intent);
     let Some(((label, last), steps)) = cats.split_last() else {
@@ -260,10 +260,11 @@ pub(super) fn mend(intent: &mut Intent) {
         .unwrap_or_default();
     let places = figures.iter().map(|v| decimals(*v)).max().unwrap_or(0);
     let scale = figures.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    let half = 0.5 * 10_f64.powi(-places);
+    let gap = (last - end).abs() - scale * 1e-9;
     #[allow(clippy::cast_precision_loss)] // A count of at most 10,000 rows.
-    let slack = 0.5 * 10_f64.powi(-places) * figures.len() as f64 + scale * 1e-9;
-    let missed = (last - end).abs() > slack;
-    if named && missed {
+    let slack = half * figures.len() as f64;
+    if named && gap > slack {
         let nf = NumberFormat::for_values(&[end, *last]).with_unit(intent.unit);
         intent.notes.push(format!(
             "The steps end at {}, but the total row \"{label}\" says {}; Tiles drew the total \
@@ -271,7 +272,7 @@ pub(super) fn mend(intent: &mut Intent) {
             nf.format(end),
             nf.format(*last)
         ));
-    } else if !named && !missed {
+    } else if !named && gap <= half {
         intent.notes.push(format!(
             "The last row \"{label}\" equals the sum of the rows before it, so Tiles drew it as a \
              step; if it is the closing total, send the chart again with total \"{label}\"."
