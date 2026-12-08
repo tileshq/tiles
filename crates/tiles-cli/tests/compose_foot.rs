@@ -19,9 +19,9 @@ const ANSWERS: &[u8] = b"\x1b]11;rgb:1010/1414/1818\x1b\\\x1b[?62;4;22c\
 /// debug build, on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(30);
 
-/// A fake `codex` that makes a card and prints its block; once the file
-/// `scroll` is there it scrolls half the block off the screen's top, and
-/// once `end` is there it ends.
+/// A fake `codex` that, once the file `go` is there, makes a card and
+/// prints its block; once `scroll` is there it scrolls half the block off
+/// the screen's top, and once `end` is there it ends.
 fn lab(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("tiles-foot-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -34,6 +34,7 @@ fn lab(name: &str) -> PathBuf {
         format!(
             "#!/bin/sh\n[ \"$1\" = --version ] && {{ echo 'codex-cli 0.163.0'; exit 0; }}\n\
              printf '\\033[?1049h'\n\
+             while [ ! -e '{go}' ]; do sleep 0.05; done\n\
              B=$('{TILES}' card '{intent}' | tr ',' '\\n' | grep -o '\\[tile:[^]]*\\]' | sort -u)\n\
              printf '%s\\n' \"$B\"\n\
              while [ ! -e '{scroll}' ]; do sleep 0.05; done\n\
@@ -41,6 +42,7 @@ fn lab(name: &str) -> PathBuf {
              n=$(($(printf '%s\\n' \"$B\" | wc -l) / 2)); while [ $n -gt 0 ]; do printf '\\n'; n=$((n - 1)); done\n\
              while [ ! -e '{end}' ]; do sleep 0.05; done\n",
             intent = intent.display(),
+            go = dir.join("go").display(),
             scroll = dir.join("scroll").display(),
             end = dir.join("end").display(),
         ),
@@ -146,7 +148,13 @@ fn on_foot_every_picture_is_made_away_from_the_loop_and_none_held_text() {
         let n = frames(&std::fs::read_to_string(&trace).unwrap_or_default());
         n.is_some_and(|n| sixels(out).len() >= n - 1)
     };
-    let whole = until(&mut out, &entrance);
+    // The card comes once Tiles composes the screen: one on screen at its
+    // first frame is an old one, shown settled.
+    let composing = until(&mut out, &|out: &[u8]| {
+        find(out, 0, b"\x1b[?2026h").is_some()
+    });
+    std::fs::write(dir.join("go"), b"").unwrap();
+    let whole = composing && until(&mut out, &entrance);
     let before = sixels(&out).len();
     std::fs::write(dir.join("scroll"), b"").unwrap();
     let cut = whole && until(&mut out, &|out: &[u8]| sixels(out).len() > before);
