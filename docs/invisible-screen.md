@@ -31,6 +31,10 @@ In a composed session Tiles draws for every harness: Pi's own image and the Clau
 
 A harness on its main screen that asks for no mouse, as Claude Code does there, gets Tiles' scroll: the wheel moves the view over the newest 10,000 lines, the last row says how far up it is, and any key takes it back. While a block is typed the wheel moves over the held screen, the lines above it first, so no row of it is blank. When the block is whole its card comes as it does with no wheel, with its entrance, and the view stays as many lines up from the end.
 
+## The harness's own scroll
+
+A harness that asks for the mouse, as OpenCode does, moves its own view with the wheel. While a block is typed and held, a wheel that leaves fewer of its rows in view shows the harness's view from then on, the block's rows blank where it has them: never a piece of its card. The card comes whole with the block's last row, with its entrance, as with no wheel; a hold that runs its length first leaves the card's place blank until then.
+
 ## Switches
 
 Each is read when the session starts, in a build with the feature.

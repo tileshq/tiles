@@ -46,7 +46,8 @@ pub const TURN: Duration = Duration::from_secs(1);
 /// `OpenCode`'s "esc interrupt", Claude Code's and Codex's "esc to
 /// interrupt", Pi's "escape interrupt".
 const WORKING: [&str; 3] = ["esc interrupt", "esc to interrupt", "escape interrupt"];
-/// Rows of the block missing for this long: the person scrolled them away.
+/// Rows of a held block missing for this long: the person wheeled the
+/// agent's own view. The hold goes on, shown as the agent has its view.
 pub const SCROLLED: Duration = Duration::from_millis(100);
 /// How long one card's entrance lasts at main's frames, reveal to settled
 /// card: eight moving frames 50 ms apart (ADR-030).
@@ -170,11 +171,11 @@ struct Still {
     /// Its most rows in view, and since when there are fewer.
     peak: u16,
     fewer: Option<Duration>,
-    /// The window changed size: fewer rows need not be a scroll.
+    /// The person has wheeled the agent's view in this hold: it shows as
+    /// the agent has it from then on.
+    wheeled: bool,
+    /// The window changed size: fewer rows are no wheel.
     resized: bool,
-    /// Since when it is out of view, and that it was for a while.
-    gone: Option<Duration>,
-    left: bool,
     /// Its card, once its block was in view.
     card: Option<CardId>,
     /// The line right under the block that is the agent's new text, by its
@@ -190,13 +191,36 @@ struct Still {
     rows: u16,
 }
 
-/// A block whose hold is over and whose place is blank until it is whole.
-#[derive(Debug)]
-struct Waiting {
-    id: String,
-    /// Its most rows in view, and since when there are fewer.
-    peak: u16,
-    fewer: Option<Duration>,
+/// What a hold's rows in view tell of the person's wheel ([`Still::wheel`]).
+struct Wheel {
+    /// When fewer rows will have been missing long enough to be a wheel.
+    due: Option<Duration>,
+    /// The agent's view is wheeled: it shows as the agent has it.
+    scrolled: bool,
+    /// It was so at the last frame already.
+    was: bool,
+    /// After a resize, when fewer rows end the hold: they are the window's.
+    shrunk: Option<Duration>,
+}
+
+impl Still {
+    /// The hold's block has `typed` rows in view at `now`. Fewer than it had
+    /// for `SCROLLED`: the person wheels the agent's own view; a frame
+    /// caught half drawn is not that. Once wheeled, more rows in view need
+    /// not be its end, as the block may grow under the view: it stays
+    /// wheeled for the rest of the hold.
+    fn wheel(&mut self, typed: u16, now: Duration) -> Wheel {
+        self.peak = self.peak.max(typed);
+        self.fewer = (typed < self.peak).then(|| self.fewer.unwrap_or(now));
+        let due = self.fewer.filter(|_| !self.resized).map(|t| t + SCROLLED);
+        let scrolled = self.wheeled || due.is_some_and(|t| now >= t);
+        Wheel {
+            due,
+            scrolled,
+            was: std::mem::replace(&mut self.wheeled, scrolled),
+            shrunk: self.fewer.filter(|_| self.resized).map(|t| t + SCROLLED),
+        }
+    }
 }
 
 /// A card shown at its block's first row, where it will end.
@@ -341,8 +365,6 @@ pub struct Scene {
     cut: VecDeque<String>,
     /// Ids of blocks held for as long as may be: blank until whole.
     reserved: VecDeque<String>,
-    /// The last of them.
-    waiting: Option<Waiting>,
     /// Cards whose entrance has played or never will.
     entered: VecDeque<CardId>,
     /// A first token that never came was given up, and still stands.
@@ -391,7 +413,6 @@ impl Default for Scene {
             twice: VecDeque::new(),
             cut: VecDeque::new(),
             reserved: VecDeque::new(),
-            waiting: None,
             entered: VecDeque::new(),
             stuck: false,
             order: Vec::new(),
@@ -569,7 +590,6 @@ impl Scene {
         if grid.up > 0 {
             // The person reads above: nothing is typed in view, and the
             // snapshot stays the live screen's.
-            self.waiting.iter_mut().for_each(|w| w.fewer = None);
             self.locate(look);
             return self.live(now);
         }
@@ -597,7 +617,6 @@ impl Scene {
                 remember(&mut self.twice, b.id.clone());
             }
         }
-        self.scrolled(look, now);
         self.seen(look);
         let growing = self
             .growing(grid, look, edge)
@@ -743,7 +762,6 @@ impl Scene {
             s.resized = true;
             self.note("hold: resized");
         }
-        self.waiting = None;
         if let Some(a) = &mut self.ahead {
             a.plan = None;
             a.resized = true;
@@ -805,26 +823,6 @@ impl Scene {
         }
     }
 
-    /// Whether the person has scrolled a block whose place is blank: what is
-    /// in view of it shows, and its card enters no more.
-    fn scrolled(&mut self, look: &Look, now: Duration) {
-        let waits = |w: &Waiting| self.reserved.contains(&w.id);
-        let Some(mut w) = self.waiting.take().filter(waits) else {
-            return;
-        };
-        let lowest = look.blocks.iter().rfind(|b| b.id == w.id);
-        let typed = lowest.map_or(0, |b| b.first + b.count);
-        w.peak = w.peak.max(typed);
-        w.fewer = (typed < w.peak).then(|| w.fewer.unwrap_or(now));
-        if w.fewer.is_some_and(|t| now >= t + SCROLLED) {
-            self.note("hold: scrolled");
-            self.reserved.retain(|id| *id != w.id);
-            self.give_up(&w.id);
-            return;
-        }
-        self.waiting = Some(w);
-    }
-
     /// Whether a block that was let go and is not whole is in view: it grows
     /// there, or was scrolled, and what moves under it opens no space.
     fn unfinished(&self, look: &Look) -> bool {
@@ -835,20 +833,21 @@ impl Scene {
     /// Whether the held block is only out of view for a moment, behind a
     /// dialog or scrolled away, and still being typed.
     fn away(&mut self, look: &Look, revealed: bool, now: Duration) -> bool {
-        let Some(s) = self.still.as_mut().filter(|s| !s.id.is_empty()) else {
+        let Some(s) = self.still.as_ref().filter(|s| !s.id.is_empty()) else {
             return false;
         };
         let unknown = |b: &Block| b.id == s.id && b.ends() && b.card.is_none();
         let in_time = now.saturating_sub(s.grew) < MOST;
         if in_time && !look.blocks.iter().any(unknown) {
-            s.gone.get_or_insert(now);
             return true;
         }
         if !in_time && !revealed && !look.blocks.iter().any(|b| b.id == s.id) {
-            // Out of view till its hold was over: back, it shows as it is.
+            // Out of view till its hold was over, as a scrolled block's
+            // rows may be: back, its place is blank until it is whole, and
+            // its card enters then, as with a hold that ran its length.
             let (id, card) = (s.id.clone(), s.card);
-            self.note("hold: scrolled");
-            self.give_up(&id);
+            self.note("hold: 4 s");
+            remember(&mut self.reserved, id);
             self.expected.retain(|c| Some(*c) != card);
         }
         false
@@ -918,15 +917,12 @@ impl Scene {
         }
     }
 
-    /// When the next entrance step is due, or a blank block that has been
-    /// scrolled.
+    /// When the next entrance step is due.
     fn step_due(&self, now: Duration) -> Option<Duration> {
-        let fewer = self.waiting.as_ref().and_then(|w| w.fewer);
         self.entering
             .iter()
             .filter_map(|e| step_at(e.clock, now, e.times()))
             .map(|(_, next)| next)
-            .chain(fewer.map(|t| t + SCROLLED))
             .min()
     }
 
@@ -1599,9 +1595,8 @@ impl Scene {
                 stop: None,
                 peak: g.typed,
                 fewer: None,
+                wheeled: false,
                 resized: false,
-                gone: None,
-                left: false,
                 card: None,
                 under: None,
                 whole: None,
@@ -1617,12 +1612,14 @@ impl Scene {
         true
     }
 
-    /// The hold of `g` on a grid of `rows` is over: `over` its length.
-    fn hold_over(&mut self, g: &Growing, rows: u16, over: bool, now: Duration) {
+    /// The hold of `g` on a grid of `rows` is over: `over` its length. The
+    /// person's wheel in the agent's own view changes nothing of it: a block
+    /// scrolled in its hold is held, blank or revealed as one never scrolled,
+    /// its card whole and entering with its last row.
+    fn hold_over(&mut self, g: &Growing, rows: u16, over: bool, note: &'static str) {
         let Some(still) = self.still.take() else {
             return;
         };
-        let scrolled = still.fewer.is_some_and(|t| now >= t + SCROLLED);
         // Its place would be the conversation's whole view.
         let view = if still.fit.foot > still.fit.head {
             still.fit.foot - still.fit.head
@@ -1630,33 +1627,19 @@ impl Scene {
             rows
         };
         let fills = g.from <= still.fit.head || g.total >= view;
-        if !over && !scrolled || g.id.is_empty() {
+        if !over || g.id.is_empty() {
             self.note("hold: stalled");
             self.give_up(&g.id);
-        } else if (scrolled || still.left) && !still.resized {
-            // No more of it comes into view until the person scrolls back:
-            // it shows as far as it is in view, and stays.
-            self.note("hold: scrolled");
-            self.give_up(&g.id);
-        } else {
-            self.note(if scrolled {
-                "hold: scrolled"
-            } else {
-                "hold: 4 s"
-            });
-            if fills {
-                // A blank place would be a blank screen: it shows as far as
-                // it is typed.
-                self.give_up(&g.id);
-                return;
-            }
-            remember(&mut self.reserved, g.id.clone());
-            self.waiting = (!still.resized).then(|| Waiting {
-                id: g.id.clone(),
-                peak: still.peak,
-                fewer: None,
-            });
+            return;
         }
+        self.note(note);
+        if fills {
+            // A blank place would be a blank screen: it shows as far as it
+            // is typed.
+            self.give_up(&g.id);
+            return;
+        }
+        remember(&mut self.reserved, g.id.clone());
     }
 
     /// The still grid while `g` is typed; `None` when the agent's own shows.
@@ -1671,14 +1654,11 @@ impl Scene {
         let entrance = self.step_due(now);
         let still = self.still.as_mut()?;
         still.half |= g.half;
-        still.left |= still.gone.take().is_some_and(|t| now >= t + SCROLLED);
         if still.id != g.id || still.typed != g.typed || still.end != g.end {
             (still.id, still.typed, still.end) = (g.id.clone(), g.typed, g.end);
             still.grew = now;
             still.under = None;
         }
-        still.peak = still.peak.max(g.typed);
-        still.fewer = (g.typed < still.peak).then(|| still.fewer.unwrap_or(now));
         // The snapshot holds that line from its second frame on.
         still.under = match (still.under, keys.0.at(g.to)) {
             (Some((k, since)), Some(key)) if k == key => Some((k, since)),
@@ -1686,24 +1666,37 @@ impl Scene {
         };
         // Its length: past MOST while the rows keep coming.
         let most = (still.grew + STEADY).clamp(still.began + MOST, still.began + LONGEST);
-        // The earliest of the other ways a block is given up.
+        let w = still.wheel(g.typed, now);
+        // The earliest of the other ways a block is given up; a wheel is
+        // none, and in the agent's wheeled view what stands under the rows
+        // in view is the view's: a notice, or more of the block.
+        let under = still.under.filter(|_| !w.scrolled);
         let other = [
             still.stop.map(|t| t.max(still.grew) + INTERRUPTED),
-            still.under.map(|(_, t)| t.max(still.grew) + TEXT_UNDER),
-            still.fewer.map(|t| t + SCROLLED),
+            under.map(|(_, t)| t.max(still.grew) + TEXT_UNDER),
         ];
         let other = other.into_iter().flatten().min();
-        let due = g
-            .whole
-            .unwrap_or_else(|| other.map_or(most, |o| o.min(most)));
+        let ends = [other, w.shrunk]
+            .into_iter()
+            .flatten()
+            .fold(most, Duration::min);
+        let due = g.whole.unwrap_or(ends);
         if now >= due {
             // Past its length, and not given up another way.
-            let over = g.whole.is_none() && now >= most && other.is_none_or(|o| now < o);
-            self.hold_over(g, grid.rows, over, now);
+            let shrunk = w.shrunk.is_some_and(|t| now >= t);
+            let past = shrunk || now >= most;
+            let over = g.whole.is_none() && past && other.is_none_or(|o| now < o);
+            let note = if shrunk {
+                "hold: scrolled"
+            } else {
+                "hold: 4 s"
+            };
+            self.hold_over(g, grid.rows, over, note);
             return None;
         }
         let fit = keys.0.fit(&keys.1, g, &still.fit, still.rows);
-        let next = Some(entrance.map_or(due, |s| s.min(due)));
+        let soon = [entrance, w.due.filter(|_| !w.scrolled)];
+        let next = Some(soon.into_iter().flatten().fold(due, Duration::min));
         let order = keys.0.order(&keys.1, g, &fit, true);
         let shown = keys.0.ordered(&keys.1, &order);
         // While a reveal waits only a spinner's row changes over the part
@@ -1723,11 +1716,16 @@ impl Scene {
             return None;
         }
         let covered = fit.above == 0 && keys.0.texts(fit.head..g.from) >= 3 && still.rows > 0;
-        if covered || carried(grid, &before, &order, edge) {
-            // None of the conversation is what it was: the person scrolled
-            // it, or a dialog covers it; or a notice of the harness's stands
-            // over rows the hold would move. The agent's grid shows, the
-            // block blank, until it is back.
+        if w.scrolled || covered || carried(grid, &before, &order, edge) {
+            // The person wheeled the agent's view, or none of the
+            // conversation is what it was: they scrolled it, or a dialog
+            // covers it; or a notice of the harness's stands over rows the
+            // hold would move. The agent's grid shows, the block's rows
+            // blank where it has them, until it is back; the card comes
+            // whole with the block's last row.
+            if w.scrolled && !w.was {
+                self.note("hold: scrolled");
+            }
             self.before = Some(before);
             self.keys = Some((edge, keys.1));
             self.hidden = Some(g.id.clone());

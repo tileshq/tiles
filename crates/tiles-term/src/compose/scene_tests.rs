@@ -2173,8 +2173,10 @@ fn an_expected_card_that_comes_whole_at_once_enters() {
     }
 }
 
-/// The person wheels the conversation up while the block is typed: the block
-/// is cut by the box, which typing never does.
+/// The person wheels the agent's own view up while the block is typed: the
+/// block is cut by the box, which typing never does. The hold goes on, shown
+/// as the agent has its view, the block's rows blank, back at the end too;
+/// the card comes whole with the block's last row, entering.
 #[test]
 fn a_conversation_scrolled_while_a_block_is_typed_is_shown() {
     let mut lab = Lab::new(40, 60);
@@ -2194,15 +2196,19 @@ fn a_conversation_scrolled_while_a_block_is_typed_is_shown() {
     let t = lab.now + 45 * MS;
     lab.at(t, &up);
     let s = lab.at(t + SCROLLED, &up);
-    assert_eq!((s.held, s.bands.len()), (false, 1));
+    assert_eq!((s.held, s.bands.len()), (true, 0));
     assert_eq!(s.text, up.iter().map(|l| agents(l)).collect::<Vec<_>>());
     assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
-    // Back at the end: live, the rows there are, and the card whole with its
-    // last row, settled: it was seen.
+    // Back at the end: as the agent has it, the block's rows blank.
     let s = lab.step(&all[50]);
-    assert_eq!((s.held, s.bands.len()), (false, 1));
+    assert_eq!((s.held, s.bands.len()), (true, 0));
+    assert_eq!(
+        s.text,
+        all[50].iter().map(|l| agents(l)).collect::<Vec<_>>()
+    );
+    // Its last row: the card whole, entering.
     let s = lab.step(&all[all.len() - 1]);
-    assert_eq!((s.held, s.bands.len(), s.bands[0].3), (false, 1, 9));
+    assert_eq!((s.held, s.bands.len(), s.bands[0].3), (false, 1, 1));
 }
 
 /// Codex's screen, 56 rows, while a block of 43 is typed: the conversation
@@ -2233,9 +2239,12 @@ fn codex(last: u16, scrolled: bool) -> Vec<String> {
 
 /// The rows of a Codex block in view, and when, as kitty 0.32.2 and 0.51.1
 /// recorded them: 3 wheel steps up at 24.2 s in a hold, 6 down from 26.0 s,
-/// and the block's end below the view until the next prompt.
+/// and the block's end below the view until the next prompt. Its hold goes
+/// on, shown as Codex has its view, the block's rows blank, and past its
+/// length its place stays blank there: its card comes whole with its last
+/// row, entering, never cut as far as it is in view.
 #[test]
-fn a_block_scrolled_in_a_hold_is_not_left_blank() {
+fn a_block_scrolled_in_a_hold_enters_whole_with_its_last_row() {
     let mut lab = Lab::new(56, 120);
     lab.card_rows = 43;
     lab.cursor = (52, true);
@@ -2273,20 +2282,22 @@ fn a_block_scrolled_in_a_hold_is_not_left_blank() {
             continue;
         }
         shown.get_or_insert(ms);
-        assert_eq!((s.held, s.bands.len()), (false, 1), "{ms}");
-        // Where the agent has it.
-        assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - last, last, 9, 9), "{ms}");
+        // Held while its rows in view change, as rows that come; then its
+        // place.
+        let held = at < t0 + 3478 * MS + STEADY;
+        assert_eq!((s.held, s.bands.len()), (held, 0), "{ms}");
+        // Where the agent has it, its rows blank.
         let want: Vec<_> = codex(last, true).iter().map(|l| agents(l)).collect();
         assert_eq!(s.text, want, "{ms}");
     }
     assert_eq!(shown, Some(340));
-    assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
-    // At its end it is whole, and does not enter a second time.
-    for last in [30, 43] {
-        let s = lab.step(&codex(last, false));
-        assert_eq!((s.held, s.bands.len()), (false, 1));
-        assert_eq!((s.bands[0].2, s.bands[0].3), (last, 9));
-    }
+    assert_eq!(lab.scene.notes(), ["hold: scrolled", "hold: 4 s"]);
+    // At its end it is whole, and enters.
+    let s = lab.step(&codex(30, false));
+    assert_eq!((s.held, s.bands.len()), (false, 0));
+    let s = lab.step(&codex(43, false));
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - 43, 43, 1, 9));
 }
 
 /// The same screen as Pi 1.7.0 draws it while its view is scrolled: its
@@ -2305,10 +2316,11 @@ fn pi(last: u16, scrolled: bool, thumb: usize) -> Vec<String> {
 }
 
 /// Pi's scrollbar is no notice over the block: the block scrolled in its
-/// hold is shown as far as it is in view, as Codex's, not left blank until
-/// whole (kitty 0.32.2 x Pi, fh-kitty-pi-2: 17 rows for 9.3 s).
+/// hold is shown as Pi has its view, as Codex's, its rows blank, and its card
+/// comes whole with its last row, entering (kitty 0.32.2 x Pi, fh-kitty-pi-2:
+/// 17 rows for 9.3 s).
 #[test]
-fn a_block_scrolled_in_a_hold_under_pi_s_scrollbar_is_not_left_blank() {
+fn a_block_scrolled_in_a_hold_under_pi_s_scrollbar_enters_whole() {
     let mut lab = Lab::new(56, 120);
     lab.card_rows = 43;
     lab.cursor = (52, true);
@@ -2338,24 +2350,33 @@ fn a_block_scrolled_in_a_hold_under_pi_s_scrollbar_is_not_left_blank() {
             continue;
         }
         shown.get_or_insert(ms);
-        assert_eq!((s.held, s.bands.len()), (false, 1), "{ms}");
-        // Where the agent has it.
-        assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - last, last, 9, 9), "{ms}");
+        let held = at < t0 + 3478 * MS + STEADY;
+        assert_eq!((s.held, s.bands.len()), (held, 0), "{ms}");
+        // Where the agent has it, its rows blank; the scrollbar stays.
+        let conversation = |l: &String| agents(&l.chars().take(119).collect::<String>());
+        let want: Vec<_> = pi(last, true, 22).iter().map(conversation).collect();
+        assert_eq!(
+            s.text.iter().map(conversation).collect::<Vec<_>>(),
+            want,
+            "{ms}"
+        );
     }
     assert_eq!(shown, Some(340));
-    assert_eq!(lab.scene.notes(), ["hold: scrolled"]);
-    // At its end it is whole, and does not enter a second time.
-    for last in [30, 43] {
-        let s = lab.step(&pi(last, false, 0));
-        assert_eq!((s.held, s.bands.len()), (false, 1));
-        assert_eq!((s.bands[0].2, s.bands[0].3), (last, 9));
-    }
+    assert_eq!(lab.scene.notes(), ["hold: scrolled", "hold: 4 s"]);
+    // At its end it is whole, and enters.
+    let s = lab.step(&pi(30, false, 0));
+    assert_eq!((s.held, s.bands.len()), (false, 0));
+    let s = lab.step(&pi(43, false, 0));
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - 43, 43, 1, 9));
 }
 
 /// The person wheels the block out of view in its hold, past the hold's end,
 /// and half of it back: rows it had, and rows it did not have when it left.
+/// Its place is blank where Codex has its rows, and its card comes whole
+/// with its last row, entering.
 #[test]
-fn a_block_scrolled_out_of_view_in_a_hold_is_not_blank_when_it_is_back() {
+fn a_block_scrolled_out_of_view_in_a_hold_enters_whole_when_it_is_back() {
     for back in [8, 25] {
         let mut lab = Lab::new(56, 120);
         lab.card_rows = 43;
@@ -2370,19 +2391,25 @@ fn a_block_scrolled_out_of_view_in_a_hold_is_not_blank_when_it_is_back() {
             let s = lab.at(t + 500 * MS * k, &codex(0, true));
             assert!(!s.held, "{k}");
         }
+        assert_eq!(lab.scene.notes(), ["hold: 4 s"], "{back}");
         for _ in 0..20 {
             let s = lab.step(&codex(back, true));
-            assert_eq!((s.held, s.bands.len()), (false, 1), "{back}");
-            assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - back, back, 9, 9), "{back}");
+            assert_eq!((s.held, s.bands.len()), (false, 0), "{back}");
+            let want: Vec<_> = codex(back, true).iter().map(|l| agents(l)).collect();
+            assert_eq!(s.text, want, "{back}");
         }
+        let s = lab.step(&codex(43, false));
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{back}");
+        assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - 43, 43, 1, 9), "{back}");
     }
 }
 
-/// Back before the hold is over, with more rows than it had: shown as it is
-/// at the hold's end. A frame without it is no scroll: its place is blank.
+/// Back before the hold is over, with more rows than it had: held as one
+/// never out of view, its place blank at the hold's end, and its card whole
+/// with its last row, entering. A frame without it is the same.
 #[test]
-fn a_block_out_of_view_for_a_while_is_shown_as_it_is_after_its_hold() {
-    for (away, bands) in [(SCROLLED * 5, 1), (MS * 20, 0)] {
+fn a_block_out_of_view_for_a_while_is_held_as_one_never_out_of_view() {
+    for away in [SCROLLED * 5, MS * 20] {
         let mut lab = Lab::new(56, 120);
         lab.card_rows = 43;
         lab.cursor = (52, true);
@@ -2397,7 +2424,11 @@ fn a_block_out_of_view_for_a_while_is_shown_as_it_is_after_its_hold() {
         lab.at(grew, &codex(25, false));
         lab.at(grew + MOST - MS, &codex(25, false));
         let s = lab.at(grew + MOST, &codex(25, false));
-        assert_eq!((s.held, s.bands.len()), (false, bands), "{away:?}");
+        assert_eq!((s.held, s.bands.len()), (false, 0), "{away:?}");
+        assert_eq!(lab.scene.notes(), ["hold: 4 s"], "{away:?}");
+        let s = lab.step(&codex(43, false));
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{away:?}");
+        assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - 43, 43, 1, 9), "{away:?}");
     }
 }
 
@@ -2430,9 +2461,10 @@ fn a_drag_in_a_hold_is_no_scroll() {
 }
 
 /// A hold that has lasted its four seconds shows the card's place; scrolled
-/// then, the place is not left blank either.
+/// then, the place is where the agent has its rows, blank, and the card
+/// comes whole with its last row, entering.
 #[test]
-fn a_block_scrolled_after_its_hold_is_not_left_blank() {
+fn a_block_scrolled_after_its_hold_keeps_its_place_and_enters_whole() {
     for away in [12, 0] {
         let mut lab = Lab::new(56, 120);
         lab.card_rows = 43;
@@ -2449,17 +2481,21 @@ fn a_block_scrolled_after_its_hold_is_not_left_blank() {
         assert_eq!(lab.step(&codex(20, false)).bands.len(), 0);
         let t = lab.now + 45 * MS;
         let s = lab.at(t, &codex(away, true));
-        assert_eq!((s.bands.len(), s.next), (0, Some(t + SCROLLED)), "{away}");
-        // Half drawn: whole again before the time is over.
-        assert_eq!(lab.at(t + 50 * MS, &codex(20, false)).next, None);
+        assert_eq!((s.bands.len(), s.next), (0, None), "{away}");
         let t = t + 90 * MS;
         lab.at(t, &codex(away, true));
-        lab.at(t + SCROLLED, &codex(away, true));
+        let s = lab.at(t + SCROLLED * 3, &codex(away, true));
+        assert_eq!((s.held, s.bands.len()), (false, 0), "{away}");
         for last in [12, 18, 25] {
             let s = lab.step(&codex(last, true));
-            assert_eq!((s.held, s.bands.len()), (false, 1), "{away} {last}");
-            assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - last, last, 9, 9), "{last}");
+            assert_eq!((s.held, s.bands.len()), (false, 0), "{away} {last}");
+            let want: Vec<_> = codex(last, true).iter().map(|l| agents(l)).collect();
+            assert_eq!(s.text, want, "{away} {last}");
         }
+        assert_eq!(lab.scene.notes(), Vec::<&str>::new(), "{away}");
+        let s = lab.step(&codex(43, false));
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{away}");
+        assert_eq!(s.bands[0], (0x00a1_b2c3, 50 - 43, 43, 1, 9), "{away}");
     }
 }
 
