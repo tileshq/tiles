@@ -11,7 +11,10 @@
 //! every picture on a thread of its own, a frame's text goes at once, and a
 //! picture not made yet goes when it is, its entrance waiting for it. Here
 //! the loop and that one maker run on the log's clock, each picture taking
-//! as long to make as the live taps timed a board's at scale 1.
+//! as long to make as the live taps timed a board's at scale 1. The log's
+//! own writes seldom fall while a picture is owed, so the same replay is run
+//! again with a write of the agent's every few milliseconds, and each of
+//! those must reach the screen as soon as it would were pictures free.
 #![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
@@ -21,7 +24,7 @@ use std::time::Duration;
 
 use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
-use tiles_term::compose::pipe::{Deck, Made, Pipe};
+use tiles_term::compose::pipe::{Deck, FLOOR, Made, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::types::{Art, CardId, Rec, Source};
 use tiles_term::compose::{log, sink};
@@ -31,6 +34,9 @@ use tiles_term::kitty;
 /// How long a picture takes to make on foot at scale 1, as the live taps
 /// timed a board's: a frame's PNG read, fit, laid on its colour, encoded.
 const MAKE: Duration = Duration::from_millis(30);
+/// How often the agent writes in the probed replay: a few times in each
+/// picture's make.
+const PROBE: Duration = Duration::from_millis(5);
 /// Main's frame.
 const STEP: Duration = Duration::from_millis(50);
 /// One frame of a 60 Hz screen: how far a step may be from main's 50 ms.
@@ -220,6 +226,8 @@ struct Lab {
     pipe: Pipe,
     cards: Cards,
     screen: Screen,
+    /// How long a picture takes to make.
+    make: Duration,
     /// The loop is busy until then.
     now: Duration,
     /// The maker's picture and when it is done.
@@ -237,6 +245,13 @@ struct Lab {
     shown_for: Vec<(CardId, u8, Duration)>,
     /// A picture standing where no band of its card is: when, and where.
     stray: Vec<(Duration, u16, u16)>,
+    /// Each probe of the agent's: when it was written, and when the first
+    /// frame after it was.
+    probes: Vec<(Duration, Option<Duration>)>,
+    /// Each card whose band stands without its picture, since when.
+    blank_since: BTreeMap<CardId, Duration>,
+    /// Each time a band stood without its picture: from, to.
+    blank: Vec<(Duration, Duration)>,
 }
 
 impl Lab {
@@ -260,11 +275,11 @@ impl Lab {
                 let before = self.cards.made();
                 let job = self.pipe.ahead(&mut self.cards);
                 // Made here: on the loop.
-                self.now += MAKE * u32::try_from(self.cards.made() - before).unwrap();
+                self.now += self.make * u32::try_from(self.cards.made() - before).unwrap();
                 if let Some(job) = job {
                     let before = self.cards.made();
                     let made = job.run();
-                    let took = MAKE * u32::try_from(self.cards.made() - before).unwrap();
+                    let took = self.make * u32::try_from(self.cards.made() - before).unwrap();
                     self.making = Some((self.now + took, made));
                     continue;
                 }
@@ -289,8 +304,13 @@ impl Lab {
         let before = self.cards.made();
         let bytes = self.pipe.frame(&mut self.cards, at);
         let made = self.cards.made() - before;
-        self.now += MAKE * u32::try_from(made).unwrap();
+        self.now += self.make * u32::try_from(made).unwrap();
         self.pipe.drawn(self.now);
+        for probe in &mut self.probes {
+            if probe.1.is_none() && probe.0 <= at {
+                probe.1 = Some(self.now);
+            }
+        }
         self.pipe.landed(self.now);
         if made > 0 {
             self.made_in_frame.push((at, made));
@@ -313,6 +333,21 @@ impl Lab {
                 .map_or(0, |b| b.step);
             self.sixels
                 .push((self.now, card.unwrap_or(CardId::MAX), step));
+        }
+        // Each band without its picture, and for how long.
+        for b in &bands {
+            if b.rows == 0 || b.cols == 0 || b.row >= self.screen.rows || b.col >= self.screen.cols
+            {
+                continue;
+            }
+            let i = usize::from(b.row) * usize::from(self.screen.cols) + usize::from(b.col);
+            if self.screen.cells[i] == Some(b.card) {
+                if let Some(since) = self.blank_since.remove(&b.card) {
+                    self.blank.push((since, self.now));
+                }
+            } else {
+                self.blank_since.entry(b.card).or_insert(self.now);
+            }
         }
         // Every picture on screen stands in a band of its own card.
         let cols = usize::from(self.screen.cols);
@@ -353,7 +388,54 @@ impl Lab {
     }
 }
 
+/// What the replay is fed: a record of the log, or the agent's probe.
+enum Fed<'a> {
+    Rec(&'a Rec<'a>),
+    Probe(Vec<u8>),
+}
+
+/// The log's records, and where `probed`, a write of the agent's every
+/// [`PROBE`] from the board's card to the end: one letter at the foot of the
+/// screen, in Claude Code's own lines below the conversation, the cursor
+/// put back.
+fn fed<'a>(
+    recs: &'a [(Duration, Rec<'a>)],
+    size: (u16, u16),
+    probed: bool,
+) -> Vec<(Duration, Fed<'a>)> {
+    let mut out: Vec<(Duration, Fed<'a>)> = recs.iter().map(|(at, r)| (*at, Fed::Rec(r))).collect();
+    if !probed {
+        return out;
+    }
+    let from = recs
+        .iter()
+        .filter(|(_, r)| matches!(r, Rec::Card { .. }))
+        .map(|(at, _)| *at)
+        .last()
+        .expect("the board");
+    let end = recs.last().expect("records").0;
+    let mut at = from;
+    let mut n = 0u8;
+    while at < end {
+        let letter = char::from(b'a' + n % 26);
+        let bytes = format!("\x1b7\x1b[{};{}H{letter}\x1b8", size.0, size.1 - 1).into_bytes();
+        out.push((at, Fed::Probe(bytes)));
+        at += PROBE;
+        n = n.wrapping_add(1);
+    }
+    // At one time, the log's record first.
+    out.sort_by_key(|(at, f)| (*at, matches!(f, Fed::Probe(_))));
+    out
+}
+
 fn replay(name: &str) -> Lab {
+    replay_with(name, MAKE, true, false)
+}
+
+/// The log replayed with pictures that take `make` to make, made away from
+/// the loop where `owing`, and probed with the agent's writes where
+/// `probed`.
+fn replay_with(name: &str, make: Duration, owing: bool, probed: bool) -> Lab {
     let bytes = log_text(name);
     let recs: Vec<(Duration, Rec<'_>)> = log::read(&bytes)
         .map(|(us, r)| (Duration::from_micros(us), r))
@@ -378,11 +460,12 @@ fn replay(name: &str) -> Lab {
     let mut pipe = Pipe::new(size, facts, made, None);
     pipe.scene.entrance(entrance, steps);
     // As `tiles run` has it: pictures are made by its maker.
-    pipe.owing(true);
+    pipe.owing(owing);
     let mut lab = Lab {
         pipe,
         cards: Cards::default(),
         screen: Screen::new(size, cell),
+        make,
         now: Duration::ZERO,
         making: None,
         waited: Vec::new(),
@@ -391,13 +474,25 @@ fn replay(name: &str) -> Lab {
         stray: Vec::new(),
         showing: BTreeMap::new(),
         shown_for: Vec::new(),
+        probes: Vec::new(),
+        blank_since: BTreeMap::new(),
+        blank: Vec::new(),
     };
-    for (at, rec) in &recs {
-        lab.run(*at);
-        if lab.now > *at && matches!(rec, Rec::Out(_)) {
-            lab.waited.push((*at, lab.now));
+    for (at, fed) in fed(&recs, size, probed) {
+        lab.run(at);
+        let rec = match fed {
+            Fed::Rec(rec) => rec,
+            Fed::Probe(bytes) => {
+                lab.now = lab.now.max(at);
+                lab.probes.push((at, None));
+                let _ = lab.pipe.feed(&bytes, lab.now);
+                continue;
+            }
+        };
+        if lab.now > at && matches!(rec, Rec::Out(_)) {
+            lab.waited.push((at, lab.now));
         }
-        lab.now = lab.now.max(*at);
+        lab.now = lab.now.max(at);
         let now = lab.now;
         match *rec {
             Rec::Resize { rows, cols } => {
@@ -468,6 +563,39 @@ fn on_foot_the_agents_text_never_waits_for_a_picture() {
         if last < 2 {
             bad.push(format!("{id:x}: steps up to {last}"));
         }
+    }
+    // The agent writes every few milliseconds: each write is on screen in
+    // the first frame it would be in were pictures free (none owed, none
+    // taking any time), give or take the floor between two frames, which a
+    // frame writing a picture once made may have moved.
+    let probed = replay_with("claude-board-cut.txt", MAKE, true, true);
+    let free = replay_with("claude-board-cut.txt", Duration::ZERO, false, true);
+    let owed = probed
+        .probes
+        .iter()
+        .filter(|(at, _)| probed.blank.iter().any(|(from, to)| from <= at && at < to))
+        .count();
+    if owed == 0 {
+        bad.push("no write of the agent's came while a band stood without its picture".into());
+    }
+    assert_eq!(probed.probes.len(), free.probes.len());
+    let late: Vec<String> = probed
+        .probes
+        .iter()
+        .zip(&free.probes)
+        .filter_map(|((at, shown), (_, free))| match (shown, free) {
+            (Some(shown), Some(free)) if *shown <= *free + FLOOR => None,
+            _ => Some(format!(
+                "a write at {at:?} on screen at {shown:?}, with pictures free at {free:?}"
+            )),
+        })
+        .collect();
+    if let Some(first) = late.first() {
+        bad.push(format!(
+            "{} of {} writes ({owed} while a picture was owed) later than with pictures free; {first}",
+            late.len(),
+            probed.probes.len()
+        ));
     }
     assert!(bad.is_empty(), "on foot:\n{}", bad.join("\n"));
 }
