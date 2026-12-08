@@ -98,6 +98,8 @@ enum Act {
     Answer(Vec<u8>),
     /// Esc or Ctrl-C: the person may have stopped the agent in a block.
     Interrupt,
+    /// The wheel's report goes to the agent, which moves its own view.
+    Wheel,
 }
 
 /// One sequence of the input.
@@ -184,6 +186,7 @@ impl Input {
                 Act::Scroll(lines) => pipe.scroll(lines),
                 Act::Live => pipe.typed(),
                 Act::Interrupt => pipe.scene.interrupt(now),
+                Act::Wheel => pipe.wheel(now),
                 // A theme report, or the colours the router asked after one.
                 Act::Answer(bytes) if pipe.router.hear(&bytes, now) => {}
                 // Nothing of Tiles' asked for it.
@@ -295,7 +298,12 @@ impl Input {
                     _ => acts.push(Act::Scroll(by)),
                 }
             }
-            _ if view.rows.is_empty() => agent(acts, bytes),
+            _ if view.rows.is_empty() => {
+                if wheel && !report.release {
+                    acts.push(Act::Wheel);
+                }
+                agent(acts, bytes);
+            }
             mouse => {
                 let cell = match mouse {
                     Mouse::Pixels(h) => u32::from(h.max(1)),
@@ -309,6 +317,9 @@ impl Input {
                     return;
                 }
                 let y = u32::from(to) * cell + report.y % cell;
+                if wheel && !report.release {
+                    acts.push(Act::Wheel);
+                }
                 agent(acts, &encode(report, y, mouse, bytes));
             }
         }
@@ -729,6 +740,39 @@ mod tests {
         assert_eq!(to_agent(&feed(b"\x1b[<64;1;4M", &cells)), b"\x1b[<64;1;3M");
         assert_eq!(feed(b"\x1b[<35;1;4M", &cells), []);
         // No row of the agent's at all.
+        let none = View {
+            mouse: Mouse::Cells,
+            rows: vec![None, None],
+        };
+        assert_eq!(feed(b"\x1b[<64;1;1M", &none), []);
+    }
+
+    /// The scene is told of each wheel the agent hears, before its bytes go:
+    /// rows of a held block that go soon after are that wheel's.
+    #[test]
+    fn a_wheel_the_agent_hears_is_told_and_nothing_else_is() {
+        let wheel = |acts: &[Act]| acts.iter().filter(|a| **a == Act::Wheel).count();
+        for mouse in [Mouse::Cells, Mouse::Pixels(20)] {
+            let acts = feed(b"\x1b[<64;1;1M\x1b[<65;1;1M", &view(mouse));
+            assert_eq!(
+                acts,
+                [
+                    Act::Wheel,
+                    Act::Agent(b"\x1b[<64;1;1M".to_vec()),
+                    Act::Wheel,
+                    Act::Agent(b"\x1b[<65;1;1M".to_vec())
+                ],
+                "{mouse:?}"
+            );
+            // On a held block's row, it goes to the nearest row, told.
+            assert_eq!(wheel(&feed(b"\x1b[<64;1;4M", &held(mouse))), 1, "{mouse:?}");
+            // A press, a release, a drag or a hover is no wheel.
+            let others = b"\x1b[<0;1;1M\x1b[<0;1;1m\x1b[<32;1;1M\x1b[<35;1;1M";
+            assert_eq!(wheel(&feed(others, &view(mouse))), 0, "{mouse:?}");
+        }
+        // Tiles' own wheel, or one nobody hears, is not the agent's.
+        assert_eq!(feed(b"\x1b[<64;1;1M", &view(Mouse::Own)), [Act::Scroll(3)]);
+        assert_eq!(feed(b"\x1b[<64;1;1M", &view(Mouse::Off)), []);
         let none = View {
             mouse: Mouse::Cells,
             rows: vec![None, None],

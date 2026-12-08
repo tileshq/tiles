@@ -10,8 +10,8 @@ use std::time::Duration;
 use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
-    ENTRANCE, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, STEADY, Scene, TEXT_UNDER,
-    TURN, When,
+    ENTRANCE, FOLLOWS, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, STEADY, Scene,
+    TEXT_UNDER, TURN, When,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -2209,6 +2209,67 @@ fn a_conversation_scrolled_while_a_block_is_typed_is_shown() {
     // Its last row: the card whole, entering.
     let s = lab.step(&all[all.len() - 1]);
     assert_eq!((s.held, s.bands.len(), s.bands[0].3), (false, 1, 1));
+}
+
+/// The scene of `a_conversation_scrolled_while_a_block_is_typed_is_shown`
+/// with the person's wheel told at `wheel` from the frame where the block's
+/// rows go: that frame, and the agent's 6 rows up.
+fn wheeled_at(wheel: i64) -> (Lab, Shown, Vec<String>) {
+    let mut lab = Lab::new(40, 60);
+    let (_, held) = half(&mut lab, FULL, 5 + 45);
+    assert!(held.held);
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    talk.extend(["  Here is the chart.", "  ```tiles"].map(String::from));
+    talk.extend((1..=15).map(|r| format!("  [tile:a1b2c3 {r:02}/{N:02}]")));
+    let up = screen(FULL, &talk[..talk.len() - 6], 60);
+    let t = lab.now + 45 * MS;
+    let at = |ms: i64| {
+        let d = Duration::from_millis(ms.unsigned_abs());
+        if ms < 0 { t - d } else { t + d }
+    };
+    if wheel <= 0 {
+        lab.scene.wheel(at(wheel));
+        let s = lab.at(t, &up);
+        return (lab, s, up);
+    }
+    lab.at(t, &up);
+    lab.scene.wheel(at(wheel));
+    let s = lab.at(at(wheel + 5), &up);
+    (lab, s, up)
+}
+
+/// The person's wheel went to the agent, which moves its own view: its
+/// block's rows that go soon after are that wheel's, and the agent's view
+/// shows at once, the block's rows blank, with no `SCROLLED` wait.
+#[test]
+fn a_wheel_the_agent_hears_shows_its_moved_view_at_once() {
+    for ms in [0, 150, 499] {
+        let (mut lab, s, up) = wheeled_at(-ms);
+        assert_eq!((s.held, s.bands.len()), (true, 0), "{ms}");
+        assert_eq!(
+            s.text,
+            up.iter().map(|l| agents(l)).collect::<Vec<_>>(),
+            "{ms}"
+        );
+        assert_eq!(lab.scene.notes(), ["hold: scrolled"], "{ms}");
+    }
+}
+
+/// Rows that go long after the person's wheel, or before it, are not its:
+/// a frame caught half drawn waits `SCROLLED` as with no wheel.
+#[test]
+fn rows_gone_long_after_a_wheel_or_before_it_wait_as_with_none() {
+    let late = i64::try_from(FOLLOWS.as_millis()).unwrap_or(i64::MAX) + 1;
+    for ms in [-late, 20] {
+        let (mut lab, s, up) = wheeled_at(ms);
+        assert!(s.held, "{ms}");
+        assert_ne!(
+            s.text,
+            up.iter().map(|l| agents(l)).collect::<Vec<_>>(),
+            "{ms}"
+        );
+        assert!(lab.scene.notes().is_empty(), "{ms}");
+    }
 }
 
 /// Codex's screen, 56 rows, while a block of 43 is typed: the conversation

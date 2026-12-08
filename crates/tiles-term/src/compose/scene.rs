@@ -49,6 +49,10 @@ const WORKING: [&str; 3] = ["esc interrupt", "esc to interrupt", "escape interru
 /// Rows of a held block missing for this long: the person wheeled the
 /// agent's own view. The hold goes on, shown as the agent has its view.
 pub const SCROLLED: Duration = Duration::from_millis(100);
+/// Rows of a held block missing from this soon after the person's wheel
+/// went to the agent are that wheel at once ([`Scene::wheel`]): the agent
+/// moves its view in about 150 ms.
+pub const FOLLOWS: Duration = Duration::from_millis(500);
 /// How long one card's entrance lasts at main's frames, reveal to settled
 /// card: eight moving frames 50 ms apart (ADR-030).
 pub const ENTRANCE: Duration = Duration::from_millis(400);
@@ -206,13 +210,16 @@ struct Wheel {
 impl Still {
     /// The hold's block has `typed` rows in view at `now`. Fewer than it had
     /// for `SCROLLED`: the person wheels the agent's own view; a frame
-    /// caught half drawn is not that. Once wheeled, more rows in view need
-    /// not be its end, as the block may grow under the view: it stays
-    /// wheeled for the rest of the hold.
-    fn wheel(&mut self, typed: u16, now: Duration) -> Wheel {
+    /// caught half drawn is not that. Fewer from at most `FOLLOWS` after
+    /// the person's `wheel` went to the agent: that wheel, at once. Once
+    /// wheeled, more rows in view need not be its end, as the block may
+    /// grow under the view: it stays wheeled for the rest of the hold.
+    fn wheel(&mut self, typed: u16, now: Duration, wheel: Option<Duration>) -> Wheel {
         self.peak = self.peak.max(typed);
         self.fewer = (typed < self.peak).then(|| self.fewer.unwrap_or(now));
-        let due = self.fewer.filter(|_| !self.resized).map(|t| t + SCROLLED);
+        let follows = |t: Duration| wheel.is_some_and(|w| w <= t && t <= w + FOLLOWS);
+        let wait = |t: Duration| if follows(t) { t } else { t + SCROLLED };
+        let due = self.fewer.filter(|_| !self.resized).map(wait);
         let scrolled = self.wheeled || due.is_some_and(|t| now >= t);
         Wheel {
             due,
@@ -377,6 +384,8 @@ pub struct Scene {
     /// When the person last pressed a key, pasted or clicked: no settle
     /// that began by then goes on.
     touched: Option<Duration>,
+    /// When the person's wheel last went to the agent.
+    wheel: Option<Duration>,
     /// The last frame held lines under a block that has just ended.
     settles: bool,
     /// The last arrangement was a held grid: the snapshot is what it shows.
@@ -418,6 +427,7 @@ impl Default for Scene {
             order: Vec::new(),
             hidden: None,
             touched: None,
+            wheel: None,
             settles: false,
             standing: false,
             up: 0,
@@ -559,6 +569,13 @@ impl Scene {
     /// show in the next frame, which goes before the key reaches the agent.
     pub fn touched(&mut self, now: Duration) {
         self.touched = Some(now);
+    }
+
+    /// The person's wheel went to the agent, which has its own view: rows
+    /// of a held block that go soon after are that wheel's, and the agent's
+    /// view shows at once ([`FOLLOWS`]).
+    pub fn wheel(&mut self, now: Duration) {
+        self.wheel = Some(now);
     }
 
     /// Whether the last frame held lines under a block that has just ended
@@ -1652,6 +1669,7 @@ impl Scene {
         let then = then.map_or_else(|| Keys::of(&before, edge), |(_, keys)| keys);
         let keys = (Keys::of(grid, edge), then);
         let entrance = self.step_due(now);
+        let wheel = self.wheel;
         let still = self.still.as_mut()?;
         still.half |= g.half;
         if still.id != g.id || still.typed != g.typed || still.end != g.end {
@@ -1666,7 +1684,7 @@ impl Scene {
         };
         // Its length: past MOST while the rows keep coming.
         let most = (still.grew + STEADY).clamp(still.began + MOST, still.began + LONGEST);
-        let w = still.wheel(g.typed, now);
+        let w = still.wheel(g.typed, now, wheel);
         // The earliest of the other ways a block is given up; a wheel is
         // none, and in the agent's wheeled view what stands under the rows
         // in view is the view's: a notice, or more of the block.

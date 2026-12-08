@@ -248,10 +248,12 @@ fn replay(bytes: &[u8]) -> Lab {
         match *rec {
             Rec::In(input) => {
                 // OpenCode asked for the mouse: the wheel is its own, and
-                // the person's input touches the scene as it goes by.
+                // the person's input touches the scene as it goes by, the
+                // wheel told as the session's input does.
                 if wheel(input) {
                     assert!(!lab.pipe.owns_mouse(), "the wheel is ours");
                     lab.wheel.push(*at);
+                    lab.pipe.wheel(*at);
                 }
                 if lab.pipe.touched(*at) {
                     lab.pipe.frame(&mut lab.cards, *at);
