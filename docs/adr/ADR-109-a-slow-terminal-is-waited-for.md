@@ -1,8 +1,8 @@
-# ADR-109: A slow terminal is waited for, so its answers are used and never typed into the agent
+# ADR-109: A slow terminal is waited for, and no key typed meanwhile is lost
 
 - Status: Accepted; amends [ADR-103](ADR-103-an-unknown-terminal-is-composed-by-its-answers.md)'s 600 ms for the first answers
 - Date: 2026-12-02
-- Decision: `tiles run`, `tiles doctor` and `tiles check` read the terminal's answers to the first round of questions until its device attributes reply, for up to 10 s from a terminal Tiles names and 3 s from one it cannot, so a slow terminal's answers are read and used and none is echoed on the screen or typed into the harness; the keys the person types meanwhile reach a wrapped agent, or one on the invisible screen, first and in order
+- Decision: `tiles run`, `tiles doctor` and `tiles check` read the terminal's answers to the first round of questions until its device attributes reply, for up to 10 s from a terminal Tiles names and 3 s from one it cannot, so a slow terminal's answers are read and used and none is echoed on the screen or typed into the harness; the keys the person types meanwhile are kept and reach the agent first, in order, on every way a harness starts; `tiles doctor` and `tiles check`, which cannot hand keys back to the shell, say so
 
 ## Context
 
@@ -24,13 +24,31 @@ Waiting is reading: the keys the person types while Tiles waits come on the same
 - **How long.** The first round reads until the device attributes reply. A terminal its environment names (`detect::names`: kitty, Ghostty, iTerm2, Warp, WezTerm, VS Code, Rex, Apple Terminal, Windows Terminal, Alacritty, foot, VTE, or `TILES_TERMINAL`), or whose XTVERSION reply names it while Tiles reads, is waited for up to `wrap::NAMED_WAIT`, 10 s; any other terminal up to `wrap::ANSWER_WAIT`, 3 s. A terminal that answers goes on the moment its DA1 reply is read: the wait costs nothing there. A terminal that never answers shows nothing on the screen while it is waited for but Tiles' own questions, which the terminal does not print.
 - **One wait for every way on.** The answers are read in `wrap::collect_replies` before `tiles doctor`, `tiles check`, `tiles run --dry-run`, the wrapper, the invisible screen or a harness started directly takes the terminal.
 - **The wait ends by its time where `poll` cannot watch the terminal.** macOS's `poll` refuses devices and reports `/dev/tty`, which `tiles check` and `tiles doctor` ask when their output goes to a file, invalid at once (`POLLNVAL`). There the terminal is read with a timeout instead: its line settings return each read after a tenth of a second with nothing (`VMIN` 0, `VTIME` 1), and the settings it had are put back when the wait ends (`wrap::TimedReads`). Before this, the read after that poll waited for ever on a terminal that sends nothing.
-- **The keys typed meanwhile are kept** (`detect::typed` takes the answers to Tiles' own questions out of what was read, and leaves every other byte, in order): the wrapper writes them to the harness's pseudo-terminal before any key typed later, and the invisible screen gives them to the agent before the second round's.
+- **The keys typed meanwhile are kept** (`detect::typed` takes the answers to Tiles' own questions out of what was read, and leaves every other byte, in order):
+  - the wrapper writes them to the harness's pseudo-terminal before any key typed later;
+  - the invisible screen gives them to the agent before the second round's;
+  - a harness Tiles starts directly (Claude Code in kitty and Ghostty, Pi on the placeholder route, any harness on the text route) runs, **only when keys were kept**, behind `wrap::relay`: one pseudo-terminal away, the kept keys written first, then every byte passing both ways unchanged and the window's size, rows, columns and pixels, following the person's terminal. With no key kept it has the terminal itself, as before.
+- **`tiles doctor` and `tiles check`** cannot give keys back to the shell: that takes `TIOCSTI`, which Linux refuses by default since 6.2 and which is an unsafe call this workspace forbids (`unsafe_code = "forbid"`). Their report ends `tiles: the keys typed while Tiles asked the terminal were not kept; type them again` when keys were read.
 - **The second round** of the invisible screen keeps `QUERY_WAIT`'s 600 ms: it is asked only of a terminal that answered the first round, and its late answers are read and dropped as not keys.
 
 ## Consequences
 
 - kitty answering 3.7 s late is read whole on every way out: the screen shows nothing of its answers, and a harness, wrapped or started directly, reads none of them (`crates/tiles-cli/tests/late_answers.rs`; `wrap::tests`).
-- Keys typed 0.1, 1 and 5 s into a wait reach a wrapped agent in order (`late_answers.rs`), and keys typed among the first round's answers reach an agent on the invisible screen before the second round's (`compose_life.rs`).
+- Keys typed 0.1, 1 and 5 s into a wait reach a wrapped agent in order (`late_answers.rs`), keys typed among the first round's answers reach an agent on the invisible screen before the second round's (`compose_life.rs`), and a harness started directly reads the kept keys, then a mouse click, a bracketed paste, Ctrl-C, Ctrl-Z and every byte value, unchanged, takes a new window size with its pixels, and its exit code is `tiles run`'s (`crates/tiles-cli/tests/relay.rs`).
 - A named terminal that never answers holds every start for 10 s, an unnamed one for 3 s (`late_answers.rs` times both), on Linux and on macOS; a terminal `poll` cannot watch is waited for no longer (`wrap::tests`). An unknown terminal on the invisible screen is refused after 3 s instead of 600 ms.
-- This record does not change what becomes of keys typed during the wait when no wrapper or invisible screen takes them: `tiles doctor`, `tiles check`, `tiles run --dry-run` and a harness started directly still drop them, as they dropped those typed in the 600 ms before. A terminal that answers in time leaves that wait as short as before.
+- A harness that takes its terminal raw with a flush (`TCSAFLUSH`) throws the kept keys away, as it throws away keys typed ahead of it without Tiles; Node's own terminal (Claude Code, Pi) does not flush.
+- Behind the relay the harness's terminal is a pseudo-terminal of Tiles', not the person's: its name differs, and a harness that stops itself on Ctrl-Z (rather than reading the byte) leaves `tiles run` waiting, as the wrapper does.
 - A terminal slower than its wait still has its answers echoed; under the run rule's load none was slower than 3.7 s.
+
+## For the Mac pass
+
+On the development Mac, each at the default font, keys typed from the moment `tiles run` (or `tiles doctor`) is entered until the agent shows its input:
+
+| Terminal | Harness | Way | What must hold |
+|---|---|---|---|
+| kitty | Claude Code (main screen) | direct, relay | every key in the agent's input, in order; the card the same size as with no key typed; `/exit` leaves a clean prompt |
+| Ghostty | Claude Code (main screen) | direct, relay | as kitty |
+| iTerm2 | Pi | direct, relay | as kitty; Pi's own image placed as with no key typed |
+| Ghostty | Codex | wrapper | every key in the agent's input, in order |
+| Terminal.app | any | direct (text) | every key in the agent's input, in order |
+| each of these | `tiles doctor` | | the last line says the keys were not kept; nothing of the terminal's answers on the screen |

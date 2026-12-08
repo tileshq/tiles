@@ -20,7 +20,7 @@ Without `TILES_COMPOSE=1` that build runs as a release does, and so does every s
 | foot | Sixel pictures at cells; each frame of the entrance a whole picture, drawn by the clock, at main's 50 ms frames |
 | Windows Terminal | Refused: sixel pictures are not tried there yet |
 | Terminal.app, Alacritty, GNOME Terminal, any terminal Tiles knows that shows no pictures | Refused |
-| A terminal Tiles does not know, such as Konsole | By what it answers when the session starts: kitty graphics gives cut pictures (Konsole), sixel alone gives sixel pictures, and neither gives the cards as text, their summary and the saved file's path. One that has not answered within 3 s is refused ([ADR-109](adr/ADR-109-a-slow-terminal-is-waited-for.md)). `TILES_ROUTE` or `--route` still chooses for it |
+| A terminal Tiles does not know, such as Konsole | By what it answers when the session starts: kitty graphics gives cut pictures (Konsole), sixel alone gives sixel pictures, and neither gives the cards as text, their summary and the saved file's path. One that has not answered within 3 s, or 10 s once its XTVERSION names it, is refused ([ADR-109](adr/ADR-109-a-slow-terminal-is-waited-for.md)). `TILES_ROUTE` or `--route` still chooses for it |
 | tmux, screen, herdr in between | Refused |
 
 Refused means the older path of [surfaces.md](surfaces.md), with no message. With `TILES_TRACE=<file>` the file says why, as `compose: refused, <reason>`.
