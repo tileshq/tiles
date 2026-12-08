@@ -59,7 +59,8 @@ struct Body {
     memory: Vt100Memory,
     /// The last whole screen.
     grid: Grid,
-    /// The memory terminal has changed since `grid` was read.
+    /// The memory terminal has changed since `grid` was read, or `grid` was
+    /// read inside an update that has since ended.
     dirty: bool,
     /// `grid` has changed since the last frame.
     ready: bool,
