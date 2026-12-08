@@ -4360,6 +4360,473 @@ fn one_long_category_name_hides_only_its_neighbours() {
     }
 }
 
+/// A bill's bridge from last month to this month, made up, ending on the
+/// closing total a person writes as its last row: 120,000 + 41,000 +
+/// 9,000 - 12,000 - 5,000 is 153,000.
+fn closing_bridge() -> Vec<serde_json::Value> {
+    [
+        ("Last month", 120_000),
+        ("Compute", 41_000),
+        ("Storage", 9_000),
+        ("Reserved", -12_000),
+        ("Egress", -5_000),
+        ("This month", 153_000),
+    ]
+    .iter()
+    .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+    .collect()
+}
+
+#[test]
+fn a_waterfalls_closing_total_row_is_its_total_not_another_step() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mut v = intent("waterfall", &fields, &closing_bridge());
+    v["unit"] = "usd".into();
+    v["total"] = "This month".into();
+    let s = scene_of(&v).unwrap();
+    let values = texts(&s, Part::Value);
+    assert_eq!(
+        values.last().map(String::as_str),
+        Some("$153,000"),
+        "the row total names is the total, {values:?}"
+    );
+    assert!(
+        !values
+            .iter()
+            .any(|t| t.contains("306,000") || t == "+$153,000"),
+        "the closing total is neither a step nor added again, {values:?}"
+    );
+    let labels = texts(&s, Part::AxisLabel);
+    assert!(
+        labels.contains(&"This month".to_string()) && !labels.contains(&"Total".to_string()),
+        "the total bar keeps the row's own name, {labels:?}"
+    );
+    let marks: Vec<&Item> = s.marks().collect();
+    assert_eq!(marks.len(), 6, "five steps and one total bar");
+    let total = marks[5];
+    assert_eq!(
+        total.emphasis,
+        Emphasis::Muted,
+        "the total is drawn as a total"
+    );
+    assert_eq!(total.datum, Some(5), "the total bar is the row's own mark");
+    assert!(
+        total.tip.as_deref().is_some_and(|t| t.contains("153,000")),
+        "{:?}",
+        total.tip
+    );
+    // The total stands from zero, as high as the last step ends.
+    let step = rect(marks[4]);
+    let bar = rect(total);
+    assert!(
+        (bar.top - step.bottom).abs() < 0.5 && (bar.bottom - rect(marks[0]).bottom).abs() < 0.5,
+        "the total runs from zero to where the steps end, {bar:?} after {step:?}"
+    );
+    // A highlight that names the closing row colours its total bar.
+    v["highlight"] = serde_json::json!(["This month"]);
+    let s = scene_of(&v).unwrap();
+    let total = s.marks().last().unwrap();
+    assert!(
+        total.highlighted && total.emphasis == Emphasis::Accent,
+        "the named total takes the accent, {total:?}"
+    );
+    // A closing row rounded on its own (9.3 where the changes sum to 9.2)
+    // is still the total, drawn once at the figure written.
+    let bridge: Vec<serde_json::Value> = [
+        ("Jun ARR", 8.2),
+        ("New", 1.1),
+        ("Expansion", 0.6),
+        ("Contraction", -0.2),
+        ("Churn", -0.5),
+        ("Sep ARR", 9.3),
+    ]
+    .iter()
+    .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+    .collect();
+    let mut v = intent("waterfall", &fields, &bridge);
+    v["total"] = "Sep ARR".into();
+    let s = scene_of(&v).unwrap();
+    let values = texts(&s, Part::Value);
+    assert_eq!(values.last().map(String::as_str), Some("9.3"), "{values:?}");
+    assert!(
+        !values.iter().any(|t| t == "+9.3" || t == "18.5"),
+        "a marked closing row is never doubled, {values:?}"
+    );
+    assert_eq!(s.marks().count(), 6, "five steps and one total bar");
+    // A closing total above every running sum still stands inside the plot:
+    // 153,000 over an opening 120,000 with no change between them.
+    let rows = [&closing_bridge()[0], &closing_bridge()[5]].map(Clone::clone);
+    let mut v = intent("waterfall", &fields, &rows);
+    v["total"] = "This month".into();
+    let s = scene_of(&v).unwrap();
+    let bar = rect(s.marks().last().unwrap());
+    assert!(
+        bar.top >= s.plot.top - 0.5 && bar.bottom <= s.plot.bottom + 0.5,
+        "the total bar stays inside the plot, {bar:?} in {:?}",
+        s.plot
+    );
+    let step = rect(s.marks().next().unwrap());
+    assert!(
+        bar.top < step.top - 1.0,
+        "153,000 stands taller than 120,000, {bar:?} beside {step:?}"
+    );
+    // With total false every row is a step, however its values add up.
+    let quarters: Vec<serde_json::Value> = [("Q1", 1), ("Q2", 2), ("Q3", 3)]
+        .iter()
+        .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+        .collect();
+    let mut v = intent("waterfall", &fields, &quarters);
+    v["total"] = false.into();
+    let s = scene_of(&v).unwrap();
+    assert_eq!(texts(&s, Part::Value), ["+1", "+2", "+3", "6"]);
+    assert!(texts(&s, Part::AxisLabel).contains(&"Total".to_string()));
+}
+
+/// A closing total the steps miss by more than the figures' rounding still
+/// draws as written, and the result says where the steps end; one within
+/// rounding draws without a word.
+#[test]
+fn a_closing_total_the_steps_miss_is_noted() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |rows: &[serde_json::Value], total: &str| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = total.into();
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        assert!(scene_of(&v).is_ok(), "the card still draws");
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
+    // 100 + 20 - 5 is 115, not 150.
+    let notes = mended(
+        &rows(&[
+            ("Opening", 100.0),
+            ("Price", 20.0),
+            ("Volume", -5.0),
+            ("Closing", 150.0),
+        ]),
+        "Closing",
+    );
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+    // An opening 120,000 with no change between it and a closing 153,000.
+    let notes = mended(
+        &[closing_bridge()[0].clone(), closing_bridge()[5].clone()],
+        "This month",
+    );
+    assert_eq!(
+        notes,
+        [
+            "The steps do not add up to the total row \"This month\"; Tiles drew the total as \
+             written."
+        ]
+    );
+    // Six figures each rounded to 0.1 may miss their sum by 0.1.
+    let notes = mended(
+        &rows(&[
+            ("Jun ARR", 8.2),
+            ("New", 1.1),
+            ("Expansion", 0.6),
+            ("Contraction", -0.2),
+            ("Churn", -0.5),
+            ("Sep ARR", 9.3),
+        ]),
+        "Sep ARR",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    // A whole opening figure leaves the rounding at 0.1: 8.0 + 1.4 + 0.6 -
+    // 0.5 is 9.5, well short of 12.0.
+    let notes = mended(
+        &rows(&[
+            ("Opening", 8.0),
+            ("New", 1.4),
+            ("Expansion", 0.6),
+            ("Churn", -0.5),
+            ("Closing", 12.0),
+        ]),
+        "Closing",
+    );
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+    assert_eq!(
+        mended(&closing_bridge(), "This month"),
+        Vec::<String>::new()
+    );
+}
+
+/// The note a waterfall's result carries when its last row is drawn as the
+/// closing total because the rows before it add up to it.
+const READ_NOTE: &str = "Tiles drew the last row as the closing total, since the rows before it \
+                         add up to it; if it is one more step, send the chart again with total \
+                         false.";
+
+/// Without total, a last row the rows before it add up to is drawn as the
+/// closing total, never as one more step under a Total of twice its value;
+/// the result says so, and total false keeps it a step. Steps that add up
+/// by chance are drawn as a closing total too, said in the same note.
+#[test]
+fn a_last_row_the_rows_before_add_up_to_is_drawn_as_the_closing_total() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |v: &serde_json::Value| {
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        assert_eq!(
+            engine().read_notes(&tiles_intent::parse(&v.to_string()).unwrap()),
+            i.notes,
+            "tiles render prints what the MCP route notes"
+        );
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
+    // The bill's bridge as written, with no total: 120,000 + 41,000 +
+    // 9,000 - 12,000 - 5,000 is the 153,000 its last row says.
+    let mut v = intent("waterfall", &fields, &closing_bridge());
+    v["unit"] = "usd".into();
+    let s = scene_of(&v).unwrap();
+    let values = texts(&s, Part::Value);
+    assert!(
+        !values.iter().any(|t| t.contains("306,000")),
+        "the closing total is never doubled, {values:?}"
+    );
+    assert_eq!(
+        values,
+        [
+            "+$120,000",
+            "+$41,000",
+            "+$9,000",
+            "−$12,000",
+            "−$5,000",
+            "$153,000"
+        ]
+    );
+    let labels = texts(&s, Part::AxisLabel);
+    assert_eq!(labels.last().map(String::as_str), Some("This month"));
+    assert!(!labels.contains(&"Total".to_string()), "{labels:?}");
+    let total = s.marks().last().unwrap();
+    assert_eq!(
+        (total.emphasis, total.datum),
+        (Emphasis::Muted, Some(5)),
+        "the row's own mark, drawn as the total"
+    );
+    assert_eq!(mended(&v), [READ_NOTE]);
+    // Named, it is the same card, without the note.
+    let mut named = v.clone();
+    named["total"] = "This month".into();
+    assert_eq!(texts(&scene_of(&named).unwrap(), Part::Value), values);
+    assert_eq!(mended(&named), Vec::<String>::new());
+    // Steps that add up by chance, 1 + 2 = 3, read the same way: the card
+    // ends on 3, not 6, and the note tells the model how to say otherwise.
+    let quarters = rows(&[("Q1", 1.0), ("Q2", 2.0), ("Q3", 3.0)]);
+    let mut v = intent("waterfall", &fields, &quarters);
+    assert_eq!(
+        texts(&scene_of(&v).unwrap(), Part::Value),
+        ["+1", "+2", "3"]
+    );
+    assert_eq!(mended(&v), [READ_NOTE]);
+    v["total"] = false.into();
+    let s = scene_of(&v).unwrap();
+    assert_eq!(texts(&s, Part::Value), ["+1", "+2", "+3", "6"]);
+    assert!(texts(&s, Part::AxisLabel).contains(&"Total".to_string()));
+    assert_eq!(mended(&v), Vec::<String>::new());
+    // Figures written to a tenth add up at a tenth: 8.2 + 1.1 + 0.6 - 0.2
+    // - 0.5 is 9.2 to the last bit that counts.
+    let tenths = rows(&[
+        ("Jun ARR", 8.2),
+        ("New", 1.1),
+        ("Expansion", 0.6),
+        ("Contraction", -0.2),
+        ("Churn", -0.5),
+        ("Sep ARR", 9.2),
+    ]);
+    let s = scene_of(&intent("waterfall", &fields, &tenths)).unwrap();
+    assert_eq!(
+        texts(&s, Part::Value).last().map(String::as_str),
+        Some("9.2")
+    );
+    assert_eq!(s.marks().count(), 6);
+}
+
+/// Without total, every last row the rows before it do not add up to
+/// exactly stays a step under the Total Tiles adds, and nothing is noted.
+#[test]
+fn a_last_row_the_rows_before_miss_stays_a_step() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |v: &serde_json::Value| {
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
+    // Every other last row stays a step, with the Total added and no note:
+    // one that misses the sum, even by one whole unit or by 2 in 2.8
+    // billion; a zero, which a Total draws as zero either way; and one with
+    // a single row before it.
+    let mut off = closing_bridge();
+    off[5]["v"] = 153_001.into();
+    for (case, rows) in [
+        ("misses by one", off),
+        (
+            "3 - 1 + 2 is 4",
+            rows(&[("Q1", 3.0), ("Q2", -1.0), ("Q3", 2.0), ("Q4", 5.0)]),
+        ),
+        (
+            "rounded on its own",
+            rows(&[
+                ("Jun ARR", 8.2),
+                ("New", 1.1),
+                ("Expansion", 0.6),
+                ("Contraction", -0.2),
+                ("Churn", -0.5),
+                ("Sep ARR", 9.3),
+            ]),
+        ),
+        (
+            "2 in 2.8 billion",
+            rows(&[("A", 2.5e9), ("B", 3e8), ("C", 2_800_000_002.0)]),
+        ),
+        ("zero", rows(&[("A", 5.0), ("B", -5.0), ("C", 0.0)])),
+        ("one row before", rows(&[("A", 5.0), ("B", 5.0)])),
+    ] {
+        let v = intent("waterfall", &fields, &rows);
+        let s = scene_of(&v).unwrap();
+        assert_eq!(
+            texts(&s, Part::AxisLabel).last().map(String::as_str),
+            Some("Total"),
+            "{case}"
+        );
+        assert_eq!(s.marks().count(), rows.len() + 1, "{case}");
+        assert_eq!(mended(&v), Vec::<String>::new(), "{case}");
+    }
+}
+
+/// The name under a waterfall's last bar, its closing total or the Total
+/// Tiles adds, is drawn at every width: a step's name gives way to it, and
+/// it is never the name thinned out.
+#[test]
+fn a_waterfalls_closing_name_is_never_thinned_out() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let eng = engine();
+    for closing in ["This month", "December closing bill"] {
+        let mut rows = closing_bridge();
+        rows[3]["s"] = "Reserved instances".into();
+        rows[5]["s"] = closing.into();
+        for total in [Some(closing), None, Some("")] {
+            let mut v = intent("waterfall", &fields, &rows);
+            match total {
+                Some("") => v["total"] = false.into(),
+                Some(t) => v["total"] = t.into(),
+                None => {}
+            }
+            let name = if total == Some("") { "Total" } else { closing };
+            let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+            for width in (320..=720).step_by(40).chain([576]) {
+                #[allow(clippy::cast_precision_loss)] // A small width.
+                let opts = Options {
+                    width: width as f32,
+                    ..Options::default()
+                };
+                let scene = eng.scene(&parsed, &opts).unwrap();
+                let labels = texts(&scene, Part::AxisLabel);
+                let last = labels.last().map(String::as_str).unwrap_or_default();
+                assert!(
+                    last == name
+                        || (last.ends_with('…') && name.starts_with(last.trim_end_matches('…'))),
+                    "{closing:?}, total {total:?} at {width}: {labels:?}"
+                );
+                let boxes: Vec<(f32, f32)> = scene
+                    .part(Part::AxisLabel)
+                    .map(|label| {
+                        let Shape::Text { x, text, style, .. } = &label.shape else {
+                            panic!("{label:?}")
+                        };
+                        let half = eng.text_width(text, *style) / 2.0;
+                        (x - half, x + half)
+                    })
+                    .collect();
+                assert!(
+                    boxes.windows(2).all(|pair| pair[0].1 <= pair[1].0),
+                    "no two names touch at {width}: {labels:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A closing total row whose x value is a number is named by that number.
+#[test]
+fn a_numeric_total_names_a_numeric_closing_row() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let rows = [
+        serde_json::json!({"s": 2023, "v": 100}),
+        serde_json::json!({"s": "Price", "v": 20}),
+        serde_json::json!({"s": 2024, "v": 120}),
+    ];
+    let mut v = intent("waterfall", &fields, &rows);
+    v["total"] = 2024.into();
+    let s = scene_of(&v).unwrap();
+    let labels = texts(&s, Part::AxisLabel);
+    assert!(
+        labels.contains(&"2024".to_string()) && !labels.contains(&"Total".to_string()),
+        "{labels:?}"
+    );
+    assert_eq!(texts(&s, Part::Value), ["+100", "+20", "120"]);
+}
+
+/// A total naming a row that is not last, or no row, is refused: the steps
+/// would add up to another figure than the total drawn.
+#[test]
+fn a_closing_total_must_name_a_waterfalls_last_row() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mut v = intent("waterfall", &fields, &closing_bridge());
+    v["total"] = "Compute".into();
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        "total: \"Compute\" is not the last row; put the closing total row last and name its x \
+         value exactly, or drop total"
+    );
+    v["total"] = "Next month".into();
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        "total: \"Next month\" occurs in no row of s that holds a number; put the closing total \
+         row last and name its x value exactly, or drop total"
+    );
+    // Another form refuses a closing total, and the MCP route leaves it out
+    // with a note.
+    let mut v = fixture("column");
+    v["total"] = "W3".into();
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        "total: form column draws no closing total; drop total, or use waterfall"
+    );
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    engine().mend(&mut intent);
+    assert_eq!(intent.total, None);
+    assert!(
+        intent
+            .notes
+            .contains(&"Form column draws no closing total, so Tiles left total out.".into())
+    );
+}
+
 #[test]
 fn a_big_number_counts_months_ago_from_its_first_to_its_last_period() {
     let quarters: Vec<serde_json::Value> = ["2025-01", "2025-04", "2025-07", "2025-10", "2026-01"]

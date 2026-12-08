@@ -510,6 +510,66 @@ mod tests {
         }
     }
 
+    /// A waterfall's `total` is offered exactly as the parser takes it (ADR-135):
+    /// a name, a number or `false`, and null too where Pi's schema lets a key
+    /// be null; never `true`, which the parser refuses, so no model is offered
+    /// a value Tiles turns down.
+    #[test]
+    fn the_schemas_offer_total_exactly_as_the_parser_takes_it() {
+        let painter = tiles_mcp::card::EnginePainter::new().unwrap();
+        let mcp = tiles_mcp::server::chart_tool(&painter.forms(), &Reach::default())["inputSchema"]
+            .clone();
+        let pi = pi_tool(&Spec {
+            forms: painter.forms(),
+            ..spec()
+        })["inputSchema"]
+            .clone();
+        let card = |total: Value| {
+            json!({ "form": "waterfall", "title": "The bill rose to $120",
+                "claim": { "kind": "change", "tone": "bad" },
+                "fields": { "x": "step", "y": "usd" }, "total": total,
+                "data": { "rows": [
+                    { "step": "Last month", "usd": 100 }, { "step": "Compute", "usd": 20 },
+                    { "step": "This month", "usd": 120 } ] } })
+        };
+        let long = "a".repeat(tiles_intent::MAX_TEXT_CHARS + 1);
+        // The value, whether the parser takes it, and whether each schema
+        // offers it: the client's own schema, then Pi's.
+        for (total, parsed, in_mcp, in_pi) in [
+            (json!("This month"), true, true, true),
+            (json!(2024), true, true, true),
+            (json!(false), true, true, true),
+            (json!(null), true, false, true),
+            (json!(true), false, false, false),
+            (json!(long), false, false, false),
+            (json!(["This month"]), false, false, false),
+            (json!({ "row": "This month" }), false, false, false),
+        ] {
+            let call = card(total.clone());
+            assert_eq!(
+                tiles_intent::parse_request(&call.to_string()).is_ok(),
+                parsed,
+                "the parser and {total}"
+            );
+            assert_eq!(
+                refusals(&mcp, &call).is_empty(),
+                in_mcp,
+                "{total}: {:?}",
+                refusals(&mcp, &call)
+            );
+            assert_eq!(
+                refusals(&pi, &call).is_empty(),
+                in_pi,
+                "{total}: {:?}",
+                refusals(&pi, &call)
+            );
+            assert!(
+                parsed || !(in_mcp || in_pi),
+                "{total} is offered but refused"
+            );
+        }
+    }
+
     /// The before and after board Pi 1.7.0 refused in a live run (2 December)
     /// on its own check of `tool.json`'s schema,
     /// "claim: missing, row.0.claim: missing", though the server draws it.
