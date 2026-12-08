@@ -6833,92 +6833,180 @@ fn m22_wide_fields_y_refusals_name_the_measure_column_and_row_as_sent() {
     assert!(err.starts_with("data.rows[1]: gives the line"), "{err}");
 }
 
-#[test]
-fn m22_a_raised_line_value_never_reads_as_a_neighbouring_point() {
-    let e = engine();
-    let dist_rect = |r: skia_safe::Rect, x: f32, y: f32| {
-        let dx = (r.left - x).max(0.0).max(x - r.right);
-        let dy = (r.top - y).max(0.0).max(y - r.bottom);
-        dx.hypot(dy)
-    };
-    let check = |v: &serde_json::Value, width: f32| {
-        let intent = tiles_intent::parse(&v.to_string()).unwrap();
-        let s = e
-            .scene(
-                &intent,
-                &Options {
-                    width,
-                    ..Options::default()
-                },
-            )
-            .unwrap();
-        let path = line_points(&s);
-        let labels: Vec<(String, skia_safe::Rect)> = s
-            .part(Part::Value)
-            .filter(|t| t.text().unwrap().ends_with('%'))
-            .map(|t| (t.text().unwrap().to_string(), text_box(&e, t)))
-            .collect();
-        assert!(!labels.is_empty(), "{width}: writes line values");
-        for (text, b) in &labels {
-            let &(px, py) = path
-                .iter()
-                .min_by(|a, c| {
-                    (a.0 - b.center_x())
-                        .abs()
-                        .total_cmp(&(c.0 - b.center_x()).abs())
-                })
-                .unwrap();
-            let own_box = dist_rect(*b, px, py);
-            let own_center = (b.center_x() - px).hypot(b.center_y() - py);
-            for &(ox, oy) in &path {
-                if (ox - px).abs() < 0.5 {
-                    continue;
-                }
-                let other_box = dist_rect(*b, ox, oy);
-                let other_center = (b.center_x() - ox).hypot(b.center_y() - oy);
-                assert!(
-                    own_box < other_box && own_center < other_center,
-                    "{width}: label {text:?} at {b:?} for ({px:.1},{py:.1}) reads as neighbour \
-                     ({ox:.1},{oy:.1}) (own box={own_box:.1} center={own_center:.1}, \
-                     other box={other_box:.1} center={other_center:.1})"
-                );
-            }
-            for pair in path.windows(2) {
-                let (from, to) = (pair[0], pair[1]);
-                for step in 0..=40u8 {
-                    let t = f32::from(step) / 40.0;
-                    let (ax, ay) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
-                    assert!(
-                        !(ax > b.left && ax < b.right && ay > b.top - 0.5 && ay < b.bottom + 0.5),
-                        "{width}: line crosses {text:?} at ({ax:.1},{ay:.1}), box {b:?}"
-                    );
-                }
-            }
-        }
-    };
-    let pattern = [6.6, 7.7, 7.1, 7.8, 6.6, 7.7];
-    let rows: Vec<serde_json::Value> = (0..60usize)
+/// A month's line value from its index.
+type Rate = fn(u32) -> f64;
+
+/// A line's points left to right and its written values, each as the index
+/// of the point it is centred over and its box.
+type LineValues = (Vec<(f32, f32)>, Vec<(usize, skia_safe::Rect)>);
+
+/// A 60-month bar-line card of `rate` per month, two column series per month.
+fn dense_bar_line(rate: impl Fn(u32) -> f64, highlight: Option<&str>) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = (0..60u32)
         .map(|i| {
             serde_json::json!({
                 "month": format!("M{i:02}"),
                 "contacts": 1200 + (i % 7) * 90,
                 "accounts": 18000 + i * 120,
-                "rate": pattern[i % pattern.len()]
+                "rate": rate(i)
             })
         })
         .collect();
     let mut v = serde_json::json!({
         "v": 1,
         "form": "bar-line",
-        "title": "Contact rate swung between 6.6% and 7.8% across sixty months",
+        "title": "Contact rate across sixty months",
         "claim": {"kind": "trend", "tone": "neutral"},
         "fields": {"x": "month", "y": ["contacts", "accounts"], "line": "rate"},
         "line_unit": "percent",
         "data": {"rows": rows}
     });
-    for width in [432.0, 640.0, 856.0] {
-        check(&v, width);
+    if let Some(name) = highlight {
+        v["highlight"] = serde_json::json!([name]);
     }
-    v["highlight"] = serde_json::json!(["M30"]);
-    check(&v, 856.0);
+    v
+}
+
+/// The line's points and written values on `v` drawn at `width`.
+fn line_values(e: &Engine, v: &serde_json::Value, width: f32) -> LineValues {
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let s = e
+        .scene(
+            &intent,
+            &Options {
+                width,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+    let mut points = line_points(&s);
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    points.dedup_by(|a, b| (a.0 - b.0).abs() < 0.5);
+    let labels = s
+        .part(Part::Value)
+        .filter(|t| t.text().unwrap().ends_with('%'))
+        .map(|t| {
+            let b = text_box(e, t);
+            let at = points
+                .iter()
+                .position(|p| (p.0 - b.center_x()).abs() < 0.5)
+                .unwrap_or_else(|| panic!("{width}: {:?} is centred over no point", t.text()));
+            (at, b)
+        })
+        .collect();
+    (points, labels)
+}
+
+#[test]
+fn m22_a_raised_line_value_never_reads_as_a_neighbouring_point() {
+    // Oracle, worked by hand from the pattern: a 6.6% trough or a 7.1% dip
+    // sits between higher points one step away, so a value raised over its
+    // neighbours would sit nearer them than its own point. Such a value is
+    // written under its point or not at all, a peak's over its point, and
+    // the line runs through none of them. The named month and the last are
+    // always written, wherever they sit.
+    let e = engine();
+    let pattern = [6.6, 7.7, 7.1, 7.8, 6.6, 7.7];
+    let dip =
+        |i: usize| pattern[i % 6] < pattern[(i + 5) % 6] && pattern[i % 6] < pattern[(i + 1) % 6];
+    for (width, highlight) in [
+        (432.0, None),
+        (640.0, None),
+        (856.0, None),
+        (856.0, Some(30)),
+    ] {
+        let name = highlight.map(|i: usize| format!("M{i:02}"));
+        let v = dense_bar_line(|i| pattern[i as usize % 6], name.as_deref());
+        let (points, labels) = line_values(&e, &v, width);
+        let written: Vec<usize> = labels.iter().map(|(at, _)| *at).collect();
+        assert!(written.contains(&59), "{width}: the last value is written");
+        if let Some(at) = highlight {
+            assert!(written.contains(&at), "{width}: the named value is written");
+        }
+        for &(at, b) in &labels {
+            let (px, py) = points[at];
+            if Some(at) != highlight && at != 59 {
+                if dip(at) {
+                    assert!(
+                        b.top > py,
+                        "{width}: M{at:02}'s value raised over its neighbours, {b:?}"
+                    );
+                } else {
+                    assert!(
+                        b.bottom < py,
+                        "{width}: M{at:02}'s value is not over its point, {b:?}"
+                    );
+                }
+                let nearest = points
+                    .iter()
+                    .map(|&(ox, oy)| (ox - b.center_x()).hypot(oy - b.center_y()))
+                    .fold(f32::INFINITY, f32::min);
+                let own = (px - b.center_x()).hypot(py - b.center_y());
+                assert!(
+                    own <= nearest + 0.01,
+                    "{width}: M{at:02}'s value sits nearer another point"
+                );
+            }
+            for pair in points.windows(2) {
+                let (from, to) = (pair[0], pair[1]);
+                for step in 0..=40u8 {
+                    let t = f32::from(step) / 40.0;
+                    let (ax, ay) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                    assert!(
+                        !(ax > b.left && ax < b.right && ay > b.top - 0.5 && ay < b.bottom + 0.5),
+                        "{width}: line crosses M{at:02}'s value at ({ax:.1},{ay:.1}), box {b:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn m22_a_dense_smooth_or_flat_line_writes_its_named_last_and_spaced_values() {
+    // Oracle: the ADR's rule that where values do not fit side by side, the
+    // named point's, the last point's and as many more as fit are written.
+    // On a line that moves under a pixel a step, or not at all, no value is
+    // nearer another point than its own, so each sits over its point, and a
+    // point goes unwritten only where a written value within one value's
+    // width and gap of it leaves no room. Before the fix these lines lost
+    // their named and last values, and a flat one every value.
+    let e = engine();
+    let cases: [(&str, f32, usize, usize, Rate); 4] = [
+        ("rising", 640.0, 60, 30, |i| 5.0 + 0.1 * f64::from(i)),
+        ("falling", 640.0, 60, 20, |i| 10.9 - 0.1 * f64::from(i)),
+        ("flat", 640.0, 45, 10, |_| 7.0),
+        ("flat", 432.0, 30, 10, |_| 7.0),
+    ];
+    for (shape, width, n, named, rate) in cases {
+        let mut v = dense_bar_line(rate, Some(&format!("M{named:02}")));
+        v["data"]["rows"] =
+            serde_json::Value::Array(v["data"]["rows"].as_array().unwrap()[..n].to_vec());
+        let (points, labels) = line_values(&e, &v, width);
+        assert_eq!(points.len(), n, "{shape} at {width}: one point a month");
+        let written: Vec<usize> = labels.iter().map(|(at, _)| *at).collect();
+        assert!(
+            written.contains(&named),
+            "{shape} at {width}: named M{named:02} written, got {written:?}"
+        );
+        assert!(
+            written.contains(&(n - 1)),
+            "{shape} at {width}: last value written, got {written:?}"
+        );
+        for &(at, b) in &labels {
+            assert!(
+                b.bottom < points[at].1,
+                "{shape} at {width}: M{at:02}'s value is over its point"
+            );
+        }
+        let widest = labels.iter().map(|(_, b)| b.width()).fold(0.0, f32::max);
+        for (at, &(px, _)) in points.iter().enumerate() {
+            assert!(
+                labels
+                    .iter()
+                    .any(|(_, b)| (b.center_x() - px).abs() < widest + 4.5),
+                "{shape} at {width}: M{at:02} has room for its value but none is written, got {written:?}"
+            );
+        }
+    }
 }
