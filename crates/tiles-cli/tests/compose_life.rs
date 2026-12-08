@@ -1356,7 +1356,7 @@ fn keys_typed_while_the_terminal_is_asked_are_not_echoed_by_an_agent_slow_to_sta
     let answers = "\x1b_Gi=31;OK\x1b\\\x1b[?62;4czq\x1b[?0u\x1b]11;rgb:0000/0000/0000\x1b\\\
         \x1b[?2026;2$y\x1b[Awk\x1b[>1;4000;32c\x1b[?62;4c";
     let mut s = Session::answered(
-        "slow",
+        "slow-agent",
         &format!(
             "sleep 0.5\nstty raw -echo\nprintf ready\nhead -c {} >\"$D/seen\"; exit 0",
             typed.len() + 1
