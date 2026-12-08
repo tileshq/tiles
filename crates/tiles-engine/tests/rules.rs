@@ -4642,6 +4642,40 @@ fn a_last_row_the_rows_before_add_up_to_is_drawn_as_the_closing_total() {
     assert_eq!(texts(&s, Part::Value), ["+1", "+2", "+3", "6"]);
     assert!(texts(&s, Part::AxisLabel).contains(&"Total".to_string()));
     assert_eq!(mended(&v), Vec::<String>::new());
+    // Figures written to a tenth add up at a tenth: 8.2 + 1.1 + 0.6 - 0.2
+    // - 0.5 is 9.2 to the last bit that counts.
+    let tenths = rows(&[
+        ("Jun ARR", 8.2),
+        ("New", 1.1),
+        ("Expansion", 0.6),
+        ("Contraction", -0.2),
+        ("Churn", -0.5),
+        ("Sep ARR", 9.2),
+    ]);
+    let s = scene_of(&intent("waterfall", &fields, &tenths)).unwrap();
+    assert_eq!(
+        texts(&s, Part::Value).last().map(String::as_str),
+        Some("9.2")
+    );
+    assert_eq!(s.marks().count(), 6);
+}
+
+/// Without total, every last row the rows before it do not add up to
+/// exactly stays a step under the Total Tiles adds, and nothing is noted.
+#[test]
+fn a_last_row_the_rows_before_miss_stays_a_step() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |v: &serde_json::Value| {
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
     // Every other last row stays a step, with the Total added and no note:
     // one that misses the sum, even by one whole unit or by 2 in 2.8
     // billion; a zero, which a Total draws as zero either way; and one with
@@ -4682,22 +4716,6 @@ fn a_last_row_the_rows_before_add_up_to_is_drawn_as_the_closing_total() {
         assert_eq!(s.marks().count(), rows.len() + 1, "{case}");
         assert_eq!(mended(&v), Vec::<String>::new(), "{case}");
     }
-    // Figures written to a tenth add up at a tenth: 8.2 + 1.1 + 0.6 - 0.2
-    // - 0.5 is 9.2 to the last bit that counts.
-    let tenths = rows(&[
-        ("Jun ARR", 8.2),
-        ("New", 1.1),
-        ("Expansion", 0.6),
-        ("Contraction", -0.2),
-        ("Churn", -0.5),
-        ("Sep ARR", 9.2),
-    ]);
-    let s = scene_of(&intent("waterfall", &fields, &tenths)).unwrap();
-    assert_eq!(
-        texts(&s, Part::Value).last().map(String::as_str),
-        Some("9.2")
-    );
-    assert_eq!(s.marks().count(), 6);
 }
 
 /// The name under a waterfall's last bar, its closing total or the Total
@@ -4706,7 +4724,7 @@ fn a_last_row_the_rows_before_add_up_to_is_drawn_as_the_closing_total() {
 #[test]
 fn a_waterfalls_closing_name_is_never_thinned_out() {
     let fields = serde_json::json!({"x": "s", "y": "v"});
-    let e = engine();
+    let eng = engine();
     for closing in ["This month", "December closing bill"] {
         let mut rows = closing_bridge();
         rows[3]["s"] = "Reserved instances".into();
@@ -4719,33 +4737,33 @@ fn a_waterfalls_closing_name_is_never_thinned_out() {
                 None => {}
             }
             let name = if total == Some("") { "Total" } else { closing };
-            let i = tiles_intent::parse(&v.to_string()).unwrap();
+            let parsed = tiles_intent::parse(&v.to_string()).unwrap();
             for width in (320..=720).step_by(40).chain([576]) {
                 #[allow(clippy::cast_precision_loss)] // A small width.
                 let opts = Options {
                     width: width as f32,
                     ..Options::default()
                 };
-                let s = e.scene(&i, &opts).unwrap();
-                let labels = texts(&s, Part::AxisLabel);
+                let scene = eng.scene(&parsed, &opts).unwrap();
+                let labels = texts(&scene, Part::AxisLabel);
                 let last = labels.last().map(String::as_str).unwrap_or_default();
                 assert!(
                     last == name
                         || (last.ends_with('…') && name.starts_with(last.trim_end_matches('…'))),
                     "{closing:?}, total {total:?} at {width}: {labels:?}"
                 );
-                let boxes: Vec<(f32, f32)> = s
+                let boxes: Vec<(f32, f32)> = scene
                     .part(Part::AxisLabel)
-                    .map(|l| {
-                        let Shape::Text { x, text, style, .. } = &l.shape else {
-                            panic!("{l:?}")
+                    .map(|label| {
+                        let Shape::Text { x, text, style, .. } = &label.shape else {
+                            panic!("{label:?}")
                         };
-                        let w = e.text_width(text, *style);
-                        (x - w / 2.0, x + w / 2.0)
+                        let half = eng.text_width(text, *style) / 2.0;
+                        (x - half, x + half)
                     })
                     .collect();
                 assert!(
-                    boxes.windows(2).all(|p| p[0].1 <= p[1].0),
+                    boxes.windows(2).all(|pair| pair[0].1 <= pair[1].0),
                     "no two names touch at {width}: {labels:?}"
                 );
             }
