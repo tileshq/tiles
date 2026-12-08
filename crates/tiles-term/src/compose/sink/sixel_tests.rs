@@ -464,6 +464,33 @@ fn pictures_made_ahead_keep_to_their_bytes() {
     assert_eq!(s.making(), Some(false), "one shown: room for another");
 }
 
+/// The bound holds for whoever is handed the next picture, not only for
+/// [`BandSink::making`]: past it none made ahead is handed out, but a
+/// picture a frame owes still is.
+#[test]
+fn past_the_bound_only_an_owed_picture_is_handed_out() {
+    let mut art = Paint::new((2, 6));
+    let mut s = sink(24, (2, 6));
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    make_one(&mut s, &mut art, GROUND);
+    let one = s.ahead[0].made.as_ref().unwrap().1.len();
+    s.most_bytes = one;
+    assert!(
+        s.ahead.iter().any(|a| a.made.is_none()),
+        "more steps wait to be made"
+    );
+    assert!(
+        s.ahead(&mut art, GROUND).is_none(),
+        "one picture held: no second"
+    );
+    let mut s = sink(24, (2, 6));
+    s.most_bytes = 0;
+    s.owing(true);
+    draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(s.owed(), [CARD]);
+    assert!(s.ahead(&mut art, GROUND).is_some(), "the owed picture");
+}
+
 #[test]
 fn cards_entering_on_screen_leave_no_room_for_a_guess_past_the_bound() {
     let mut art = Paint::new((2, 6));

@@ -1345,8 +1345,9 @@ mod tests {
     }
 
     /// One card that has just come, its pixels had only where its source is
-    /// called, each time with the name of the thread that called it.
-    struct Away(Vec<CardId>, Arc<Mutex<Vec<String>>>);
+    /// called, each time with the name of the thread that called it. The
+    /// first sources asked for, as many as the last field says, are gone.
+    struct Away(Vec<CardId>, Arc<Mutex<Vec<String>>>, u8);
 
     impl Art for Away {
         fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
@@ -1362,6 +1363,10 @@ mod tests {
             _: u16,
             count: u16,
         ) -> Option<tiles_term::compose::types::Source> {
+            if self.2 > 0 {
+                self.2 -= 1;
+                return None;
+            }
             let made = self.1.clone();
             Some(Box::new(move || {
                 let here = std::thread::current().name().unwrap_or("").to_string();
@@ -1388,8 +1393,8 @@ mod tests {
     /// On foot no picture is made on the loop (ADR-142): the loop hands the
     /// next one to the maker while it is idle, the maker's thread makes it,
     /// and what it made comes back as an event, one picture at a time.
-    #[test]
-    fn the_loop_hands_pictures_to_the_maker_and_makes_none() {
+    /// Foot's pipe, owing, after the frame that shows `deck`'s card.
+    fn on_foot(deck: &mut Away) -> Pipe {
         let facts = Facts {
             cell_px: Some((10, 20)),
             colours: [None, Some((16, 20, 24)), None],
@@ -1401,9 +1406,15 @@ mod tests {
         let mut pipe = Pipe::new((24, 80), facts, sink, None);
         pipe.scene.entrance(entrance, steps);
         pipe.owing(true);
+        let _ = pipe.frame(deck, Duration::ZERO);
+        pipe
+    }
+
+    #[test]
+    fn the_loop_hands_pictures_to_the_maker_and_makes_none() {
         let made = Arc::new(Mutex::new(Vec::new()));
-        let mut deck = Away(vec![kitty::image_id(0x00a1_b2c3)], made.clone());
-        let _ = pipe.frame(&mut deck, Duration::ZERO);
+        let mut deck = Away(vec![kitty::image_id(0x00a1_b2c3)], made.clone(), 0);
+        let mut pipe = on_foot(&mut deck);
         assert_eq!(pipe.making(), Some(true), "the reveal's picture");
         let (tx, rx) = mpsc::sync_channel(4);
         let maker = super::maker(tx).expect("a thread");
@@ -1421,6 +1432,27 @@ mod tests {
         );
         assert_eq!(*made.lock().unwrap(), ["tiles-maker"], "made by the maker");
         assert_eq!(pipe.making(), Some(false), "a later step's next");
+    }
+
+    /// A picture there is none to make, its card's pixels gone, holds back
+    /// none after it: the next goes to the maker in the same turn, with no
+    /// event or frame waited for.
+    #[test]
+    fn a_picture_there_is_none_to_make_holds_back_none_after_it() {
+        let made = Arc::new(Mutex::new(Vec::new()));
+        // The reveal's step and the settled card both gone.
+        let mut deck = Away(vec![kitty::image_id(0x00a1_b2c3)], made.clone(), 2);
+        let mut pipe = on_foot(&mut deck);
+        assert_eq!(pipe.making(), Some(true), "the reveal's picture");
+        let (tx, rx) = mpsc::sync_channel(4);
+        let maker = super::maker(tx).expect("a thread");
+        let mut busy = false;
+        super::give(&mut pipe, &mut deck, Some(&maker), &mut busy);
+        assert!(busy, "a later step's picture handed to the maker");
+        let Ok(Event::Made(_)) = rx.recv_timeout(Duration::from_secs(10)) else {
+            panic!("the maker's picture");
+        };
+        assert_eq!(*made.lock().unwrap(), ["tiles-maker"], "made by the maker");
     }
 
     /// The terminal, as it shows what it is sent.
