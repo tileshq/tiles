@@ -563,3 +563,58 @@ fn a_sink_not_owing_makes_a_picture_in_its_frame() {
     assert_eq!(pictures(&out), [(4, 5, 10, 24)]);
     assert_eq!(s.owed(), Vec::<CardId>::new());
 }
+
+/// A picture a frame owes that the maker made none of (ADR-119): its band
+/// shows as it would have, nothing, and is not asked for again.
+#[test]
+fn an_owed_picture_none_was_made_of_is_not_asked_for_again() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.owing(true);
+    draw(&mut s, &mut art, &[band(3, 4)]);
+    let (key, _) = s.ahead(&mut art, GROUND).unwrap();
+    assert!(!s.made(key, None), "nothing to write");
+    assert_eq!(s.owed(), Vec::<CardId>::new());
+    assert_eq!(s.making(), None, "not asked for again");
+    assert!(draw(&mut s, &mut art, &[band(3, 4)]).is_empty());
+}
+
+/// A picture made ahead that came back as none leaves the queue: the next
+/// one is made, and the step that wanted it is made in its frame.
+#[test]
+fn a_picture_ahead_none_was_made_of_leaves_the_queue() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    let queued = s.ahead.len();
+    let first = s.ahead[0].band.step;
+    let (key, _) = s.ahead(&mut art, GROUND).unwrap();
+    assert!(!s.made(key, None));
+    assert_eq!(s.ahead.len(), queued - 1, "it went");
+    assert!(s.ahead.iter().all(|a| a.band.step != first));
+    assert_eq!(s.making(), Some(true), "the next step's is made next");
+}
+
+/// [`Paint`] that has no pixels of its card at all.
+struct Bare;
+
+impl Art for Bare {
+    fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+        None
+    }
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        Some((5, 4))
+    }
+}
+
+/// A band whose picture is owed but whose card has no pixels to make it
+/// from shows as it would have, nothing, and owes none: no picture is asked
+/// for, and its card's entrance does not wait.
+#[test]
+fn an_owed_band_whose_card_has_no_pixels_owes_nothing() {
+    let mut s = sink(24, (2, 6));
+    s.owing(true);
+    s.draw(&[], &[band(3, 4)], &mut Bare, &mut Vec::new());
+    assert_eq!(s.owed(), [CARD]);
+    assert!(s.ahead(&mut Bare, GROUND).is_none(), "nothing to make");
+    assert_eq!(s.owed(), Vec::<CardId>::new());
+    assert_eq!(s.making(), None);
+}

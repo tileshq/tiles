@@ -1282,6 +1282,7 @@ fn a_picture_that_panics_as_it_is_made_away_is_made_in_its_frame() {
     pipe.made(job.run());
     assert_eq!(pipe.failures(), 1);
     assert_eq!(pipe.making(), None);
+    assert!(pipe.ahead(&mut deck).is_none(), "none made away again");
     assert!(pipe.due().is_some(), "a frame is due");
     now = pipe.due().unwrap().max(now);
     assert!(has_sixel(&pipe.frame(&mut deck, now)), "made in its frame");
@@ -1323,6 +1324,90 @@ fn an_owed_picture_made_away_makes_a_frame_due_at_once() {
         "due at {due:?}, shown at {now:?}"
     );
     assert!(has_sixel(&pipe.frame(&mut deck, due.max(now))), "written");
+}
+
+/// While one card's picture is owed (ADR-119) only its own entrance waits:
+/// another card entering beside it, whose pictures were made ahead, keeps
+/// main's times, and the owed card plays its whole entrance from when its
+/// picture is written.
+#[test]
+fn an_owed_picture_puts_back_its_own_cards_entrance_alone() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let mut pipe = pipe(which, &facts, 10, 50);
+    pipe.owing(true);
+    let mut deck = Frames {
+        ids: vec!["a1b2c3", "d4e5f6"],
+        fresh: vec![image("a1b2c3")],
+        own: Vec::new(),
+    };
+    let mut reader = Reader::new(&deck.ids);
+    let ms = Duration::from_millis;
+    let mut now = Duration::ZERO;
+    reader.read(&pipe.frame(&mut deck, now));
+    // The first card's tool returned before its block: all made ahead.
+    while pipe.making().is_some() {
+        if let Some(job) = pipe.ahead(&mut deck) {
+            pipe.made(job.run());
+        }
+    }
+    // Both blocks come in one read; the second card is known only then.
+    deck.fresh.push(image("d4e5f6"));
+    let mut both = block("a1b2c3");
+    both.extend(block("d4e5f6"));
+    pipe.feed(&both, now);
+    let (a, b) = (image("a1b2c3"), image("d4e5f6"));
+    let mut seen: HashMap<CardId, Seen> = HashMap::new();
+    let mut first: HashMap<CardId, u64> = HashMap::new();
+    let mut last: HashMap<CardId, Option<u8>> = HashMap::new();
+    // The maker takes 100 ms for the first picture, the owed one, and
+    // 20 ms for each after it.
+    let mut makes = 0u64;
+    let mut making: Option<(Duration, tiles_term::compose::pipe::Made)> = None;
+    let end = now + Duration::from_secs(2);
+    while now < end {
+        if making.as_ref().is_some_and(|(done, _)| *done <= now) {
+            let (_, made) = making.take().unwrap();
+            pipe.made(made);
+        }
+        if pipe.due().is_some_and(|d| d <= now) {
+            reader.read(&pipe.frame(&mut deck, now));
+            for card in [a, b] {
+                let shown = reader.shown(card);
+                if shown != last.get(&card).copied().flatten()
+                    && let Some(step) = shown
+                {
+                    let t = u64::try_from(now.as_millis()).unwrap();
+                    let since = *first.entry(card).or_insert(t);
+                    seen.entry(card).or_default().push((t - since, step));
+                }
+                last.insert(card, shown);
+            }
+        }
+        while let Some(picture) = pipe.upload() {
+            reader.read(&picture);
+        }
+        if making.is_none()
+            && let Some(job) = pipe.ahead(&mut deck)
+        {
+            makes += 1;
+            let took = if makes == 1 { 100 } else { 20 };
+            making = Some((now + ms(took), job.run()));
+        }
+        now += ms(1);
+    }
+    assert_eq!(seen.get(&a), Some(&mains(10, 50)), "the card made ahead");
+    assert_eq!(
+        seen.get(&b),
+        Some(&mains(10, 50)),
+        "the card whose picture was owed"
+    );
+    assert!(
+        first[&b] >= first[&a] + 100,
+        "the owed card shows once its picture is made: {first:?}"
+    );
 }
 
 fn has_sixel(bytes: &[u8]) -> bool {
