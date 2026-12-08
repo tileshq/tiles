@@ -868,16 +868,23 @@ impl Scene {
     /// person's wheel or as text over the block: it stands as it stood until
     /// the update ends or the hold does, its entrances going on by the
     /// clock, when the last frame was the hold's or Tiles' own view
-    /// scrolled up over it. When the last frame was the agent's own, as a
+    /// scrolled up over it. Once the person sent Esc or Ctrl-C, or pressed a
+    /// key in a settle, the screen is judged as any other, and the hold ends
+    /// as on a whole screen. When the last frame was the agent's own, as a
     /// dialog over the conversation, that is what the person was shown, and
     /// the held grid does not come back over it. `None` for anything else.
     fn torn(&mut self, grid: &Grid, now: Duration) -> Option<Arranged> {
-        let until = self.still.as_ref().and_then(|s| s.until)?;
+        let still = self.still.as_ref()?;
+        let until = still.until?;
+        let touched = still
+            .whole
+            .is_some_and(|(since, ..)| self.touched.is_some_and(|t| t >= since));
+        let acted = still.stop.is_some() || touched;
         let held = self
             .before
             .as_ref()
             .filter(|b| (b.rows, b.cols, b.alternate) == (grid.rows, grid.cols, grid.alternate))?;
-        if !grid.in_update || self.stood == Stood::Own || grid.up > 0 || now >= until {
+        if !grid.in_update || self.stood == Stood::Own || grid.up > 0 || acted || now >= until {
             return None;
         }
         let held = held.clone();

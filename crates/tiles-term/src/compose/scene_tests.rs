@@ -920,6 +920,41 @@ fn a_half_drawn_screen_in_a_hold_is_held_as_it_stood() {
     assert_eq!((s.bands[0].3, s.bands[0].4), (1, 9));
 }
 
+/// Esc or Ctrl-C while a block taller than the view is held and the
+/// agent's synchronized update is left open: the hold ends [`INTERRUPTED`]
+/// after the stop, as it would on a whole screen, not at the stall.
+#[test]
+fn an_interrupt_during_a_half_drawn_screen_ends_the_hold_in_300_ms() {
+    let l = Layout {
+        rows: 48,
+        opencode: true,
+        ..FULL
+    };
+    let mut lab = Lab::new(48, 60);
+    lab.card_rows = 93;
+    let all = typed(l, 93);
+    let at = 5 + 3 * 50 - 1;
+    let mut held = None;
+    for s in &all[..=at] {
+        held = Some(lab.step(s));
+    }
+    let held = held.expect("a frame");
+    assert!(held.held, "{held:#?}");
+    let mut torn = all[at].clone();
+    torn[..13].clone_from_slice(&all[at + 3][..13]);
+    lab.torn = true;
+    let s = lab.at(lab.now + 100 * MS, &torn);
+    assert!(s.held && s.text == held.text, "{s:#?}");
+    let t = lab.now + 100 * MS;
+    lab.scene.interrupt(t);
+    let s = lab.at(t, &torn);
+    assert!(s.held, "{s:#?}");
+    assert!(s.next.is_some_and(|n| n <= t + INTERRUPTED), "{:?}", s.next);
+    let s = lab.at(t + INTERRUPTED, &torn);
+    assert!(!s.held, "held past the stop: {s:#?}");
+    assert_ne!(s.text, held.text, "the held grid past the stop");
+}
+
 /// Pi's synchronized update left open inside a held block taller than the
 /// view, the screen read half drawn, and no row after it: the hold stands
 /// as it stood, waking by its stall ([`STALL`]), and no longer. An update
@@ -4529,6 +4564,35 @@ fn a_key_in_the_settle_shows_every_held_line_at_once() {
         let more = screen(l, &talk, 1);
         assert_eq!(lab.at(t0 + 70 * MS, &more).text, own(&more), "{said}");
     }
+}
+
+/// A key in the settle after a block's last row while the agent's
+/// synchronized update is open: the frame drawn before the key reaches the
+/// agent shows every held line, as it would on a whole screen.
+#[test]
+fn a_key_in_the_settle_during_a_half_drawn_screen_shows_every_held_line() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.settle = SETTLE;
+    let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+    lab.step(&screen(FULL, &talk, 1));
+    for r in 1..=N {
+        talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+        assert!(lab.step(&screen(FULL, &talk, 1)).held);
+    }
+    let t0 = lab.now;
+    talk.extend([String::new(), ASK.to_owned()]);
+    let last = screen(FULL, &talk, 1);
+    let s = lab.at(t0 + 40 * MS, &last);
+    assert!(s.held && !s.text.contains(&ASK.to_owned()), "{s:#?}");
+    assert!(lab.scene.settles());
+    lab.torn = true;
+    let s = lab.at(t0 + 50 * MS, &last);
+    assert!(s.held && !s.text.contains(&ASK.to_owned()), "{s:#?}");
+    lab.scene.touched(t0 + 60 * MS);
+    let s = lab.at(t0 + 60 * MS, &last);
+    assert!(!s.held, "{s:#?}");
+    assert_eq!(s.text, own(&last), "every held line");
+    assert!(!lab.scene.settles());
 }
 
 /// The same with the card shown at its block's first row: its last layout
