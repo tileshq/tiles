@@ -20,6 +20,7 @@ use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
+use tiles_term::compose::scene::TURN;
 use tiles_term::compose::types::{Art, Band, CardId, Frame, Rec};
 use tiles_term::compose::{log, sink};
 use tiles_term::{block, kitty};
@@ -36,6 +37,13 @@ const PANEL: (u16, u16) = (120, 42);
 /// longest our screen may stand apart from `OpenCode`'s while no block is
 /// typed: a frame or two.
 const MOST: Duration = Duration::from_millis(300);
+/// The longest an entering card may stand out of its place while no block
+/// is typed: one of main's frames, as `OpenCode`'s screen read in the
+/// middle of its redraw may be a row or two off ours. More is a card the
+/// person sees arrive in the wrong place.
+const PLACE: Duration = Duration::from_millis(60);
+/// What `OpenCode` shows under the conversation while its turn goes on.
+const WORKING: &str = "esc interrupt";
 /// A wheel step's rows are on `OpenCode`'s screen by then.
 const MOVED: Duration = Duration::from_millis(200);
 
@@ -199,6 +207,9 @@ struct Lab {
     typed: BTreeMap<CardId, Duration>,
     /// When `OpenCode` first showed each card's last row.
     last_row: BTreeMap<CardId, Duration>,
+    /// When `OpenCode`'s turn ended after each card's last row: the first of its
+    /// screens with no [`WORKING`] on it.
+    turn_end: BTreeMap<CardId, Duration>,
     /// When each card was first on our screen, and its entrance's step.
     first_band: BTreeMap<CardId, (Duration, u8)>,
     /// The entrance steps each card showed, in order, each once, and its
@@ -208,6 +219,10 @@ struct Lab {
     /// The stretch of frames now wrong, and every one before.
     open: Option<Hole>,
     holes: Vec<Hole>,
+    /// The stretch of frames now showing an entering card out of its place,
+    /// and every one before.
+    away: Option<Hole>,
+    misplaced: Vec<Hole>,
     /// When the person's wheel went to `OpenCode`.
     wheel: Vec<Duration>,
     /// Frames drawn while a block was held after the wheel moved `OpenCode`'s
@@ -222,6 +237,20 @@ struct Lab {
 }
 
 impl Lab {
+    /// The turn of `OpenCode` is over at `at` for each block whose last row has
+    /// come, once its screen shows no [`WORKING`].
+    fn turn(&mut self, at: Duration) {
+        if self.agent.screen().contents().contains(WORKING) {
+            return;
+        }
+        for t in token_rows(&self.agent).iter().filter(|t| t.last) {
+            self.turn_end.entry(t.card).or_insert(at);
+        }
+        for card in self.last_row.keys() {
+            self.turn_end.entry(*card).or_insert(at);
+        }
+    }
+
     /// Every frame due before `until`.
     fn run(&mut self, until: Duration) {
         while let Some(due) = self.pipe.due().filter(|d| *d < until) {
@@ -394,21 +423,35 @@ impl Lab {
                 ));
             }
         }
-        // Judged in every frame no block is typed in: while one is, our
-        // conversation holds still as `OpenCode`'s moves up, and after a
-        // wheel the held frame is judged above.
-        if !typing && missing > 0 {
-            let hole = self.open.get_or_insert(Hole {
-                from: now,
-                to: now,
-                rows: 0,
-            });
-            hole.to = now;
-            hole.rows = hole.rows.max(missing);
-        } else if let Some(mut hole) = self.open.take() {
-            hole.to = now;
-            self.holes.push(hole);
-        }
+        // Judged in every frame no block is typed in or waited for: while
+        // one is, our conversation holds still as `OpenCode`'s moves up, and
+        // after a wheel the held frame is judged above. A block whose last
+        // row has come is waited for while `OpenCode`'s turn goes on, TURN
+        // at most ([`waited`]); its turn's end is known by then.
+        let waiting = self
+            .last_row
+            .iter()
+            .any(|(c, last)| now < waited(self, *c, *last));
+        let judged = !(typing || waiting);
+        stretch(&mut self.open, &mut self.holes, judged.then_some(missing), now);
+        // An entering card stands in its place in each frame judged, each
+        // of its rows on its own row of the block: a card a row off for a
+        // few steps of its entrance is no hole a frame or two long.
+        let entering = |c: CardId| {
+            !self.first_band.contains_key(&c)
+                || f.bands.iter().any(|b| b.card == c && b.step < b.steps)
+        };
+        let off: usize = f
+            .bands
+            .iter()
+            .filter(|b| entering(b.card))
+            .map(|b| {
+                (b.row..b.row + b.rows)
+                    .filter(|y| !rows.iter().any(|t| t.y == *y && on(b, t)))
+                    .count()
+            })
+            .sum();
+        stretch(&mut self.away, &mut self.misplaced, judged.then_some(off), now);
         self.step(f);
         self.whole(f, &rows, now);
         self.early(f, now);
@@ -472,6 +515,28 @@ impl Tamper {
     }
 }
 
+/// Carries the stretch of frames `open` on with `wrong` rows at `now`, or
+/// closes it into `done` when the frame is right or not judged (`None`).
+fn stretch(open: &mut Option<Hole>, done: &mut Vec<Hole>, wrong: Option<usize>, now: Duration) {
+    match wrong.filter(|n| *n > 0) {
+        Some(n) => {
+            let hole = open.get_or_insert(Hole {
+                from: now,
+                to: now,
+                rows: 0,
+            });
+            hole.to = now;
+            hole.rows = hole.rows.max(n);
+        }
+        None => {
+            if let Some(mut hole) = open.take() {
+                hole.to = now;
+                done.push(hole);
+            }
+        }
+    }
+}
+
 /// Whether `input` is a turn of the wheel, as SGR mouse reports it.
 fn wheel(input: &[u8]) -> bool {
     input.starts_with(b"\x1b[<64;") || input.starts_with(b"\x1b[<65;")
@@ -507,10 +572,13 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
         agent: vt100::Parser::new(size.0, size.1, 0),
         typed: BTreeMap::new(),
         last_row: BTreeMap::new(),
+        turn_end: BTreeMap::new(),
         first_band: BTreeMap::new(),
         steps: BTreeMap::new(),
         open: None,
         holes: Vec::new(),
+        away: None,
+        misplaced: Vec::new(),
         wheel: Vec::new(),
         scrolled: 0,
         faults: Vec::new(),
@@ -548,6 +616,7 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
             }
             Rec::Out(b) => {
                 lab.agent.process(b);
+                lab.turn(*at);
                 let _ = lab.pipe.feed(b, *at);
                 // As the session's loop does after each read.
                 let _ = lab.pipe.mouse();
@@ -557,10 +626,8 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
     }
     let end = recs.last().expect("records").0 + Duration::from_secs(1);
     lab.run(end);
-    if let Some(mut hole) = lab.open.take() {
-        hole.to = end;
-        lab.holes.push(hole);
-    }
+    stretch(&mut lab.open, &mut lab.holes, None, end);
+    stretch(&mut lab.away, &mut lab.misplaced, None, end);
     lab
 }
 
@@ -574,14 +641,32 @@ fn typed(lab: &Lab) -> Vec<(CardId, Duration, Duration)> {
         .collect()
 }
 
+/// Until when the card of `card`'s block may be waited for after its last
+/// row at `last`: under the wheel, not at all; while `OpenCode` shows its
+/// turn going on under it, until the turn has ended, [`TURN`] at most.
+fn waited(lab: &Lab, card: CardId, last: Duration) -> Duration {
+    let from = lab.typed.get(&card).copied().unwrap_or(last);
+    if lab.wheel.iter().any(|w| (from..last).contains(w)) {
+        return last;
+    }
+    let ended = lab.turn_end.get(&card).copied().unwrap_or(last + TURN);
+    ended.clamp(last, last + TURN)
+}
+
 /// What is wrong with a typed block's card: it came early, late, or
 /// without its whole entrance, every step of it in order.
 fn entrance(lab: &Lab, card: CardId, last: Duration) -> Option<String> {
     match lab.first_band.get(&card) {
         None => Some(format!("card {card} never came; its last row at {last:?}")),
-        Some(&(first, _)) if first < last || first > last + MOST => Some(format!(
-            "card {card} first at {first:?}, its last row at {last:?}"
-        )),
+        // Never before its block's last row, and a frame or two after the
+        // wait for the turn's end, if any ([`waited`]).
+        Some(&(first, _)) if first < last || first > waited(lab, card, last) + MOST =>
+        {
+            Some(format!(
+                "card {card} first at {first:?}, its last row at {last:?}, the turn's end at {:?}",
+                lab.turn_end.get(&card)
+            ))
+        }
         Some(&(_, step)) if step != 1 => Some(format!("card {card} came at step {step}")),
         Some(_) => {
             let (seen, steps) = lab.steps.get(&card)?;
@@ -623,6 +708,17 @@ fn judge(lab: &Lab) -> Result<(), String> {
         .collect();
     if !wrong.is_empty() {
         return Err(format!("{wrong:?}"));
+    }
+    let off = worst(&lab.misplaced);
+    if off.long() > PLACE {
+        return Err(format!(
+            "an entering card stood out of its place for {:?} \
+             (up to {} rows, from {:?}); every such stretch: {:?}",
+            off.long(),
+            off.rows,
+            off.from,
+            lab.misplaced
+        ));
     }
     let worst = worst(&lab.holes);
     if worst.long() > MOST {
@@ -750,7 +846,15 @@ fn every_recorded_opencode_run_brings_its_cards_whole() {
             lab.faults.len(),
             lab.faults.first()
         );
-        if typed.is_empty() || judge(&lab).is_err() {
+        // Why it is red, whatever the reason: a hole, a card out of its
+        // place or an entrance gone wrong.
+        let verdict = if typed.is_empty() {
+            Err("no block typed".to_string())
+        } else {
+            judge(&lab)
+        };
+        if let Err(why) = verdict {
+            println!("  red: {why}");
             red.push(path);
         }
     }

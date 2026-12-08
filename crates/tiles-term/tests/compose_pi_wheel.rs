@@ -31,6 +31,11 @@ const SCROLLED: &str = "Jump to latest message";
 /// its place, in Pi's scrolled view or while no block is typed or held: the
 /// scene's own wait for a scroll (100 ms) and a frame or two.
 const MOST: Duration = Duration::from_millis(300);
+/// The longest an entering card may stand out of its place, in the frames
+/// judged: one of main's frames, as Pi's screen read in the middle of its
+/// redraw may be a row or two off ours. More is a card the person sees
+/// arrive in the wrong place.
+const PLACE: Duration = Duration::from_millis(60);
 
 fn log_text() -> Vec<u8> {
     let path = format!(
@@ -177,6 +182,10 @@ struct Lab {
     agent: vt100::Parser,
     open: Option<Hole>,
     holes: Vec<Hole>,
+    /// The stretch of frames now showing an entering card out of its place,
+    /// and every one before.
+    away: Option<Hole>,
+    misplaced: Vec<Hole>,
     /// Frames drawn while Pi's view was scrolled.
     scrolled: usize,
     /// When Pi first showed a row of each card's block that was not its
@@ -299,7 +308,7 @@ impl Lab {
         // lines. Pi's screen may be read in the middle of its redraw, a row
         // or two off ours, so rows are counted here, and a row out of place
         // is a hole, which may last a frame or two.
-        for card in entering {
+        for &card in &entering {
             let mut of: Vec<u16> = rows
                 .iter()
                 .filter(|t| t.card == card && !words(&t.rest))
@@ -336,17 +345,43 @@ impl Lab {
         // opening line on, before any row of it.
         let missing = rows.iter().filter(|t| !right(t)).count() + stray;
         self.scrolled += usize::from(scrolled);
-        if (scrolled || !(typing || f.held)) && missing > 0 {
-            let hole = self.open.get_or_insert(Hole {
+        let judged = scrolled || !(typing || f.held);
+        stretch(&mut self.open, &mut self.holes, judged.then_some(missing), now);
+        // An entering card stands in its place in each frame judged, each
+        // of its rows on its own row of the block: a card a row off for a
+        // few steps of its entrance is no hole a frame or two long.
+        let off: usize = f
+            .bands
+            .iter()
+            .filter(|b| entering.contains(&b.card))
+            .map(|b| {
+                (b.row..b.row + b.rows)
+                    .filter(|y| !rows.iter().any(|t| t.y == *y && on(b, t)))
+                    .count()
+            })
+            .sum();
+        stretch(&mut self.away, &mut self.misplaced, judged.then_some(off), now);
+    }
+}
+
+/// Carries the stretch of frames `open` on with `wrong` rows at `now`, or
+/// closes it into `done` when the frame is right or not judged (`None`).
+fn stretch(open: &mut Option<Hole>, done: &mut Vec<Hole>, wrong: Option<usize>, now: Duration) {
+    match wrong.filter(|n| *n > 0) {
+        Some(n) => {
+            let hole = open.get_or_insert(Hole {
                 from: now,
                 to: now,
                 rows: 0,
             });
             hole.to = now;
-            hole.rows = hole.rows.max(missing);
-        } else if let Some(mut hole) = self.open.take() {
-            hole.to = now;
-            self.holes.push(hole);
+            hole.rows = hole.rows.max(n);
+        }
+        None => {
+            if let Some(mut hole) = open.take() {
+                hole.to = now;
+                done.push(hole);
+            }
         }
     }
 }
@@ -381,6 +416,8 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
         agent: vt100::Parser::new(size.0, size.1, 0),
         open: None,
         holes: Vec::new(),
+        away: None,
+        misplaced: Vec::new(),
         scrolled: 0,
         typed: BTreeMap::new(),
         last_row: BTreeMap::new(),
@@ -414,10 +451,8 @@ fn replay(bytes: &[u8], tamper: Tamper) -> Lab {
     }
     let end = recs.last().expect("records").0 + Duration::from_secs(1);
     lab.run(end);
-    if let Some(mut hole) = lab.open.take() {
-        hole.to = end;
-        lab.holes.push(hole);
-    }
+    stretch(&mut lab.open, &mut lab.holes, None, end);
+    stretch(&mut lab.away, &mut lab.misplaced, None, end);
     lab
 }
 
@@ -539,6 +574,17 @@ fn judge(lab: &Lab) -> Result<(), String> {
     if !wrong.is_empty() {
         return Err(format!("{wrong:?}"));
     }
+    let off = worst(&lab.misplaced);
+    if off.long() > PLACE {
+        return Err(format!(
+            "an entering card stood out of its place for {:?} \
+             (up to {} rows, from {:?}); every such stretch: {:?}",
+            off.long(),
+            off.rows,
+            off.from,
+            lab.misplaced
+        ));
+    }
     let worst = worst(&lab.holes);
     if worst.long() > MOST {
         return Err(format!(
@@ -650,7 +696,10 @@ fn every_recorded_pi_run_shows_its_scrolled_blocks() {
         for fault in &lab.faults {
             println!("  {fault}");
         }
-        if judge(&lab).is_err() {
+        // Why it is red, whatever the reason: a hole, a card out of its
+        // place or an entrance gone wrong.
+        if let Err(why) = judge(&lab) {
+            println!("  red: {why}");
             red.push(path);
         }
     }
