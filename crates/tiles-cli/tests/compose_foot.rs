@@ -19,9 +19,13 @@ const ANSWERS: &[u8] = b"\x1b]11;rgb:1010/1414/1818\x1b\\\x1b[?62;4;22c\
 /// debug build, on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(30);
 
+/// What the fake agent writes as it scrolls, under the scrolled block.
+const SCROLLED: &[u8] = b"scrolled-on-by-the-agent";
+
 /// A fake `codex` that, once the file `go` is there, makes a card and
 /// prints its block; once `scroll` is there it scrolls half the block off
-/// the screen's top, and once `end` is there it ends.
+/// the screen's top and writes [`SCROLLED`] in the same write, and once
+/// `end` is there it ends.
 fn lab(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("tiles-foot-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -39,12 +43,14 @@ fn lab(name: &str) -> PathBuf {
              printf '%s\\n' \"$B\"\n\
              while [ ! -e '{scroll}' ]; do sleep 0.05; done\n\
              printf '\\033[40;1H'\n\
-             n=$(($(printf '%s\\n' \"$B\" | wc -l) / 2)); while [ $n -gt 0 ]; do printf '\\n'; n=$((n - 1)); done\n\
+             n=$(($(printf '%s\\n' \"$B\" | wc -l) / 2)); s=''; while [ $n -gt 0 ]; do s=\"$s\\n\"; n=$((n - 1)); done\n\
+             printf \"${{s}}{scrolled}\"\n\
              while [ ! -e '{end}' ]; do sleep 0.05; done\n",
             intent = intent.display(),
             go = dir.join("go").display(),
             scroll = dir.join("scroll").display(),
             end = dir.join("end").display(),
+            scrolled = String::from_utf8_lossy(SCROLLED),
         ),
     )
     .unwrap();
@@ -66,6 +72,34 @@ fn sixels(out: &[u8]) -> Vec<&[u8]> {
         at = end;
     }
     found
+}
+
+/// Each synchronized update that begins at `from` or after: where it
+/// begins, and its bytes.
+fn updates(out: &[u8], from: usize) -> Vec<(usize, &[u8])> {
+    let mut found = Vec::new();
+    let mut at = from;
+    while let Some(start) = find(out, at, b"\x1b[?2026h") {
+        let Some(end) = find(out, start, b"\x1b[?2026l") else {
+            break;
+        };
+        found.push((start, &out[start..end]));
+        at = end;
+    }
+    found
+}
+
+/// Whether the first synchronized update from `from` on to carry `text`
+/// holds no sixel, and the first sixel from `from` on comes after it.
+fn text_first(out: &[u8], from: usize, text: &[u8]) -> bool {
+    let Some((at, update)) = updates(out, from)
+        .into_iter()
+        .find(|(_, update)| find(update, 0, text).is_some())
+    else {
+        return false;
+    };
+    find(update, 0, b"\x1bP").is_none()
+        && find(out, from, b"\x1bP0;1;0q").is_some_and(|picture| picture > at)
 }
 
 fn find(hay: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
@@ -90,8 +124,8 @@ fn frames(trace: &str) -> Option<usize> {
 /// engine frames 1 to the last but one, then the settled card. Each is made
 /// on the maker's thread, which is given the next picture once it handed
 /// the last one back. Scrolled half off the screen, the card is cut anew:
-/// its picture is owed, the frame's text written first, and then sent
-/// (ADR-142).
+/// its picture is owed, and the terminal gets the agent's text first, in an
+/// update with no picture, and the cut card's picture after (ADR-142).
 #[test]
 fn on_foot_every_picture_is_made_away_from_the_loop_and_none_held_text() {
     let dir = lab("steps");
@@ -156,6 +190,7 @@ fn on_foot_every_picture_is_made_away_from_the_loop_and_none_held_text() {
     std::fs::write(dir.join("go"), b"").unwrap();
     let whole = composing && until(&mut out, &entrance);
     let before = sixels(&out).len();
+    let scrolled = out.len();
     std::fs::write(dir.join("scroll"), b"").unwrap();
     let cut = whole && until(&mut out, &|out: &[u8]| sixels(out).len() > before);
     std::fs::write(dir.join("end"), b"").unwrap();
@@ -180,6 +215,10 @@ fn on_foot_every_picture_is_made_away_from_the_loop_and_none_held_text() {
         sixels(&out).len()
     );
     assert!(cut, "no picture of the card cut anew: {trace}");
+    assert!(
+        text_first(&out, scrolled, SCROLLED),
+        "the agent's text did not reach the terminal first, alone: {trace}"
+    );
     assert!(
         trace.contains("picture: owed, the frame's text went first"),
         "the cut card's picture was made in its frame: {trace}"
