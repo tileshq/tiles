@@ -1,6 +1,6 @@
 //! `tiles run` composed on foot, through a real pseudo-terminal that
 //! answers as foot does: every picture is a sixel, made on a thread of its
-//! own (ADR-119), and each step of a card's entrance is one.
+//! own (ADR-141), and each step of a card's entrance is one.
 #![cfg(feature = "compose")]
 
 use std::io::{Read as _, Write as _};
@@ -91,7 +91,7 @@ fn frames(trace: &str) -> Option<usize> {
 /// on the maker's thread, which is given the next picture once it handed
 /// the last one back. Scrolled half off the screen, the card is cut anew:
 /// its picture is owed, the frame's text written first, and then sent
-/// (ADR-119).
+/// (ADR-141).
 #[test]
 fn on_foot_every_picture_is_made_away_from_the_loop_and_none_held_text() {
     let dir = lab("steps");

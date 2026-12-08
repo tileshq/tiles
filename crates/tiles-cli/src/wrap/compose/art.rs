@@ -198,7 +198,7 @@ impl<P: Pictures> Art for Cards<P> {
         crate::wrap::pictures::decode(&self.png(card, step, first, count)?)
     }
 
-    /// [`Art::rgba`]'s pixels for the thread that makes pictures (ADR-119):
+    /// [`Art::rgba`]'s pixels for the thread that makes pictures (ADR-141):
     /// a frame's file, a card drawn again for the window, or the settled
     /// card, read and decoded there. A frame that gives none where it is
     /// read gives the settled card's, as one not there does.
@@ -386,7 +386,7 @@ mod tests {
     }
 
     /// A frame there when looked for that gives no pixels where it is read,
-    /// on the thread that makes pictures (ADR-119), shows the settled card,
+    /// on the thread that makes pictures (ADR-141), shows the settled card,
     /// as it did when each was made in its frame: the stand-in's frames are
     /// no PNG.
     #[test]

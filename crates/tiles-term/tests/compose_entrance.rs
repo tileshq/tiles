@@ -1247,10 +1247,10 @@ impl Deck for Unmade<'_> {
     }
 }
 
-/// On foot every picture is made away from the loop (ADR-119): a card shown
+/// On foot every picture is made away from the loop (ADR-141): a card shown
 /// before its picture was made has its text written and no picture. One
 /// that panics as it is made is counted, none is made away again, and the
-/// frame after it makes the card's picture itself, as before ADR-119.
+/// frame after it makes the card's picture itself, as before ADR-141.
 #[test]
 fn a_picture_that_panics_as_it_is_made_away_is_made_in_its_frame() {
     let (_, which, facts) = routes()
@@ -1326,7 +1326,7 @@ fn an_owed_picture_made_away_makes_a_frame_due_at_once() {
     assert!(has_sixel(&pipe.frame(&mut deck, due.max(now))), "written");
 }
 
-/// While one card's picture is owed (ADR-119) only its own entrance waits:
+/// While one card's picture is owed (ADR-141) only its own entrance waits:
 /// another card entering beside it, whose pictures were made ahead, keeps
 /// main's times, and the owed card plays its whole entrance from when its
 /// picture is written.
@@ -1411,7 +1411,7 @@ fn an_owed_picture_puts_back_its_own_cards_entrance_alone() {
 }
 
 /// An owed picture's wait counts from each frame's making, not its write
-/// (ADR-119): on a loaded machine a frame that owed the first step's
+/// (ADR-141): on a loaded machine a frame that owed the first step's
 /// picture took 66 ms to make, and the next frame put the entrance back by
 /// only what came after its write, so the clock passed the first step and
 /// its picture was never written. Here every frame that owes the picture,

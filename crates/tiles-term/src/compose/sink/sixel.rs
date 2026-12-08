@@ -19,7 +19,7 @@
 //!   once its card exists, so that a step is only a write (ADR-114), and
 //!   made away from the loop where it runs a maker: a frame never waits for
 //!   a picture, its text goes at once and a picture not made yet in a
-//!   later frame (ADR-119);
+//!   later frame (ADR-141);
 //! - nothing is left to take away at the end: the pictures go with the
 //!   alternate screen.
 
@@ -60,7 +60,7 @@ enum Placed {
     Drawn,
     /// Its picture is there, but its card was drawn anew since.
     Stale,
-    /// Its picture is not made yet: a later frame writes it (ADR-119).
+    /// Its picture is not made yet: a later frame writes it (ADR-141).
     Owed,
 }
 
@@ -171,7 +171,7 @@ impl Sixel {
     }
 
     /// The making of `band`'s picture as sixel, its first `rows` rows: its
-    /// pixels' source had now, the rest for any thread (ADR-119).
+    /// pixels' source had now, the rest for any thread (ADR-141).
     fn work(&self, band: &Band, rows: u16, art: &mut dyn Art) -> Option<(Cut, Work)> {
         let cut = self.cut(band, rows);
         let (step, under) = (cut.0, cut.6);
@@ -569,7 +569,7 @@ impl BandSink for Sixel {
                         cup(out, band.row, band.col);
                         out.extend(bytes);
                     }
-                    // Its text goes now, its picture once made (ADR-119).
+                    // Its text goes now, its picture once made (ADR-141).
                     None if self.owing => placed = Placed::Owed,
                     None => {}
                 }

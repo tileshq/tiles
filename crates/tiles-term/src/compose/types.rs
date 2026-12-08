@@ -400,7 +400,7 @@ pub trait Art {
         None
     }
     /// [`Art::rgba`]'s pixels for another thread to have: fetched where that
-    /// is cheap, read and decoded by whoever calls the source (ADR-119).
+    /// is cheap, read and decoded by whoever calls the source (ADR-141).
     /// Here they are had at once.
     fn source(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Source> {
         let img = self.rgba(card, step, first, count)?;
@@ -432,7 +432,7 @@ pub trait BandSink {
     /// Whether each step writes a whole picture, as the reveal does: the
     /// terminal shows the step before until a frame's write lands, so the
     /// time it took to make and to land puts every entrance begun back by
-    /// as much, the settled card too (ADR-114, ADR-119).
+    /// as much, the settled card too (ADR-114, ADR-141).
     fn whole_late(&self) -> bool {
         false
     }
@@ -473,14 +473,14 @@ pub trait BandSink {
         let _ = now;
     }
     /// Whether a picture waits to be made, ahead so that the step that
-    /// writes it is only a write (ADR-114), or owed by a frame (ADR-119):
+    /// writes it is only a write (ADR-114), or owed by a frame (ADR-141):
     /// `Some(true)` where a frame owes it or the next step of its entrance
     /// writes it, `Some(false)` a later one's.
     fn making(&self) -> Option<bool> {
         None
     }
     /// The making of the first picture [`BandSink::making`] names, for any
-    /// thread to run, and its key for [`BandSink::made`] (ADR-119). `ground`
+    /// thread to run, and its key for [`BandSink::made`] (ADR-141). `ground`
     /// is the colour most of the screen is on: where a card not yet shown
     /// will likely sit.
     fn ahead(&mut self, art: &mut dyn Art, ground: Colour) -> Option<(u64, Work)> {
@@ -494,7 +494,7 @@ pub trait BandSink {
         false
     }
     /// Whether a frame leaves a band whose picture is not made yet for a
-    /// later frame, its text written now (ADR-119), where it would make the
+    /// later frame, its text written now (ADR-141), where it would make the
     /// picture before its write.
     fn owing(&mut self, on: bool) {
         let _ = on;
