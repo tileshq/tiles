@@ -6700,20 +6700,26 @@ fn m22_wide_fields_y_hover_names_each_measure_on_every_multi_series_form() {
     let e = engine();
     let opts = Options::default();
     let rows = serde_json::json!([
-        {"month": "Jan", "Trials": 312, "Visitors": 410},
-        {"month": "Feb", "Trials": 298, "Visitors": 395},
-        {"month": "Mar", "Trials": 344, "Visitors": 438}
+        {"month": "Jan", "Trials": 312, "Visitors": 410, "rate": 7.6},
+        {"month": "Feb", "Trials": 298, "Visitors": 395, "rate": 7.5},
+        {"month": "Mar", "Trials": 344, "Visitors": 438, "rate": 7.9}
     ]);
     let cases = [
         ("grouped-bar", "month: Jan\nTrials: 312"),
         ("stacked-bar", "month: Jan\nTrials: 312"),
+        ("stacked-100-bar", "month: Jan\nTrials: 312\nshare: 43%"),
         ("multi-line", "month: Jan\nTrials: 312"),
         ("small-multiples", "month: Jan\nTrials: 312"),
         ("bump", "month: Jan\nrank: #2\nTrials: 312"),
         ("slope", "Trials: 312 → 344"),
+        ("bar-line", "month: Jan\nTrials: 312\nrate: 7.6"),
     ];
     for (form, want) in cases {
-        let intent = tiles_intent::parse(&wide(form, &rows).to_string()).unwrap();
+        let mut card = wide(form, &rows);
+        if form == "bar-line" {
+            card["fields"]["line"] = "rate".into();
+        }
+        let intent = tiles_intent::parse(&card.to_string()).unwrap();
         let scene = e.scene(&intent, &opts).unwrap();
         let tips: Vec<&str> = scene
             .items
@@ -6766,6 +6772,38 @@ fn m22_wide_fields_y_refusals_name_the_measure_column_and_row_as_sent() {
         intent.notes
     );
     e.scene(&intent, &opts).unwrap();
+
+    // The line's cell is sent once per row, however many measures the row
+    // splits into: one text rate is one value read, one "n/a" one gap.
+    for (rate, want) in [
+        (
+            "7.6",
+            "Tiles read 1 text value in column \"rate\" as numbers.",
+        ),
+        (
+            "n/a",
+            "Column \"rate\" held 1 text value where numbers go; Tiles drew it as gaps.",
+        ),
+    ] {
+        let bl = serde_json::json!({
+            "v": 1, "form": "bar-line", "title": "Trials and Visitors",
+            "claim": {"kind": "trend", "tone": "good"},
+            "fields": {"x": "month", "y": ["Trials", "Visitors"], "line": "rate"},
+            "data": {"rows": [
+                {"month": "Jan", "Trials": 312, "Visitors": 410, "rate": rate},
+                {"month": "Feb", "Trials": 298, "Visitors": 395, "rate": 7.5}
+            ]}
+        });
+        let mut intent = tiles_intent::parse(&bl.to_string()).unwrap();
+        e.mend(&mut intent);
+        let rate_notes: Vec<&String> = intent
+            .notes
+            .iter()
+            .filter(|n| n.contains("\"rate\""))
+            .collect();
+        assert_eq!(rate_notes, [want], "{rate}");
+        e.scene(&intent, &opts).unwrap();
+    }
 
     // No number in any listed measure names every listed column.
     let rows = serde_json::json!([

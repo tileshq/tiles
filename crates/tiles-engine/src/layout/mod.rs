@@ -974,6 +974,11 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         let Some(c) = intent.column(&role.name) else {
             continue;
         };
+        let copies = if role.name == "y" {
+            1
+        } else {
+            intent.y_measures.len().max(1)
+        };
         let mut counts: Vec<(String, usize, usize)> = Vec::new();
         for r in 0..intent.table.rows.len() {
             let cell = &intent.table.rows[r][c];
@@ -987,6 +992,9 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             };
             let Some((cell, read)) = mended else { continue };
             intent.table.rows[r][c] = cell;
+            if r % copies != 0 {
+                continue;
+            }
             let name = intent.sent_column(&role.name, r, c).1.to_string();
             let i = counts
                 .iter()
