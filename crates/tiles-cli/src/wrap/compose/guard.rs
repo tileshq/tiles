@@ -229,6 +229,8 @@ fn wait<F: Write + AsFd>(
 
 /// Turns output on again where a forced end of Tiles turned it off
 /// (`FLUSHO`): until then every byte written to the terminal is dropped.
+/// A defence: after the end of a session's leader macOS takes the terminal,
+/// and the fresh open finds it reset, so only a write before that needs it.
 fn output_on(terminal: impl AsFd) {
     if let Ok(mut t) = tcgetattr(&terminal)
         && t.local_modes.contains(LocalModes::FLUSHO)
