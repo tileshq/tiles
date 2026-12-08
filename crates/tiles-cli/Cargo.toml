@@ -12,8 +12,8 @@ name = "tiles"
 path = "src/main.rs"
 
 [features]
-# The invisible screen, in no release build: the agent draws on a screen only
-# Tiles sees (`TILES_COMPOSE=1`).
+# The invisible screen, in every release build: the agent draws on a screen
+# only Tiles sees (`TILES_COMPOSE`, and the pairs in `route::PROVED`).
 compose = ["tiles-mcp/compose", "tiles-term/compose"]
 
 [dependencies]
