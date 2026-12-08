@@ -400,6 +400,6 @@ const STEP: f32 = 32.0;
 pub(super) fn stands(form: &str) -> bool {
     matches!(
         form,
-        "column" | "line" | "area" | "multi-line" | "grouped-bar" | "stacked-bar"
+        "column" | "line" | "area" | "multi-line" | "grouped-bar" | "stacked-bar" | "bar-line"
     )
 }

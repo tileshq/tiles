@@ -1904,6 +1904,58 @@ mod second_reading {
             }
         }
     }
+
+    #[test]
+    fn a_bar_line_card_stands_on_the_line_of_a_column_card_beside_it() {
+        let column = serde_json::json!({
+            "v": 1, "form": "column", "title": "Orders",
+            "claim": {"kind": "change", "tone": "good"},
+            "fields": {"x": "week", "y": "orders"},
+            "data": {"rows": [
+                {"week": "W1", "orders": 120},
+                {"week": "W2", "orders": 135},
+                {"week": "W3", "orders": 128},
+                {"week": "W4", "orders": 142},
+                {"week": "W5", "orders": 151},
+                {"week": "W6", "orders": 147},
+            ]},
+        });
+        let bar_line = serde_json::json!({
+            "v": 1, "form": "bar-line", "title": "Signups",
+            "claim": {"kind": "trend", "tone": "good"},
+            "fields": {"x": "week", "y": ["signups", "visits"], "line": "rate"},
+            "line_unit": "percent",
+            "data": {"rows": [
+                {"week": "W1", "signups": 40, "visits": 800, "rate": 5.0},
+                {"week": "W2", "signups": 52, "visits": 840, "rate": 6.2},
+                {"week": "W3", "signups": 61, "visits": 870, "rate": 7.0},
+                {"week": "W4", "signups": 58, "visits": 890, "rate": 6.5},
+                {"week": "W5", "signups": 66, "visits": 910, "rate": 7.3},
+                {"week": "W6", "signups": 71, "visits": 930, "rate": 7.6},
+            ]},
+        });
+        let cards: Vec<tiles_intent::Intent> = [column, bar_line]
+            .iter()
+            .map(|v| tiles_intent::parse(&v.to_string()).unwrap())
+            .collect();
+        let row: Vec<Tile<'_>> = cards
+            .iter()
+            .map(|intent| Tile {
+                intent,
+                cols: 40,
+                key: "",
+            })
+            .collect();
+        let painter = super::super::EnginePainter::new().unwrap();
+        let feet = |look: &super::Look| -> Vec<f32> {
+            let faces = painter.row_faces(&row, look, true).unwrap();
+            faces.iter().map(|(s, _)| s.plot.bottom).collect()
+        };
+        let plain = feet(&super::Look::default());
+        assert!((plain[0] - plain[1]).abs() > 0.5, "{plain:?}");
+        let beside = feet(&super::asked());
+        assert!((beside[0] - beside[1]).abs() < 0.5, "{beside:?}");
+    }
 }
 
 /// A call's cards read a third time: what a person measures with the eye.
