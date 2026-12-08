@@ -4451,6 +4451,208 @@ fn a_resize_that_cut_nothing_leaves_the_wheel_as_it_was() {
     wheeled_in_the_agents_view(true);
 }
 
+/// The window dragged in width every 500 ms, `cols` columns and its own in
+/// turn, no row cut, the agent typing nothing and drawing `on` again at each
+/// size: the width types no row, so the stall comes [`MOST`] after the last
+/// row typed, `lab.now`.
+fn dragged_across(lab: &mut Lab, on: &[String], cols: u16, what: &str) {
+    let last = lab.now;
+    let own = lab.cols;
+    let _ = lab.scene.notes();
+    for n in 1..8 {
+        let t = last + 500 * MS * n;
+        lab.scene.resized();
+        let c = if n % 2 == 1 { cols } else { own };
+        (lab.cols, lab.edge) = (c, c);
+        lab.at(t, on);
+        assert_eq!(
+            lab.scene.ahead.as_ref().map(|a| a.grew),
+            Some(last),
+            "{what} at {:?}",
+            t - last
+        );
+        let notes = lab.scene.notes();
+        assert!(
+            !notes.contains(&"early: stalled"),
+            "{what} at {:?}",
+            t - last
+        );
+    }
+    lab.scene.resized();
+    (lab.cols, lab.edge) = (own, own);
+    lab.at(last + MOST, on);
+    assert!(lab.scene.notes().contains(&"early: stalled"), "{what}");
+    assert!(lab.scene.ahead.is_none(), "{what}");
+}
+
+#[test]
+fn a_drag_in_width_alone_types_no_row() {
+    for when in [When::ByDefault, When::Always] {
+        // Row 10 typed; then half of row 11 under it, two ways.
+        for state in [34, 35, 36] {
+            let mut lab = Lab::new(40, 60);
+            lab.scene.early(when);
+            lab.cursor = (INPUT, true);
+            let (all, s) = half(&mut lab, OPENCODE, state + 1);
+            assert_eq!((s.held, s.bands.len()), (false, 1), "{when:?} {state}");
+            dragged_across(&mut lab, &all[state], 58, &format!("{when:?} {state}"));
+        }
+    }
+}
+
+/// The agent's own view (`OpenCode`'s) wheeled up and down for 4.8 s while
+/// it types on out of view, the window resized to `rows` rows in the look
+/// of the move `at`: each move after the resize's puts the stall off as
+/// before it, and back at the end the card stands whole where it ends.
+fn wheeled_and_resized(at: usize, rows: u16) {
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(when);
+        lab.cursor = (INPUT, true);
+        let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+        talk.push("  Here is the chart.".into());
+        lab.step(&screen(OPENCODE, &talk, 1));
+        for r in 1..=10 {
+            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+            lab.step(&screen(OPENCODE, &talk, 2));
+        }
+        let _ = lab.scene.notes();
+        let end = talk.len();
+        let mut l = OPENCODE;
+        let mut r = 11;
+        for (i, up) in [2, 4, 6, 8, 10, 12, 12, 10, 8, 6, 4, 2]
+            .into_iter()
+            .enumerate()
+        {
+            // Rows 11 to 20 out of view; the last two after.
+            if r <= N - 2 {
+                talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+                r += 1;
+            }
+            if i == at {
+                lab.scene.resized();
+                let (layout, input) = opencode(rows);
+                l = layout;
+                (lab.rows, lab.cursor.0) = (rows, input);
+            }
+            lab.at(lab.now + 400 * MS, &screen(l, &talk[..end - up], 3));
+            let notes = lab.scene.notes();
+            assert!(
+                !notes.contains(&"early: stalled"),
+                "{when:?} {at} {rows}: move {i}: {notes:?}"
+            );
+        }
+        let mut shown = Vec::new();
+        for r in r..=N {
+            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+            let s = lab.at(lab.now + 400 * MS, &screen(l, &talk, 4));
+            let bands: Vec<_> = s.bands.iter().map(|b| (b.1, b.2)).collect();
+            shown.push((bands, lab.scene.notes()));
+        }
+        let last = shown.last().expect("frames").0.clone();
+        let rows_of = last.iter().map(|b| b.1).collect::<Vec<_>>();
+        assert_eq!(rows_of, [N], "{when:?} {at} {rows}");
+        for (n, s) in shown.iter().enumerate() {
+            assert_eq!(
+                s,
+                &(last.clone(), vec![]),
+                "{when:?} {at} {rows}: frame {n} back"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_resize_while_the_agents_view_is_wheeled_up_leaves_the_wheel_as_it_was() {
+    wheeled_and_resized(0, 38);
+}
+
+#[test]
+fn a_resize_that_cuts_nothing_while_the_agents_view_is_wheeled_up_leaves_the_wheel_as_it_was() {
+    wheeled_and_resized(0, 40);
+}
+
+/// The agent's own view wheeled up 4 rows and held there, the agent typing
+/// nothing: its move is the last change in view, so the stall comes
+/// [`MOST`] after it.
+#[test]
+fn an_agents_view_wheeled_up_and_held_still_is_given_up_at_the_stall() {
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(when);
+        lab.cursor = (INPUT, true);
+        let mut talk: Vec<String> = (1..=80).map(|i| format!("  line {i}")).collect();
+        talk.push("  Here is the chart.".into());
+        lab.step(&screen(OPENCODE, &talk, 1));
+        for r in 1..=10 {
+            talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
+            lab.step(&screen(OPENCODE, &talk, 2));
+        }
+        let _ = lab.scene.notes();
+        let moved = lab.now + 300 * MS;
+        let up = screen(OPENCODE, &talk[..talk.len() - 4], 3);
+        lab.at(moved, &up);
+        assert_eq!(grew(&lab), moved, "{when:?}");
+        let mut t = moved;
+        while t + 250 * MS < moved + MOST {
+            t += 250 * MS;
+            lab.at(t, &up);
+            assert_eq!(grew(&lab), moved, "{when:?} at {:?}", t - moved);
+        }
+        assert!(!lab.scene.notes().contains(&"early: stalled"), "{when:?}");
+        lab.at(moved + MOST, &up);
+        assert!(lab.scene.notes().contains(&"early: stalled"), "{when:?}");
+        assert!(lab.scene.ahead.is_none(), "{when:?}");
+    }
+}
+
+/// Half a row begun under the block's last, in the look of a resize: it is
+/// typed, so it is growth.
+#[test]
+fn half_a_row_begun_in_the_look_of_a_resize_is_growth() {
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(when);
+        lab.cursor = (INPUT, true);
+        // Row 10 typed.
+        let (all, s) = half(&mut lab, OPENCODE, 35);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{when:?}");
+        let last = lab.now;
+        let t = last + 700 * MS;
+        lab.scene.resized();
+        lab.at(t, &all[35]);
+        assert_eq!(grew(&lab), t, "{when:?}");
+        lab.at(last + MOST, &all[35]);
+        assert!(!lab.scene.notes().contains(&"early: stalled"), "{when:?}");
+    }
+}
+
+/// After a resize, a change of the block's last row in view up to
+/// [`REDRAW`] after the first look at it is the agent drawing its screen
+/// for the new size, not typing: a cut, and the screen drawn for 30 rows a
+/// row lower. Past [`REDRAW`] it is the person's wheel over rows that may
+/// have been typed out of view: growth.
+#[test]
+fn a_change_in_view_is_the_resizes_up_to_redraw_after_it() {
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(when);
+        lab.cursor = (INPUT, true);
+        let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{when:?}");
+        let last = lab.now;
+        lab.scene.resized();
+        (lab.rows, lab.cursor) = (30, (29, false));
+        let first = last + 100 * MS;
+        lab.at(first, &all[34][..30]);
+        assert_eq!(grew(&lab), last, "{when:?}");
+        lab.at(first + REDRAW - MS, &all[34][1..31]);
+        assert_eq!(grew(&lab), last, "{when:?}");
+        lab.at(first + REDRAW, &all[34][2..32]);
+        assert_eq!(grew(&lab), first + REDRAW, "{when:?}");
+    }
+}
+
 /// A resize under an early card whose layout can not be told at the new
 /// size: it stays whole, and never climbs a row at a time.
 #[test]
