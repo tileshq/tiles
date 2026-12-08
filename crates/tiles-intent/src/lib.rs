@@ -304,7 +304,7 @@ pub struct Intent {
     /// a form that draws one along the bottom.
     pub axis: Option<String>,
     /// The x value of a waterfall's last row when that row is the closing
-    /// total the person wrote rather than one more step (ADR-134).
+    /// total the person wrote rather than one more step (ADR-135).
     pub total: Option<String>,
     /// The rows.
     pub table: Table,
@@ -403,7 +403,7 @@ pub struct Request {
     pub note: Option<String>,
     /// The value axis's title.
     pub axis: Option<String>,
-    /// The x value of a waterfall's closing total row (ADR-134).
+    /// The x value of a waterfall's closing total row (ADR-135).
     pub total: Option<String>,
     /// Where the rows come from.
     pub data: source::DataSource,

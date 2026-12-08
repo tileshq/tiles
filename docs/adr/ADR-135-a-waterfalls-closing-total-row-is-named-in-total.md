@@ -1,4 +1,4 @@
-# ADR-134: A waterfall's closing total row is named in an optional `total` key
+# ADR-135: A waterfall's closing total row is named in an optional `total` key
 
 - Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md) with an optional `total` key
 - Date: 2026-12-07
