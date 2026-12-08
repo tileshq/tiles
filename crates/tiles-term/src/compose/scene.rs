@@ -2606,8 +2606,8 @@ impl Keys {
             }
             // Only blank rows can go: the snapshot's under the block, and the
             // agent's that came over what stays; and only when what is over
-            // the block stays.
-            let fixed = taken && fit.up == 0 && fit.above > 0;
+            // the block stays or has moved down.
+            let fixed = taken && (fit.up == 0 && fit.above > 0 || sunk.sink > 0);
             if !fixed || g.to + d >= rows || (g.to..g.to + d).any(|y| before.at(y).is_some()) {
                 continue;
             }
@@ -2625,9 +2625,9 @@ impl Keys {
             foot = rows;
         }
         (fit.foot, fit.down, fit.rise) = (foot, down, rise);
-        // The conversation over the block has moved down only when what is
-        // under it stays.
-        if sunk.sink > 0 && down == 0 && rise == 0 {
+        // The conversation over the block has moved down only when nothing
+        // under it has.
+        if sunk.sink > 0 && down == 0 {
             (fit.up, fit.head, fit.above, fit.sink) = (0, sunk.head, sunk.above, sunk.sink);
         }
         fit

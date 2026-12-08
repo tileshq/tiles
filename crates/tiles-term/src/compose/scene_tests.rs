@@ -2872,6 +2872,7 @@ fn a_space_taken_back_as_the_first_row_comes_moves_nothing_shown() {
             (12, false, 3),
             (12, true, 4),
             (27, true, 3),
+            (28, true, 4),
             (80, true, 3),
             (80, false, 3),
             (80, true, 4),
