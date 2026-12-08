@@ -671,6 +671,23 @@ impl Request {
                     "list each measure column once",
                 ));
             }
+            // A listed column becomes a series of the reshaped rows, so a
+            // role that also names it would find no such column.
+            if let Some((role, _)) = self.fields.iter().find(|(_, c)| *c == column) {
+                return Err(IntentError::new(
+                    format!("fields.y[{i}]"),
+                    format!(
+                        "lists column \"{}\", which fields.{} also names",
+                        clip(column),
+                        clip(role)
+                    ),
+                    format!(
+                        "leave \"{}\" out of fields.y; fields.{} draws it",
+                        clip(column),
+                        clip(role)
+                    ),
+                ));
+            }
         }
         if !self.y_columns.is_empty() {
             let expanded = table.rows.len().saturating_mul(self.y_columns.len());

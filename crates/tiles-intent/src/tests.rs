@@ -1763,6 +1763,31 @@ fn fields_y_list_edge_cases_and_guardrails() {
     );
     assert_eq!(e.key, "fields.y");
     assert!(e.problem.contains("more than once"), "{e}");
+
+    // A listed column another role also names is refused on its own entry,
+    // naming that role and the fix, never as a role that was not sent.
+    for (y, key, role, column) in [
+        (r#"["a","rate"]"#, "fields.y[1]", "line", "rate"),
+        (r#"["m","a"]"#, "fields.y[0]", "x", "m"),
+        (r#"["a"," Rate "]"#, "fields.y[1]", "line", "rate"),
+    ] {
+        let e = err(&format!(
+            r#"{{"v":1,"form":"bar-line","title":"t","claim":{{"kind":"trend","tone":"good"}},
+            "fields":{{"x":"m","y":{y},"line":"rate"}},
+            "data":{{"rows":[{{"m":"Jan","a":1,"b":2,"rate":3}}]}}}}"#
+        ));
+        assert_eq!(e.key, key, "{y}: {e}");
+        assert_eq!(
+            e.problem,
+            format!("lists column \"{column}\", which fields.{role} also names"),
+            "{y}"
+        );
+        assert_eq!(
+            e.fix,
+            format!("leave \"{column}\" out of fields.y; fields.{role} draws it"),
+            "{y}"
+        );
+    }
 }
 
 #[test]
