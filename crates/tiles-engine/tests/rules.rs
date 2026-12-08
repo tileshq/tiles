@@ -750,7 +750,7 @@ fn a_dumbbell_writes_no_period_with_nothing_to_see_in_its_name() {
 /// A heading gives back the rows of its bar it is asked to, exactly, or all
 /// it can where that is not enough, and stays a heading (ADR-086, ADR-134):
 /// in the cards' box with its edges on whole pixels, its text inside the
-/// bar, whole and in order, never smaller than two fifths of its size; and
+/// bar, whole and in order, never smaller than three fifths of its size; and
 /// with nothing to give, it is the whole heading.
 #[test]
 #[allow(clippy::too_many_lines)] // One sweep, with every check of a short heading.
@@ -796,7 +796,7 @@ fn a_heading_gives_its_bar_back_and_keeps_its_text() {
                 };
                 let whole = e.heading(title, note, &opts);
                 let smallest = e.short_heading(title, note, f32::MAX, &opts);
-                // The least heading keeps a fifth of its margins, and two
+                // The least heading keeps a fifth of its margins, and three
                 // fifths of its letters' size.
                 assert_eq!(
                     smallest.card.top,
@@ -804,7 +804,7 @@ fn a_heading_gives_its_bar_back_and_keeps_its_text() {
                     "{title:?}"
                 );
                 let kept = size_of(&smallest, Part::Title) / size_of(&whole, Part::Title);
-                assert!((kept - 0.4).abs() < 0.001, "{title:?}: {kept}");
+                assert!((kept - 0.6).abs() < 0.001, "{title:?}: {kept}");
                 for rows in [0_u8, 1, 2, 3, 4, 99] {
                     let give = f32::from(rows) * cell;
                     let at = format!("{title:?} at {width}, cell {cell}, {rows} rows back");
@@ -853,7 +853,7 @@ fn a_heading_gives_its_bar_back_and_keeps_its_text() {
                         assert!(*y >= last, "{at}");
                         last = *y;
                         assert!(style.size <= full, "{at}");
-                        assert!(style.size >= full * 0.4 - 0.001, "{at}");
+                        assert!(style.size >= full * 0.6 - 0.001, "{at}");
                         shrunk += u32::from(style.size < full);
                     }
                     // Smaller text is the same heading drawn smaller: its

@@ -376,8 +376,9 @@ const WHOLE: Keep = Keep {
 
 /// The least a short heading keeps (ADR-134): a fifth of its margins and
 /// padding, so its bar still stands clear of its text and of the cards, and
-/// two fifths of its letters' size, below which they no longer read.
-const LEAST: Keep = Keep { text: 40, bar: 20 };
+/// three fifths of its letters' size, below which they no longer read
+/// well. A dashboard that needs less goes without its heading.
+const LEAST: Keep = Keep { text: 60, bar: 20 };
 /// Space under the pane heading's last line, above the first row's own
 /// margin.
 const HEADING_GAP: f32 = 4.0;

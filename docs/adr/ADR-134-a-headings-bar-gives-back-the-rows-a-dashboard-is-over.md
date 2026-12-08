@@ -2,7 +2,7 @@
 
 - Status: Accepted; amends "10 px above and below the text" in [ADR-086](ADR-086-the-heading-stands-on-the-cards-surface.md) where the bar would have the dashboard refused
 - Date: 2026-12-08
-- Decision: Where a dashboard's heading would take it over the 99 rows a picture may cover, the heading's bar gives back the rows over: its margins and padding narrow first, down to a fifth, and its text is drawn smaller only where that is not enough, down to two fifths of its size; the dashboard is refused only where even that least heading leaves it over 99
+- Decision: Where a dashboard's heading would take it over the 99 rows a picture may cover, the heading's bar gives back the rows over: its margins and padding narrow first, down to a fifth, and its text is drawn smaller only where that is not enough, never below three fifths of its size; where even that least heading leaves the dashboard over 99, the heading is dropped, not the dashboard, and a dashboard is refused only where its cards alone are over 99
 
 ## Context
 
@@ -15,11 +15,12 @@ Drawing the whole dashboard smaller was considered, as a card too tall for the w
 - **Only where it would be refused.** A dashboard within 99 rows with its heading whole is drawn as before, pixel for pixel, and so is one fitted to a window's rows.
 - **The rows over, and no more.** The heading gives back as many rows as the dashboard is over, so it covers exactly 99.
 - **The bar first.** Its margins and padding narrow alike, to a fifth at the least. Its box, its border and its text's left edge stay, so it reads on every terminal background as ADR-086 has it.
-- **Text smaller before it is cut.** Where the narrowed bar is still over, its title and note are drawn smaller, the largest size that fits, never below two fifths of their size; a smaller size can also undo a wrap the bar's padding caused. Text is never cut.
-- **Refused only past the least.** Where even the least heading leaves the dashboard over 99 rows, it is refused in the same words as before, with the rows of the heading as drawn whole.
+- **Text smaller before it is cut.** Where the narrowed bar is still over, its title and note are drawn smaller, the largest size that fits, never below three fifths of their size, below which they no longer read well; a smaller size can also undo a wrap the bar's padding caused. Text is never cut.
+- **The heading dropped, not the dashboard.** Where even the least heading leaves the dashboard over 99 rows, its cards are drawn without it, and the result tells the model so. A dashboard is refused only where its cards alone are over 99 rows, in the same words as before, with the rows its cards take.
+- **Rows as drawn, not as fitted.** The rows given back are those the dashboard is over as drawn at the terminal's own cells, so a dashboard fitted to a window taller than 99 rows gives back what it needs to cover 99.
 
 ## Consequences
 
-- A dashboard that would be refused is laid out and drawn once more.
+- A dashboard that would be refused is laid out and drawn once more, and twice where it goes without its heading.
 - A heading has one more golden, `heading-short`, with two rows of its bar given back.
 - The 99 rows a refusal names stay the most a picture covers, and what the tool tells the model about them stays true.

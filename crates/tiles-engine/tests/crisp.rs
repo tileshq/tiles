@@ -315,6 +315,88 @@ fn a_heading_reads_on_any_terminal_background() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// The least heading a dashboard keeps (ADR-134) draws its title and its
+/// note at no less than three fifths of the whole heading's size, as
+/// measured in its pixels: each one's ink as wide and as tall, within the
+/// one device pixel an antialiased edge can add or take on either side.
+#[test]
+fn a_least_headings_text_is_drawn_at_three_fifths_its_size_at_least() {
+    let engine = Engine::new().unwrap();
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 1000.0,
+            theme,
+            cell_height: Some(16.0),
+        };
+        let ink = |give| {
+            let scene = engine.short_heading(
+                "Business, last 12 months",
+                Some("Example data"),
+                give,
+                &opts,
+            );
+            heading_ink(&engine, &scene, 4.0)
+        };
+        let (whole, least) = (ink(0.0), ink(f32::MAX));
+        for (part, (w, h), (lw, lh)) in
+            [("title", whole[0], least[0]), ("note", whole[1], least[1])]
+        {
+            for (what, full, kept) in [("wide", w, lw), ("tall", h, lh)] {
+                assert!(
+                    kept + 2.0 >= full * 0.6,
+                    "{theme:?}: the least {part} is {kept} px {what}, the whole one {full}"
+                );
+                assert!(
+                    kept < full * 0.95,
+                    "{theme:?}: the {part} was not drawn smaller"
+                );
+            }
+        }
+    }
+}
+
+/// The width and height in device pixels of the ink of a heading's title
+/// and of its note beside it, drawn at `scale`: what differs from the bar's
+/// surface inside its border, split at the widest run of columns with none.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)] // Pixel coordinates on a small picture.
+fn heading_ink(engine: &Engine, scene: &Scene, scale: f32) -> [(f32, f32); 2] {
+    let frame = engine.frame_at(scene, scale, Moment::FINAL).unwrap();
+    let surface = engine.tokens().palette(scene.theme).card;
+    let inset = engine.tokens().card.border + 1.0;
+    let px = |v: f32| (v * scale) as usize;
+    let (left, right) = (px(scene.card.left + inset), px(scene.card.right - inset));
+    let (top, bottom) = (px(scene.card.top + inset), px(scene.card.bottom - inset));
+    let width = frame.width as usize;
+    let inked = |x: usize, y: usize| {
+        let p = &frame.rgba[(y * width + x) * 4..][..4];
+        let off = |c: u8, s: u8| i32::from(c.abs_diff(s));
+        off(p[0], surface.r) + off(p[1], surface.g) + off(p[2], surface.b) > 48
+    };
+    let columns: Vec<usize> = (left..right)
+        .filter(|x| (top..bottom).any(|y| inked(*x, y)))
+        .collect();
+    let split = columns
+        .windows(2)
+        .max_by_key(|w| w[1] - w[0])
+        .map(|w| w[1])
+        .unwrap();
+    let extent = |xs: &[usize]| {
+        let rows: Vec<usize> = (top..bottom)
+            .filter(|y| xs.iter().any(|x| inked(*x, *y)))
+            .collect();
+        (
+            (xs[xs.len() - 1] - xs[0] + 1) as f32,
+            (rows[rows.len() - 1] - rows[0] + 1) as f32,
+        )
+    };
+    let at = columns.iter().position(|x| *x == split).unwrap();
+    [extent(&columns[..at]), extent(&columns[at..])]
+}
+
 /// The contrast of a heading's title and of its note, drawn over a terminal
 /// background of `behind`: the pixel that stands out most in each line
 /// against the line's commonest pixel, which is what the letters sit on.

@@ -69,32 +69,44 @@ pub(super) fn draw(
                 .collect()
         })
         .collect();
-    let paint = |heading: Option<&Heading>| {
-        let art = painter.paint(&rows, heading, look)?;
-        match look.card_rows() {
-            Some(most) => fit_rows(art, &rows, heading, painter, look, most),
-            None => Ok(art),
-        }
+    let fitted = |art: Painted, heading: Option<&Heading>| match look.card_rows() {
+        Some(most) => fit_rows(art, &rows, heading, painter, look, most),
+        None => Ok(art),
     };
-    let mut art = paint(asked.heading.as_ref())?;
-    // The heading's bar never takes a dashboard over the rows a picture may
-    // cover (ADR-134): it gives back the rows over, where it can.
-    if let Some(heading) = &asked.heading
+    let paint = |heading: Option<&Heading>| fitted(painter.paint(&rows, heading, look)?, heading);
+    let headed = asked.heading.is_some();
+    let mut heading = asked.heading;
+    let first = painter.paint(&rows, heading.as_ref(), look)?;
+    let unfitted = first.cells.1;
+    let mut art = fitted(first, heading.as_ref())?;
+    // The heading never takes a dashboard over the rows a picture may cover
+    // (ADR-134): its bar gives back the rows it is over before any fit to the
+    // window, and where even its least bar cannot, the cards are drawn
+    // without it.
+    if let Some(asked_heading) = &heading
         && art.cells.1 > tiles_term::block::MAX_ROWS
     {
         let short = paint(Some(&Heading {
-            give: art.cells.1 - tiles_term::block::MAX_ROWS,
-            ..heading.clone()
+            give: unfitted.saturating_sub(tiles_term::block::MAX_ROWS),
+            ..asked_heading.clone()
         }))?;
         if short.cells.1 <= tiles_term::block::MAX_ROWS {
             art = short;
+        } else {
+            art = paint(None)?;
+            asked.notes.push(format!(
+                "The dashboard's heading took it over the {} rows a picture may cover in this \
+                 terminal, so Tiles drew its cards without it.",
+                tiles_term::block::MAX_ROWS
+            ));
+            heading = None;
         }
     }
     let order: Vec<usize> = plan.rows.iter().flatten().map(|(i, _)| *i).collect();
     for (face, i) in art.faces.iter_mut().zip(&order) {
         face.fetched = tables[*i].as_ref().map(|f| f.origin.clone());
     }
-    if (among || asked.heading.is_some()) && art.cells.1 > tiles_term::block::MAX_ROWS {
+    if (among || headed) && art.cells.1 > tiles_term::block::MAX_ROWS {
         return Err(Refusal::Intent(IntentError::new(
             if shape.len() > 1 { "rows" } else { "row" },
             format!(
@@ -121,7 +133,7 @@ pub(super) fn draw(
         stacked,
         notes: asked.notes,
         tables,
-        heading: asked.heading.map(|h| h.title),
+        heading: heading.map(|h| h.title),
         lines: plan.rows.len(),
     })
 }

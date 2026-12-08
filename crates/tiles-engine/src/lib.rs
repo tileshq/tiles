@@ -452,8 +452,11 @@ impl Engine {
     }
 
     /// [`Engine::heading`] with `give` CSS pixels of its height given back,
-    /// down to the height its text takes with no bar, for a dashboard its
-    /// bar would take over the rows a picture may cover (ADR-134).
+    /// for a dashboard its bar would take over the rows a picture may cover
+    /// (ADR-134). Its margins and padding narrow first, down to a fifth, and
+    /// its text is drawn smaller only where they cannot give enough, never
+    /// below three fifths of its size; where even that is not enough it is
+    /// that least heading, and the dashboard goes without it.
     #[must_use]
     pub fn short_heading(
         &self,
