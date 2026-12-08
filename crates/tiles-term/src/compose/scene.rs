@@ -176,7 +176,7 @@ struct Fit {
     /// block and took back, as its rows came.
     rise: u16,
     /// Rows the conversation above the block has moved down: the same over
-    /// it, when what is under it stays.
+    /// it, when nothing under it has moved down.
     sink: u16,
 }
 
