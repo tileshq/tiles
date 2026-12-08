@@ -1,7 +1,9 @@
 //! A wheel in a hold under `OpenCode`: `OpenCode` 1.19.6 with a scripted model,
-//! recorded in foot 1.16.2 (`fixtures/compose/foot/opencode-wheel*.txt`:
-//! `OpenCode`'s setup, then from its whole screen drawn anew after the last
-//! resize to the next chart's card, two runs). `OpenCode` asks for the mouse,
+//! recorded in foot 1.16.2 (`fixtures/compose/foot/opencode-wheel*.txt`, two
+//! runs) and Konsole 23.08.5 (`fixtures/compose/konsole/opencode-wheel.txt`,
+//! its first wheel 0.09 s into the block): `OpenCode`'s setup, then from its
+//! whole screen drawn anew after the last resize to the next chart's card,
+//! paths written over. `OpenCode` asks for the mouse,
 //! so the wheel is its own: the person wheels up 3 and down 6 while the
 //! second chart's block is typed and held, and `OpenCode` moves its view. The
 //! card comes whole, with its entrance, with its block's last row: never cut
@@ -20,8 +22,12 @@ use tiles_term::compose::types::{Art, CardId, Frame, Rec};
 use tiles_term::compose::{log, sink};
 use tiles_term::kitty;
 
-/// The two runs.
-const SCENES: [&str; 2] = ["opencode-wheel.txt", "opencode-wheel-2.txt"];
+/// The runs, under `fixtures/compose`.
+const SCENES: [&str; 3] = [
+    "foot/opencode-wheel.txt",
+    "foot/opencode-wheel-2.txt",
+    "konsole/opencode-wheel.txt",
+];
 /// `OpenCode`'s session sidebar: shown above 120 columns, 42 wide.
 const PANEL: (u16, u16) = (120, 42);
 /// The longest the card may come after its block's last row: a frame or
@@ -32,7 +38,7 @@ const MOVED: Duration = Duration::from_millis(200);
 
 fn log_text(name: &str) -> Vec<u8> {
     let path = format!(
-        "{}/../../fixtures/compose/foot/{name}",
+        "{}/../../fixtures/compose/{name}",
         env!("CARGO_MANIFEST_DIR")
     );
     log::from_text(&std::fs::read(path).expect("the fixture")).expect("a text log")
