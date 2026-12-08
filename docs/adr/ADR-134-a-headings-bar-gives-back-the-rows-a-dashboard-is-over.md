@@ -17,10 +17,10 @@ Drawing the whole dashboard smaller was considered, as a card too tall for the w
 - **The bar first.** Its margins and padding narrow alike, to a fifth at the least. Its box, its border and its text's left edge stay, so it reads on every terminal background as ADR-086 has it.
 - **Text smaller before it is cut.** Where the narrowed bar is still over, its title and note are drawn smaller, the largest size that fits, never below three fifths of their size, below which they no longer read well; a smaller size can also undo a wrap the bar's padding caused. Text is never cut.
 - **The heading dropped, not the dashboard.** Where even the least heading leaves the dashboard over 99 rows, its cards are drawn without it, and the result tells the model so. Where that heading's note was the build its cards were read from ([ADR-034](ADR-034-warehouse-surface.md)), the build goes on each of those cards with no subtitle instead, as on a lone card, so the picture still shows it; where the cards with it are over 99 rows, the dashboard is refused. A dashboard is refused only where its cards alone, with any such build, are over 99 rows, in the same words as before, with the rows its cards take.
-- **Rows as drawn, not as fitted.** The rows given back are those the dashboard is over as drawn at the terminal's own cells, so a dashboard fitted to a window taller than 99 rows gives back what it needs to cover 99.
+- **Rows as drawn.** The rows given back are counted at the terminal's own cells, so a dashboard its bar brings within 99 rows is drawn with no fit to a window taller than that. Where the bar cannot give that many there, a dashboard fitted to such a window gives back the rows it is over at the cells it was fitted to, the same cards on the same cells under a shorter heading, so it covers exactly 99 there too.
 
 ## Consequences
 
-- A dashboard that would be refused is laid out and drawn once more, and twice where it goes without its heading, three times where its build then goes on its cards.
+- A dashboard that would be refused is laid out and drawn once more with a short heading, once more where it was fitted to a window, once more where it goes without its heading, and once more where its build then goes on its cards.
 - A heading has one more golden, `heading-short`, with two rows of its bar given back.
 - The 99 rows a refusal names stay the most a picture covers, and what the tool tells the model about them stays true.

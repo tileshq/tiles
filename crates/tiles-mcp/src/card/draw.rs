@@ -107,9 +107,9 @@ pub(super) fn draw(
 
 /// The cards packed to the terminal's width and painted, with `heading`
 /// above them where it keeps the picture within the rows it may cover
-/// (ADR-134): its bar gives back the rows it is over before any fit to the
-/// window, and where even its least bar cannot, the cards are painted
-/// without it. Whether the heading was kept comes last.
+/// (ADR-134): its bar gives back the rows it is over, and no more, and
+/// where even its least bar cannot, the cards are painted without it.
+/// Whether the heading was kept comes last.
 fn picture(
     intents: &[Intent],
     keys: &[String],
@@ -142,29 +142,48 @@ fn picture(
         .collect();
     let fitted = |art: Painted, heading: Option<&Heading>| match look.card_rows() {
         Some(most) => fit_rows(art, &rows, heading, painter, look, most),
-        None => Ok(art),
+        None => Ok((art, 1.0)),
     };
-    let paint = |heading: Option<&Heading>| fitted(painter.paint(&rows, heading, look)?, heading);
     let first = painter.paint(&rows, heading, look)?;
     let unfitted = first.cells.1;
-    let art = fitted(first, heading)?;
+    let (art, zoom) = fitted(first, heading)?;
     let Some(whole) = heading.filter(|_| art.cells.1 > tiles_term::block::MAX_ROWS) else {
         return Ok((plan, art, heading.is_some()));
     };
-    let short = paint(Some(&Heading {
-        give: unfitted.saturating_sub(tiles_term::block::MAX_ROWS),
-        ..whole.clone()
-    }))?;
-    if short.cells.1 <= tiles_term::block::MAX_ROWS {
-        return Ok((plan, short, true));
+    let short = |over: u16, rows: &[Vec<Tile<'_>>], look: &Look| {
+        let give = over.saturating_sub(tiles_term::block::MAX_ROWS);
+        painter.paint(
+            rows,
+            Some(&Heading {
+                give,
+                ..whole.clone()
+            }),
+            look,
+        )
+    };
+    // The rows over at the terminal's own cells, so that a dashboard its
+    // bar brings within 99 rows is drawn with no fit to the window at all.
+    let crisp = short(unfitted, &rows, look)?;
+    if crisp.cells.1 <= tiles_term::block::MAX_ROWS {
+        return Ok((plan, crisp, true));
     }
-    let bare = paint(None)?;
+    // Else the rows over at the cells it was fitted to: the same cards on
+    // the same cells, under a heading that many rows shorter.
+    if zoom > 1.0 {
+        let (fewer, larger) = zoomed(&rows, look, zoom);
+        let tight = short(art.cells.1, &fewer, &larger)?;
+        if tight.cells.1 <= tiles_term::block::MAX_ROWS {
+            return Ok((plan, tight, true));
+        }
+    }
+    let (bare, _) = fitted(painter.paint(&rows, None, look)?, None)?;
     Ok((plan, bare, false))
 }
 
 /// `art` drawn smaller when it is more than `most` rows tall: the same
 /// layout over fewer cells, as if each cell were larger, so the terminal
-/// shows it whole. The pixels stay as sharp; only the cells change.
+/// shows it whole. The pixels stay as sharp; only the cells change. The
+/// zoom it was drawn at comes last, 1 where it was not.
 fn fit_rows(
     art: Painted,
     rows: &[Vec<Tile<'_>>],
@@ -172,7 +191,7 @@ fn fit_rows(
     painter: &dyn Painter,
     look: &Look,
     most: u16,
-) -> Result<Painted, Refusal> {
+) -> Result<(Painted, f32), Refusal> {
     let mut art = art;
     let mut zoom = 1.0_f32;
     // The engine snaps a height up to whole cells, so a first try can come
@@ -182,24 +201,31 @@ fn fit_rows(
             break;
         }
         zoom *= f32::from(art.cells.1) / f32::from(most);
-        let larger = Look {
-            cell_px: (look.cell_px.0 * zoom, look.cell_px.1 * zoom),
-            ..*look
-        };
-        let fewer: Vec<Vec<Tile<'_>>> = rows
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|t| Tile {
-                        cols: smaller(t.cols, zoom),
-                        ..*t
-                    })
-                    .collect()
-            })
-            .collect();
+        let (fewer, larger) = zoomed(rows, look, zoom);
         art = painter.paint(&fewer, heading, &larger)?;
     }
-    Ok(art)
+    Ok((art, zoom))
+}
+
+/// `rows` and `look` at `zoom`: each cell that much larger, and each card
+/// that many fewer columns.
+fn zoomed<'a>(rows: &[Vec<Tile<'a>>], look: &Look, zoom: f32) -> (Vec<Vec<Tile<'a>>>, Look) {
+    let fewer = rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|t| Tile {
+                    cols: smaller(t.cols, zoom),
+                    ..*t
+                })
+                .collect()
+        })
+        .collect();
+    let larger = Look {
+        cell_px: (look.cell_px.0 * zoom, look.cell_px.1 * zoom),
+        ..*look
+    };
+    (fewer, larger)
 }
 
 /// `cols` over `zoom`, rounded up so the card keeps at least its width.
