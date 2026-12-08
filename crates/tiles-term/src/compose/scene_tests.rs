@@ -4163,6 +4163,192 @@ fn an_early_card_kept_at_a_resize_is_given_up_at_the_stall_while_the_agent_draws
     assert!(lab.scene.ahead.is_none(), "{:?}", s.bands);
 }
 
+/// `OpenCode`'s screen at `rows` rows, and the row of its input.
+fn opencode(rows: u16) -> (Layout, u16) {
+    (Layout { rows, ..OPENCODE }, rows - 4)
+}
+
+/// The person wheels up, the window is resized there, and the agent types
+/// on for 5.2 s before they come back: what was typed meanwhile is growth,
+/// so the card stands whole where it ends from their first look back on,
+/// as it does without the resize.
+#[test]
+fn an_early_card_resized_while_the_person_reads_above_stands_whole_when_they_come_back() {
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(when);
+        lab.cursor = (INPUT, true);
+        let (_, s) = half(&mut lab, OPENCODE, 5 + 30);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{when:?}");
+        lab.up = 5;
+        lab.scene.resized();
+        let (l, input) = opencode(36);
+        (lab.rows, lab.cursor.0) = (36, input);
+        let all = typed(l, N);
+        let mut t = lab.now;
+        for s in &all[35..=60] {
+            t += 200 * MS;
+            lab.at(t, s);
+        }
+        let _ = lab.scene.notes();
+        lab.up = 0;
+        let mut shown = Vec::new();
+        for s in &all[61..] {
+            t += 200 * MS;
+            let s = lab.at(t, s);
+            let bands: Vec<_> = s.bands.iter().map(|b| (b.1, b.2)).collect();
+            shown.push((bands, lab.scene.notes()));
+        }
+        // Where the whole block's card ends.
+        let end = shown.last().expect("frames").0.clone();
+        assert_eq!(end.iter().map(|b| b.1).collect::<Vec<_>>(), [N], "{when:?}");
+        for (n, s) in shown.iter().enumerate() {
+            assert_eq!(s, &(end.clone(), vec![]), "{when:?}: state {}", 61 + n);
+        }
+    }
+}
+
+/// The window dragged a row at a time, the agent's next row drawn for each
+/// size in the very look that sees the resize: each such row is growth, and
+/// the card is never given up while they come.
+#[test]
+fn an_early_card_whose_rows_come_in_the_looks_of_resizes_is_never_given_up() {
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(when);
+        lab.cursor = (INPUT, true);
+        let (_, s) = half(&mut lab, OPENCODE, 5 + 30);
+        assert_eq!((s.held, s.bands.len()), (false, 1), "{when:?}");
+        let sizes = [opencode(40), opencode(39)];
+        let screens = sizes.map(|(l, _)| typed(l, N));
+        let mut notes = Vec::new();
+        let mut t = lab.now;
+        for n in 35..screens[0].len() {
+            let (l, input) = sizes[n % 2];
+            lab.scene.resized();
+            (lab.rows, lab.cursor.0) = (l.rows, input);
+            t += 200 * MS;
+            let s = lab.at(t, &screens[n % 2][n]);
+            let bands: Vec<_> = s.bands.iter().map(|b| b.2).collect();
+            assert_eq!((s.held, bands), (false, vec![N]), "{when:?}: state {n}");
+            notes.extend(lab.scene.notes());
+        }
+        assert!(!notes.contains(&"early: stalled"), "{when:?}: {notes:?}");
+    }
+}
+
+/// A resize that no word came before, seen by the look's own size check,
+/// cutting the block's last rows off: read as a cut in that very look, not
+/// as growth, so the stall still comes [`MOST`] after the last row typed.
+#[test]
+fn a_resize_seen_only_by_a_look_is_read_in_that_look_and_types_no_row() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    let last = lab.now;
+    assert_eq!(grew(&lab), last);
+    let _ = lab.scene.notes();
+    (lab.rows, lab.cursor) = (30, (29, false));
+    let cut = all[34][..30].to_vec();
+    lab.at(last + 100 * MS, &cut);
+    assert_eq!(grew(&lab), last);
+    lab.at(last + MOST - MS, &cut);
+    assert!(lab.scene.ahead.is_some());
+    assert!(!lab.scene.notes().contains(&"early: stalled"));
+    lab.at(last + MOST, &cut);
+    assert!(lab.scene.notes().contains(&"early: stalled"));
+    assert!(lab.scene.ahead.is_none());
+}
+
+/// The window dragged every 500 ms between a size that cuts the block's
+/// last rows off and its own, the agent typing nothing and drawing its
+/// screen `on` again at each size: what comes back in view where it stood
+/// is not typed, so the stall comes [`MOST`] after the last row typed.
+/// `cut` is the rows of the smaller size.
+fn dragged_over(state: usize, cut: u16) {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, s) = half(&mut lab, OPENCODE, state + 1);
+    assert_eq!((s.held, s.bands.len()), (false, 1), "{state}");
+    let last = lab.now;
+    let _ = lab.scene.notes();
+    let on = &all[state];
+    let mut look = |n: u32, t: Duration| {
+        lab.scene.resized();
+        if n % 2 == 1 {
+            (lab.rows, lab.cursor) = (cut, (cut - 1, false));
+            lab.at(t, &on[..usize::from(cut)]);
+        } else {
+            (lab.rows, lab.cursor) = (40, (INPUT, true));
+            lab.at(t, on);
+        }
+        (lab.scene.ahead.as_ref().map(|a| a.grew), lab.scene.notes())
+    };
+    for n in 1..8 {
+        let t = last + 500 * MS * n;
+        let (grew, notes) = look(n, t);
+        assert_eq!(grew, Some(last), "{state} at {:?}", t - last);
+        assert!(
+            !notes.contains(&"early: stalled"),
+            "{state} at {:?}",
+            t - last
+        );
+    }
+    let (grew, notes) = look(8, last + MOST);
+    assert_eq!(grew, None, "{state}");
+    assert!(notes.contains(&"early: stalled"), "{state}: {notes:?}");
+}
+
+#[test]
+fn rows_back_in_view_where_they_stood_are_not_typed() {
+    // Row 10 typed, rows 7 to 10 cut off.
+    dragged_over(34, 30);
+}
+
+#[test]
+fn half_a_row_cut_off_and_back_is_not_typed() {
+    // Half of row 11 under row 10, it alone cut off.
+    for state in [35, 36] {
+        dragged_over(state, 33);
+    }
+}
+
+/// A last row typed a few letters at a time, slower than the rows come:
+/// each letter is growth, though no row is added, and the card stays.
+#[test]
+fn half_a_row_typed_slowly_keeps_the_card() {
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    lab.cursor = (INPUT, true);
+    let (all, s) = half(&mut lab, OPENCODE, 5 + 30);
+    assert_eq!((s.held, s.bands.len()), (false, 1));
+    let _ = lab.scene.notes();
+    let row = format!("  [tile:a1b2c3 11/{N:02}]");
+    // Where the agent draws its half row.
+    let y = all[35]
+        .iter()
+        .position(|l| l.contains(&format!("10/{N:02}]")))
+        .expect("row 10")
+        + 1;
+    let mut t = lab.now;
+    for cut in 5..row.len() {
+        let mut on = all[35].clone();
+        on[y] = row[..cut].to_owned();
+        t += 700 * MS;
+        let s = lab.at(t, &on);
+        assert_eq!(
+            (s.held, s.bands.len(), s.bands[0].2),
+            (false, 1, N),
+            "{cut}"
+        );
+    }
+    assert!(!lab.scene.notes().contains(&"early: stalled"));
+    assert!(lab.scene.ahead.is_some());
+}
+
 /// A resize under an early card whose layout can not be told at the new
 /// size: it stays whole, and never climbs a row at a time.
 #[test]
