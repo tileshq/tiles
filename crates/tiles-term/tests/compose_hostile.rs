@@ -153,6 +153,62 @@ fn a_block_dripped_row_by_row_holds_the_screen_no_longer_than_its_limit() {
     }
 }
 
+/// A block as tall as its view, dripped a row every 5.9 s, just inside its
+/// stall: held until its last row, and no longer than its rows' count of
+/// stalls, the only bound on such a hold.
+#[test]
+fn a_tall_block_dripped_just_inside_its_stall_is_held_no_longer_than_its_rows() {
+    let (card, every) = (40u16, 5900u64);
+    let mut lab = Lab::new(24, 80).know("a1b2c3", card);
+    lab.feed("one\r\ntwo\r\nthree\r\n");
+    lab.run(ms(200));
+    let mut held = Duration::ZERO;
+    for n in 1..=card {
+        lab.feed(format!("[tile:a1b2c3 {n:02}/{card:02}]\r\n"));
+        for _ in 0..every / 100 {
+            lab.run(ms(100));
+            if lab.pipe.shown().is_some_and(|f| f.held) {
+                held += ms(100);
+            }
+        }
+    }
+    let rows = Duration::from_millis(every) * u32::from(card - 1);
+    assert!(held >= rows && held <= rows + STALL, "held for {held:?}");
+}
+
+/// A block as tall as its view whose last row the stream rewrites every 2 s,
+/// half a token and back, and never a row further, for a minute: no row
+/// grew, so it is held [`STALL`] after its furthest row at most, then never
+/// again. A rewritten row is no growth.
+#[test]
+fn a_tall_block_whose_last_row_is_rewritten_is_held_no_longer_than_its_stall() {
+    let mut lab = Lab::new(24, 80).know("a1b2c3", 40);
+    lab.feed("one\r\ntwo\r\nthree\r\n");
+    lab.run(ms(200));
+    for n in 1..=5 {
+        lab.feed(format!("[tile:a1b2c3 {n:02}/40]\r\n"));
+        lab.run(ms(100));
+    }
+    let (mut held, mut since) = (Duration::ZERO, false);
+    for i in 0..30 {
+        if i % 2 == 0 {
+            lab.feed("\x1b[1A\r\x1b[2K[tile:a1b2c3 0");
+        } else {
+            lab.feed("\r\x1b[2K[tile:a1b2c3 05/40]\r\n");
+        }
+        for _ in 0..20 {
+            lab.run(ms(100));
+            let now = lab.pipe.shown().is_some_and(|f| f.held);
+            assert!(!(since && now), "held again at {:?}", lab.now);
+            since |= held > Duration::ZERO && !now;
+            if now {
+                held += ms(100);
+            }
+        }
+    }
+    assert!(held >= MOST && held <= STALL + ms(100), "held for {held:?}");
+}
+
 /// A block shorter than its view in a bare stream, a row every 3.9 s: once
 /// its hold is over its place shows blank until it is whole, never the card
 /// as far as it is typed, a row at a time; with its last row the card comes
