@@ -582,6 +582,20 @@ fn judge(lab: &Lab) -> Result<(), String> {
     if !wrong.is_empty() {
         return Err(format!("{wrong:?}"));
     }
+    // Every other card that entered plays its steps in order too.
+    let typed: Vec<CardId> = typed(lab).into_iter().map(|t| t.0).collect();
+    let order: Vec<String> = lab
+        .steps
+        .iter()
+        .filter(|(card, (seen, _))| seen.first() == Some(&1) && !typed.contains(card))
+        .filter_map(|(card, (seen, _))| {
+            let skip = seen.windows(2).any(|w| w[1] != w[0] + 1);
+            skip.then(|| format!("card {card}'s entrance went {seen:?}"))
+        })
+        .collect();
+    if !order.is_empty() {
+        return Err(format!("{order:?}"));
+    }
     let off = worst(&lab.misplaced);
     if off.long() > PLACE {
         return Err(format!(
