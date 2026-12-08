@@ -6520,3 +6520,167 @@ fn m22_the_line_never_runs_through_its_own_values() {
         }
     }
 }
+
+#[test]
+fn m22_wide_fields_y_matches_long_format_and_draws_multi_measure_forms() {
+    let e = engine();
+    let opts = Options::default();
+
+    // Oracle: the wide two-measure bar-line draws the exact same scene as the
+    // long-format bar-line fixture when both carry the same subtitle.
+    let mut long = fixture("bar-line");
+    long["subtitle"] = "Monthly".into();
+    let long_scene = e
+        .scene(&tiles_intent::parse(&long.to_string()).unwrap(), &opts)
+        .unwrap();
+    let wide_rows = serde_json::json!([
+        {"month": "Jan", "Trials": 312, "Visitors": 4100, "trial rate": 7.6},
+        {"month": "Feb", "Trials": 298, "Visitors": 3950, "trial rate": 7.5},
+        {"month": "Mar", "Trials": 344, "Visitors": 4380, "trial rate": 7.9},
+        {"month": "Apr", "Trials": 401, "Visitors": 4520, "trial rate": 8.9},
+        {"month": "May", "Trials": 455, "Visitors": 4610, "trial rate": 9.9},
+        {"month": "Jun", "Trials": 498, "Visitors": 4700, "trial rate": 10.6}
+    ]);
+    let mut wide = serde_json::json!({
+        "v": 1,
+        "form": "bar-line",
+        "title": long["title"],
+        "subtitle": "Monthly",
+        "claim": long["claim"],
+        "fields": {"x": "month", "y": ["Trials", "Visitors"], "line": "trial rate"},
+        "line_unit": "percent",
+        "data": {"rows": wide_rows}
+    });
+    let wide_scene = e
+        .scene(&tiles_intent::parse(&wide.to_string()).unwrap(), &opts)
+        .unwrap();
+    // Geometry, marks, labels, colours and row indices match the long-format scene pixel-for-pixel.
+    assert_eq!(wide_scene.width, long_scene.width);
+    assert_eq!(wide_scene.height, long_scene.height);
+    assert_eq!(wide_scene.card, long_scene.card);
+    assert_eq!(wide_scene.plot, long_scene.plot);
+    assert_eq!(wide_scene.y_axis, long_scene.y_axis);
+    assert_eq!(wide_scene.items.len(), long_scene.items.len());
+    for (w, l) in wide_scene.items.iter().zip(&long_scene.items) {
+        assert_eq!(
+            (
+                &w.part,
+                &w.shape,
+                w.emphasis,
+                w.color,
+                w.datum,
+                w.highlighted,
+                w.grow
+            ),
+            (
+                &l.part,
+                &l.shape,
+                l.emphasis,
+                l.color,
+                l.datum,
+                l.highlighted,
+                l.grow
+            ),
+            "wide and long bar-line geometry match"
+        );
+    }
+    let first_bar_tip = wide_scene
+        .marks()
+        .next()
+        .and_then(|m| m.tip.as_deref())
+        .unwrap();
+    assert_eq!(first_bar_tip, "month: Jan\nTrials: 312\ntrial rate: 7.6%");
+
+    // Without an explicit subtitle, default_subtitle names the listed measures,
+    // never the synthesized column names ("value" / "measure").
+    wide.as_object_mut().unwrap().remove("subtitle");
+    let default_scene = e
+        .scene(&tiles_intent::parse(&wide.to_string()).unwrap(), &opts)
+        .unwrap();
+    let sub = default_scene
+        .part(Part::Subtitle)
+        .next()
+        .and_then(|i| i.text())
+        .unwrap();
+    assert_eq!(sub, "Trials and Visitors by month, with trial rate");
+
+    // Three bar measures + rate line + highlight on one measure column name.
+    let three = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Contacts grew with signups",
+        "claim": {"kind": "trend", "tone": "good"},
+        "fields": {"x": "month", "y": ["Contacts", "Signups", "Merchants"], "line": "contact rate"},
+        "highlight": ["Contacts"],
+        "line_unit": "percent",
+        "data": {"rows": [
+            {"month": "Jan", "Contacts": 120, "Signups": 310, "Merchants": 900, "contact rate": 13.3},
+            {"month": "Feb", "Contacts": 150, "Signups": 340, "Merchants": 950, "contact rate": 15.8},
+            {"month": "Mar", "Contacts": 185, "Signups": 390, "Merchants": 980, "contact rate": 18.9}
+        ]}
+    });
+    let s3 = e
+        .scene(&tiles_intent::parse(&three.to_string()).unwrap(), &opts)
+        .unwrap();
+    let legend: Vec<&str> = s3.part(Part::Legend).filter_map(|i| i.text()).collect();
+    assert_eq!(legend, ["Contacts", "Signups", "Merchants", "contact rate"]);
+    let sub3 = s3
+        .part(Part::Subtitle)
+        .next()
+        .and_then(|i| i.text())
+        .unwrap();
+    assert_eq!(
+        sub3,
+        "Contacts, Signups and Merchants by month, with contact rate"
+    );
+}
+
+#[test]
+fn m22_wide_fields_y_works_on_grouped_bar_and_refuses_single_series() {
+    let e = engine();
+    let opts = Options::default();
+
+    // Wide grouped-bar works too, with its default subtitle naming both measures.
+    let gb = serde_json::json!({
+        "v": 1, "form": "grouped-bar", "title": "Trials and Visitors",
+        "claim": {"kind": "compare", "tone": "good"},
+        "fields": {"x": "month", "y": ["Trials", "Visitors"]},
+        "data": {"rows": [
+            {"month": "Jan", "Trials": 312, "Visitors": 4100},
+            {"month": "Feb", "Trials": 298, "Visitors": 3950}
+        ]}
+    });
+    let gb_scene = e
+        .scene(&tiles_intent::parse(&gb.to_string()).unwrap(), &opts)
+        .unwrap();
+    assert_eq!(
+        gb_scene.part(Part::Subtitle).next().and_then(|i| i.text()),
+        Some("Trials and Visitors by month")
+    );
+
+    // A single-series form refuses a fields.y list both before and after mend():
+    // mend() must never drop the synthesized series and sum distinct measures.
+    let col = serde_json::json!({
+        "v": 1, "form": "column", "title": "Two measures",
+        "claim": {"kind": "compare", "tone": "good"},
+        "fields": {"x": "month", "y": ["Trials", "Visitors"]},
+        "data": {"rows": [
+            {"month": "Jan", "Trials": 312, "Visitors": 4100},
+            {"month": "Feb", "Trials": 298, "Visitors": 3950}
+        ]}
+    });
+    let mut col_intent = tiles_intent::parse(&col.to_string()).unwrap();
+    let err_before = e.scene(&col_intent, &opts).unwrap_err().to_string();
+    assert!(
+        err_before.starts_with("fields.y: form column takes one y column, not a list of 2"),
+        "{err_before}"
+    );
+    e.mend(&mut col_intent);
+    assert!(
+        col_intent.fields.contains_key("series"),
+        "mend keeps synthesized series so validate still refuses"
+    );
+    let err_after = e.scene(&col_intent, &opts).unwrap_err().to_string();
+    assert!(
+        err_after.starts_with("fields.y: form column takes one y column, not a list of 2"),
+        "{err_after}"
+    );
+}

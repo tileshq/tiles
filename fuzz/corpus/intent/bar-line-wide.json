@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "form": "bar-line",
+  "title": "Contact rate passed 9% in June as contacts grew faster than accounts",
+  "claim": { "kind": "trend", "tone": "good" },
+  "fields": { "x": "month", "y": ["Contacts", "Accounts"], "line": "contact rate" },
+  "line_unit": "percent",
+  "data": {
+    "rows": [
+      { "month": "Jan", "Contacts": 310, "Accounts": 4100, "contact rate": 7.6 },
+      { "month": "Feb", "Contacts": 298, "Accounts": 3950, "contact rate": 7.5 },
+      { "month": "Mar", "Contacts": 344, "Accounts": 4380, "contact rate": 7.9 },
+      { "month": "Apr", "Contacts": 401, "Accounts": 4520, "contact rate": 8.9 },
+      { "month": "May", "Contacts": 455, "Accounts": 4610, "contact rate": 9.9 },
+      { "month": "Jun", "Contacts": 498, "Accounts": 4700, "contact rate": 10.6 }
+    ]
+  }
+}

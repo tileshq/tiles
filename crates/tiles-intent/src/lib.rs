@@ -294,6 +294,9 @@ pub struct Intent {
     pub claim: Claim,
     /// Role name to column name.
     pub fields: BTreeMap<String, String>,
+    /// When `fields.y` listed several measure columns, their resolved names in
+    /// order; empty when `fields.y` named a single column.
+    pub y_measures: Vec<String>,
     /// The values the title names, as category labels.
     pub highlight: Vec<String>,
     /// What the measure counts (ADR-012).
@@ -350,6 +353,13 @@ impl Intent {
 }
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum FieldValue {
+    One(String),
+    Many(Vec<String>),
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawIntent {
     form: String,
@@ -358,7 +368,7 @@ struct RawIntent {
     #[serde(default)]
     subtitle: Option<String>,
     claim: Claim,
-    fields: BTreeMap<String, String>,
+    fields: BTreeMap<String, FieldValue>,
     #[serde(default)]
     highlight: Vec<Value>,
     #[serde(default, deserialize_with = "blank_unit")]
@@ -395,6 +405,9 @@ pub struct Request {
     pub claim: Claim,
     /// Role name to column name.
     pub fields: BTreeMap<String, String>,
+    /// When `fields.y` listed two or more measure columns, their names in
+    /// order; empty when `fields.y` named a single column.
+    pub y_columns: Vec<String>,
     /// The values the title names, as category labels.
     pub highlight: Vec<String>,
     /// What the measure counts (ADR-012).
@@ -558,13 +571,13 @@ impl Request {
         self.finish(table, origin)
     }
 
-    fn finish(mut self, table: Table, origin: &str) -> Result<Intent, IntentError> {
+    fn resolve_columns(&mut self, table: &Table, origin: &str) -> Result<(), IntentError> {
+        let fold = |s: &str| s.trim().to_lowercase();
         for (role, column) in &mut self.fields {
             if table.index(column).is_some() {
                 continue;
             }
             // A column named with other capitals or spaces is that column.
-            let fold = |s: &str| s.trim().to_lowercase();
             match table.columns.iter().find(|c| fold(c) == fold(column)) {
                 Some(found) => {
                     self.notes.push(format!(
@@ -584,25 +597,109 @@ impl Request {
                 }
             }
         }
-        if let Some(listed) = self.listed.take() {
-            self.unlist(listed, &table)?;
+        for (i, column) in self.y_columns.iter_mut().enumerate() {
+            if table.index(column).is_some() {
+                continue;
+            }
+            match table.columns.iter().find(|c| fold(c) == fold(column)) {
+                Some(found) => {
+                    self.notes.push(format!(
+                        "Tiles read fields.y[{i}] \"{}\" as the column \"{}\".",
+                        clip(column),
+                        clip(found)
+                    ));
+                    found.clone_into(column);
+                }
+                None => {
+                    return Err(IntentError::new(
+                        format!("fields.y[{i}]"),
+                        format!("column \"{}\" is not in {origin}", clip(column)),
+                        format!("use one of: {}", table.columns.join(", ")),
+                    ));
+                }
+            }
         }
+        for (i, column) in self.y_columns.iter().enumerate() {
+            if self.y_columns[..i].contains(column) {
+                return Err(IntentError::new(
+                    "fields.y",
+                    format!("lists column \"{}\" more than once", clip(column)),
+                    "list each measure column once",
+                ));
+            }
+        }
+        if !self.y_columns.is_empty() {
+            let expanded = table.rows.len().saturating_mul(self.y_columns.len());
+            if expanded > MAX_ROWS {
+                let key = match self.data {
+                    source::DataSource::Omni(_) => "data.omni",
+                    source::DataSource::Warehouse(_) => "data.warehouse",
+                    source::DataSource::Rows(_) => "data.rows",
+                };
+                return Err(IntentError::new(
+                    key,
+                    format!(
+                        "{expanded} unpivoted rows ({} rows x {} measures) is over the {MAX_ROWS} row limit",
+                        table.rows.len(),
+                        self.y_columns.len()
+                    ),
+                    "aggregate to fewer rows or list fewer measure columns in fields.y",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self, mut table: Table, origin: &str) -> Result<Intent, IntentError> {
+        self.resolve_columns(&table, origin)?;
         let fetched = match self.data {
             source::DataSource::Omni(_) => Some("data.omni"),
             source::DataSource::Warehouse(_) => Some("data.warehouse"),
             source::DataSource::Rows(_) => None,
         };
         magnitudes(&table, fetched)?;
-        prescaled(&self.title, &table, self.fields.get("y"))?;
+        if self.y_columns.is_empty() {
+            prescaled(&self.title, &table, self.fields.get("y"))?;
+        } else {
+            for col in &self.y_columns {
+                prescaled(&self.title, &table, Some(col))?;
+            }
+        }
         if fetched.is_none() {
+            let mut y_cols: Vec<&str> = if self.y_columns.is_empty() {
+                self.fields
+                    .get("y")
+                    .into_iter()
+                    .map(String::as_str)
+                    .collect()
+            } else {
+                self.y_columns.iter().map(String::as_str).collect()
+            };
+            for role in ["lo", "hi"] {
+                if let Some(col) = self.fields.get(role) {
+                    y_cols.push(col.as_str());
+                }
+            }
+            let line_cols: Vec<&str> = self
+                .fields
+                .get("line")
+                .into_iter()
+                .map(String::as_str)
+                .collect();
             fractions(
                 &self.title,
                 &table,
-                &self.fields,
-                &[(self.unit, &["y", "lo", "hi"]), (self.line_unit, &["line"])],
+                &[(self.unit, &y_cols), (self.line_unit, &line_cols)],
             )?;
         }
-        if counts_as_percent(self.unit, &table, self.fields.get("y")) {
+        let y_reaches_thousand = if self.y_columns.is_empty() {
+            counts_as_percent(self.unit, &table, self.fields.get("y"))
+        } else {
+            self.y_columns
+                .iter()
+                .any(|col| counts_as_percent(self.unit, &table, Some(col)))
+        };
+        if y_reaches_thousand {
             self.unit = None;
             self.notes.push(
                 "The measure reaches 1,000 or more, so Tiles drew it as a count, not a percentage."
@@ -617,12 +714,25 @@ impl Request {
                     .into(),
             );
         }
+        let y_measures = if self.y_columns.is_empty() {
+            Vec::new()
+        } else {
+            let (unpivoted, series_col, value_col) = unpivot(table, &self.y_columns);
+            table = unpivoted;
+            self.fields.insert("series".into(), series_col);
+            self.fields.insert("y".into(), value_col);
+            std::mem::take(&mut self.y_columns)
+        };
+        if let Some(listed) = self.listed.take() {
+            self.unlist(listed, &table)?;
+        }
         Ok(Intent {
             form: self.form,
             title: self.title,
             subtitle: self.subtitle,
             claim: self.claim,
             fields: self.fields,
+            y_measures,
             highlight: self.highlight,
             unit: self.unit,
             line_unit: self.line_unit,
@@ -811,7 +921,6 @@ fn title_percents(title: &str) -> Vec<f64> {
 fn fractions(
     title: &str,
     table: &Table,
-    fields: &BTreeMap<String, String>,
     checks: &[(Option<Unit>, &[&str])],
 ) -> Result<(), IntentError> {
     let percents = title_percents(title);
@@ -827,8 +936,7 @@ fn fractions(
     let refused: Vec<String> = checks
         .iter()
         .filter(|(unit, _)| *unit == Some(Unit::Percent))
-        .flat_map(|(_, roles)| roles.iter())
-        .filter_map(|role| fields.get(*role))
+        .flat_map(|(_, cols)| cols.iter().copied())
         .filter_map(|column| Some((column, table.index(column)?)))
         .filter(|(column, c)| {
             let values: Vec<f64> = table
@@ -1181,6 +1289,134 @@ fn note(
     Ok(Some(n))
 }
 
+/// Joins `names` in plain prose: `a`, `a and b`, `a, b and c`.
+fn join_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// Picks `base` if no column in `taken` uses it, else `base_1`, `base_2`, ...
+fn fresh_name(taken: &[String], base: &str) -> String {
+    if !taken.iter().any(|c| c == base) {
+        return base.to_string();
+    }
+    let mut n = 1usize;
+    loop {
+        let candidate = format!("{base}_{n}");
+        if !taken.iter().any(|c| c == &candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+/// Reshapes wide rows whose measures sit in `y_columns` into long rows with
+/// a collision-free series column holding each measure's name and a value
+/// column holding its cell, preserving every other column on each row.
+fn unpivot(table: Table, y_columns: &[String]) -> (Table, String, String) {
+    let y_indices: Vec<(usize, &String)> = y_columns
+        .iter()
+        .filter_map(|col| Some((table.index(col)?, col)))
+        .collect();
+    let keep: Vec<usize> = (0..table.columns.len())
+        .filter(|c| !y_indices.iter().any(|(yc, _)| yc == c))
+        .collect();
+    let mut taken = table.columns.clone();
+    let series_col = fresh_name(&taken, "measure");
+    taken.push(series_col.clone());
+    let value_col = fresh_name(&taken, "value");
+    let mut columns: Vec<String> = keep.iter().map(|&c| table.columns[c].clone()).collect();
+    columns.push(series_col.clone());
+    columns.push(value_col.clone());
+    let mut rows = Vec::with_capacity(table.rows.len().saturating_mul(y_indices.len()));
+    for row in &table.rows {
+        for &(m_idx, m_name) in &y_indices {
+            let mut out = Vec::with_capacity(columns.len());
+            for &k in &keep {
+                out.push(row[k].clone());
+            }
+            out.push(Cell::Text(m_name.clone()));
+            out.push(row[m_idx].clone());
+            rows.push(out);
+        }
+    }
+    (Table { columns, rows }, series_col, value_col)
+}
+
+/// Checks `raw` field mappings into single-column `fields` plus optional
+/// multi-measure `y_columns`.
+fn parse_fields(
+    raw: BTreeMap<String, FieldValue>,
+) -> Result<(BTreeMap<String, String>, Vec<String>), IntentError> {
+    let mut fields = BTreeMap::new();
+    let mut y_columns = Vec::new();
+    for (role, value) in raw {
+        let role_key = format!("fields.{}", clip(&role));
+        text(&role_key, &role, MAX_TEXT_CHARS)?;
+        match value {
+            FieldValue::One(column) => {
+                text(&role_key, &column, MAX_TEXT_CHARS)?;
+                fields.insert(role, column);
+            }
+            FieldValue::Many(list) => {
+                if role != "y" {
+                    return Err(IntentError::new(
+                        role_key,
+                        "takes one column name, not a list",
+                        "send a single column name; only fields.y takes a list of measure columns",
+                    ));
+                }
+                if list.is_empty() {
+                    return Err(IntentError::new(
+                        "fields.y",
+                        "is empty; name at least one column",
+                        "send a column name or a list of measure columns",
+                    ));
+                }
+                if list.len() > MAX_COLUMNS {
+                    return Err(IntentError::new(
+                        "fields.y",
+                        format!(
+                            "{} columns is over the {MAX_COLUMNS} column limit",
+                            list.len()
+                        ),
+                        "list fewer measure columns",
+                    ));
+                }
+                for (i, col) in list.iter().enumerate() {
+                    let key = format!("fields.y[{i}]");
+                    text(&key, col, MAX_TEXT_CHARS)?;
+                    if col.trim().is_empty() {
+                        return Err(IntentError::new(
+                            key,
+                            "is empty",
+                            "name a measure column in fields.y",
+                        ));
+                    }
+                }
+                if list.len() == 1 {
+                    if let Some(only) = list.into_iter().next() {
+                        fields.insert(role, only);
+                    }
+                } else {
+                    y_columns = list;
+                }
+            }
+        }
+    }
+    if !y_columns.is_empty() && fields.contains_key("series") {
+        return Err(IntentError::new(
+            "fields.y",
+            "cannot list several columns while fields.series is also set",
+            "omit fields.series when listing measure columns in fields.y, or name one column in fields.y",
+        ));
+    }
+    Ok((fields, y_columns))
+}
+
 /// `listed` is the lone highlight text [`loosen`] read as a list, if it
 /// read one: its note is kept, and a value of it Tiles refuses is held,
 /// until the rows show whether the text names a category.
@@ -1196,10 +1432,18 @@ fn validate(
             .fields
             .get("y")
             .map(|y| {
-                text::drawable(y)
-                    .chars()
-                    .take(MAX_TITLE_CHARS)
-                    .collect::<String>()
+                let raw_name = match y {
+                    FieldValue::One(col) => text::drawable(col),
+                    FieldValue::Many(cols) => {
+                        let names: Vec<String> = cols
+                            .iter()
+                            .map(|c| text::drawable(c))
+                            .filter(|s| !s.is_empty())
+                            .collect();
+                        join_list(&names)
+                    }
+                };
+                raw_name.chars().take(MAX_TITLE_CHARS).collect::<String>()
             })
             .filter(|t| !t.is_empty() && text::first_refused(t).is_none())
             .unwrap_or_else(|| raw.form.clone());
@@ -1223,10 +1467,7 @@ fn validate(
         None => None,
     }
     .filter(|a| !a.is_empty());
-    for (role, column) in &raw.fields {
-        text(&format!("fields.{}", clip(role)), role, MAX_TEXT_CHARS)?;
-        text(&format!("fields.{}", clip(role)), column, MAX_TEXT_CHARS)?;
-    }
+    let (fields, y_columns) = parse_fields(raw.fields)?;
     let checked = match &raw.data {
         source::DataSource::Omni(omni) => omni.validate(),
         source::DataSource::Warehouse(warehouse) => warehouse.validate(),
@@ -1250,7 +1491,8 @@ fn validate(
         title,
         subtitle,
         claim: raw.claim,
-        fields: raw.fields,
+        fields,
+        y_columns,
         highlight,
         unit: raw.unit,
         line_unit: raw.line_unit,

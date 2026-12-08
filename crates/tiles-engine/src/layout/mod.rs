@@ -557,10 +557,28 @@ fn shown_column(intent: &Intent, role: &str) -> Option<String> {
 fn default_subtitle(form: &Form, intent: &Intent) -> String {
     let blank = std::cell::Cell::new(false);
     let col = |role: &str| {
+        if role == "y" && !intent.y_measures.is_empty() {
+            let names: Vec<String> = intent
+                .y_measures
+                .iter()
+                .map(|m| tiles_intent::text::drawable(m))
+                .collect();
+            if names.iter().any(String::is_empty) {
+                blank.set(true);
+                return Some(String::new());
+            }
+            let joined = match names.as_slice() {
+                [] => String::new(),
+                [one] => one.clone(),
+                [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+            };
+            return Some(joined);
+        }
         let name = shown_column(intent, role);
         blank.set(blank.get() || name.as_ref().is_some_and(String::is_empty));
         name
     };
+    let wide = !intent.y_measures.is_empty();
     let line = match form.layout {
         Layout::Dumbbell => format!(
             "{} and {} by {}",
@@ -583,9 +601,19 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("hi").unwrap_or_default(),
             col("x").unwrap_or_default()
         ),
+        Layout::Bump if wide => format!(
+            "Rank of {} by {}",
+            col("y").unwrap_or_default(),
+            col("x").unwrap_or_default()
+        ),
         Layout::Bump => format!(
             "Rank of each {} by {}, per {}",
             col("series").unwrap_or_default(),
+            col("y").unwrap_or_default(),
+            col("x").unwrap_or_default()
+        ),
+        Layout::Multiples if wide => format!(
+            "{} by {}",
             col("y").unwrap_or_default(),
             col("x").unwrap_or_default()
         ),
@@ -600,6 +628,12 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("y").unwrap_or_default(),
             col("x").unwrap_or_default(),
             col("row").unwrap_or_default()
+        ),
+        Layout::BarLine if wide => format!(
+            "{} by {}, with {}",
+            col("y").unwrap_or_default(),
+            col("x").unwrap_or_default(),
+            col("line").unwrap_or_default()
         ),
         Layout::BarLine => match col("series") {
             Some(series) => format!(
@@ -629,6 +663,18 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
 /// colours `pal` holds for them.
 #[allow(clippy::too_many_lines)] // One rule after another, each with its own one-line refusal.
 pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<(), IntentError> {
+    if !intent.y_measures.is_empty() && !form.roles.iter().any(|r| r.name == "series") {
+        return Err(IntentError::new(
+            "fields.y",
+            format!(
+                "form {} takes one y column, not a list of {}",
+                form.name,
+                intent.y_measures.len()
+            ),
+            "name one column in fields.y, or use a multi-series form such as bar-line or \
+             grouped-bar",
+        ));
+    }
     for key in intent.fields.keys() {
         if !form.roles.iter().any(|r| r.name == *key) {
             let names: Vec<&str> = form.roles.iter().map(|r| r.name.as_str()).collect();
@@ -898,7 +944,10 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
     let extra: Vec<String> = intent
         .fields
         .keys()
-        .filter(|k| !form.roles.iter().any(|r| r.name == **k))
+        .filter(|k| {
+            !form.roles.iter().any(|r| r.name == **k)
+                && !(*k == "series" && !intent.y_measures.is_empty())
+        })
         .cloned()
         .collect();
     for k in &extra {

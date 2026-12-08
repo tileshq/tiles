@@ -768,4 +768,67 @@ mod tests {
         let kept = inside(&weeks, &[("month".into(), "2026-08".into())]);
         assert_eq!(column(&kept, "week"), ["2026-08-03", "2026-08-10"]);
     }
+
+    #[test]
+    fn wide_bar_line_pane_toggle_and_omni_drill_preserve_measures_and_line() {
+        // Legend toggle hides one wide measure while keeping the other and the line whole.
+        let wide = intent(
+            r#"{"v":1,"form":"bar-line","title":"Contact rate rose","claim":{"kind":"trend","tone":"good"},
+            "fields":{"x":"month","y":["contacts","merchants"],"line":"contact_rate"},"line_unit":"percent",
+            "data":{"rows":[
+                {"month":"Jan","contacts":310,"merchants":4100,"contact_rate":7.6},
+                {"month":"Feb","contacts":380,"merchants":4400,"contact_rate":8.6}
+            ]}}"#,
+        );
+        let call = [wide];
+        assert_eq!(series(&call[0]), ["contacts", "merchants"]);
+        let mut state = State::default();
+        state.toggle(&call, 0, "contacts").unwrap();
+        assert!(state.toggle(&call, 0, "merchants").is_err());
+        let shown = state.apply(&call, &tiles_engine::forms::load(None).unwrap());
+        assert_eq!(series(&shown[0]), ["merchants"]);
+        let engine = tiles_engine::Engine::new().unwrap();
+        assert!(
+            engine
+                .scene(&shown[0], &tiles_engine::Options::default())
+                .is_ok()
+        );
+
+        // Omni drill preserves y_columns and fields.line and draws the drilled weeks cleanly.
+        let omni_wide = tiles_intent::parse_request(
+            r#"{"v":1,"form":"bar-line","title":"Contact rate rose","claim":{"kind":"trend","tone":"good"},
+            "fields":{"x":"orders.created_at[month]","y":["orders.contacts","orders.merchants"],"line":"orders.contact_rate"},
+            "line_unit":"percent",
+            "data":{"omni":{"topic":"orders",
+            "fields":["orders.created_at[month]","orders.contacts","orders.merchants","orders.contact_rate"],
+            "sorts":[{"field":"orders.created_at[month]","desc":false}]}}}"#,
+        )
+        .unwrap();
+        let drilled = drill(&omni_wide, "2026-08").unwrap();
+        assert_eq!(drilled.fields["x"], "orders.created_at[week]");
+        assert_eq!(drilled.fields["line"], "orders.contact_rate");
+        assert_eq!(drilled.y_columns, ["orders.contacts", "orders.merchants"]);
+        let rows: Vec<serde_json::Map<String, serde_json::Value>> = serde_json::from_value(
+            serde_json::json!([
+                {"orders.created_at[month]":"2026-07","orders.created_at[week]":"2026-07-27","orders.contacts":90,"orders.merchants":1200,"orders.contact_rate":7.5},
+                {"orders.created_at[month]":"2026-08","orders.created_at[week]":"2026-08-03","orders.contacts":110,"orders.merchants":1300,"orders.contact_rate":8.5},
+                {"orders.created_at[month]":"2026-08","orders.created_at[week]":"2026-08-10","orders.contacts":125,"orders.merchants":1350,"orders.contact_rate":9.3}
+            ]),
+        )
+        .unwrap();
+        let fetched =
+            tiles_intent::source::Table::from_json_rows(rows, None, "omni.query").unwrap();
+        let finished = drilled.with_table(&fetched).unwrap();
+        let kept = inside(
+            &finished,
+            &[("orders.created_at[month]".into(), "2026-08".into())],
+        );
+        assert_eq!(series(&kept), ["orders.contacts", "orders.merchants"]);
+        assert_eq!(kept.table.rows.len(), 4);
+        assert!(
+            engine
+                .scene(&kept, &tiles_engine::Options::default())
+                .is_ok()
+        );
+    }
 }

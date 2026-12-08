@@ -14,13 +14,13 @@
       "name": "y",
       "kind": "number",
       "required": true,
-      "doc": "the column's value"
+      "doc": "the column's value, or a list of measure columns (omitting series) for wide rows"
     },
     {
       "name": "series",
       "kind": "category",
       "required": false,
-      "doc": "which column in the group, such as count and base; leave it out for one column per category"
+      "doc": "which column in the group, such as count and base; leave it out for one column per category, or when fields.y lists measure columns"
     },
     {
       "name": "line",

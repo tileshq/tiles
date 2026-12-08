@@ -189,10 +189,14 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
 
     let tip_bar = |c: &Ctx, xi: usize, si: usize, v: f64| {
         let mut lines = vec![format!("{}: {}", c.column_name("x"), xs[xi])];
-        if grouped {
-            lines.push(format!("{}: {}", c.column_name("series"), series[si]));
+        if !c.intent.y_measures.is_empty() {
+            lines.push(format!("{}: {}", series[si], nf.format(v)));
+        } else {
+            if grouped {
+                lines.push(format!("{}: {}", c.column_name("series"), series[si]));
+            }
+            lines.push(format!("{}: {}", c.column_name("y"), nf.format(v)));
         }
-        lines.push(format!("{}: {}", c.column_name("y"), nf.format(v)));
         if let Some((r, _)) = &line[xi] {
             lines.push(format!("{}: {}", c.column_name("line"), lf.format(*r)));
         }

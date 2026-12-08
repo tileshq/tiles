@@ -9,6 +9,7 @@
 - `bar-line-obsidian` draws it in Obsidian, the default theme, with the same geometry.
 - `bar-line-frames` writes the entrance ending on the settled card.
 - `bar-line-one-column` draws one column per category when `series` is left out.
+- `bar-line-wide` draws wide rows whose measures are listed in `fields.y` (omitting `series`).
 - `bar-line-two-values` refuses a category whose rows give the line two different values.
 - `bar-line-line-unit-elsewhere` refuses `line_unit` on a form with no line of its own.
 
@@ -31,6 +32,7 @@ Preconditions:
 - **Obsidian card.** Run the same with name `bar-line-obsidian` and `--theme obsidian`. The transcript names `bar-line form, obsidian theme`; the card is graphite with light text and the PNG has the same pixel size as the light one.
 - **Entrance.** Run the light command with name `bar-line-frames` and `--frames '$OUT/frames' --timings`. Frame 00 is fully transparent, a middle frame shows the columns part-grown, and the last frame matches `card.png`.
 - **One column per category.** Write the fixture with `series` left out of `fields` and only the Trials rows to `$OUT/../bar-line-one.json` and render it with name `bar-line-one-column`. Exit 0; one column a month, the legend reads `people` and `trial rate`.
+- **Wide multi-measure rows.** Write a six-month intent with `"fields": {"x": "month", "y": ["Trials", "Visitors"], "line": "trial rate"}` and one wide object per month (`month`, `Trials`, `Visitors`, `trial rate`) to `$OUT/../bar-line-wide.json` and render it with name `bar-line-wide`. Exit 0; the card draws both column series and the line above them, the legend reads `Trials`, `Visitors` and `trial rate`, and the default subtitle reads `Trials and Visitors by month, with trial rate`.
 - **Two values for one month.** Copy the fixture to `$OUT/../bar-line-two.json` with `"trial rate": 9.9` added to January's Visitors row, and render it with name `bar-line-two-values`. Exit 1, no card, and `tiles: data.rows[1]: gives the line "trial rate" a second, different value for its category, and a line takes one value per category; send the line's value once per category, or the same value on each of its rows`.
 - **A line unit elsewhere.** Add `"line_unit": "percent"` to the column fixture, write it to `$OUT/../column-line-unit.json` and render it with name `bar-line-line-unit-elsewhere`. Exit 1 and `tiles: line_unit: form column draws no line on a scale of its own; drop line_unit and give the measure's unit in unit, or use bar-line`.
 

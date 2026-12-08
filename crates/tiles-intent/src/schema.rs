@@ -14,8 +14,8 @@ use crate::source::{
     DEFAULT_OMNI_LIMIT, MAX_COLUMNS as MAX_OMNI_FIELDS, MAX_NAME_CHARS, MAX_SQL_BYTES,
 };
 use crate::{
-    ClaimKind, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS, MAX_SUBTITLE_CHARS,
-    MAX_TEXT_CHARS, MAX_TITLE_CHARS, SCHEMA_VERSION, Tone, Unit,
+    ClaimKind, MAX_AXIS_CHARS, MAX_COLUMNS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS,
+    MAX_SUBTITLE_CHARS, MAX_TEXT_CHARS, MAX_TITLE_CHARS, SCHEMA_VERSION, Tone, Unit,
 };
 
 /// One role a form declares, as the schema describes it.
@@ -58,14 +58,37 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
             .filter(|f| f.roles.iter().any(|r| r.name == role))
             .map(|f| f.name.as_str())
             .collect();
-        role_props.insert(
-            role.to_string(),
-            json!({
-                "type": "string",
-                "maxLength": MAX_TEXT_CHARS,
-                "description": format!("The column for the `{role}` role ({})", users.join(", ")),
-            }),
-        );
+        if role == "y" {
+            role_props.insert(
+                role.to_string(),
+                json!({
+                    "description": format!(
+                        "The column for the `y` role ({}), or a list of 2 or more measure columns \
+                         (omitting `series`) for wide rows such as Omni or warehouse queries on \
+                         multi-series forms",
+                        users.join(", ")
+                    ),
+                    "oneOf": [
+                        { "type": "string", "maxLength": MAX_TEXT_CHARS },
+                        {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": MAX_COLUMNS,
+                            "items": { "type": "string", "maxLength": MAX_TEXT_CHARS },
+                        },
+                    ],
+                }),
+            );
+        } else {
+            role_props.insert(
+                role.to_string(),
+                json!({
+                    "type": "string",
+                    "maxLength": MAX_TEXT_CHARS,
+                    "description": format!("The column for the `{role}` role ({})", users.join(", ")),
+                }),
+            );
+        }
     }
     let text = |max: usize, description: &str| json!({ "type": "string", "maxLength": max, "description": description });
     let mut schema = json!({
@@ -710,5 +733,25 @@ mod tests {
             intent["line_unit"] = json!(unit.name());
             assert_eq!(parse(&intent.to_string()).unwrap().line_unit, Some(unit));
         }
+    }
+
+    #[test]
+    fn fields_y_schema_allows_a_single_column_or_a_bounded_list() {
+        let schema = intent_schema(&forms());
+        let y = &schema["properties"]["fields"]["properties"]["y"];
+        let branches = y["oneOf"].as_array().unwrap();
+        assert_eq!(branches.len(), 2);
+        assert_eq!(branches[0]["type"], json!("string"));
+        assert_eq!(branches[1]["type"], json!("array"));
+        assert_eq!(branches[1]["minItems"], json!(1));
+        assert_eq!(branches[1]["maxItems"], json!(crate::MAX_COLUMNS));
+        assert_eq!(
+            taken_schema(&forms())["properties"]["fields"]["properties"]["y"],
+            *y
+        );
+        let mut wide = full();
+        wide["fields"] = json!({ "x": "week", "y": ["signups", "visitors"] });
+        wide["data"]["rows"] = json!([{ "week": "W3", "signups": 298, "visitors": 1400 }]);
+        assert!(parse(&wide.to_string()).is_ok());
     }
 }

@@ -1063,9 +1063,8 @@ fn a_line_unit_is_read_as_the_unit_is_and_checked_on_the_line() {
     let e = parse(both).unwrap_err();
     assert_eq!(e.key, "data.rows");
     assert!(
-        e.problem.starts_with(
-            "every \"signup rate\" and \"trial rate\" value lies between -1 and 1"
-        ),
+        e.problem
+            .starts_with("every \"signup rate\" and \"trial rate\" value lies between -1 and 1"),
         "{e}"
     );
     // A line that reaches 1,000 is a count, not a percentage.
@@ -1597,4 +1596,257 @@ fn a_refused_row_names_the_keys_left_out_and_leaves_two_sources_to_their_refusal
     ] {
         assert_eq!(err(&with("data", data)).key, "arguments", "{data}");
     }
+}
+
+#[test]
+fn fields_y_lists_several_measure_columns_across_inline_omni_and_warehouse() {
+    // Inline wide rows: two bar measures + rate line.
+    let inline = r#"{
+        "v": 1, "form": "bar-line", "title": "Contact rate rose in Feb",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": ["contacts", "merchants"], "line": "contact_rate" },
+        "line_unit": "percent",
+        "data": { "rows": [
+            { "month": "Jan", "contacts": 310, "merchants": 4100, "contact_rate": 7.6 },
+            { "month": "Feb", "contacts": 380, "merchants": 4400, "contact_rate": 8.6 }
+        ] }
+    }"#;
+    let i = parse(inline).expect("wide inline rows parse");
+    assert_eq!(i.table.rows.len(), 4);
+    let series = i.column("series").expect("synthesized series column");
+    let y = i.column("y").expect("synthesized y column");
+    let labels: Vec<String> = i.table.rows.iter().map(|r| r[series].label()).collect();
+    assert_eq!(labels, ["contacts", "merchants", "contacts", "merchants"]);
+    let vals: Vec<Option<f64>> = i.table.rows.iter().map(|r| r[y].number()).collect();
+    assert_eq!(vals, [Some(310.0), Some(4100.0), Some(380.0), Some(4400.0)]);
+
+    // Omni wide rows via parse_request + with_table.
+    let omni = r#"{
+        "v": 1, "form": "bar-line", "title": "Contact rate rose in Feb",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": {
+            "x": "orders.created_at[month]",
+            "y": ["orders.contacts", "orders.merchants"],
+            "line": "orders.contact_rate"
+        },
+        "line_unit": "percent",
+        "data": { "omni": {
+            "topic": "orders",
+            "fields": ["orders.created_at[month]", "orders.contacts", "orders.merchants", "orders.contact_rate"]
+        } }
+    }"#;
+    let req = parse_request(omni).expect("wide omni request parses");
+    let rows: Vec<serde_json::Map<String, serde_json::Value>> = serde_json::from_value(
+        serde_json::json!([
+            { "orders.created_at[month]": "2026-01", "orders.contacts": 310, "orders.merchants": 4100, "orders.contact_rate": 7.6 },
+            { "orders.created_at[month]": "2026-02", "orders.contacts": 380, "orders.merchants": 4400, "orders.contact_rate": 8.6 }
+        ]),
+    )
+    .unwrap();
+    let fetched = crate::source::Table::from_json_rows(rows, None, "omni.query").unwrap();
+    let i = req.with_table(&fetched).expect("wide omni with_table");
+    assert_eq!(i.table.rows.len(), 4);
+
+    // Warehouse wide rows via parse_request + with_table.
+    let wh = r#"{
+        "v": 1, "form": "bar-line", "title": "Contact rate rose in Feb",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": ["contacts", "merchants"], "line": "contact_rate" },
+        "line_unit": "percent",
+        "data": { "warehouse": {
+            "sql": "SELECT month, contacts, merchants, contact_rate FROM `acme-prod.marts.fct_contacts`"
+        } }
+    }"#;
+    let req = parse_request(wh).expect("wide warehouse request parses");
+    let rows: Vec<serde_json::Map<String, serde_json::Value>> =
+        serde_json::from_value(serde_json::json!([
+            { "month": "2026-01", "contacts": 310, "merchants": 4100, "contact_rate": 7.6 },
+            { "month": "2026-02", "contacts": 380, "merchants": 4400, "contact_rate": 8.6 }
+        ]))
+        .unwrap();
+    let fetched = crate::source::Table::from_json_rows(rows, None, "warehouse.query").unwrap();
+    let i = req.with_table(&fetched).expect("wide warehouse with_table");
+    assert_eq!(i.table.rows.len(), 4);
+    assert_eq!(i.y_measures, ["contacts", "merchants"]);
+}
+
+#[test]
+fn fields_y_list_edge_cases_and_guardrails() {
+    // Empty list refused on fields.y.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":[],"line":"r"},"data":{"rows":[{"m":"Jan","r":1}]}}"#,
+    );
+    assert_eq!(e.key, "fields.y");
+    assert!(e.problem.contains("empty"), "{e}");
+
+    // Non-y role given a list is refused on fields.<role>.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":["m1","m2"],"y":"a","line":"r"},"data":{"rows":[{"m1":"Jan","a":1,"r":2}]}}"#,
+    );
+    assert_eq!(e.key, "fields.x");
+    assert!(e.problem.contains("not a list"), "{e}");
+
+    // Blank entry inside fields.y is refused on fields.y[1].
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["a","  "],"line":"r"},"data":{"rows":[{"m":"Jan","a":1,"r":2}]}}"#,
+    );
+    assert_eq!(e.key, "fields.y[1]");
+
+    // More than MAX_COLUMNS entries refused on fields.y.
+    let too_many: Vec<String> = (0..=crate::MAX_COLUMNS).map(|n| format!("m{n}")).collect();
+    let e = err(&serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "t",
+        "claim": {"kind": "trend", "tone": "good"},
+        "fields": {"x": "m", "y": too_many, "line": "r"},
+        "data": {"rows": [{"m": "Jan", "r": 1}]}
+    })
+    .to_string());
+    assert_eq!(e.key, "fields.y");
+    assert!(e.problem.contains("limit"), "{e}");
+
+    // Single-element list normalizes to a single column with no unpivot.
+    let i = parse(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["a"],"line":"r"},"data":{"rows":[{"m":"Jan","a":10,"r":2}]}}"#,
+    )
+    .unwrap();
+    assert!(i.y_measures.is_empty());
+    assert_eq!(i.fields.get("y").map(String::as_str), Some("a"));
+    assert!(!i.fields.contains_key("series"));
+    assert_eq!(i.table.rows.len(), 1);
+
+    // 2+ columns with fields.series also set is refused on fields.y.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["a","b"],"series":"s","line":"r"},
+        "data":{"rows":[{"m":"Jan","s":"x","a":1,"b":2,"r":3}]}}"#,
+    );
+    assert_eq!(e.key, "fields.y");
+    assert!(e.problem.contains("fields.series"), "{e}");
+
+    // Missing column names fields.y[1] and lists available columns.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["a","missing"],"line":"r"},
+        "data":{"rows":[{"m":"Jan","a":1,"b":2,"r":3}]}}"#,
+    );
+    assert_eq!(e.key, "fields.y[1]");
+    assert!(e.problem.contains("missing"), "{e}");
+    assert!(e.fix.contains("b"), "{e}");
+
+    // Case/whitespace folding in fields.y resolves with a note; duplicate after folding is refused.
+    let i = parse(
+        r#"{"v":1,"form":"bar-line","title":"","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["contacts"," MERCHANTS "],"line":"r"},
+        "data":{"rows":[{"m":"Jan","contacts":10,"merchants":100,"r":10}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(i.y_measures, ["contacts", "merchants"]);
+    assert!(
+        i.notes.iter().any(|n| n.contains("fields.y[1]")),
+        "{:?}",
+        i.notes
+    );
+    assert!(
+        i.title.contains("contacts") && i.title.contains("MERCHANTS"),
+        "{}",
+        i.title
+    );
+
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["contacts"," Contacts "],"line":"r"},
+        "data":{"rows":[{"m":"Jan","contacts":10,"r":10}]}}"#,
+    );
+    assert_eq!(e.key, "fields.y");
+    assert!(e.problem.contains("more than once"), "{e}");
+}
+
+#[test]
+fn fields_y_list_checks_unpivot_limits_units_and_row_refusals() {
+    // Collision-free synthesized column names when "measure" and "value" already exist.
+    let i = parse(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["measure","value"],"line":"r"},
+        "data":{"rows":[{"m":"Jan","measure":10,"value":20,"r":5}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(i.fields["series"], "measure_1");
+    assert_eq!(i.fields["y"], "value_1");
+    assert_eq!(i.y_measures, ["measure", "value"]);
+
+    // Row-explosion guard refuses when rows * y_columns > MAX_ROWS.
+    let half_plus_one = crate::MAX_ROWS / 2 + 1;
+    let big_rows: Vec<serde_json::Value> = (0..half_plus_one)
+        .map(|n| serde_json::json!({"m": format!("r{n}"), "a": 1, "b": 2, "r": 3}))
+        .collect();
+    let e = err(&serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "t",
+        "claim": {"kind": "trend", "tone": "good"},
+        "fields": {"x": "m", "y": ["a", "b"], "line": "r"},
+        "data": {"rows": big_rows}
+    })
+    .to_string());
+    assert_eq!(e.key, "data.rows");
+    assert!(e.problem.contains("unpivoted rows"), "{e}");
+
+    // Joint fractions refusal collects every failing wide y column and line column together.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"Rates rose","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["signup rate","click rate"],"line":"trial rate"},
+        "unit":"percent","line_unit":"percent",
+        "data":{"rows":[{"m":"Jan","signup rate":0.21,"click rate":0.14,"trial rate":0.08}]}}"#,
+    );
+    assert_eq!(e.key, "data.rows");
+    assert!(
+        e.problem.starts_with(
+            "every \"signup rate\" and \"click rate\" and \"trial rate\" value lies between -1 and 1"
+        ),
+        "{e}"
+    );
+
+    // counts_as_percent drops unit if any y_column reaches 1,000+.
+    let i = parse(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["contacts","merchants"],"line":"rate"},
+        "unit":"percent","line_unit":"percent",
+        "data":{"rows":[{"m":"Jan","contacts":310,"merchants":4100,"rate":7.6}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(i.unit, None);
+    assert_eq!(i.line_unit, Some(Unit::Percent));
+
+    // prescaled checks each y_column.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"Revenue hit $128K","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["plan","actual"],"line":"margin"},
+        "data":{"rows":[{"m":"Jan","plan":110,"actual":128,"margin":12}]}}"#,
+    );
+    assert_eq!(e.key, "data.rows");
+    assert!(e.problem.contains("pre-scaled"), "{e}");
+
+    // unlist runs after unpivoting so a stringified highlight list matches an unpivoted series.
+    let i = parse(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["contacts","merchants"],"line":"rate"},
+        "highlight":"[\"contacts\"]",
+        "data":{"rows":[{"m":"Jan","contacts":310,"merchants":4100,"rate":7.6}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(i.highlight, ["contacts"]);
+
+    // Malformed row refusal also lists columns inside a fields.y array.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"month","y":["contacts","merchants"],"line":"rate"},
+        "data":{"rows":[["Jan",310,4100,7.6]]}}"#,
+    );
+    assert_eq!(e.key, "data.rows[0]");
+    assert!(
+        e.fix.contains("\"contacts\"") && e.fix.contains("\"merchants\""),
+        "{e}"
+    );
 }
