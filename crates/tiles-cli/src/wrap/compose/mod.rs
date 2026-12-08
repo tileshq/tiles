@@ -161,12 +161,15 @@ fn early_cards() -> When {
 }
 
 /// Whose cards show at their block's first row: `TILES_COMPOSE_EARLY` 1 is
-/// every agent's whose screen can be told, 0 nobody's, and unset nobody's
-/// until the agents proved for it are opened.
+/// every agent's whose screen can be told, 0 nobody's, and anything else,
+/// unset too, those it is proved for ([`When::ByDefault`]). Unless it is 0,
+/// a card whose layout is not told stands in its block's own place from
+/// the block's second row (ADR-137).
 fn early_of(value: Option<&str>) -> When {
     match value {
         Some("1") => When::Always,
-        _ => When::Never,
+        Some("0") => When::Never,
+        _ => When::ByDefault,
     }
 }
 
