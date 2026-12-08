@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::{CUT, Choice, SIXEL, Sink, ask, pick, route};
+use super::{CUT, Choice, SIXEL, Sink, Switch, ask, on_by_default, pick, route};
 use crate::compose::facts::{Facts, QUERIES};
 use crate::detect::{Detected, Replies, Route, Terminal, detect};
 
@@ -361,4 +361,121 @@ fn the_second_round_is_asked_only_where_composed_and_answered() {
     for (env, _) in REFUSED {
         assert_eq!(ask("opencode", &found(env), Some(&whole)), None, "{env:?}");
     }
+}
+
+#[test]
+fn the_switch_reads_one_as_on_zero_as_off_and_unset_as_the_default() {
+    use std::ffi::OsStr;
+    assert_eq!(Switch::read(None), Switch::Default);
+    assert_eq!(Switch::read(Some(OsStr::new("1"))), Switch::On);
+    assert_eq!(Switch::read(Some(OsStr::new("0"))), Switch::Off);
+    // Anything else is off: a word that is not one of the two turns
+    // nothing on by surprise.
+    for other in ["", "yes", "true", "on", "2"] {
+        assert_eq!(
+            Switch::read(Some(OsStr::new(other))),
+            Switch::Off,
+            "{other}"
+        );
+    }
+}
+
+#[test]
+fn unset_turns_it_on_only_for_the_pairs_proved_on_linux() {
+    let kitty = Sink::PlaceholderKitty;
+    assert!(on_by_default("claude", Terminal::Kitty, kitty, "linux"));
+    assert!(on_by_default(
+        "claude",
+        Terminal::Foot,
+        Sink::Sixel,
+        "linux"
+    ));
+    // Proved on Linux only: macOS waits for its own live run.
+    assert!(!on_by_default("claude", Terminal::Kitty, kitty, "macos"));
+    assert!(!on_by_default(
+        "claude",
+        Terminal::Foot,
+        Sink::Sixel,
+        "macos"
+    ));
+    // Only with the sink each was proved by.
+    assert!(!on_by_default(
+        "claude",
+        Terminal::Kitty,
+        Sink::Precut,
+        "linux"
+    ));
+    assert!(!on_by_default(
+        "claude",
+        Terminal::Foot,
+        Sink::Text,
+        "linux"
+    ));
+    for (harness, terminal, sink) in [
+        ("codex", Terminal::Kitty, kitty),
+        ("opencode", Terminal::Kitty, kitty),
+        ("pi", Terminal::Kitty, kitty),
+        ("codex", Terminal::Foot, Sink::Sixel),
+        ("claude", Terminal::Ghostty, Sink::PlaceholderSteps),
+        ("claude", Terminal::WindowsTerminal, Sink::Sixel),
+        ("claude", Terminal::Unknown, Sink::Text),
+        ("claude", Terminal::AppleTerminal, Sink::Text),
+    ] {
+        for os in ["linux", "macos"] {
+            assert!(
+                !on_by_default(harness, terminal, sink, os),
+                "{harness} {terminal:?} {os}"
+            );
+        }
+    }
+}
+
+#[test]
+fn one_and_zero_ask_the_same_on_every_system() {
+    let kitty = Choice::Compose(Sink::PlaceholderKitty);
+    let precut = Choice::Compose(Sink::Precut);
+    for os in ["linux", "macos"] {
+        assert!(Switch::On.wants("claude", Terminal::Kitty, kitty, os));
+        assert!(Switch::On.wants("codex", Terminal::Unknown, precut, os));
+        assert!(!Switch::Off.wants("claude", Terminal::Kitty, kitty, os));
+        assert!(!Switch::Off.wants("claude", Terminal::Foot, Choice::Compose(Sink::Sixel), os));
+    }
+}
+
+#[test]
+fn every_pair_on_by_default_is_composed_by_its_route_with_its_sink() {
+    // A pair the default turns on that its route refuses, or draws by
+    // another sink, would be on in name only.
+    for &(harness, terminal, os, sink) in super::PROVED {
+        let env: &[(&str, &str)] = match terminal {
+            Terminal::Kitty => &[("TERM", "xterm-kitty")],
+            Terminal::Foot => &[("TERM", "foot")],
+            Terminal::Ghostty => &[("TERM_PROGRAM", "ghostty")],
+            Terminal::Iterm2 => &[("TERM_PROGRAM", "iTerm.app")],
+            other => panic!("no environment for {other:?}"),
+        };
+        let choice = route(harness, &found(env), &Facts::default());
+        assert_eq!(choice, Choice::Compose(sink), "{harness} {terminal:?}");
+        assert!(
+            Switch::Default.wants(harness, terminal, choice, os),
+            "{harness} {terminal:?} {os}"
+        );
+    }
+}
+
+#[test]
+fn a_forced_route_in_a_proved_terminal_is_not_composed_by_default() {
+    let kitty = found(&[("TERM", "xterm-kitty"), ("TILES_ROUTE", "kitty-precut")]);
+    let choice = route("claude", &kitty, &Facts::default());
+    assert_eq!(choice, Choice::Compose(Sink::Precut));
+    assert!(!Switch::Default.wants("claude", Terminal::Kitty, choice, "linux"));
+    assert!(Switch::On.wants("claude", Terminal::Kitty, choice, "linux"));
+}
+
+#[test]
+fn a_refused_route_is_never_composed_by_default() {
+    let tmux = found(&[("TERM", "xterm-kitty"), ("TMUX", "/t,1,0")]);
+    let choice = route("claude", &tmux, &Facts::default());
+    assert!(matches!(choice, Choice::Refused(_)), "{choice:?}");
+    assert!(!Switch::Default.wants("claude", Terminal::Kitty, choice, "linux"));
 }

@@ -1,6 +1,6 @@
 # ADR-100: Tiles is the only writer: the harness draws on a screen held in memory and Tiles writes every byte the terminal receives
 
-- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1`. Once its gate is met and it is accepted, it supersedes the wrapper's rules in [ADR-004](ADR-004-surfaces.md) (the harness's bytes pass through and cards are painted over them) where a session is composed, and the part of [ADR-024](ADR-024-security-baseline-in-ci.md) that tests the wrapper as a pass-through; amended by [ADR-103](ADR-103-an-unknown-terminal-is-composed-by-its-answers.md): a terminal Tiles does not know is composed by what it answered, and foot draws cards as sixel; amended by [ADR-120](ADR-120-a-block-as-tall-as-the-view-is-held-to-its-last-row.md): a block as tall as the conversation's view is held until its last row or a stall
+- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1`. Once its gate is met and it is accepted, it supersedes the wrapper's rules in [ADR-004](ADR-004-surfaces.md) (the harness's bytes pass through and cards are painted over them) where a session is composed, and the part of [ADR-024](ADR-024-security-baseline-in-ci.md) that tests the wrapper as a pass-through; amended by [ADR-103](ADR-103-an-unknown-terminal-is-composed-by-its-answers.md): a terminal Tiles does not know is composed by what it answered, and foot draws cards as sixel; amended by [ADR-120](ADR-120-a-block-as-tall-as-the-view-is-held-to-its-last-row.md): a block as tall as the conversation's view is held until its last row or a stall; amended by [ADR-142](ADR-142-the-composed-screen-is-on-by-default-for-each-proved-pair.md): releases are built with the feature, `TILES_COMPOSE=0` turns it off, and with the variable unset it is on for each harness, terminal and operating system proved live by the gate below, today Claude Code in kitty and foot on Linux
 - Date: 2026-12-01
 - Decision: `tiles run` feeds the harness's output to a terminal held in memory and draws every frame of the real terminal from it, cards included, so no byte of the harness's reaches the terminal as it was written; where no picture can be drawn, and behind tmux, screen and herdr, the older path stays
 
@@ -45,8 +45,8 @@ Lost, where a person may miss it:
 
 ## What stays as it was
 
-- A build without the `compose` feature. No release is built with it, and the code it guards is absent.
-- The older path in a build that has the feature, unless `TILES_COMPOSE=1` is set.
+- A build without the `compose` feature. No release is built with it, and the code it guards is absent. (Amended by [ADR-142](ADR-142-the-composed-screen-is-on-by-default-for-each-proved-pair.md): releases are built with it.)
+- The older path in a build that has the feature, unless `TILES_COMPOSE=1` is set. (Amended by [ADR-142](ADR-142-the-composed-screen-is-on-by-default-for-each-proved-pair.md): unset, a pair in `route::PROVED` is composed too.)
 - The painter: the older path's, and the one a failed session is handed to. Its frame model ([ADR-026](ADR-026-formal-verification.md)) stays its proof.
 - The chart call, its result and what reaches the model provider ([ADR-013](ADR-013-data-stays-local.md)); the cache and who may read it ([ADR-028](ADR-028-keep-the-model-out-of-the-cache.md)); the engine's pixels.
 - Detection, the encoder of pictures and the sanitizer. They are the same code in `crates/tiles-term`.
@@ -62,7 +62,7 @@ It is turned on for one harness in one terminal at a time. Each needs all of the
 5. The terminal's own text equals the older path's on those sessions, outside the cards' rows.
 6. Key echo, start and idle cost are no worse than the older path's, measured on a quiet machine.
 7. Every fault in [invisible-screen.md](../invisible-screen.md#what-does-not-work-yet) marked **before default** is mended.
-8. `TILES_COMPOSE=0` turns it off again. Today an unset variable means off; the switch must be read before the default changes.
+8. `TILES_COMPOSE=0` turns it off again. Today an unset variable means off; the switch must be read before the default changes. (Read since [ADR-142](ADR-142-the-composed-screen-is-on-by-default-for-each-proved-pair.md), where unset is on only for the pairs proved.)
 
 The card that shows at a block's first row (`TILES_COMPOSE_EARLY`) has a gate of its own: 0 predictions that differ at the last row over that harness's recordings, and a live run.
 

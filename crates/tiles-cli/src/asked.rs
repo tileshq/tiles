@@ -155,10 +155,11 @@ fn ask<T: Send + 'static>(ask: impl FnOnce() -> T + Send + 'static) -> mpsc::Rec
 }
 
 impl Asked {
-    pub fn start(harness: Harness, dry_run: bool) -> Self {
+    /// `composed`: whether the session will likely be composed; any other
+    /// run asks and waits as a build without the feature does.
+    pub fn start(harness: Harness, dry_run: bool, composed: bool) -> Self {
         let name = harness.name();
-        // Any other run asks and waits as a build without the feature does.
-        let wanted = !dry_run && std::env::var_os("TILES_COMPOSE").is_some_and(|v| v == "1");
+        let wanted = !dry_run && composed;
         let found = wanted.then(|| program(name)).flatten();
         let print = found.as_ref().map(|(_, p)| *p);
         let kept = found

@@ -134,8 +134,8 @@ jobs:
         run: cargo fmt --all --check
       - name: clippy, warnings as errors
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # The invisible screen is a feature no release has, so the step above
-      # never compiles it.
+      # The invisible screen is a feature, so the step above never compiles
+      # it.
       - name: clippy with the invisible screen, warnings as errors
         run: cargo clippy -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-cli/compose,tiles-engine/compose --all-targets --locked -- -D warnings
 
@@ -214,7 +214,7 @@ jobs:
       # A release stamps its tag's version; any version but 0.0.0 turns on
       # the daily update check (ADR-032), which the no-network job needs live.
       - name: Build as the release job does
-        run: TILES_VERSION=0.0.1 RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli
+        run: TILES_VERSION=0.0.1 RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli --features compose
       - name: The binary carries no source path and no readable form, token or colour
         run: python3 scripts/check-release-binary.py target/release/tiles --forbid "$GITHUB_WORKSPACE" --forbid "$HOME" ${TILES_DESIGN_PACK:+--pack "$TILES_DESIGN_PACK"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

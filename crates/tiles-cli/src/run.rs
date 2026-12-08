@@ -488,6 +488,25 @@ fn launch_direct(launch: &wrap::Launch) -> Result<i32, String> {
         .map_err(|e| format!("cannot start {}: {e}", launch.program))
 }
 
+/// What `TILES_COMPOSE` asks for.
+#[cfg(feature = "compose")]
+fn switch() -> tiles_term::compose::route::Switch {
+    tiles_term::compose::route::Switch::read(std::env::var_os("TILES_COMPOSE").as_deref())
+}
+
+/// Whether the session will likely be composed, told before the terminal
+/// answers: by the switch, and by the terminal and route its environment
+/// names.
+#[cfg(feature = "compose")]
+fn composed_likely(harness: Harness, env: &dyn Fn(&str) -> Option<String>) -> bool {
+    use tiles_term::compose::{facts::Facts, route::route};
+    let name = harness.name();
+    detect::detect(env, None).is_ok_and(|d| {
+        let choice = route(name, &d, &Facts::default());
+        switch().wants(name, d.terminal, choice, std::env::consts::OS)
+    })
+}
+
 /// The environment with `--terminal` and `--route` laid over it.
 fn overridden(args: &Args) -> impl Fn(&str) -> Option<String> + use<> {
     let overrides = [
@@ -636,14 +655,21 @@ fn run_composed(
 /// exits, or why it never started. Every local, the terminal session
 /// included, is dropped by the time this returns. `from_shell` takes only
 /// the version and update answers already in ([`Asked::lines`]).
-// The lines past the limit are the `compose` feature's, left out of a release.
+// The lines past the limit are the `compose` feature's.
 // Splitting the rest would change the code a release is compared by.
 #[allow(clippy::too_many_lines)]
 fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<ExitCode, Early> {
     let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
     let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
-    let mut asked = Asked::start(args.harness, args.dry_run);
     let env = overridden(&args);
+    #[cfg(feature = "compose")]
+    let mut asked = Asked::start(
+        args.harness,
+        args.dry_run,
+        composed_likely(args.harness, &env),
+    );
+    #[cfg(not(feature = "compose"))]
+    let mut asked = Asked::start(args.harness, args.dry_run);
     let mut session = Session::start();
     let knows = detect::names(&env, None);
     let replies = session.as_mut().map(|s| s.query(knows));
@@ -670,7 +696,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     );
     #[cfg(feature = "compose")]
     let composed = (session.is_some() && !args.dry_run)
-        .then(|| wrap::compose::choose(args.harness, &detected, replies.as_ref()))
+        .then(|| wrap::compose::choose(args.harness, &detected, replies.as_ref(), switch()))
         .flatten();
     #[cfg(feature = "compose")]
     let look_env = block_env(look_env, composed.is_some());

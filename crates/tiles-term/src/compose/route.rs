@@ -45,6 +45,65 @@ pub const CUT: &[Cut] = &[(
     "sixel pictures are not tried in Windows Terminal yet",
 )];
 
+/// What `TILES_COMPOSE` asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Switch {
+    /// `1`: composed wherever [`route`] can draw.
+    On,
+    /// `0`, or any other value: main's path.
+    Off,
+    /// Unset: composed for the pairs in [`PROVED`].
+    Default,
+}
+
+impl Switch {
+    /// The switch from the variable's value, `None` when it is unset.
+    #[must_use]
+    pub fn read(value: Option<&std::ffi::OsStr>) -> Self {
+        match value {
+            None => Self::Default,
+            Some(v) if v == "1" => Self::On,
+            Some(_) => Self::Off,
+        }
+    }
+
+    /// Whether a session of `harness` in `terminal` on `os` (as
+    /// [`std::env::consts::OS`] names it) is composed, given `choice`, what
+    /// [`route`] chose for it. Unset, only a pair in [`PROVED`] drawn by the
+    /// sink it was proved with is.
+    #[must_use]
+    pub fn wants(self, harness: &str, terminal: Terminal, choice: Choice, os: &str) -> bool {
+        match self {
+            Self::On => true,
+            Self::Off => false,
+            Self::Default => {
+                matches!(choice, Choice::Compose(sink) if on_by_default(harness, terminal, sink, os))
+            }
+        }
+    }
+}
+
+/// A pair composed with `TILES_COMPOSE` unset: a harness by its name on the
+/// command line, a terminal, the operating system it was proved on (as
+/// [`std::env::consts::OS`] names it) and the sink it was proved with.
+pub type Proved = (&'static str, Terminal, &'static str, Sink);
+
+/// The pairs composed with `TILES_COMPOSE` unset, each proved live with a
+/// real model. A pair joins on another operating system once proved there.
+pub const PROVED: &[Proved] = &[
+    ("claude", Terminal::Kitty, "linux", Sink::PlaceholderKitty),
+    ("claude", Terminal::Foot, "linux", Sink::Sixel),
+];
+
+/// Whether `harness` in `terminal` on `os`, drawn by `sink`, is in
+/// [`PROVED`].
+#[must_use]
+pub fn on_by_default(harness: &str, terminal: Terminal, sink: Sink, os: &str) -> bool {
+    PROVED
+        .iter()
+        .any(|&(h, t, o, s)| h == harness && t == terminal && o == os && s == sink)
+}
+
 /// Whether the sixel sink draws in this build.
 pub const SIXEL: bool = true;
 

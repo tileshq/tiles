@@ -77,7 +77,7 @@ jobs:
           - runner: macos-15-intel
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     environment: release
     # Build scripts and proc macros of every dependency run here, so this job
     # holds no token that can write anywhere and no signing secret. The
@@ -120,12 +120,14 @@ jobs:
           }
       # Without TILES_DESIGN_PACK, so this tests the plain set, as CI does.
       - name: Test before shipping
-        run: cargo test --workspace --locked
+        run: |
+          cargo test --workspace --locked
+          cargo test -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-cli/compose,tiles-engine/compose --locked
       - name: Build, with every source path remapped and the tag as the version
         env:
           TAG: ${{ github.ref_name }}
           TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-1.pack
-        run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli
+        run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli --features compose
       - name: tiles --version prints the tag
         env:
           TAG: ${{ github.ref_name }}
