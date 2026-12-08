@@ -1349,6 +1349,41 @@ fn keys_typed_among_the_first_rounds_answers_reach_the_agent_first() {
 }
 
 #[test]
+fn keys_typed_while_the_terminal_is_asked_are_not_echoed_by_an_agent_slow_to_start() {
+    // An agent that takes its terminal raw a moment after it starts, as
+    // every harness does (Node in tenths of a second).
+    let typed = "zq\x1b[Awk";
+    let answers = "\x1b_Gi=31;OK\x1b\\\x1b[?62;4czq\x1b[?0u\x1b]11;rgb:0000/0000/0000\x1b\\\
+        \x1b[?2026;2$y\x1b[Awk\x1b[>1;4000;32c\x1b[?62;4c";
+    let mut s = Session::answered(
+        "slow",
+        &format!(
+            "sleep 0.5\nstty raw -echo\nprintf ready\nhead -c {} >\"$D/seen\"; exit 0",
+            typed.len() + 1
+        ),
+        true,
+        "exec \"$T\" run --terminal kitty codex",
+        answers.as_bytes(),
+    );
+    s.until(0, "ready");
+    std::thread::sleep(Duration::from_millis(200));
+    s.pty.write_all(b"!").unwrap();
+    assert_eq!(s.exit().code(), Some(0));
+    assert_eq!(s.file("seen"), format!("{typed}!"));
+    // What this test typed ahead of Tiles, its terminal echoed before
+    // Tiles' questions; from the last of them on, the kept keys are not
+    // shown (an echoed Escape shows as `^[`).
+    let text = s.text();
+    let after = text.rfind("\x1b[c").map_or(&text[..], |at| &text[at..]);
+    for key in ["zq", "wk", "^["] {
+        assert!(
+            !after.contains(key),
+            "the kept key {key:?} was echoed on the screen: {after:?}"
+        );
+    }
+}
+
+#[test]
 fn a_terminal_that_is_not_composed_is_not_asked_the_second_round() {
     for (terminal, asked) in [("kitty", true), ("apple-terminal", false), ("xterm", false)] {
         let mut s = Session::under(

@@ -48,8 +48,7 @@ const ECHOED: [&[u8]; 7] = [
 /// does once it has loaded (Node in tenths of a second), waits 3 s for its
 /// first prompt, keeps every byte it reads in the file `"$READ"`, whatever
 /// it ends with, and the keys typed to it up to Enter in the file
-/// `"$KEYS"`. Enter typed before it went raw reaches it as its terminal
-/// made it then, a newline.
+/// `"$KEYS"`.
 const CODEX: &str = r#"#!/usr/bin/python3
 import os, select, sys, termios, time, tty
 if sys.argv[1:2] == ["--version"]:
@@ -60,14 +59,14 @@ saved = termios.tcgetattr(0)
 tty.setraw(0, termios.TCSADRAIN)
 got, end = b"", time.time() + 3
 read = open(os.environ["READ"], "ab", buffering=0)
-while not got.endswith((b"\r", b"\n")) and select.select([0], [], [], max(0, end - time.time()))[0]:
+while not got.endswith(b"\r") and select.select([0], [], [], max(0, end - time.time()))[0]:
     b = os.read(0, 1024)
     if not b:
         break
     read.write(b)
     got += b
 termios.tcsetattr(0, termios.TCSADRAIN, saved)
-if got.endswith((b"\r", b"\n")):
+if got.endswith(b"\r"):
     open(os.environ["KEYS"], "wb").write(got[:-1])
 "#;
 
@@ -310,6 +309,19 @@ fn keys_typed_while_tiles_waits_reach_the_agent_in_order() {
         ],
     );
     assert_eq!(echoed("keys", &seen), None);
+    // Typed while Tiles held the terminal, they were never shown: the
+    // harness's terminal does not echo them either.
+    let questions = tiles_term::detect::QUERIES.as_bytes();
+    let asked = seen
+        .screen
+        .windows(questions.len())
+        .position(|w| w == questions)
+        .map_or(0, |at| at + questions.len());
+    assert!(
+        !has(&seen.screen[asked..], b"abc"),
+        "the kept keys were echoed on the screen: {:?}",
+        String::from_utf8_lossy(&seen.screen[asked..])
+    );
     assert_eq!(
         seen.keys.as_deref(),
         Some("abc"),

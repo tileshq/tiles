@@ -211,11 +211,33 @@ fn passes_through(name: &str, seen: &Seen, early: &[u8]) {
 
 #[test]
 fn keys_typed_while_tiles_waits_reach_a_harness_it_launches_directly() {
-    let seen = session("kept", &[b"a", b"b"]);
-    passes_through("kept", &seen, b"ab");
+    // Enter, Ctrl-C, Ctrl-U and DEL among them: keys, not line editing or a
+    // signal, before the harness has taken its terminal.
+    let seen = session("kept", &[b"zq\r", b"\x03\x15\x7fwk"]);
+    passes_through("kept", &seen, b"zq\r\x03\x15\x7fwk");
     // The harness ran one pseudo-terminal away, behind the relay.
     let outer = seen.after.lines().next().unwrap_or_default();
     assert_ne!(harness_tty(&seen), outer);
+    // Typed while Tiles held the terminal, they were never shown: the
+    // harness's terminal does not echo them either.
+    let questions = tiles_term::detect::QUERIES.as_bytes();
+    let asked = seen
+        .screen
+        .windows(questions.len())
+        .position(|w| w == questions)
+        .map_or(0, |at| at + questions.len());
+    let shown = seen.screen[asked..]
+        .windows(8)
+        .position(|w| w == b"\x1b[?1000h")
+        .map_or(&seen.screen[asked..], |at| &seen.screen[asked..asked + at]);
+    for key in [&b"zq"[..], b"wk", b"^C"] {
+        assert!(
+            !has(shown, key),
+            "the kept key {:?} was echoed on the screen: {:?}",
+            String::from_utf8_lossy(key),
+            String::from_utf8_lossy(shown)
+        );
+    }
 }
 
 #[test]
