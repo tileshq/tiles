@@ -1,13 +1,13 @@
 # The invisible screen
 
-`tiles run <harness>` gives the harness a screen in memory, and Tiles alone writes to your terminal, where the harness and terminal pair has been proved live: Claude Code in kitty and in foot. A card opens in one frame with its rows, and no marker text is shown while the model types it. `TILES_COMPOSE=1` turns it on for any harness wherever the terminal can show it, and `TILES_COMPOSE=0` turns it off. The decision, what it costs and how a pair is proved are in [ADR-100](adr/ADR-100-the-invisible-screen.md). Releases are built with the `compose` feature; a build without it never composes.
+`tiles run <harness>` gives the harness a screen in memory, and Tiles alone writes to your terminal, where the harness and terminal pair has been proved live: Claude Code in kitty and in foot, on Linux. On macOS no pair is proved yet, so there it needs `TILES_COMPOSE=1` until one is. A card opens in one frame with its rows, and no marker text is shown while the model types it. `TILES_COMPOSE=1` turns it on for any harness wherever the terminal can show it, and `TILES_COMPOSE=0` turns it off. The decision and what it costs are in [ADR-100](adr/ADR-100-the-invisible-screen.md), and the default and how a pair joins it in [ADR-142](adr/ADR-142-the-composed-screen-is-on-by-default-for-each-proved-pair.md). Releases are built with the `compose` feature; a build without it never composes.
 
 ```sh
 cargo build --release -p tiles-cli --features compose
 TILES_COMPOSE=1 target/release/tiles run opencode
 ```
 
-With `TILES_COMPOSE=0`, for a pair not yet proved, and for every session the next section refuses, Tiles takes the older path of [surfaces.md](surfaces.md).
+With `TILES_COMPOSE=0`, for a pair not yet proved, for a route forced to another picture protocol than the one its pair was proved with (`--route kitty-precut` in kitty), and for every session the next section refuses, Tiles takes the older path of [surfaces.md](surfaces.md).
 
 ## Where it draws
 
@@ -43,7 +43,7 @@ Each is read when the session starts, in a build with the feature.
 
 | Variable | Read by | Values |
 |---|---|---|
-| `TILES_COMPOSE` | `tiles run` | `1` turns it on wherever the terminal can show it. `0`, and any other value, turns it off. Unset, it is on for the harness and terminal pairs proved live with a real model (`route::PROVED`: Claude Code in kitty and in foot) and off for the rest |
+| `TILES_COMPOSE` | `tiles run` | `1` turns it on wherever the terminal can show it. `0`, and any other value, turns it off. Unset, it is on for the harness, terminal and operating system proved live with a real model, on the route it was proved on (`route::PROVED`: Claude Code in kitty and in foot, on Linux), and off for the rest, every macOS terminal included |
 | `TILES_COMPOSE_EARLY` | `tiles run` | Unset, Claude Code's, Codex's and Pi's cards show in the block's own place from its second row ([ADR-137](adr/ADR-137-a-card-stands-in-its-blocks-own-place-from-its-second-row.md)), and OpenCode's blocks are held to their last row until its early card is proved for Escape, a drag and the wheel. `1` tells every agent's screen ahead where it can be told, and shows the rest in the block's own place; `0` holds every block to its last row |
 | `TILES_COMPOSE_SHORT` | `tiles run` | `1` asks the chart server for the short block: a whole token on every eighth row and `[t02]` on the others, so the model types less. Anything else, and unset, is off |
 | `TILES_COMPOSE_RECORD` | `tiles run` | A file to record the session to. The file must not exist. It holds everything shown and typed, passwords included, and only you can read it. `tiles replay <file>` plays it |
