@@ -305,7 +305,10 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     // A label that would sit closer to a neighbouring point than to its own
     // tries below its point if clear of the line and columns; else a named
     // or the last point keeps it over the point, and any other is skipped so
-    // it never reads as another point's value.
+    // it never reads as another point's value. A named or the last point's
+    // value that would sit beside one already written tries below its point,
+    // clear of the line, the columns and every written value, and is left
+    // out only if that fails too.
     let widths: Vec<f32> = line
         .iter()
         .map(|cell| {
@@ -315,39 +318,62 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .collect();
     let path: Vec<(f32, f32)> = pts.iter().map(|(_, x, y)| (*x, *y)).collect();
     let max_below_bottom = line_bottom + LINE_GAP - LINE_LABEL_CLEAR;
+    let line_half = c.t.marks.line_width_rest / 2.0;
     let last = pts.last().map(|(xi, _, _)| *xi);
-    let place = |xi: usize, px: f32, py: f32| -> Option<f32> {
-        let named_point = c.is_highlight(&xs[xi]);
-        let r = if named_point {
+    let kept = |xi: usize| c.is_highlight(&xs[xi]) || last == Some(xi);
+    let radius = |xi: usize| {
+        if c.is_highlight(&xs[xi]) {
             c.t.marks.point_radius_highlight
         } else {
             c.t.marks.point_radius
-        };
-        let half = widths[xi] / 2.0 + LINE_LABEL_CLEAR;
-        let (under, over) = extrema(&path, px - half, px + half).unwrap_or((py, py));
-        let line_half = c.t.marks.line_width_rest / 2.0;
-        let clear = under - line_half - LINE_LABEL_CLEAR - 0.2 * vs.size;
-        let above = (py - r - off + (MIDDLE * vs.size).round()).min(clear.floor());
-        if belongs_to_point(&path, px, py, above, vs.size) {
-            return Some(above);
         }
-        let top_below = (py + r + LINE_LABEL_CLEAR)
+    };
+    let span = |xi: usize, px: f32, py: f32| {
+        let half = widths[xi] / 2.0 + LINE_LABEL_CLEAR;
+        extrema(&path, px - half, px + half).unwrap_or((py, py))
+    };
+    let below_of = |xi: usize, px: f32, py: f32| -> Option<f32> {
+        let (_, over) = span(xi, px, py);
+        let top_below = (py + radius(xi) + LINE_LABEL_CLEAR)
             .max(over + line_half + LINE_LABEL_CLEAR)
             .ceil();
         let below = top_below + (0.85 * vs.size).round();
-        if below + 0.15 * vs.size <= max_below_bottom
-            && belongs_to_point(&path, px, py, below, vs.size)
-        {
-            return Some(below);
+        (below + 0.15 * vs.size <= max_below_bottom
+            && belongs_to_point(&path, px, py, below, vs.size))
+        .then_some(below)
+    };
+    let place = |xi: usize, px: f32, py: f32| -> Option<f32> {
+        let (under, _) = span(xi, px, py);
+        let clear = under - line_half - LINE_LABEL_CLEAR - 0.2 * vs.size;
+        let above = (py - radius(xi) - off + (MIDDLE * vs.size).round()).min(clear.floor());
+        if belongs_to_point(&path, px, py, above, vs.size) {
+            return Some(above);
         }
-        (named_point || last == Some(xi)).then_some(above)
+        below_of(xi, px, py).or_else(|| kept(xi).then_some(above))
+    };
+    let label_box = |xi: usize, px: f32, baseline: f32| {
+        let w = widths[xi];
+        (
+            px - w / 2.0,
+            baseline - 0.85 * vs.size,
+            px + w / 2.0,
+            baseline + 0.15 * vs.size,
+        )
     };
     let mut baselines: Vec<Option<f32>> = vec![None; xs.len()];
-    let mut taken: Vec<(f32, f32)> = Vec::new();
-    let clear = |taken: &[(f32, f32)], x: f32, w: f32| {
-        taken
+    let mut written: Vec<(f32, f32, f32, f32)> = Vec::new();
+    let beside = |written: &[(f32, f32, f32, f32)], (l, _, r, _): (f32, f32, f32, f32)| {
+        written
             .iter()
-            .all(|(a, b)| x + w / 2.0 + LINE_LABEL_GAP <= *a || x - w / 2.0 >= b + LINE_LABEL_GAP)
+            .all(|&(a, _, b, _)| r + LINE_LABEL_GAP <= a || l >= b + LINE_LABEL_GAP)
+    };
+    let apart = |written: &[(f32, f32, f32, f32)], (l, t, r, b): (f32, f32, f32, f32)| {
+        written.iter().all(|&(l2, t2, r2, b2)| {
+            r + LINE_LABEL_GAP <= l2
+                || l >= r2 + LINE_LABEL_GAP
+                || b + LINE_LABEL_CLEAR <= t2
+                || t >= b2 + LINE_LABEL_CLEAR
+        })
     };
     let named: Vec<(usize, f32, f32)> = pts
         .iter()
@@ -356,12 +382,19 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .collect();
     let rest = pts.iter().rev().copied();
     for (xi, px, py) in named.into_iter().chain(rest) {
-        if baselines[xi].is_none()
-            && clear(&taken, px, widths[xi])
-            && let Some(baseline) = place(xi, px, py)
-        {
+        if baselines[xi].is_some() {
+            continue;
+        }
+        let baseline = if beside(&written, label_box(xi, px, 0.0)) {
+            place(xi, px, py)
+        } else if kept(xi) {
+            below_of(xi, px, py).filter(|b| apart(&written, label_box(xi, px, *b)))
+        } else {
+            None
+        };
+        if let Some(baseline) = baseline {
             baselines[xi] = Some(baseline);
-            taken.push((px - widths[xi] / 2.0, px + widths[xi] / 2.0));
+            written.push(label_box(xi, px, baseline));
         }
     }
     for &(xi, px, py) in &pts {

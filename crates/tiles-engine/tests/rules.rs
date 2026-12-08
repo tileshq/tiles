@@ -6963,6 +6963,57 @@ fn m22_a_raised_line_value_never_reads_as_a_neighbouring_point() {
 }
 
 #[test]
+fn m22_a_named_value_beside_the_last_moves_the_later_one_below_its_point() {
+    // Oracle, worked by hand on a 60-month line rising 0.1% a month at
+    // 640 px: points sit about 10 px apart and rise under a pixel a step,
+    // so two ~25 px values on neighbouring months cannot sit side by side,
+    // while the band leaves room under each point. Named months are placed
+    // first and the last month next, so the earlier one stays over its point
+    // and the later one is written under its own point, with no two values
+    // touching and the line through none of them.
+    let e = engine();
+    for (names, over, under) in [
+        (vec!["M58"], 58usize, 59usize),
+        (vec!["M29", "M30"], 29, 30),
+    ] {
+        let mut v = dense_bar_line(|i| 5.0 + 0.1 * f64::from(i), None);
+        v["highlight"] = serde_json::json!(names);
+        let (points, labels) = line_values(&e, &v, 640.0);
+        let at = |i: usize| labels.iter().find(|(at, _)| *at == i).map(|(_, b)| *b);
+        let first = at(over).unwrap_or_else(|| panic!("{names:?}: M{over:02} written"));
+        let second = at(under).unwrap_or_else(|| panic!("{names:?}: M{under:02} written"));
+        assert!(
+            first.bottom < points[over].1,
+            "{names:?}: M{over:02} over its point, {first:?}"
+        );
+        assert!(
+            second.top > points[under].1,
+            "{names:?}: M{under:02} under its point, {second:?}"
+        );
+        assert!(at(59).is_some(), "{names:?}: the last value is written");
+        for (n, (one, p)) in labels.iter().enumerate() {
+            for (other, q) in &labels[n + 1..] {
+                assert!(
+                    !overlaps(p, q),
+                    "{names:?}: M{one:02} and M{other:02} touch"
+                );
+            }
+            for pair in points.windows(2) {
+                let (from, to) = (pair[0], pair[1]);
+                for step in 0..=40u8 {
+                    let t = f32::from(step) / 40.0;
+                    let (ax, ay) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                    assert!(
+                        !(ax > p.left && ax < p.right && ay > p.top - 0.5 && ay < p.bottom + 0.5),
+                        "{names:?}: line crosses M{one:02}'s value at ({ax:.1},{ay:.1}), box {p:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn m22_a_dense_smooth_or_flat_line_writes_its_named_last_and_spaced_values() {
     // Oracle: the ADR's rule that where values do not fit side by side, the
     // named point's, the last point's and as many more as fit are written.
