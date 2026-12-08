@@ -362,10 +362,15 @@ fn a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows() {
 }
 
 #[test]
-fn doctor_and_check_say_the_keys_typed_during_their_wait_were_not_kept() {
+fn every_way_that_starts_no_harness_says_the_keys_typed_during_its_wait_were_not_kept() {
+    // `tiles run` with no harness to give them to, its own lines to the
+    // file: a dry run, and a harness that is not there (`claude`: only the
+    // fake `codex` is on the path).
     for (name, args) in [
         ("doctor-keys", DOCTOR),
         ("check-keys", "check > \"$REPORT\" 2>&1"),
+        ("dry-run-keys", "run --dry-run codex 2> \"$REPORT\""),
+        ("missing-keys", "run --terminal kitty claude 2> \"$REPORT\""),
     ] {
         let seen = session_of(
             name,
