@@ -46,6 +46,15 @@ pub const TURN: Duration = Duration::from_secs(1);
 /// `OpenCode`'s "esc interrupt", Claude Code's and Codex's "esc to
 /// interrupt", Pi's "escape interrupt".
 const WORKING: [&str; 3] = ["esc interrupt", "esc to interrupt", "escape interrupt"];
+/// What Pi shows after its spinner, a braille character, while its turn
+/// goes on: the end of a wheeled block's turn is read from it
+/// ([`Scene::turn_over`]). Not from [`WORKING`]: `OpenCode` lays its last
+/// rows out anew while its turn goes on, without its "esc interrupt" for a
+/// frame.
+const SPINNING: &str = " Working";
+/// Pi's spinner gone for this long ends its turn: Pi turns it every 80 ms
+/// while the turn goes on, and a read may end in the middle of its redraw.
+pub const IDLE: Duration = Duration::from_millis(200);
 /// Rows of a held block missing for this long: the person wheeled the
 /// agent's own view. The hold goes on, shown as the agent has its view.
 pub const SCROLLED: Duration = Duration::from_millis(100);
@@ -193,6 +202,17 @@ struct Still {
     /// The fit of the last held grid, and how many rows the block had.
     fit: Fit,
     rows: u16,
+}
+
+/// A block the person wheeled in its hold ([`Still::wheel`]): the agent's
+/// view may keep its last rows out of view after its turn is over.
+#[derive(Debug)]
+struct Wheeled {
+    id: String,
+    /// The agent has shown its turn going on since.
+    busy: bool,
+    /// Since when it has not, after it did.
+    idle: Option<Duration>,
 }
 
 /// What a hold's rows in view tell of the person's wheel ([`Still::wheel`]).
@@ -386,6 +406,8 @@ pub struct Scene {
     touched: Option<Duration>,
     /// When the person's wheel last went to the agent.
     wheel: Option<Duration>,
+    /// The last block the person wheeled in its hold.
+    wheeled: Option<Wheeled>,
     /// The last frame held lines under a block that has just ended.
     settles: bool,
     /// The last arrangement was a held grid: the snapshot is what it shows.
@@ -428,6 +450,7 @@ impl Default for Scene {
             hidden: None,
             touched: None,
             wheel: None,
+            wheeled: None,
             settles: false,
             standing: false,
             up: 0,
@@ -635,6 +658,7 @@ impl Scene {
             }
         }
         self.seen(look);
+        self.turn_over(grid, look, now);
         let growing = self
             .growing(grid, look, edge)
             .or_else(|| self.settling(grid, look, edge, now));
@@ -872,6 +896,42 @@ impl Scene {
         false
     }
 
+    /// The agent's turn is over with the block the person wheeled in its
+    /// hold in view and its last row not: the agent keeps its view where
+    /// the person left it, and the block is whole there, below the view.
+    /// Its card enters as far as it is in view, and it is held no more.
+    fn turn_over(&mut self, grid: &Grid, look: &Look, now: Duration) {
+        let Some(w) = &mut self.wheeled else {
+            return;
+        };
+        let held = self.still.as_ref().is_some_and(|s| s.id == w.id);
+        let Some(b) = look.blocks.iter().rfind(|b| b.id == w.id) else {
+            return;
+        };
+        if b.ends() || (!held && !self.reserved.contains(&w.id)) {
+            // Whole in view, or not held: it shows as any other.
+            self.wheeled = None;
+            return;
+        }
+        if spinning(grid, b.y + b.count) {
+            (w.busy, w.idle) = (true, None);
+            return;
+        }
+        if !w.busy || now < *w.idle.get_or_insert(now) + IDLE {
+            return;
+        }
+        if held {
+            self.still = None;
+        }
+        self.wheeled = None;
+        self.reserved.retain(|id| *id != b.id);
+        self.note("hold: turn over");
+        self.give_up(&b.id);
+        if let Some(card) = b.card {
+            self.enter(card.id, now);
+        }
+    }
+
     /// Whether the block `id` is not whole and is not held any more.
     fn let_go(&self, id: &str) -> bool {
         self.cut.iter().chain(&self.reserved).any(|i| i == id)
@@ -936,12 +996,15 @@ impl Scene {
         }
     }
 
-    /// When the next entrance step is due.
+    /// When the next entrance step is due, or the end of the turn of a
+    /// block the person wheeled ([`IDLE`]).
     fn step_due(&self, now: Duration) -> Option<Duration> {
+        let idle = self.wheeled.as_ref().and_then(|w| w.idle);
         self.entering
             .iter()
             .filter_map(|e| step_at(e.clock, now, e.times()))
             .map(|(_, next)| next)
+            .chain(idle.map(|t| t + IDLE).filter(|t| *t > now))
             .min()
     }
 
@@ -1631,6 +1694,22 @@ impl Scene {
         true
     }
 
+    /// The block `id` is held as the agent has its view: the person's wheel,
+    /// as `w` tells, is noted, and the block remembered ([`Wheeled`]).
+    fn wheeled(&mut self, id: &str, w: &Wheel) {
+        if w.scrolled && !w.was {
+            self.note("hold: scrolled");
+        }
+        let other = self.wheeled.as_ref().is_none_or(|w| w.id != id);
+        if w.scrolled && other && !id.is_empty() {
+            self.wheeled = Some(Wheeled {
+                id: id.to_owned(),
+                busy: false,
+                idle: None,
+            });
+        }
+    }
+
     /// The hold of `g` on a grid of `rows` is over: `over` its length. The
     /// person's wheel in the agent's own view changes nothing of it: a block
     /// scrolled in its hold is held, blank or revealed as one never scrolled,
@@ -1743,9 +1822,7 @@ impl Scene {
             // hold would move. The agent's grid shows, the block's rows
             // blank where it has them, until it is back; the card comes
             // whole with the block's last row.
-            if w.scrolled && !w.was {
-                self.note("hold: scrolled");
-            }
+            self.wheeled(&g.id, &w);
             self.before = Some(before);
             self.keys = Some((edge, keys.1));
             self.hidden = Some(g.id.clone());
@@ -1881,6 +1958,17 @@ fn working(grid: &Grid, from: u16) -> bool {
     (from..grid.rows).any(|y| {
         let row: String = grid.chars(y).into_iter().collect();
         WORKING.iter().any(|w| row.contains(w))
+    })
+}
+
+/// Whether a row from `from` down shows Pi's spinner and [`SPINNING`].
+fn spinning(grid: &Grid, from: u16) -> bool {
+    (from..grid.rows).any(|y| {
+        let row: String = grid.chars(y).into_iter().collect();
+        row.char_indices().any(|(i, c)| {
+            let after = &row[i + c.len_utf8()..];
+            ('\u{2800}'..='\u{28ff}').contains(&c) && after.starts_with(SPINNING)
+        })
     })
 }
 
