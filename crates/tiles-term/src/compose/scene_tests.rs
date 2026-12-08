@@ -5093,3 +5093,132 @@ fn a_row_of_the_block_left_under_it_is_a_leftover_and_a_parted_end_is_not() {
     let again = [rows(1, 5), vec![None], rows(1, 2)].concat();
     assert_eq!(leftover(&again), [false, false]);
 }
+
+/// Claude Code on the main screen as [`claude_inline`], with `prompt` typed
+/// in its box and `below` drawn under the box in place of its status line,
+/// as its slash-command list is.
+fn claude_inline_below(
+    k: usize,
+    under: &[String],
+    prompt: &str,
+    below: &[String],
+) -> (Vec<String>, u16) {
+    let (mut s, cursor) = claude_inline(k, under);
+    s.truncate(usize::from(cursor));
+    s.push(format!("❯ {prompt}"));
+    s.push("─".repeat(60));
+    s.extend(below.iter().cloned());
+    (s, cursor)
+}
+
+/// The person's Escape stops Claude Code's first chart at its 8th row, and
+/// within milliseconds Claude prints its "Interrupted" line under the cut
+/// block: from the frame it first shows in, the line never moves, and the
+/// box never goes up.
+#[test]
+fn claude_codes_interrupted_line_never_moves_once_shown() {
+    const LINE: &str = "  ⎿  Interrupted · What should Claude do instead?";
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(When::ByDefault);
+    let mut shown = None;
+    for k in 0..=8 {
+        let (s, cursor) = claude_inline(k, &[]);
+        lab.cursor = (cursor, true);
+        shown = Some(lab.step(&s));
+    }
+    let was = shown.expect("a frame");
+    let kept = row_of(&was.text, CLAUDE_STATUS).expect("the status line");
+    let t = lab.now;
+    lab.scene.interrupt(t);
+    let under = vec![LINE.to_owned()];
+    let (s, cursor) = claude_inline(8, &under);
+    lab.cursor = (cursor, true);
+    let mut f = lab.at(t + 5 * MS, &s);
+    let mut first: Option<usize> = None;
+    let mut was = kept;
+    for i in 0..30 {
+        let at = row_of(&f.text, LINE);
+        let ms = (f.at - t).as_millis();
+        match (first, at) {
+            (None, Some(y)) => first = Some(y),
+            (Some(y), at) => assert_eq!(at, Some(y), "{ms} ms, frame {i}: {:#?}", f.text),
+            (None, None) => {}
+        }
+        let status = row_of(&f.text, CLAUDE_STATUS).expect("the status line");
+        assert!(
+            status >= was,
+            "{ms} ms, frame {i}: the box up {:#?}",
+            f.text
+        );
+        was = status;
+        f = lab.step(&s);
+    }
+    assert!(first.is_some(), "the line never showed");
+}
+
+/// On a 24-row screen Claude Code's first chart stops at its 2nd row with
+/// the room keeping the box at the foot. The person types `/`, and Claude
+/// draws its slash-command list, 8 rows, under its box, in the blank rows of
+/// its own screen; then closes it. The box moves once at most, and only to
+/// where the agent has it, as main shows it from the stop on; once the list
+/// is closed it does not move.
+#[test]
+fn claude_codes_box_moves_once_at_most_when_it_grows_down_after_a_stop() {
+    let menu: Vec<String> = (1..=8)
+        .map(|i| format!("  /command{i}   what it does"))
+        .collect();
+    let status = vec![CLAUDE_STATUS.to_owned()];
+    let interrupted = vec!["  ⎿  Interrupted · What should Claude do instead?".to_owned()];
+    for esc in [false, true] {
+        let mut lab = Lab::new(24, 60);
+        lab.scene.early(When::ByDefault);
+        for k in 0..=2 {
+            let (s, cursor) = claude_inline(k, &[]);
+            lab.cursor = (cursor, true);
+            lab.step(&s);
+        }
+        let (s, _) = claude_inline(2, &[]);
+        let t = lab.now;
+        let stop = if esc {
+            lab.scene.interrupt(t);
+            t + INTERRUPTED
+        } else {
+            t + MOST
+        };
+        let f = lab.at(stop, &s);
+        let at = row_of(&f.text, CLAUDE_STATUS);
+        assert_eq!(at, Some(23), "{esc}: kept at the foot {:#?}", f.text);
+        let mut was: Option<usize> = None;
+        let mut frame = |lab: &mut Lab, prompt: &str, below: &[String], what: &str| {
+            let (s, cursor) = claude_inline_below(2, &interrupted, prompt, below);
+            lab.cursor = (cursor, true);
+            let f = lab.step(&s);
+            let line = format!("❯ {prompt}");
+            let ours = row_of(&f.text, line.trim_end()).expect("our box");
+            let theirs = row_of(&f.live, line.trim_end()).expect("the agent's");
+            let moved = was.is_some_and(|w| w != ours);
+            if moved {
+                assert_eq!(
+                    ours, theirs,
+                    "{esc} {what}: moved, to the agent's {:#?}",
+                    f.text
+                );
+            }
+            was = Some(ours);
+            usize::from(moved)
+        };
+        let mut moves = 0;
+        for i in 0..3 {
+            moves += frame(&mut lab, "", &status, &format!("before the list, {i}"));
+        }
+        for i in 0..10 {
+            moves += frame(&mut lab, "/", &menu, &format!("the list, {i}"));
+            assert!(moves <= 1, "{esc} the list, {i}: a second move");
+        }
+        let open = moves;
+        for i in 0..10 {
+            moves += frame(&mut lab, "", &status, &format!("the list closed, {i}"));
+        }
+        assert_eq!(moves, open, "{esc}: a move once the list is closed");
+    }
+}

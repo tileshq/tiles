@@ -1576,6 +1576,13 @@ impl Scene {
         }
         ahead.resized = false;
         let stopped = ahead.stop.map(|t| t.max(ahead.grew) + INTERRUPTED);
+        // After the person's stop, a line the agent writes right under the
+        // block is its answer to the stop: the block is given up at once, so
+        // that line shows where the agent has it from its first frame.
+        let answered = ahead.stop.is_some()
+            && g.to < grid.rows
+            && !blank(&grid.row(g.to)[..edge.min(usize::from(grid.cols))]);
+        let stopped = stopped.map(|t| if answered { now.min(t) } else { t });
         let due = ahead.grew + MOST;
         let due = stopped.map_or(due, |t| t.min(due));
         if now >= due {
@@ -1959,8 +1966,12 @@ impl Scene {
         };
         let at = order.iter().position(|r| *r == Some(foot))?;
         let at = u16::try_from(at).ok()?;
-        let by = room.pin.saturating_sub(at).min(blank_up(shown, edge));
-        if by == 0 {
+        let want = room.pin.saturating_sub(at);
+        let by = want.min(blank_up(shown, edge));
+        if by == 0 || by < want {
+            // The room is taken, or the box grows down into the blank rows
+            // it stood on (a list, a dialog, more lines typed): the agent's
+            // own rows show, the box where the agent has it.
             self.room = None;
             return None;
         }
