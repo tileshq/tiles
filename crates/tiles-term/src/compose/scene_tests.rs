@@ -10,11 +10,14 @@ use std::time::Duration;
 use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
-    ENTRANCE, FOLLOWS, IDLE, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, STEADY, Scene,
-    TEXT_UNDER, TURN, When,
+    ENTRANCE, FOLLOWS, IDLE, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, SPACE, STEADY,
+    Scene, TEXT_UNDER, TURN, When,
 };
 
 const MS: Duration = Duration::from_millis(1);
+/// Longest the recordings' judges let an agent's rows stand on our screen
+/// where the agent does not have them.
+const JUDGED: Duration = Duration::from_millis(300);
 /// The engine's frames and their spacing.
 const FRAMES: (u16, u16) = (10, 50);
 /// Its eight moving frames share [`ENTRANCE`], 50 ms each, as main's.
@@ -2749,10 +2752,13 @@ fn an_early_card_the_second_row_does_not_bear_out_stays() {
 }
 
 /// `OpenCode` opens its code block, empty, when the fence is typed: blank
-/// rows under the text, the line under them pushed down, long before the
-/// first token when the model is slow. A small space, for seconds.
+/// rows under the text, the line under them pushed down, its view moved,
+/// long before the first token when the model is slow. That space is kept
+/// off the screen for [`SPACE`] at most: a first token that comes within it
+/// opens no space; past it the screen is as `OpenCode` has it, and stays so
+/// while the block is begun.
 #[test]
-fn no_space_opens_before_a_card() {
+fn a_space_opened_before_a_card_shows_only_once_the_first_row_is_late() {
     for when in [When::Never, When::ByDefault] {
         for (said, status, opens) in [
             (4, true, 2),
@@ -2762,85 +2768,125 @@ fn no_space_opens_before_a_card() {
             (27, true, 2),
             (12, true, 3),
         ] {
-            let name = format!("{when:?} said {said} status {status} opens {opens}");
-            let l = Layout {
-                said,
-                status,
-                ..OPENCODE
-            };
-            let mut lab = Lab::new(40, 60);
-            lab.scene.early(when);
-            lab.cursor = (INPUT, true);
-            let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
-            let mut tick = 0;
-            // Three charts in one session.
-            for id in ["a1b2c3", "0d0e0f", "00aa11"] {
-                let mut draw = |talk: &[String]| {
-                    tick += 1;
-                    screen(l, talk, tick)
-                };
-                lab.step(&draw(&talk));
-                lab.scene
-                    .expect(u32::from_str_radix(id, 16).expect("an id"));
-                // Text before it shows as it is typed.
-                talk.push("  Here".into());
-                let s = lab.step(&draw(&talk));
-                assert!(s.text.contains(&"  Here".to_owned()) && !s.held, "{name}");
-                talk.pop();
-                talk.push("  Here is it.".into());
-                let was = lab.step(&draw(&talk));
-                let still = |s: &Shown, at: &str| {
-                    // Held once a block is begun: words may come until then.
-                    assert_eq!(s.held, at != "open", "{name} {id} {at}");
-                    for (y, (a, b)) in s.text.iter().zip(&was.text).enumerate() {
-                        assert!(
-                            a == b || (turns(a) && turns(b)),
-                            "{name} {id} {at} {y}: {a:?} was {b:?}"
-                        );
-                    }
-                };
-                // The block is open, and a second passes.
-                let open = talk.len();
-                talk.extend(std::iter::repeat_n(String::new(), opens));
-                for _ in 0..20 {
-                    still(&lab.step(&draw(&talk)), "open");
-                }
-                // Its first token, in pieces.
-                talk.truncate(open + 1);
-                let row = |r: u16| format!("  [tile:{id} {r:02}/{N:02}]");
-                for cut in [3, 5, 12] {
-                    talk.push(row(1)[..cut].into());
-                    still(&lab.step(&draw(&talk)), "half");
-                    talk.pop();
-                }
-                for r in 1..N {
-                    talk.push(row(r));
-                    let s = lab.step(&draw(&talk));
-                    if s.held {
-                        still(&s, "typed");
-                    } else {
-                        // Shown ahead, whole.
-                        assert_eq!(
-                            s.bands.last().map(|b| b.0),
-                            u32::from_str_radix(id, 16).ok()
-                        );
-                    }
-                }
-                talk.push(row(N));
-                let s = lab.step(&draw(&talk));
-                assert!(!s.held && !s.bands.is_empty(), "{name}");
-                talk.push("  after".into());
-                lab.step(&draw(&talk));
-                lab.now += Duration::from_secs(1);
+            // The first token 180 ms after the space, inside SPACE, or 900 ms.
+            for waits in [4, 20] {
+                let name =
+                    format!("{when:?} said {said} status {status} opens {opens} waits {waits}");
+                space_before_a_card(&name, when, (said, status, opens), waits);
             }
         }
     }
 }
 
+fn space_before_a_card(
+    name: &str,
+    when: When,
+    (said, status, opens): (usize, bool, usize),
+    waits: u32,
+) {
+    let l = Layout {
+        said,
+        status,
+        ..OPENCODE
+    };
+    let same = |a: &[String], b: &[String], at: &str| {
+        assert_eq!(a.len(), b.len(), "{name} {at}");
+        for (y, (a, b)) in a.iter().zip(b).enumerate() {
+            assert!(
+                a == b || (turns(a) && turns(b)),
+                "{name} {at} {y}: {a:?} was {b:?}"
+            );
+        }
+    };
+    let mut lab = Lab::new(40, 60);
+    lab.scene.early(when);
+    lab.cursor = (INPUT, true);
+    let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+    let mut tick = 0;
+    // Three charts in one session.
+    for id in ["a1b2c3", "0d0e0f", "00aa11"] {
+        let mut draw = |talk: &[String]| {
+            tick += 1;
+            screen(l, talk, tick)
+        };
+        lab.step(&draw(&talk));
+        lab.scene
+            .expect(u32::from_str_radix(id, 16).expect("an id"));
+        // Text before it shows as it is typed.
+        talk.push("  Here".into());
+        let s = lab.step(&draw(&talk));
+        assert!(s.text.contains(&"  Here".to_owned()) && !s.held, "{name}");
+        talk.pop();
+        talk.push("  Here is it.".into());
+        let was = lab.step(&draw(&talk));
+        // The block is open; words may come until it is begun.
+        let open = talk.len();
+        talk.extend(std::iter::repeat_n(String::new(), opens));
+        let mut since = None;
+        let mut last = was.text.clone();
+        for k in 0..waits {
+            let s = lab.step(&draw(&talk));
+            assert!(!s.held, "{name} {id} open {k}");
+            let since = *since.get_or_insert(s.at);
+            // The agent's rows, its tokens under the cards shown.
+            let theirs: Vec<String> = s.live.iter().map(|r| agents(r)).collect();
+            if s.at < since + SPACE {
+                same(&s.text, &was.text, &format!("{id} open {k}"));
+            } else {
+                same(&s.text, &theirs, &format!("{id} shown {k}"));
+            }
+            if s.at >= since + JUDGED {
+                same(&s.text, &theirs, &format!("{id} as OpenCode has it {k}"));
+            }
+            last = s.text;
+        }
+        if waits == 4 {
+            same(&last, &was.text, &format!("{id} no space"));
+        }
+        // Its first token, in pieces: held, as last shown. Typed into a
+        // space that has shown, it takes that space's last row, as
+        // `OpenCode`'s empty block is as tall as one with a row.
+        let keep = if waits == 4 {
+            1
+        } else {
+            opens.saturating_sub(1).max(1)
+        };
+        talk.truncate(open + keep);
+        let row = |r: u16| format!("  [tile:{id} {r:02}/{N:02}]");
+        for cut in [3, 5, 12] {
+            talk.push(row(1)[..cut].into());
+            let s = lab.step(&draw(&talk));
+            assert!(s.held, "{name} {id} half {cut}");
+            same(&s.text, &last, &format!("{id} half {cut}"));
+            talk.pop();
+        }
+        for r in 1..N {
+            talk.push(row(r));
+            let s = lab.step(&draw(&talk));
+            if s.held {
+                same(&s.text, &last, &format!("{id} typed {r}"));
+            } else {
+                // Shown ahead, whole.
+                assert_eq!(
+                    s.bands.last().map(|b| b.0),
+                    u32::from_str_radix(id, 16).ok()
+                );
+            }
+        }
+        talk.push(row(N));
+        let s = lab.step(&draw(&talk));
+        assert!(!s.held && !s.bands.is_empty(), "{name}");
+        talk.push("  after".into());
+        lab.step(&draw(&talk));
+        lab.now += Duration::from_secs(1);
+    }
+}
+
 /// The same with the words before it in the same frame, as seen live: the
-/// words show, the rows opened under them do not.
+/// words show, the rows opened under them not for [`SPACE`]; then as the
+/// agent has them, and the block typed into that place changes nothing more.
 #[test]
-fn no_space_opens_under_words_that_come_with_it() {
+fn a_space_opened_under_words_that_come_with_it_shows_only_once_late() {
     for (said, status, opens) in [
         (4, true, 2),
         (4, true, 1),
@@ -2865,14 +2911,24 @@ fn no_space_opens_under_words_that_come_with_it() {
         let want = screen(l, &talk, 2);
         let words = talk.len();
         talk.extend(std::iter::repeat_n(String::new(), opens));
+        let mut since = None;
+        let mut last = want.clone();
         for k in 0..20 {
             let s = lab.step(&screen(l, &talk, 2 + k));
-            for (y, (a, b)) in s.text.iter().zip(&want).enumerate() {
+            let since = *since.get_or_insert(s.at);
+            let live: Vec<String> = s.live.iter().map(|r| agents(r)).collect();
+            let theirs = if s.at < since + SPACE { &want } else { &live };
+            if s.at >= since + JUDGED {
+                assert_eq!(theirs, &live, "{name} {k}: as the agent has it");
+            }
+            assert_eq!(s.text.len(), theirs.len(), "{name} {k}");
+            for (y, (a, b)) in s.text.iter().zip(theirs).enumerate() {
                 assert!(
                     a == b || (turns(a) && turns(b)),
                     "{name} {k} row {y}: {a:?} for {b:?}"
                 );
             }
+            last = s.text;
         }
         // The block, typed into that place, changes nothing more.
         talk.truncate(words + 1);
@@ -2880,7 +2936,7 @@ fn no_space_opens_under_words_that_come_with_it() {
             talk.push(format!("  [tile:a1b2c3 {r:02}/{N:02}]"));
             let s = lab.step(&screen(l, &talk, 30));
             assert!(s.held, "{name} {r}");
-            for (a, b) in s.text.iter().zip(&want) {
+            for (a, b) in s.text.iter().zip(&last) {
                 assert!(
                     a == b || (turns(a) && turns(b)),
                     "{name} {r}: {a:?} for {b:?}"
@@ -2918,7 +2974,9 @@ fn blank_rows_that_stay_are_shown_in_the_end_and_without_a_card_at_once() {
     let s = lab.step(&screen(l, &talk, 2));
     assert_eq!(s.text, screen(l, &talk, 2));
     talk.truncate(10);
-    // One is, but it never comes: the rows show after four seconds.
+    // One is, but it does not come: the rows show after SPACE, before the
+    // judges' limit.
+    assert!(SPACE < JUDGED);
     let mut lab = Lab::new(40, 60);
     lab.scene.expect(1);
     lab.step(&screen(l, &talk, 1));
@@ -2927,11 +2985,11 @@ fn blank_rows_that_stay_are_shown_in_the_end_and_without_a_card_at_once() {
     let t = lab.now;
     assert_eq!(
         (&s.text, s.next),
-        (&screen(l, &talk[..10], 2), Some(t + MOST))
+        (&screen(l, &talk[..10], 2), Some(t + SPACE))
     );
-    let s = lab.at(t + MOST - MS, &screen(l, &talk, 3));
+    let s = lab.at(t + SPACE - MS, &screen(l, &talk, 3));
     assert_eq!(s.text, screen(l, &talk[..10], 3));
-    let s = lab.at(t + MOST, &screen(l, &talk, 4));
+    let s = lab.at(t + SPACE, &screen(l, &talk, 4));
     assert!(!s.held);
     let want: Vec<String> = screen(l, &talk, 4).iter().map(|r| agents(r)).collect();
     assert_eq!(s.text, want);

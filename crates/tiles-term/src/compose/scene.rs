@@ -75,6 +75,11 @@ pub const ENTRANCE: Duration = Duration::from_millis(400);
 pub const REDRAW: Duration = Duration::from_millis(500);
 /// Blank stretches looked at for the space an agent opened.
 const RUNS: usize = 4;
+/// Longest the space an agent opens for an expected card's block is kept
+/// off the screen: `OpenCode` opens it, moving its view, before the block's
+/// first row, which mostly comes within this. Past it the screen shows as
+/// the agent has it, so a slow model's view moves with the agent's.
+pub const SPACE: Duration = Duration::from_millis(250);
 /// Most card ids remembered as shown: the oldest is forgotten, and at worst
 /// its card enters once more.
 const REMEMBERED: usize = 512;
@@ -1146,12 +1151,12 @@ impl Scene {
 
     /// The last grid shown, while all that has changed since is blank rows
     /// under the conversation and a card is expected: an agent opens the
-    /// block's place before its first token.
+    /// block's place before its first token. [`SPACE`] at most.
     fn hold_space(&mut self, grid: &Grid, edge: usize, now: Duration) -> Option<Arranged> {
         let since = self.opening.take();
         if self.expected.is_empty()
             || self.still.is_some()
-            || since.is_some_and(|t| now >= t + MOST)
+            || since.is_some_and(|t| now >= t + SPACE)
         {
             return None;
         }
@@ -1192,7 +1197,7 @@ impl Scene {
         self.keys = Some((edge, shown));
         self.order = rows_of(&order);
         self.before = Some(grid.clone());
-        let due = since + MOST;
+        let due = since + SPACE;
         Some(Arranged {
             grid: Some(grid),
             // No block is being typed yet, and words may come.
