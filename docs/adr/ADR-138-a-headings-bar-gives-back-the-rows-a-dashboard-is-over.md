@@ -21,6 +21,6 @@ Drawing the whole dashboard smaller was considered, as a card too tall for the w
 
 ## Consequences
 
-- A dashboard that would be refused is laid out and drawn once more with a short heading, once more where it was fitted to a window, once more where it goes without its heading, and once more where its build then goes on its cards.
+- A dashboard that would be refused is laid out once more with a short heading, once more where it was fitted to a window, and once more where it goes without its heading, with no pixels drawn; only the picture chosen is drawn, once, and drawn once more where its build then goes on its cards.
 - A heading has one more golden, `heading-short`, with two rows of its bar given back.
 - The 99 rows a refusal names stay the most a picture covers, and what the tool tells the model about them stays true.
