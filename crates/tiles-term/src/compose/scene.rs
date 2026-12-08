@@ -395,21 +395,49 @@ struct Ahead {
     /// or brings them back where they stood, and types none; until then only
     /// rows past the most, or other text in the last of them, are growth.
     redraw: Duration,
-    /// The first row of the agent's input box and the screen row of the
-    /// block's first row, where they could be told.
-    view: Option<(u16, i32)>,
+    /// The agent's view of the block, where it could be told; never for a
+    /// card in its own place.
+    view: Option<View>,
     /// The agent has scrolled its view since: its own grid shows, the card
     /// cut in it, until the block ends.
     scrolled: bool,
 }
 
-/// The first row of the agent's input box and the screen row of `block`'s
-/// first row, the row under it `below`; `None` where they cannot be told,
-/// as with a dialog or a list in the view.
-fn view(grid: &Grid, block: &Block, below: u16) -> Option<(u16, i32)> {
+/// The agent's view of a block: its input box, the screen row of the
+/// block's first row, the row under the block and the rows that stand
+/// under it with it.
+#[derive(Debug, Clone, Copy)]
+struct View {
+    region: region::Region,
+    top: i32,
+    below: u16,
+    tail: u16,
+}
+
+/// The agent's view of `block`, the row under it `below`; `None` where it
+/// cannot be told, as with a dialog or a list in the view.
+fn view(grid: &Grid, block: &Block, below: u16) -> Option<View> {
     let region = region::region(grid).ok()?;
-    region.tail(grid, below).ok()?;
-    Some((region.foot, top_of(block, block.y)))
+    let tail = region.tail(grid, below).ok()?;
+    Some(View {
+        region,
+        top: top_of(block, block.y),
+        below,
+        tail,
+    })
+}
+
+impl View {
+    /// Whether `now`, over the same box, has the block lower than its rows
+    /// typed since could have put it: typing moves a block up by the rows
+    /// that no longer fit over the box, or leaves it where it is.
+    fn scrolled(&self, now: &Self) -> bool {
+        let rows = |v: &Self| i32::from(v.below) - v.top;
+        let more = u16::try_from(rows(now) - rows(self)).unwrap_or(0);
+        let last = self.below.saturating_sub(1);
+        let (_, up) = self.region.grow(last, self.tail, more);
+        now.region.foot == self.region.foot && now.top > self.top - i32::from(up)
+    }
 }
 
 impl Ahead {
@@ -1686,16 +1714,16 @@ impl Scene {
         }
         ahead.loose |= ahead.plan.is_none();
         ahead.top = top;
-        // Typing moves a block up or leaves it where it is: lower over the
-        // same box, the agent's view is scrolled. Once the block has grown
-        // under it, such a view has as many rows of it as before; no layout
-        // of ours is made of it, nor when the view is back at its end, which
-        // would move every row.
+        // Lower over the same box than typing puts it, the agent's view is
+        // scrolled. Once the block has grown under it, such a view has as
+        // many rows of it as before; no layout of ours is made of it, nor
+        // when the view is back at its end, which would move every row. A
+        // card in its own place lays out nothing ahead: it is left as it is.
         if !ahead.scrolled
+            && ahead.rise == Rise::Ahead
             && let Some(seen) = view(grid, block, g.to)
         {
-            let lower = |(foot, top): (u16, i32)| foot == seen.0 && seen.1 > top;
-            ahead.scrolled = ahead.view.is_some_and(lower);
+            ahead.scrolled = ahead.view.is_some_and(|v| v.scrolled(&seen));
             ahead.view = Some(seen);
         }
         // Fewer rows in view than were, or text over one: the person has
@@ -1758,10 +1786,10 @@ impl Scene {
     /// away; back in view it may stand where it stood though it has grown.
     fn ahead_away(&mut self, grid: &Grid, look: &Look) {
         if let Some(a) = self.ahead.as_mut().filter(|a| !a.scrolled)
-            && let Some((foot, _)) = a.view
+            && let Some(v) = a.view
             && !look.blocks.iter().any(|b| b.id == a.id)
         {
-            a.scrolled = region::region(grid).is_ok_and(|r| r.foot == foot);
+            a.scrolled = region::region(grid).is_ok_and(|r| r.foot == v.region.foot);
         }
     }
 
@@ -1880,8 +1908,8 @@ impl Scene {
             resized: false,
             pin: None,
             redraw: now,
-            // In its own place: nothing is laid out ahead, so the agent's
-            // scrolled view is not followed.
+            // In its own place: nothing is laid out ahead, and its view is
+            // never read, so a scroll leaves it as it is.
             view: None,
             scrolled: false,
         };

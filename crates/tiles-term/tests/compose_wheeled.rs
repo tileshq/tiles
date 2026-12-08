@@ -124,25 +124,32 @@ const ROOM: usize = 32;
 
 /// `OpenCode`'s screen of 40 rows, as 1.19.6 draws it: the conversation from
 /// line `top`, the person's scroll, or its last lines; the status line under
-/// a reply only once it has ended.
-fn screen(lines: &[String], ended: bool, top: Option<usize>) -> Vec<u8> {
+/// a reply where `status`, as once it has ended. Where `pi`, the box is
+/// Pi's: two rules, the cursor between them.
+fn screen(lines: &[String], status: bool, top: Option<usize>, pi: bool) -> Vec<u8> {
     let mut all = lines.to_vec();
-    if ended {
+    if status {
         all.extend([String::new(), "     ▣  Build · scripted · 9s".to_string()]);
     }
     let most = all.len().saturating_sub(ROOM);
     let from = top.map_or(most, |t| t.min(most));
     let mut rows = all[from..(from + ROOM).min(all.len())].to_vec();
     rows.resize(ROOM + 1, String::new());
-    rows.extend(["  ┃", "  ┃", "  ┃", "  ┃  Build · scripted loop"].map(String::from));
-    rows.push(format!("  ╹{}", "▀".repeat(75)));
-    rows.push("   esc interrupt".to_string());
+    if pi {
+        rows.extend(["─".repeat(80), String::new(), "─".repeat(80)]);
+        rows.push(" ~/talk".to_string());
+    } else {
+        rows.extend(["  ┃", "  ┃", "  ┃", "  ┃  Build · scripted loop"].map(String::from));
+        rows.push(format!("  ╹{}", "▀".repeat(75)));
+        rows.push("   esc interrupt".to_string());
+    }
     rows.resize(40, String::new());
     let mut out = "\x1b[?2026h".to_string();
     for (y, row) in rows.iter().enumerate() {
         out += &format!("\x1b[{};1H\x1b[48;2;10;10;10m\x1b[K{row}", y + 1);
     }
-    out += &format!("\x1b[{};6H\x1b[?2026l", ROOM + 3);
+    let cursor = if pi { (ROOM + 3, 3) } else { (ROOM + 3, 6) };
+    out += &format!("\x1b[{};{}H\x1b[?2026l", cursor.0, cursor.1);
     out.into_bytes()
 }
 
@@ -158,10 +165,19 @@ struct Talk {
     /// The line the block begins at.
     from: usize,
     out: Vec<(Seen, Option<usize>)>,
+    /// `OpenCode`'s status line stands under the block while it is typed.
+    status: bool,
+    /// Pi's box.
+    pi: bool,
 }
 
 impl Talk {
     fn new(said: usize, total: u16) -> Self {
+        Self::with(said, total, false)
+    }
+
+    /// The talk under Pi's box where `pi`.
+    fn with(said: usize, total: u16, pi: bool) -> Self {
         let mut lines = vec![String::new()];
         lines.extend((0..said).map(|n| format!("     Line {n:02} of the talk.")));
         lines.push(String::new());
@@ -173,6 +189,8 @@ impl Talk {
             lines,
             block: block::lines(ID, total, "", 60),
             out: Vec::new(),
+            status: false,
+            pi,
         };
         talk.p.feed(b"\x1b[?1049h", talk.now);
         talk.draw(None);
@@ -192,12 +210,13 @@ impl Talk {
 
     /// The line at the top of the view at its end.
     fn end(&self) -> usize {
-        let status = if self.ended() { 2 } else { 0 };
+        let status = if self.status || self.ended() { 2 } else { 0 };
         (self.lines.len() + status).saturating_sub(ROOM)
     }
 
     fn draw(&mut self, top: Option<usize>) {
-        let bytes = screen(&self.lines, self.ended(), top);
+        let status = self.status || self.ended();
+        let bytes = screen(&self.lines, status, top, self.pi);
         self.p.feed(&bytes, self.now);
         self.p.frame(&mut self.d, self.now);
         let s = seen(&self.p, image(ID), self.now);
@@ -331,8 +350,9 @@ fn back_at_the_end_rows_move_only_with_the_agents() {
 }
 
 /// The wheel by one, two or three lines, with fewer rows of the block typed
-/// in the same update: the agent's grid from the first on. As many rows as
-/// lines move nothing, and the view is told by the next wheel.
+/// in the same update: the agent's grid from the first on. With nothing under
+/// the block, as many rows as lines leave the agent's screen as it was: they
+/// move nothing, and the view is told by the next wheel.
 #[test]
 fn a_scroll_in_the_same_update_as_new_rows_is_seen() {
     for by in 1..=3 {
@@ -356,6 +376,84 @@ fn a_scroll_in_the_same_update_as_new_rows_is_seen() {
                 let from = t.from;
                 scrolled(&t, from, &what);
             }
+        }
+    }
+}
+
+/// The wheel by three lines in the same update as three rows of the block,
+/// `OpenCode`'s status line under it, and no wheel after: the rows typed would
+/// have put the block higher, so the view is scrolled. The agent's grid shows
+/// from that update on, and no row is moved by Tiles as the view stays, comes
+/// back to its end, and the block ends.
+#[test]
+fn a_scroll_by_as_many_lines_as_new_rows_is_seen() {
+    for total in [22, 41] {
+        let what = format!("{total}");
+        let mut t = Talk::new(40, total);
+        t.status = true;
+        for _ in 0..8 {
+            t.row(None);
+        }
+        assert!(
+            t.out.last().unwrap().0.card.is_some(),
+            "{what}: shown early"
+        );
+        for _ in 0..3 {
+            let row = t.block[t.typed()].trim_end().to_string();
+            t.lines.push(format!("     {row}"));
+        }
+        let top = t.end() - 3;
+        t.now += 120 * MS;
+        t.draw(Some(top));
+        for _ in 0..4 {
+            t.row(Some(top));
+        }
+        let from = t.from;
+        scrolled(&t, from, &what);
+        while t.typed() + 1 < usize::from(total) {
+            t.row(None);
+            let end = t.end();
+            same_as_agent(&t, &t.out.last().unwrap().0, end, from, &what);
+        }
+        t.row(None);
+        let mut settled = Vec::new();
+        let (a, b) = (t.now, t.now + 2000 * MS);
+        run(&mut t.p, &mut t.d, a, b, &mut settled);
+        let s = settled
+            .last()
+            .map_or_else(|| seen(&t.p, image(ID), t.now), Clone::clone);
+        same_as_agent(&t, &s, t.end(), from, &what);
+    }
+}
+
+/// A card in its own place, under Pi's box, lays nothing out ahead: a scroll
+/// leaves it as it is. With the view back at its end, every frame is the one
+/// the same talk shows with no scroll at all.
+#[test]
+fn a_card_in_its_own_place_is_left_as_it_is() {
+    for total in [22, 41] {
+        let talk = |wheel: bool| {
+            let mut t = Talk::with(40, total, true);
+            for _ in 0..8 {
+                t.row(None);
+            }
+            let start = t.end();
+            for by in [3, 6, 3] {
+                t.draw(wheel.then(|| start - by));
+            }
+            let back = t.out.len();
+            t.draw(None);
+            for _ in 0..4 {
+                t.row(None);
+            }
+            (t, back)
+        };
+        let ((wheeled, back), (still, _)) = (talk(true), talk(false));
+        assert!(still.out[back].0.card.is_some(), "{total}: shown");
+        assert_eq!(wheeled.out.len(), still.out.len(), "{total}");
+        for ((w, _), (s, _)) in wheeled.out.iter().zip(&still.out).skip(back) {
+            assert_eq!(w.card, s.card, "{total}: the card at {:?}", w.now);
+            assert_eq!(w.rows, s.rows, "{total}: the rows at {:?}", w.now);
         }
     }
 }
