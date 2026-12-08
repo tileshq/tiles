@@ -283,7 +283,9 @@ fn session(dir: &Path, script: &str) -> (std::fs::File, Child) {
 
 // The session's end hangs up the agent's terminal. The server goes with the
 // hangup when it was running then, and with its agent's end when the agent
-// started it on its way out, as a harness still connecting does.
+// started it on its way out, as a harness still connecting does. That one
+// ignores the hangup, so that the end of its pipe, not the hangup the end of
+// the agent's terminal brings its group, is what is judged.
 #[test]
 fn no_tiles_mcp_outlives_a_session_tiles_was_told_to_end() {
     let before = format!(
@@ -295,6 +297,7 @@ fn no_tiles_mcp_outlives_a_session_tiles_was_told_to_end() {
     );
     let on_the_way_out = format!(
         "{}late() {{\n\
+         trap '' HUP\n\
          serve\n\
          i=0\n\
          while ! grep -q '\"id\":1' \"$D/out\" 2>/dev/null && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done\n\
