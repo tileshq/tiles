@@ -378,21 +378,21 @@ fn stopped_and_back(shell: &str, name: &str, early: &[u8]) -> Result<String, Str
     pty.write_all(b"\x1b[?1;2c").unwrap();
     assert!(until(b"ready", 20), "{name}: the harness never started");
     pty.write_all(b"\x1a").unwrap();
-    let verdict = if !until(b"stopped 148", 8) {
-        Err(format!("{name}: Ctrl-Z did not stop the job: {:?}", text()))
-    } else {
+    let verdict = if until(b"stopped 148", 8) {
         // The shell's line, then fg: the harness goes on where it stopped.
         pty.write_all(b"\r").unwrap();
-        if !until(b"and back", 10) {
-            Err(format!("{name}: fg did not bring it back: {:?}", text()))
-        } else {
+        if until(b"and back", 10) {
             pty.write_all(b"QUIT").unwrap();
             if until(b"done 5", 10) {
                 Ok(text())
             } else {
                 Err(format!("{name}: no 'done 5': {:?}", text()))
             }
+        } else {
+            Err(format!("{name}: fg did not bring it back: {:?}", text()))
         }
+    } else {
+        Err(format!("{name}: Ctrl-Z did not stop the job: {:?}", text()))
     };
     // Whatever happened, everything ends: the harness ends itself 15 s
     // after a stop it was never continued from, and the shell's read takes
