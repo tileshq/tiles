@@ -1217,38 +1217,21 @@ impl<P: Pictures> Painter<P> {
             .map(|(_, p)| p)
     }
 
-    /// The blank, pre-cut strip or sixel card covering screen cell `(y, x)`,
-    /// as the `(col, width)` pair for [`Painter::surround`].
-    fn blank_at(&self, y: u16, x: u16) -> Option<(u16, usize)> {
-        if let Some(&(_, col, len)) = self
-            .blanked
-            .iter()
-            .find(|&&(by, bx, blen)| by == y && x >= bx && x < bx.saturating_add(blen))
-        {
-            return Some((col, usize::from(len)));
-        }
-        if let Some(s) = self
-            .strips
-            .iter()
-            .flat_map(|(id, strips)| strips.iter().map(move |s| (id, s)))
-            .filter(|(_, s)| {
+    /// Whether a sixel picture or a pre-cut strip covers screen cell
+    /// `(y, x)`: text printed there takes the cell out of the picture on
+    /// terminals such as foot and `WezTerm`.
+    fn pictured_at(&self, y: u16, x: u16) -> bool {
+        match self.route {
+            Route::Sixel => self.placed_at(y, x).is_some(),
+            Route::KittyPrecut => self.strips.values().flatten().any(|s| {
                 let rows = s.hi - s.lo + 1;
                 y >= s.y
                     && y < s.y.saturating_add(rows)
                     && x >= s.col
                     && x < s.col.saturating_add(s.width)
-            })
-            .max_by_key(|(id, _)| *id)
-            .map(|(_, s)| s)
-        {
-            return Some((s.col, usize::from(s.width)));
+            }),
+            Route::KittyPlaceholders | Route::Text => false,
         }
-        if self.route == Route::Sixel
-            && let Some(p) = self.placed_at(y, x)
-        {
-            return Some((p.copy.col, usize::from(p.card_cols)));
-        }
-        None
     }
 
     /// Puts the harness's drawing attributes and cursor back. A plain CUP
@@ -1256,7 +1239,8 @@ impl<P: Pictures> Painter<P> {
     /// would overwrite the last cell and every later cell fall out of step
     /// with the screen model; so while the harness's text has left the wrap
     /// pending, the last cell is written again instead, which leaves it
-    /// pending.
+    /// pending. Where a sixel picture or a pre-cut strip covers that cell,
+    /// writing it would cut a hole in the picture, so the plain CUP stays.
     fn restore_cursor(&self, out: &mut Vec<u8>) {
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
@@ -1272,11 +1256,20 @@ impl<P: Pictures> Painter<P> {
 
     /// Writes the last cell of row `y` again as the terminal shows it: a
     /// card's placeholder, a blank, or the harness's character. False, with
-    /// nothing written, when the cell is empty.
+    /// nothing written, when the cell is empty or under a picture
+    /// ([`Painter::pictured_at`]).
     fn rewrite_last_cell(&self, out: &mut Vec<u8>, y: u16) -> bool {
         let screen = self.parser.screen();
         let cols = screen.size().1;
         let last = cols - 1;
+        let wide = last > 0
+            && screen
+                .cell(y, last)
+                .is_some_and(vt100::Cell::is_wide_continuation);
+        let col = if wide { last - 1 } else { last };
+        if (col..cols).any(|x| self.pictured_at(y, x)) {
+            return false;
+        }
         if self.route == Route::KittyPlaceholders
             && let Some(p) = self.placed_at(y, last)
             && let Some(cell) = kitty::placeholder_cell(
@@ -1290,17 +1283,16 @@ impl<P: Pictures> Painter<P> {
             out.extend_from_slice(cell.as_bytes());
             return true;
         }
-        if let Some((col, width)) = self.blank_at(y, last) {
+        if let Some(&(_, col, len)) = self
+            .blanked
+            .iter()
+            .find(|&&(by, bx, blen)| by == y && last >= bx && last < bx.saturating_add(blen))
+        {
             cup(out, y, last);
-            out.extend(self.surround(y, col, width));
+            out.extend(self.surround(y, col, usize::from(len)));
             out.push(b' ');
             return true;
         }
-        let wide = last > 0
-            && screen
-                .cell(y, last)
-                .is_some_and(vt100::Cell::is_wide_continuation);
-        let col = if wide { last - 1 } else { last };
         if !screen.cell(y, col).is_some_and(vt100::Cell::has_contents) {
             return false;
         }

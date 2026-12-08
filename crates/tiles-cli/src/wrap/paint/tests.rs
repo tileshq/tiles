@@ -4454,43 +4454,79 @@ fn a_paint_keeps_pending_wrap_at_the_bottom_right_corner_without_scrolling() {
 }
 
 #[test]
-fn a_paint_keeps_pending_wrap_when_a_card_covers_the_last_column() {
+fn a_paint_keeps_pending_wrap_when_a_placeholder_card_covers_the_last_column() {
     // 20-column card placed at column 20 on a 40-column screen (cols 20..40).
     // Row 1's title reaches column 40 (free_cols ignores row 1 so the card
     // takes all 20 columns), leaving wrap pending on a cell the card covers.
-    let first =
-        b"\x1b[2;21H[tile:a1b2c3 02/03]\x1b[3;21H[tile:a1b2c3 03/03]\x1b[1;21H[tile:a1b2c3 01/03]X";
     let (r, g, b) = (
         u8::try_from((FIRST_CARD >> 16) & 0xff).unwrap(),
         u8::try_from((FIRST_CARD >> 8) & 0xff).unwrap(),
         u8::try_from(FIRST_CARD & 0xff).unwrap(),
     );
-    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+    let mut p = painter(Route::KittyPlaceholders);
+    let mut term = vt100::Parser::new(10, 40, 0);
+    term.process(&p.feed(CARD_TO_THE_EDGE));
+    let corner = term.screen().cell(0, 39).unwrap();
+    assert!(
+        corner.contents().starts_with(kitty::PLACEHOLDER),
+        "placeholder cell at the card's right edge must stay intact, got {:?}",
+        corner.contents()
+    );
+    assert_eq!(corner.fgcolor(), vt100::Color::Rgb(r, g, b));
+    term.process(&p.feed(b"b"));
+    assert_eq!(
+        term.screen().cell(1, 0).unwrap().contents(),
+        "b",
+        "next character wraps to row 2, column 1"
+    );
+    assert_eq!(term.screen().cursor_position(), (1, 1));
+}
+
+/// A card whose first row's title ends at column 40, so the harness's wrap
+/// is pending on a cell the card covers.
+const CARD_TO_THE_EDGE: &[u8] =
+    b"\x1b[2;21H[tile:a1b2c3 02/03]\x1b[3;21H[tile:a1b2c3 03/03]\x1b[1;21H[tile:a1b2c3 01/03]X";
+
+#[test]
+fn a_paint_prints_nothing_over_a_sixel_or_precut_picture_to_keep_a_pending_wrap() {
+    // foot and WezTerm take a cell out of a sixel picture when text is
+    // printed into it, and pre-cut runs on terminals the kitty protocol does
+    // not bind to keep a picture under text: after the picture only control
+    // sequences may follow, ending with the cursor put back at row 1, column
+    // 40 and the paint's update closed.
+    for route in [Route::Sixel, Route::KittyPrecut] {
         let mut p = painter(route);
-        let mut term = vt100::Parser::new(10, 40, 0);
-        term.process(&p.feed(first));
-        let corner = term.screen().cell(0, 39).unwrap();
-        if route == Route::KittyPlaceholders {
-            assert!(
-                corner.contents().starts_with(kitty::PLACEHOLDER),
-                "placeholder cell at the card's right edge must stay intact, got {:?}",
-                corner.contents()
-            );
-            assert_eq!(corner.fgcolor(), vt100::Color::Rgb(r, g, b));
-        } else {
-            assert_eq!(
-                corner.contents(),
-                " ",
-                "{route:?}: covered last column must stay blank, not leak raw text"
-            );
-        }
-        term.process(&p.feed(b"b"));
-        assert_eq!(
-            term.screen().cell(1, 0).unwrap().contents(),
-            "b",
-            "{route:?}: next character wraps to row 2, column 1"
+        let out = p.feed(CARD_TO_THE_EDGE);
+        let paint = added(CARD_TO_THE_EDGE, &out);
+        let end = paint
+            .windows(2)
+            .rposition(|w| w == b"\x1b\\")
+            .unwrap_or_else(|| panic!("{route:?}: no picture"));
+        let tail = &paint[end + 2..];
+        assert!(
+            tail.ends_with(b"\x1b[1;40H\x1b[?2026l"),
+            "{route:?}: {:?}",
+            String::from_utf8_lossy(tail)
         );
-        assert_eq!(term.screen().cursor_position(), (1, 1), "{route:?}");
+        let mut printed = Vec::new();
+        let mut rest = tail;
+        while let Some((&first, after)) = rest.split_first() {
+            if first == 0x1b && after.first() == Some(&b'[') {
+                let len = after[1..]
+                    .iter()
+                    .position(|b| (0x40..=0x7e).contains(b))
+                    .unwrap_or_else(|| panic!("{route:?}: unfinished CSI in {tail:?}"));
+                rest = &after[len + 2..];
+            } else {
+                printed.push(first);
+                rest = after;
+            }
+        }
+        assert!(
+            printed.is_empty(),
+            "{route:?}: printed {:?} over the picture",
+            String::from_utf8_lossy(&printed)
+        );
     }
 }
 
