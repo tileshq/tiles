@@ -348,3 +348,29 @@ fn a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows() {
         );
     }
 }
+
+#[test]
+fn doctor_and_check_say_the_keys_typed_during_their_wait_were_not_kept() {
+    for (name, args) in [
+        ("doctor-keys", DOCTOR),
+        ("check-keys", "check > \"$REPORT\" 2>&1"),
+    ] {
+        let seen = session_of(
+            name,
+            args,
+            Named::Kitty,
+            &[
+                (Duration::from_millis(100), b"l"),
+                (Duration::from_secs(1), b"s"),
+                (Duration::from_secs(2), KITTY_2X),
+            ],
+        );
+        assert_eq!(echoed(name, &seen), None);
+        assert!(
+            seen.report
+                .contains("tiles: the 2 keys typed while Tiles asked the terminal were not kept; type them again"),
+            "{name}: the report does not say the keys were not kept:\n{}",
+            seen.report
+        );
+    }
+}
