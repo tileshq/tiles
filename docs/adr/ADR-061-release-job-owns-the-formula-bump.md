@@ -1,6 +1,6 @@
 # ADR-061: The release job pins the Homebrew formula to each final release, from its signed sums, with a deploy key whose value only one step reads
 
-- Status: Accepted; brings back the tap [ADR-035](ADR-035-macos-package-and-tiles-setup.md) says the open-core plan dropped; adds a third secret to the `release` environment [ADR-059](ADR-059-public-cut.md) describes
+- Status: Accepted; brings back the tap [ADR-035](ADR-035-macos-package-and-tiles-setup.md) says the open-core plan dropped; adds a third secret to the `release` environment [ADR-059](ADR-059-public-cut.md) describes; amended by [ADR-136](ADR-136-release-builds-ship-macos-homebrew-bottles.md): the sums must also hold both macOS bottles, and the rewrite also pins the formula's `bottle do` block
 - Date: 2026-11-01
 - Decision: The release job's last job pins `Formula/tiles.rb` in `tileshq/homebrew-tap` to each final release, with hashes from the published `SHA256SUMS` once its signature checks out; it refuses a prerelease or sums without either tarball, and a re-run changes nothing; the tap's read-write deploy key is the secret `TAP_DEPLOY_KEY` of the `release` environment, read by one step and checked for presence by `preflight`
 
