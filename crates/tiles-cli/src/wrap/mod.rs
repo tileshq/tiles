@@ -757,6 +757,9 @@ pub fn run(
 pub mod compose;
 
 #[cfg(test)]
+pub(crate) mod entrance_tests;
+
+#[cfg(test)]
 mod tests {
     use std::io::{Read as _, Write as _};
     use std::os::fd::AsFd as _;
