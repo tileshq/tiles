@@ -4495,54 +4495,100 @@ fn a_paint_keeps_pending_wrap_when_a_card_covers_the_last_column() {
 }
 
 #[test]
-fn a_paint_keeps_pending_wrap_inside_harness_sync_and_on_empty_last_cell() {
-    // Inside a harness synchronized update.
-    let sync_first = [
-        SYNC_ON,
-        b"\x1b[4;1H".as_slice(),
-        BLOCK,
-        b"\x1b[1;1H",
-        &[b'a'; 40],
-        SYNC_OFF,
-    ]
-    .concat();
-    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
-        let mut p = painter(route);
-        let mut term = vt100::Parser::new(10, 40, 0);
-        term.process(&p.feed(&sync_first));
-        term.process(&p.feed(b"b"));
-        assert_eq!(
-            term.screen().rows(0, 40).next().unwrap(),
-            "a".repeat(40),
-            "{route:?}"
-        );
-        assert_eq!(term.screen().rows(0, 40).nth(1).unwrap(), "b", "{route:?}");
-        assert_eq!(term.screen().cursor_position(), (1, 1), "{route:?}");
+fn a_paint_keeps_pending_wrap_inside_harness_sync_and_after_attribute_or_title_changes() {
+    // xterm and kitty keep a pending wrap across SGR, the synchronized-output
+    // and cursor-visibility modes, OSC strings and BEL, so `b` goes to column
+    // 1 of the next row.
+    for (before, after) in [
+        (SYNC_ON, SYNC_OFF),
+        (b"".as_slice(), b"\x1b[0m".as_slice()),
+        (b"", b"\x1b]8;;\x1b\\"),
+        (b"", b"\x1b[?25h"),
+        (b"", b"\x07"),
+    ] {
+        let first = [
+            before,
+            b"\x1b[4;1H",
+            BLOCK,
+            b"\x1b[1;1H",
+            &[b'a'; 40],
+            after,
+        ]
+        .concat();
+        for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+            let mut p = painter(route);
+            let mut term = vt100::Parser::new(10, 40, 0);
+            let out = p.feed(&first);
+            assert!(out.len() > first.len(), "{route:?} {after:?}: no paint");
+            term.process(&out);
+            term.process(&p.feed(b"b"));
+            assert_eq!(
+                term.screen().rows(0, 40).next().unwrap(),
+                "a".repeat(40),
+                "{route:?} {after:?}"
+            );
+            assert_eq!(
+                term.screen().rows(0, 40).nth(1).unwrap(),
+                "b",
+                "{route:?} {after:?}"
+            );
+            assert_eq!(
+                term.screen().cursor_position(),
+                (1, 1),
+                "{route:?} {after:?}"
+            );
+        }
     }
+}
 
-    // Empty last cell with pending wrap (40 `a`s + LF leaves col 40 on an empty
-    // row) and a saved cursor (`ESC 7`) that must NOT be clobbered.
-    let empty_last = [
-        b"\x1b[8;5H\x1b7\x1b[4;1H".as_slice(),
-        BLOCK,
-        b"\x1b[1;1H",
-        &[b'a'; 40],
-        b"\n",
-    ]
-    .concat();
-    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
-        let mut p = painter(route);
-        let mut term = vt100::Parser::new(10, 40, 0);
-        term.process(&p.feed(&empty_last));
-        term.process(&p.feed(b"b"));
-        assert_eq!(term.screen().rows(0, 40).nth(2).unwrap(), "b", "{route:?}");
-        assert_eq!(term.screen().cursor_position(), (2, 1), "{route:?}");
-        term.process(&p.feed(b"\x1b8"));
-        assert_eq!(
-            term.screen().cursor_position(),
-            (7, 4),
-            "{route:?}: harness DECSC saved cursor must not be clobbered"
-        );
+#[test]
+fn a_paint_after_a_move_or_erase_that_cancelled_the_wrap_leaves_it_cancelled() {
+    // 40 `a` fill row 2. In xterm and kitty each of these leaves the cursor
+    // in the last column with no wrap pending, so `b` goes in that column:
+    // LF, CUD and VPA to row 3, CUU to row 1, and an erase of the last cell
+    // on row 2 itself. A saved cursor (DECSC) stays where it was saved.
+    for (motion, row) in [
+        (b"\n".as_slice(), 2),
+        (b"\x1b[B", 2),
+        (b"\x1b[3d", 2),
+        (b"\x1b[A", 0),
+        (b"\x1b[K", 1),
+        (b"\x1b[2K", 1),
+        (b"\x1b[1J", 1),
+        (b"\x1b[X", 1),
+    ] {
+        let first = [
+            b"\x1b[8;5H\x1b7\x1b[5;1H".as_slice(),
+            BLOCK,
+            b"\x1b[2;1H",
+            &[b'a'; 40],
+            motion,
+        ]
+        .concat();
+        for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+            let mut p = painter(route);
+            let mut term = vt100::Parser::new(10, 40, 0);
+            let out = p.feed(&first);
+            assert!(out.len() > first.len(), "{route:?} {motion:?}: no paint");
+            term.process(&out);
+            term.process(&p.feed(b"b"));
+            assert_eq!(
+                term.screen().cell(row, 39).unwrap().contents(),
+                "b",
+                "{route:?} {motion:?}: `b` belongs in the last column"
+            );
+            assert_ne!(
+                term.screen().cell(row + 1, 0).unwrap().contents(),
+                "b",
+                "{route:?} {motion:?}: nothing wraps to the next row"
+            );
+            term.process(&p.feed(b"\x1b8"));
+            assert_eq!(
+                term.screen().cursor_position(),
+                (7, 4),
+                "{route:?} {motion:?}"
+            );
+        }
     }
 }
 

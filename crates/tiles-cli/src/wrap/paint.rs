@@ -571,57 +571,6 @@ fn sgr_background(color: vt100::Color) -> Vec<u8> {
     }
 }
 
-/// Resets attributes and sets `cell`'s own drawing attributes.
-fn write_cell_sgr(out: &mut Vec<u8>, cell: &vt100::Cell) {
-    out.extend_from_slice(b"\x1b[0");
-    match cell.fgcolor() {
-        vt100::Color::Default => {}
-        vt100::Color::Idx(i) if i < 8 => {
-            let _ = write!(Sink(out), ";{}", 30 + i);
-        }
-        vt100::Color::Idx(i) if i < 16 => {
-            let _ = write!(Sink(out), ";{}", 82 + i);
-        }
-        vt100::Color::Idx(i) => {
-            let _ = write!(Sink(out), ";38;5;{i}");
-        }
-        vt100::Color::Rgb(r, g, b) => {
-            let _ = write!(Sink(out), ";38;2;{r};{g};{b}");
-        }
-    }
-    match cell.bgcolor() {
-        vt100::Color::Default => {}
-        vt100::Color::Idx(i) if i < 8 => {
-            let _ = write!(Sink(out), ";{}", 40 + i);
-        }
-        vt100::Color::Idx(i) if i < 16 => {
-            let _ = write!(Sink(out), ";{}", 92 + i);
-        }
-        vt100::Color::Idx(i) => {
-            let _ = write!(Sink(out), ";48;5;{i}");
-        }
-        vt100::Color::Rgb(r, g, b) => {
-            let _ = write!(Sink(out), ";48;2;{r};{g};{b}");
-        }
-    }
-    if cell.bold() {
-        out.extend_from_slice(b";1");
-    }
-    if cell.dim() {
-        out.extend_from_slice(b";2");
-    }
-    if cell.italic() {
-        out.extend_from_slice(b";3");
-    }
-    if cell.underline() {
-        out.extend_from_slice(b";4");
-    }
-    if cell.inverse() {
-        out.extend_from_slice(b";7");
-    }
-    out.push(b'm');
-}
-
 /// The screen's own background: the colour most of its cells are on, when
 /// that is not the terminal's default. `OpenCode` paints its whole screen
 /// near-black; Claude Code leaves it on the default.
@@ -1031,6 +980,7 @@ impl<P: Pictures> Painter<P> {
         let cut = self.tracker.take_cut();
         let out = contained(|| {
             self.parser.screen_mut().set_size(rows, cols);
+            self.reader.after_text = false;
             self.painted.clear();
             if self.route != Route::KittyPrecut {
                 return self.forget_placements();
@@ -1251,11 +1201,9 @@ impl<P: Pictures> Painter<P> {
         out
     }
 
-    /// The placeholder card drawn on top at screen cell `(y, x)`, if any.
-    fn placeholder_at(&self, y: u16, x: u16) -> Option<&Placed> {
-        if self.route != Route::KittyPlaceholders {
-            return None;
-        }
+    /// The placeholder or sixel card drawn on top at screen cell `(y, x)`,
+    /// if any.
+    fn placed_at(&self, y: u16, x: u16) -> Option<&Placed> {
         self.placed
             .iter()
             .filter(|(_, p)| {
@@ -1296,39 +1244,41 @@ impl<P: Pictures> Painter<P> {
             return Some((s.col, usize::from(s.width)));
         }
         if self.route == Route::Sixel
-            && let Some(p) = self
-                .placed
-                .iter()
-                .filter(|(_, p)| {
-                    let rows = p.copy.hi - p.copy.lo + 1;
-                    y >= p.copy.y
-                        && y < p.copy.y.saturating_add(rows)
-                        && x >= p.copy.col
-                        && x < p.copy.col.saturating_add(p.width)
-                })
-                .max_by_key(|(id, _)| *id)
-                .map(|(_, p)| p)
+            && let Some(p) = self.placed_at(y, x)
         {
             return Some((p.copy.col, usize::from(p.card_cols)));
         }
         None
     }
 
-    /// Puts the harness's drawing attributes and cursor back, keeping a
-    /// pending wrap at the last column: a plain CUP cancels it, so the
-    /// harness's next character would overwrite the last cell and shift every
-    /// later cell out of step with the screen model.
+    /// Puts the harness's drawing attributes and cursor back. A plain CUP
+    /// cancels a pending wrap, after which the harness's next character
+    /// would overwrite the last cell and every later cell fall out of step
+    /// with the screen model; so while the harness's text has left the wrap
+    /// pending, the last cell is written again instead, which leaves it
+    /// pending.
     fn restore_cursor(&self, out: &mut Vec<u8>) {
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
         let (y, x) = screen.cursor_position();
-        if cols == 0 || y >= rows || x < cols {
+        let pending = self.reader.after_text && cols > 0 && y < rows && x >= cols;
+        if pending && self.rewrite_last_cell(out, y) {
             out.extend_from_slice(&screen.attributes_formatted());
-            cup(out, y, x.min(cols.saturating_sub(1)));
             return;
         }
+        out.extend_from_slice(&screen.attributes_formatted());
+        cup(out, y, x.min(cols.saturating_sub(1)));
+    }
+
+    /// Writes the last cell of row `y` again as the terminal shows it: a
+    /// card's placeholder, a blank, or the harness's character. False, with
+    /// nothing written, when the cell is empty.
+    fn rewrite_last_cell(&self, out: &mut Vec<u8>, y: u16) -> bool {
+        let screen = self.parser.screen();
+        let cols = screen.size().1;
         let last = cols - 1;
-        if let Some(p) = self.placeholder_at(y, last)
+        if self.route == Route::KittyPlaceholders
+            && let Some(p) = self.placed_at(y, last)
             && let Some(cell) = kitty::placeholder_cell(
                 p.image,
                 p.copy.lo.saturating_sub(1).saturating_add(y - p.copy.y),
@@ -1338,34 +1288,29 @@ impl<P: Pictures> Painter<P> {
             cup(out, y, last);
             out.extend(self.surround(y, p.copy.col, usize::from(p.card_cols)));
             out.extend_from_slice(cell.as_bytes());
-            out.extend_from_slice(&screen.attributes_formatted());
-            return;
+            return true;
         }
         if let Some((col, width)) = self.blank_at(y, last) {
             cup(out, y, last);
             out.extend(self.surround(y, col, width));
             out.push(b' ');
-            out.extend_from_slice(&screen.attributes_formatted());
-            return;
+            return true;
         }
-        let wide = cols >= 2
+        let wide = last > 0
             && screen
                 .cell(y, last)
                 .is_some_and(vt100::Cell::is_wide_continuation);
-        let col = if wide { cols - 2 } else { last };
-        if let Some(cell) = screen.cell(y, col).filter(|c| c.has_contents()) {
-            cup(out, y, col);
-            write_cell_sgr(out, cell);
-            out.extend_from_slice(cell.contents().as_bytes());
-        } else {
-            let bg = screen
-                .cell(y, last)
-                .map_or(vt100::Color::Default, vt100::Cell::bgcolor);
-            cup(out, y, last);
-            out.extend(sgr_background(bg));
-            out.push(b' ');
+        let col = if wide { last - 1 } else { last };
+        if !screen.cell(y, col).is_some_and(vt100::Cell::has_contents) {
+            return false;
         }
-        out.extend_from_slice(&screen.attributes_formatted());
+        let Some(row) = screen.rows_formatted(col, cols - col).nth(usize::from(y)) else {
+            return false;
+        };
+        cup(out, y, col);
+        out.extend_from_slice(b"\x1b[0m");
+        out.extend_from_slice(&row);
+        true
     }
 
     fn forget_placements(&mut self) -> Vec<u8> {
