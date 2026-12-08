@@ -755,6 +755,12 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             wrap::run(session, &plan.launch, detected.route, motion, &cache)
                 .map_err(|e| e.to_string())
         }
+        // Keys typed while the terminal answered reach the harness first
+        // (ADR-109); with none, it has the terminal to itself.
+        (_, Some(session)) if session.kept_keys() => {
+            let _window = companion(&setup, &env);
+            wrap::relay::run(session, &plan.launch).map_err(|e| e.to_string())
+        }
         (_, session) => {
             drop(session);
             let _window = companion(&setup, &env);

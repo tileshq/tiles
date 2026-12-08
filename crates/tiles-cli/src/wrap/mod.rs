@@ -9,6 +9,7 @@
 pub mod escape;
 pub mod paint;
 pub mod pictures;
+pub mod relay;
 
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -265,6 +266,14 @@ impl Session {
             raw: RawGuard::enter(),
             typed: Vec::new(),
         })
+    }
+
+    /// Whether keys were typed while Tiles waited for the terminal's
+    /// answers: a harness launched directly then runs behind
+    /// [`relay::run`], which passes them on.
+    #[must_use]
+    pub fn kept_keys(&self) -> bool {
+        !self.typed.is_empty()
     }
 
     /// Asks the terminal what it is (kitty graphics, XTVERSION, cell size,
