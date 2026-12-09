@@ -5,7 +5,7 @@
 //! trace and the demo. A terminal Tiles does not know is composed by what it
 //! answered, never by what it might be.
 
-use crate::detect::{Detected, ENV_ROUTE, Multiplexer, Replies, Route, Terminal};
+use crate::detect::{Detected, ENV_ROUTE, ENV_TERMINAL, Multiplexer, Replies, Route, Terminal};
 
 use super::facts::{Facts, QUERIES};
 
@@ -52,7 +52,8 @@ pub enum Switch {
     On,
     /// `0`, or any other value: main's path.
     Off,
-    /// Unset: composed for the pairs in [`PROVED`].
+    /// Unset: composed for the pairs in [`PROVED`], in a terminal Tiles
+    /// found itself.
     Default,
 }
 
@@ -67,17 +68,20 @@ impl Switch {
         }
     }
 
-    /// Whether a session of `harness` in `terminal` on `os` (as
+    /// Whether a session of `harness` in `detected` on `os` (as
     /// [`std::env::consts::OS`] names it) is composed, given `choice`, what
     /// [`route`] chose for it. Unset, only a pair in [`PROVED`] drawn by the
-    /// sink it was proved with is.
+    /// sink it was proved with is, and only where the terminal was found,
+    /// not named by `--terminal` or `TILES_TERMINAL`.
     #[must_use]
-    pub fn wants(self, harness: &str, terminal: Terminal, choice: Choice, os: &str) -> bool {
+    pub fn wants(self, harness: &str, detected: &Detected, choice: Choice, os: &str) -> bool {
         match self {
             Self::On => true,
             Self::Off => false,
             Self::Default => {
-                matches!(choice, Choice::Compose(sink) if on_by_default(harness, terminal, sink, os))
+                !named(detected)
+                    && matches!(choice, Choice::Compose(sink)
+                        if on_by_default(harness, detected.terminal, sink, os))
             }
         }
     }
@@ -157,6 +161,14 @@ fn pick(harness: &str, detected: &Detected, facts: &Facts, cut: &[Cut], sixel: b
 /// Whether the person forced the route.
 fn forced(detected: &Detected) -> bool {
     detected.reason.starts_with(ENV_ROUTE)
+}
+
+/// Whether the person named the terminal.
+fn named(detected: &Detected) -> bool {
+    detected
+        .reason
+        .split("; ")
+        .any(|part| part.strip_suffix(" override") == Some(ENV_TERMINAL))
 }
 
 /// The second round of questions, or `None` where the session is not

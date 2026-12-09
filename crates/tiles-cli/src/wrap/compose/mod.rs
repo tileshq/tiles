@@ -136,12 +136,7 @@ pub fn choose(
     };
     let mut late = None;
     let mut choice = route(harness.name(), detected, &facts);
-    if !switch.wants(
-        harness.name(),
-        detected.terminal,
-        choice,
-        std::env::consts::OS,
-    ) {
+    if !switch.wants(harness.name(), detected, choice, std::env::consts::OS) {
         return None;
     }
     if matches!(choice, Choice::Compose(_)) {

@@ -7,7 +7,7 @@ cargo build --release -p tiles-cli --features compose
 TILES_COMPOSE=1 target/release/tiles run opencode
 ```
 
-With `TILES_COMPOSE=0`, for a pair not yet proved, for a route forced to another picture protocol than the one its pair was proved with (`--route kitty-precut` in kitty), and for every session the next section refuses, Tiles takes the older path of [surfaces.md](surfaces.md).
+With `TILES_COMPOSE=0`, for a pair not yet proved, for a route forced to another picture protocol than the one its pair was proved with (`--route kitty-precut` in kitty), for a terminal named by `--terminal` or `TILES_TERMINAL` rather than found by Tiles, and for every session the next section refuses, Tiles takes the older path of [surfaces.md](surfaces.md).
 
 ## Where it draws
 
@@ -43,7 +43,7 @@ Each is read when the session starts, in a build with the feature.
 
 | Variable | Read by | Values |
 |---|---|---|
-| `TILES_COMPOSE` | `tiles run` | `1` turns it on wherever the terminal can show it. `0`, and any other value, turns it off. Unset, it is on for the harness, terminal and operating system proved live with a real model, on the route it was proved on (`route::PROVED`: Claude Code in kitty and in foot, on Linux), and off for the rest, every macOS terminal included |
+| `TILES_COMPOSE` | `tiles run` | `1` turns it on wherever the terminal can show it. `0`, and any other value, turns it off. Unset, it is on for the harness, terminal and operating system proved live with a real model, on the route it was proved on (`route::PROVED`: Claude Code in kitty and in foot, on Linux), in a terminal Tiles found rather than one named by `--terminal` or `TILES_TERMINAL`, and off for the rest, every macOS terminal included |
 | `TILES_COMPOSE_EARLY` | `tiles run` | Unset, Claude Code's, Codex's and Pi's cards show in the block's own place from its second row ([ADR-137](adr/ADR-137-a-card-stands-in-its-blocks-own-place-from-its-second-row.md)), and OpenCode's blocks are held to their last row until its early card is proved for Escape and a drag. `1` tells every agent's screen ahead where it can be told, and shows the rest in the block's own place; `0` holds every block to its last row |
 | `TILES_COMPOSE_SHORT` | `tiles run` | `1` asks the chart server for the short block: a whole token on every eighth row and `[t02]` on the others, so the model types less. Anything else, and unset, is off |
 | `TILES_COMPOSE_RECORD` | `tiles run` | A file to record the session to. The file must not exist. It holds everything shown and typed, passwords included, and only you can read it. `tiles replay <file>` plays it |
@@ -110,7 +110,7 @@ Places are in `crates/`. **Before default** marks what the gate of ADR-100 waits
 | OpenCode with its side panel (over 120 columns), with `1`: the block is still held blank to its last row, as before ADR-137. Over the 0.3 s limit; follow-up work | `tiles-term/src/compose/predict.rs` (`Refuse::in_place`) |
 | A person who wheels the conversation while the block is typed: the early card is cut or moves with their view, and stands right at the last row. Once the agent's own view of a block whose card is shown ahead is scrolled (the block lower over the same input box than its rows typed since put it, or out of view over it), no layout of ours is made of that block again: its card stays cut in the agent's view until the block ends, so no row moves when the view comes back | `tiles-term/src/compose/scene.rs` (`Scene::show_ahead`, `Scene::ahead_away`) |
 | A window resized while the block is typed: the early card and the screen around it stand as they were until the harness has drawn its screen for the new size (OpenCode: about 110 ms), and then the card moves once, to where the block ends. While the harness's screen is its old one, its box cut off at the foot or blank rows under it, nothing it writes there moves the card: the rows it types and scrolls there are laid out for the old size, and the card would move again at its redraw. While it draws nothing the card stays up to the stall: 4 s after the block's last row typed (`MOST`; a resize that cuts its rows off, or brings them back where they stood, types none, nor does what changes in view up to `REDRAW` after the first look at it, while the harness draws for the new size, and a width alone changes no text, so dragging the window does not put the stall off; a row past the most there were, half a row more under them, or other text in the last of them, is growth in any look, so what the harness typed while the person read above counts when they come back); there the block is given up as any that stops. With its box at the foot and no plan made, the block moved, or a row typed 500 ms or more after the resize, lays the card out from the screen as it stands. The 500 ms passing alone never moves the card. A harness silent past the stall that then draws for the new size moves it twice: given up at the stall where its old screen has the block, then at its redraw | `tiles-term/src/compose/scene.rs` (`REDRAW`, `MOST`, `Scene::keep_place`) |
-| Proved on recordings of scripted models; no run with a real model | |
+| Proved on recordings of scripted models, and live with a real model for Claude Code in kitty and in foot on Linux; no other harness, terminal or operating system has had a run with a real model | |
 
 ### Dashboards
 
@@ -133,11 +133,11 @@ Places are in `crates/`. **Before default** marks what the gate of ADR-100 waits
 
 ### Not run
 
-A change goes to the default only with these run (ADR-100's gate):
+ADR-100's gate asks for these before a harness in a terminal goes to the default. Run: Claude Code with a real model, live in kitty and in foot on Linux: the hold, the reveal, the entrance, a resize, a scroll, quitting, Ctrl-C, Ctrl-Z and `fg`, SIGTERM and `kill -9`, with key echo and start cost no worse than the older path's. Not run:
 
-- a real model, beyond two recorded sessions that were wider than the early card takes
+- a real model with OpenCode, Codex or Pi, in any terminal, beyond two recorded sessions that were wider than the early card takes; and with Claude Code in any terminal but kitty and foot, or on macOS
 - iTerm2, Warp, VS Code, Rex, Windows Terminal, and a macOS build of the whole suite
-- foot and Konsole with the composed path and a harness, beyond one recorded `OpenCode` session each on main's path replayed through the pipe; and a terminal that answers sixel and no kitty graphics other than foot
+- foot with the composed path and a harness other than Claude Code, and Konsole with the composed path and any harness, beyond one recorded `OpenCode` session each on main's path replayed through the pipe; and a terminal that answers sixel and no kitty graphics other than foot
 - Ghostty with the whole path (its fade alone was run on a Mac)
 - the fuzz target under a coverage-guided fuzzer
 - the pipe's frame model at its full bounds, and its liveness properties: CI checks it at narrowed bounds only ([verify/formal/pipe/README.md](../verify/formal/pipe/README.md#what-tlc-gave))

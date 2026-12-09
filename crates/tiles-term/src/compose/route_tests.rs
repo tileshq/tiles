@@ -434,11 +434,17 @@ fn unset_turns_it_on_only_for_the_pairs_proved_on_linux() {
 fn one_and_zero_ask_the_same_on_every_system() {
     let kitty = Choice::Compose(Sink::PlaceholderKitty);
     let precut = Choice::Compose(Sink::Precut);
+    let sixel = Choice::Compose(Sink::Sixel);
+    let (in_kitty, in_foot) = (
+        found(&[("TERM", "xterm-kitty")]),
+        found(&[("TERM", "foot")]),
+    );
+    let unknown = found(&[("TERM", "x"), ("TILES_ROUTE", "kitty-precut")]);
     for os in ["linux", "macos"] {
-        assert!(Switch::On.wants("claude", Terminal::Kitty, kitty, os));
-        assert!(Switch::On.wants("codex", Terminal::Unknown, precut, os));
-        assert!(!Switch::Off.wants("claude", Terminal::Kitty, kitty, os));
-        assert!(!Switch::Off.wants("claude", Terminal::Foot, Choice::Compose(Sink::Sixel), os));
+        assert!(Switch::On.wants("claude", &in_kitty, kitty, os));
+        assert!(Switch::On.wants("codex", &unknown, precut, os));
+        assert!(!Switch::Off.wants("claude", &in_kitty, kitty, os));
+        assert!(!Switch::Off.wants("claude", &in_foot, sixel, os));
     }
 }
 
@@ -454,10 +460,11 @@ fn every_pair_on_by_default_is_composed_by_its_route_with_its_sink() {
             Terminal::Iterm2 => &[("TERM_PROGRAM", "iTerm.app")],
             other => panic!("no environment for {other:?}"),
         };
-        let choice = route(harness, &found(env), &Facts::default());
+        let detected = found(env);
+        let choice = route(harness, &detected, &Facts::default());
         assert_eq!(choice, Choice::Compose(sink), "{harness} {terminal:?}");
         assert!(
-            Switch::Default.wants(harness, terminal, choice, os),
+            Switch::Default.wants(harness, &detected, choice, os),
             "{harness} {terminal:?} {os}"
         );
     }
@@ -468,8 +475,52 @@ fn a_forced_route_in_a_proved_terminal_is_not_composed_by_default() {
     let kitty = found(&[("TERM", "xterm-kitty"), ("TILES_ROUTE", "kitty-precut")]);
     let choice = route("claude", &kitty, &Facts::default());
     assert_eq!(choice, Choice::Compose(Sink::Precut));
-    assert!(!Switch::Default.wants("claude", Terminal::Kitty, choice, "linux"));
-    assert!(Switch::On.wants("claude", Terminal::Kitty, choice, "linux"));
+    assert!(!Switch::Default.wants("claude", &kitty, choice, "linux"));
+    assert!(Switch::On.wants("claude", &kitty, choice, "linux"));
+}
+
+#[test]
+fn a_named_terminal_is_not_composed_by_default_where_the_same_one_found_is() {
+    // Konsole or any terminal never proved can be named foot or kitty: only
+    // the terminal Tiles found itself counts as proved.
+    for (by_itself, name, sink) in [
+        (("TERM", "xterm-kitty"), "kitty", Sink::PlaceholderKitty),
+        (("TERM", "foot"), "foot", Sink::Sixel),
+    ] {
+        let found_it = found(&[by_itself]);
+        let choice = route("claude", &found_it, &Facts::default());
+        assert!(
+            Switch::Default.wants("claude", &found_it, choice, "linux"),
+            "{name}"
+        );
+        for named in [
+            found(&[("TILES_TERMINAL", name)]),
+            found(&[by_itself, ("TILES_TERMINAL", name)]),
+            found(&[
+                ("TILES_TERMINAL", name),
+                ("TILES_ROUTE", found_it.route.name()),
+            ]),
+        ] {
+            assert_eq!(named.terminal, found_it.terminal, "{named}");
+            let choice = route("claude", &named, &Facts::default());
+            assert_eq!(choice, Choice::Compose(sink), "{named}");
+            assert!(
+                !Switch::Default.wants("claude", &named, choice, "linux"),
+                "{named}"
+            );
+            assert!(
+                Switch::On.wants("claude", &named, choice, "linux"),
+                "{named}"
+            );
+        }
+    }
+    // The terminal by its own answers counts as found.
+    let r = Replies::parse(b"\x1bP>|foot(1.16.2)\x1b\\\x1b[?62;4;22c");
+    let d = detect(&|_: &str| None, Some(&r)).unwrap();
+    assert_eq!(d.terminal, Terminal::Foot, "{d}");
+    let choice = route("claude", &d, &Facts::from_replies(&r));
+    assert_eq!(choice, Choice::Compose(Sink::Sixel));
+    assert!(Switch::Default.wants("claude", &d, choice, "linux"));
 }
 
 #[test]
@@ -477,5 +528,5 @@ fn a_refused_route_is_never_composed_by_default() {
     let tmux = found(&[("TERM", "xterm-kitty"), ("TMUX", "/t,1,0")]);
     let choice = route("claude", &tmux, &Facts::default());
     assert!(matches!(choice, Choice::Refused(_)), "{choice:?}");
-    assert!(!Switch::Default.wants("claude", Terminal::Kitty, choice, "linux"));
+    assert!(!Switch::Default.wants("claude", &tmux, choice, "linux"));
 }
