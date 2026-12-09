@@ -230,14 +230,18 @@ impl Sixel {
         self.asked.iter().any(|(_, c, at)| *c == card && at == cut)
     }
 
-    /// The first band on screen whose picture is owed and not being made,
-    /// and its rows.
+    /// The first band on screen whose picture is owed, not being made nor
+    /// made and waiting for its frame, and its rows.
     fn first_owed(&self) -> Option<(Band, u16)> {
         self.placed
             .iter()
             .filter(|(_, p)| *p == Placed::Owed)
             .map(|(b, _)| (*b, self.drawn(b)))
-            .find(|(b, rows)| !self.asked(b.card, &self.cut(b, *rows)))
+            .find(|(b, rows)| {
+                let cut = self.cut(b, *rows);
+                let made = self.cuts.get(&b.card).is_some_and(|(at, _)| *at == cut);
+                !made && !self.asked(b.card, &cut)
+            })
     }
 
     /// Whether `a`'s picture waits to be made: not made, nor being made.
