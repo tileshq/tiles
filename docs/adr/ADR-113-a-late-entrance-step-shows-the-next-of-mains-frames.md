@@ -1,6 +1,6 @@
 # ADR-113: On the composed screen a late entrance step shows the next of main's frames, and the frames after it are put back
 
-- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1` with [ADR-100](ADR-100-the-invisible-screen.md); amends [ADR-104](ADR-104-the-composed-entrance-at-60-fps-where-the-terminal-keeps-up.md)'s late steps that skip frames by the clock; amended on foot by [ADR-144](ADR-144-on-foot-no-picture-is-made-on-the-loop.md): a step held in a frame's making or a write that lands late is put back however long, not gone on by the clock
+- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1` with [ADR-100](ADR-100-the-invisible-screen.md); amends [ADR-104](ADR-104-the-composed-entrance-at-60-fps-where-the-terminal-keeps-up.md)'s late steps that skip frames by the clock; amended on foot by [ADR-144](ADR-144-on-foot-no-picture-is-made-on-the-loop.md): a step held in a frame's making, a write that lands late or a loop woken late is put back however long, not gone on by the clock; only a session suspended is the loop away
 - Date: 2026-12-02
 - Decision: When an entrance step comes later than its time, the composed screen shows the frame after the one shown, never past the next of main's frames, and puts the rest of the entrance back by as much; a step later than the whole entrance goes on by the clock
 
@@ -16,7 +16,7 @@ The entrance asked for is main's entrance, frame for frame and on time, in every
 
 - **No frame of main's is left out.** Before each frame is arranged, an entrance whose clock has gone past the next frame that must show goes no further than that frame (`Scene::keep_pace`). At 50 ms that is the next frame. At 60 fps, where every frame drawn plays, it is the next of main's, every third, and the frames between may still be skipped (ADR-104). A card that plays main's frames alone at 60 fps keeps each of them. The settled card ends every entrance.
 - **The rest keep their time from it.** The frames after the late one are put back by how late it was (`Entering::behind`), so each has its own 50 ms (or 16.7 ms) from it, and the settled card comes after the last moving frame has had its time.
-- **A step later than the whole entrance is the loop away, not a late step.** A view held, a session suspended: the entrance goes on by the clock, as ADR-030's late tick does.
+- **A step later than the whole entrance is the loop away, not a late step.** A view held, a session suspended: the entrance goes on by the clock, as ADR-030's late tick does. On foot only a session suspended is ([ADR-144](ADR-144-on-foot-no-picture-is-made-on-the-loop.md)): a loop a busy host woke late, however late, puts the rest back as any late step does.
 
 ## Consequences
 

@@ -507,6 +507,7 @@ struct Clock {
 /// One snapshot of the last grid before a block began, and one entrance
 /// clock per card.
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)] // One thing set each.
 pub struct Scene {
     /// [`SETTLE`].
     settle: (Duration, Duration),
@@ -575,6 +576,11 @@ pub struct Scene {
     settles: bool,
     /// The last arrangement was a held grid: the snapshot is what it shows.
     standing: bool,
+    /// Each step writes a whole picture, as on foot: a step later than the
+    /// whole entrance is no loop away but a busy host's ([`Scene::keep_pace`]).
+    whole_steps: bool,
+    /// The session was suspended since the last arrangement.
+    suspended: bool,
     /// How far Tiles' own view of the grid just arranged is scrolled up.
     up: u16,
     notes: Vec<&'static str>,
@@ -617,6 +623,8 @@ impl Default for Scene {
             wheeled: None,
             settles: false,
             standing: false,
+            whole_steps: false,
+            suspended: false,
             up: 0,
             notes: Vec::new(),
         }
@@ -732,25 +740,47 @@ impl Scene {
     }
 
     /// The frame made at `made`, which wrote a step's picture or the
-    /// reveal's, each a whole picture, was held `late` more, in its making
-    /// or until its write landed: every entrance begun by then waits as
-    /// long, the one it reveals and the settled card too, but an `owed`
-    /// card's, which waits from `made` ([`Scene::wait`]). The terminal
-    /// showed the step before until then, and a late step is no loop away
-    /// ([`Scene::keep_pace`]). The next step's due time before and after.
+    /// reveal's of each of `wrote`, each a whole picture, was held from
+    /// `from` until `until`, in its making or until its write landed. The
+    /// terminal showed the step before until then: the entrances of
+    /// `wrote` wait as long, the settled card too. Any other entrance begun
+    /// by then, whose step the terminal showed all along, waits only as far
+    /// as the hold ran past its next step, however far that is, and an
+    /// `owed` card's not at all, which waits from `made` ([`Scene::wait`]).
+    /// A late step is no loop away ([`Scene::keep_pace`]). The next step's
+    /// due time before and after.
     pub fn stalled(
         &mut self,
         made: Duration,
-        late: Duration,
+        (from, until): (Duration, Duration),
+        wrote: &[CardId],
         owed: &[CardId],
     ) -> (Option<Duration>, Option<Duration>) {
         let before = self.step_due(made);
         for e in &mut self.entering {
-            if e.since <= made && e.clock.picks > 0 && !owed.contains(&e.card) {
-                e.behind += late;
+            if e.since > made || e.clock.picks == 0 || owed.contains(&e.card) {
+                continue;
             }
+            e.behind += if wrote.contains(&e.card) {
+                until.saturating_sub(from)
+            } else {
+                let next = e.shown.saturating_add(1).min(e.clock.picks);
+                until.saturating_sub(due_at(e.clock, next, e.times()))
+            };
         }
         (before, self.step_due(made))
+    }
+
+    /// Each step writes a whole picture, as the reveal does, when `whole`
+    /// ([`super::types::BandSink::whole_late`]). Once at the start.
+    pub fn whole_steps(&mut self, whole: bool) {
+        self.whole_steps = whole;
+    }
+
+    /// The session was suspended: the terminal was the shell's, and the
+    /// next frame goes on by the clock ([`Scene::keep_pace`]).
+    pub fn suspend(&mut self) {
+        self.suspended = true;
     }
 
     /// Whether card `card` is entering: a picture of it is a step's, or
@@ -1208,12 +1238,17 @@ impl Scene {
     /// (ADR-113: main's entrance frame for frame in every terminal): the
     /// clock goes on no further than the next frame that must show, the
     /// next of main's ([`kept`]), and the rest of the entrance is put back
-    /// by as much, each frame after it keeping its own time from it. A frame later than the entrance's whole length was no late step:
-    /// the loop was away (a view held, a session suspended), and the
-    /// entrance goes on by the clock, main's late tick (ADR-030). Before
-    /// anything is arranged at `now`.
+    /// by as much, each frame after it keeping its own time from it. A frame
+    /// later than the entrance's whole length was no late step: the loop
+    /// was away, and the entrance goes on by the clock, main's late tick
+    /// (ADR-030). Where each step is a whole picture, the loop is away only
+    /// while the session is suspended ([`Scene::suspend`]): a busy host that
+    /// woke it late, however late, loses no step (ADR-144). Before anything
+    /// is arranged at `now`.
     fn keep_pace(&mut self, now: Duration) {
         let mut put_back = false;
+        let suspended = std::mem::take(&mut self.suspended);
+        let busy = self.whole_steps && !suspended;
         for e in &mut self.entering {
             let (clock, times) = (e.clock, e.times());
             let due = (0..=clock.picks)
@@ -1222,7 +1257,7 @@ impl Scene {
                 .unwrap_or(0);
             let next = kept(clock, e.shown, self.split);
             let over = now.saturating_sub(due_at(clock, next, times));
-            if due > next && over < clock.lasts {
+            if due > next && (over < clock.lasts || busy) {
                 e.behind += over;
                 put_back = true;
                 e.shown = next;

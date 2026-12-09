@@ -201,11 +201,12 @@ pub struct Pipe {
     /// for it: that frame's making, however long it took (ADR-144).
     owed_since: Option<Duration>,
     /// When the last frame was made, where it wrote a step's picture or the
-    /// reveal's, each a whole picture, until it is told it was written.
-    stepped: Option<Duration>,
-    /// When that frame was made and when its write began: until it lands,
-    /// the terminal shows the step before.
-    written: Option<(Duration, Duration)>,
+    /// reveal's, each a whole picture, and the cards it wrote them of, until
+    /// it is told it was written.
+    stepped: Option<(Duration, Vec<CardId>)>,
+    /// When that frame was made, when its write began and those cards:
+    /// until it lands, the terminal shows the step before.
+    written: Option<(Duration, Duration, Vec<CardId>)>,
 }
 
 impl Pipe {
@@ -222,9 +223,11 @@ impl Pipe {
         let size = (rows.clamp(1, MAX_SIZE.0), cols.clamp(1, MAX_SIZE.1));
         let mut memory = Vt100Memory::new(size.0, size.1);
         memory.widths(Widths::of(facts.version.as_deref()));
+        let mut scene = Scene::default();
+        scene.whole_steps(sink.whole_late());
         Self {
             router: Router::new(facts),
-            scene: Scene::default(),
+            scene,
             body: Body {
                 memory,
                 grid: Grid::blank(size.0, size.1),
@@ -506,24 +509,25 @@ impl Pipe {
     /// The last frame's bytes were made by `at`, before they were written.
     /// Where each step writes a whole picture and the frame wrote a step's
     /// picture or the reveal's, the terminal shows the step before until
-    /// they land: every entrance begun waits for as long as the frame took
-    /// to make, the one it revealed too, however long that took, but a
-    /// card's whose picture the frame owes, which waits from its making
-    /// already. A frame held in its making is no loop away, and no step is
-    /// lost to it. A frame that wrote no such picture, or none made, puts
-    /// no entrance back (ADR-144).
+    /// they land: the entrance of each card it wrote such a picture of
+    /// waits for as long as the frame took to make, however long that took,
+    /// and every other entrance begun only as far as that ran past its next
+    /// step, but a card's whose picture the frame owes, which waits from its
+    /// making already. A frame held in its making is no loop away, and no
+    /// step is lost to it. A frame that wrote no such picture, or none
+    /// made, puts no entrance back (ADR-144).
     pub fn drawn(&mut self, at: Duration) {
-        if let Some(made) = self.stepped.take() {
-            self.stalled(made, at.saturating_sub(made));
-            self.written = Some((made, at));
+        if let Some((made, wrote)) = self.stepped.take() {
+            self.stalled(made, (made, at), &wrote);
+            self.written = Some((made, at, wrote));
         }
     }
 
-    /// Every entrance begun by the frame made at `made` waits `late` more,
-    /// but an owed card's.
-    fn stalled(&mut self, made: Duration, late: Duration) {
+    /// The frame made at `made`, which wrote a step of each of `wrote`, was
+    /// held over `held` ([`Scene::stalled`]).
+    fn stalled(&mut self, made: Duration, held: (Duration, Duration), wrote: &[CardId]) {
         let owed = self.sink.owed();
-        let moved = self.scene.stalled(made, late, &owed);
+        let moved = self.scene.stalled(made, held, wrote, &owed);
         self.moved(moved);
     }
 
@@ -589,10 +593,11 @@ impl Pipe {
     /// them in after the frame was made. An entrance it revealed counts its
     /// moving frames from then, where a step is lighter than the reveal.
     /// Where each step writes a whole picture and the frame wrote a step's
-    /// picture or the reveal's, every entrance waits for as long as the
-    /// write took to land, but a card's whose picture the frame owes, which
-    /// waits from its making: a terminal slow to take a step is no loop
-    /// away, and no step is lost to it (ADR-144).
+    /// picture or the reveal's, the entrance of each card it wrote such a
+    /// picture of waits for as long as the write took to land, every other
+    /// only as far as that ran past its next step, but a card's whose
+    /// picture the frame owes, which waits from its making: a terminal slow
+    /// to take a step is no loop away, and no step is lost to it (ADR-144).
     pub fn landed(&mut self, at: Duration) {
         // A frame kept is told when it is written.
         if self.kept.is_some() {
@@ -605,8 +610,8 @@ impl Pipe {
             let moved = self.scene.landed(made, at);
             self.moved(moved);
         }
-        if let Some((made, from)) = self.written.take() {
-            self.stalled(made, at.saturating_sub(from));
+        if let Some((made, from, wrote)) = self.written.take() {
+            self.stalled(made, (from, at), &wrote);
         }
     }
 
@@ -682,9 +687,9 @@ impl Pipe {
             self.panics += 1;
             self.encoder.reset();
         }
-        let wrote = self.sink.wrote();
-        let stepped = wrote.iter().any(|c| self.scene.entering(*c));
-        self.stepped = (stepped && self.sink.whole_late()).then_some(now);
+        let mut wrote = self.sink.wrote();
+        wrote.retain(|c| self.scene.entering(*c));
+        self.stepped = (!wrote.is_empty() && self.sink.whole_late()).then_some((now, wrote));
         self.owed_since = (!self.sink.owed().is_empty()).then_some(now);
         // A slow terminal would read the deletes of the replaced pictures
         // only after a heavy frame: it waits until they may go, a tick at
@@ -868,6 +873,7 @@ impl Pipe {
         if self.left {
             return Vec::new();
         }
+        self.scene.suspend();
         let mut out = self.let_go();
         out.extend_from_slice(mirror::give_back());
         out

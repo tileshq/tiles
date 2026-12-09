@@ -2150,6 +2150,185 @@ fn on_foot_no_frame_made_puts_no_step_back() {
     assert_eq!(seen, mains(10, 50), "no frame made");
 }
 
+/// Two cards enter apart, as two tool blocks the agent writes in different
+/// reads, every picture made ahead: the second's block comes 20 ms after
+/// the first's. The frame that writes the second card's second step, and
+/// none of the first's, is held `held` ms in its making. The terminal
+/// showed the first card's step all that while (ADR-144): its entrance
+/// waits only as far as the hold ran past its next step, which shows once
+/// the loop is free, each step after it main's 50 ms on; a hold over
+/// before that step was due moves none of its steps. The second card's
+/// steps from the held one come as much later.
+#[test]
+fn on_foot_another_cards_held_step_puts_an_entrance_back_only_past_its_next_step() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let millis = |t: Duration| u64::try_from(t.as_millis()).unwrap();
+    let mut bad = Vec::new();
+    for held in [10, 20, 40, 400] {
+        let mut pipe = pipe(which, &facts, 10, 50);
+        pipe.owing(true);
+        let (a, b) = (image("a1b2c3"), image("d4e5f6"));
+        let mut deck = Frames {
+            ids: vec!["a1b2c3", "d4e5f6"],
+            fresh: vec![a, b],
+            own: Vec::new(),
+        };
+        let mut reader = Reader::new(&deck.ids);
+        let mut now = Duration::ZERO;
+        reader.read(&pipe.frame(&mut deck, now));
+        // Both tools returned before their blocks: all made ahead.
+        while pipe.making().is_some() {
+            if let Some(job) = pipe.ahead(&mut deck) {
+                pipe.made(job.run());
+            }
+        }
+        pipe.feed(&block("a1b2c3"), now);
+        let mut seen: HashMap<CardId, Seen> = HashMap::new();
+        let mut first: HashMap<CardId, u64> = HashMap::new();
+        let mut last: HashMap<CardId, Option<u8>> = HashMap::new();
+        let mut hold = None;
+        let end = now + Duration::from_secs(2);
+        while now < end {
+            if now == ms(20) {
+                pipe.feed(&block("d4e5f6"), now);
+            }
+            if pipe.due().is_some_and(|d| d <= now) {
+                let bytes = pipe.frame(&mut deck, now);
+                let holds = hold.is_none()
+                    && reader.shown(b) == Some(1)
+                    && has_sixel_of(&bytes, 1)
+                    && !has_sixel_of(&bytes, 0);
+                if holds {
+                    let from = millis(now);
+                    now += ms(held);
+                    hold = Some((from, millis(now)));
+                }
+                pipe.drawn(now);
+                pipe.landed(now);
+                reader.read(&bytes);
+                for card in [a, b] {
+                    let shown = reader.shown(card);
+                    if shown != last.get(&card).copied().flatten()
+                        && let Some(step) = shown
+                    {
+                        let t = millis(now);
+                        let since = *first.entry(card).or_insert(t);
+                        seen.entry(card).or_default().push((t - since, step));
+                    }
+                    last.insert(card, shown);
+                }
+                // Free again, the loop looks for a frame due at once.
+                if holds {
+                    continue;
+                }
+            }
+            while let Some(job) = pipe.ahead(&mut deck) {
+                pipe.made(job.run());
+            }
+            now += ms(1);
+        }
+        let Some((from, freed)) = hold else {
+            bad.push(format!(
+                "held {held} ms: the second card's step was never held"
+            ));
+            continue;
+        };
+        let a0 = first.get(&a).copied().unwrap_or_default();
+        let want_a = past_a_hold(a0, from, freed);
+        let want_b: Seen = mains(10, 50)
+            .into_iter()
+            .map(|(t, f)| (if f >= 2 { t + held } else { t }, f))
+            .collect();
+        for (card, name, want) in [(a, "first", want_a), (b, "second", want_b)] {
+            if seen.get(&card) != Some(&want) {
+                let got = seen.get(&card);
+                bad.push(format!(
+                    "held {held} ms, the {name} card: {got:?}, want {want:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "another card's step held:\n{}",
+        bad.join("\n")
+    );
+}
+
+/// Main's frames of a card first shown at `a0`, the loop held from `from`
+/// to `freed`: a step due while it was held shows once it is free, and each
+/// after it its 50 ms.
+fn past_a_hold(a0: u64, from: u64, freed: u64) -> Seen {
+    let mut want: Seen = Vec::new();
+    for (t, f) in mains(10, 50) {
+        let after = want.last().map_or(t, |(p, _)| p + 50);
+        let at = if a0 + after > from {
+            after.max(freed - a0)
+        } else {
+            after
+        };
+        want.push((at, f));
+    }
+    want
+}
+
+/// On a busy host the loop may wake late between frames, no frame made
+/// meanwhile: live, at a load of 22 to 25, it was held 429 and 511 ms. A
+/// late wake is no loop away (ADR-144): the step it finds due shows then,
+/// each after it main's 50 ms on, and none is lost, however late.
+#[test]
+fn on_foot_a_loop_that_wakes_late_between_frames_loses_no_step() {
+    for late in [100, 500, 1500] {
+        let mut woke = false;
+        let seen = on_foot(
+            &mut |_, _, shown, since, _| {
+                if !woke && shown == Some(3) && since == 2 {
+                    woke = true;
+                    return late;
+                }
+                0
+            },
+            &mut |_| (0, 0),
+        );
+        assert!(woke, "the loop woke late");
+        // Step 4 was due at 150 ms; the loop woke at 102 + `late`.
+        let shift = (102 + late).saturating_sub(150);
+        let want: Seen = mains(10, 50)
+            .into_iter()
+            .map(|(t, f)| (if f >= 4 { t + shift } else { t }, f))
+            .collect();
+        assert_eq!(seen, want, "the loop woke {late} ms late");
+    }
+}
+
+/// A session suspended is the loop away (ADR-113): no step showed while
+/// the terminal was the shell's, and once resumed the entrance goes on by
+/// the clock, its card settled after its whole length.
+#[test]
+fn on_foot_a_session_suspended_goes_on_by_the_clock() {
+    let mut away = false;
+    let seen = on_foot(
+        &mut |pipe, _, shown, since, _| {
+            if !away && shown == Some(3) && since == 2 {
+                away = true;
+                let _ = pipe.suspend();
+                let _ = pipe.resume();
+                return 500;
+            }
+            0
+        },
+        &mut |_| (0, 0),
+    );
+    assert!(away, "the session was suspended");
+    let steps: Vec<u8> = seen.iter().map(|(_, f)| *f).collect();
+    assert_eq!(steps, [1, 2, 3, SETTLED], "suspended 500 ms: {seen:?}");
+    assert!(seen[3].0 >= 602, "settled once resumed: {seen:?}");
+}
+
 /// A picture made ahead that panics is counted, and none is made ahead
 /// again: the loop never wakes for one it cannot make.
 #[test]

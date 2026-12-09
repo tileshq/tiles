@@ -432,8 +432,11 @@ pub trait BandSink {
     /// Whether each step writes a whole picture, as the reveal does: the
     /// terminal shows the step before until the write of a frame that
     /// writes a step's picture, or the reveal's, lands, so the time that
-    /// frame took to make and to land puts every entrance begun back by as
-    /// much, the settled card too ([`BandSink::wrote`]; ADR-114, ADR-144).
+    /// frame took to make and to land puts the entrance of each card it
+    /// wrote such a picture of back by as much, the settled card too, and
+    /// every other entrance begun as far as it ran past its next step
+    /// ([`BandSink::wrote`]); a loop woken late is no loop away (ADR-114,
+    /// ADR-144).
     fn whole_late(&self) -> bool {
         false
     }
