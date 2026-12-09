@@ -2157,7 +2157,11 @@ impl Scene {
             self.hold_over(g, grid.rows, over, note);
             return None;
         }
-        let fit = keys.0.fit(&keys.1, g, &still.fit, still.rows, true);
+        // A space taken back is a full-screen agent's, as `OpenCode`'s view:
+        // on the main screen blank rows under the block are no space, as the
+        // room a stopped block kept over Claude Code's box ([`Room`]).
+        let taken = grid.alternate;
+        let fit = keys.0.fit(&keys.1, g, &still.fit, still.rows, taken);
         let soon = [entrance, w.due.filter(|_| !w.scrolled)];
         let next = Some(soon.into_iter().flatten().fold(due, Duration::min));
         let order = keys.0.order(&keys.1, g, &fit, true);
@@ -2816,8 +2820,8 @@ impl Keys {
 
     /// What has moved since the snapshot, by the most rows that are still
     /// its own. Equal fits go to the one nearest the last, grown by as many
-    /// rows as the block. With `taken`, while a block is held, blank rows
-    /// the agent opened beside it may have gone.
+    /// rows as the block. With `taken`, while a block is held on the
+    /// alternate screen, blank rows the agent opened beside it may have gone.
     fn fit(&self, before: &Keys, g: &Growing, last: &Fit, had: u16, taken: bool) -> Fit {
         let rows = self.rows();
         let add = |a: (usize, usize), b: (usize, usize)| (a.0 + b.0, a.1 + b.1);

@@ -4037,6 +4037,43 @@ fn a_next_chart_past_a_small_room_never_moves_claude_codes_box_up() {
     claude_codes_box_never_goes_up(8, 4, 40, false);
 }
 
+/// Claude Code's next chart held, not told ahead, under the room its first
+/// chart kept over the box: on the main screen that blank room is no space
+/// the agent took back. The box never stands over the row the room kept it
+/// on, in the held frames or once the chart is whole.
+#[test]
+fn a_held_block_over_claude_codes_kept_room_never_rises() {
+    let id = "d4e5f6";
+    for (k, n, rows) in [(8, 4, 40), (3, 2, 40), (18, 12, 50)] {
+        for esc in [false, true] {
+            let mut lab = Lab::new(rows, 60);
+            let kept = claude_stopped_short(&mut lab, esc, k);
+            lab.heights.insert(id.into(), n);
+            let said = [
+                "  ⎿  Interrupted · What should Claude do instead?",
+                "",
+                "> draw another one",
+                "",
+                "● Here is another.",
+            ];
+            let typed = (1..=n).map(|r| format!("  [tile:{id} {r:02}/{n:02}]"));
+            let mut under: Vec<String> = Vec::new();
+            let mut held = 0;
+            for line in said.iter().map(|l| (*l).to_owned()).chain(typed) {
+                under.push(line);
+                let (s, cursor) = claude_inline(usize::from(k), &under);
+                lab.cursor = (cursor, true);
+                let f = lab.step(&s);
+                held += usize::from(f.held);
+                let ours = row_of(&f.text, CLAUDE_STATUS).expect("our status line");
+                let what = format!("k{k} n{n} {esc} {}", under.len());
+                assert!(ours >= kept, "{what}: {ours} over {kept} {:#?}", f.text);
+            }
+            assert!(held > 0, "k{k} n{n} {esc}: the next chart is held");
+        }
+    }
+}
+
 /// A full-screen agent's notice already over a line under the block at its
 /// second row: the room under the block would move it, so the card grows
 /// with its typed rows alone from that frame, over the agent's own screen.
@@ -4264,6 +4301,8 @@ fn space_before_a_card(
         }
     };
     let mut lab = Lab::new(40, 60);
+    // `OpenCode` is full-screen.
+    lab.alternate = true;
     lab.scene.early(when);
     lab.cursor = (INPUT, true);
     let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
@@ -4417,6 +4456,29 @@ fn equal_lines_under_a_held_block_take_the_nearest_move() {
     let (fit, shown) = held(&before, &live, (2, 4), 2);
     assert_eq!((fit.down, fit.rise), (1, 0), "{fit:?}");
     assert_eq!(shown, before, "{fit:?}");
+}
+
+/// Of equal fits over a held block the conversation stays: a line the agent
+/// adds, equal to the one over it, is no conversation come down.
+#[test]
+fn an_equal_line_over_a_held_block_is_no_conversation_come_down() {
+    let before = [5, 0, 0, 0, 0, 0];
+    let live = [5, 5, 0, 53, 0, 0];
+    let (fit, shown) = held(&before, &live, (3, 4), 1);
+    assert_eq!(fit.sink, 0, "{fit:?}");
+    assert_eq!(shown, [5, 5, 0, 0, 0, 0], "{fit:?}");
+}
+
+/// A held block that pushed the rows under it down took no space back over
+/// it: the conversation over it is matched as without a space, the rows
+/// under it held where they were.
+#[test]
+fn a_held_block_that_pushes_rows_down_takes_no_space_back_over_it() {
+    let before = [1, 2, 0, 0, 8, 9, 0, 0];
+    let live = [0, 1, 2, 53, 0, 8, 9, 0];
+    let (fit, shown) = held(&before, &live, (3, 4), 1);
+    assert_eq!((fit.down, fit.sink), (1, 0), "{fit:?}");
+    assert_eq!(shown, [0, 1, 2, 0, 8, 9, 0, 0], "{fit:?}");
 }
 
 /// The same with the words before it in the same frame, as seen live: the
