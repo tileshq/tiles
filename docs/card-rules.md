@@ -66,7 +66,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 | M19 | Diverging bars meet at a zero rule, largest first, each value signed and written past its bar's end | test `crates/tiles-engine/tests/rules.rs` |
 | M20 | A heatmap never shades a larger value lighter, writes the named cells' values, and keys its shades from zero, or the lowest value when one is below zero, to the highest | test `crates/tiles-engine/tests/rules.rs` |
 | M21 | Small multiples share one scale, a named panel per series, each over the others in faint grey | test `crates/tiles-engine/tests/rules.rs` |
-| M22 | A bar-line chart writes its columns and its line on scales of their own, the line light in a band over the columns so it never crosses one, one line value per category, and every value it can fit | test `crates/tiles-engine/tests/rules.rs` |
+| M22 | A bar-line chart writes its columns and its line on scales of their own, the line light in a band over the columns so it never crosses one, one line value per category, and every value it can fit, with an axis on the right for the line when any of its values is left out (ADR-146) | test `crates/tiles-engine/tests/rules.rs` |
 
 ## Motion
 
