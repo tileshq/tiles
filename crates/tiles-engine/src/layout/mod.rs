@@ -1911,8 +1911,8 @@ impl Ctx<'_> {
         out
     }
 
-    /// Labels under the plot, thinned so none overlap, for the axis `under`
-    /// names. Returns the height they take below `plot_bottom`.
+    /// Labels under the plot, thinned so none overlap, or for a waterfall's
+    /// steps wrapped or cut (ADR-139), for the axis `under` names. Returns the height they take below `plot_bottom`.
     fn bottom_labels(&mut self, labels: &[(String, f32)], plot_bottom: f32, under: Under) -> f32 {
         let style = self.label_style();
         let months = month_ticks(labels, under == Under::Points);
