@@ -149,7 +149,8 @@ jobs:
         # One JSON list per phase: Linux alone, then Linux and macOS.
         system: ${{ fromJSON(vars.PUBLIC == 'true' && '[{"name":"Linux","os":"ubuntu-24.04"},{"name":"macOS","os":"macos-15"}]' || '[{"name":"Linux","os":"ubuntu-24.04"}]') }}
     runs-on: ${{ matrix.system.os }}
-    timeout-minutes: 25
+    # The macOS job with both test passes takes about 25 minutes cold.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
