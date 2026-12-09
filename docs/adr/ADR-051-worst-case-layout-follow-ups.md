@@ -1,6 +1,6 @@
 # ADR-051: A title wraps at the card's width, category labels thin pair by pair, a lollipop value clears its average, and a share short of an end says so
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-139](ADR-139-every-waterfall-step-is-named-wrapped-or-cut-never-left-out.md): every waterfall step is named under its own column, wrapped onto two lines or cut with an ellipsis, before any name is left out
 - Date: 2026-10-21
 - Decision: A title wraps at the card's width, as the approved gallery cards do, and `title_wrap_chars` is removed; a category label is drawn when it clears the label drawn before it by 8 px, so one long name hides only its neighbours, while a value axis keeps a fixed tick step; a lollipop value that would cross the average rule is written past it; a share above 0 or below 100 that rounds to an end reads `<1` or `>99`; a one-row lollipop draws no rule at its own mean, only an average the intent sends
 

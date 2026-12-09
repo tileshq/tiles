@@ -1,6 +1,6 @@
 # ADR-108: Cards are drawn at the display scale the terminal proves, and at 2 only where it proves none
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-140](ADR-140-a-late-cell-carries-its-scale.md): a cell answered after the server's start brings the scale it proves
 - Date: 2026-12-02
 - Decision: `tiles run` gives the MCP server `TILES_SCALE` from what the terminal proves about its display (kitty's dots per inch, the `ReportCellSize` answer, its `CSI 16 t` reply against its window, or kitty's cell against its font size), so a card on a 1x display is as tall on the screen as on a Retina one; a terminal that proves nothing keeps the server's 2
 - Supersedes: [ADR-025](ADR-025-warp-cell-size-rows-and-laptop-check.md)'s assumption of a 2x display everywhere, and [ADR-107](ADR-107-a-cell-answered-in-points-is-read-by-the-window.md)'s "no new question is asked"

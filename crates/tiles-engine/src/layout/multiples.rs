@@ -208,11 +208,15 @@ pub(super) fn multiples(c: &mut Ctx) -> f32 {
             let Some((v, rows)) = cells[si].as_ref() else {
                 continue;
             };
-            let tip = format!(
-                "{s_name}: {name}\n{x_name}: {}\n{y_name}: {}",
-                xs[xi],
-                nf.format(*v)
-            );
+            let tip = if c.intent.y_measures.is_empty() {
+                format!(
+                    "{s_name}: {name}\n{x_name}: {}\n{y_name}: {}",
+                    xs[xi],
+                    nf.format(*v)
+                )
+            } else {
+                format!("{x_name}: {}\n{name}: {}", xs[xi], nf.format(*v))
+            };
             let shape = Shape::Circle {
                 cx: xpos[xi],
                 cy: y.map(*v),
@@ -231,11 +235,15 @@ pub(super) fn multiples(c: &mut Ctx) -> f32 {
             .find_map(|(xi, cells)| cells[si].as_ref().map(|(v, _)| (xi, *v)))
         {
             let (cx, cy) = (xpos[xi], y.map(v));
-            let tip = format!(
-                "{s_name}: {name}\n{x_name}: {}\n{y_name}: {}",
-                xs[xi],
-                nf.format(v)
-            );
+            let tip = if c.intent.y_measures.is_empty() {
+                format!(
+                    "{s_name}: {name}\n{x_name}: {}\n{y_name}: {}",
+                    xs[xi],
+                    nf.format(v)
+                )
+            } else {
+                format!("{x_name}: {}\n{name}: {}", xs[xi], nf.format(v))
+            };
             let rows = grid[xi][si].as_ref().map_or(0, |(_, rows)| rows[0]);
             c.items.push(
                 Item::new(

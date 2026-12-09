@@ -68,7 +68,11 @@ fn columns(card: &Value) -> String {
     let names: BTreeSet<(String, String)> = fields
         .into_iter()
         .flat_map(Map::values)
-        .filter_map(Value::as_str)
+        .flat_map(|v| match v {
+            Value::String(s) => vec![s.as_str()],
+            Value::Array(list) => list.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        })
         .map(one_line)
         .map(|c| (c.to_lowercase(), Value::String(c).to_string()))
         .collect();

@@ -43,4 +43,5 @@ Chart forms, one per file:
 - [bump](./bump.md): "Wallets climbed from 4th to 1st in payment volume this year".
 - [small-multiples](./small-multiples.md): "Win rate held steady in every segment except mid-market".
 - [calendar-heatmap](./calendar-heatmap.md): "Monday 9 to 11am is the worst two hours of the support week".
+- [bar-line](./bar-line.md): "Trial rate passed 10% in June as trials grew faster than visits".
 

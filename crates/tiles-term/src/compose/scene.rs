@@ -138,6 +138,9 @@ struct Growing {
     typed: u16,
     /// What its last row reads: any other is growth.
     end: u64,
+    /// That with the blanks at its end left off: a width alone changes
+    /// none of it.
+    text: u64,
     /// It ends in half a token or half a fence, which nothing but typing
     /// leaves.
     half: bool,
@@ -150,6 +153,13 @@ struct Growing {
     total: u16,
 }
 
+/// What a row reads, as a [`Growing`] keeps it.
+fn hashed(text: &str) -> u64 {
+    let mut hash = DefaultHasher::new();
+    text.hash(&mut hash);
+    hash.finish()
+}
+
 impl Growing {
     /// Blank rows, as a block that has no row yet.
     fn space(from: u16, to: u16) -> Self {
@@ -157,6 +167,7 @@ impl Growing {
             id: String::new(),
             typed: 0,
             end: 0,
+            text: 0,
             half: false,
             whole: None,
             from,
@@ -358,7 +369,12 @@ struct Ahead {
     laid: bool,
     /// The most rows of it that were in view.
     peak: u16,
-    /// What the block's last row read, since when, and a stop asked for.
+    /// The most of the block typed: its rows, and half a row under them;
+    /// and what the last of them read there, its end's blanks left off.
+    typed: (u16, bool),
+    last: u64,
+    /// What its last row in view read, since when it grew, and a stop asked
+    /// for.
     end: u64,
     grew: Duration,
     stop: Option<Duration>,
@@ -366,14 +382,17 @@ struct Ahead {
     top: i32,
     /// The layout it stood in when the window changed size.
     kept: Option<Kept>,
-    /// The window changed size since the last look at the block: its last
-    /// row in view is the new screen's, which may cut it off. That is not
-    /// growth, and the stall clock goes on from the last row typed.
+    /// The window changed size since the last look at the block.
     resized: bool,
     /// The screen row its last layout showed the agent's box on, when the
     /// room for the rows to come stood over it and put it lower than the
     /// agent has it ([`pinned`]).
     pin: Option<u16>,
+    /// Until when the agent may be drawing its screen for a new size:
+    /// [`REDRAW`] after the first look at a resize. A resize cuts rows off,
+    /// or brings them back where they stood, and types none; until then only
+    /// rows past the most, or other text in the last of them, are growth.
+    redraw: Duration,
 }
 
 impl Ahead {
@@ -1244,6 +1263,7 @@ impl Scene {
                 if lowest.is_none() && !self.stuck && self.bracket(grid, y, edge) {
                     lowest = Some(Growing {
                         end: 1,
+                        text: 1,
                         half: true,
                         ..Growing::space(y, y + 1)
                     });
@@ -1329,12 +1349,12 @@ impl Scene {
                 continue;
             }
             let text = |y: u16| chars(&grid.row(y)[..edge]).iter().collect::<String>();
-            let mut hash = DefaultHasher::new();
-            text(typing.unwrap_or(to - 1)).hash(&mut hash);
+            let last = text(typing.unwrap_or(to - 1));
             lowest = Some(Growing {
                 id,
                 typed,
-                end: hash.finish(),
+                end: hashed(&last),
+                text: hashed(last.trim_end()),
                 half: typing.is_some_and(|y| text(y).trim() != "```tiles"),
                 whole: None,
                 from,
@@ -1471,6 +1491,7 @@ impl Scene {
             id: b.id.clone(),
             typed: b.total,
             end: mark,
+            text: mark,
             half: false,
             whole: Some(due),
             from,
@@ -1596,15 +1617,23 @@ impl Scene {
         let Some(mut ahead) = self.ahead.take() else {
             return self.first_ahead((grid, look, col), g, block, now);
         };
-        if ahead.end != g.end {
-            // A resize types no row: a last row cut off, or back in view,
-            // is read as it stands, and the block has not grown.
-            ahead.end = g.end;
-            if !ahead.resized {
-                ahead.grew = now;
-            }
+        // Typed: a row past the most there were, half a row more under
+        // them, or other text in the last of them (a width alone changes
+        // none). Else any other last row in view is growth, as the person's
+        // wheel moves it over rows typed out of view; but not while the
+        // agent may be drawing its screen for a new size.
+        if std::mem::take(&mut ahead.resized) {
+            ahead.redraw = now + REDRAW;
         }
-        ahead.resized = false;
+        let mark = (g.typed, g.half);
+        let typed = mark > ahead.typed || (mark == ahead.typed && g.text != ahead.last);
+        if typed || (now >= ahead.redraw && g.text != ahead.end) {
+            ahead.grew = now;
+        }
+        if mark >= ahead.typed {
+            (ahead.typed, ahead.last) = (mark, g.text);
+        }
+        ahead.end = g.text;
         let stopped = ahead.stop.map(|t| t.max(ahead.grew) + INTERRUPTED);
         // After the person's stop, a line the agent writes right under the
         // block is its answer to the stop: the block is given up at once, so
@@ -1753,13 +1782,16 @@ impl Scene {
             rise: Rise::Ahead,
             laid: true,
             peak: g.typed,
-            end: g.end,
+            typed: (g.typed, g.half),
+            last: g.text,
+            end: g.text,
             grew: now,
             stop: None,
             top,
             kept: None,
             resized: false,
             pin,
+            redraw: now,
         });
         let due = now + MOST;
         Some(Arranged {
@@ -1791,13 +1823,16 @@ impl Scene {
             rise: Rise::WithAgent,
             laid: true,
             peak: g.typed,
-            end: g.end,
+            typed: (g.typed, g.half),
+            last: g.text,
+            end: g.text,
             grew: now,
             stop: None,
             top: top_of(block, block.y),
             kept: None,
             resized: false,
             pin: None,
+            redraw: now,
         };
         // Where the rows to come would move a notice of the agent's, the card
         // grows with its typed rows alone from this frame, over the agent's
