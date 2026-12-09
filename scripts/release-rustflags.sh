@@ -5,7 +5,7 @@
 # no Tiles source file. Each workspace source file becomes `tiles/<n>`,
 # numbered in sorted order, and dependencies' sources become `/deps/...`.
 #
-#   RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release -p tiles-cli
+#   RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release -p tiles-cli --features compose
 #   sh scripts/release-rustflags.sh --map    # tiles/<n> and the file it names
 #
 # Run --map at a release's tag to read a panic location from that release.

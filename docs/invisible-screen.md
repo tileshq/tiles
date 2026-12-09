@@ -7,7 +7,7 @@ cargo build --release -p tiles-cli --features compose
 TILES_COMPOSE=1 target/release/tiles run opencode
 ```
 
-With `TILES_COMPOSE=0`, for a pair not yet proved, for a route forced to another picture protocol than the one its pair was proved with (`--route kitty-precut` in kitty), and for every session the next section refuses, Tiles takes the older path of [surfaces.md](surfaces.md).
+With `TILES_COMPOSE=0`, for a pair not yet proved, for a route forced to another picture protocol than the one its pair was proved with (`--route kitty-precut` in kitty), for a terminal named by `--terminal` or `TILES_TERMINAL` rather than found by Tiles, and for every session the next section refuses, Tiles takes the older path of [surfaces.md](surfaces.md).
 
 ## Where it draws
 
@@ -47,7 +47,7 @@ Each is read when the session starts, in a build with the feature.
 
 | Variable | Read by | Values |
 |---|---|---|
-| `TILES_COMPOSE` | `tiles run` | `1` turns it on wherever the terminal can show it. `0`, and any other value, turns it off. Unset, it is on for the harness, terminal and operating system proved live with a real model, on the route it was proved on (`route::PROVED`: Claude Code in kitty and in foot, on Linux), and off for the rest, every macOS terminal included |
+| `TILES_COMPOSE` | `tiles run` | `1` turns it on wherever the terminal can show it. `0`, and any other value, turns it off. Unset, it is on for the harness, terminal and operating system proved live with a real model, on the route it was proved on (`route::PROVED`: Claude Code in kitty and in foot, on Linux), in a terminal Tiles found rather than one named by `--terminal` or `TILES_TERMINAL`, and off for the rest, every macOS terminal included |
 | `TILES_COMPOSE_EARLY` | `tiles run` | Unset, Claude Code's, Codex's and Pi's cards show in the block's own place from its second row ([ADR-137](adr/ADR-137-a-card-stands-in-its-blocks-own-place-from-its-second-row.md)), and OpenCode's blocks are held to their last row until its early card is proved for Escape and a drag. `1` tells every agent's screen ahead where it can be told, and shows the rest in the block's own place; `0` holds every block to its last row |
 | `TILES_COMPOSE_SHORT` | `tiles run` | `1` asks the chart server for the short block: a whole token on every eighth row and `[t02]` on the others, so the model types less. Anything else, and unset, is off |
 | `TILES_COMPOSE_RECORD` | `tiles run` | A file to record the session to. The file must not exist. It holds everything shown and typed, passwords included, and only you can read it. `tiles replay <file>` plays it |
@@ -117,7 +117,7 @@ Places are in `crates/`. **Before default** marks what the gate of ADR-100 waits
 | **Before default.** After a resize, with the agent's screen drawn for fewer rows than the window (blank rows under it), the box can move up at the card's stall, on that frame alone: the rest of the stall-after-a-resize fault, which fails the same on main. The tear model's known bug `box-moves-at-the-stall-after-a-resize-on-a-loose-screen` covers only that family (its two pinned tokens; every sweep hit so far has that shape), and a separate change removes it before release | `tiles-term/src/compose/scene.rs` |
 | **Before default.** Known bug, fault F (settle-keeps-the-old-size-box) still open in this shape: the window resized more than `REDRAW` (500 ms) before the block ends, the harness still on its old screen at the block's end, a line typed under the block, then the harness's redraw for the new size. The settle is not marked, so it shows the box on the old size's row until it ends, then moves it with the clock alone on. No tear model mask covers this shape any more, so a tear run that reaches it fails | `tiles-term/src/compose/scene.rs` (`Scene::ahead_over`, `Scene::hold_tail`) |
 | **Before default.** Known bug, fault F still open for a card in its own place over a box the harness pins to the foot (Pi by default): the window resized while the block is typed, a line typed under it, then the harness's redraw for the new size. The settle is not marked, so it shows the box on the old size's row until it ends, then moves it with the clock alone on | `tiles-term/src/compose/scene.rs` (`Scene::ahead_over`, `Scene::hold_tail`) |
-| Proved on recordings of scripted models; no run with a real model | |
+| Proved on recordings of scripted models, and live with a real model for Claude Code in kitty and in foot on Linux; no other harness, terminal or operating system has had a run with a real model | |
 
 ### Dashboards
 
@@ -140,11 +140,11 @@ Places are in `crates/`. **Before default** marks what the gate of ADR-100 waits
 
 ### Not run
 
-A change goes to the default only with these run (ADR-100's gate):
+ADR-100's gate asks for these before a harness in a terminal goes to the default. Run: Claude Code with a real model, live in kitty and in foot on Linux: the hold, the reveal, the entrance, a resize, a scroll, quitting, Ctrl-C, Ctrl-Z and `fg`, SIGTERM and `kill -9`, with key echo and start cost no worse than the older path's. Not run:
 
-- a real model, beyond two recorded sessions that were wider than the early card takes
+- a real model with OpenCode, Codex or Pi, in any terminal, beyond two recorded sessions that were wider than the early card takes; and with Claude Code in any terminal but kitty and foot, or on macOS
 - iTerm2, Warp, VS Code, Rex, Windows Terminal, and a macOS build of the whole suite
-- foot and Konsole with the composed path and a harness, beyond one recorded `OpenCode` session each on main's path replayed through the pipe; and a terminal that answers sixel and no kitty graphics other than foot
+- foot with the composed path and a harness other than Claude Code, and Konsole with the composed path and any harness, beyond one recorded `OpenCode` session each on main's path replayed through the pipe; and a terminal that answers sixel and no kitty graphics other than foot
 - Ghostty with the whole path (its fade alone was run on a Mac)
 - the fuzz target under a coverage-guided fuzzer
 - the pipe's frame model at its full bounds (`Pipe.cfg`, `Two.cfg` and `Early.cfg`), each cut at two hours with no verdict: CI checks it at narrowed bounds only, and its liveness properties in small configs outside CI ([verify/formal/pipe/README.md](../verify/formal/pipe/README.md#what-tlc-gave))

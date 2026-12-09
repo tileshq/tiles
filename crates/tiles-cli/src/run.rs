@@ -589,7 +589,7 @@ fn composed_likely(harness: Harness, env: &dyn Fn(&str) -> Option<String>) -> bo
     let name = harness.name();
     detect::detect(env, None).is_ok_and(|d| {
         let choice = route(name, &d, &Facts::default());
-        switch().wants(name, d.terminal, choice, std::env::consts::OS)
+        switch().wants(name, &d, choice, std::env::consts::OS)
     })
 }
 

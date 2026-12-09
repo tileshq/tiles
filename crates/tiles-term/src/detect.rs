@@ -1168,7 +1168,11 @@ pub fn detect(
     }
     if let Some(r) = forced_route {
         route = r;
-        reason = format!("{ENV_ROUTE} override");
+        reason = if forced_terminal.is_some() {
+            format!("{ENV_ROUTE} override; {ENV_TERMINAL} override")
+        } else {
+            format!("{ENV_ROUTE} override")
+        };
     }
     Ok(Detected {
         terminal,
