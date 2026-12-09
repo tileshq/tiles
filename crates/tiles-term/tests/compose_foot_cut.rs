@@ -7,7 +7,7 @@
 //! place came with the write that revealed it: the agent's next write came
 //! 16 ms later, while it was made, and showed only after it (ADR-114).
 //!
-//! The agent's text never waits for a picture (ADR-142): `tiles run` makes
+//! The agent's text never waits for a picture (ADR-144): `tiles run` makes
 //! every picture on a thread of its own, a frame's text goes at once, and a
 //! picture not made yet goes when it is, its entrance waiting for it. Here
 //! the loop and that one maker run on the log's clock, each picture taking

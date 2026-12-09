@@ -1,6 +1,6 @@
 # ADR-113: On the composed screen a late entrance step shows the next of main's frames, and the frames after it are put back
 
-- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1` with [ADR-100](ADR-100-the-invisible-screen.md); amends [ADR-104](ADR-104-the-composed-entrance-at-60-fps-where-the-terminal-keeps-up.md)'s late steps that skip frames by the clock; amended on foot by [ADR-142](ADR-142-on-foot-no-picture-is-made-on-the-loop.md): a step held in a frame's making or a write that lands late is put back however long, not gone on by the clock
+- Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1` with [ADR-100](ADR-100-the-invisible-screen.md); amends [ADR-104](ADR-104-the-composed-entrance-at-60-fps-where-the-terminal-keeps-up.md)'s late steps that skip frames by the clock; amended on foot by [ADR-144](ADR-144-on-foot-no-picture-is-made-on-the-loop.md): a step held in a frame's making or a write that lands late is put back however long, not gone on by the clock
 - Date: 2026-12-02
 - Decision: When an entrance step comes later than its time, the composed screen shows the frame after the one shown, never past the next of main's frames, and puts the rest of the entrance back by as much; a step later than the whole entrance goes on by the clock
 

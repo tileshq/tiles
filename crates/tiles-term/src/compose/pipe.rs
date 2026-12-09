@@ -42,7 +42,7 @@ pub trait Deck: Art {
     fn fresh(&mut self) -> Vec<CardId>;
 }
 
-/// A picture to be made away from the loop (ADR-142): [`Job::run`] makes it
+/// A picture to be made away from the loop (ADR-144): [`Job::run`] makes it
 /// on any thread, and [`Pipe::made`] takes what it gave.
 pub struct Job {
     key: u64,
@@ -198,7 +198,7 @@ pub struct Pipe {
     /// from then.
     kept: Option<(Vec<u8>, Duration, Frame)>,
     /// Since when the cards whose picture the last frame owes have waited
-    /// for it: that frame's making, however long it took (ADR-142).
+    /// for it: that frame's making, however long it took (ADR-144).
     owed_since: Option<Duration>,
     /// When the last frame was made, where it wrote a step's picture or the
     /// reveal's, each a whole picture, until it is told it was written.
@@ -438,7 +438,7 @@ impl Pipe {
     }
 
     /// Whether a picture waits to be made: ahead, so that a step of an
-    /// entrance is only a write (ADR-114), or owed by a frame (ADR-142).
+    /// entrance is only a write (ADR-114), or owed by a frame (ADR-144).
     /// `Some(true)` where a frame owes it or the next step writes it,
     /// `Some(false)` a later one's.
     #[must_use]
@@ -450,7 +450,7 @@ impl Pipe {
     }
 
     /// Whether every picture is made by a [`Job`] the caller runs on another
-    /// thread (ADR-142): a frame makes none, its text goes at once, and a
+    /// thread (ADR-144): a frame makes none, its text goes at once, and a
     /// picture not made yet goes in a later frame, its entrance waiting for
     /// it. Off after a picture panicked as it was made: each is made in its
     /// frame again.
@@ -511,7 +511,7 @@ impl Pipe {
     /// card's whose picture the frame owes, which waits from its making
     /// already. A frame held in its making is no loop away, and no step is
     /// lost to it. A frame that wrote no such picture, or none made, puts
-    /// no entrance back (ADR-142).
+    /// no entrance back (ADR-144).
     pub fn drawn(&mut self, at: Duration) {
         if let Some(made) = self.stepped.take() {
             self.stalled(made, at.saturating_sub(made));
@@ -592,7 +592,7 @@ impl Pipe {
     /// picture or the reveal's, every entrance waits for as long as the
     /// write took to land, but a card's whose picture the frame owes, which
     /// waits from its making: a terminal slow to take a step is no loop
-    /// away, and no step is lost to it (ADR-142).
+    /// away, and no step is lost to it (ADR-144).
     pub fn landed(&mut self, at: Duration) {
         // A frame kept is told when it is written.
         if self.kept.is_some() {
@@ -630,7 +630,7 @@ impl Pipe {
         self.body.now = now;
         self.last_frame = Some(now);
         // A card whose picture is not on screen yet waits for it, its
-        // entrance from when it is written (ADR-142).
+        // entrance from when it is written (ADR-144).
         if let Some(since) = self.owed_since.take() {
             for card in self.sink.owed() {
                 self.scene.wait(card, now.saturating_sub(since));

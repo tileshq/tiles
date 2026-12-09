@@ -762,7 +762,7 @@ impl Scene {
 
     /// Card `card`'s picture is not on screen though its frames show it: a
     /// sink whose pictures are made away from the loop writes it once made
-    /// (ADR-142). Its entrance waits `late` more, the settled card too.
+    /// (ADR-144). Its entrance waits `late` more, the settled card too.
     pub fn wait(&mut self, card: CardId, late: Duration) {
         self.note("picture: owed, the frame's text went first");
         for e in self.entering.iter_mut().filter(|e| e.card == card) {

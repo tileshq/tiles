@@ -143,7 +143,7 @@ pub trait Pictures {
     /// it.
     fn frame_band_png(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Vec<u8>>;
     /// [`Pictures::band`] for another thread to have: what is cheap had
-    /// now, the reading and decoding left to whoever calls it (ADR-142).
+    /// now, the reading and decoding left to whoever calls it (ADR-144).
     /// Here all had now.
     #[cfg(feature = "compose")]
     fn band_source(&mut self, id: &str, first: u16, count: u16) -> Option<Source> {

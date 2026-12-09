@@ -645,7 +645,7 @@ mod tests {
     }
 
     /// The sources the maker reads give the pixels `band` and
-    /// `frame_band_png` give, had on the maker's thread (ADR-142); a frame
+    /// `frame_band_png` give, had on the maker's thread (ADR-144); a frame
     /// not there has none, so the settled card is taken instead.
     #[cfg(feature = "compose")]
     #[test]

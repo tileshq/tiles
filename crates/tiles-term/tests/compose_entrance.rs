@@ -1247,10 +1247,10 @@ impl Deck for Unmade<'_> {
     }
 }
 
-/// On foot every picture is made away from the loop (ADR-142): a card shown
+/// On foot every picture is made away from the loop (ADR-144): a card shown
 /// before its picture was made has its text written and no picture. One
 /// that panics as it is made is counted, none is made away again, and the
-/// frame after it makes the card's picture itself, as before ADR-142.
+/// frame after it makes the card's picture itself, as before ADR-144.
 #[test]
 fn a_picture_that_panics_as_it_is_made_away_is_made_in_its_frame() {
     let (_, which, facts) = routes()
@@ -1326,7 +1326,7 @@ fn an_owed_picture_made_away_makes_a_frame_due_at_once() {
     assert!(has_sixel(&pipe.frame(&mut deck, due.max(now))), "written");
 }
 
-/// While one card's picture is owed (ADR-142) only its own entrance waits:
+/// While one card's picture is owed (ADR-144) only its own entrance waits:
 /// another card entering beside it, whose pictures were made ahead, keeps
 /// main's times, and the owed card plays its whole entrance from when its
 /// picture is written.
@@ -1411,7 +1411,7 @@ fn an_owed_picture_puts_back_its_own_cards_entrance_alone() {
 }
 
 /// An owed picture's wait counts from each frame's making, not its write
-/// (ADR-142): on a loaded machine a frame that owed the first step's
+/// (ADR-144): on a loaded machine a frame that owed the first step's
 /// picture took 66 ms to make, and the next frame put the entrance back by
 /// only what came after its write, so the clock passed the first step and
 /// its picture was never written. Here every frame that owes the picture,
@@ -1742,7 +1742,7 @@ fn line(n: u64) -> Vec<u8> {
 /// A frame that writes no step's picture is no step held: on foot at a host
 /// load of 17 a frame of the agent's text, made 10 ms after a step, was
 /// held 40 ms in its making, and the entrance waited as long, that step on
-/// screen 90 ms (ADR-142). Only a frame that writes a step's picture, or
+/// screen 90 ms (ADR-144). Only a frame that writes a step's picture, or
 /// the reveal, puts the entrance back: the agent writes a line 2 ms into
 /// a step, the frame that writes it, no picture in it, takes tens of ms to
 /// make and to land, and every step still shows at main's times.
@@ -1785,7 +1785,7 @@ fn on_foot_a_slow_frame_of_the_agents_text_puts_no_step_back() {
 }
 
 /// A frame that only sends again the step on screen, its card moved, is no
-/// step held: the terminal showed that step all along (ADR-142). The agent
+/// step held: the terminal showed that step all along (ADR-144). The agent
 /// opens a line above the block 2 ms into a step, the card moves down a
 /// row, and the frame that writes it there, the same picture, takes tens
 /// of ms to make and to land: every step still shows at main's times.
@@ -1832,7 +1832,7 @@ fn on_foot_a_slow_frame_that_moves_the_card_puts_no_step_back() {
 /// The agent streams its answer while a card enters: a frame of its text
 /// every 8 ms, the loop's floor, until 10 ms before each step is due, each
 /// taking 1 ms to make and 1 to land, no picture in any. None of them puts
-/// the entrance back (ADR-142): it does not drift, every step at main's
+/// the entrance back (ADR-144): it does not drift, every step at main's
 /// times.
 #[test]
 fn on_foot_the_agent_streaming_at_the_floor_does_not_make_the_entrance_drift() {
@@ -1858,7 +1858,7 @@ fn on_foot_the_agent_streaming_at_the_floor_does_not_make_the_entrance_drift() {
 }
 
 /// A call for a frame while the agent's update is open after a resize makes
-/// none (ADR-142): it writes nothing, and the loop telling it was written
+/// none (ADR-144): it writes nothing, and the loop telling it was written
 /// and landed, 10 and 20 ms on, moves no step. The update ends at once
 /// after, the screen is drawn at its new size, and every step shows at
 /// main's times.

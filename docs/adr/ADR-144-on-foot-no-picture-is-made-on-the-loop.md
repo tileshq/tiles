@@ -1,4 +1,4 @@
-# ADR-142: On foot no picture is made on the loop: a frame's text goes at once, and a picture not made yet comes in a later frame, its entrance waiting for it
+# ADR-144: On foot no picture is made on the loop: a frame's text goes at once, and a picture not made yet comes in a later frame, its entrance waiting for it
 
 - Status: Proposed, behind the `compose` feature and `TILES_COMPOSE=1` with [ADR-100](ADR-100-the-invisible-screen.md); amends [ADR-114](ADR-114-foots-sixel-steps-are-made-ahead-between-frames.md)'s pictures made on the loop between frames and its reveal made in its own frame, whose put-back no longer stops at the whole entrance and comes only of a frame that writes a step's picture or the reveal's, and on foot [ADR-113](ADR-113-a-late-entrance-step-shows-the-next-of-mains-frames.md)'s step later than the whole entrance, which such a frame held in its making or a write of it that landed late no longer is
 - Date: 2026-12-03

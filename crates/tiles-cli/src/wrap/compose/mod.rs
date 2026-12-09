@@ -207,7 +207,7 @@ enum Event {
     /// The harness stopped itself (Ctrl-Z).
     Stopped,
     Signal(i32),
-    /// The maker made a picture (ADR-142).
+    /// The maker made a picture (ADR-144).
     Made(Made),
 }
 
@@ -597,7 +597,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     screen.pipe.scene.entrance(entrance, sink_steps);
     screen.pipe.scene.paced(split);
     // No frame makes a picture: the maker does, and the agent's text never
-    // waits for one (ADR-142).
+    // waits for one (ADR-144).
     screen.pipe.owing(maker.is_some());
     screen.pipe.scene.early(composed.early);
     let enter = screen.pipe.enter();
@@ -859,7 +859,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             break;
         }
         // A picture a coming step writes, or one a frame owes, goes to the
-        // maker (ADR-114, ADR-142).
+        // maker (ADR-114, ADR-144).
         give(&mut screen.pipe, &mut cards, maker.as_ref(), &mut busy);
         if (closed && code.is_some()) || until.is_some_and(|u| Instant::now() >= u) {
             break;
@@ -916,7 +916,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     Ok(code.unwrap_or(1))
 }
 
-/// The thread that makes pictures away from the loop (ADR-142): it runs
+/// The thread that makes pictures away from the loop (ADR-144): it runs
 /// each [`Job`] it is given and sends what it made back as an event, until
 /// the loop lets it go. `None` where no thread could be had: then each
 /// picture is made in its frame.
@@ -936,7 +936,7 @@ fn maker(woke: mpsc::SyncSender<Event>) -> Option<mpsc::Sender<Job>> {
 }
 
 /// Gives the maker the next picture to make where it is idle: one a frame
-/// owes first, then one a coming step writes (ADR-114, ADR-142), past any
+/// owes first, then one a coming step writes (ADR-114, ADR-144), past any
 /// there is none to make. The loop makes none itself.
 fn give(pipe: &mut Pipe, deck: &mut dyn Deck, maker: Option<&mpsc::Sender<Job>>, busy: &mut bool) {
     let Some(maker) = maker.filter(|_| !*busy) else {
@@ -1393,7 +1393,7 @@ mod tests {
         }
     }
 
-    /// On foot no picture is made on the loop (ADR-142): the loop hands the
+    /// On foot no picture is made on the loop (ADR-144): the loop hands the
     /// next one to the maker while it is idle, the maker's thread makes it,
     /// and what it made comes back as an event, one picture at a time.
     /// Foot's pipe, owing, after the frame that shows `deck`'s card.
