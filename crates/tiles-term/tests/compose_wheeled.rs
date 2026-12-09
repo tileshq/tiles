@@ -125,21 +125,25 @@ const ROOM: usize = 32;
 /// `OpenCode`'s screen of 40 rows, as 1.19.6 draws it: the conversation from
 /// line `top`, the person's scroll, or its last lines; the status line under
 /// a reply where `status`, as once it has ended. Where `pi`, the box is
-/// Pi's: two rules, the cursor between them.
-fn screen(lines: &[String], status: bool, top: Option<usize>, pi: bool) -> Vec<u8> {
+/// Pi's: two rules, the cursor between them. The box is `taller` by rows of
+/// the person's own text, the view of the conversation shorter by as many.
+fn screen(lines: &[String], status: bool, top: Option<usize>, pi: bool, taller: usize) -> Vec<u8> {
     let mut all = lines.to_vec();
     if status {
         all.extend([String::new(), "     ▣  Build · scripted · 9s".to_string()]);
     }
-    let most = all.len().saturating_sub(ROOM);
+    let room = ROOM - taller;
+    let most = all.len().saturating_sub(room);
     let from = top.map_or(most, |t| t.min(most));
-    let mut rows = all[from..(from + ROOM).min(all.len())].to_vec();
-    rows.resize(ROOM + 1, String::new());
+    let mut rows = all[from..(from + room).min(all.len())].to_vec();
+    rows.resize(room + 1, String::new());
     if pi {
         rows.extend(["─".repeat(80), String::new(), "─".repeat(80)]);
         rows.push(" ~/talk".to_string());
     } else {
-        rows.extend(["  ┃", "  ┃", "  ┃", "  ┃  Build · scripted loop"].map(String::from));
+        rows.push("  ┃".to_string());
+        rows.extend((0..taller).map(|n| format!("  ┃  A line of my own, {n}")));
+        rows.extend(["  ┃", "  ┃", "  ┃  Build · scripted loop"].map(String::from));
         rows.push(format!("  ╹{}", "▀".repeat(75)));
         rows.push("   esc interrupt".to_string());
     }
@@ -148,7 +152,7 @@ fn screen(lines: &[String], status: bool, top: Option<usize>, pi: bool) -> Vec<u
     for (y, row) in rows.iter().enumerate() {
         out += &format!("\x1b[{};1H\x1b[48;2;10;10;10m\x1b[K{row}", y + 1);
     }
-    let cursor = if pi { (ROOM + 3, 3) } else { (ROOM + 3, 6) };
+    let cursor = if pi { (room + 3, 3) } else { (room + 3, 6) };
     out += &format!("\x1b[{};{}H\x1b[?2026l", cursor.0, cursor.1);
     out.into_bytes()
 }
@@ -169,6 +173,8 @@ struct Talk {
     status: bool,
     /// Pi's box.
     pi: bool,
+    /// Rows of the person's own text in the box.
+    taller: usize,
 }
 
 impl Talk {
@@ -191,6 +197,7 @@ impl Talk {
             out: Vec::new(),
             status: false,
             pi,
+            taller: 0,
         };
         talk.p.feed(b"\x1b[?1049h", talk.now);
         talk.draw(None);
@@ -211,12 +218,12 @@ impl Talk {
     /// The line at the top of the view at its end.
     fn end(&self) -> usize {
         let status = if self.status || self.ended() { 2 } else { 0 };
-        (self.lines.len() + status).saturating_sub(ROOM)
+        (self.lines.len() + status).saturating_sub(ROOM - self.taller)
     }
 
     fn draw(&mut self, top: Option<usize>) {
         let status = self.status || self.ended();
-        let bytes = screen(&self.lines, status, top, self.pi);
+        let bytes = screen(&self.lines, status, top, self.pi, self.taller);
         self.p.feed(&bytes, self.now);
         self.p.frame(&mut self.d, self.now);
         let s = seen(&self.p, image(ID), self.now);
@@ -454,6 +461,43 @@ fn a_card_in_its_own_place_is_left_as_it_is() {
         for ((w, _), (s, _)) in wheeled.out.iter().zip(&still.out).skip(back) {
             assert_eq!(w.card, s.card, "{total}: the card at {:?}", w.now);
             assert_eq!(w.rows, s.rows, "{total}: the rows at {:?}", w.now);
+        }
+    }
+}
+
+/// The person writes two lines in the box while the block is typed, and
+/// clears them: the box grows and shrinks back, and the block with the
+/// conversation goes up and back down. No wheel: the block lower over a
+/// lower box is no scroll, and once the box is back every frame is the one
+/// the same talk shows with the box never moved.
+#[test]
+fn a_box_that_moves_is_no_scroll() {
+    for total in [22, 41] {
+        let talk = |moved: bool| {
+            let mut t = Talk::new(40, total);
+            for _ in 0..8 {
+                t.row(None);
+            }
+            let grown = if moved { 2 } else { 0 };
+            t.taller = grown;
+            t.draw(None);
+            for _ in 0..2 {
+                t.row(None);
+            }
+            t.taller = 0;
+            t.draw(None);
+            let back = t.out.len();
+            for _ in 0..4 {
+                t.row(None);
+            }
+            (t, back)
+        };
+        let ((moved, back), (still, _)) = (talk(true), talk(false));
+        assert!(still.out[back].0.card.is_some(), "{total}: shown");
+        assert_eq!(moved.out.len(), still.out.len(), "{total}");
+        for ((m, _), (s, _)) in moved.out.iter().zip(&still.out).skip(back) {
+            assert_eq!(m.card, s.card, "{total}: the card at {:?}", m.now);
+            assert_eq!(m.rows, s.rows, "{total}: the rows at {:?}", m.now);
         }
     }
 }
