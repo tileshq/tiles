@@ -747,6 +747,173 @@ fn a_dumbbell_writes_no_period_with_nothing_to_see_in_its_name() {
     }
 }
 
+/// A heading gives back the rows of its bar it is asked to, exactly, or all
+/// it can where that is not enough, and stays a heading (ADR-086, ADR-138):
+/// in the cards' box with its edges on whole pixels, its text inside the
+/// bar, whole and in order, never smaller than three fifths of its size; and
+/// with nothing to give, it is the whole heading.
+#[test]
+#[allow(clippy::too_many_lines)] // One sweep, with every check of a short heading.
+fn a_heading_gives_its_bar_back_and_keeps_its_text() {
+    let e = engine();
+    let t = &e.tokens().card;
+    let sentence = "第二四半期の売上高は前年同期比で十八パーセント増加し、過去最高を更新しました。";
+    let word = "Donaudampfschifffahrtsgesellschaftskapitänsmütze";
+    let texts_of = [
+        ("Shop", None),
+        ("Business, last 12 months", Some("Example data")),
+        (
+            "Payments by region and method, second quarter 2026 (EUR)",
+            Some("Read from the dev build of the payments model, built two hours ago"),
+        ),
+        (
+            "Signups for the first week of the quarter, all regions",
+            None,
+        ),
+        (word, Some(word)),
+        (sentence, Some(sentence)),
+    ];
+    let size_of = |scene: &Scene, part| {
+        scene
+            .items
+            .iter()
+            .find(|i| i.part == part)
+            .map(|i| match &i.shape {
+                Shape::Text { style, .. } => style.size,
+                _ => panic!("a heading holds text alone"),
+            })
+            .unwrap()
+    };
+    let (mut exact, mut at_least, mut shrunk, mut alike) = (0, 0, 0, 0);
+    for (title, note) in texts_of {
+        for width in (280..=1000).step_by(79) {
+            for cell in [8.0, 8.5, 16.0, 19.0, 33.0] {
+                #[allow(clippy::cast_precision_loss)] // A few hundred at most.
+                let opts = Options {
+                    width: width as f32,
+                    theme: Theme::default(),
+                    cell_height: Some(cell),
+                };
+                let whole = e.heading(title, note, &opts);
+                let smallest = e.short_heading(title, note, f32::MAX, &opts);
+                // The least heading keeps a fifth of its margins, and three
+                // fifths of its letters' size.
+                assert_eq!(
+                    smallest.card.top,
+                    (whole.card.top * 0.2).floor(),
+                    "{title:?}"
+                );
+                let kept = size_of(&smallest, Part::Title) / size_of(&whole, Part::Title);
+                assert!((kept - 0.6).abs() < 0.001, "{title:?}: {kept}");
+                for rows in [0_u8, 1, 2, 3, 4, 99] {
+                    let give = f32::from(rows) * cell;
+                    let at = format!("{title:?} at {width}, cell {cell}, {rows} rows back");
+                    let scene = e.short_heading(title, note, give, &opts);
+                    if rows == 0 {
+                        assert_eq!(scene, whole, "{at}");
+                        continue;
+                    }
+                    if smallest.height <= whole.height - give {
+                        assert_eq!(scene.height, whole.height - give, "{at}");
+                        exact += 1;
+                    } else {
+                        assert_eq!(scene, smallest, "{at}");
+                        at_least += 1;
+                    }
+                    assert!(scene.boxed && scene.card.top >= 0.0, "{at}");
+                    assert!(scene.card.bottom <= scene.height, "{at}");
+                    // Its edges land on pixels as a whole heading's do.
+                    assert_eq!(scene.card.top.fract(), 0.0, "{at}");
+                    assert_eq!(scene.card.bottom.fract(), scene.height.fract(), "{at}");
+                    assert_eq!(
+                        (scene.card.left, scene.card.right),
+                        (whole.card.left, whole.card.right),
+                        "{at}"
+                    );
+                    let inset = t.border + t.padding;
+                    let mut last = f32::NEG_INFINITY;
+                    for item in &scene.items {
+                        let Shape::Text {
+                            text,
+                            x,
+                            y,
+                            style,
+                            anchor,
+                        } = &item.shape
+                        else {
+                            panic!("a heading holds text alone, {at}");
+                        };
+                        let full = size_of(&whole, item.part);
+                        let w = e.text_width(text, *style);
+                        let left = if *anchor == Anchor::End { x - w } else { *x };
+                        assert!(left >= scene.card.left + inset - 0.01, "{at}");
+                        assert!(left + w <= scene.card.right - inset + 0.01, "{at}");
+                        assert!(y - style.size > scene.card.top, "{at}");
+                        assert!(y + style.size * 0.25 < scene.card.bottom, "{at}");
+                        assert!(*y >= last, "{at}");
+                        last = *y;
+                        assert!(style.size <= full, "{at}");
+                        assert!(style.size >= full * 0.6 - 0.001, "{at}");
+                        shrunk += u32::from(style.size < full);
+                    }
+                    // Smaller text is the same heading drawn smaller: its
+                    // sizes and its lines' spacing by one share.
+                    let share = size_of(&scene, Part::Title) / size_of(&whole, Part::Title);
+                    let mut spacing = Vec::new();
+                    for part in [Part::Title, Part::Subtitle] {
+                        let ys: Vec<f32> = scene
+                            .items
+                            .iter()
+                            .filter(|i| i.part == part)
+                            .map(|i| match &i.shape {
+                                Shape::Text { y, .. } => *y,
+                                _ => panic!("a heading holds text alone"),
+                            })
+                            .collect();
+                        if ys.is_empty() {
+                            continue;
+                        }
+                        let at_share = size_of(&scene, part) / size_of(&whole, part);
+                        assert!((at_share - share).abs() < 0.001, "{at}");
+                        spacing.extend(ys.windows(2).map(|w| (part, w[1] - w[0])));
+                    }
+                    let line = |part| {
+                        let ys: Vec<f32> = whole
+                            .items
+                            .iter()
+                            .filter(|i| i.part == part)
+                            .map(|i| match &i.shape {
+                                Shape::Text { y, .. } => *y,
+                                _ => panic!("a heading holds text alone"),
+                            })
+                            .collect();
+                        ys.windows(2).map(|w| w[1] - w[0]).next()
+                    };
+                    for (part, gap) in spacing {
+                        // A note beside the title shares its baseline.
+                        if gap.abs() < 0.001 || share > 0.999 {
+                            continue;
+                        }
+                        if let Some(full) = line(part) {
+                            assert!((gap - full * share).abs() < 0.01, "{at}: {gap} {full}");
+                            alike += 1;
+                        }
+                    }
+                    let drawn = |part| texts(&scene, part).concat().replace(' ', "");
+                    assert_eq!(drawn(Part::Title), title.replace(' ', ""), "{at}");
+                    let note = note.unwrap_or("").replace(' ', "");
+                    assert_eq!(drawn(Part::Subtitle), note, "{at}");
+                }
+            }
+        }
+    }
+    assert!(
+        exact > 100 && at_least > 100 && shrunk > 0 && alike > 10,
+        "{exact} gave back what was asked, {at_least} all they could, {shrunk} texts smaller, \
+         {alike} of several lines wrapped alike"
+    );
+}
+
 /// A dashboard's heading (ADR-086): its title on the cards' title edge, its
 /// note at the right of the title's line where both fit, else under the
 /// wrapped title; every text stays inside the bar's padding and nothing is

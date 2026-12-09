@@ -59,7 +59,8 @@ struct Body {
     memory: Vt100Memory,
     /// The last whole screen.
     grid: Grid,
-    /// The memory terminal has changed since `grid` was read.
+    /// The memory terminal has changed since `grid` was read, or `grid` was
+    /// read inside an update that has since ended.
     dirty: bool,
     /// `grid` has changed since the last frame.
     ready: bool,
@@ -110,6 +111,7 @@ impl Host for Feeding<'_> {
     fn update(&mut self, on: bool) {
         if !on {
             self.body.in_update = None;
+            self.body.dirty |= self.body.grid.in_update;
             return;
         }
         if self.body.in_update.is_some() {
