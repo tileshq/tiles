@@ -133,12 +133,11 @@ Places are in `crates/`. **Before default** marks what the gate of ADR-100 waits
 
 ### Not run
 
-ADR-100's gate asks for these before a harness in a terminal goes to the default. Run: Claude Code with a real model, live in kitty and in foot on Linux: the hold, the reveal, the entrance, a resize, a scroll, quitting, Ctrl-C, Ctrl-Z and `fg`, SIGTERM and `kill -9`, with key echo and start cost no worse than the older path's on a shared machine. The whole suite on macOS in CI, with and without the feature. Not run:
+ADR-100's gate asks for these before a harness in a terminal goes to the default. Run: Claude Code with a real model, live in kitty and in foot on Linux: the hold, the reveal, the entrance, a resize, a scroll, quitting, Ctrl-C, Ctrl-Z and `fg`, SIGTERM and `kill -9`, with key echo and start cost no worse than the older path's on a shared machine. The whole suite on macOS in CI, with and without the feature. CI's fuzz job runs `compose_stream` coverage-guided (cargo fuzz, libFuzzer) on every pull request without a finding, for example [this change's](https://github.com/tileshq/tiles/actions/runs/48191834039/job/147921469131). Not run:
 
 - a real model with OpenCode, Codex or Pi, in any terminal, beyond two recorded sessions that were wider than the early card takes; and with Claude Code in any terminal but kitty and foot, or on macOS
 - iTerm2, Warp, VS Code, Rex and Windows Terminal
 - foot with the composed path and a harness other than Claude Code, and Konsole with the composed path and any harness, beyond one recorded `OpenCode` session each on main's path replayed through the pipe; and a terminal that answers sixel and no kitty graphics other than foot
 - Ghostty with the whole path (its fade alone was run on a Mac)
-- the fuzz target under a coverage-guided fuzzer
 - the pipe's frame model at its full bounds, and its liveness properties: CI checks it at narrowed bounds only ([verify/formal/pipe/README.md](../verify/formal/pipe/README.md#what-tlc-gave))
 - key echo, start and idle cost measured on a dedicated quiet machine: ADR-100's gate item 6 is not met; the timings so far were taken on a shared machine and do not count for the gate
