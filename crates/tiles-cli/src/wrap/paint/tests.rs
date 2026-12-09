@@ -5058,6 +5058,72 @@ fn precut_pi_floating_editor_at_top_still_shows_whole_card_from_row_one() {
     );
 }
 
+/// Claude Code's input box (rule, prompt, rule, status line) counts as a
+/// pinned footer only once the screen is full, with at most two blank rows
+/// below it: a card with room above it stops before the rule and leaves it on
+/// screen (ADR-145). In a short session the box floats under the reply with
+/// blank rows below it, and the card covers it whole from its first row like
+/// any floating editor (ADR-044).
+#[test]
+fn precut_claude_input_rule_is_pinned_on_a_full_screen_and_covered_while_floating() {
+    let fake = || Fake {
+        cols: 50,
+        rows: 25,
+        ..Fake::default()
+    };
+    let rule = "\u{2500}".repeat(100);
+
+    // Full screen: earlier lines down to the token at row 10, the input box
+    // at rows 34..37, and two blank rows below it.
+    let mut p = Painter::new(40, 100, Route::KittyPrecut, fake());
+    let mut term = vt100::Parser::new(40, 100, 0);
+    let mut chunk = String::new();
+    for y in 0..10u16 {
+        let _ = write!(chunk, "\x1b[{};1Hearlier {y}", y + 1);
+    }
+    let _ = write!(
+        chunk,
+        "\x1b[11;1H  [tile:a1b2c3 01/25] Weekly signups\
+         \x1b[35;1H{rule}\x1b[36;1H> ask\x1b[37;1H{rule}\x1b[38;1H? for shortcuts"
+    );
+    term.process(&p.feed(chunk.as_bytes()));
+    let strips = p.strips.get("a1b2c3").expect("card shows from row 1");
+    assert_eq!(
+        (strips[0].y, strips[0].lo, strips[0].hi),
+        (10, 1, 24),
+        "pinned input rule at row 34 bounds the card"
+    );
+    let screen: Vec<String> = term.screen().rows(0, 100).collect();
+    assert_eq!(screen[34], rule, "pinned input rule stays on screen");
+    assert_eq!(screen[35], "> ask", "pinned prompt stays on screen");
+
+    // Short session: the input box sits right under the token, with 34 blank
+    // rows below it.
+    let mut p = Painter::new(40, 100, Route::KittyPrecut, fake());
+    let mut term = vt100::Parser::new(40, 100, 0);
+    let chunk = format!(
+        "\x1b[1;1Hearlier\x1b[2;1H  [tile:a1b2c3 01/25] Weekly signups\
+         \x1b[3;1H{rule}\x1b[4;1H> ask\x1b[5;1H{rule}\x1b[6;1H? for shortcuts"
+    );
+    term.process(&p.feed(chunk.as_bytes()));
+    let strips = p.strips.get("a1b2c3").expect("card shows from row 1");
+    assert_eq!(
+        (strips[0].y, strips[0].lo, strips[0].hi),
+        (1, 1, 25),
+        "floating input box with blank rows below it is covered by the whole card"
+    );
+    let screen: Vec<String> = term.screen().rows(0, 100).collect();
+    assert_ne!(
+        screen[2], rule,
+        "floating input rule is blanked under the card"
+    );
+    assert!(
+        !screen[3].contains("> ask"),
+        "floating prompt is blanked under the card: {:?}",
+        screen[3]
+    );
+}
+
 /// The composed screen against main's painter, over the same card cache:
 /// the engine frame each shows at each moment, read back from their bytes,
 /// is the same (ADR-030).
