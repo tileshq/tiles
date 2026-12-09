@@ -1,4 +1,4 @@
-# ADR-138: A bar-line chart draws columns and a line on scales of their own, and intent v1 takes a line unit
+# ADR-143: A bar-line chart draws columns and a line on scales of their own, and intent v1 takes a line unit
 
 - Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md)'s key table with `line_unit` and wide multi-measure `fields.y`
 - Date: 2026-12-07
