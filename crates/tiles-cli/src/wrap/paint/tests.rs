@@ -2579,11 +2579,11 @@ fn precut_a_card_scrolled_off_the_foot_says_so_in_the_trace() {
     // An editor holds the screen's last two rows, under the conversation's
     // eight. The harness inserts lines at the conversation's top, as a pane
     // scrolled back does, until the card's block sits on its last rows, then
-    // two more, each pushing the card down a row under the editor, until too
-    // little of it is left.
+    // three more, each pushing the card down a row under the editor, until
+    // none of it is left.
     let _ = p.feed(b"\x1b[9;1H> editor\x1b[10;1HBuild\x1b[1;8r\x1b[1;1H\x1b[5L");
     assert!(p.strips.contains_key("a1b2c3"));
-    for _ in 0..2 {
+    for _ in 0..3 {
         let _ = p.feed(b"\x1b[1;1H\x1b[L");
     }
     assert!(p.parser.screen().contents().ends_with("> editor\nBuild"));
@@ -3726,6 +3726,11 @@ fn a_letter_beside_a_token_stays_when_a_read_ends_inside_a_character() {
                     rows[0].contains('\u{10EEEE}') && !rows[0].contains("[tile:"),
                     "{route:?}, motion {motion}, row 1 drawn over token: {rows:#?}"
                 );
+            } else if route == Route::Sixel {
+                assert!(
+                    !rows[0].contains("[tile:"),
+                    "{route:?}, motion {motion}, row 1 drawn over token: {rows:#?}"
+                );
             } else {
                 assert!(
                     route == Route::KittyPrecut || rows[0] == format!("céaéxyz{:19}end of row", ""),
@@ -3975,6 +3980,11 @@ fn a_letter_stays_when_the_character_cut_follows_a_cancelled_string() {
                     if route == Route::KittyPlaceholders && !motion {
                         assert!(
                             rows[0].contains('\u{10EEEE}') && !rows[0].contains("[tile:"),
+                            "{what}, row 1 drawn over token: {rows:#?}"
+                        );
+                    } else if route == Route::Sixel {
+                        assert!(
+                            !rows[0].contains("[tile:"),
                             "{what}, row 1 drawn over token: {rows:#?}"
                         );
                     } else {
@@ -4811,6 +4821,176 @@ fn placeholders_without_motion_follow_a_tall_block_scrolled_off_the_top() {
             "row {row}: expected at least {visible} covered rows, got {covered}"
         );
     }
+}
+
+/// Placeholders without early placement keep covering every visible typed row
+/// of a block whose first rows scrolled off the top when the terminal is
+/// resized before its last row arrives (`OpenCode` resized mid-block): the
+/// resize forgets what was placed, not that the block's first row was seen.
+#[test]
+fn placeholders_without_motion_keep_growing_after_resize_while_scrolled() {
+    let fake = Fake {
+        cols: 30,
+        rows: 30,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(20, 60, Route::KittyPlaceholders, fake);
+    let mut term = vt100::Parser::new(20, 60, 0);
+    let head = b"OpenCode  session tab bar\x1b[2;20r\x1b[2;1H";
+    term.process(&p.feed(head));
+    let covered = |term: &vt100::Parser| {
+        (1..20u16)
+            .filter(|&y| {
+                term.screen()
+                    .cell(y, 0)
+                    .is_some_and(|c| c.contents().contains('\u{10EEEE}'))
+            })
+            .count()
+    };
+    for row in 1..=29u16 {
+        p.set_now(Duration::from_millis(u64::from(row) * 60));
+        if row == 26 {
+            term.process(&p.resize(20, 62));
+            term.screen_mut().set_size(20, 62);
+        }
+        let line = format!("[tile:a1b2c3 {row:02}/30]\r\n");
+        term.process(&p.feed(line.as_bytes()));
+        assert!(!p.whole.contains("a1b2c3"));
+        assert!(
+            covered(&term) >= usize::from(row.min(18)),
+            "row {row}: every visible typed row covered, got {}",
+            covered(&term)
+        );
+    }
+}
+
+/// A whole card pushed up until only its last row (or down until only its
+/// first) is left on screen still draws that row on every route, instead of
+/// turning its token row blank.
+#[test]
+fn a_whole_card_with_one_visible_row_at_the_viewport_edge_stays_drawn() {
+    for route in [Route::KittyPrecut, Route::KittyPlaceholders, Route::Sixel] {
+        let fake = Fake {
+            rows: 24,
+            ..Fake::default()
+        };
+        let mut p = Painter::new(30, 60, route, fake);
+        let mut term = vt100::Parser::new(30, 60, 0);
+        let mut block = String::new();
+        for r in 1..=24u16 {
+            let _ = write!(block, "\x1b[{r};1H[tile:a1b2c3 {r:02}/24]");
+        }
+        term.process(&p.feed(block.as_bytes()));
+        assert!(p.whole.contains("a1b2c3"), "{route:?}");
+        let scroll = format!("\x1b[30;1H{}", "\n".repeat(23));
+        term.process(&p.feed(scroll.as_bytes()));
+        for ms in [100, 200] {
+            term.process(&p.tick(Duration::from_millis(ms)));
+        }
+        assert!(
+            term.screen().contents().starts_with("[tile:a1b2c3 24/24]")
+                || !term.screen().contents().contains("[tile:"),
+            "{route:?}: no token shows beside the card"
+        );
+        match route {
+            Route::KittyPrecut => {
+                let strips = p.strips.get("a1b2c3").expect("last row still drawn");
+                assert_eq!((strips[0].y, strips[0].lo, strips[0].hi), (0, 24, 24));
+            }
+            Route::KittyPlaceholders => assert!(
+                term.screen()
+                    .cell(0, 0)
+                    .is_some_and(|c| c.contents().contains('\u{10EEEE}')),
+                "last row still drawn"
+            ),
+            _ => {
+                let (copy, _) = p.placed.get("a1b2c3").expect("last row still drawn");
+                assert_eq!((copy.y, copy.lo, copy.hi), (0, 24, 24));
+            }
+        }
+    }
+}
+
+/// On the sixel route (`foot`, Windows Terminal) a slow 25-row block typed at
+/// the foot above a harness footer (400 ms after row 1, 180 ms per later row)
+/// shows its typed rows from row 1: main kept every typed row blank until the
+/// last arrived, a hole of over four seconds. No picture reaches the screen's
+/// last row, and no token or footer row is touched.
+#[test]
+fn sixel_foot_of_screen_never_shows_a_blank_hole_over_300ms() {
+    let fake = Fake {
+        cols: 50,
+        rows: 25,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(40, 120, Route::Sixel, fake);
+    let mut term = vt100::Parser::new(40, 120, 0);
+    let rule = "\u{2500}".repeat(120);
+    let init = format!("\x1b[36;1H{rule}\x1b[37;1H> ask\x1b[38;1H{rule}");
+    term.process(&p.feed(init.as_bytes()));
+
+    let mut schedule: Vec<(u64, u16)> = vec![(0, 1)];
+    for r in 2..=25u16 {
+        schedule.push((400 + u64::from(r - 2) * 180, r));
+    }
+    let end_t = schedule.last().unwrap().0 + 200;
+    let mut next_step = 0usize;
+    let mut typed = 0u16;
+    let mut blank_since: Option<u64> = None;
+    let mut longest_blank = 0u64;
+    let mut sixels = 0usize;
+
+    for t in (0..=end_t).step_by(10) {
+        if next_step < schedule.len() && t >= schedule[next_step].0 {
+            typed = schedule[next_step].1;
+            next_step += 1;
+            p.set_now(Duration::from_millis(t));
+            let first_y = 35 - typed;
+            let mut chunk = String::from("\x1b[?2026h");
+            for row in 1..=typed {
+                let title = if row == 1 { " Weekly visits" } else { "" };
+                let _ = write!(
+                    chunk,
+                    "\x1b[{};1H\x1b[2K  [tile:a1b2c3 {row:02}/25]{title}",
+                    first_y + row
+                );
+            }
+            let _ = write!(chunk, "\x1b[36;1H{rule}\x1b[?2026l");
+            let out = p.feed(chunk.as_bytes());
+            if contains(&out, b"\x1bP0;1;0q") {
+                sixels += 1;
+            }
+            term.process(&out);
+        }
+        if typed == 0 {
+            continue;
+        }
+        assert!(!term.screen().contents().contains("[tile"), "t={t}: token");
+        let screen: Vec<String> = term.screen().rows(0, 120).collect();
+        assert_eq!(screen[35], rule, "t={t}: input rule intact");
+        assert_eq!(screen[36], "> ask", "t={t}: input line intact");
+        assert_eq!(screen[37], rule, "t={t}: lower rule intact");
+        assert_eq!(screen[39], "", "t={t}: last row untouched");
+        let first_y = 35 - typed;
+        let covers = |y: u16| {
+            p.placed.get("a1b2c3").is_some_and(|(c, _)| {
+                c.y + (c.hi - c.lo) < 39 && y >= c.y && y <= c.y + (c.hi - c.lo)
+            })
+        };
+        let uncovered = (first_y..35).filter(|&y| !covers(y)).count();
+        if uncovered == 0 {
+            blank_since = None;
+        } else {
+            let since = *blank_since.get_or_insert(t);
+            longest_blank = longest_blank.max(t - since);
+        }
+    }
+    assert!(
+        longest_blank <= 300,
+        "sixel hole lasted {longest_blank} ms (limit 300 ms)"
+    );
+    assert!(sixels >= 25, "a sixel each row: {sixels}");
+    assert!(p.whole.contains("a1b2c3"));
 }
 
 /// A pre-cut card that started with room above a floating footer keeps all its

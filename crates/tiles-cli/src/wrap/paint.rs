@@ -14,7 +14,12 @@
 //!   scrolling viewport (`OpenCode` scrolls under its tab bar, never
 //!   reaching screen row 0) still draws its visible part; one copy per
 //!   card is drawn (folded tool results and previews show partial copies);
-//! - on the sixel route a card shows only once it is whole;
+//! - on the sixel route a block still being typed shows its typed rows
+//!   from its first row, a picture of them sent again as each row arrives,
+//!   and no picture reaches the screen's last row, so a token there stays
+//!   blanked until it scrolls up;
+//! - a whole card whose block shows only its first or last row (the rest
+//!   off the screen or the harness's viewport) still draws that row;
 //! - pre-cut: the card shows from its block's first row, never waiting for
 //!   room on screen or holding back while moving; when the block has room on
 //!   screen and no pinned harness footer stands in the way, the whole card
@@ -1407,14 +1412,18 @@ impl<P: Pictures> Painter<P> {
             members.sort_unstable();
             let total = totals[id.as_str()];
             let (lo, first_y) = members[0];
-            let (hi, _) = members[members.len() - 1];
+            let (hi, last_y) = members[members.len() - 1];
             let contiguous = members
                 .windows(2)
                 .all(|w| w[1].0 == w[0].0 + 1 && w[1].1 == w[0].1 + 1);
             if contiguous {
                 self.see(id, (lo, hi), total, first_y);
             }
-            if !contiguous || !self.whole.contains(id) || members.len() < usize::from(total.min(2))
+            let edge_row = (lo == total || hi == 1)
+                && !(last_y + 1 < rows && folded(&cells[usize::from(last_y + 1)]));
+            if !contiguous
+                || !self.whole.contains(id)
+                || (members.len() < usize::from(total.min(2)) && !edge_row)
             {
                 continue;
             }
@@ -1439,10 +1448,13 @@ impl<P: Pictures> Painter<P> {
             let growing = self.growing(&copies, &totals, &cells, rows);
             best.extend(growing);
             self.give_back_left(&mut out, &best);
-        } else if self.route == Route::KittyPlaceholders && !self.motion {
-            let growing = self.growing_placeholders(&copies, &totals, &cells, rows);
+        } else if (self.route == Route::KittyPlaceholders && !self.motion)
+            || self.route == Route::Sixel
+        {
+            let growing = self.growing_typed(&copies, &totals, &cells, rows);
             best.extend(growing);
         }
+        self.above_last_row(&mut best, rows);
         self.blank_tokens(&mut out, &best, (&cells, &sigs), &found, &partials);
         let mut ids: Vec<&String> = best.keys().collect();
         ids.sort();
@@ -1453,12 +1465,26 @@ impl<P: Pictures> Painter<P> {
                 if !self.whole.contains(id) && totals.get(id) != Some(&card.rows) {
                     continue;
                 }
-                self.draw(&mut out, id, copy, &card, &sigs, rows);
+                self.draw(&mut out, id, copy, &card, &sigs);
             }
         }
         self.place_all_early(&mut out, &early, &totals);
         self.drop_gone(&mut out, &best);
         out
+    }
+
+    /// Sixel: cuts each copy in `best` short of the screen's last row, since
+    /// a sixel reaching it would scroll the screen, and drops a copy that
+    /// starts there, so its token stays blanked.
+    fn above_last_row(&self, best: &mut HashMap<String, Copy>, rows: u16) {
+        if self.route != Route::Sixel {
+            return;
+        }
+        best.retain(|_, c| c.y + 1 < rows);
+        for c in best.values_mut() {
+            c.hi = c.hi.min(c.lo + (rows - c.y - 2));
+            c.typed = c.typed.min(c.hi);
+        }
     }
 
     /// Blanks every token that is not drawn over by a copy in `best`,
@@ -1739,11 +1765,13 @@ impl<P: Pictures> Painter<P> {
     }
 
     /// Placeholders without early placement (Ghostty, `iTerm2`, multiplexers;
-    /// early placement is decided by the terminal alone): cards still being
-    /// typed draw placeholder cells for their typed rows from the block's
-    /// first row, so no typed row stands blank over 0.3 s while the model
-    /// types.
-    fn growing_placeholders(
+    /// early placement is decided by the terminal alone) and sixel (`foot`,
+    /// Windows Terminal): cards still being typed draw their typed rows from
+    /// the block's first row, so no typed row stands blank over 0.3 s while
+    /// the model types. A block whose first rows scrolled off the top keeps
+    /// following once its first row has been seen, even after a resize
+    /// forgot what was placed.
+    fn growing_typed(
         &self,
         copies: &Copies,
         totals: &HashMap<String, u16>,
@@ -1760,7 +1788,7 @@ impl<P: Pictures> Painter<P> {
             let contiguous = members
                 .windows(2)
                 .all(|w| w[1].0 == w[0].0 + 1 && w[1].1 == w[0].1 + 1);
-            let scrolled = lo > 1 && self.placed.contains_key(id);
+            let scrolled = lo > 1 && self.seen.get(id).is_some_and(|s| s.contains(&1));
             if totals.get(id).is_none_or(|t| hi > *t) {
                 continue;
             }
@@ -2884,15 +2912,7 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
-    fn draw(
-        &mut self,
-        out: &mut Vec<u8>,
-        id: &str,
-        copy: Copy,
-        card: &CardInfo,
-        sigs: &[u64],
-        rows: u16,
-    ) {
+    fn draw(&mut self, out: &mut Vec<u8>, id: &str, copy: Copy, card: &CardInfo, sigs: &[u64]) {
         if copy.hi > card.rows {
             return;
         }
@@ -2917,13 +2937,6 @@ impl<P: Pictures> Painter<P> {
             Route::KittyPrecut => self.draw_precut(out, id, copy, card, sigs, width),
             Route::Sixel => {
                 if !moved && !touched {
-                    return;
-                }
-                let mut copy = copy;
-                // A sixel reaching the last row would scroll the screen.
-                let room = rows.saturating_sub(copy.y + 1);
-                copy.hi = copy.hi.min(copy.lo + room.saturating_sub(1));
-                if copy.hi < copy.lo {
                     return;
                 }
                 let count = copy.hi - copy.lo + 1;
