@@ -196,8 +196,16 @@ fn measure(card: &Intent) -> Option<Measure> {
 
 /// A card's value columns.
 fn values(card: &Intent) -> impl Iterator<Item = &String> {
-    let value = |(role, _): &(&String, &String)| !matches!(role.as_str(), "x" | "series");
-    card.fields.iter().filter(value).map(|(_, column)| column)
+    card.fields
+        .iter()
+        .filter(|(role, _)| !matches!(role.as_str(), "x" | "series"))
+        .flat_map(|(role, column)| {
+            if role == "y" && !card.y_measures.is_empty() {
+                card.y_measures.as_slice()
+            } else {
+                std::slice::from_ref(column)
+            }
+        })
 }
 
 /// How often a card's measure is taken, where its columns say.
@@ -392,6 +400,6 @@ const STEP: f32 = 32.0;
 pub(super) fn stands(form: &str) -> bool {
     matches!(
         form,
-        "column" | "line" | "area" | "multi-line" | "grouped-bar" | "stacked-bar"
+        "column" | "line" | "area" | "multi-line" | "grouped-bar" | "stacked-bar" | "bar-line"
     )
 }
