@@ -4527,6 +4527,458 @@ fn one_long_category_name_hides_only_its_neighbours() {
     }
 }
 
+/// A waterfall names each step and its closing total under its own column
+/// at every width a card takes, in both themes: whole, wrapped between words
+/// onto two lines, or cut with an ellipsis, never left out and never touching
+/// a neighbour. The closing total's name is set first and keeps whole: a
+/// 21-letter one from 340 px, where two lines of it fit, and on one line
+/// from 640 px, where that keeps clear of the step before it.
+#[test]
+fn a_waterfall_names_every_step_at_every_width() {
+    let e = engine();
+    let bridge = |last: &str| {
+        let steps = [
+            ("Last month", 120_000),
+            ("Compute", 41_000),
+            ("Storage", 9_000),
+            ("Reserved instances", -12_000),
+            ("Egress", -5_000),
+            (last, 153_000),
+        ];
+        let rows: Vec<serde_json::Value> = steps
+            .iter()
+            .map(|(n, v)| serde_json::json!({"n": n, "v": v}))
+            .collect();
+        let names: Vec<String> = steps.iter().map(|(n, _)| (*n).to_string()).collect();
+        let v = intent("waterfall", &serde_json::json!({"x": "n", "y": "v"}), &rows);
+        (tiles_intent::parse(&v.to_string()).unwrap(), names)
+    };
+    for (intent, names) in [bridge("This month"), bridge("December closing bill")] {
+        for width in (320..=1200).step_by(20) {
+            for &theme in Theme::all() {
+                #[allow(clippy::cast_precision_loss)] // A card's width.
+                let opts = Options {
+                    width: width as f32,
+                    theme,
+                    ..Options::default()
+                };
+                let s = e.scene(&intent, &opts).unwrap();
+                let at = format!("{width} px, {theme:?}");
+                let named = names_under_columns(&e, &s, &names, &at);
+                let (lines, read) = named.last().unwrap();
+                let name = names.last().unwrap();
+                if name.len() < 21 || width >= 340 {
+                    assert_eq!(read, name, "{at}: the closing total keeps its name whole");
+                }
+                if width >= 640 {
+                    assert_eq!(
+                        *lines, 1,
+                        "{at}: {name:?} is on one line where that keeps clear of the step \
+                         before it"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Whether `read` is `name` whole, or `name` with parts cut out where it
+/// shows an ellipsis: its start with an ellipsis, or, for names cut so that
+/// two read alike, its start, an ellipsis and its end, or a window of it
+/// with an ellipsis on each cut side (ADR-010). At least one letter shows.
+fn reads_as(read: &str, name: &str) -> bool {
+    if read == name {
+        return true;
+    }
+    let pieces: Vec<&str> = read.split('…').collect();
+    if pieces.len() < 2 || pieces.iter().all(|p| p.trim().is_empty()) {
+        return false;
+    }
+    let last = pieces.len() - 1;
+    let mut at = 0;
+    for (k, piece) in pieces.iter().enumerate() {
+        let piece = piece.trim();
+        if piece.is_empty() {
+            continue;
+        }
+        let found = if k == 0 {
+            name.starts_with(piece).then_some(0)
+        } else if k == last {
+            name.ends_with(piece)
+                .then(|| name.len() - piece.len())
+                .filter(|&i| i >= at)
+        } else {
+            name[at..].find(piece).map(|i| at + i)
+        };
+        let Some(i) = found else {
+            return false;
+        };
+        at = i + piece.len();
+    }
+    true
+}
+
+/// Each waterfall column's name as drawn under it, with how many lines it
+/// takes, checked to be one or two lines, whole or cut with an ellipsis,
+/// with every label under a column and none touching another or leaving
+/// the card (ADR-139).
+fn names_under_columns(e: &Engine, s: &Scene, names: &[String], at: &str) -> Vec<(usize, String)> {
+    let labels: Vec<&Item> = s.part(Part::AxisLabel).collect();
+    let boxes: Vec<skia_safe::Rect> = labels.iter().map(|i| text_box(e, i)).collect();
+    let columns: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
+    assert_eq!(columns.len(), names.len(), "{at}: one column a step");
+    let mut owned = 0;
+    let mut drawn = Vec::new();
+    for (k, (name, column)) in names.iter().zip(&columns).enumerate() {
+        // The closing name may sit in from its column's centre to stay on
+        // the card, still over its column.
+        let closing = k + 1 == names.len();
+        let cx = column.center_x();
+        let mut lines: Vec<(f32, &str)> = labels
+            .iter()
+            .zip(&boxes)
+            .filter(|(_, b)| {
+                (b.center_x() - cx).abs() < 0.5 || (closing && b.left <= cx && cx <= b.right)
+            })
+            .map(|(i, b)| (b.top, i.text().unwrap()))
+            .collect();
+        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        owned += lines.len();
+        let read = lines.iter().map(|(_, t)| *t).collect::<Vec<_>>().join(" ");
+        assert!(
+            (1..=2).contains(&lines.len()),
+            "{at}: {name:?} is named under its own column in one or two lines, {read:?}"
+        );
+        assert!(
+            reads_as(&read, name),
+            "{at}: {name:?} reads whole or cut with an ellipsis, {read:?}"
+        );
+        drawn.push((lines.len(), read));
+    }
+    assert_eq!(owned, labels.len(), "{at}: every name sits under a column");
+    for (i, a) in boxes.iter().enumerate() {
+        assert!(
+            a.left >= s.card.left && a.right <= s.card.right && a.bottom <= s.card.bottom,
+            "{at}: {:?} stays on the card",
+            labels[i].text()
+        );
+        for (j, b) in boxes.iter().enumerate().skip(i + 1) {
+            assert!(
+                !overlaps(a, b),
+                "{at}: {:?} and {:?} touch",
+                labels[i].text(),
+                labels[j].text()
+            );
+        }
+    }
+    drawn
+}
+
+/// A one-word closing name too wide for the most room beside the steps is
+/// cut with an ellipsis there, never kept whole by leaving step names out
+/// (ADR-139): the bill bridge closing on `Outstanding` at 320 px, and ten
+/// steps closing on `Reconciliation` at 640 px, name every step.
+#[test]
+fn a_waterfall_closing_on_one_long_word_still_names_every_step() {
+    let e = engine();
+    let card = |steps: &[(&str, i64)], width: f32| {
+        let rows: Vec<serde_json::Value> = steps
+            .iter()
+            .map(|(n, v)| serde_json::json!({"n": n, "v": v}))
+            .collect();
+        let names: Vec<String> = steps.iter().map(|(n, _)| (*n).to_string()).collect();
+        let mut v = intent("waterfall", &serde_json::json!({"x": "n", "y": "v"}), &rows);
+        v["total"] = steps.last().unwrap().0.into();
+        (tiles_intent::parse(&v.to_string()).unwrap(), names, width)
+    };
+    // 120,000 + 41,000 + 9,000 - 12,000 - 5,000 is 153,000.
+    let bill = card(
+        &[
+            ("Last month", 120_000),
+            ("Compute", 41_000),
+            ("Storage", 9_000),
+            ("Reserved instances", -12_000),
+            ("Egress", -5_000),
+            ("Outstanding", 153_000),
+        ],
+        320.0,
+    );
+    // The ten steps add up to 100.
+    let ledger = card(
+        &[
+            ("Opening", 60),
+            ("Sales", 40),
+            ("Refunds", -5),
+            ("Fees", -3),
+            ("Tax", -8),
+            ("Payroll", -20),
+            ("Rent", -10),
+            ("Grants", 30),
+            ("Interest", 6),
+            ("Travel", 10),
+            ("Reconciliation", 100),
+        ],
+        640.0,
+    );
+    for (intent, names, width) in [bill, ledger] {
+        for &theme in Theme::all() {
+            let opts = Options {
+                width,
+                theme,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            let at = format!("{} at {width} px, {theme:?}", names.last().unwrap());
+            names_under_columns(&e, &s, &names, &at);
+        }
+    }
+}
+
+/// A waterfall from `steps`, each a name and a change, closing on a row
+/// named `closing` that the intent's `total` names, and every column's name
+/// in order.
+fn closing_on(steps: &[(&str, i64)], closing: &str) -> (tiles_intent::Intent, Vec<String>) {
+    let mut rows: Vec<serde_json::Value> = steps
+        .iter()
+        .map(|(n, v)| serde_json::json!({"n": n, "v": v}))
+        .collect();
+    let sum: i64 = steps.iter().map(|(_, v)| v).sum();
+    rows.push(serde_json::json!({"n": closing, "v": sum}));
+    let mut names: Vec<String> = steps.iter().map(|(n, _)| (*n).to_string()).collect();
+    names.push(closing.to_string());
+    let mut v = intent("waterfall", &serde_json::json!({"x": "n", "y": "v"}), &rows);
+    v["total"] = closing.into();
+    (tiles_intent::parse(&v.to_string()).unwrap(), names)
+}
+
+/// Step names that a narrow card cuts to the same text still each keep a
+/// name under their own column (ADR-139): an eight-step bill whose names
+/// share first letters, at 320 and 330 px, and steps sharing the start
+/// `Revenue` at 360 px. Showing where alike names differ never costs a
+/// step its name.
+#[test]
+fn a_waterfall_whose_names_cut_alike_still_names_every_step() {
+    let e = engine();
+    let bill = closing_on(
+        &[
+            ("Last month", 13),
+            ("Compute", 14),
+            ("Storage", -7),
+            ("Reserved instances", 16),
+            ("Support plan", 17),
+            ("Egress", -7),
+            ("Data transfer out", 19),
+            ("Discounts", 20),
+        ],
+        "This month",
+    );
+    let revenue = closing_on(
+        &[
+            ("Revenue", 40),
+            ("Revenue growth", 12),
+            ("Revenue growth adjusted", -3),
+            ("Revenue growth adjusted again", 5),
+            ("End", -4),
+        ],
+        "Total",
+    );
+    for ((intent, names), widths) in [(bill, &[320.0, 330.0][..]), (revenue, &[360.0][..])] {
+        for &width in widths {
+            for &theme in Theme::all() {
+                let opts = Options {
+                    width,
+                    theme,
+                    ..Options::default()
+                };
+                let s = e.scene(&intent, &opts).unwrap();
+                let at = format!("{} at {width} px, {theme:?}", names[0]);
+                names_under_columns(&e, &s, &names, &at);
+            }
+        }
+    }
+}
+
+/// Realistic bill line names for a waterfall's steps, some sharing a
+/// first letter or a start.
+const BILL_NAMES: [&str; 29] = [
+    "Last month",
+    "Compute",
+    "Storage",
+    "Support plan",
+    "Reserved instances",
+    "Egress",
+    "Data transfer out",
+    "Discounts",
+    "Tax",
+    "Licences",
+    "Backups",
+    "Monitoring",
+    "Networking",
+    "Load balancers",
+    "Database",
+    "Serverless functions",
+    "Credits",
+    "Refunds",
+    "Savings plan",
+    "Snapshots",
+    "Logging",
+    "DNS",
+    "Content delivery",
+    "Security",
+    "Support tickets",
+    "Consulting",
+    "Storage tiering",
+    "Currency adjustment",
+    "Data transfer in",
+];
+
+/// Waterfall step names that share a start, as bridges' often do.
+const SHARED_START_NAMES: [&str; 29] = [
+    "Revenue",
+    "Revenue growth",
+    "Revenue growth adjusted",
+    "Revenue growth adjusted again",
+    "Cost",
+    "Cost of sales",
+    "Cost of sales adjusted",
+    "Q1 actual",
+    "Q1 forecast",
+    "Q2 actual",
+    "Q2 forecast",
+    "Gross margin",
+    "Gross margin adjusted",
+    "Operating costs",
+    "Operating costs one-off",
+    "Marketing",
+    "Marketing events",
+    "Marketing online",
+    "Payroll",
+    "Payroll bonus",
+    "Payroll tax",
+    "Interest",
+    "Interest received",
+    "Interest paid",
+    "Depreciation",
+    "Depreciation of buildings",
+    "Tax",
+    "Tax credits",
+    "Tax deferred",
+];
+
+/// From 6 to 29 steps, with realistic bill names and names that share a
+/// start, every 10 px from 320 to 1280 px in every theme: wherever the
+/// columns hold one letter and an ellipsis each, every step is named under
+/// its own column, and at every width the closing name is drawn and no
+/// label touches another or leaves the card (ADR-139).
+#[test]
+fn a_waterfall_names_every_step_wherever_its_columns_hold_a_letter() {
+    let e = engine();
+    let closings = [
+        "This month",
+        "Total",
+        "Net",
+        "December closing bill",
+        "Outstanding",
+    ];
+    for pool in [&BILL_NAMES, &SHARED_START_NAMES] {
+        for count in 6..=29 {
+            let steps: Vec<(&str, i64)> = pool[..count]
+                .iter()
+                .zip(0_i64..)
+                .map(|(n, i)| (*n, if i == 0 { 200 } else { (i * 7) % 23 - 11 }))
+                .collect();
+            let (intent, names) = closing_on(&steps, closings[count % closings.len()]);
+            for width in (320..=1280).step_by(10) {
+                for &theme in Theme::all() {
+                    #[allow(clippy::cast_precision_loss)] // A card's width.
+                    let opts = Options {
+                        width: width as f32,
+                        theme,
+                        ..Options::default()
+                    };
+                    let s = e.scene(&intent, &opts).unwrap();
+                    let at = format!("{count} steps from {:?} at {width} px, {theme:?}", names[0]);
+                    let labels: Vec<&Item> = s.part(Part::AxisLabel).collect();
+                    let Shape::Text { style, .. } = &labels[0].shape else {
+                        panic!("{at}: a label is text");
+                    };
+                    let letter = names
+                        .iter()
+                        .filter_map(|n| n.trim().chars().next())
+                        .map(|c| e.text_width(&format!("{c}…"), *style))
+                        .fold(0.0, f32::max);
+                    let columns: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
+                    let pitch = columns
+                        .windows(2)
+                        .map(|w| w[1].center_x() - w[0].center_x())
+                        .fold(f32::INFINITY, f32::min);
+                    if pitch - 8.0 >= letter {
+                        names_under_columns(&e, &s, &names, &at);
+                        continue;
+                    }
+                    let boxes: Vec<skia_safe::Rect> =
+                        labels.iter().map(|i| text_box(&e, i)).collect();
+                    let total = columns.last().unwrap().center_x();
+                    assert!(
+                        boxes.iter().any(|b| b.left <= total && total <= b.right),
+                        "{at}: the closing name is drawn"
+                    );
+                    for (i, a) in boxes.iter().enumerate() {
+                        assert!(
+                            a.left >= s.card.left && a.right <= s.card.right,
+                            "{at}: {:?} stays on the card",
+                            labels[i].text()
+                        );
+                        for b in &boxes[i + 1..] {
+                            assert!(!overlaps(a, b), "{at}: two names touch");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A waterfall of more steps than its columns can name, even cut to one
+/// letter, thins the steps' names but always names its total, and an empty
+/// step name draws. Where every step keeps a letter, the total's name may
+/// instead be cut with an ellipsis.
+#[test]
+fn a_crowded_waterfall_thins_its_steps_but_names_its_total() {
+    let e = engine();
+    let rows: Vec<serde_json::Value> = (0..30)
+        .map(|i| serde_json::json!({"n": if i == 3 { String::new() } else { format!("S{i}") }, "v": 10 - i}))
+        .collect();
+    let v = intent("waterfall", &serde_json::json!({"x": "n", "y": "v"}), &rows);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in (320..=1200).step_by(40) {
+        #[allow(clippy::cast_precision_loss)] // A card's width.
+        let opts = Options {
+            width: width as f32,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let labels: Vec<&Item> = s.part(Part::AxisLabel).collect();
+        let boxes: Vec<skia_safe::Rect> = labels.iter().map(|i| text_box(&e, i)).collect();
+        let total = s.marks().map(rect).last().unwrap();
+        assert!(
+            labels.iter().zip(&boxes).any(|(i, b)| {
+                let read = i.text().unwrap_or_default();
+                let cut = read.strip_suffix('…');
+                (read == "Total" || cut.is_some_and(|c| !c.is_empty() && "Total".starts_with(c)))
+                    && b.left <= total.center_x()
+                    && total.center_x() <= b.right
+            }),
+            "{width} px: the total is named under its column, whole or its start with an ellipsis"
+        );
+        for (i, a) in boxes.iter().enumerate() {
+            for b in &boxes[i + 1..] {
+                assert!(!overlaps(a, b), "{width} px: two step names touch");
+            }
+        }
+    }
+}
+
 /// A bill's bridge from last month to this month, made up, ending on the
 /// closing total a person writes as its last row: 120,000 + 41,000 +
 /// 9,000 - 12,000 - 5,000 is 153,000.
@@ -4913,24 +5365,43 @@ fn a_waterfalls_closing_name_is_never_thinned_out() {
                 };
                 let scene = eng.scene(&parsed, &opts).unwrap();
                 let labels = texts(&scene, Part::AxisLabel);
-                let last = labels.last().map(String::as_str).unwrap_or_default();
+                // The closing name's lines, wrapped or not, are drawn at its x.
+                let at = |label: &Item| match &label.shape {
+                    Shape::Text { x, y, .. } => (*x, *y),
+                    _ => panic!("{label:?}"),
+                };
+                let items: Vec<&Item> = scene.part(Part::AxisLabel).collect();
+                let x_last = items.last().map(|l| at(l).0);
+                let last = items
+                    .iter()
+                    .filter(|l| x_last.is_some_and(|x| (at(l).0 - x).abs() < 0.5))
+                    .map(|l| l.text().unwrap())
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 assert!(
                     last == name
                         || (last.ends_with('…') && name.starts_with(last.trim_end_matches('…'))),
                     "{closing:?}, total {total:?} at {width}: {labels:?}"
                 );
-                let boxes: Vec<(f32, f32)> = scene
-                    .part(Part::AxisLabel)
+                // Names side by side on one line do not touch.
+                let mut boxes: Vec<(f32, f32, f32)> = items
+                    .iter()
                     .map(|label| {
-                        let Shape::Text { x, text, style, .. } = &label.shape else {
+                        let Shape::Text {
+                            x, y, text, style, ..
+                        } = &label.shape
+                        else {
                             panic!("{label:?}")
                         };
                         let half = eng.text_width(text, *style) / 2.0;
-                        (x - half, x + half)
+                        (*y, x - half, x + half)
                     })
                     .collect();
+                boxes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
                 assert!(
-                    boxes.windows(2).all(|pair| pair[0].1 <= pair[1].0),
+                    boxes
+                        .windows(2)
+                        .all(|pair| (pair[0].0 - pair[1].0).abs() > 0.5 || pair[0].2 <= pair[1].1),
                     "no two names touch at {width}: {labels:?}"
                 );
             }

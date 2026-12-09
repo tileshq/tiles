@@ -92,6 +92,8 @@ const AXIS_TITLE_WEIGHT: u16 = 500;
 /// Widest a category or series label is set, as a share of the card's inner
 /// width; a longer label is cut short with an ellipsis.
 const LABEL_SHARE: f32 = 0.35;
+/// The least gap between two labels side by side under the plot (ADR-051).
+const LABEL_GAP: f32 = 8.0;
 
 #[allow(clippy::cast_precision_loss)] // Counts drawn on a card are small.
 fn f(n: usize) -> f32 {
@@ -1909,26 +1911,43 @@ impl Ctx<'_> {
         out
     }
 
-    /// Labels under the plot, thinned so none overlap, for the axis `under`
-    /// names. Returns the height they take below `plot_bottom`.
+    /// Labels under the plot, thinned so none overlap, or for a waterfall's
+    /// steps wrapped or cut (ADR-139), for the axis `under` names. Returns the height they take below `plot_bottom`.
     fn bottom_labels(&mut self, labels: &[(String, f32)], plot_bottom: f32, under: Under) -> f32 {
         let style = self.label_style();
         let months = month_ticks(labels, under == Under::Points);
         let labels = months.as_deref().unwrap_or(labels);
         let names: Vec<String> = labels.iter().map(|(l, _)| l.clone()).collect();
-        let labels: Vec<(String, f32)> = self
-            .fit_all(&names, style, LABEL_SHARE)
+        // Each label's lines. A waterfall step's name is never left out: it
+        // keeps within its column, wrapped onto a second line or cut with an
+        // ellipsis where it is too wide (ADR-139). Any other label, and every
+        // step's where the columns are too narrow for that, is one line,
+        // thinned below.
+        let steps = if under == Under::Steps {
+            self.step_names(labels, style)
+        } else {
+            None
+        };
+        let lines: Vec<Vec<String>> = steps.unwrap_or_else(|| {
+            self.fit_all(&names, style, LABEL_SHARE)
+                .into_iter()
+                .map(|l| vec![l])
+                .collect()
+        });
+        let labels: Vec<(Vec<String>, f32)> = lines
             .into_iter()
             .zip(labels.iter().map(|(_, x)| *x))
             .collect();
+        let lead = (style.size * NOTE_LEADING).round();
         // A value axis keeps every n-th tick, n set by the widest, so its
         // step stays even.
         let every = if under == Under::Values && labels.len() > 1 {
             let widest = labels
                 .iter()
-                .map(|(l, _)| self.width_of(l, style))
+                .flat_map(|(l, _)| l)
+                .map(|l| self.width_of(l, style))
                 .fold(0.0, f32::max);
-            (widest + 8.0) / (labels[1].1 - labels[0].1).abs().max(1.0)
+            (widest + LABEL_GAP) / (labels[1].1 - labels[0].1).abs().max(1.0)
         } else {
             1.0
         };
@@ -1941,39 +1960,267 @@ impl Ctx<'_> {
         // 8 px, so a long name hides only its own neighbours. A label wider
         // than the band beside the card's edge moves in to stay on the card
         // first.
-        // A waterfall's last name is placed before the rest, which then
-        // stop 8 px short of it.
-        let placed: Vec<(f32, f32)> = labels
+        let halves: Vec<f32> = labels
             .iter()
-            .map(|(label, x)| {
-                let half = self.width_of(label, style) / 2.0;
-                let x = x.min(self.left + self.width - half).max(self.left + half);
-                (x, half)
+            .map(|(lines, _)| {
+                lines
+                    .iter()
+                    .map(|l| self.width_of(l, style))
+                    .fold(0.0, f32::max)
+                    / 2.0
             })
             .collect();
-        let kept = placed.last().filter(|_| under == Under::Closing);
-        let stop = kept.map_or(f32::INFINITY, |(x, half)| x - half - 8.0);
+        // Steps' names fit their columns by construction (a half pixel for
+        // rounding). Where the columns are too narrow for that, the steps'
+        // names are thinned, but never the total's: the others keep clear of
+        // it.
+        // The total's name, placed first, is always drawn (ADR-135).
+        let steps = under == Under::Steps;
+        let (slack, closing) = match (labels.last(), halves.last()) {
+            (Some((_, x)), Some(&half)) if steps => {
+                let x = x.min(self.left + self.width - half).max(self.left + half);
+                (0.5, x - half)
+            }
+            _ => (0.0, f32::INFINITY),
+        };
         let mut drawn_to = f32::NEG_INFINITY;
-        for (k, (label, _)) in labels.iter().enumerate().step_by(every) {
-            let (x, half) = placed[k];
-            let last = k + 1 == labels.len();
-            let clear = x - half >= drawn_to + 8.0 && x + half <= stop;
-            if !(clear || (kept.is_some() && last)) {
+        let mut most = 1;
+        let count = labels.len();
+        for (i, ((lines, x), &half)) in labels.iter().zip(&halves).enumerate().step_by(every) {
+            let x = x.min(self.left + self.width - half).max(self.left + half);
+            let kept = steps && i + 1 == count;
+            if !kept
+                && (x - half + slack < drawn_to + LABEL_GAP
+                    || x + half + LABEL_GAP > closing + slack)
+            {
                 continue;
             }
             drawn_to = x + half;
-            let muted = (Emphasis::Muted, self.pal.muted);
-            self.text(
-                Part::AxisLabel,
-                label.clone(),
-                x,
-                baseline,
-                style,
-                Anchor::Middle,
-                muted,
-            );
+            most = most.max(lines.len());
+            for (k, line) in lines.iter().enumerate() {
+                let muted = (Emphasis::Muted, self.pal.muted);
+                self.text(
+                    Part::AxisLabel,
+                    line.clone(),
+                    x,
+                    baseline + f(k) * lead,
+                    style,
+                    Anchor::Middle,
+                    muted,
+                );
+            }
         }
-        self.t.marks.label_padding + style.size
+        self.t.marks.label_padding + style.size + f(most - 1) * lead
+    }
+
+    /// Each waterfall step's name, and the total's, as lines that keep on
+    /// the card and clear of each other (ADR-139). Every name first gets an
+    /// even share: the step between two columns less the gap between labels.
+    /// The total's name is set first, and may take the room of the step
+    /// before it down to one letter and an ellipsis. A step's name cut or
+    /// wrapped in its share, or too wide beside the total's, then takes the
+    /// room its neighbours leave, from left to right, and the total's goes
+    /// back on one line where the room beside it then holds it. Names cut
+    /// so that two read alike show instead where they differ, on one line,
+    /// where the room their neighbours then leave holds that.
+    /// The total's name is cut with an ellipsis only where even the most
+    /// room it may take is too narrow for it. `None` where the columns are
+    /// too narrow for each to hold even one letter and an ellipsis.
+    fn step_names(&self, labels: &[(String, f32)], style: Style) -> Option<Vec<Vec<String>>> {
+        let (lo, hi) = (self.left, self.left + self.width);
+        let cap = self.width * LABEL_SHARE;
+        let share = labels
+            .windows(2)
+            .map(|w| (w[1].1 - w[0].1).abs() - LABEL_GAP)
+            .fold(cap, f32::min);
+        let wide = |lines: &[String]| {
+            lines
+                .iter()
+                .map(|l| self.width_of(l, style))
+                .fold(0.0, f32::max)
+        };
+        // The widest a name centred on `x` may be between `from` and `to`.
+        let within = |x: f32, from: f32, to: f32| (2.0 * (x - from).min(to - x)).min(cap);
+        let n = labels.len();
+        let (last, x_last) = labels.last()?;
+        // The total's name first. Where its share cuts it, it takes the
+        // least more room that sets it whole, wrapped before on one line, up
+        // to what leaves the step before it one letter and an ellipsis.
+        let from = labels.len().checked_sub(2).map_or(lo, |j| {
+            let (name, x) = &labels[j];
+            let one_letter = name
+                .trim()
+                .chars()
+                .next()
+                .map_or(String::new(), |c| format!("{c}…"));
+            x + self.width_of(&one_letter, style) / 2.0 + LABEL_GAP
+        });
+        // Kept on the card, it may sit in from its column's centre.
+        let fair = share.min(cap).min(hi - lo);
+        let most = (hi - from).min(2.0 * (x_last - from)).min(cap).max(fair);
+        let two = self.two_lines(last, style).map_or(fair, |two| wide(&two));
+        let room = [fair, two, self.width_of(last, style)]
+            .into_iter()
+            .filter(|r| (fair..=most).contains(r))
+            .find(|&r| self.step_lines(last, style, r).join(" ") == *last)
+            .unwrap_or(most);
+        let total = self.step_lines(last, style, room);
+        let mut lines: Vec<Vec<String>> = labels[..n - 1]
+            .iter()
+            .map(|(name, x)| self.step_lines(name, style, share.min(within(*x, lo, hi))))
+            .chain([total])
+            .collect();
+        let whole = |lines: &[String], name: &str| lines.len() == 1 && lines[0] == name;
+        // Where the total's name starts, moved in to stay on the card.
+        let total_left = |lines: &[Vec<String>]| {
+            let w = wide(&lines[n - 1]);
+            x_last.min(hi - w / 2.0) - w / 2.0
+        };
+        for i in 0..n - 1 {
+            let (name, x) = &labels[i];
+            let to = if i + 2 == n {
+                total_left(&lines) - LABEL_GAP
+            } else {
+                labels[i + 1].1 - wide(&lines[i + 1]) / 2.0 - LABEL_GAP
+            };
+            if whole(&lines[i], name) && x + wide(&lines[i]) / 2.0 <= to {
+                continue;
+            }
+            let from = match i.checked_sub(1) {
+                Some(j) => labels[j].1 + wide(&lines[j]) / 2.0 + LABEL_GAP,
+                None => lo,
+            };
+            lines[i] = self.step_lines(name, style, within(*x, from, to));
+        }
+        self.show_alike_apart(labels, &mut lines, style);
+        // The total's name, wrapped or cut while the steps' names were still
+        // to be set, goes back whole on one line where the room the step
+        // before it leaves now holds it.
+        if !whole(&lines[n - 1], last) {
+            let w = self.width_of(last, style);
+            let from = n
+                .checked_sub(2)
+                .map_or(lo, |j| labels[j].1 + wide(&lines[j]) / 2.0 + LABEL_GAP);
+            if w <= cap && x_last.min(hi - w / 2.0) - w / 2.0 >= from {
+                lines[n - 1] = vec![last.clone()];
+            }
+        }
+        // Half a pixel for rounding.
+        let clear = (0..n - 1).all(|i| {
+            let (x, half) = (labels[i].1, wide(&lines[i]) / 2.0);
+            let next = if i + 2 == n {
+                total_left(&lines)
+            } else {
+                labels[i + 1].1 - wide(&lines[i + 1]) / 2.0
+            };
+            x - half >= lo - 0.5 && x + half + LABEL_GAP <= next + 0.5
+        }) && total_left(&lines) + wide(&lines[n - 1]) <= hi + 0.5;
+        clear.then_some(lines)
+    }
+
+    /// Each waterfall name cut so that it reads as another's shows instead
+    /// where it differs, on one line, within the room its neighbours leave
+    /// as they are now set (ADR-139). Where that room is too narrow for it,
+    /// or it would show fewer letters than the cut text (`…h` for `Revenue
+    /// growth`), the cut text stays, so showing the difference never costs
+    /// a name or leaves one unreadable.
+    fn show_alike_apart(&self, labels: &[(String, f32)], lines: &mut [Vec<String>], style: Style) {
+        let (lo, hi) = (self.left, self.left + self.width);
+        let cap = self.width * LABEL_SHARE;
+        let n = labels.len();
+        let wide = |lines: &[String]| {
+            lines
+                .iter()
+                .map(|l| self.width_of(l, style))
+                .fold(0.0, f32::max)
+        };
+        let letters = |s: &str| {
+            s.chars()
+                .filter(|&c| c != '…' && !c.is_whitespace())
+                .count()
+        };
+        for i in 0..n {
+            let (name, x) = &labels[i];
+            if lines[i].join(" ") == *name {
+                continue;
+            }
+            let chars: Vec<char> = name.chars().collect();
+            let Some(d) = (0..n)
+                .filter(|&j| labels[j].0 != *name && lines[j] == lines[i])
+                .map(|j| {
+                    chars
+                        .iter()
+                        .zip(labels[j].0.chars())
+                        .take_while(|(a, b)| **a == *b)
+                        .count()
+                })
+                .max()
+            else {
+                continue;
+            };
+            let from = i
+                .checked_sub(1)
+                .map_or(lo, |j| labels[j].1 + wide(&lines[j]) / 2.0 + LABEL_GAP);
+            let room = if i + 1 == n {
+                // The total's name may sit in from its column's centre.
+                (hi - from).min(2.0 * (x - from)).min(cap)
+            } else {
+                let to = if i + 2 == n {
+                    let w = wide(&lines[n - 1]);
+                    labels[n - 1].1.min(hi - w / 2.0) - w / 2.0 - LABEL_GAP
+                } else {
+                    labels[i + 1].1 - wide(&lines[i + 1]) / 2.0 - LABEL_GAP
+                };
+                // The widest a name centred on `x` may be between `from`
+                // and `to`.
+                (2.0 * (x - from).min(to - x)).min(cap)
+            };
+            let apart = self.fit_around(&chars, d, style, room);
+            if letters(&apart) >= letters(&lines[i].concat()).max(1)
+                && self.width_of(&apart, style) <= room
+            {
+                lines[i] = vec![apart];
+            }
+        }
+    }
+
+    /// A waterfall step's name within `room`: whole on one line; else split
+    /// between words onto two lines that fit, the most even split first;
+    /// else as many words as fit, then the rest cut with an ellipsis; else,
+    /// when not even its first word fits, cut with an ellipsis on one line.
+    /// It keeps at least its first character, so no step goes unnamed.
+    fn step_lines(&self, name: &str, style: Style, room: f32) -> Vec<String> {
+        let fits = |s: &str| self.width_of(s, style) <= room;
+        if fits(name) {
+            return vec![name.to_string()];
+        }
+        if let Some(two) = self
+            .two_lines(name, style)
+            .filter(|two| two.iter().all(|l| fits(l)))
+        {
+            return two;
+        }
+        let words: Vec<&str> = name.split_whitespace().collect();
+        let first = (1..words.len())
+            .take_while(|&k| fits(&words[..k].join(" ")))
+            .last();
+        if let Some(k) = first {
+            let rest: Vec<char> = words[k..].join(" ").chars().collect();
+            let second = self.fit_end(&rest, style, room);
+            if second.chars().count() > 1 {
+                return vec![words[..k].join(" "), second];
+            }
+        }
+        let chars: Vec<char> = name.trim().chars().collect();
+        let Some(&letter) = chars.first() else {
+            return vec![name.to_string()];
+        };
+        let one = self.fit_end(&chars, style, room);
+        if one.chars().count() > 1 {
+            vec![one]
+        } else {
+            vec![self.fit_end(&chars, style, self.width_of(&format!("{letter}…"), style))]
+        }
     }
 
     /// The intent's axis title, centred under the value axis from `left` to
@@ -2133,9 +2380,11 @@ impl Ctx<'_> {
 enum Under {
     /// One category per band.
     Bands,
-    /// One category per band, the last a waterfall's total, whose name is
-    /// drawn first and is never the one thinned out (ADR-135).
-    Closing,
+    /// One waterfall step per band, the last the total, each of which is
+    /// named: a name wider than its band wraps or is cut, never left out
+    /// (ADR-139), and the total's is drawn first and never thinned out
+    /// (ADR-135).
+    Steps,
     /// Points in time, whose months thin to a calendar step.
     Points,
     /// Ticks on a value axis.
