@@ -2021,7 +2021,8 @@ impl Ctx<'_> {
     /// wrapped in its share, or too wide beside the total's, then takes the
     /// room its neighbours leave, from left to right, and the total's goes
     /// back on one line where the room beside it then holds it. Names cut
-    /// so that two read alike show instead where they differ, on one line.
+    /// so that two read alike show instead where they differ, on one line,
+    /// where the room their neighbours then leave holds that.
     /// The total's name is cut with an ellipsis only where even the most
     /// room it may take is too narrow for it. `None` where the columns are
     /// too narrow for each to hold even one letter and an ellipsis.
@@ -2091,19 +2092,7 @@ impl Ctx<'_> {
             };
             lines[i] = self.step_lines(name, style, within(*x, from, to));
         }
-        let cut = |i: usize| lines[i].join(" ") != labels[i].0;
-        let alike: Vec<usize> = (0..n)
-            .filter(|&i| {
-                cut(i) && (0..n).any(|j| labels[j].0 != labels[i].0 && lines[j] == lines[i])
-            })
-            .collect();
-        if !alike.is_empty() {
-            let names: Vec<String> = labels.iter().map(|(l, _)| l.clone()).collect();
-            let apart = self.fit_all(&names, style, share / self.width);
-            for i in alike {
-                lines[i] = vec![apart[i].clone()];
-            }
-        }
+        self.show_alike_apart(labels, &mut lines, style);
         // The total's name, wrapped or cut while the steps' names were still
         // to be set, goes back whole on one line where the room the step
         // before it leaves now holds it.
@@ -2127,6 +2116,72 @@ impl Ctx<'_> {
             x - half >= lo - 0.5 && x + half + LABEL_GAP <= next + 0.5
         }) && total_left(&lines) + wide(&lines[n - 1]) <= hi + 0.5;
         clear.then_some(lines)
+    }
+
+    /// Each waterfall name cut so that it reads as another's shows instead
+    /// where it differs, on one line, within the room its neighbours leave
+    /// as they are now set (ADR-139). Where that room is too narrow for it,
+    /// or it would show fewer letters than the cut text (`…h` for `Revenue
+    /// growth`), the cut text stays, so showing the difference never costs
+    /// a name or leaves one unreadable.
+    fn show_alike_apart(&self, labels: &[(String, f32)], lines: &mut [Vec<String>], style: Style) {
+        let (lo, hi) = (self.left, self.left + self.width);
+        let cap = self.width * LABEL_SHARE;
+        let n = labels.len();
+        let wide = |lines: &[String]| {
+            lines
+                .iter()
+                .map(|l| self.width_of(l, style))
+                .fold(0.0, f32::max)
+        };
+        let letters = |s: &str| {
+            s.chars()
+                .filter(|&c| c != '…' && !c.is_whitespace())
+                .count()
+        };
+        for i in 0..n {
+            let (name, x) = &labels[i];
+            if lines[i].join(" ") == *name {
+                continue;
+            }
+            let chars: Vec<char> = name.chars().collect();
+            let Some(d) = (0..n)
+                .filter(|&j| labels[j].0 != *name && lines[j] == lines[i])
+                .map(|j| {
+                    chars
+                        .iter()
+                        .zip(labels[j].0.chars())
+                        .take_while(|(a, b)| **a == *b)
+                        .count()
+                })
+                .max()
+            else {
+                continue;
+            };
+            let from = i
+                .checked_sub(1)
+                .map_or(lo, |j| labels[j].1 + wide(&lines[j]) / 2.0 + LABEL_GAP);
+            let room = if i + 1 == n {
+                // The total's name may sit in from its column's centre.
+                (hi - from).min(2.0 * (x - from)).min(cap)
+            } else {
+                let to = if i + 2 == n {
+                    let w = wide(&lines[n - 1]);
+                    labels[n - 1].1.min(hi - w / 2.0) - w / 2.0 - LABEL_GAP
+                } else {
+                    labels[i + 1].1 - wide(&lines[i + 1]) / 2.0 - LABEL_GAP
+                };
+                // The widest a name centred on `x` may be between `from`
+                // and `to`.
+                (2.0 * (x - from).min(to - x)).min(cap)
+            };
+            let apart = self.fit_around(&chars, d, style, room);
+            if letters(&apart) >= letters(&lines[i].concat()).max(1)
+                && self.width_of(&apart, style) <= room
+            {
+                lines[i] = vec![apart];
+            }
+        }
     }
 
     /// A waterfall step's name within `room`: whole on one line; else split
