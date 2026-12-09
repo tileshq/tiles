@@ -1,4 +1,4 @@
-# ADR-143: An inline card typed at the foot, without early placement or on sixel shows as it is typed instead of a blank hole
+# ADR-145: An inline card typed at the foot, without early placement or on sixel shows as it is typed instead of a blank hole
 
 - Status: Accepted; supersedes [ADR-044](ADR-044-precut-card-whole-from-its-first-row.md)'s wait for room on screen, [ADR-053](ADR-053-precut-entrance-waits-for-a-still-card.md)'s hold until a waiting card stops moving, [ADR-057](ADR-057-precut-fence-resize-and-waiting-rows.md)'s waiting-block title blanking, and [ADR-011](ADR-011-surfaces-v0-1.md)'s whole-block wait on the placeholder route without early placement and on the sixel route
 - Date: 2026-12-08
