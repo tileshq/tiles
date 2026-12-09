@@ -441,6 +441,22 @@ impl View {
 }
 
 impl Ahead {
+    /// Reads the agent's view of `block`, the row under it `below`. Lower
+    /// over the same box than typing puts it, the view is scrolled. Once
+    /// the block has grown under it, such a view has as many rows of it as
+    /// before; no layout of ours is made of it, nor when the view is back
+    /// at its end, which would move every row. A card in its own place
+    /// lays out nothing ahead: it is left as it is.
+    fn read_view(&mut self, grid: &Grid, block: &Block, below: u16) {
+        if !self.scrolled
+            && self.rise == Rise::Ahead
+            && let Some(seen) = view(grid, block, below)
+        {
+            self.scrolled = self.view.is_some_and(|v| v.scrolled(&seen));
+            self.view = Some(seen);
+        }
+    }
+
     /// The layout of a card no plan is shown for, its rows to come where it
     /// may `rise` for them ([`loose`]); `None` once that would move a notice
     /// of the agent's from the line the agent drew it over, on this frame or
@@ -1714,18 +1730,7 @@ impl Scene {
         }
         ahead.loose |= ahead.plan.is_none();
         ahead.top = top;
-        // Lower over the same box than typing puts it, the agent's view is
-        // scrolled. Once the block has grown under it, such a view has as
-        // many rows of it as before; no layout of ours is made of it, nor
-        // when the view is back at its end, which would move every row. A
-        // card in its own place lays out nothing ahead: it is left as it is.
-        if !ahead.scrolled
-            && ahead.rise == Rise::Ahead
-            && let Some(seen) = view(grid, block, g.to)
-        {
-            ahead.scrolled = ahead.view.is_some_and(|v| v.scrolled(&seen));
-            ahead.view = Some(seen);
-        }
+        ahead.read_view(grid, block, g.to);
         // Fewer rows in view than were, or text over one: the person has
         // scrolled it, or something covers it. Cut, where its rows stand.
         let cut = ahead.scrolled || g.typed < ahead.peak || parted(look, block);
