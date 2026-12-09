@@ -2857,7 +2857,8 @@ impl Keys {
     /// What has moved since the snapshot, by the most rows that are still
     /// its own. Equal fits go to the one nearest the last, grown by as many
     /// rows as the block. With `taken`, while a block is held on the
-    /// alternate screen, blank rows the agent opened beside it may have gone.
+    /// alternate screen and no stopped block's room is kept, blank rows the
+    /// agent opened beside it may have gone.
     fn fit(&self, before: &Keys, g: &Growing, last: &Fit, had: u16, taken: bool) -> Fit {
         let rows = self.rows();
         let add = |a: (usize, usize), b: (usize, usize)| (a.0 + b.0, a.1 + b.1);
