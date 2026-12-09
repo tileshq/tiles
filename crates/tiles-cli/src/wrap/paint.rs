@@ -93,10 +93,12 @@ use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
-use std::sync::Once;
+use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use tiles_term::block::{self, Token};
+#[cfg(feature = "compose")]
+use tiles_term::compose::types::Source;
 use tiles_term::detect::Route;
 use tiles_term::image::Rgba;
 use tiles_term::{kitty, sixel};
@@ -115,7 +117,7 @@ pub struct CardInfo {
     /// Rows the card covers.
     pub rows: u16,
     /// The whole card as PNG.
-    pub png: Rc<Vec<u8>>,
+    pub png: Arc<Vec<u8>>,
     /// The PNG's size in pixels: width, height.
     pub size_px: (u32, u32),
     /// Entrance frames in the cache beside it ([`Pictures::frames`]).
@@ -140,6 +142,21 @@ pub trait Pictures {
     /// entrance frame `n` as PNG: the frame's own file when that is all of
     /// it.
     fn frame_band_png(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Vec<u8>>;
+    /// [`Pictures::band`] for another thread to have: what is cheap had
+    /// now, the reading and decoding left to whoever calls it (ADR-144).
+    /// Here all had now.
+    #[cfg(feature = "compose")]
+    fn band_source(&mut self, id: &str, first: u16, count: u16) -> Option<Source> {
+        let band = self.band(id, first, count)?;
+        Some(Box::new(move || Some(band)))
+    }
+    /// [`Pictures::frame_band_png`]'s pixels as [`Pictures::band_source`]
+    /// has the card's. Here the PNG had now.
+    #[cfg(feature = "compose")]
+    fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Source> {
+        let png = self.frame_band_png(id, n, first, count)?;
+        Some(Box::new(move || crate::wrap::pictures::decode(&png)))
+    }
     /// A flat picture `w` by `h` pixels in one colour, as PNG.
     fn flat_png(&mut self, w: u32, h: u32, rgb: (u8, u8, u8)) -> Option<Vec<u8>>;
     /// Cards that arrived in the cache since the last call, so their

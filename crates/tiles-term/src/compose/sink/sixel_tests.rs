@@ -310,13 +310,20 @@ fn the_cells_a_sixel_left_are_written_again_and_no_other_sinks() {
 /// The colour the unit tests' bands sit on.
 const GROUND: Colour = Colour::Rgb(16, 20, 24);
 
+/// The first picture `s` has to make, made here and given back.
+fn make_one(s: &mut Sixel, art: &mut Paint, ground: Colour) {
+    if let Some((key, work)) = s.ahead(art, ground) {
+        s.made(key, work());
+    }
+}
+
 /// Every picture `s` has to make ahead, made: whether each was the one the
 /// next step writes.
 fn make_all(s: &mut Sixel, art: &mut Paint) -> Vec<bool> {
     let mut next = Vec::new();
     while let Some(first) = s.making() {
         next.push(first);
-        s.ahead(art, GROUND);
+        make_one(s, art, GROUND);
     }
     next
 }
@@ -347,7 +354,7 @@ fn an_entrance_is_made_ahead_and_each_step_is_only_a_write() {
 fn the_next_steps_picture_is_made_first_and_one_made_late_is_put_up_still() {
     let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
     s.prepare(CARD, &mut art, &mut Vec::new());
-    s.ahead(&mut art, GROUND);
+    make_one(&mut s, &mut art, GROUND);
     assert_eq!(
         s.making(),
         Some(false),
@@ -420,7 +427,7 @@ fn on_a_colour_not_known_only_the_settled_card_is_made_ahead() {
     let mut s = sink(24, (2, 6));
     s.prepare(CARD, &mut art, &mut Vec::new());
     while s.making().is_some() {
-        s.ahead(&mut art, Colour::Default);
+        make_one(&mut s, &mut art, Colour::Default);
     }
     assert_eq!(art.asked, [(SETTLED, 0, 4)]);
 }
@@ -441,10 +448,10 @@ fn pictures_made_ahead_keep_to_their_bytes() {
     let mut art = Paint::new((2, 6));
     let mut s = sink(24, (2, 6));
     s.prepare(CARD, &mut art, &mut Vec::new());
-    s.ahead(&mut art, GROUND);
+    make_one(&mut s, &mut art, GROUND);
     let one = s.ahead[0].made.as_ref().unwrap().1.len();
     s.most_bytes = 2 * one;
-    s.ahead(&mut art, GROUND);
+    make_one(&mut s, &mut art, GROUND);
     assert_eq!(s.making(), None, "two pictures held: no third");
     draw(
         &mut s,
@@ -455,6 +462,33 @@ fn pictures_made_ahead_keep_to_their_bytes() {
         }],
     );
     assert_eq!(s.making(), Some(false), "one shown: room for another");
+}
+
+/// The bound holds for whoever is handed the next picture, not only for
+/// [`BandSink::making`]: past it none made ahead is handed out, but a
+/// picture a frame owes still is.
+#[test]
+fn past_the_bound_only_an_owed_picture_is_handed_out() {
+    let mut art = Paint::new((2, 6));
+    let mut s = sink(24, (2, 6));
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    make_one(&mut s, &mut art, GROUND);
+    let one = s.ahead[0].made.as_ref().unwrap().1.len();
+    s.most_bytes = one;
+    assert!(
+        s.ahead.iter().any(|a| a.made.is_none()),
+        "more steps wait to be made"
+    );
+    assert!(
+        s.ahead(&mut art, GROUND).is_none(),
+        "one picture held: no second"
+    );
+    let mut s = sink(24, (2, 6));
+    s.most_bytes = 0;
+    s.owing(true);
+    draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(s.owed(), [CARD]);
+    assert!(s.ahead(&mut art, GROUND).is_some(), "the owed picture");
 }
 
 #[test]
@@ -474,4 +508,159 @@ fn cards_entering_on_screen_leave_no_room_for_a_guess_past_the_bound() {
     s.prepare(CARD, &mut art, &mut Vec::new());
     assert_eq!(s.ahead.len(), super::MOST_AHEAD, "no guess past the bound");
     assert!(s.ahead.iter().all(|a| a.band.card != CARD));
+}
+
+/// While owing (ADR-144), a band whose picture is not made writes none and
+/// asks for nothing in its frame: its making is handed out, and the frame
+/// after it came back writes it, at the band's place then.
+#[test]
+fn an_owed_picture_is_made_away_and_written_where_its_band_is_then() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.owing(true);
+    let out = draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(pictures(&out), [], "{out:?}");
+    assert!(art.asked.is_empty(), "nothing made in the frame");
+    assert_eq!(s.owed(), [CARD]);
+    assert_eq!(s.making(), Some(true), "the owed picture first");
+    let (key, work) = s.ahead(&mut art, GROUND).unwrap();
+    assert_eq!(s.making(), None, "it is being made");
+    // The text moved the card up two rows meanwhile: still owed there.
+    let out = draw(&mut s, &mut art, &[band(1, 4)]);
+    assert_eq!(pictures(&out), [], "{out:?}");
+    assert!(s.made(key, work()), "a band on screen has its picture");
+    let out = draw(&mut s, &mut art, &[band(1, 4)]);
+    assert_eq!(pictures(&out), [(2, 5, 10, 24)], "at its place now");
+    assert_eq!(art.asked, [(SETTLED, 0, 4)], "made once");
+    assert_eq!(s.owed(), Vec::<CardId>::new());
+    assert!(draw(&mut s, &mut art, &[band(1, 4)]).is_empty(), "kept");
+}
+
+/// An owed picture that came back made is not asked for again before the
+/// frame that writes it (ADR-144): the maker would make it once more, and
+/// once more after that until that frame, and a coming step's picture
+/// would wait behind it.
+#[test]
+fn an_owed_picture_made_is_not_asked_for_again_before_its_frame() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.owing(true);
+    draw(&mut s, &mut art, &[band(3, 4)]);
+    let (key, work) = s.ahead(&mut art, GROUND).unwrap();
+    assert!(s.made(key, work()), "a band on screen has its picture");
+    assert_eq!(s.owed(), [CARD], "not on screen until its frame");
+    assert_eq!(s.making(), None, "made: nothing to make");
+    assert!(s.ahead(&mut art, GROUND).is_none(), "not asked for again");
+    let out = draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(pictures(&out), [(4, 5, 10, 24)], "written in its frame");
+    assert_eq!(art.asked, [(SETTLED, 0, 4)], "made once");
+}
+
+/// A picture made of a card drawn anew since, or of a cut no band has any
+/// more, is not written: the band owes the picture of what it shows.
+#[test]
+fn a_picture_made_of_what_a_band_no_longer_shows_is_not_written() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.owing(true);
+    draw(&mut s, &mut art, &[band(3, 4)]);
+    let (key, work) = s.ahead(&mut art, GROUND).unwrap();
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    assert!(!s.made(key, work()), "drawn anew since");
+    assert_eq!(s.owed(), [CARD]);
+    // Cut at the screen's foot before its picture came back.
+    let (key, work) = s.ahead(&mut art, GROUND).unwrap();
+    let low = band(20, 4);
+    assert_eq!(pictures(&draw(&mut s, &mut art, &[low])), []);
+    assert!(!s.made(key, work()), "of four rows; three show");
+    let (key, work) = s.ahead(&mut art, GROUND).unwrap();
+    assert!(s.made(key, work()));
+    let out = draw(&mut s, &mut art, &[low]);
+    assert_eq!(pictures(&out), [(21, 5, 10, 18)]);
+}
+
+/// A picture a frame owes is made before any made ahead: the agent's text
+/// went on without it, and its card's entrance waits for it.
+#[test]
+fn an_owed_picture_is_made_before_those_ahead() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.owing(true);
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    // Revealed at the screen's foot before anything was made: cut, so the
+    // guesses go and its later steps are queued at its band.
+    let low = Band {
+        step: 1,
+        ..band(20, 4)
+    };
+    assert_eq!(pictures(&draw(&mut s, &mut art, &[low])), []);
+    assert_eq!(s.owed(), [CARD]);
+    assert!(!s.ahead.is_empty(), "later steps wait to be made ahead");
+    assert_eq!(s.making(), Some(true));
+    let (key, work) = s.ahead(&mut art, GROUND).unwrap();
+    assert_eq!(art.asked, [(1, 0, 3)], "the owed step's first");
+    assert!(s.made(key, work()), "the owed one");
+    assert_eq!(pictures(&draw(&mut s, &mut art, &[low])), [(21, 5, 10, 18)]);
+}
+
+/// Not owing, a band's picture is made in its frame, as before ADR-144.
+#[test]
+fn a_sink_not_owing_makes_a_picture_in_its_frame() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.owing(true);
+    s.owing(false);
+    let out = draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(pictures(&out), [(4, 5, 10, 24)]);
+    assert_eq!(s.owed(), Vec::<CardId>::new());
+}
+
+/// A picture a frame owes that the maker made none of (ADR-144): its band
+/// shows as it would have, nothing, and is not asked for again.
+#[test]
+fn an_owed_picture_none_was_made_of_is_not_asked_for_again() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.owing(true);
+    draw(&mut s, &mut art, &[band(3, 4)]);
+    let (key, _) = s.ahead(&mut art, GROUND).unwrap();
+    assert!(!s.made(key, None), "nothing to write");
+    assert_eq!(s.owed(), Vec::<CardId>::new());
+    assert_eq!(s.making(), None, "not asked for again");
+    assert_eq!(draw(&mut s, &mut art, &[band(3, 4)]), "");
+}
+
+/// A picture made ahead that came back as none leaves the queue: the next
+/// one is made, and the step that wanted it is made in its frame.
+#[test]
+fn a_picture_ahead_none_was_made_of_leaves_the_queue() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.prepare(CARD, &mut art, &mut Vec::new());
+    let queued = s.ahead.len();
+    let first = s.ahead[0].band.step;
+    let (key, _) = s.ahead(&mut art, GROUND).unwrap();
+    assert!(!s.made(key, None));
+    assert_eq!(s.ahead.len(), queued - 1, "it went");
+    assert!(s.ahead.iter().all(|a| a.band.step != first));
+    assert_eq!(s.making(), Some(true), "the next step's is made next");
+}
+
+/// [`Paint`] that has no pixels of its card at all.
+struct Bare;
+
+impl Art for Bare {
+    fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+        None
+    }
+    fn size(&mut self, _: CardId) -> Option<(u16, u16)> {
+        Some((5, 4))
+    }
+}
+
+/// A band whose picture is owed but whose card has no pixels to make it
+/// from shows as it would have, nothing, and owes none: no picture is asked
+/// for, and its card's entrance does not wait.
+#[test]
+fn an_owed_band_whose_card_has_no_pixels_owes_nothing() {
+    let mut s = sink(24, (2, 6));
+    s.owing(true);
+    s.draw(&[], &[band(3, 4)], &mut Bare, &mut Vec::new());
+    assert_eq!(s.owed(), [CARD]);
+    assert!(s.ahead(&mut Bare, GROUND).is_none(), "nothing to make");
+    assert_eq!(s.owed(), Vec::<CardId>::new());
+    assert_eq!(s.making(), None);
 }

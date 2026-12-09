@@ -11,7 +11,7 @@
 //! `Painter::feed_painted` puts them ([`passes_through`]).
 #![no_main]
 
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use libfuzzer_sys::fuzz_target;
@@ -19,7 +19,7 @@ use tiles_term::detect::Route;
 use tiles_term::image::Rgba;
 
 /// The wrapper's own modules, read from the binary crate's source.
-#[allow(dead_code, unused_imports)]
+#[allow(dead_code, unused_imports, unexpected_cfgs)]
 #[path = "../../crates/tiles-cli/src/wrap"]
 mod wrap {
     pub mod escape;
@@ -45,7 +45,7 @@ impl Pictures for Fake {
         (id == "a1b2c3").then(|| CardInfo {
             cols: 20,
             rows: 3,
-            png: Rc::new(png(b"card")),
+            png: Arc::new(png(b"card")),
             size_px: (40, 18),
             frames: 3,
             frame_ms: 39,

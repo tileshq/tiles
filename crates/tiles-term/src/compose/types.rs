@@ -399,7 +399,20 @@ pub trait Art {
         let _ = (card, step, first, count);
         None
     }
+    /// [`Art::rgba`]'s pixels for another thread to have: fetched where that
+    /// is cheap, read and decoded by whoever calls the source (ADR-144).
+    /// Here they are had at once.
+    fn source(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Source> {
+        let img = self.rgba(card, step, first, count)?;
+        Some(Box::new(move || Some(img)))
+    }
 }
+
+/// Pixels any thread can have: see [`Art::source`].
+pub type Source = Box<dyn FnOnce() -> Option<crate::image::Rgba> + Send>;
+
+/// A picture's making, for any thread: its sixel, or none.
+pub type Work = Box<dyn FnOnce() -> Option<Vec<u8>> + Send>;
 
 /// One picture protocol.
 pub trait BandSink {
@@ -416,10 +429,14 @@ pub trait BandSink {
     fn light_steps(&self) -> bool {
         false
     }
-    /// Whether a reveal whose frame took long to make puts its whole
-    /// entrance back by as much, the settled card too: each step writes as
-    /// much as the reveal, and the reveal's picture may have been made in
-    /// the frame that shows it where its steps' were made ahead (ADR-114).
+    /// Whether each step writes a whole picture, as the reveal does: the
+    /// terminal shows the step before until the write of a frame that
+    /// writes a step's picture, or the reveal's, lands, so the time that
+    /// frame took to make and to land puts the entrance of each card it
+    /// wrote such a picture of back by as much, the settled card too, and
+    /// every other entrance begun as far as it ran past its next step
+    /// ([`BandSink::wrote`]); a loop woken late is no loop away (ADR-114,
+    /// ADR-144).
     fn whole_late(&self) -> bool {
         false
     }
@@ -459,18 +476,42 @@ pub trait BandSink {
     fn at(&mut self, now: Duration) {
         let _ = now;
     }
-    /// Whether a picture waits to be made ahead, between frames, so that the
-    /// step that writes it is only a write (ADR-114): `Some(true)` where it
-    /// is the one the next step of its entrance writes, `Some(false)` a later
-    /// one's, made only where the loop has the time before the next frame.
+    /// Whether a picture waits to be made, ahead so that the step that
+    /// writes it is only a write (ADR-114), or owed by a frame (ADR-144):
+    /// `Some(true)` where a frame owes it or the next step of its entrance
+    /// writes it, `Some(false)` a later one's.
     fn making(&self) -> Option<bool> {
         None
     }
-    /// Makes the first picture [`BandSink::making`] names. `ground` is the
-    /// colour most of the screen is on: where a card not yet shown will
-    /// likely sit.
-    fn ahead(&mut self, art: &mut dyn Art, ground: Colour) {
+    /// The making of the first picture [`BandSink::making`] names, for any
+    /// thread to run, and its key for [`BandSink::made`] (ADR-144). `ground`
+    /// is the colour most of the screen is on: where a card not yet shown
+    /// will likely sit.
+    fn ahead(&mut self, art: &mut dyn Art, ground: Colour) -> Option<(u64, Work)> {
         let _ = (art, ground);
+        None
+    }
+    /// What the making keyed `key` gave. `true` where a band on screen has
+    /// its picture now, and a frame writes it.
+    fn made(&mut self, key: u64, bytes: Option<Vec<u8>>) -> bool {
+        let _ = (key, bytes);
+        false
+    }
+    /// Whether a frame leaves a band whose picture is not made yet for a
+    /// later frame, its text written now (ADR-144), where it would make the
+    /// picture before its write.
+    fn owing(&mut self, on: bool) {
+        let _ = on;
+    }
+    /// The cards on screen whose picture a frame owes.
+    fn owed(&self) -> Vec<CardId> {
+        Vec::new()
+    }
+    /// The cards a new picture of which was written since this was last
+    /// asked: a step's, the reveal's, the settled card's or a new cut's,
+    /// not the one last written of it sent again where its card moved.
+    fn wrote(&mut self) -> Vec<CardId> {
+        Vec::new()
     }
     /// What goes before the frame at the clock's time, outside its update:
     /// replaced pictures whose time is up, which a slow terminal then reads

@@ -2,10 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::Deck;
-use tiles_term::compose::types::{Art, CardId};
+use tiles_term::compose::types::{Art, CardId, Source};
 use tiles_term::image::Rgba;
 
 use super::refit::{Wanted, Zoom};
@@ -20,7 +21,7 @@ pub struct Cards<P> {
     foreign: HashSet<String>,
     missing: bool,
     /// Cards drawn again for the window: the picture and its columns.
-    fitted: HashMap<CardId, (Vec<u8>, u16)>,
+    fitted: HashMap<CardId, (Arc<Vec<u8>>, u16)>,
     /// What each card was last drawn for, or is being: its columns and how
     /// many times larger a cell is than at the session's start.
     drawn: HashMap<CardId, (u16, Zoom)>,
@@ -63,7 +64,7 @@ impl<P: Pictures> Cards<P> {
     /// Card `id` was drawn again `cols` columns wide, on its own rows.
     pub fn fit(&mut self, id: &str, png: Vec<u8>, cols: u16) {
         let card = card_id(id);
-        self.fitted.insert(card, (png, cols));
+        self.fitted.insert(card, (Arc::new(png), cols));
         self.told.push(card);
     }
 
@@ -197,6 +198,31 @@ impl<P: Pictures> Art for Cards<P> {
         }
         crate::wrap::pictures::decode(&self.png(card, step, first, count)?)
     }
+
+    /// [`Art::rgba`]'s pixels for the thread that makes pictures (ADR-144):
+    /// a frame's file, a card drawn again for the window, or the settled
+    /// card, read and decoded there. A frame that gives none where it is
+    /// read gives the settled card's, as one not there does.
+    fn source(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Source> {
+        let id = self.ids.get(&card)?.clone();
+        let info = self.pictures.card(&id)?;
+        let count = count.min(info.rows.checked_sub(first)?);
+        let frame = u16::from(step);
+        let settled = if let Some((png, _)) = self.fitted.get(&card) {
+            let (png, rows) = (Arc::clone(png), info.rows);
+            Some(Box::new(move || {
+                crate::wrap::pictures::decode(&super::refit::band(&png, rows, first, count)?)
+            }) as Source)
+        } else {
+            self.pictures.band_source(&id, first, count)
+        };
+        if frame + 1 < info.frames
+            && let Some(step) = self.pictures.frame_source(&id, frame, first, count)
+        {
+            return Some(Box::new(move || step().or_else(|| settled?())));
+        }
+        settled
+    }
 }
 
 impl<P: Pictures> Deck for Cards<P> {
@@ -240,7 +266,7 @@ impl<P: Pictures> Deck for Cards<P> {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     use tiles_term::compose::pipe::Deck as _;
     use tiles_term::compose::types::Art as _;
@@ -257,7 +283,7 @@ mod tests {
             (id == "5fab86").then(|| CardInfo {
                 cols: 60,
                 rows: 22,
-                png: Rc::new(b"settled".to_vec()),
+                png: Arc::new(b"settled".to_vec()),
                 size_px: (960, 704),
                 frames: self.0,
                 frame_ms: 50,
@@ -358,6 +384,24 @@ mod tests {
         // The stand-in's frames are no PNG.
         assert_eq!(cards.rgba(id, 1, 0, 22), None);
         assert_eq!(cards.rgba(id, u8::MAX, 23, 1), None);
+    }
+
+    /// A frame there when looked for that gives no pixels where it is read,
+    /// on the thread that makes pictures (ADR-144), shows the settled card,
+    /// as it did when each was made in its frame: the stand-in's frames are
+    /// no PNG.
+    #[test]
+    fn a_frame_that_gives_no_pixels_where_it_is_read_gives_the_settled_cards() {
+        let mut cards = Cards::new(One(10), std::path::Path::new("/nowhere"), 7);
+        let id = card_id("5fab86");
+        let _ = cards.fresh();
+        let source = cards.source(id, 1, 2, 4).expect("a frame's source");
+        let pixels = std::thread::spawn(source).join().unwrap();
+        assert_eq!(
+            pixels.map(|r| (r.width, r.height)),
+            Some((2, 4)),
+            "the settled card's rows"
+        );
     }
 
     #[test]

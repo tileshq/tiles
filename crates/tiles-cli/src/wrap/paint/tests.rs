@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tiles_term::detect::Route;
@@ -61,7 +61,7 @@ impl Pictures for Fake {
         (id == "a1b2c3" || id == SECOND || NEIGHBOURS.contains(&id)).then(|| CardInfo {
             cols: if self.cols == 0 { 20 } else { self.cols },
             rows,
-            png: Rc::new(self.png.clone().unwrap_or_else(|| PNG.to_vec())),
+            png: Arc::new(self.png.clone().unwrap_or_else(|| PNG.to_vec())),
             size_px: (40, u32::from(rows) * 6),
             frames: self.frames,
             frame_ms: 50,
@@ -3392,7 +3392,7 @@ impl Pictures for Named {
         (id == self.0).then(|| CardInfo {
             cols: 60,
             rows: self.1,
-            png: Rc::new(PNG.to_vec()),
+            png: Arc::new(PNG.to_vec()),
             size_px: (540, u32::from(self.1) * 18),
             frames: 0,
             frame_ms: 50,

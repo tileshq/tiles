@@ -16,7 +16,10 @@
 //!   is no entrance where that colour is not known, for a frame could not
 //!   cover the one before;
 //! - no picture can go ahead: each is made ahead instead, between frames,
-//!   once its card exists, so that a step is only a write (ADR-114);
+//!   once its card exists, so that a step is only a write (ADR-114), and
+//!   made away from the loop where it runs a maker: a frame never waits for
+//!   a picture, its text goes at once and a picture not made yet in a
+//!   later frame (ADR-144);
 //! - nothing is left to take away at the end: the pictures go with the
 //!   alternate screen.
 
@@ -24,7 +27,7 @@ use std::collections::BTreeMap;
 
 use super::{MAX_PICTURE, SETTLED, cup, frame_of, moving};
 use crate::compose::facts::Facts;
-use crate::compose::types::{Art, Band, BandSink, CardId, Colour};
+use crate::compose::types::{Art, Band, BandSink, CardId, Colour, Work};
 use crate::image::Rgba;
 use crate::sixel;
 
@@ -50,6 +53,17 @@ const MOST_AHEAD: usize = 40;
 /// foot is 9 pictures of 5 to 35 KB.
 const MOST_BYTES: usize = 8 << 20;
 
+/// A band on screen as this sink left it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placed {
+    /// Its picture is there.
+    Drawn,
+    /// Its picture is there, but its card was drawn anew since.
+    Stale,
+    /// Its picture is not made yet: a later frame writes it (ADR-144).
+    Owed,
+}
+
 /// A picture a coming step writes (ADR-114): the band as that step draws
 /// it, and its sixel once made ahead.
 struct Ahead {
@@ -69,15 +83,24 @@ pub struct Sixel {
     page: Option<(u8, u8, u8)>,
     /// The 16 named colours as the terminal answered them.
     palette: Vec<(u8, (u8, u8, u8))>,
-    /// The bands on screen as drawn, and whether their card was drawn anew
-    /// since.
-    placed: Vec<(Band, bool)>,
+    /// The bands on screen as this sink left them.
+    placed: Vec<(Band, Placed)>,
     /// The last picture of each card, sent again while it moves.
     cuts: BTreeMap<CardId, (Cut, Vec<u8>)>,
     /// The pictures the coming steps write, in the order they are due.
     ahead: Vec<Ahead>,
     /// [`MOST_BYTES`].
     most_bytes: usize,
+    /// A band whose picture is not made yet is owed, not made in its frame.
+    owing: bool,
+    /// The pictures being made away, by key: their card and cut.
+    asked: Vec<(u64, CardId, Cut)>,
+    /// The last key given.
+    key: u64,
+    /// The cut last written of each card on screen.
+    written: BTreeMap<CardId, Cut>,
+    /// The cards a new cut of which was written since [`BandSink::wrote`].
+    wrote: Vec<CardId>,
 }
 
 impl Sixel {
@@ -95,6 +118,11 @@ impl Sixel {
             cuts: BTreeMap::new(),
             ahead: Vec::new(),
             most_bytes: MOST_BYTES,
+            owing: false,
+            asked: Vec::new(),
+            key: 0,
+            written: BTreeMap::new(),
+            wrote: Vec::new(),
         }
     }
 
@@ -148,24 +176,36 @@ impl Sixel {
         )
     }
 
-    /// `band`'s picture as sixel, its first `rows` rows, made now.
-    fn make(&self, band: &Band, rows: u16, art: &mut dyn Art) -> Option<(Cut, Vec<u8>)> {
+    /// The making of `band`'s picture as sixel, its first `rows` rows: its
+    /// pixels' source had now, the rest for any thread (ADR-144).
+    fn work(&self, band: &Band, rows: u16, art: &mut dyn Art) -> Option<(Cut, Work)> {
         let cut = self.cut(band, rows);
         let (step, under) = (cut.0, cut.6);
-        let img = art
-            .rgba(band.card, step, band.first, rows)
-            .or_else(|| art.rgba(band.card, SETTLED, band.first, rows))?;
-        let img = fit(&img, band, rows, self.cell);
-        let img = match under {
-            Some(c) => opaque(&img, c),
-            None => img,
-        };
-        let bytes = sixel::encode(&img);
-        (bytes.len() <= MAX_PICTURE).then_some((cut, bytes))
+        let source = art
+            .source(band.card, step, band.first, rows)
+            .or_else(|| art.source(band.card, SETTLED, band.first, rows))?;
+        let (band, cell) = (*band, self.cell);
+        let work: Work = Box::new(move || {
+            let img = fit(&source()?, &band, rows, cell);
+            let img = match under {
+                Some(c) => opaque(&img, c),
+                None => img,
+            };
+            let bytes = sixel::encode(&img);
+            (bytes.len() <= MAX_PICTURE).then_some(bytes)
+        });
+        Some((cut, work))
+    }
+
+    /// `band`'s picture as sixel, its first `rows` rows, made now.
+    fn make(&self, band: &Band, rows: u16, art: &mut dyn Art) -> Option<(Cut, Vec<u8>)> {
+        let (cut, work) = self.work(band, rows, art)?;
+        Some((cut, work()?))
     }
 
     /// `band`'s picture as sixel, its first `rows` rows: the one sent last
-    /// for its card, the one made ahead for it, or one made now.
+    /// for its card, the one made ahead for it, or one made now. None made
+    /// now while owing: a later frame writes it.
     fn picture(&mut self, band: &Band, rows: u16, art: &mut dyn Art) -> Option<Vec<u8>> {
         let cut = self.cut(band, rows);
         if let Some((at, bytes)) = self.cuts.get(&band.card)
@@ -178,10 +218,54 @@ impl Sixel {
         });
         let (cut, bytes) = match ready.and_then(|i| self.ahead.remove(i).made) {
             Some(made) => made,
+            None if self.owing => return None,
             None => self.make(band, rows, art)?,
         };
         self.cuts.insert(band.card, (cut, bytes.clone()));
         Some(bytes)
+    }
+
+    /// Whether the picture of `card` cut so is being made away.
+    fn asked(&self, card: CardId, cut: &Cut) -> bool {
+        self.asked.iter().any(|(_, c, at)| *c == card && at == cut)
+    }
+
+    /// The first band on screen whose picture is owed, not being made nor
+    /// made and waiting for its frame, and its rows.
+    fn first_owed(&self) -> Option<(Band, u16)> {
+        self.placed
+            .iter()
+            .filter(|(_, p)| *p == Placed::Owed)
+            .map(|(b, _)| (*b, self.drawn(b)))
+            .find(|(b, rows)| {
+                let cut = self.cut(b, *rows);
+                let made = self.cuts.get(&b.card).is_some_and(|(at, _)| *at == cut);
+                !made && !self.asked(b.card, &cut)
+            })
+    }
+
+    /// Whether `a`'s picture waits to be made: not made, nor being made.
+    fn waits(&self, a: &Ahead) -> bool {
+        a.made.is_none() && !self.asked(a.band.card, &self.cut(&a.band, self.drawn(&a.band)))
+    }
+
+    /// Whether the pictures made ahead hold [`MOST_BYTES`]: none more is
+    /// made ahead until one is written.
+    fn full(&self) -> bool {
+        let held: usize = self
+            .ahead
+            .iter()
+            .filter_map(|a| a.made.as_ref())
+            .map(|(_, bytes)| bytes.len())
+            .sum();
+        held >= self.most_bytes
+    }
+
+    /// Gives `work`, for `card` cut so, a key.
+    fn ask(&mut self, card: CardId, cut: Cut, work: Work) -> (u64, Work) {
+        self.key += 1;
+        self.asked.push((self.key, card, cut));
+        (self.key, work)
     }
 
     /// The pictures the steps after `shown`'s write, for each card it
@@ -327,9 +411,13 @@ impl BandSink for Sixel {
     fn prepare(&mut self, card: CardId, art: &mut dyn Art, _out: &mut Vec<u8>) {
         self.cuts.remove(&card);
         self.ahead.retain(|a| a.band.card != card);
+        // What is being made was made of the card as it was.
+        self.asked.retain(|(_, c, _)| *c != card);
         let mut shown = false;
-        for (band, stale) in &mut self.placed {
-            *stale |= band.card == card;
+        for (band, placed) in &mut self.placed {
+            if band.card == card && *placed == Placed::Drawn {
+                *placed = Placed::Stale;
+            }
             shown |= band.card == card;
         }
         let moving = moving(art, card, self.steps);
@@ -366,27 +454,38 @@ impl BandSink for Sixel {
         self.ahead.sort_by_key(|a| a.band.step);
     }
 
-    /// The first picture not made yet: the next its card shows, or a later
-    /// one. None while the pictures made hold [`MOST_BYTES`].
+    /// The first picture not made yet: a picture on screen owes first,
+    /// then the next its card shows, or a later one. None but owed ones
+    /// while the pictures made hold [`MOST_BYTES`]; none being made already.
     fn making(&self) -> Option<bool> {
-        let held: usize = self
-            .ahead
-            .iter()
-            .filter_map(|a| a.made.as_ref())
-            .map(|(_, bytes)| bytes.len())
-            .sum();
-        if held >= self.most_bytes {
+        if self.first_owed().is_some() {
+            return Some(true);
+        }
+        if self.full() {
             return None;
         }
-        let at = self.ahead.iter().position(|a| a.made.is_none())?;
+        let at = self.ahead.iter().position(|a| self.waits(a))?;
         let card = self.ahead[at].band.card;
         Some(self.ahead.iter().position(|a| a.band.card == card) == Some(at))
     }
 
-    fn ahead(&mut self, art: &mut dyn Art, ground: Colour) {
-        let Some(at) = self.ahead.iter().position(|a| a.made.is_none()) else {
-            return;
-        };
+    fn ahead(&mut self, art: &mut dyn Art, ground: Colour) -> Option<(u64, Work)> {
+        if let Some((band, rows)) = self.first_owed() {
+            let Some((cut, work)) = self.work(&band, rows, art) else {
+                // There is none to make: it shows as it would have.
+                for (b, placed) in &mut self.placed {
+                    if *b == band {
+                        *placed = Placed::Drawn;
+                    }
+                }
+                return None;
+            };
+            return Some(self.ask(band.card, cut, work));
+        }
+        if self.full() {
+            return None;
+        }
+        let at = self.ahead.iter().position(|a| self.waits(a))?;
         if self.ahead[at].guess {
             self.ahead[at].band.surround = ground;
         }
@@ -395,15 +494,69 @@ impl BandSink for Sixel {
         // A step where the colour under the card is not known shows the
         // settled card: there is none to make.
         let shows = band.step >= band.steps || self.under(&band).is_some();
-        match (rows > 0 && band.cols > 0 && shows)
-            .then(|| self.make(&band, rows, art))
+        let Some((cut, work)) = (rows > 0 && band.cols > 0 && shows)
+            .then(|| self.work(&band, rows, art))
             .flatten()
-        {
-            Some(made) => self.ahead[at].made = Some(made),
-            None => {
-                self.ahead.remove(at);
+        else {
+            self.ahead.remove(at);
+            return None;
+        };
+        Some(self.ask(band.card, cut, work))
+    }
+
+    fn made(&mut self, key: u64, bytes: Option<Vec<u8>>) -> bool {
+        let Some(at) = self.asked.iter().position(|(k, ..)| *k == key) else {
+            // Made of a card drawn anew since, or after the screen went.
+            return false;
+        };
+        let (_, card, cut) = self.asked.remove(at);
+        let owed: Vec<usize> = (0..self.placed.len())
+            .filter(|&i| {
+                let (b, placed) = &self.placed[i];
+                *placed == Placed::Owed && b.card == card && self.cut(b, self.drawn(b)) == cut
+            })
+            .collect();
+        if !owed.is_empty() {
+            let Some(bytes) = bytes else {
+                // None can be made: it shows as it would have.
+                for i in owed {
+                    self.placed[i].1 = Placed::Drawn;
+                }
+                return false;
+            };
+            self.cuts.insert(card, (cut, bytes));
+            return true;
+        }
+        let ahead = self.ahead.iter().position(|a| {
+            a.band.card == card && a.made.is_none() && self.cut(&a.band, self.drawn(&a.band)) == cut
+        });
+        if let Some(i) = ahead {
+            match bytes {
+                Some(bytes) => self.ahead[i].made = Some((cut, bytes)),
+                None => {
+                    self.ahead.remove(i);
+                }
             }
         }
+        false
+    }
+
+    fn owing(&mut self, on: bool) {
+        self.owing = on;
+    }
+
+    fn owed(&self) -> Vec<CardId> {
+        let mut out: Vec<CardId> = Vec::new();
+        for (b, placed) in &self.placed {
+            if *placed == Placed::Owed && !out.contains(&b.card) {
+                out.push(b.card);
+            }
+        }
+        out
+    }
+
+    fn wrote(&mut self) -> Vec<CardId> {
+        std::mem::take(&mut self.wrote)
     }
 
     /// Each step writes a whole picture, as the reveal does, and a reveal's
@@ -429,21 +582,30 @@ impl BandSink for Sixel {
             .collect();
         let shown: Vec<Band> = next.iter().map(|b| self.shown(b)).collect();
         for &band in &shown {
-            let kept = was.iter().any(|(b, stale)| *b == band && !stale)
+            let kept = was.iter().any(|(b, p)| *b == band && *p == Placed::Drawn)
                 && !left.iter().any(|gone| meet(gone, &band));
             let rows = self.drawn(&band);
-            if !kept
-                && rows > 0
-                && band.cols > 0
-                && let Some(bytes) = self.picture(&band, rows, art)
-            {
-                cup(out, band.row, band.col);
-                out.extend(bytes);
+            let mut placed = Placed::Drawn;
+            if !kept && rows > 0 && band.cols > 0 {
+                match self.picture(&band, rows, art) {
+                    Some(bytes) => {
+                        cup(out, band.row, band.col);
+                        out.extend(bytes);
+                        let cut = self.cut(&band, rows);
+                        if self.written.insert(band.card, cut) != Some(cut) {
+                            self.wrote.push(band.card);
+                        }
+                    }
+                    // Its text goes now, its picture once made (ADR-144).
+                    None if self.owing => placed = Placed::Owed,
+                    None => {}
+                }
             }
-            self.placed.push((band, false));
+            self.placed.push((band, placed));
         }
         let cards: Vec<CardId> = next.iter().map(|b| b.card).collect();
         self.cuts.retain(|card, _| cards.contains(card));
+        self.written.retain(|card, _| cards.contains(card));
         self.queue(&shown);
     }
 
@@ -456,7 +618,9 @@ impl BandSink for Sixel {
     fn leave(&mut self, _out: &mut Vec<u8>) {
         self.placed.clear();
         self.cuts.clear();
+        self.written.clear();
         self.ahead.clear();
+        self.asked.clear();
     }
 }
 
