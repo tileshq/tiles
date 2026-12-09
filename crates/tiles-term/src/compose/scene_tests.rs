@@ -5088,8 +5088,16 @@ fn wheeled_in_the_agents_view(resize: bool) {
     }
     let end = shown.last().expect("frames").0.clone();
     assert_eq!(end.iter().map(|b| b.1).collect::<Vec<_>>(), [N], "{resize}");
-    for (n, s) in shown.iter().enumerate() {
-        assert_eq!(s, &(end.clone(), vec![]), "{resize}: frame {n} back");
+    // Back at the end, the card stays cut in the agent's view until the
+    // block ends: each frame shows the rows typed where the agent has them,
+    // its last row standing still, so it moves only with the agent's rows.
+    let foot = end[0].0 + end[0].1;
+    for ((n, s), typed) in shown.iter().enumerate().zip(r..=N) {
+        assert_eq!(
+            s,
+            &(vec![(foot - typed, typed)], vec![]),
+            "{resize}: frame {n} back"
+        );
     }
 }
 
@@ -5204,10 +5212,13 @@ fn wheeled_and_resized(at: usize, rows: u16) {
         let last = shown.last().expect("frames").0.clone();
         let rows_of = last.iter().map(|b| b.1).collect::<Vec<_>>();
         assert_eq!(rows_of, [N], "{when:?} {at} {rows}");
-        for (n, s) in shown.iter().enumerate() {
+        // Back at the end, the card moves only with the agent's rows: its
+        // last row stands still while the rows typed come.
+        let foot = last[0].0 + last[0].1;
+        for ((n, s), typed) in shown.iter().enumerate().zip(r..=N) {
             assert_eq!(
                 s,
-                &(last.clone(), vec![]),
+                &(vec![(foot - typed, typed)], vec![]),
                 "{when:?} {at} {rows}: frame {n} back"
             );
         }
