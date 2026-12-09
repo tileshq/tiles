@@ -615,6 +615,8 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
     let landed = first_at_size && j.frames.iter().any(|f| f.0 == last && f.1 == Some(agent));
     // The agent's top in its last update before the last row.
     let own = j.agent.iter().rev().find(|a| a.0 < last).map(|a| a.1);
+    // The person's wheel held the view off its foot before the last row.
+    let wheeled = j.screens.iter().any(|s| s.held && s.at < last);
     let class = match top {
         _ if moved.is_some() => Class::Wrong,
         _ if landed && !gone => Class::Exact,
@@ -623,8 +625,9 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
         Some(_) if !gone && along(j, last) => Class::Typed,
         // The person's wheel brought the last row into a scrolled view:
         // the card stood at the agent's own place till then, and the
-        // agent's own update moved it.
-        Some(top) if !gone && own == Some(top) => Class::Followed,
+        // agent's own update moved it. With no screen held, nothing
+        // scrolled the view: a card a frame behind is wrong.
+        Some(top) if !gone && wheeled && own == Some(top) => Class::Followed,
         _ => Class::Wrong,
     };
     Some(Verdict {
