@@ -1410,6 +1410,122 @@ fn an_owed_picture_puts_back_its_own_cards_entrance_alone() {
     );
 }
 
+/// A frame held in its making while another card's picture is owed puts
+/// back the entrances it held, not the owed card's (ADR-144): that card
+/// waits from each frame's making already (`Scene::wait`), and a stall
+/// counted on top of it would count the same making twice. Two cards enter
+/// at once, the first made ahead, the second's picture owed for 100 ms;
+/// the frame that writes the first card's second step is held `held` ms in
+/// its making. The first card's later steps come that much later, and the
+/// owed card plays main's whole entrance from when its picture is written.
+#[test]
+fn an_owed_cards_entrance_is_not_put_back_by_another_cards_held_step() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let mut bad = Vec::new();
+    for held in [10, 20, 30, 40] {
+        let mut pipe = pipe(which, &facts, 10, 50);
+        pipe.owing(true);
+        let mut deck = Frames {
+            ids: vec!["a1b2c3", "d4e5f6"],
+            fresh: vec![image("a1b2c3")],
+            own: Vec::new(),
+        };
+        let mut reader = Reader::new(&deck.ids);
+        let mut now = Duration::ZERO;
+        reader.read(&pipe.frame(&mut deck, now));
+        // The first card's tool returned before its block: all made ahead.
+        while pipe.making().is_some() {
+            if let Some(job) = pipe.ahead(&mut deck) {
+                pipe.made(job.run());
+            }
+        }
+        // Both blocks come in one read; the second card is known only then.
+        deck.fresh.push(image("d4e5f6"));
+        let mut both = block("a1b2c3");
+        both.extend(block("d4e5f6"));
+        pipe.feed(&both, now);
+        let (a, b) = (image("a1b2c3"), image("d4e5f6"));
+        let mut seen: HashMap<CardId, Seen> = HashMap::new();
+        let mut first: HashMap<CardId, u64> = HashMap::new();
+        let mut last: HashMap<CardId, Option<u8>> = HashMap::new();
+        let mut stalled = false;
+        // The maker takes 100 ms for the first picture, the owed one, and
+        // 5 ms for each after it: no step of the owed card is owed itself.
+        let mut makes = 0u64;
+        let mut making: Option<(Duration, tiles_term::compose::pipe::Made)> = None;
+        let end = now + Duration::from_secs(2);
+        while now < end {
+            if making.as_ref().is_some_and(|(done, _)| *done <= now) {
+                let (_, made) = making.take().unwrap();
+                pipe.made(made);
+            }
+            if pipe.due().is_some_and(|d| d <= now) {
+                let bytes = pipe.frame(&mut deck, now);
+                // The frame that writes the first card's second step, the
+                // second card's picture still owed, is held in its making.
+                if !stalled
+                    && reader.shown(a) == Some(1)
+                    && reader.shown(b).is_none()
+                    && has_sixel(&bytes)
+                {
+                    stalled = true;
+                    now += ms(held);
+                }
+                pipe.drawn(now);
+                pipe.landed(now);
+                reader.read(&bytes);
+                for card in [a, b] {
+                    let shown = reader.shown(card);
+                    if shown != last.get(&card).copied().flatten()
+                        && let Some(step) = shown
+                    {
+                        let t = u64::try_from(now.as_millis()).unwrap();
+                        let since = *first.entry(card).or_insert(t);
+                        seen.entry(card).or_default().push((t - since, step));
+                    }
+                    last.insert(card, shown);
+                }
+            }
+            while let Some(picture) = pipe.upload() {
+                reader.read(&picture);
+            }
+            if making.is_none()
+                && let Some(job) = pipe.ahead(&mut deck)
+            {
+                makes += 1;
+                let took = if makes == 1 { 100 } else { 5 };
+                making = Some((now + ms(took), job.run()));
+            }
+            now += ms(1);
+        }
+        assert!(
+            stalled,
+            "the first card's second step was written while owed"
+        );
+        let want_a: Seen = mains(10, 50)
+            .into_iter()
+            .map(|(t, f)| (if f >= 2 { t + held } else { t }, f))
+            .collect();
+        for (card, name, want) in [(a, "made ahead", want_a), (b, "owed", mains(10, 50))] {
+            if seen.get(&card) != Some(&want) {
+                let got = seen.get(&card);
+                bad.push(format!(
+                    "held {held} ms, the {name} card: {got:?}, want {want:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "a step held while a card's picture is owed:\n{}",
+        bad.join("\n")
+    );
+}
+
 /// An owed picture's wait counts from each frame's making, not its write
 /// (ADR-144): on a loaded machine a frame that owed the first step's
 /// picture took 66 ms to make, and the next frame put the entrance back by
@@ -1824,6 +1940,140 @@ fn on_foot_a_slow_frame_that_moves_the_card_puts_no_step_back() {
     assert!(
         bad.is_empty(),
         "main's {:?}; a slow frame that moves the card:\n{}",
+        mains(10, 50),
+        bad.join("\n")
+    );
+}
+
+/// Whether `bytes` write a sixel of card `index` of the deck's ids.
+fn has_sixel_of(bytes: &[u8], index: usize) -> bool {
+    let text = String::from_utf8_lossy(bytes);
+    text.match_indices("\x1bP0;1;0q")
+        .any(|(at, _)| of_colour(&text[at..]).is_some_and(|(i, _)| i == index))
+}
+
+/// Makes, one after another, every picture the pipe has to make now, as
+/// the maker does between frames: a picture asked for again and again,
+/// past the most made ahead, fails.
+fn make_all(pipe: &mut Pipe, deck: &mut Frames) {
+    for _ in 0..64 {
+        let Some(job) = pipe.ahead(deck) else {
+            return;
+        };
+        pipe.made(job.run());
+    }
+    panic!("a picture is asked for again and again");
+}
+
+/// A new picture of a card that is not entering is no step held (ADR-144):
+/// only a step's picture, or the reveal's, puts the entrance back. A first
+/// card has settled at the top of the screen and a second enters below it;
+/// the agent writes a line at the foot 2 ms into a step, the screen scrolls
+/// a row, and the first card, its top row gone, is cut anew. The frame
+/// that writes its new picture, once made, takes tens of ms to make and to
+/// land, all before the next step is due: every step of the second card
+/// still shows at main's times.
+#[test]
+fn on_foot_a_slow_frame_that_cuts_a_settled_card_anew_puts_no_step_back() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let millis = |t: Duration| u64::try_from(t.as_millis()).unwrap();
+    let mut bad = Vec::new();
+    for step in [1, 3, 7] {
+        for (making, landing) in [(20, 0), (0, 20), (15, 15), (10, 20)] {
+            let mut pipe = pipe(which, &facts, 10, 50);
+            pipe.owing(true);
+            let mut deck = Frames {
+                ids: vec!["a1b2c3", "d4e5f6"],
+                fresh: Vec::new(),
+                own: Vec::new(),
+            };
+            let mut reader = Reader::new(&deck.ids);
+            let (a, b) = (image("a1b2c3"), image("d4e5f6"));
+            let mut now = Duration::ZERO;
+            // Each card's tool returned before its block: all made ahead.
+            for (id, card) in [("a1b2c3", a), ("d4e5f6", b)] {
+                deck.fresh.push(card);
+                reader.read(&pipe.frame(&mut deck, now));
+                make_all(&mut pipe, &mut deck);
+                pipe.feed(&block(id), now);
+                if card == b {
+                    break;
+                }
+                // The first card plays its whole entrance and settles.
+                let end = now + Duration::from_secs(1);
+                while now < end {
+                    if pipe.due().is_some_and(|d| d <= now) {
+                        let bytes = pipe.frame(&mut deck, now);
+                        pipe.drawn(now);
+                        pipe.landed(now);
+                        reader.read(&bytes);
+                    }
+                    make_all(&mut pipe, &mut deck);
+                    now += ms(1);
+                }
+                assert_eq!(reader.shown(a), Some(SETTLED), "the first card settled");
+            }
+            let (mut seen, mut first, mut last, mut since): (Seen, Option<u64>, Option<u8>, u64) =
+                (Vec::new(), None, None, 0);
+            // None, the line not written yet; then whether the first card's
+            // new picture was written.
+            let mut cut = None::<bool>;
+            let end = now + Duration::from_secs(2);
+            while now < end {
+                if last == Some(step) && millis(now) - since == 2 && cut.is_none() {
+                    cut = Some(false);
+                    pipe.feed(b"\x1b[24;1H\r\nthe agent writes", now);
+                }
+                if pipe.due().is_some_and(|d| d <= now) {
+                    let bytes = pipe.frame(&mut deck, now);
+                    let slow = cut == Some(false) && has_sixel_of(&bytes, 0);
+                    if slow {
+                        cut = Some(true);
+                        assert!(
+                            !has_sixel_of(&bytes, 1),
+                            "the frame that cuts the settled card anew writes no step"
+                        );
+                        now += ms(making);
+                    }
+                    pipe.drawn(now);
+                    if slow {
+                        now += ms(landing);
+                    }
+                    pipe.landed(now);
+                    reader.read(&bytes);
+                    let shown = reader.shown(b);
+                    if shown != last
+                        && let Some(s) = shown
+                    {
+                        since = millis(now);
+                        let at = *first.get_or_insert(since);
+                        seen.push((since - at, s));
+                    }
+                    last = shown;
+                }
+                make_all(&mut pipe, &mut deck);
+                now += ms(1);
+            }
+            assert_eq!(
+                cut,
+                Some(true),
+                "the settled card was cut anew in step {step}"
+            );
+            if seen != mains(10, 50) {
+                bad.push(format!(
+                    "the settled card cut anew in step {step}, its frame {making} ms \
+                     in its making and {landing} ms landing: {seen:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "main's {:?}; a slow frame that cuts a settled card anew:\n{}",
         mains(10, 50),
         bad.join("\n")
     );

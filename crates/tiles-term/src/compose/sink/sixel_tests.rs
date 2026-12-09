@@ -535,6 +535,25 @@ fn an_owed_picture_is_made_away_and_written_where_its_band_is_then() {
     assert!(draw(&mut s, &mut art, &[band(1, 4)]).is_empty(), "kept");
 }
 
+/// An owed picture that came back made is not asked for again before the
+/// frame that writes it (ADR-144): the maker would make it once more, and
+/// once more after that until that frame, and a coming step's picture
+/// would wait behind it.
+#[test]
+fn an_owed_picture_made_is_not_asked_for_again_before_its_frame() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.owing(true);
+    draw(&mut s, &mut art, &[band(3, 4)]);
+    let (key, work) = s.ahead(&mut art, GROUND).unwrap();
+    assert!(s.made(key, work()), "a band on screen has its picture");
+    assert_eq!(s.owed(), [CARD], "not on screen until its frame");
+    assert_eq!(s.making(), None, "made: nothing to make");
+    assert!(s.ahead(&mut art, GROUND).is_none(), "not asked for again");
+    let out = draw(&mut s, &mut art, &[band(3, 4)]);
+    assert_eq!(pictures(&out), [(4, 5, 10, 24)], "written in its frame");
+    assert_eq!(art.asked, [(SETTLED, 0, 4)], "made once");
+}
+
 /// A picture made of a card drawn anew since, or of a cut no band has any
 /// more, is not written: the band owes the picture of what it shows.
 #[test]
