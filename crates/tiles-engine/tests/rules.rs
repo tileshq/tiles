@@ -4527,6 +4527,458 @@ fn one_long_category_name_hides_only_its_neighbours() {
     }
 }
 
+/// A waterfall names each step and its closing total under its own column
+/// at every width a card takes, in both themes: whole, wrapped between words
+/// onto two lines, or cut with an ellipsis, never left out and never touching
+/// a neighbour. The closing total's name is set first and keeps whole: a
+/// 21-letter one from 340 px, where two lines of it fit, and on one line
+/// from 640 px, where that keeps clear of the step before it.
+#[test]
+fn a_waterfall_names_every_step_at_every_width() {
+    let e = engine();
+    let bridge = |last: &str| {
+        let steps = [
+            ("Last month", 120_000),
+            ("Compute", 41_000),
+            ("Storage", 9_000),
+            ("Reserved instances", -12_000),
+            ("Egress", -5_000),
+            (last, 153_000),
+        ];
+        let rows: Vec<serde_json::Value> = steps
+            .iter()
+            .map(|(n, v)| serde_json::json!({"n": n, "v": v}))
+            .collect();
+        let names: Vec<String> = steps.iter().map(|(n, _)| (*n).to_string()).collect();
+        let v = intent("waterfall", &serde_json::json!({"x": "n", "y": "v"}), &rows);
+        (tiles_intent::parse(&v.to_string()).unwrap(), names)
+    };
+    for (intent, names) in [bridge("This month"), bridge("December closing bill")] {
+        for width in (320..=1200).step_by(20) {
+            for &theme in Theme::all() {
+                #[allow(clippy::cast_precision_loss)] // A card's width.
+                let opts = Options {
+                    width: width as f32,
+                    theme,
+                    ..Options::default()
+                };
+                let s = e.scene(&intent, &opts).unwrap();
+                let at = format!("{width} px, {theme:?}");
+                let named = names_under_columns(&e, &s, &names, &at);
+                let (lines, read) = named.last().unwrap();
+                let name = names.last().unwrap();
+                if name.len() < 21 || width >= 340 {
+                    assert_eq!(read, name, "{at}: the closing total keeps its name whole");
+                }
+                if width >= 640 {
+                    assert_eq!(
+                        *lines, 1,
+                        "{at}: {name:?} is on one line where that keeps clear of the step \
+                         before it"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Whether `read` is `name` whole, or `name` with parts cut out where it
+/// shows an ellipsis: its start with an ellipsis, or, for names cut so that
+/// two read alike, its start, an ellipsis and its end, or a window of it
+/// with an ellipsis on each cut side (ADR-010). At least one letter shows.
+fn reads_as(read: &str, name: &str) -> bool {
+    if read == name {
+        return true;
+    }
+    let pieces: Vec<&str> = read.split('…').collect();
+    if pieces.len() < 2 || pieces.iter().all(|p| p.trim().is_empty()) {
+        return false;
+    }
+    let last = pieces.len() - 1;
+    let mut at = 0;
+    for (k, piece) in pieces.iter().enumerate() {
+        let piece = piece.trim();
+        if piece.is_empty() {
+            continue;
+        }
+        let found = if k == 0 {
+            name.starts_with(piece).then_some(0)
+        } else if k == last {
+            name.ends_with(piece)
+                .then(|| name.len() - piece.len())
+                .filter(|&i| i >= at)
+        } else {
+            name[at..].find(piece).map(|i| at + i)
+        };
+        let Some(i) = found else {
+            return false;
+        };
+        at = i + piece.len();
+    }
+    true
+}
+
+/// Each waterfall column's name as drawn under it, with how many lines it
+/// takes, checked to be one or two lines, whole or cut with an ellipsis,
+/// with every label under a column and none touching another or leaving
+/// the card (ADR-139).
+fn names_under_columns(e: &Engine, s: &Scene, names: &[String], at: &str) -> Vec<(usize, String)> {
+    let labels: Vec<&Item> = s.part(Part::AxisLabel).collect();
+    let boxes: Vec<skia_safe::Rect> = labels.iter().map(|i| text_box(e, i)).collect();
+    let columns: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
+    assert_eq!(columns.len(), names.len(), "{at}: one column a step");
+    let mut owned = 0;
+    let mut drawn = Vec::new();
+    for (k, (name, column)) in names.iter().zip(&columns).enumerate() {
+        // The closing name may sit in from its column's centre to stay on
+        // the card, still over its column.
+        let closing = k + 1 == names.len();
+        let cx = column.center_x();
+        let mut lines: Vec<(f32, &str)> = labels
+            .iter()
+            .zip(&boxes)
+            .filter(|(_, b)| {
+                (b.center_x() - cx).abs() < 0.5 || (closing && b.left <= cx && cx <= b.right)
+            })
+            .map(|(i, b)| (b.top, i.text().unwrap()))
+            .collect();
+        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        owned += lines.len();
+        let read = lines.iter().map(|(_, t)| *t).collect::<Vec<_>>().join(" ");
+        assert!(
+            (1..=2).contains(&lines.len()),
+            "{at}: {name:?} is named under its own column in one or two lines, {read:?}"
+        );
+        assert!(
+            reads_as(&read, name),
+            "{at}: {name:?} reads whole or cut with an ellipsis, {read:?}"
+        );
+        drawn.push((lines.len(), read));
+    }
+    assert_eq!(owned, labels.len(), "{at}: every name sits under a column");
+    for (i, a) in boxes.iter().enumerate() {
+        assert!(
+            a.left >= s.card.left && a.right <= s.card.right && a.bottom <= s.card.bottom,
+            "{at}: {:?} stays on the card",
+            labels[i].text()
+        );
+        for (j, b) in boxes.iter().enumerate().skip(i + 1) {
+            assert!(
+                !overlaps(a, b),
+                "{at}: {:?} and {:?} touch",
+                labels[i].text(),
+                labels[j].text()
+            );
+        }
+    }
+    drawn
+}
+
+/// A one-word closing name too wide for the most room beside the steps is
+/// cut with an ellipsis there, never kept whole by leaving step names out
+/// (ADR-139): the bill bridge closing on `Outstanding` at 320 px, and ten
+/// steps closing on `Reconciliation` at 640 px, name every step.
+#[test]
+fn a_waterfall_closing_on_one_long_word_still_names_every_step() {
+    let e = engine();
+    let card = |steps: &[(&str, i64)], width: f32| {
+        let rows: Vec<serde_json::Value> = steps
+            .iter()
+            .map(|(n, v)| serde_json::json!({"n": n, "v": v}))
+            .collect();
+        let names: Vec<String> = steps.iter().map(|(n, _)| (*n).to_string()).collect();
+        let mut v = intent("waterfall", &serde_json::json!({"x": "n", "y": "v"}), &rows);
+        v["total"] = steps.last().unwrap().0.into();
+        (tiles_intent::parse(&v.to_string()).unwrap(), names, width)
+    };
+    // 120,000 + 41,000 + 9,000 - 12,000 - 5,000 is 153,000.
+    let bill = card(
+        &[
+            ("Last month", 120_000),
+            ("Compute", 41_000),
+            ("Storage", 9_000),
+            ("Reserved instances", -12_000),
+            ("Egress", -5_000),
+            ("Outstanding", 153_000),
+        ],
+        320.0,
+    );
+    // The ten steps add up to 100.
+    let ledger = card(
+        &[
+            ("Opening", 60),
+            ("Sales", 40),
+            ("Refunds", -5),
+            ("Fees", -3),
+            ("Tax", -8),
+            ("Payroll", -20),
+            ("Rent", -10),
+            ("Grants", 30),
+            ("Interest", 6),
+            ("Travel", 10),
+            ("Reconciliation", 100),
+        ],
+        640.0,
+    );
+    for (intent, names, width) in [bill, ledger] {
+        for &theme in Theme::all() {
+            let opts = Options {
+                width,
+                theme,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            let at = format!("{} at {width} px, {theme:?}", names.last().unwrap());
+            names_under_columns(&e, &s, &names, &at);
+        }
+    }
+}
+
+/// A waterfall from `steps`, each a name and a change, closing on a row
+/// named `closing` that the intent's `total` names, and every column's name
+/// in order.
+fn closing_on(steps: &[(&str, i64)], closing: &str) -> (tiles_intent::Intent, Vec<String>) {
+    let mut rows: Vec<serde_json::Value> = steps
+        .iter()
+        .map(|(n, v)| serde_json::json!({"n": n, "v": v}))
+        .collect();
+    let sum: i64 = steps.iter().map(|(_, v)| v).sum();
+    rows.push(serde_json::json!({"n": closing, "v": sum}));
+    let mut names: Vec<String> = steps.iter().map(|(n, _)| (*n).to_string()).collect();
+    names.push(closing.to_string());
+    let mut v = intent("waterfall", &serde_json::json!({"x": "n", "y": "v"}), &rows);
+    v["total"] = closing.into();
+    (tiles_intent::parse(&v.to_string()).unwrap(), names)
+}
+
+/// Step names that a narrow card cuts to the same text still each keep a
+/// name under their own column (ADR-139): an eight-step bill whose names
+/// share first letters, at 320 and 330 px, and steps sharing the start
+/// `Revenue` at 360 px. Showing where alike names differ never costs a
+/// step its name.
+#[test]
+fn a_waterfall_whose_names_cut_alike_still_names_every_step() {
+    let e = engine();
+    let bill = closing_on(
+        &[
+            ("Last month", 13),
+            ("Compute", 14),
+            ("Storage", -7),
+            ("Reserved instances", 16),
+            ("Support plan", 17),
+            ("Egress", -7),
+            ("Data transfer out", 19),
+            ("Discounts", 20),
+        ],
+        "This month",
+    );
+    let revenue = closing_on(
+        &[
+            ("Revenue", 40),
+            ("Revenue growth", 12),
+            ("Revenue growth adjusted", -3),
+            ("Revenue growth adjusted again", 5),
+            ("End", -4),
+        ],
+        "Total",
+    );
+    for ((intent, names), widths) in [(bill, &[320.0, 330.0][..]), (revenue, &[360.0][..])] {
+        for &width in widths {
+            for &theme in Theme::all() {
+                let opts = Options {
+                    width,
+                    theme,
+                    ..Options::default()
+                };
+                let s = e.scene(&intent, &opts).unwrap();
+                let at = format!("{} at {width} px, {theme:?}", names[0]);
+                names_under_columns(&e, &s, &names, &at);
+            }
+        }
+    }
+}
+
+/// Realistic bill line names for a waterfall's steps, some sharing a
+/// first letter or a start.
+const BILL_NAMES: [&str; 29] = [
+    "Last month",
+    "Compute",
+    "Storage",
+    "Support plan",
+    "Reserved instances",
+    "Egress",
+    "Data transfer out",
+    "Discounts",
+    "Tax",
+    "Licences",
+    "Backups",
+    "Monitoring",
+    "Networking",
+    "Load balancers",
+    "Database",
+    "Serverless functions",
+    "Credits",
+    "Refunds",
+    "Savings plan",
+    "Snapshots",
+    "Logging",
+    "DNS",
+    "Content delivery",
+    "Security",
+    "Support tickets",
+    "Consulting",
+    "Storage tiering",
+    "Currency adjustment",
+    "Data transfer in",
+];
+
+/// Waterfall step names that share a start, as bridges' often do.
+const SHARED_START_NAMES: [&str; 29] = [
+    "Revenue",
+    "Revenue growth",
+    "Revenue growth adjusted",
+    "Revenue growth adjusted again",
+    "Cost",
+    "Cost of sales",
+    "Cost of sales adjusted",
+    "Q1 actual",
+    "Q1 forecast",
+    "Q2 actual",
+    "Q2 forecast",
+    "Gross margin",
+    "Gross margin adjusted",
+    "Operating costs",
+    "Operating costs one-off",
+    "Marketing",
+    "Marketing events",
+    "Marketing online",
+    "Payroll",
+    "Payroll bonus",
+    "Payroll tax",
+    "Interest",
+    "Interest received",
+    "Interest paid",
+    "Depreciation",
+    "Depreciation of buildings",
+    "Tax",
+    "Tax credits",
+    "Tax deferred",
+];
+
+/// From 6 to 29 steps, with realistic bill names and names that share a
+/// start, every 10 px from 320 to 1280 px in every theme: wherever the
+/// columns hold one letter and an ellipsis each, every step is named under
+/// its own column, and at every width the closing name is drawn and no
+/// label touches another or leaves the card (ADR-139).
+#[test]
+fn a_waterfall_names_every_step_wherever_its_columns_hold_a_letter() {
+    let e = engine();
+    let closings = [
+        "This month",
+        "Total",
+        "Net",
+        "December closing bill",
+        "Outstanding",
+    ];
+    for pool in [&BILL_NAMES, &SHARED_START_NAMES] {
+        for count in 6..=29 {
+            let steps: Vec<(&str, i64)> = pool[..count]
+                .iter()
+                .zip(0_i64..)
+                .map(|(n, i)| (*n, if i == 0 { 200 } else { (i * 7) % 23 - 11 }))
+                .collect();
+            let (intent, names) = closing_on(&steps, closings[count % closings.len()]);
+            for width in (320..=1280).step_by(10) {
+                for &theme in Theme::all() {
+                    #[allow(clippy::cast_precision_loss)] // A card's width.
+                    let opts = Options {
+                        width: width as f32,
+                        theme,
+                        ..Options::default()
+                    };
+                    let s = e.scene(&intent, &opts).unwrap();
+                    let at = format!("{count} steps from {:?} at {width} px, {theme:?}", names[0]);
+                    let labels: Vec<&Item> = s.part(Part::AxisLabel).collect();
+                    let Shape::Text { style, .. } = &labels[0].shape else {
+                        panic!("{at}: a label is text");
+                    };
+                    let letter = names
+                        .iter()
+                        .filter_map(|n| n.trim().chars().next())
+                        .map(|c| e.text_width(&format!("{c}…"), *style))
+                        .fold(0.0, f32::max);
+                    let columns: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
+                    let pitch = columns
+                        .windows(2)
+                        .map(|w| w[1].center_x() - w[0].center_x())
+                        .fold(f32::INFINITY, f32::min);
+                    if pitch - 8.0 >= letter {
+                        names_under_columns(&e, &s, &names, &at);
+                        continue;
+                    }
+                    let boxes: Vec<skia_safe::Rect> =
+                        labels.iter().map(|i| text_box(&e, i)).collect();
+                    let total = columns.last().unwrap().center_x();
+                    assert!(
+                        boxes.iter().any(|b| b.left <= total && total <= b.right),
+                        "{at}: the closing name is drawn"
+                    );
+                    for (i, a) in boxes.iter().enumerate() {
+                        assert!(
+                            a.left >= s.card.left && a.right <= s.card.right,
+                            "{at}: {:?} stays on the card",
+                            labels[i].text()
+                        );
+                        for b in &boxes[i + 1..] {
+                            assert!(!overlaps(a, b), "{at}: two names touch");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A waterfall of more steps than its columns can name, even cut to one
+/// letter, thins the steps' names but always names its total, and an empty
+/// step name draws. Where every step keeps a letter, the total's name may
+/// instead be cut with an ellipsis.
+#[test]
+fn a_crowded_waterfall_thins_its_steps_but_names_its_total() {
+    let e = engine();
+    let rows: Vec<serde_json::Value> = (0..30)
+        .map(|i| serde_json::json!({"n": if i == 3 { String::new() } else { format!("S{i}") }, "v": 10 - i}))
+        .collect();
+    let v = intent("waterfall", &serde_json::json!({"x": "n", "y": "v"}), &rows);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in (320..=1200).step_by(40) {
+        #[allow(clippy::cast_precision_loss)] // A card's width.
+        let opts = Options {
+            width: width as f32,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let labels: Vec<&Item> = s.part(Part::AxisLabel).collect();
+        let boxes: Vec<skia_safe::Rect> = labels.iter().map(|i| text_box(&e, i)).collect();
+        let total = s.marks().map(rect).last().unwrap();
+        assert!(
+            labels.iter().zip(&boxes).any(|(i, b)| {
+                let read = i.text().unwrap_or_default();
+                let cut = read.strip_suffix('…');
+                (read == "Total" || cut.is_some_and(|c| !c.is_empty() && "Total".starts_with(c)))
+                    && b.left <= total.center_x()
+                    && total.center_x() <= b.right
+            }),
+            "{width} px: the total is named under its column, whole or its start with an ellipsis"
+        );
+        for (i, a) in boxes.iter().enumerate() {
+            for b in &boxes[i + 1..] {
+                assert!(!overlaps(a, b), "{width} px: two step names touch");
+            }
+        }
+    }
+}
+
 /// A bill's bridge from last month to this month, made up, ending on the
 /// closing total a person writes as its last row: 120,000 + 41,000 +
 /// 9,000 - 12,000 - 5,000 is 153,000.
@@ -4913,24 +5365,43 @@ fn a_waterfalls_closing_name_is_never_thinned_out() {
                 };
                 let scene = eng.scene(&parsed, &opts).unwrap();
                 let labels = texts(&scene, Part::AxisLabel);
-                let last = labels.last().map(String::as_str).unwrap_or_default();
+                // The closing name's lines, wrapped or not, are drawn at its x.
+                let at = |label: &Item| match &label.shape {
+                    Shape::Text { x, y, .. } => (*x, *y),
+                    _ => panic!("{label:?}"),
+                };
+                let items: Vec<&Item> = scene.part(Part::AxisLabel).collect();
+                let x_last = items.last().map(|l| at(l).0);
+                let last = items
+                    .iter()
+                    .filter(|l| x_last.is_some_and(|x| (at(l).0 - x).abs() < 0.5))
+                    .map(|l| l.text().unwrap())
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 assert!(
                     last == name
                         || (last.ends_with('…') && name.starts_with(last.trim_end_matches('…'))),
                     "{closing:?}, total {total:?} at {width}: {labels:?}"
                 );
-                let boxes: Vec<(f32, f32)> = scene
-                    .part(Part::AxisLabel)
+                // Names side by side on one line do not touch.
+                let mut boxes: Vec<(f32, f32, f32)> = items
+                    .iter()
                     .map(|label| {
-                        let Shape::Text { x, text, style, .. } = &label.shape else {
+                        let Shape::Text {
+                            x, y, text, style, ..
+                        } = &label.shape
+                        else {
                             panic!("{label:?}")
                         };
                         let half = eng.text_width(text, *style) / 2.0;
-                        (x - half, x + half)
+                        (*y, x - half, x + half)
                     })
                     .collect();
+                boxes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
                 assert!(
-                    boxes.windows(2).all(|pair| pair[0].1 <= pair[1].0),
+                    boxes
+                        .windows(2)
+                        .all(|pair| (pair[0].0 - pair[1].0).abs() > 0.5 || pair[0].2 <= pair[1].1),
                     "no two names touch at {width}: {labels:?}"
                 );
             }
@@ -6778,6 +7249,1161 @@ fn the_panes_chip_on_its_own_line_is_centred_in_the_room_left_for_it() {
             assert!(
                 (mid - want).abs() < 0.01,
                 "at {width} under {lines} title lines the chip's middle is {mid}, not its room's middle {want}"
+            );
+        }
+    }
+}
+
+/// The bar-line fixture's rows as a column series and its line, each row
+/// giving `trial rate` where the fixture gives it.
+fn bar_line_rows(v: &serde_json::Value) -> Vec<serde_json::Value> {
+    v["data"]["rows"].as_array().unwrap().clone()
+}
+
+/// The centres of the line's points, in data order.
+fn line_points(s: &Scene) -> Vec<(f32, f32)> {
+    s.marks()
+        .filter_map(|m| match m.shape {
+            Shape::Circle { cx, cy, .. } => Some((cx, cy)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own() {
+    let e = engine();
+    let s = scene("bar-line");
+    assert_eq!(
+        texts(&s, Part::Legend),
+        ["Trials", "Visitors", "trial rate"],
+        "M22: each column series and the line named"
+    );
+    let columns: Vec<&Item> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+        .collect();
+    assert_eq!(columns.len(), 12, "M22: two columns a month");
+    let lines: Vec<&Item> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Line { .. }))
+        .collect();
+    assert_eq!(lines.len(), 1, "M22: one line");
+    assert_eq!(lines[0].emphasis, Emphasis::Muted, "M22: the line is light");
+    let points = line_points(&s);
+    assert_eq!(points.len(), 6, "M22: a point a month");
+    let values = texts(&s, Part::Value);
+    assert_eq!(
+        values.len(),
+        18,
+        "M22: every column's value and every point's"
+    );
+    for v in ["312", "4,100", "498", "4,700", "7.6%", "10.6%"] {
+        assert!(
+            values.iter().any(|t| t == v),
+            "M22: {v} written: {values:?}"
+        );
+    }
+    assert_eq!(
+        texts(&s, Part::AxisLabel),
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+        "M1: values on the columns, so no value axis"
+    );
+    // The line runs in a band of its own over every column and its value.
+    let lowest_point = points.iter().map(|p| p.1).fold(f32::MIN, f32::max);
+    let column_values = s
+        .part(Part::Value)
+        .filter(|t| !t.text().unwrap().ends_with('%'))
+        .map(|t| text_box(&e, t).top)
+        .fold(f32::MAX, f32::min);
+    assert!(
+        lowest_point + 4.0 < column_values,
+        "M22: the line clears the columns' values ({lowest_point} vs {column_values})"
+    );
+    // Each point stands over the middle of its month's group.
+    for (i, (x, _)) in points.iter().enumerate() {
+        let (a, b) = (rect(columns[2 * i]), rect(columns[2 * i + 1]));
+        assert!(
+            (x - f32::midpoint(a.left, b.right)).abs() < 1.0,
+            "M22: point {i} over its group"
+        );
+    }
+    // Hover text names the month, the series, the value and the line's.
+    let tip = columns[0].tip.as_deref().unwrap();
+    assert_eq!(
+        tip, "month: Jan\nmeasure: Trials\npeople: 312\ntrial rate: 7.6%",
+        "M22"
+    );
+}
+
+#[test]
+fn m22_the_line_and_the_columns_keep_their_own_scales() {
+    let base = scene("bar-line");
+    let mut v = fixture("bar-line");
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        row["people"] = (row["people"].as_f64().unwrap() * 10.0).into();
+    }
+    let bigger = scene_of(&v).unwrap();
+    assert_eq!(
+        line_points(&base),
+        line_points(&bigger),
+        "M22: the columns' scale does not move the line"
+    );
+    let mut v = fixture("bar-line");
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        if let Some(r) = row["trial rate"].as_f64() {
+            row["trial rate"] = (r / 2.0).into();
+        }
+    }
+    let halved = scene_of(&v).unwrap();
+    let bars = |s: &Scene| -> Vec<skia_safe::Rect> {
+        s.marks()
+            .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+            .map(rect)
+            .collect()
+    };
+    assert_eq!(
+        bars(&base),
+        bars(&halved),
+        "M22: the line's scale does not move the columns"
+    );
+}
+
+#[test]
+fn m22_the_line_takes_one_value_per_category_from_any_of_its_rows() {
+    // Given on every row of its month, the value is drawn once, not added.
+    let mut v = fixture("bar-line");
+    let rows = bar_line_rows(&v);
+    let mut repeated = rows.clone();
+    for pair in repeated.chunks_mut(2) {
+        let rate = pair[0]["trial rate"].clone();
+        pair[1]["trial rate"] = rate;
+    }
+    v["data"]["rows"] = repeated.clone().into();
+    let s = scene_of(&v).unwrap();
+    assert_eq!(
+        line_points(&s),
+        line_points(&scene("bar-line")),
+        "M22: a repeated value is the same point"
+    );
+    assert!(texts(&s, Part::Value).contains(&"7.6%".to_string()));
+    // Two different values for one month are refused, naming the row.
+    repeated[1]["trial rate"] = 9.9.into();
+    v["data"]["rows"] = repeated.into();
+    let e = scene_of(&v).unwrap_err().to_string();
+    assert_eq!(
+        e,
+        "data.rows[1]: gives the line \"trial rate\" a second, different value for its \
+         category, and a line takes one value per category; send the line's value once per \
+         category, or the same value on each of its rows"
+    );
+    // A row that gives only the line's value is no column of its own.
+    let mut v = fixture("bar-line");
+    let mut rows: Vec<serde_json::Value> = bar_line_rows(&v)
+        .into_iter()
+        .map(|mut r| {
+            r.as_object_mut().unwrap().remove("trial rate");
+            r
+        })
+        .collect();
+    for (m, rate) in ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+        .iter()
+        .zip([7.6, 7.5, 7.9, 8.9, 9.9, 10.6])
+    {
+        rows.push(serde_json::json!({"month": m, "trial rate": rate}));
+    }
+    v["data"]["rows"] = rows.into();
+    let s = scene_of(&v).unwrap();
+    assert_eq!(
+        texts(&s, Part::Legend),
+        ["Trials", "Visitors", "trial rate"],
+        "M22: line-only rows add no series"
+    );
+    assert_eq!(line_points(&s), line_points(&scene("bar-line")), "M22");
+}
+
+#[test]
+fn m22_one_column_per_category_takes_the_highlight_as_a_column_chart() {
+    let rows: Vec<serde_json::Value> = [(820, 2.1), (910, 2.4), (870, 3.9), (940, 2.2)]
+        .iter()
+        .enumerate()
+        .map(|(i, (o, r))| serde_json::json!({"week": format!("W{}", i + 1), "orders": o, "refund rate": r}))
+        .collect();
+    let mut v = intent(
+        "bar-line",
+        &serde_json::json!({"x": "week", "y": "orders", "line": "refund rate"}),
+        &rows,
+    );
+    v["line_unit"] = "percent".into();
+    v["highlight"] = serde_json::json!(["W3"]);
+    v["claim"]["tone"] = "bad".into();
+    let s = scene_of(&v).unwrap();
+    assert_eq!(
+        texts(&s, Part::Legend),
+        ["orders", "refund rate"],
+        "M22: the column's measure and the line named"
+    );
+    let columns: Vec<Emphasis> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+        .map(|m| m.emphasis)
+        .collect();
+    assert_eq!(
+        columns,
+        [
+            Emphasis::Grey,
+            Emphasis::Grey,
+            Emphasis::Bad,
+            Emphasis::Grey
+        ],
+        "K1, K2: the named week in red, the rest grey"
+    );
+    let named_point = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Circle { .. }) && m.emphasis == Emphasis::Bad)
+        .count();
+    assert_eq!(named_point, 1, "M22: the named week's point in red");
+    let named_values: Vec<String> = s
+        .part(Part::Value)
+        .filter(|t| t.emphasis == Emphasis::Bad)
+        .filter_map(|t| t.text().map(String::from))
+        .collect();
+    assert_eq!(named_values, ["870", "3.9%"], "K4: the named values in red");
+}
+
+#[test]
+fn m22_bar_line_refuses_what_grouped_columns_refuse() {
+    let rows: Vec<serde_json::Value> = (0..6)
+        .flat_map(|s| {
+            ["Q1", "Q2"]
+                .map(|q| serde_json::json!({"q": q, "s": format!("S{s}"), "v": s + 1, "r": 3}))
+        })
+        .collect();
+    let fields = serde_json::json!({"x": "q", "y": "v", "series": "s", "line": "r"});
+    let e = scene_of(&intent("bar-line", &fields, &rows)).unwrap_err();
+    assert!(
+        e.to_string()
+            .starts_with("fields.series: 6 distinct values, at most"),
+        "{e}"
+    );
+    let rows: Vec<serde_json::Value> = (0..61)
+        .map(|i| serde_json::json!({"q": format!("D{i}"), "v": i, "r": 1}))
+        .collect();
+    let e = scene_of(&intent(
+        "bar-line",
+        &serde_json::json!({"x": "q", "y": "v", "line": "r"}),
+        &rows,
+    ))
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .starts_with("data.rows: 61 categories is more than form bar-line can label"),
+        "{e}"
+    );
+}
+
+#[test]
+fn m22_crowded_values_take_an_axis_and_the_line_keeps_its_last_value() {
+    let e = engine();
+    let rows: Vec<serde_json::Value> = (0..24)
+        .flat_map(|i| {
+            let base = 184_000 + 4_200 * i;
+            [
+                serde_json::json!({"m": format!("M{i:02}"), "k": "Count", "n": 11_800 + 350 * i, "rate": 6.0 + f64::from(i % 5) * 0.37}),
+                serde_json::json!({"m": format!("M{i:02}"), "k": "Base", "n": base}),
+            ]
+        })
+        .collect();
+    let mut v = intent(
+        "bar-line",
+        &serde_json::json!({"x": "m", "y": "n", "series": "k", "line": "rate"}),
+        &rows,
+    );
+    v["line_unit"] = "percent".into();
+    let s = scene_of(&v).unwrap();
+    let ticks = texts(&s, Part::AxisLabel);
+    assert!(
+        ticks.iter().any(|t| t.ends_with('k') || t.ends_with('K')),
+        "M22: the columns read from an axis: {ticks:?}"
+    );
+    let values: Vec<&Item> = s.part(Part::Value).collect();
+    assert!(
+        values.iter().all(|t| t.text().unwrap().ends_with('%')),
+        "M22: no column value is written where they do not fit"
+    );
+    let boxes: Vec<skia_safe::Rect> = values.iter().map(|t| text_box(&e, t)).collect();
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            assert!(
+                a.right <= b.left || b.right <= a.left,
+                "M9: the line's values never overlap"
+            );
+        }
+    }
+    let last = line_points(&s).last().copied().unwrap();
+    assert!(
+        boxes.iter().any(|b| (b.center_x() - last.0).abs() < 1.0),
+        "M22: the last point keeps its value"
+    );
+}
+
+#[test]
+fn a_line_unit_is_refused_or_left_out_where_no_line_has_its_own_scale() {
+    let mut v = fixture("column");
+    v["line_unit"] = "percent".into();
+    let e = scene_of(&v).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "line_unit: form column draws no line on a scale of its own; drop line_unit and give \
+         the measure's unit in unit, or use bar-line"
+    );
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    engine().mend(&mut intent);
+    assert_eq!(intent.line_unit, None);
+    assert!(intent.notes.contains(
+        &"Form column draws no line on a scale of its own, so Tiles left line_unit out.".into()
+    ));
+}
+
+#[test]
+fn m22_the_line_never_runs_through_its_own_values() {
+    let e = engine();
+    // A sharp peak between two low weeks: the steep sides pass over the
+    // neighbours' values unless those rise clear of them.
+    let rows: Vec<serde_json::Value> = [(820, 2.1), (910, 2.4), (870, 3.9), (940, 2.2), (1010, 2.0), (990, 1.8)]
+        .iter()
+        .enumerate()
+        .map(|(i, (o, r))| serde_json::json!({"week": format!("W{}", i + 1), "orders": o, "refund rate": r}))
+        .collect();
+    let mut v = intent(
+        "bar-line",
+        &serde_json::json!({"x": "week", "y": "orders", "line": "refund rate"}),
+        &rows,
+    );
+    v["line_unit"] = "percent".into();
+    v["highlight"] = serde_json::json!(["W3"]);
+    for width in [432.0, 640.0, 856.0] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let path: Vec<(f32, f32)> = s
+            .marks()
+            .find_map(|m| match &m.shape {
+                Shape::Line { points, .. } => Some(points.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let labels: Vec<(String, skia_safe::Rect)> = s
+            .part(Part::Value)
+            .filter(|t| t.text().unwrap().ends_with('%'))
+            .map(|t| (t.text().unwrap().to_string(), text_box(&e, t)))
+            .collect();
+        assert_eq!(labels.len(), 6, "{width}: every week's rate written");
+        for (text, label) in &labels {
+            for pair in path.windows(2) {
+                let (from, to) = (pair[0], pair[1]);
+                for step in 0..=100u8 {
+                    let along = f32::from(step) / 100.0;
+                    let across = from.0 + (to.0 - from.0) * along;
+                    let down = from.1 + (to.1 - from.1) * along;
+                    assert!(
+                        !(across > label.left
+                            && across < label.right
+                            && down > label.top - 1.0
+                            && down < label.bottom + 1.0),
+                        "{width}: the line runs through {text} at ({across}, {down}), box {label:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn m22_wide_fields_y_matches_long_format_and_draws_multi_measure_forms() {
+    let e = engine();
+    let opts = Options::default();
+
+    // Oracle: the wide two-measure bar-line draws the exact same scene as the
+    // long-format bar-line fixture when both carry the same subtitle.
+    let mut long = fixture("bar-line");
+    long["subtitle"] = "Monthly".into();
+    let long_scene = e
+        .scene(&tiles_intent::parse(&long.to_string()).unwrap(), &opts)
+        .unwrap();
+    let wide_rows = serde_json::json!([
+        {"month": "Jan", "Trials": 312, "Visitors": 4100, "trial rate": 7.6},
+        {"month": "Feb", "Trials": 298, "Visitors": 3950, "trial rate": 7.5},
+        {"month": "Mar", "Trials": 344, "Visitors": 4380, "trial rate": 7.9},
+        {"month": "Apr", "Trials": 401, "Visitors": 4520, "trial rate": 8.9},
+        {"month": "May", "Trials": 455, "Visitors": 4610, "trial rate": 9.9},
+        {"month": "Jun", "Trials": 498, "Visitors": 4700, "trial rate": 10.6}
+    ]);
+    let mut wide = serde_json::json!({
+        "v": 1,
+        "form": "bar-line",
+        "title": long["title"],
+        "subtitle": "Monthly",
+        "claim": long["claim"],
+        "fields": {"x": "month", "y": ["Trials", "Visitors"], "line": "trial rate"},
+        "line_unit": "percent",
+        "data": {"rows": wide_rows}
+    });
+    let wide_scene = e
+        .scene(&tiles_intent::parse(&wide.to_string()).unwrap(), &opts)
+        .unwrap();
+    // Geometry, marks, labels, colours and row indices match the long-format scene pixel-for-pixel.
+    assert_eq!(wide_scene.width, long_scene.width);
+    assert_eq!(wide_scene.height, long_scene.height);
+    assert_eq!(wide_scene.card, long_scene.card);
+    assert_eq!(wide_scene.plot, long_scene.plot);
+    assert_eq!(wide_scene.y_axis, long_scene.y_axis);
+    assert_eq!(wide_scene.items.len(), long_scene.items.len());
+    for (w, l) in wide_scene.items.iter().zip(&long_scene.items) {
+        assert_eq!(
+            (
+                &w.part,
+                &w.shape,
+                w.emphasis,
+                w.color,
+                w.datum,
+                w.highlighted,
+                w.grow
+            ),
+            (
+                &l.part,
+                &l.shape,
+                l.emphasis,
+                l.color,
+                l.datum,
+                l.highlighted,
+                l.grow
+            ),
+            "wide and long bar-line geometry match"
+        );
+    }
+    let first_bar_tip = wide_scene
+        .marks()
+        .next()
+        .and_then(|m| m.tip.as_deref())
+        .unwrap();
+    assert_eq!(first_bar_tip, "month: Jan\nTrials: 312\ntrial rate: 7.6%");
+
+    // Without an explicit subtitle, default_subtitle names the listed measures,
+    // never the synthesized column names ("value" / "measure").
+    wide.as_object_mut().unwrap().remove("subtitle");
+    let default_scene = e
+        .scene(&tiles_intent::parse(&wide.to_string()).unwrap(), &opts)
+        .unwrap();
+    let sub = default_scene
+        .part(Part::Subtitle)
+        .next()
+        .and_then(Item::text)
+        .unwrap();
+    assert_eq!(sub, "Trials and Visitors by month, with trial rate");
+
+    // Three bar measures + rate line + highlight on one measure column name.
+    let three = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Contacts grew with signups",
+        "claim": {"kind": "trend", "tone": "good"},
+        "fields": {"x": "month", "y": ["Contacts", "Signups", "Merchants"], "line": "contact rate"},
+        "highlight": ["Contacts"],
+        "line_unit": "percent",
+        "data": {"rows": [
+            {"month": "Jan", "Contacts": 120, "Signups": 310, "Merchants": 900, "contact rate": 13.3},
+            {"month": "Feb", "Contacts": 150, "Signups": 340, "Merchants": 950, "contact rate": 15.8},
+            {"month": "Mar", "Contacts": 185, "Signups": 390, "Merchants": 980, "contact rate": 18.9}
+        ]}
+    });
+    let s3 = e
+        .scene(&tiles_intent::parse(&three.to_string()).unwrap(), &opts)
+        .unwrap();
+    let legend: Vec<&str> = s3.part(Part::Legend).filter_map(Item::text).collect();
+    assert_eq!(legend, ["Contacts", "Signups", "Merchants", "contact rate"]);
+    let sub3 = s3.part(Part::Subtitle).next().and_then(Item::text).unwrap();
+    assert_eq!(
+        sub3,
+        "Contacts, Signups and Merchants by month, with contact rate"
+    );
+}
+
+#[test]
+fn m22_wide_fields_y_works_on_grouped_bar_and_refuses_single_series() {
+    let e = engine();
+    let opts = Options::default();
+
+    // Wide grouped-bar works too, with its default subtitle naming both measures.
+    let gb = serde_json::json!({
+        "v": 1, "form": "grouped-bar", "title": "Trials and Visitors",
+        "claim": {"kind": "compare", "tone": "good"},
+        "fields": {"x": "month", "y": ["Trials", "Visitors"]},
+        "data": {"rows": [
+            {"month": "Jan", "Trials": 312, "Visitors": 4100},
+            {"month": "Feb", "Trials": 298, "Visitors": 3950}
+        ]}
+    });
+    let gb_scene = e
+        .scene(&tiles_intent::parse(&gb.to_string()).unwrap(), &opts)
+        .unwrap();
+    assert_eq!(
+        gb_scene.part(Part::Subtitle).next().and_then(Item::text),
+        Some("Trials and Visitors by month")
+    );
+
+    // A single-series form refuses a fields.y list both before and after mend():
+    // mend() must never drop the synthesized series and sum distinct measures.
+    let col = serde_json::json!({
+        "v": 1, "form": "column", "title": "Two measures",
+        "claim": {"kind": "compare", "tone": "good"},
+        "fields": {"x": "month", "y": ["Trials", "Visitors"]},
+        "data": {"rows": [
+            {"month": "Jan", "Trials": 312, "Visitors": 4100},
+            {"month": "Feb", "Trials": 298, "Visitors": 3950}
+        ]}
+    });
+    let mut col_intent = tiles_intent::parse(&col.to_string()).unwrap();
+    let err_before = e.scene(&col_intent, &opts).unwrap_err().to_string();
+    assert!(
+        err_before.starts_with("fields.y: form column takes one y column, not a list of 2"),
+        "{err_before}"
+    );
+    e.mend(&mut col_intent);
+    assert!(
+        col_intent.fields.contains_key("series"),
+        "mend keeps synthesized series so validate still refuses"
+    );
+    let err_after = e.scene(&col_intent, &opts).unwrap_err().to_string();
+    assert!(
+        err_after.starts_with("fields.y: form column takes one y column, not a list of 2"),
+        "{err_after}"
+    );
+}
+
+/// A wide card of `form` over two measures, Trials and Visitors, by month.
+fn wide(form: &str, rows: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "v": 1, "form": form, "title": "Trials and Visitors",
+        "claim": {"kind": "compare", "tone": "good"},
+        "fields": {"x": "month", "y": ["Trials", "Visitors"]},
+        "data": {"rows": rows}
+    })
+}
+
+#[test]
+fn m22_wide_fields_y_hover_names_each_measure_on_every_multi_series_form() {
+    // Oracle: bar-line's hover on a wide card (m22 above) writes each value
+    // after the measure column it was sent in, "Trials: 312"; every other
+    // form that splits a wide card into series must do the same, never the
+    // reshaped "measure" and "value" columns.
+    let e = engine();
+    let opts = Options::default();
+    let rows = serde_json::json!([
+        {"month": "Jan", "Trials": 312, "Visitors": 410, "rate": 7.6},
+        {"month": "Feb", "Trials": 298, "Visitors": 395, "rate": 7.5},
+        {"month": "Mar", "Trials": 344, "Visitors": 438, "rate": 7.9}
+    ]);
+    let cases = [
+        ("grouped-bar", "month: Jan\nTrials: 312"),
+        ("stacked-bar", "month: Jan\nTrials: 312"),
+        ("stacked-100-bar", "month: Jan\nTrials: 312\nshare: 43%"),
+        ("multi-line", "month: Jan\nTrials: 312"),
+        ("small-multiples", "month: Jan\nTrials: 312"),
+        ("bump", "month: Jan\nrank: #2\nTrials: 312"),
+        ("slope", "Trials: 312 → 344"),
+        ("bar-line", "month: Jan\nTrials: 312\nrate: 7.6"),
+    ];
+    for (form, want) in cases {
+        let mut card = wide(form, &rows);
+        if form == "bar-line" {
+            card["fields"]["line"] = "rate".into();
+        }
+        let intent = tiles_intent::parse(&card.to_string()).unwrap();
+        let scene = e.scene(&intent, &opts).unwrap();
+        let tips: Vec<&str> = scene
+            .items
+            .iter()
+            .filter_map(|i| i.tip.as_deref())
+            .collect();
+        assert!(tips.contains(&want), "{form}: {want:?} not among {tips:?}");
+        for tip in &tips {
+            assert!(
+                !tip.contains("measure") && !tip.contains("value"),
+                "{form}: hover names a reshaped column: {tip:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn m22_wide_fields_y_refusals_name_the_measure_column_and_row_as_sent() {
+    let e = engine();
+    let opts = Options::default();
+
+    // Text no number can be read from, in row 1's Visitors: the refusal names
+    // fields.y[1], the Visitors column and row 1, as sent, not the reshaped
+    // "value" column's row 3.
+    let rows = serde_json::json!([
+        {"month": "Jan", "Trials": 312, "Visitors": 410},
+        {"month": "Feb", "Trials": 298, "Visitors": "about 395"}
+    ]);
+    let mut intent = tiles_intent::parse(&wide("grouped-bar", &rows).to_string()).unwrap();
+    e.mend(&mut intent);
+    let err = e.scene(&intent, &opts).unwrap_err().to_string();
+    assert!(
+        err.starts_with("fields.y[1]: column \"Visitors\" holds text in row 1"),
+        "{err}"
+    );
+
+    // Text that spells a number is read as one, noted under its own column.
+    let rows = serde_json::json!([
+        {"month": "Jan", "Trials": "312", "Visitors": 410},
+        {"month": "Feb", "Trials": 298, "Visitors": 395}
+    ]);
+    let mut intent = tiles_intent::parse(&wide("grouped-bar", &rows).to_string()).unwrap();
+    e.mend(&mut intent);
+    assert!(
+        intent
+            .notes
+            .iter()
+            .any(|n| n == "Tiles read 1 text value in column \"Trials\" as numbers."),
+        "{:?}",
+        intent.notes
+    );
+    e.scene(&intent, &opts).unwrap();
+
+    // The line's cell is sent once per row, however many measures the row
+    // splits into: one text rate is one value read, one "n/a" one gap.
+    for (rate, want) in [
+        (
+            "7.6",
+            "Tiles read 1 text value in column \"rate\" as numbers.",
+        ),
+        (
+            "n/a",
+            "Column \"rate\" held 1 text value where numbers go; Tiles drew it as gaps.",
+        ),
+    ] {
+        let bl = serde_json::json!({
+            "v": 1, "form": "bar-line", "title": "Trials and Visitors",
+            "claim": {"kind": "trend", "tone": "good"},
+            "fields": {"x": "month", "y": ["Trials", "Visitors"], "line": "rate"},
+            "data": {"rows": [
+                {"month": "Jan", "Trials": 312, "Visitors": 410, "rate": rate},
+                {"month": "Feb", "Trials": 298, "Visitors": 395, "rate": 7.5}
+            ]}
+        });
+        let mut intent = tiles_intent::parse(&bl.to_string()).unwrap();
+        e.mend(&mut intent);
+        let rate_notes: Vec<&String> = intent
+            .notes
+            .iter()
+            .filter(|n| n.contains("\"rate\""))
+            .collect();
+        assert_eq!(rate_notes, [want], "{rate}");
+        e.scene(&intent, &opts).unwrap();
+    }
+
+    // No number in any listed measure names every listed column.
+    let rows = serde_json::json!([
+        {"month": "Jan", "Trials": null, "Visitors": null},
+        {"month": "Feb", "Trials": null, "Visitors": null}
+    ]);
+    let intent = tiles_intent::parse(&wide("grouped-bar", &rows).to_string()).unwrap();
+    let err = e.scene(&intent, &opts).unwrap_err().to_string();
+    assert!(
+        err.starts_with("fields.y: columns \"Trials\", \"Visitors\" have no numbers"),
+        "{err}"
+    );
+
+    // Two different line values for Jan: the second is in row 1 as sent,
+    // which the reshaped rows hold at row 2.
+    let bl = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Trials and Visitors",
+        "claim": {"kind": "trend", "tone": "good"},
+        "fields": {"x": "month", "y": ["Trials", "Visitors"], "line": "rate"},
+        "data": {"rows": [
+            {"month": "Jan", "Trials": 312, "Visitors": 410, "rate": 7.6},
+            {"month": "Jan", "Trials": 298, "Visitors": 395, "rate": 7.5}
+        ]}
+    });
+    let intent = tiles_intent::parse(&bl.to_string()).unwrap();
+    let err = e.scene(&intent, &opts).unwrap_err().to_string();
+    assert!(err.starts_with("data.rows[1]: gives the line"), "{err}");
+}
+
+/// A two-month card of `form` whose `fields.y` lists `n` measure columns,
+/// M1 to Mn, with a line on bar-line, and `highlight` named: drawn the way
+/// the CLI and MCP draw it, or its refusal as text.
+fn listed_measures(
+    e: &Engine,
+    form: &str,
+    n: usize,
+    highlight: Option<&str>,
+) -> Result<(), String> {
+    let names: Vec<String> = (1..=n).map(|i| format!("M{i}")).collect();
+    let rows: Vec<serde_json::Value> = (0..2u32)
+        .map(|r| {
+            let mut row = serde_json::json!({"month": MONTHS[r as usize], "rate": 5 + r});
+            for (i, name) in (0u32..).zip(&names) {
+                row[name] = serde_json::json!(100 + 10 * i + r);
+            }
+            row
+        })
+        .collect();
+    let mut v = serde_json::json!({
+        "v": 1, "form": form, "title": "Measures by month",
+        "claim": {"kind": "compare", "tone": "neutral"},
+        "fields": {"x": "month", "y": names},
+        "data": {"rows": rows}
+    });
+    if form == "bar-line" {
+        v["fields"]["line"] = serde_json::json!("rate");
+    }
+    if let Some(name) = highlight {
+        v["highlight"] = serde_json::json!([name]);
+    }
+    let mut intent = tiles_intent::parse(&v.to_string()).map_err(|e| e.to_string())?;
+    e.mend(&mut intent);
+    e.scene(&intent, &Options::default())
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn m22_too_many_listed_measures_are_refused_under_fields_y_as_sent() {
+    // Oracle: a fields.y list is the key the model sent. A wide card with
+    // more measures than its form tells apart is refused under fields.y, in
+    // the list's terms, never under fields.series: the model did not send
+    // it, cannot add it beside a list, and cannot group wide columns as
+    // Other. Following the fix line draws the card.
+    let e = engine();
+    for form in [
+        "grouped-bar",
+        "stacked-bar",
+        "stacked-100-bar",
+        "multi-line",
+        "slope",
+        "bump",
+        "bar-line",
+    ] {
+        listed_measures(&e, form, 5, None).unwrap_or_else(|err| panic!("{form}: {err}"));
+        assert_eq!(
+            listed_measures(&e, form, 6, None).unwrap_err(),
+            "fields.y: lists 6 measure columns, at most 5 can be told apart; keep at most 5 \
+             measure columns in the list, or pick another form",
+            "{form}"
+        );
+    }
+    // Beside a highlighted measure, columns take three neutrals: 4 in all.
+    for form in ["grouped-bar", "stacked-bar", "stacked-100-bar", "bar-line"] {
+        listed_measures(&e, form, 4, Some("M2")).unwrap_or_else(|err| panic!("{form}: {err}"));
+        assert_eq!(
+            listed_measures(&e, form, 5, Some("M2")).unwrap_err(),
+            "fields.y: lists 5 measure columns, at most 4 can be told apart beside a highlight; \
+             keep at most 4 measure columns in the list, the highlighted one among them, or \
+             pick another form",
+            "{form}"
+        );
+    }
+    // The schema says these limits from tiles-intent: every theme keeps them.
+    for pal in e.tokens().themes.all() {
+        assert_eq!(pal.series, tiles_intent::MEASURES_TOLD_APART);
+        assert_eq!(
+            pal.neutrals.len() + 1,
+            tiles_intent::MEASURES_TOLD_APART - 1
+        );
+    }
+    // Lines beside a highlighted line share the last context grey, and small
+    // multiples part measures by panel, so neither stops at 5.
+    listed_measures(&e, "multi-line", 8, Some("M2")).unwrap();
+    listed_measures(&e, "small-multiples", tiles_intent::MAX_Y_MEASURES, None).unwrap();
+    // A list past the most any form draws is refused as it is read.
+    let err = listed_measures(
+        &e,
+        "small-multiples",
+        tiles_intent::MAX_Y_MEASURES + 1,
+        None,
+    )
+    .unwrap_err();
+    assert!(
+        err.starts_with("fields.y: lists 13 measure columns"),
+        "{err}"
+    );
+
+    // A listed measure with no numbers is still one the model listed: bar-line
+    // draws only the columns with numbers, but its refusal counts the list
+    // as sent, 7 here with M7 empty in every row, not the 6 it would draw.
+    let names: Vec<String> = (1..=7).map(|i| format!("M{i}")).collect();
+    let rows: Vec<serde_json::Value> = (0..2u32)
+        .map(|r| {
+            let mut row =
+                serde_json::json!({"month": MONTHS[r as usize], "rate": 5 + r, "M7": null});
+            for (i, name) in (0u32..).zip(&names[..6]) {
+                row[name] = serde_json::json!(100 + 10 * i + r);
+            }
+            row
+        })
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Measures by month",
+        "claim": {"kind": "compare", "tone": "neutral"},
+        "fields": {"x": "month", "y": names, "line": "rate"},
+        "data": {"rows": rows}
+    });
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    let err = e
+        .scene(&intent, &Options::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.starts_with("fields.y: lists 7 measure columns, at most 5 can be told apart"),
+        "{err}"
+    );
+
+    // A long card keeps its own key: it sent fields.series.
+    let rows: Vec<serde_json::Value> = (1..=6)
+        .map(|i| serde_json::json!({"month": "Jan", "kind": format!("K{i}"), "n": i}))
+        .collect();
+    let long = serde_json::json!({
+        "v": 1, "form": "grouped-bar", "title": "Kinds in January",
+        "claim": {"kind": "compare", "tone": "neutral"},
+        "fields": {"x": "month", "y": "n", "series": "kind"},
+        "data": {"rows": rows}
+    });
+    let intent = tiles_intent::parse(&long.to_string()).unwrap();
+    let err = e
+        .scene(&intent, &Options::default())
+        .unwrap_err()
+        .to_string();
+    assert!(err.starts_with("fields.series: 6 distinct values"), "{err}");
+}
+
+/// A month's line value from its index.
+type Rate = fn(u32) -> f64;
+
+/// A line's points left to right and its written values, each as the index
+/// of the point it is centred over and its box.
+type LineValues = (Vec<(f32, f32)>, Vec<(usize, skia_safe::Rect)>);
+
+/// A 60-month bar-line card of `rate` per month, two column series per month.
+fn dense_bar_line(rate: impl Fn(u32) -> f64, highlight: Option<&str>) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = (0..60u32)
+        .map(|i| {
+            serde_json::json!({
+                "month": format!("M{i:02}"),
+                "contacts": 1200 + (i % 7) * 90,
+                "accounts": 18000 + i * 120,
+                "rate": rate(i)
+            })
+        })
+        .collect();
+    let mut v = serde_json::json!({
+        "v": 1,
+        "form": "bar-line",
+        "title": "Contact rate across sixty months",
+        "claim": {"kind": "trend", "tone": "neutral"},
+        "fields": {"x": "month", "y": ["contacts", "accounts"], "line": "rate"},
+        "line_unit": "percent",
+        "data": {"rows": rows}
+    });
+    if let Some(name) = highlight {
+        v["highlight"] = serde_json::json!([name]);
+    }
+    v
+}
+
+/// The line's points and written values on `v` drawn at `width`.
+fn line_values(e: &Engine, v: &serde_json::Value, width: f32) -> LineValues {
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let s = e
+        .scene(
+            &intent,
+            &Options {
+                width,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+    let mut points = line_points(&s);
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    points.dedup_by(|a, b| (a.0 - b.0).abs() < 0.5);
+    let labels = s
+        .part(Part::Value)
+        .filter(|t| t.text().unwrap().ends_with('%'))
+        .map(|t| {
+            let b = text_box(e, t);
+            let at = points
+                .iter()
+                .position(|p| (p.0 - b.center_x()).abs() < 0.5)
+                .unwrap_or_else(|| panic!("{width}: {:?} is centred over no point", t.text()));
+            (at, b)
+        })
+        .collect();
+    (points, labels)
+}
+
+#[test]
+fn m22_a_raised_line_value_never_reads_as_a_neighbouring_point() {
+    // Oracle, worked by hand from the pattern: a 6.6% trough or a 7.1% dip
+    // sits between higher points one step away, so a value raised over its
+    // neighbours would sit nearer them than its own point. Such a value is
+    // written under its point or not at all, a peak's over its point, and
+    // the line runs through none of them. The named month and the last are
+    // always written, wherever they sit.
+    let e = engine();
+    let pattern = [6.6, 7.7, 7.1, 7.8, 6.6, 7.7];
+    let dip =
+        |i: usize| pattern[i % 6] < pattern[(i + 5) % 6] && pattern[i % 6] < pattern[(i + 1) % 6];
+    for (width, highlight) in [
+        (432.0, None),
+        (640.0, None),
+        (856.0, None),
+        (856.0, Some(30)),
+    ] {
+        let name = highlight.map(|i: usize| format!("M{i:02}"));
+        let v = dense_bar_line(|i| pattern[i as usize % 6], name.as_deref());
+        let (points, labels) = line_values(&e, &v, width);
+        let written: Vec<usize> = labels.iter().map(|(at, _)| *at).collect();
+        assert!(written.contains(&59), "{width}: the last value is written");
+        if let Some(at) = highlight {
+            assert!(written.contains(&at), "{width}: the named value is written");
+        }
+        for &(at, b) in &labels {
+            let (px, py) = points[at];
+            if Some(at) != highlight && at != 59 {
+                if dip(at) {
+                    assert!(
+                        b.top > py,
+                        "{width}: M{at:02}'s value raised over its neighbours, {b:?}"
+                    );
+                } else {
+                    assert!(
+                        b.bottom < py,
+                        "{width}: M{at:02}'s value is not over its point, {b:?}"
+                    );
+                }
+                let nearest = points
+                    .iter()
+                    .map(|&(ox, oy)| (ox - b.center_x()).hypot(oy - b.center_y()))
+                    .fold(f32::INFINITY, f32::min);
+                let own = (px - b.center_x()).hypot(py - b.center_y());
+                assert!(
+                    own <= nearest + 0.01,
+                    "{width}: M{at:02}'s value sits nearer another point"
+                );
+            }
+            for pair in points.windows(2) {
+                let (from, to) = (pair[0], pair[1]);
+                for step in 0..=40u8 {
+                    let t = f32::from(step) / 40.0;
+                    let (ax, ay) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                    assert!(
+                        !(ax > b.left && ax < b.right && ay > b.top - 0.5 && ay < b.bottom + 0.5),
+                        "{width}: line crosses M{at:02}'s value at ({ax:.1},{ay:.1}), box {b:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn m22_a_named_value_beside_the_last_moves_the_later_one_below_its_point() {
+    // Oracle, worked by hand on a 60-month line rising 0.1% a month at
+    // 640 px: points sit about 10 px apart and rise under a pixel a step,
+    // so two ~25 px values on neighbouring months cannot sit side by side,
+    // while the band leaves room under each point. Named months are placed
+    // first and the last month next, so the earlier one stays over its point
+    // and the later one is written under its own point, with no two values
+    // touching and the line through none of them.
+    let e = engine();
+    for (names, over, under) in [
+        (vec!["M58"], 58usize, 59usize),
+        (vec!["M29", "M30"], 29, 30),
+    ] {
+        let mut v = dense_bar_line(|i| 5.0 + 0.1 * f64::from(i), None);
+        v["highlight"] = serde_json::json!(names);
+        let (points, labels) = line_values(&e, &v, 640.0);
+        let at = |i: usize| labels.iter().find(|(at, _)| *at == i).map(|(_, b)| *b);
+        let first = at(over).unwrap_or_else(|| panic!("{names:?}: M{over:02} written"));
+        let second = at(under).unwrap_or_else(|| panic!("{names:?}: M{under:02} written"));
+        assert!(
+            first.bottom < points[over].1,
+            "{names:?}: M{over:02} over its point, {first:?}"
+        );
+        assert!(
+            second.top > points[under].1,
+            "{names:?}: M{under:02} under its point, {second:?}"
+        );
+        assert!(at(59).is_some(), "{names:?}: the last value is written");
+        for (n, (one, p)) in labels.iter().enumerate() {
+            for (other, q) in &labels[n + 1..] {
+                assert!(
+                    !overlaps(p, q),
+                    "{names:?}: M{one:02} and M{other:02} touch"
+                );
+            }
+            for pair in points.windows(2) {
+                let (from, to) = (pair[0], pair[1]);
+                for step in 0..=40u8 {
+                    let t = f32::from(step) / 40.0;
+                    let (ax, ay) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                    assert!(
+                        !(ax > p.left && ax < p.right && ay > p.top - 0.5 && ay < p.bottom + 0.5),
+                        "{names:?}: line crosses M{one:02}'s value at ({ax:.1},{ay:.1}), box {p:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn m22_a_last_value_beside_a_named_dip_written_below_keeps_its_place_over_its_point() {
+    // Oracle, worked by hand on a 60-month line at 640 px rising 0.1% a
+    // month, except a named dip to 9.0% in M58 before 10.9% in M59: M58's
+    // value raised over M59's point would sit nearer M59, so it goes under
+    // its own point. M59's value over its point is then far above M58's
+    // under it, so the dip below cannot block it: both are written, M58
+    // under its point and M59 over its own, no two values touch, and the
+    // line runs through neither.
+    let e = engine();
+    let rate = |i: u32| match i {
+        58 => 9.0,
+        59 => 10.9,
+        _ => 5.0 + 0.1 * f64::from(i),
+    };
+    let (points, labels) = line_values(&e, &dense_bar_line(rate, Some("M58")), 640.0);
+    let at = |i: usize| labels.iter().find(|(at, _)| *at == i).map(|(_, b)| *b);
+    let dip = at(58).expect("M58 written");
+    let last = at(59).expect("M59 written");
+    assert!(dip.top > points[58].1, "M58 under its point, {dip:?}");
+    assert!(last.bottom < points[59].1, "M59 over its point, {last:?}");
+    for (n, (one, p)) in labels.iter().enumerate() {
+        for (other, q) in &labels[n + 1..] {
+            assert!(!overlaps(p, q), "M{one:02} and M{other:02} touch");
+        }
+        for pair in points.windows(2) {
+            let (from, to) = (pair[0], pair[1]);
+            for step in 0..=40u8 {
+                let t = f32::from(step) / 40.0;
+                let (ax, ay) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                assert!(
+                    !(ax > p.left && ax < p.right && ay > p.top - 0.5 && ay < p.bottom + 0.5),
+                    "line crosses M{one:02}'s value at ({ax:.1},{ay:.1}), box {p:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn m22_a_named_trough_with_no_room_below_keeps_its_value_over_its_point() {
+    // Oracle, from the ADR's rule that a named or the last value that would
+    // read as a neighbour's, and cannot go below its point, stays over it:
+    // twelve months at 432 px with M06 (8.6%) and M07 (7.8%) named. M07 is
+    // a trough between peaks at the foot of the line's band, so raised clear
+    // of the line its value sits nearer M08 than its own point, and the band
+    // leaves no room under it. It is written all the same, over its own
+    // point, as M06's is, and the line runs through neither.
+    let e = engine();
+    let rates = [7.8, 7.9, 8.2, 7.9, 8.5, 8.5, 8.6, 7.8, 8.4, 7.8, 8.3, 8.4];
+    let rows: Vec<serde_json::Value> = rates
+        .iter()
+        .zip(0u32..)
+        .map(|(r, k)| {
+            serde_json::json!({"m": format!("M{k:02}"), "a": 120 + (k % 7) * 9, "rate": r})
+        })
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "A made-up card",
+        "claim": {"kind": "trend", "tone": "neutral"},
+        "fields": {"x": "m", "y": "a", "line": "rate"},
+        "line_unit": "percent",
+        "highlight": ["M06", "M07"],
+        "data": {"rows": rows}
+    });
+    let (points, labels) = line_values(&e, &v, 432.0);
+    let at = |i: usize| labels.iter().find(|(at, _)| *at == i).map(|(_, b)| *b);
+    for named in [6usize, 7] {
+        let b = at(named).unwrap_or_else(|| panic!("M{named:02}'s value written"));
+        assert!(
+            b.bottom < points[named].1,
+            "M{named:02}'s value over its point, {b:?}"
+        );
+        for pair in points.windows(2) {
+            let (from, to) = (pair[0], pair[1]);
+            for step in 0..=40u8 {
+                let t = f32::from(step) / 40.0;
+                let (ax, ay) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                assert!(
+                    !(ax > b.left && ax < b.right && ay > b.top - 0.5 && ay < b.bottom + 0.5),
+                    "line crosses M{named:02}'s value at ({ax:.1},{ay:.1}), box {b:?}"
+                );
+            }
+        }
+    }
+    // The case the rule is for: M07's value over its point reads nearer M08.
+    let b = at(7).unwrap();
+    let from = |(x, y): (f32, f32)| (x - b.center_x()).hypot(y - b.center_y());
+    assert!(
+        from(points[8]) < from(points[7]),
+        "M07's value is the one a neighbour's point sits nearer, {b:?}"
+    );
+}
+
+#[test]
+fn m22_a_dense_smooth_or_flat_line_writes_its_named_last_and_spaced_values() {
+    // Oracle: the ADR's rule that where values do not fit side by side, the
+    // named point's, the last point's and as many more as fit are written.
+    // On a line that moves under a pixel a step, or not at all, no value is
+    // nearer another point than its own, so each sits over its point, and a
+    // point goes unwritten only where a written value within one value's
+    // width and gap of it leaves no room. Before the fix these lines lost
+    // their named and last values, and a flat one every value.
+    let e = engine();
+    let cases: [(&str, f32, usize, usize, Rate); 4] = [
+        ("rising", 640.0, 60, 30, |i| 5.0 + 0.1 * f64::from(i)),
+        ("falling", 640.0, 60, 20, |i| 10.9 - 0.1 * f64::from(i)),
+        ("flat", 640.0, 45, 10, |_| 7.0),
+        ("flat", 432.0, 30, 10, |_| 7.0),
+    ];
+    for (shape, width, n, named, rate) in cases {
+        let mut v = dense_bar_line(rate, Some(&format!("M{named:02}")));
+        v["data"]["rows"] =
+            serde_json::Value::Array(v["data"]["rows"].as_array().unwrap()[..n].to_vec());
+        let (points, labels) = line_values(&e, &v, width);
+        assert_eq!(points.len(), n, "{shape} at {width}: one point a month");
+        let written: Vec<usize> = labels.iter().map(|(at, _)| *at).collect();
+        assert!(
+            written.contains(&named),
+            "{shape} at {width}: named M{named:02} written, got {written:?}"
+        );
+        assert!(
+            written.contains(&(n - 1)),
+            "{shape} at {width}: last value written, got {written:?}"
+        );
+        for &(at, b) in &labels {
+            assert!(
+                b.bottom < points[at].1,
+                "{shape} at {width}: M{at:02}'s value is over its point"
+            );
+        }
+        let widest = labels.iter().map(|(_, b)| b.width()).fold(0.0, f32::max);
+        for (at, &(px, _)) in points.iter().enumerate() {
+            assert!(
+                labels
+                    .iter()
+                    .any(|(_, b)| (b.center_x() - px).abs() < widest + 4.5),
+                "{shape} at {width}: M{at:02} has room for its value but none is written, got {written:?}"
             );
         }
     }

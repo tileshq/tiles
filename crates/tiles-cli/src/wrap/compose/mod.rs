@@ -27,13 +27,14 @@ use tiles_term::compose::route::{Choice, Sink, route};
 use tiles_term::compose::scene::When;
 use tiles_term::compose::sink;
 use tiles_term::compose::types::Rec;
-use tiles_term::detect::{Detected, Replies, Route};
+use tiles_term::detect::{Detected, Replies, Route, Terminal};
 
 use self::art::Cards;
 use self::guard::Guard;
 use self::input::Input;
 use self::life::{CellSize, Told};
 use self::refit::Refit;
+use super::job;
 use super::pictures::CachePictures;
 use super::{
     Launch, Motion, RawGuard, Session, note_size, open_trace, read_keys, size, winsize_cell_px,
@@ -58,15 +59,49 @@ const GRACE: Duration = Duration::from_millis(250);
 pub struct Composed {
     facts: Facts,
     sink: Sink,
-    /// Keys typed while the terminal answered.
-    typed: Vec<u8>,
     /// What is known of the cell's size.
     cell: CellSize,
     /// Whose cards show at their block's first row.
     early: When,
+    /// The terminal, and its first round of answers, which with a cell
+    /// answered late prove the display's scale ([`Composed::late_scale`]).
+    terminal: Terminal,
+    first: Replies,
+    /// The first round proved the scale, so the server has it from its start.
+    proven: bool,
 }
 
 impl Composed {
+    /// The display's scale, a whole number, that the first round's answers
+    /// prove with the terminal's late answer `reply` to `CSI 16 t`, in a
+    /// window of `window` px a cell ([`tiles_term::detect::scale`]); `None`
+    /// where they prove none, and where the server has one from its start:
+    /// the first round's, or the person's `TILES_SCALE`.
+    fn late_scale(&self, reply: (u16, u16), window: Option<(u16, u16)>) -> Option<u8> {
+        if self.proven || std::env::var_os("TILES_SCALE").is_some() {
+            return None;
+        }
+        let replies = Replies {
+            cell_px: Some(reply),
+            ..self.first.clone()
+        };
+        let (scale, _) = tiles_term::detect::scale(self.terminal, Some(&replies), window)?;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A whole 1 to 4.
+        let scale = scale as u8;
+        Some(scale)
+    }
+
+    /// The cell the server is told of when the terminal answers `reply` to
+    /// `CSI 16 t` after its start, in a window of `window` px a cell: the
+    /// cell drawn for ([`input::drawn_cell`]), and the scale `told` before,
+    /// else the one it proves. The scale is worked out once, as the first
+    /// round's is: kitty's font size, which proves it with the cell, is the
+    /// one it started with, not one zoomed to since.
+    fn late(&self, reply: (u16, u16), window: Option<(u16, u16)>, told: Option<u8>) -> CellSize {
+        let (w, h) = input::drawn_cell(reply, window);
+        CellSize::Late(w, h, told.or_else(|| self.late_scale(reply, window)))
+    }
+
     /// The entrance's frames drawn to each of main's on this terminal: 3
     /// for 60 fps where it keeps up, else 1 (ADR-104).
     #[must_use]
@@ -77,9 +112,11 @@ impl Composed {
 
 /// Whether the run is composed, and how: `TILES_COMPOSE=1`, and a harness
 /// and terminal [`route`] takes. Only a terminal it takes is asked the
-/// second round of questions: others may print them. A refusal goes to the
-/// trace only.
+/// second round of questions: others may print them. Keys typed while it
+/// answers are kept in `session` with the first round's, whichever way the
+/// run goes on. A refusal goes to the trace only.
 pub fn choose(
+    session: &mut Session,
     harness: Harness,
     detected: &Detected,
     replies: Option<&Replies>,
@@ -88,16 +125,16 @@ pub fn choose(
         return None;
     }
     let mut facts = known(replies);
-    let mut typed = Vec::new();
     // The person's own size, or the first round's, is in the server's
     // environment already.
     let given =
         std::env::var_os("TILES_CELL_PX").is_some() || replies.is_some_and(|r| r.cell_px.is_some());
-    let mut cell = if given {
+    let cell = if given {
         CellSize::Given
     } else {
         CellSize::Asked(false)
     };
+    let mut late = None;
     let mut choice = route(harness.name(), detected, &facts);
     if matches!(choice, Choice::Compose(_)) {
         // Where the router says only: a terminal Tiles does not know is
@@ -108,22 +145,30 @@ pub fn choose(
         } else {
             Vec::new()
         };
-        typed = input::typed(&answers);
+        session.typed.extend(input::typed(&answers));
         if let (false, Some(answer)) = (given, input::cell_of(&answers)) {
             facts.cell_px = Some(answer);
-            let (w, h) = input::drawn_cell(answer, winsize_cell_px());
-            cell = CellSize::Late(w, h);
+            late = Some(answer);
         }
         choice = route(harness.name(), detected, &facts);
     }
     match choice {
-        Choice::Compose(sink) => Some(Composed {
-            facts,
-            sink,
-            typed,
-            cell,
-            early: early_cards(harness),
-        }),
+        Choice::Compose(sink) => {
+            let mut composed = Composed {
+                facts,
+                sink,
+                cell,
+                early: early_cards(harness),
+                terminal: detected.terminal,
+                first: replies.cloned().unwrap_or_default(),
+                proven: tiles_term::detect::scale(detected.terminal, replies, winsize_cell_px())
+                    .is_some(),
+            };
+            if let Some(answer) = late {
+                composed.cell = composed.late(answer, winsize_cell_px(), None);
+            }
+            Some(composed)
+        }
         Choice::Refused(why) => {
             if let Some(path) = std::env::var_os("TILES_TRACE")
                 && let Ok(mut file) = std::fs::OpenOptions::new()
@@ -181,14 +226,12 @@ fn early_of(value: Option<&str>, harness: Harness) -> When {
     }
 }
 
-/// What `tiles run <first>` does when Tiles started it for itself: the
-/// guard, the agent's job leader, and the agent on its way.
+/// What `tiles run <first>` does when Tiles started it as the invisible
+/// screen's guard.
 #[must_use]
 pub fn helper(first: &str, rest: &[String]) -> Option<ExitCode> {
     match first {
         guard::ARG => Some(guard::main(rest)),
-        life::JOB => Some(life::job(rest)),
-        life::AGENT => Some(life::agent(rest)),
         _ => None,
     }
 }
@@ -352,7 +395,7 @@ impl Screen<'_> {
         let bytes = self.pipe.suspend();
         self.write(&bytes);
         drop(self.raw.take());
-        let _ = life::stop();
+        let _ = job::stop();
         // Continued in the background (`bg`, or the HUP and CONT a shell
         // sends its stopped jobs as its terminal goes): the terminal is
         // another group's, and setting it would stop Tiles again, maybe
@@ -466,7 +509,7 @@ fn watch(
     let exited = tx.clone();
     let pid = Pid::from_child(child);
     std::thread::spawn(move || {
-        let code = life::follow(pid, |_| {
+        let code = job::follow(pid, |_| {
             let _ = exited.send(Event::Stopped);
         });
         let _ = exited.send(Event::Exited(code));
@@ -488,10 +531,7 @@ fn watch(
 /// When the pseudo-terminal cannot be opened or the harness cannot start.
 #[allow(clippy::too_many_lines)] // One loop, read in one go.
 pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i32> {
-    let Session {
-        raw,
-        typed: first_keys,
-    } = session;
+    let (raw, kept) = session.into_parts();
     let Run {
         launch,
         route,
@@ -507,6 +547,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
     pty.resize(pty_process::Size::new(at.0, at.1))
         .map_err(io::Error::other)?;
+    super::keys_input(&pts, !kept.is_empty())?;
     // First, so that it stands by the time the harness has something to show.
     let scroll_off = composed.facts.alternate_scroll == Some(false);
     let guard = raw.0.as_ref().and_then(|t| Guard::start(t, scroll_off));
@@ -517,7 +558,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
         motion.session,
     );
     let child = pty_process::blocking::Command::new(std::env::current_exe()?)
-        .args(["run", life::JOB, &launch.program])
+        .args(["run", job::JOB, &launch.program])
         .args(&launch.args)
         .envs(launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .spawn(pts)
@@ -586,8 +627,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     }
     let mut input = Input::default();
     // The keys typed while the first round was answered, then the second's.
-    let waited = [first_keys, composed.typed.clone()].concat();
-    let early = input.take(&waited, &mut screen.pipe, Duration::ZERO);
+    let early = input.take(&kept, &mut screen.pipe, Duration::ZERO);
     if !early.is_empty() {
         to_agent.key(early);
     }
@@ -702,7 +742,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
                 // What it wrote before it stopped may still be on its way.
                 Event::Stopped => stopping = Some(Instant::now() + LAST_WORDS),
                 Event::Signal(s) => {
-                    code = Some(life::signal_code(s));
+                    code = Some(job::signal_code(s));
                     break 'run;
                 }
             }
@@ -716,7 +756,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             let ended = screen.stop();
             let _ = kill_process(agent, Signal::CONT);
             if let Some(signal) = ended {
-                code = Some(life::signal_code(signal));
+                code = Some(job::signal_code(signal));
                 break 'run;
             }
         }
@@ -740,8 +780,14 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
         if !to_agent.reply(told) {
             screen.pipe.router.drop_named("replies past 64 KB");
         }
-        if let (Some((w, h)), false) = (input.cell(), own_cell) {
-            cell = CellSize::Late(w, h);
+        if let (Some(_), Some(reply), false) =
+            (input.cell(), screen.pipe.router.facts.cell_px, own_cell)
+        {
+            let before = match cell {
+                CellSize::Late(_, _, scale) => scale,
+                _ => None,
+            };
+            cell = composed.late(reply, winsize_cell_px(), before);
             note(run, at, cell);
         } else if cell == CellSize::Asked(false) && started.elapsed() >= life::ASK_AGAIN {
             cell = CellSize::Asked(true);
@@ -1076,7 +1122,7 @@ fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u
         painter.set_now(started.elapsed());
         let bytes = match wires.rx.recv_timeout(TICK) {
             Ok(Event::Output(chunk)) => painter.feed(&chunk),
-            Ok(Event::Signal(s)) => return life::signal_code(s),
+            Ok(Event::Signal(s)) => return job::signal_code(s),
             Ok(Event::Exited(c)) => {
                 code = Some(c);
                 until = Some(Instant::now() + LAST_WORDS);

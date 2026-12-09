@@ -1,0 +1,27 @@
+{
+  "v": 1,
+  "form": "bar-line",
+  "title": "Benachrichtigungseinstellungen lead the year",
+  "claim": {
+    "kind": "compare",
+    "tone": "neutral"
+  },
+  "fields": {
+    "x": "name",
+    "y": "value",
+    "series": "who",
+    "line": "rate"
+  },
+  "unit": "usd",
+  "line_unit": "percent",
+  "data": {
+    "rows": [
+      {
+        "name": "Aleksandra Wiśniewska-Kowalczyk",
+        "who": "👩🏽 Priya",
+        "value": 12345678.9,
+        "rate": 42.5
+      }
+    ]
+  }
+}
