@@ -25,10 +25,10 @@
 //!   rows, the card stops above the footer or non-blank lines under it and
 //!   grows with its typed rows, paced at most once a tick; a block that stops
 //!   being typed is cut to its typed rows and gives the rows under them back;
-//! - placeholders without early placement (Ghostty, `iTerm2`, multiplexers,
-//!   `TILES_MOTION=off`): a block still being typed draws placeholder cells
-//!   for its typed rows from its second row, so no blank hole grows while the
-//!   model types while a lone first row keeps text beside its token;
+//! - placeholders without early placement (Ghostty, `iTerm2`, multiplexers;
+//!   early placement is decided by the terminal alone, not `TILES_MOTION`): a
+//!   block still being typed draws placeholder cells for its typed rows from
+//!   its first row, so no typed row stands blank while the model types;
 //! - in kitty ([`Painter::with_motion`]) the whole card shows as soon as the
 //!   block's first row does: harnesses type a block a row at a time
 //!   (`OpenCode` took about 1.3 s for 23 rows), so the card is placed over
@@ -301,6 +301,9 @@ struct Typing {
     /// Whether the block started without room on screen for all its rows, so
     /// it stops before any non-blank line under its typed rows until whole.
     foot: bool,
+    /// Whether the block started with room and no pinned footer in its way,
+    /// so a floating editor pushed down to the foot does not shrink it later.
+    unpinned: bool,
 }
 
 /// A picture on the pre-cut route: card rows `lo` to `hi`, the first at
@@ -816,8 +819,9 @@ impl<P: Pictures> Painter<P> {
     /// text the harness wrote right of a token on those rows (a panel's
     /// lines), within the screen. The first block row is left out once later
     /// rows exist, since the title follows its token; on the pre-cut route,
-    /// when only the first row is typed, text past a gap of two spaces still
-    /// bounds the card's width.
+    /// when only the first row is typed, a panel border (box-drawing) or a
+    /// distinct non-default background past a gap of two spaces still bounds
+    /// the card's width without cutting the card's own title.
     fn free_cols(&self, col: u16, ys: impl Iterator<Item = (u16, u16)>) -> u16 {
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
@@ -846,13 +850,25 @@ impl<P: Pictures> Painter<P> {
             && self.route == Route::KittyPrecut
             && let Some(y) = first_row
         {
+            let token_bg = screen
+                .cell(y, col)
+                .map_or(vt100::Color::Default, vt100::Cell::bgcolor);
             let blank = |x: u16| {
                 screen
                     .cell(y, x)
                     .is_none_or(|c| c.contents().trim().is_empty())
             };
+            let chrome = |x: u16| {
+                screen.cell(y, x).is_some_and(|c| {
+                    c.contents()
+                        .chars()
+                        .next()
+                        .is_some_and(|ch| ('\u{2500}'..='\u{257f}').contains(&ch))
+                        || (c.bgcolor() != token_bg && c.bgcolor() != vt100::Color::Default)
+                })
+            };
             if let Some(gap) = (start..edge).find(|&x| x > start && blank(x - 1) && blank(x))
-                && let Some(x) = (gap + 1..edge).find(|&x| !blank(x))
+                && let Some(x) = (gap + 1..edge).find(|&x| chrome(x))
             {
                 edge = x;
             }
@@ -1569,6 +1585,7 @@ impl<P: Pictures> Painter<P> {
     ) -> HashMap<String, Copy> {
         let mut out: HashMap<String, Copy> = HashMap::new();
         let mut foot_seen: HashSet<String> = HashSet::new();
+        let mut unpinned_seen: HashSet<String> = HashSet::new();
         let edge = usize::from(conversation_cols(
             self.panel,
             u16::try_from(cells.first().map_or(0, Vec::len)).unwrap_or(u16::MAX),
@@ -1600,23 +1617,31 @@ impl<P: Pictures> Painter<P> {
             if foot {
                 foot_seen.insert(id.clone());
             }
+            let unpinned = !foot && self.typing.get(id).is_some_and(|t| t.unpinned);
             let col_u16 = u16::try_from(*col).unwrap_or(u16::MAX);
             let screen_hi = lo.saturating_add(room).saturating_sub(1).min(total);
             let end = first_y.saturating_add(screen_hi - lo + 1).min(rows);
-            let limit = self.reach_limit(
-                id,
-                cells,
-                edge,
-                (first_y, last_y + 1, end),
-                (*col, col_u16),
-                members,
-                foot,
-            );
+            let limit = if unpinned {
+                end
+            } else {
+                self.reach_limit(
+                    id,
+                    cells,
+                    edge,
+                    (first_y, last_y + 1, end),
+                    (*col, col_u16),
+                    members,
+                    foot,
+                )
+            };
             let reach_hi = lo
                 .saturating_add(limit.saturating_sub(first_y))
                 .saturating_sub(1)
                 .max(hi)
                 .min(screen_hi);
+            if !foot && lo == 1 && reach_hi == total {
+                unpinned_seen.insert(id.clone());
+            }
             let copy = Copy {
                 y: first_y,
                 col: col_u16,
@@ -1628,22 +1653,38 @@ impl<P: Pictures> Painter<P> {
                 out.insert(id.clone(), copy);
             }
         }
+        self.record_typing(&mut out, &foot_seen, &unpinned_seen);
+        out
+    }
+
+    /// Pre-cut: updates [`Painter::typing`] for each growing copy in `out`,
+    /// cutting any stalled block's reach back to its typed rows.
+    fn record_typing(
+        &mut self,
+        out: &mut HashMap<String, Copy>,
+        foot_seen: &HashSet<String>,
+        unpinned_seen: &HashSet<String>,
+    ) {
         let now = self.now;
-        for (id, copy) in &mut out {
+        for (id, copy) in out.iter_mut() {
             let foot = foot_seen.contains(id);
+            let unpinned = !foot && unpinned_seen.contains(id);
             let fresh = Typing {
                 typed: copy.typed,
                 since: now,
                 stopped: false,
                 foot,
+                unpinned,
             };
             let t = self.typing.entry(id.clone()).or_insert(fresh);
             t.foot |= foot;
+            t.unpinned = !t.foot && (t.unpinned || unpinned);
             // A stalled block drawn again row by row shows rows already
             // seen, not new ones.
             if copy.typed > t.typed || (!t.stopped && copy.typed != t.typed) {
                 *t = Typing {
                     foot: t.foot,
+                    unpinned: t.unpinned,
                     ..fresh
                 };
             } else if now.saturating_sub(t.since) >= STALL {
@@ -1656,7 +1697,6 @@ impl<P: Pictures> Painter<P> {
         let whole = &self.whole;
         self.typing
             .retain(|id, t| out.contains_key(id) || (t.stopped && !whole.contains(id)));
-        out
     }
 
     /// Pre-cut: the exclusive screen row a growing block stops at within
@@ -1698,10 +1738,11 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
-    /// Placeholders without early placement (Ghostty, `iTerm2`, multiplexers,
-    /// `TILES_MOTION=off`): cards still being typed draw placeholder cells for
-    /// their typed rows from the block's second row, so no blank hole grows
-    /// while the model types while a stray first row keeps text beside it.
+    /// Placeholders without early placement (Ghostty, `iTerm2`, multiplexers;
+    /// early placement is decided by the terminal alone): cards still being
+    /// typed draw placeholder cells for their typed rows from the block's
+    /// first row, so no typed row stands blank over 0.3 s while the model
+    /// types.
     fn growing_placeholders(
         &self,
         copies: &Copies,
@@ -1720,13 +1761,11 @@ impl<P: Pictures> Painter<P> {
                 .windows(2)
                 .all(|w| w[1].0 == w[0].0 + 1 && w[1].1 == w[0].1 + 1);
             let scrolled = lo > 1 && self.placed.contains_key(id);
-            let Some(total) = totals.get(id).copied().filter(|t| hi <= *t) else {
+            if totals.get(id).is_none_or(|t| hi > *t) {
                 continue;
-            };
-            let enough = members.len() >= usize::from(total.min(2)) || scrolled;
+            }
             if (lo != 1 && !scrolled)
                 || !contiguous
-                || !enough
                 || (last_y + 1 < rows && folded(&cells[usize::from(last_y + 1)]))
             {
                 continue;
