@@ -1452,7 +1452,10 @@ fn keys_typed_only_while_the_second_round_is_answered_are_said_lost_when_no_agen
     let failed = text
         .find("cannot create")
         .unwrap_or_else(|| panic!("no early error: {text:?}"));
-    assert!(said < failed, "the keys' line comes after the error: {text:?}");
+    assert!(
+        said < failed,
+        "the keys' line comes after the error: {text:?}"
+    );
 }
 
 #[test]
