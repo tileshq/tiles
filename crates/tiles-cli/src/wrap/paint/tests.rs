@@ -4993,6 +4993,108 @@ fn sixel_foot_of_screen_never_shows_a_blank_hole_over_300ms() {
     assert!(p.whole.contains("a1b2c3"));
 }
 
+/// A sixel block typed at the very foot of a screen with no footer below it
+/// never draws a picture onto the screen's last row (which would scroll it),
+/// and any token row sitting on the last row stays blanked until it scrolls up.
+#[test]
+fn sixel_at_the_foot_with_no_footer_never_reaches_the_last_row() {
+    let fake = Fake {
+        cols: 30,
+        rows: 12,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(10, 60, Route::Sixel, fake);
+    let mut term = vt100::Parser::new(10, 60, 0);
+    for typed in 1..=12u16 {
+        let mut chunk = String::from("\x1b[?2026h\x1b[2J");
+        let lo = typed.saturating_sub(9).max(1);
+        let first_y = 10 - (typed - lo + 1);
+        for row in lo..=typed {
+            let y = first_y + (row - lo);
+            let title = if row == 1 { " Weekly visits" } else { "" };
+            let _ = write!(chunk, "\x1b[{};1H[tile:a1b2c3 {row:02}/12]{title}", y + 1);
+        }
+        chunk.push_str("\x1b[?2026l");
+        let out = p.feed(chunk.as_bytes());
+        term.process(&out);
+        assert!(
+            !term.screen().contents().contains("[tile"),
+            "typed {typed}: last-row token must stay blanked"
+        );
+        if typed == 1 {
+            assert!(
+                p.placed.is_empty(),
+                "typed 1 on last row: no sixel placed on row 9"
+            );
+        } else {
+            let (c, _) = p.placed.get("a1b2c3").expect("rows above row 9 drawn");
+            assert!(
+                c.y + (c.hi - c.lo) < 9,
+                "typed {typed}: sixel reached last row 9: {c:?}"
+            );
+        }
+    }
+    assert!(p.whole.contains("a1b2c3"));
+}
+
+/// A folded preview (`… +N lines` directly under the block's typed rows) is
+/// never drawn by `growing_typed` on the placeholder or sixel routes.
+#[test]
+fn growing_typed_does_not_draw_a_folded_preview() {
+    for route in [Route::KittyPlaceholders, Route::Sixel] {
+        let fake = Fake {
+            cols: 30,
+            rows: 10,
+            ..Fake::default()
+        };
+        let mut p = Painter::new(10, 60, route, fake);
+        let mut term = vt100::Parser::new(10, 60, 0);
+        let chunk =
+            "[tile:a1b2c3 01/10] Weekly visits\r\n[tile:a1b2c3 02/10]\r\n\u{2026} +8 lines\r\n";
+        let out = p.feed(chunk.as_bytes());
+        term.process(&out);
+        assert!(
+            p.placed.is_empty(),
+            "{route:?}: folded preview must not be placed"
+        );
+        assert!(
+            !contains(&out, b"\x1b_G") && !contains(&out, b"\x1bP"),
+            "{route:?}: folded preview must emit no image command"
+        );
+        assert!(
+            !term.screen().contents().contains('\u{10EEEE}'),
+            "{route:?}: folded preview must emit no placeholder cell"
+        );
+    }
+}
+
+/// A whole card whose only visible edge row has a fold line (`… +N lines`)
+/// directly under it is not drawn on any route.
+#[test]
+fn a_whole_card_with_a_fold_under_its_only_visible_row_is_not_drawn() {
+    for route in [Route::KittyPrecut, Route::KittyPlaceholders, Route::Sixel] {
+        let fake = Fake {
+            cols: 30,
+            rows: 4,
+            ..Fake::default()
+        };
+        let mut p = Painter::new(10, 60, route, fake);
+        let whole = "[tile:a1b2c3 01/04] Weekly visits\r\n[tile:a1b2c3 02/04]\r\n[tile:a1b2c3 03/04]\r\n[tile:a1b2c3 04/04]\r\n";
+        let _ = p.feed(whole.as_bytes());
+        assert!(p.whole.contains("a1b2c3"), "{route:?}: card is whole");
+        for lone in [
+            "\x1b[2J\x1b[1;1H[tile:a1b2c3 01/04] Weekly visits\r\n\u{2026} +3 lines\r\n",
+            "\x1b[2J\x1b[1;1H[tile:a1b2c3 04/04]\r\n\u{2026} +3 lines\r\n",
+        ] {
+            let _ = p.feed(lone.as_bytes());
+            assert!(
+                p.strips.is_empty() && p.placed.is_empty(),
+                "{route:?}: folded lone edge row must not be drawn: {lone:?}"
+            );
+        }
+    }
+}
+
 /// A pre-cut card that started with room above a floating footer keeps all its
 /// rows as the floating footer is pushed into the last two rows of the screen.
 #[test]
