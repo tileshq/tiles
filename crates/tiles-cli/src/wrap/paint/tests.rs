@@ -2665,11 +2665,15 @@ fn precut_every_id_a_session_can_take_is_one_konsole_draws() {
     let start = p.next_image;
     let _ = p.feed(BLOCK);
     assert_eq!(p.strips["a1b2c3"][0].image, start);
-    // A session's ids count up from there and wrap at the range's last,
-    // never past it.
-    p.next_image = LAST_SESSION_IMAGE;
-    assert!(p.take_image_id() <= KONSOLE_LAST);
-    assert_eq!(p.take_image_id(), SESSION_IMAGES);
+    // A session's ids count up from there by 2 and wrap at the range's
+    // last, never past it: both ends are even, so a run reaches the last
+    // and wraps from it. Walked from an even id below the top, so an odd
+    // last would be stepped over.
+    assert!(SESSION_IMAGES.is_multiple_of(2) && LAST_SESSION_IMAGE.is_multiple_of(2));
+    p.next_image = (LAST_SESSION_IMAGE & !1) - 2;
+    let walked: Vec<u32> = (0..3).map(|_| p.take_image_id()).collect();
+    assert!(walked.iter().all(|id| *id <= KONSOLE_LAST), "{walked:x?}");
+    assert_eq!(walked[2], SESSION_IMAGES, "{walked:x?}");
 }
 
 // The entrance on the pre-cut route: frames sent ahead, one placed per

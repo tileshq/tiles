@@ -792,11 +792,19 @@ fn every_id_a_precut_session_can_take_is_one_konsole_draws() {
             );
         }
     }
-    // A session's ids count up from there and wrap at the range's last,
-    // never past it.
-    let mut ids = Ids::new(precut::LAST_IMAGE, precut::FIRST_IMAGE, precut::LAST_IMAGE);
-    assert!(ids.take() <= KONSOLE_LAST);
-    assert_eq!(ids.take(), precut::FIRST_IMAGE);
+    // A session's ids count up from there by 2 and wrap at the range's
+    // last, never past it: both ends are even, so a run reaches the last
+    // and wraps from it. Walked from an even id below the top, so an odd
+    // last would be stepped over.
+    assert!(precut::FIRST_IMAGE.is_multiple_of(2) && precut::LAST_IMAGE.is_multiple_of(2));
+    let mut ids = Ids::new(
+        (precut::LAST_IMAGE & !1) - 2,
+        precut::FIRST_IMAGE,
+        precut::LAST_IMAGE,
+    );
+    let walked: Vec<u32> = (0..3).map(|_| ids.take()).collect();
+    assert!(walked.iter().all(|id| *id <= KONSOLE_LAST), "{walked:x?}");
+    assert_eq!(walked[2], precut::FIRST_IMAGE, "{walked:x?}");
 }
 
 #[test]
