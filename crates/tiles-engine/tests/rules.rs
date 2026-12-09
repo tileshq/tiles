@@ -7547,6 +7547,170 @@ fn m22_crowded_values_take_an_axis_and_the_line_keeps_its_last_value() {
     );
 }
 
+/// A crowded bar-line card: `n` months of a count and its base as columns,
+/// their rate in percent as the line.
+fn crowded_bar_line(n: i32) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = (0..n)
+        .flat_map(|i| {
+            let rate = 6.0 + f64::from(i % 7) * 0.31 + f64::from(i) * 0.04;
+            [
+                serde_json::json!({"m": format!("M{i:02}"), "k": "Count", "n": 11_800 + 350 * i, "rate": (rate * 10.0).round() / 10.0}),
+                serde_json::json!({"m": format!("M{i:02}"), "k": "Base", "n": 184_000 + 4_200 * i}),
+            ]
+        })
+        .collect();
+    let mut v = intent(
+        "bar-line",
+        &serde_json::json!({"x": "m", "y": "n", "series": "k", "line": "rate"}),
+        &rows,
+    );
+    v["line_unit"] = "percent".into();
+    v
+}
+
+/// The number a tick or value label writes.
+fn label_number(text: &str) -> f64 {
+    text.trim_end_matches('%')
+        .replace(',', "")
+        .replace('\u{2212}', "-")
+        .parse()
+        .unwrap_or_else(|_| panic!("{text} is a number"))
+}
+
+/// The tick labels right of the plot, as an axis on the right writes them.
+fn right_axis(e: &Engine, s: &Scene) -> Vec<Item> {
+    s.part(Part::AxisLabel)
+        .filter(|t| text_box(e, t).left >= s.plot.right)
+        .cloned()
+        .collect()
+}
+
+/// The ticks `ticks` stay on the card, apart, and clear of every other word
+/// and every column on it.
+fn assert_clear_of_the_card(e: &Engine, s: &Scene, ticks: &[Item], at: &str) {
+    let boxes: Vec<skia_safe::Rect> = ticks.iter().map(|t| text_box(e, t)).collect();
+    for (i, b) in boxes.iter().enumerate() {
+        assert!(
+            b.left >= s.card.left
+                && b.right <= s.card.right
+                && b.top >= s.card.top
+                && b.bottom <= s.card.bottom,
+            "{at}: {:?} stays on the card",
+            ticks[i].text()
+        );
+        for other in &boxes[i + 1..] {
+            assert!(!overlaps(b, other), "{at}: the right axis' ticks apart");
+        }
+        for item in &s.items {
+            let r = match (&item.part, &item.shape) {
+                (Part::Grid, _) => continue,
+                (_, Shape::Text { .. }) if ticks.contains(item) => continue,
+                (_, Shape::Text { .. }) => text_box(e, item),
+                (Part::Mark, Shape::Rect { rect, .. }) => *rect,
+                _ => continue,
+            };
+            assert!(
+                !overlaps(b, &r),
+                "{at}: {:?} on the right keeps clear of {item:?}",
+                ticks[i].text()
+            );
+        }
+    }
+}
+
+#[test]
+fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
+    let e = engine();
+    for n in [24, 60] {
+        let v = crowded_bar_line(n);
+        let rates: Vec<f64> = v["data"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["rate"].as_f64())
+            .collect();
+        scene_of(&v).unwrap();
+        for width in [432.0, 640.0, 856.0] {
+            let intent = tiles_intent::parse(&v.to_string()).unwrap();
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let at = format!("{n} months at {width}");
+            let points = line_points(&s);
+            assert_eq!(points.len(), rates.len(), "{at}: a point a month");
+            let values: Vec<&Item> = s
+                .part(Part::Value)
+                .filter(|t| t.text().unwrap().ends_with('%'))
+                .collect();
+            let written = |x: f32| {
+                values
+                    .iter()
+                    .any(|t| (text_box(&e, t).center_x() - x).abs() < 1.0)
+            };
+            assert!(
+                points.iter().any(|p| !written(p.0)),
+                "{at}: the case drops some of the line's values"
+            );
+            // The axis on the right: two ticks or more, in the line's colour.
+            let ticks = right_axis(&e, &s);
+            assert!(
+                ticks.len() >= 2,
+                "{at}: the line's dropped values read from an axis on the right: {:?}",
+                texts(&s, Part::AxisLabel)
+            );
+            let line = s
+                .marks()
+                .find(|m| matches!(m.shape, Shape::Line { .. }))
+                .unwrap();
+            for t in &ticks {
+                assert_eq!(
+                    (t.emphasis, t.color),
+                    (line.emphasis, line.color),
+                    "{at}: {:?} takes the line's colour",
+                    t.text()
+                );
+                let Shape::Text { style, .. } = &t.shape else {
+                    unreachable!()
+                };
+                assert_eq!(
+                    style.size,
+                    e.tokens().text.label_size,
+                    "{at}: the right axis is set as the left axis"
+                );
+            }
+            // Each point reads from the ticks to within a twentieth of their
+            // span, as a reader runs across from it.
+            let read: Vec<(f32, f64)> = ticks
+                .iter()
+                .map(|t| (text_box(&e, t).center_y(), label_number(t.text().unwrap())))
+                .collect();
+            let (lo, hi) = (read[0], read[read.len() - 1]);
+            let span = (hi.1 - lo.1).abs();
+            assert!(span > 0.0, "{at}: the ticks differ: {read:?}");
+            for ((_, y), rate) in points.iter().zip(&rates) {
+                let got = lo.1 + (hi.1 - lo.1) * f64::from((y - lo.0) / (hi.0 - lo.0));
+                assert!(
+                    (got - rate).abs() <= span / 20.0,
+                    "{at}: the point of {rate} reads {got} from the right axis {read:?}"
+                );
+            }
+            assert_clear_of_the_card(&e, &s, &ticks, &at);
+        }
+    }
+    // Where every value fits over its point, nothing reads from the right.
+    let s = scene("bar-line");
+    assert!(
+        right_axis(&e, &s).is_empty(),
+        "M22: no axis repeats the values"
+    );
+}
+
 #[test]
 fn a_line_unit_is_refused_or_left_out_where_no_line_has_its_own_scale() {
     let mut v = fixture("column");
