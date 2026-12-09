@@ -40,9 +40,10 @@ use crate::compose::types::{Art, Band, BandSink, CardId, Colour};
 use crate::{image, kitty};
 
 /// First image id a session may take, above every card's (24 bits).
-const FIRST_IMAGE: u32 = 0x0100_0000;
-/// Last one before they wrap.
-const LAST_IMAGE: u32 = 0xffff_fffe;
+pub(super) const FIRST_IMAGE: u32 = 0x0100_0000;
+/// Last one before they wrap: 2^31 - 2, since Konsole draws no picture
+/// whose id is above 2^31 - 1 (ADR-044).
+pub(super) const LAST_IMAGE: u32 = 0x7fff_fffe;
 /// How long a replaced picture stays under its replacement, and how long a
 /// picture sent ahead is in the terminal before it is placed.
 const TICK: Duration = Duration::from_millis(50);

@@ -2645,6 +2645,37 @@ fn precut_sessions_number_their_pictures_apart() {
     assert_eq!(p.next_image, FIRST_IMAGE);
 }
 
+/// The highest picture id Konsole draws: it draws nothing under an id
+/// above 2^31 - 1 (ADR-044).
+const KONSOLE_LAST: u32 = 0x7fff_ffff;
+
+#[test]
+fn precut_every_id_a_session_can_take_is_one_konsole_draws() {
+    // Where each session starts.
+    for session in (0..2048).chain([1 << 31, 1 << 63, u64::MAX - 1, u64::MAX]) {
+        let p = Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_session(session);
+        assert!(
+            p.next_image <= KONSOLE_LAST,
+            "session {session:#x} starts at {:#x}",
+            p.next_image
+        );
+    }
+    // The picture a session sends first is the one it starts at.
+    let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_session(0x1111);
+    let start = p.next_image;
+    let _ = p.feed(BLOCK);
+    assert_eq!(p.strips["a1b2c3"][0].image, start);
+    // A session's ids count up from there by 2 and wrap at the range's
+    // last, never past it: both ends are even, so a run reaches the last
+    // and wraps from it. Walked from an even id below the top, so an odd
+    // last would be stepped over.
+    assert!(SESSION_IMAGES.is_multiple_of(2) && LAST_SESSION_IMAGE.is_multiple_of(2));
+    p.next_image = (LAST_SESSION_IMAGE & !1) - 2;
+    let walked: Vec<u32> = (0..3).map(|_| p.take_image_id()).collect();
+    assert!(walked.iter().all(|id| *id <= KONSOLE_LAST), "{walked:x?}");
+    assert_eq!(walked[2], SESSION_IMAGES, "{walked:x?}");
+}
+
 // The entrance on the pre-cut route: frames sent ahead, one placed per
 // tick by the time passed.
 
