@@ -11,6 +11,7 @@
 - `bar-line-one-column` draws one column per category when `series` is left out.
 - `bar-line-wide` draws wide rows whose measures are listed in `fields.y` (omitting `series`).
 - `bar-line-two-values` refuses a category whose rows give the line two different values.
+- `bar-line-too-many-measures` refuses a `fields.y` list of more measures than colour tells apart, under `fields.y`.
 - `bar-line-line-unit-elsewhere` refuses `line_unit` on a form with no line of its own.
 
 ## How a user gets there
@@ -33,6 +34,7 @@ Preconditions:
 - **Entrance.** Run the light command with name `bar-line-frames` and `--frames '$OUT/frames' --timings`. Frame 00 is fully transparent, a middle frame shows the columns part-grown, and the last frame matches `card.png`.
 - **One column per category.** Write the fixture with `series` left out of `fields` and only the Trials rows to `$OUT/../bar-line-one.json` and render it with name `bar-line-one-column`. Exit 0; one column a month, the legend reads `people` and `trial rate`.
 - **Wide multi-measure rows.** Write a six-month intent with `"fields": {"x": "month", "y": ["Trials", "Visitors"], "line": "trial rate"}` and one wide object per month (`month`, `Trials`, `Visitors`, `trial rate`) to `$OUT/../bar-line-wide.json` and render it with name `bar-line-wide`. Exit 0; the card draws both column series and the line above them, the legend reads `Trials`, `Visitors` and `trial rate`, and the default subtitle reads `Trials and Visitors by month, with trial rate`.
+- **Too many listed measures.** Copy `bar-line-wide.json` to `$OUT/../bar-line-six.json` with four more measure columns, `Signups` to `Renewals`, listed in `fields.y` and given a number in every row, and render it with name `bar-line-too-many-measures`. Exit 1, no card, and `tiles: fields.y: lists 6 measure columns, at most 5 can be told apart; keep at most 5 measure columns in the list, or pick another form`.
 - **Two values for one month.** Copy the fixture to `$OUT/../bar-line-two.json` with `"trial rate": 9.9` added to January's Visitors row, and render it with name `bar-line-two-values`. Exit 1, no card, and `tiles: data.rows[1]: gives the line "trial rate" a second, different value for its category, and a line takes one value per category; send the line's value once per category, or the same value on each of its rows`.
 - **A line unit elsewhere.** Add `"line_unit": "percent"` to the column fixture, write it to `$OUT/../column-line-unit.json` and render it with name `bar-line-line-unit-elsewhere`. Exit 1 and `tiles: line_unit: form column draws no line on a scale of its own; drop line_unit and give the measure's unit in unit, or use bar-line`.
 

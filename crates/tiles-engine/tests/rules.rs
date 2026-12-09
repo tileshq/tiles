@@ -7300,6 +7300,123 @@ fn m22_wide_fields_y_refusals_name_the_measure_column_and_row_as_sent() {
     assert!(err.starts_with("data.rows[1]: gives the line"), "{err}");
 }
 
+/// A two-month card of `form` whose `fields.y` lists `n` measure columns,
+/// M1 to Mn, with a line on bar-line, and `highlight` named: drawn the way
+/// the CLI and MCP draw it, or its refusal as text.
+fn listed_measures(
+    e: &Engine,
+    form: &str,
+    n: usize,
+    highlight: Option<&str>,
+) -> Result<(), String> {
+    let names: Vec<String> = (1..=n).map(|i| format!("M{i}")).collect();
+    let rows: Vec<serde_json::Value> = (0..2u32)
+        .map(|r| {
+            let mut row = serde_json::json!({"month": MONTHS[r as usize], "rate": 5 + r});
+            for (i, name) in (0u32..).zip(&names) {
+                row[name] = serde_json::json!(100 + 10 * i + r);
+            }
+            row
+        })
+        .collect();
+    let mut v = serde_json::json!({
+        "v": 1, "form": form, "title": "Measures by month",
+        "claim": {"kind": "compare", "tone": "neutral"},
+        "fields": {"x": "month", "y": names},
+        "data": {"rows": rows}
+    });
+    if form == "bar-line" {
+        v["fields"]["line"] = serde_json::json!("rate");
+    }
+    if let Some(name) = highlight {
+        v["highlight"] = serde_json::json!([name]);
+    }
+    let mut intent = tiles_intent::parse(&v.to_string()).map_err(|e| e.to_string())?;
+    e.mend(&mut intent);
+    e.scene(&intent, &Options::default())
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn m22_too_many_listed_measures_are_refused_under_fields_y_as_sent() {
+    // Oracle: a fields.y list is the key the model sent. A wide card with
+    // more measures than its form tells apart is refused under fields.y, in
+    // the list's terms, never under fields.series: the model did not send
+    // it, cannot add it beside a list, and cannot group wide columns as
+    // Other. Following the fix line draws the card.
+    let e = engine();
+    for form in [
+        "grouped-bar",
+        "stacked-bar",
+        "stacked-100-bar",
+        "multi-line",
+        "slope",
+        "bump",
+        "bar-line",
+    ] {
+        listed_measures(&e, form, 5, None).unwrap_or_else(|err| panic!("{form}: {err}"));
+        assert_eq!(
+            listed_measures(&e, form, 6, None).unwrap_err(),
+            "fields.y: lists 6 measure columns, at most 5 can be told apart; keep at most 5 \
+             measure columns in the list, or pick another form",
+            "{form}"
+        );
+    }
+    // Beside a highlighted measure, columns take three neutrals: 4 in all.
+    for form in ["grouped-bar", "stacked-bar", "stacked-100-bar", "bar-line"] {
+        listed_measures(&e, form, 4, Some("M2")).unwrap_or_else(|err| panic!("{form}: {err}"));
+        assert_eq!(
+            listed_measures(&e, form, 5, Some("M2")).unwrap_err(),
+            "fields.y: lists 5 measure columns, at most 4 can be told apart beside a highlight; \
+             keep at most 4 measure columns in the list, the highlighted one among them, or \
+             pick another form",
+            "{form}"
+        );
+    }
+    // The schema says these limits from tiles-intent: every theme keeps them.
+    for pal in e.tokens().themes.all() {
+        assert_eq!(pal.series, tiles_intent::MEASURES_TOLD_APART);
+        assert_eq!(
+            pal.neutrals.len() + 1,
+            tiles_intent::MEASURES_TOLD_APART - 1
+        );
+    }
+    // Lines beside a highlighted line share the last context grey, and small
+    // multiples part measures by panel, so neither stops at 5.
+    listed_measures(&e, "multi-line", 8, Some("M2")).unwrap();
+    listed_measures(&e, "small-multiples", tiles_intent::MAX_Y_MEASURES, None).unwrap();
+    // A list past the most any form draws is refused as it is read.
+    let err = listed_measures(
+        &e,
+        "small-multiples",
+        tiles_intent::MAX_Y_MEASURES + 1,
+        None,
+    )
+    .unwrap_err();
+    assert!(
+        err.starts_with("fields.y: lists 13 measure columns"),
+        "{err}"
+    );
+
+    // A long card keeps its own key: it sent fields.series.
+    let rows: Vec<serde_json::Value> = (1..=6)
+        .map(|i| serde_json::json!({"month": "Jan", "kind": format!("K{i}"), "n": i}))
+        .collect();
+    let long = serde_json::json!({
+        "v": 1, "form": "grouped-bar", "title": "Kinds in January",
+        "claim": {"kind": "compare", "tone": "neutral"},
+        "fields": {"x": "month", "y": "n", "series": "kind"},
+        "data": {"rows": rows}
+    });
+    let intent = tiles_intent::parse(&long.to_string()).unwrap();
+    let err = e
+        .scene(&intent, &Options::default())
+        .unwrap_err()
+        .to_string();
+    assert!(err.starts_with("fields.series: 6 distinct values"), "{err}");
+}
+
 /// A month's line value from its index.
 type Rate = fn(u32) -> f64;
 

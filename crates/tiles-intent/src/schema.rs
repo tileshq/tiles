@@ -14,8 +14,9 @@ use crate::source::{
     DEFAULT_OMNI_LIMIT, MAX_COLUMNS as MAX_OMNI_FIELDS, MAX_NAME_CHARS, MAX_SQL_BYTES,
 };
 use crate::{
-    ClaimKind, MAX_AXIS_CHARS, MAX_COLUMNS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS,
-    MAX_SUBTITLE_CHARS, MAX_TEXT_CHARS, MAX_TITLE_CHARS, SCHEMA_VERSION, Tone, Unit,
+    ClaimKind, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS, MAX_SUBTITLE_CHARS,
+    MAX_TEXT_CHARS, MAX_TITLE_CHARS, MAX_Y_MEASURES, MEASURES_TOLD_APART, SCHEMA_VERSION, Tone,
+    Unit,
 };
 
 /// One role a form declares, as the schema describes it.
@@ -65,7 +66,9 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
                     "description": format!(
                         "The column for the `y` role ({}), or a list of 2 or more measure columns \
                          (omitting `series`) for wide rows such as Omni or warehouse queries on \
-                         multi-series forms",
+                         multi-series forms. Colour tells at most {MEASURES_TOLD_APART} measures \
+                         apart, one fewer beside a highlight on columns, stacks and shares; \
+                         up to {MAX_Y_MEASURES} on small-multiples",
                         users.join(", ")
                     ),
                     "oneOf": [
@@ -73,7 +76,7 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
                         {
                             "type": "array",
                             "minItems": 1,
-                            "maxItems": MAX_COLUMNS,
+                            "maxItems": MAX_Y_MEASURES,
                             "items": { "type": "string", "maxLength": MAX_TEXT_CHARS },
                         },
                     ],
@@ -755,7 +758,12 @@ mod tests {
         assert_eq!(branches[0]["type"], json!("string"));
         assert_eq!(branches[1]["type"], json!("array"));
         assert_eq!(branches[1]["minItems"], json!(1));
-        assert_eq!(branches[1]["maxItems"], json!(crate::MAX_COLUMNS));
+        assert_eq!(branches[1]["maxItems"], json!(12));
+        let said = y["description"].as_str().unwrap();
+        assert!(
+            said.contains("at most 5 measures") && said.contains("up to 12 on small-multiples"),
+            "{said}"
+        );
         assert_eq!(
             taken_schema(&forms())["properties"]["fields"]["properties"]["y"],
             *y

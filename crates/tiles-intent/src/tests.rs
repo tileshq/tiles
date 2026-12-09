@@ -1722,8 +1722,9 @@ fn fields_y_list_edge_cases_and_guardrails() {
     );
     assert_eq!(e.key, "fields.y[1]");
 
-    // More than MAX_COLUMNS entries refused on fields.y.
-    let too_many: Vec<String> = (0..=crate::MAX_COLUMNS).map(|n| format!("m{n}")).collect();
+    // A list past the most measures any form draws (small-multiples' 12
+    // panels) is refused on fields.y, naming the limit and what to keep.
+    let too_many: Vec<String> = (0..=12).map(|n| format!("m{n}")).collect();
     let e = err(&serde_json::json!({
         "v": 1, "form": "bar-line", "title": "t",
         "claim": {"kind": "trend", "tone": "good"},
@@ -1731,8 +1732,11 @@ fn fields_y_list_edge_cases_and_guardrails() {
         "data": {"rows": [{"m": "Jan", "r": 1}]}
     })
     .to_string());
-    assert_eq!(e.key, "fields.y");
-    assert!(e.problem.contains("limit"), "{e}");
+    assert_eq!(
+        e.to_string(),
+        "fields.y: lists 13 measure columns, more than any form draws (12); keep at most 5 \
+         measure columns in the list, or up to 12 on small-multiples"
+    );
 
     // Single-element list normalizes to a single column with no unpivot.
     let i = parse(

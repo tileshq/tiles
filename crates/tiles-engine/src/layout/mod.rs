@@ -857,16 +857,24 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
     }
     if let Some(sc) = intent.column("series") {
         let seen = series_labels(form, intent, sc);
+        let named: Vec<bool> = seen.iter().map(|s| intent.highlight.contains(s)).collect();
         // Small multiples part their series by panel, not by colour.
-        if form.layout == Layout::Multiples {
-            multiples::check(&seen)?;
+        let told_apart = if form.layout == Layout::Multiples {
+            multiples::check(&seen)
         } else {
-            let named: Vec<bool> = seen.iter().map(|s| intent.highlight.contains(s)).collect();
             let filled = matches!(
                 form.layout,
                 Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
             );
-            distinct_series_colours(form, &named, filled, pal, intent.claim.tone)?;
+            distinct_series_colours(form, &named, filled, pal, intent.claim.tone)
+        };
+        if let Err(e) = told_apart {
+            let listed = !intent.y_measures.is_empty() && e.key == "fields.series";
+            return Err(if listed {
+                too_many_measures(form, &named, pal)
+            } else {
+                e
+            });
         }
     }
     if let Some(row) = intent
@@ -2423,6 +2431,42 @@ fn distinct_series_colours(
         });
     }
     Ok(())
+}
+
+/// The refusal of a wide card whose `fields.y` list names more measures than
+/// its form tells apart. It is keyed on the list the model sent and says
+/// what to keep there: the model sent no `fields.series`, cannot add one
+/// beside a list, and cannot group measure columns as Other.
+fn too_many_measures(form: &Form, named: &[bool], pal: &Palette) -> IntentError {
+    let n = named.len();
+    let (problem, fix) = if form.layout == Layout::Multiples {
+        let most = multiples::MAX_PANELS;
+        (
+            format!(
+                "lists {n} measure columns, more than form {} draws ({most})",
+                form.name
+            ),
+            format!("keep at most {most} measure columns in the list, or use multi-line"),
+        )
+    } else if named.contains(&true) {
+        let most = pal.neutrals.len() + 1;
+        (
+            format!(
+                "lists {n} measure columns, at most {most} can be told apart beside a highlight"
+            ),
+            format!(
+                "keep at most {most} measure columns in the list, the highlighted one among \
+                 them, or pick another form"
+            ),
+        )
+    } else {
+        let most = pal.series;
+        (
+            format!("lists {n} measure columns, at most {most} can be told apart"),
+            format!("keep at most {most} measure columns in the list, or pick another form"),
+        )
+    };
+    IntentError::new("fields.y", problem, fix)
 }
 
 /// The series of a two-role chart, their colours from [`series_scheme`]

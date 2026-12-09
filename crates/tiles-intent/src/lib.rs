@@ -43,6 +43,12 @@ pub const MAX_PAYLOAD_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_ROWS: usize = 10_000;
 /// Most columns a row may carry.
 pub const MAX_COLUMNS: usize = 32;
+/// Most measure columns a `fields.y` list may name: the most series any
+/// form draws from one, small-multiples' panels.
+pub const MAX_Y_MEASURES: usize = 12;
+/// Most measures colour tells apart on a card: the shortest categorical
+/// list of any theme, which the engine checks against its palettes.
+pub const MEASURES_TOLD_APART: usize = 5;
 /// Longest title, in characters (ADR-003).
 pub const MAX_TITLE_CHARS: usize = 90;
 /// Longest subtitle, in characters (ADR-003).
@@ -1456,14 +1462,17 @@ fn parse_fields(
                         "send a column name or a list of measure columns",
                     ));
                 }
-                if list.len() > MAX_COLUMNS {
+                if list.len() > MAX_Y_MEASURES {
                     return Err(IntentError::new(
                         "fields.y",
                         format!(
-                            "{} columns is over the {MAX_COLUMNS} column limit",
+                            "lists {} measure columns, more than any form draws ({MAX_Y_MEASURES})",
                             list.len()
                         ),
-                        "list fewer measure columns",
+                        format!(
+                            "keep at most {MEASURES_TOLD_APART} measure columns in the list, or \
+                             up to {MAX_Y_MEASURES} on small-multiples"
+                        ),
                     ));
                 }
                 for (i, col) in list.iter().enumerate() {
