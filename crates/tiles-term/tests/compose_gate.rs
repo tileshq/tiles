@@ -1518,16 +1518,71 @@ fn a_card_right_in_every_frame_is_exact() {
 
 /// A card at the agent's own place in the agent's update before the last
 /// row, which that update moves: the view the person's wheel scrolled,
-/// the card kept in it, as in three recorded sessions.
+/// the card kept in it, as in three recorded sessions. With no screen
+/// held off its foot before the last row, nothing scrolled the view: the
+/// same card is wrong.
 #[test]
 fn a_card_at_the_agents_own_place_till_its_update_moved_it_is_followed() {
-    let j = judged(
+    let mut j = judged(
         &[(0, 12), (400, 12), (500, 9)],
         &[(1, Some(12)), (401, Some(12))],
         &[],
     );
     let v = verdict(&j, ms(500)).expect("shown early");
+    assert_eq!(v.class, Class::Wrong, "no wheel: {v:?}");
+    j.screens[1].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
     assert_eq!(v.class, Class::Followed, "{v:?}");
+    // Held only at the last row's own update: not scrolled before it.
+    j.screens[1].held = false;
+    j.screens[2].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert_eq!(v.class, Class::Wrong, "held at the last row: {v:?}");
+}
+
+/// A block judged as in [`judged`], each screen laying its end out at the
+/// card's plan `end` and none held: no wheel in it.
+fn unheld(agent: &[(u64, i32, i32)], frames: &[(u64, Option<i32>)]) -> Judged {
+    let tops: Vec<(u64, i32)> = agent.iter().map(|a| (a.0, a.1)).collect();
+    let mut j = judged(&tops, frames, &[]);
+    for (s, a) in j.screens.iter_mut().zip(agent) {
+        s.end = Some(a.2);
+    }
+    j
+}
+
+/// No wheel: a card at its plan in every frame, and the agent's update at
+/// the last row puts the block three rows higher than that plan, not by a
+/// reply under it. The plan was wrong, though the card stood at the
+/// agent's own top the update before.
+#[test]
+fn a_plan_wrong_at_the_last_row_with_no_wheel_is_wrong() {
+    let j = unheld(
+        &[(0, 12, 9), (400, 9, 9), (500, 6, 6)],
+        &[(1, Some(9)), (401, Some(9)), (501, Some(6))],
+    );
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "{v:?}");
+}
+
+/// No wheel: the block stalls, the card goes onto its rows, the block
+/// types again and the card stays on them, one update behind at the last
+/// row. Once it typed again the card had to go back to its plan.
+#[test]
+fn a_card_left_on_its_rows_after_a_stall_with_no_wheel_is_wrong() {
+    let j = unheld(
+        &[(0, 12, 9), (1500, 10, 9), (1600, 9, 9)],
+        &[
+            (1, Some(9)),
+            (1100, Some(12)),
+            (1501, Some(10)),
+            (1601, Some(9)),
+        ],
+    );
+    let v = verdict(&j, ms(1600)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "{v:?}");
 }
 
 /// The card three rows off in some frames, and right in its last before
