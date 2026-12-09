@@ -223,9 +223,10 @@ fn passes_through(name: &str, seen: &Seen, early: &[u8]) {
 #[test]
 fn keys_typed_while_tiles_waits_reach_a_harness_it_launches_directly() {
     // Enter, Ctrl-C, Ctrl-U and DEL among them: keys, not line editing or a
-    // signal, before the harness has taken its terminal.
-    let seen = session("kept", &[b"zq\r", b"\x03\x15\x7fwk"], b"");
-    passes_through("kept", &seen, b"zq\r\x03\x15\x7fwk");
+    // signal, before the harness has taken its terminal; Ctrl-S, Ctrl-Q and
+    // Ctrl-V too: keys, not flow control or a literal-next.
+    let seen = session("kept", &[b"zq\r", b"\x03\x15\x7fwk\x13\x11\x16"], b"");
+    passes_through("kept", &seen, b"zq\r\x03\x15\x7fwk\x13\x11\x16");
     // The harness ran one pseudo-terminal away, behind the relay.
     let outer = seen.after.lines().next().unwrap_or_default();
     assert_ne!(harness_tty(&seen), outer);
