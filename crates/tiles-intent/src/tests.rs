@@ -1801,8 +1801,20 @@ fn fields_y_list_edge_cases_and_guardrails() {
     for (form, y, key, role, column) in [
         ("bar-line", r#"["a","rate"]"#, "fields.y[1]", "line", "rate"),
         ("bar-line", r#"["m","a"]"#, "fields.y[0]", "x", "m"),
-        ("bar-line", r#"["a"," Rate "]"#, "fields.y[1]", "line", "rate"),
-        ("grouped-bar", r#"["a","rate"]"#, "fields.y[1]", "line", "rate"),
+        (
+            "bar-line",
+            r#"["a"," Rate "]"#,
+            "fields.y[1]",
+            "line",
+            "rate",
+        ),
+        (
+            "grouped-bar",
+            r#"["a","rate"]"#,
+            "fields.y[1]",
+            "line",
+            "rate",
+        ),
     ] {
         let e = err(&format!(
             r#"{{"v":1,"form":"{form}","title":"t","claim":{{"kind":"trend","tone":"good"}},
