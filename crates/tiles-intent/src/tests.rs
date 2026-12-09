@@ -1698,6 +1698,7 @@ fn fields_y_lists_several_measure_columns_across_inline_omni_and_warehouse() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // One table of every fields.y list refusal.
 fn fields_y_list_edge_cases_and_guardrails() {
     // Empty list refused on fields.y.
     let e = err(
