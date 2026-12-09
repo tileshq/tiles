@@ -435,6 +435,19 @@ impl Pipe {
         self.scene.settles() || self.reveals
     }
 
+    /// Whether what the person sends waits though no frame is written: the
+    /// frame that shows the lines a settle held, or still holds them, is
+    /// kept back for the pictures it replaces, a tick at most; or the
+    /// agent's update holds a screen of another size, which no frame draws,
+    /// [`SYNC_WAIT`] at most. No answer is given to text that is not on
+    /// screen.
+    #[must_use]
+    pub fn withholds(&self, now: Duration) -> bool {
+        let settles = self.scene.settles();
+        let kept = self.kept.is_some() && (settles || self.reveals);
+        kept || (settles && self.held(now) && self.stale())
+    }
+
     /// A card was drawn again: a frame is due.
     pub fn again(&mut self) {
         self.body.ready = true;

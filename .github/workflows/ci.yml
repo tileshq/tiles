@@ -418,10 +418,10 @@ jobs:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: tear test --host "$TEAR_HOST" --runs 1000000 --time 20m --seed "$GITHUB_RUN_ID"
 
-  # The formal proofs (ADR-026): the painter's TLA+ model under TLC, which
-  # fails the job on a counterexample, and the Kani proofs of the kitty
-  # payload encoder, whose install and run may fail without blocking a PR
-  # until two green runs show their runtime.
+  # The formal proofs (ADR-026): the painter's and the composed screen's TLA+
+  # models under TLC, which fail the job on a counterexample, and the Kani
+  # proofs of the kitty payload encoder, whose install and run may fail
+  # without blocking a PR until two green runs show their runtime.
   formal:
     name: proofs
     needs: [main-gate, plan]
@@ -468,6 +468,8 @@ jobs:
           key: kani-${{ env.KANI_VERSION }}-${{ runner.os }}
       - name: Model-check the painter (TLC)
         run: sh verify/formal/painter/check.sh
+      - name: Model-check the composed screen's frames (TLC)
+        run: sh verify/formal/pipe/check.sh
       - name: Prove the kitty payload encoder (Kani)
         continue-on-error: true
         run: sh verify/formal/kitty/check.sh
