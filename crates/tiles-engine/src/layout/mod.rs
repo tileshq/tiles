@@ -928,7 +928,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         if let Err(e) = told_apart {
             let listed = !intent.y_measures.is_empty() && e.key == "fields.series";
             return Err(if listed {
-                too_many_measures(form, &named, pal)
+                too_many_measures(form, intent.y_measures.len(), &named, pal)
             } else {
                 e
             });
@@ -2493,9 +2493,10 @@ fn distinct_series_colours(
 /// The refusal of a wide card whose `fields.y` list names more measures than
 /// its form tells apart. It is keyed on the list the model sent and says
 /// what to keep there: the model sent no `fields.series`, cannot add one
-/// beside a list, and cannot group measure columns as Other.
-fn too_many_measures(form: &Form, named: &[bool], pal: &Palette) -> IntentError {
-    let n = named.len();
+/// beside a list, and cannot group measure columns as Other. `n` is the
+/// list as sent: a measure with no numbers is one the model listed, though
+/// bar-line draws no column for it.
+fn too_many_measures(form: &Form, n: usize, named: &[bool], pal: &Palette) -> IntentError {
     let (problem, fix) = if form.layout == Layout::Multiples {
         let most = multiples::MAX_PANELS;
         (

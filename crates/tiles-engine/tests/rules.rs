@@ -7566,6 +7566,37 @@ fn m22_too_many_listed_measures_are_refused_under_fields_y_as_sent() {
         "{err}"
     );
 
+    // A listed measure with no numbers is still one the model listed: bar-line
+    // draws only the columns with numbers, but its refusal counts the list
+    // as sent, 7 here with M7 empty in every row, not the 6 it would draw.
+    let names: Vec<String> = (1..=7).map(|i| format!("M{i}")).collect();
+    let rows: Vec<serde_json::Value> = (0..2u32)
+        .map(|r| {
+            let mut row =
+                serde_json::json!({"month": MONTHS[r as usize], "rate": 5 + r, "M7": null});
+            for (i, name) in (0u32..).zip(&names[..6]) {
+                row[name] = serde_json::json!(100 + 10 * i + r);
+            }
+            row
+        })
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Measures by month",
+        "claim": {"kind": "compare", "tone": "neutral"},
+        "fields": {"x": "month", "y": names, "line": "rate"},
+        "data": {"rows": rows}
+    });
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    let err = e
+        .scene(&intent, &Options::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.starts_with("fields.y: lists 7 measure columns, at most 5 can be told apart"),
+        "{err}"
+    );
+
     // A long card keeps its own key: it sent fields.series.
     let rows: Vec<serde_json::Value> = (1..=6)
         .map(|i| serde_json::json!({"month": "Jan", "kind": format!("K{i}"), "n": i}))
