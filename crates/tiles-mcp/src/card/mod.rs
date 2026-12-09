@@ -197,6 +197,10 @@ pub struct Heading {
     pub title: String,
     /// The shared note.
     pub note: Option<String>,
+    /// The rows of its bar it gives back, at the cells it is painted on, so
+    /// the dashboard stays within the rows a picture may cover
+    /// ([`tiles_engine::Engine::short_heading`]).
+    pub give: u16,
 }
 
 /// What one card on a picture shows, for the result text.
@@ -271,6 +275,21 @@ pub trait Painter {
         heading: Option<&Heading>,
         look: &Look,
     ) -> Result<Painted, Refusal>;
+    /// The columns and rows [`Painter::paint`] would cover with the same
+    /// arguments, with no pixels drawn. A painter that can lay out a
+    /// picture without painting it measures it so.
+    ///
+    /// # Errors
+    ///
+    /// As [`Painter::paint`].
+    fn cells(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<(u16, u16), Refusal> {
+        self.paint(rows, heading, look).map(|p| p.cells)
+    }
 }
 
 /// A call read for `tiles pane` (ADR-063, ADR-065): its intents in the

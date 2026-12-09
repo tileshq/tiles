@@ -112,7 +112,11 @@ fn dashboard(v: Option<serde_json::Value>) -> Result<(Option<Heading>, Vec<Strin
                 &mut notes,
             )?;
             match (title, note) {
-                (Some(title), note) => Some(Heading { title, note }),
+                (Some(title), note) => Some(Heading {
+                    title,
+                    note,
+                    give: 0,
+                }),
                 (None, note) if d.get("title").is_some_and(was_sent) => {
                     notes.clear();
                     notes.push(format!(
