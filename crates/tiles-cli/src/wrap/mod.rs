@@ -96,6 +96,17 @@ pub fn conversation_file(cache_dir: &std::path::Path, session: u64) -> std::path
     cache_dir.join(format!("cols-{session:016x}"))
 }
 
+/// Held while the terminal's line settings change: a forced end holds it
+/// until the process is gone, so nothing turns its output on again.
+static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// [`SETTINGS`], held.
+fn settings() -> std::sync::MutexGuard<'static, ()> {
+    SETTINGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Puts the user's terminal back as it was, however the wrapper ends.
 struct RawGuard(Option<rustix::termios::Termios>);
 
@@ -121,6 +132,7 @@ impl RawGuard {
 impl Drop for RawGuard {
     fn drop(&mut self) {
         if let Some(saved) = &self.0 {
+            let _settings = settings();
             let _ = rustix::termios::tcsetattr(
                 rustix::stdio::stdin(),
                 rustix::termios::OptionalActions::Now,

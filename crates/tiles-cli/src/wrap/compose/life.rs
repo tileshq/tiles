@@ -6,12 +6,11 @@ use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGWINCH};
 use tiles_term::compose::MAX_SIZE;
 
-use super::guard::Guard;
 use crate::wrap::job::signal_code;
 
 /// How long a signal's orderly end may take. Past it the process ends as it
@@ -87,35 +86,51 @@ pub fn watch(mut tell: impl FnMut(Told) -> bool + Send + 'static) -> io::Result<
     Ok(())
 }
 
-/// Ends the process with `code` if it still runs after `wait`.
+/// Set once the end is forced: from then on what was written to the
+/// terminal may be thrown away, so the guard is not told it is as it was.
+static FORCED: AtomicBool = AtomicBool::new(false);
+
+/// Ends the process with `code` if it still runs after `wait`. The line
+/// settings are held from then on: nothing may turn output on again.
 fn force_after(wait: Duration, code: i32) {
     std::thread::spawn(move || {
         std::thread::sleep(wait);
+        let _settings = super::super::settings();
+        FORCED.store(true, Ordering::SeqCst);
         unsent_dropped();
         std::process::exit(code);
     });
 }
 
-/// How long, at a forced end, what the terminal has not taken is thrown
-/// away: long enough for a write under way, a slice at most, to run out.
-const DROPPING: Duration = Duration::from_millis(50);
+/// Whether the terminal has taken every byte written to it, and the end
+/// was not forced (which may have thrown them away instead).
+#[must_use]
+pub fn taken() -> bool {
+    taken_on(rustix::stdio::stdout(), &FORCED)
+}
+
+/// [`taken`] for `terminal`, with `forced` for the forced end.
+fn taken_on(terminal: impl AsFd, forced: &AtomicBool) -> bool {
+    rustix::termios::tcdrain(terminal).is_ok() && !forced.load(Ordering::SeqCst)
+}
 
 /// Where Tiles leads its session, the kernel of macOS, as of every BSD,
-/// holds its end until the terminal has taken every byte written to it
-/// while another process holds the terminal. So the bytes it has not taken
-/// are thrown away, again and again until a write under way has run out.
-/// Its descriptor is not replaced: macOS's `dup2` waits for that write.
-/// The guard gives the terminal back once it takes bytes again.
+/// holds its end until the terminal has taken every byte written to it,
+/// for good when the terminal takes none. A write under way, woken by each
+/// throw-away, fills the terminal again until the process is gone; so the
+/// terminal is first told to drop all output (`FLUSHO`, which every later
+/// write obeys at once), then what it has not taken is thrown away. Its
+/// descriptor is not replaced: macOS's `dup2` waits for that write. The
+/// guard turns output on again and gives the terminal back.
 fn unsent_dropped() {
-    use rustix::termios::{QueueSelector, tcflush};
+    use rustix::termios::{LocalModes, OptionalActions, QueueSelector, tcflush, tcsetattr};
     if rustix::process::getsid(None) != Ok(rustix::process::getpid()) {
         return;
     }
     let terminal = rustix::stdio::stdout();
-    let at = Instant::now();
-    while at.elapsed() < DROPPING {
-        let _ = tcflush(terminal, QueueSelector::OFlush);
-        std::thread::sleep(Duration::from_millis(1));
+    if let Ok(mut t) = rustix::termios::tcgetattr(terminal) {
+        t.local_modes |= LocalModes::FLUSHO;
+        let _ = tcsetattr(terminal, OptionalActions::Now, &t);
     }
     let _ = tcflush(terminal, QueueSelector::OFlush);
 }
@@ -193,14 +208,25 @@ fn size_pty(pty: &impl AsFd, (rows, cols): (u16, u16)) {
 }
 
 /// Gives the terminal back. The order is the rule: what `leave` undoes,
-/// then the saved line settings (`raw`), and only then is the guard told
-/// there is nothing left for it to do. If the bytes did not all reach the
-/// terminal the guard is not told, and writes its own.
-pub fn give_back<R>(out: &mut impl Write, leave: &[u8], raw: R, guard: Option<Guard>) -> bool {
+/// then the saved line settings (`raw`), and only then, once the terminal
+/// has `taken` the bytes, is the guard told there is nothing left for it
+/// to do (`clean`). If the bytes did not all reach the terminal the guard
+/// is not told, and writes its own: a forced end may throw away bytes
+/// written but not yet taken.
+pub fn give_back<R>(
+    out: &mut impl Write,
+    leave: &[u8],
+    raw: R,
+    clean: Option<impl FnOnce()>,
+    taken: impl FnOnce() -> bool,
+) -> bool {
     let wrote = out.write_all(leave).and_then(|()| out.flush()).is_ok();
     drop(raw);
-    if wrote && let Some(guard) = guard {
-        guard.clean();
+    if wrote
+        && taken()
+        && let Some(clean) = clean
+    {
+        clean();
     }
     wrote
 }
@@ -265,10 +291,43 @@ mod tests {
     #[test]
     fn the_line_settings_come_back_after_the_bytes_and_whatever_they_did() {
         for works in [true, false] {
-            let seen = std::cell::RefCell::default();
-            let wrote = give_back(&mut Out(&seen, works), b"x", Raw(&seen), None);
+            let seen: std::cell::RefCell<Vec<&'static str>> = std::cell::RefCell::default();
+            let taken = || {
+                seen.borrow_mut().push("taken");
+                true
+            };
+            let clean = || seen.borrow_mut().push("clean");
+            let wrote = give_back(&mut Out(&seen, works), b"x", Raw(&seen), Some(clean), taken);
             assert_eq!(wrote, works);
-            assert_eq!(*seen.borrow(), ["bytes", "raw"]);
+            let order: &[&str] = if works {
+                &["bytes", "raw", "taken", "clean"]
+            } else {
+                &["bytes", "raw"]
+            };
+            assert_eq!(*seen.borrow(), order);
         }
+    }
+
+    /// Bytes written but not yet taken may still be thrown away (a forced
+    /// end): the guard is told the terminal is as it was only once they
+    /// are taken.
+    #[test]
+    fn the_guard_is_told_only_once_the_terminal_has_taken_the_bytes() {
+        let seen: std::cell::RefCell<Vec<&'static str>> = std::cell::RefCell::default();
+        let clean = || seen.borrow_mut().push("clean");
+        let wrote = give_back(&mut Out(&seen, true), b"x", Raw(&seen), Some(clean), || {
+            false
+        });
+        assert!(wrote);
+        assert_eq!(*seen.borrow(), ["bytes", "raw"]);
+    }
+
+    /// A terminal that has taken every byte counts as taken, unless the end
+    /// was forced.
+    #[test]
+    fn a_forced_end_is_never_taken() {
+        let (_pty, pts) = pty_process::blocking::open().unwrap();
+        assert!(taken_on(&pts, &AtomicBool::new(false)));
+        assert!(!taken_on(&pts, &AtomicBool::new(true)));
     }
 }
