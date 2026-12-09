@@ -2,7 +2,7 @@
 
 - Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md)'s key table with `line_unit` and wide multi-measure `fields.y`
 - Date: 2026-12-07
-- Decision: A `bar-line` form draws one or more column series side by side per category and, in a band of its own above them, a light line of a second measure on its own scale, with every value written; intent v1 takes an optional `line_unit` for the line's values and lets `fields.y` list several measure columns for wide rows
+- Decision: A `bar-line` form draws one or more column series side by side per category and, in a band of its own above them, a light line of a second measure on its own scale, its values written over its points where there is room (on a crowded card, named and last first and as many more as fit); intent v1 takes an optional `line_unit` for the line's values and lets `fields.y` list several measure columns for wide rows
 
 ## Context
 

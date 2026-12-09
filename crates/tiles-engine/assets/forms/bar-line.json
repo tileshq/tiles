@@ -1,6 +1,6 @@
 {
   "name": "bar-line",
-  "summary": "Columns side by side for each category, one per series, under a line of a second measure on its own scale, every value written: such as a count and its base as columns with their rate as the line. The line's values take line_unit.",
+  "summary": "Columns side by side for each category, one per series, under a line of a second measure on its own scale: such as a count and its base as columns with their rate as the line. The line writes its values over its points where there is room; on a crowded card, named and last first and as many more as fit. The line's values take line_unit.",
   "layout": "barline",
   "width": { "min": 52, "max": 88, "per_point": 6 },
   "roles": [

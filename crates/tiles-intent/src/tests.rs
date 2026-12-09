@@ -1796,14 +1796,16 @@ fn fields_y_list_edge_cases_and_guardrails() {
     assert!(e.problem.contains("more than once"), "{e}");
 
     // A listed column another role also names is refused on its own entry,
-    // naming that role and the fix, never as a role that was not sent.
-    for (y, key, role, column) in [
-        (r#"["a","rate"]"#, "fields.y[1]", "line", "rate"),
-        (r#"["m","a"]"#, "fields.y[0]", "x", "m"),
-        (r#"["a"," Rate "]"#, "fields.y[1]", "line", "rate"),
+    // naming that role and the fix, never as a role that was not sent. The
+    // fix holds on any form: grouped-bar draws no line.
+    for (form, y, key, role, column) in [
+        ("bar-line", r#"["a","rate"]"#, "fields.y[1]", "line", "rate"),
+        ("bar-line", r#"["m","a"]"#, "fields.y[0]", "x", "m"),
+        ("bar-line", r#"["a"," Rate "]"#, "fields.y[1]", "line", "rate"),
+        ("grouped-bar", r#"["a","rate"]"#, "fields.y[1]", "line", "rate"),
     ] {
         let e = err(&format!(
-            r#"{{"v":1,"form":"bar-line","title":"t","claim":{{"kind":"trend","tone":"good"}},
+            r#"{{"v":1,"form":"{form}","title":"t","claim":{{"kind":"trend","tone":"good"}},
             "fields":{{"x":"m","y":{y},"line":"rate"}},
             "data":{{"rows":[{{"m":"Jan","a":1,"b":2,"rate":3}}]}}}}"#
         ));
@@ -1815,7 +1817,7 @@ fn fields_y_list_edge_cases_and_guardrails() {
         );
         assert_eq!(
             e.fix,
-            format!("leave \"{column}\" out of fields.y; fields.{role} draws it"),
+            format!("leave \"{column}\" out of fields.y; a column takes one role"),
             "{y}"
         );
     }

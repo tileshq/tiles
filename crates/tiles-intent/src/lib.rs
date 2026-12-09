@@ -705,9 +705,8 @@ impl Request {
                         clip(role)
                     ),
                     format!(
-                        "leave \"{}\" out of fields.y; fields.{} draws it",
-                        clip(column),
-                        clip(role)
+                        "leave \"{}\" out of fields.y; a column takes one role",
+                        clip(column)
                     ),
                 ));
             }
