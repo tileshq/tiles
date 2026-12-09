@@ -683,9 +683,10 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         )));
     }
     #[cfg(feature = "compose")]
-    let composed = (session.is_some() && !args.dry_run)
-        .then(|| wrap::compose::choose(args.harness, &detected, replies.as_ref()))
-        .flatten();
+    let composed = session
+        .as_mut()
+        .filter(|_| !args.dry_run)
+        .and_then(|s| wrap::compose::choose(s, args.harness, &detected, replies.as_ref()));
     #[cfg(feature = "compose")]
     let look_env = block_env(look_env, composed.is_some());
     let setup = Setup {

@@ -59,8 +59,6 @@ const GRACE: Duration = Duration::from_millis(250);
 pub struct Composed {
     facts: Facts,
     sink: Sink,
-    /// Keys typed while the terminal answered.
-    typed: Vec<u8>,
     /// What is known of the cell's size.
     cell: CellSize,
     /// Whose cards show at their block's first row.
@@ -114,9 +112,11 @@ impl Composed {
 
 /// Whether the run is composed, and how: `TILES_COMPOSE=1`, and a harness
 /// and terminal [`route`] takes. Only a terminal it takes is asked the
-/// second round of questions: others may print them. A refusal goes to the
-/// trace only.
+/// second round of questions: others may print them. Keys typed while it
+/// answers are kept in `session` with the first round's, whichever way the
+/// run goes on. A refusal goes to the trace only.
 pub fn choose(
+    session: &mut Session,
     harness: Harness,
     detected: &Detected,
     replies: Option<&Replies>,
@@ -125,7 +125,6 @@ pub fn choose(
         return None;
     }
     let mut facts = known(replies);
-    let mut typed = Vec::new();
     // The person's own size, or the first round's, is in the server's
     // environment already.
     let given =
@@ -146,7 +145,7 @@ pub fn choose(
         } else {
             Vec::new()
         };
-        typed = input::typed(&answers);
+        session.typed.extend(input::typed(&answers));
         if let (false, Some(answer)) = (given, input::cell_of(&answers)) {
             facts.cell_px = Some(answer);
             late = Some(answer);
@@ -158,7 +157,6 @@ pub fn choose(
             let mut composed = Composed {
                 facts,
                 sink,
-                typed,
                 cell,
                 early: early_cards(harness),
                 terminal: detected.terminal,
@@ -533,7 +531,7 @@ fn watch(
 /// When the pseudo-terminal cannot be opened or the harness cannot start.
 #[allow(clippy::too_many_lines)] // One loop, read in one go.
 pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i32> {
-    let (raw, first_keys) = session.into_parts();
+    let (raw, kept) = session.into_parts();
     let Run {
         launch,
         route,
@@ -549,7 +547,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
     pty.resize(pty_process::Size::new(at.0, at.1))
         .map_err(io::Error::other)?;
-    super::keys_input(&pts, !first_keys.is_empty() || !composed.typed.is_empty())?;
+    super::keys_input(&pts, !kept.is_empty())?;
     // First, so that it stands by the time the harness has something to show.
     let scroll_off = composed.facts.alternate_scroll == Some(false);
     let guard = raw.0.as_ref().and_then(|t| Guard::start(t, scroll_off));
@@ -629,8 +627,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     }
     let mut input = Input::default();
     // The keys typed while the first round was answered, then the second's.
-    let waited = [first_keys, composed.typed.clone()].concat();
-    let early = input.take(&waited, &mut screen.pipe, Duration::ZERO);
+    let early = input.take(&kept, &mut screen.pipe, Duration::ZERO);
     if !early.is_empty() {
         to_agent.key(early);
     }

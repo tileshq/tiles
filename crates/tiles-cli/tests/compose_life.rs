@@ -1430,6 +1430,32 @@ fn keys_typed_among_the_first_rounds_answers_reach_the_agent_first() {
 }
 
 #[test]
+fn keys_typed_only_while_the_second_round_is_answered_are_said_lost_when_no_agent_starts() {
+    // A file stands where the run's add-ons go, so `tiles run` stops once
+    // the second round is answered, with no agent to give its keys to
+    // (ADR-109: any stop before a harness starts says it).
+    let answers = "\x1b_Gi=31;OK\x1b\\\x1b[?62;4cab\x1b[?0u\x1b[?62;4c";
+    let mut s = Session::answered(
+        "typed-second-lost",
+        "printf started > \"$D/started\"; exit 0",
+        true,
+        "mkdir -p \"$HOME/cache\" && : > \"$HOME/cache/run\" && \
+         exec \"$T\" run --terminal kitty codex",
+        answers.as_bytes(),
+    );
+    assert_ne!(s.exit().code(), Some(0), "{:?}", s.text());
+    let text = s.all();
+    assert_eq!(s.file("started"), "", "an agent started: {text:?}");
+    let said = text
+        .find("tiles: the keys typed while Tiles asked the terminal were not kept; type them again")
+        .unwrap_or_else(|| panic!("the keys were not said to be lost: {text:?}"));
+    let failed = text
+        .find("cannot create")
+        .unwrap_or_else(|| panic!("no early error: {text:?}"));
+    assert!(said < failed, "the keys' line comes after the error: {text:?}");
+}
+
+#[test]
 fn keys_typed_while_the_terminal_is_asked_are_not_echoed_by_an_agent_slow_to_start() {
     // An agent that takes its terminal raw a moment after it starts, as
     // every harness does (Node in tenths of a second).
