@@ -4043,10 +4043,23 @@ fn a_next_chart_past_a_small_room_never_moves_claude_codes_box_up() {
 /// on, in the held frames or once the chart is whole.
 #[test]
 fn a_held_block_over_claude_codes_kept_room_never_rises() {
+    held_block_over_a_kept_room_never_rises(false);
+}
+
+/// The same kept room on the alternate screen: while a stopped block's room
+/// is kept, no blank row under the held block is a space taken back there
+/// either, so the box stays on its kept row.
+#[test]
+fn a_held_block_over_a_kept_room_on_the_alternate_screen_never_rises() {
+    held_block_over_a_kept_room_never_rises(true);
+}
+
+fn held_block_over_a_kept_room_never_rises(alternate: bool) {
     let id = "d4e5f6";
     for (k, n, rows) in [(8, 4, 40), (3, 2, 40), (18, 12, 50)] {
         for esc in [false, true] {
             let mut lab = Lab::new(rows, 60);
+            lab.alternate = alternate;
             let kept = claude_stopped_short(&mut lab, esc, k);
             lab.heights.insert(id.into(), n);
             let said = [
@@ -4066,10 +4079,13 @@ fn a_held_block_over_claude_codes_kept_room_never_rises() {
                 let f = lab.step(&s);
                 held += usize::from(f.held);
                 let ours = row_of(&f.text, CLAUDE_STATUS).expect("our status line");
-                let what = format!("k{k} n{n} {esc} {}", under.len());
+                let what = format!("k{k} n{n} {esc} {alternate} {}", under.len());
                 assert!(ours >= kept, "{what}: {ours} over {kept} {:#?}", f.text);
             }
-            assert!(held > 0, "k{k} n{n} {esc}: the next chart is held");
+            assert!(
+                held > 0,
+                "k{k} n{n} {esc} {alternate}: the next chart is held"
+            );
         }
     }
 }

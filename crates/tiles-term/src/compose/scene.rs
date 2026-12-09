@@ -2158,9 +2158,10 @@ impl Scene {
             return None;
         }
         // A space taken back is a full-screen agent's, as `OpenCode`'s view:
-        // on the main screen blank rows under the block are no space, as the
-        // room a stopped block kept over Claude Code's box ([`Room`]).
-        let taken = grid.alternate;
+        // on the main screen blank rows under the block are no space, and
+        // neither is the room a stopped block kept over the agent's box
+        // ([`Room`]) on either screen.
+        let taken = grid.alternate && self.room.is_none();
         let fit = keys.0.fit(&keys.1, g, &still.fit, still.rows, taken);
         let soon = [entrance, w.due.filter(|_| !w.scrolled)];
         let next = Some(soon.into_iter().flatten().fold(due, Duration::min));
