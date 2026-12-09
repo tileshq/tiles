@@ -370,6 +370,34 @@ struct Ahead {
     /// row in view is the new screen's, which may cut it off. That is not
     /// growth, and the stall clock goes on from the last row typed.
     resized: bool,
+    /// The screen row its last layout showed the agent's box on, when the
+    /// room for the rows to come stood over it and put it lower than the
+    /// agent has it ([`pinned`]).
+    pin: Option<u16>,
+}
+
+impl Ahead {
+    /// The layout of a card no plan is shown for, its rows to come where it
+    /// may `rise` for them ([`loose`]); `None` once that would move a notice
+    /// of the agent's from the line the agent drew it over, on this frame or
+    /// any before: the card then grows with its typed rows alone, over the
+    /// agent's own screen, and is not given the room again.
+    fn loose_layout(
+        &mut self,
+        grid: &Grid,
+        block: &Block,
+        edge: usize,
+    ) -> Option<(Grid, Vec<Option<u16>>)> {
+        if self.rise == Rise::Typed {
+            return None;
+        }
+        let layout = loose(grid, block, edge, self.rise);
+        if moves_notice(grid, &layout.1, edge) {
+            self.rise = Rise::Typed;
+            return None;
+        }
+        Some(layout)
+    }
 }
 
 /// Whether the conversation over a card goes up for the rows still to come.
@@ -404,6 +432,19 @@ struct Tail {
     /// What stood under it, and since when.
     mark: u64,
     at: Duration,
+}
+
+/// The room a card shown in its own place kept for its rows to come, after
+/// its block stopped short of them: the person's Escape, or the agent's
+/// stall. The agent's box stays on the row the room put it on, and the
+/// agent's own lines take the room as they come ([`Scene::keep_room`]).
+#[derive(Debug)]
+struct Room {
+    id: String,
+    /// The screen row the box's first row stands on.
+    pin: u16,
+    /// Whether it is on the alternate screen.
+    alternate: bool,
 }
 
 /// A card's entrance.
@@ -482,6 +523,7 @@ pub struct Scene {
     when: When,
     ahead: Option<Ahead>,
     tail: Option<Tail>,
+    room: Option<Room>,
     /// Cards whose block has not been seen.
     expected: VecDeque<CardId>,
     /// Since when rows that are only blank are held back.
@@ -543,6 +585,7 @@ impl Default for Scene {
             when: When::Never,
             ahead: None,
             tail: None,
+            room: None,
             expected: VecDeque::new(),
             opening: None,
             trial: None,
@@ -829,7 +872,8 @@ impl Scene {
                 none => *none = Some(grid.clone()),
             }
         }
-        self.live(now)
+        self.keep_room((grid, look, edge), now)
+            .unwrap_or_else(|| self.live(now))
     }
 
     /// Remembers each block whole twice in `look`. A screen holds few
@@ -958,6 +1002,7 @@ impl Scene {
 
     /// The terminal changed size: what is kept does not fit any more.
     pub fn resized(&mut self) {
+        self.room = None;
         if let Some(s) = &mut self.still {
             s.resized = true;
             self.note("hold: resized");
@@ -1561,6 +1606,13 @@ impl Scene {
         }
         ahead.resized = false;
         let stopped = ahead.stop.map(|t| t.max(ahead.grew) + INTERRUPTED);
+        // After the person's stop, a line the agent writes right under the
+        // block is its answer to the stop: the block is given up at once, so
+        // that line shows where the agent has it from its first frame.
+        let answered = ahead.stop.is_some()
+            && g.to < grid.rows
+            && !blank(&grid.row(g.to)[..edge.min(usize::from(grid.cols))]);
+        let stopped = stopped.map(|t| if answered { now.min(t) } else { t });
         let due = ahead.grew + MOST;
         let due = stopped.map_or(due, |t| t.min(due));
         if now >= due {
@@ -1573,6 +1625,12 @@ impl Scene {
                 "early: stalled"
             });
             self.give_up(&g.id);
+            // The box the room put lower stays there.
+            self.room = ahead.pin.map(|pin| Room {
+                id: g.id.clone(),
+                pin,
+                alternate: grid.alternate,
+            });
             return None;
         }
         let top = top_of(block, block.y);
@@ -1586,6 +1644,7 @@ impl Scene {
             }
         }
         if let Some(shown) = self.keep_place(&mut ahead, grid, top, now) {
+            ahead.pin = None;
             let next = self.step_due(now).map_or(due, |n| n.min(due));
             self.ahead = Some(ahead);
             return Some(Arranged {
@@ -1607,19 +1666,15 @@ impl Scene {
             Some(Err(why)) => {
                 self.note(why.name());
                 (ahead.plan, ahead.loose) = (None, true);
-                Some(loose(grid, block, edge, Rise::Ahead))
+                ahead.loose_layout(grid, block, edge)
             }
-            None if cut || ahead.rise == Rise::Typed => None,
-            None => {
-                let layout = loose(grid, block, edge, ahead.rise);
-                let moved = ahead.rise == Rise::WithAgent && moves_notice(grid, &layout.1, edge);
-                if moved {
-                    ahead.rise = Rise::Typed;
-                }
-                (!moved).then_some(layout)
-            }
+            None if cut => None,
+            None => ahead.loose_layout(grid, block, edge),
         };
         ahead.laid = layout.is_some();
+        ahead.pin = layout
+            .as_ref()
+            .and_then(|(_, order)| pinned(grid, order, g.to, edge));
         self.ahead = Some(ahead);
         let next = self.step_due(now);
         let next = Some(next.map_or(due, |n| n.min(due)));
@@ -1687,6 +1742,7 @@ impl Scene {
         self.still = None;
         self.keys = None;
         self.enter(card, now);
+        let pin = pinned(grid, &early.order, g.to, usize::from(col));
         self.order = early.order;
         self.before = Some(early.grid.clone());
         self.ahead = Some(Ahead {
@@ -1703,6 +1759,7 @@ impl Scene {
             top,
             kept: None,
             resized: false,
+            pin,
         });
         let due = now + MOST;
         Some(Arranged {
@@ -1714,8 +1771,10 @@ impl Scene {
 
     /// The first frame of a card no plan is shown for: in its block's own
     /// place as the agent lays it out, its rows to come in the blank room
-    /// under it ([`loose`]). Nothing is foretold, so nothing is put right
-    /// later. The card enters here, once.
+    /// under it ([`loose`]), or on its typed rows alone where that room
+    /// would move a notice of the agent's ([`Ahead::loose_layout`]). Nothing
+    /// is foretold, so nothing is put right later. The card enters here,
+    /// once.
     fn first_loose(
         &mut self,
         (grid, edge): (&Grid, usize),
@@ -1724,20 +1783,7 @@ impl Scene {
         now: Duration,
     ) -> Option<Arranged> {
         let card = block.card?.id;
-        let (shown, order) = loose(grid, block, edge, Rise::WithAgent);
-        if moves_notice(grid, &order, edge) {
-            // The rows to come would move a notice of the agent's with the
-            // line it stands over, and the typed rows alone would grow row
-            // by row: the block is held, as any refusal.
-            self.refused = Some(g.id.clone());
-            return None;
-        }
-        self.still = None;
-        self.keys = None;
-        self.enter(card, now);
-        self.order = order;
-        self.before = Some(shown.clone());
-        self.ahead = Some(Ahead {
+        let mut ahead = Ahead {
             id: g.id.clone(),
             card,
             plan: None,
@@ -1751,10 +1797,28 @@ impl Scene {
             top: top_of(block, block.y),
             kept: None,
             resized: false,
+            pin: None,
+        };
+        // Where the rows to come would move a notice of the agent's, the card
+        // grows with its typed rows alone from this frame, over the agent's
+        // own screen: never held blank for it.
+        let layout = ahead.loose_layout(grid, block, edge);
+        ahead.laid = layout.is_some();
+        ahead.pin = layout
+            .as_ref()
+            .and_then(|(_, order)| pinned(grid, order, g.to, edge));
+        self.still = None;
+        self.keys = None;
+        self.enter(card, now);
+        let shown = layout.map(|(shown, order)| {
+            self.order = order;
+            shown
         });
+        self.before = Some(shown.clone().unwrap_or_else(|| grid.clone()));
+        self.ahead = Some(ahead);
         let due = now + MOST;
         Some(Arranged {
-            grid: Some(shown),
+            grid: shown,
             held: false,
             next: Some(self.step_due(now).map_or(due, |n| n.min(due))),
         })
@@ -1865,6 +1929,89 @@ impl Scene {
             held: false,
             next: Some(self.step_due(now).map_or(due, |s| s.min(due))),
         })
+    }
+
+    /// The agent's grid with the box of a block that stopped short on the
+    /// row the card's room put it on ([`Room`]): the rows over the box are
+    /// the agent's own, where it has them, and the room between them and
+    /// the box is blank. The agent's own lines take the room as they come,
+    /// and the box moves only once they have taken it all, with the agent's.
+    /// `None` while another block is shown ahead or held, and once the room
+    /// is gone, the block is out of view, or the screen is another.
+    fn keep_room(
+        &mut self,
+        (grid, look, edge): (&Grid, &Look, usize),
+        now: Duration,
+    ) -> Option<Arranged> {
+        if self.ahead.is_some() || self.still.is_some() {
+            return None;
+        }
+        let end = self.room.as_ref().and_then(|room| {
+            let b = typed_piece(look, &room.id)?;
+            let mut end = b.y + b.count;
+            while matches!(
+                look.rows.get(usize::from(end)),
+                Some(Row::Fence(_) | Row::Typing)
+            ) {
+                end += 1;
+            }
+            Some(end)
+        });
+        let Some(end) = end else {
+            self.room = None;
+            return None;
+        };
+        let order: Vec<_> = (0..grid.rows).map(Some).collect();
+        let (shown, order) = self.keep_box(grid, (grid, &order), end, edge)?;
+        self.order = order;
+        self.before = Some(shown.clone());
+        self.keys = None;
+        Some(Arranged {
+            grid: Some(shown),
+            held: false,
+            next: self.step_due(now),
+        })
+    }
+
+    /// A layout of `grid`, `shown` with each row's row of the agent's, with
+    /// the agent's box under the rows that end over row `from` no higher
+    /// than the room kept it ([`Room`]): blank rows over it, as many as the
+    /// blank rows under it allow. `None` when the layout is to stand as it
+    /// is: no room is kept, or it does not show the box; and once the box
+    /// stands on that row or under it, the room is gone.
+    fn keep_box(
+        &mut self,
+        grid: &Grid,
+        (shown, order): (&Grid, &[Option<u16>]),
+        from: u16,
+        edge: usize,
+    ) -> Option<(Grid, Vec<Option<u16>>)> {
+        let room = self.room.as_mut()?;
+        let Some(foot) = boxed(grid, from, edge).filter(|_| room.alternate == grid.alternate)
+        else {
+            self.room = None;
+            return None;
+        };
+        let at = order.iter().position(|r| *r == Some(foot))?;
+        let at = u16::try_from(at).ok()?;
+        let want = room.pin.saturating_sub(at);
+        let by = want.min(blank_up(shown, edge));
+        if by == 0 || by < want {
+            // The room is taken, or the box grows down into the blank rows
+            // it stood on (a list, a dialog, more lines typed): the agent's
+            // own rows show, the box where the agent has it.
+            self.room = None;
+            return None;
+        }
+        room.pin = at + by;
+        let mut moved: Vec<From> = (0..at).map(From::Live).collect();
+        moved.extend((0..by).map(|_| From::Page));
+        moved.extend((at..shown.rows - by).map(From::Live));
+        let rows = rows_of(&moved)
+            .into_iter()
+            .map(|y| y.and_then(|y| order.get(usize::from(y)).copied().flatten()))
+            .collect();
+        Some((build(shown, shown, &moved, edge), rows))
     }
 
     /// The block shows as far as it is typed, and is not held again.
@@ -2050,7 +2197,7 @@ impl Scene {
             });
         }
         let keys_shown = shown;
-        let shown = build(grid, &before, &order, edge);
+        let mut shown = build(grid, &before, &order, edge);
         // The conversation's view, under what is pinned at its top.
         let view = if fit.foot > fit.head {
             fit.foot - fit.head
@@ -2068,12 +2215,14 @@ impl Scene {
             return None;
         }
         (still.fit, still.rows, still.until) = (fit, g.to - g.from, Some(due));
-        self.keys = Some((edge, keys_shown));
-        self.order = rows_of(&order);
-        // What is shown now is what the next held grid must not move: a
+        // What the hold lays out is what the next held grid must not move: a
         // line typed with the block's first row is in it, and may leave the
-        // agent's own grid while the block grows.
+        // agent's own grid while the block grows. The box a stopped block's
+        // room kept lower is shown there, and the hold goes on from its own.
+        let kept = self.keep_box(grid, (&shown, &rows_of(&order)), g.to, edge);
+        self.keys = Some((edge, keys_shown));
         self.before = Some(shown.clone());
+        (shown, self.order) = kept.unwrap_or_else(|| (shown, rows_of(&order)));
         self.standing = true;
         Some(Arranged {
             grid: Some(shown),
@@ -2197,6 +2346,33 @@ fn blank(row: &[Cell]) -> bool {
 fn blank_from(grid: &Grid, y: u16, edge: usize) -> u16 {
     let rows = (y..grid.rows).take_while(|y| blank(&grid.row(*y)[..edge]));
     u16::try_from(rows.count()).unwrap_or(u16::MAX)
+}
+
+/// The blank rows of `grid` at its foot, left of `edge`.
+fn blank_up(grid: &Grid, edge: usize) -> u16 {
+    let rows = (0..grid.rows)
+        .rev()
+        .take_while(|y| blank(&grid.row(*y)[..edge]));
+    u16::try_from(rows.count()).unwrap_or(u16::MAX)
+}
+
+/// The agent's box under a block whose rows end over row `from`: the first
+/// row of the last stretch of rows with text, left of `edge`, at `from` or
+/// under it. `None` when there is no such stretch.
+fn boxed(grid: &Grid, from: u16, edge: usize) -> Option<u16> {
+    let text = |y: &u16| !blank(&grid.row(*y)[..edge]);
+    let last = (from..grid.rows).rfind(text)?;
+    (from..=last).rev().take_while(text).last()
+}
+
+/// The screen row a layout of `order` shows the agent's box under a block
+/// that ends over row `from` on: when it is lower than the agent has it,
+/// the room over it for the block's rows to come put it there.
+fn pinned(grid: &Grid, order: &[Option<u16>], from: u16, edge: usize) -> Option<u16> {
+    let foot = boxed(grid, from, edge)?;
+    let at = order.iter().position(|r| *r == Some(foot))?;
+    let at = u16::try_from(at).ok()?;
+    (at > foot).then_some(at)
 }
 
 /// Whether half the lines over row `end` are the snapshot's, in their place
