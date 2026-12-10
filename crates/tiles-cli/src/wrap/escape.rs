@@ -31,6 +31,11 @@ pub struct Tracker {
     cut: bool,
     /// The harness has synchronized output on.
     pub harness_sync: bool,
+    /// Text was the last thing written that moves the cursor: since the last
+    /// character only SGR, the synchronized-output and cursor-visibility
+    /// modes, OSC strings, BEL and NUL followed, none of which cancels a
+    /// terminal's pending wrap.
+    pub after_text: bool,
 }
 
 impl Tracker {
@@ -91,10 +96,21 @@ impl Tracker {
         const CAN: u8 = 0x18;
         const SUB: u8 = 0x1a;
         const ESC: u8 = 0x1b;
+        if b < 0x20
+            && !matches!(b, 0x00 | 0x07 | CAN | SUB | ESC)
+            && !matches!(self.state, State::Str | State::StrEsc)
+        {
+            self.after_text = false;
+        }
         match self.state {
             State::Ground => {
-                if !self.continues_character(b) && b == ESC {
+                if self.continues_character(b) {
+                    return;
+                }
+                if b == ESC {
                     self.enter_escape();
+                } else if b >= 0x20 && b != 0x7f && !(0x80..0xc0).contains(&b) {
+                    self.after_text = true;
                 }
             }
             // A cancel ends any sequence, and an escape begins another.
@@ -120,6 +136,7 @@ impl Tracker {
             State::Esc => match b {
                 b'[' => self.enter_csi(),
                 b']' | b'P' | b'_' | b'^' | b'X' => {
+                    self.after_text &= b == b']';
                     self.state = State::Str;
                     self.utf8_left = 0;
                 }
@@ -128,13 +145,19 @@ impl Tracker {
                 // nothing is written where terminals may differ on its end;
                 // anything else ends it.
                 0x00..=0x2f | 0x7f..=0xff => {}
-                _ => self.state = State::Ground,
+                _ => {
+                    self.after_text &= !b"6789DEMc".contains(&b);
+                    self.state = State::Ground;
+                }
             },
             State::Csi => {
                 if (0x40..=0x7e).contains(&b) {
-                    if (b == b'h' || b == b'l') && self.csi == b"?2026" {
+                    let mode = b == b'h' || b == b'l';
+                    if mode && self.csi == b"?2026" {
                         self.harness_sync = b == b'h';
                     }
+                    self.after_text &=
+                        b == b'm' || (mode && (self.csi == b"?2026" || self.csi == b"?25"));
                     self.state = State::Ground;
                 } else if self.csi.len() < 32 {
                     self.csi.push(b);
@@ -348,5 +371,52 @@ mod tests {
         assert!(after(&[b"\x1b[?2026h"]).harness_sync);
         assert!(!after(&[b"\x1b[?2026h", b"x\x1b[?2026l"]).harness_sync);
         assert!(!after(&[b"\x1b[?2025h"]).harness_sync);
+    }
+
+    // xterm and kitty cancel a pending wrap on any cursor move or erase,
+    // and keep it across attribute, mode and title changes.
+    #[test]
+    fn text_stays_the_last_cursor_move_only_across_sequences_that_keep_a_pending_wrap() {
+        assert!(!Tracker::default().after_text);
+        for kept in [
+            b"a".as_slice(),
+            "\u{4e2d}".as_bytes(),
+            b"a\x1b[0;1;31m",
+            b"a\x1b[?2026h\x1b[?2026l",
+            b"a\x1b[?25h",
+            b"a\x1b]8;;https://x\x1b\\",
+            b"a\x1b]0;t\x07",
+            b"a\x07\x00",
+            b"a\x1b(B",
+            b"\n\x1b[Ha",
+        ] {
+            assert!(after(&[kept]).after_text, "{kept:?}");
+        }
+        for cancelled in [
+            b"a\n".as_slice(),
+            b"a\r",
+            b"a\x08",
+            b"a\t",
+            b"a\x1b[B",
+            b"a\x1b[A",
+            b"a\x1b[2d",
+            b"a\x1b[1;1H",
+            b"a\x1b[K",
+            b"a\x1b[2K",
+            b"a\x1b[2J",
+            b"a\x1b[X",
+            b"a\x1b[P",
+            b"a\x1b[L",
+            b"a\x1b[?1049h",
+            b"a\x1b7",
+            b"a\x1b8",
+            b"a\x1bD",
+            b"a\x1bM",
+            b"a\x1b_Ga=T,f=100;AAAA\x1b\\",
+            b"a\x1bPq#0\x1b\\",
+            b"a\x1b[3\rm",
+        ] {
+            assert!(!after(&[cancelled]).after_text, "{cancelled:?}");
+        }
     }
 }
