@@ -1072,7 +1072,7 @@ Set up Tiles for Claude Code and Codex? [y/N]\u{20}
   Claude Code    (skipped: not confirmed)
   Codex          (skipped: not confirmed)
   Warehouse      (not set up; found a gcloud login at /h/adc.json; to finish: tiles warehouse setup --billing-project <id> --project <id>; then tiles setup again)
-Nothing changed. To set it up, see the Tiles on PATH line, then run tiles setup again, or tiles install <harness> for one harness.
+Nothing changed. To set it up, see the Tiles on PATH line, then run tiles setup again, or tiles install <claude|codex|opencode|pi> for one coding tool.
 ",
             header(),
             "Claude Code",
@@ -1241,7 +1241,7 @@ fn the_closing_line_sends_no_one_to_a_tiles_that_will_not_start_this_one() {
         assert_eq!(
             last(install(), copies),
             format!(
-                "Nothing changed. To set it up, see the {row} line, then run tiles setup again, or tiles install <harness> for one harness."
+                "Nothing changed. To set it up, see the {row} line, then run tiles setup again, or tiles install <claude|codex|opencode|pi> for one coding tool."
             )
         );
         assert_eq!(
@@ -1980,7 +1980,7 @@ Set up Tiles for zsh? [y/N]
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
   Shell          (skipped: not confirmed)
-Nothing changed. To set it up, run tiles setup again, or tiles install <harness> for one harness.
+Nothing changed. To set it up, run tiles setup again, or tiles install <claude|codex|opencode|pi> for one coding tool.
 ",
                 header()
             )

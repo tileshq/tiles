@@ -373,15 +373,15 @@ fn read_source(path: &str, stdin: &mut dyn Read) -> Result<OmniSource, String> {
         std::fs::File::open(path).and_then(|f| f.take(MAX_INTENT_BYTES + 1).read_to_end(&mut bytes))
     };
     if let Err(error) = read {
-        return Err(format!("cannot read the intent: {}", error.kind()));
+        return Err(format!("cannot read the chart: {}", error.kind()));
     }
     if bytes.len() as u64 > MAX_INTENT_BYTES {
-        return Err("the intent is over 2 MB".to_owned());
+        return Err("the chart is over 2 MB".to_owned());
     }
     let mut value: Value = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("the intent is not JSON (line {})", e.line()))?;
+        .map_err(|e| format!("the chart is not JSON (line {})", e.line()))?;
     let Some(data) = value.get_mut("data").map(Value::take) else {
-        return Err("the intent has no `data` key".to_owned());
+        return Err("the chart has no `data` key".to_owned());
     };
     match serde_json::from_value(data) {
         Ok(DataSource::Omni(source)) => Ok(source),

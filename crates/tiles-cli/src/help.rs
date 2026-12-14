@@ -315,7 +315,7 @@ pub fn overview(sources: &[&dyn Source]) -> String {
         for name in names {
             let command = name.split(' ').next().unwrap_or(name);
             if let Some(h) = help(command, &[]) {
-                let _ = writeln!(out, "  {:<19}{}", format!("tiles {name}"), h.summary);
+                let _ = writeln!(out, "  {:<20}{}", format!("tiles {name}"), h.summary);
             }
         }
     }

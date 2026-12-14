@@ -1255,7 +1255,8 @@ fn closing(
     } else if report.changes() && !go {
         let what = if move_asked { "No harness" } else { "Nothing" };
         format!(
-            "{what} changed. To set it up, {first}run tiles setup again, or tiles install <harness> for one harness."
+            "{what} changed. To set it up, {first}run tiles setup again, or tiles install <{}> for one coding tool.",
+            crate::help::TOOLS
         )
     } else if !report.on_path {
         format!(

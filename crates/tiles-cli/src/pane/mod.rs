@@ -1457,7 +1457,7 @@ mod tests {
         // A build with the pane (this one, with debug assertions) lists it
         // with its help; a release build leaves it out (ADR-070).
         let text = crate::help::overview(&[]);
-        assert!(text.contains("\n  tiles pane     "), "{text}");
+        assert!(text.contains("\n  tiles pane      "), "{text}");
         let help = crate::help::command("pane", &[]).unwrap();
         assert!(help.contains(&format!("usage: {USAGE}\n")), "{help}");
     }

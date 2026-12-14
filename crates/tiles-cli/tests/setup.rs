@@ -795,7 +795,7 @@ fn an_older_tiles_ahead_on_path_is_named_and_without_a_terminal_left_with_its_mv
     assert!(old.exists() && !aside.exists(), "moved without a terminal");
     assert!(
         setup.ends_with(
-            "Nothing changed. To set it up, see the Other tiles line, then run tiles setup again, or tiles install <harness> for one harness.\n"
+            "Nothing changed. To set it up, see the Other tiles line, then run tiles setup again, or tiles install <claude|codex|opencode|pi> for one coding tool.\n"
         ),
         "{setup}"
     );
