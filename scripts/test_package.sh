@@ -13,7 +13,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 tag=v1.2.3
 mkdir "$work/dist" "$work/src"
-printf '#include <stdio.h>\nint main(void){puts("tiles 1.2.3 (intent schema 1)");return 0;}\n' > "$work/src/tiles.c"
+printf '#include <stdio.h>\nint main(void){puts("tiles 1.2.3");return 0;}\n' > "$work/src/tiles.c"
 for pair in aarch64-apple-darwin:arm64 x86_64-apple-darwin:x86_64; do
   target="${pair%%:*}"
   name="tiles-$tag-$target"
@@ -40,7 +40,7 @@ case " $archs " in *" arm64 "*) ;; *) echo "FAIL: no arm64 slice: $archs"; exit 
 case " $archs " in *" x86_64 "*) ;; *) echo "FAIL: no x86_64 slice: $archs"; exit 1 ;; esac
 codesign --verify --strict "$bin" || { echo "FAIL: the universal binary is not signed"; exit 1; }
 codesign -dv "$bin" 2>&1 | grep -q "Signature=adhoc" || { codesign -dv "$bin"; echo "FAIL: not signed ad hoc"; exit 1; }
-[ "$("$bin" --version)" = "tiles 1.2.3 (intent schema 1)" ] || { echo "FAIL: the packaged tiles does not run"; exit 1; }
+[ "$("$bin" --version)" = "tiles 1.2.3" ] || { echo "FAIL: the packaged tiles does not run"; exit 1; }
 [ -x "$component/Payload/usr/local/share/tiles/tiles-setup.command" ] || { echo "FAIL: no setup command"; exit 1; }
 [ -f "$component/Payload/usr/local/share/tiles/LICENSE" ] || { echo "FAIL: no LICENSE"; exit 1; }
 [ -f "$component/Payload/usr/local/share/tiles/LICENSE-design" ] || { echo "FAIL: no LICENSE-design"; exit 1; }
@@ -105,7 +105,7 @@ if [ -n "${GITHUB_ACTIONS:-}" ]; then
   esac
   brew install --formula tiles-ci-test/bottle-pour/tiles > "$work/pour.txt" 2>&1 || { cat "$work/pour.txt"; echo "FAIL: brew install did not pour the bottle"; exit 1; }
   poured="$(grep -m 1 "Pouring tiles-*${tag#v}\.$runner_bottle_tag\.bottle" "$work/pour.txt")" || { cat "$work/pour.txt"; echo "FAIL: brew did not pour tiles ${tag#v} $runner_bottle_tag"; exit 1; }
-  [ "$("$brew_prefix/bin/tiles" --version)" = "tiles 1.2.3 (intent schema 1)" ] || { echo "FAIL: the poured tiles does not run"; exit 1; }
+  [ "$("$brew_prefix/bin/tiles" --version)" = "tiles 1.2.3" ] || { echo "FAIL: the poured tiles does not run"; exit 1; }
   echo "Homebrew poured this Mac's bottle: $poured"
   brew uninstall --formula tiles-ci-test/bottle-pour/tiles > "$work/unpour.txt" 2>&1 || { cat "$work/unpour.txt"; echo "FAIL: brew uninstall failed"; exit 1; }
   [ ! -e "$brew_prefix/Cellar/tiles/${tag#v}" ] && [ ! -e "$brew_prefix/bin/tiles" ] || { echo "FAIL: brew uninstall left tiles behind"; exit 1; }

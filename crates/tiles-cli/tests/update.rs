@@ -44,10 +44,7 @@ fn machine(name: &str) -> PathBuf {
     std::fs::create_dir_all(root.join("stage").join(&name)).unwrap();
     script(
         &root.join("stage").join(&name).join("tiles"),
-        &format!(
-            "touch '{}'\necho 'tiles 9.9.9 (intent schema 1)'",
-            root.join("ran").display()
-        ),
+        &format!("touch '{}'\necho 'tiles 9.9.9'", root.join("ran").display()),
     );
     let archive = format!("{name}.tar.gz");
     let made = Command::new("tar")

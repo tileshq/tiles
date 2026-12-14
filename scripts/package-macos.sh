@@ -56,7 +56,7 @@ else
 fi
 got="$("$bin" --version)"
 case "$got" in
-  "tiles $version (intent schema "*) ;;
+  "tiles $version") ;;
   *) echo "package-macos: the universal tiles --version prints \"$got\", not $version" >&2; exit 1 ;;
 esac
 for file in LICENSE LICENSE-design; do

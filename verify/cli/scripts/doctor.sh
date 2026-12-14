@@ -11,7 +11,7 @@ fail() { echo "doctor: FAIL $*"; exit 1; }
 newest="$(find "$root"/crates/*/src "$root"/crates/*/assets "$root/adapters" "$root"/crates/*/Cargo.toml "$root/Cargo.toml" "$root/Cargo.lock" -type f ! -name '*.test.ts' -newer "$bin" -print -quit 2>/dev/null)"
 [ -z "$newest" ] || fail "binary is older than $newest; rebuild it"
 version="$("$bin" --version)"
-case "$version" in "tiles "*"(intent schema 1)") echo "doctor: ok $version";; *) fail "unexpected version line: $version";; esac
+case "$version" in "tiles "*" "*) fail "unexpected version line: $version";; "tiles "[0-9]*) echo "doctor: ok $version";; *) fail "unexpected version line: $version";; esac
 forms="$("$bin" forms | grep -c '^[a-z]')"
 [ "$forms" -ge 25 ] || fail "tiles forms lists $forms forms, want at least 25"
 echo "doctor: ok $forms forms"

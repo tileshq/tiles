@@ -140,7 +140,7 @@ The key's private half is a secret of the release workflow, which only release t
 ## Then
 
 ```sh
-tiles --version     # tiles 0.1.1 (intent schema 1): the release tag, without its v
+tiles --version     # tiles 0.1.1: the release tag, without its v
 tiles check --tag v0.1.1   # one pass or fail line per check of how cards draw here
 tiles doctor        # terminal, route, harnesses and their versions, Omni setup, the update check
 ```

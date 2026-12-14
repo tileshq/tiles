@@ -118,12 +118,10 @@ fn licence_lines() -> String {
     )
 }
 
+/// What `tiles --version` prints: `tiles` and the release. The intent
+/// schema it speaks is internal; `tiles doctor` names it.
 fn version_line() -> String {
-    format!(
-        "tiles {} (intent schema {})",
-        tiles_intent::TILES_VERSION,
-        tiles_intent::SCHEMA_VERSION
-    )
+    format!("tiles {}", tiles_intent::TILES_VERSION)
 }
 
 /// A parsed `tiles render` command.
