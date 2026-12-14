@@ -98,11 +98,13 @@
 //!   rows back from its scrollback (foot and `XTerm` do, as many as the rows
 //!   gained, foot more when blank rows stand under the cursor), moving its
 //!   text and cursor down together while the model adds rows at the foot, so
-//!   until the harness puts its cursor on a row by number every paint moves
-//!   from the harness's cursor, saved and restored around it, writes no row
-//!   under the lowest that cursor has stood on, and paints nothing while the
-//!   harness holds a cursor saved; once it does, the model forgets the rows
-//!   written before, which the terminal keeps as it shows them;
+//!   until the harness puts its cursor on a row of the main screen by number
+//!   every paint of the main screen moves from the harness's cursor, saved
+//!   and restored around it, writes no row under the lowest that cursor has
+//!   stood on, and paints nothing while the harness holds a cursor saved;
+//!   once it does, the model forgets the rows written before, which the
+//!   terminal keeps as it shows them; the alternate screen, with no
+//!   scrollback, neither ends this nor paints under it;
 //! - a panic inside the screen model (`vt100` has some on narrowing resizes
 //!   and one-row screens) never reaches the harness: the painter stops
 //!   drawing and passes every later byte through unchanged, adding only the
