@@ -1456,6 +1456,7 @@ impl<P: Pictures> Painter<P> {
             best.extend(growing);
         }
         self.above_last_row(&mut best, rows);
+        self.give_back_placed(&mut out, &best);
         self.blank_tokens(&mut out, &best, (&cells, &sigs), &found, &partials);
         let mut ids: Vec<&String> = best.keys().collect();
         ids.sort();
@@ -1958,24 +1959,46 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
-    /// Forgets the cards that left the screen, deleting their pre-cut
-    /// pictures, with a trace line for each, and writing back the
-    /// harness's cells under placeholders.
-    fn drop_gone(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
-        let gone: Vec<String> = self
-            .placed
-            .keys()
-            .filter(|k| !best.contains_key(*k))
-            .cloned()
-            .collect();
-        for id in gone {
-            if let Some((old, _)) = self.placed.remove(&id)
-                && self.route == Route::KittyPlaceholders
-                && let Some(card) = self.pictures.card(&id)
-            {
-                self.restore(out, old, card.cols, |_| false);
+    /// Writes back the harness's cells under the placeholders of every
+    /// placed card that left the screen or moved, on the rows no copy in
+    /// `best` covers, and forgets the cards that left. Runs before the
+    /// blanks and the draws, which win on any row they take: a card that
+    /// lands on another card's old rows in the same paint keeps its
+    /// placeholders rather than showing its block's tokens again.
+    fn give_back_placed(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
+        let mut covers: Vec<(u16, u16, u16, u16)> = Vec::new();
+        for (id, c) in best {
+            if let Some(card) = self.pictures.card(id).filter(|card| card.rows >= c.hi) {
+                let width = self.drawn_width(*c, &card);
+                covers.push((c.y, c.y + (c.hi - c.lo), c.col, c.col.saturating_add(width)));
             }
         }
+        let left: Vec<(String, Copy)> = self
+            .placed
+            .iter()
+            .filter(|(id, (old, _))| best.get(*id) != Some(old))
+            .map(|(id, (old, _))| (id.clone(), *old))
+            .collect();
+        for (id, old) in left {
+            if !best.contains_key(&id) {
+                self.placed.remove(&id);
+            }
+            if self.route == Route::KittyPlaceholders
+                && let Some(card) = self.pictures.card(&id)
+            {
+                let end = old.col.saturating_add(card.cols);
+                self.restore(out, old, card.cols, |y| {
+                    covers.iter().any(|&(top, last, from, to)| {
+                        (top..=last).contains(&y) && from <= old.col && end <= to
+                    })
+                });
+            }
+        }
+    }
+
+    /// Forgets the cards that left the screen, deleting their pre-cut
+    /// pictures, with a trace line for each.
+    fn drop_gone(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
         let gone: Vec<String> = self
             .strips
             .keys()
@@ -2529,14 +2552,8 @@ impl<P: Pictures> Painter<P> {
         }
         // Remembered so an unchanged card is not repainted; placeholder
         // images are never deleted, since scrollback still shows them.
-        if let Some((old, _)) = self
-            .placed
-            .insert(id.to_string(), (copy, self.cards.id(id)))
-            && old != copy
-        {
-            let now = copy.y..copy.y + visible;
-            self.restore(out, old, card.cols, |y| now.contains(&y));
-        }
+        self.placed
+            .insert(id.to_string(), (copy, self.cards.id(id)));
     }
 
     /// Pre-cut, per tick: queues the entrances of new cards, sends queued
@@ -2913,17 +2930,22 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
+    /// The columns [`Painter::draw`] gives `copy` of `card`. Rows not typed
+    /// yet hold the harness's own lines, which the card covers, so only the
+    /// typed rows bound its width.
+    fn drawn_width(&self, copy: Copy, card: &CardInfo) -> u16 {
+        card.cols.min(self.free_cols(
+            copy.col,
+            copy.typed_rows().map(|y| (y, copy.lo + (y - copy.y))),
+        ))
+    }
+
     fn draw(&mut self, out: &mut Vec<u8>, id: &str, copy: Copy, card: &CardInfo, sigs: &[u64]) {
         if copy.hi > card.rows {
             return;
         }
         let visible = copy.hi - copy.lo + 1;
-        // Rows not typed yet hold the harness's own lines, which the card
-        // covers, so only the typed rows bound its width.
-        let width = card.cols.min(self.free_cols(
-            copy.col,
-            copy.typed_rows().map(|y| (y, copy.lo + (y - copy.y))),
-        ));
+        let width = self.drawn_width(copy, card);
         if width == 0 {
             self.note(|| format!("{id} not drawn: no free column at {}", copy.col));
             return;
