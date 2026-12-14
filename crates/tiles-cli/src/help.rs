@@ -413,16 +413,16 @@ pub fn asks(command: &str, args: &[String]) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Misuse {
     /// The command it was, or `None` when there was none.
-    pub command: Option<&'static str>,
+    pub command: Option<String>,
     /// What was wrong, one line.
     pub why: String,
 }
 
 impl Misuse {
     /// A misuse of `command`.
-    pub fn of(command: &'static str, why: impl Into<String>) -> Misuse {
+    pub fn of(command: &str, why: impl Into<String>) -> Misuse {
         Misuse {
-            command: Some(command),
+            command: Some(command.to_string()),
             why: why.into(),
         }
     }
@@ -431,7 +431,7 @@ impl Misuse {
     /// the help is.
     #[must_use]
     pub fn lines(&self) -> String {
-        let help = match self.command {
+        let help = match &self.command {
             Some(c) => format!("tiles {c} --help"),
             None => "tiles --help".to_string(),
         };
@@ -451,14 +451,14 @@ impl Misuse {
 }
 
 /// Why `arg` is not one `command` takes: a flag it has no option for, or a
-/// word it does not take.
+/// word to a command that takes none.
 #[must_use]
 pub fn unexpected(command: &str, arg: &str) -> String {
     let arg = tiles_term::sanitize::line(arg, 40);
     if arg.starts_with('-') && arg != "-" {
         format!("{command} has no option \"{arg}\"")
     } else {
-        format!("{command} does not take \"{arg}\"")
+        format!("{command} takes no arguments")
     }
 }
 

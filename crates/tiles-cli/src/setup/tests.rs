@@ -101,6 +101,7 @@ fn it_takes_yes_dry_run_and_verbose_only() {
     let e = args(&["--force\u{1b}[2J"]).unwrap_err();
     assert!(e.starts_with("setup has no option \"--force"), "{e}");
     assert!(!e.contains('\u{1b}'), "{e:?}");
+    assert_eq!(args(&["foo"]), Err("setup takes no arguments".to_string()));
 }
 
 #[test]

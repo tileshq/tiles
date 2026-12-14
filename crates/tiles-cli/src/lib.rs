@@ -157,7 +157,7 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
         return Ok(Command::HelpFor(first.clone()));
     }
     // Takes no arguments.
-    let bare = |command: &'static str, made: Command| match rest.first() {
+    let bare = |command: &str, made: Command| match rest.first() {
         None => Ok(made),
         Some(_) => Err(Misuse::of(command, format!("{command} takes no arguments"))),
     };
@@ -170,7 +170,9 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
         }),
         "--help" | "-h" | "help" => match rest {
             [] => Ok(Command::Help),
-            [name] if help::is_command(name) => Ok(Command::HelpFor(name.clone())),
+            [name, ..] if help::is_command(name) || sources.contains(&name.as_str()) => {
+                Err(Misuse::of(name, format!("{first} takes no arguments")))
+            }
             [name, ..] => Err(Misuse {
                 command: None,
                 why: format!("unknown command \"{}\"", one_line(name)),
@@ -708,18 +710,20 @@ fn install_main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
 }
 
 /// The coding tool `tiles install` names, and whether `--dry-run` came
-/// before it, or why the words are not a `tiles install`.
+/// before or after it, or why the words are not a `tiles install`.
 fn install_args(args: &[String]) -> Result<(harness::Harness, bool), String> {
-    let dry_run = args.first().is_some_and(|a| a == "--dry-run");
-    let rest = if dry_run { &args[1..] } else { args };
-    match rest {
+    let dry_run = args.iter().any(|a| a == "--dry-run");
+    let rest: Vec<&String> = args.iter().filter(|a| *a != "--dry-run").collect();
+    if let Some(flag) = rest.iter().find(|a| a.starts_with('-') && **a != "-") {
+        return Err(help::unexpected("install", flag));
+    }
+    match rest[..] {
         [] => Err(format!(
             "install needs a coding tool: {}",
             help::TOOLS_LISTED
         )),
-        [flag, ..] if flag.starts_with('-') => Err(help::unexpected("install", flag)),
         [name] => harness::Harness::from_name(name).ok_or_else(|| help::not_a_tool(name)),
-        [_, extra, ..] => Err(help::unexpected("install", extra)),
+        _ => Err("install takes one coding tool".to_string()),
     }
     .map(|h| (h, dry_run))
 }
