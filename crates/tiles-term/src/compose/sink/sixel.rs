@@ -19,8 +19,9 @@
 //!   once its card exists, so that a step is only a write (ADR-114), and
 //!   made away from the loop where it runs a maker: a frame's text goes at
 //!   once and a picture not made yet in a later frame, made in the first
-//!   one after its card has waited a make for it, so that a card cut anew
-//!   faster than a make is not left empty (ADR-144);
+//!   one after its card has waited one make of its own for it while the
+//!   maker is busy with another, so that a card cut anew faster than a make
+//!   is not left empty (ADR-144);
 //! - nothing is left to take away at the end: the pictures go with the
 //!   alternate screen.
 
@@ -54,12 +55,12 @@ const MOST_AHEAD: usize = 40;
 /// Most bytes of pictures made ahead held at once: a card's entrance on
 /// foot is 9 pictures of 5 to 35 KB.
 const MOST_BYTES: usize = 8 << 20;
-/// Longest a card waits for a picture made away before its frame makes it
-/// (ADR-144): the frame tick, main's 50 ms, a step of an entrance. A card
-/// waits only as long as one make, as measured, and no longer than this
+/// Longest a card waits for the maker to take its picture before its frame
+/// makes it (ADR-144): the frame tick, main's 50 ms, a step of an entrance.
+/// A card waits one make of its own, as measured, and no longer than this
 /// before any is measured or where a make is slower: a card cut anew faster
-/// than a make, its pictures each made of a cut it no longer shows, would
-/// otherwise show none for as long as the agent writes.
+/// than a make, the maker busy with a picture of a cut it no longer shows,
+/// would otherwise show none for as long as the agent writes.
 const OWED_MOST: Duration = Duration::from_millis(50);
 
 /// A band on screen as this sink left it.
@@ -112,9 +113,11 @@ pub struct Sixel {
     wrote: Vec<CardId>,
     /// The loop's clock.
     now: Duration,
-    /// How long a card waits for a picture made away: the last make
-    /// measured, at most [`OWED_MOST`].
-    owed_most: Duration,
+    /// How long each card's last make away took.
+    makes: BTreeMap<CardId, Duration>,
+    /// The last make away of any card, for one with none of its own: how
+    /// long it took, and of how many pixels.
+    last: Option<(Duration, u64)>,
     /// Since when each card whose picture is owed has been, frame after
     /// frame.
     owed_since: BTreeMap<CardId, Duration>,
@@ -141,7 +144,8 @@ impl Sixel {
             written: BTreeMap::new(),
             wrote: Vec::new(),
             now: Duration::ZERO,
-            owed_most: OWED_MOST,
+            makes: BTreeMap::new(),
+            last: None,
             owed_since: BTreeMap::new(),
         }
     }
@@ -256,12 +260,28 @@ impl Sixel {
         self.asked.iter().any(|(_, c, at)| *c == card && at == cut)
     }
 
-    /// When `band`'s card, owed, has waited as long as a make for its
-    /// picture cut as `band` shows it, not being made: its frame makes it.
+    /// How long `band`'s picture takes to make: its card's last make, or
+    /// another card's for as many pixels, at most [`OWED_MOST`].
+    fn expected(&self, band: &Band) -> Duration {
+        let make = match self.makes.get(&band.card) {
+            Some(took) => *took,
+            None => self.last.map_or(OWED_MOST, |(took, of)| {
+                let px = pixels(&self.cut(band, self.drawn(band)));
+                let n = took.as_nanos() * u128::from(px) / u128::from(of.max(1));
+                Duration::from_nanos(u64::try_from(n).unwrap_or(u64::MAX))
+            }),
+        };
+        make.min(OWED_MOST)
+    }
+
+    /// When `band`'s card, owed, has waited one make of its own since it
+    /// was first owed and the maker has not taken its picture cut as `band`
+    /// shows it, busy with another: its frame makes it.
     fn overdue(&self, band: &Band) -> Option<Duration> {
         let since = self.owed_since.get(&band.card)?;
         let cut = self.cut(band, self.drawn(band));
-        (!self.asked(band.card, &cut)).then_some(*since + self.owed_most)
+        (!self.asked.is_empty() && !self.asked(band.card, &cut))
+            .then(|| *since + self.expected(band))
     }
 
     /// The first band on screen whose picture is owed, not being made nor
@@ -377,6 +397,12 @@ fn fit(img: &Rgba, band: &Band, rows: u16, cell: Option<(u16, u16)>) -> Rgba {
 fn scale(v: u32, num: u32, den: u32) -> u32 {
     let n = u64::from(v) * u64::from(num) / u64::from(den.max(1));
     u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// The pixels a picture cut so holds.
+fn pixels(cut: &Cut) -> u64 {
+    let (w, h) = cut.5.unwrap_or((1, 1));
+    u64::from(cut.2) * u64::from(cut.3) * u64::from(w) * u64::from(h)
 }
 
 /// Whether two bands' cells meet.
@@ -583,12 +609,15 @@ impl BandSink for Sixel {
         self.now = now;
     }
 
-    fn took(&mut self, make: Duration) {
-        self.owed_most = make.min(OWED_MOST);
+    fn took(&mut self, key: u64, make: Duration) {
+        if let Some((_, card, cut)) = self.asked.iter().find(|(k, ..)| *k == key) {
+            self.makes.insert(*card, make);
+            self.last = Some((make, pixels(cut)));
+        }
     }
 
-    /// When an owed card has waited a make for a picture not being made:
-    /// that frame makes it.
+    /// When an owed card has waited one make of its own for a picture the
+    /// maker has not taken: that frame makes it.
     fn wake(&self, _tick: Duration) -> Option<Duration> {
         self.placed
             .iter()
@@ -671,6 +700,9 @@ impl BandSink for Sixel {
         self.cuts.retain(|card, _| cards.contains(card));
         self.written.retain(|card, _| cards.contains(card));
         self.queue(&shown);
+        let ahead = &self.ahead;
+        self.makes
+            .retain(|card, _| cards.contains(card) || ahead.iter().any(|a| a.band.card == *card));
     }
 
     /// The screen was cleared, and every sixel on it: all go up again.
@@ -686,6 +718,7 @@ impl BandSink for Sixel {
         self.ahead.clear();
         self.asked.clear();
         self.owed_since.clear();
+        self.makes.clear();
     }
 }
 

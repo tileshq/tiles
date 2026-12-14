@@ -18,15 +18,14 @@
 #![cfg(feature = "compose")]
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, FLOOR, Made, Pipe};
 use tiles_term::compose::route::Sink;
-use tiles_term::compose::types::{Art, CardId, Rec, Source};
+use tiles_term::compose::types::{Art, Band, CardId, Rec, Source};
 use tiles_term::compose::{log, sink};
 use tiles_term::image::Rgba;
 use tiles_term::kitty;
@@ -53,17 +52,25 @@ fn log_text(name: &str) -> Vec<u8> {
 }
 
 /// Cards that draw any frame asked for, at their own size, and count each
-/// picture's pixels as they are had, wherever that is.
+/// picture's pixels as they are had, wherever that is, by its card.
 #[derive(Default)]
 struct Cards {
     known: BTreeMap<CardId, (u16, u16)>,
+    /// The cards in the order they came.
+    order: Vec<CardId>,
     fresh: Vec<CardId>,
-    made: Arc<AtomicUsize>,
+    made: Arc<Mutex<Vec<CardId>>>,
 }
 
-/// A card's rows of frame `step`, 9 by 18 pixels a cell.
-fn pixels(made: &AtomicUsize, cols: u16, count: u16, step: u8) -> Option<Rgba> {
-    made.fetch_add(1, Ordering::SeqCst);
+/// `card`'s rows of frame `step`, 9 by 18 pixels a cell.
+fn pixels(
+    made: &Mutex<Vec<CardId>>,
+    card: CardId,
+    cols: u16,
+    count: u16,
+    step: u8,
+) -> Option<Rgba> {
+    made.lock().unwrap().push(card);
     let (w, h) = (u32::from(cols) * 9, u32::from(count) * 18);
     let px = [step.min(200), 90, 160, 255].repeat(usize::try_from(w * h).ok()?);
     Rgba::new(w, h, px)
@@ -71,7 +78,12 @@ fn pixels(made: &AtomicUsize, cols: u16, count: u16, step: u8) -> Option<Rgba> {
 
 impl Cards {
     fn made(&self) -> usize {
-        self.made.load(Ordering::SeqCst)
+        self.made.lock().unwrap().len()
+    }
+
+    /// The cards of the pictures had since `from`.
+    fn made_since(&self, from: usize) -> Vec<CardId> {
+        self.made.lock().unwrap()[from..].to_vec()
     }
 }
 
@@ -81,14 +93,14 @@ impl Art for Cards {
     }
     fn rgba(&mut self, card: CardId, step: u8, _: u16, count: u16) -> Option<Rgba> {
         let (cols, _) = *self.known.get(&card)?;
-        pixels(&self.made, cols, count, step)
+        pixels(&self.made, card, cols, count, step)
     }
     /// Had when the source is called, as `tiles run`'s cards read and
     /// decode their file then.
     fn source(&mut self, card: CardId, step: u8, _: u16, count: u16) -> Option<Source> {
         let (cols, _) = *self.known.get(&card)?;
         let made = self.made.clone();
-        Some(Box::new(move || pixels(&made, cols, count, step)))
+        Some(Box::new(move || pixels(&made, card, cols, count, step)))
     }
     fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
         self.known.get(&card).copied()
@@ -228,12 +240,24 @@ struct Lab {
     pipe: Pipe,
     cards: Cards,
     screen: Screen,
-    /// How long a picture takes to make.
-    make: Duration,
+    /// How long a picture of each card takes to make, by the order they
+    /// came: the last for every card after.
+    make: Vec<Duration>,
+    /// Whether pictures are made away, as `tiles run` has it.
+    owing: bool,
     /// The loop is busy until then.
     now: Duration,
-    /// The maker's picture and when it is done.
-    making: Option<(Duration, Made)>,
+    /// The maker's picture, when it is done, its card, and when the maker
+    /// took it.
+    making: Option<(Duration, Made, Option<CardId>, Duration)>,
+    /// When each frame was made.
+    frames: Vec<Duration>,
+    /// Each card's band, its place and cut, and since when it is so.
+    band_since: BTreeMap<CardId, (Shape, Duration)>,
+    /// Each picture a frame made where ADR-144 has the maker make it: the
+    /// card had not waited one make of its own, or the maker was free or
+    /// making that card's picture as its band is.
+    loop_made: Vec<String>,
     /// Each write of the agent's that came while the loop made a picture:
     /// when it came, and when the loop was free to show it.
     waited: Vec<(Duration, Duration)>,
@@ -266,14 +290,37 @@ struct Lab {
 }
 
 impl Lab {
+    /// How long a picture of `card` takes to make.
+    fn make_of(&self, card: CardId) -> Duration {
+        let at = self
+            .cards
+            .order
+            .iter()
+            .position(|c| *c == card)
+            .unwrap_or(0);
+        self.make[at.min(self.make.len() - 1)]
+    }
+
+    /// How long the pictures had since `from` took to make.
+    fn took(&self, from: usize) -> Duration {
+        self.cards
+            .made_since(from)
+            .iter()
+            .map(|c| self.make_of(*c))
+            .sum()
+    }
+
     /// Frames, the maker's pictures and pictures to make until `until`,
-    /// when the agent writes next.
+    /// when the agent writes next. A frame due goes before a maker come
+    /// free is given its next picture: `tiles run` gives it first, but a
+    /// frame due as the maker's picture comes back may be made before that
+    /// is read, and the rule holds either way.
     fn run(&mut self, until: Duration) {
         loop {
-            if let Some((done, _)) = &self.making
+            if let Some((done, ..)) = &self.making
                 && *done <= self.now
             {
-                let (_, made) = self.making.take().unwrap();
+                let (_, made, ..) = self.making.take().unwrap();
                 self.pipe.made(made);
                 continue;
             }
@@ -286,20 +333,21 @@ impl Lab {
                 let before = self.cards.made();
                 let job = self.pipe.ahead(&mut self.cards);
                 // Made here: on the loop.
-                self.now += self.make * u32::try_from(self.cards.made() - before).unwrap();
+                self.now += self.took(before);
                 if let Some(job) = job {
                     let before = self.cards.made();
                     let made = job.run();
-                    let took = self.make * u32::try_from(self.cards.made() - before).unwrap();
+                    let card = self.cards.made_since(before).first().copied();
+                    let took = self.took(before);
                     // As `tiles run`'s maker tells how long it took.
-                    self.making = Some((self.now + took, made.took(took)));
+                    self.making = Some((self.now + took, made.took(took), card, self.now));
                     continue;
                 }
                 if self.cards.made() > before {
                     continue;
                 }
             }
-            let next = [due, self.making.as_ref().map(|(t, _)| *t)]
+            let next = [due, self.making.as_ref().map(|(t, ..)| *t)]
                 .into_iter()
                 .flatten()
                 .min();
@@ -310,13 +358,57 @@ impl Lab {
         }
     }
 
+    /// Checks each picture the frame made at `at` had since `from`, of the
+    /// cards whose bands it shows, against ADR-144's rule.
+    fn check_made(&mut self, at: Duration, from: usize, bands: &[Band]) {
+        for b in bands {
+            let shape = (b.row, b.first, b.rows, b.cols);
+            if self
+                .band_since
+                .get(&b.card)
+                .is_none_or(|(was, _)| *was != shape)
+            {
+                self.band_since.insert(b.card, (shape, at));
+            }
+        }
+        // A picture this frame made: only of a card that has waited one
+        // make of its own since its band stood without its picture, while
+        // the maker made another, not this card's picture as its band is.
+        for card in self.cards.made_since(from) {
+            if !self.owing {
+                continue;
+            }
+            let waited = self
+                .bare_since
+                .get(&card)
+                .is_some_and(|since| at >= *since + self.make_of(card));
+            let now_since = self.band_since.get(&card).map(|(_, t)| *t);
+            let other = self.making.as_ref().is_some_and(|(_, _, of, taken)| {
+                *of != Some(card) || now_since.is_some_and(|t| *taken < t)
+            });
+            if !(waited && other) {
+                self.loop_made.push(format!(
+                        "the frame at {at:?} made {card:x}'s picture, its band without one since {:?}, the maker {}",
+                        self.bare_since.get(&card),
+                        match &self.making {
+                            Some((done, _, of, taken)) => format!(
+                                "making {of:x?}'s from {taken:?} to {done:?}"
+                            ),
+                            None => "free".into(),
+                        }
+                    ));
+            }
+        }
+    }
+
     fn frame(&mut self, due: Duration) {
         self.now = self.now.max(due);
         let at = self.now;
+        self.frames.push(at);
         let before = self.cards.made();
         let bytes = self.pipe.frame(&mut self.cards, at);
         let made = self.cards.made() - before;
-        self.now += self.make * u32::try_from(made).unwrap();
+        self.now += self.took(before);
         self.pipe.drawn(self.now);
         for probe in &mut self.probes {
             if probe.1.is_none() && probe.0 <= at {
@@ -346,6 +438,7 @@ impl Lab {
             self.sixels
                 .push((self.now, card.unwrap_or(CardId::MAX), step));
         }
+        self.check_made(at, before, &bands);
         // Each band without its picture, and for how long.
         for b in &bands {
             if b.rows == 0 || b.cols == 0 || b.row >= self.screen.rows || b.col >= self.screen.cols
@@ -403,6 +496,9 @@ impl Lab {
         }
     }
 }
+
+/// A band's row, first row of its card, rows and columns.
+type Shape = (u16, u16, u16, u16);
 
 /// What the replay is fed: a record of the log, the agent's probe, or a
 /// line of the agent's that scrolls its screen.
@@ -466,7 +562,7 @@ fn scrolled<'a>(
 }
 
 fn replay(name: &str) -> Lab {
-    replay_with(name, MAKE, true, Writes::None)
+    replay_with(name, &[MAKE], true, Writes::None)
 }
 
 /// What the agent writes besides the log.
@@ -479,9 +575,10 @@ enum Writes {
     Lines(Duration),
 }
 
-/// The log replayed with pictures that take `make` to make, made away from
-/// the loop where `owing`, and the agent's `writes` besides.
-fn replay_with(name: &str, make: Duration, owing: bool, writes: Writes) -> Lab {
+/// The log replayed with pictures that take `make` to make, each card's by
+/// the order they came, the last for every card after, made away from the
+/// loop where `owing`, and the agent's `writes` besides.
+fn replay_with(name: &str, make: &[Duration], owing: bool, writes: Writes) -> Lab {
     let bytes = log_text(name);
     let recs: Vec<(Duration, Rec<'_>)> = log::read(&bytes)
         .map(|(us, r)| (Duration::from_micros(us), r))
@@ -511,9 +608,13 @@ fn replay_with(name: &str, make: Duration, owing: bool, writes: Writes) -> Lab {
         pipe,
         cards: Cards::default(),
         screen: Screen::new(size, cell),
-        make,
+        make: make.to_vec(),
+        owing,
         now: Duration::ZERO,
         making: None,
+        frames: Vec::new(),
+        band_since: BTreeMap::new(),
+        loop_made: Vec::new(),
         waited: Vec::new(),
         made_in_frame: Vec::new(),
         sixels: Vec::new(),
@@ -562,6 +663,7 @@ fn replay_with(name: &str, make: Duration, owing: bool, writes: Writes) -> Lab {
             }
             Rec::Card { id, cols, rows } => {
                 lab.cards.known.insert(id, (cols, rows));
+                lab.cards.order.push(id);
                 lab.cards.fresh.push(id);
             }
             Rec::Out(b) => {
@@ -585,7 +687,7 @@ fn on_foot_the_agents_text_never_waits_for_a_picture() {
     let lab = replay("claude-board-cut.txt");
     let ids: Vec<CardId> = lab.cards.known.keys().copied().collect();
     assert_eq!(ids.len(), 2, "the card and the board");
-    let mut bad = Vec::new();
+    let mut bad = kept_to_the_rule(&lab);
     for (came, free) in &lab.waited {
         bad.push(format!(
             "a write at {came:?} waited {:?} for a picture",
@@ -628,10 +730,10 @@ fn on_foot_the_agents_text_never_waits_for_a_picture() {
     // the first frame it would be in were pictures free (none owed, none
     // taking any time), give or take the floor between two frames, which a
     // frame writing a picture once made may have moved.
-    let probed = replay_with("claude-board-cut.txt", MAKE, true, Writes::Probed);
+    let probed = replay_with("claude-board-cut.txt", &[MAKE], true, Writes::Probed);
     let free = replay_with(
         "claude-board-cut.txt",
-        Duration::ZERO,
+        &[Duration::ZERO],
         false,
         Writes::Probed,
     );
@@ -668,27 +770,29 @@ fn on_foot_the_agents_text_never_waits_for_a_picture() {
 /// A board cut at the screen's top, scrolled a row by a line of the agent's
 /// faster than a picture is made, Claude Code's lines every 16 ms: each
 /// picture made away is of a cut the board no longer shows by the time it
-/// comes. Its frame makes it once the board has waited one make, as `tiles
-/// run`'s maker measured it, so the board never stands without its picture
-/// longer than that, counted from the making of the frame that left it so
-/// to the making of the one that writes it.
+/// comes. Its frame makes it once the board has waited one make of its own
+/// and the maker is busy with another, so the board never stands without
+/// its picture longer than two makes, one for the maker to take it and one
+/// to make it, counted from the making of the frame that left it so to the
+/// making of the one that writes it; and where the maker comes free as the
+/// board's make runs out, the maker makes it, not the loop.
 #[test]
-fn on_foot_a_cut_card_scrolled_faster_than_a_make_waits_no_longer_than_one() {
+fn on_foot_a_cut_card_scrolled_faster_than_a_make_waits_no_longer_than_two() {
     let lab = replay_with(
         "claude-board-cut.txt",
-        MAKE,
+        &[MAKE],
         true,
         Writes::Lines(Duration::from_millis(16)),
     );
     let bare = scrolling(&lab);
-    let mut bad: Vec<String> = Vec::new();
+    let mut bad = kept_to_the_rule(&lab);
     if let Some((since, _)) = lab.bare_since.first_key_value() {
         bad.push(format!("a band still without its picture since {since:?}"));
     }
-    let long: Vec<_> = bare.iter().filter(|b| **b > MAKE).collect();
+    let long: Vec<_> = bare.iter().filter(|b| **b > MAKE * 2).collect();
     if !long.is_empty() {
         bad.push(format!(
-            "{} of {} times a band stood without its picture longer than a make: {long:?}",
+            "{} of {} times a band stood without its picture longer than two makes: {long:?}",
             long.len(),
             bare.len()
         ));
@@ -712,12 +816,12 @@ fn on_foot_a_cut_card_scrolled_faster_than_a_make_waits_no_longer_than_one() {
 fn on_foot_a_cut_card_scrolled_a_little_slower_than_a_make_is_empty_a_make_a_line() {
     let lab = replay_with(
         "claude-board-cut.txt",
-        MAKE,
+        &[MAKE],
         true,
         Writes::Lines(Duration::from_millis(40)),
     );
     let bare = scrolling(&lab);
-    let mut bad: Vec<String> = Vec::new();
+    let mut bad = kept_to_the_rule(&lab);
     let long: Vec<_> = bare.iter().filter(|b| **b > MAKE).collect();
     if !long.is_empty() {
         bad.push(format!(
@@ -744,6 +848,41 @@ fn on_foot_a_cut_card_scrolled_a_little_slower_than_a_make_is_empty_a_make_a_lin
         bad.push(format!("the frame at {at:?} made {n} pictures"));
     }
     assert!(bad.is_empty(), "on foot:\n{}", bad.join("\n"));
+}
+
+/// The card's pictures before the board's quick, about 3 ms each, the
+/// board's 30 ms: the board owed while one of its own is made waits for the
+/// maker one make of its own, not the card's, so no frame makes the board's
+/// picture while the maker would take it within a make of the board's.
+#[test]
+fn on_foot_a_card_waits_for_the_maker_one_make_of_its_own() {
+    let lab = replay_with(
+        "claude-board-cut.txt",
+        &[Duration::from_millis(3), MAKE],
+        true,
+        Writes::Probed,
+    );
+    let bad = kept_to_the_rule(&lab);
+    assert!(lab.frames.len() > 100, "{} frames", lab.frames.len());
+    assert!(bad.is_empty(), "on foot:\n{}", bad.join("\n"));
+}
+
+/// What ADR-144 has the loop do while pictures are made away: a frame makes
+/// a picture only of a card that has waited one make of its own while the
+/// maker made another, and no frame comes sooner than the floor after the
+/// one before.
+fn kept_to_the_rule(lab: &Lab) -> Vec<String> {
+    let mut bad = lab.loop_made.clone();
+    for pair in lab.frames.windows(2) {
+        if pair[1] < pair[0] + FLOOR {
+            bad.push(format!(
+                "a frame at {:?}, {:?} after the one before",
+                pair[1],
+                pair[1].saturating_sub(pair[0])
+            ));
+        }
+    }
+    bad
 }
 
 /// How long the board stood without its picture each time it did once the

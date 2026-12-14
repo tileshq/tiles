@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::Sixel;
 use crate::compose::encode::Encoder;
 use crate::compose::facts::Facts;
@@ -6,6 +8,8 @@ use crate::compose::types::{Art, Band, BandSink, CardId, Cell, Colour, Frame};
 use crate::image::Rgba;
 
 const CARD: CardId = 0x0001_2345;
+/// Another card, painted as [`CARD`] is.
+const OTHER: CardId = 0x0006_7890;
 /// The engine frame of the settled card.
 const SETTLED: u8 = u8::MAX;
 const RED: [u8; 4] = [255, 0, 0, 255];
@@ -38,7 +42,7 @@ impl Art for Paint {
         Some((5, 4))
     }
     fn rgba(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Rgba> {
-        if card != CARD {
+        if card != CARD && card != OTHER {
             return None;
         }
         self.asked.push((step, first, count));
@@ -663,4 +667,80 @@ fn an_owed_band_whose_card_has_no_pixels_owes_nothing() {
     assert!(s.ahead(&mut Bare, GROUND).is_none(), "nothing to make");
     assert_eq!(s.owed(), Vec::<CardId>::new());
     assert_eq!(s.making(), None);
+}
+
+/// A card owed past one make of its own, the maker free, is not made in
+/// its frame (ADR-144): the maker takes it next, and no frame is called for
+/// it.
+#[test]
+fn an_owed_card_past_its_make_waits_for_a_free_maker() {
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.owing(true);
+    s.at(Duration::ZERO);
+    draw(&mut s, &mut art, &[band(3, 4)]);
+    s.at(Duration::from_millis(100));
+    assert_eq!(s.wake(Duration::MAX), None, "no frame called for it");
+    assert_eq!(pictures(&draw(&mut s, &mut art, &[band(3, 4)])), []);
+    assert!(art.asked.is_empty(), "none made in a frame");
+    assert_eq!(s.making(), Some(true), "the maker's next");
+}
+
+/// A card owed while the maker makes another card's picture waits one make
+/// of its own, as the maker last took for it, from when it was first owed,
+/// not as long as the maker last took for that other card (ADR-144); then
+/// its frame makes it.
+#[test]
+fn an_owed_card_waits_one_make_of_its_own() {
+    let ms = Duration::from_millis;
+    let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
+    s.owing(true);
+    let other = Band {
+        card: OTHER,
+        ..band(10, 4)
+    };
+    let cut = |b: Band| Band {
+        first: 1,
+        rows: 3,
+        ..b
+    };
+    // The card's picture made away in 30 ms.
+    s.at(ms(0));
+    draw(&mut s, &mut art, &[band(3, 4)]);
+    let (key, work) = s.ahead(&mut art, GROUND).unwrap();
+    s.took(key, ms(30));
+    assert!(s.made(key, work()));
+    s.at(ms(30));
+    assert_eq!(pictures(&draw(&mut s, &mut art, &[band(3, 4)])).len(), 1);
+    // The other card's in 3 ms.
+    s.at(ms(40));
+    draw(&mut s, &mut art, &[band(3, 4), other]);
+    let (key, work) = s.ahead(&mut art, GROUND).unwrap();
+    s.took(key, ms(3));
+    assert!(s.made(key, work()));
+    s.at(ms(43));
+    assert_eq!(
+        pictures(&draw(&mut s, &mut art, &[band(3, 4), other])).len(),
+        1
+    );
+    // The other cut anew, the maker making it; then the card cut anew.
+    s.at(ms(50));
+    draw(&mut s, &mut art, &[band(3, 4), cut(other)]);
+    assert!(
+        s.ahead(&mut art, GROUND).is_some(),
+        "the other's, the maker busy"
+    );
+    s.at(ms(51));
+    draw(&mut s, &mut art, &[cut(band(3, 4)), cut(other)]);
+    assert_eq!(s.wake(Duration::MAX), Some(ms(81)), "one make of its own");
+    let asked = art.asked.len();
+    s.at(ms(60));
+    assert_eq!(
+        pictures(&draw(&mut s, &mut art, &[cut(band(3, 4)), cut(other)])),
+        []
+    );
+    assert_eq!(art.asked.len(), asked, "none made in a frame");
+    s.at(ms(81));
+    let out = draw(&mut s, &mut art, &[cut(band(3, 4)), cut(other)]);
+    assert_eq!(pictures(&out), [(4, 5, 10, 18)], "made in its frame");
+    assert_eq!(s.owed(), [OTHER], "the other's being made");
 }
