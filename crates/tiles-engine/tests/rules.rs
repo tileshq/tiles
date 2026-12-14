@@ -6666,6 +6666,58 @@ fn m19_diverging_bars_meet_at_a_zero_rule_and_carry_signed_values() {
     }
 }
 
+/// The least gap between a diverging bar's row name and the value of a bar
+/// below zero written beside it, as `layout/diverging.rs` names it.
+const NAME_VALUE_GAP: f32 = 12.0;
+
+/// A value below zero is written past its bar's end and kept apart from its
+/// row's name by a gap wider than the value's own offset from its bar, so it
+/// reads as its bar's and not as part of the name (M19), at every width a
+/// card is drawn.
+#[test]
+fn m19_a_value_below_zero_keeps_clear_of_its_row_name() {
+    let e = engine();
+    let off = e.tokens().marks.row_value_offset;
+    assert!(NAME_VALUE_GAP > off, "M19: the name gap is the wider one");
+    let parsed = tiles_intent::parse(&fixture("diverging-bar").to_string()).unwrap();
+    for width in [432.0, 640.0, 856.0] {
+        let s = e
+            .scene(
+                &parsed,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let names: Vec<&Item> = s.part(Part::AxisLabel).collect();
+        let values: Vec<&Item> = s.part(Part::Value).collect();
+        let bars: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
+        assert_eq!(names.len(), values.len(), "M19: a value per row");
+        let mut below = 0;
+        for ((name, value), bar) in names.iter().zip(&values).zip(&bars) {
+            if !value.text().is_some_and(|t| t.starts_with('\u{2212}')) {
+                continue;
+            }
+            below += 1;
+            let (n, v) = (text_box(&e, name), text_box(&e, value));
+            assert!(
+                v.left - n.right >= NAME_VALUE_GAP - 0.01,
+                "M19 at {width} px: {:?} sits {} px from {:?}",
+                value.text(),
+                v.left - n.right,
+                name.text()
+            );
+            assert!(
+                (bar.left - v.right - off).abs() < 0.01,
+                "M19 at {width} px: {:?} sits its offset past its bar",
+                value.text()
+            );
+        }
+        assert!(below > 0, "M19: the fixture has bars below zero");
+    }
+}
+
 #[test]
 fn m20_a_heatmap_shades_each_cell_by_value_and_writes_the_named_cells() {
     let v = fixture("calendar-heatmap");
