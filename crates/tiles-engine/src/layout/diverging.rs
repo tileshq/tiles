@@ -13,6 +13,12 @@ const HEIGHT: f32 = 220.0;
 /// Most room one bar takes, so a few bars stay bars.
 const MAX_STEP: f32 = 40.0;
 
+/// The least gap between a row's name and the value of a bar below zero
+/// written beside it: three times the value's own offset from its bar, so
+/// the value reads as its bar's and not as part of the name, in the same
+/// muted type.
+const NAME_VALUE_GAP: f32 = 12.0;
+
 /// Signed bars from a zero rule, largest first, each value written with its
 /// sign past its bar's end: right of a bar above zero, left of one below
 /// (playbook M1, M2). The named bars take the accent (red for a bad
@@ -48,7 +54,14 @@ pub(super) fn diverging(c: &mut Ctx) -> f32 {
     let hi = values.iter().copied().fold(0.0, f64::max);
     let (lo, hi) = if hi > lo { (lo, hi) } else { (lo, lo + 1.0) };
     let label_edge = c.left + PAD + widest;
-    let left = label_edge + c.t.marks.label_padding + room(true);
+    // Names sit their padding from a bar, and further from a value written
+    // left of a bar below zero.
+    let gap = if lo < 0.0 {
+        NAME_VALUE_GAP.max(c.t.marks.label_padding)
+    } else {
+        c.t.marks.label_padding
+    };
+    let left = label_edge + gap + room(true);
     let right = (c.left + c.width - PAD - room(false)).max(left + 1.0);
     let x = Linear {
         d0: lo,

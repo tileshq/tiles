@@ -3352,6 +3352,160 @@ fn t8_monthly_periods_read_as_a_thinned_time_axis() {
     );
 }
 
+/// Bare month names under a point-based axis that cannot all be written thin
+/// to an even calendar step, phased on the month a highlighted point or the
+/// title names, so that month is always written (T8), at every width a card
+/// is drawn.
+#[test]
+fn t8_month_names_thin_to_an_even_step_that_keeps_the_named_month() {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let e = engine();
+    let mut april = fixture("line");
+    april["title"] = "Weekly active teams dipped in April, then climbed".into();
+    let cases = [
+        ("area", fixture("area"), Some("Jun")),
+        ("area-labelled", fixture("area-labelled"), Some("Jun")),
+        ("line", fixture("line"), None),
+        ("line titled April", april, Some("Apr")),
+    ];
+    for (name, v, named) in cases {
+        let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [320.0, 432.0, 640.0, 856.0] {
+            let s = e
+                .scene(
+                    &parsed,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let shown: Vec<String> = texts(&s, Part::AxisLabel)
+                .into_iter()
+                .filter(|t| MONTHS.contains(&t.as_str()))
+                .collect();
+            let at: Vec<usize> = shown
+                .iter()
+                .map(|t| MONTHS.iter().position(|m| m == t).unwrap())
+                .collect();
+            let steps: Vec<usize> = at.windows(2).map(|w| w[1] - w[0]).collect();
+            assert!(
+                steps.windows(2).all(|w| w[0] == w[1])
+                    && steps.first().is_none_or(|s| [1, 2, 3, 6].contains(s)),
+                "T8: {name} at {width} px thins unevenly: {shown:?}"
+            );
+            if let Some(m) = named {
+                assert!(
+                    shown.iter().any(|t| t == m),
+                    "T8: {name} at {width} px leaves out {m}: {shown:?}"
+                );
+            }
+            if width >= 640.0 {
+                assert_eq!(shown.len(), 12, "T8: {name} at {width} px has room for all");
+            }
+        }
+    }
+}
+
+/// The months a point-based axis writes, each as a count of months from the
+/// year 0, read from `Mar` or from `Mar 25` (2025).
+fn axis_months(s: &Scene) -> Vec<(String, usize)> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    texts(s, Part::AxisLabel)
+        .into_iter()
+        .filter_map(|t| {
+            let (name, year) = t.split_once(' ').unwrap_or((t.as_str(), "0"));
+            let m = MONTHS.iter().position(|m| *m == name)?;
+            let y: usize = year.parse().ok()?;
+            Some((t.clone(), y * 12 + m))
+        })
+        .collect()
+}
+
+/// Whether `months` (as [`axis_months`] counts them) step evenly by 1, 2, 3,
+/// 6 or 12 months.
+fn steps_evenly(months: &[(String, usize)]) -> bool {
+    let steps: Vec<usize> = months.windows(2).map(|w| w[1].1 - w[0].1).collect();
+    steps.windows(2).all(|w| w[0] == w[1])
+        && steps.first().is_none_or(|s| [1, 2, 3, 6, 12].contains(s))
+}
+
+/// When the months a card names do not all fall on one even calendar step
+/// that fits, the axis still steps evenly, on the first highlighted month,
+/// and writes no named month off that step: Apr and Sep, five months apart,
+/// share only a step of one month (T8).
+#[test]
+fn t8_two_highlighted_months_off_one_step_keep_the_axis_even() {
+    let e = engine();
+    let mut v = fixture("line");
+    v["highlight"] = serde_json::json!(["Apr", "Sep"]);
+    let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in [320.0, 432.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let shown = axis_months(&e.scene(&parsed, &opts).unwrap());
+        let names: Vec<&str> = shown.iter().map(|(t, _)| t.as_str()).collect();
+        assert!(names.len() < 12, "T8: {width} px has no room for all 12");
+        assert!(steps_evenly(&shown), "T8 at {width} px: uneven {names:?}");
+        assert!(
+            names.contains(&"Apr"),
+            "T8 at {width} px leaves out Apr: {names:?}"
+        );
+    }
+}
+
+/// Months a title names that share an even step longer than the shortest
+/// that fits are both written on that longer step: March and June, three
+/// months apart, read Mar Jun Sep Dec under twelve month names and Mar 26
+/// Jun 26 under six `YYYY-MM` periods, never Jan Mar May with June added
+/// (T8).
+#[test]
+fn t8_two_title_months_on_one_step_are_both_written() {
+    let e = engine();
+    let title = "Weekly active teams dipped in March, then climbed from June";
+    let mut names = fixture("line");
+    names["title"] = title.into();
+    let rows: Vec<serde_json::Value> = (1..=6)
+        .map(|m| serde_json::json!({"m": format!("2026-{m:02}"), "v": 100 + m}))
+        .collect();
+    let mut periods = intent("line", &serde_json::json!({"x": "m", "y": "v"}), &rows);
+    periods["title"] = title.into();
+    for (v, want) in [
+        (names, vec!["Mar", "Jun", "Sep", "Dec"]),
+        (periods, vec!["Mar 26", "Jun 26"]),
+    ] {
+        let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+        let opts = Options {
+            width: 432.0,
+            ..Options::default()
+        };
+        let shown = axis_months(&e.scene(&parsed, &opts).unwrap());
+        let shown: Vec<&str> = shown.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(shown, want, "T8");
+    }
+}
+
+/// Two years of `YYYY-MM` periods whose title names March and June, which
+/// share no step of six months or more, keep at most four ticks on an even
+/// step through March: Mar 25, Sep 25, Mar 26, Sep 26 (T8).
+#[test]
+fn t8_named_months_never_crowd_or_unbalance_a_two_year_axis() {
+    let rows: Vec<serde_json::Value> = (0..24)
+        .map(|i| serde_json::json!({"m": format!("{}-{:02}", 2025 + i / 12, i % 12 + 1), "v": 100 + i}))
+        .collect();
+    let mut v = intent("line", &serde_json::json!({"x": "m", "y": "v"}), &rows);
+    v["title"] = "Signups dipped each March and peaked each June".into();
+    let shown = axis_months(&scene_of(&v).unwrap());
+    let names: Vec<&str> = shown.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(names, ["Mar 25", "Sep 25", "Mar 26", "Sep 26"], "T8");
+}
+
 #[test]
 fn negative_ranked_values_stay_on_the_card() {
     let e = engine();
@@ -6264,6 +6418,65 @@ fn m17_a_funnel_keeps_its_steps_in_order_against_the_step_before() {
     );
 }
 
+/// A funnel's value is written past its bar and past the ghost of the step
+/// before behind it, the value offset clear of both, so no ghost edge runs
+/// through a figure, and it stays inside the card's padding (M17), at every
+/// width a card is drawn.
+#[test]
+fn m17_a_funnel_value_sits_clear_of_its_bar_and_the_ghost_behind_it() {
+    let e = engine();
+    let off = e.tokens().marks.row_value_offset;
+    let padding = e.tokens().card.padding;
+    let grows = intent(
+        "funnel",
+        &serde_json::json!({"x": "k", "y": "v"}),
+        &[
+            serde_json::json!({"k": "Visited", "v": 400}),
+            serde_json::json!({"k": "Came back", "v": 520}),
+            serde_json::json!({"k": "Bought", "v": 90}),
+        ],
+    );
+    for v in [fixture("funnel"), grows] {
+        let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [432.0, 640.0, 856.0] {
+            let s = e
+                .scene(
+                    &parsed,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let bars: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
+            let ghosts: Vec<skia_safe::Rect> = s
+                .part(Part::Guide)
+                .filter(|g| g.emphasis == Emphasis::Track)
+                .map(rect)
+                .collect();
+            let values: Vec<&Item> = s.part(Part::Value).collect();
+            assert_eq!(values.len(), bars.len(), "M17: a value per step");
+            for (i, (bar, value)) in bars.iter().zip(&values).enumerate() {
+                let b = text_box(&e, value);
+                let reach = i
+                    .checked_sub(1)
+                    .map_or(bar.right, |g| bar.right.max(ghosts[g].right));
+                assert!(
+                    b.left >= reach + off - 0.01,
+                    "M17 at {width} px: {:?} starts at {}, not clear of the bar or ghost ending at {reach}",
+                    value.text(),
+                    b.left
+                );
+                assert!(
+                    b.right <= s.card.right - padding + 0.5,
+                    "M17 at {width} px: {:?} runs past the card's padding",
+                    value.text()
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn m18_a_bump_chart_ranks_each_period_largest_first() {
     let s = scene("bump");
@@ -6547,6 +6760,58 @@ fn m19_diverging_bars_meet_at_a_zero_rule_and_carry_signed_values() {
             );
             assert_eq!(*anchor, tiles_engine::scene::Anchor::End);
         }
+    }
+}
+
+/// The least gap between a diverging bar's row name and the value of a bar
+/// below zero written beside it, as `layout/diverging.rs` names it.
+const NAME_VALUE_GAP: f32 = 12.0;
+
+/// A value below zero is written past its bar's end and kept apart from its
+/// row's name by a gap wider than the value's own offset from its bar, so it
+/// reads as its bar's and not as part of the name (M19), at every width a
+/// card is drawn.
+#[test]
+fn m19_a_value_below_zero_keeps_clear_of_its_row_name() {
+    let e = engine();
+    let off = e.tokens().marks.row_value_offset;
+    assert!(NAME_VALUE_GAP > off, "M19: the name gap is the wider one");
+    let parsed = tiles_intent::parse(&fixture("diverging-bar").to_string()).unwrap();
+    for width in [432.0, 640.0, 856.0] {
+        let s = e
+            .scene(
+                &parsed,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let names: Vec<&Item> = s.part(Part::AxisLabel).collect();
+        let values: Vec<&Item> = s.part(Part::Value).collect();
+        let bars: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
+        assert_eq!(names.len(), values.len(), "M19: a value per row");
+        let mut below = 0;
+        for ((name, value), bar) in names.iter().zip(&values).zip(&bars) {
+            if !value.text().is_some_and(|t| t.starts_with('\u{2212}')) {
+                continue;
+            }
+            below += 1;
+            let (n, v) = (text_box(&e, name), text_box(&e, value));
+            assert!(
+                v.left - n.right >= NAME_VALUE_GAP - 0.01,
+                "M19 at {width} px: {:?} sits {} px from {:?}",
+                value.text(),
+                v.left - n.right,
+                name.text()
+            );
+            assert!(
+                (bar.left - v.right - off).abs() < 0.01,
+                "M19 at {width} px: {:?} sits its offset past its bar",
+                value.text()
+            );
+        }
+        assert!(below > 0, "M19: the fixture has bars below zero");
     }
 }
 

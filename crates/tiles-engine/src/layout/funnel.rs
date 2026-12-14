@@ -62,8 +62,17 @@ pub(super) fn funnel(c: &mut Ctx) -> f32 {
     let limit = c.left + c.width - PAD;
     let max = values.iter().copied().fold(0.0, f64::max);
     let hi = if max > 0.0 { max } else { 1.0 };
-    // The scale runs as far as the longest label past its bar leaves room.
-    let right = values
+    // How far each row reaches: its bar, or the ghost of the step before
+    // behind it where that is longer. Its value is written past both, so no
+    // ghost edge runs through a figure.
+    let reach: Vec<f64> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| i.checked_sub(1).map_or(*v, |p| v.max(values[p])).max(0.0))
+        .collect();
+    // The scale runs as far as the longest label past its row's reach leaves
+    // room.
+    let right = reach
         .iter()
         .zip(&labels)
         .fold(limit, |right, (v, l)| {
@@ -136,7 +145,7 @@ pub(super) fn funnel(c: &mut Ctx) -> f32 {
         c.text(
             Part::Value,
             labels[i].clone(),
-            end + off,
+            x.map(reach[i]) + off,
             cy + (MIDDLE * vs.size).round(),
             vs,
             Anchor::Start,
