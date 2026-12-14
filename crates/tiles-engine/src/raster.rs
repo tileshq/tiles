@@ -2,9 +2,9 @@
 //! (playbook C1 to C6), then every item, at an explicit device scale.
 
 use skia_safe::{
-    AlphaType, BlurStyle, ClipOp, Color, ColorType, EncodedImageFormat, ImageInfo, MaskFilter,
-    Matrix, Paint, PaintCap, PaintJoin, PaintStyle, Path, PathBuilder, RRect, Rect, Vector,
-    surfaces,
+    AlphaType, BlurStyle, ClipOp, Color, ColorType, EncodedImageFormat, Image, ImageInfo,
+    MaskFilter, Matrix, Paint, PaintCap, PaintJoin, PaintStyle, Path, PathBuilder, RRect, Rect,
+    Vector, surfaces,
 };
 
 use crate::color::Rgba;
@@ -93,9 +93,7 @@ impl<'a> Prepared<'a> {
         let (w, h) = self.size(scale);
         let mut surface = surfaces::raster_n32_premul((w, h))?;
         self.draw(surface.canvas(), scale, Moment::FINAL);
-        let image = surface.image_snapshot();
-        let data = image.encode(None, EncodedImageFormat::PNG, None)?;
-        Some(data.as_bytes().to_vec())
+        encode_png(&surface.image_snapshot(), None)
     }
 
     fn draw(&self, canvas: &skia_safe::Canvas, scale: f32, m: Moment) {
@@ -329,17 +327,7 @@ impl<'a> PreparedBoard<'a> {
             prepared.draw_over(canvas, scale, *m);
             canvas.restore();
         }
-        let image = surface.image_snapshot();
-        let data = match zlib {
-            None => image.encode(None, EncodedImageFormat::PNG, None)?,
-            Some(level) => {
-                let mut options = skia_safe::png_encoder::Options::default();
-                options.z_lib_level = level;
-                options.filter_flags = skia_safe::png_encoder::FilterFlag::SUB;
-                skia_safe::png_encoder::encode_image(None, &image, &options)?
-            }
-        };
-        Some(data.as_bytes().to_vec())
+        encode_png(&surface.image_snapshot(), zlib)
     }
 }
 
@@ -352,6 +340,49 @@ pub(crate) fn board_png(
     scale: f32,
 ) -> Option<Vec<u8>> {
     PreparedBoard::new(board, tokens, fonts).png(scale, Moment::FINAL, None)
+}
+
+/// A PNG `sRGB` chunk: length 1, type, rendering intent 1 (relative
+/// colorimetric) and the CRC of type and intent. The engine's colours are
+/// exact sRGB tokens, so a reader should show in-gamut colours as they are
+/// rather than remap them as it might a photograph.
+const SRGB_CHUNK: [u8; 13] = [
+    0, 0, 0, 1, b's', b'R', b'G', b'B', 1, 0xd9, 0xc9, 0x2c, 0x7f,
+];
+
+/// Where a PNG's first chunk, `IHDR`, ends: the signature, then the
+/// chunk's length, type, 13 bytes of data and CRC.
+const IHDR_END: usize = 8 + 4 + 4 + 13 + 4;
+
+/// `image` as PNG with an `sRGB` chunk, at zlib level `zlib` when given
+/// (else Skia's default).
+///
+/// The engine draws sRGB colours into untagged surfaces, so the bytes are
+/// sRGB already, but Skia's encoder writes no colour-space chunk for an
+/// untagged or sRGB image (an ICC profile only for another space). The
+/// chunk says so explicitly, so every colour-managed reader agrees: macOS
+/// already assumes sRGB for an untagged PNG, but a reader may instead take
+/// untagged bytes as the display's own colours. It goes right after `IHDR`,
+/// ahead of the image data as the PNG spec asks; no pixel changes.
+pub(crate) fn encode_png(image: &Image, zlib: Option<i32>) -> Option<Vec<u8>> {
+    let data = match zlib {
+        None => image.encode(None, EncodedImageFormat::PNG, None)?,
+        Some(level) => {
+            let mut options = skia_safe::png_encoder::Options::default();
+            options.z_lib_level = level;
+            options.filter_flags = skia_safe::png_encoder::FilterFlag::SUB;
+            skia_safe::png_encoder::encode_image(None, image, &options)?
+        }
+    };
+    let png = data.as_bytes();
+    if png.get(8..16)? != b"\0\0\0\x0dIHDR" {
+        return None;
+    }
+    let mut out = Vec::with_capacity(png.len() + SRGB_CHUNK.len());
+    out.extend_from_slice(&png[..IHDR_END]);
+    out.extend_from_slice(&SRGB_CHUNK);
+    out.extend_from_slice(png.get(IHDR_END..)?);
+    Some(out)
 }
 
 /// The canvas's current transform when it only scales and moves, used to
