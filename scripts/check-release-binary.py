@@ -35,6 +35,7 @@ import argparse
 import json
 import re
 import sys
+from bisect import bisect_left
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -164,25 +165,29 @@ class ColourPattern:
         for pattern in self.spelled:
             if hit := pattern.search(data):
                 return hit
+        brackets: list[int] | None = None
         for hit in self.triple.finditer(data):
-            opener = opener_before(data, hit.start())
+            if brackets is None:
+                brackets = [at.start() for at in re.finditer(rb"[\[\]()]", data)]
+            opener = opener_before(data, brackets, bisect_left(brackets, hit.start()))
             if opener is not None and (found := self.decimal.match(data, opener)):
                 return found
         return None
 
 
-def opener_before(data: bytes, end: int) -> int | None:
-    """The bracket that opens the pair holding `end`, passing back over
-    closed pairs nested up to PAIR_DEPTH deep."""
+def opener_before(data: bytes, brackets: list[int], count: int) -> int | None:
+    """The bracket that opens the pair holding a point with `count` of the
+    data's bracket offsets `brackets` before it, passing back over closed pairs
+    nested up to PAIR_DEPTH deep."""
     depth = 0
-    while (at := max(data.rfind(c, 0, end) for c in (b"(", b"[", b")", b"]"))) >= 0:
+    for index in range(count - 1, -1, -1):
+        at = brackets[index]
         if data[at] in b"([":
             if not depth:
                 return at
             depth -= 1
         elif (depth := depth + 1) > PAIR_DEPTH:
             return None
-        end = at
     return None
 
 
