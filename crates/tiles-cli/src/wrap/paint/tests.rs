@@ -1626,6 +1626,43 @@ fn a_blanked_cell_the_harness_does_not_rewrite_gets_its_text_back() {
 }
 
 #[test]
+fn a_line_a_block_scrolled_over_gets_back_the_letter_the_harness_skips() {
+    // OpenCode writes only the cells that changed in its own model. A token
+    // row scrolled over "Said." keeps the "i" in the third cell ("[tile"
+    // has it there too), so that cell is skipped, and skipped again when
+    // "Said." comes back, since in the harness's model the "i" never left.
+    let line = b"\x1b[5;1HSaid.";
+    let over = b"\x1b[4;1H[tile:a1b2c3 01/03]\x1b[5;1H[t\x1b[5;4Hle:a1b2c3 02/03]";
+    let last = b"\x1b[6;1H[tile:a1b2c3 03/03]";
+    let said = format!("\x1b[5;1HSa\x1b[5;4Hd.{:14}", "");
+    let gone = format!("\x1b[4;1H{0:19}{said}\x1b[6;1H{0:19}", "");
+    let up = format!(
+        "\x1b[2;1H[tile:a1b2c3 01/03]\x1b[3;1H[tile:a1b2c3 02/03]\x1b[4;1H[tile:a1b2c3 03/03]{said}\x1b[6;1H{:19}",
+        ""
+    );
+    for route in [Route::Sixel, Route::Text] {
+        for (how, away) in [("scrolled away", &gone), ("scrolled up two rows", &up)] {
+            let mut p = painter(route);
+            let mut term = vt100::Parser::new(10, 40, 0);
+            for chunk in [&line[..], over, last] {
+                term.process(&p.feed(chunk));
+            }
+            assert_eq!(
+                term.screen().contents_between(4, 0, 4, 40).trim_end(),
+                "",
+                "{route:?}: the whole block's row stays blank"
+            );
+            term.process(&p.feed(away.as_bytes()));
+            assert_eq!(
+                term.screen().contents_between(4, 0, 4, 40).trim_end(),
+                "Said.",
+                "{route:?}, the block {how}"
+            );
+        }
+    }
+}
+
+#[test]
 fn writing_back_blanked_cells_adds_no_sequence_from_the_hostile_corpus() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

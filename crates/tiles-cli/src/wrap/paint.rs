@@ -17,7 +17,8 @@
 //! - on the sixel route a block still being typed shows its typed rows
 //!   from its first row, a picture of them sent again as each row arrives,
 //!   and no picture reaches the screen's last row, so a token there stays
-//!   blanked until it scrolls up;
+//!   blanked until it scrolls up; the cells its picture leaves get the
+//!   harness's text back, as on pre-cut;
 //! - a whole card whose block shows only its first or last row (the rest
 //!   off the screen or the harness's viewport) still draws that row;
 //! - pre-cut: the card shows from its block's first row, never waiting for
@@ -1448,7 +1449,6 @@ impl<P: Pictures> Painter<P> {
         if self.route == Route::KittyPrecut {
             let growing = self.growing(&copies, &totals, &cells, rows);
             best.extend(growing);
-            self.give_back_left(&mut out, &best);
         } else if (self.route == Route::KittyPlaceholders && !self.motion)
             || self.route == Route::Sixel
         {
@@ -1456,6 +1456,7 @@ impl<P: Pictures> Painter<P> {
             best.extend(growing);
         }
         self.above_last_row(&mut best, rows);
+        self.give_back_left(&mut out, &best);
         self.blank_tokens(&mut out, &best, (&cells, &sigs), &found, &partials);
         let mut ids: Vec<&String> = best.keys().collect();
         ids.sort();
@@ -1843,25 +1844,36 @@ impl<P: Pictures> Painter<P> {
     /// column, length) the harness's text back. A harness that redraws only
     /// the cells it changed (`OpenCode`) leaves a blanked cell blank when its
     /// new text has the same letter there ("[tile" and "The example" share
-    /// the fifth).
+    /// the fifth). A cell `covered` by a card this paint is left to it. The
+    /// text route draws no card there, so such a cell stays blank and on
+    /// record until no copy covers it: a token row blanked while its block
+    /// was half typed then gets back the line scrolled under it ("Said."
+    /// shares the "i" with "[tile").
     fn unblank(
         &mut self,
         out: &mut Vec<u8>,
         blanks: &[(u16, usize, usize)],
         covered: impl Fn(u16, u16) -> bool,
     ) {
-        let blanked: Vec<(u16, u16, u16)> = blanks
+        let mut blanked: Vec<(u16, u16, u16)> = blanks
             .iter()
             .map(|(y, x, len)| {
                 let x = u16::try_from(*x).unwrap_or(u16::MAX);
                 (*y, x, u16::try_from(*len).unwrap_or(u16::MAX))
             })
             .collect();
+        let mut kept = Vec::new();
         for (y, x, len) in std::mem::take(&mut self.blanked) {
-            if !blanked.contains(&(y, x, len)) && !covered(y, x) {
+            if blanked.contains(&(y, x, len)) {
+                continue;
+            }
+            if !covered(y, x) {
                 self.write_back(out, y, x, len);
+            } else if self.route == Route::Text {
+                kept.push((y, x, len));
             }
         }
+        blanked.extend(kept);
         self.blanked = blanked;
     }
 
@@ -1923,14 +1935,18 @@ impl<P: Pictures> Painter<P> {
         });
     }
 
-    /// Pre-cut: writes back what the harness last wrote in the cells a
-    /// card's pictures cover on the rows no copy in `best` will cover this
-    /// paint: the rows a moved card left, or all of a card that left the
-    /// screen. Its pictures blanked them, and a harness that redraws only
-    /// the cells it changed (`OpenCode`) left a cell blank wherever the
-    /// line scrolled there has the token's letter ("Pulled" lost "le" to
-    /// "[tile:"). Runs before the blanks, which win on any row they take.
+    /// Pre-cut and sixel: writes back what the harness last wrote in the
+    /// cells a card's pictures cover on the rows no copy in `best` will
+    /// cover this paint: the rows a moved card left, or all of a card that
+    /// left the screen. Its pictures blanked them, and a harness that
+    /// redraws only the cells it changed (`OpenCode`) left a cell blank
+    /// wherever the line scrolled there has the token's letter ("Pulled"
+    /// lost "le" to "[tile:", "Said." its "i"). Runs before the blanks,
+    /// which win on any row they take.
     fn give_back_left(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
+        if !matches!(self.route, Route::KittyPrecut | Route::Sixel) {
+            return;
+        }
         let rows = self.parser.screen().size().0;
         let covers: Vec<(u16, u16, u16, u16)> = best
             .iter()
@@ -1939,15 +1955,29 @@ impl<P: Pictures> Painter<P> {
                 Some((c.y, c.y + (c.hi - c.lo), c.col, c.col.saturating_add(cols)))
             })
             .collect();
+        // Each picture on screen: first row, last row, column, width.
+        let mut on: Vec<(u16, u16, u16, u16)> = self
+            .strips
+            .values()
+            .flatten()
+            .map(|s| (s.y, s.y + (s.hi - s.lo), s.col, s.width))
+            .collect();
+        if self.route == Route::Sixel {
+            for (id, (c, _)) in &self.placed {
+                if let Some(card) = self.pictures.card(id) {
+                    on.push((c.y, c.y + (c.hi - c.lo), c.col, card.cols));
+                }
+            }
+        }
         let mut left: Vec<(u16, u16, u16)> = Vec::new();
-        for s in self.strips.values().flatten() {
-            let end = s.col.saturating_add(s.width);
-            for y in s.y..=s.y + (s.hi - s.lo) {
+        for (top, last, col, width) in on {
+            let end = col.saturating_add(width);
+            for y in top..=last {
                 let covered = covers.iter().any(|&(top, last, from, to)| {
-                    (top..=last).contains(&y) && s.col < to && from < end
+                    (top..=last).contains(&y) && col < to && from < end
                 });
                 if y < rows && !covered {
-                    left.push((y, s.col, s.width));
+                    left.push((y, col, width));
                 }
             }
         }
