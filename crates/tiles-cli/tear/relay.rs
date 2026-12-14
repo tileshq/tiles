@@ -52,6 +52,17 @@ const SETTLE: Duration = Duration::from_millis(2500);
 const MAX_TICK: i64 = 3000;
 const MAX_JUMP: i64 = 5000;
 
+/// How long the wrapper lists the card folder under one time, from when it
+/// first listed it under that time: past the longest step of a file system
+/// clock that keeps such a time, FAT's 2 s for a whole second, else ten of
+/// Linux's 10 ms steps.
+fn settles_after(at: SystemTime) -> Duration {
+    let whole = at
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .is_ok_and(|d| d.subsec_nanos() == 0);
+    Duration::from_millis(if whole { 2100 } else { 100 })
+}
+
 /// One file step of a save.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Put {
@@ -212,8 +223,14 @@ pub struct Relay {
     wall: Duration,
     /// The file system clock's step; none until the trial draws one.
     step_ns: Option<u64>,
-    /// Whether the wall clock was ever set back.
-    set_back: bool,
+    /// The card folder's time now.
+    dir: Option<SystemTime>,
+    /// The folder's time when the wrapper last listed it, and when it
+    /// first listed it under that time, until the wrapper settles on it.
+    listed_under: Option<SystemTime>,
+    listing_since: Option<Duration>,
+    /// Cards written since the wrapper last listed the folder.
+    unlisted_writes: BTreeSet<String>,
     saves: Vec<Save>,
     cards: u32,
     /// Cards whose geometry is in place, in order.
@@ -261,7 +278,10 @@ impl Relay {
             steady: Duration::ZERO,
             wall: WALL_START,
             step_ns: None,
-            set_back: false,
+            dir: None,
+            listed_under: None,
+            listing_since: None,
+            unlisted_writes: BTreeSet::new(),
             saves: Vec::new(),
             cards: 0,
             saved: BTreeMap::new(),
@@ -301,8 +321,9 @@ impl Relay {
         while !save.left.is_empty() {
             self.put(&mut save)?;
         }
-        self.pictures = Some(Reader::start(self.root.join("cache"))?);
         self.base = Instant::now();
+        self.pictures = Some(Reader::start(self.root.join("cache"))?);
+        self.lists();
         Ok(())
     }
 
@@ -369,6 +390,8 @@ impl Relay {
             stamp(&path, at);
         }
         stamp(&self.cards_dir(), at);
+        self.dir = Some(at);
+        self.unlisted_writes.insert(id.clone());
         if put == Put::Geometry {
             if !self.saved.contains_key(&id) {
                 self.order.push(id.clone());
@@ -379,6 +402,27 @@ impl Relay {
             }
         }
         Ok(())
+    }
+
+    /// A look of the wrapper's now lists the folder as
+    /// `src/wrap/pictures.rs` promises: whenever its time is new, and under
+    /// one time until it has listed it under that time for
+    /// [`settles_after`] it. What it lists is no longer unlisted.
+    fn lists(&mut self) {
+        let Some(at) = self.dir else {
+            return;
+        };
+        if self.listed_under != Some(at) {
+            self.listed_under = Some(at);
+            self.listing_since = Some(self.steady);
+        } else if let Some(since) = self.listing_since {
+            if self.steady - since >= settles_after(at) {
+                self.listing_since = None;
+            }
+        } else {
+            return;
+        }
+        self.unlisted_writes.clear();
     }
 
     /// The wrapper looks once, at the steady clock's time now.
@@ -392,6 +436,7 @@ impl Relay {
             redrawn,
             undrawable,
         } = pictures.look(now)?;
+        self.lists();
         for id in &fresh {
             if !self.listed.insert(id.clone()) {
                 return Err(Failure::assert(
@@ -494,7 +539,6 @@ impl Relay {
             RelayAction::Tick { ms } => self.tick(Duration::from_millis(ms)),
             RelayAction::Jump { ms } => {
                 let by = Duration::from_millis(ms.unsigned_abs());
-                self.set_back |= ms < 0;
                 self.wall = if ms < 0 {
                     self.wall.saturating_sub(by)
                 } else {
@@ -518,10 +562,13 @@ impl Relay {
     /// After a quiet while: no card of this session whose geometry is in
     /// place is unlisted, and none drawn again is untold.
     ///
-    /// A known bug, masked unless tear runs with `--masks run`: once the
-    /// wall clock is set back, the file system can stamp the folder again
-    /// with the time the wrapper has already settled on, and the folder is
-    /// not listed again until its time changes.
+    /// A known bug, masked unless tear runs with `--masks run`, and fixed
+    /// by task tiles-clock-back-card: once the wall clock is set back, the
+    /// file system can stamp the folder again with the time the wrapper has
+    /// already settled on, and the folder is not listed again until its
+    /// time changes. Only cards written since the wrapper last listed the
+    /// folder, while it sits at such a time, are lost to it; any other
+    /// card lost fails.
     fn settled(&self) -> Result<(), Failure> {
         let unlisted: Vec<&String> = self
             .saved
@@ -542,8 +589,13 @@ impl Relay {
         } else {
             return Ok(());
         };
-        if self.set_back {
-            return Err(Failure::known_bug("lost-after-the-clock-is-set-back"));
+        if unlisted
+            .into_iter()
+            .chain(&self.untold)
+            .all(|id| self.unlisted_writes.contains(id))
+        {
+            return Err(Failure::known_bug("lost-after-the-clock-is-set-back")
+                .with_issue("tiles-clock-back-card"));
         }
         Err(failure)
     }

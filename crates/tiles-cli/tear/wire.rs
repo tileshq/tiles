@@ -991,15 +991,25 @@ impl Host for WireHost {
             .collect();
         app.raced |= busy.len() > 1;
         let mut replies: Vec<WireReply> = actions.iter().map(|_| WireReply::default()).collect();
-        for (action, reply) in actions.iter().zip(&mut replies) {
+        for (n, action) in actions.iter().enumerate() {
+            let agent = agent_of(action);
+            // A server handed whole lines answers them before its agent
+            // stops hearing it or dies in the same step, so where its
+            // replies are cut off is the step's to say, not the threads'.
+            if matches!(action, WireAction::Deaf { .. } | WireAction::Die { .. })
+                && app.agents.get(agent).is_some_and(|a| !a.owed.is_empty())
+            {
+                let first = actions.iter().position(|a| agent_of(a) == agent);
+                app.settle(agent, &mut replies[first.unwrap_or(n)])?;
+            }
             app.start(action)?;
             // A server handed a theme set carries it out before the step's
             // next action starts. The servers here are threads of one
             // process, so they share the one temporary name the settings
             // file is saved through; servers apart, as `tiles run` starts
             // them, never do.
-            if app.sets_theme(agent_of(action)) {
-                app.settle(agent_of(action), reply)?;
+            if app.sets_theme(agent) {
+                app.settle(agent, &mut replies[n])?;
             }
         }
         for (action, reply) in actions.iter().zip(&mut replies) {
