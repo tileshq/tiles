@@ -98,8 +98,8 @@ pub fn conversation_file(cache_dir: &std::path::Path, session: u64) -> std::path
 
 /// Held while the session's end puts the line settings back (`RawGuard`'s
 /// drop): a forced end holds it until the process is gone, so that does
-/// not turn its output on again. `RawGuard::enter` and `TimedReads`' drop
-/// set the line settings without it.
+/// not turn its output on again. `RawGuard::enter`, `TimedReads::start`
+/// and `TimedReads`' drop set the line settings without it.
 static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// [`SETTINGS`], held.
