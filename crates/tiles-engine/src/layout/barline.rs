@@ -20,6 +20,9 @@ const LINE_LABEL_CLEAR: f32 = 2.0;
 /// The share of each category's band its columns leave empty, between
 /// groups.
 const GROUP_PADDING: f32 = 0.2;
+/// The least share of each category's band left empty between groups where
+/// the plot narrows for the line's axis and its columns keep their width.
+const GROUP_PADDING_LEAST: f32 = 0.1;
 /// Least space between two of the line's ticks on the right, in lines of
 /// their type.
 const LINE_TICK_LINES: f32 = 1.5;
@@ -139,35 +142,34 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     let count = (h / c.t.marks.tick_spacing).ceil();
     // Every column's value over it when each fits its column on the whole
     // plot, as the grouped columns write them; else an axis on the left
-    // reads them. A plot narrowed for the line's axis keeps that choice.
+    // reads them. A plot narrowed for the line's axis keeps that choice and
+    // keeps its columns as wide, the gaps between groups giving the room
+    // down to GROUP_PADDING_LEAST; past that it cannot narrow.
     let n = series.len().max(1);
+    let k = xs.len();
+    let outer = c.t.marks.band_padding_outer;
     let widest_value = values
         .iter()
         .map(|v| c.width_of(&nf.format(*v), vs))
         .fold(0.0, f32::max);
     let axis_w = c.tick_label_width(lo, hi, count) + c.t.marks.label_padding;
     let full = c.left + c.width - PAD;
-    let first = Band::new(
-        xs.len(),
-        c.left + PAD,
-        full,
-        GROUP_PADDING,
-        c.t.marks.band_padding_outer,
-    );
-    let fits = widest_value <= first.width / f(n) + 2.0;
-    let lay = |c: &Ctx, right: f32| {
-        let left = if fits {
-            c.left + PAD
-        } else {
-            c.left + PAD + axis_w
-        };
-        Band::new(
-            xs.len(),
-            left,
-            right,
-            GROUP_PADDING,
-            c.t.marks.band_padding_outer,
-        )
+    let fits =
+        widest_value <= Band::new(k, c.left + PAD, full, GROUP_PADDING, outer).width / f(n) + 2.0;
+    let start = if fits {
+        c.left + PAD
+    } else {
+        c.left + PAD + axis_w
+    };
+    let whole_band = Band::new(k, start, full, GROUP_PADDING, outer);
+    let lay = |right: f32| -> Option<Band> {
+        let band = Band::new(k, start, right, GROUP_PADDING, outer);
+        if !fits || band.width >= whole_band.width {
+            return Some(band);
+        }
+        let (l, w) = (right - start, whole_band.width);
+        let inner = (l - w * (f(k) + 2.0 * outer)) / (l - w);
+        (l > w && inner >= GROUP_PADDING_LEAST).then(|| Band::new(k, start, right, inner, outer))
     };
 
     // The line's band: its values over its points, its points within
@@ -271,8 +273,9 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     // The line's values over or under its points where they can be told
     // apart; where one is left out, the line takes an axis of its own on the
     // right, in its colour, and the plot gives up the axis' room, keeping
-    // every value the whole plot writes.
-    let mut band = lay(c, full);
+    // every value the whole plot writes. Where its columns cannot keep their
+    // width on the narrower plot, it keeps the whole plot and takes no axis.
+    let mut band = whole_band;
     let (mut y, mut room) = bars(c, &band);
     let mut pts = points(&band);
     let mut baselines = placed(c, &xs, &pts, &widths, &room, None);
@@ -293,13 +296,18 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         let tick_w = marks.iter().map(|m| m.2).fold(0.0, f32::max);
         let whole = baselines.clone();
         let mut give = tick_w + c.t.marks.label_padding;
+        let mut kept = true;
         for round in 0..8 {
             if round == 7 {
                 // Room for the widest tick, clear of a value over a point
                 // near the right end that reaches past the plot.
                 give = tick_w + widths.iter().copied().fold(0.0, f32::max) / 2.0 + LINE_TICK_CLEAR;
             }
-            band = lay(c, full - give);
+            let Some(narrow) = lay(full - give) else {
+                kept = false;
+                break;
+            };
+            band = narrow;
             (y, room) = bars(c, &band);
             pts = points(&band);
             baselines = placed(c, &xs, &pts, &widths, &room, Some(&whole));
@@ -312,18 +320,22 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             give += over;
         }
         // Where the narrower plot writes every value, the whole plot may
-        // too, given those values first; then it needs no axis.
+        // too, given those values first; then it needs no axis. Where the
+        // plot could not narrow, the whole plot stands as first placed.
         let all = |pts: &[(usize, f32, f32)], b: &[Option<f32>]| {
             pts.iter().all(|(xi, _, _)| b[*xi].is_some())
         };
-        let b0 = lay(c, full);
-        let (y0, r0) = bars(c, &b0);
-        let p0 = points(&b0);
-        let again = all(&pts, &baselines)
-            .then(|| placed(c, &xs, &p0, &widths, &r0, Some(&baselines)))
-            .filter(|b| all(&p0, b));
+        let (y0, r0) = bars(c, &whole_band);
+        let p0 = points(&whole_band);
+        let again = if kept {
+            all(&pts, &baselines)
+                .then(|| placed(c, &xs, &p0, &widths, &r0, Some(&baselines)))
+                .filter(|b| all(&p0, b))
+        } else {
+            Some(whole)
+        };
         if let Some(again) = again {
-            (band, y, pts, baselines) = (b0, y0, p0, again);
+            (band, y, pts, baselines) = (whole_band, y0, p0, again);
             Vec::new()
         } else {
             marks

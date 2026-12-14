@@ -7797,36 +7797,42 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
     );
 }
 
+/// Twenty-four months of two single-digit counts as columns, whose values
+/// just fit over them from 400 to 416 px and fit at 448, under a line of
+/// `rate`.
+fn single_digit_months(rate: &dyn Fn(i32) -> f64) -> tiles_intent::Intent {
+    let rows: Vec<serde_json::Value> = (0..24)
+        .flat_map(|i| {
+            [
+                serde_json::json!({"m": format!("M{i:02}"), "k": "Count", "n": i % 9 + 1, "rate": rate(i)}),
+                serde_json::json!({"m": format!("M{i:02}"), "k": "Base", "n": i % 5 + 2}),
+            ]
+        })
+        .collect();
+    let mut v = intent(
+        "bar-line",
+        &serde_json::json!({"x": "m", "y": "n", "series": "k", "line": "rate"}),
+        &rows,
+    );
+    v["line_unit"] = "percent".into();
+    tiles_intent::parse(&v.to_string()).unwrap()
+}
+
 #[test]
 fn m22_the_right_axis_never_costs_the_columns_their_values() {
     // Oracle: ADR-146's rule that the plot gives up only the axis' room
     // without costing a value. Whether the columns' values fit over them is
     // the columns' own question, so the same columns under a flat line,
     // whose every value fits and which takes no axis, write theirs; under a
-    // zigzag line that leaves values out and takes the axis they must write
-    // them too, not trade them for an axis on the left. Twenty-four months
-    // of two single-digit counts just fit at these widths.
+    // zigzag line that leaves values out they must write them too, not
+    // trade them for an axis on the left, whether it takes the axis on the
+    // right or, where the columns cannot keep their width beside it, keeps
+    // the whole plot.
     let e = engine();
-    let card = |rate: &dyn Fn(i32) -> f64| {
-        let rows: Vec<serde_json::Value> = (0..24)
-            .flat_map(|i| {
-                [
-                    serde_json::json!({"m": format!("M{i:02}"), "k": "Count", "n": i % 9 + 1, "rate": rate(i)}),
-                    serde_json::json!({"m": format!("M{i:02}"), "k": "Base", "n": i % 5 + 2}),
-                ]
-            })
-            .collect();
-        let mut v = intent(
-            "bar-line",
-            &serde_json::json!({"x": "m", "y": "n", "series": "k", "line": "rate"}),
-            &rows,
-        );
-        v["line_unit"] = "percent".into();
-        tiles_intent::parse(&v.to_string()).unwrap()
-    };
-    let flat = card(&|_| 7.0);
-    let zigzag = card(&|i| if i % 2 == 0 { 6.6 } else { 7.7 });
-    for width in [400.0, 408.0, 416.0] {
+    let flat = single_digit_months(&|_| 7.0);
+    let zigzag = single_digit_months(&|i| if i % 2 == 0 { 6.6 } else { 7.7 });
+    let mut taken = Vec::new();
+    for width in [400.0, 408.0, 416.0, 448.0] {
         let opts = Options {
             width,
             ..Options::default()
@@ -7848,15 +7854,84 @@ fn m22_the_right_axis_never_costs_the_columns_their_values() {
             "flat at {width}: every column's value fits over it and no axis is drawn"
         );
         let s = e.scene(&zigzag, &opts).unwrap();
-        assert!(
-            right_axis(&e, &s).len() >= 2,
-            "zigzag at {width}: a value is left out, so the line takes its axis"
-        );
         assert_eq!(
             (columns(&s), left_axis(&s)),
             (48, 0),
             "zigzag at {width}: the line's axis costs no column its value"
         );
+        if !right_axis(&e, &s).is_empty() {
+            taken.push(width);
+        }
+    }
+    assert!(
+        !taken.is_empty(),
+        "some width takes the line's axis, so the rule is tested"
+    );
+}
+
+#[test]
+fn m22_the_right_axis_keeps_the_columns_as_wide_as_the_whole_plot() {
+    // Oracle: ADR-143's rule that a column's value is written over it only
+    // where it is at most 2 px wider than its column, so two values side by
+    // side overlap by 2 px at most, and ADR-146's rule that the axis costs
+    // the columns nothing. The flat line takes no axis, so its columns are
+    // as wide as the whole plot lays them. M10 to M13 give their two series
+    // equal values (2 and 2 up to 5 and 5), which stand side by side on one
+    // baseline: under the zigzag line each pair still overlaps by 2 px at
+    // most, so "2" and "2" never read as "22", and every column is as wide
+    // as under the flat line.
+    let e = engine();
+    let flat = single_digit_months(&|_| 7.0);
+    let zigzag = single_digit_months(&|i| if i % 2 == 0 { 6.6 } else { 7.7 });
+    let by_x = |s: &Scene| {
+        let mut columns: Vec<skia_safe::Rect> = s
+            .marks()
+            .filter_map(|m| match &m.shape {
+                Shape::Rect { rect, .. } => Some(*rect),
+                _ => None,
+            })
+            .collect();
+        columns.sort_by(|a, b| a.left.total_cmp(&b.left));
+        let mut values: Vec<skia_safe::Rect> = s
+            .part(Part::Value)
+            .filter(|t| !t.text().unwrap().ends_with('%'))
+            .map(|t| text_box(&e, t))
+            .collect();
+        values.sort_by(|a, b| a.left.total_cmp(&b.left));
+        (columns, values)
+    };
+    for width in [400.0, 408.0, 416.0, 448.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let (whole, _) = by_x(&e.scene(&flat, &opts).unwrap());
+        let (columns, values) = by_x(&e.scene(&zigzag, &opts).unwrap());
+        assert_eq!(
+            (columns.len(), values.len()),
+            (48, 48),
+            "zigzag at {width}: a value over each column"
+        );
+        for m in 10..=13 {
+            let (a, b) = (values[2 * m], values[2 * m + 1]);
+            assert!(
+                (a.bottom - b.bottom).abs() < 0.01,
+                "zigzag at {width}: M{m}'s equal values on one baseline"
+            );
+            assert!(
+                a.right - b.left <= 2.0 + 0.01,
+                "zigzag at {width}: M{m}'s two values overlap by {} px, past ADR-143's 2",
+                a.right - b.left
+            );
+        }
+        for (k, (c, w)) in columns.iter().zip(&whole).enumerate() {
+            assert!(
+                c.width() >= w.width() - 0.01,
+                "zigzag at {width}: column {k} as wide as on the whole plot, {} < {}",
+                c.width(),
+                w.width()
+            );
+        }
     }
 }
 

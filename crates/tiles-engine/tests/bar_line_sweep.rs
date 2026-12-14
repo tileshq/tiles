@@ -169,8 +169,13 @@ struct Tally {
     named_missing_alone: usize,
     /// The last value left out (allowed: it reads from the right axis).
     last_missing: usize,
-    /// A value left out and no axis on the right.
+    /// A value left out and no axis on the right, unless the columns
+    /// write their values.
     axis_missing: usize,
+    /// A value left out and no axis on the right where the columns write
+    /// their values and could not keep their width beside the axis (allowed:
+    /// the card keeps the whole plot, as under ADR-143).
+    axis_withheld: usize,
     /// Every value written and still an axis on the right.
     axis_needless: usize,
     /// A tick on the right under 16 px right of a written value, on
@@ -182,11 +187,18 @@ struct Tally {
     fewer_values: usize,
     /// A card writing fewer column values than under ADR-143.
     fewer_column_values: usize,
+    /// Two column values side by side overlapping by more than ADR-143's
+    /// 2 px allowance.
+    column_overlap: usize,
 }
 
 /// Each card's line and column values written under ADR-143, in the
 /// sweep's order, `-` for a card refused: recorded from main at 44e9c49,
-/// before ADR-146, by this file's own count.
+/// before ADR-146, by this file's own count. To record it again, lay main's
+/// `src/layout/barline.rs` (`git show 44e9c49:crates/tiles-engine/src/layout/barline.rs`)
+/// over this branch's, run the whole sweep with each card's
+/// `values.len()` and `column_values.len()` from `judge` printed, and write
+/// them one card a line, in the sweep's order, `-` for a refused card.
 fn adr143() -> Vec<Option<(usize, usize)>> {
     include_str!("bar_line_sweep_adr143.txt")
         .lines()
@@ -265,6 +277,15 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
     t.cards += 1;
     t.written += values.len();
     t.column_written += column_values.len();
+    for (n, a) in column_values.iter().enumerate() {
+        for b in &column_values[n + 1..] {
+            let across = a.2.min(b.2) - a.0.max(b.0);
+            if a.1 < b.3 && b.1 < a.3 && across > 2.0 + 0.01 {
+                t.column_overlap += 1;
+                println!("COLUMN VALUES OVERLAP {tag}: {across} px");
+            }
+        }
+    }
     let last = points.len().saturating_sub(1);
     let is_named = |at: usize| named.contains(&at);
     let written = |at: usize| values.iter().any(|(l, _, _)| *l == at);
@@ -335,7 +356,10 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
         .map(|i| ink(e, i))
         .collect();
     let unwritten = values.len() < points.len();
-    if unwritten && ticks.len() < 2 {
+    if unwritten && ticks.is_empty() && !column_values.is_empty() {
+        t.axis_withheld += 1;
+        println!("AXIS WITHHELD {tag}");
+    } else if unwritten && ticks.len() < 2 {
         t.axis_missing += 1;
         println!("NO AXIS {tag}");
     }
@@ -466,10 +490,11 @@ fn assert_sweep(t: &Tally, recorded: &Tally) {
             t.grey_float,
             t.axis_missing,
             t.tick_faults,
-            t.grid_strikes
+            t.grid_strikes,
+            t.column_overlap
         ),
-        (0, 0, 0, 0, 0, 0, 0),
-        "M22: no two words touch, no grey value reads as another point's, the right axis is where a value is left out and keeps its room: {t:#?}"
+        (0, 0, 0, 0, 0, 0, 0, 0),
+        "M22: no two words touch, no two column values overlap past ADR-143's 2 px, no grey value reads as another point's, the right axis is where a value is left out and keeps its room: {t:#?}"
     );
     assert_eq!(
         t.named_missing_alone, 0,
@@ -493,7 +518,8 @@ fn assert_sweep(t: &Tally, recorded: &Tally) {
         t.named_float <= recorded.named_float
             && t.named_missing <= recorded.named_missing
             && t.last_missing <= recorded.last_missing
-            && t.axis_needless <= recorded.axis_needless,
+            && t.axis_needless <= recorded.axis_needless
+            && t.axis_withheld <= recorded.axis_withheld,
         "M22: no more of each residue than ADR-146 records: {t:#?}"
     );
 }
@@ -512,6 +538,7 @@ fn m22_every_seventh_card_of_the_sweep_holds_the_line_rules() {
             named_missing: SAMPLE_NAMED_MISSING,
             last_missing: SAMPLE_LAST_MISSING,
             axis_needless: SAMPLE_AXIS_NEEDLESS,
+            axis_withheld: SAMPLE_AXIS_WITHHELD,
             ..Tally::default()
         },
     );
@@ -532,6 +559,7 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
             named_missing: ALL_NAMED_MISSING,
             last_missing: ALL_LAST_MISSING,
             axis_needless: ALL_AXIS_NEEDLESS,
+            axis_withheld: ALL_AXIS_WITHHELD,
             ..Tally::default()
         },
     );
@@ -543,15 +571,17 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
 // ADR-146.
 const SAMPLE_CARDS: usize = 1_628;
 const SAMPLE_REFUSED: usize = 7;
-const SAMPLE_WRITTEN: usize = 21_346;
+const SAMPLE_WRITTEN: usize = 21_348;
 const SAMPLE_COLUMN_WRITTEN: usize = 6_851;
 const SAMPLE_NAMED_FLOAT: usize = 57;
 const SAMPLE_NAMED_MISSING: usize = 21;
 const SAMPLE_LAST_MISSING: usize = 20;
 const SAMPLE_AXIS_NEEDLESS: usize = 1;
-const ALL_WRITTEN: usize = 149_195;
+const SAMPLE_AXIS_WITHHELD: usize = 5;
+const ALL_WRITTEN: usize = 149_200;
 const ALL_COLUMN_WRITTEN: usize = 48_048;
 const ALL_NAMED_FLOAT: usize = 384;
 const ALL_NAMED_MISSING: usize = 148;
 const ALL_LAST_MISSING: usize = 145;
-const ALL_AXIS_NEEDLESS: usize = 7;
+const ALL_AXIS_NEEDLESS: usize = 6;
+const ALL_AXIS_WITHHELD: usize = 36;
