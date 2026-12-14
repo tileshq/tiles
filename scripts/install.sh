@@ -133,7 +133,26 @@ if ! version="$("$dest/tiles" --version 2>/dev/null)" || [ -z "$version" ]; then
   exit 1
 fi
 step "$done_mark" Tiles "installed $dest/tiles, $version"
-case ":$PATH:" in *":$dest:"*) ;; *) step "$note_mark" PATH "add $dest to PATH, for example: echo 'export PATH=\"$dest:\$PATH\"' >> ~/.zshrc" ;; esac
+# The hint names the startup file of the user's shell: a login bash, as a
+# Mac terminal starts it, reads the first of its three login files that
+# exists. tiles setup, run next, offers to add the folder itself.
+case ":$PATH:" in
+  *":$dest:"*) ;;
+  *)
+    rc='~/.zshrc'
+    case "${SHELL:-}" in
+      */bash)
+        rc='~/.bash_profile'
+        for f in .bash_profile .bash_login .profile; do
+          if [ -e "$HOME/$f" ]; then rc="~/$f"; break; fi
+        done ;;
+    esac
+    case "${SHELL:-}" in
+      */fish) how="fish_add_path '$dest'" ;;
+      *) how="echo 'export PATH=\"$dest:\$PATH\"' >> $rc" ;;
+    esac
+    step "$note_mark" PATH "add $dest to PATH, for example: $how" ;;
+esac
 # Piped from curl, the script's stdin is the pipe, so tiles setup reads its
 # one question from the terminal at /dev/tty when stdout is a terminal and
 # /dev/tty opens (ADR-059).

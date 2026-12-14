@@ -710,3 +710,41 @@ fn one_shot_scripted_and_management_uses_start_the_harness_untouched() {
         assert!(steps_aside(h, &words(args)), "{} {args}", h.name());
     }
 }
+
+#[test]
+fn each_script_puts_the_folder_of_its_tiles_on_path_once_and_quoted() {
+    let tiles = Path::new("/Users/o'neil/.local/bin/tiles");
+    assert!(script(tiles, &[]).contains(
+        "\ncase \":$PATH:\" in *:'/Users/o'\\''neil/.local/bin':*) ;; *) export PATH='/Users/o'\\''neil/.local/bin'\":$PATH\" ;; esac\nfunction __tiles_start {"
+    ));
+    assert!(fish(tiles, &[]).contains(
+        "\ncontains -- '/Users/o\\'neil/.local/bin' $PATH; or set -gx PATH '/Users/o\\'neil/.local/bin' $PATH\nfunction __tiles_start"
+    ));
+    // PATH cannot name a folder with a colon, nor a relative one.
+    for tiles in ["/Users/a:b/bin/tiles", "tiles", "bin/tiles"] {
+        assert!(!script(Path::new(tiles), &[]).contains("PATH="), "{tiles}");
+        assert!(
+            !fish(Path::new(tiles), &[]).contains("set -gx PATH"),
+            "{tiles}"
+        );
+    }
+}
+
+#[test]
+fn the_plan_names_the_folder_only_when_path_does_not() {
+    let (root, places) = home("path-folder");
+    let tiles = root.join("bin/tiles");
+    let env = |path: String| {
+        move |k: &str| match k {
+            "SHELL" => Some("/bin/zsh".to_string()),
+            "PATH" => Some(path.clone()),
+            _ => None,
+        }
+    };
+    let off = plan(&places, &env("/usr/bin:/bin".into()), &tiles, &of(&[])).unwrap();
+    assert_eq!(off.path, Some(root.join("bin")));
+    let on = format!("/usr/bin:{}:/bin", root.join("bin").display());
+    let on = plan(&places, &env(on), &tiles, &of(&[])).unwrap();
+    assert_eq!(on.path, None);
+    let _ = fs::remove_dir_all(&root);
+}

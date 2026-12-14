@@ -627,3 +627,147 @@ fn a_pi_whose_version_answer_never_comes_is_wired_anyway() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The login shells found here, one per name: a new terminal tab on a Mac
+/// starts one with `-l -i`.
+fn login_shells() -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for shell in ["/bin/zsh", "/usr/bin/zsh", "/bin/bash", "/usr/bin/bash"] {
+        let name = shell.rsplit('/').next();
+        if Path::new(shell).exists() && !out.iter().any(|s| s.rsplit('/').next() == name) {
+            out.push(shell);
+        }
+    }
+    out
+}
+
+/// Runs `line` in a new login shell, as a new terminal tab starts `shell`:
+/// a fresh `PATH` and the startup files in `HOME`.
+fn new_tab(root: &Path, shell: &str, line: &str) -> Output {
+    Command::new(shell)
+        .args(["-l", "-i", "-c", line])
+        .env_clear()
+        .env("HOME", root.join("home"))
+        .env("SHELL", shell)
+        .env("PATH", "/usr/bin:/bin")
+        .env("TERM", "dumb")
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+/// A new Mac user's first minute: install.sh puts `tiles` in
+/// `~/.local/bin`, which `PATH` does not name, and runs `tiles setup`,
+/// answered y. A new terminal tab then finds `tiles`, so `tiles check`, the
+/// README's next command, runs. A second setup there changes nothing,
+/// reading the script twice names the folder once, and `tiles shell off`
+/// takes it off `PATH` again.
+#[test]
+fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
+    let found = login_shells();
+    assert!(!found.is_empty(), "no zsh or bash here");
+    for shell in found {
+        let name = shell.rsplit('/').next().unwrap();
+        let root = machine(&format!("fresh-{name}"));
+        let bin = root.join("home/.local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let installed = bin.join("tiles");
+        if std::fs::hard_link(TILES, &installed).is_err() {
+            std::fs::copy(TILES, &installed).unwrap();
+        }
+        let script = root.join("config/shell.sh");
+        let setup = |stdin: &str, path: &str| {
+            use std::io::Write as _;
+            let mut child = command(&root, installed.to_str().unwrap())
+                .arg("setup")
+                .env("SHELL", shell)
+                .env("PATH", path)
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(stdin.as_bytes())
+                .unwrap();
+            child.wait_with_output().unwrap()
+        };
+        let off_path = format!("{}:/usr/bin:/bin", root.join("path").display());
+
+        let before = new_tab(&root, shell, "command -v tiles");
+        assert!(!before.status.success(), "{name}: {}", text(&before));
+
+        let out = setup("y\n", &off_path);
+        let said = text(&out);
+        assert!(out.status.success(), "{name}: {said}");
+        let tab = new_tab(&root, shell, "command -v tiles");
+        assert!(
+            tab.status.success(),
+            "{name}, new tab: {}\n{said}",
+            text(&tab)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&tab.stdout).trim(),
+            installed.display().to_string(),
+            "{name}, new tab"
+        );
+
+        let dir = bin.display().to_string();
+        assert!(
+            said.contains(&format!(
+                "  Shell          (will wire {name}: pi typed in a new terminal tab starts through tiles run; it also adds {dir} to PATH)\n"
+            )),
+            "{name}: {said}"
+        );
+        assert!(
+            said.contains(&format!(
+                "  Tiles on PATH  (added {dir} to PATH; open a new terminal tab)\n"
+            )),
+            "{name}: {said}"
+        );
+        assert!(
+            said.ends_with("Next: open a new terminal tab, run tiles check, then type pi.\n"),
+            "{name}: {said}"
+        );
+
+        let wired = std::fs::read_to_string(&script).unwrap();
+        let on_path = format!("{dir}:{off_path}");
+        let again = setup("", &on_path);
+        let again_said = text(&again);
+        assert!(again.status.success(), "{name}: {again_said}");
+        assert!(!again_said.contains("[y/N]"), "{name}: {again_said}");
+        assert!(
+            again_said.contains("  Shell          (already wired for "),
+            "{name}: {again_said}"
+        );
+        assert_eq!(std::fs::read_to_string(&script).unwrap(), wired, "{name}");
+
+        let twice = new_tab(
+            &root,
+            shell,
+            &format!(". '{}'; printf '%s\\n' \"$PATH\"", script.display()),
+        );
+        let entries = String::from_utf8_lossy(&twice.stdout)
+            .trim()
+            .split(':')
+            .filter(|d| *d == dir)
+            .count();
+        assert_eq!(entries, 1, "{name}: {}", text(&twice));
+
+        let off = command(&root, installed.to_str().unwrap())
+            .args(["shell", "off"])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(off.status.success(), "{name}: {}", text(&off));
+        let gone = new_tab(&root, shell, "command -v tiles");
+        assert!(
+            !gone.status.success(),
+            "{name}, after shell off: {}",
+            text(&gone)
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

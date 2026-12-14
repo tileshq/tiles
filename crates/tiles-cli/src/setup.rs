@@ -703,9 +703,10 @@ fn replace_row(rows: &mut Vec<Row>, row: Row) {
     }
 }
 
-/// What to see first when a terminal would not start this `tiles`.
-fn blocked(copies: &Copies, stale_left: bool) -> Option<&'static str> {
-    if !copies.on_path {
+/// What to see first when a terminal would not start this `tiles`; `added`
+/// says the shell wiring puts it on `PATH` in a new terminal tab.
+fn blocked(copies: &Copies, stale_left: bool, added: bool) -> Option<&'static str> {
+    if !copies.on_path && !added {
         Some(ON_PATH)
     } else if stale_left {
         Some(OTHER)
@@ -858,9 +859,20 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
                 .map(|p| format!("read from {}", p.display())),
         )
     } else {
+        let adds = plan.path.as_ref().map_or_else(String::new, |dir| {
+            format!("; it also adds {} to PATH", dir.display())
+        });
         let row = match change {
-            Change::Will => Row::new(Mark::Pending, SHELL, format!("will wire {names}: {typed}")),
-            Change::Would => Row::new(Mark::Pending, SHELL, format!("would wire {names}: {typed}")),
+            Change::Will => Row::new(
+                Mark::Pending,
+                SHELL,
+                format!("will wire {names}: {typed}{adds}"),
+            ),
+            Change::Would => Row::new(
+                Mark::Pending,
+                SHELL,
+                format!("would wire {names}: {typed}{adds}"),
+            ),
             Change::Declined => Row::new(Mark::Skipped, SHELL, "skipped: not confirmed"),
             Change::Done => Row::new(
                 Mark::Done,
@@ -886,19 +898,41 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
     row
 }
 
-/// Prints the shell's step, making its edits first when `go` and not
-/// `dry_run`. Returns whether they succeeded.
+/// Makes the shell's edits when `go` and not `dry_run`. Returns why they
+/// failed, if they did, and the folder a new terminal tab gets on `PATH`
+/// from the wiring, which `PATH` here does not name, once its scripts are
+/// written.
+fn shell_edits(
+    shell: Option<&crate::shell::Plan>,
+    dry_run: bool,
+    go: bool,
+) -> (Option<String>, Option<&Path>) {
+    let Some(shell) = shell else {
+        return (None, None);
+    };
+    let written = shell.edits.is_empty() || (go && !dry_run);
+    let failed = (go && !dry_run && !shell.edits.is_empty())
+        .then(|| crate::shell::apply(&shell.edits).err())
+        .flatten();
+    let added = shell
+        .path
+        .as_deref()
+        .filter(|_| written && failed.is_none() && !shell.files.is_empty());
+    (failed, added)
+}
+
+/// Prints the shell's step, whose edits [`shell_edits`] made when `go` and
+/// not `dry_run`, `failed` saying why they failed. Returns whether they
+/// succeeded.
 fn shell_step(
     shell: &crate::shell::Plan,
     dry_run: bool,
     go: bool,
+    failed: Option<&str>,
     printer: Printer,
     out: &mut dyn Write,
 ) -> std::io::Result<bool> {
-    let failed = (go && !dry_run && !shell.edits.is_empty())
-        .then(|| crate::shell::apply(&shell.edits).err())
-        .flatten();
-    let change = match &failed {
+    let change = match failed {
         Some(e) => Change::Failed(e),
         None if shell.edits.is_empty() || (go && !dry_run) => Change::Done,
         None if dry_run => Change::Would,
@@ -909,8 +943,8 @@ fn shell_step(
 }
 
 /// The step for the running `tiles`: `already` when this machine has nothing
-/// left to do.
-fn binary_row(copies: &Copies, already: bool) -> Row {
+/// left to do, `added` the folder the shell wiring puts on `PATH`.
+fn binary_row(copies: &Copies, already: bool, added: Option<&Path>) -> Row {
     let row = if copies.on_path {
         let state = if already {
             "already set up"
@@ -918,6 +952,12 @@ fn binary_row(copies: &Copies, already: bool) -> Row {
             "installed"
         };
         Row::new(Mark::Done, ON_PATH, state)
+    } else if let Some(dir) = added {
+        Row::new(
+            Mark::Done,
+            ON_PATH,
+            format!("added {} to PATH; open a new terminal tab", dir.display()),
+        )
     } else {
         let dir = copies.this.parent().unwrap_or(&copies.this).display();
         Row::new(
@@ -1193,16 +1233,15 @@ pub fn run(
         writeln!(out)?;
     }
 
-    let mut ok = true;
+    let (failed, added) = shell_edits(report.shell.as_ref(), args.dry_run, go);
     let already = !report.changes()
         && moves.is_empty()
         && report
             .plans
             .iter()
             .any(|(_, p)| matches!(p, Plan::Current(_) | Plan::ByRun(..)));
-    printer.print(&binary_row(&report.copies, already), out)?;
-    let (copies_ok, stale_left) = copy_rows(&report.copies, &to_move, printer, out)?;
-    ok &= copies_ok;
+    printer.print(&binary_row(&report.copies, already, added), out)?;
+    let (mut ok, stale_left) = copy_rows(&report.copies, &to_move, printer, out)?;
     printer.print(&report.terminal, out)?;
     if let Some(row) = &report.pictures {
         printer.print(row, out)?;
@@ -1229,21 +1268,22 @@ pub fn run(
         printer.print(&row, out)?;
     }
     if let Some(shell) = &report.shell {
-        ok &= shell_step(shell, args.dry_run, go, printer, out)?;
+        ok &= shell_step(shell, args.dry_run, go, failed.as_deref(), printer, out)?;
     }
     for row in &data {
         printer.print(row, out)?;
     }
-    let blocked = blocked(&report.copies, stale_left);
-    let last = closing(args, report, go, ok, !asked.is_empty(), blocked);
+    let blocked = blocked(&report.copies, stale_left, added.is_some());
+    let last = closing(args, report, go, ok, !asked.is_empty(), blocked, added);
     writeln!(out, "{last}")?;
     Ok(ok)
 }
 
 /// The closing line: what to try next, or why not yet. `go` says the harnesses
 /// were to change, `ok` that nothing failed, `move_asked` that a move was asked
-/// about, and `blocked` names the step to see first, while `tiles` in a terminal
-/// would not start this one.
+/// about, `blocked` names the step to see first, while `tiles` in a terminal
+/// would not start this one, and `added` names the folder the shell wiring
+/// puts on `PATH`, so `tiles` runs by name only in a new terminal tab.
 fn closing(
     args: Args,
     report: &Report,
@@ -1251,7 +1291,9 @@ fn closing(
     ok: bool,
     move_asked: bool,
     blocked: Option<&str>,
+    added: Option<&Path>,
 ) -> String {
+    let tab_first = added.is_some() && !report.copies.on_path;
     let first = blocked.map_or_else(String::new, |row| format!("see the {row} line, then "));
     if !ok {
         "Some steps failed; each failed line says what to run.".into()
@@ -1298,6 +1340,17 @@ fn closing(
             .filter(|p| !p.files.is_empty() && (p.edits.is_empty() || go))
             .and_then(|p| set_up.iter().find(|h| p.harnesses.contains(h)));
         match (typed, set_up.first()) {
+            (Some(h), _) if tab_first => format!(
+                "{next}open a new terminal tab, run tiles check, then type {}.",
+                h.name()
+            ),
+            (None, Some(h)) if tab_first => format!(
+                "{next}open a new terminal tab, run tiles check, then start a session with tiles run {}.",
+                h.name()
+            ),
+            (None, None) if tab_first => {
+                format!("{next}open a new terminal tab and run tiles check.")
+            }
             (Some(h), _) => format!(
                 "{next}run tiles check, then open a new terminal tab and type {}.",
                 h.name()

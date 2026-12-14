@@ -61,18 +61,44 @@ fn fish_word(p: &Path) -> String {
     )
 }
 
+/// The folder of `tiles` the scripts put on `PATH`, so `tiles` runs by name
+/// in a new terminal tab: `None` for one with no absolute folder, or one
+/// whose name holds `:`, which `PATH` cannot name.
+#[must_use]
+pub fn folder(tiles: &Path) -> Option<&Path> {
+    tiles
+        .parent()
+        .filter(|d| d.is_absolute() && !d.as_os_str().to_string_lossy().contains(':'))
+}
+
+/// The zsh and bash line that puts `dir` at the front of `PATH` when `PATH`
+/// does not name it, so a script read twice names it once.
+fn sh_path(dir: Option<&Path>) -> String {
+    dir.map(sh_word).map_or_else(String::new, |d| {
+        format!("case \":$PATH:\" in *:{d}:*) ;; *) export PATH={d}\":$PATH\" ;; esac\n")
+    })
+}
+
+/// The fish line that does what [`sh_path`] does, with no universal
+/// variable, so deleting the script undoes it.
+fn fish_path(dir: Option<&Path>) -> String {
+    dir.map(fish_word).map_or_else(String::new, |d| {
+        format!("contains -- {d} $PATH; or set -gx PATH {d} $PATH\n")
+    })
+}
+
 /// The zsh and bash script, `shell.sh` in the Tiles config directory, which
-/// runs `tiles` for each of `harnesses`. `function name {` keeps an alias of
-/// the same name, which a shell expands before a `name()` definition, from
-/// breaking the file.
+/// puts the [`folder`] of `tiles` on `PATH` and runs `tiles` for each of
+/// `harnesses`. `function name {` keeps an alias of the same name, which a
+/// shell expands before a `name()` definition, from breaking the file.
 #[must_use]
 pub fn script(tiles: &Path, harnesses: &[Harness]) -> String {
     let mut out = format!(
         r#"{MARK} each harness below, typed at an interactive
 # prompt, starts through `tiles run`, which draws chart cards in this terminal.
 # `command claude` skips Tiles once; `tiles shell off` removes this file and
-# the lines that read it.
-function __tiles_start {{{SH_TILES}{tiles}
+# the lines that read it. The case line puts the folder of tiles on PATH.
+{path}function __tiles_start {{{SH_TILES}{tiles}
   if [ -t 0 ] && [ -t 1 ] && [ -z "${{TILES_RUN-}}" ] && [ -f "$tiles" ] && [ -x "$tiles" ]; then
     "$tiles" run --from-shell "$@"
   else
@@ -80,7 +106,8 @@ function __tiles_start {{{SH_TILES}{tiles}
   fi
 }}
 "#,
-        tiles = sh_word(tiles)
+        tiles = sh_word(tiles),
+        path = sh_path(folder(tiles))
     );
     for h in harnesses {
         let _ = writeln!(
@@ -93,14 +120,16 @@ function __tiles_start {{{SH_TILES}{tiles}
 }
 
 /// The fish script, `fish/conf.d/tiles.fish` in the XDG config directory,
-/// which runs `tiles` for each of `harnesses`.
+/// which puts the [`folder`] of `tiles` on `PATH` and runs `tiles` for each
+/// of `harnesses`.
 #[must_use]
 pub fn fish(tiles: &Path, harnesses: &[Harness]) -> String {
     let mut out = format!(
         r#"{MARK} each harness below, typed at an interactive
 # prompt, starts through `tiles run`, which draws chart cards in this terminal.
 # `command claude` skips Tiles once; `tiles shell off` removes this file.
-function __tiles_start{FISH_TILES}{tiles}
+# The contains line puts the folder of tiles on PATH.
+{path}function __tiles_start{FISH_TILES}{tiles}
     if isatty stdin; and isatty stdout; and test -z "$TILES_RUN"; and test -f $tiles; and test -x $tiles
         command $tiles run --from-shell $argv
     else
@@ -108,7 +137,8 @@ function __tiles_start{FISH_TILES}{tiles}
     end
 end
 "#,
-        tiles = fish_word(tiles)
+        tiles = fish_word(tiles),
+        path = fish_path(folder(tiles))
     );
     for h in harnesses {
         let _ = writeln!(
@@ -349,6 +379,9 @@ pub struct Plan {
     pub unanswered: Vec<Harness>,
     /// The harnesses Tiles' script on disk defines a function for.
     pub commands: Vec<Harness>,
+    /// The [`folder`] of `tiles` when `PATH` here does not name it: the
+    /// scripts put it on `PATH` in a new terminal tab.
+    pub path: Option<PathBuf>,
 }
 
 impl Plan {
@@ -508,11 +541,15 @@ pub fn plan(
     let harnesses = found.harnesses.as_slice();
     let login = login_shell(env);
     let read = |p: &Path| fs::read_to_string(p).ok().filter(|t| t.starts_with(MARK));
+    let path = env("PATH").unwrap_or_default();
     let mut out = Plan {
         tiles: tiles.to_path_buf(),
         harnesses: harnesses.to_vec(),
         others: found.others.clone(),
         unanswered: found.unanswered.clone(),
+        path: folder(tiles)
+            .filter(|dir| !std::env::split_paths(&path).any(|d| d == *dir))
+            .map(Path::to_path_buf),
         ..Plan::default()
     };
     let mut held_by = Vec::new();

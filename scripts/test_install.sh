@@ -49,6 +49,22 @@ for row in "Signature  (matches the release key)" "Checksum   (matches SHA256SUM
 done
 ! grep -q ": OK\$" "$work/out.txt" || { cat "$work/out.txt"; echo "FAIL: shasum's line in the step list"; exit 1; }
 ! grep -q "$(printf '\033')" "$work/out.txt" || { echo "FAIL: escape sequence in piped output"; exit 1; }
+# With the folder off PATH, the hint names the startup file of $SHELL: for a
+# login bash the first of its login files that exists, else .bash_profile.
+mkdir -p "$work/rc"
+hint() { # <SHELL> <expected startup file or command>
+  SHELL="$1" HOME="$work/rc" TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binh" sh "$installer" > "$work/outh.txt"
+  grep -qF "  PATH       (add $work/binh to PATH, for example: $2)" "$work/outh.txt" || { cat "$work/outh.txt"; echo "FAIL: PATH hint for $1 is not: $2"; exit 1; }
+}
+hint /bin/zsh "echo 'export PATH=\"$work/binh:\$PATH\"' >> ~/.zshrc"
+hint /bin/bash "echo 'export PATH=\"$work/binh:\$PATH\"' >> ~/.bash_profile"
+: > "$work/rc/.profile"
+hint /bin/bash "echo 'export PATH=\"$work/binh:\$PATH\"' >> ~/.profile"
+: > "$work/rc/.bash_login"
+hint /bin/bash "echo 'export PATH=\"$work/binh:\$PATH\"' >> ~/.bash_login"
+hint /opt/homebrew/bin/fish "fish_add_path '$work/binh'"
+PATH="$work/binh:$PATH" SHELL=/bin/zsh TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binh" sh "$installer" > "$work/outh.txt"
+! grep -q "^  PATH " "$work/outh.txt" || { cat "$work/outh.txt"; echo "FAIL: PATH hint with the folder on PATH"; exit 1; }
 # Without a terminal it names tiles setup and never runs it; in one (script
 # gives it a pseudo-terminal) it runs the installed tiles setup.
 grep -q "^Next: run tiles setup" "$work/out.txt" || { cat "$work/out.txt"; echo "FAIL: next step not named"; exit 1; }
@@ -210,4 +226,4 @@ mv "$work/release-SHA256SUMS.sig" "$work/release/SHA256SUMS.sig"
 [ "$(wc -l < "$work/out9.txt")" -eq 1 ] || { cat "$work/out9.txt"; echo "FAIL: an unsigned release: not one line"; exit 1; }
 grep -q "^tiles: cannot download https://github.com/tileshq/tiles/releases/download/v0.0.0/SHA256SUMS.sig, the signature of SHA256SUMS" "$work/out9.txt" || { cat "$work/out9.txt"; echo "FAIL: missing signature not named"; exit 1; }
 [ ! -e "$work/gh.log" ] || { cat "$work/gh.log"; echo "FAIL: install.sh called gh"; exit 1; }
-echo "install.sh: good archive installs, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run is refused, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS and gh is never called, and a bad tag or a failed download installs nothing"
+echo "install.sh: good archive installs, the PATH hint names the startup file of the shell in SHELL, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run is refused, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS and gh is never called, and a bad tag or a failed download installs nothing"
