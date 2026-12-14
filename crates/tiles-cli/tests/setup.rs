@@ -168,13 +168,23 @@ fn installed(root: &Path) -> Vec<&'static str> {
 #[test]
 fn no_answer_or_no_changes_nothing() {
     let root = machine("declined");
-    for stdin in [None, Some(""), Some("n\n"), Some("N\n")] {
+    for (stdin, why) in [
+        (None, "no answer"),
+        (Some(""), "no answer"),
+        (Some("n\n"), "you answered no"),
+        (Some("N\n"), "you answered no"),
+        (Some("yep\n"), "only y sets it up"),
+    ] {
         let out = tiles(&root, &["setup"], stdin);
         let said = text(&out);
         assert!(out.status.success(), "{said}");
         assert!(
             said.contains("Set up Tiles for Claude Code, Codex, OpenCode and Pi? [y/N] "),
             "{said}"
+        );
+        assert!(
+            said.contains(&format!("  Pi             (skipped: {why})\n")),
+            "{stdin:?}: {said}"
         );
         assert!(said.contains("Nothing changed."), "{said}");
         assert_eq!(installed(&root), Vec::<&str>::new(), "{stdin:?}");

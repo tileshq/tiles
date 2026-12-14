@@ -800,6 +800,28 @@ fn in_said_order(harnesses: impl IntoIterator<Item = Harness>) -> Vec<Harness> {
     out
 }
 
+/// Why a `[y/N]` question changes nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    /// `n`, `no`, or Enter alone, which takes the default.
+    No,
+    /// Input ended before a reply.
+    Unanswered,
+    /// A reply other than yes or no.
+    Other,
+}
+
+impl Refusal {
+    /// What a step's line says of it.
+    fn why(self) -> &'static str {
+        match self {
+            Refusal::No => "you answered no",
+            Refusal::Unanswered => "no answer",
+            Refusal::Other => "only y sets it up",
+        }
+    }
+}
+
 /// Where a harness with something to change stands.
 #[derive(Clone, Copy)]
 enum Change<'a> {
@@ -807,8 +829,8 @@ enum Change<'a> {
     Will,
     /// A dry run.
     Would,
-    /// The question was not answered yes.
-    Declined,
+    /// The question was not answered yes, for this reason.
+    Declined(Refusal),
     /// It ran.
     Done,
     /// It ran and failed, with this error.
@@ -855,11 +877,13 @@ fn changing(label: &str, replacing: Option<&String>, change: Change<'_>) -> Row 
             label,
             format!("{other}; Tiles would replace it, or {CLAUDE_FIX}"),
         ),
-        (Change::Declined, None) => Row::new(Mark::Skipped, label, DECLINED),
-        (Change::Declined, Some(other)) => Row::new(
+        (Change::Declined(why), None) => {
+            Row::new(Mark::Skipped, label, format!("skipped: {}", why.why()))
+        }
+        (Change::Declined(why), Some(other)) => Row::new(
             Mark::Attention,
             label,
-            format!("you answered no; {other}: {CLAUDE_FIX}"),
+            format!("{}; {other}: {CLAUDE_FIX}", why.why()),
         ),
         (Change::Done, None) => Row::new(Mark::Done, label, "configured"),
         (Change::Done, Some(other)) => {
@@ -878,9 +902,6 @@ fn changing(label: &str, replacing: Option<&String>, change: Change<'_>) -> Row 
 
 /// The label of the shell's step.
 const SHELL: &str = "Shell";
-
-/// The state of a step the question would have changed, answered no.
-const DECLINED: &str = "skipped: you answered no";
 
 /// What adding Tiles to the shell gives: each of `harnesses` typed in a new
 /// terminal tab starts with Tiles.
@@ -930,7 +951,9 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
                 SHELL,
                 format!("would add Tiles to {names}: {typed}"),
             ),
-            Change::Declined => Row::new(Mark::Skipped, SHELL, DECLINED),
+            Change::Declined(why) => {
+                Row::new(Mark::Skipped, SHELL, format!("skipped: {}", why.why()))
+            }
             Change::Done => Row::new(
                 Mark::Done,
                 SHELL,
@@ -955,15 +978,16 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
     row
 }
 
-/// Prints the shell's step, making its edits first when `go` and not
-/// `dry_run`. Returns whether they succeeded.
+/// Prints the shell's step, making its edits first when `answer` is a yes
+/// and not `dry_run`. Returns whether they succeeded.
 fn shell_step(
     shell: &crate::shell::Plan,
     dry_run: bool,
-    go: bool,
+    answer: Result<(), Refusal>,
     printer: Printer,
     out: &mut dyn Write,
 ) -> std::io::Result<bool> {
+    let go = answer.is_ok();
     let failed = (go && !dry_run && !shell.edits.is_empty())
         .then(|| crate::shell::apply(&shell.edits).err())
         .flatten();
@@ -971,7 +995,7 @@ fn shell_step(
         Some(e) => Change::Failed(e),
         None if shell.edits.is_empty() || (go && !dry_run) => Change::Done,
         None if dry_run => Change::Would,
-        None => Change::Declined,
+        None => Change::Declined(answer.err().unwrap_or(Refusal::No)),
     };
     printer.print(&shell_row(shell, change), out)?;
     Ok(failed.is_none())
@@ -1111,20 +1135,27 @@ fn copy_row(o: &Other, first: bool, left: &Copies, shadowed: bool, moved: &Moved
 }
 
 /// Asks `question`, no by default; a reply with no terminal to echo it ends
-/// its own line. Returns whether the reply is a yes.
+/// its own line. Returns `Ok` for a yes, or why the reply is not one.
 fn ask(
     question: &str,
     tty: bool,
     out: &mut dyn Write,
     answer: &mut dyn FnMut() -> Option<String>,
-) -> std::io::Result<bool> {
+) -> std::io::Result<Result<(), Refusal>> {
     write!(out, "{question} [y/N] ")?;
     out.flush()?;
     let reply = answer();
     if reply.is_none() || !tty {
         writeln!(out)?;
     }
-    Ok(reply.is_some_and(|r| matches!(r.trim().to_ascii_lowercase().as_str(), "y" | "yes")))
+    let Some(reply) = reply else {
+        return Ok(Err(Refusal::Unanswered));
+    };
+    Ok(match reply.trim().to_ascii_lowercase().as_str() {
+        "y" | "yes" => Ok(()),
+        "" | "n" | "no" => Err(Refusal::No),
+        _ => Err(Refusal::Other),
+    })
 }
 
 /// The widest label in the list.
@@ -1239,11 +1270,13 @@ pub fn run(
             writeln!(out, "tiles setup --dry-run --verbose lists each change.")?;
         }
     }
-    let go = if question {
+    let reply = if question {
         ask(&report.question(), tty, out, answer)?
     } else {
-        args.yes
+        args.yes.then_some(()).ok_or(Refusal::No)
     };
+    let go = reply.is_ok();
+    let declined = Change::Declined(reply.err().unwrap_or(Refusal::No));
     let mut to_move = Vec::new();
     for m in asked {
         let clean = |p: &Path| sanitize::line(&p.display().to_string(), crate::copies::LONGEST);
@@ -1252,7 +1285,7 @@ pub fn run(
             clean(&m.path),
             clean(m.aside.as_deref().unwrap_or(&m.path))
         );
-        if ask(&question, tty, out, answer)? {
+        if ask(&question, tty, out, answer)?.is_ok() {
             to_move.push(m.path.clone());
         }
     }
@@ -1291,12 +1324,12 @@ pub fn run(
                 }
             }
             _ if args.dry_run => harness_row(*h, plan, Change::Would),
-            _ => harness_row(*h, plan, Change::Declined),
+            _ => harness_row(*h, plan, declined),
         };
         printer.print(&row, out)?;
     }
     if let Some(shell) = &report.shell {
-        ok &= shell_step(shell, args.dry_run, go, printer, out)?;
+        ok &= shell_step(shell, args.dry_run, reply, printer, out)?;
     }
     for row in &data {
         printer.print(row, out)?;

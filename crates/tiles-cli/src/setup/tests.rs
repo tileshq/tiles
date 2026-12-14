@@ -381,7 +381,7 @@ fn a_replacement_is_named_before_the_one_question_with_its_steps_under_verbose()
     );
     assert!(
         text.contains(
-            "  Claude Code    (you answered no; set up with another tiles, /old/tiles: run claude mcp remove tiles --scope user, then tiles setup)\n"
+            "  Claude Code    (no answer; set up with another tiles, /old/tiles: run claude mcp remove tiles --scope user, then tiles setup)\n"
         ),
         "{text}"
     );
@@ -1068,8 +1068,8 @@ Set up Tiles for Claude Code and Codex? [y/N]\u{20}
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
   OpenCode       (skipped: not on PATH)
-  Claude Code    (skipped: you answered no)
-  Codex          (skipped: you answered no)
+  Claude Code    (skipped: no answer)
+  Codex          (skipped: no answer)
   Warehouse      (not set up; found a gcloud login at /h/adc.json; to finish: tiles warehouse setup --billing-project <id> --project <id>; then tiles setup again)
 Nothing changed. See the Tiles on PATH line, then run tiles setup again to set Tiles up, or tiles install <tool> for one coding tool.
 ",
@@ -1079,6 +1079,35 @@ Nothing changed. See the Tiles on PATH line, then run tiles setup again to set T
         )
     );
     assert!(installed.is_empty() && ok);
+}
+
+#[test]
+fn each_row_says_why_a_reply_other_than_yes_changed_nothing() {
+    let tools = report(plans(), warp(), &Copies::default(), &data());
+    let (root, _places, shell) = zsh_machine("shell-reply");
+    for (reply, why) in [
+        (None, "skipped: no answer"),
+        (Some("yep\n"), "skipped: only y sets it up"),
+        (Some("\n"), "skipped: you answered no"),
+        (Some("n\n"), "skipped: you answered no"),
+        (Some("No\n"), "skipped: you answered no"),
+    ] {
+        let (text, installed, ok) = drive(Args::default(), &tools, reply);
+        assert!(installed.is_empty() && ok, "{reply:?}: {text}");
+        for label in ["Claude Code", "Codex"] {
+            assert!(
+                text.contains(&format!("  {label:<13}  ({why})\n")),
+                "{reply:?}: {text}"
+            );
+        }
+        let (text, _, ok) = drive(Args::default(), &shell, reply);
+        assert!(ok, "{reply:?}: {text}");
+        assert!(
+            text.contains(&format!("  Shell          ({why})\n")),
+            "{reply:?}: {text}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -1968,7 +1997,7 @@ fn zsh_machine(name: &str) -> (PathBuf, crate::shell::Places, Report) {
 #[test]
 fn the_shell_is_wired_only_after_the_one_question() {
     let (root, places, r) = zsh_machine("shell-ask");
-    for reply in [None, Some("n\n")] {
+    for (reply, why) in [(None, "no answer"), (Some("n\n"), "you answered no")] {
         let (text, _, ok) = drive(Args::default(), &r, reply);
         assert!(ok);
         assert_eq!(
@@ -1981,7 +2010,7 @@ Add Tiles to zsh? [y/N]
   Tiles on PATH  (installed)
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
-  Shell          (skipped: you answered no)
+  Shell          (skipped: {why})
 Nothing changed. Run tiles setup again to set Tiles up, or tiles install <tool> for one coding tool.
 ",
                 header()

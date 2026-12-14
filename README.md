@@ -88,7 +88,7 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 
 | Coding tool | What Tiles adds |
 |---|---|
-| Claude Code | An MCP server; `tiles run` loads a plugin that shows the picture in kitty and Ghostty, and draws the card itself elsewhere |
+| Claude Code | An MCP server; `tiles run` draws the card, through a Claude Code plugin in kitty and Ghostty |
 | Codex, OpenCode | An MCP server; `tiles run` draws the card |
 | Pi | An extension |
 
