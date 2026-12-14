@@ -72,9 +72,9 @@ pub struct Copies {
     pub on_path: bool,
 }
 
-/// The version in `answer`, a `tiles --version` output such as `tiles 0.1.2
-/// (intent schema 1)`: its second word, when the first is `tiles` and the
-/// second is fit for a file name.
+/// The version in `answer`, a `tiles --version` output such as `tiles 0.3.0`,
+/// or `tiles 0.1.2 (intent schema 1)` from an earlier release: its second
+/// word, when the first is `tiles` and the second is fit for a file name.
 pub(crate) fn named(answer: &str) -> Option<String> {
     let line = answer.lines().find(|l| !l.trim().is_empty())?;
     let mut words = line.split_whitespace();
@@ -538,6 +538,7 @@ mod tests {
 
     #[test]
     fn a_version_is_the_word_after_tiles_and_fit_for_a_file_name() {
+        assert_eq!(named("tiles 0.3.0\n").as_deref(), Some("0.3.0"));
         assert_eq!(
             named("tiles 0.1.2 (intent schema 1)\n").as_deref(),
             Some("0.1.2")

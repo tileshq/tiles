@@ -10,9 +10,16 @@ fn args(s: &str) -> Vec<String> {
 }
 
 #[test]
-fn version_line_names_the_schema() {
-    assert!(version_line().starts_with("tiles "));
-    assert!(version_line().contains("chart schema 1"));
+fn version_prints_the_release_alone() {
+    // The first command the README has a user run: `tiles` and the release,
+    // nothing internal such as the chart schema, which `tiles doctor` names.
+    for spelling in ["--version", "-V", "version"] {
+        assert_eq!(parse_args(&args(spelling)), Ok(Command::Version));
+    }
+    assert_eq!(
+        version_line(),
+        format!("tiles {}", tiles_intent::TILES_VERSION)
+    );
 }
 
 #[test]

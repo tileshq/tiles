@@ -107,11 +107,7 @@ fn sign(sums: &Path, key: &str, namespace: &str) {
 /// `--version` with `says`, `SHA256SUMS` and `SHA256SUMS.sig` by the test
 /// release key.
 fn release(dir: &Path, version: &str, says: &str) -> (PathBuf, PathBuf) {
-    release_running(
-        dir,
-        version,
-        &format!("echo \"tiles {says} (intent schema 1)\""),
-    )
+    release_running(dir, version, &format!("echo \"tiles {says}\""))
 }
 
 /// [`release`] with a `tiles` that runs `body`.
@@ -433,7 +429,7 @@ fn gh_downloads_the_latest_release_and_it_replaces_tiles_in_one_rename() {
             m.dest().display()
         )]
     );
-    assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
     let mut was = String::new();
     std::io::Read::read_to_string(&mut old, &mut was).unwrap();
     assert!(
@@ -516,10 +512,7 @@ fn marked(name: &str) -> (Machine, PathBuf) {
 
 /// The body of a `tiles` 9.9.9 that leaves `mark` when it runs.
 fn leaves(mark: &Path) -> String {
-    format!(
-        "touch \"{}\"\necho \"tiles 9.9.9 (intent schema 1)\"",
-        mark.display()
-    )
+    format!("touch \"{}\"\necho \"tiles 9.9.9\"", mark.display())
 }
 
 /// `m` refuses its release with `why`: the new `tiles` never ran, the
@@ -724,7 +717,7 @@ fn without_gh_signed_in_the_public_release_is_downloaded_checked_and_installed()
                 m.dest().display()
             )
         );
-        assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+        assert_eq!(m.installed_says(), "tiles 9.9.9\n");
         let name = format!("tiles-v9.9.9-{TARGET}.tar.gz");
         assert_eq!(
             releases.requests(),
@@ -757,7 +750,7 @@ fn without_gh_signed_in_the_public_release_is_downloaded_checked_and_installed()
         "{:?}",
         releases.requests()
     );
-    assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
 }
 
 #[test]
@@ -1010,7 +1003,7 @@ fn a_gh_another_process_holds_open_for_writing_is_named_with_its_error() {
     drop(holder.stdin.take());
     assert!(holder.wait().unwrap().success());
     m.run(&Args::default()).unwrap();
-    assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
 }
 
 /// The handles this process holds on `path` that can write.
@@ -1137,7 +1130,7 @@ fn a_download_by_hand_is_checked_unquarantined_and_installed() {
         lines[0].starts_with("updated tiles from 0.1.4 to 9.9.9 at "),
         "{lines:?}"
     );
-    assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+    assert_eq!(m.installed_says(), "tiles 9.9.9\n");
     for file in [&archive, &sums, &sig] {
         assert!(!quarantined(file), "{file:?} keeps its flag");
     }
