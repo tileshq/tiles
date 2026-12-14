@@ -495,10 +495,12 @@ pub struct Painter<P: Pictures> {
     /// up to the rows gained, and foot more when blank rows stand under the
     /// cursor, moving its text and its cursor down together, while the model
     /// adds its rows at the foot. Until the harness puts its cursor on a row
-    /// by number, the paint moves from the harness's cursor, which stands as
+    /// of the main screen by number, the paint moves from the harness's cursor, which stands as
     /// far from every row of text in both ([`Painter::goto`]), and writes no
-    /// row under the lowest the cursor has stood on since the resize, kept
-    /// here: the terminal's cursor is on screen, so that row is too.
+    /// row under the lowest the cursor has stood on the main screen since the
+    /// resize, kept here: the terminal's cursor is on screen, so that row is
+    /// too. The alternate screen has no scrollback to pull from, so what
+    /// happens there leaves it as it is.
     drift: Option<u16>,
 }
 
@@ -1060,7 +1062,8 @@ impl<P: Pictures> Painter<P> {
     /// the rest of it as text.
     ///
     /// Sixel: a taller main screen starts [`Painter::drift`], and any resize
-    /// during one starts its lowest row again from the cursor's.
+    /// of the main screen during one starts its lowest row again from the
+    /// cursor's.
     pub fn resize(&mut self, rows: u16, cols: u16) -> Vec<u8> {
         if self.broken {
             return self.pass(&[]);
@@ -1068,9 +1071,10 @@ impl<P: Pictures> Painter<P> {
         let cut = self.tracker.take_cut();
         let out = contained(|| {
             let screen = self.parser.screen();
-            let taller = rows > screen.size().0 && !screen.alternate_screen();
+            let main = !screen.alternate_screen();
+            let taller = rows > screen.size().0 && main;
             self.parser.screen_mut().set_size(rows, cols);
-            if self.route == Route::Sixel && (taller || self.drift.is_some()) {
+            if self.route == Route::Sixel && main && (taller || self.drift.is_some()) {
                 let y = self.parser.screen().cursor_position().0;
                 self.drift = Some(y);
                 self.note(|| {
@@ -1266,14 +1270,16 @@ impl<P: Pictures> Painter<P> {
             if is_text {
                 let to = self.parser.screen().cursor_position().0;
                 self.written.extend(from.min(to)..=from.max(to));
-            } else if self.reader.take_placed() {
+            } else if self.reader.take_placed() && !self.parser.screen().alternate_screen() {
                 self.placed_by_harness();
             }
         }
     }
 
-    /// The harness put its cursor on a row by number: the model's cursor is
-    /// the terminal's again, so [`Painter::drift`] ends, but the rows written
+    /// The harness put its cursor on a row of the main screen by number (the
+    /// alternate screen has no scrollback to pull from, so a placement there
+    /// does not end the main screen's drift): the model's cursor is the
+    /// terminal's again, so [`Painter::drift`] ends, but the rows written
     /// before may still stand where the terminal pulled them. The model
     /// forgets them, cleared, so their cards are neither drawn nor blanked
     /// until the harness writes them again; the terminal keeps what it shows
@@ -1467,10 +1473,14 @@ impl<P: Pictures> Painter<P> {
 
     /// [`Painter::scan`] of the screen as it stands, its tokens and half-typed
     /// tokens only on the rows a paint may write ([`Painter::reach`]), once
-    /// the lowest row the cursor has stood on is brought up to date.
+    /// the lowest row the cursor has stood on the main screen is brought up
+    /// to date.
     fn scan_reach(&mut self, rows: u16, cols: u16) -> Scan {
-        let y = self.parser.screen().cursor_position().0;
-        if let Some(lowest) = self.drift.as_mut() {
+        let screen = self.parser.screen();
+        let y = screen.cursor_position().0;
+        if !screen.alternate_screen()
+            && let Some(lowest) = self.drift.as_mut()
+        {
             *lowest = (*lowest).max(y);
         }
         let mut scan = Self::scan(self.parser.screen(), rows, cols);
