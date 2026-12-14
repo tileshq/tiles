@@ -787,6 +787,8 @@ Spec == Init /\ [][Next]_vars
 FairSpec ==
     /\ Spec
     /\ SF_vars(Frame) /\ WF_vars(Land) /\ SF_vars(PassKey) /\ SF_vars(PassWheel)
+    \* PassKey in the turn that writes the kept frame: turn_end, checked by
+    \* a_key_waits_for_the_kept_frame_that_shows_the_held_lines.
     /\ SF_vars(KeyMid)
     /\ WF_vars(ElapseHold) /\ WF_vars(ElapseStop) /\ WF_vars(ElapseSettle)
     /\ WF_vars(ElapseSpace) /\ WF_vars(ElapseSync) /\ WF_vars(ElapseKept)
