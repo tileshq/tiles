@@ -751,6 +751,7 @@ impl Pipe {
 
     fn compose(&mut self, deck: &mut dyn Deck, now: Duration) -> Option<Frame> {
         let edge = self.edge();
+        self.typing(edge);
         let (scene, grid) = (&mut self.scene, &self.body.grid);
         let frame = contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now))?;
         let mut frame = if self.over > 0 {
@@ -795,6 +796,7 @@ impl Pipe {
             let up = std::mem::take(&mut self.over);
             self.body.memory.scroll(i32::from(up));
             self.body.read();
+            self.typing(edge);
             let (scene, grid) = (&mut self.scene, &self.body.grid);
             return contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now));
         };
@@ -816,6 +818,24 @@ impl Pipe {
         })?;
         (shown.held, shown.next) = (frame.held, frame.next);
         Some(shown)
+    }
+
+    /// Tells the scene the block the agent is typing at the end of its own
+    /// screen while the view is up: the last there, its last row not yet
+    /// written.
+    fn typing(&mut self, edge: u16) {
+        let mut typing = None;
+        if self.body.grid.up > 0 {
+            let mut live = Grid::default();
+            self.body.memory.screen(&mut live);
+            let look = frame::read(&live, edge, &mut |_| None);
+            typing = look
+                .blocks
+                .last()
+                .filter(|b| !b.ends())
+                .map(|b| b.id.clone());
+        }
+        self.scene.typing(typing);
     }
 
     /// The memory's number of the line the held screen's top row is: where
