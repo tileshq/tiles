@@ -110,12 +110,75 @@ fn year_month(label: &str) -> Option<(u32, usize)> {
     (ok && (1..=12).contains(&m)).then_some((y, m))
 }
 
+/// The month a bare month name stands for, 0 for January: `Jan` or
+/// `January`, in any case.
+fn month_name(label: &str) -> Option<usize> {
+    const FULL: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    FULL.iter()
+        .position(|m| label.eq_ignore_ascii_case(m) || label.eq_ignore_ascii_case(&m[..3]))
+}
+
+/// The months a title names in words, such as June in "after the June
+/// launch"; a word counts only when it starts with a capital, so a verb such
+/// as "may" is not read as a month.
+fn title_months(title: &str) -> Vec<usize> {
+    title
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| w.starts_with(char::is_uppercase))
+        .filter_map(month_name)
+        .collect()
+}
+
+/// Which of `months` (0 for January) a thinned month axis writes: those on
+/// the first calendar step of 1, 2, 3, 6 or 12 months whose labels `fit`,
+/// phased to land on the first of the `named` months the axis carries, or on
+/// January when it carries none, and every named month besides. A step that
+/// divides the year keeps the same months in every year, so the step reads
+/// even.
+fn month_keep(months: &[usize], named: &[usize], fit: impl Fn(&[bool]) -> bool) -> Vec<bool> {
+    let named: Vec<usize> = named
+        .iter()
+        .copied()
+        .filter(|m| months.contains(m))
+        .collect();
+    let keep = |step: usize| -> Vec<bool> {
+        let phase = named.first().map_or(0, |m| m % step);
+        months
+            .iter()
+            .map(|m| m % step == phase || named.contains(m))
+            .collect()
+    };
+    [1, 2, 3, 6]
+        .into_iter()
+        .map(keep)
+        .find(|k| fit(k))
+        .unwrap_or_else(|| keep(12))
+}
+
 /// Periods written `YYYY-MM`, as a time axis writes them: `Jan 26`. With
 /// `thin`, as on a point-based time axis, thinned to a calendar-aligned step
 /// of 1, 2, 3, 6 or 12 months so at most [`MAX_MONTH_TICKS`] show, as the
-/// gallery's month axes do; otherwise every period keeps its label, one per
-/// band. `None` when any label is not such a period.
-fn month_ticks(labels: &[(String, f32)], thin: bool) -> Option<Vec<(String, f32)>> {
+/// gallery's month axes do, and always keeping the `named` months
+/// ([`month_keep`]); otherwise every period keeps its label, one per band.
+/// `None` when any label is not such a period.
+fn month_ticks(
+    labels: &[(String, f32)],
+    thin: bool,
+    named: &[usize],
+) -> Option<Vec<(String, f32)>> {
     const NAMES: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -126,18 +189,19 @@ fn month_ticks(labels: &[(String, f32)], thin: bool) -> Option<Vec<(String, f32)
     if parsed.len() < 2 {
         return None;
     }
-    let step = if thin {
-        [1, 2, 3, 6, 12]
-            .into_iter()
-            .find(|s| parsed.iter().filter(|p| (p.1 - 1) % s == 0).count() <= MAX_MONTH_TICKS)
-            .unwrap_or(12)
+    let months: Vec<usize> = parsed.iter().map(|p| p.1 - 1).collect();
+    let keep = if thin {
+        month_keep(&months, named, |k| {
+            k.iter().filter(|&&k| k).count() <= MAX_MONTH_TICKS
+        })
     } else {
-        1
+        vec![true; months.len()]
     };
     let mut out: Vec<(String, f32)> = parsed
         .iter()
-        .filter(|p| (p.1 - 1) % step == 0)
-        .map(|(y, m, x)| (format!("{} {:02}", NAMES[m - 1], y % 100), *x))
+        .zip(keep)
+        .filter(|(_, k)| *k)
+        .map(|((y, m, x), _)| (format!("{} {:02}", NAMES[m - 1], y % 100), *x))
         .collect();
     if out.is_empty() {
         let (y, m, x) = parsed[0];
@@ -2096,11 +2160,79 @@ impl Ctx<'_> {
         out
     }
 
+    /// The months a point-based axis's title or highlighted points name, 0
+    /// for January, the highlighted points first.
+    fn named_months(&self, labels: &[(String, f32)]) -> Vec<usize> {
+        labels
+            .iter()
+            .filter(|(l, _)| self.is_highlight(l))
+            .filter_map(|(l, _)| month_name(l).or_else(|| year_month(l).map(|(_, m)| m - 1)))
+            .chain(title_months(&self.intent.title))
+            .collect()
+    }
+
+    /// Bare month names (`Jan`, `January`) under a point-based axis, thinned
+    /// to the first calendar step at which they clear each other by
+    /// [`LABEL_GAP`] and that keeps the `named` months ([`month_keep`]), so
+    /// the step stays even (T8). `None` when any label is not a month name.
+    fn month_names_thinned(
+        &self,
+        labels: &[(String, f32)],
+        style: Style,
+        named: &[usize],
+    ) -> Option<Vec<(String, f32)>> {
+        let months: Vec<usize> = labels
+            .iter()
+            .map(|(l, _)| month_name(l))
+            .collect::<Option<_>>()?;
+        if months.len() < 2 {
+            return None;
+        }
+        // Each label's span, moved in to stay on the card as it is drawn.
+        let spans: Vec<(f32, f32)> = labels
+            .iter()
+            .map(|(l, x)| {
+                let half = self.width_of(l, style) / 2.0;
+                let x = x.min(self.left + self.width - half).max(self.left + half);
+                (x - half, x + half)
+            })
+            .collect();
+        let fit = |keep: &[bool]| {
+            let kept: Vec<&(f32, f32)> = spans
+                .iter()
+                .zip(keep)
+                .filter_map(|(s, k)| k.then_some(s))
+                .collect();
+            kept.windows(2).all(|w| w[0].1 + LABEL_GAP <= w[1].0)
+        };
+        let keep = month_keep(&months, named, fit);
+        Some(
+            labels
+                .iter()
+                .zip(keep)
+                .filter(|(_, k)| *k)
+                .map(|(l, _)| l.clone())
+                .collect(),
+        )
+    }
+
     /// Labels under the plot, thinned so none overlap, or for a waterfall's
     /// steps wrapped or cut (ADR-139), for the axis `under` names. Returns the height they take below `plot_bottom`.
     fn bottom_labels(&mut self, labels: &[(String, f32)], plot_bottom: f32, under: Under) -> f32 {
         let style = self.label_style();
-        let months = month_ticks(labels, under == Under::Points);
+        let points = under == Under::Points;
+        let marked = if points {
+            self.named_months(labels)
+        } else {
+            Vec::new()
+        };
+        let months = month_ticks(labels, points, &marked).or_else(|| {
+            if points {
+                self.month_names_thinned(labels, style, &marked)
+            } else {
+                None
+            }
+        });
         let labels = months.as_deref().unwrap_or(labels);
         let names: Vec<String> = labels.iter().map(|(l, _)| l.clone()).collect();
         // Each label's lines. A waterfall step's name is never left out: it

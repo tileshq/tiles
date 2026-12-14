@@ -3352,6 +3352,63 @@ fn t8_monthly_periods_read_as_a_thinned_time_axis() {
     );
 }
 
+/// Bare month names under a point-based axis that cannot all be written thin
+/// to an even calendar step, phased on the month a highlighted point or the
+/// title names, so that month is always written (T8), at every width a card
+/// is drawn.
+#[test]
+fn t8_month_names_thin_to_an_even_step_that_keeps_the_named_month() {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let e = engine();
+    let mut april = fixture("line");
+    april["title"] = "Weekly active teams dipped in April, then climbed".into();
+    let cases = [
+        ("area", fixture("area"), Some("Jun")),
+        ("area-labelled", fixture("area-labelled"), Some("Jun")),
+        ("line", fixture("line"), None),
+        ("line titled April", april, Some("Apr")),
+    ];
+    for (name, v, named) in cases {
+        let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [320.0, 432.0, 640.0, 856.0] {
+            let s = e
+                .scene(
+                    &parsed,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let shown: Vec<String> = texts(&s, Part::AxisLabel)
+                .into_iter()
+                .filter(|t| MONTHS.contains(&t.as_str()))
+                .collect();
+            let at: Vec<usize> = shown
+                .iter()
+                .map(|t| MONTHS.iter().position(|m| m == t).unwrap())
+                .collect();
+            let steps: Vec<usize> = at.windows(2).map(|w| w[1] - w[0]).collect();
+            assert!(
+                steps.windows(2).all(|w| w[0] == w[1])
+                    && steps.first().is_none_or(|s| [1, 2, 3, 6].contains(s)),
+                "T8: {name} at {width} px thins unevenly: {shown:?}"
+            );
+            if let Some(m) = named {
+                assert!(
+                    shown.iter().any(|t| t == m),
+                    "T8: {name} at {width} px leaves out {m}: {shown:?}"
+                );
+            }
+            if width >= 640.0 {
+                assert_eq!(shown.len(), 12, "T8: {name} at {width} px has room for all");
+            }
+        }
+    }
+}
+
 #[test]
 fn negative_ranked_values_stay_on_the_card() {
     let e = engine();
