@@ -57,14 +57,14 @@ fn unknown_keys_are_left_out_and_noted() {
 #[test]
 fn unnest_lifts_only_a_lone_intent_object() {
     let flat: serde_json::Value = serde_json::from_str(GOOD).unwrap();
-    let mut v = serde_json::json!({ "intent": flat.clone() });
+    let mut v = serde_json::json!({ "intent": flat });
     assert!(super::unnest(&mut v));
     assert_eq!(v, flat);
     // Beside another key, or holding no object, intent stays as sent.
     for sent in [
-        serde_json::json!({ "intent": flat.clone(), "v": 1 }),
+        serde_json::json!({ "intent": flat, "v": 1 }),
         serde_json::json!({ "intent": "a chart" }),
-        flat.clone(),
+        flat,
     ] {
         let mut v = sent.clone();
         assert!(!super::unnest(&mut v));

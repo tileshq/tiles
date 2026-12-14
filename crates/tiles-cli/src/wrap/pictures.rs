@@ -254,14 +254,14 @@ impl CachePictures {
 
     fn rgba(&mut self, id: &str) -> Option<Rc<Rgba>> {
         if let Some(p) = self.pixels.get(id) {
-            return Some(p.clone());
+            return Some(Rc::clone(p));
         }
         let card = self.card(id)?;
         let decoded = Rc::new(decode(&card.png)?);
         if self.pixels.len() > 8 {
             self.pixels.clear();
         }
-        self.pixels.insert(id.to_string(), decoded.clone());
+        self.pixels.insert(id.to_string(), Rc::clone(&decoded));
         Some(decoded)
     }
 }

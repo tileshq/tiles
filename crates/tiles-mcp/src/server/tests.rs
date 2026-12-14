@@ -576,7 +576,7 @@ fn a_call_nested_under_intent_draws_the_flat_card_with_a_note() {
         assert_eq!(nested.replacen(&note, "", 1), flat);
         // A dashboard nested whole, and a card nested under row, draw too.
         let mut board = args.clone();
-        board["row"] = json!([{ "intent": args.clone() }]);
+        board["row"] = json!([{ "intent": args }]);
         board["dashboard"] = json!({ "title": "Shop" });
         let r = call(s, json!({ "intent": board }));
         assert_eq!(r["result"]["isError"], false, "{}", text_of(&r));
@@ -640,7 +640,7 @@ fn a_percent_measure_in_fractions_is_a_tool_error_naming_no_value() {
 fn an_intent_key_beside_row_is_a_key_tiles_does_not_take() {
     with_server(false, &no_omni, |s| {
         let card: Value = serde_json::from_str(INTENT).unwrap();
-        let r = call(s, json!({ "intent": card.clone(), "row": [card.clone()] }));
+        let r = call(s, json!({ "intent": card, "row": [card] }));
         assert_eq!(r["result"]["isError"], true);
         let text = text_of(&r);
         assert!(

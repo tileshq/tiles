@@ -1506,7 +1506,8 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
     );
     let mut answer = || {
         let mut line = String::new();
-        match std::io::stdin().lock().read_line(&mut line) {
+        let read = std::io::stdin().lock().read_line(&mut line);
+        match read {
             Ok(0) | Err(_) => None,
             Ok(_) => Some(line),
         }
