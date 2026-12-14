@@ -1075,15 +1075,15 @@ fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String
         .column("series")
         .map(|sc| series_labels(form, intent, sc))
         .unwrap_or_default();
-    let title = intent.title.to_lowercase();
+    let title = &intent.title;
     let line = intent
         .fields
         .get("line")
-        .filter(|l| intent.column("line").is_some() && names(&title, l));
+        .filter(|l| intent.column("line").is_some() && names(title, l));
     let name = if let Some(l) = line {
         l
     } else {
-        let mut named = series.iter().filter(|s| names(&title, s));
+        let mut named = series.iter().filter(|s| names(title, s));
         match (named.next(), named.next()) {
             (Some(s), None) => s,
             _ => return None,
@@ -1096,13 +1096,20 @@ fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String
         .then(|| name.clone())
 }
 
-/// Whether lower-case `title` holds `name` as a whole word, case aside: not
-/// run into a letter or digit on either side.
+/// Whether `title` holds `name` as a whole word: not run into a letter or
+/// digit on either side. Case aside, except for a name of one or two
+/// characters ("A", "US"), which must appear as written so a word such as
+/// "a" or "us" does not name it.
 fn names(title: &str, name: &str) -> bool {
-    let name = name.trim().to_lowercase();
+    let name = name.trim();
     if name.is_empty() {
         return false;
     }
+    let (title, name) = if name.chars().count() <= 2 {
+        (title.to_string(), name.to_string())
+    } else {
+        (title.to_lowercase(), name.to_lowercase())
+    };
     let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
     title.match_indices(&name).any(|(at, _)| {
         !word(title[..at].chars().next_back()) && !word(title[at + name.len()..].chars().next())
@@ -2819,12 +2826,10 @@ fn distinct_series_colours(
                     count(|s| matches!(s, SeriesColor::Neutral(_))),
                     pal.neutrals.len()
                 ),
-                // Beside a named line every neutral is free; beside a
-                // named series, one series takes the accent too.
                 format!(
                     "keep the top {} beside the highlight and group the rest as Other, or pick \
                      another form",
-                    pal.neutrals.len() - usize::from(!beside)
+                    pal.neutrals.len() - 1
                 ),
             ),
             SeriesColor::Series(_) | SeriesColor::Rest(_) => IntentError::new(

@@ -2726,8 +2726,17 @@ fn m10_a_dumbbell_keeps_each_rows_direction_beside_the_row_it_names() {
 /// legend as it does under a title that names nothing, and says nothing of
 /// a highlight on either route.
 fn assert_title_reads_nothing(form: &str, title: &str) {
-    let mut v = fixture(form);
+    assert_reads_nothing(fixture(form), title);
+}
+
+/// `v` sent with no highlight under `title` draws its marks and legend as
+/// it does under a title that names nothing, and says nothing of a
+/// highlight on either route.
+fn assert_reads_nothing(mut v: serde_json::Value, title: &str) {
+    let form = v["form"].as_str().unwrap().to_string();
     v.as_object_mut().unwrap().remove("highlight");
+    let mut plain = v.clone();
+    plain["title"] = "The finding names no mark".into();
     v["title"] = title.into();
     let roles = |s: &Scene| -> Vec<(Part, Emphasis, Rgba, bool)> {
         s.items
@@ -2738,7 +2747,7 @@ fn assert_title_reads_nothing(form: &str, title: &str) {
     };
     assert_eq!(
         roles(&scene_of(&v).unwrap()),
-        roles(&without_highlight(form)),
+        roles(&scene_of(&plain).unwrap()),
         "K6 {form}: \"{title}\" draws as a title that names nothing"
     );
     let e = engine();
@@ -2764,6 +2773,46 @@ fn k1_a_grouped_bar_title_naming_both_series_reads_nothing() {
         "grouped-bar",
         "Unlike 2025, every region closed more deals in 2026",
     );
+}
+
+/// The grouped-bar fixture with its years relabelled `a` and `b`.
+fn grouped_as(a: &str, b: &str) -> serde_json::Value {
+    let mut v = fixture("grouped-bar");
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        let year = if row["year"] == "2025" { a } else { b };
+        row["year"] = year.into();
+    }
+    v
+}
+
+#[test]
+fn k1_a_a_short_series_label_is_named_only_as_written() {
+    // A one- or two-letter label matches only in its own case, so the
+    // article "a" and the pronoun "us" name no series.
+    assert_reads_nothing(
+        grouped_as("A", "B"),
+        "Conversion rose a point in every region",
+    );
+    assert_reads_nothing(grouped_as("US", "EU"), "Sales grew for us");
+    let mut v = grouped_as("US", "EU");
+    v["title"] = "US sales grew".into();
+    let e = engine();
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    assert_eq!(
+        intent.highlight,
+        ["US"],
+        "written as the label, it names US"
+    );
+    let s = scene_of(&v).unwrap();
+    for m in s.marks() {
+        let us = m.datum.is_some_and(|r| r % 2 == 0);
+        assert_eq!(
+            (m.emphasis == Emphasis::Accent, m.highlighted),
+            (us, us),
+            "K1: a US bar in the accent, an EU bar not: {m:?}"
+        );
+    }
 }
 
 #[test]
@@ -3021,6 +3070,32 @@ fn unnamed_stacks_and_groups_beside_a_highlight_stay_apart_or_are_refused() {
             "{form}"
         );
     }
+}
+
+#[test]
+fn the_advice_beside_a_named_line_draws_when_followed() {
+    // Beside a bar-line's named line every series, Other too, takes a
+    // neutral, so keeping the top the refusal names plus Other must draw.
+    let neutrals = engine().tokens().palette(Theme::default()).neutrals.len();
+    let fields = serde_json::json!({"x": "q", "y": "v", "series": "s", "line": "r"});
+    let with_line = |n: usize| {
+        let mut rows = series_rows(n);
+        for row in rows.iter_mut().take(2) {
+            row["r"] = 5.into();
+        }
+        let mut v = intent("bar-line", &fields, &rows);
+        v["highlight"] = serde_json::json!(["r"]);
+        v
+    };
+    let err = scene_of(&with_line(neutrals + 1)).unwrap_err().to_string();
+    let top: usize = err
+        .split("keep the top ")
+        .nth(1)
+        .and_then(|t| t.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("{err}"));
+    scene_of(&with_line(top + 1))
+        .unwrap_or_else(|e| panic!("the top {top} and Other beside the line: {e}"));
 }
 
 #[test]
