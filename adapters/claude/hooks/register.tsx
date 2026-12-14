@@ -19,20 +19,32 @@
 // desktop app, VS Code, the phone), and only the terminal has `Image`, so both
 // hooks match `terminal` alone: anywhere else a hook would replace the result
 // with an empty row.
+//
+// The server sizes a card to the terminal's width when `tiles run` started
+// (`TILES_COLS`), so in a pane narrowed since, a split or a smaller window,
+// Claude Code would cut the card at the pane's edge. Each card is fitted to
+// the conversation's columns, `e.viewport`, less the indent of the row it
+// stands in. Claude Code asks both hooks again once a resize settles.
 
 import type { Register } from 'claude-code'
 
-import { cardFrom, cardsIn, isChart } from './card'
+import { RESULT_INDENT, cardFrom, cardsIn, fitted, isChart } from './card'
+
+/** The columns right of `indent` in a conversation `columns` wide, at least
+ * 1; undefined where the surface has not measured. */
+const room = (columns: number | undefined, indent: number) =>
+  columns === undefined ? undefined : Math.max(1, columns - indent)
 
 export const register: Register = on => {
   on('ui.render', { component: 'ToolResult', surface: 'terminal' }, async ($, e, next) => {
     if (!isChart(e.props.tool) || e.props.isErrored) {
       return next(e)
     }
-    const card = cardFrom(e.props.output)
-    if (card === null) {
+    const read = cardFrom(e.props.output)
+    if (read === null) {
       return next(e)
     }
+    const card = fitted(read, room(e.viewport?.columns, RESULT_INDENT))
     const { Box, Image } = $.ui.resolve(e)
     return (
       <Box flexDirection="column">
@@ -48,7 +60,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'ToolGroup', surface: 'terminal' }, async ($, e, next) => {
-    const cards = e.props.isExpanded ? [] : cardsIn(e.props.calls)
+    const cards = e.props.isExpanded ? [] : cardsIn(e.props.calls).map(card => fitted(card, room(e.viewport?.columns, 0)))
     if (cards.length === 0) {
       return next(e)
     }

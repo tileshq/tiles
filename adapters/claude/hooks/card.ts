@@ -112,6 +112,23 @@ export function cardFrom(output: unknown): CardRef | null {
   };
 }
 
+/** The columns left of a standalone tool row's result block: the `  ⎿  `
+ * Claude Code draws it under. A folded group's lines start at the
+ * conversation's left edge, and so do the cards the mod draws there. */
+export const RESULT_INDENT = 5;
+
+/** `card` within `room` columns, its rows scaled with its columns so the
+ * picture keeps its shape. Claude Code scales a picture to fill its box and
+ * cuts a box wider than the conversation at the edge, so a card made for a
+ * wider pane lost its right side. A card that fits is
+ * drawn at its own size, never wider; a room that is not a whole number of 1
+ * or more leaves it so. */
+export function fitted(card: CardRef, room: unknown): CardRef {
+  if (!Number.isInteger(room) || (room as number) < 1 || card.cols <= (room as number)) return card;
+  const cols = room as number;
+  return { ...card, cols, rows: clamp((card.rows * cols) / card.cols) };
+}
+
 /** The chart tool as Claude Code names it (ADR-116). */
 export const TOOL = "mcp__tiles__chart";
 /** The same tool under an older Tiles server's name, whose cards still show. */

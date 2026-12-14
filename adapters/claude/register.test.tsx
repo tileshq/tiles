@@ -64,6 +64,43 @@ for (const tool of TOOLS) {
   })
 }
 
+// The Mac pass of 2026-11-30: a card drawn in a wide pane, then a split
+// narrowed the pane to 39 columns by 45 rows. The card stayed 52 columns
+// wide and Claude Code cut it at the pane's edge.
+const NARROWED = { columns: 39, rows: 45 }
+
+test('a card wider than the pane is drawn within it, its shape kept', async ($, on) => {
+  engineLine(on)
+  const ui = await $.ui.mount({ ...GROUP, viewport: NARROWED })
+  expect((await ui.find({ type: 'Image' }))?.props).toMatchObject({ columns: 39, rows: 9 })
+  await ui.unmount()
+})
+
+test("in a result row the card is fitted right of the row's indent", async ($, on) => {
+  engineRow(on)
+  const ui = await $.ui.mount({ ...ROW, viewport: NARROWED })
+  expect((await ui.find({ type: 'Image' }))?.props).toMatchObject({ columns: 34, rows: 8 })
+  await ui.unmount()
+})
+
+test('each card of a folded run is fitted on its own', async ($, on) => {
+  engineLine(on)
+  const narrow = { ...CALL, output: OUTPUT.replace('52x12', '30x10').replaceAll('a1b2c3', 'd4e5f6') }
+  const ui = await $.ui.mount({ ...GROUP, viewport: NARROWED, props: { ...GROUP.props, calls: [CALL, narrow] } })
+  const images = await ui.findAll({ type: 'Image' })
+  expect(images.map(image => [image.props.columns, image.props.rows])).toEqual([[39, 9], [30, 10]])
+  await ui.unmount()
+})
+
+test('a card that fits, or a pane not measured, keeps its own size', async ($, on) => {
+  engineLine(on)
+  for (const viewport of [{ columns: 120, rows: 45 }, { columns: 52, rows: 45 }, undefined]) {
+    const ui = await $.ui.mount({ ...GROUP, viewport })
+    expect((await ui.find({ type: 'Image' }))?.props).toMatchObject({ columns: 52, rows: 12 })
+    await ui.unmount()
+  }
+})
+
 test('an expanded group is left to its rows', async ($, on) => {
   engineLine(on)
   const ui = await $.ui.mount({ ...GROUP, props: { ...GROUP.props, isExpanded: true } })
