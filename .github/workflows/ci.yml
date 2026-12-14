@@ -70,10 +70,11 @@ jobs:
         run: python3 scripts/ci-main-gate.py
 
   # Decides which jobs this run may skip (ADR-064): a change to docs text
-  # alone skips the build, fuzz and formal jobs, a change to docs text and
-  # add-ons alone skips fuzz and formal, and an outside pull request without
-  # the full-ci label runs only policy and secrets. Only an output of `true`
-  # skips a job, so a crash, which leaves no output, runs everything.
+  # alone skips the build, fuzz, tear and formal jobs, a change to docs text
+  # and add-ons alone skips fuzz, tear and formal, and an outside pull
+  # request without the full-ci label runs only policy and secrets. Only an
+  # output of `true` skips a job, so a crash, which leaves no output, runs
+  # everything.
   plan:
     name: plan
     if: github.event_name != 'schedule' || vars.PUBLIC == 'true'
