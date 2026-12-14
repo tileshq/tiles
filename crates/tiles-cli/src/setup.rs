@@ -803,12 +803,10 @@ fn in_said_order(harnesses: impl IntoIterator<Item = Harness>) -> Vec<Harness> {
 /// Why a `[y/N]` question changes nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Refusal {
-    /// `n`, `no`, or Enter alone, which takes the default.
+    /// Any reply other than yes, Enter alone included.
     No,
     /// Input ended before a reply.
     Unanswered,
-    /// A reply other than yes or no.
-    Other,
 }
 
 impl Refusal {
@@ -817,7 +815,6 @@ impl Refusal {
         match self {
             Refusal::No => "you answered no",
             Refusal::Unanswered => "no answer",
-            Refusal::Other => "only y sets it up",
         }
     }
 }
@@ -1153,8 +1150,7 @@ fn ask(
     };
     Ok(match reply.trim().to_ascii_lowercase().as_str() {
         "y" | "yes" => Ok(()),
-        "" | "n" | "no" => Err(Refusal::No),
-        _ => Err(Refusal::Other),
+        _ => Err(Refusal::No),
     })
 }
 
