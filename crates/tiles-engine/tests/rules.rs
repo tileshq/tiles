@@ -586,16 +586,19 @@ fn c5_the_tile_snaps_to_whole_cells() {
 
 /// C5: the shadow fades out inside the tile, so no terminal or window shows
 /// it cut on a straight line at the picture's edge: every card's outer ring
-/// of pixels is clear, with the tokens the build carries and with a made-up
-/// shadow that reaches well past the margins.
+/// of pixels is clear, settled and in each frame of its entrance while it
+/// floats up, with the tokens the build carries and with a made-up shadow
+/// that reaches well past the margins.
 #[test]
 fn c5_the_shadow_fades_out_inside_the_tile() {
     let e = engine();
     let mut cut = outer_ring_cuts(&e, Theme::all());
+    cut.extend(entrance_ring_cuts(&e));
     let deep = deep_shadow_engine();
     cut.extend(
         outer_ring_cuts(&deep, &[light(), dark()])
             .into_iter()
+            .chain(entrance_ring_cuts(&deep))
             .map(|c| format!("made-up deep shadow: {c}")),
     );
     assert!(
@@ -672,26 +675,61 @@ fn outer_ring_cuts(e: &Engine, themes: &[Theme]) -> Vec<String> {
                     (0, 0),
                     skia_safe::image::CachingHint::Disallow,
                 ));
-                let (w, h) = (usize::try_from(w).unwrap(), usize::try_from(h).unwrap());
-                let alpha = |x: usize, y: usize| rgba[(y * w + x) * 4 + 3];
-                let sides = [
-                    ("top", (0..w).map(|x| alpha(x, 0)).max()),
-                    ("bottom", (0..w).map(|x| alpha(x, h - 1)).max()),
-                    ("left", (0..h).map(|y| alpha(0, y)).max()),
-                    ("right", (0..h).map(|y| alpha(w - 1, y)).max()),
-                ];
-                for (side, most) in sides {
-                    if let Some(a) = most.filter(|a| *a > 0) {
-                        cut.push(format!(
-                            "{name} {} at {scale}: alpha {a} on the {side} edge",
-                            theme.name()
-                        ));
-                    }
+                for (side, a) in ring_alpha(w, h, &rgba) {
+                    cut.push(format!(
+                        "{name} {} at {scale}: alpha {a} on the {side} edge",
+                        theme.name()
+                    ));
                 }
             }
         }
     }
     cut
+}
+
+/// Each frame of a few forms' entrance in the light and dark themes at
+/// scale 2, while the card floats up into its place, whose outer ring of
+/// pixels is not fully clear, with the most alpha found there.
+fn entrance_ring_cuts(e: &Engine) -> Vec<String> {
+    let mut cut = Vec::new();
+    for theme in [light(), dark()] {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        for form in ["column", "line", "big-number"] {
+            let intent = tiles_intent::parse(&fixture(form).to_string()).unwrap();
+            let scene = e.scene(&intent, &opts).unwrap();
+            for (i, frame) in e.frames(&scene, 2.0).unwrap().enumerate() {
+                let f = frame.expect("the frame draws");
+                for (side, a) in ring_alpha(f.width, f.height, &f.rgba) {
+                    cut.push(format!(
+                        "{form} {} entrance frame {i}: alpha {a} on the {side} edge",
+                        theme.name()
+                    ));
+                }
+            }
+        }
+    }
+    cut
+}
+
+/// Each side of a `w` by `h` unpremultiplied RGBA picture whose first or
+/// last row or column has a pixel not fully clear, with the most alpha
+/// found there.
+fn ring_alpha(w: i32, h: i32, rgba: &[u8]) -> Vec<(&'static str, u8)> {
+    let (w, h) = (usize::try_from(w).unwrap(), usize::try_from(h).unwrap());
+    let alpha = |x: usize, y: usize| rgba[(y * w + x) * 4 + 3];
+    let sides = [
+        ("top", (0..w).map(|x| alpha(x, 0)).max()),
+        ("bottom", (0..w).map(|x| alpha(x, h - 1)).max()),
+        ("left", (0..h).map(|y| alpha(0, y)).max()),
+        ("right", (0..h).map(|y| alpha(w - 1, y)).max()),
+    ];
+    sides
+        .into_iter()
+        .filter_map(|(side, most)| most.filter(|a| *a > 0).map(|a| (side, a)))
+        .collect()
 }
 
 #[test]
