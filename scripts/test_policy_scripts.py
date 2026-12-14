@@ -2638,7 +2638,8 @@ class CiWorkflow(unittest.TestCase):
             condition = self.field(self.jobs()[job], "if")
             self.assertRegex(condition, r"needs\.plan\.result != 'skipped'|github\.event_name == '|needs\.release-binary\.result == 'success'", job)
         self.assertIn(guard, self.workflow("advisories.yml"))
-        release = self.workflow("release.yml").split("\njobs:\n", 1)[1]
+        self.assertIn(guard, self.workflow("properties.yml"))
+        release =self.workflow("release.yml").split("\njobs:\n", 1)[1]
         parts = re.split(r"^ {2}([a-z][\w-]*):\s*$", release, flags=re.M)
         blocks = dict(zip(parts[1::2], parts[2::2]))
         self.assertEqual(self.field(blocks["preflight"], "if"), guard)
@@ -2686,6 +2687,26 @@ class CiWorkflow(unittest.TestCase):
         listed = re.search(r"^ {8}target: \[(.*)\]$", block, re.M)[1].split(", ")
         targets = sorted(p.stem for p in (HERE.parent / "fuzz/fuzz_targets").glob("*.rs"))
         self.assertEqual(sorted(listed), targets)
+
+    def test_every_property_test_runs_nightly_and_with_a_fixed_count_on_pull_requests(self):
+        nightly = self.workflow("properties.yml")
+        found = 0
+        for path in sorted((HERE.parent / "crates").rglob("*.rs")):
+            if "proptest! {" not in path.read_text():
+                continue
+            found += 1
+            crate = path.relative_to(HERE.parent / "crates").parts[0]
+            within = path.relative_to(HERE.parent / "crates" / crate)
+            if within.parts[0] == "tests":
+                self.assertIn(f"-p {crate} --test {path.stem}", nightly, path)
+            else:
+                module = "::".join(within.with_suffix("").parts[1:])
+                self.assertIn(f"-p {crate} --lib", nightly, path)
+                self.assertIn(module, nightly, path)
+        self.assertTrue(found)
+        tests = self.jobs()["rust-test"]
+        self.assertEqual(tests.count('PROPTEST_CASES: "256"'), 2)
+        self.assertEqual(tests.count("PROPTEST_RNG_SEED:"), 2)
 
     def test_the_gate_and_budget_wait_for_every_job(self):
         jobs = self.jobs()
