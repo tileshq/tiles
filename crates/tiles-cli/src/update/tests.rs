@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::{
-    Args, Context, RELEASES_REPO, SSH_KEYGEN, State, Version, archive_version, doctor_line, due,
-    expected_sum, from_package, latest_from_metadata, metadata_url, notice, parse, read_state,
-    refresh, release_key, repo, sha256, state_path, update,
+    Args, Context, Installed, RELEASES_REPO, SSH_KEYGEN, State, Version, archive_version, cellars,
+    doctor_line, due, elsewhere, expected_sum, installed, latest_from_metadata, metadata_url,
+    notice, parse, read_state, refresh, release_key, repo, sha256, state_path, update,
 };
 
 const TARGET: &str = "aarch64-apple-darwin";
@@ -1154,17 +1154,23 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
     refresh(&env, "0.1.4", t, &fetch).unwrap();
     assert_eq!(asked.borrow().len(), 3, "a clock set back checks again");
     assert_eq!(
-        notice("0.1.4", &state, false).as_deref(),
+        notice("0.1.4", &state, Installed::InPlace).as_deref(),
         Some("Tiles v0.1.5 is available; run tiles update")
     );
     assert_eq!(
-        notice("0.1.4", &state, true).as_deref(),
+        notice("0.1.4", &state, Installed::Package).as_deref(),
         Some(
             "Tiles v0.1.5 is available; download tiles-v0.1.5-macos.pkg from its release and open it"
         )
     );
-    assert_eq!(notice("0.1.5", &state, false), None);
-    assert_eq!(notice("0.2.0", &state, true), None);
+    assert_eq!(
+        notice("0.1.4", &state, Installed::Homebrew).as_deref(),
+        Some("Tiles v0.1.5 is available; run brew upgrade tileshq/tap/tiles"),
+        "never the tiles update that would write a second copy"
+    );
+    assert_eq!(notice("0.1.5", &state, Installed::InPlace), None);
+    assert_eq!(notice("0.1.5", &state, Installed::Homebrew), None);
+    assert_eq!(notice("0.2.0", &state, Installed::Package), None);
 
     for off in ["off", "OFF", " off ", "0", "false", "False", "no", "NO"] {
         let other = scratch("daily-off");
@@ -1232,7 +1238,7 @@ fn a_failed_check_counts_and_is_silent() {
             latest: None
         }
     );
-    assert_eq!(notice("0.1.4", &state, false), None);
+    assert_eq!(notice("0.1.4", &state, Installed::InPlace), None);
     assert!(!due(&state, t + 60));
     let ok = refresh(&env, "0.1.4", t + 86_400, &|_| Ok(Version(0, 2, 0))).unwrap();
     let again = refresh(&env, "0.1.4", t + 2 * 86_400, &|_| Err(String::new())).unwrap();
@@ -1340,7 +1346,7 @@ fn hostile_text_never_reaches_the_notice_or_the_doctor_line() {
         )
         .unwrap();
         let state = read_state(&file);
-        if let Some(n) = notice("0.0.1", &state, false) {
+        if let Some(n) = notice("0.0.1", &state, Installed::InPlace) {
             assert!(safe(&n), "{n:?}");
         }
         for vars in [
@@ -1372,33 +1378,211 @@ fn a_tiles_the_package_installed_is_updated_by_the_next_package() {
     std::fs::write(&package, "x").unwrap();
     let link = dir.join("link");
     std::os::unix::fs::symlink(&package, &link).unwrap();
-    let why = from_package(&update, false, Some(&link), &package).expect("refused");
+    let none: &[PathBuf] = &[];
+    assert_eq!(
+        installed(false, Some(&link), &package, none),
+        Installed::Package
+    );
+    std::fs::create_dir_all(dir.join("Cellar/tiles")).unwrap();
+    assert_eq!(
+        installed(false, Some(&package), &package, &[dir.join("Cellar")]),
+        Installed::Package,
+        "the package's file, beside a Cellar"
+    );
+    assert_eq!(
+        installed(true, Some(&link), &package, none),
+        Installed::InPlace,
+        "TILES_BIN_DIR names where tiles update writes"
+    );
+    let other = dir.join("other");
+    std::fs::write(&other, "x").unwrap();
+    assert_eq!(
+        installed(false, Some(&other), &package, none),
+        Installed::InPlace
+    );
+    assert_eq!(installed(false, None, &package, none), Installed::InPlace);
+    let why = elsewhere(&update, Installed::Package).expect("refused");
     assert!(
-        why.contains(&format!("the Tiles package in {}", package.display())),
+        why.contains("the Tiles package in /usr/local/bin/tiles"),
         "{why}"
     );
     assert!(why.contains("download tiles-<tag>-macos.pkg"), "{why}");
-    assert_eq!(from_package(&check, false, Some(&package), &package), None);
-    assert_eq!(from_package(&update, true, Some(&package), &package), None);
-    let other = dir.join("other");
-    std::fs::write(&other, "x").unwrap();
-    assert_eq!(from_package(&update, false, Some(&other), &package), None);
-    assert_eq!(from_package(&update, false, None, &package), None);
-    assert!(super::packaged(false, Some(&link), &package));
-    assert!(!super::packaged(true, Some(&link), &package));
+    assert_eq!(elsewhere(&check, Installed::Package), None);
+    assert_eq!(elsewhere(&update, Installed::InPlace), None);
     let (old, new) = (Version::parse("0.1.4"), Version::parse("0.1.5").unwrap());
     assert_eq!(
-        super::check_line(old, new, "acme/tiles", true),
+        super::check_line(old, new, "acme/tiles", Installed::Package),
         "Tiles v0.1.5 is available; download tiles-v0.1.5-macos.pkg from its release and open it",
         "never the tiles update it refuses"
     );
     assert_eq!(
-        super::check_line(old, new, "acme/tiles", false),
+        super::check_line(old, new, "acme/tiles", Installed::InPlace),
         "Tiles v0.1.5 is available; run tiles update"
     );
     assert_eq!(
         super::PACKAGE_BIN,
         "/usr/local/bin/tiles",
         "where scripts/package-macos.sh installs it"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Homebrew's layout under `prefix` in `root`: the binary in
+/// `Cellar/tiles/0.3.1/bin/tiles`, and `bin/tiles` and `opt/tiles` linked
+/// to it, as `brew install tileshq/tap/tiles` leaves them. Returns
+/// `bin/tiles`.
+fn brewed(root: &Path, prefix: &str) -> PathBuf {
+    let prefix = root.join(prefix);
+    let keg = prefix.join("Cellar/tiles/0.3.1");
+    std::fs::create_dir_all(keg.join("bin")).unwrap();
+    std::fs::create_dir_all(prefix.join("bin")).unwrap();
+    std::fs::create_dir_all(prefix.join("opt")).unwrap();
+    std::fs::write(keg.join("bin/tiles"), "x").unwrap();
+    let bin = prefix.join("bin/tiles");
+    std::os::unix::fs::symlink("../Cellar/tiles/0.3.1/bin/tiles", &bin).unwrap();
+    std::os::unix::fs::symlink("../Cellar/tiles/0.3.1", prefix.join("opt/tiles")).unwrap();
+    bin
+}
+
+#[test]
+fn a_tiles_in_homebrews_cellar_is_homebrews_under_any_prefix() {
+    let dir = scratch("from-homebrew");
+    let package = dir.join("usr/local/bin/tiles");
+    let none: &[PathBuf] = &[];
+    // Apple silicon's and Intel's default prefixes, and a custom one, each
+    // found through its own Cellar as cellars() names it. Intel's link is
+    // at the package's path, and is still Homebrew's.
+    for prefix in ["opt/homebrew", "usr/local", "custom/brew"] {
+        let bin = brewed(&dir, prefix);
+        let cellar = dir.join(prefix).join("Cellar");
+        for running in [
+            bin.clone(),
+            dir.join(prefix).join("opt/tiles/bin/tiles"),
+            dir.join(prefix).join("Cellar/tiles/0.3.1/bin/tiles"),
+        ] {
+            assert_eq!(
+                installed(
+                    false,
+                    Some(&running),
+                    &package,
+                    std::slice::from_ref(&cellar)
+                ),
+                Installed::Homebrew,
+                "{}",
+                running.display()
+            );
+            assert_eq!(
+                installed(false, Some(&running), &package, none),
+                Installed::Homebrew,
+                "by its Cellar's shape alone: {}",
+                running.display()
+            );
+            assert_eq!(
+                installed(
+                    true,
+                    Some(&running),
+                    &package,
+                    std::slice::from_ref(&cellar)
+                ),
+                Installed::InPlace,
+                "TILES_BIN_DIR names where tiles update writes"
+            );
+        }
+    }
+    // A Cellar of another name, linked to from HOMEBREW_CELLAR, is found by
+    // that name and not by its shape.
+    let moved = dir.join("elsewhere/kegs/tiles/0.3.1/bin");
+    std::fs::create_dir_all(&moved).unwrap();
+    std::fs::write(moved.join("tiles"), "x").unwrap();
+    std::os::unix::fs::symlink(dir.join("elsewhere/kegs"), dir.join("linked-cellar")).unwrap();
+    let running = moved.join("tiles");
+    assert_eq!(
+        installed(false, Some(&running), &package, none),
+        Installed::InPlace
+    );
+    assert_eq!(
+        installed(
+            false,
+            Some(&running),
+            &package,
+            &[dir.join("linked-cellar")]
+        ),
+        Installed::Homebrew
+    );
+
+    // Not Homebrew's: install.sh's, a tiles in a prefix's bin that is a
+    // file of its own (as the package's is under /usr/local), another
+    // formula's keg, and a Cellar that does not exist.
+    let local = dir.join("home/.local/bin");
+    std::fs::create_dir_all(&local).unwrap();
+    std::fs::write(local.join("tiles"), "x").unwrap();
+    let own = dir.join("plain/bin");
+    std::fs::create_dir_all(own.join("../Cellar")).unwrap();
+    std::fs::write(own.join("tiles"), "x").unwrap();
+    let other = dir.join("opt/homebrew/Cellar/other/1.0.0/bin");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("tiles"), "x").unwrap();
+    let cellars_here = [dir.join("opt/homebrew/Cellar"), dir.join("plain/Cellar")];
+    for running in [local.join("tiles"), own.join("tiles"), other.join("tiles")] {
+        assert_eq!(
+            installed(false, Some(&running), &package, &cellars_here),
+            Installed::InPlace,
+            "{}",
+            running.display()
+        );
+    }
+    assert_eq!(
+        installed(
+            false,
+            Some(&dir.join("gone/tiles")),
+            &package,
+            &cellars_here
+        ),
+        Installed::InPlace
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn homebrews_tiles_is_told_brew_upgrade_and_tiles_update_refuses() {
+    let update = Args::default();
+    let check = Args {
+        check: true,
+        ..Args::default()
+    };
+    assert_eq!(
+        elsewhere(&update, Installed::Homebrew).as_deref(),
+        Some("this tiles came from Homebrew; to update it, run brew upgrade tileshq/tap/tiles")
+    );
+    assert_eq!(elsewhere(&check, Installed::Homebrew), None);
+    let (old, new) = (Version::parse("0.3.0"), Version::parse("0.3.1").unwrap());
+    assert_eq!(
+        super::check_line(old, new, "acme/tiles", Installed::Homebrew),
+        "Tiles v0.3.1 is available; run brew upgrade tileshq/tap/tiles"
+    );
+}
+
+#[test]
+fn cellars_reads_homebrews_settings_then_both_default_prefixes() {
+    let vars: HashMap<&str, &str> = [
+        ("HOMEBREW_CELLAR", "/Volumes/brew/Cellar"),
+        ("HOMEBREW_PREFIX", "/Users/me/brew"),
+    ]
+    .into();
+    let env = |k: &str| vars.get(k).map(|v| (*v).to_string());
+    assert_eq!(
+        cellars(&env),
+        [
+            "/Volumes/brew/Cellar",
+            "/Users/me/brew/Cellar",
+            "/opt/homebrew/Cellar",
+            "/usr/local/Cellar",
+        ]
+        .map(PathBuf::from)
+    );
+    let empty = |k: &str| (k == "HOMEBREW_PREFIX").then(String::new);
+    assert_eq!(
+        cellars(&empty),
+        ["/opt/homebrew/Cellar", "/usr/local/Cellar"].map(PathBuf::from)
     );
 }
