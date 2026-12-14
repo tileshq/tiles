@@ -496,14 +496,15 @@ const LAST_IMAGE: u32 = 0x7f_fffe;
 /// Pre-cut: first image id a session's own ids may take, above every
 /// card's image id ([`kitty::CardImages`], 24 bits).
 const SESSION_IMAGES: u32 = 0x0100_0000;
-/// Pre-cut: last image id a session's own ids may take.
-const LAST_SESSION_IMAGE: u32 = 0xffff_fffe;
+/// Pre-cut: last image id a session's own ids may take: 2^31 - 2, since
+/// Konsole draws no picture whose id is above 2^31 - 1 (ADR-044).
+const LAST_SESSION_IMAGE: u32 = 0x7fff_fffe;
 
 /// Pre-cut: the first image id of session `session`. Warp keeps a picture
 /// by its id across sessions in one tab, and sending an id again repaints
 /// every placement of it, an earlier session's card in scrollback included;
 /// so each session starts at a point of its own, drawn from its token, in
-/// a range of two billion ids it uses a few thousand of.
+/// a range of a billion ids it uses a few thousand of.
 fn session_first_image(session: u64) -> u32 {
     // splitmix64's finaliser: neighbouring tokens land far apart.
     let mut z = session.wrapping_add(0x9e37_79b9_7f4a_7c15);
