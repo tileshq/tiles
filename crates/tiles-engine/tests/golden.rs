@@ -376,16 +376,19 @@ fn every_worst_case_matches_its_baseline_or_its_refusal() {
 /// Linux CI and the macOS CI runner among them, says so and checks nothing
 /// here; the test above still checks the same cases drawn with Inter alone.
 /// On a Mac that skips, the note also goes to the GitHub Actions job summary,
-/// naming the fonts that differ, so CI cannot pass these baselines unseen.
+/// naming the fonts that differ, and CI's daily run fails, so CI cannot pass
+/// these baselines unseen.
 #[test]
 fn worst_cases_beyond_inter_match_their_macos_baselines() {
     let engine = Engine::new().expect("the embedded assets should load");
+    let event = std::env::var("GITHUB_EVENT_NAME").ok();
     let summary = std::env::var_os("GITHUB_STEP_SUMMARY").map(PathBuf::from);
     if engine.system_fonts().is_empty() {
         let note =
             "no macOS system fonts here: worst cases beyond Inter are checked with Inter alone";
         if cfg!(target_os = "macos") {
-            say_unchecked(note, summary.as_deref());
+            say_unchecked(note, event.as_deref(), summary.as_deref())
+                .unwrap_or_else(|e| panic!("{e}"));
         } else {
             eprintln!("{note}");
         }
@@ -415,7 +418,8 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
         &std::fs::read_to_string(&record).unwrap_or_default(),
         &fonts,
     ) {
-        say_unchecked(&note, summary.as_deref());
+        say_unchecked(&note, event.as_deref(), summary.as_deref())
+            .unwrap_or_else(|e| panic!("{e}"));
         return;
     }
     let opts = Options::default();
@@ -464,8 +468,10 @@ fn fonts_differ(record_path: &str, record: &str, fonts: &str) -> Option<String> 
 /// Says the macOS baselines went unchecked: on stderr, which a passing test
 /// hides, and appended to `summary`, a GitHub Actions job's summary file
 /// (`GITHUB_STEP_SUMMARY`), so a job that compared none of them says so on
-/// its page.
-fn say_unchecked(note: &str, summary: Option<&Path>) {
+/// its page. On CI's daily run, whose workflow `event` (`GITHUB_EVENT_NAME`)
+/// is `schedule`, it is an error: a red daily run sends a failure notice and
+/// blocks no merge. Pull requests and pushes pass with the note.
+fn say_unchecked(note: &str, event: Option<&str>, summary: Option<&Path>) -> Result<(), String> {
     eprintln!("{note}");
     if let Some(path) = summary {
         let mut file = std::fs::OpenOptions::new()
@@ -476,21 +482,46 @@ fn say_unchecked(note: &str, summary: Option<&Path>) {
         writeln!(file, "### macOS font baselines not checked\n\n{note}")
             .expect("the job summary should be writable");
     }
+    if event == Some("schedule") {
+        return Err(format!(
+            "the daily run must check the macOS font baselines, but none was compared:\n{note}"
+        ));
+    }
+    Ok(())
 }
 
-/// A machine whose fonts differ from the record names the fonts that differ
-/// in the job summary, since a passing test's output is never shown.
-#[test]
-fn macos_baselines_left_unchecked_are_named_in_the_job_summary() {
-    let summary = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("unchecked-summary.md");
-    let _ = std::fs::remove_file(&summary);
-    let note = fonts_differ(
+/// The fonts a machine differing from the record has and lacks, as
+/// [`fonts_differ`] notes them.
+fn differing_fonts_note() -> String {
+    fonts_differ(
         "fonts.txt",
         "PingFang SC 400 aa\nGeeza Pro 400 bb\n",
         "PingFang SC 400 aa\nGeeza Pro 400 cc\n",
     )
-    .expect("differing fonts should be noted");
-    say_unchecked(&note, Some(&summary));
+    .expect("differing fonts should be noted")
+}
+
+/// A fresh job summary file for the test `name`.
+fn empty_summary(name: &str) -> PathBuf {
+    let summary = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.md"));
+    let _ = std::fs::remove_file(&summary);
+    summary
+}
+
+/// A machine whose fonts differ from the record names the fonts that differ
+/// in the job summary, since a passing test's output is never shown, and a
+/// pull request's run still passes so the merge is not blocked.
+#[test]
+fn macos_baselines_left_unchecked_are_named_in_the_job_summary() {
+    let summary = empty_summary("unchecked-summary-pull-request");
+    assert_eq!(
+        say_unchecked(
+            &differing_fonts_note(),
+            Some("pull_request"),
+            Some(&summary)
+        ),
+        Ok(())
+    );
     let written = std::fs::read_to_string(&summary).unwrap_or_default();
     assert!(
         written.contains("macOS font baselines not checked"),
@@ -505,6 +536,36 @@ fn macos_baselines_left_unchecked_are_named_in_the_job_summary() {
         "the job summary names a font that matches:\n{written}"
     );
     assert_eq!(fonts_differ("fonts.txt", "a 400 x\n", "a 400 x\n"), None);
+}
+
+/// CI's daily run fails when the macOS baselines go unchecked, naming the
+/// fonts that differ, and still says so in the job summary.
+#[test]
+fn macos_baselines_left_unchecked_fail_the_daily_run() {
+    let summary = empty_summary("unchecked-summary-schedule");
+    let failure = say_unchecked(&differing_fonts_note(), Some("schedule"), Some(&summary))
+        .expect_err("the daily run should fail");
+    assert!(
+        failure.contains("Geeza Pro 400 bb") && failure.contains("Geeza Pro 400 cc"),
+        "the failure does not name the differing fonts:\n{failure}"
+    );
+    let written = std::fs::read_to_string(&summary).unwrap_or_default();
+    assert!(
+        written.contains("Geeza Pro 400 cc"),
+        "the job summary says nothing:\n{written}"
+    );
+}
+
+/// A push to main and a run outside CI pass with the note, so neither a
+/// merge nor a local run is blocked by fonts no one pinned.
+#[test]
+fn macos_baselines_left_unchecked_pass_a_push_and_a_local_run() {
+    let summary = empty_summary("unchecked-summary-push");
+    assert_eq!(
+        say_unchecked(&differing_fonts_note(), Some("push"), Some(&summary)),
+        Ok(())
+    );
+    assert_eq!(say_unchecked(&differing_fonts_note(), None, None), Ok(()));
 }
 
 /// Every form refuses a worst case sent with no rows.
