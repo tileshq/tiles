@@ -66,6 +66,46 @@ fn clear_removes_the_cards_and_says_how_many() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// A save that stopped once the card's PNG was written leaves `<id>.png` with
+// no `<id>.json` beside it. That is still a saved card: `tiles cache clear`
+// removes it. So `tiles check`, `tiles doctor` and `tiles cache clear` all
+// count one complete card plus that partial one as two.
+#[test]
+fn check_doctor_and_clear_count_a_partial_save_alike() {
+    let dir = std::env::temp_dir().join(format!("tiles-cache-partial-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = dir.join("cache");
+    let intent =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../tiles-engine/tests/intents/column.json");
+    let drawn = tiles(&cache, &["card", intent.to_str().unwrap()]);
+    assert!(drawn.status.success(), "{}", text(&drawn));
+    let cards = cache.join("cards");
+    let png = std::fs::read_dir(&cards)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| {
+            p.extension().is_some_and(|x| x == "png")
+                && p.with_extension("json").exists()
+                && !p.to_string_lossy().contains("-anim-")
+        })
+        .expect("the complete card's PNG and meta");
+    let partial = ["000000", "000001"]
+        .into_iter()
+        .map(|id| cards.join(format!("{id}.png")))
+        .find(|p| *p != png)
+        .unwrap();
+    std::fs::copy(&png, &partial).unwrap();
+
+    let check = text(&tiles(&cache, &["check"]));
+    assert!(check.contains("/cards, 2 saved\n"), "{check}");
+    let doctor = text(&tiles(&cache, &["doctor"]));
+    assert!(doctor.contains("/cards, 2 saved\n"), "{doctor}");
+    let out = tiles(&cache, &["cache", "clear"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "Removed 2 cards.\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // Cards drawn in six processes while another clears the cache again and
 // again: each card is saved, and the clears count each once.
 #[test]
