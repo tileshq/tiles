@@ -367,15 +367,12 @@ impl Terminal {
     /// another id draws the same.
     fn picture(&mut self, cmd: &[u8], kind: u8, row: u16, col: u16) -> String {
         let body = &cmd[2..cmd.len().saturating_sub(2)];
-        let (keys, payload) = match kind {
-            b'G' => {
-                let at = body.iter().position(|b| *b == b';').unwrap_or(body.len());
-                (&body[1..at], body.get(at + 1..).unwrap_or_default())
-            }
-            _ => {
-                let at = body.iter().position(|b| *b == b'q').unwrap_or(body.len());
-                (&body[..at], body.get(at + 1..).unwrap_or_default())
-            }
+        let (keys, payload) = if kind == b'G' {
+            let at = body.iter().position(|b| *b == b';').unwrap_or(body.len());
+            (&body[1..at], body.get(at + 1..).unwrap_or_default())
+        } else {
+            let at = body.iter().position(|b| *b == b'q').unwrap_or(body.len());
+            (&body[..at], body.get(at + 1..).unwrap_or_default())
         };
         let keys = String::from_utf8_lossy(keys);
         let mut named = Vec::new();

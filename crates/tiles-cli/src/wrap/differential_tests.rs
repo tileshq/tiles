@@ -33,31 +33,32 @@ const FACTS: &[u8] = br#"{"da1":"62;","da2":"1;4000;32","version":"kitty(0.32.2)
 /// one before, so each is followed by a quiet point.
 fn session(last: &[u8]) -> Session {
     let mut bytes = Vec::new();
-    let mut w = log::Writer::new(&mut bytes).unwrap();
-    w.write(0, &Rec::Facts(FACTS)).unwrap();
-    w.write(0, &Rec::Resize { rows: 12, cols: 50 }).unwrap();
-    let id = card_id("a1b2c3").unwrap();
-    w.write(
-        1_000,
-        &Rec::Card {
-            id,
-            cols: 20,
-            rows: 3,
-        },
-    )
-    .unwrap();
-    w.write(10_000, &Rec::Out(b"\x1b[2J\x1b[Hthe question\r\n"))
+    {
+        let mut w = log::Writer::new(&mut bytes).unwrap();
+        w.write(0, &Rec::Facts(FACTS)).unwrap();
+        w.write(0, &Rec::Resize { rows: 12, cols: 50 }).unwrap();
+        let id = card_id("a1b2c3").unwrap();
+        w.write(
+            1_000,
+            &Rec::Card {
+                id,
+                cols: 20,
+                rows: 3,
+            },
+        )
         .unwrap();
-    w.write(
+        w.write(10_000, &Rec::Out(b"\x1b[2J\x1b[Hthe question\r\n"))
+            .unwrap();
+        w.write(
         500_000,
         &Rec::Out(
             b"[tile:a1b2c3 01/03] Signups\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\nthe answer\r\n",
         ),
     )
     .unwrap();
-    w.write(1_000_000, &Rec::Out(last)).unwrap();
-    w.write(1_500_000, &Rec::Out(b"> ")).unwrap();
-    drop(w);
+        w.write(1_000_000, &Rec::Out(last)).unwrap();
+        w.write(1_500_000, &Rec::Out(b"> ")).unwrap();
+    }
     Session::new("synthetic", bytes)
 }
 
@@ -65,7 +66,7 @@ fn session(last: &[u8]) -> Session {
 fn a_sized_text_is_drawn_as_its_text() {
     let (out, carry) = sized_as_text(b"Ask\x1b]66;w=1;\xe2\x80\xa6\x1b\\ me\x1b]66;w=3;ab\x07.");
     assert_eq!(String::from_utf8(out).unwrap(), "Ask\u{2026} meab .");
-    assert!(carry.is_empty());
+    assert_eq!(carry, b"");
     // A blank asks where the cursor goes and draws nothing.
     let (out, _) = sized_as_text(b"a\x1b]66;w=1; \x07b");
     assert_eq!(out, b"ab");
