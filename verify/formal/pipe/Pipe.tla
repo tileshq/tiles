@@ -148,7 +148,7 @@ LiveF(s, g, hid, cached) ==
 
 \* The harness's own grid in a view the person scrolled up (Scene::show
 \* with `up`): the block being typed at the end of the harness's own screen
-\* (Pipe::typing), its last row not yet there, has no hold on it there, but
+\* (Body::read), its last row not yet there, has no hold on it there, but
 \* will have one at the screen's end, so it is blank, unless it was let go or
 \* its card is shown ahead. A whole block the view's edge cuts is not blank.
 UpF(s, g, cached) ==
