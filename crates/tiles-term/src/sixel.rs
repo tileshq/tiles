@@ -1,41 +1,121 @@
 //! Sixel, for terminals with sixel and no kitty graphics (ADR-004).
 //!
-//! The encoder maps each pixel to a fixed 6x6x6 colour cube plus a 24-step
-//! grey ramp (240 registers), which keeps it deterministic, fast and free of
-//! a quantizer dependency; card colours are flat, so the loss is in
-//! anti-aliased edges only. Pixels under half opacity are left transparent.
+//! Each picture has a palette of its own, its colours at the precision sixel
+//! writes them, a whole percent a channel. A mark's colour, one that fills a
+//! 2x2 block somewhere in the picture (a bar, a dot, a swatch, a stroke),
+//! always gets a register of its own, so it comes back within half a percent
+//! of what the engine drew. Any other colour, an anti-aliased shade at an
+//! edge, takes the nearest register already given whose every channel is
+//! within [`MERGE`] percent of it, else a register of its own. Marks go
+//! first, then the rest, the most used first in each, up to [`REGISTERS`]; a
+//! colour past the last register takes the nearest. Equal counts and equal
+//! distances go to the lower colour and register, so a picture always
+//! encodes to the same bytes.
+//! Pixels under half opacity are left transparent.
 //! The output holds only the DCS introducer, numbers, the sixel data
 //! characters `?` to `~`, `#`, `!`, `$`, `-` and the ST terminator.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use crate::image::Rgba;
 
-const GREYS: u8 = 24;
-const REGISTERS: usize = 216 + GREYS as usize;
+/// The most colour registers one picture defines.
+const REGISTERS: usize = 256;
 
-fn level(v: u8) -> usize {
-    (usize::from(v) * 5 + 127) / 255
+/// How far, in percent on every channel, a shade that is no mark's colour
+/// may be from the register it takes. Edge shades are most of a card's
+/// colours; sharing registers keeps the picture small and the terminal's
+/// work low, as each register drawn in a band is one more walk across it.
+const MERGE: u32 = 2;
+
+/// A channel as the whole percent sixel writes it, rounded to the nearest.
+fn percent(v: u8) -> u32 {
+    (u32::from(v) * 100 + 127) / 255
 }
 
-/// The register of a colour.
-fn register(r: u8, g: u8, b: u8) -> usize {
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    if max - min < 10 {
-        let grey = usize::from(max.midpoint(min));
-        return 216 + (grey * usize::from(GREYS - 1) + 127) / 255;
-    }
-    level(r) * 36 + level(g) * 6 + level(b)
+/// A pixel's colour at sixel's precision, as one number.
+fn colour(p: [u8; 4]) -> u32 {
+    percent(p[0]) << 16 | percent(p[1]) << 8 | percent(p[2])
 }
 
-/// The colour of a register, as sixel percentages.
-fn percent(reg: usize) -> (u32, u32, u32) {
-    if reg >= 216 {
-        let p = u32::try_from((reg - 216) * 100 / usize::from(GREYS - 1)).unwrap_or(100);
-        return (p, p, p);
+/// A colour's red, green and blue percents.
+fn channels(c: u32) -> [u32; 3] {
+    [c >> 16, c >> 8 & 0xff, c & 0xff]
+}
+
+/// The register of the colour in `palette` nearest `c` among those within
+/// `within` percent of it on every channel, or among all of them.
+fn nearest(palette: &[u32], c: u32, within: Option<u32>) -> Option<usize> {
+    let want = channels(c);
+    // The first of equals: the lower register.
+    palette
+        .iter()
+        .enumerate()
+        .filter_map(|(reg, p)| {
+            let have = channels(*p);
+            let apart: [u32; 3] = std::array::from_fn(|i| want[i].abs_diff(have[i]));
+            within
+                .is_none_or(|most| apart.iter().all(|&d| d <= most))
+                .then(|| (apart.iter().map(|d| d * d).sum::<u32>(), reg))
+        })
+        .min()
+        .map(|(_, reg)| reg)
+}
+
+/// The colours that fill a 2x2 block of `pixels`, rows of `w`: the marks'.
+fn marks(pixels: &[Option<u32>], w: usize) -> HashSet<u32> {
+    let mut found = HashSet::new();
+    if w < 2 {
+        return found;
     }
-    let pct = |l: usize| u32::try_from(l * 20).unwrap_or(100);
-    (pct(reg / 36), pct(reg / 6 % 6), pct(reg % 6))
+    // The last colour found, as a flat area finds the same one at each pixel.
+    let mut last = None;
+    for (top, below) in pixels.chunks_exact(w).zip(pixels.chunks_exact(w).skip(1)) {
+        for x in 0..w - 1 {
+            if let Some(c) = top[x]
+                && last != Some(c)
+                && top[x + 1] == Some(c)
+                && below[x] == Some(c)
+                && below[x + 1] == Some(c)
+            {
+                found.insert(c);
+                last = Some(c);
+            }
+        }
+    }
+    found
+}
+
+/// The palette of `pixels`, rows of `w`, and each colour's register.
+fn palette(pixels: &[Option<u32>], w: usize) -> (Vec<u32>, HashMap<u32, usize>) {
+    let mut count: HashMap<u32, usize> = HashMap::new();
+    for run in pixels.chunk_by(|a, b| a == b) {
+        if let Some(c) = run[0] {
+            *count.entry(c).or_default() += run.len();
+        }
+    }
+    let marks = marks(pixels, w);
+    let mut ranked: Vec<(bool, usize, u32)> = count
+        .into_iter()
+        .map(|(c, n)| (marks.contains(&c), n, c))
+        .collect();
+    ranked.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    let mut palette: Vec<u32> = Vec::new();
+    let mut register = HashMap::with_capacity(ranked.len());
+    for (mark, _, c) in ranked {
+        let shared = (!mark).then(|| nearest(&palette, c, Some(MERGE))).flatten();
+        let reg = match shared {
+            Some(reg) => reg,
+            None if palette.len() < REGISTERS => {
+                palette.push(c);
+                palette.len() - 1
+            }
+            None => nearest(&palette, c, None).unwrap_or(0),
+        };
+        register.insert(c, reg);
+    }
+    (palette, register)
 }
 
 /// The image as one sixel picture.
@@ -43,45 +123,53 @@ fn percent(reg: usize) -> (u32, u32, u32) {
 #[allow(clippy::many_single_char_names)] // w, h, r, g and b name the axes and channels.
 pub fn encode(img: &Rgba) -> Vec<u8> {
     let (w, h) = (img.width as usize, img.height as usize);
-    let regs: Vec<Option<usize>> = (0..w * h)
-        .map(|i| {
-            let p = &img.data[i * 4..i * 4 + 4];
-            (p[3] >= 128).then(|| register(p[0], p[1], p[2]))
-        })
+    let pixels: Vec<Option<u32>> = img
+        .data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| (p[3] >= 128).then(|| colour(*p)))
         .collect();
-    let mut used = [false; REGISTERS];
-    for r in regs.iter().flatten() {
-        used[*r] = true;
+    let (palette, register) = palette(&pixels, w);
+    let mut regs: Vec<Option<usize>> = Vec::with_capacity(pixels.len());
+    for run in pixels.chunk_by(|a, b| a == b) {
+        let reg = run[0].map(|c| register[&c]);
+        regs.extend(std::iter::repeat_n(reg, run.len()));
     }
     let mut out = String::new();
     let _ = write!(out, "\x1bP0;1;0q\"1;1;{w};{h}");
-    for (reg, _) in used.iter().enumerate().filter(|(_, u)| **u) {
-        let (r, g, b) = percent(reg);
+    for (reg, c) in palette.iter().enumerate() {
+        let [r, g, b] = channels(*c);
         let _ = write!(out, "#{reg};2;{r};{g};{b}");
     }
+    // Each register's sixels across the band, one row of `w` a register, and
+    // the first and last columns it draws in: the columns past them are
+    // never read, as a register's leading gap is one run and its trailing
+    // gap is not sent.
+    let mut sixels = vec![0u8; palette.len() * w];
+    let mut span: Vec<Option<(usize, usize)>> = vec![None; palette.len()];
     for band in 0..h.div_ceil(6) {
-        let mut present = [false; REGISTERS];
-        for y in band * 6..(band * 6 + 6).min(h) {
-            for r in regs[y * w..y * w + w].iter().flatten() {
-                present[*r] = true;
+        for (dy, y) in (band * 6..(band * 6 + 6).min(h)).enumerate() {
+            for (x, reg) in regs[y * w..y * w + w].iter().enumerate() {
+                if let Some(reg) = *reg {
+                    sixels[reg * w + x] |= 1 << dy;
+                    span[reg] = Some(span[reg].map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))));
+                }
             }
         }
         let mut first = true;
-        for reg in (0..REGISTERS).filter(|r| present[*r]) {
+        for reg in 0..palette.len() {
+            let Some((lo, hi)) = span[reg].take() else {
+                continue;
+            };
             if !first {
                 out.push('$');
             }
             first = false;
             let _ = write!(out, "#{reg}");
-            let mut run: Option<(u8, usize)> = None;
-            for x in 0..w {
-                let mut bits = 0u8;
-                for dy in 0..6 {
-                    let y = band * 6 + dy;
-                    if y < h && regs[y * w + x] == Some(reg) {
-                        bits |= 1 << dy;
-                    }
-                }
+            let mut run: Option<(u8, usize)> = (lo > 0).then_some((0, lo));
+            for bits in &mut sixels[reg * w + lo..=reg * w + hi] {
+                let bits = std::mem::take(bits);
                 run = match run {
                     Some((b, n)) if b == bits => Some((b, n + 1)),
                     Some((b, n)) => {
@@ -115,43 +203,5 @@ fn push_run(out: &mut String, bits: u8, n: usize) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{encode, percent, register};
-    use crate::image::Rgba;
-
-    fn solid(w: u32, h: u32, px: [u8; 4]) -> Rgba {
-        Rgba::new(w, h, px.repeat((w * h) as usize)).unwrap()
-    }
-
-    #[test]
-    fn a_solid_block_is_one_register_run_length_encoded() {
-        let out = String::from_utf8(encode(&solid(10, 6, [255, 0, 0, 255]))).unwrap();
-        assert_eq!(out, "\x1bP0;1;0q\"1;1;10;6#180;2;100;0;0#180!10~-\x1b\\");
-    }
-
-    #[test]
-    fn partial_bands_and_transparency() {
-        let mut img = solid(2, 7, [0, 0, 0, 255]);
-        img.data[3] = 0;
-        let out = String::from_utf8(encode(&img)).unwrap();
-        assert!(out.starts_with("\x1bP0;1;0q\"1;1;2;7#216;2;0;0;0#216"));
-        assert_eq!(out.matches('-').count(), 2);
-        assert!(out.contains("#216}~-#216@@-"));
-    }
-
-    #[test]
-    fn greys_use_the_ramp_and_colours_the_cube() {
-        assert_eq!(register(128, 128, 128), 216 + 12);
-        assert_eq!(register(0, 0, 255), 5);
-        assert_eq!(percent(5), (0, 0, 100));
-        assert_eq!(percent(239), (100, 100, 100));
-    }
-
-    #[test]
-    fn output_is_only_sixel_syntax() {
-        let data: Vec<u8> = (0..64u32 * 13).flat_map(u32::to_le_bytes).collect();
-        let out = encode(&Rgba::new(64, 13, data).unwrap());
-        let body = &out[2..out.len() - 2];
-        assert!(body.iter().all(|&b| (0x20..0x7f).contains(&b)));
-    }
-}
+#[path = "sixel_tests.rs"]
+mod tests;

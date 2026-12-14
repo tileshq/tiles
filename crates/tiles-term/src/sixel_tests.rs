@@ -1,0 +1,353 @@
+use super::{MERGE, REGISTERS, encode, percent};
+use crate::image::Rgba;
+
+fn solid(w: u32, h: u32, px: [u8; 4]) -> Rgba {
+    Rgba::new(w, h, px.repeat((w * h) as usize)).unwrap()
+}
+
+/// A number at the front of `s`, and what follows it.
+fn number(s: &[u8]) -> (usize, &[u8]) {
+    let end = s
+        .iter()
+        .position(|b| !b.is_ascii_digit())
+        .unwrap_or(s.len());
+    let n = std::str::from_utf8(&s[..end]).unwrap().parse().unwrap();
+    (n, &s[end..])
+}
+
+/// A sixel picture read back as a terminal draws it: its width and each
+/// pixel's colour, red, green and blue in the percents its register holds,
+/// `None` where nothing was drawn.
+#[allow(clippy::many_single_char_names)] // w, h, x, y, r, g and b name the axes and channels.
+fn decode(out: &[u8]) -> (usize, Vec<Option<[usize; 3]>>) {
+    let body = out.strip_prefix(b"\x1bP0;1;0q\"1;1;").unwrap();
+    let body = body.strip_suffix(b"\x1b\\").unwrap();
+    let (w, rest) = number(body);
+    let (h, mut rest) = number(&rest[1..]);
+    let mut pixels = vec![None; w * h];
+    let mut registers: Vec<Option<[usize; 3]>> = vec![None; REGISTERS];
+    let (mut reg, mut x, mut band) = (0, 0, 0);
+    while let Some((&b, tail)) = rest.split_first() {
+        rest = tail;
+        let (data, repeat) = match b {
+            b'#' => {
+                let (n, tail) = number(rest);
+                reg = n;
+                rest = tail;
+                if let Some(tail) = rest.strip_prefix(b";2;") {
+                    let (r, tail) = number(tail);
+                    let (g, tail) = number(&tail[1..]);
+                    let (bl, tail) = number(&tail[1..]);
+                    registers[n] = Some([r, g, bl]);
+                    rest = tail;
+                }
+                continue;
+            }
+            b'$' => {
+                x = 0;
+                continue;
+            }
+            b'-' => {
+                (x, band) = (0, band + 1);
+                continue;
+            }
+            b'!' => {
+                let (n, tail) = number(rest);
+                let (&data, tail) = tail.split_first().unwrap();
+                rest = tail;
+                (data, n)
+            }
+            _ => (b, 1),
+        };
+        for _ in 0..repeat {
+            for dy in (0..6).filter(|dy| (data - 63) & (1 << dy) != 0) {
+                let y = band * 6 + dy;
+                if y < h {
+                    pixels[y * w + x] = registers[reg];
+                }
+            }
+            x += 1;
+        }
+    }
+    (w, pixels)
+}
+
+/// Whether `v` comes back as percent `p` within the encoder's own step:
+/// sixel writes a channel as a whole percent of 255, so rounding to the
+/// nearest one moves it at most half a percent, 1.275 of 255.
+fn within_half_a_percent(p: usize, v: u8) -> bool {
+    within(p, v, 0)
+}
+
+/// Whether `v` comes back as percent `p` within `merged` whole percents
+/// plus the half a percent of sixel's own rounding.
+fn within(p: usize, v: u8, merged: u32) -> bool {
+    (p * 255).abs_diff(usize::from(v) * 100) * 2 <= 255 * (2 * merged as usize + 1)
+}
+
+/// A dark card's colours: two cool neutrals, a bluish near-black and a
+/// blue-grey (the cube turned both teal), then the plain theme's dark card,
+/// ink, muted text and accent.
+const DARK: [[u8; 3]; 6] = [
+    [20, 26, 38],
+    [70, 80, 100],
+    [0x22, 0x21, 0x1e],
+    [0xeb, 0xe6, 0xdc],
+    [0xaa, 0xa4, 0x9a],
+    [0x41, 0xca, 0xcf],
+];
+/// A light card's: two cool neutrals, a blue-black and a light blue-grey,
+/// then the plain theme's light card, ink, muted text and accent.
+const LIGHT: [[u8; 3]; 6] = [
+    [40, 48, 64],
+    [150, 160, 178],
+    [0xf9, 0xf7, 0xf2],
+    [0x2a, 0x27, 0x23],
+    [0x6b, 0x66, 0x5e],
+    [0x2c, 0x7a, 0x75],
+];
+
+/// A card of `theme`'s colours: a stripe of each, 8 rows high, over a
+/// field of 32 by 32 shades, each pixel its own, more colours than the
+/// registers hold, as a card's anti-aliased edges are.
+#[allow(clippy::many_single_char_names)] // w, h, x, y, r, g and b name the axes and channels.
+fn card(theme: [[u8; 3]; 6]) -> Rgba {
+    let stripes = theme.len() * 8;
+    let (w, h) = (64usize, stripes + 32);
+    let mut data = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let px = if y < stripes {
+                theme[y / 8]
+            } else {
+                let [r, g, b] = theme[0];
+                let (sx, sy) = (
+                    u8::try_from(x % 32).unwrap(),
+                    u8::try_from(y - stripes).unwrap(),
+                );
+                [r.wrapping_add(sx * 7), g.wrapping_add(sy * 7), b ^ sx]
+            };
+            data.extend_from_slice(&[px[0], px[1], px[2], 255]);
+        }
+    }
+    Rgba::new(64, u32::try_from(h).unwrap(), data).unwrap()
+}
+
+#[test]
+fn a_cards_colours_come_back_within_half_a_percent_light_and_dark() {
+    for (name, theme) in [("dark", DARK), ("light", LIGHT)] {
+        let (w, pixels) = decode(&encode(&card(theme)));
+        for (i, want) in theme.iter().enumerate() {
+            for y in i * 8..i * 8 + 8 {
+                for x in 0..w {
+                    let got = pixels[y * w + x].expect("every opaque pixel is drawn");
+                    assert!(
+                        (0..3).all(|c| within_half_a_percent(got[c], want[c])),
+                        "{name} colour {i} {want:?} came back as {got:?} percent"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn many_shades_draw_every_pixel_the_same_each_time() {
+    let img = card(DARK);
+    let out = encode(&img);
+    let text = String::from_utf8(out.clone()).unwrap();
+    assert!(text.matches(";2;").count() <= REGISTERS);
+    let (_, pixels) = decode(&out);
+    assert!(pixels.iter().all(Option::is_some));
+    assert_eq!(out, encode(&img), "the same picture, the same bytes");
+}
+
+/// A channel at whole percent `p`, as the 8 bits that come back as it.
+fn at(p: u8) -> u8 {
+    u8::try_from((u32::from(p) * 255 + 50) / 100).unwrap()
+}
+
+#[test]
+fn a_colour_past_the_last_register_takes_the_nearest() {
+    // 256 marks, each a 2x2 block, every one a register: red, green and
+    // blue ramps of whole percents. Then one pixel of 100, 0, 100 percent,
+    // far from every register: pure red is the nearest by construction
+    // (55 percent blue is further), and the lowest register would be black.
+    let mut palette: Vec<[u8; 3]> = (0..=100).map(|p| [at(p), 0, 0]).collect();
+    palette.extend((1..=100).map(|p| [0, at(p), 0]));
+    palette.extend((1..=55).map(|p| [0, 0, at(p)]));
+    assert_eq!(palette.len(), REGISTERS);
+    let mut row: Vec<u8> = palette
+        .iter()
+        .flat_map(|c| [c[0], c[1], c[2], 255].repeat(2))
+        .collect();
+    row.extend_from_slice(&[at(100), 0, at(100), 255]);
+    let mut data = row.clone();
+    data.extend_from_slice(&row);
+    let w = u32::try_from(row.len() / 4).unwrap();
+    let (w, pixels) = decode(&encode(&Rgba::new(w, 2, data).unwrap()));
+    assert_eq!(pixels[w - 1], Some([100, 0, 0]));
+    assert_eq!(pixels[0], Some([0, 0, 0]), "every mark kept its register");
+}
+
+#[test]
+fn a_mark_one_percent_from_a_large_area_keeps_its_register() {
+    // A field of 50 percent grey with a 2x2 block one percent redder: a
+    // mark, so its own register. Beside it one lone pixel one percent
+    // greener: an edge shade, so the field's register.
+    let field = [at(50), at(50), at(50), 255];
+    let mut img = solid(24, 12, field);
+    let set = |img: &mut Rgba, x: usize, y: usize, px: [u8; 4]| {
+        img.data[(y * 24 + x) * 4..][..4].copy_from_slice(&px);
+    };
+    for (x, y) in [(4, 4), (5, 4), (4, 5), (5, 5)] {
+        set(&mut img, x, y, [at(51), at(50), at(50), 255]);
+    }
+    set(&mut img, 10, 4, [at(50), at(51), at(50), 255]);
+    let (w, pixels) = decode(&encode(&img));
+    assert_eq!(pixels[4 * w + 4], Some([51, 50, 50]));
+    assert_eq!(pixels[5 * w + 5], Some([51, 50, 50]));
+    assert_eq!(pixels[4 * w + 10], Some([50, 50, 50]));
+    assert_eq!(pixels[0], Some([50, 50, 50]));
+}
+
+/// A blend of `a` over `b` at `cover` of 255, as an anti-aliased edge is.
+fn blend(a: [u8; 3], b: [u8; 3], cover: u32) -> [u8; 3] {
+    std::array::from_fn(|i| {
+        u8::try_from((u32::from(a[i]) * cover + u32::from(b[i]) * (255 - cover) + 127) / 255)
+            .unwrap()
+    })
+}
+
+/// A dark card with three anti-aliased discs, the accent, the blue-grey and
+/// the ink, their edges covering a pixel by any amount as a renderer's do,
+/// and a line of muted text one pixel wide with anti-aliased shades.
+#[allow(clippy::many_single_char_names)] // w, h, x, y, r, g and b name the axes and channels.
+fn anti_aliased_card() -> Rgba {
+    let [bg, blue_grey, _, ink, muted, accent] = DARK;
+    let (w, h) = (400u32, 140u32);
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+            let disc = [(70.0, accent), (200.0, blue_grey), (330.0, ink)]
+                .into_iter()
+                .find_map(|(cx, c)| {
+                    let cover = (60.5 - (fx - cx).hypot(fy - 66.0)).clamp(0.0, 1.0);
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let cover = (cover * 255.0).round() as u32;
+                    (cover > 0).then_some((c, cover))
+                });
+            let px = match disc {
+                Some((c, cover)) => blend(c, bg, cover),
+                None if (10..390).contains(&x) && y == 134 => muted,
+                None if (10..390).contains(&x) && (y == 133 || y == 135) => {
+                    blend(muted, bg, 40 + x % 5 * 20)
+                }
+                None => bg,
+            };
+            data.extend_from_slice(&[px[0], px[1], px[2], 255]);
+        }
+    }
+    Rgba::new(w, h, data).unwrap()
+}
+
+/// Whole percents of `c`, a channel's colour as sixel writes it.
+fn percents(c: [u8; 3]) -> [u32; 3] {
+    c.map(percent)
+}
+
+#[test]
+fn an_anti_aliased_card_takes_few_registers_and_keeps_its_colours() {
+    let img = anti_aliased_card();
+    let [bg, blue_grey, _, ink, muted, accent] = DARK;
+    let shades = img
+        .data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| percents([p[0], p[1], p[2]]))
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    // Each register an edge shade takes is more than MERGE percent from the
+    // ones before it on some channel. A blend of two colours runs along a
+    // line, so its widest channel parts them by about MERGE once rounding to
+    // whole percents is taken off: a blend whose widest channel spans S
+    // percent holds about S / MERGE + 1 registers, one more for rounding at
+    // its ends. Here: the background and four blends. One register a shade,
+    // as a palette without sharing gives, is what this saves.
+    let span = |a: [u8; 3]| {
+        let (a, b) = (percents(a), percents(bg));
+        (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap()
+    };
+    let bound = 1 + [accent, blue_grey, ink, muted]
+        .iter()
+        .map(|&c| span(c) / MERGE + 2)
+        .sum::<u32>();
+    let out = encode(&img);
+    let registers = String::from_utf8(out.clone())
+        .unwrap()
+        .matches(";2;")
+        .count();
+    assert!(
+        u32::try_from(registers).unwrap() <= bound && registers < shades,
+        "{registers} registers for {shades} shades, at most {bound}"
+    );
+    let (w, pixels) = decode(&out);
+    for (i, px) in img.data.as_chunks::<4>().0.iter().enumerate() {
+        let got = pixels[i].expect("every opaque pixel is drawn");
+        assert!(
+            (0..3).all(|c| within(got[c], px[c], MERGE)),
+            "pixel {i} {px:?} came back as {got:?}"
+        );
+    }
+    // The marks, the discs' insides and the background, come back within
+    // half a percent; so does the text, whose colour is the most used of
+    // its shades and so has a register of its own.
+    for (x, y, want) in [
+        (70, 66, accent),
+        (2, 2, bg),
+        (330, 66, ink),
+        (100, 134, muted),
+    ] {
+        let got = pixels[y * w + x].unwrap();
+        assert!(
+            (0..3).all(|c| within_half_a_percent(got[c], want[c])),
+            "{want:?} at {x},{y} came back as {got:?}"
+        );
+    }
+}
+
+#[test]
+fn a_solid_block_is_one_register_run_length_encoded() {
+    let out = String::from_utf8(encode(&solid(10, 6, [255, 0, 0, 255]))).unwrap();
+    assert_eq!(out, "\x1bP0;1;0q\"1;1;10;6#0;2;100;0;0#0!10~-\x1b\\");
+}
+
+#[test]
+fn partial_bands_and_transparency() {
+    let mut img = solid(2, 7, [0, 0, 0, 255]);
+    img.data[3] = 0;
+    let out = String::from_utf8(encode(&img)).unwrap();
+    assert!(out.starts_with("\x1bP0;1;0q\"1;1;2;7#0;2;0;0;0#0"));
+    assert_eq!(out.matches('-').count(), 2);
+    assert!(out.contains("#0}~-#0@@-"));
+}
+
+#[test]
+fn the_most_used_colour_takes_the_first_register() {
+    let mut img = solid(3, 1, [0, 0, 255, 255]);
+    img.data[..4].copy_from_slice(&[128, 128, 128, 255]);
+    let out = String::from_utf8(encode(&img)).unwrap();
+    assert!(out.contains("#0;2;0;0;100#1;2;50;50;50#0"), "{out:?}");
+    assert_eq!((percent(0), percent(1), percent(2)), (0, 0, 1));
+    assert_eq!((percent(128), percent(255)), (50, 100));
+}
+
+#[test]
+fn output_is_only_sixel_syntax() {
+    let data: Vec<u8> = (0..64u32 * 13).flat_map(u32::to_le_bytes).collect();
+    let out = encode(&Rgba::new(64, 13, data).unwrap());
+    let body = &out[2..out.len() - 2];
+    assert!(body.iter().all(|&b| (0x20..0x7f).contains(&b)));
+}
