@@ -129,7 +129,7 @@ fn terminal(d: &Detected, window: bool, macos: bool) -> String {
         Route::Text => line(
             false,
             &format!(
-                "{fact}; this terminal draws no pictures, so replies give each card's file path"
+                "{fact}; the text route draws no pictures, so replies give each card's file path"
             ),
         ),
         _ => line(true, &fact),
@@ -186,13 +186,17 @@ fn graphics(
     window: bool,
 ) -> String {
     let Some(r) = replies else {
-        return line(
-            false,
-            &format!(
-                "graphics: not asked; {}",
-                not_asked.unwrap_or("stdin or stdout is not a terminal")
-            ),
-        );
+        let why = not_asked.unwrap_or("stdin or stdout is not a terminal");
+        return if window {
+            line(
+                true,
+                &format!(
+                    "graphics: not asked ({why}); the window beside the terminal needs no answer"
+                ),
+            )
+        } else {
+            line(false, &format!("graphics: not asked; {why}"))
+        };
     };
     let yes = |b: bool| if b { "yes" } else { "no" };
     if window {
@@ -249,6 +253,12 @@ fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
             true,
             &format!("cell size: TILES_CELL_PX={c}, from {from} {candidates}"),
         ),
+        None if i.replies.is_none() => line(
+            window,
+            &format!(
+                "cell size: the terminal was not asked, so cards use 16x32 device px (window size: {window_size})"
+            ),
+        ),
         None => line(
             window,
             &format!(
@@ -263,6 +273,9 @@ fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
 fn scale(i: &Inputs<'_>, terminal: Terminal) -> String {
     let fact = match crate::run::scale(i.replies, i.env, terminal, i.screen.window) {
         Some((s, from)) => format!("scale: {s} device px per CSS px, from {from}"),
+        None if i.replies.is_none() => {
+            "scale: 2 device px per CSS px, the default; the terminal was not asked".to_string()
+        }
         None => {
             "scale: 2 device px per CSS px, the default; the terminal reported no scale".to_string()
         }
@@ -1537,6 +1550,18 @@ mod snapshot_tests {
         macos: bool,
         cache: &Path,
     ) -> Vec<String> {
+        asked(vars, Some(answers), window, installed, macos, cache)
+    }
+
+    /// [`whole`], where `answers` is `None` when no terminal could be asked.
+    fn asked(
+        vars: &[(&str, &str)],
+        answers: Option<&[u8]>,
+        window: Option<(u16, u16)>,
+        installed: &[(Harness, &str)],
+        macos: bool,
+        cache: &Path,
+    ) -> Vec<String> {
         let env = |k: &str| {
             vars.iter()
                 .find(|(n, _)| *n == k)
@@ -1553,11 +1578,13 @@ mod snapshot_tests {
             .filter(|(h, _)| *h != Harness::OpenCode)
             .map(|(h, v)| (*h, Some((*v).to_string())))
             .collect();
-        let replies = Replies::parse(answers);
+        let replies = answers.map(Replies::parse);
         report(&Inputs {
             env: &env,
-            replies: Some(&replies),
-            not_asked: None,
+            replies: replies.as_ref(),
+            not_asked: replies
+                .is_none()
+                .then_some("stdin and stdout are not terminals"),
             screen: crate::run::Screen {
                 size: (50, 154),
                 window,
@@ -1699,10 +1726,99 @@ fail claude: /opt/homebrew/bin/claude, text only, no card"
         assert_eq!(
             fails(&[apple], false).join("\n"),
             "\
-fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); this terminal draws no pictures, so replies give each card's file path
+fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); the text route draws no pictures, so replies give each card's file path
 fail graphics: kitty no, sixel no, for the text route
 fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)
 fail claude: /opt/homebrew/bin/claude, text only, no card"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With no terminal to ask, as when a coding tool runs `tiles check`
+    /// for the user, Terminal.app on macOS still passes: the window beside
+    /// it needs no answer. Off macOS the same lines fail, saying nothing was
+    /// asked rather than that the terminal reported nothing.
+    #[test]
+    fn terminal_app_on_macos_passes_when_no_terminal_could_be_asked() {
+        let dir = cache("apple-unasked");
+        let apple = [("TERM_PROGRAM", "Apple_Terminal")];
+        let lines = asked(&apple, None, None, &ALL[..1], true, &dir);
+        assert_eq!(
+            lines.join("\n"),
+            format!(
+                "\
+pass version: tiles 0.0.0 is release v0.0.0
+pass terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); cards show in a window beside the terminal
+pass graphics: not asked (stdin and stdout are not terminals); the window beside the terminal needs no answer
+pass cell size: the terminal was not asked, so cards use 16x32 device px (window size: none)
+pass scale: 2 device px per CSS px, the default; the terminal was not asked
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+pass claude: /opt/homebrew/bin/claude, shown in the window beside the terminal
+pass claude version: Claude Code 2.1.346, the version Tiles is tested with
+{}",
+                tail(&dir)
+            )
+        );
+        let linux: Vec<String> = asked(&apple, None, None, &ALL[..1], false, &dir)
+            .into_iter()
+            .filter(|l| l.starts_with("fail "))
+            .collect();
+        assert_eq!(
+            linux.join("\n"),
+            "\
+fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); the text route draws no pictures, so replies give each card's file path
+fail graphics: not asked; stdin and stdout are not terminals
+fail cell size: the terminal was not asked, so cards use 16x32 device px (window size: none)
+fail claude: /opt/homebrew/bin/claude, text only, no card"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A terminal that answers the cell-size query is named in plain words,
+    /// whether its answer is in device pixels (kitty) or in points (iTerm2
+    /// on a Retina display, read by the window's cell).
+    #[test]
+    fn a_cell_size_reply_is_named_in_plain_words() {
+        let dir = cache("cell-reply");
+        let kitty = whole(
+            &[("TERM", "xterm-kitty"), ("KITTY_WINDOW_ID", "1")],
+            b"\x1b_Gi=31;OK\x1b\\\x1b[6;36;18t\x1b[?62c",
+            Some((18, 36)),
+            &ALL[..1],
+            false,
+            &dir,
+        );
+        let iterm = whole(
+            &[("TERM_PROGRAM", "iTerm.app")],
+            b"\x1b_Gi=31;OK\x1b\\\x1b[6;13;7t\x1b[?62c",
+            Some((14, 26)),
+            &ALL[..1],
+            false,
+            &dir,
+        );
+        let of = |lines: &[String], key: &str| {
+            lines
+                .iter()
+                .find(|l| l.starts_with(key))
+                .cloned()
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            of(&kitty, "pass cell size:"),
+            "pass cell size: TILES_CELL_PX=18x36, from the terminal's cell-size reply (cell-size reply: 18x36; window size: 18x36 per cell, as device px 18x36)"
+        );
+        assert_eq!(
+            of(&iterm, "pass cell size:"),
+            "pass cell size: TILES_CELL_PX=14x26, from the window size in pixels, as the terminal reports its cell size in points (cell-size reply: 7x13; window size: 14x26 per cell, as device px 14x26)"
+        );
+        assert_eq!(
+            of(&iterm, "pass scale:"),
+            "pass scale: 2 device px per CSS px, from the window's cell over the terminal's cell-size reply in points"
+        );
+        assert!(
+            kitty.iter().chain(&iterm).all(|l| !l.contains("CSI")),
+            "{kitty:#?}{iterm:#?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
