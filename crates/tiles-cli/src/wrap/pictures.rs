@@ -52,11 +52,14 @@ fn settled(at: SystemTime) -> Duration {
 /// wait runs on this process's steady clock, so a folder time ahead of or
 /// behind the wall clock waits no longer and no less. A wall clock set back
 /// takes the file system's clock back with it, so it can stamp the folder's
-/// time again however long that was waited on, until the wall clock reads
-/// [`settled`] past it. From a look that finds the wall clock set back, by
-/// any step, the folder is therefore listed at every look until one finds
-/// the wall clock there: one listing a frame, only after a set back, and
-/// only until the wall clock passes the folder's time.
+/// time again however long that was waited on, once the wall clock reads
+/// that time and until it reads [`settled`] past it. After a look that finds
+/// the wall clock set back, by any step, the folder is therefore listed at
+/// every look that finds the wall clock in that window, and at the first
+/// past it: one listing a frame for at most about [`settled`] (2.1 s, or
+/// 100 ms for a time with a part of a second) per set back. While the wall
+/// clock reads earlier, a card renamed in stamps an earlier time, which is a
+/// change and listed as one.
 #[derive(Default)]
 pub(crate) struct Gate {
     at: Option<SystemTime>,
@@ -64,14 +67,14 @@ pub(crate) struct Gate {
     first: Option<Instant>,
     /// The wall clock as last read, and when on the steady clock.
     wall: Option<(SystemTime, Instant)>,
-    /// Since the wall clock was set back, until it reads `at` settled.
+    /// Since the wall clock was set back, until it reads past `at` settled.
     behind: bool,
 }
 
 impl Gate {
     /// Tells the gate the wall clock reads `wall` at `now`, before a look.
-    /// One set back since the last reading has the folder listed until the
-    /// wall clock reads its time settled.
+    /// One set back since the last reading has the folder listed while the
+    /// wall clock reads from its time until that time settled.
     pub(crate) fn clock(&mut self, wall: SystemTime, now: Instant) {
         let Some((last, then)) = self.wall.replace((wall, now)) else {
             return;
@@ -93,13 +96,12 @@ impl Gate {
             self.first = Some(now);
             return true;
         }
-        let behind = self.behind;
+        let wall = self.wall.map(|(wall, _)| wall);
+        let stamped = self.behind && wall.is_some_and(|wall| wall >= at);
         let end = at.checked_add(settled(at));
-        self.behind &= self
-            .wall
-            .is_some_and(|(wall, _)| end.is_some_and(|end| wall < end));
+        self.behind &= wall.is_some_and(|wall| end.is_some_and(|end| wall < end));
         let Some(first) = self.first else {
-            return behind;
+            return stamped;
         };
         if now.duration_since(first) >= settled(at) {
             self.first = None;
@@ -1095,16 +1097,44 @@ mod tests {
             assert!(look(t, wall));
             // Looks every frame. A card renamed in while the wall clock
             // reads `at`'s second stamps `at` again, so each look until one
-            // past that second lists.
+            // past that second lists. One renamed in before stamps an
+            // earlier time, so a look then lists nothing more.
             while wall < at + 3 * second {
                 t += ms(50);
                 wall += ms(50);
                 let listed = look(t, wall);
-                assert!(listed || wall > at + second, "{before:?} back, at {t:?}");
+                if wall < at {
+                    assert!(!listed, "{before:?} back, at {t:?}");
+                } else if wall <= at + second {
+                    assert!(listed, "{before:?} back, at {t:?}");
+                }
             }
             // Past `at` settled, the time is trusted again.
             assert!(!look(t + ms(50), wall + ms(50)), "{before:?} back");
         }
+    }
+
+    // A folder on a server whose clock is an hour ahead: a look held up
+    // between its two readings seems a set back, but the server's clock
+    // stays where it was, so nothing more is listed.
+    #[test]
+    fn a_folder_time_ahead_of_the_wall_clock_costs_no_listing_more_after_a_set_back() {
+        let ms = Duration::from_millis;
+        let wall = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let at = wall + Duration::from_secs(3600);
+        let start = Instant::now();
+        let mut gate = Gate::default();
+        let mut look = |t: u64, held_up: u64| {
+            gate.clock(wall + ms(t) - ms(held_up), start + ms(t));
+            gate.due(Some(at), start + ms(t))
+        };
+        // The wait of a time read: a listing a frame for 2.1 s.
+        let waited = (0..=42).filter(|n| look(n * 50, 0)).count();
+        assert_eq!(waited, 43);
+        assert!(!look(2150, 0));
+        // One look held up 20 ms, then a minute of frames.
+        let listed = (44..1244).filter(|n| look(n * 50, 20)).count();
+        assert_eq!(listed, 0);
     }
 
     // A wall clock that moves on, or seems to fall back by less than a look
