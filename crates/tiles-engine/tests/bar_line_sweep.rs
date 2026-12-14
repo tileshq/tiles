@@ -226,7 +226,7 @@ fn points(s: &Scene) -> Vec<(f32, f32, f32)> {
     points
 }
 
-#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // One judge, read top to bottom.
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // One judge: its geometry reads top to bottom, with x, y and sizes as short names, as the layouts do.
 fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
     let points = points(s);
     let columns: Vec<B> = s
