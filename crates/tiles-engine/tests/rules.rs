@@ -8616,6 +8616,65 @@ fn m17_a_funnel_keeps_its_steps_in_order_against_the_step_before() {
     );
 }
 
+/// A funnel's value is written past its bar and past the ghost of the step
+/// before behind it, the value offset clear of both, so no ghost edge runs
+/// through a figure, and it stays inside the card's padding (M17), at every
+/// width a card is drawn.
+#[test]
+fn m17_a_funnel_value_sits_clear_of_its_bar_and_the_ghost_behind_it() {
+    let e = engine();
+    let off = e.tokens().marks.row_value_offset;
+    let padding = e.tokens().card.padding;
+    let grows = intent(
+        "funnel",
+        &serde_json::json!({"x": "k", "y": "v"}),
+        &[
+            serde_json::json!({"k": "Visited", "v": 400}),
+            serde_json::json!({"k": "Came back", "v": 520}),
+            serde_json::json!({"k": "Bought", "v": 90}),
+        ],
+    );
+    for v in [fixture("funnel"), grows] {
+        let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [432.0, 640.0, 856.0] {
+            let s = e
+                .scene(
+                    &parsed,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let bars: Vec<skia_safe::Rect> = s.marks().map(rect).collect();
+            let ghosts: Vec<skia_safe::Rect> = s
+                .part(Part::Guide)
+                .filter(|g| g.emphasis == Emphasis::Track)
+                .map(rect)
+                .collect();
+            let values: Vec<&Item> = s.part(Part::Value).collect();
+            assert_eq!(values.len(), bars.len(), "M17: a value per step");
+            for (i, (bar, value)) in bars.iter().zip(&values).enumerate() {
+                let b = text_box(&e, value);
+                let reach = i
+                    .checked_sub(1)
+                    .map_or(bar.right, |g| bar.right.max(ghosts[g].right));
+                assert!(
+                    b.left >= reach + off - 0.01,
+                    "M17 at {width} px: {:?} starts at {}, not clear of the bar or ghost ending at {reach}",
+                    value.text(),
+                    b.left
+                );
+                assert!(
+                    b.right <= s.card.right - padding + 0.5,
+                    "M17 at {width} px: {:?} runs past the card's padding",
+                    value.text()
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn m18_a_bump_chart_ranks_each_period_largest_first() {
     let s = scene("bump");
