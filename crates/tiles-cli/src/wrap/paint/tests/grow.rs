@@ -276,6 +276,52 @@ fn sixel_after_a_taller_resize_a_cursor_placed_on_the_alternate_screen_keeps_the
     }
 }
 
+/// A program on the alternate screen often puts its cursor on its last row
+/// and leaves in the same write, with no text between: the placement was on
+/// the alternate screen all the same, and the card lands on its block.
+#[test]
+fn sixel_after_a_taller_resize_a_cursor_placed_right_before_leaving_the_alternate_screen_keeps_the_rows_pulled()
+ {
+    for (rows, pulled) in pulls() {
+        let case = format!("{rows} rows, {pulled} pulled");
+        let (mut p, mut term) = grown(rows, pulled);
+        term.write(&p.feed(b"\x1b[?1049h\x1b[Hediting\x1b[16;1H\r\x1b[?1049l"));
+        term.write(&p.feed(b"x"));
+        assert_eq!(term.pictures, [(6 + pulled, 0)], "{case}: on its block");
+        assert_eq!(term.cursor(), (10 + pulled, 3), "{case}: the cursor");
+        assert_eq!(term.row(10 + pulled), "> x", "{case}");
+        assert_eq!(tokens_shown(&term.vt), [] as [usize; 0], "{case}");
+    }
+}
+
+/// The harness puts its cursor on a row of the main screen and enters the
+/// alternate screen in the same write: the placement was on the main
+/// screen, so the rows written before are forgotten as for any other.
+#[test]
+fn sixel_after_a_taller_resize_a_cursor_placed_right_before_entering_the_alternate_screen_ends_the_drift()
+ {
+    let (mut p, mut term) = grown(16, 4);
+    let before = screen_rows(&term.vt);
+    term.write(&p.feed(b"\x1b[15;3H\x1b[?1049h\x1b[Hediting\x1b[?1049l"));
+    term.write(&p.feed(b"x"));
+    assert_eq!(term.pictures, [] as [(u16, u16); 0]);
+    assert_eq!(term.cursor(), (14, 3));
+    let after = screen_rows(&term.vt);
+    for (y, (a, b)) in before.iter().zip(&after).enumerate() {
+        if y != 14 {
+            assert_eq!(a, b, "row {y} kept");
+        }
+    }
+    assert_eq!(term.row(14), "> x");
+    let trace = p.take_trace();
+    assert!(
+        trace.iter().any(
+            |l| l.ends_with("the harness placed its cursor; rows written before are forgotten")
+        ),
+        "{trace:#?}"
+    );
+}
+
 /// A harness that draws its whole screen again from a row of its own after
 /// the resize, as Claude Code does on a change of width, gets its cards
 /// drawn by the model's rows again, which are then the terminal's.
