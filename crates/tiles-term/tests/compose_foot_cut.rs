@@ -287,6 +287,13 @@ struct Lab {
     bare: Vec<(Duration, Duration)>,
     /// When each of the agent's lines that scrolled the screen came.
     lines: Vec<Duration>,
+    /// Each picture the maker took: its card, when it took it, and when it
+    /// handed it back.
+    taken: Vec<(CardId, Duration, Duration)>,
+    /// Each time a band stood without its picture, from the making of the
+    /// frame that left it so: since when, and how long after that the maker
+    /// took the picture that ended it, none where its frame made it.
+    started: Vec<(Duration, Option<Duration>)>,
 }
 
 impl Lab {
@@ -332,6 +339,9 @@ impl Lab {
                     let made = job.run();
                     let card = self.cards.made_since(before).first().copied();
                     let took = self.took(before);
+                    if let Some(card) = card {
+                        self.taken.push((card, self.now, self.now + took));
+                    }
                     // As `tiles run`'s maker tells how long it took.
                     self.making = Some((self.now + took, made.took(took), card, self.now));
                     continue;
@@ -450,6 +460,18 @@ impl Lab {
                 }
                 if let Some(since) = self.bare_since.remove(&b.card) {
                     self.bare.push((since, at.saturating_sub(since)));
+                    // Made in this frame, or by the maker: the last picture of
+                    // this card it handed back, taken when.
+                    let taken = if self.cards.made_since(before).contains(&b.card) {
+                        None
+                    } else {
+                        self.taken
+                            .iter()
+                            .rev()
+                            .find(|t| t.0 == b.card && t.2 <= at)
+                            .map(|t| t.1.saturating_sub(since))
+                    };
+                    self.started.push((since, taken));
                 }
             } else {
                 self.blank_since.entry(b.card).or_insert(self.now);
@@ -625,6 +647,8 @@ fn replay_with(name: &str, make: &[Duration], owing: bool, writes: Writes) -> La
         bare_since: BTreeMap::new(),
         bare: Vec::new(),
         lines: Vec::new(),
+        taken: Vec::new(),
+        started: Vec::new(),
     };
     let feed = match writes {
         Writes::None => fed(&recs, size, false),
@@ -768,13 +792,16 @@ fn on_foot_the_agents_text_never_waits_for_a_picture() {
 /// A board cut at the screen's top, scrolled a row by a line of the agent's
 /// faster than a picture is made, Claude Code's lines every 16 ms: each
 /// picture made away is of a cut the board no longer shows by the time it
-/// comes. Its frame makes it once the board has waited one make of its own,
-/// as `tiles run`'s maker measured it, so the board never stands without
-/// its picture longer than that, counted from the making of the frame that
-/// left it so to the making of the one that writes it; a maker come free
-/// before then takes the cut it shows, and that one it waits for.
+/// comes. A maker come free takes the cut the board shows then, the
+/// newest, and the board waits for that one; a board still without its
+/// picture one make of its own after the frame that left it so, as `tiles
+/// run`'s maker measured it, has its frame make it. Either way the board
+/// stands without its picture no longer than one make after the maker's
+/// start, and that start is never later than the floor between two frames:
+/// one make and the floor at most, 38 ms on foot, counted from the making
+/// of the frame that left it so to the making of the one that writes it.
 #[test]
-fn on_foot_a_cut_card_scrolled_faster_than_a_make_waits_no_longer_than_one() {
+fn on_foot_a_cut_card_scrolled_faster_than_a_make_waits_one_make_after_the_maker_starts() {
     let lab = replay_with(
         "claude-board-cut.txt",
         &[MAKE],
@@ -786,12 +813,35 @@ fn on_foot_a_cut_card_scrolled_faster_than_a_make_waits_no_longer_than_one() {
     if let Some((since, _)) = lab.bare_since.first_key_value() {
         bad.push(format!("a band still without its picture since {since:?}"));
     }
-    let long: Vec<_> = bare.iter().filter(|b| **b > MAKE).collect();
+    let long: Vec<_> = bare.iter().filter(|b| **b > MAKE + FLOOR).collect();
     if !long.is_empty() {
         bad.push(format!(
-            "{} of {} times a band stood without its picture longer than a make: {long:?}",
+            "{} of {} times a band stood without its picture longer than a make and the floor: {long:?}",
             long.len(),
             bare.len()
+        ));
+    }
+    // The maker's start: how long after the frame that left the board
+    // without its picture the maker took the picture that ended that wait.
+    let started: Vec<Option<Duration>> = lab
+        .started
+        .iter()
+        .filter(|(since, _)| *since >= lab.lines[0])
+        .map(|(_, taken)| *taken)
+        .collect();
+    let by_maker: Vec<Duration> = started.iter().flatten().copied().collect();
+    if by_maker.is_empty() {
+        bad.push(format!(
+            "no wait of {} ended by a picture the maker made",
+            started.len()
+        ));
+    }
+    let slow: Vec<_> = by_maker.iter().filter(|s| **s > FLOOR).collect();
+    if !slow.is_empty() {
+        bad.push(format!(
+            "{} of {} pictures the maker made to end a wait taken longer than the floor after it: {slow:?}",
+            slow.len(),
+            by_maker.len()
         ));
     }
     if bare.len() < 2 {
