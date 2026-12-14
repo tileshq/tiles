@@ -58,7 +58,11 @@ fn clear_removes_the_cards_and_says_how_many() {
     assert_eq!(String::from_utf8_lossy(&again.stdout), "Removed 0 cards.\n");
     let doctor = tiles(&cache, &["doctor"]);
     assert!(doctor.status.success(), "{}", text(&doctor));
-    assert!(text(&doctor).contains("(0 saved)"), "{}", text(&doctor));
+    assert!(
+        text(&doctor).contains("/cards, 0 saved\n"),
+        "{}",
+        text(&doctor)
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

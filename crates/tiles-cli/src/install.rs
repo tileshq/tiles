@@ -450,6 +450,16 @@ pub const CODEX_FILE: &str = "config.toml";
 /// codex-cli 0.163.0 takes `auto`, `prompt`, `writes` or `approve`.
 const CODEX_APPROVAL: &str = "default_tools_approval_mode";
 
+/// Whether Codex's `config.toml` in `codex_home` holds a `tiles` server, as
+/// `tiles install codex` adds it.
+#[must_use]
+pub fn codex_has_tiles(codex_home: &Path) -> bool {
+    fs::read_to_string(codex_home.join(CODEX_FILE))
+        .ok()
+        .and_then(|t| t.parse::<toml::Table>().ok())
+        .is_some_and(|c| c.get("mcp_servers").and_then(|m| m.get("tiles")).is_some())
+}
+
 fn codex_tiles_approval(config: &toml::Table) -> Option<&toml::Value> {
     config.get("mcp_servers")?.get("tiles")?.get(CODEX_APPROVAL)
 }

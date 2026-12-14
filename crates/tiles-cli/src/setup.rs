@@ -458,6 +458,12 @@ fn claude_configured(home: &Path) -> Result<Option<Registered>, ()> {
     Registered::configured(&text)
 }
 
+/// Whether Claude Code's `~/.claude.json` under `home` holds a user-scope
+/// `tiles` server, as `tiles install claude` adds it.
+pub(crate) fn claude_has_tiles(home: &Path) -> bool {
+    matches!(claude_configured(home), Ok(Some(_)))
+}
+
 /// What setup reports of `login`, whose variables `env` reads. The API key is
 /// never read: [`OmniConfig::find`](tiles_omni::OmniConfig::find) says only
 /// whether one is there.
