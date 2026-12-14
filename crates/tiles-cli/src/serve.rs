@@ -516,7 +516,7 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
     }
 }
 
-/// `tiles card <intent.json | ->`: draws and saves one card and prints it as
+/// `tiles card <chart.json|->`: draws and saves one card and prints it as
 /// one JSON object, `{"ok": true, ...}` or `{"ok": false, "error"}`.
 pub fn card(input: &str, sources: &[&dyn Source]) -> ExitCode {
     let offered = offered(sources);
