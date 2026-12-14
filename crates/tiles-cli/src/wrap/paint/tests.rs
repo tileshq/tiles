@@ -5045,6 +5045,30 @@ fn a_screen_that_lost_rows_inside_a_sequence_forgets_only_at_ground() {
 }
 
 #[test]
+fn a_screen_that_lost_rows_inside_a_held_sequence_forgets_before_the_update_ends() {
+    // The harness holds its update and its read ends inside a colour when
+    // the screen loses rows; the next read ends the colour and the update
+    // with no text between. The paint at the update's end reads the model
+    // only after it forgot the block's old rows, so it draws no card there.
+    // The Unicode placeholder of the kitty graphics protocol is U+10EEEE.
+    let placeholder = "\u{10EEEE}".as_bytes();
+    let mut p = painter(Route::KittyPlaceholders);
+    assert!(contains(&p.feed(BLOCK), placeholder), "the card is drawn");
+    let _ = p.feed(b"\x1b[?2026h\x1b[8;1H\x1b[38;2;1");
+    let _ = p.resize(8, 40);
+    let out = p.feed(b"0;20;30m\x1b[?2026l");
+    assert!(
+        !contains(&out, placeholder),
+        "a card is drawn on the block's old rows: {:?}",
+        String::from_utf8_lossy(&out)
+    );
+    let _ = p.feed(b"X");
+    let x = p.parser.screen().cell(7, 0).unwrap();
+    assert_eq!(x.contents(), "X", "the colour is no text");
+    assert_eq!(x.fgcolor(), vt100::Color::Rgb(10, 20, 30));
+}
+
+#[test]
 fn a_token_not_painted_yet_when_the_screen_lost_rows_is_still_blanked() {
     // The harness's update holds a typed row when the screen loses rows:
     // the row stays in the model, so the paint at the update's end covers
@@ -5064,6 +5088,14 @@ fn the_cursor_and_colours_stay_when_the_screen_lost_rows() {
     let _ = p.feed(BLOCK);
     let _ = p.feed(b"\x1b[5;7H\x1b[1;38;2;9;8;7;48;2;1;2;3m");
     let _ = p.resize(8, 40);
+    for (y, x) in [(0, 0), (4, 0), (7, 39)] {
+        let forgotten = p.parser.screen().cell(y, x).unwrap();
+        assert_eq!(
+            forgotten.bgcolor(),
+            vt100::Color::Default,
+            "a forgotten cell at {y},{x} keeps the harness's background"
+        );
+    }
     let _ = p.feed(b"Q");
     let q = p.parser.screen().cell(4, 6).unwrap();
     assert_eq!(q.contents(), "Q");
