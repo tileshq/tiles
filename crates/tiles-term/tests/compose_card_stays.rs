@@ -501,3 +501,66 @@ fn a_block_held_under_a_dialog_shows_no_card_above_until_its_reveal() {
         );
     }
 }
+
+/// One block whole and a line under it, then the next block's first row,
+/// a half-typed token under it, come before any frame, no card known: the
+/// next block is held, its card not known, over the screen as it stood
+/// before the first. The first block's card comes and enters while the
+/// hold goes on. TLC's trace of `CardStays` in `Two.cfg` showed that card
+/// and then stood again on the screen from before it, without it. The
+/// code's held grid shows the conversation above the held block as it
+/// stands, its rows taken from the live grid where they fit, so the card
+/// stays: the model was corrected, not the code.
+#[test]
+fn a_card_that_comes_while_the_next_block_is_held_stays() {
+    for half in [true, false] {
+        let facts = Facts::default();
+        let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+        let mut pipe = Pipe::new((ROWS, COLS), facts, sink, None);
+        pipe.scene.entrance(Some((10, 26)), 8);
+        let mut seen = vt100::Parser::new(ROWS, COLS, 0);
+        let mut deck = Late {
+            deck: Deck1(true),
+            ready: false,
+        };
+        let mut now = Duration::ZERO;
+        let mut log = Vec::new();
+        let mut held = false;
+        let mut frames = |pipe: &mut Pipe,
+                          deck: &mut Late,
+                          now: &mut Duration,
+                          by: u64,
+                          log: &mut Vec<usize>,
+                          held: &mut bool| {
+            let end = *now + ms(by);
+            while *now < end {
+                *now += ms(20);
+                if pipe.due().is_some_and(|d| d <= *now) {
+                    let bytes = pipe.frame(deck, *now);
+                    seen.process(&bytes);
+                    log.push(placed(&seen));
+                    *held |= pipe.scene.held_view().is_some();
+                }
+            }
+        };
+        pipe.feed(START.as_bytes(), now);
+        frames(&mut pipe, &mut deck, &mut now, 200, &mut log, &mut held);
+        let mut burst = format!("{}  done.\r\n  [tile:d4e5f6 01/09]\r\n", rows("a1b2c3", 9));
+        if half {
+            burst.push_str("  [tile:d4e5f6 0");
+        }
+        pipe.feed(burst.as_bytes(), now);
+        frames(&mut pipe, &mut deck, &mut now, 200, &mut log, &mut held);
+        let before = held;
+        deck.ready = true;
+        frames(&mut pipe, &mut deck, &mut now, 3000, &mut log, &mut held);
+        // With the half-typed token the next block is held before the card
+        // comes: the trace's case.
+        assert_eq!(before, half, "half={half}: held before the card: {log:?}");
+        let first = log.iter().position(|n| *n > 0);
+        assert!(
+            first.is_some_and(|f| log[f..].iter().all(|n| *n > 0)),
+            "half={half}: the first card shows and stays: {log:?}"
+        );
+    }
+}
