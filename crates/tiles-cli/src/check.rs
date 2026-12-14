@@ -1313,12 +1313,12 @@ mod tests {
                 .unwrap_or_else(|| panic!("{want}\n{}", lines.join("\n")))
         };
         assert_eq!(
-            at("pass pi version: Pi 1.3.4, proved on 1.8.0 (ADR-032)"),
+            at("pass pi version: Pi 1.3.4, proved on 1.10.0 (ADR-032)"),
             at("pass pi: /opt/bin/pi, drawn by the wrapper") + 1
         );
         assert_eq!(
             at(
-                "fail claude version: Claude Code 2.2.0, not the major and minor version Tiles was proved on, 2.1.337 (ADR-032)"
+                "fail claude version: Claude Code 2.2.0, not the major and minor version Tiles was proved on, 2.1.346 (ADR-032)"
             ),
             at("pass claude: /opt/bin/claude, drawn by the wrapper") + 1
         );
@@ -1330,7 +1330,7 @@ mod tests {
         let lines = run_with(&warp, &dir, None, &[(Harness::Claude, None)]);
         assert!(has(
             &lines,
-            "pass claude version: claude --version could not be read; Tiles was proved on 2.1.337"
+            "pass claude version: claude --version could not be read; Tiles was proved on 2.1.346"
         ));
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
