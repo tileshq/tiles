@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -2638,8 +2639,9 @@ class CiWorkflow(unittest.TestCase):
             condition = self.field(self.jobs()[job], "if")
             self.assertRegex(condition, r"needs\.plan\.result != 'skipped'|github\.event_name == '|needs\.release-binary\.result == 'success'", job)
         self.assertIn(guard, self.workflow("advisories.yml"))
-        self.assertIn(guard, self.workflow("properties.yml"))
-        release =self.workflow("release.yml").split("\njobs:\n", 1)[1]
+        nightly = yaml_subset(self.workflow("properties.yml"))["jobs"]
+        self.assertEqual({job["if"] for job in nightly.values()}, {f"github.event_name != 'schedule' || {guard}"})
+        release = self.workflow("release.yml").split("\njobs:\n", 1)[1]
         parts = re.split(r"^ {2}([a-z][\w-]*):\s*$", release, flags=re.M)
         blocks = dict(zip(parts[1::2], parts[2::2]))
         self.assertEqual(self.field(blocks["preflight"], "if"), guard)
@@ -2689,24 +2691,44 @@ class CiWorkflow(unittest.TestCase):
         self.assertEqual(sorted(listed), targets)
 
     def test_every_property_test_runs_nightly_and_with_a_fixed_count_on_pull_requests(self):
-        nightly = self.workflow("properties.yml")
-        found = 0
+        nightly = yaml_subset(self.workflow("properties.yml"))
+        cases = re.fullmatch(r"\$\{\{ inputs\.cases \|\| '(\d+)' \}\}", nightly["env"]["PROPTEST_CASES"])
+        self.assertGreater(int(cases[1]), 256)
+        runs = [shlex.split(step["run"]) for job in nightly["jobs"].values() for step in job["steps"] if "run" in step]
+        runs = [run for run in runs if run[:2] == ["cargo", "test"]]
+
+        def runs_with(*pairs: tuple[str, ...]) -> list[list[str]]:
+            return [run for run in runs if all(any(run[i:i + len(pair)] == list(pair) for i in range(len(run))) for pair in pairs)]
+
+        found, stems = 0, set()
         for path in sorted((HERE.parent / "crates").rglob("*.rs")):
-            if "proptest! {" not in path.read_text():
+            if not re.search(r"^\s*proptest! \{", path.read_text(), re.M):
                 continue
             found += 1
             crate = path.relative_to(HERE.parent / "crates").parts[0]
             within = path.relative_to(HERE.parent / "crates" / crate)
             if within.parts[0] == "tests":
-                self.assertIn(f"-p {crate} --test {path.stem}", nightly, path)
+                stems.add(path.stem)
+                self.assertTrue(runs_with(("-p", crate), ("--test", path.stem)), path)
             else:
                 module = "::".join(within.with_suffix("").parts[1:])
-                self.assertIn(f"-p {crate} --lib", nightly, path)
-                self.assertIn(module, nightly, path)
+                lib = runs_with(("-p", crate), ("--lib",))
+                self.assertTrue([run for run in lib if "--" in run and module in run[run.index("--") + 1:]], path)
         self.assertTrue(found)
-        tests = self.jobs()["rust-test"]
-        self.assertEqual(tests.count('PROPTEST_CASES: "256"'), 2)
-        self.assertEqual(tests.count("PROPTEST_RNG_SEED:"), 2)
+        ci = yaml_subset(self.workflow("ci.yml"))
+        fixed = 0
+        for step in ci["jobs"]["rust-test"]["steps"]:
+            run = shlex.split(step.get("run", "").split("\n", 1)[0])
+            if run[:2] != ["cargo", "test"]:
+                continue
+            only = {run[i + 1] for i, token in enumerate(run[:-1]) if token == "--test"}
+            if only and not only & stems:
+                continue
+            fixed += 1
+            env = step.get("env") or {}
+            self.assertEqual(env.get("PROPTEST_CASES"), "256", step["name"])
+            self.assertRegex(env.get("PROPTEST_RNG_SEED", ""), r"^\d+$", step["name"])
+        self.assertTrue(fixed)
 
     def test_the_gate_and_budget_wait_for_every_job(self):
         jobs = self.jobs()
