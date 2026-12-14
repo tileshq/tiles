@@ -1001,32 +1001,63 @@ fn shell_off_keeps_the_path_line_a_refreshed_v0_3_0_script_held() {
     )
     .unwrap();
     fs::write(&places.bash_login[2], block(&places.script, true)).unwrap();
+    let d = dir.display();
+    let sh = places.path_sh.display();
+    let read = |guard: &str| {
+        format!(
+            "# Added by tiles setup to put tiles on PATH; tiles shell off keeps it\nif {guard}[ -r '{sh}' ]; then . '{sh}'; fi\n"
+        )
+    };
+    // A .bashrc that already reads the PATH file only loses its block.
+    let bashrc = format!("{mine}\n{}\n{}", read(""), block(&places.script, false));
+    fs::write(&places.bashrc, &bashrc).unwrap();
 
-    let dry = undo(&places, true).unwrap();
-    assert!(
-        dry.contains(&Undone::Kept(places.path_sh.clone())),
-        "{dry:?}"
+    let (zshrc, profile, rc) = (
+        places.zshrc.display(),
+        places.bash_login[2].display(),
+        places.bashrc.display(),
     );
-    assert!(
-        dry.contains(&Undone::Kept(places.path_fish.clone())),
-        "{dry:?}"
+    let said = |done: &[Undone], dry_run: bool| -> Vec<String> {
+        done.iter().map(|u| u.describe(dry_run)).collect()
+    };
+    let dry = undo(&places, true).unwrap();
+    assert_eq!(
+        said(&dry, true),
+        [
+            format!("would write {sh}, which keeps tiles on PATH"),
+            format!(
+                "would write {}, which keeps tiles on PATH",
+                places.path_fish.display()
+            ),
+            format!("would replace the Tiles lines in {zshrc} with two that keep tiles on PATH"),
+            format!("would remove the Tiles lines from {rc}"),
+            format!("would replace the Tiles lines in {profile} with two that keep tiles on PATH"),
+            format!("would delete {}", places.script.display()),
+            format!("would delete {}", places.fish.display()),
+        ]
     );
     assert!(!places.path_sh.exists() && !places.path_fish.exists());
 
     let done = undo(&places, false).unwrap();
     assert_eq!(
-        done,
+        said(&done, false),
         [
-            Undone::Kept(places.path_sh.clone()),
-            Undone::Kept(places.path_fish.clone()),
-            Undone::Removed(places.zshrc.clone()),
-            Undone::Removed(places.bash_login[2].clone()),
-            Undone::Deleted(places.script.clone()),
-            Undone::Deleted(places.fish.clone()),
+            format!("wrote {sh}, which keeps tiles on PATH"),
+            format!(
+                "wrote {}, which keeps tiles on PATH",
+                places.path_fish.display()
+            ),
+            format!("replaced the Tiles lines in {zshrc} with two that keep tiles on PATH"),
+            format!("removed the Tiles lines from {rc}"),
+            format!("replaced the Tiles lines in {profile} with two that keep tiles on PATH"),
+            format!("deleted {}", places.script.display()),
+            format!("deleted {}", places.fish.display()),
         ]
     );
-    let d = dir.display();
-    let sh = places.path_sh.display();
+    assert_eq!(
+        fs::read_to_string(&places.bashrc).unwrap(),
+        format!("{mine}\n{}", read(""))
+    );
     assert_eq!(
         fs::read_to_string(&places.path_sh).unwrap(),
         format!(
@@ -1039,11 +1070,6 @@ fn shell_off_keeps_the_path_line_a_refreshed_v0_3_0_script_held() {
             "# Added by tiles setup to put tiles on PATH; tiles shell off keeps it.\n# The contains line puts the folder of tiles on PATH.\ncontains -- '{d}' $PATH; or set -gx PATH '{d}' $PATH\n"
         )
     );
-    let read = |guard: &str| {
-        format!(
-            "# Added by tiles setup to put tiles on PATH; tiles shell off keeps it\nif {guard}[ -r '{sh}' ]; then . '{sh}'; fi\n"
-        )
-    };
     assert_eq!(
         fs::read_to_string(&places.zshrc).unwrap(),
         format!("{mine}\n{}", read(""))

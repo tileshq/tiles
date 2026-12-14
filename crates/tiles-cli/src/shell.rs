@@ -951,6 +951,9 @@ pub fn off_line(tiles: Option<&Path>, home: &Path) -> String {
 pub enum Undone {
     /// Removed the block from this startup file.
     Removed(PathBuf),
+    /// Replaced the block in this startup file with a [`path_block`], which
+    /// keeps `tiles` on `PATH`.
+    Replaced(PathBuf),
     /// Deleted this file: a Tiles script, or a startup file setup created.
     Deleted(PathBuf),
     /// Left this startup file: its Tiles lines were changed by hand.
@@ -969,6 +972,13 @@ impl Undone {
             (Undone::Removed(p), true) => ("would remove the Tiles lines from", p),
             (Undone::Deleted(p), false) => ("deleted", p),
             (Undone::Deleted(p), true) => ("would delete", p),
+            (Undone::Replaced(p), _) => {
+                let done = if dry_run { "would replace" } else { "replaced" };
+                return format!(
+                    "{done} the Tiles lines in {} with two that keep tiles on PATH",
+                    p.display()
+                );
+            }
             (Undone::Kept(p), _) => {
                 let done = if dry_run { "would write" } else { "wrote" };
                 return format!("{done} {}, which keeps tiles on PATH", p.display());
@@ -1047,15 +1057,15 @@ pub fn undo(places: &Places, dry_run: bool) -> Result<Vec<Undone>, String> {
             Held::Changed => out.push(Undone::Left(rc.clone())),
             Held::Block => {
                 let mut kept = without(&text, &block);
-                if sh_dir.is_some() {
-                    let path_block = places.path_block(rc);
-                    let rest = kept.unwrap_or_default();
-                    kept = Some(if rest.contains(&path_block) {
-                        rest
-                    } else if rest.is_empty() {
-                        path_block
-                    } else {
-                        format!("{rest}\n{path_block}")
+                let path_block = places.path_block(rc);
+                let replaced = sh_dir.is_some()
+                    && !kept
+                        .as_deref()
+                        .is_some_and(|rest| rest.contains(&path_block));
+                if replaced {
+                    kept = Some(match kept.unwrap_or_default() {
+                        rest if rest.is_empty() => path_block,
+                        rest => format!("{rest}\n{path_block}"),
                     });
                 }
                 if !dry_run {
@@ -1065,7 +1075,9 @@ pub fn undo(places: &Places, dry_run: bool) -> Result<Vec<Undone>, String> {
                     }
                     .map_err(|e| format!("cannot change {}: {e}", rc.display()))?;
                 }
-                out.push(if kept.is_some() {
+                out.push(if replaced {
+                    Undone::Replaced(rc.clone())
+                } else if kept.is_some() {
                     Undone::Removed(rc.clone())
                 } else {
                     Undone::Deleted(rc.clone())
