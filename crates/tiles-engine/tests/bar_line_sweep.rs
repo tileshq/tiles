@@ -4,7 +4,9 @@
 //! file's own geometry, not the layout's: every line value is the nearest
 //! label to its own point unless it is a named value (its accent ties it to
 //! its point), no two words touch, the line takes an axis on the right
-//! exactly where a value is left out, and that axis keeps its room.
+//! exactly where a value is left out, and that axis keeps its room. No
+//! card writes fewer line values, or fewer column values, than it did under
+//! ADR-143 alone, as `bar_line_sweep_adr143.txt` records them.
 //!
 //! The default run judges every seventh card; the whole sweep is ignored by
 //! default and runs with `cargo test -p tiles-engine --test bar_line_sweep
@@ -145,6 +147,8 @@ struct Tally {
     cards: usize,
     refused: usize,
     written: usize,
+    /// The columns' values written.
+    column_written: usize,
     /// Two line values touch.
     overlap: usize,
     /// The line runs through a value.
@@ -174,6 +178,23 @@ struct Tally {
     tick_faults: usize,
     /// A gridline running through a written line value.
     grid_strikes: usize,
+    /// A card writing fewer line values than under ADR-143.
+    fewer_values: usize,
+    /// A card writing fewer column values than under ADR-143.
+    fewer_column_values: usize,
+}
+
+/// Each card's line and column values written under ADR-143, in the
+/// sweep's order, `-` for a card refused: recorded from main at 44e9c49,
+/// before ADR-146, by this file's own count.
+fn adr143() -> Vec<Option<(usize, usize)>> {
+    include_str!("bar_line_sweep_adr143.txt")
+        .lines()
+        .map(|l| {
+            let mut n = l.split(' ').map(|w| w.parse().unwrap());
+            (l != "-").then(|| (n.next().unwrap(), n.next().unwrap()))
+        })
+        .collect()
 }
 
 /// The points' centres and largest radius, left to right.
@@ -243,6 +264,7 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
         .collect();
     t.cards += 1;
     t.written += values.len();
+    t.column_written += column_values.len();
     let last = points.len().saturating_sub(1);
     let is_named = |at: usize| named.contains(&at);
     let written = |at: usize| values.iter().any(|(l, _, _)| *l == at);
@@ -354,6 +376,7 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
 /// Judges every `every`-th card of the sweep.
 fn sweep(every: usize) -> Tally {
     let e = Engine::new().unwrap();
+    let before = adr143();
     let mut t = Tally::default();
     let shapes = [
         "walk", "zigzag", "spike", "dip", "flat", "rise", "fall", "neg", "wide", "noise",
@@ -394,6 +417,7 @@ fn sweep(every: usize) -> Tally {
                                 tiles_intent::parse(&card(&r, series, big, hl).to_string())
                             else {
                                 // Rates read as fractions of one are refused.
+                                assert!(before[n_card - 1].is_none(), "{tag}: refused");
                                 t.refused += 1;
                                 continue;
                             };
@@ -404,19 +428,36 @@ fn sweep(every: usize) -> Tally {
                             let s = e
                                 .scene(&intent, &opts)
                                 .unwrap_or_else(|err| panic!("{tag}: {err}"));
+                            let (lines, cols) = (t.written, t.column_written);
                             judge(&e, &s, &tag, hl, &mut t);
+                            let (was, was_cols) = before[n_card - 1]
+                                .unwrap_or_else(|| panic!("{tag}: refused under ADR-143"));
+                            if t.written - lines < was {
+                                t.fewer_values += 1;
+                                println!("FEWER VALUES {tag}: {} of {was}", t.written - lines);
+                            }
+                            if t.column_written - cols < was_cols {
+                                t.fewer_column_values += 1;
+                                println!(
+                                    "FEWER COLUMN VALUES {tag}: {} of {was_cols}",
+                                    t.column_written - cols
+                                );
+                            }
                         }
                     }
                 }
             }
         }
     }
+    assert_eq!(before.len(), n_card, "a record for each card");
     println!("{t:#?}");
     t
 }
 
-/// The faults the sweep must never find, and the residues ADR-146 names.
-fn assert_sweep(t: &Tally, expected: &Tally) {
+/// The faults the sweep must never find, and the residues ADR-146 names
+/// held to what it records: as many values written at least, and no more
+/// of each residue.
+fn assert_sweep(t: &Tally, recorded: &Tally) {
     assert_eq!(
         (
             t.overlap,
@@ -434,7 +475,27 @@ fn assert_sweep(t: &Tally, expected: &Tally) {
         t.named_missing_alone, 0,
         "M22: a named value is left out only beside another named or the last point: {t:#?}"
     );
-    assert_eq!(t, expected, "M22: the sweep as ADR-146 records it");
+    assert_eq!(
+        (t.fewer_values, t.fewer_column_values),
+        (0, 0),
+        "M22: no card writes fewer line or column values than under ADR-143: {t:#?}"
+    );
+    assert_eq!(
+        (t.cards, t.refused),
+        (recorded.cards, recorded.refused),
+        "the sweep's cards"
+    );
+    assert!(
+        t.written >= recorded.written && t.column_written >= recorded.column_written,
+        "M22: at least the values ADR-146 records are written: {t:#?}"
+    );
+    assert!(
+        t.named_float <= recorded.named_float
+            && t.named_missing <= recorded.named_missing
+            && t.last_missing <= recorded.last_missing
+            && t.axis_needless <= recorded.axis_needless,
+        "M22: no more of each residue than ADR-146 records: {t:#?}"
+    );
 }
 
 #[test]
@@ -446,6 +507,7 @@ fn m22_every_seventh_card_of_the_sweep_holds_the_line_rules() {
             cards: SAMPLE_CARDS,
             refused: SAMPLE_REFUSED,
             written: SAMPLE_WRITTEN,
+            column_written: SAMPLE_COLUMN_WRITTEN,
             named_float: SAMPLE_NAMED_FLOAT,
             named_missing: SAMPLE_NAMED_MISSING,
             last_missing: SAMPLE_LAST_MISSING,
@@ -465,6 +527,7 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
             cards: 11_400,
             refused: 48,
             written: ALL_WRITTEN,
+            column_written: ALL_COLUMN_WRITTEN,
             named_float: ALL_NAMED_FLOAT,
             named_missing: ALL_NAMED_MISSING,
             last_missing: ALL_LAST_MISSING,
@@ -476,15 +539,18 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
     assert!(t.written >= 105_604, "M22: the axis takes no value away");
 }
 
-// Measured at the head; see ADR-146.
+// Measured at the head, as least written and most of each residue; see
+// ADR-146.
 const SAMPLE_CARDS: usize = 1_628;
 const SAMPLE_REFUSED: usize = 7;
 const SAMPLE_WRITTEN: usize = 21_346;
+const SAMPLE_COLUMN_WRITTEN: usize = 6_851;
 const SAMPLE_NAMED_FLOAT: usize = 57;
 const SAMPLE_NAMED_MISSING: usize = 21;
 const SAMPLE_LAST_MISSING: usize = 20;
 const SAMPLE_AXIS_NEEDLESS: usize = 1;
 const ALL_WRITTEN: usize = 149_195;
+const ALL_COLUMN_WRITTEN: usize = 48_048;
 const ALL_NAMED_FLOAT: usize = 384;
 const ALL_NAMED_MISSING: usize = 148;
 const ALL_LAST_MISSING: usize = 145;

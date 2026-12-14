@@ -137,36 +137,37 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     let off = c.t.marks.value_offset;
     let h = c.t.marks.plot_height;
     let count = (h / c.t.marks.tick_spacing).ceil();
-    // Every column's value over it when each fits its column, as the
-    // grouped columns write them; else an axis on the left reads them.
+    // Every column's value over it when each fits its column on the whole
+    // plot, as the grouped columns write them; else an axis on the left
+    // reads them. A plot narrowed for the line's axis keeps that choice.
     let n = series.len().max(1);
     let widest_value = values
         .iter()
         .map(|v| c.width_of(&nf.format(*v), vs))
         .fold(0.0, f32::max);
     let axis_w = c.tick_label_width(lo, hi, count) + c.t.marks.label_padding;
+    let full = c.left + c.width - PAD;
+    let first = Band::new(
+        xs.len(),
+        c.left + PAD,
+        full,
+        GROUP_PADDING,
+        c.t.marks.band_padding_outer,
+    );
+    let fits = widest_value <= first.width / f(n) + 2.0;
     let lay = |c: &Ctx, right: f32| {
-        let first = Band::new(
-            xs.len(),
-            c.left + PAD,
-            right,
-            GROUP_PADDING,
-            c.t.marks.band_padding_outer,
-        );
-        let fits = widest_value <= first.width / f(n) + 2.0;
         let left = if fits {
             c.left + PAD
         } else {
             c.left + PAD + axis_w
         };
-        let band = Band::new(
+        Band::new(
             xs.len(),
             left,
             right,
             GROUP_PADDING,
             c.t.marks.band_padding_outer,
-        );
-        (fits, band)
+        )
     };
 
     // The line's band: its values over its points, its points within
@@ -223,7 +224,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                 .collect()
         })
         .collect();
-    let bars = |c: &Ctx, fits: bool, band: &Band| {
+    let bars = |c: &Ctx, band: &Band| {
         let bars_top = line_bottom
             + LINE_GAP
             + if fits {
@@ -271,9 +272,8 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     // apart; where one is left out, the line takes an axis of its own on the
     // right, in its colour, and the plot gives up the axis' room, keeping
     // every value the whole plot writes.
-    let full = c.left + c.width - PAD;
-    let (mut fits, mut band) = lay(c, full);
-    let (mut y, mut room) = bars(c, fits, &band);
+    let mut band = lay(c, full);
+    let (mut y, mut room) = bars(c, &band);
     let mut pts = points(&band);
     let mut baselines = placed(c, &xs, &pts, &widths, &room, None);
     let axis = if pts.iter().all(|(xi, _, _)| baselines[*xi].is_some()) {
@@ -299,8 +299,8 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                 // near the right end that reaches past the plot.
                 give = tick_w + widths.iter().copied().fold(0.0, f32::max) / 2.0 + LINE_TICK_CLEAR;
             }
-            (fits, band) = lay(c, full - give);
-            (y, room) = bars(c, fits, &band);
+            band = lay(c, full - give);
+            (y, room) = bars(c, &band);
             pts = points(&band);
             baselines = placed(c, &xs, &pts, &widths, &room, Some(&whole));
             let right = band.at(xs.len() - 1) + band.width;
@@ -316,14 +316,14 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         let all = |pts: &[(usize, f32, f32)], b: &[Option<f32>]| {
             pts.iter().all(|(xi, _, _)| b[*xi].is_some())
         };
-        let (f0, b0) = lay(c, full);
-        let (y0, r0) = bars(c, f0, &b0);
+        let b0 = lay(c, full);
+        let (y0, r0) = bars(c, &b0);
         let p0 = points(&b0);
         let again = all(&pts, &baselines)
             .then(|| placed(c, &xs, &p0, &widths, &r0, Some(&baselines)))
             .filter(|b| all(&p0, b));
         if let Some(again) = again {
-            (fits, band, y, pts, baselines) = (f0, b0, y0, p0, again);
+            (band, y, pts, baselines) = (b0, y0, p0, again);
             Vec::new()
         } else {
             marks

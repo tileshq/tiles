@@ -7798,6 +7798,69 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
 }
 
 #[test]
+fn m22_the_right_axis_never_costs_the_columns_their_values() {
+    // Oracle: ADR-146's rule that the plot gives up only the axis' room
+    // without costing a value. Whether the columns' values fit over them is
+    // the columns' own question, so the same columns under a flat line,
+    // whose every value fits and which takes no axis, write theirs; under a
+    // zigzag line that leaves values out and takes the axis they must write
+    // them too, not trade them for an axis on the left. Twenty-four months
+    // of two single-digit counts just fit at these widths.
+    let e = engine();
+    let card = |rate: &dyn Fn(i32) -> f64| {
+        let rows: Vec<serde_json::Value> = (0..24)
+            .flat_map(|i| {
+                [
+                    serde_json::json!({"m": format!("M{i:02}"), "k": "Count", "n": i % 9 + 1, "rate": rate(i)}),
+                    serde_json::json!({"m": format!("M{i:02}"), "k": "Base", "n": i % 5 + 2}),
+                ]
+            })
+            .collect();
+        let mut v = intent(
+            "bar-line",
+            &serde_json::json!({"x": "m", "y": "n", "series": "k", "line": "rate"}),
+            &rows,
+        );
+        v["line_unit"] = "percent".into();
+        tiles_intent::parse(&v.to_string()).unwrap()
+    };
+    let flat = card(&|_| 7.0);
+    let zigzag = card(&|i| if i % 2 == 0 { 6.6 } else { 7.7 });
+    for width in [400.0, 408.0, 416.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let columns = |s: &Scene| {
+            s.part(Part::Value)
+                .filter(|t| !t.text().unwrap().ends_with('%'))
+                .count()
+        };
+        let left_axis = |s: &Scene| {
+            s.part(Part::AxisLabel)
+                .filter(|t| text_box(&e, t).right <= s.plot.left)
+                .count()
+        };
+        let s = e.scene(&flat, &opts).unwrap();
+        assert_eq!(
+            (columns(&s), left_axis(&s), right_axis(&e, &s).len()),
+            (48, 0, 0),
+            "flat at {width}: every column's value fits over it and no axis is drawn"
+        );
+        let s = e.scene(&zigzag, &opts).unwrap();
+        assert!(
+            right_axis(&e, &s).len() >= 2,
+            "zigzag at {width}: a value is left out, so the line takes its axis"
+        );
+        assert_eq!(
+            (columns(&s), left_axis(&s)),
+            (48, 0),
+            "zigzag at {width}: the line's axis costs no column its value"
+        );
+    }
+}
+
+#[test]
 fn a_line_unit_is_refused_or_left_out_where_no_line_has_its_own_scale() {
     let mut v = fixture("column");
     v["line_unit"] = "percent".into();
