@@ -80,7 +80,8 @@ pub(super) fn read(c: &Ctx) -> Rows {
 /// line of the `line` measure on a scale of its own, each point's value
 /// written over it: a count and its base as columns, their rate as the
 /// line. The line runs in a band of its own above the columns, so it never
-/// crosses one, and is drawn light, so the columns lead.
+/// crosses one, and is drawn light, so the columns lead, unless the
+/// highlight names the line, which then takes the accent beside grey columns.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
