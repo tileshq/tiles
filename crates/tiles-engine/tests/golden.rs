@@ -9,7 +9,8 @@
 //! it only for an intended visual change, and show the diff in the PR.
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 
 use tiles_engine::{Engine, Options, Theme};
 
@@ -315,15 +316,22 @@ fn every_worst_case_matches_its_baseline_or_its_refusal() {
 /// `worst-case-macos/`. Those fonts change between macOS releases, so only a
 /// machine whose fonts match the ones the baselines were drawn with,
 /// recorded in `worst-case-macos/fonts.txt`, checks them. Any other machine,
-/// Linux CI among them, says so and checks nothing here; the test above
-/// still checks the same cases drawn with Inter alone.
+/// Linux CI and the macOS CI runner among them, says so and checks nothing
+/// here; the test above still checks the same cases drawn with Inter alone.
+/// On a Mac that skips, the note also goes to the GitHub Actions job summary,
+/// naming the fonts that differ, so CI cannot pass these baselines unseen.
 #[test]
 fn worst_cases_beyond_inter_match_their_macos_baselines() {
     let engine = Engine::new().expect("the embedded assets should load");
+    let summary = std::env::var_os("GITHUB_STEP_SUMMARY").map(PathBuf::from);
     if engine.system_fonts().is_empty() {
-        eprintln!(
-            "no macOS system fonts here: worst cases beyond Inter are checked with Inter alone"
-        );
+        let note =
+            "no macOS system fonts here: worst cases beyond Inter are checked with Inter alone";
+        if cfg!(target_os = "macos") {
+            say_unchecked(note, summary.as_deref());
+        } else {
+            eprintln!("{note}");
+        }
         return;
     }
     let fonts = engine
@@ -338,12 +346,19 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
         std::fs::create_dir_all(record.parent().expect("a record has a directory"))
             .expect("the baseline directory should be writable");
         std::fs::write(&record, &fonts).expect("the font record should be writable");
-    } else if std::fs::read_to_string(&record).unwrap_or_default() != fonts {
-        eprintln!(
-            "this machine's system fonts differ from those in {}: worst cases beyond Inter \
-             are checked with Inter alone. This machine has:\n{fonts}",
-            record.display()
-        );
+    } else if let Some(note) = fonts_differ(
+        &Path::new("crates/tiles-engine")
+            .join(
+                record
+                    .strip_prefix(env!("CARGO_MANIFEST_DIR"))
+                    .expect("the record is in the crate"),
+            )
+            .display()
+            .to_string(),
+        &std::fs::read_to_string(&record).unwrap_or_default(),
+        &fonts,
+    ) {
+        say_unchecked(&note, summary.as_deref());
         return;
     }
     let opts = Options::default();
@@ -367,6 +382,72 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
         drawn += 1;
     }
     assert!(drawn > 0, "no worst case holds a character beyond Inter");
+}
+
+/// What a machine whose fonts differ from the record at `record_path` says,
+/// naming each font line only one side has, or `None` when they match.
+fn fonts_differ(record_path: &str, record: &str, fonts: &str) -> Option<String> {
+    if record == fonts {
+        return None;
+    }
+    let mut note = format!(
+        "This machine's system fonts differ from those in `{record_path}`, so no image in \
+         `worst-case-macos/` was compared: the worst cases beyond Inter were checked with \
+         Inter alone. Only a Mac whose fonts match the record checks those baselines.\n\n"
+    );
+    for line in record.lines().filter(|l| !fonts.lines().any(|f| f == *l)) {
+        let _ = writeln!(note, "- only in the record: `{line}`");
+    }
+    for line in fonts.lines().filter(|l| !record.lines().any(|r| r == *l)) {
+        let _ = writeln!(note, "- only on this machine: `{line}`");
+    }
+    Some(note)
+}
+
+/// Says the macOS baselines went unchecked: on stderr, which a passing test
+/// hides, and appended to `summary`, a GitHub Actions job's summary file
+/// (`GITHUB_STEP_SUMMARY`), so a job that compared none of them says so on
+/// its page.
+fn say_unchecked(note: &str, summary: Option<&Path>) {
+    eprintln!("{note}");
+    if let Some(path) = summary {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .expect("the job summary should be writable");
+        writeln!(file, "### macOS font baselines not checked\n\n{note}")
+            .expect("the job summary should be writable");
+    }
+}
+
+/// A machine whose fonts differ from the record names the fonts that differ
+/// in the job summary, since a passing test's output is never shown.
+#[test]
+fn macos_baselines_left_unchecked_are_named_in_the_job_summary() {
+    let summary = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("unchecked-summary.md");
+    let _ = std::fs::remove_file(&summary);
+    let note = fonts_differ(
+        "fonts.txt",
+        "PingFang SC 400 aa\nGeeza Pro 400 bb\n",
+        "PingFang SC 400 aa\nGeeza Pro 400 cc\n",
+    )
+    .expect("differing fonts should be noted");
+    say_unchecked(&note, Some(&summary));
+    let written = std::fs::read_to_string(&summary).unwrap_or_default();
+    assert!(
+        written.contains("macOS font baselines not checked"),
+        "the job summary says nothing:\n{written}"
+    );
+    assert!(
+        written.contains("Geeza Pro 400 bb") && written.contains("Geeza Pro 400 cc"),
+        "the job summary does not name the differing fonts:\n{written}"
+    );
+    assert!(
+        !written.contains("PingFang"),
+        "the job summary names a font that matches:\n{written}"
+    );
+    assert_eq!(fonts_differ("fonts.txt", "a 400 x\n", "a 400 x\n"), None);
 }
 
 /// Every form refuses a worst case sent with no rows.
