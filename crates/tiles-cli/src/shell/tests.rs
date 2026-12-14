@@ -3,8 +3,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use super::{
-    Edit, Found, Kind, Places, Undone, answers_as_pi, apply, block, fish, follow, installed, plan,
-    refresh, script, status_line, steps_aside, undo,
+    Edit, Found, Kind, Places, Undone, answers_as_pi, apply, block, fish, follow, installed,
+    off_line, plan, put_on_path, refresh, script, status_line, steps_aside, undo,
 };
 use crate::harness::Harness;
 use crate::install::Dirs;
@@ -892,4 +892,39 @@ fn a_refresh_leaves_a_script_for_another_tiles_and_a_file_tiles_did_not_write() 
         script(&other, &[Harness::Pi])
     );
     let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn shell_off_names_tiles_by_its_full_path_when_its_script_put_it_on_path() {
+    let (root, places) = home("off-line");
+    let tiles = root.join("bin/tiles");
+    assert_eq!(put_on_path(&places), None);
+    assert_eq!(
+        off_line(None),
+        "Open a new terminal tab: claude, codex, opencode and pi start plain there. tiles setup wires them again."
+    );
+    // A file at that place Tiles did not write names nothing.
+    fs::create_dir_all(places.script.parent().unwrap()).unwrap();
+    fs::write(
+        &places.script,
+        format!("export PATH={}:$PATH\n", root.join("bin").display()),
+    )
+    .unwrap();
+    assert_eq!(put_on_path(&places), None);
+    fs::write(&places.script, script(&tiles, &[Harness::Pi])).unwrap();
+    assert_eq!(put_on_path(&places), Some(tiles.clone()));
+    assert_eq!(
+        off_line(Some(&tiles)),
+        format!(
+            "Open a new terminal tab: claude, codex, opencode and pi start plain there, and Tiles no longer puts {} on PATH. {} setup wires them again.",
+            root.join("bin").display(),
+            tiles.display()
+        )
+    );
+    // The fish script alone counts too.
+    fs::remove_file(&places.script).unwrap();
+    fs::create_dir_all(places.fish.parent().unwrap()).unwrap();
+    fs::write(&places.fish, fish(&tiles, &[Harness::Pi])).unwrap();
+    assert_eq!(put_on_path(&places), Some(tiles));
+    let _ = fs::remove_dir_all(&root);
 }

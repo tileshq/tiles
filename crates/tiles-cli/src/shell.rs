@@ -709,6 +709,40 @@ pub fn refresh(places: &Places, this: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(out)
 }
 
+/// The `tiles` whose [`folder`] a Tiles script in `places` puts on `PATH`,
+/// read before [`undo`] deletes the scripts: once they are gone, a new
+/// terminal tab may no longer find `tiles` by name.
+#[must_use]
+pub fn put_on_path(places: &Places) -> Option<PathBuf> {
+    [
+        (&places.script, sh_path as fn(Option<&Path>) -> String),
+        (&places.fish, fish_path),
+    ]
+    .into_iter()
+    .find_map(|(path, line)| {
+        let text = fs::read_to_string(path).ok()?;
+        let tiles = recorded(&text).filter(|_| text.starts_with(MARK))?;
+        let dir = folder(&tiles)?;
+        text.contains(&line(Some(dir))).then_some(tiles)
+    })
+}
+
+/// The last line of `tiles shell off`, once it removed the wiring; `tiles`
+/// is the one [`put_on_path`] found, named by its full path since a new
+/// terminal tab may no longer find it by name.
+#[must_use]
+pub fn off_line(tiles: Option<&Path>) -> String {
+    let start = "Open a new terminal tab: claude, codex, opencode and pi start plain there";
+    match tiles.and_then(|t| folder(t).map(|d| (t, d))) {
+        Some((tiles, dir)) => format!(
+            "{start}, and Tiles no longer puts {} on PATH. {} setup wires them again.",
+            dir.display(),
+            tiles.display()
+        ),
+        None => format!("{start}. tiles setup wires them again."),
+    }
+}
+
 /// What [`undo`] did, or would do, to one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Undone {
@@ -1090,6 +1124,7 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
     };
     let places = Places::new(&dirs, &env);
     let clean = |s: &str| tiles_term::sanitize::line(s, 600);
+    let tiles = put_on_path(&places);
     match undo(&places, dry_run) {
         Ok(done) if done.is_empty() => {
             println!("Nothing to remove: no shell is wired.");
@@ -1100,9 +1135,7 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
                 println!("{}", clean(&d.describe(dry_run)));
             }
             if !dry_run {
-                println!(
-                    "Open a new terminal tab: claude, codex, opencode and pi start plain there. tiles setup wires them again."
-                );
+                println!("{}", clean(&off_line(tiles.as_deref())));
             }
             ExitCode::SUCCESS
         }

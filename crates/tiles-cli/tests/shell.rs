@@ -663,6 +663,34 @@ fn new_tab(root: &Path, shell: &str, line: &str) -> Output {
 /// README's next command, runs. A second setup there changes nothing,
 /// reading the script twice names the folder once, and `tiles shell off`
 /// takes it off `PATH` again.
+/// `tiles shell off` after setup put the folder of `installed` on `PATH`:
+/// its last line names `tiles` by its full path, since a new tab in `shell`
+/// no longer finds it by name.
+fn shell_off_takes_tiles_off_a_new_tab(root: &Path, shell: &str, installed: &Path) {
+    let name = shell.rsplit('/').next().unwrap();
+    let dir = installed.parent().unwrap().display().to_string();
+    let off = command(root, installed.to_str().unwrap())
+        .args(["shell", "off"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let said = text(&off);
+    assert!(off.status.success(), "{name}: {said}");
+    assert!(
+        said.ends_with(&format!(
+            "Open a new terminal tab: claude, codex, opencode and pi start plain there, and Tiles no longer puts {dir} on PATH. {} setup wires them again.\n",
+            installed.display()
+        )),
+        "{name}: {said}"
+    );
+    let gone = new_tab(root, shell, "command -v tiles");
+    assert!(
+        !gone.status.success(),
+        "{name}, after shell off: {}",
+        text(&gone)
+    );
+}
+
 #[test]
 fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
     let found = login_shells();
@@ -756,18 +784,7 @@ fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
             .count();
         assert_eq!(entries, 1, "{name}: {}", text(&twice));
 
-        let off = command(&root, installed.to_str().unwrap())
-            .args(["shell", "off"])
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
-        assert!(off.status.success(), "{name}: {}", text(&off));
-        let gone = new_tab(&root, shell, "command -v tiles");
-        assert!(
-            !gone.status.success(),
-            "{name}, after shell off: {}",
-            text(&gone)
-        );
+        shell_off_takes_tiles_off_a_new_tab(&root, shell, &installed);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
