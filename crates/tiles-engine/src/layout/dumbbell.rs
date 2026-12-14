@@ -250,7 +250,7 @@ const DUMBBELL_TICKS: f64 = 7.0;
 
 /// The opacity of a faded row's second dot: beside a named row that leads,
 /// the rest keep their direction in a lighter accent, over the card's ring.
-const DUMBBELL_FADED: f32 = 0.45;
+const DUMBBELL_FADED: f32 = 0.8;
 
 /// How far a dumbbell's note stands from its dot's centre, as the gallery's does.
 const DUMBBELL_NOTE_DX: f32 = 9.0;
