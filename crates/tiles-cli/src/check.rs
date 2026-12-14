@@ -44,6 +44,9 @@ pub struct Inputs<'a> {
     /// Each harness on `PATH` that was asked its `--version`, with the
     /// version it named (ADR-032).
     pub versions: &'a [(Harness, Option<String>)],
+    /// Whether this is macOS, where `tiles run` shows cards in a window
+    /// beside a terminal that draws none ([`crate::companion::kept`]).
+    pub macos: bool,
 }
 
 /// Saved cards described, newest first.
@@ -65,32 +68,33 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     let mut out = vec![version(i.tag)];
     let detected = match detect::detect(i.env, i.replies) {
         Ok(d) => {
-            out.push(line(d.route != Route::Text, &format!("terminal: {d}")));
-            Some(d)
+            let window = crate::companion::kept(i.macos, d.route, i.env);
+            out.push(terminal(&d, window, i.macos));
+            Some((d, window))
         }
         Err(e) => {
             out.push(line(false, &format!("terminal: {e}")));
             None
         }
     };
-    if let Some(d) = &detected {
-        out.push(graphics(i, d.route));
-        out.push(cell(i, d.terminal));
+    if let Some((d, window)) = &detected {
+        out.push(graphics(i, d.route, *window));
+        out.push(cell(i, d.terminal, *window));
         out.push(scale(i, d.terminal));
         out.push(rows(i, d));
         out.push(motion(i, d));
-        out.extend(harnesses(i.which, d, i.versions));
+        out.extend(harnesses(i.which, d, *window, i.versions));
     }
     out.extend(opencode(i));
     let (theme, source) = tiles_mcp::settings::theme(i.env);
     out.push(line(
         true,
         &format!(
-            "theme: {} for every harness, from {}",
+            "theme: {}, {}, for every coding tool",
             theme.name(),
             match source {
-                Source::Env => "TILES_THEME",
-                Source::Saved => "the saved setting (tiles theme)",
+                Source::Env => "from TILES_THEME",
+                Source::Saved => "saved with tiles theme",
                 Source::Default => "the default",
             }
         ),
@@ -105,6 +109,31 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
         Err(e) => out.push(line(false, &format!("cards: {e}"))),
     }
     out
+}
+
+/// The terminal and its route. On the text route the terminal draws no
+/// card: on macOS `tiles run` shows them in a window beside it, which
+/// passes (ADR-046); with that window off, or off macOS, replies give each
+/// card's file path, which fails.
+fn terminal(d: &Detected, window: bool, macos: bool) -> String {
+    let fact = format!("terminal: {d}");
+    match d.route {
+        Route::Text if window => line(
+            true,
+            &format!("{fact}; cards show in a window beside the terminal"),
+        ),
+        Route::Text if macos => line(
+            false,
+            &format!("{fact}; TILES_WINDOW is off, so replies give each card's file path"),
+        ),
+        Route::Text => line(
+            false,
+            &format!(
+                "{fact}; this terminal draws no pictures, so replies give each card's file path"
+            ),
+        ),
+        _ => line(true, &fact),
+    }
 }
 
 /// How cards enter in `tiles run` here: the entrance's frames on the
@@ -138,8 +167,8 @@ fn version(tag: Option<&str>) -> String {
             )
         }
         None if TILES_VERSION == "0.0.0" => line(
-            false,
-            "version: tiles 0.0.0, a build that carries no release tag",
+            true,
+            "version: tiles 0.0.0, built from source (no release tag)",
         ),
         None => line(
             true,
@@ -148,7 +177,9 @@ fn version(tag: Option<&str>) -> String {
     }
 }
 
-fn graphics(i: &Inputs<'_>, route: Route) -> String {
+/// The terminal's picture answers for the route. Where cards show in the
+/// window beside the terminal (`window`), it needs none.
+fn graphics(i: &Inputs<'_>, route: Route, window: bool) -> String {
     let Some(r) = i.replies else {
         return line(
             false,
@@ -159,6 +190,16 @@ fn graphics(i: &Inputs<'_>, route: Route) -> String {
         );
     };
     let yes = |b: bool| if b { "yes" } else { "no" };
+    if window {
+        return line(
+            true,
+            &format!(
+                "graphics: kitty {}, sixel {}; the window beside the terminal needs neither",
+                crate::doctor::graphics_answer(r, i.env),
+                yes(r.sixel)
+            ),
+        );
+    }
     let ok = match route {
         Route::KittyPlaceholders | Route::KittyPrecut => r.kitty_graphics,
         Route::Sixel => r.sixel,
@@ -176,8 +217,9 @@ fn graphics(i: &Inputs<'_>, route: Route) -> String {
 }
 
 /// The cell size `tiles run` would pass, and the two candidates it chose
-/// from.
-fn cell(i: &Inputs<'_>, terminal: Terminal) -> String {
+/// from. None found fails, except where cards show in the window beside
+/// the terminal (`window`), which shows them at the default size.
+fn cell(i: &Inputs<'_>, terminal: Terminal, window: bool) -> String {
     let scale = crate::run::scale(i.replies, i.env, terminal, i.screen.window)
         .map_or_else(|| tiles_mcp::look_from_env(i.env).scale, |(s, _)| s);
     let size = |(w, h): (u16, u16)| format!("{w}x{h}");
@@ -185,7 +227,7 @@ fn cell(i: &Inputs<'_>, terminal: Terminal) -> String {
         .replies
         .and_then(|r| r.cell_px)
         .map_or_else(|| "none".into(), size);
-    let window = match (
+    let window_size = match (
         i.screen.window,
         detect::cell_px(terminal, None, i.screen.window, scale),
     ) {
@@ -196,25 +238,29 @@ fn cell(i: &Inputs<'_>, terminal: Terminal) -> String {
         }
         (Some(w), Some((c, _))) => format!("{} per cell, as device px {}", size(w), size(c)),
     };
-    let candidates = format!("CSI 16 t reply {reply}; window size {window}");
+    let candidates = format!("(cell-size reply: {reply}; window size: {window_size})");
     match crate::run::cell(i.replies, i.env, terminal, i.screen.window) {
         Some((c, from)) => line(
             true,
-            &format!("cell size: TILES_CELL_PX={c}, from {from}; {candidates}"),
+            &format!("cell size: TILES_CELL_PX={c}, from {from} {candidates}"),
         ),
         None => line(
-            false,
-            &format!("cell size: none found, so cards use 16x32 device px; {candidates}"),
+            window,
+            &format!(
+                "cell size: the terminal reported none, so cards use 16x32 device px {candidates}"
+            ),
         ),
     }
 }
 
 /// The display's scale cards are drawn at, and what proved it
-/// (`detect::scale`); 2 where the terminal proves none, as before.
+/// (`detect::scale`); 2 where the terminal reports none, as before.
 fn scale(i: &Inputs<'_>, terminal: Terminal) -> String {
     let fact = match crate::run::scale(i.replies, i.env, terminal, i.screen.window) {
-        Some((s, from)) => format!("scale: {s} device px a CSS px, from {from}"),
-        None => "scale: 2 device px a CSS px, as the terminal proves none".to_string(),
+        Some((s, from)) => format!("scale: {s} device px per CSS px, from {from}"),
+        None => {
+            "scale: 2 device px per CSS px, the default; the terminal reported no scale".to_string()
+        }
     };
     line(true, &fact)
 }
@@ -263,44 +309,53 @@ fn rows(i: &Inputs<'_>, detected: &Detected) -> String {
     }
 }
 
-/// Each harness on `PATH`, who draws its card, and for Pi, Claude Code and
-/// Codex whether Tiles was proved on its version (ADR-032); `OpenCode`'s is
-/// the `opencode server:` line.
+/// Each harness on `PATH`, in the README's order, who draws its card, and
+/// for Pi, Claude Code and Codex whether Tiles is tested with its version
+/// (ADR-032); `OpenCode`'s is the `opencode server:` line. On the text
+/// route a card passes where it shows in the window beside the terminal
+/// (`window`).
 fn harnesses(
     which: &dyn Fn(&str) -> Option<PathBuf>,
     detected: &Detected,
+    window: bool,
     versions: &[(Harness, Option<String>)],
 ) -> Vec<String> {
-    let found: Vec<String> = Harness::ALL
-        .into_iter()
-        .filter_map(|h| {
-            let path = which(h.name())?;
-            let (draw, wrap) = harness::draw_for(h, detected, false);
-            let who = match (draw, wrap, h) {
-                (_, true, _) => "drawn by the wrapper",
-                (Draw::Text, ..) => "text only, no card",
-                (_, _, Harness::Pi) => "drawn by Pi itself",
-                (_, _, Harness::Claude) => "drawn by Claude Code's Image mod",
-                _ => "drawn by the harness",
-            };
-            let version = versions
-                .iter()
-                .find(|(v, _)| *v == h)
-                .and_then(|(_, v)| crate::proved::check_line(h, v.as_deref()))
-                .map(|(ok, said)| line(ok, &said));
-            let mut lines = vec![line(
-                draw != Draw::Text,
-                &format!("{}: {}, {who}", h.name(), path.display()),
-            )];
-            lines.extend(version);
-            Some(lines)
-        })
-        .flatten()
-        .collect();
+    let found: Vec<String> = [
+        Harness::Claude,
+        Harness::Codex,
+        Harness::OpenCode,
+        Harness::Pi,
+    ]
+    .into_iter()
+    .filter_map(|h| {
+        let path = which(h.name())?;
+        let (draw, wrap) = harness::draw_for(h, detected, false);
+        let who = match (draw, wrap, h) {
+            (_, true, _) => "drawn by tiles run",
+            (Draw::Text, ..) if window => "shown in the window beside the terminal",
+            (Draw::Text, ..) => "text only, no card",
+            (_, _, Harness::Pi) => "drawn by Pi's Tiles extension",
+            (_, _, Harness::Claude) => "drawn by the Tiles plugin for Claude Code",
+            _ => "drawn by the coding tool",
+        };
+        let version = versions
+            .iter()
+            .find(|(v, _)| *v == h)
+            .and_then(|(_, v)| crate::proved::check_line(h, v.as_deref()))
+            .map(|(ok, said)| line(ok, &said));
+        let mut lines = vec![line(
+            draw != Draw::Text || window,
+            &format!("{}: {}, {who}", h.name(), path.display()),
+        )];
+        lines.extend(version);
+        Some(lines)
+    })
+    .flatten()
+    .collect();
     if found.is_empty() {
         return vec![line(
             false,
-            "harnesses: none of pi, opencode, claude or codex on PATH",
+            "coding tools: none of claude, codex, opencode or pi on PATH",
         )];
     }
     found
@@ -314,14 +369,14 @@ fn opencode(i: &Inputs<'_>) -> Vec<String> {
     let Some(found) = i.opencode else {
         return Vec::new();
     };
-    let (ok, said) = found.describe();
+    let (ok, said) = found.check_fact();
     let mut out = vec![line(ok, &format!("opencode server: {said}"))];
     match (&i.opencode_install, found.cli) {
         (None, _) => {}
         (Some(OpencodeInstall::Installed(file)), Some(Cli::Public)) => out.push(line(
             true,
             &format!(
-                "opencode install: {} holds a tiles server too; OpenCode merges OPENCODE_CONFIG_CONTENT after it, so the session's replaces it",
+                "opencode install: {} also holds a tiles server; tiles run's own takes over in its sessions",
                 file.display()
             ),
         )),
@@ -331,12 +386,12 @@ fn opencode(i: &Inputs<'_>) -> Vec<String> {
             {
                 "run tiles setup to remove it"
             } else {
-                "move the file aside, or run a tiles run opencode session with TILES_TRACE set and check its trace line"
+                "move the file aside, or run a tiles run opencode session with TILES_TRACE set and read its trace line"
             };
             out.push(line(
                 false,
                 &format!(
-                    "opencode install: {} holds a tiles server too, and Tiles has not proved which of the two this OpenCode keeps; {fix}",
+                    "opencode install: {} also holds a tiles server, and which of the two this OpenCode keeps is not tested yet; {fix}",
                     file.display()
                 ),
             ));
@@ -437,14 +492,11 @@ fn newest(cards: &Path, theme: Theme) -> Vec<String> {
             );
             let tone = if found.is_empty() {
                 "no claim tone".to_string()
+            } else if found.contains(&Tone::Bad) {
+                "a bad-news claim (its highlight is red on purpose)".to_string()
             } else {
                 let names: Vec<&str> = found.iter().map(|t| t.name()).collect();
-                let red = if found.contains(&Tone::Bad) {
-                    "a bad tone draws its highlight red (playbook K2)"
-                } else {
-                    "highlight in the accent"
-                };
-                format!("tone {}, {red}", names.join(", "))
+                format!("tone {}, highlight in the accent", names.join(", "))
             };
             let num = |v: Option<&serde_json::Value>| {
                 v.and_then(serde_json::Value::as_u64)
@@ -525,7 +577,7 @@ fn trace(env: &dyn Fn(&str) -> Option<String>, cards: &Path) -> Option<String> {
             String::new()
         } else {
             format!(
-                "; it saw {} whole, made by another session's tiles server, so the harness did not call this session's",
+                "; it saw {} whole, made by another session's tiles server, so the coding tool did not call this session's",
                 others.join(", ")
             )
         };
@@ -647,6 +699,7 @@ mod tests {
             opencode_install: None,
             reduce_motion: Some(false),
             versions,
+            macos: false,
         })
     }
 
@@ -691,7 +744,7 @@ mod tests {
     }
 
     #[test]
-    fn warp_reads_its_window_as_points_and_the_wrapper_draws_for_every_harness() {
+    fn warp_reads_its_window_as_points_and_tiles_run_draws_for_every_harness() {
         let dir = cache("warp");
         let lines = run(&[("TERM_PROGRAM", "WarpTerminal")], &dir, Some((8, 16)));
         assert!(
@@ -711,7 +764,7 @@ mod tests {
         assert!(
             has(
                 &lines,
-                "pass cell size: TILES_CELL_PX=16x32, from the window size, read as points; CSI 16 t reply none; window size 8x16 per cell, read as points 16x32"
+                "pass cell size: TILES_CELL_PX=16x32, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)"
             ),
             "{lines:#?}"
         );
@@ -720,22 +773,22 @@ mod tests {
             "pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows"
         ));
         assert!(
-            has(&lines, "pass pi: /opt/bin/pi, drawn by the wrapper"),
+            has(&lines, "pass pi: /opt/bin/pi, drawn by tiles run"),
             "{lines:#?}"
         );
         assert!(has(
             &lines,
-            "pass claude: /opt/bin/claude, drawn by the wrapper"
+            "pass claude: /opt/bin/claude, drawn by tiles run"
         ));
         assert!(has(
             &lines,
-            "pass opencode: /opt/bin/opencode, drawn by the wrapper"
+            "pass opencode: /opt/bin/opencode, drawn by tiles run"
         ));
         assert!(!lines.iter().any(|l| l.contains("codex")));
         assert!(has(
             &lines,
             &format!(
-                "pass theme: {} for every harness, from the default",
+                "pass theme: {}, the default, for every coding tool",
                 Theme::default().name()
             )
         ));
@@ -748,7 +801,7 @@ mod tests {
         assert!(
             has(
                 &silent,
-                "fail cell size: none found, so cards use 16x32 device px; CSI 16 t reply none; window size none"
+                "fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)"
             ),
             "{silent:#?}"
         );
@@ -773,7 +826,7 @@ mod tests {
         assert!(
             has(
                 &lines,
-                "pass cell size: TILES_CELL_PX=16x32, from the window size in pixels; CSI 16 t reply none; window size 16x32 per cell, as device px 16x32"
+                "pass cell size: TILES_CELL_PX=16x32, from the window size in pixels (cell-size reply: none; window size: 16x32 per cell, as device px 16x32)"
             ),
             "{lines:#?}"
         );
@@ -796,12 +849,15 @@ mod tests {
             "{lines:#?}"
         );
         assert!(
-            has(&lines, "pass pi: /opt/bin/pi, drawn by Pi itself"),
+            has(
+                &lines,
+                "pass pi: /opt/bin/pi, drawn by Pi's Tiles extension"
+            ),
             "{lines:#?}"
         );
         assert!(has(
             &lines,
-            "pass claude: /opt/bin/claude, drawn by Claude Code's Image mod"
+            "pass claude: /opt/bin/claude, drawn by the Tiles plugin for Claude Code"
         ));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -832,7 +888,7 @@ mod tests {
             has(
                 &lines,
                 &format!(
-                    "pass card f1099b: column, {default} theme, tone bad, a bad tone draws its highlight red (playbook K2), 25 rows of 50, at most 40"
+                    "pass card f1099b: column, {default} theme, a bad-news claim (its highlight is red on purpose), 25 rows of 50, at most 40"
                 )
             ),
             "{lines:#?}"
@@ -1014,7 +1070,7 @@ mod tests {
             has(
                 &lines,
                 &format!(
-                    "fail trace: the last session in {path} made no card; it saw bbbbbb whole, made by another session's tiles server, so the harness did not call this session's"
+                    "fail trace: the last session in {path} made no card; it saw bbbbbb whole, made by another session's tiles server, so the coding tool did not call this session's"
                 )
             ),
             "{lines:#?}"
@@ -1062,6 +1118,7 @@ mod tests {
                 opencode_install: install.map(|f| OpencodeInstall::Installed(PathBuf::from(f))),
                 reduce_motion: None,
                 versions: &[],
+                macos: false,
             })
         };
         let launcher = Found {
@@ -1072,7 +1129,7 @@ mod tests {
         assert!(
             has(
                 &out,
-                "pass opencode server: OpenCode 2.0.32, a launcher with a background service: tiles run passes --standalone for a private server, which loads the session's tiles server; proved on 2.0.32"
+                "pass opencode server: OpenCode 2.0.32 runs as a background service, so tiles run starts it with --standalone to load Tiles in each session; tested with 2.0.32"
             ),
             "{out:#?}"
         );
@@ -1080,7 +1137,7 @@ mod tests {
         let out = lines(&launcher, Some("/u/.config/opencode/config.json"));
         assert!(
             out.iter().any(|l| l.starts_with(
-                "fail opencode install: /u/.config/opencode/config.json holds a tiles server too, and Tiles has not proved"
+                "fail opencode install: /u/.config/opencode/config.json also holds a tiles server, and which of the two this OpenCode keeps is not tested yet;"
             )),
             "{out:#?}"
         );
@@ -1097,7 +1154,7 @@ mod tests {
         assert!(
             has(
                 &out,
-                "pass opencode install: /u/.config/opencode/config.json holds a tiles server too; OpenCode merges OPENCODE_CONFIG_CONTENT after it, so the session's replaces it"
+                "pass opencode install: /u/.config/opencode/config.json also holds a tiles server; tiles run's own takes over in its sessions"
             ),
             "{out:#?}"
         );
@@ -1150,6 +1207,7 @@ mod tests {
                 opencode_install: dirs.opencode_install(),
                 reduce_motion: None,
                 versions: &[],
+                macos: false,
             })
         };
 
@@ -1162,7 +1220,7 @@ mod tests {
             has(
                 &out,
                 &format!(
-                    "fail opencode install: {} holds a tiles server too, and Tiles has not proved which of the two this OpenCode keeps; run tiles setup to remove it",
+                    "fail opencode install: {} also holds a tiles server, and which of the two this OpenCode keeps is not tested yet; run tiles setup to remove it",
                     file.display()
                 )
             ),
@@ -1185,7 +1243,7 @@ mod tests {
             has(
                 &out,
                 &format!(
-                    "fail opencode install: {} holds a tiles server too, and Tiles has not proved which of the two this OpenCode keeps; move the file aside, or run a tiles run opencode session with TILES_TRACE set and check its trace line",
+                    "fail opencode install: {} also holds a tiles server, and which of the two this OpenCode keeps is not tested yet; move the file aside, or run a tiles run opencode session with TILES_TRACE set and read its trace line",
                     file.display()
                 )
             ),
@@ -1202,7 +1260,7 @@ mod tests {
             has(
                 &out,
                 &format!(
-                    "pass opencode install: {} holds a tiles server too; OpenCode merges OPENCODE_CONFIG_CONTENT after it, so the session's replaces it",
+                    "pass opencode install: {} also holds a tiles server; tiles run's own takes over in its sessions",
                     file.display()
                 )
             ),
@@ -1254,6 +1312,7 @@ mod tests {
                 opencode_install: dirs.opencode_install(),
                 reduce_motion: None,
                 versions: &[],
+                macos: false,
             })
         };
         let launcher = Found {
@@ -1322,6 +1381,7 @@ mod tests {
             opencode_install: None,
             reduce_motion: None,
             versions: &[],
+            macos: false,
         });
         assert!(
             has(&lines, &format!("fail graphics: not asked; {why}")),
@@ -1350,14 +1410,14 @@ mod tests {
                 .unwrap_or_else(|| panic!("{want}\n{}", lines.join("\n")))
         };
         assert_eq!(
-            at("pass pi version: Pi 1.3.4, proved on 1.10.0 (ADR-032)"),
-            at("pass pi: /opt/bin/pi, drawn by the wrapper") + 1
+            at("pass pi version: Pi 1.3.4; Tiles is tested with 1.3.0"),
+            at("pass pi: /opt/bin/pi, drawn by tiles run") + 1
         );
         assert_eq!(
             at(
-                "fail claude version: Claude Code 2.2.0, not the major and minor version Tiles was proved on, 2.1.347 (ADR-032)"
+                "fail claude version: Claude Code 2.2.0; Tiles is tested with 2.1.347, so a card may draw wrong"
             ),
-            at("pass claude: /opt/bin/claude, drawn by the wrapper") + 1
+            at("pass claude: /opt/bin/claude, drawn by tiles run") + 1
         );
         assert!(!lines.iter().any(|l| l.contains("opencode version")));
         assert!(
@@ -1367,7 +1427,7 @@ mod tests {
         let lines = run_with(&warp, &dir, None, &[(Harness::Claude, None)]);
         assert!(has(
             &lines,
-            "pass claude version: claude --version could not be read; Tiles was proved on 2.1.347"
+            "pass claude version: claude --version could not be read; Tiles is tested with 2.1.347"
         ));
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -1393,14 +1453,14 @@ mod tests {
     }
 
     #[test]
-    fn a_development_build_or_another_tag_fails_the_version_check() {
+    fn another_tag_fails_the_version_check_and_a_source_build_passes() {
         assert_eq!(
             super::version(Some("v0.1.1")),
             "fail version: tiles 0.0.0 is not release v0.1.1"
         );
         assert_eq!(
             super::version(None),
-            "fail version: tiles 0.0.0, a build that carries no release tag"
+            "pass version: tiles 0.0.0, built from source (no release tag)"
         );
     }
 
@@ -1463,6 +1523,7 @@ mod tests {
                     opencode_install: Some(install),
                     reduce_motion: None,
                     versions: &[],
+                    macos: false,
                 });
                 assert!(
                     lines
@@ -1477,6 +1538,238 @@ mod tests {
                 );
             }
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use std::path::{Path, PathBuf};
+
+    use tiles_term::detect::Replies;
+
+    use super::{Inputs, report};
+    use crate::harness::Harness;
+
+    /// What Terminal.app answers Tiles' queries: no kitty graphics and no
+    /// XTVERSION, only primary device attributes, without sixel.
+    const APPLE_TERMINAL: &[u8] = b"\x1b[?1;2c";
+    /// What Warp answers: kitty graphics, its XTVERSION name, then device
+    /// attributes.
+    const WARP: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1bP>|Warp\x1b\\\x1b[?62c";
+
+    /// The whole report for `vars`, the terminal's `answers`, `window`'s
+    /// cell, the coding tools `installed` with the versions they name, on
+    /// macOS or not.
+    fn whole(
+        vars: &[(&str, &str)],
+        answers: &[u8],
+        window: Option<(u16, u16)>,
+        installed: &[(Harness, &str)],
+        macos: bool,
+        cache: &Path,
+    ) -> Vec<String> {
+        let env = |k: &str| {
+            vars.iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| (*v).to_string())
+        };
+        let which = |p: &str| {
+            installed
+                .iter()
+                .any(|(h, _)| h.name() == p)
+                .then(|| PathBuf::from(format!("/opt/homebrew/bin/{p}")))
+        };
+        let versions: Vec<(Harness, Option<String>)> = installed
+            .iter()
+            .filter(|(h, _)| *h != Harness::OpenCode)
+            .map(|(h, v)| (*h, Some((*v).to_string())))
+            .collect();
+        let replies = Replies::parse(answers);
+        report(&Inputs {
+            env: &env,
+            replies: Some(&replies),
+            not_asked: None,
+            screen: crate::run::Screen {
+                size: (50, 154),
+                window,
+            },
+            which: &which,
+            cache: Ok(cache.to_path_buf()),
+            tag: Some("v0.0.0"),
+            opencode: None,
+            opencode_install: None,
+            reduce_motion: Some(false),
+            versions: &versions,
+            macos,
+        })
+    }
+
+    /// Each coding tool at the newest version Tiles is tested with.
+    const ALL: [(Harness, &str); 4] = [
+        (Harness::Claude, "2.1.347"),
+        (Harness::Codex, "0.174.0"),
+        (Harness::OpenCode, "1.19.6"),
+        (Harness::Pi, "1.10.0"),
+    ];
+
+    fn cache(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "tiles-check-snapshot-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("cards")).unwrap();
+        dir
+    }
+
+    /// The lines after the version line every snapshot shares: the theme
+    /// and the empty card folder.
+    fn tail(dir: &Path) -> String {
+        format!(
+            "pass theme: {}, the default, for every coding tool\npass cards: {}, 0 saved",
+            tiles_engine::Theme::default().name(),
+            dir.join("cards").display()
+        )
+    }
+
+    #[test]
+    fn an_inline_terminal_passes_with_tiles_run_drawing_for_every_coding_tool() {
+        let dir = cache("warp");
+        let lines = whole(
+            &[("TERM_PROGRAM", "WarpTerminal")],
+            WARP,
+            Some((8, 16)),
+            &ALL,
+            false,
+            &dir,
+        );
+        assert_eq!(
+            lines.join("\n"),
+            format!(
+                "\
+pass version: tiles 0.0.0 is release v0.0.0
+pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+pass graphics: kitty yes, sixel no, for the kitty-precut route
+pass cell size: TILES_CELL_PX=16x32, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
+pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows
+pass motion: entrance on the kitty-precut route, 10 frames at 50 ms
+pass claude: /opt/homebrew/bin/claude, drawn by tiles run
+pass claude version: Claude Code 2.1.347, the version Tiles is tested with
+pass codex: /opt/homebrew/bin/codex, drawn by tiles run
+pass codex version: Codex 0.174.0, the version Tiles is tested with
+pass opencode: /opt/homebrew/bin/opencode, drawn by tiles run
+pass pi: /opt/homebrew/bin/pi, drawn by tiles run
+pass pi version: Pi 1.10.0, the version Tiles is tested with
+{}",
+                tail(&dir)
+            )
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Terminal.app draws no pictures, so on macOS `tiles run` shows the
+    /// cards in a window beside it (ADR-046): every line passes, and the
+    /// terminal line says where the cards appear.
+    #[test]
+    fn terminal_app_on_macos_passes_and_says_cards_show_in_the_window_beside_it() {
+        let dir = cache("apple");
+        let lines = whole(
+            &[("TERM_PROGRAM", "Apple_Terminal")],
+            APPLE_TERMINAL,
+            None,
+            &ALL,
+            true,
+            &dir,
+        );
+        assert_eq!(
+            lines.join("\n"),
+            format!(
+                "\
+pass version: tiles 0.0.0 is release v0.0.0
+pass terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); cards show in a window beside the terminal
+pass graphics: kitty not asked, sixel no; the window beside the terminal needs neither
+pass cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)
+pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+pass claude: /opt/homebrew/bin/claude, shown in the window beside the terminal
+pass claude version: Claude Code 2.1.347, the version Tiles is tested with
+pass codex: /opt/homebrew/bin/codex, shown in the window beside the terminal
+pass codex version: Codex 0.174.0, the version Tiles is tested with
+pass opencode: /opt/homebrew/bin/opencode, shown in the window beside the terminal
+pass pi: /opt/homebrew/bin/pi, shown in the window beside the terminal
+pass pi version: Pi 1.10.0, the version Tiles is tested with
+{}",
+                tail(&dir)
+            )
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With the window turned off, or off macOS, Terminal.app shows no card:
+    /// those lines fail and say where the card goes instead.
+    #[test]
+    fn terminal_app_with_no_window_fails_and_says_why() {
+        let dir = cache("apple-off");
+        let fails = |vars: &[(&str, &str)], macos: bool| -> Vec<String> {
+            whole(vars, APPLE_TERMINAL, None, &ALL[..1], macos, &dir)
+                .into_iter()
+                .filter(|l| l.starts_with("fail "))
+                .collect()
+        };
+        let apple = ("TERM_PROGRAM", "Apple_Terminal");
+        assert_eq!(
+            fails(&[apple, ("TILES_WINDOW", "off")], true).join("\n"),
+            "\
+fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); TILES_WINDOW is off, so replies give each card's file path
+fail graphics: kitty not asked, sixel no, for the text route
+fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)
+fail claude: /opt/homebrew/bin/claude, text only, no card"
+        );
+        assert_eq!(
+            fails(&[apple], false).join("\n"),
+            "\
+fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); this terminal draws no pictures, so replies give each card's file path
+fail graphics: kitty not asked, sixel no, for the text route
+fail cell size: the terminal reported none, so cards use 16x32 device px (cell-size reply: none; window size: none)
+fail claude: /opt/homebrew/bin/claude, text only, no card"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A coding tool that is not installed gets no line and fails nothing;
+    /// with none installed, one line says so.
+    #[test]
+    fn a_coding_tool_that_is_not_installed_gets_no_line() {
+        let dir = cache("claude-only");
+        let warp = [("TERM_PROGRAM", "WarpTerminal")];
+        let lines = whole(&warp, WARP, Some((8, 16)), &ALL[..1], false, &dir);
+        assert_eq!(
+            lines.join("\n"),
+            format!(
+                "\
+pass version: tiles 0.0.0 is release v0.0.0
+pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+pass graphics: kitty yes, sixel no, for the kitty-precut route
+pass cell size: TILES_CELL_PX=16x32, from the window size, read as points (cell-size reply: none; window size: 8x16 per cell, read as points 16x32)
+pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows
+pass motion: entrance on the kitty-precut route, 10 frames at 50 ms
+pass claude: /opt/homebrew/bin/claude, drawn by tiles run
+pass claude version: Claude Code 2.1.347, the version Tiles is tested with
+{}",
+                tail(&dir)
+            )
+        );
+        let none = whole(&warp, WARP, Some((8, 16)), &[], false, &dir);
+        assert_eq!(
+            none.iter()
+                .filter(|l| l.starts_with("fail "))
+                .collect::<Vec<_>>(),
+            ["fail coding tools: none of claude, codex, opencode or pi on PATH"]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -1512,6 +1805,7 @@ mod motion_tests {
             opencode_install: None,
             reduce_motion: system,
             versions: &[],
+            macos: false,
         })
         .into_iter()
         .find(|l| l.contains(" motion: "))
