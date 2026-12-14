@@ -773,6 +773,13 @@ impl Vt100Memory {
         out
     }
 
+    /// The agent's own screen into `out`, however far up the view is.
+    pub fn screen(&mut self, out: &mut Grid) {
+        let up = std::mem::take(&mut self.kept.up);
+        self.grid(out);
+        self.kept.up = up;
+    }
+
     /// Fills `out` from the screen; `None` if the screen had to be made
     /// again.
     fn fill(&mut self, out: &mut Grid) -> Option<()> {

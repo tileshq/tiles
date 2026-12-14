@@ -359,14 +359,6 @@ impl Screen<'_> {
     fn write(&mut self, bytes: &[u8]) -> bool {
         in_slices(&mut self.out, bytes, &mut || true)
     }
-
-    /// [`Screen::write`] of a frame or a picture: the person's keys are taken
-    /// between two slices, so that a slow terminal does not hold them for the
-    /// length of the whole write.
-    fn send(&mut self, bytes: &[u8], keys: &mut dyn FnMut(&mut Pipe) -> bool) -> bool {
-        let Self { pipe, out, .. } = self;
-        in_slices(out, bytes, &mut || keys(pipe))
-    }
 }
 
 /// Most bytes written to the terminal in one piece.
@@ -766,9 +758,10 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             &mut screen.out as &mut dyn Write,
             &mut cards as &mut dyn Deck,
         ));
-        if !pass(bytes, &mut screen.pipe, now, &mut show, &mut |b| {
-            to_agent.key(b)
-        }) {
+        let send = &mut |b| to_agent.key(b);
+        if !pass(bytes, &mut screen.pipe, &mut input, now, &mut show, send)
+            || !typed(&keys, &mut input, &mut screen.pipe, send, now, show)
+        {
             break;
         }
         // The terminal's theme changed: its colours are asked, then the agent
@@ -848,58 +841,52 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
                 screen.pipe.again();
             }
         }
-        if screen.pipe.due().is_some_and(|d| d <= now) {
-            let bytes = screen.pipe.frame(&mut cards, now);
-            if cards.undrawn(&screen.pipe.wanted(), window.size().zoom(began)) {
-                window.missed(now);
-            }
-            for id in cards.known() {
-                if known.insert(id)
-                    && let Some((cols, rows)) = tiles_term::compose::Art::size(&mut cards, id)
-                {
-                    recorder.write(&Rec::Card { id, cols, rows });
+        let ended = turn_end(
+            &mut screen.pipe,
+            &mut screen.out,
+            &mut cards,
+            &keys,
+            &mut input,
+            &mut |b| to_agent.key(b),
+            now,
+            &|| started.elapsed(),
+            &mut |pipe, cards| {
+                if cards.undrawn(&pipe.wanted(), window.size().zoom(began)) {
+                    window.missed(now);
                 }
-            }
-            let wrote = started.elapsed();
-            // A picture made in the frame that shows it took the loop until
-            // now (ADR-114).
-            screen.pipe.drawn(wrote);
-            if !screen.send(&bytes, &mut |pipe| {
-                let now = started.elapsed();
-                typed(&keys, &mut input, pipe, &mut |b| to_agent.key(b), now, None)
-            }) {
-                break;
-            }
-            // A slow terminal took the frame in later than it was made: an
-            // entrance it revealed counts from then (ADR-030).
-            screen.pipe.landed(started.elapsed());
-            if let Some(file) = &mut trace {
-                for note in screen.pipe.scene.notes() {
-                    let _ = writeln!(file, "{:9.1} {note}", now.as_secs_f64() * 1000.0);
+                for id in cards.known() {
+                    if known.insert(id)
+                        && let Some((cols, rows)) = tiles_term::compose::Art::size(cards, id)
+                    {
+                        recorder.write(&Rec::Card { id, cols, rows });
+                    }
                 }
-                let took = started.elapsed().saturating_sub(wrote);
-                if took >= Duration::from_millis(20) {
-                    let _ = writeln!(
-                        file,
-                        "{:9.1} wrote {} bytes to the terminal in {:.1} ms",
-                        now.as_secs_f64() * 1000.0,
-                        bytes.len(),
-                        took.as_secs_f64() * 1000.0
-                    );
+            },
+            &mut |pipe, bytes, wrote| {
+                if let Some(file) = &mut trace {
+                    for note in pipe.scene.notes() {
+                        let _ = writeln!(file, "{:9.1} {note}", now.as_secs_f64() * 1000.0);
+                    }
+                    let took = started.elapsed().saturating_sub(wrote);
+                    if took >= Duration::from_millis(20) {
+                        let _ = writeln!(
+                            file,
+                            "{:9.1} wrote {} bytes to the terminal in {:.1} ms",
+                            now.as_secs_f64() * 1000.0,
+                            bytes.len(),
+                            took.as_secs_f64() * 1000.0
+                        );
+                    }
                 }
-            }
-            if screen.pipe.failed() {
+            },
+        );
+        match ended {
+            End::Goes => {}
+            End::Gone => break,
+            End::Failed => {
                 over = true;
                 break;
             }
-        }
-        if let Some(picture) = screen.pipe.upload()
-            && !screen.send(&picture, &mut |pipe| {
-                let now = started.elapsed();
-                typed(&keys, &mut input, pipe, &mut |b| to_agent.key(b), now, None)
-            })
-        {
-            break;
         }
         // A picture a coming step writes is made between frames, so that
         // the step is only a write (ADR-114).
@@ -933,6 +920,12 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     if over && code.is_none() {
         let bytes = screen.pipe.hand_over();
         screen.write(&bytes);
+        // What waited for a frame kept back is not lost: the painter shows
+        // the screen as the agent draws it.
+        let waited = input.waited();
+        if !waited.is_empty() {
+            to_agent.key(waited);
+        }
         let (raw, guard) = (screen.raw.take(), screen.guard.take());
         drop(screen);
         let wires = Wires {
@@ -1024,10 +1017,75 @@ fn window_of((_, cols): (u16, u16)) -> refit::Size {
 /// and the cards. `None` while a frame is written.
 type Show<'a> = Option<(&'a mut dyn Write, &'a mut dyn Deck)>;
 
+/// How a turn's end went.
+#[derive(Debug, PartialEq, Eq)]
+enum End {
+    /// The loop goes on.
+    Goes,
+    /// The harness or the terminal is gone.
+    Gone,
+    /// The pipe failed: the painter takes the screen over.
+    Failed,
+}
+
+/// The turn's end: the frame due by `now` is written to `out`, `made` told
+/// of it before and `wrote` after, when it was made to go; then the next
+/// picture. The person's keys are taken between two slices of each. What
+/// waited for the frame kept back goes then, in the turn that writes it: no
+/// other event may come to wake the loop.
+#[allow(clippy::too_many_arguments)] // The loop's own state, passed on whole.
+fn turn_end<D: Deck>(
+    pipe: &mut Pipe,
+    mut out: &mut dyn Write,
+    deck: &mut D,
+    keys: &mpsc::Receiver<Vec<u8>>,
+    input: &mut Input,
+    send: &mut dyn FnMut(Vec<u8>) -> bool,
+    now: Duration,
+    clock: &dyn Fn() -> Duration,
+    made: &mut dyn FnMut(&Pipe, &mut D),
+    wrote: &mut dyn FnMut(&mut Pipe, &[u8], Duration),
+) -> End {
+    if pipe.due().is_some_and(|d| d <= now) {
+        let bytes = pipe.frame(deck, now);
+        made(pipe, deck);
+        let at = clock();
+        // A picture made in the frame that shows it took the loop until
+        // now (ADR-114).
+        pipe.drawn(at);
+        if !in_slices(&mut out, &bytes, &mut || {
+            typed(keys, input, pipe, send, clock(), None)
+        }) {
+            return End::Gone;
+        }
+        // A slow terminal took the frame in later than it was made: an
+        // entrance it revealed counts from then (ADR-030).
+        pipe.landed(clock());
+        wrote(pipe, &bytes, at);
+        if pipe.failed() {
+            return End::Failed;
+        }
+    }
+    if let Some(picture) = pipe.upload()
+        && !in_slices(&mut out, &picture, &mut || {
+            typed(keys, input, pipe, send, clock(), None)
+        })
+    {
+        return End::Gone;
+    }
+    let show = Some((out as &mut dyn Write, deck as &mut dyn Deck));
+    if typed(keys, input, pipe, send, clock(), show) {
+        End::Goes
+    } else {
+        End::Gone
+    }
+}
+
 /// Passes what the person has typed since the last call to the harness by
 /// `send`; `false` when the harness or the terminal is gone. While a frame
 /// that holds lines back, or shows them, is written (`show` is `None`), the
-/// keys wait for its end.
+/// keys wait for its end; while the pipe withholds such a frame
+/// ([`Pipe::withholds`]), for that frame. What waited goes first.
 fn typed(
     keys: &mpsc::Receiver<Vec<u8>>,
     input: &mut Input,
@@ -1039,26 +1097,46 @@ fn typed(
     if show.is_none() && pipe.holding() {
         return true;
     }
-    while let Ok(bytes) = keys.try_recv() {
+    loop {
+        if pipe.withholds(now) {
+            return true;
+        }
+        // Through `pass`: while the scene still settles, the frame that
+        // shows the held lines is drawn first, and they wait again where
+        // that frame is kept back.
+        let waited = input.waited();
+        if !waited.is_empty() && !pass(waited, pipe, input, now, &mut show, send) {
+            return false;
+        }
+        let Ok(bytes) = keys.try_recv() else {
+            return true;
+        };
         let bytes = input.take(&bytes, pipe, now);
-        if !pass(bytes, pipe, now, &mut show, send) {
+        if !pass(bytes, pipe, input, now, &mut show, send) {
             return false;
         }
     }
-    true
 }
 
-/// Gives the person's `bytes` to the agent. A key, a paste or a click ends
-/// a settle at once: the lines it held are written to the terminal first,
-/// so no answer is given to text that is not on screen.
+/// Gives the person's `bytes` to the agent, after what waited. A key, a
+/// paste or a click ends a settle at once: the lines it held are written to
+/// the terminal first, so no answer is given to text that is not on screen.
+/// Where that frame is kept back for the pictures it replaces, the bytes
+/// wait for it in `input`; while the pipe withholds a frame already, they
+/// wait for it, and it is not written early.
 fn pass(
     bytes: Vec<u8>,
     pipe: &mut Pipe,
+    input: &mut Input,
     now: Duration,
     show: &mut Show<'_>,
     send: &mut dyn FnMut(Vec<u8>) -> bool,
 ) -> bool {
     if bytes.is_empty() {
+        return true;
+    }
+    if pipe.withholds(now) {
+        input.wait(bytes);
         return true;
     }
     if pipe.touched(now)
@@ -1069,7 +1147,13 @@ fn pass(
             return false;
         }
     }
-    send(bytes)
+    if pipe.withholds(now) {
+        input.wait(bytes);
+        return true;
+    }
+    let mut all = input.waited();
+    all.extend(bytes);
+    send(all)
 }
 
 /// Starts reading the person's keys; the loop is woken for each read, and
@@ -1174,7 +1258,7 @@ mod route_entrance_tests;
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::io::Write;
     use std::rc::Rc;
     use std::sync::mpsc;
@@ -1186,10 +1270,11 @@ mod tests {
     use tiles_term::compose::route::Sink;
     use tiles_term::compose::sink;
     use tiles_term::compose::types::{Art, CardId};
+    use tiles_term::compose::{Band, BandSink, Colour};
     use tiles_term::kitty;
 
     use super::input::Input;
-    use super::{Event, SLICE, in_slices, pass, typed};
+    use super::{End, Event, SLICE, in_slices, pass, turn_end, typed};
 
     /// Unset, `tiles run` shows Claude Code's, Codex's and Pi's cards in
     /// their block's own place from its second row, so no first chart
@@ -1526,8 +1611,15 @@ mod tests {
     /// question under it: 40 ms after that row the settle holds it back.
     fn settling(modes: &str) -> (Pipe, Term, Rc<RefCell<vt100::Parser>>, Duration) {
         let facts = Facts::default();
-        let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
-        let mut pipe = Pipe::new((24, 80), facts, sink, None);
+        settling_on(modes, sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts))
+    }
+
+    /// [`settling`] with `sink`.
+    fn settling_on(
+        modes: &str,
+        sink: Box<dyn BandSink>,
+    ) -> (Pipe, Term, Rc<RefCell<vt100::Parser>>, Duration) {
+        let mut pipe = Pipe::new((24, 80), Facts::default(), sink, None);
         let seen = Rc::new(RefCell::new(vt100::Parser::new(24, 80, 0)));
         let mut term = Term(Rc::clone(&seen));
         let mut now = Duration::ZERO;
@@ -1611,6 +1703,316 @@ mod tests {
         }
     }
 
+    /// A terminal slow to read, whose replaced pictures wait under their
+    /// copies: from `until` set, until then, every frame is heavy and a
+    /// replaced picture may not go, so a frame made meanwhile is kept back.
+    struct Lagging {
+        inner: Box<dyn BandSink>,
+        until: Rc<Cell<Option<Duration>>>,
+    }
+
+    impl BandSink for Lagging {
+        fn name(&self) -> &'static str {
+            "lagging"
+        }
+        fn steps(&self) -> u8 {
+            self.inner.steps()
+        }
+        fn light_steps(&self) -> bool {
+            self.inner.light_steps()
+        }
+        fn whole_late(&self) -> bool {
+            self.inner.whole_late()
+        }
+        fn fades(&self) -> bool {
+            self.inner.fades()
+        }
+        fn page(&mut self, background: (u8, u8, u8)) {
+            self.inner.page(background);
+        }
+        fn screen(&mut self, rows: u16, cols: u16, cell: Option<(u16, u16)>) {
+            self.inner.screen(rows, cols, cell);
+        }
+        fn erased_by_text(&self) -> bool {
+            self.inner.erased_by_text()
+        }
+        fn prepare(&mut self, card: CardId, art: &mut dyn Art, out: &mut Vec<u8>) {
+            self.inner.prepare(card, art, out);
+        }
+        fn later(&mut self) -> Vec<u8> {
+            self.inner.later()
+        }
+        fn cells(&self, band: &Band, row: u16) -> Option<(Colour, String)> {
+            self.inner.cells(band, row)
+        }
+        fn draw(&mut self, prev: &[Band], next: &[Band], art: &mut dyn Art, out: &mut Vec<u8>) {
+            self.inner.draw(prev, next, art, out);
+            if self.until.get().is_some() {
+                // A picture's worth of bytes: 66 KB of attribute resets.
+                out.extend(b"\x1b[m".repeat(22_000));
+            }
+        }
+        fn at(&mut self, now: Duration) {
+            self.inner.at(now);
+        }
+        fn expired(&mut self, out: &mut Vec<u8>) {
+            self.inner.expired(out);
+        }
+        fn landed(&mut self, at: Duration) {
+            self.inner.landed(at);
+        }
+        fn pending(&self) -> bool {
+            self.inner.pending()
+        }
+        fn wake(&self, tick: Duration) -> Option<Duration> {
+            self.inner.wake(tick)
+        }
+        fn going(&self) -> bool {
+            self.inner.going()
+        }
+        fn holds(&self) -> Option<Duration> {
+            self.until.get()
+        }
+        fn freed(&mut self, out: &mut Vec<u8>) {
+            self.inner.freed(out);
+        }
+        fn reset(&mut self, out: &mut Vec<u8>) {
+            self.inner.reset(out);
+        }
+        fn leave(&mut self, out: &mut Vec<u8>) {
+            self.inner.leave(out);
+        }
+    }
+
+    /// A key while the question under a block settles, on a terminal whose
+    /// replaced pictures wait under their copies: the frame that shows the
+    /// question is kept back until they may go, whether it was made for the
+    /// settle's end or for the key, and the key waits for it. The frame
+    /// model of the pipe found it (`verify/formal/pipe`, finding F3 of
+    /// ADR-026).
+    #[test]
+    fn a_key_waits_for_the_kept_frame_that_shows_the_held_lines() {
+        for by_key in [false, true] {
+            let until = Rc::new(Cell::new(None));
+            let facts = Facts::default();
+            let inner = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+            let lagging = Box::new(Lagging {
+                inner,
+                until: Rc::clone(&until),
+            });
+            let (mut pipe, mut term, seen, t0) = settling_on("", lagging);
+            let go = t0 + Duration::from_secs(1);
+            until.set(Some(go));
+            let mut at = t0 + Duration::from_millis(60);
+            if !by_key {
+                // The settle is over by its clock: the frame that shows the
+                // question is made, and kept back.
+                at = t0 + Duration::from_millis(400);
+                assert!(pipe.frame(&mut One, at).is_empty(), "kept back");
+                assert!(!seen.borrow().screen().contents().contains(ASK));
+            }
+            let (tx, keys) = mpsc::channel();
+            tx.send(b"y".to_vec()).unwrap();
+            let mut input = Input::default();
+            let got: RefCell<Vec<(Vec<u8>, bool)>> = RefCell::new(Vec::new());
+            let mut send = |bytes: Vec<u8>| {
+                let shown = seen.borrow().screen().contents().contains(ASK);
+                got.borrow_mut().push((bytes, shown));
+                true
+            };
+            let show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
+            assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
+            assert!(
+                got.borrow().is_empty(),
+                "by key {by_key}: the key waits for the frame kept back"
+            );
+            // Its pictures may go: the turn that writes the frame sends the
+            // key after it, with no other event to wake the loop.
+            assert_eq!(pipe.due(), Some(go), "by key {by_key}");
+            until.set(None);
+            let ended = turn_end(
+                &mut pipe,
+                &mut term,
+                &mut One,
+                &keys,
+                &mut input,
+                &mut send,
+                go,
+                &|| go,
+                &mut |_, _| {},
+                &mut |_, _, _| {},
+            );
+            assert_eq!(ended, End::Goes, "by key {by_key}");
+            assert_eq!(got.into_inner(), [(b"y".to_vec(), true)], "by key {by_key}");
+        }
+    }
+
+    /// The settle under a block ends by its clock, and the frame that shows
+    /// the question is kept back for its replaced pictures; then the harness
+    /// stops itself (Ctrl-Z), and the kept frame is dropped with the rest.
+    /// After `fg`, a key waits for the first frame, which shows the
+    /// question; kept back again, it waits for that frame to go.
+    #[test]
+    fn a_key_after_fg_waits_for_the_held_lines_the_stop_dropped() {
+        let until = Rc::new(Cell::new(None));
+        let facts = Facts::default();
+        let inner = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+        let lagging = Box::new(Lagging {
+            inner,
+            until: Rc::clone(&until),
+        });
+        let (mut pipe, mut term, seen, t0) = settling_on("", lagging);
+        let at = t0 + Duration::from_millis(400);
+        until.set(Some(at + Duration::from_millis(10)));
+        assert!(pipe.frame(&mut One, at).is_empty(), "kept back");
+        // Ctrl-Z, then `fg`.
+        term.write_all(&pipe.suspend()).unwrap();
+        let at = t0 + Duration::from_secs(2);
+        term.write_all(&pipe.resume()).unwrap();
+        assert!(!seen.borrow().screen().contents().contains(ASK));
+        let go = at + Duration::from_secs(1);
+        until.set(Some(go));
+        let (tx, keys) = mpsc::channel();
+        tx.send(b"y".to_vec()).unwrap();
+        let mut input = Input::default();
+        let got: RefCell<Vec<(Vec<u8>, bool)>> = RefCell::new(Vec::new());
+        let mut send = |bytes: Vec<u8>| {
+            let shown = seen.borrow().screen().contents().contains(ASK);
+            got.borrow_mut().push((bytes, shown));
+            true
+        };
+        let show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
+        assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
+        assert!(
+            got.borrow().is_empty(),
+            "the key waits for the frame kept back"
+        );
+        assert_eq!(pipe.due(), Some(go));
+        until.set(None);
+        let ended = turn_end(
+            &mut pipe,
+            &mut term,
+            &mut One,
+            &keys,
+            &mut input,
+            &mut send,
+            go,
+            &|| go,
+            &mut |_, _| {},
+            &mut |_, _, _| {},
+        );
+        assert_eq!(ended, End::Goes);
+        assert_eq!(got.into_inner(), [(b"y".to_vec(), true)]);
+    }
+
+    /// A frame made while the question under a block settles is kept back
+    /// for its replaced pictures, and still holds the question; then a byte
+    /// taken at the turn's end, as a lone Esc is. The kept frame is not
+    /// written early for it: the byte waits, and goes in the turn that
+    /// writes that frame, after the frame that shows the question.
+    #[test]
+    fn a_key_at_the_turns_end_waits_for_a_frame_kept_while_lines_are_held() {
+        let until = Rc::new(Cell::new(None));
+        let facts = Facts::default();
+        let inner = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+        let lagging = Box::new(Lagging {
+            inner,
+            until: Rc::clone(&until),
+        });
+        let (mut pipe, mut term, seen, t0) = settling_on("", lagging);
+        let go = t0 + Duration::from_secs(1);
+        until.set(Some(go));
+        let at = t0 + Duration::from_millis(50);
+        pipe.feed(b"\x1b[24;3Hstatus 2", at);
+        let at = t0 + Duration::from_millis(60);
+        assert!(pipe.frame(&mut One, at).is_empty(), "kept back");
+        assert!(pipe.holding(), "the question is still held");
+        let (_tx, keys) = mpsc::channel();
+        let mut input = Input::default();
+        let got: RefCell<Vec<(Vec<u8>, bool)>> = RefCell::new(Vec::new());
+        let mut send = |bytes: Vec<u8>| {
+            let shown = seen.borrow().screen().contents().contains(ASK);
+            got.borrow_mut().push((bytes, shown));
+            true
+        };
+        let at = t0 + Duration::from_millis(70);
+        let mut show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
+        assert!(pass(
+            b"\x1b".to_vec(),
+            &mut pipe,
+            &mut input,
+            at,
+            &mut show,
+            &mut send
+        ));
+        assert!(got.borrow().is_empty(), "the key waits for the frame kept");
+        assert_eq!(pipe.due(), Some(go), "the frame is still kept back");
+        until.set(None);
+        let ended = turn_end(
+            &mut pipe,
+            &mut term,
+            &mut One,
+            &keys,
+            &mut input,
+            &mut send,
+            go,
+            &|| go,
+            &mut |_, _| {},
+            &mut |_, _, _| {},
+        );
+        assert_eq!(ended, End::Goes);
+        assert_eq!(got.into_inner(), [(b"\x1b".to_vec(), true)]);
+    }
+
+    /// A key while the question under a block settles, after a resize that
+    /// came inside the harness's update: no frame is drawn for the new size
+    /// until that update ends, so the key waits for it, and the question is
+    /// on screen first. Whether the key was read while the update held the
+    /// screen, or taken at the turn's end, as a lone Esc is, and waited.
+    #[test]
+    fn a_key_waits_for_the_update_that_holds_a_resized_screen() {
+        for at_turns_end in [false, true] {
+            let (mut pipe, mut term, seen, t0) = settling("");
+            let at = t0 + Duration::from_millis(50);
+            pipe.feed(b"\x1b[?2026h", at);
+            pipe.resize(24, 100, at);
+            let (tx, keys) = mpsc::channel();
+            let mut input = Input::default();
+            let got: RefCell<Vec<(Vec<u8>, bool)>> = RefCell::new(Vec::new());
+            let mut send = |bytes: Vec<u8>| {
+                let shown = seen.borrow().screen().contents().contains(ASK);
+                got.borrow_mut().push((bytes, shown));
+                true
+            };
+            let at = t0 + Duration::from_millis(60);
+            let mut show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
+            if at_turns_end {
+                let key = b"\x1b".to_vec();
+                assert!(pass(key, &mut pipe, &mut input, at, &mut show, &mut send));
+            } else {
+                tx.send(b"\x1b".to_vec()).unwrap();
+                assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
+            }
+            assert!(
+                got.borrow().is_empty(),
+                "turn's end {at_turns_end}: the key waits for the update's end"
+            );
+            // The update ends, and the next keys pass draws the frame for
+            // the new size, which shows the question, before the key goes.
+            let at = t0 + Duration::from_millis(70);
+            pipe.feed(b"\x1b[?2026l", at);
+            seen.borrow_mut().screen_mut().set_size(24, 100);
+            assert!(!seen.borrow().screen().contents().contains(ASK));
+            let show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
+            assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
+            assert_eq!(
+                got.into_inner(),
+                [(b"\x1b".to_vec(), true)],
+                "turn's end {at_turns_end}"
+            );
+        }
+    }
+
     /// Nothing is drawn for a key when no settle holds a line.
     #[test]
     fn a_key_with_nothing_held_goes_at_once_and_draws_nothing() {
@@ -1622,10 +2024,18 @@ mod tests {
         let mut sent = Vec::new();
         let mut show = Some((&mut drawn as &mut dyn Write, &mut One as &mut dyn Deck));
         let at = t0 + Duration::from_millis(410);
-        assert!(pass(b"y".to_vec(), &mut pipe, at, &mut show, &mut |b| {
-            sent.push(b);
-            true
-        }));
+        let mut input = Input::default();
+        assert!(pass(
+            b"y".to_vec(),
+            &mut pipe,
+            &mut input,
+            at,
+            &mut show,
+            &mut |b| {
+                sent.push(b);
+                true
+            }
+        ));
         assert_eq!(sent, [b"y".to_vec()]);
         assert_eq!(drawn.0.borrow().screen().contents(), "", "no frame");
     }

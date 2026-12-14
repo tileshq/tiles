@@ -39,7 +39,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | licences and advisories | `cargo deny check`, `cargo audit`, `python3 scripts/check-docs.py`, `python3 scripts/check-network-owners.py`, `python3 -m unittest scripts/test_policy_scripts.py` |
 | secrets | gitleaks, from `scripts/fetch-gitleaks.sh`, over the tree and every commit |
 | fuzz | the targets in [fuzz/README.md](../fuzz/README.md), 60 seconds each |
-| proofs | `sh verify/formal/painter/check.sh` and `sh verify/formal/kitty/check.sh` |
+| proofs | `sh verify/formal/painter/check.sh`, `sh verify/formal/pipe/check.sh` and `sh verify/formal/kitty/check.sh` |
 | checks passed | the one required check; it waits for the rest |
 
 A change to docs text alone skips the jobs it cannot reach. A pull request from a fork runs the short checks until a maintainer adds `full-ci` ([ADR-064](adr/ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)). The macOS jobs, the scheduled runs and the release run only when the repository variable `PUBLIC` is `true` ([ADR-101](adr/ADR-101-one-required-check-and-a-private-phase.md)).
