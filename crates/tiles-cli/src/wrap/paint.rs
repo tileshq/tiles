@@ -80,10 +80,12 @@
 //!   one, since Warp ignores crop rectangles and keeps old copies; a picture
 //!   replaced is deleted in the first paint or tick a tick later, never in
 //!   the update that places its replacement, since Warp then showed no card
-//!   until it had decoded the new one (ADR-126); the cells a card's pictures
-//!   leave get the harness's text back, since `OpenCode` leaves a cell it
-//!   thinks unchanged as the blank it got; a whole card in several strips
-//!   goes up again as one; each
+//!   until it had decoded the new one (ADR-126), and until then a flat
+//!   picture in the conversation's colour lies between the two, over the
+//!   old one's cells but never over the harness's text (ADR-158); the cells
+//!   a card's pictures leave get the harness's text back, since `OpenCode`
+//!   leaves a cell it thinks unchanged as the blank it got; a whole card in
+//!   several strips goes up again as one; each
 //!   session numbers its pictures from an id of its own, since Warp keeps
 //!   an earlier session's pictures by id in the same tab;
 //! - while the harness holds a synchronized update, the paint waits for the
@@ -2836,6 +2838,8 @@ impl<P: Pictures> Painter<P> {
         };
         let rows = piece.y.max(typed.start)..(piece.y + (piece.hi - piece.lo + 1)).min(typed.end);
         self.blank_rows(out, rows, copy.col, card.cols, width, sigs);
+        // Taken before the new picture's, so they go under it.
+        let (cover, under) = self.covers(id, if stays { &[] } else { &old }, piece, width);
         let picture = if let Some(f) = frame {
             match self.frame_picture(id, card, piece, width, f) {
                 Ok((shown, image, bytes)) => {
@@ -2861,6 +2865,7 @@ impl<P: Pictures> Painter<P> {
         if paced {
             self.spent += bytes.len();
         }
+        out.extend(cover);
         cup(out, piece.y, piece.col);
         out.extend(bytes);
         let strip = Strip {
@@ -2873,8 +2878,101 @@ impl<P: Pictures> Painter<P> {
             frame,
         };
         let kept = if stays { old } else { self.replace(old) };
+        // After the pictures they cover, so none of those is ever bare.
+        for image in under {
+            self.retire(image);
+        }
         self.resized.remove(id);
         self.put_strip(out, id, strip, kept);
+    }
+
+    /// Pre-cut: flat pictures in the conversation's colour over the cells
+    /// of `old`, the strips that a picture of `piece`, `width` columns wide,
+    /// is about to replace: under the new picture in stacking order and
+    /// over the old ones, until those go a tick later ([`Painter::retire`]).
+    /// They hide what of the old pictures the new one leaves: the rows a
+    /// move uncovers, and what shows through the new picture's shadow, its
+    /// corners and a fading entrance frame (ADR-158). Outside the new
+    /// picture a row is covered only when every cell of it the old picture
+    /// covers is empty on the conversation's colour in the harness's
+    /// screen, so no text the harness wrote is hidden. None when the colour
+    /// is not known, and none after a resize, since the terminal may have
+    /// moved the old pictures to rows the painter does not know. Their
+    /// bytes, each with the cursor moved to it first, and image ids.
+    fn covers(&mut self, id: &str, old: &[Strip], piece: Copy, width: u16) -> (Vec<u8>, Vec<u32>) {
+        let screen = self.parser.screen();
+        // The colour the card's blanks take ([`Painter::surround`]).
+        let around = match beside(screen, piece.y, piece.col, usize::from(width)) {
+            vt100::Color::Default => self.conversation.unwrap_or(vt100::Color::Default),
+            color => color,
+        };
+        let Some((red, green, blue)) = rgb(around, self.default_bg) else {
+            return (Vec::new(), Vec::new());
+        };
+        if old.is_empty() || self.resized.contains(id) {
+            return (Vec::new(), Vec::new());
+        }
+        let (rows, cols) = screen.size();
+        let inside = |s: &Strip, y: u16, x: u16| {
+            (s.y..s.y.saturating_add(s.hi - s.lo + 1)).contains(&y)
+                && (s.col..s.col.saturating_add(s.width)).contains(&x)
+        };
+        let new = Strip {
+            y: piece.y,
+            col: piece.col,
+            lo: piece.lo,
+            hi: piece.hi,
+            width,
+            image: 0,
+            frame: None,
+        };
+        // Other cards' pictures, which may lie under this one's cover in
+        // stacking order: a card still typed reaches empty rows.
+        let others: Vec<Strip> = (self.strips.iter())
+            .filter(|(other, _)| *other != id)
+            .flat_map(|(_, strips)| strips.iter().copied())
+            .collect();
+        let free = |y: u16, x: u16| {
+            inside(&new, y, x)
+                || (!others.iter().any(|s| inside(s, y, x))
+                    && screen.cell(y, x).is_some_and(|c| {
+                        c.contents().trim().is_empty()
+                            && c.bgcolor() == around
+                            && !c.is_wide_continuation()
+                            && !c.inverse()
+                            && !c.underline()
+                    }))
+        };
+        // First row, column, rows, columns.
+        let mut runs: Vec<(u16, u16, u16, u16)> = Vec::new();
+        for s in old {
+            let w = s.width.min(cols.saturating_sub(s.col));
+            let foot = s.y.saturating_add(s.hi - s.lo).min(rows.saturating_sub(1));
+            let mut from = None;
+            for y in s.y..=foot + 1 {
+                let open = y <= foot && w > 0 && (s.col..s.col + w).all(|x| free(y, x));
+                match (open, from) {
+                    (true, None) => from = Some(y),
+                    (false, Some(top)) => {
+                        runs.push((top, s.col, y - top, w));
+                        from = None;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let (mut bytes, mut images) = (Vec::new(), Vec::new());
+        if runs.is_empty() {
+            return (bytes, images);
+        }
+        let z = self.take_z();
+        for (y, col, n, w) in runs {
+            let image = self.take_image_id();
+            cup(&mut bytes, y, col);
+            bytes.extend(kitty::fill(image, [red, green, blue, 255], w, n, z));
+            images.push(image);
+        }
+        (bytes, images)
     }
 
     /// Pre-cut: retires `old`, the strips a new picture has just gone up
