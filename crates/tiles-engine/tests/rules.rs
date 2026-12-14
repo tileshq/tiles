@@ -7869,6 +7869,10 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
             "{n} months: some width takes the axis, so it is tested: {taken:?}"
         );
     }
+    assert!(
+        taken.iter().any(|at| at == "24 months at 640"),
+        "24 months at the default width takes the axis: {taken:?}"
+    );
     // Where every value fits over its point, nothing reads from the right.
     let s = scene("bar-line");
     assert!(

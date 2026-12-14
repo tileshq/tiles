@@ -5,14 +5,14 @@
 //! label to its own point unless it is a named value (its accent ties it to
 //! its point), no two words touch, the line takes an axis on the right
 //! only where a value is left out, and that axis keeps its room. A card
-//! that leaves a value out takes it unless its columns write their values
-//! and the plot narrowed for it could not keep their width, or that plot
-//! could write other category labels (`axis_costs_labels`); those cards are
-//! held to the count recorded here. No card writes fewer line values,
-//! column values or category labels than it did under ADR-143 alone, as
-//! `bar_line_sweep_adr143.txt` records them, and no line value stands
-//! within 8 px of a label of the columns' axis on the left, as on 8 cards
-//! then.
+//! that leaves a value out takes it unless the plot narrowed for it could
+//! write other category labels, as `axis_costs_labels` checks for each, or
+//! else its columns write their values and that plot could not keep their
+//! width; each of the two is held to its own count recorded here. No card
+//! writes fewer line values, column values or category labels than it did
+//! under ADR-143 alone, as `bar_line_sweep_adr143.txt` records them, and no
+//! line value stands within 8 px of a label of the columns' axis on the
+//! left, as on 8 cards then.
 //!
 //! The default run judges every seventh card; the whole sweep is ignored by
 //! default and runs with `cargo test -p tiles-engine --test bar_line_sweep
@@ -177,16 +177,20 @@ struct Tally {
     /// the card takes one).
     last_missing: usize,
     /// A value left out and an axis on the right of one tick, or of none
-    /// where the card withholds it for neither reason `axis_withheld` names.
+    /// where the card withholds it for neither reason `axis_withheld` and
+    /// `axis_withheld_columns` name.
     axis_missing: usize,
     /// A card that takes an axis on the right.
     axis: usize,
-    /// A value left out and no axis on the right (allowed where the columns
-    /// write their values and the plot narrowed for the axis could not keep
-    /// their width, or where that plot would write other category labels, as
-    /// `axis_costs_labels` finds: the card keeps the whole plot, as under
-    /// ADR-143).
+    /// A value left out and no axis on the right where the plot narrowed for
+    /// the axis would write other category labels, as `axis_costs_labels`
+    /// finds (allowed: the card keeps the whole plot, as under ADR-143).
     axis_withheld: usize,
+    /// A value left out and no axis on the right where the narrowed plot
+    /// costs no category label but the columns write their values (allowed:
+    /// the narrowed plot could not keep their width, and the card keeps the
+    /// whole plot, as under ADR-143).
+    axis_withheld_columns: usize,
     /// Every value written and still an axis on the right.
     axis_needless: usize,
     /// A tick on the right under 16 px right of a written value, on
@@ -543,11 +547,12 @@ fn sweep(every: usize) -> Tally {
                             let (lines, cols, cats) =
                                 (t.written, t.column_written, t.category_labels);
                             if judge(&e, &s, &tag, hl, &mut t) {
-                                if t.column_written > cols
-                                    || axis_costs_labels(&e, &s, &json, width)
-                                {
+                                if axis_costs_labels(&e, &s, &json, width) {
                                     t.axis_withheld += 1;
                                     println!("AXIS WITHHELD {tag}");
+                                } else if t.column_written > cols {
+                                    t.axis_withheld_columns += 1;
+                                    println!("AXIS WITHHELD FOR THE COLUMNS {tag}");
                                 } else {
                                     t.axis_missing += 1;
                                     println!("NO AXIS {tag}");
@@ -635,7 +640,8 @@ fn assert_sweep(t: &Tally, recorded: &Tally) {
             && t.named_missing <= recorded.named_missing
             && t.last_missing <= recorded.last_missing
             && t.axis_needless <= recorded.axis_needless
-            && t.axis_withheld <= recorded.axis_withheld,
+            && t.axis_withheld <= recorded.axis_withheld
+            && t.axis_withheld_columns <= recorded.axis_withheld_columns,
         "M22: no more of each residue than ADR-146 records: {t:#?}"
     );
 }
@@ -655,6 +661,7 @@ fn m22_every_seventh_card_of_the_sweep_holds_the_line_rules() {
             last_missing: SAMPLE_LAST_MISSING,
             axis_needless: SAMPLE_AXIS_NEEDLESS,
             axis_withheld: SAMPLE_AXIS_WITHHELD,
+            axis_withheld_columns: SAMPLE_AXIS_WITHHELD_COLUMNS,
             axis: SAMPLE_AXIS,
             ..Tally::default()
         },
@@ -677,6 +684,7 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
             last_missing: ALL_LAST_MISSING,
             axis_needless: ALL_AXIS_NEEDLESS,
             axis_withheld: ALL_AXIS_WITHHELD,
+            axis_withheld_columns: ALL_AXIS_WITHHELD_COLUMNS,
             axis: ALL_AXIS,
             ..Tally::default()
         },
@@ -695,7 +703,8 @@ const SAMPLE_NAMED_FLOAT: usize = 56;
 const SAMPLE_NAMED_MISSING: usize = 19;
 const SAMPLE_LAST_MISSING: usize = 19;
 const SAMPLE_AXIS_NEEDLESS: usize = 1;
-const SAMPLE_AXIS_WITHHELD: usize = 325;
+const SAMPLE_AXIS_WITHHELD: usize = 324;
+const SAMPLE_AXIS_WITHHELD_COLUMNS: usize = 1;
 const SAMPLE_AXIS: usize = 282;
 const ALL_WRITTEN: usize = 153_755;
 const ALL_COLUMN_WRITTEN: usize = 48_048;
@@ -703,5 +712,6 @@ const ALL_NAMED_FLOAT: usize = 378;
 const ALL_NAMED_MISSING: usize = 137;
 const ALL_LAST_MISSING: usize = 137;
 const ALL_AXIS_NEEDLESS: usize = 4;
-const ALL_AXIS_WITHHELD: usize = 2_278;
+const ALL_AXIS_WITHHELD: usize = 2_274;
+const ALL_AXIS_WITHHELD_COLUMNS: usize = 4;
 const ALL_AXIS: usize = 2_027;
