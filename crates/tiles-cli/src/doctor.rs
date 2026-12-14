@@ -84,28 +84,18 @@ fn installed(h: Harness, dirs: Option<&Dirs>) -> String {
         Harness::Claude => crate::setup::claude_has_tiles(&d.home),
         Harness::Codex => crate::install::codex_has_tiles(&d.codex_home),
     });
+    let tiles = if h == Harness::Pi {
+        "Tiles extension"
+    } else {
+        "Tiles"
+    };
     if yes {
-        "Tiles installed".to_string()
+        format!("{tiles} installed")
     } else {
         format!(
-            "Tiles not installed; tiles run {} loads it per session",
+            "{tiles} not installed; tiles run {} loads it per session",
             h.name()
         )
-    }
-}
-
-/// The line under `OpenCode`'s row: which of its two command lines this is,
-/// and what `tiles run opencode` does for it (ADR-029).
-fn opencode_note(found: &crate::opencode::Found) -> String {
-    use crate::opencode::{Cli, STANDALONE};
-    match found.cli {
-        None => format!(
-            "its --help did not answer, so tiles run cannot tell whether it needs {STANDALONE}"
-        ),
-        Some(Cli::Public) => "sst/opencode's own CLI: each session loads Tiles itself".into(),
-        Some(Cli::Launcher) => format!(
-            "a launcher with a background service: tiles run opencode gives each session its own server ({STANDALONE})"
-        ),
     }
 }
 
@@ -172,9 +162,7 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     out.push(
         match crate::run::scale(i.replies, i.env, terminal, i.window) {
             Some((s, from)) => format!("  scale: {s} device px a CSS px, from {from}"),
-            None => {
-                "  scale: 2 device px a CSS px, the default; the terminal reported no scale".into()
-            }
+            None => "  scale: 2 device px a CSS px, as the terminal proves none".into(),
         },
     );
     out.extend(cards.map(|c| format!("  {c}")));
@@ -204,7 +192,11 @@ fn harness_lines(i: &Inputs<'_>) -> Vec<String> {
                     installed(h, i.dirs.as_ref())
                 ));
                 if let (Harness::OpenCode, Some(found)) = (h, i.opencode) {
-                    out.push(format!("{:11}{}", "", opencode_note(found)));
+                    out.push(format!(
+                        "{:11}{}",
+                        "",
+                        tiles_term::sanitize::line(&found.describe().1, 600)
+                    ));
                 }
             }
             None => out.push(format!("  {:<9}not found on PATH", h.name())),
@@ -337,11 +329,7 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     out.extend(harness_lines(i));
     match &i.cache {
         Ok(dir) => {
-            let cards = std::fs::read_dir(dir.join("cards")).map_or(0, |d| {
-                d.filter_map(Result::ok)
-                    .filter(|e| e.path().extension().is_some_and(|x| x == "png"))
-                    .count()
-            });
+            let cards = tiles_mcp::cache::saved_cards(&dir.join("cards"));
             out.push(format!(
                 "cards: {}, {cards} saved",
                 clean(&dir.join("cards").display().to_string())
@@ -483,14 +471,21 @@ mod tests {
         let said = text(Some("2.0.32"));
         assert!(
             said.contains(
-                "  opencode /u/.local/bin/opencode  Tiles not installed; tiles run opencode loads it per session\n           a launcher with a background service: tiles run opencode gives each session its own server (--standalone)\n"
+                "  opencode /u/.local/bin/opencode  Tiles not installed; tiles run opencode loads it per session\n           OpenCode 2.0.32, a launcher with a background service: tiles run passes --standalone"
             ),
             "{said}"
         );
         let said = text(None);
+        let sentence = crate::opencode::Found {
+            cli: Some(crate::opencode::Cli::Launcher),
+            version: None,
+        }
+        .describe()
+        .1;
+        assert!(sentence.len() > 200, "{sentence}");
         assert!(
-            said.contains("  opencode /u/.local/bin/opencode  Tiles not installed; "),
-            "{said}"
+            said.contains(&format!("\n           {sentence}\n")),
+            "the whole sentence, uncut:\n{said}"
         );
     }
 
@@ -535,7 +530,7 @@ mod tests {
         let joined = text.join("\n");
         assert!(
             joined.contains(
-                "\n  pi       /usr/local/bin/pi  1.7.0 (tested with 1.10.0)  Tiles not installed; tiles run pi loads it per session\n"
+                "\n  pi       /usr/local/bin/pi  1.7.0 (tested with 1.10.0)  Tiles extension not installed; tiles run pi loads it per session\n"
             ),
             "{joined}"
         );
@@ -637,9 +632,7 @@ mod tests {
             (13, 29),
         );
         assert!(
-            text.contains(
-                "\n  scale: 2 device px a CSS px, the default; the terminal reported no scale\n"
-            ),
+            text.contains("\n  scale: 2 device px a CSS px, as the terminal proves none\n"),
             "{text}"
         );
         let set = [("TERM_PROGRAM", "ghostty"), ("TILES_SCALE", "1")];
@@ -1315,7 +1308,7 @@ mod tests {
 terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
   answers: XTVERSION WarpTerminal, kitty graphics yes, sixel no
   cell size: 16x32 device px, from the window size, read as points
-  scale: 2 device px a CSS px, the default; the terminal reported no scale
+  scale: 2 device px a CSS px, as the terminal proves none
   overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
 motion: on, from default (TILES_MOTION=on|reduce|off)
 ",
@@ -1332,9 +1325,9 @@ motion: on, from default (TILES_MOTION=on|reduce|off)
             text,
             format!(
                 "{}coding tools:
-  pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles installed
+  pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles extension installed
   opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
-           sst/opencode's own CLI: each session loads Tiles itself
+           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6
   claude   /usr/local/bin/claude  2.1.346 (tested with 2.1.346)  Tiles installed
   codex    /usr/local/bin/codex  0.174.0 (tested with 0.174.0)  Tiles installed
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
@@ -1363,9 +1356,9 @@ network: only Omni queries to acme.omniapp.co",
             text,
             format!(
                 "{}coding tools:
-  pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles installed
+  pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles extension installed
   opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
-           sst/opencode's own CLI: each session loads Tiles itself
+           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6
   claude   /usr/local/bin/claude  2.1.346 (tested with 2.1.346)  Tiles not installed; tiles run claude loads it per session
   codex    not found on PATH
   setup: Tiles is not set up, or is out of date, for Claude Code; run tiles setup
@@ -1390,9 +1383,9 @@ network: only Omni queries to acme.omniapp.co",
             text,
             format!(
                 "{}coding tools:
-  pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles installed
+  pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles extension installed
   opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
-           sst/opencode's own CLI: each session loads Tiles itself
+           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6
   claude   /usr/local/bin/claude  2.1.346 (tested with 2.1.346)  Tiles installed
   codex    /usr/local/bin/codex  0.174.0 (tested with 0.174.0)  Tiles installed
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
@@ -1406,6 +1399,46 @@ network: none",
             )
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A card drawn with motion on is saved with its entrance frames, its
+    /// geometry and its call; the `cards:` line counts it once, as `tiles
+    /// check` and `tiles cache clear` do.
+    #[test]
+    fn the_cards_line_counts_a_card_with_its_entrance_frames_once() {
+        let dir = std::env::temp_dir().join(format!("tiles-doctor-cards-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cache = tiles_mcp::cache::Cache::open(&dir).unwrap();
+        cache.write_card("00000a", b"png").unwrap();
+        cache
+            .write_frames("00000a", &vec![b"frame".to_vec(); 12])
+            .unwrap();
+        cache.write_meta("00000a", &serde_json::json!({})).unwrap();
+        cache.write_call("00000a", &serde_json::json!({})).unwrap();
+        let env = |_: &str| None;
+        let said = report(&Inputs {
+            env: &env,
+            set: &|_| false,
+            replies: None,
+            not_asked: Some("not a terminal"),
+            window: None,
+            which: &|_| None,
+            secrets: &Store(None),
+            cache: Ok(dir.clone()),
+            dirs: None,
+            opencode: None,
+            reduce_motion: None,
+            versions: &[],
+            update: None,
+            data_tools: Vec::new(),
+            codex_timeout: None,
+            network: Vec::new(),
+            setup: Vec::new(),
+            copies: Vec::new(),
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        let line = format!("cards: {}, 1 saved", dir.join("cards").display());
+        assert!(said.contains(&line), "{said:#?}");
     }
 
     #[test]
