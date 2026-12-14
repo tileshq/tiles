@@ -561,11 +561,7 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
         std::env::current_exe(),
     ) {
         let places = crate::shell::Places::new(&dirs, &crate::serve::env);
-        let _ = crate::shell::refresh(
-            &places,
-            &this,
-            &std::env::var_os("PATH").unwrap_or_default(),
-        );
+        let _ = crate::shell::refresh(&places, &this);
     }
     if crate::which(harness.name()).is_none() {
         // As the shell says it, with its status.

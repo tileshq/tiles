@@ -862,11 +862,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         crate::install::Dirs::from_env(cx.env).map(|dirs| crate::shell::Places::new(&dirs, cx.env));
     if let Some(places) = &places {
         let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
-        match crate::shell::follow(
-            places,
-            &cx.dest,
-            std::ffi::OsStr::new(&(cx.env)("PATH").unwrap_or_default()),
-        ) {
+        match crate::shell::follow(places, &cx.dest) {
             Ok(rewritten) => {
                 for (p, moved) in rewritten {
                     shell.push(if moved {

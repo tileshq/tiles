@@ -2020,7 +2020,7 @@ Nothing changed. To set it up, run tiles setup again, or tiles install <harness>
     );
     assert_eq!(
         std::fs::read_to_string(&places.script).unwrap(),
-        crate::shell::script(Path::new("/opt/homebrew/bin/tiles"), &Harness::ALL, None)
+        crate::shell::script(Path::new("/opt/homebrew/bin/tiles"), &Harness::ALL)
     );
     let _ = std::fs::remove_dir_all(root);
 }

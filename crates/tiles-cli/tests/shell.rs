@@ -657,18 +657,12 @@ fn new_tab(root: &Path, shell: &str, line: &str) -> Output {
         .unwrap()
 }
 
-/// A new Mac user's first minute: install.sh puts `tiles` in
-/// `~/.local/bin`, which `PATH` does not name, and runs `tiles setup`,
-/// answered y. A new terminal tab then finds `tiles`, so `tiles check`, the
-/// README's next command, runs. A second setup there changes nothing,
-/// reading the script twice names the folder once, and `tiles shell off`
-/// takes it off `PATH` again.
-/// `tiles shell off` after setup put the folder of `installed` on `PATH`:
-/// its last line names `tiles` by its full path, since a new tab in `shell`
-/// no longer finds it by name.
+/// `tiles shell off` after setup put the folder of `installed`, under
+/// `~/.local/bin`, on `PATH`: its last line names `tiles` by its full path,
+/// with `~` for the home folder, since a new tab in `shell` no longer finds
+/// it by name.
 fn shell_off_takes_tiles_off_a_new_tab(root: &Path, shell: &str, installed: &Path) {
     let name = shell.rsplit('/').next().unwrap();
-    let dir = installed.parent().unwrap().display().to_string();
     let off = command(root, installed.to_str().unwrap())
         .args(["shell", "off"])
         .stdin(Stdio::null())
@@ -677,10 +671,9 @@ fn shell_off_takes_tiles_off_a_new_tab(root: &Path, shell: &str, installed: &Pat
     let said = text(&off);
     assert!(off.status.success(), "{name}: {said}");
     assert!(
-        said.ends_with(&format!(
-            "Open a new terminal tab: claude, codex, opencode and pi start plain there, and Tiles no longer puts {dir} on PATH. {} setup wires them again.\n",
-            installed.display()
-        )),
+        said.ends_with(
+            "Open a new terminal tab: claude, codex, opencode and pi start plain there. ~/.local/bin/tiles setup wires them again.\n"
+        ),
         "{name}: {said}"
     );
     let gone = new_tab(root, shell, "command -v tiles");
@@ -691,6 +684,13 @@ fn shell_off_takes_tiles_off_a_new_tab(root: &Path, shell: &str, installed: &Pat
     );
 }
 
+/// A new Mac user's first minute: install.sh puts `tiles` in
+/// `~/.local/bin`, which `PATH` does not name, and runs `tiles setup`,
+/// answered y. A new terminal tab then finds `tiles`, so `tiles check`, the
+/// README's next command, runs. A second setup there changes nothing,
+/// reading the script twice names the folder once, `tiles shell off` takes
+/// it off `PATH` again, and setup run again in that same tab, whose `PATH`
+/// still has the folder, puts it back for the next tab.
 #[test]
 fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
     let found = login_shells();
@@ -785,6 +785,15 @@ fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
         assert_eq!(entries, 1, "{name}: {}", text(&twice));
 
         shell_off_takes_tiles_off_a_new_tab(&root, shell, &installed);
+        let back = setup("y\n", &on_path);
+        assert!(back.status.success(), "{name}: {}", text(&back));
+        let tab = new_tab(&root, shell, "command -v tiles");
+        assert_eq!(
+            String::from_utf8_lossy(&tab.stdout).trim(),
+            installed.display().to_string(),
+            "{name}, new tab after shell off and setup again in the same tab: {}",
+            text(&tab)
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

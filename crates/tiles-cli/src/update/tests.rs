@@ -974,11 +974,7 @@ fn an_update_refreshes_the_shell_script_for_the_harnesses_it_wired() {
     m.vars.insert("HOME".into(), home.display().to_string());
     m.vars.insert("SHELL".into(), "/bin/bash".into());
     m.vars.insert("PATH".into(), "/usr/bin".into());
-    let wired = crate::shell::script(
-        &m.dest(),
-        &[Harness::Pi, Harness::Claude],
-        crate::shell::folder(&m.dest()),
-    );
+    let wired = crate::shell::script(&m.dest(), &[Harness::Pi, Harness::Claude]);
 
     std::fs::write(&sh, older_script(&m.dest())).unwrap();
     let lines = m.run(&Args::default()).unwrap();
@@ -994,11 +990,7 @@ fn an_update_refreshes_the_shell_script_for_the_harnesses_it_wired() {
     let other = Path::new("/opt/homebrew/bin/tiles");
     std::fs::write(
         &sh,
-        crate::shell::script(
-            other,
-            &[Harness::Pi, Harness::Claude],
-            crate::shell::folder(other),
-        ),
+        crate::shell::script(other, &[Harness::Pi, Harness::Claude]),
     )
     .unwrap();
     let lines = m.run(&Args::default()).unwrap();
