@@ -73,15 +73,16 @@ pub struct Inputs<'a> {
 
 /// Whether `tiles install` (or `tiles setup`) has set Tiles up for `h`, in
 /// the same words for every coding tool: Pi's extension, `OpenCode`'s
-/// instruction file, the `tiles` server in Claude Code's `~/.claude.json` or
-/// in Codex's `config.toml`. Without it, `tiles run` still loads Tiles for
-/// one session; the `setup:` line under the rows names the lasting fix.
-fn installed(h: Harness, dirs: Option<&Dirs>) -> String {
+/// instruction file, the `tiles` server in Claude Code's `.claude.json` (in
+/// the `CLAUDE_CONFIG_DIR` `env` gives, else in the home folder) or in
+/// Codex's `config.toml`. Without it, `tiles run` still loads Tiles for one
+/// session; the `setup:` line under the rows names the lasting fix.
+fn installed(h: Harness, dirs: Option<&Dirs>, env: &dyn Fn(&str) -> Option<String>) -> String {
     let exists = |p: PathBuf| p.exists();
     let yes = dirs.is_some_and(|d| match h {
         Harness::Pi => exists(crate::install::pi_extension(&d.home).join("index.ts")),
         Harness::OpenCode => exists(d.config_home.join("opencode/tiles-instructions.md")),
-        Harness::Claude => crate::setup::claude_has_tiles(&d.home),
+        Harness::Claude => crate::setup::claude_has_tiles(&d.home, env("CLAUDE_CONFIG_DIR")),
         Harness::Codex => crate::install::codex_has_tiles(&d.codex_home),
     });
     let tiles = if h == Harness::Pi {
@@ -189,7 +190,7 @@ fn harness_lines(i: &Inputs<'_>) -> Vec<String> {
                     h.name(),
                     clean(&path.display().to_string()),
                     version.unwrap_or_default(),
-                    installed(h, i.dirs.as_ref())
+                    installed(h, i.dirs.as_ref(), i.env)
                 ));
                 if let (Harness::OpenCode, Some(found)) = (h, i.opencode) {
                     out.push(format!(

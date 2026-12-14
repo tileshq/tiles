@@ -474,10 +474,10 @@ fn claude_configured(home: &Path) -> Result<Option<Registered>, ()> {
 }
 
 /// Whether Claude Code's `.claude.json` holds a user-scope `tiles` server, as
-/// `tiles install claude` adds it: in `CLAUDE_CONFIG_DIR` when that is set,
-/// else under `home`.
-pub(crate) fn claude_has_tiles(home: &Path) -> bool {
-    matches!(claude_configured(home), Ok(Some(_)))
+/// `tiles install claude` adds it: in `config_dir`, the value of
+/// `CLAUDE_CONFIG_DIR`, when that is set, else under `home`.
+pub(crate) fn claude_has_tiles(home: &Path, config_dir: Option<String>) -> bool {
+    matches!(claude_configured_in(home, config_dir), Ok(Some(_)))
 }
 
 /// What setup reports of `login`, whose variables `env` reads. The API key is

@@ -199,7 +199,7 @@ pub fn found() -> Found {
 pub fn typed(harnesses: &[Harness], tab: &str, how: &str) -> String {
     let names: Vec<&str> = harnesses.iter().map(|h| h.name()).collect();
     match names.as_slice() {
-        [] => "no harness Tiles supports was on PATH; tiles setup adds one installed later"
+        [] => "no coding tool Tiles supports was on PATH; tiles setup adds one installed later"
             .to_string(),
         [one] => format!("{one} typed in a new terminal{tab} starts {how}"),
         _ => format!(
@@ -743,14 +743,6 @@ pub fn status_line(plan: Option<&Plan>) -> String {
         return "shell: no zsh, bash or fish found; start each session with tiles run, such as tiles run claude"
             .to_string();
     };
-    let typed_here = |how: &str| {
-        if plan.commands.is_empty() {
-            "no coding tool Tiles supports was on PATH; tiles setup adds one installed later"
-                .to_string()
-        } else {
-            typed(&plan.commands, " tab", how)
-        }
-    };
     let mut wired: Vec<Kind> = Vec::new();
     for (k, _) in &plan.wired {
         if !wired.contains(k) {
@@ -787,13 +779,13 @@ pub fn status_line(plan: Option<&Plan>) -> String {
             Some(tiles) if !runnable(tiles) => format!(
                 "{head}, but {} is missing, so {}; run tiles setup",
                 tiles.display(),
-                typed_here("without Tiles")
+                typed(&plan.commands, " tab", "without Tiles")
             ),
             Some(tiles) if *tiles != plan.tiles => format!(
                 "{head}: {}; tiles setup points them at this tiles",
-                typed_here(&format!("with {}", tiles.display()))
+                typed(&plan.commands, " tab", &format!("with {}", tiles.display()))
             ),
-            _ => format!("{head}: {}", typed_here("with Tiles")),
+            _ => format!("{head}: {}", typed(&plan.commands, " tab", "with Tiles")),
         }
     };
     if !wired.is_empty() && !pending.is_empty() {
