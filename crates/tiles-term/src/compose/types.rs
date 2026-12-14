@@ -491,6 +491,10 @@ pub trait BandSink {
         let _ = (art, ground);
         None
     }
+    /// A picture was made away in `make`: how long one takes.
+    fn took(&mut self, make: Duration) {
+        let _ = make;
+    }
     /// What the making keyed `key` gave. `true` where a band on screen has
     /// its picture now, and a frame writes it.
     fn made(&mut self, key: u64, bytes: Option<Vec<u8>>) -> bool {

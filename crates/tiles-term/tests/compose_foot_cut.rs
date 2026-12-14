@@ -39,6 +39,8 @@ const MAKE: Duration = Duration::from_millis(30);
 const PROBE: Duration = Duration::from_millis(5);
 /// Main's frame.
 const STEP: Duration = Duration::from_millis(50);
+/// How many lines the agent writes after the log, scrolling the board.
+const LINES: u8 = 12;
 /// One frame of a 60 Hz screen: how far a step may be from main's 50 ms.
 const ONE_FRAME: Duration = Duration::from_micros(16_667);
 
@@ -252,6 +254,15 @@ struct Lab {
     blank_since: BTreeMap<CardId, Duration>,
     /// Each time a band stood without its picture: from, to.
     blank: Vec<(Duration, Duration)>,
+    /// Each card whose band stands without its picture, since the making
+    /// of the frame that left it so.
+    bare_since: BTreeMap<CardId, Duration>,
+    /// Each time a band stood without its picture, from the making of the
+    /// frame that left it so: since when, and for how long until the making
+    /// of the frame that wrote it.
+    bare: Vec<(Duration, Duration)>,
+    /// When each of the agent's lines that scrolled the screen came.
+    lines: Vec<Duration>,
 }
 
 impl Lab {
@@ -280,7 +291,8 @@ impl Lab {
                     let before = self.cards.made();
                     let made = job.run();
                     let took = self.make * u32::try_from(self.cards.made() - before).unwrap();
-                    self.making = Some((self.now + took, made));
+                    // As `tiles run`'s maker tells how long it took.
+                    self.making = Some((self.now + took, made.took(took)));
                     continue;
                 }
                 if self.cards.made() > before {
@@ -345,8 +357,12 @@ impl Lab {
                 if let Some(since) = self.blank_since.remove(&b.card) {
                     self.blank.push((since, self.now));
                 }
+                if let Some(since) = self.bare_since.remove(&b.card) {
+                    self.bare.push((since, at.saturating_sub(since)));
+                }
             } else {
                 self.blank_since.entry(b.card).or_insert(self.now);
+                self.bare_since.entry(b.card).or_insert(at);
             }
         }
         // Every picture on screen stands in a band of its own card.
@@ -388,10 +404,12 @@ impl Lab {
     }
 }
 
-/// What the replay is fed: a record of the log, or the agent's probe.
+/// What the replay is fed: a record of the log, the agent's probe, or a
+/// line of the agent's that scrolls its screen.
 enum Fed<'a> {
     Rec(&'a Rec<'a>),
     Probe(Vec<u8>),
+    Line(Vec<u8>),
 }
 
 /// The log's records, and where `probed`, a write of the agent's every
@@ -428,14 +446,42 @@ fn fed<'a>(
     out
 }
 
+/// The log's records and, a second after its end, [`LINES`] lines of the
+/// agent's, one every `every`, each scrolling its screen a row: the board,
+/// settled and cut at the screen's top, is cut anew each time.
+fn scrolled<'a>(
+    recs: &'a [(Duration, Rec<'a>)],
+    size: (u16, u16),
+    every: Duration,
+) -> Vec<(Duration, Fed<'a>)> {
+    let mut out: Vec<(Duration, Fed<'a>)> = recs.iter().map(|(at, r)| (*at, Fed::Rec(r))).collect();
+    let mut at = recs.last().expect("records").0 + Duration::from_secs(1);
+    for n in 0..LINES {
+        let letter = char::from(b'a' + n % 26);
+        let bytes = format!("\x1b[{};1H\r\n{letter}", size.0).into_bytes();
+        out.push((at, Fed::Line(bytes)));
+        at += every;
+    }
+    out
+}
+
 fn replay(name: &str) -> Lab {
-    replay_with(name, MAKE, true, false)
+    replay_with(name, MAKE, true, Writes::None)
+}
+
+/// What the agent writes besides the log.
+#[derive(Clone, Copy)]
+enum Writes {
+    None,
+    /// A write every [`PROBE`] from the board's card on.
+    Probed,
+    /// A line every so often, scrolling the screen, in a quiet spell.
+    Lines(Duration),
 }
 
 /// The log replayed with pictures that take `make` to make, made away from
-/// the loop where `owing`, and probed with the agent's writes where
-/// `probed`.
-fn replay_with(name: &str, make: Duration, owing: bool, probed: bool) -> Lab {
+/// the loop where `owing`, and the agent's `writes` besides.
+fn replay_with(name: &str, make: Duration, owing: bool, writes: Writes) -> Lab {
     let bytes = log_text(name);
     let recs: Vec<(Duration, Rec<'_>)> = log::read(&bytes)
         .map(|(us, r)| (Duration::from_micros(us), r))
@@ -477,14 +523,29 @@ fn replay_with(name: &str, make: Duration, owing: bool, probed: bool) -> Lab {
         probes: Vec::new(),
         blank_since: BTreeMap::new(),
         blank: Vec::new(),
+        bare_since: BTreeMap::new(),
+        bare: Vec::new(),
+        lines: Vec::new(),
     };
-    for (at, fed) in fed(&recs, size, probed) {
+    let feed = match writes {
+        Writes::None => fed(&recs, size, false),
+        Writes::Probed => fed(&recs, size, true),
+        Writes::Lines(every) => scrolled(&recs, size, every),
+    };
+    let end = feed.last().expect("records").0 + Duration::from_secs(1);
+    for (at, fed) in feed {
         lab.run(at);
         let rec = match fed {
             Fed::Rec(rec) => rec,
             Fed::Probe(bytes) => {
                 lab.now = lab.now.max(at);
                 lab.probes.push((at, None));
+                let _ = lab.pipe.feed(&bytes, lab.now);
+                continue;
+            }
+            Fed::Line(bytes) => {
+                lab.now = lab.now.max(at);
+                lab.lines.push(at);
                 let _ = lab.pipe.feed(&bytes, lab.now);
                 continue;
             }
@@ -509,7 +570,6 @@ fn replay_with(name: &str, make: Duration, owing: bool, probed: bool) -> Lab {
             _ => {}
         }
     }
-    let end = recs.last().expect("records").0 + Duration::from_secs(1);
     lab.run(end);
     lab
 }
@@ -568,8 +628,13 @@ fn on_foot_the_agents_text_never_waits_for_a_picture() {
     // the first frame it would be in were pictures free (none owed, none
     // taking any time), give or take the floor between two frames, which a
     // frame writing a picture once made may have moved.
-    let probed = replay_with("claude-board-cut.txt", MAKE, true, true);
-    let free = replay_with("claude-board-cut.txt", Duration::ZERO, false, true);
+    let probed = replay_with("claude-board-cut.txt", MAKE, true, Writes::Probed);
+    let free = replay_with(
+        "claude-board-cut.txt",
+        Duration::ZERO,
+        false,
+        Writes::Probed,
+    );
     let owed = probed
         .probes
         .iter()
@@ -598,4 +663,96 @@ fn on_foot_the_agents_text_never_waits_for_a_picture() {
         ));
     }
     assert!(bad.is_empty(), "on foot:\n{}", bad.join("\n"));
+}
+
+/// A board cut at the screen's top, scrolled a row by a line of the agent's
+/// faster than a picture is made, Claude Code's lines every 16 ms: each
+/// picture made away is of a cut the board no longer shows by the time it
+/// comes. Its frame makes it once the board has waited one make, as `tiles
+/// run`'s maker measured it, so the board never stands without its picture
+/// longer than that, counted from the making of the frame that left it so
+/// to the making of the one that writes it.
+#[test]
+fn on_foot_a_cut_card_scrolled_faster_than_a_make_waits_no_longer_than_one() {
+    let lab = replay_with(
+        "claude-board-cut.txt",
+        MAKE,
+        true,
+        Writes::Lines(Duration::from_millis(16)),
+    );
+    let bare = scrolling(&lab);
+    let mut bad: Vec<String> = Vec::new();
+    if let Some((since, _)) = lab.bare_since.first_key_value() {
+        bad.push(format!("a band still without its picture since {since:?}"));
+    }
+    let long: Vec<_> = bare.iter().filter(|b| **b > MAKE).collect();
+    if !long.is_empty() {
+        bad.push(format!(
+            "{} of {} times a band stood without its picture longer than a make: {long:?}",
+            long.len(),
+            bare.len()
+        ));
+    }
+    if bare.len() < 2 {
+        bad.push(format!("the board cut anew {} times", bare.len()));
+    }
+    if let Some((at, y, x)) = lab.stray.first() {
+        bad.push(format!(
+            "{} cells of pictures where no band of their card is, the first at {at:?} on row {y} column {x}",
+            lab.stray.len()
+        ));
+    }
+    assert!(bad.is_empty(), "on foot:\n{}", bad.join("\n"));
+}
+
+/// The same board scrolled by a line a little slower than a make, every 40
+/// ms: each line leaves it at most one make without its picture, and that
+/// picture is made away, none in a frame, the agent's text never waiting.
+#[test]
+fn on_foot_a_cut_card_scrolled_a_little_slower_than_a_make_is_empty_a_make_a_line() {
+    let lab = replay_with(
+        "claude-board-cut.txt",
+        MAKE,
+        true,
+        Writes::Lines(Duration::from_millis(40)),
+    );
+    let bare = scrolling(&lab);
+    let mut bad: Vec<String> = Vec::new();
+    let long: Vec<_> = bare.iter().filter(|b| **b > MAKE).collect();
+    if !long.is_empty() {
+        bad.push(format!(
+            "{} of {} times a band stood without its picture longer than a make: {long:?}",
+            long.len(),
+            bare.len()
+        ));
+    }
+    if bare.len() > lab.lines.len() {
+        bad.push(format!(
+            "{} times without its picture for {} lines",
+            bare.len(),
+            lab.lines.len()
+        ));
+    }
+    if bare.len() < 2 {
+        bad.push(format!("the board cut anew {} times", bare.len()));
+    }
+    for (at, n) in lab
+        .made_in_frame
+        .iter()
+        .filter(|(at, _)| *at >= lab.lines[0])
+    {
+        bad.push(format!("the frame at {at:?} made {n} pictures"));
+    }
+    assert!(bad.is_empty(), "on foot:\n{}", bad.join("\n"));
+}
+
+/// How long the board stood without its picture each time it did once the
+/// agent's lines began.
+fn scrolling(lab: &Lab) -> Vec<Duration> {
+    assert_eq!(lab.lines.len(), usize::from(LINES), "every line written");
+    lab.bare
+        .iter()
+        .filter(|(since, _)| *since >= lab.lines[0])
+        .map(|(_, long)| *long)
+        .collect()
 }

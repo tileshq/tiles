@@ -963,16 +963,18 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
 }
 
 /// The thread that makes pictures away from the loop (ADR-144): it runs
-/// each [`Job`] it is given and sends what it made back as an event, until
-/// the loop lets it go. `None` where no thread could be had: then each
-/// picture is made in its frame.
+/// each [`Job`] it is given and sends what it made back as an event, with
+/// how long it took, until the loop lets it go. `None` where no thread
+/// could be had: then each picture is made in its frame.
 fn maker(woke: mpsc::SyncSender<Event>) -> Option<mpsc::Sender<Job>> {
     let (tx, rx) = mpsc::channel::<Job>();
     std::thread::Builder::new()
         .name("tiles-maker".into())
         .spawn(move || {
             for job in rx {
-                if woke.send(Event::Made(job.run())).is_err() {
+                let from = Instant::now();
+                let made = job.run();
+                if woke.send(Event::Made(made.took(from.elapsed()))).is_err() {
                     break;
                 }
             }
@@ -983,7 +985,8 @@ fn maker(woke: mpsc::SyncSender<Event>) -> Option<mpsc::Sender<Job>> {
 
 /// Gives the maker the next picture to make where it is idle: one a frame
 /// owes first, then one a coming step writes (ADR-114, ADR-144), past any
-/// there is none to make. The loop makes none itself.
+/// there is none to make. The loop makes none itself but one a card has
+/// waited a make for (ADR-144).
 fn give(pipe: &mut Pipe, deck: &mut dyn Deck, maker: Option<&mpsc::Sender<Job>>, busy: &mut bool) {
     let Some(maker) = maker.filter(|_| !*busy) else {
         return;

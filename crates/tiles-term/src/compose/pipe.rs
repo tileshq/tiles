@@ -59,11 +59,13 @@ impl Job {
                 key,
                 bytes,
                 panicked: false,
+                took: None,
             },
             None => Made {
                 key,
                 bytes: None,
                 panicked: true,
+                took: None,
             },
         }
     }
@@ -74,6 +76,18 @@ pub struct Made {
     key: u64,
     bytes: Option<Vec<u8>>,
     panicked: bool,
+    took: Option<Duration>,
+}
+
+impl Made {
+    /// What it gave, made in `took`: how long a picture takes to make.
+    #[must_use]
+    pub fn took(self, took: Duration) -> Self {
+        Self {
+            took: Some(took),
+            ..self
+        }
+    }
 }
 
 /// What one read of the agent's output leads to outside the frame.
@@ -453,10 +467,11 @@ impl Pipe {
     }
 
     /// Whether every picture is made by a [`Job`] the caller runs on another
-    /// thread (ADR-144): a frame makes none, its text goes at once, and a
-    /// picture not made yet goes in a later frame, its entrance waiting for
-    /// it. Off after a picture panicked as it was made: each is made in its
-    /// frame again.
+    /// thread (ADR-144): a frame's text goes at once, and a picture not made
+    /// yet goes in a later frame, its entrance waiting for it; a frame makes
+    /// only one whose card has waited a make for it, none being made. Off
+    /// after a picture panicked as it was made: each is made in its frame
+    /// again.
     pub fn owing(&mut self, on: bool) {
         self.sink.owing(on && self.ahead_panics == 0);
     }
@@ -467,6 +482,9 @@ impl Pipe {
         if made.panicked {
             self.made_panicked();
             return;
+        }
+        if let Some(took) = made.took {
+            self.sink.took(took);
         }
         let sink = &mut self.sink;
         match contained(|| sink.made(made.key, made.bytes)) {
