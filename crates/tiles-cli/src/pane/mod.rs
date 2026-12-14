@@ -949,10 +949,19 @@ impl App<'_> {
         if self.note.is_none() {
             self.note = note;
         }
-        if let Content::Dashboard { shown, state, .. } = &mut self.content {
+        if let Content::Dashboard {
+            call, shown, state, ..
+        } = &mut self.content
+        {
             next.keep(state, &refused);
             *shown = intents;
             *state = next;
+            state.check(call.intents.len());
+            debug_assert_eq!(
+                shown.len(),
+                call.intents.len(),
+                "the pane shows one card for each card of the call"
+            );
         }
         if let Some(scene) = self.heading_scene().filter(|h| *h != self.slots[0].scene) {
             self.slots[0].scene = scene;
@@ -1058,6 +1067,7 @@ impl App<'_> {
         };
         let n = rows.len();
         *offset = (*offset + n).saturating_add_signed(by % isize::try_from(n).unwrap_or(1)) % n;
+        debug_assert!(*offset < n, "the stress grid scrolls only within its rows");
         self.begin("scroll");
         let scene = self.stress_scene()?;
         self.slots[0].scene = scene;

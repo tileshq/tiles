@@ -97,6 +97,31 @@ impl State {
             && self.drills.is_empty()
     }
 
+    /// Asserts, in a build with debug assertions, what every state the
+    /// pane draws holds by design, for a call of `cards` cards.
+    pub fn check(&self, cards: usize) {
+        debug_assert!(
+            self.hidden.values().all(|names| !names.is_empty()),
+            "no card keeps an empty set of hidden series"
+        );
+        debug_assert!(
+            self.drills.values().all(|levels| !levels.is_empty()),
+            "no card keeps an empty list of drill levels"
+        );
+        debug_assert!(
+            self.hidden
+                .keys()
+                .chain(self.sorts.keys())
+                .chain(self.drills.keys())
+                .all(|card| *card < cards),
+            "every card hidden, sorted or drilled is a card of the call"
+        );
+        debug_assert!(
+            self.focus.as_ref().is_none_or(|f| f.card < cards),
+            "the focused value was clicked on a card of the call"
+        );
+    }
+
     /// The intent card `card` draws before any focus, hide or sort: its
     /// deepest drill, else the call's own.
     #[must_use]
@@ -113,6 +138,7 @@ impl State {
     /// `forms` are the engine's, to tell which columns a card highlights by.
     #[must_use]
     pub fn apply(&self, call: &[Intent], forms: &[Form]) -> Vec<Intent> {
+        self.check(call.len());
         let mut out: Vec<Intent> = (0..call.len())
             .filter_map(|i| self.base(call, i).cloned())
             .collect();
@@ -127,6 +153,7 @@ impl State {
                 *intent = sorted(intent, *order);
             }
         }
+        debug_assert_eq!(out.len(), call.len(), "every card of the call is drawn");
         out
     }
 
@@ -170,6 +197,12 @@ impl State {
         {
             self.focus = None;
         }
+        debug_assert!(
+            self.focus
+                .as_ref()
+                .is_none_or(|f| self.depth(f.card) == prev.depth(f.card)),
+            "a focus outlives only a drill on another card"
+        );
     }
 
     /// How many drill levels card `card` is down.
@@ -350,6 +383,11 @@ pub fn sorted(intent: &Intent, order: Order) -> Intent {
     out.table
         .rows
         .sort_by_cached_key(|r| rank(&r.get(x).map(Cell::label).unwrap_or_default()));
+    debug_assert_eq!(
+        out.table.rows.len(),
+        intent.table.rows.len(),
+        "a sort keeps every row"
+    );
     out
 }
 
@@ -397,6 +435,11 @@ pub fn drill(request: &Request, label: &str) -> Result<Request, String> {
             .map_or(fields.len(), |i| i + 1);
         fields.insert(at, next.clone());
     }
+    debug_assert!(
+        fields.iter().filter(|f| **f == next).count() == 1
+            && fields.len() <= tiles_intent::source::MAX_COLUMNS,
+        "a drill fetches the finer field once and no more fields than Omni takes"
+    );
     let mut sorts = source.sorts.clone();
     for sort in &mut sorts {
         if sort.field == *x && !source.sorts.iter().any(|s| s.field == next) {
@@ -670,6 +713,24 @@ mod tests {
             });
             assert_eq!(back.focus.is_some(), kept, "undrill, selection on {card}");
         }
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "no card keeps an empty list of drill levels")]
+    fn a_state_left_with_an_empty_drill_list_fails_its_check() {
+        let mut state = State::default();
+        state.drills.insert(0, Vec::new());
+        state.check(1);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "every card hidden, sorted or drilled is a card of the call")]
+    fn a_state_naming_a_card_the_call_lacks_fails_its_check() {
+        let mut state = State::default();
+        state.sorts.insert(2, Order::Desc);
+        state.check(2);
     }
 
     #[test]
