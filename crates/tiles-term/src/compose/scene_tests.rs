@@ -10,8 +10,8 @@ use std::time::Duration;
 use super::super::frame::{self, Card};
 use super::super::types::{Colour, Frame, Grid, Text, chars};
 use super::{
-    ENTRANCE, FOLLOWS, Fit, IDLE, INTERRUPTED, LONGEST, MOST, REDRAW, SCROLLED, SETTLE, SPACE,
-    STALL, STEADY, Scene, TEXT_UNDER, TURN, When,
+    ENTRANCE, FOLLOWS, Fit, Growing, IDLE, INTERRUPTED, Keys, LONGEST, MOST, REDRAW, SCROLLED,
+    SETTLE, SPACE, STALL, STEADY, Scene, TEXT_UNDER, TURN, When,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -4037,6 +4037,59 @@ fn a_next_chart_past_a_small_room_never_moves_claude_codes_box_up() {
     claude_codes_box_never_goes_up(8, 4, 40, false);
 }
 
+/// Claude Code's next chart held, not told ahead, under the room its first
+/// chart kept over the box: on the main screen that blank room is no space
+/// the agent took back. The box never stands over the row the room kept it
+/// on, in the held frames or once the chart is whole.
+#[test]
+fn a_held_block_over_claude_codes_kept_room_never_rises() {
+    held_block_over_a_kept_room_never_rises(false);
+}
+
+/// The same kept room on the alternate screen: while a stopped block's room
+/// is kept, no blank row under the held block is a space taken back there
+/// either, so the box stays on its kept row.
+#[test]
+fn a_held_block_over_a_kept_room_on_the_alternate_screen_never_rises() {
+    held_block_over_a_kept_room_never_rises(true);
+}
+
+fn held_block_over_a_kept_room_never_rises(alternate: bool) {
+    let id = "d4e5f6";
+    for (k, n, rows) in [(8, 4, 40), (3, 2, 40), (18, 12, 50)] {
+        for esc in [false, true] {
+            let mut lab = Lab::new(rows, 60);
+            lab.alternate = alternate;
+            let kept = claude_stopped_short(&mut lab, esc, k);
+            lab.heights.insert(id.into(), n);
+            let said = [
+                "  ⎿  Interrupted · What should Claude do instead?",
+                "",
+                "> draw another one",
+                "",
+                "● Here is another.",
+            ];
+            let typed = (1..=n).map(|r| format!("  [tile:{id} {r:02}/{n:02}]"));
+            let mut under: Vec<String> = Vec::new();
+            let mut held = 0;
+            for line in said.iter().map(|l| (*l).to_owned()).chain(typed) {
+                under.push(line);
+                let (s, cursor) = claude_inline(usize::from(k), &under);
+                lab.cursor = (cursor, true);
+                let f = lab.step(&s);
+                held += usize::from(f.held);
+                let ours = row_of(&f.text, CLAUDE_STATUS).expect("our status line");
+                let what = format!("k{k} n{n} {esc} {alternate} {}", under.len());
+                assert!(ours >= kept, "{what}: {ours} over {kept} {:#?}", f.text);
+            }
+            assert!(
+                held > 0,
+                "k{k} n{n} {esc} {alternate}: the next chart is held"
+            );
+        }
+    }
+}
+
 /// A full-screen agent's notice already over a line under the block at its
 /// second row: the room under the block would move it, so the card grows
 /// with its typed rows alone from that frame, over the agent's own screen.
@@ -4213,8 +4266,31 @@ fn a_space_opened_before_a_card_shows_only_once_the_first_row_is_late() {
             for waits in [4, 20] {
                 let name =
                     format!("{when:?} said {said} status {status} opens {opens} waits {waits}");
-                space_before_a_card(&name, when, (said, status, opens), waits);
+                space_before_a_card(&name, when, (said, status, opens), waits, false);
             }
+        }
+    }
+}
+
+/// The same when `OpenCode` takes rows of that space back as the first row
+/// comes, after the space has shown: the line under the block stays where
+/// it was shown, and the conversation over it too, while the block is held.
+#[test]
+fn a_space_taken_back_as_the_first_row_comes_moves_nothing_shown() {
+    for when in [When::Never, When::ByDefault] {
+        for (said, status, opens) in [
+            (4, true, 3),
+            (12, true, 3),
+            (12, false, 3),
+            (12, true, 4),
+            (27, true, 3),
+            (28, true, 4),
+            (80, true, 3),
+            (80, false, 3),
+            (80, true, 4),
+        ] {
+            let name = format!("{when:?} said {said} status {status} opens {opens}");
+            space_before_a_card(&name, when, (said, status, opens), 20, true);
         }
     }
 }
@@ -4224,6 +4300,7 @@ fn space_before_a_card(
     when: When,
     (said, status, opens): (usize, bool, usize),
     waits: u32,
+    shrinks: bool,
 ) {
     let l = Layout {
         said,
@@ -4240,6 +4317,8 @@ fn space_before_a_card(
         }
     };
     let mut lab = Lab::new(40, 60);
+    // `OpenCode` is full-screen.
+    lab.alternate = true;
     lab.scene.early(when);
     lab.cursor = (INPUT, true);
     let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
@@ -4286,8 +4365,9 @@ fn space_before_a_card(
         }
         // Its first token, in pieces: held, as last shown. Typed into a
         // space that has shown, it takes that space's last row, as
-        // `OpenCode`'s empty block is as tall as one with a row.
-        let keep = if waits == 4 {
+        // `OpenCode`'s empty block is as tall as one with a row; or the
+        // space shrinks to one blank row over it.
+        let keep = if waits == 4 || shrinks {
             1
         } else {
             opens.saturating_sub(1).max(1)
@@ -4321,6 +4401,100 @@ fn space_before_a_card(
         lab.step(&draw(&talk));
         lab.now += Duration::from_secs(1);
     }
+}
+
+/// Rows as keys, 0 blank.
+fn keys(rows: &[u64]) -> Keys {
+    Keys(rows.iter().map(|k| (*k != 0).then_some(*k)).collect())
+}
+
+/// The rows shown while the block at `from..to` is held, as keys, 0 blank.
+fn held(before: &[u64], live: &[u64], (from, to): (u16, u16), had: u16) -> (Fit, Vec<u64>) {
+    let (before, live, g) = (keys(before), keys(live), Growing::space(from, to));
+    let fit = live.fit(&before, &g, &Fit::default(), had, true);
+    let shown = live.ordered(&before, &live.order(&before, &g, &fit, true));
+    (fit, shown.0.iter().map(|k| k.unwrap_or(0)).collect())
+}
+
+/// A held block's space is taken back only over blank rows. A line right
+/// under the block that goes has gone: the rows under it are shown moved
+/// up, and it does not come back.
+#[test]
+fn a_line_under_a_held_block_that_goes_is_no_space_taken_back() {
+    let before = [1, 2, 3, 0, 0, 9, 0, 7, 8, 0, 0, 0];
+    let live = [1, 2, 3, 50, 51, 0, 7, 8, 0, 0, 0, 0];
+    let (fit, shown) = held(&before, &live, (3, 5), 2);
+    assert_eq!(fit.rise, 0, "{fit:?}");
+    assert_eq!(shown, [1, 2, 3, 0, 0, 7, 8, 0, 0, 0, 0, 0], "{fit:?}");
+}
+
+/// The same over it: a line right over the block that goes has gone, and
+/// the conversation is shown come down.
+#[test]
+fn a_line_over_a_held_block_that_goes_is_no_space_taken_back() {
+    let before = [1, 2, 3, 4, 9, 0, 0, 20, 21, 22, 23, 24];
+    let live = [60, 1, 2, 3, 4, 70, 71, 20, 21, 22, 23, 24];
+    let (fit, shown) = held(&before, &live, (5, 7), 2);
+    assert_eq!(fit.sink, 0, "{fit:?}");
+    assert_eq!(shown, [60, 1, 2, 3, 4, 0, 0, 20, 21, 22, 23, 24], "{fit:?}");
+}
+
+/// Nor is a line under the space that goes as the block's first row comes
+/// into its place, as the conversation over a scrolled space comes down:
+/// the line shows gone, not held where the block now is.
+#[test]
+fn a_line_under_a_space_that_goes_as_the_conversation_sinks_shows_gone() {
+    let before = [1, 2, 3, 4, 9, 0, 0, 0, 0, 0, 7, 0, 8];
+    let live = [60, 61, 62, 63, 1, 2, 3, 4, 9, 0, 50, 0, 8];
+    let (fit, shown) = held(&before, &live, (10, 11), 1);
+    assert_eq!(fit.sink, 0, "{fit:?}");
+    assert!(!shown.contains(&7), "{fit:?} {shown:?}");
+    assert_eq!(shown[9..], [9, 0, 0, 8], "{fit:?} {shown:?}");
+}
+
+/// Rows under a held block that seem to have risen are no space taken back
+/// when the conversation over it has moved up: the held screen stays.
+#[test]
+fn a_space_is_taken_back_only_under_a_conversation_that_stays() {
+    let before = [2, 4, 4, 0, 0, 0, 0, 4];
+    let live = [4, 0, 0, 0, 0, 55, 4, 0];
+    let (fit, shown) = held(&before, &live, (5, 6), 2);
+    assert_eq!((fit.up, fit.rise), (1, 0), "{fit:?}");
+    assert_eq!(shown, before, "{fit:?}");
+}
+
+/// Of equal fits the nearest: equal lines under a held block, one pushed
+/// down a row, are not the one further down risen two.
+#[test]
+fn equal_lines_under_a_held_block_take_the_nearest_move() {
+    let before = [5, 0, 0, 0, 0, 0, 5, 0, 0, 5];
+    let live = [5, 0, 52, 0, 0, 0, 0, 5, 0, 0];
+    let (fit, shown) = held(&before, &live, (2, 4), 2);
+    assert_eq!((fit.down, fit.rise), (1, 0), "{fit:?}");
+    assert_eq!(shown, before, "{fit:?}");
+}
+
+/// Of equal fits over a held block the conversation stays: a line the agent
+/// adds, equal to the one over it, is no conversation come down.
+#[test]
+fn an_equal_line_over_a_held_block_is_no_conversation_come_down() {
+    let before = [5, 0, 0, 0, 0, 0];
+    let live = [5, 5, 0, 53, 0, 0];
+    let (fit, shown) = held(&before, &live, (3, 4), 1);
+    assert_eq!(fit.sink, 0, "{fit:?}");
+    assert_eq!(shown, [5, 5, 0, 0, 0, 0], "{fit:?}");
+}
+
+/// A held block that pushed the rows under it down took no space back over
+/// it: the conversation over it is matched as without a space, the rows
+/// under it held where they were.
+#[test]
+fn a_held_block_that_pushes_rows_down_takes_no_space_back_over_it() {
+    let before = [1, 2, 0, 0, 8, 9, 0, 0];
+    let live = [0, 1, 2, 53, 0, 8, 9, 0];
+    let (fit, shown) = held(&before, &live, (3, 4), 1);
+    assert_eq!((fit.down, fit.sink), (1, 0), "{fit:?}");
+    assert_eq!(shown, [0, 1, 2, 0, 8, 9, 0, 0], "{fit:?}");
 }
 
 /// The same with the words before it in the same frame, as seen live: the
