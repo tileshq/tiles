@@ -2942,6 +2942,45 @@ class BenchGate(unittest.TestCase):
             self.assertEqual([(r["bench"], round(r["ratio"], 2), r["verdict"]) for r in rows],
                              [("bench-paint/x", 1.3, "slower"), ("bench-stream/x", 1.3, "slower")])
 
+    def test_a_head_whose_sources_predate_the_base_build_is_built_from_its_own_sources(self):
+        # In CI the checkout writes the head before the base is added and
+        # built, so every head source is older than the base's build. Cargo
+        # judges a package fresh by its sources' times against what it built,
+        # and its build hash does not depend on the checkout's folder: built
+        # into the base's target folder, the head would get the base's binaries.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side, ns in (("head", 130), ("base", 100)):
+                tree = root / side
+                crate = tree / "crates/tiles-bench"
+                (crate / "src").mkdir(parents=True)
+                (tree / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/tiles-bench"]\nresolver = "2"\n')
+                (tree / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "tiles-bench"\nversion = "0.0.0"\n')
+                bins = "".join(f'[[bin]]\nname = "{b}"\npath = "src/{b}.rs"\n' for b in bench_gate.BINARIES)
+                (crate / "Cargo.toml").write_text(
+                    f'[package]\nname = "tiles-bench"\nversion = "0.0.0"\nedition = "2021"\n\n[features]\ncompose = []\n\n{bins}'
+                )
+                (crate / "src/ns.rs").write_text(f"pub const NS: u64 = {ns};\n")
+                for b in bench_gate.BINARIES:
+                    (crate / f"src/{b}.rs").write_text(
+                        "mod ns;\nfn main() {\n"
+                        f'    println!("{{{{\\"bench\\":\\"{b}/x\\",\\"iters\\":1,\\"out\\":1,\\"ns\\":[{{0}},{{0}}]}}}}", ns::NS);\n'
+                        "}\n"
+                    )
+                if side == "head":
+                    for path in tree.rglob("*"):
+                        os.utime(path, (1_000_000_000, 1_000_000_000))
+            saved = root / "run.json"
+            done = subprocess.run(
+                [sys.executable, str(HERE / "bench-gate.py"), "--base", str(root / "base"), "--head", str(root / "head"),
+                 "--rounds", "1", "--json", str(saved)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            rows = json.loads(saved.read_text())["rows"]
+            self.assertEqual([(r["bench"], round(r["ratio"], 2), r["verdict"]) for r in rows],
+                             [("bench-paint/x", 1.3, "slower"), ("bench-stream/x", 1.3, "slower")])
+
     def test_a_base_without_benches_passes_without_building(self):
         with tempfile.TemporaryDirectory() as tmp:
             done = subprocess.run(

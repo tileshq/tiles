@@ -2,10 +2,11 @@
 """Fail a pull request whose paint or stream bench is slower than its base's (ADR-151).
 
 Builds the benches of crates/tiles-bench in two checkouts, the base and the
-head, into one target folder, then runs the two sides' binaries in turns on
-this machine, ROUNDS rounds, the order swapped each round, so a machine that
-slows down mid-run slows both sides alike. Each run prints one JSON line per
-bench: its samples' times per replay, in nanoseconds (crates/tiles-bench).
+head, each into its own target folder, then runs the two sides' binaries in
+turns on this machine, ROUNDS rounds, the order swapped each round, so a
+machine that slows down mid-run slows both sides alike. Each run prints one
+JSON line per bench: its samples' times per replay, in nanoseconds
+(crates/tiles-bench).
 
 A bench's ratio is the median, over the rounds, of the head's median sample
 over the base's in the same round. The run fails when any bench's ratio is
@@ -105,8 +106,14 @@ def table(rows: list[dict], bound: float) -> list[str]:
     return lines
 
 
-def build(tree: Path, target: Path, into: Path) -> dict[str, Path] | None:
-    """Builds `tree`'s bench binaries and copies them into `into`; None when it has none."""
+def build(tree: Path, target: Path) -> dict[str, Path] | None:
+    """Builds `tree`'s bench binaries into `target`; None when it has none.
+
+    Each side needs a target folder of its own: cargo's build hash for a
+    package does not depend on the checkout's folder, and it counts a package
+    fresh when its sources are older than what it built, so a head checked out
+    before the base was built would get the base's binaries from a shared one.
+    """
     if not (tree / CRATE).is_file():
         return None
     command = [
@@ -119,7 +126,6 @@ def build(tree: Path, target: Path, into: Path) -> dict[str, Path] | None:
     )
     if done.returncode != 0:
         raise RuntimeError(f"cargo build in {tree} exited {done.returncode}")
-    into.mkdir(parents=True, exist_ok=True)
     found = {}
     for line in done.stdout.splitlines():
         try:
@@ -128,9 +134,7 @@ def build(tree: Path, target: Path, into: Path) -> dict[str, Path] | None:
             continue
         name = message.get("target", {}).get("name")
         if message.get("reason") == "compiler-artifact" and name in BINARIES and message.get("executable"):
-            # One target folder serves both sides, so each side keeps a copy
-            # of its own binary before the other is built over it.
-            found[name] = Path(shutil.copy2(message["executable"], into / name))
+            found[name] = Path(message["executable"])
     missing = set(BINARIES) - set(found)
     if missing:
         raise RuntimeError(f"cargo built no {', '.join(sorted(missing))} in {tree}")
@@ -181,11 +185,10 @@ def main(argv: list[str]) -> int:
     if not args.base or not args.head or args.rounds < 1:
         parser.error("--base and --head are needed, and --rounds of 1 or more")
     work = Path(tempfile.mkdtemp(prefix="bench-gate-"))
-    target = work / "target"
     try:
         binaries = {}
         for side, tree in (("base", args.base), ("head", args.head)):
-            built = build(tree.resolve(), target.resolve(), work / side)
+            built = build(tree.resolve(), (work / side / "target").resolve())
             if built is None:
                 print(f"The {side} has no benches ({CRATE}); there is nothing to compare.")
                 return 0
