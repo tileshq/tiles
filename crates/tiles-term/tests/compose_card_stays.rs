@@ -292,30 +292,164 @@ impl Deck for Late {
     }
 }
 
+/// What [`made_whole_while_up`] saw: each frame's placeholder cells, how
+/// many were drawn while the view was up, and whether a hold stood on the
+/// block's first rows before the person scrolled.
+struct Seen {
+    log: Vec<usize>,
+    up: usize,
+    held: bool,
+}
+
+/// The agent types a block's first rows at the screen's end, a half-typed
+/// token under them when `half`, its card known only once it comes when
+/// `late`; the person scrolls up a line, the card comes and the agent types
+/// the rest, so the block is whole in the view above; after `wait` a key
+/// brings the view back to its end.
+fn made_whole_while_up(late: bool, half: bool, wait: u64) -> Seen {
+    let facts = Facts::default();
+    let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+    let mut pipe = Pipe::new((ROWS, COLS), facts, sink, None);
+    let mut seen = vt100::Parser::new(ROWS, COLS, 0);
+    let mut deck = Late {
+        deck: Deck1(true),
+        ready: !late,
+    };
+    let mut now = Duration::ZERO;
+    let mut log = Vec::new();
+    let mut held = false;
+    pipe.scene.entrance(Some((10, 26)), 8);
+    let mut start = String::from("\x1b[2J\x1b[H");
+    for i in 0..40 {
+        start.push_str(&format!("line {i}\r\n"));
+    }
+    start.push_str("────────\r\n› ask\r\n  status");
+    let line = |up: u8, text: &str| {
+        format!("\x1b[{up}A\r  {text}\x1b[K\r\n────────\x1b[K\r\n› ask\x1b[K\r\n  status\x1b[K")
+    };
+    let row = |r: u16| line(2, &format!("[tile:a1b2c3 {r:02}/09]"));
+    let mut step = |pipe: &mut Pipe,
+                    deck: &mut Late,
+                    now: &mut Duration,
+                    log: &mut Vec<usize>,
+                    held: &mut bool,
+                    by: u64| {
+        let end = *now + ms(by);
+        while *now < end {
+            *now += ms(20);
+            if pipe.due().is_some_and(|d| d <= *now) {
+                let bytes = pipe.frame(deck, *now);
+                seen.process(&bytes);
+                log.push(placed(&seen));
+                *held |= pipe.scene.held_view().is_some();
+            }
+        }
+    };
+    pipe.feed(start.as_bytes(), now);
+    step(&mut pipe, &mut deck, &mut now, &mut log, &mut held, 200);
+    held = false;
+    let mut first: String = (1..=4).map(row).collect();
+    if half {
+        first.push_str(&line(2, "[tile:a1b2c3 0"));
+    }
+    pipe.feed(first.as_bytes(), now);
+    step(&mut pipe, &mut deck, &mut now, &mut log, &mut held, 200);
+    let was_held = held;
+    pipe.scroll(1);
+    step(&mut pipe, &mut deck, &mut now, &mut log, &mut held, 100);
+    deck.ready = true;
+    let mut rest = String::new();
+    if half {
+        rest.push_str(&line(3, "[tile:a1b2c3 05/09]"));
+    }
+    let from = if half { 6 } else { 5 };
+    rest.extend((from..=9).map(row));
+    pipe.feed(rest.as_bytes(), now);
+    step(&mut pipe, &mut deck, &mut now, &mut log, &mut held, wait);
+    let up = log.len();
+    pipe.typed();
+    pipe.touched(now);
+    step(&mut pipe, &mut deck, &mut now, &mut log, &mut held, 3000);
+    Seen {
+        log,
+        up,
+        held: was_held,
+    }
+}
+
 /// The agent types a block's first rows at the screen's end; the person
 /// scrolls up a line, the card comes and the agent types the rest, so the
 /// block is whole in the view above and its card shows there; a key brings
 /// the view back to its end, at once or later. TLC's trace of `CardStays`
 /// in `Two.cfg` held the block while its card was not yet known, and took
-/// the card away there, the end's hold still settling. The code holds no
-/// block whose card is not known (`Scene::growing`: "not known here"), so
-/// the card stays: the model was corrected, not the code. With the card
-/// known from the start the block is held at the end, the person's wheel
-/// moves the held view, and the card stays too.
+/// the card away there, the end's hold still settling. Whole token rows
+/// under a block whose card is not known are not held (`Scene::growing`:
+/// "not known here"); with the card known from the start the block is held
+/// at the end, the person's wheel moves the held view, and the card stays
+/// too. Either way the card shows by the end (ADR-100: a whole block's
+/// card shows once its settle ends after the key).
 #[test]
 fn a_block_made_whole_while_the_view_is_up_keeps_its_card_back_at_the_end() {
     for (late, wait) in [false, true]
         .into_iter()
         .flat_map(|l| [20, 60, 140, 400].map(|w| (l, w)))
     {
+        let Seen { log, up, .. } = made_whole_while_up(late, false, wait);
+        // The trace's own case: the card came while the view was up, and
+        // was shown there.
+        assert!(
+            !late || log[..up].iter().any(|n| *n > 0),
+            "late={late} wait={wait}: shown while up: {log:?}"
+        );
+        let first = log.iter().position(|n| *n > 0);
+        assert!(
+            first.is_some_and(|f| log[f..].iter().all(|n| *n > 0)),
+            "late={late} wait={wait}: the card shows and stays: {log:?}"
+        );
+    }
+}
+
+/// The test above with a half-typed token under the block's first rows,
+/// as a model streams token by token: the block is typed, not cut by the
+/// conversation's edge, so it is held at the screen's end though its card
+/// is not known yet (`Scene::growing`). The person's wheel moves the held
+/// screen, not the agent's view; the card that comes enters once what is
+/// under the block settles, and stays when a key brings the view back, at
+/// once or later.
+#[test]
+fn a_block_held_before_its_card_is_known_keeps_its_card_back_at_the_end() {
+    for (late, wait) in [false, true]
+        .into_iter()
+        .flat_map(|l| [20, 60, 140, 400].map(|w| (l, w)))
+    {
+        let Seen { log, held, .. } = made_whole_while_up(late, true, wait);
+        assert!(held, "late={late} wait={wait}: held at the end: {log:?}");
+        let first = log.iter().position(|n| *n > 0);
+        assert!(
+            first.is_some_and(|f| log[f..].iter().all(|n| *n > 0)),
+            "late={late} wait={wait}: the card shows and stays: {log:?}"
+        );
+    }
+}
+
+/// The agent types a block's first rows at the screen's end, held; it then
+/// draws text over the whole conversation above them, as a dialog, so the
+/// hold stands on the agent's own grid, its rows blank; the person scrolls
+/// up a line, which moves the agent's own view as no held screen stands;
+/// the conversation comes back, the agent types the rest, and the person
+/// scrolls down until the whole block is in view, a line up; a key brings
+/// the view back to its end, at once or later. The block is still held at
+/// the end, where what comes under it settles before its card enters: a
+/// card shown above would be taken away there, so none shows above, and
+/// the card, once shown, stays (ADR-100: a card once shown stays).
+#[test]
+fn a_block_held_under_a_dialog_shows_no_card_above_until_its_reveal() {
+    for wait in [20, 100, 400] {
         let facts = Facts::default();
         let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
         let mut pipe = Pipe::new((ROWS, COLS), facts, sink, None);
         let mut seen = vt100::Parser::new(ROWS, COLS, 0);
-        let mut deck = Late {
-            deck: Deck1(true),
-            ready: !late,
-        };
+        let mut deck = Deck1(true);
         let mut now = Duration::ZERO;
         let mut log = Vec::new();
         pipe.scene.entrance(Some((10, 26)), 8);
@@ -329,47 +463,41 @@ fn a_block_made_whole_while_the_view_is_up_keeps_its_card_back_at_the_end() {
                 "\x1b[2A\r  [tile:a1b2c3 {r:02}/09]\x1b[K\r\n────────\x1b[K\r\n› ask\x1b[K\r\n  status\x1b[K"
             )
         };
-        let mut step = |pipe: &mut Pipe,
-                        deck: &mut Late,
-                        now: &mut Duration,
-                        log: &mut Vec<usize>,
-                        by: u64| {
-            let end = *now + ms(by);
-            while *now < end {
-                *now += ms(20);
-                if pipe.due().is_some_and(|d| d <= *now) {
-                    let bytes = pipe.frame(deck, *now);
-                    seen.process(&bytes);
-                    log.push(placed(&seen));
-                }
-            }
+        let over = |text: &dyn Fn(u16) -> String| {
+            let rows: String = (1..=17)
+                .map(|y| format!("\x1b[{y};1H{}\x1b[K", text(y)))
+                .collect();
+            format!("\x1b7{rows}\x1b8")
         };
         pipe.feed(start.as_bytes(), now);
-        step(&mut pipe, &mut deck, &mut now, &mut log, 200);
+        run(&mut pipe, &mut deck, &mut seen, &mut now, 200, &mut log);
         let first: String = (1..=4).map(row).collect();
         pipe.feed(first.as_bytes(), now);
-        step(&mut pipe, &mut deck, &mut now, &mut log, 200);
+        run(&mut pipe, &mut deck, &mut seen, &mut now, 200, &mut log);
+        assert!(pipe.scene.held_view().is_some(), "held at the end");
+        pipe.feed(over(&|y| format!("dialog {y}")).as_bytes(), now);
+        run(&mut pipe, &mut deck, &mut seen, &mut now, 100, &mut log);
+        assert!(pipe.scene.held_view().is_none(), "the agent's grid shows");
         pipe.scroll(1);
-        step(&mut pipe, &mut deck, &mut now, &mut log, 100);
-        deck.ready = true;
-        let rest: String = (5..=9).map(row).collect();
+        run(&mut pipe, &mut deck, &mut seen, &mut now, 100, &mut log);
+        let mut rest = over(&|y| format!("line {}", y + 18));
+        rest.extend((5..=9).map(row));
         pipe.feed(rest.as_bytes(), now);
-        step(&mut pipe, &mut deck, &mut now, &mut log, wait);
-        let up = log.len();
-        let shown_up = log[..up].iter().any(|n| *n > 0);
-        pipe.typed();
-        step(&mut pipe, &mut deck, &mut now, &mut log, 3000);
-        // The trace's own case: the card came while the view was up, and
-        // was shown there.
+        run(&mut pipe, &mut deck, &mut seen, &mut now, 100, &mut log);
+        pipe.scroll(-5);
+        run(&mut pipe, &mut deck, &mut seen, &mut now, wait, &mut log);
         assert!(
-            !late || shown_up,
-            "late={late} wait={wait}: shown while up: {log:?}"
+            seen.screen().contents().contains("1 line up"),
+            "the whole block in view, a line up: {}",
+            seen.screen().contents()
         );
-        if let Some(first) = log.iter().position(|n| *n > 0) {
-            assert!(
-                log[first..].iter().all(|n| *n > 0),
-                "late={late} wait={wait}: the card stays: {log:?}"
-            );
-        }
+        pipe.typed();
+        pipe.touched(now);
+        run(&mut pipe, &mut deck, &mut seen, &mut now, 3000, &mut log);
+        let first = log.iter().position(|n| *n > 0);
+        assert!(
+            first.is_some_and(|f| log[f..].iter().all(|n| *n > 0)),
+            "wait={wait}: the card shows and stays: {log:?}"
+        );
     }
 }

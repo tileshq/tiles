@@ -150,12 +150,15 @@ LiveF(s, g, hid, cached) ==
 \* with `up`): the block being typed at the end of the harness's own screen
 \* (Body::read), its last row not yet there, has no hold on it there, but
 \* will have one at the screen's end, so it is blank, unless it was let go or
-\* its card is shown ahead. A whole block the view's edge cuts is not blank.
+\* its card is shown ahead. So is the block held there, whole or not, which
+\* is revealed there. A whole block the view's edge cuts is not blank.
 UpF(s, g, cached) ==
     LET f == LiveF(s, g, 0, cached)
         typing(b) == /\ 0 < g.typed[b] /\ g.typed[b] < Rows /\ s.fate[b] = "open"
                      /\ s.ahead # b /\ ~Is("up-shows-typed")
-    IN [f EXCEPT !.show = [b \in Blocks |-> IF typing(b) THEN "blank" ELSE f.show[b]]]
+        held(b) == s.still = b /\ ~Is("up-shows-held")
+    IN [f EXCEPT !.show = [b \in Blocks |-> IF typing(b) \/ held(b) THEN "blank"
+                                            ELSE f.show[b]]]
 
 \* A grid built over the snapshot (scene.rs `build`): the conversation as it
 \* stood. Block h's place is not shown; `lines` when h is whole and the
@@ -230,12 +233,10 @@ Arrange(s0, g, cover, geo, room, plan, cached) ==
       s2 == [s1 EXCEPT !.settles = FALSE, !.stood = FALSE]
       \* The person reads above: the harness's grid, nothing typed in view.
       fUp == UpF(s2, g, cached)
-      \* Scene::growing: the block being typed, unless it was let go. One
-      \* whose card is not known is cut by the conversation's edge, not
-      \* typed ("not known here"), unless it is the block held already.
-      known(b) == b \in cached \/ s2.still = b \/ Is("holds-unknown")
-      typing == {b \in Blocks : /\ 0 < g.typed[b] /\ g.typed[b] < Rows
-                                /\ s2.fate[b] = "open" /\ known(b)}
+      \* Scene::growing: the block being typed, unless it was let go. A
+      \* block whose card is not known is typed too where a half-typed row
+      \* stands under it, which the model does not tell apart.
+      typing == {b \in Blocks : 0 < g.typed[b] /\ g.typed[b] < Rows /\ s2.fate[b] = "open"}
       gid == IF typing = {} THEN 0 ELSE CHOOSE b \in typing : TRUE
       \* Scene::settling: the held block, whole, while the lines under it settle.
       sid == IF /\ gid = 0 /\ s2.still # 0 /\ g.typed[s2.still] = Rows

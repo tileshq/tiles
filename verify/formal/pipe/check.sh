@@ -49,7 +49,7 @@ no-torn Pipe.cfg invariant HoldOnWholeScreens
 no-reveal-snapshot Two.cfg invariant RevealShowsCard
 stale-snapshot Two.cfg invariant CardStays
 up-shows-typed Pipe.cfg invariant CardStays
-holds-unknown Two.cfg invariant CardStays
+up-shows-held Two.cfg invariant CardStays
 enter-twice Early.cfg action EntersOnce
 no-uploads-of Pipe.cfg invariant PlacedPicturesExist
 leave-keeps-kept Pipe.cfg invariant PlacedPicturesExist
