@@ -889,7 +889,7 @@ fn check_reads_commented_opencode_config_json() {
     assert!(!launcher_out.status.success(), "{launcher_said}");
     assert!(
         launcher_said.lines().any(|l| l.starts_with(&format!(
-            "fail opencode install: {} holds a tiles server too, and Tiles has not proved",
+            "fail opencode install: {} also holds a tiles server, and which of the two this OpenCode keeps is not tested yet;",
             config_file.display()
         ))),
         "{launcher_said}"
@@ -904,7 +904,7 @@ fn check_reads_commented_opencode_config_json() {
     let public_said = text(&public_out);
     assert!(
         public_said.lines().any(|l| l == format!(
-            "pass opencode install: {} holds a tiles server too; OpenCode merges OPENCODE_CONFIG_CONTENT after it, so the session's replaces it",
+            "pass opencode install: {} also holds a tiles server; tiles run's own takes over in its sessions",
             config_file.display()
         )),
         "{public_said}"
