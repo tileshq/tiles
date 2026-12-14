@@ -65,7 +65,7 @@ Move /Users/<you>/.local/bin/tiles aside, to /Users/<you>/.local/bin/tiles-0.1.2
   ...
 ```
 
-It renames the old copy and never deletes it; delete `tiles-0.1.2-old` yourself once the new one works. It offers only for a copy older than itself, or one whose version it cannot read; a newer copy that comes first is named as newer and left. A file called `tiles` that cannot run is passed over, as your shell does. It asks only in a terminal and only for a file you own: without a terminal, with `--yes` or `--dry-run`, or when you answer `n`, it prints the `mv -n` command to run yourself, and a copy owned by another user is named with `sudo mv -n`. While that copy stays ahead, the closing line reads `Not yet: see the Other tiles line, then run tiles check, ...`. `tiles doctor` prints the same command on one line while the old copy comes first. When the `tiles` you run is the older one and a newer one is later on your `PATH`, `tiles setup` and `tiles doctor` say so and name the command that brings the newer one forward, `run: <newer path> setup`.
+It renames the old copy and never deletes it; delete `tiles-0.1.2-old` yourself once the new one works. It offers only for a copy older than itself, or one whose version it cannot read; a newer copy that comes first is named as newer and left. A file called `tiles` that cannot run is passed over, as your shell does. It asks only in a terminal and only for a file you own: without a terminal, with `--yes` or `--dry-run`, or when you answer `n`, it prints the `mv -n` command to run yourself, and a copy owned by another user is named with `sudo mv -n`. While that copy stays ahead, the closing line reads `Not yet: see the Other tiles line, then ...`. `tiles doctor` prints the same command on one line while the old copy comes first. When the `tiles` you run is the older one and a newer one is later on your `PATH`, `tiles setup` and `tiles doctor` say so and name the command that brings the newer one forward, `run: <newer path> setup`.
 
 ## `install.sh`: no administrator, or a script
 
@@ -145,7 +145,7 @@ tiles check --tag v0.1.1   # one pass or fail line per check of how cards draw h
 tiles doctor        # terminal, route, harnesses and their versions, Omni setup, the update check
 ```
 
-Then open a new terminal tab and type `pi`, `opencode`, `claude` or `codex` as usual; `tiles run pi` starts the same session in a shell `tiles setup` did not wire.
+Then open a new terminal tab and type `claude`, `codex`, `opencode` or `pi` as usual; `tiles run pi` starts the same session in a shell `tiles setup` did not wire.
 
 The release job stamps the tag into the binary and stops when `tiles --version` does not print it ([ADR-025](adr/ADR-025-warp-cell-size-rows-and-laptop-check.md)); a build made outside the release job prints 0.0.0.
 
