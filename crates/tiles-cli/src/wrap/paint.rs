@@ -2059,6 +2059,7 @@ impl<P: Pictures> Painter<P> {
         out.extend_from_slice(b"\x1b[0m");
         out.extend(std::iter::repeat_n(b' ', usize::from(len)));
         self.goto(out, y, x);
+        out.extend_from_slice(b"\x1b[0m");
         out.extend_from_slice(&row);
         self.painted.remove(&y);
         self.note(|| format!("row {y} written back from column {x} over {len} columns"));

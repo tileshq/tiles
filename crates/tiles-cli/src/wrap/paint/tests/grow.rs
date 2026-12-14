@@ -377,6 +377,24 @@ fn sixel_after_a_taller_resize_a_card_on_the_alternate_screen_is_drawn_at_its_ro
     assert_eq!(tokens_shown(&term.vt), [] as [usize; 0]);
 }
 
+/// A half-typed token blanked while the rows drift is replaced by plain
+/// text, and the harness's write ends with a colour of its own set: the
+/// cells written back keep the plain text's attributes, not the colour the
+/// restored cursor brings back.
+#[test]
+fn sixel_after_a_taller_resize_cells_written_back_keep_their_own_attributes() {
+    let (mut p, mut term) = grown(16, 4);
+    term.write(&p.feed(b"[tile:"));
+    assert_eq!(term.row(14), ">", "half-typed token blanked");
+    term.write(&p.feed(b"\x1b[6Dhello!\x1b[1;36m"));
+    assert_eq!(term.row(14), "> hello!");
+    for x in 2..8 {
+        let cell = term.vt.screen().cell(14, x).expect("a cell");
+        assert!(!cell.bold(), "column {x} bold");
+        assert_eq!(cell.fgcolor(), vt100::Color::Default, "column {x}");
+    }
+}
+
 /// A harness that draws its whole screen again from a row of its own after
 /// the resize, as Claude Code does on a change of width, gets its cards
 /// drawn by the model's rows again, which are then the terminal's.
