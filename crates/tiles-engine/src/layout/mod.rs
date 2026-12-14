@@ -1078,7 +1078,7 @@ pub(crate) fn read_notes(form: &Form, intent: &Intent, pal: &Palette) -> Vec<Str
 /// The series, or on bar-line the line, that a grouped-bar or bar-line
 /// intent sending no highlight has its title name, for the accent (K1):
 /// the line where the title names it, else the one series the title names,
-/// each as a whole word with case aside. Without it the series take the
+/// each as a whole word ([`names`]). Without it the series take the
 /// categorical order and the first takes the accent's colour whatever the
 /// title says. `None` on any other form, when the intent sends a highlight,
 /// when the title names no series or several and not the line, or when
