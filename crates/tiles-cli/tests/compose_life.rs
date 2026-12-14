@@ -1430,6 +1430,95 @@ fn keys_typed_among_the_first_rounds_answers_reach_the_agent_first() {
 }
 
 #[test]
+fn keys_typed_only_while_the_second_round_is_answered_are_said_lost_when_no_agent_starts() {
+    // A file stands where the run's add-ons go, so `tiles run` stops once
+    // the second round is answered, with no agent to give its keys to
+    // (ADR-109: any stop before a harness starts says it).
+    let answers = "\x1b_Gi=31;OK\x1b\\\x1b[?62;4cab\x1b[?0u\x1b[?62;4c";
+    let mut s = Session::answered(
+        "typed-second-lost",
+        "printf started > \"$D/started\"; exit 0",
+        true,
+        "mkdir -p \"$HOME/cache\" && : > \"$HOME/cache/run\" && \
+         exec \"$T\" run --terminal kitty codex",
+        answers.as_bytes(),
+    );
+    assert_ne!(s.exit().code(), Some(0), "{:?}", s.text());
+    let text = s.all();
+    assert_eq!(s.file("started"), "", "an agent started: {text:?}");
+    let said = text
+        .find("tiles: the keys typed while Tiles asked the terminal were not kept; type them again")
+        .unwrap_or_else(|| panic!("the keys were not said to be lost: {text:?}"));
+    let failed = text
+        .find("cannot create")
+        .unwrap_or_else(|| panic!("no early error: {text:?}"));
+    assert!(
+        said < failed,
+        "the keys' line comes after the error: {text:?}"
+    );
+}
+
+#[test]
+fn keys_typed_while_the_terminal_is_asked_are_not_echoed_by_an_agent_slow_to_start() {
+    // An agent that takes its terminal raw a moment after it starts, as
+    // every harness does (Node in tenths of a second).
+    let typed = "zq\x1b[Awk";
+    let answers = "\x1b_Gi=31;OK\x1b\\\x1b[?62;4czq\x1b[?0u\x1b]11;rgb:0000/0000/0000\x1b\\\
+        \x1b[?2026;2$y\x1b[Awk\x1b[>1;4000;32c\x1b[?62;4c";
+    let mut s = Session::answered(
+        "slow-agent",
+        &format!(
+            "sleep 0.5\nstty raw -echo\nprintf ready\nhead -c {} >\"$D/seen\"; exit 0",
+            typed.len() + 1
+        ),
+        true,
+        "exec \"$T\" run --terminal kitty codex",
+        answers.as_bytes(),
+    );
+    s.until(0, "ready");
+    std::thread::sleep(Duration::from_millis(200));
+    s.pty.write_all(b"!").unwrap();
+    assert_eq!(s.exit().code(), Some(0));
+    assert_eq!(s.file("seen"), format!("{typed}!"));
+    // What this test typed ahead of Tiles, its terminal echoed before
+    // Tiles' questions; from the last of them on, the kept keys are not
+    // shown (an echoed Escape shows as `^[`).
+    let text = s.text();
+    let after = text.rfind("\x1b[c").map_or(&text[..], |at| &text[at..]);
+    for key in ["zq", "wk", "^["] {
+        assert!(
+            !after.contains(key),
+            "the kept key {key:?} was echoed on the screen: {after:?}"
+        );
+    }
+}
+
+#[test]
+fn with_a_key_kept_ctrl_c_and_ctrl_z_typed_as_the_agent_starts_reach_it_as_keys() {
+    // Once a key is kept, the agent's terminal takes every key as typed
+    // until the agent sets its own modes: a Ctrl-C or Ctrl-Z typed then
+    // follows the kept keys in, as the byte it is, and neither ends nor
+    // stops the agent before it has read them (ADR-109). With no key kept,
+    // they are the agent's signals (ADR-118).
+    let answers = "\x1b_Gi=31;OK\x1b\\\x1b[?62;4czq\x1b[?0u\x1b]11;rgb:0000/0000/0000\x1b\\\
+        \x1b[?2026;2$y\x1b[>1;4000;32c\x1b[?62;4c";
+    let mut s = Session::answered(
+        "kept-signals",
+        "printf started\nsleep 2\nstty raw -echo\nprintf ready\nhead -c 5 >\"$D/seen\"; exit 0",
+        true,
+        "exec \"$T\" run --terminal kitty codex",
+        answers.as_bytes(),
+    );
+    s.until(0, "started");
+    s.pty.write_all(b"\x03\x1a").unwrap();
+    s.until(0, "ready");
+    std::thread::sleep(Duration::from_millis(200));
+    s.pty.write_all(b"!").unwrap();
+    assert_eq!(s.exit().code(), Some(0), "{:?}", s.text());
+    assert_eq!(s.file("seen"), "zq\x03\x1a!");
+}
+
+#[test]
 fn a_terminal_that_is_not_composed_is_not_asked_the_second_round() {
     for (terminal, asked) in [("kitty", true), ("apple-terminal", false), ("xterm", false)] {
         let mut s = Session::under(

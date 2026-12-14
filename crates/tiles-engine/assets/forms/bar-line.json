@@ -1,0 +1,32 @@
+{
+  "name": "bar-line",
+  "summary": "Columns side by side for each category, one per series, under a line of a second measure on its own scale: such as a count and its base as columns with their rate as the line. The line writes its values over its points where there is room; on a crowded card, named and last first and as many more as fit. The line's values take line_unit.",
+  "layout": "barline",
+  "width": { "min": 52, "max": 88, "per_point": 6 },
+  "roles": [
+    {
+      "name": "x",
+      "kind": "category",
+      "required": true,
+      "doc": "the category or period of each group"
+    },
+    {
+      "name": "y",
+      "kind": "number",
+      "required": true,
+      "doc": "the column's value, or a list of measure columns (omitting series) for wide rows"
+    },
+    {
+      "name": "series",
+      "kind": "category",
+      "required": false,
+      "doc": "which column in the group, such as count and base; leave it out for one column per category, or when fields.y lists measure columns"
+    },
+    {
+      "name": "line",
+      "kind": "number",
+      "required": true,
+      "doc": "the line's value for the category, such as a rate, on its own scale; one value per category, on any of its rows"
+    }
+  ]
+}

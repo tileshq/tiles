@@ -532,6 +532,11 @@ fn plain(harness: Harness, rest: &[String]) -> ExitCode {
 
 /// Runs `tiles run` with the registered `sources`.
 pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
+    if let Some((first, rest)) = args.split_first()
+        && let Some(code) = wrap::job::helper(first, rest)
+    {
+        return code;
+    }
     #[cfg(feature = "compose")]
     if let Some((first, rest)) = args.split_first()
         && let Some(code) = wrap::compose::helper(first, rest)
@@ -668,10 +673,20 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         &detected,
         Screen::now(),
     );
+    // Not there: said before the terminal is asked anything more or any
+    // screen of Tiles' opens for it, and the keys kept for it said to be
+    // lost as the session goes.
+    if !args.dry_run && crate::which(args.harness.name()).is_none() {
+        return Err(Early::Failed(format!(
+            "cannot start {}: not found",
+            args.harness.name()
+        )));
+    }
     #[cfg(feature = "compose")]
-    let composed = (session.is_some() && !args.dry_run)
-        .then(|| wrap::compose::choose(args.harness, &detected, replies.as_ref()))
-        .flatten();
+    let composed = session
+        .as_mut()
+        .filter(|_| !args.dry_run)
+        .and_then(|s| wrap::compose::choose(s, args.harness, &detected, replies.as_ref()));
     #[cfg(feature = "compose")]
     let look_env = block_env(look_env, composed.is_some());
     let setup = Setup {
@@ -726,9 +741,12 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             .map(|note| format!("tiles: {note}")),
     );
     if args.dry_run {
-        drop(session);
+        let lost = session.is_some_and(Session::let_go);
         print_plan(&detected, &plan);
         say(&said, false);
+        if lost {
+            eprintln!("{}", crate::KEYS_NOT_KEPT);
+        }
         return Ok(ExitCode::SUCCESS);
     }
     write_addons(&cache, &addons, &spec, &plan, args.harness).map_err(Early::Failed)?;
@@ -754,6 +772,12 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             };
             wrap::run(session, &plan.launch, detected.route, motion, &cache)
                 .map_err(|e| e.to_string())
+        }
+        // Keys typed while the terminal answered reach the harness first
+        // (ADR-109); with none, it has the terminal to itself.
+        (_, Some(session)) if session.kept_keys() => {
+            let _window = companion(&setup, &env);
+            wrap::relay::run(session, &plan.launch).map_err(|e| e.to_string())
         }
         (_, session) => {
             drop(session);
@@ -1013,6 +1037,44 @@ mod tests {
                 card.cells.1
             );
         }
+    }
+
+    #[test]
+    fn warp_s_card_on_a_1x_display_is_as_tall_though_it_proves_no_scale() {
+        // Warp answers none of the size questions (ADR-025) and reports its
+        // window in points, 8 by 16 at its default font on a Retina Mac; on
+        // a 1x display a point is a pixel, so it reports the same. Nothing
+        // proves its scale, so the server draws at 2, but the card's cells
+        // are counted in those points, and every picture is placed on its
+        // cells (`c=` and `r=`): on a 1x display the card is as tall as the
+        // Retina one, and only its picture holds twice the pixels shown.
+        let warp = Recorded {
+            name: "Warp, any display",
+            env: ("TERM_PROGRAM", "WarpTerminal"),
+            answers: b"\x1b[?62;c",
+            window: (8, 16),
+            display: 1,
+        };
+        let retina = &ON_2X[3];
+        // Its own cache, apart from the other tests' card of the same name.
+        let reference = points_tall(
+            &first_card(&server_env(retina), "warp-reference"),
+            (14, 26),
+            2,
+        );
+        let vars = server_env(&warp);
+        let var = |k: &str| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert_eq!(
+            (var("TILES_SCALE"), var("TILES_CELL_PX")),
+            (None, Some("16x32"))
+        );
+        let card = first_card(&vars, warp.name);
+        let tall = u32::from(card.cells.1) * u32::from(warp.window.1);
+        assert!(
+            tall.abs_diff(reference) <= u32::from(warp.window.1),
+            "Warp: {} rows of 16 points = {tall} points; the Retina card is {reference}",
+            card.cells.1
+        );
     }
 
     #[test]

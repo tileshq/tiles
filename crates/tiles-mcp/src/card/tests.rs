@@ -2289,6 +2289,58 @@ mod second_reading {
             }
         }
     }
+
+    #[test]
+    fn a_bar_line_card_stands_on_the_line_of_a_column_card_beside_it() {
+        let column = serde_json::json!({
+            "v": 1, "form": "column", "title": "Orders",
+            "claim": {"kind": "change", "tone": "good"},
+            "fields": {"x": "week", "y": "orders"},
+            "data": {"rows": [
+                {"week": "W1", "orders": 120},
+                {"week": "W2", "orders": 135},
+                {"week": "W3", "orders": 128},
+                {"week": "W4", "orders": 142},
+                {"week": "W5", "orders": 151},
+                {"week": "W6", "orders": 147},
+            ]},
+        });
+        let bar_line = serde_json::json!({
+            "v": 1, "form": "bar-line", "title": "Signups",
+            "claim": {"kind": "trend", "tone": "good"},
+            "fields": {"x": "week", "y": ["signups", "visits"], "line": "rate"},
+            "line_unit": "percent",
+            "data": {"rows": [
+                {"week": "W1", "signups": 40, "visits": 800, "rate": 5.0},
+                {"week": "W2", "signups": 52, "visits": 840, "rate": 6.2},
+                {"week": "W3", "signups": 61, "visits": 870, "rate": 7.0},
+                {"week": "W4", "signups": 58, "visits": 890, "rate": 6.5},
+                {"week": "W5", "signups": 66, "visits": 910, "rate": 7.3},
+                {"week": "W6", "signups": 71, "visits": 930, "rate": 7.6},
+            ]},
+        });
+        let cards: Vec<tiles_intent::Intent> = [column, bar_line]
+            .iter()
+            .map(|v| tiles_intent::parse(&v.to_string()).unwrap())
+            .collect();
+        let row: Vec<Tile<'_>> = cards
+            .iter()
+            .map(|intent| Tile {
+                intent,
+                cols: 40,
+                key: "",
+            })
+            .collect();
+        let painter = super::super::EnginePainter::new().unwrap();
+        let feet = |look: &super::Look| -> Vec<f32> {
+            let faces = painter.row_faces(&row, look, true).unwrap();
+            faces.iter().map(|(s, _)| s.plot.bottom).collect()
+        };
+        let plain = feet(&super::Look::default());
+        assert!((plain[0] - plain[1]).abs() > 0.5, "{plain:?}");
+        let beside = feet(&super::asked());
+        assert!((beside[0] - beside[1]).abs() < 0.5, "{beside:?}");
+    }
 }
 
 /// A call's cards read a third time: what a person measures with the eye.
@@ -3533,6 +3585,134 @@ fn a_card_is_drawn_again_as_it_was_whoever_draws_it() {
         drawn.push((made.cells, again));
     }
     assert_ne!(drawn[0], drawn[1]);
+}
+
+#[test]
+fn wide_fields_y_draws_across_inline_omni_warehouse_and_keeps_compare_measures() {
+    let painter = EnginePainter::new().unwrap();
+    let look = Look::default();
+
+    // 1. Inline wide bar-line.
+    let inline = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Contact rate rose in Feb",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": ["contacts", "merchants"], "line": "contact_rate" },
+        "line_unit": "percent",
+        "data": { "rows": [
+            { "month": "Jan", "contacts": 310, "merchants": 4100, "contact_rate": 7.6 },
+            { "month": "Feb", "contacts": 380, "merchants": 4400, "contact_rate": 8.6 }
+        ] }
+    });
+    let card = make(&inline.to_string(), &painter, &no_omni, &cache(), &look).unwrap();
+    assert_eq!(card.faces[0].form, "bar-line");
+    assert!(card.png.starts_with(b"\x89PNG"));
+
+    // 2. Omni wide bar-line.
+    let fetch_omni = |query: super::Query<'_>, _: std::time::Instant| {
+        let super::Query::Omni(source) = query else {
+            return Err("expected Omni".to_string());
+        };
+        let rows: Vec<serde_json::Map<String, serde_json::Value>> = serde_json::from_value(
+            serde_json::json!([
+                { "orders.created_at[month]": "2026-01", "orders.contacts": 310, "orders.merchants": 4100, "orders.contact_rate": 7.6 },
+                { "orders.created_at[month]": "2026-02", "orders.contacts": 380, "orders.merchants": 4400, "orders.contact_rate": 8.6 }
+            ]),
+        )
+        .unwrap();
+        tiles_intent::source::Table::from_json_rows(rows, Some(&source.fields), "omni.query")
+            .map(super::Fetched::omni)
+            .map_err(|e| e.to_string())
+    };
+    let omni = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Contact rate rose in Feb",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": {
+            "x": "orders.created_at[month]",
+            "y": ["orders.contacts", "orders.merchants"],
+            "line": "orders.contact_rate"
+        },
+        "line_unit": "percent",
+        "data": { "omni": {
+            "topic": "orders",
+            "fields": ["orders.created_at[month]", "orders.contacts", "orders.merchants", "orders.contact_rate"]
+        } }
+    });
+    let card = make(&omni.to_string(), &painter, &fetch_omni, &cache(), &look).unwrap();
+    assert_eq!(card.faces[0].form, "bar-line");
+    assert!(card.png.starts_with(b"\x89PNG"));
+
+    // 3. Warehouse wide bar-line.
+    let fetch_wh = |query: super::Query<'_>, _: std::time::Instant| {
+        let super::Query::Warehouse(_) = query else {
+            return Err("expected Warehouse".to_string());
+        };
+        let rows: Vec<serde_json::Map<String, serde_json::Value>> =
+            serde_json::from_value(serde_json::json!([
+                { "month": "2026-01", "contacts": 310, "merchants": 4100, "contact_rate": 7.6 },
+                { "month": "2026-02", "contacts": 380, "merchants": 4400, "contact_rate": 8.6 }
+            ]))
+            .unwrap();
+        tiles_intent::source::Table::from_json_rows(rows, None, "warehouse.query")
+            .map(|table| super::Fetched {
+                table,
+                origin: "BigQuery".into(),
+                notes: Vec::new(),
+                label: None,
+            })
+            .map_err(|e| e.to_string())
+    };
+    let wh = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Contact rate rose in Feb",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": ["contacts", "merchants"], "line": "contact_rate" },
+        "line_unit": "percent",
+        "data": { "warehouse": {
+            "sql": "SELECT month, contacts, merchants, contact_rate FROM `acme-prod.marts.fct_contacts`"
+        } }
+    });
+    let card = make(&wh.to_string(), &painter, &fetch_wh, &cache(), &look).unwrap();
+    assert_eq!(card.faces[0].form, "bar-line");
+    assert!(card.png.starts_with(b"\x89PNG"));
+}
+
+#[cfg(feature = "compose")]
+#[test]
+fn compare_uses_wide_y_measures_instead_of_synthesized_value() {
+    let ml = |title: &str, a: &str, b: &str, va: f64, vb: f64| {
+        tiles_intent::parse(
+            &serde_json::json!({
+                "v": 1, "form": "multi-line", "title": title,
+                "claim": { "kind": "trend", "tone": "good" },
+                "fields": { "x": "m", "y": [a, b] },
+                "data": { "rows": [
+                    { "m": "Jan", a: va, b: vb },
+                    { "m": "Feb", a: va * 1.1, b: vb * 1.1 }
+                ] }
+            })
+            .to_string(),
+        )
+        .unwrap()
+    };
+    let rev_a = ml("North", "revenue", "cost", 100.0, 60.0);
+    let rev_b = ml("South", "revenue", "cost", 500.0, 200.0);
+    let ord = ml("West", "orders", "returns", 100.0, 50.0);
+    let tile = |intent| super::Tile {
+        key: "card",
+        intent,
+        cols: 60,
+    };
+    let diff = super::compare::shared(&[vec![tile(&rev_a), tile(&ord)]]);
+    assert_eq!(
+        diff[0][0].reach, None,
+        "different listed measures never share a scale"
+    );
+    assert_eq!(diff[0][1].reach, None);
+    let same = super::compare::shared(&[vec![tile(&rev_a), tile(&rev_b)]]);
+    assert!(
+        same[0][0].reach.is_some(),
+        "same listed measures share a scale"
+    );
+    assert_eq!(same[0][0].reach, same[0][1].reach);
 }
 
 /// A bill's bridge as a model sends it, its closing row last and no

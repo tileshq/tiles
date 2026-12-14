@@ -15,7 +15,8 @@ use crate::source::{
 };
 use crate::{
     ClaimKind, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS, MAX_SUBTITLE_CHARS,
-    MAX_TEXT_CHARS, MAX_TITLE_CHARS, SCHEMA_VERSION, Tone, Unit,
+    MAX_TEXT_CHARS, MAX_TITLE_CHARS, MAX_Y_MEASURES, MEASURES_TOLD_APART, SCHEMA_VERSION, Tone,
+    Unit,
 };
 
 /// One role a form declares, as the schema describes it.
@@ -58,14 +59,39 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
             .filter(|f| f.roles.iter().any(|r| r.name == role))
             .map(|f| f.name.as_str())
             .collect();
-        role_props.insert(
-            role.to_string(),
-            json!({
-                "type": "string",
-                "maxLength": MAX_TEXT_CHARS,
-                "description": format!("The column for the `{role}` role ({})", users.join(", ")),
-            }),
-        );
+        if role == "y" {
+            role_props.insert(
+                role.to_string(),
+                json!({
+                    "description": format!(
+                        "The column for the `y` role ({}), or a list of 2 or more measure columns \
+                         (omitting `series`) for wide rows such as Omni or warehouse queries on \
+                         multi-series forms. Colour tells at most {MEASURES_TOLD_APART} measures \
+                         apart, one fewer beside a highlight on columns, stacks and shares; \
+                         up to {MAX_Y_MEASURES} on small-multiples",
+                        users.join(", ")
+                    ),
+                    "oneOf": [
+                        { "type": "string", "maxLength": MAX_TEXT_CHARS },
+                        {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": MAX_Y_MEASURES,
+                            "items": { "type": "string", "maxLength": MAX_TEXT_CHARS },
+                        },
+                    ],
+                }),
+            );
+        } else {
+            role_props.insert(
+                role.to_string(),
+                json!({
+                    "type": "string",
+                    "maxLength": MAX_TEXT_CHARS,
+                    "description": format!("The column for the `{role}` role ({})", users.join(", ")),
+                }),
+            );
+        }
     }
     let text = |max: usize, description: &str| json!({ "type": "string", "maxLength": max, "description": description });
     let mut schema = json!({
@@ -185,6 +211,11 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
         "enum": Unit::ALL.iter().map(|u| u.name()).collect::<Vec<_>>(),
         "description": "Optional: the currency or percent sign written on every value, tick and tooltip of the y measure (31%, $262K, €8.2M). Leave it out for counts such as users or orders. Give values in full units, not thousands or millions; percent values are given in points (4.1 for 4.1%, not 0.041)",
     });
+    schema["properties"]["line_unit"] = json!({
+        "type": "string",
+        "enum": Unit::ALL.iter().map(|u| u.name()).collect::<Vec<_>>(),
+        "description": "Optional, for a form with a line role drawn on its own scale beside bars: the sign written on every value of the line measure, as unit is for y (a count as bars with its rate as a percent line). Percent values are given in points",
+    });
     schema["properties"]["note"] = text(
         MAX_NOTE_CHARS,
         "Optional short callout beside the first highlighted mark, such as \"Checkout bug, 4 to 9 Nov\". Needs highlight; refused where it cannot fit",
@@ -257,12 +288,14 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
         },
     });
     let units = names(Unit::ALL.iter().map(|u| u.name()).collect());
-    props["unit"] = json!({
-        "description": format!(
-            "{}. One of {units}; Tiles reads a sign or a word for one of them as that unit and draws the values without a unit for any other",
-            said(&props["unit"])
-        ),
-    });
+    for key in ["unit", "line_unit"] {
+        props[key] = json!({
+            "description": format!(
+                "{}. One of {units}; Tiles reads a sign or a word for one of them as that unit and draws the values without a unit for any other",
+                said(&props[key])
+            ),
+        });
+    }
     props["highlight"] = json!({
         "type": ["array", "string", "number", "null"],
         "description": format!(
@@ -363,8 +396,8 @@ mod tests {
             "v": 1, "form": "column", "title": "Signups dipped in W3", "subtitle": "Weekly",
             "claim": { "kind": "change", "tone": "bad" },
             "fields": { "x": "week", "y": "signups" },
-            "highlight": ["W3"], "unit": "percent", "note": "Checkout bug", "axis": "Signups",
-            "total": "W3",
+            "highlight": ["W3"], "unit": "percent", "line_unit": "percent",
+            "note": "Checkout bug", "axis": "Signups", "total": "W3",
             "data": { "rows": [{ "week": "W3", "signups": 298 }] }
         })
     }
@@ -510,6 +543,7 @@ mod tests {
             ("v", json!("two")),
             ("claim", json!("growth")),
             ("unit", json!(["euro"])),
+            ("line_unit", json!(["euro"])),
         ] {
             let constraints: Vec<&String> = p[key]
                 .as_object()
@@ -704,5 +738,39 @@ mod tests {
             intent["unit"] = json!(unit.name());
             assert_eq!(parse(&intent.to_string()).unwrap().unit, Some(unit));
         }
+        let line_units = schema["properties"]["line_unit"]["enum"]
+            .as_array()
+            .unwrap();
+        assert_eq!(line_units, units);
+        for unit in Unit::ALL {
+            let mut intent = full();
+            intent["line_unit"] = json!(unit.name());
+            assert_eq!(parse(&intent.to_string()).unwrap().line_unit, Some(unit));
+        }
+    }
+
+    #[test]
+    fn fields_y_schema_allows_a_single_column_or_a_bounded_list() {
+        let schema = intent_schema(&forms());
+        let y = &schema["properties"]["fields"]["properties"]["y"];
+        let branches = y["oneOf"].as_array().unwrap();
+        assert_eq!(branches.len(), 2);
+        assert_eq!(branches[0]["type"], json!("string"));
+        assert_eq!(branches[1]["type"], json!("array"));
+        assert_eq!(branches[1]["minItems"], json!(1));
+        assert_eq!(branches[1]["maxItems"], json!(12));
+        let said = y["description"].as_str().unwrap();
+        assert!(
+            said.contains("at most 5 measures") && said.contains("up to 12 on small-multiples"),
+            "{said}"
+        );
+        assert_eq!(
+            taken_schema(&forms())["properties"]["fields"]["properties"]["y"],
+            *y
+        );
+        let mut wide = full();
+        wide["fields"] = json!({ "x": "week", "y": ["signups", "visitors"] });
+        wide["data"]["rows"] = json!([{ "week": "W3", "signups": 298, "visitors": 1400 }]);
+        assert!(parse(&wide.to_string()).is_ok());
     }
 }

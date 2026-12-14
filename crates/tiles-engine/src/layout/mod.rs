@@ -6,6 +6,7 @@
 //! engine's card lands close to the approved HTML card.
 
 mod bands;
+mod barline;
 mod bars;
 mod boxes;
 mod bullet;
@@ -39,6 +40,7 @@ use crate::text::{Fonts, Style};
 use crate::tokens::{Palette, Tokens};
 
 use bands::bands;
+use barline::barline;
 use bars::{BarStyle, bars};
 use boxes::boxes;
 use bullet::bullet;
@@ -302,6 +304,7 @@ pub(crate) fn scene(
         Layout::Bump => bump(&mut ctx),
         Layout::Multiples => multiples(&mut ctx),
         Layout::Heatmap => heatmap(&mut ctx),
+        Layout::BarLine => barline(&mut ctx),
     };
     if ctx.note_unplaced {
         return Err(IntentError::new(
@@ -607,16 +610,39 @@ fn shown_column(intent: &Intent, role: &str) -> Option<String> {
     Some(tiles_intent::text::drawable(name))
 }
 
+/// Joined drawable names of `intent.y_measures`, or empty when any measure
+/// name shows nothing.
+fn shown_measures(intent: &Intent) -> String {
+    let names: Vec<String> = intent
+        .y_measures
+        .iter()
+        .map(|m| tiles_intent::text::drawable(m))
+        .collect();
+    if names.iter().any(String::is_empty) {
+        return String::new();
+    }
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 /// The line under the title of a card that was given none: its columns'
 /// names. Empty when one of them shows nothing, since the rest is no
 /// sentence without it.
 fn default_subtitle(form: &Form, intent: &Intent) -> String {
     let blank = std::cell::Cell::new(false);
     let col = |role: &str| {
-        let name = shown_column(intent, role);
+        let name = if role == "y" && !intent.y_measures.is_empty() {
+            Some(shown_measures(intent))
+        } else {
+            shown_column(intent, role)
+        };
         blank.set(blank.get() || name.as_ref().is_some_and(String::is_empty));
         name
     };
+    let wide = !intent.y_measures.is_empty();
     let line = match form.layout {
         Layout::Dumbbell => format!(
             "{} and {} by {}",
@@ -639,9 +665,19 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("hi").unwrap_or_default(),
             col("x").unwrap_or_default()
         ),
+        Layout::Bump if wide => format!(
+            "Rank of {} by {}",
+            col("y").unwrap_or_default(),
+            col("x").unwrap_or_default()
+        ),
         Layout::Bump => format!(
             "Rank of each {} by {}, per {}",
             col("series").unwrap_or_default(),
+            col("y").unwrap_or_default(),
+            col("x").unwrap_or_default()
+        ),
+        Layout::Multiples if wide => format!(
+            "{} by {}",
             col("y").unwrap_or_default(),
             col("x").unwrap_or_default()
         ),
@@ -657,6 +693,26 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("x").unwrap_or_default(),
             col("row").unwrap_or_default()
         ),
+        Layout::BarLine if wide => format!(
+            "{} by {}, with {}",
+            col("y").unwrap_or_default(),
+            col("x").unwrap_or_default(),
+            col("line").unwrap_or_default()
+        ),
+        Layout::BarLine => match col("series") {
+            Some(series) => format!(
+                "{} by {} and {series}, with {}",
+                col("y").unwrap_or_default(),
+                col("x").unwrap_or_default(),
+                col("line").unwrap_or_default()
+            ),
+            None => format!(
+                "{} and {} by {}",
+                col("y").unwrap_or_default(),
+                col("line").unwrap_or_default(),
+                col("x").unwrap_or_default()
+            ),
+        },
         _ => match (col("y"), col("x")) {
             (Some(y), Some(x)) => format!("{y} by {x}"),
             (Some(y), None) => y,
@@ -671,6 +727,18 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
 /// colours `pal` holds for them.
 #[allow(clippy::too_many_lines)] // One rule after another, each with its own one-line refusal.
 pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<(), IntentError> {
+    if !intent.y_measures.is_empty() && !form.roles.iter().any(|r| r.name == "series") {
+        return Err(IntentError::new(
+            "fields.y",
+            format!(
+                "form {} takes one y column, not a list of {}",
+                form.name,
+                intent.y_measures.len()
+            ),
+            "name one column in fields.y, or use a multi-series form such as bar-line or \
+             grouped-bar",
+        ));
+    }
     for key in intent.fields.keys() {
         if !form.roles.iter().any(|r| r.name == *key) {
             let names: Vec<&str> = form.roles.iter().map(|r| r.name.as_str()).collect();
@@ -699,12 +767,10 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
                 .iter()
                 .position(|row| matches!(row[c], tiles_intent::Cell::Text(_)))
             {
+                let (key, name) = intent.sent_column(&role.name, r, c);
                 return Err(IntentError::new(
-                    format!("fields.{}", role.name),
-                    format!(
-                        "column \"{}\" holds text in row {r}",
-                        intent.table.columns[c]
-                    ),
+                    key,
+                    format!("column \"{name}\" holds text in row {}", intent.sent_row(r)),
                     "send each value as a plain number, with no separators, symbols or units, \
                      or name a column of numbers",
                 ));
@@ -715,9 +781,19 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
                 .iter()
                 .all(|row| row[c].number().is_none())
             {
+                let names = if role.name == "y" && !intent.y_measures.is_empty() {
+                    intent.y_measures.clone()
+                } else {
+                    vec![intent.table.columns[c].clone()]
+                };
+                let (noun, verb) = if names.len() == 1 {
+                    ("column", "has")
+                } else {
+                    ("columns", "have")
+                };
                 return Err(IntentError::new(
                     format!("fields.{}", role.name),
-                    format!("column \"{}\" has no numbers", intent.table.columns[c]),
+                    format!("{noun} \"{}\" {verb} no numbers", names.join("\", \"")),
                     "name a column of numbers",
                 ));
             }
@@ -750,6 +826,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Bump | Layout::Multiples => periods(form, intent)?,
         Layout::Bands => band_rows(intent)?,
         Layout::Histogram => histogram::check(intent)?,
+        Layout::BarLine => line_rows(intent)?,
         Layout::Waterfall => waterfall::check(intent)?,
         _ => {}
     }
@@ -765,6 +842,13 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             "axis",
             format!("form {} draws no value axis along the bottom", form.name),
             "drop axis and name the unit in the subtitle",
+        ));
+    }
+    if intent.line_unit.is_some() && !takes_line_unit(form) {
+        return Err(IntentError::new(
+            "line_unit",
+            format!("form {} draws no line on a scale of its own", form.name),
+            "drop line_unit and give the measure's unit in unit, or use bar-line",
         ));
     }
     if intent.total.is_some() && form.layout != Layout::Waterfall {
@@ -808,6 +892,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             | Layout::Funnel
             | Layout::Diverging
             | Layout::Heatmap
+            | Layout::BarLine
     ) && let Some(x) = intent.column("x")
     {
         let mut seen: Vec<String> = Vec::new();
@@ -830,23 +915,25 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         }
     }
     if let Some(sc) = intent.column("series") {
-        let mut seen: Vec<String> = Vec::new();
-        for row in &intent.table.rows {
-            let l = row[sc].label();
-            if !seen.contains(&l) {
-                seen.push(l);
-            }
-        }
+        let seen = series_labels(form, intent, sc);
+        let named: Vec<bool> = seen.iter().map(|s| intent.highlight.contains(s)).collect();
         // Small multiples part their series by panel, not by colour.
-        if form.layout == Layout::Multiples {
-            multiples::check(&seen)?;
+        let told_apart = if form.layout == Layout::Multiples {
+            multiples::check(&seen)
         } else {
-            let named: Vec<bool> = seen.iter().map(|s| intent.highlight.contains(s)).collect();
             let filled = matches!(
                 form.layout,
-                Layout::Grouped | Layout::Stacked | Layout::Shares
+                Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
             );
-            distinct_series_colours(form, &named, filled, pal, intent.claim.tone)?;
+            distinct_series_colours(form, &named, filled, pal, intent.claim.tone)
+        };
+        if let Err(e) = told_apart {
+            let listed = !intent.y_measures.is_empty() && e.key == "fields.series";
+            return Err(if listed {
+                too_many_measures(form, intent.y_measures.len(), &named, pal)
+            } else {
+                e
+            });
         }
     }
     if let Some(row) = intent
@@ -889,6 +976,32 @@ fn takes_note(layout: Layout) -> bool {
             | Layout::Line
             | Layout::Dumbbell
     )
+}
+
+/// Whether a form draws a line on a scale of its own, whose values an
+/// intent's `line_unit` is written on.
+fn takes_line_unit(form: &Form) -> bool {
+    form.roles.iter().any(|r| r.name == "line")
+}
+
+/// The labels of series column `sc` in order of first appearance. A
+/// bar-line chart's series are those of the rows with a column value: a row
+/// that only gives the line's value is no column of its own.
+fn series_labels(form: &Form, intent: &Intent, sc: usize) -> Vec<String> {
+    let y = intent
+        .column("y")
+        .filter(|_| form.layout == Layout::BarLine);
+    let mut seen: Vec<String> = Vec::new();
+    for row in &intent.table.rows {
+        if y.is_some_and(|y| row[y].number().is_none()) {
+            continue;
+        }
+        let l = row[sc].label();
+        if !seen.contains(&l) {
+            seen.push(l);
+        }
+    }
+    seen
 }
 
 /// Whether a layout draws a value axis along the bottom, which an intent's
@@ -937,7 +1050,10 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
     let extra: Vec<String> = intent
         .fields
         .keys()
-        .filter(|k| !form.roles.iter().any(|r| r.name == **k))
+        .filter(|k| {
+            (intent.y_measures.is_empty() || *k != "series")
+                && !form.roles.iter().any(|r| r.name == **k)
+        })
         .cloned()
         .collect();
     for k in &extra {
@@ -947,43 +1063,7 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             form.name
         ));
     }
-    for role in form.roles.iter().filter(|r| r.kind == RoleKind::Number) {
-        let Some(c) = intent.column(&role.name) else {
-            continue;
-        };
-        let (mut read, mut gaps) = (0, 0);
-        for row in &mut intent.table.rows {
-            if let tiles_intent::Cell::Text(t) = &row[c] {
-                match row[c].plain_number() {
-                    Some(n) => {
-                        read += 1;
-                        row[c] = tiles_intent::Cell::Number(n);
-                    }
-                    None if t.chars().any(|ch| ch.is_ascii_digit()) => {}
-                    None => {
-                        gaps += 1;
-                        row[c] = tiles_intent::Cell::Null;
-                    }
-                }
-            }
-        }
-        if read > 0 {
-            intent.notes.push(format!(
-                "Tiles read {read} text value{} in column \"{}\" as numbers.",
-                if read == 1 { "" } else { "s" },
-                intent.table.columns[c]
-            ));
-        }
-        if gaps > 0 {
-            intent.notes.push(format!(
-                "Column \"{}\" held {gaps} text value{} where numbers go; Tiles drew {} as \
-                 gaps.",
-                intent.table.columns[c],
-                if gaps == 1 { "" } else { "s" },
-                if gaps == 1 { "it" } else { "them" }
-            ));
-        }
-    }
+    mend_numbers(form, intent);
     if intent.note.is_some() && !takes_note(form.layout) {
         intent.note = None;
         intent.notes.push(format!(
@@ -995,6 +1075,13 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         intent.axis = None;
         intent.notes.push(format!(
             "Form {} draws no value axis along the bottom, so Tiles left axis out.",
+            form.name
+        ));
+    }
+    if intent.line_unit.is_some() && !takes_line_unit(form) {
+        intent.line_unit = None;
+        intent.notes.push(format!(
+            "Form {} draws no line on a scale of its own, so Tiles left line_unit out.",
             form.name
         ));
     }
@@ -1014,6 +1101,68 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         intent
             .notes
             .push("Tiles left the note out, since no highlighted mark carries it.".into());
+    }
+}
+
+/// [`mend`] for the number roles: text in a number column is the number
+/// it spells, or a gap when it holds no digit, each counted once per cell
+/// as it was sent.
+fn mend_numbers(form: &Form, intent: &mut Intent) {
+    for role in form.roles.iter().filter(|r| r.kind == RoleKind::Number) {
+        let Some(c) = intent.column(&role.name) else {
+            continue;
+        };
+        let copies = if role.name == "y" {
+            1
+        } else {
+            intent.y_measures.len().max(1)
+        };
+        let mut counts: Vec<(String, usize, usize)> = Vec::new();
+        for r in 0..intent.table.rows.len() {
+            let cell = &intent.table.rows[r][c];
+            let tiles_intent::Cell::Text(t) = cell else {
+                continue;
+            };
+            let mended = match cell.plain_number() {
+                Some(n) => Some((tiles_intent::Cell::Number(n), true)),
+                None if t.chars().any(|ch| ch.is_ascii_digit()) => None,
+                None => Some((tiles_intent::Cell::Null, false)),
+            };
+            let Some((cell, read)) = mended else { continue };
+            intent.table.rows[r][c] = cell;
+            if r % copies != 0 {
+                continue;
+            }
+            let name = intent.sent_column(&role.name, r, c).1.to_string();
+            let i = counts
+                .iter()
+                .position(|(n, ..)| *n == name)
+                .unwrap_or_else(|| {
+                    counts.push((name, 0, 0));
+                    counts.len() - 1
+                });
+            if read {
+                counts[i].1 += 1;
+            } else {
+                counts[i].2 += 1;
+            }
+        }
+        for (name, read, gaps) in counts {
+            if read > 0 {
+                intent.notes.push(format!(
+                    "Tiles read {read} text value{} in column \"{name}\" as numbers.",
+                    if read == 1 { "" } else { "s" },
+                ));
+            }
+            if gaps > 0 {
+                intent.notes.push(format!(
+                    "Column \"{name}\" held {gaps} text value{} where numbers go; Tiles drew {} \
+                     as gaps.",
+                    if gaps == 1 { "" } else { "s" },
+                    if gaps == 1 { "it" } else { "them" }
+                ));
+            }
+        }
     }
 }
 
@@ -1085,20 +1234,14 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
         .column("series")
         .filter(|_| form.layout != Layout::Multiples)
     {
-        let mut series: Vec<String> = Vec::new();
-        for row in &intent.table.rows {
-            let l = row[sc].label();
-            if !series.contains(&l) {
-                series.push(l);
-            }
-        }
+        let series = series_labels(form, intent, sc);
         let named: Vec<bool> = series
             .iter()
             .map(|s| intent.highlight.contains(s))
             .collect();
         let filled = matches!(
             form.layout,
-            Layout::Grouped | Layout::Stacked | Layout::Shares
+            Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
         );
         let crowded = distinct_series_colours(form, &named, filled, pal, intent.claim.tone)
             .is_err_and(|e| e.key == "highlight");
@@ -1231,6 +1374,40 @@ fn band_rows(intent: &Intent) -> Result<(), IntentError> {
             "no row holds both a lo and a hi number",
             "fill both columns in at least one row",
         ));
+    }
+    Ok(())
+}
+
+/// A bar-line chart's line takes one value per category, which any of the
+/// category's rows may give and the others may repeat: a rate cannot be
+/// added up, so rows that give it two values are refused rather than summed
+/// or one of them dropped.
+fn line_rows(intent: &Intent) -> Result<(), IntentError> {
+    let (Some(x), Some(line)) = (intent.column("x"), intent.column("line")) else {
+        return Ok(());
+    };
+    let mut seen: Vec<(String, f64)> = Vec::new();
+    for (r, row) in intent.table.rows.iter().enumerate() {
+        let Some(v) = row[line].number() else {
+            continue;
+        };
+        let label = row[x].label();
+        match seen.iter().find(|(l, _)| *l == label) {
+            Some((_, w)) if (v - w).abs() > 1e-9 * v.abs().max(w.abs()).max(1.0) => {
+                return Err(IntentError::new(
+                    format!("data.rows[{}]", intent.sent_row(r)),
+                    format!(
+                        "gives the line \"{}\" a second, different value for its category, and \
+                         a line takes one value per category",
+                        intent.table.columns[line]
+                    ),
+                    "send the line's value once per category, or the same value on each of \
+                     its rows",
+                ));
+            }
+            Some(_) => {}
+            None => seen.push((label, v)),
+        }
     }
     Ok(())
 }
@@ -1600,12 +1777,20 @@ impl Ctx<'_> {
 
     /// The hover text for a row, each number written in its role's format.
     fn tip_with(&self, rows: &[usize], nf: impl Fn(&str) -> NumberFormat) -> String {
+        let wide = !self.intent.y_measures.is_empty();
         let mut lines = Vec::new();
         for role in &self.form.roles {
+            if wide && role.name == "series" {
+                continue;
+            }
             let Some(c) = self.col(&role.name) else {
                 continue;
             };
-            let name = self.column_name(&role.name);
+            let measure = self.col("series").filter(|_| wide && role.name == "y");
+            let name = match (measure, rows.first()) {
+                (Some(sc), Some(&r)) => self.intent.table.rows[r][sc].label(),
+                _ => self.column_name(&role.name),
+            };
             let value = match role.kind {
                 RoleKind::Number => {
                     let sum: f64 = rows
@@ -2328,6 +2513,21 @@ impl Ctx<'_> {
     /// Legend rows as [`Ctx::legend`] sets them, with square swatches when
     /// `square`, as the gallery's share bars key their segments.
     fn legend_with(&mut self, entries: &[(String, (Emphasis, Rgba))], y: f32, square: bool) -> f32 {
+        let swatch = if square {
+            Swatch::Square
+        } else {
+            Swatch::Circle
+        };
+        let entries: Vec<(String, (Emphasis, Rgba), Swatch)> = entries
+            .iter()
+            .map(|(l, c)| (l.clone(), *c, swatch))
+            .collect();
+        self.legend_swatches(&entries, y)
+    }
+
+    /// Legend rows as [`Ctx::legend`] sets them, each entry keyed by its
+    /// own swatch: a line beside columns keys as a short stroke.
+    fn legend_swatches(&mut self, entries: &[(String, (Emphasis, Rgba), Swatch)], y: f32) -> f32 {
         let style = Style::new(self.t.text.legend_size, 400);
         let r = self.t.marks.legend_swatch / 2.0;
         let (start, end) = (self.left + PAD, self.left + self.width - PAD);
@@ -2335,30 +2535,37 @@ impl Ctx<'_> {
         let mut x = start;
         let mut mid = y + row / 2.0 - 4.0;
         let mut height = row;
-        let names: Vec<String> = entries.iter().map(|(l, _)| l.clone()).collect();
+        let names: Vec<String> = entries.iter().map(|(l, _, _)| l.clone()).collect();
         let names = self.fit_all(&names, style, LABEL_SHARE);
-        for (label, (_, (e, c))) in names.into_iter().zip(entries) {
+        for (label, (_, (e, c), kind)) in names.into_iter().zip(entries) {
             let text_w = self.width_of(&label, style);
-            if x > start && x + 2.0 * r + 5.0 + text_w > end {
+            let key_w = match kind {
+                Swatch::Line => LINE_SWATCH,
+                Swatch::Circle | Swatch::Square => 2.0 * r,
+            };
+            if x > start && x + key_w + 5.0 + text_w > end {
                 x = start;
                 mid += row;
                 height += row;
             }
-            let swatch = if square {
-                Shape::Rect {
+            let swatch = match kind {
+                Swatch::Square => Shape::Rect {
                     rect: Rect::from_xywh(x, mid - r, 2.0 * r, 2.0 * r),
                     radius: 0.0,
                     corners: Corners::All,
-                }
-            } else {
-                Shape::Circle {
+                },
+                Swatch::Circle => Shape::Circle {
                     cx: x + r,
                     cy: mid,
                     r,
-                }
+                },
+                Swatch::Line => Shape::Line {
+                    points: vec![(x, mid), (x + LINE_SWATCH, mid)],
+                    width: self.t.marks.line_width,
+                },
             };
             self.items.push(Item::new(Part::Legend, swatch, *e, *c));
-            x += 2.0 * r + 5.0;
+            x += key_w + 5.0;
             let muted = (Emphasis::Muted, self.pal.muted);
             self.text(
                 Part::Legend,
@@ -2374,6 +2581,20 @@ impl Ctx<'_> {
         height
     }
 }
+
+/// How a legend entry keys its mark.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Swatch {
+    /// A dot, for lines and columns.
+    Circle,
+    /// A square, as the gallery's share bars key their segments.
+    Square,
+    /// A short stroke, for a line beside columns.
+    Line,
+}
+
+/// A line's legend stroke, as long as two swatches are wide.
+const LINE_SWATCH: f32 = 14.0;
 
 /// The axis a row of labels under the plot names.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2516,6 +2737,43 @@ fn distinct_series_colours(
         });
     }
     Ok(())
+}
+
+/// The refusal of a wide card whose `fields.y` list names more measures than
+/// its form tells apart. It is keyed on the list the model sent and says
+/// what to keep there: the model sent no `fields.series`, cannot add one
+/// beside a list, and cannot group measure columns as Other. `n` is the
+/// list as sent: a measure with no numbers is one the model listed, though
+/// bar-line draws no column for it.
+fn too_many_measures(form: &Form, n: usize, named: &[bool], pal: &Palette) -> IntentError {
+    let (problem, fix) = if form.layout == Layout::Multiples {
+        let most = multiples::MAX_PANELS;
+        (
+            format!(
+                "lists {n} measure columns, more than form {} draws ({most})",
+                form.name
+            ),
+            format!("keep at most {most} measure columns in the list, or use multi-line"),
+        )
+    } else if named.contains(&true) {
+        let most = pal.neutrals.len() + 1;
+        (
+            format!(
+                "lists {n} measure columns, at most {most} can be told apart beside a highlight"
+            ),
+            format!(
+                "keep at most {most} measure columns in the list, the highlighted one among \
+                 them, or pick another form"
+            ),
+        )
+    } else {
+        let most = pal.series;
+        (
+            format!("lists {n} measure columns, at most {most} can be told apart"),
+            format!("keep at most {most} measure columns in the list, or pick another form"),
+        )
+    };
+    IntentError::new("fields.y", problem, fix)
 }
 
 /// The series of a two-role chart, their colours from [`series_scheme`]

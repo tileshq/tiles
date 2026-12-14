@@ -223,7 +223,9 @@ fn restore<V: Clone>(into: &mut BTreeMap<usize, V>, from: &BTreeMap<usize, V>, c
     };
 }
 
-/// The distinct labels of `intent`'s series column, in row order.
+/// The distinct labels of `intent`'s series column, in row order. On a
+/// card with a line of its own, a row that gives only the line's value is
+/// no series.
 #[must_use]
 pub fn series(intent: &Intent) -> Vec<String> {
     let Some(c) = intent.column("series") else {
@@ -231,6 +233,9 @@ pub fn series(intent: &Intent) -> Vec<String> {
     };
     let mut seen = Vec::new();
     for row in &intent.table.rows {
+        if only_line(intent, row) {
+            continue;
+        }
         let label = row.get(c).map(Cell::label).unwrap_or_default();
         if !seen.contains(&label) {
             seen.push(label);
@@ -255,17 +260,42 @@ pub fn legend_series(intent: &Intent, label: &str) -> Option<String> {
     }
 }
 
+/// Whether `row` gives `intent`'s line a value and its columns none.
+fn only_line(intent: &Intent, row: &[Cell]) -> bool {
+    let number = |role| {
+        intent
+            .column(role)
+            .and_then(|c| row.get(c))
+            .is_some_and(|v| matches!(v, Cell::Number(_)))
+    };
+    intent.column("line").is_some() && !number("y")
+}
+
 /// `intent` without the rows of the series `names`, and without the
-/// highlights only those rows held.
+/// highlights only those rows held. On a card with a line of its own, a
+/// hidden row that carries the line's value keeps it, with no column.
 #[must_use]
 pub fn without(intent: &Intent, names: &BTreeSet<String>) -> Intent {
     let Some(c) = intent.column("series") else {
         return intent.clone();
     };
     let mut out = intent.clone();
-    out.table
-        .rows
-        .retain(|r| r.get(c).is_none_or(|cell| !names.contains(&cell.label())));
+    let line = intent.column("line");
+    let y = intent.column("y");
+    out.table.rows.retain_mut(|r| {
+        if r.get(c).is_none_or(|cell| !names.contains(&cell.label())) {
+            return true;
+        }
+        let keeps = line.is_some_and(|l| matches!(r.get(l), Some(Cell::Number(_))));
+        if keeps {
+            for i in [Some(c), y].into_iter().flatten() {
+                if let Some(cell) = r.get_mut(i) {
+                    *cell = Cell::Null;
+                }
+            }
+        }
+        keeps
+    });
     out.highlight.retain(|h| {
         !names.contains(h)
             && out
@@ -494,6 +524,47 @@ mod tests {
         );
     }
 
+    fn bar_line() -> Intent {
+        intent(
+            r#"{"v":1,"form":"bar-line","title":"Trial rate rose","claim":{"kind":"trend","tone":"good"},
+            "fields":{"x":"month","y":"people","series":"measure","line":"trial rate"},"line_unit":"percent",
+            "data":{"rows":[
+            {"month":"Jan","measure":"Trials","people":312,"trial rate":7.6},{"month":"Jan","measure":"Visitors","people":4100},
+            {"month":"Feb","measure":"Trials","people":298,"trial rate":7.5},{"month":"Feb","measure":"Visitors","people":3950},
+            {"month":"Mar","trial rate":7.9},{"month":"Mar","measure":"Trials","people":344},{"month":"Mar","measure":"Visitors","people":4380}]}}"#,
+        )
+    }
+
+    #[test]
+    fn a_hidden_column_series_keeps_the_line_it_carried() {
+        let call = [bar_line()];
+        // A row that gives only the line's value is no series of its own.
+        assert_eq!(series(&call[0]), ["Trials", "Visitors"]);
+        let mut state = State::default();
+        state.toggle(&call, 0, "Trials").unwrap();
+        assert!(
+            state.toggle(&call, 0, "Visitors").is_err(),
+            "the last column series stays"
+        );
+        let shown = state.apply(&call, &tiles_engine::forms::load(None).unwrap());
+        let rate = shown[0].column("line").unwrap();
+        let months: Vec<String> = shown[0]
+            .table
+            .rows
+            .iter()
+            .filter(|r| matches!(r[rate], tiles_intent::Cell::Number(_)))
+            .map(|r| r[shown[0].column("x").unwrap()].label())
+            .collect();
+        assert_eq!(months, ["Jan", "Feb", "Mar"], "every month keeps its rate");
+        assert_eq!(series(&shown[0]), ["Visitors"]);
+        let engine = tiles_engine::Engine::new().unwrap();
+        assert!(
+            engine
+                .scene(&shown[0], &tiles_engine::Options::default())
+                .is_ok()
+        );
+    }
+
     #[test]
     fn a_cut_legend_label_finds_the_one_series_it_begins() {
         let g = grouped();
@@ -696,5 +767,68 @@ mod tests {
         );
         let kept = inside(&weeks, &[("month".into(), "2026-08".into())]);
         assert_eq!(column(&kept, "week"), ["2026-08-03", "2026-08-10"]);
+    }
+
+    #[test]
+    fn wide_bar_line_pane_toggle_and_omni_drill_preserve_measures_and_line() {
+        // Legend toggle hides one wide measure while keeping the other and the line whole.
+        let wide = intent(
+            r#"{"v":1,"form":"bar-line","title":"Contact rate rose","claim":{"kind":"trend","tone":"good"},
+            "fields":{"x":"month","y":["contacts","merchants"],"line":"contact_rate"},"line_unit":"percent",
+            "data":{"rows":[
+                {"month":"Jan","contacts":310,"merchants":4100,"contact_rate":7.6},
+                {"month":"Feb","contacts":380,"merchants":4400,"contact_rate":8.6}
+            ]}}"#,
+        );
+        let call = [wide];
+        assert_eq!(series(&call[0]), ["contacts", "merchants"]);
+        let mut state = State::default();
+        state.toggle(&call, 0, "contacts").unwrap();
+        assert!(state.toggle(&call, 0, "merchants").is_err());
+        let shown = state.apply(&call, &tiles_engine::forms::load(None).unwrap());
+        assert_eq!(series(&shown[0]), ["merchants"]);
+        let engine = tiles_engine::Engine::new().unwrap();
+        assert!(
+            engine
+                .scene(&shown[0], &tiles_engine::Options::default())
+                .is_ok()
+        );
+
+        // Omni drill preserves y_columns and fields.line and draws the drilled weeks cleanly.
+        let omni_wide = tiles_intent::parse_request(
+            r#"{"v":1,"form":"bar-line","title":"Contact rate rose","claim":{"kind":"trend","tone":"good"},
+            "fields":{"x":"orders.created_at[month]","y":["orders.contacts","orders.merchants"],"line":"orders.contact_rate"},
+            "line_unit":"percent",
+            "data":{"omni":{"topic":"orders",
+            "fields":["orders.created_at[month]","orders.contacts","orders.merchants","orders.contact_rate"],
+            "sorts":[{"field":"orders.created_at[month]","desc":false}]}}}"#,
+        )
+        .unwrap();
+        let drilled = drill(&omni_wide, "2026-08").unwrap();
+        assert_eq!(drilled.fields["x"], "orders.created_at[week]");
+        assert_eq!(drilled.fields["line"], "orders.contact_rate");
+        assert_eq!(drilled.y_columns, ["orders.contacts", "orders.merchants"]);
+        let rows: Vec<serde_json::Map<String, serde_json::Value>> = serde_json::from_value(
+            serde_json::json!([
+                {"orders.created_at[month]":"2026-07","orders.created_at[week]":"2026-07-27","orders.contacts":90,"orders.merchants":1200,"orders.contact_rate":7.5},
+                {"orders.created_at[month]":"2026-08","orders.created_at[week]":"2026-08-03","orders.contacts":110,"orders.merchants":1300,"orders.contact_rate":8.5},
+                {"orders.created_at[month]":"2026-08","orders.created_at[week]":"2026-08-10","orders.contacts":125,"orders.merchants":1350,"orders.contact_rate":9.3}
+            ]),
+        )
+        .unwrap();
+        let fetched =
+            tiles_intent::source::Table::from_json_rows(rows, None, "omni.query").unwrap();
+        let finished = drilled.with_table(&fetched).unwrap();
+        let kept = inside(
+            &finished,
+            &[("orders.created_at[month]".into(), "2026-08".into())],
+        );
+        assert_eq!(series(&kept), ["orders.contacts", "orders.merchants"]);
+        assert_eq!(kept.table.rows.len(), 4);
+        assert!(
+            engine
+                .scene(&kept, &tiles_engine::Options::default())
+                .is_ok()
+        );
     }
 }
