@@ -1236,7 +1236,6 @@ impl<P: Pictures> Painter<P> {
     /// Each run of text goes in a call of its own too, so the rows it was
     /// written on are known ([`Painter::written`]).
     fn follow(&mut self, bytes: &[u8]) {
-        self.forget_screen();
         let rest = bytes.iter().position(|b| !(0x80..0xc0).contains(b));
         let (half, rest) = bytes.split_at(rest.unwrap_or(bytes.len()));
         if !half.is_empty() {
@@ -1262,6 +1261,7 @@ impl<P: Pictures> Painter<P> {
                 self.written.extend(from.min(to)..=from.max(to));
             }
         }
+        self.forget_screen();
     }
 
     /// Erases the rows of the screen model the paint has had, once the
@@ -1283,7 +1283,7 @@ impl<P: Pictures> Painter<P> {
             screen.attributes_formatted(),
         ]
         .concat();
-        let mut erase = Vec::new();
+        let mut erase = b"\x1b[m".to_vec();
         for y in (0..screen.size().0).filter(|y| !self.written.contains(y)) {
             cup(&mut erase, y, 0);
             erase.extend_from_slice(b"\x1b[2K");
