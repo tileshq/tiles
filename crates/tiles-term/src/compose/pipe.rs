@@ -147,9 +147,8 @@ pub struct Pipe {
     /// Panics caught outside the memory terminal.
     panics: u32,
     left: bool,
-    /// The frame before the last held lines a settle kept back, and the
-    /// last shows them.
-    reveals: bool,
+    /// Whether the last frame shows lines a settle held back, or owes them.
+    reveal: Reveal,
     /// Lines the view is up over a held screen: Tiles' own scroll while a
     /// block is held, which moves over what the person looks at.
     over: u16,
@@ -163,6 +162,18 @@ pub struct Pipe {
     /// bytes and when it can: written then, after that delete, and shown
     /// from then.
     kept: Option<(Vec<u8>, Duration, Frame)>,
+}
+
+/// What the last frame did with lines a settle held back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reveal {
+    /// Nothing.
+    No,
+    /// The frame before it held them back, and it shows them.
+    Shows,
+    /// The frame that showed them was kept back when the terminal was given
+    /// back, and dropped: the next frame shows them.
+    Owes,
 }
 
 impl Pipe {
@@ -202,7 +213,7 @@ impl Pipe {
             seen: 0,
             panics: 0,
             left: false,
-            reveals: false,
+            reveal: Reveal::No,
             over: 0,
             top: 0,
             ahead_panics: 0,
@@ -354,7 +365,7 @@ impl Pipe {
     /// no answer is given to text that is not on screen.
     pub fn touched(&mut self, now: Duration) -> bool {
         self.scene.touched(now);
-        let held = self.scene.settles();
+        let held = self.scene.settles() || self.reveal == Reveal::Owes;
         self.body.ready |= held;
         held
     }
@@ -369,7 +380,7 @@ impl Pipe {
     /// end: that frame holds lines a settle keeps back, or shows them.
     #[must_use]
     pub fn holding(&self) -> bool {
-        self.scene.settles() || self.reveals
+        self.scene.settles() || self.reveal != Reveal::No
     }
 
     /// Whether what the person sends waits though no frame is written: the
@@ -380,8 +391,8 @@ impl Pipe {
     /// screen.
     #[must_use]
     pub fn withholds(&self, now: Duration) -> bool {
-        let settles = self.scene.settles();
-        let kept = self.kept.is_some() && (settles || self.reveals);
+        let settles = self.scene.settles() || self.reveal == Reveal::Owes;
+        let kept = self.kept.is_some() && (settles || self.reveal != Reveal::No);
         kept || (settles && self.held(now) && self.stale())
     }
 
@@ -567,9 +578,13 @@ impl Pipe {
             self.body.read();
         }
         self.body.ready = false;
-        let settled = self.scene.settles();
+        let settled = self.scene.settles() || self.reveal == Reveal::Owes;
         let composed = self.compose(deck, now);
-        self.reveals = settled && !self.scene.settles();
+        self.reveal = if settled && !self.scene.settles() {
+            Reveal::Shows
+        } else {
+            Reveal::No
+        };
         let Some(frame) = composed else {
             self.panics += 1;
             self.encoder.reset();
@@ -766,6 +781,11 @@ impl Pipe {
     pub fn suspend(&mut self) -> Vec<u8> {
         if self.left {
             return Vec::new();
+        }
+        // A frame kept back that shows held lines is not written after the
+        // stop: the first frame after `fg` shows them, before any key goes.
+        if self.kept.is_some() && self.reveal == Reveal::Shows {
+            self.reveal = Reveal::Owes;
         }
         let mut out = self.let_go();
         out.extend_from_slice(mirror::give_back());

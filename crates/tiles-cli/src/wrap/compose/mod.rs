@@ -767,8 +767,6 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
             &mut cards as &mut dyn Deck,
         ));
         let send = &mut |b| to_agent.key(b);
-        // What waited for a frame kept back goes once it is written, and the
-        // keys that came meanwhile with it: no other event may come.
         if !pass(bytes, &mut screen.pipe, &mut input, now, &mut show, send)
             || !typed(&keys, &mut input, &mut screen.pipe, send, now, show)
         {
@@ -904,6 +902,23 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
         {
             break;
         }
+        // What waited for the frame kept back goes in the turn that writes
+        // it: no other event may come to wake the loop.
+        let show = Some((
+            &mut screen.out as &mut dyn Write,
+            &mut cards as &mut dyn Deck,
+        ));
+        let now = started.elapsed();
+        if !typed(
+            &keys,
+            &mut input,
+            &mut screen.pipe,
+            &mut |b| to_agent.key(b),
+            now,
+            show,
+        ) {
+            break;
+        }
         // A picture a coming step writes is made between frames, so that
         // the step is only a write (ADR-114).
         held = make_ahead(
@@ -936,6 +951,12 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     if over && code.is_none() {
         let bytes = screen.pipe.hand_over();
         screen.write(&bytes);
+        // What waited for a frame kept back is not lost: the painter shows
+        // the screen as the agent draws it.
+        let waited = input.waited();
+        if !waited.is_empty() {
+            to_agent.key(waited);
+        }
         let (raw, guard) = (screen.raw.take(), screen.guard.take());
         drop(screen);
         let wires = Wires {
@@ -1047,8 +1068,11 @@ fn typed(
         if pipe.withholds(now) {
             return true;
         }
+        // Through `pass`: while the scene still settles, the frame that
+        // shows the held lines is drawn first, and they wait again where
+        // that frame is kept back.
         let waited = input.waited();
-        if !waited.is_empty() && !send(waited) {
+        if !waited.is_empty() && !pass(waited, pipe, input, now, &mut show, send) {
             return false;
         }
         let Ok(bytes) = keys.try_recv() else {
@@ -1776,16 +1800,31 @@ mod tests {
         }
     }
 
-    /// A key while the question under a block settles, after a resize that
-    /// came inside the harness's update: no frame is drawn for the new size
-    /// until that update ends, so the key waits for it, and the question is
-    /// on screen first.
+    /// The settle under a block ends by its clock, and the frame that shows
+    /// the question is kept back for its replaced pictures; then the harness
+    /// stops itself (Ctrl-Z), and the kept frame is dropped with the rest.
+    /// After `fg`, a key waits for the first frame, which shows the
+    /// question; kept back again, it waits for that frame to go.
     #[test]
-    fn a_key_waits_for_the_update_that_holds_a_resized_screen() {
-        let (mut pipe, mut term, seen, t0) = settling("");
-        let at = t0 + Duration::from_millis(50);
-        pipe.feed(b"\x1b[?2026h", at);
-        pipe.resize(24, 100, at);
+    fn a_key_after_fg_waits_for_the_held_lines_the_stop_dropped() {
+        let until = Rc::new(Cell::new(None));
+        let facts = Facts::default();
+        let inner = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+        let lagging = Box::new(Lagging {
+            inner,
+            until: Rc::clone(&until),
+        });
+        let (mut pipe, mut term, seen, t0) = settling_on("", lagging);
+        let at = t0 + Duration::from_millis(400);
+        until.set(Some(at + Duration::from_millis(10)));
+        assert!(pipe.frame(&mut One, at).is_empty(), "kept back");
+        // Ctrl-Z, then `fg`.
+        term.write_all(&pipe.suspend()).unwrap();
+        let at = t0 + Duration::from_secs(2);
+        term.write_all(&pipe.resume()).unwrap();
+        assert!(!seen.borrow().screen().contents().contains(ASK));
+        let go = at + Duration::from_secs(1);
+        until.set(Some(go));
         let (tx, keys) = mpsc::channel();
         tx.send(b"y".to_vec()).unwrap();
         let mut input = Input::default();
@@ -1795,24 +1834,69 @@ mod tests {
             got.borrow_mut().push((bytes, shown));
             true
         };
-        let at = t0 + Duration::from_millis(60);
         let show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
         assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
         assert!(
             got.borrow().is_empty(),
-            "the key waits for the update's end"
+            "the key waits for the frame kept back"
         );
-        // The update ends: the frame for the new size shows the question,
-        // then the key goes.
-        let at = t0 + Duration::from_millis(70);
-        pipe.feed(b"\x1b[?2026l", at);
-        seen.borrow_mut().screen_mut().set_size(24, 100);
-        let frame = pipe.frame(&mut One, at);
+        assert_eq!(pipe.due(), Some(go));
+        until.set(None);
+        let frame = pipe.frame(&mut One, go);
         term.write_all(&frame).unwrap();
         assert!(seen.borrow().screen().contents().contains(ASK));
         let show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
-        assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
+        assert!(typed(&keys, &mut input, &mut pipe, &mut send, go, show));
         assert_eq!(got.into_inner(), [(b"y".to_vec(), true)]);
+    }
+
+    /// A key while the question under a block settles, after a resize that
+    /// came inside the harness's update: no frame is drawn for the new size
+    /// until that update ends, so the key waits for it, and the question is
+    /// on screen first. Whether the key was read while the update held the
+    /// screen, or taken at the turn's end, as a lone Esc is, and waited.
+    #[test]
+    fn a_key_waits_for_the_update_that_holds_a_resized_screen() {
+        for at_turns_end in [false, true] {
+            let (mut pipe, mut term, seen, t0) = settling("");
+            let at = t0 + Duration::from_millis(50);
+            pipe.feed(b"\x1b[?2026h", at);
+            pipe.resize(24, 100, at);
+            let (tx, keys) = mpsc::channel();
+            let mut input = Input::default();
+            let got: RefCell<Vec<(Vec<u8>, bool)>> = RefCell::new(Vec::new());
+            let mut send = |bytes: Vec<u8>| {
+                let shown = seen.borrow().screen().contents().contains(ASK);
+                got.borrow_mut().push((bytes, shown));
+                true
+            };
+            let at = t0 + Duration::from_millis(60);
+            let mut show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
+            if at_turns_end {
+                let key = b"\x1b".to_vec();
+                assert!(pass(key, &mut pipe, &mut input, at, &mut show, &mut send));
+            } else {
+                tx.send(b"\x1b".to_vec()).unwrap();
+                assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
+            }
+            assert!(
+                got.borrow().is_empty(),
+                "turn's end {at_turns_end}: the key waits for the update's end"
+            );
+            // The update ends, and the next keys pass draws the frame for
+            // the new size, which shows the question, before the key goes.
+            let at = t0 + Duration::from_millis(70);
+            pipe.feed(b"\x1b[?2026l", at);
+            seen.borrow_mut().screen_mut().set_size(24, 100);
+            assert!(!seen.borrow().screen().contents().contains(ASK));
+            let show = Some((&mut term as &mut dyn Write, &mut One as &mut dyn Deck));
+            assert!(typed(&keys, &mut input, &mut pipe, &mut send, at, show));
+            assert_eq!(
+                got.into_inner(),
+                [(b"\x1b".to_vec(), true)],
+                "turn's end {at_turns_end}"
+            );
+        }
     }
 
     /// Nothing is drawn for a key when no settle holds a line.

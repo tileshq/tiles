@@ -44,6 +44,7 @@ while read -r bug base kind prop; do
 done <<'LIST'
 keys-past-held Pipe.cfg action KeysSeeHeldLines
 keys-mid-reveal Pipe.cfg action KeysSeeHeldLines
+stop-drops-reveal Pipe.cfg action KeysSeeHeldLines
 no-torn Pipe.cfg invariant HoldOnWholeScreens
 no-reveal-snapshot Two.cfg invariant RevealShowsCard
 stale-snapshot Two.cfg invariant CardStays
