@@ -480,6 +480,43 @@ fn tones(v: &serde_json::Value, out: &mut Vec<Tone>) {
     }
 }
 
+/// The claims in plain words, bad news first, as each draws its highlight:
+/// red for bad news, the accent for good news and neutral claims.
+fn claims(found: &[Tone]) -> String {
+    let count = |t: Tone| found.iter().filter(|f| **f == t).count();
+    let noun = |kinds: &str, n: usize| {
+        if n == 1 {
+            format!("a {kinds} claim")
+        } else {
+            format!("{kinds} claims")
+        }
+    };
+    let mut parts = Vec::new();
+    match count(Tone::Bad) {
+        0 => {}
+        1 => parts.push("a bad-news claim (its highlight is red on purpose)".to_string()),
+        _ => parts.push("bad-news claims (their highlights are red on purpose)".to_string()),
+    }
+    let (good, neutral) = (count(Tone::Good), count(Tone::Neutral));
+    let kinds = match (good, neutral) {
+        (0, 0) => None,
+        (_, 0) => Some("good-news"),
+        (0, _) => Some("neutral"),
+        _ => Some("good-news and neutral"),
+    };
+    if let Some(kinds) = kinds {
+        parts.push(format!(
+            "{} (highlighted in the accent)",
+            noun(kinds, good + neutral)
+        ));
+    }
+    if parts.is_empty() {
+        "no claim given".to_string()
+    } else {
+        parts.join(" and ")
+    }
+}
+
 /// The newest saved cards: theme, claim tones and rows, each passing when
 /// it is in the theme in use and no taller than its terminal allowed.
 fn newest(cards: &Path, theme: Theme) -> Vec<String> {
@@ -503,14 +540,7 @@ fn newest(cards: &Path, theme: Theme) -> Vec<String> {
                 call.get("call").unwrap_or(&serde_json::Value::Null),
                 &mut found,
             );
-            let tone = if found.is_empty() {
-                "no claim tone".to_string()
-            } else if found.contains(&Tone::Bad) {
-                "a bad-news claim (its highlight is red on purpose)".to_string()
-            } else {
-                let names: Vec<&str> = found.iter().map(|t| t.name()).collect();
-                format!("tone {}, highlight in the accent", names.join(", "))
-            };
+            let tone = claims(&found);
             let num = |v: Option<&serde_json::Value>| {
                 v.and_then(serde_json::Value::as_u64)
                     .and_then(|n| u16::try_from(n).ok())
@@ -728,13 +758,25 @@ mod tests {
     }
 
     fn card(dir: &Path, id: &str, theme: &str, tone: &str, rows: u16, session: &str) {
+        let call = serde_json::json!({ "v": 1, "form": "column", "title": ROW_VALUE,
+                                       "claim": { "kind": "change", "tone": tone } });
+        card_with(dir, id, theme, &call, rows, session);
+    }
+
+    fn card_with(
+        dir: &Path,
+        id: &str,
+        theme: &str,
+        call: &serde_json::Value,
+        rows: u16,
+        session: &str,
+    ) {
         let meta = serde_json::json!({
             "cols": 58, "rows": rows, "title": ROW_VALUE, "frames": 0,
             "session": session, "theme": theme,
         });
         let call = serde_json::json!({
-            "call": { "v": 1, "form": "column", "title": ROW_VALUE,
-                      "claim": { "kind": "change", "tone": tone } },
+            "call": call,
             "omni": [true],
             "look": { "term_cols": 154, "term_rows": 50, "cell_px": [16, 32], "scale": 2.0 },
         });
@@ -909,11 +951,50 @@ mod tests {
         assert!(
             has(
                 &lines,
-                "fail card a1b2c3: column, dark theme, tone good, highlight in the accent, 45 rows of 50, at most 40"
+                "fail card a1b2c3: column, dark theme, a good-news claim (highlighted in the accent), 45 rows of 50, at most 40"
             ),
             "{lines:#?}"
         );
         assert!(lines.iter().all(|l| !l.contains(ROW_VALUE)), "{lines:#?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_saved_board_names_every_claim_with_bad_news_first() {
+        let dir = cache("claims");
+        let claim = |tone: &str| {
+            serde_json::json!({ "v": 1, "form": "column", "title": ROW_VALUE,
+                                "claim": { "kind": "change", "tone": tone } })
+        };
+        let board = |tones: &[&str]| {
+            let mut first = claim(tones[0]);
+            let row: Vec<_> = tones[1..].iter().map(|t| claim(t)).collect();
+            first["row"] = serde_json::Value::Array(row);
+            first
+        };
+        for (id, call) in [
+            ("aa0001", board(&["good", "bad"])),
+            ("aa0002", board(&["good", "good"])),
+            ("aa0003", board(&["bad", "bad"])),
+            ("aa0004", board(&["neutral", "bad", "good", "bad"])),
+            (
+                "aa0005",
+                serde_json::json!({ "v": 1, "form": "column", "title": ROW_VALUE }),
+            ),
+        ] {
+            card_with(&dir, id, "dark", &call, 25, "00000000000000aa");
+        }
+        let lines = run(&[("TILES_THEME", "dark")], &dir, None);
+        for want in [
+            "card aa0001: column, dark theme, a bad-news claim (its highlight is red on purpose) and a good-news claim (highlighted in the accent), 25 rows of 50, at most 40",
+            "card aa0002: column, dark theme, good-news claims (highlighted in the accent), 25 rows of 50, at most 40",
+            "card aa0003: column, dark theme, bad-news claims (their highlights are red on purpose), 25 rows of 50, at most 40",
+            "card aa0004: column, dark theme, bad-news claims (their highlights are red on purpose) and good-news and neutral claims (highlighted in the accent), 25 rows of 50, at most 40",
+            "card aa0005: column, dark theme, no claim given, 25 rows of 50, at most 40",
+        ] {
+            assert!(has(&lines, &format!("pass {want}")), "{want}\n{lines:#?}");
+        }
+        assert!(lines.iter().all(|l| !l.contains("tone")), "{lines:#?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
