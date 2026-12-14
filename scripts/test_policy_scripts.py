@@ -864,10 +864,20 @@ class ReleaseBinary(unittest.TestCase):
         self.assertTrue(self.scan(b"/opt/build/tiles/out", ["/opt/build/tiles/"]))
 
     def test_finds_the_unreleased_pane_command(self):
-        usage = b"       tiles pane <intent.json | card id> [--trace <file>]"
+        usage = b"       tiles pane <chart.json|card id> [--trace <file>]"
         problems = self.scan(usage)
         self.assertTrue(any(p.startswith("unreleased command") for p in problems), problems)
-        self.assertEqual(self.scan(b"tiles card <intent.json|->"), [])
+        self.assertEqual(self.scan(b"tiles card <chart.json|->"), [])
+
+    def test_the_pane_needle_follows_the_pane_usage(self):
+        # A needle the usage text no longer starts with finds nothing, and the
+        # release check would pass whatever the binary holds.
+        source = (self.ROOT / "crates/tiles-cli/src/pane/mod.rs").read_text()
+        usage = re.search(r'pub const USAGE: &str = "([^"]*)";', source)
+        self.assertIsNotNone(usage)
+        needles = [n for n in release_binary.UNRELEASED if n.startswith(b"tiles pane ")]
+        self.assertEqual(len(needles), 1, release_binary.UNRELEASED)
+        self.assertTrue(usage.group(1).encode().startswith(needles[0]), (usage.group(1), needles[0]))
 
     def test_finds_plain_tokens_and_forms(self):
         assets = self.ROOT / "crates/tiles-engine/assets"
