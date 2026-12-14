@@ -80,8 +80,6 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 | foot, Windows Terminal | Inline, as sixel graphics |
 | Terminal.app, Alacritty, GNOME Terminal, tmux | In a window beside the terminal on macOS, otherwise as the card's file path |
 
-Releases are for macOS; anywhere else, build Tiles from source first.
-
 `tiles doctor` prints the terminal it found, the route it picked and why. [docs/surfaces.md](docs/surfaces.md) has the routes and the overrides.
 
 ## Coding tools
@@ -90,7 +88,7 @@ Releases are for macOS; anywhere else, build Tiles from source first.
 
 | Coding tool | What Tiles adds |
 |---|---|
-| Claude Code | An MCP server, and a plugin that shows the picture in kitty and Ghostty; elsewhere `tiles run` draws the card |
+| Claude Code | An MCP server; `tiles run` loads a plugin that shows the picture in kitty and Ghostty, and draws the card itself elsewhere |
 | Codex, OpenCode | An MCP server; `tiles run` draws the card |
 | Pi | An extension |
 

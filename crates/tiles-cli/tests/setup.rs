@@ -430,7 +430,7 @@ fn no_login_or_a_blank_one_installs_as_before() {
         let said = text(&out);
         assert!(out.status.success(), "{said}");
         assert!(
-            said.contains("  Omni           (not connected; optional: tiles omni set-key <your Omni URL> connects it)\n"),
+            said.contains("  Omni           (not connected; optional, see tiles omni --help)\n"),
             "{said}"
         );
         installed();
