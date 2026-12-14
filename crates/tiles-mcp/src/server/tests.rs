@@ -550,6 +550,15 @@ fn the_reply_note_comes_just_before_the_two_lines_for_the_person() {
             "Reply after the chart: 1 own line, none of its numbers, none guessed"
         );
     });
+    // Where no picture is drawn, the reply gives the numbers (ADR-155).
+    with_draw(true, &omni_rows, false, (Draw::Text, false), |s| {
+        let text = text_of(&call(s, serde_json::from_str(INTENT).unwrap()));
+        assert_eq!(
+            before_last_two(&text),
+            "Reply: 1-2 own lines stating the title's claim and its 1-2 key numbers, since the \
+             user sees no chart"
+        );
+    });
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # ADR-081: A row that is no object is refused naming `data.rows` and showing one row, and the result's last line is a note about the reply
 
-- Status: Accepted; the result's last line amended by [ADR-121](ADR-121-a-chart-result-opens-and-ends-with-lines-for-the-person.md), which keeps the reply note as the last word to the model and ends the result with two lines for the person
+- Status: Accepted; the result's last line amended by [ADR-121](ADR-121-a-chart-result-opens-and-ends-with-lines-for-the-person.md), which keeps the reply note as the last word to the model and ends the result with two lines for the person; amended 14 Dec 2026 by [ADR-155](ADR-155-on-the-text-route-the-reply-gives-the-cards-numbers.md): on the plain text route, where the person sees no chart, the note asks for the title's claim and its key numbers
 - Date: 2026-11-30
 - Decision: A row that is no object is refused naming `data.rows` and showing one made-up row, the same for every call, with the call's column names listed, a list row is never read, and the result's last line is a note about the reply
 
@@ -21,7 +21,7 @@ Codex also passed the result's last line, "After the chart, add one or two lines
 
 ### The result's last line
 
-It reads `Reply after the chart: 1-2 own lines, none of its numbers`, or, for a card whose values stay on this machine, `Reply after the chart: 1 own line, none of its numbers, none guessed`. It is a note about the reply, not a sentence to anyone, shorter than the one it replaces, and it asks for the same things. Harnesses may show the result text in their own tool row, so it has to be plain to a user too. Weighed and left:
+It reads `Reply after the chart: 1-2 own lines, none of its numbers`, or, for a card whose values stay on this machine, `Reply after the chart: 1 own line, none of its numbers, none guessed`. It is a note about the reply, not a sentence to anyone, shorter than the one it replaces, and it asks for the same things. (Amended 14 Dec 2026 by [ADR-155](ADR-155-on-the-text-route-the-reply-gives-the-cards-numbers.md): on the plain text route the person sees no chart, so there it reads `Reply: 1-2 own lines stating the title's claim and its 1-2 key numbers, since the user sees no chart`.) Harnesses may show the result text in their own tool row, so it has to be plain to a user too. Weighed and left:
 
 - `[model only] below the chart: 1-2 own lines, no number repeated` is the firmest mark, but reads as jargon in a tool row.
 - `Reply: chart, then 1-2 own lines` would ask for a chart in the reply where the terminal shows no pictures.

@@ -107,7 +107,10 @@ fn list_values(
 /// window already shows the card ([`crate::companion_from_env`], ADR-046),
 /// it says so, with no `tiles open` line. It ends with the PNG's path only
 /// for a `reader` given one; another is told what answers where the file is
-/// (ADR-084). Its notes to the model come before its last two lines,
+/// (ADR-084). Its reply note asks for no number of the card, but on the
+/// plain text route, where the person sees no chart, it asks for the
+/// title's claim and its key numbers (ADR-155). Its notes to the model
+/// come before its last two lines,
 /// which are for the person ([`closing`]).
 #[must_use]
 pub fn text_result(
@@ -197,7 +200,14 @@ pub fn text_result(
             card.id
         );
     }
-    if card.faces.iter().all(shared) {
+    // On the plain text route the person sees no chart, so the reply
+    // carries what it would have shown them (ADR-155).
+    if card.faces.iter().all(shared) && draw == Draw::Text && !companion {
+        out.push_str(
+            "\nReply: 1-2 own lines stating the title's claim and its 1-2 key numbers, since \
+             the user sees no chart\n",
+        );
+    } else if card.faces.iter().all(shared) {
         out.push_str("\nReply after the chart: 1-2 own lines, none of its numbers\n");
     } else {
         out.push_str("\nReply after the chart: 1 own line, none of its numbers, none guessed\n");
