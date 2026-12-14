@@ -69,7 +69,7 @@ It renames the old copy and never deletes it; delete `tiles-0.1.2-old` yourself 
 
 ## `install.sh`: no administrator, or a script
 
-`install.sh` installs `tiles` to `~/.local/bin`. When that folder is not on your `PATH`, it names the line that adds it to the startup file of your `$SHELL` (`~/.zshrc` for zsh; for bash the first of `~/.bash_profile`, `~/.bash_login` and `~/.profile` you have, else `~/.bash_profile`), and the `tiles setup` it runs next offers to add it for you. It needs only `curl` and the `ssh-keygen` every Mac ships: it finds the latest release, downloads the tarball for this Mac's architecture, `SHA256SUMS` and `SHA256SUMS.sig` over HTTPS, checks the signature against the release key it pins, and then checks the tarball against `SHA256SUMS`. Download `install.sh` from the latest release, check it as [below](#checking-a-download-by-hand), then:
+`install.sh` installs `tiles` to `~/.local/bin`. When that folder is not on your `PATH`, run in a terminal it says so in one line, `PATH (~/.local/bin is not on PATH yet; tiles setup below offers to add it)`, and the `tiles setup` it runs next offers to add it for you. With no terminal, when it does not run setup, it names the line that adds the folder to the startup file of your `$SHELL` (`~/.zshrc` for zsh; for bash the first of `~/.bash_profile`, `~/.bash_login` and `~/.profile` you have, else `~/.bash_profile`; `fish_add_path` for fish). It needs only `curl` and the `ssh-keygen` every Mac ships: it finds the latest release, downloads the tarball for this Mac's architecture, `SHA256SUMS` and `SHA256SUMS.sig` over HTTPS, checks the signature against the release key it pins, and then checks the tarball against `SHA256SUMS`. Download `install.sh` from the latest release, check it as [below](#checking-a-download-by-hand), then:
 
 ```sh
 sh install.sh
@@ -124,7 +124,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 `install.sh` runs before anything has checked it, so check it first. The `install.sh` this page describes has this SHA-256, which `shasum -a 256 install.sh` prints:
 
 ```text
-7583359ce809b656f22dc1398927d8c4ef98529c215b1afb6a248a208c44d99f
+9c60e10079d6b419fdd4aefec0a066e60f7b0701481b0c3c3640723b850852d8
 ```
 
 The signed `SHA256SUMS` lists it as well, so the commands above check it the same way for any release.

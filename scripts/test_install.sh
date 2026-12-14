@@ -75,12 +75,18 @@ grep -q "^setup\$" "$work/bint/tiles.calls" || { cat "$work/tty.txt"; echo "FAIL
 grep -qF "$(printf '\342\234\223\033[0m') Signature" "$work/tty.txt" || { cat "$work/tty.txt"; echo "FAIL: no check mark in a terminal"; exit 1; }
 NO_COLOR=1 TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binc" script -q "$work/nocolor.txt" sh "$installer" < /dev/null > /dev/null
 grep -q "^  Signature " "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: NO_COLOR did not take the marks away"; exit 1; }
+# With tiles setup about to run, the folder off PATH gets one quiet line
+# that leaves the change to setup, and no line to paste.
+grep -qF "  PATH       ($work/binc is not on PATH yet; tiles setup below offers to add it)" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: no quiet PATH line before setup"; exit 1; }
+! grep -q "for example:" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: a PATH line to paste before setup"; exit 1; }
 # Piped into sh, as curl ... | sh runs it, its stdin is the pipe; tiles setup
 # then reads the terminal at /dev/tty.
 TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binp" script -q "$work/pipe.txt" sh -c 'cat "$1" | sh' _ "$installer" < /dev/null > /dev/null
 grep -q "^setup\$" "$work/binp/tiles.calls" || { cat "$work/pipe.txt"; echo "FAIL: tiles setup not run when piped into sh"; exit 1; }
 grep -q "^setup read a terminal\$" "$work/binp/tiles.calls" || { cat "$work/binp/tiles.calls"; echo "FAIL: tiles setup piped into sh did not read /dev/tty"; exit 1; }
 ! grep -q "Next: run tiles setup" "$work/pipe.txt" || { cat "$work/pipe.txt"; echo "FAIL: named tiles setup after running it piped"; exit 1; }
+grep -qF "$work/binp is not on PATH yet; tiles setup below offers to add it)" "$work/pipe.txt" || { cat "$work/pipe.txt"; echo "FAIL: no quiet PATH line before setup piped"; exit 1; }
+! grep -q "for example:" "$work/pipe.txt" || { cat "$work/pipe.txt"; echo "FAIL: a PATH line to paste before setup piped"; exit 1; }
 # Piped with no terminal at all, it names the step and never runs it.
 cat "$installer" | TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binn" sh > "$work/outn.txt"
 grep -q "^Next: run tiles setup" "$work/outn.txt" || { cat "$work/outn.txt"; echo "FAIL: next step not named when piped with no terminal"; exit 1; }
