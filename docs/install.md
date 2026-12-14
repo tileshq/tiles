@@ -151,7 +151,7 @@ The release job stamps the tag into the binary and stops when `tiles --version` 
 
 ## Updating
 
-A `tiles` Homebrew installed updates with `brew upgrade tiles`. The daily notice still says to run `tiles update`, which would write a second copy to `~/.local/bin` and leave Homebrew's where it is, so use `brew upgrade` instead.
+A `tiles` Homebrew installed updates with `brew upgrade tileshq/tap/tiles`. `tiles update --check` and the daily notice say so, as in `Tiles v0.1.5 is available; run brew upgrade tileshq/tap/tiles`, and `tiles update` refuses with `tiles: this tiles came from Homebrew; to update it, run brew upgrade tileshq/tap/tiles` instead of writing a second copy to `~/.local/bin`. Tiles tells by where the running binary really is, in Homebrew's Cellar, not by `PATH`.
 
 A `tiles` the package installed updates by the next package: download `tiles-<tag>-macos.pkg` from the latest release and open it. `tiles update` run from `/usr/local/bin/tiles` says so instead of writing a second copy to `~/.local/bin`; `tiles update --check` and the daily notice name the package, as in `Tiles v0.1.5 is available; download tiles-v0.1.5-macos.pkg from its release and open it`.
 

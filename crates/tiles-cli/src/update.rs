@@ -563,26 +563,32 @@ fn worth_installing(
 }
 
 /// What `--check` says of `latest` against this binary's version, for a
-/// `tiles` the package installed when `packaged`.
-fn check_line(current: Option<Version>, latest: Version, repo: &str, packaged: bool) -> String {
+/// `tiles` installed as `installed`.
+fn check_line(
+    current: Option<Version>,
+    latest: Version,
+    repo: &str,
+    installed: Installed,
+) -> String {
     match current {
         Some(c) if c == latest => format!("tiles {c} is the latest release of {repo}"),
         Some(c) if c > latest => {
             format!("tiles {c} is newer than the latest release of {repo}, v{latest}")
         }
-        _ => available(latest, packaged),
+        _ => available(latest, installed),
     }
 }
 
 /// That `latest` is out, and how to install it: the next package for a
-/// `tiles` the package installed, else `tiles update`.
-fn available(latest: Version, packaged: bool) -> String {
-    if packaged {
-        format!(
+/// `tiles` the package installed, `brew upgrade` for Homebrew's, else
+/// `tiles update`.
+fn available(latest: Version, installed: Installed) -> String {
+    match installed {
+        Installed::Package => format!(
             "Tiles v{latest} is available; download tiles-v{latest}-macos.pkg from its release and open it"
-        )
-    } else {
-        format!("Tiles v{latest} is available; run tiles update")
+        ),
+        Installed::Homebrew => format!("Tiles v{latest} is available; run {BREW_UPGRADE}"),
+        Installed::InPlace => format!("Tiles v{latest} is available; run tiles update"),
     }
 }
 
@@ -806,16 +812,17 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     let current = Version::parse(cx.current);
     let source = Source::find(cx, &repo)?;
     if args.check {
-        let packaged = packaged(
+        let installed = installed(
             bin_dir_set(cx.env),
             cx.running.as_deref(),
             Path::new(PACKAGE_BIN),
+            &cellars(cx.env),
         );
         return Ok(vec![check_line(
             current,
             source.latest(cx, &repo)?,
             &repo,
-            packaged,
+            installed,
         )]);
     }
     let new = source.release(args.tag, cx, &repo)?;
@@ -961,45 +968,121 @@ fn bin_dir_set(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env("TILES_BIN_DIR").is_some_and(|d| !d.is_empty())
 }
 
-/// Whether `running` is the `tiles` the macOS package installed at
-/// `package`, which `tiles update` leaves to the next package unless
-/// `TILES_BIN_DIR` is set.
-#[must_use]
-pub fn packaged(bin_dir_set: bool, running: Option<&Path>, package: &Path) -> bool {
-    let canonical = |p: &Path| fs::canonicalize(p).ok();
-    !bin_dir_set
-        && running
-            .and_then(canonical)
-            .is_some_and(|r| Some(r) == canonical(package))
+/// The formula Homebrew installs Tiles from, `brew install tileshq/tap/tiles`
+/// (ADR-061), by the name `brew` reads its folder in a Cellar under.
+const FORMULA: &str = "tiles";
+
+/// What updates a `tiles` Homebrew installed.
+pub const BREW_UPGRADE: &str = "brew upgrade tileshq/tap/tiles";
+
+/// How the running `tiles` was installed, which says how it updates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Installed {
+    /// By `scripts/install.sh`, or any way but the two below: `tiles update`
+    /// replaces it.
+    InPlace,
+    /// By the macOS package, at [`PACKAGE_BIN`]: the next package replaces
+    /// it.
+    Package,
+    /// By Homebrew, in its Cellar: [`BREW_UPGRADE`] replaces it.
+    Homebrew,
 }
 
-/// [`packaged`] for the `tiles` running now.
+/// The Cellars Homebrew may keep `tiles` in: `HOMEBREW_CELLAR` and
+/// `HOMEBREW_PREFIX`'s, which `brew shellenv` sets, then the default
+/// prefix's on Apple silicon, `/opt/homebrew`, and on Intel, `/usr/local`.
 #[must_use]
-pub fn packaged_here(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    packaged(
-        bin_dir_set(env),
-        std::env::current_exe().ok().as_deref(),
-        Path::new(PACKAGE_BIN),
-    )
+pub fn cellars(env: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let set = |k: &str| env(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    set("HOMEBREW_CELLAR")
+        .into_iter()
+        .chain(set("HOMEBREW_PREFIX").map(|p| p.join("Cellar")))
+        .chain(["/opt/homebrew/Cellar", "/usr/local/Cellar"].map(PathBuf::from))
+        .collect()
 }
 
-/// Why `tiles update` leaves a `tiles` the macOS package installed at
-/// `package`: it would write a second copy to `~/.local/bin`, and replacing
-/// the package's own needs an administrator. `None` for `--check`, with
-/// `TILES_BIN_DIR` set, or for any other `tiles`.
+/// Whether `real`, a path with every link resolved, is a file Homebrew
+/// keeps in its Cellar: under `<cellar>/tiles/` for one of `cellars`, or
+/// shaped `…/Cellar/tiles/<version>/bin/tiles` under any prefix. The real
+/// path is read, never `PATH`: Homebrew's `bin/tiles` is a link into the
+/// Cellar, and the package's `/usr/local/bin/tiles`, under Intel's default
+/// prefix, is a file of its own.
+fn in_cellar(real: &Path, cellars: &[PathBuf]) -> bool {
+    let named = |p: Option<&Path>, name: &str| {
+        p.and_then(Path::file_name)
+            .is_some_and(|n| n == std::ffi::OsStr::new(name))
+    };
+    let bin = real.parent();
+    let formula = bin.and_then(Path::parent).and_then(Path::parent);
+    let shaped = named(Some(real), FORMULA)
+        && named(bin, "bin")
+        && named(formula, FORMULA)
+        && named(formula.and_then(Path::parent), "Cellar");
+    shaped
+        || cellars
+            .iter()
+            .filter_map(|c| fs::canonicalize(c).ok())
+            .any(|c| real.starts_with(c.join(FORMULA)))
+}
+
+/// How `running` was installed: by Homebrew when its real path is in one of
+/// `cellars` ([`in_cellar`]), by the macOS package when it is the file at
+/// `package`, else in place. Homebrew comes first: on Intel its link to the
+/// Cellar is `/usr/local/bin/tiles`, the package's path. With
+/// `TILES_BIN_DIR` set, `tiles update` writes there, so it is in place
+/// whatever `running` is.
 #[must_use]
-pub fn from_package(
-    args: &Args,
+pub fn installed(
     bin_dir_set: bool,
     running: Option<&Path>,
     package: &Path,
-) -> Option<String> {
-    (!args.check && packaged(bin_dir_set, running, package)).then(|| {
-        format!(
-            "this tiles came from the Tiles package in {}; to update it, download tiles-<tag>-macos.pkg from the latest release and open it. tiles update --check says whether one is newer",
-            package.display()
-        )
-    })
+    cellars: &[PathBuf],
+) -> Installed {
+    let Some(real) = running
+        .filter(|_| !bin_dir_set)
+        .and_then(|r| fs::canonicalize(r).ok())
+    else {
+        return Installed::InPlace;
+    };
+    if in_cellar(&real, cellars) {
+        Installed::Homebrew
+    } else if fs::canonicalize(package).is_ok_and(|p| p == real) {
+        Installed::Package
+    } else {
+        Installed::InPlace
+    }
+}
+
+/// [`installed`] for the `tiles` running now.
+#[must_use]
+pub fn installed_here(env: &dyn Fn(&str) -> Option<String>) -> Installed {
+    installed(
+        bin_dir_set(env),
+        std::env::current_exe().ok().as_deref(),
+        Path::new(PACKAGE_BIN),
+        &cellars(env),
+    )
+}
+
+/// Why `tiles update` leaves a `tiles` the macOS package or Homebrew
+/// installed, as `installed` says: it would write a second copy to
+/// `~/.local/bin` beside the one that updates another way, and replacing
+/// the package's own needs an administrator. `None` for `--check`, which
+/// names that way, or for a `tiles` installed in place.
+#[must_use]
+pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
+    if args.check {
+        return None;
+    }
+    match installed {
+        Installed::InPlace => None,
+        Installed::Package => Some(format!(
+            "this tiles came from the Tiles package in {PACKAGE_BIN}; to update it, download tiles-<tag>-macos.pkg from the latest release and open it. tiles update --check says whether one is newer"
+        )),
+        Installed::Homebrew => Some(format!(
+            "this tiles came from Homebrew; to update it, run {BREW_UPGRADE}"
+        )),
+    }
 }
 
 /// Runs `tiles update` with this machine's `PATH`, home and binary.
@@ -1012,13 +1095,7 @@ pub fn main(args: &[String]) -> ExitCode {
         }
     };
     let env = |k: &str| std::env::var(k).ok();
-    let running = std::env::current_exe().ok();
-    if let Some(why) = from_package(
-        &args,
-        bin_dir_set(&env),
-        running.as_deref(),
-        Path::new(PACKAGE_BIN),
-    ) {
+    if let Some(why) = elsewhere(&args, installed_here(&env)) {
         eprintln!("tiles: {why}");
         return ExitCode::FAILURE;
     }
@@ -1237,12 +1314,12 @@ pub fn refresh(
 }
 
 /// The launch notice, when the newest release seen is newer than `current`,
-/// for a `tiles` the package installed when `packaged`.
+/// for a `tiles` installed as `installed`.
 #[must_use]
-pub fn notice(current: &str, state: &State, packaged: bool) -> Option<String> {
+pub fn notice(current: &str, state: &State, installed: Installed) -> Option<String> {
     let current = Version::parse(current)?;
     let latest = state.latest.filter(|l| *l > current)?;
-    Some(available(latest, packaged))
+    Some(available(latest, installed))
 }
 
 /// Seconds since the epoch now.
@@ -1267,7 +1344,7 @@ impl Pending {
             let env = |k: &str| std::env::var(k).ok();
             let current = tiles_intent::TILES_VERSION;
             let state = refresh(&env, current, now(), &fetch_latest);
-            let _ = send.send(state.and_then(|s| notice(current, &s, packaged_here(&env))));
+            let _ = send.send(state.and_then(|s| notice(current, &s, installed_here(&env))));
         });
         Self(receive, Instant::now())
     }
