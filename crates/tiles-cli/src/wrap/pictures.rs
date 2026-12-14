@@ -27,6 +27,12 @@ const SETTLED: Duration = Duration::from_millis(100);
 /// system that keeps whole seconds gives: FAT's steps are the longest, 2 s.
 const SETTLED_WHOLE: Duration = Duration::from_millis(2100);
 
+/// How far the wall clock must fall behind this process's steady clock
+/// between two looks to be taken as set back. The two are read a moment
+/// apart, so a look held up between them can seem set back by as long, at
+/// the cost of the listings of one fresh wait.
+const SET_BACK: Duration = Duration::from_millis(10);
+
 /// How long the card folder keeps being listed under modified time `at`.
 fn settled(at: SystemTime) -> Duration {
     let since = at.duration_since(SystemTime::UNIX_EPOCH);
@@ -44,15 +50,31 @@ fn settled(at: SystemTime) -> Duration {
 /// time therefore means nothing changed only once a listing began
 /// [`settled`] after the time was first read: the step is over by then. The
 /// wait runs on this process's steady clock, so a folder time ahead of or
-/// behind the wall clock waits no longer and no less.
+/// behind the wall clock waits no longer and no less. A wall clock set back
+/// takes the file system's clock back with it, to a time the gate may have
+/// settled on, so that time is then waited on afresh.
 #[derive(Default)]
 pub(crate) struct Gate {
     at: Option<SystemTime>,
     /// When `at` was first read, until it has settled.
     first: Option<Instant>,
+    /// The wall clock as last read, and when on the steady clock.
+    wall: Option<(SystemTime, Instant)>,
 }
 
 impl Gate {
+    /// Tells the gate the wall clock reads `wall` at `now`, before a look.
+    /// One set back since the last reading forgets the folder's time.
+    pub(crate) fn clock(&mut self, wall: SystemTime, now: Instant) {
+        let Some((last, then)) = self.wall.replace((wall, now)) else {
+            return;
+        };
+        let expected = last.checked_add(now.saturating_duration_since(then));
+        if expected.is_some_and(|e| e.duration_since(wall).is_ok_and(|back| back > SET_BACK)) {
+            self.at = None;
+        }
+    }
+
     /// Whether to list the folder at `now`, taken after its modified time
     /// `changed` was read and before the listing begins.
     pub(crate) fn due(&mut self, changed: Option<SystemTime>, now: Instant) -> bool {
@@ -168,7 +190,9 @@ impl Folder {
     /// listed.
     pub(crate) fn listing(&mut self) -> Vec<(String, Stamp)> {
         let changed = std::fs::metadata(&self.cards).and_then(|m| m.modified());
-        if !self.gate.due(changed.ok(), Instant::now()) {
+        let now = Instant::now();
+        self.gate.clock(SystemTime::now(), now);
+        if !self.gate.due(changed.ok(), now) {
             return Vec::new();
         }
         let Ok(entries) = std::fs::read_dir(&self.cards) else {
@@ -1004,6 +1028,130 @@ mod tests {
                 }
             }
         }
+    }
+
+    // On whole seconds, the wall clock set back by a time server's step
+    // brought the file system's clock back to the second the gate had just
+    // settled on: a card renamed in stamped the folder with it again and was
+    // never listed.
+    #[test]
+    fn a_change_after_the_wall_clock_is_set_back_is_listed() {
+        let ms = Duration::from_millis;
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let start = Instant::now();
+        let mut gate = Gate::default();
+        // A look `t` ms in on the steady clock, the wall clock set back `back`.
+        let mut look = |t: u64, back: u64| {
+            gate.clock(at + ms(t) - ms(back), start + ms(t));
+            gate.due(Some(at), start + ms(t))
+        };
+        assert!(look(0, 0), "started");
+        // The card's picture, frame and call are saved: the folder still
+        // reads `at`. Both clocks move 2.1 s, then the wall clock is set
+        // back 1.101 s, to `at` again.
+        assert!(look(2100, 1101));
+        // The geometry renamed in stamps `at` again. Looks every frame for
+        // 2.5 s list for 2.1 s from the set back, then trust the time again.
+        let listed = (1..=50).filter(|n| look(2100 + n * 50, 1101)).count();
+        assert_eq!(listed, 42);
+        // Set back once more, long after it settled: listed again.
+        assert!(look(4650, 3201));
+    }
+
+    // A wall clock that moves on, or seems to fall back by less than a look
+    // held up between its two readings, costs no listing more.
+    #[test]
+    fn a_wall_clock_moving_on_costs_no_listing_more() {
+        let ms = Duration::from_millis;
+        let at = SystemTime::UNIX_EPOCH;
+        let start = Instant::now();
+        let mut gate = Gate::default();
+        let listed = (0..1200)
+            .filter(|n| {
+                let t = ms(n * 50);
+                let held_up = if n % 2 == 0 { ms(9) } else { ms(0) };
+                let ahead = if *n >= 600 {
+                    Duration::from_secs(3600)
+                } else {
+                    ms(0)
+                };
+                gate.clock(at + t + held_up + ahead, start + t);
+                gate.due(Some(at), start + t)
+            })
+            .count();
+        assert_eq!(listed, 43);
+    }
+
+    /// The current second, as a file system that keeps whole ones stamps it.
+    fn this_second() -> SystemTime {
+        let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        SystemTime::UNIX_EPOCH + Duration::from_secs(since.unwrap().as_secs())
+    }
+
+    /// As if both clocks moved `by` since the last look, then the wall clock
+    /// was set back `back`.
+    fn set_back(pictures: &mut CachePictures, by: Duration, back: Duration) {
+        let gate = &mut pictures.folder.gate;
+        let then = Instant::now().checked_sub(by).unwrap();
+        if gate.first.is_some() {
+            gate.first = Some(then);
+        }
+        gate.wall = Some((SystemTime::now() - by + back, then));
+    }
+
+    #[test]
+    fn a_card_saved_after_the_wall_clock_is_set_back_is_listed() {
+        let ms = Duration::from_millis;
+        let dir =
+            std::env::temp_dir().join(format!("tiles-pictures-set-back-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cards = dir.join("cards");
+        std::fs::create_dir_all(&cards).unwrap();
+        let second = this_second();
+        set_time(&cards, second);
+        let mut pictures = CachePictures::new(&dir, 7);
+        std::fs::write(cards.join("a1b2c3.png"), png(64, 32)).unwrap();
+        std::fs::write(cards.join("a1b2c3-anim-00.png"), png(64, 32)).unwrap();
+        set_time(&cards, second);
+        set_back(&mut pictures, ms(2100), ms(1101));
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        let tmp = cards.join(".a1b2c3.1-0.tmp");
+        std::fs::write(
+            &tmp,
+            r#"{"cols": 4, "rows": 1, "frames": 1, "session": "0000000000000007"}"#,
+        )
+        .unwrap();
+        std::fs::rename(&tmp, cards.join("a1b2c3.json")).unwrap();
+        set_time(&cards, second);
+        assert_eq!(pictures.fresh(), ["a1b2c3"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A theme switch after the set back stayed in the old theme.
+    #[test]
+    fn a_card_drawn_again_after_the_wall_clock_is_set_back_is_swapped() {
+        let ms = Duration::from_millis;
+        let (dir, mut pictures) = folder("set-back-again");
+        let cards = dir.join("cards");
+        let geometry = cards.join("a1b2c3.json");
+        let second = this_second();
+        write_card(&cards, "a1b2c3", 7);
+        set_time(&cards, second);
+        assert_eq!(pictures.fresh(), ["a1b2c3"]);
+        assert_eq!(pictures.card("a1b2c3").unwrap().size_px, (64, 32));
+        set_back(&mut pictures, ms(2100), ms(1101));
+        assert_eq!(pictures.fresh(), Vec::<String>::new());
+        assert_eq!(pictures.redrawn(), Vec::<String>::new());
+        // As the cache writes it: whole, under a temporary name, renamed in.
+        let tmp = cards.join(".a1b2c3.1-0.tmp");
+        std::fs::write(&tmp, std::fs::read(&geometry).unwrap()).unwrap();
+        std::fs::write(cards.join("a1b2c3.png"), png(128, 32)).unwrap();
+        std::fs::rename(&tmp, &geometry).unwrap();
+        set_time(&cards, second);
+        assert_eq!(pictures.fresh(), Vec::<String>::new(), "not a new card");
+        assert_eq!(pictures.redrawn(), ["a1b2c3"]);
+        assert_eq!(pictures.card("a1b2c3").unwrap().size_px, (128, 32));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
