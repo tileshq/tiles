@@ -615,8 +615,14 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
     let landed = first_at_size && j.frames.iter().any(|f| f.0 == last && f.1 == Some(agent));
     // The agent's top in its last update before the last row.
     let own = j.agent.iter().rev().find(|a| a.0 < last).map(|a| a.1);
-    // The person's wheel held the view off its foot before the last row.
-    let wheeled = j.screens.iter().any(|s| s.held && s.at < last);
+    // The person's wheel held the view off its foot before the last row,
+    // once the card was shown: the card takes the view as it stands when
+    // it first shows, so a wheel before that scrolled nothing under it.
+    let shown_at = j.frames.iter().find(|f| f.1.is_some()).map(|f| f.0);
+    let wheeled = j
+        .screens
+        .iter()
+        .any(|s| s.held && s.at < last && shown_at.is_some_and(|f| f <= s.at));
     let class = match top {
         _ if moved.is_some() => Class::Wrong,
         _ if landed && !gone => Class::Exact,
@@ -1583,6 +1589,42 @@ fn a_card_left_on_its_rows_after_a_stall_with_no_wheel_is_wrong() {
             (1601, Some(9)),
         ],
     );
+    let v = verdict(&j, ms(1600)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "{v:?}");
+}
+
+/// The wheel held the view only on the block's first screen, before its
+/// card was first shown: the card takes the view as it then stands, so
+/// nothing scrolled it. A plan wrong at the last row is wrong.
+#[test]
+fn a_plan_wrong_at_the_last_row_after_a_wheel_before_the_card_is_wrong() {
+    let mut j = unheld(
+        &[(0, 12, 9), (400, 9, 9), (500, 6, 6)],
+        &[(1, Some(9)), (401, Some(9)), (501, Some(6))],
+    );
+    j.screens[0].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "{v:?}");
+}
+
+/// The wheel held the view only on the block's first screen, before its
+/// card was first shown; then the block stalls, the card goes onto its
+/// rows, the block types again and the card stays on them, one update
+/// behind at the last row: wrong.
+#[test]
+fn a_card_left_on_its_rows_after_a_stall_and_a_wheel_before_the_card_is_wrong() {
+    let mut j = unheld(
+        &[(0, 12, 9), (1500, 10, 9), (1600, 9, 9)],
+        &[
+            (1, Some(9)),
+            (1100, Some(12)),
+            (1501, Some(10)),
+            (1601, Some(9)),
+        ],
+    );
+    j.screens[0].held = true;
     let v = verdict(&j, ms(1600)).expect("shown early");
     assert!(v.moved.is_none(), "{v:?}");
     assert_eq!(v.class, Class::Wrong, "{v:?}");
