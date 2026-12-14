@@ -230,8 +230,12 @@ Arrange(s0, g, cover, geo, room, plan, cached) ==
       s2 == [s1 EXCEPT !.settles = FALSE, !.stood = FALSE]
       \* The person reads above: the harness's grid, nothing typed in view.
       fUp == UpF(s2, g, cached)
-      \* Scene::growing: the block being typed, unless it was let go.
-      typing == {b \in Blocks : 0 < g.typed[b] /\ g.typed[b] < Rows /\ s2.fate[b] = "open"}
+      \* Scene::growing: the block being typed, unless it was let go. One
+      \* whose card is not known is cut by the conversation's edge, not
+      \* typed ("not known here"), unless it is the block held already.
+      known(b) == b \in cached \/ s2.still = b \/ Is("holds-unknown")
+      typing == {b \in Blocks : /\ 0 < g.typed[b] /\ g.typed[b] < Rows
+                                /\ s2.fate[b] = "open" /\ known(b)}
       gid == IF typing = {} THEN 0 ELSE CHOOSE b \in typing : TRUE
       \* Scene::settling: the held block, whole, while the lines under it settle.
       sid == IF /\ gid = 0 /\ s2.still # 0 /\ g.typed[s2.still] = Rows
