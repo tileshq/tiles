@@ -104,9 +104,12 @@ fn scene(form: &str) -> Scene {
     scene_of(&fixture(form)).unwrap_or_else(|e| panic!("{form}: {e}"))
 }
 
+/// The fixture with nothing named: no highlight, and a title that names no
+/// series or line, which would otherwise take it (K1).
 fn without_highlight(form: &str) -> Scene {
     let mut v = fixture(form);
     v.as_object_mut().unwrap().remove("highlight");
+    v["title"] = "The finding names no mark".into();
     scene_of(&v).unwrap()
 }
 
@@ -2560,6 +2563,160 @@ fn k6_unnamed_series_take_distinct_ordered_neutrals_matching_the_legend() {
             swatches.contains(&(m.emphasis, m.color)),
             "K6: every segment matches a legend swatch"
         );
+    }
+}
+
+/// The fixture of `form` laid out in light and in dark.
+fn in_light_and_dark(form: &str) -> Vec<(Scene, Palette)> {
+    let e = engine();
+    let intent = tiles_intent::parse(&fixture(form).to_string()).unwrap();
+    [light(), dark()]
+        .into_iter()
+        .map(|theme| {
+            let opts = Options {
+                theme,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            (s, e.tokens().palette(theme).clone())
+        })
+        .collect()
+}
+
+#[test]
+fn k1_a_grouped_bar_accents_the_series_its_title_names() {
+    // "Every region but South closed more deals in 2026", sent with no
+    // highlight: 2026 takes the accent, not 2025 for coming first.
+    for (s, pal) in in_light_and_dark("grouped-bar") {
+        let bars: Vec<&Item> = s.marks().collect();
+        assert_eq!(bars.len(), 8, "K1: two bars a region");
+        for m in bars {
+            // The fixture's rows alternate 2025 and 2026.
+            let is_2026 = m.datum.is_some_and(|r| r % 2 == 1);
+            assert_eq!(
+                (m.emphasis == Emphasis::Accent, m.color == pal.accent),
+                (is_2026, is_2026),
+                "K1 {}: a 2026 bar in the accent, a 2025 bar not: {m:?}",
+                s.theme.name()
+            );
+            assert_eq!(m.highlighted, is_2026, "K1: {m:?}");
+        }
+    }
+    let e = engine();
+    let mut intent = tiles_intent::parse(&fixture("grouped-bar").to_string()).unwrap();
+    let read = "The title names \"2026\", so Tiles highlighted it.";
+    assert_eq!(e.read_notes(&intent), [read], "the render route says so");
+    e.mend(&mut intent);
+    assert_eq!(intent.highlight, ["2026"], "the model's route takes it too");
+    assert!(intent.notes.iter().any(|n| n == read), "and says so");
+}
+
+#[test]
+fn k1_a_bar_line_accents_the_line_its_title_names() {
+    // "Trial rate passed 10% in June as trials grew faster than visits":
+    // the trial rate is named first, so the line takes the accent, firm,
+    // its points and values with it, and the columns beside it are grey.
+    let marks = engine().tokens().marks.clone();
+    for (s, pal) in in_light_and_dark("bar-line") {
+        let theme = s.theme.name();
+        let lines: Vec<&Item> = s
+            .marks()
+            .filter(|m| matches!(m.shape, Shape::Line { .. }))
+            .collect();
+        assert_eq!(lines.len(), 1, "M22: one line");
+        let Shape::Line { width, .. } = lines[0].shape else {
+            unreachable!()
+        };
+        assert_eq!(
+            (lines[0].emphasis, lines[0].color, lines[0].highlighted),
+            (Emphasis::Accent, pal.accent, true),
+            "K1 {theme}: the named line in the accent"
+        );
+        assert!(
+            (width - marks.line_width_named).abs() < 1e-6,
+            "M4 {theme}: the named line is firm"
+        );
+        for p in s
+            .marks()
+            .filter(|m| matches!(m.shape, Shape::Circle { .. }))
+        {
+            assert_eq!(p.color, pal.accent, "K1 {theme}: the line's points");
+        }
+        let columns: Vec<&Item> = s
+            .marks()
+            .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+            .collect();
+        assert_eq!(columns.len(), 12, "M22: two columns a month");
+        for m in columns {
+            assert!(
+                matches!(m.emphasis, Emphasis::Neutral(_))
+                    && m.color != pal.accent
+                    && !m.highlighted,
+                "K1 {theme}: a column beside the named line is grey: {m:?}"
+            );
+        }
+        for v in s.part(Part::Value) {
+            let rate = v.text().is_some_and(|t| t.ends_with('%'));
+            assert_eq!(
+                v.color == pal.accent,
+                rate,
+                "K4 {theme}: the line's values in its accent, the columns' not: {v:?}"
+            );
+        }
+    }
+    let legend = &in_light_and_dark("bar-line")[0].0;
+    let keys: Vec<Emphasis> = legend
+        .part(Part::Legend)
+        .filter(|i| i.text().is_none())
+        .map(|i| i.emphasis)
+        .collect();
+    assert_eq!(
+        keys,
+        [Emphasis::Neutral(0), Emphasis::Neutral(1), Emphasis::Accent],
+        "the legend keys the marks as drawn"
+    );
+}
+
+#[test]
+fn m10_a_dumbbell_keeps_each_rows_direction_beside_the_row_it_names() {
+    // "Routing got faster in every queue, most in Billing": Billing leads,
+    // and every other row still reads from its grey first dot to a second
+    // dot in a faded accent, never two dots alike.
+    for (s, pal) in in_light_and_dark("dumbbell") {
+        let theme = s.theme.name();
+        let dots: Vec<&Item> = s
+            .marks()
+            .filter(|m| matches!(m.shape, Shape::Circle { .. }))
+            .collect();
+        assert_eq!(dots.len(), 10, "two dots a queue");
+        for pair in dots.chunks(2) {
+            let (first, second) = (pair[0], pair[1]);
+            let billing = first.datum == Some(0);
+            assert_eq!(
+                (first.emphasis, first.color),
+                (Emphasis::Grey, pal.grey),
+                "M10 {theme}: the first value is grey"
+            );
+            assert_eq!(
+                second.emphasis,
+                Emphasis::Accent,
+                "M10 {theme}: every second value takes the accent: {second:?}"
+            );
+            let opaque = Rgba {
+                a: 255,
+                ..second.color
+            };
+            assert_eq!(opaque, pal.accent, "M10 {theme}: in the accent's hue");
+            assert_eq!(
+                second.color.a == pal.accent.a,
+                billing,
+                "M10 {theme}: the named row's at full strength, the rest faded: {second:?}"
+            );
+            assert_ne!(
+                first.color, second.color,
+                "M10 {theme}: a row's two dots differ"
+            );
+        }
     }
 }
 
@@ -7273,7 +7430,7 @@ fn line_points(s: &Scene) -> Vec<(f32, f32)> {
 #[test]
 fn m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own() {
     let e = engine();
-    let s = scene("bar-line");
+    let s = without_highlight("bar-line");
     assert_eq!(
         texts(&s, Part::Legend),
         ["Trials", "Visitors", "trial rate"],
