@@ -44,6 +44,8 @@ PATHS = (b"/Users/", b"/home/", b".cargo/registry", b"crates/tiles-")
 UNRELEASED = (b"tiles pane <intent.json",)
 # Bytes x86 code holds anyway: `jmp` (0x23 operand) then 0x66 NOP prefixes.
 CODE_SPELLED = {"#ffffff"}
+# The deepest a bracket pair beside a decimal triple may nest.
+PAIR_DEPTH = 3
 TEXT_MIN = 16
 ADDON_SUFFIXES = (".ts", ".tsx", ".json", ".md")
 
@@ -150,11 +152,12 @@ def addon_text(root: Path) -> str:
 
 
 def colour_pattern(text: str) -> re.Pattern[bytes]:
-    """`#rrggbb` and the same colour as a 0x literal (0xrrggbb), a byte list
-    (0xrr, 0xgg, 0xbb) or a decimal triple anywhere inside one bracket pair
-    ((r, g, b), [a, r, g, b] or f(x, r, g, b)), in any case and spacing, each
-    number whole. White, which x86 code spells bare, counts only as a hex
-    colour in quotes."""
+    """`#rrggbb` and the same colour as a 0x literal (0xrrggbb, or with one
+    alpha byte in front or behind), a byte list (0xrr, 0xgg, 0xbb) or a decimal
+    triple anywhere inside one bracket pair ((r, g, b), [a, r, g, b] or
+    f(x, r, g, b), beside pairs nested up to PAIR_DEPTH deep), in any case and
+    spacing, each number whole and allowed a Rust integer suffix. White, which
+    x86 code spells bare, counts only as a hex colour in quotes."""
     if text.lower() in CODE_SPELLED:
         return re.compile(b'"' + re.escape(text.encode()) + b'"', re.I)
     digits = text[1:].lower()
@@ -163,12 +166,19 @@ def colour_pattern(text: str) -> re.Pattern[bytes]:
     # after it, so a search of a whole binary stays quick. Inside a pair, a
     # decimal triple may sit beside other values and closed inner pairs.
     whole = r"(?!_*[0-9a-f])"
+    suffix = r"(?:_?[iu](?:8|16|32|64|128|size))?"
+    alpha = r"[0-9a-f]{2}"
     byte = lambda v: f"0*{v:x}" if v else "0+"
-    hexed = rf"0x(?<![0-9a-z_]0x)(?:0*{digits}{whole}|{byte(r)}\s*,\s*0x{byte(g)}\s*,\s*0x{byte(b)}{whole})"
+    hexed = (
+        rf"0x(?<![0-9a-z_]0x)(?:0*(?:{alpha})?{digits}{whole}|0*{digits}{alpha}{whole}"
+        rf"|{byte(r)}{suffix}\s*,\s*0x{byte(g)}{suffix}\s*,\s*0x{byte(b)}{whole})"
+    )
     plain = r"[^\[\]()]"
-    pair = rf"[\[(]{plain}*[\])]"
-    triple = rf"(?<![\w.]){r}\s*,\s*{g}\s*,\s*{b}(?![\w.])"
-    decimal = rf"[\[(](?:{plain}*+{pair})*?{plain}*?{triple}(?:{plain}*+{pair})*{plain}*[\])]"
+    pair = rf"[\[(]{plain}*+[\])]"
+    for _ in range(PAIR_DEPTH - 1):
+        pair = rf"[\[(](?:{plain}*+{pair})*+{plain}*+[\])]"
+    triple = rf"(?<![\w.]){r}{suffix}\s*,\s*{g}{suffix}\s*,\s*{b}{suffix}(?![\w.])"
+    decimal = rf"[\[(](?:{plain}*+{pair})*?{plain}*?{triple}(?:{plain}*+{pair})*+{plain}*+[\])]"
     return re.compile(f"#{digits}|{hexed}|{decimal}".encode(), re.I)
 
 

@@ -945,15 +945,29 @@ class ReleaseBinary(unittest.TestCase):
         return binary
 
     def test_finds_a_colour_as_a_0x_literal(self):
-        for text in [b"let c = 0x123456;", b"0X123456u32", b"[0xAbCdEf, 0x123456]", b"0x00123456", b"0x123456_u32"]:
+        for text in [
+            b"let c = 0x123456;",
+            b"0X123456u32",
+            b"[0xAbCdEf, 0x123456]",
+            b"0x00123456",
+            b"0x123456_u32",
+            b"0xff123456",
+            b"0x123456ff",
+        ]:
             with self.subTest(text=text):
                 self.assertTrue(self.colour_hits(text))
-        for text in [b"0x1234567", b"0x9123456", b"a0x123456", b"0x123456_7"]:
+        for text in [b"0x1234567", b"0x123456789", b"0x9123456", b"a0x123456", b"0x123456_7"]:
             with self.subTest(text=text):
                 self.assertFalse(self.colour_hits(text))
 
     def test_finds_a_colour_as_a_byte_list(self):
-        for text in [b"[0x12, 0x34, 0x56]", b"0x12,0x34,0x56", b"rgb(0X12 ,  0x34,\n0x56)"]:
+        for text in [
+            b"[0x12, 0x34, 0x56]",
+            b"0x12,0x34,0x56",
+            b"rgb(0X12 ,  0x34,\n0x56)",
+            b"0x12u8, 0x34, 0x56",
+            b"[0x12_u8, 0x34_u8, 0x56_u8]",
+        ]:
             with self.subTest(text=text):
                 self.assertTrue(self.colour_hits(text))
         for text in [b"0x12, 0x34, 0x567", b"0x112, 0x34, 0x56", b"0x34, 0x12, 0x56"]:
@@ -961,7 +975,7 @@ class ReleaseBinary(unittest.TestCase):
                 self.assertFalse(self.colour_hits(text))
 
     def test_finds_a_colour_as_a_decimal_triple_in_brackets(self):
-        for text in [b"[18, 52, 86]", b"[ 18,52 ,86 ]", b"[18, 52, 86, 255]"]:
+        for text in [b"[18, 52, 86]", b"[ 18,52 ,86 ]", b"[18, 52, 86, 255]", b"[18u8, 52, 86]", b"[18_u8, 52_u8, 86_u8]"]:
             with self.subTest(text=text):
                 self.assertTrue(self.colour_hits(text))
 
@@ -976,6 +990,7 @@ class ReleaseBinary(unittest.TestCase):
             b"Argb(255, 18, 52, 86)",
             b"fill(&mut buf, 18, 52, 86)",
             b"[(0, 1), 18, 52, 86, 255]",
+            b"fill(buf.at(idx(1)), 18, 52, 86, f(g(1)))",
         ]:
             with self.subTest(text=text):
                 self.assertTrue(self.colour_hits(text))
@@ -995,6 +1010,7 @@ class ReleaseBinary(unittest.TestCase):
             b"(18, 1, 52, 86)",
             b"(1, (18, 52), 86)",
             b"(1, 18, 52, 86",
+            b"(18, 52, 86u7)",
         ]:
             with self.subTest(text=text):
                 self.assertFalse(self.colour_hits(text))
