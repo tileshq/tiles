@@ -451,9 +451,9 @@ impl CellSource {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            CellSource::Reply => "the terminal's CSI 16 t reply",
+            CellSource::Reply => "the terminal's cell-size reply",
             CellSource::ReplyPoints => {
-                "the window size in pixels, the CSI 16 t reply being in points"
+                "the window size in pixels, as the terminal reports its cell size in points"
             }
             CellSource::WindowSize => "the window size in pixels",
             CellSource::WindowPoints => "the window size, read as points",
@@ -512,9 +512,11 @@ impl ScaleSource {
         match self {
             ScaleSource::Dpi => "kitty's dots per inch",
             ScaleSource::CellReport => "the terminal's ReportCellSize answer",
-            ScaleSource::ReplyPoints => "the window's cell over the CSI 16 t reply in points",
+            ScaleSource::ReplyPoints => {
+                "the window's cell over the terminal's cell-size reply in points"
+            }
             ScaleSource::ReplyIsWindow => {
-                "foot's CSI 16 t reply in points, equal to the window's cell"
+                "foot's cell-size reply in points, equal to the window's cell"
             }
             ScaleSource::FontSize => "kitty's cell height against its font size",
         }

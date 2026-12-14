@@ -628,6 +628,7 @@ fn check_main(tag: Option<&str>) -> ExitCode {
         opencode_install: install::Dirs::from_env(&serve::env).and_then(|d| d.opencode_install()),
         reduce_motion: motion::system_reduce_motion(),
         versions: &versions,
+        macos: cfg!(target_os = "macos"),
     });
     for l in &lines {
         println!("{l}");
