@@ -421,7 +421,7 @@ impl Relay {
             self.listed_under = Some(at);
             self.listing_since = Some(self.steady);
         } else if let Some(since) = self.listing_since {
-            if self.steady - since >= settles_after(at) {
+            if self.steady.saturating_sub(since) >= settles_after(at) {
                 self.listing_since = None;
             }
         } else {
