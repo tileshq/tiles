@@ -501,6 +501,40 @@ fn a_moved_card_drawn_first_keeps_the_rows_it_scrolled_onto() {
 }
 
 #[test]
+fn a_narrower_card_on_a_gone_cards_rows_leaves_none_of_its_cells() {
+    let mut p = Painter::new(
+        10,
+        40,
+        Route::KittyPlaceholders,
+        Fake {
+            cols: 30,
+            ..Fake::default()
+        },
+    );
+    let mut term = vt100::Parser::new(10, 40, 0);
+    term.process(&p.feed(BLOCK));
+    // The harness types the next card's block over the first one's rows
+    // without clearing them, with text at column 25 right of its second
+    // token, so the second card is drawn 25 columns wide, not 30.
+    let next = format!(
+        "\x1b[H[tile:{SECOND} 01/03]\r\n[tile:{SECOND} 02/03]\x1b[2;26Hx\r\n[tile:{SECOND} 03/03]\r\n"
+    );
+    term.process(&p.feed(next.as_bytes()));
+    for y in 0..3 {
+        let row = term.screen().contents_between(y, 0, y, 40);
+        assert!(
+            row.starts_with('\u{10EEEE}'),
+            "row {y} is not drawn: {row:?}"
+        );
+        let right = term.screen().contents_between(y, 25, y, 30);
+        assert!(
+            !right.contains('\u{10EEEE}'),
+            "row {y} keeps the first card's cells right of the second: {right:?}"
+        );
+    }
+}
+
+#[test]
 fn a_fence_row_from_the_hostile_corpus_adds_no_sequence_of_its_own() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
