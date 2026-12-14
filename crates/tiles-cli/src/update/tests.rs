@@ -309,6 +309,10 @@ fn versions_tags_and_archive_names_parse_strictly() {
     assert!(args(&["--check", "v0.1.5"]).is_err());
     assert!(args(&["--force"]).is_err());
     assert_eq!(
+        args(&["-"]).unwrap_err(),
+        "\"-\" is not a release tag; use one such as v0.3.0"
+    );
+    assert_eq!(
         archive_version("tiles-v0.1.5-aarch64-apple-darwin.tar.gz", TARGET),
         Some(Version(0, 1, 5))
     );
