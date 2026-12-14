@@ -256,6 +256,26 @@ fn sixel_after_a_taller_resize_rows_not_written_since_the_harness_placed_its_cur
     );
 }
 
+/// A program on the alternate screen, such as an editor opened from the
+/// harness, puts its cursor on a row there: the alternate screen has no
+/// scrollback to pull from, so the main screen's rows still stand where the
+/// terminal pulled them, and once the harness is back the card lands on its
+/// block and the cursor stays where the harness left it.
+#[test]
+fn sixel_after_a_taller_resize_a_cursor_placed_on_the_alternate_screen_keeps_the_rows_pulled() {
+    for (rows, pulled) in pulls() {
+        let case = format!("{rows} rows, {pulled} pulled");
+        let (mut p, mut term) = grown(rows, pulled);
+        term.write(&p.feed(b"\x1b[?1049h\x1b[Hediting\x1b[?1049l"));
+        term.write(&p.feed(b"x"));
+        assert_eq!(term.pictures, [(6 + pulled, 0)], "{case}: on its block");
+        assert_eq!(term.cursor(), (10 + pulled, 3), "{case}: the cursor");
+        assert_eq!(term.row(5 + pulled), "> chart", "{case}");
+        assert_eq!(term.row(10 + pulled), "> x", "{case}");
+        assert_eq!(tokens_shown(&term.vt), [] as [usize; 0], "{case}");
+    }
+}
+
 /// A harness that draws its whole screen again from a row of its own after
 /// the resize, as Claude Code does on a change of width, gets its cards
 /// drawn by the model's rows again, which are then the terminal's.
