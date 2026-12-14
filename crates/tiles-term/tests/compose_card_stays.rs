@@ -219,3 +219,44 @@ fn a_whole_block_cut_by_the_view_s_edge_keeps_its_card() {
         "the card stays while the block is in view: {log:?}"
     );
 }
+
+/// The view is a line up while the agent types a block's first row; in
+/// the same read it opens a synchronized update and erases the block and
+/// its box to draw them again. The frame drawn inside that update shows
+/// the screen read as the update began, with the block being typed: its
+/// card stays blank there, though the agent's own screen no longer has
+/// it, and when the update ends with the block as it was, still blank.
+#[test]
+fn a_block_typed_stays_blank_through_an_update_that_redraws_it() {
+    let facts = Facts::default();
+    let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+    let mut pipe = Pipe::new((ROWS, COLS), facts, sink, None);
+    let mut seen = vt100::Parser::new(ROWS, COLS, 0);
+    let mut deck = Deck1(true);
+    let mut now = Duration::ZERO;
+    let mut log = Vec::new();
+    pipe.scene.entrance(Some((10, 26)), 8);
+    let mut start = String::from("\x1b[2J\x1b[H");
+    for i in 0..40 {
+        start.push_str(&format!("line {i}\r\n"));
+    }
+    start.push_str("────────\r\n› ask\r\n  status");
+    pipe.feed(start.as_bytes(), now);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 200, &mut log);
+    pipe.scroll(1);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 100, &mut log);
+    let typed =
+        "\x1b[2A\r  [tile:a1b2c3 01/09]\x1b[K\r\n────────\x1b[K\r\n› ask\x1b[K\r\n  status\x1b[K";
+    pipe.feed(format!("{typed}\x1b[?2026h\x1b[3A\r\x1b[J").as_bytes(), now);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 500, &mut log);
+    pipe.feed(
+        "  [tile:a1b2c3 01/09]\x1b[K\r\n────────\x1b[K\r\n› ask\x1b[K\r\n  status\x1b[K\x1b[?2026l"
+            .as_bytes(),
+        now,
+    );
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 1000, &mut log);
+    assert!(
+        log.iter().all(|n| *n == 0),
+        "no card while it is typed: {log:?}"
+    );
+}

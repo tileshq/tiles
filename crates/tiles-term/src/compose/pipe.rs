@@ -67,6 +67,13 @@ struct Body {
     in_update: Option<Duration>,
     now: Duration,
     size: (u16, u16),
+    /// The agent's panel right of its conversation: the width above which
+    /// it shows, and the columns it takes.
+    panel: Option<(u16, u16)>,
+    /// The block the agent is typing at the end of its own screen when
+    /// `grid` was read with the view up: the last there, its last row not
+    /// yet written.
+    typing: Option<String>,
 }
 
 impl Body {
@@ -75,6 +82,23 @@ impl Body {
         self.grid.in_update = self.in_update.is_some();
         self.dirty = false;
         self.ready = true;
+        self.typing = None;
+        if self.grid.up > 0 {
+            let mut live = Grid::default();
+            self.memory.screen(&mut live);
+            let look = frame::read(&live, self.edge(), &mut |_| None);
+            let last = look.blocks.last().filter(|b| !b.ends());
+            self.typing = last.map(|b| b.id.clone());
+        }
+    }
+
+    /// The conversation's last column: where the panel starts.
+    fn edge(&self) -> u16 {
+        let cols = self.grid.cols;
+        match self.panel {
+            Some((above, takes)) if cols > above => cols.saturating_sub(takes),
+            _ => cols,
+        }
     }
 }
 
@@ -138,7 +162,6 @@ pub struct Pipe {
     /// Pictures on their way, outside any frame.
     uploads: Uploads,
     sink: Box<dyn BandSink>,
-    panel: Option<(u16, u16)>,
     shown: Option<Frame>,
     last_frame: Option<Duration>,
     changed: Duration,
@@ -201,11 +224,12 @@ impl Pipe {
                 in_update: None,
                 now: Duration::ZERO,
                 size,
+                panel,
+                typing: None,
             },
             encoder: Encoder::default(),
             uploads: Uploads::default(),
             sink,
-            panel,
             shown: None,
             last_frame: None,
             changed: Duration::ZERO,
@@ -613,8 +637,8 @@ impl Pipe {
     }
 
     fn compose(&mut self, deck: &mut dyn Deck, now: Duration) -> Option<Frame> {
-        let edge = self.edge();
-        self.typing(edge);
+        let edge = self.body.edge();
+        self.scene.typing(self.body.typing.clone());
         let (scene, grid) = (&mut self.scene, &self.body.grid);
         let frame = contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now))?;
         let mut frame = if self.over > 0 {
@@ -659,7 +683,7 @@ impl Pipe {
             let up = std::mem::take(&mut self.over);
             self.body.memory.scroll(i32::from(up));
             self.body.read();
-            self.typing(edge);
+            self.scene.typing(self.body.typing.clone());
             let (scene, grid) = (&mut self.scene, &self.body.grid);
             return contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now));
         };
@@ -681,24 +705,6 @@ impl Pipe {
         })?;
         (shown.held, shown.next) = (frame.held, frame.next);
         Some(shown)
-    }
-
-    /// Tells the scene the block the agent is typing at the end of its own
-    /// screen while the view is up: the last there, its last row not yet
-    /// written.
-    fn typing(&mut self, edge: u16) {
-        let mut typing = None;
-        if self.body.grid.up > 0 {
-            let mut live = Grid::default();
-            self.body.memory.screen(&mut live);
-            let look = frame::read(&live, edge, &mut |_| None);
-            typing = look
-                .blocks
-                .last()
-                .filter(|b| !b.ends())
-                .map(|b| b.id.clone());
-        }
-        self.scene.typing(typing);
     }
 
     /// The memory's number of the line the held screen's top row is: where
@@ -737,15 +743,6 @@ impl Pipe {
             }
         }
         if best.0 == 0 { live } else { best.2 }
-    }
-
-    /// The conversation's last column: where the panel starts.
-    fn edge(&self) -> u16 {
-        let cols = self.body.grid.cols;
-        match self.panel {
-            Some((above, takes)) if cols > above => cols.saturating_sub(takes),
-            _ => cols,
-        }
     }
 
     /// The cards the last frame shows, each once, with the columns and rows
