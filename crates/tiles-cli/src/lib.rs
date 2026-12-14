@@ -563,7 +563,11 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
         // (ADR-069).
         let places = shell::Places::new(d, &serve::env);
         if let Ok(this) = std::env::current_exe() {
-            let _ = shell::refresh(&places, &this);
+            let _ = shell::refresh(
+                &places,
+                &this,
+                &std::env::var_os("PATH").unwrap_or_default(),
+            );
         }
         let wiring = shell::plan(&places, &serve::env, &shell::this_tiles(), &shell::found());
         setup.push(format!(

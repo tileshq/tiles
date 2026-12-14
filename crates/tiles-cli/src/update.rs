@@ -862,7 +862,11 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         crate::install::Dirs::from_env(cx.env).map(|dirs| crate::shell::Places::new(&dirs, cx.env));
     if let Some(places) = &places {
         let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
-        match crate::shell::follow(places, &cx.dest) {
+        match crate::shell::follow(
+            places,
+            &cx.dest,
+            std::ffi::OsStr::new(&(cx.env)("PATH").unwrap_or_default()),
+        ) {
             Ok(rewritten) => {
                 for (p, moved) in rewritten {
                     shell.push(if moved {
@@ -894,7 +898,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
 /// for the startup file a new terminal reads: for bash the first of
 /// `~/.bash_profile`, `~/.bash_login` and `~/.profile` in `home` that
 /// exists, else `~/.bash_profile`, and `~/.zshrc` for any other shell.
-fn path_hint(login: &str, home: Option<&Path>, dir: &str) -> String {
+pub(crate) fn path_hint(login: &str, home: Option<&Path>, dir: &str) -> String {
     if login.ends_with("/fish") {
         return format!("fish_add_path '{dir}'");
     }

@@ -943,8 +943,15 @@ fn shell_step(
 }
 
 /// The step for the running `tiles`: `already` when this machine has nothing
-/// left to do, `added` the folder the shell wiring puts on `PATH`.
-fn binary_row(copies: &Copies, already: bool, added: Option<&Path>) -> Row {
+/// left to do, `added` the folder the shell wiring puts on `PATH`, and
+/// `shell` the wiring, whose hint says how to put the folder there by hand
+/// when the wiring does not.
+fn binary_row(
+    copies: &Copies,
+    already: bool,
+    added: Option<&Path>,
+    shell: Option<&crate::shell::Plan>,
+) -> Row {
     let row = if copies.on_path {
         let state = if already {
             "already set up"
@@ -957,6 +964,17 @@ fn binary_row(copies: &Copies, already: bool, added: Option<&Path>) -> Row {
             Mark::Done,
             ON_PATH,
             format!("added {} to PATH; open a new terminal tab", dir.display()),
+        )
+    } else if let Some((dir, hint)) =
+        shell.and_then(|p| Some((p.path.as_deref()?, p.hint.as_deref()?)))
+    {
+        Row::new(
+            Mark::Attention,
+            ON_PATH,
+            format!(
+                "not on PATH: add {} to PATH, then open a new terminal tab; for example, run: {hint}",
+                dir.display()
+            ),
         )
     } else {
         let dir = copies.this.parent().unwrap_or(&copies.this).display();
@@ -1240,7 +1258,10 @@ pub fn run(
             .plans
             .iter()
             .any(|(_, p)| matches!(p, Plan::Current(_) | Plan::ByRun(..)));
-    printer.print(&binary_row(&report.copies, already, added), out)?;
+    printer.print(
+        &binary_row(&report.copies, already, added, report.shell.as_ref()),
+        out,
+    )?;
     let (mut ok, stale_left) = copy_rows(&report.copies, &to_move, printer, out)?;
     printer.print(&report.terminal, out)?;
     if let Some(row) = &report.pictures {

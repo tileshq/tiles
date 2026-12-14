@@ -2020,7 +2020,7 @@ Nothing changed. To set it up, run tiles setup again, or tiles install <harness>
     );
     assert_eq!(
         std::fs::read_to_string(&places.script).unwrap(),
-        crate::shell::script(Path::new("/opt/homebrew/bin/tiles"), &Harness::ALL)
+        crate::shell::script(Path::new("/opt/homebrew/bin/tiles"), &Harness::ALL, None)
     );
     let _ = std::fs::remove_dir_all(root);
 }
@@ -2190,7 +2190,7 @@ fn a_tiles_off_path_is_put_on_path_by_the_shell_wiring_only_on_yes() {
         "  Shell          (will wire bash: pi typed in a new terminal tab starts through tiles run; it also adds {dir} to PATH)\n"
     );
     let off = format!(
-        "  Tiles on PATH  (not on PATH: add {dir} to PATH, then open a new terminal tab)\n"
+        "  Tiles on PATH  (not on PATH: add {dir} to PATH, then open a new terminal tab; for example, run: echo 'export PATH=\"{dir}:$PATH\"' >> ~/.bash_profile)\n"
     );
 
     let (text, _, ok) = drive(Args::default(), &r, Some("n\n"));

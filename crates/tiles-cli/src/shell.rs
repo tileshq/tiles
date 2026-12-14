@@ -61,9 +61,9 @@ fn fish_word(p: &Path) -> String {
     )
 }
 
-/// The folder of `tiles` the scripts put on `PATH`, so `tiles` runs by name
-/// in a new terminal tab: `None` for one with no absolute folder, or one
-/// whose name holds `:`, which `PATH` cannot name.
+/// The folder of `tiles` the scripts can put on `PATH`, so `tiles` runs by
+/// name in a new terminal tab: `None` for one with no absolute folder, or
+/// one whose name holds `:`, which `PATH` cannot name.
 #[must_use]
 pub fn folder(tiles: &Path) -> Option<&Path> {
     tiles
@@ -87,18 +87,40 @@ fn fish_path(dir: Option<&Path>) -> String {
     })
 }
 
-/// The zsh and bash script, `shell.sh` in the Tiles config directory, which
-/// puts the [`folder`] of `tiles` on `PATH` and runs `tiles` for each of
-/// `harnesses`. `function name {` keeps an alias of the same name, which a
-/// shell expands before a `name()` definition, from breaking the file.
+/// The folder of `tiles` its script puts on `PATH`: its [`folder`] when
+/// `path`, a `PATH` value, does not name it, or when `old`, the script it
+/// replaces, already put that folder there, so a folder Tiles did not add
+/// is never claimed as Tiles'.
 #[must_use]
-pub fn script(tiles: &Path, harnesses: &[Harness]) -> String {
+pub fn adds<'a>(tiles: &'a Path, path: &OsStr, old: Option<&str>) -> Option<&'a Path> {
+    folder(tiles).filter(|dir| {
+        !std::env::split_paths(path).any(|d| d == *dir)
+            || old.and_then(added).as_deref() == Some(*dir)
+    })
+}
+
+/// The folder a Tiles script, `text`, puts on `PATH`: that of the `tiles` it
+/// records, when it holds the line that adds it.
+fn added(text: &str) -> Option<PathBuf> {
+    let tiles = recorded(text).filter(|_| text.starts_with(MARK))?;
+    let dir = folder(&tiles)?;
+    (text.contains(&sh_path(Some(dir))) || text.contains(&fish_path(Some(dir))))
+        .then(|| dir.to_path_buf())
+}
+
+/// The zsh and bash script, `shell.sh` in the Tiles config directory, which
+/// puts `path`, the folder [`adds`] names, on `PATH` and runs `tiles` for
+/// each of `harnesses`. `function name {` keeps an alias of the same name,
+/// which a shell expands before a `name()` definition, from breaking the
+/// file.
+#[must_use]
+pub fn script(tiles: &Path, harnesses: &[Harness], path: Option<&Path>) -> String {
     let mut out = format!(
         r#"{MARK} each harness below, typed at an interactive
 # prompt, starts through `tiles run`, which draws chart cards in this terminal.
 # `command claude` skips Tiles once; `tiles shell off` removes this file and
-# the lines that read it. The case line puts the folder of tiles on PATH.
-{path}function __tiles_start {{{SH_TILES}{tiles}
+# the lines that read it.{note}
+{line}function __tiles_start {{{SH_TILES}{tiles}
   if [ -t 0 ] && [ -t 1 ] && [ -z "${{TILES_RUN-}}" ] && [ -f "$tiles" ] && [ -x "$tiles" ]; then
     "$tiles" run --from-shell "$@"
   else
@@ -107,7 +129,12 @@ pub fn script(tiles: &Path, harnesses: &[Harness]) -> String {
 }}
 "#,
         tiles = sh_word(tiles),
-        path = sh_path(folder(tiles))
+        note = if path.is_some() {
+            " The case line puts the folder of tiles on PATH."
+        } else {
+            ""
+        },
+        line = sh_path(path)
     );
     for h in harnesses {
         let _ = writeln!(
@@ -120,16 +147,15 @@ pub fn script(tiles: &Path, harnesses: &[Harness]) -> String {
 }
 
 /// The fish script, `fish/conf.d/tiles.fish` in the XDG config directory,
-/// which puts the [`folder`] of `tiles` on `PATH` and runs `tiles` for each
-/// of `harnesses`.
+/// which puts `path`, the folder [`adds`] names, on `PATH` and runs `tiles`
+/// for each of `harnesses`.
 #[must_use]
-pub fn fish(tiles: &Path, harnesses: &[Harness]) -> String {
+pub fn fish(tiles: &Path, harnesses: &[Harness], path: Option<&Path>) -> String {
     let mut out = format!(
         r#"{MARK} each harness below, typed at an interactive
 # prompt, starts through `tiles run`, which draws chart cards in this terminal.
-# `command claude` skips Tiles once; `tiles shell off` removes this file.
-# The contains line puts the folder of tiles on PATH.
-{path}function __tiles_start{FISH_TILES}{tiles}
+# `command claude` skips Tiles once; `tiles shell off` removes this file.{note}
+{line}function __tiles_start{FISH_TILES}{tiles}
     if isatty stdin; and isatty stdout; and test -z "$TILES_RUN"; and test -f $tiles; and test -x $tiles
         command $tiles run --from-shell $argv
     else
@@ -138,7 +164,12 @@ pub fn fish(tiles: &Path, harnesses: &[Harness]) -> String {
 end
 "#,
         tiles = fish_word(tiles),
-        path = fish_path(folder(tiles))
+        note = if path.is_some() {
+            "\n# The contains line puts the folder of tiles on PATH."
+        } else {
+            ""
+        },
+        line = fish_path(path)
     );
     for h in harnesses {
         let _ = writeln!(
@@ -382,6 +413,9 @@ pub struct Plan {
     /// The [`folder`] of `tiles` when `PATH` here does not name it: the
     /// scripts put it on `PATH` in a new terminal tab.
     pub path: Option<PathBuf>,
+    /// How to put [`Plan::path`] on `PATH` by hand, for the startup file of
+    /// the login shell, when the scripts do not.
+    pub hint: Option<String>,
 }
 
 impl Plan {
@@ -542,14 +576,20 @@ pub fn plan(
     let login = login_shell(env);
     let read = |p: &Path| fs::read_to_string(p).ok().filter(|t| t.starts_with(MARK));
     let path = env("PATH").unwrap_or_default();
+    let dir = folder(tiles).filter(|dir| !std::env::split_paths(&path).any(|d| d == *dir));
     let mut out = Plan {
         tiles: tiles.to_path_buf(),
         harnesses: harnesses.to_vec(),
         others: found.others.clone(),
         unanswered: found.unanswered.clone(),
-        path: folder(tiles)
-            .filter(|dir| !std::env::split_paths(&path).any(|d| d == *dir))
-            .map(Path::to_path_buf),
+        path: dir.map(Path::to_path_buf),
+        hint: dir.map(|d| {
+            crate::update::path_hint(
+                &env("SHELL").unwrap_or_default(),
+                places.bash_login[0].parent(),
+                &d.display().to_string(),
+            )
+        }),
         ..Plan::default()
     };
     let mut held_by = Vec::new();
@@ -571,7 +611,11 @@ pub fn plan(
     }
     let written = read(&places.script);
     if !out.files.is_empty() {
-        let wanted = script(tiles, harnesses);
+        let wanted = script(
+            tiles,
+            harnesses,
+            adds(tiles, OsStr::new(&path), written.as_deref()),
+        );
         if written.as_deref() != Some(wanted.as_str()) {
             out.edits
                 .insert(0, Edit::Write(places.script.clone(), wanted));
@@ -593,7 +637,11 @@ pub fn plan(
         if fished.is_some() {
             out.wired.push((Kind::Fish, places.fish.clone()));
         }
-        let wanted = fish(tiles, harnesses);
+        let wanted = fish(
+            tiles,
+            harnesses,
+            adds(tiles, OsStr::new(&path), fished.as_deref()),
+        );
         if fished.as_deref() != Some(wanted.as_str()) {
             out.edits.push(Edit::Write(places.fish.clone(), wanted));
         }
@@ -645,29 +693,33 @@ pub fn apply(edits: &[Edit]) -> Result<(), String> {
 }
 
 /// Rewrites each Tiles script that differs from the one this version writes
-/// for `tiles` and the harnesses it already defines, as `tiles update` does
-/// after writing `tiles`: one that runs another `tiles`, or one an older
-/// Tiles wrote. Which harnesses it starts through Tiles stays as it was;
-/// only `tiles setup` changes that. A file at that place Tiles did not
-/// write, and the startup files, stay as they are. Returns the scripts it
-/// rewrote, each with whether it ran another `tiles`.
+/// for `tiles`, the harnesses it already defines and the folder [`adds`]
+/// names with `path`, a `PATH` value, as `tiles update` does after writing
+/// `tiles`: one that runs another `tiles`, or one an older Tiles wrote.
+/// Which harnesses it starts through Tiles stays as it was; only `tiles
+/// setup` changes that. A file at that place Tiles did not write, and the
+/// startup files, stay as they are. Returns the scripts it rewrote, each
+/// with whether it ran another `tiles`.
 ///
 /// # Errors
 ///
 /// The first script that could not be written, with why.
-pub fn follow(places: &Places, tiles: &Path) -> Result<Vec<(PathBuf, bool)>, String> {
+pub fn follow(places: &Places, tiles: &Path, path: &OsStr) -> Result<Vec<(PathBuf, bool)>, String> {
     let mut out = Vec::new();
-    for (path, make) in [
-        (&places.script, script as fn(&Path, &[Harness]) -> String),
+    for (file, make) in [
+        (
+            &places.script,
+            script as fn(&Path, &[Harness], Option<&Path>) -> String,
+        ),
         (&places.fish, fish),
     ] {
-        let Ok(text) = fs::read_to_string(path) else {
+        let Ok(text) = fs::read_to_string(file) else {
             continue;
         };
-        let wanted = make(tiles, &defined(&text));
+        let wanted = make(tiles, &defined(&text), adds(tiles, path, Some(&text)));
         if text.starts_with(MARK) && text != wanted {
-            fs::write(path, wanted).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-            out.push((path.clone(), recorded(&text).as_deref() != Some(tiles)));
+            fs::write(file, wanted).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+            out.push((file.clone(), recorded(&text).as_deref() != Some(tiles)));
         }
     }
     Ok(out)
@@ -675,7 +727,8 @@ pub fn follow(places: &Places, tiles: &Path) -> Result<Vec<(PathBuf, bool)>, Str
 
 /// Brings each Tiles script that runs `this`, the running `tiles`, up to
 /// the format this version writes, for the `tiles` and harnesses it
-/// already names, as `tiles run --from-shell` and `tiles doctor` do: an
+/// already names and the folder [`adds`] names with `path`, a `PATH`
+/// value, as `tiles run --from-shell` and `tiles doctor` do: an
 /// update runs the older `tiles`'s [`follow`], which leaves an older
 /// format as it was. A script that runs another `tiles`, a file at that
 /// place Tiles did not write, and the startup files, stay as they are.
@@ -684,26 +737,29 @@ pub fn follow(places: &Places, tiles: &Path) -> Result<Vec<(PathBuf, bool)>, Str
 /// # Errors
 ///
 /// The first script that could not be written, with why.
-pub fn refresh(places: &Places, this: &Path) -> Result<Vec<PathBuf>, String> {
+pub fn refresh(places: &Places, this: &Path, path: &OsStr) -> Result<Vec<PathBuf>, String> {
     let id = |p: &Path| fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
     let Some(here) = id(this) else {
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
-    for (path, make) in [
-        (&places.script, script as fn(&Path, &[Harness]) -> String),
+    for (file, make) in [
+        (
+            &places.script,
+            script as fn(&Path, &[Harness], Option<&Path>) -> String,
+        ),
         (&places.fish, fish),
     ] {
-        let Ok(text) = fs::read_to_string(path) else {
+        let Ok(text) = fs::read_to_string(file) else {
             continue;
         };
         let Some(tiles) = recorded(&text).filter(|t| id(t) == Some(here)) else {
             continue;
         };
-        let wanted = make(&tiles, &defined(&text));
+        let wanted = make(&tiles, &defined(&text), adds(&tiles, path, Some(&text)));
         if text.starts_with(MARK) && text != wanted {
-            fs::write(path, wanted).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-            out.push(path.clone());
+            fs::write(file, wanted).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+            out.push(file.clone());
         }
     }
     Ok(out)
@@ -714,16 +770,10 @@ pub fn refresh(places: &Places, this: &Path) -> Result<Vec<PathBuf>, String> {
 /// terminal tab may no longer find `tiles` by name.
 #[must_use]
 pub fn put_on_path(places: &Places) -> Option<PathBuf> {
-    [
-        (&places.script, sh_path as fn(Option<&Path>) -> String),
-        (&places.fish, fish_path),
-    ]
-    .into_iter()
-    .find_map(|(path, line)| {
-        let text = fs::read_to_string(path).ok()?;
-        let tiles = recorded(&text).filter(|_| text.starts_with(MARK))?;
-        let dir = folder(&tiles)?;
-        text.contains(&line(Some(dir))).then_some(tiles)
+    [&places.script, &places.fish].into_iter().find_map(|file| {
+        let text = fs::read_to_string(file).ok()?;
+        added(&text)?;
+        recorded(&text)
     })
 }
 
