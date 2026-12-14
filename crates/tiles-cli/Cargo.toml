@@ -39,17 +39,7 @@ vt100 = "0.16.2"
 
 
 [dev-dependencies]
-# Model tests of the pane's state (ADR-147), at the commit tiles-term pins.
-tear-host = { git = "https://github.com/anomalyco/tear", rev = "d1cb093381c114b1cdd38c99385efd85478fdabc" }
 tiles-omni = { workspace = true, features = ["replay"] }
-
-# The host binary serving the pane's tear model tests (ADR-147). An example,
-# so it may use dev-dependencies and no release build links it; built with
-# the invisible screen, as tiles-term's host is, so the default build skips it.
-[[example]]
-name = "tear-pane"
-path = "tear/main.rs"
-required-features = ["compose"]
 
 [lints]
 workspace = true
