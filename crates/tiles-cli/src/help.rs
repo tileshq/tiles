@@ -19,15 +19,19 @@ const WIDTH: usize = 80;
 /// The coding tools, in the README's order, as a command line names them.
 pub const TOOLS: &str = "claude|codex|opencode|pi";
 
+/// Where a usage line too long for [`WIDTH`] goes on: under the word after
+/// `usage: tiles `.
+const USAGE_INDENT: usize = "usage: tiles ".len();
+
 /// The coding tools, in the README's order, as a sentence lists them.
 pub const TOOLS_LISTED: &str = "claude, codex, opencode or pi";
 
 /// The commands in `tiles --help`, in groups, in the order a new user meets
-/// them.
+/// them, each as typed: `cache` and `shell` take a second word.
 const GROUPS: [(&str, &[&str]); 4] = [
     ("Start here", &["setup", "run", "check", "doctor", "update"]),
-    ("Cards", &["theme", "open", "cache"]),
-    ("Set up by hand", &["install", "shell", "omni"]),
+    ("Cards", &["theme", "open", "cache clear"]),
+    ("Set up by hand", &["install", "shell off", "omni"]),
     (
         "For scripts and add-ons",
         &["render", "forms", "card", "mcp", "pane"],
@@ -124,13 +128,13 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
         }
         "check" => Help {
             summary: "test how cards draw in this terminal",
-            about: "tiles check tests how cards will draw in this terminal, one pass or fail \
-                    line a check, and exits 1 when any check fails."
+            about: "tiles check tests how cards will draw in this terminal, with one line \
+                    per check, pass or fail, and exits 1 when any check fails."
                 .into(),
             usage: one("tiles check [--tag <tag>]"),
             options: vec![opt(
                 "--tag <tag>",
-                "also check that this tiles is release <tag>, such as v0.3.0",
+                "also check that this copy of Tiles is release <tag>, such as v0.3.0",
             )],
         },
         "doctor" => Help {
@@ -154,7 +158,7 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                 ),
                 opt(
                     "--allow-older",
-                    "install <tag> even when it is older than this tiles",
+                    "install <tag> even when it is older than the Tiles you have",
                 ),
                 opt(
                     "<tag>",
@@ -209,19 +213,19 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
         },
         "omni" => Help {
             summary: "connect Omni, and list its topics and fields",
-            about: "tiles omni connects Tiles to Omni, so your coding tool can chart Omni \
-                    data. set-key reads the API key with echo off and stores it in the login \
-                    Keychain, readable without a prompt only by this tiles, then sets the \
-                    Tiles tools of every install Tiles made to ask before each call. Without \
-                    set-key, Tiles reads TILES_OMNI_URL and TILES_OMNI_API_KEY, or the Omni CLI's \
-                    OMNI_BASE_URL and OMNI_API_TOKEN, each as a pair from the environment \
-                    (docs/omni.md)."
+            about: "tiles omni connects Tiles to your Omni account, so your coding tool can \
+                    chart your Omni data. tiles omni set-key asks for your Omni API key and \
+                    saves it with the URL in your Mac's Keychain; from then on your coding \
+                    tool asks you before each Omni query. Instead of set-key, you can set \
+                    TILES_OMNI_URL and TILES_OMNI_API_KEY, or the Omni CLI's OMNI_BASE_URL and \
+                    OMNI_API_TOKEN (docs/omni.md)."
                 .into(),
             usage: crate::omni::USAGE.iter().map(ToString::to_string).collect(),
             options: vec![
                 opt(
                     "set-key <url>",
-                    "connect Omni at <url>: asks for your API key, then stores both",
+                    "ask for your API key and save it with <url>, such as \
+                     https://yourcompany.omniapp.co",
                 ),
                 opt("topics", "list the topics you can chart"),
                 opt("fields <topic>", "list a topic's fields"),
@@ -248,7 +252,7 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     "draw in this theme; the saved theme by default",
                 ),
                 opt("--width <px>", "the card's width in CSS pixels"),
-                opt("--scale <n>", "device pixels a CSS pixel; 2 by default"),
+                opt("--scale <n>", "device pixels per CSS pixel; 2 by default"),
                 opt(
                     "--frames <dir>",
                     "also write each frame of the entrance animation to <dir>",
@@ -278,7 +282,7 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
         },
         #[cfg(debug_assertions)]
         "pane" => Help {
-            summary: "show a card as an interactive dashboard (development builds)",
+            summary: "show a card as an interactive dashboard (dev builds)",
             about: "tiles pane shows a chart file or a saved card as an interactive \
                     dashboard. Only a development build has it."
                 .into(),
@@ -317,8 +321,9 @@ pub fn overview(sources: &[&dyn Source]) -> String {
     for (heading, names) in GROUPS {
         let _ = write!(out, "\n{heading}\n");
         for name in names {
-            if let Some(h) = help(name, &[]) {
-                let _ = writeln!(out, "  {:<15}{}", format!("tiles {name}"), h.summary);
+            let command = name.split(' ').next().unwrap_or(name);
+            if let Some(h) = help(command, &[]) {
+                let _ = writeln!(out, "  {:<19}{}", format!("tiles {name}"), h.summary);
             }
         }
     }
@@ -343,9 +348,9 @@ pub fn command(name: &str, sources: &[&str]) -> Option<String> {
     let mut out = wrap("", &h.about, 0);
     out.push('\n');
     for (i, line) in h.usage.iter().enumerate() {
-        let lead = if i == 0 { "\nusage: " } else { "\n       " };
-        out.push_str(lead);
-        out.push_str(line);
+        let lead = if i == 0 { "usage: " } else { "       " };
+        out.push('\n');
+        out.push_str(&wrap(lead, line, USAGE_INDENT));
     }
     out.push('\n');
     if !h.options.is_empty() {

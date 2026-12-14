@@ -74,7 +74,7 @@ mod wrap;
 fn licence_lines() -> String {
     let design = match tiles_engine::SEAL_SOURCE.strip_prefix("pack ") {
         Some(n) => format!("Design pack {n}: the Tiles Design Licence (LICENSE-design)"),
-        None => "Design assets (built from source): the plain theme, under the code's licence"
+        None => "Design assets (built from source): dark and light, under the code's licence"
             .to_string(),
     };
     format!(

@@ -24,7 +24,7 @@ const MAX_INTENT_BYTES: u64 = 2 * 1024 * 1024;
 
 /// The forms of `tiles omni`, one a line, for its help ([`crate::help`]).
 pub const USAGE: [&str; 4] = [
-    "tiles omni set-key <https://yourcompany.omniapp.co>",
+    "tiles omni set-key <url>",
     "tiles omni topics",
     "tiles omni fields <topic>",
     "tiles omni rows <chart.json|->",

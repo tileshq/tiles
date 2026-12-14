@@ -584,10 +584,7 @@ fn every_command_answers_help_and_dash_h() {
         let text = help::command(name, &[]).unwrap();
         assert!(text.starts_with(&format!("tiles {name} ")), "{text}");
         assert!(text.contains(&format!("\nusage: tiles {name}")), "{text}");
-        for line in text
-            .lines()
-            .filter(|l| !l.starts_with("usage: ") && !l.starts_with("    "))
-        {
+        for line in text.lines() {
             assert!(line.chars().count() <= 80, "{name}: {line}");
         }
     }
@@ -719,7 +716,7 @@ fn a_refusal_about_the_whole_chart_names_the_file() {
 fn the_list_of_commands_reads_as_pinned() {
     let text = help::overview(&[]);
     let pane = if cfg!(debug_assertions) {
-        "  tiles pane     show a card as an interactive dashboard (development builds)\n"
+        "  tiles pane         show a card as an interactive dashboard (dev builds)\n"
     } else {
         ""
     };
@@ -732,27 +729,27 @@ Tiles draws charts in your terminal for Claude Code, Codex, OpenCode and Pi.
 usage: tiles <command> [<options>]
 
 Start here
-  tiles setup    add Tiles to every coding tool on your PATH
-  tiles run      start a coding tool with Tiles
-  tiles check    test how cards draw in this terminal
-  tiles doctor   show what Tiles found, and what to fix
-  tiles update   install a newer release of Tiles
+  tiles setup        add Tiles to every coding tool on your PATH
+  tiles run          start a coding tool with Tiles
+  tiles check        test how cards draw in this terminal
+  tiles doctor       show what Tiles found, and what to fix
+  tiles update       install a newer release of Tiles
 
 Cards
-  tiles theme    list the themes, or switch to one
-  tiles open     show a card again and print its file
-  tiles cache    delete every saved card
+  tiles theme        list the themes, or switch to one
+  tiles open         show a card again and print its file
+  tiles cache clear  delete every saved card
 
 Set up by hand
-  tiles install  add Tiles to one coding tool
-  tiles shell    undo setup's change to your shell
-  tiles omni     connect Omni, and list its topics and fields
+  tiles install      add Tiles to one coding tool
+  tiles shell off    undo setup's change to your shell
+  tiles omni         connect Omni, and list its topics and fields
 
 For scripts and add-ons
-  tiles render   draw a chart file to a PNG
-  tiles forms    list the chart forms and when to use each
-  tiles card     draw one card (the Pi extension runs this)
-  tiles mcp      the MCP server (coding tools start it)
+  tiles render       draw a chart file to a PNG
+  tiles forms        list the chart forms and when to use each
+  tiles card         draw one card (the Pi extension runs this)
+  tiles mcp          the MCP server (coding tools start it)
 {pane}
 tiles <command> --help shows what a command does and its options.
 tiles --version prints the version, and tiles --licence the licences."
