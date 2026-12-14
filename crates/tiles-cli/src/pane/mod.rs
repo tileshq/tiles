@@ -1,4 +1,4 @@
-//! `tiles pane <intent.json | card id>`: the interactive dashboard pane
+//! `tiles pane <chart.json|card id>`: the interactive dashboard pane
 //! (ADR-063, ADR-065). It draws the cards of a chart call as the chart tool
 //! takes it, or of a card the chart tool drew, with their rows: the rows
 //! the call holds, or rows fetched from Omni or a warehouse through the
