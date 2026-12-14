@@ -128,6 +128,33 @@ fn session_of(
     session_in(name, args, terminal, &[], writes)
 }
 
+/// Watches the terminal `tty` until Tiles gives it its line settings back,
+/// and returns that moment, or nothing if `done` or `ended` comes first while
+/// the terminal is still raw. Tiles holds the terminal raw from before its
+/// questions until its wait ends, then puts its line settings back: the first
+/// moment it is no longer raw is the end of the wait, before any work that
+/// follows.
+fn watch_let_go(
+    tty: std::os::fd::OwnedFd,
+    done: Arc<Mutex<Option<Instant>>>,
+    ended: Arc<AtomicBool>,
+) -> std::thread::JoinHandle<Option<Instant>> {
+    std::thread::spawn(move || {
+        loop {
+            let over = ended.load(Ordering::SeqCst) || done.lock().unwrap().is_some();
+            let cooked = rustix::termios::tcgetattr(&tty)
+                .is_ok_and(|t| t.local_modes.contains(rustix::termios::LocalModes::ICANON));
+            if cooked {
+                return Some(Instant::now());
+            }
+            if over {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    })
+}
+
 /// [`session_of`] with each of `env` set in the session too.
 fn session_in(
     name: &str,
@@ -204,28 +231,12 @@ fn session_in(
         std::thread::sleep(Duration::from_millis(5));
     }
     let asked = Instant::now();
-    // Tiles holds the terminal raw from before its questions until its wait
-    // ends, then puts its line settings back: the first moment it is no
-    // longer raw is the end of the wait, before any work that follows.
     let ended = Arc::new(AtomicBool::new(false));
-    let let_go = {
-        let tty = pty.as_fd().try_clone_to_owned().unwrap();
-        let (done, ended) = (Arc::clone(&done), Arc::clone(&ended));
-        std::thread::spawn(move || {
-            loop {
-                let over = ended.load(Ordering::SeqCst) || done.lock().unwrap().is_some();
-                let cooked = rustix::termios::tcgetattr(&tty)
-                    .is_ok_and(|t| t.local_modes.contains(rustix::termios::LocalModes::ICANON));
-                if cooked {
-                    return Some(Instant::now());
-                }
-                if over {
-                    return None;
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        })
-    };
+    let let_go = watch_let_go(
+        pty.as_fd().try_clone_to_owned().unwrap(),
+        Arc::clone(&done),
+        Arc::clone(&ended),
+    );
     for (at, bytes) in writes {
         std::thread::sleep(at.saturating_sub(asked.elapsed()));
         pty.write_all(bytes).unwrap();
