@@ -173,7 +173,7 @@ fn no_answer_or_no_changes_nothing() {
         (Some(""), "no answer"),
         (Some("n\n"), "you answered no"),
         (Some("N\n"), "you answered no"),
-        (Some("yep\n"), "only y sets it up"),
+        (Some("maybe\n"), "you answered no"),
     ] {
         let out = tiles(&root, &["setup"], stdin);
         let said = text(&out);
