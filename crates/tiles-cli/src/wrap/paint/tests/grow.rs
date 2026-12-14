@@ -1,8 +1,9 @@
-//! A sixel card after a taller resize. foot 1.16.2 and XTerm(390) pull rows
-//! back from their scrollback when they grow, as many as they hold up to the
-//! rows gained, and foot more when blank rows stand under the cursor; the
-//! text and the cursor move down together. The screen model adds its rows at
-//! the foot. The card must land over its own block all the same.
+//! A sixel card after a resize. foot 1.16.2 and XTerm(390) pull rows back
+//! from their scrollback when they grow, as many as they hold up to the rows
+//! gained, and foot more when blank rows stand under the cursor, and push
+//! rows into it when they shrink; the text and the cursor move together. The
+//! screen model adds and drops its rows at the foot. The card must land over
+//! its own block all the same.
 
 use super::*;
 
@@ -51,6 +52,37 @@ impl Term {
             vt.process(row);
         }
         vt.process(format!("\x1b[{};{}H", y + pulled + 1, x + 1).as_bytes());
+        vt.process(&attrs);
+        self.vt = vt;
+    }
+
+    /// A shorter screen of `rows`: `pushed` rows go off the top into the
+    /// scrollback, the cursor moving up with them, and the rows under the
+    /// new last one are dropped.
+    fn shrink(&mut self, rows: u16, pushed: u16) {
+        let screen = self.vt.screen_mut();
+        let cols = screen.size().1;
+        let (y, x) = screen.cursor_position();
+        let attrs = screen.attributes_formatted();
+        screen.set_scrollback(usize::MAX);
+        let held = screen.scrollback();
+        let mut lines: Vec<Vec<u8>> = Vec::new();
+        for back in (1..=held).rev() {
+            screen.set_scrollback(back);
+            lines.extend(screen.rows_formatted(0, cols).take(1));
+        }
+        screen.set_scrollback(0);
+        let own = screen.rows_formatted(0, cols);
+        lines.extend(own.take(usize::from(pushed + rows)));
+        let mut vt = vt100::Parser::new(rows, cols, 200);
+        for (i, line) in lines.iter().enumerate() {
+            if i > 0 {
+                vt.process(b"\r\n");
+            }
+            vt.process(b"\x1b[0m");
+            vt.process(line);
+        }
+        vt.process(format!("\x1b[{};{}H", y - pushed + 1, x + 1).as_bytes());
         vt.process(&attrs);
         self.vt = vt;
     }
@@ -383,17 +415,82 @@ fn sixel_after_a_taller_resize_a_cursor_the_harness_saved_is_never_overwritten()
     }
 }
 
-/// A resize that is not taller, a taller one on the alternate screen (no
-/// scrollback to pull from) and the other routes paint by the model's rows
-/// as before.
+/// The rows a shorter screen of `rows` pushes off the top of the session's
+/// 12, its cursor on row 10: foot every row lost, `XTerm` just enough to
+/// keep the cursor on the screen (foot 28 to 20 on 28 to 22, `XTerm` 26 to
+/// 20 on 28 to 21 in the probe).
+fn pushes(rows: u16) -> [(&'static str, u16); 2] {
+    [
+        ("foot", 12 - rows),
+        ("XTerm", 10u16.saturating_sub(rows - 1)),
+    ]
+}
+
+/// A window made shorter and then as tall again (a split opened and
+/// closed) while the harness writes nothing, then a key. The terminal
+/// pushes rows off its top and pulls them back, the text and the cursor
+/// moving together; the model dropped rows at its foot and pulled its
+/// cursor up onto its last row, so a paint from the cursor drew the card
+/// as many rows under its block, over the text there.
 #[test]
-fn sixel_only_a_taller_resize_of_the_main_screen_paints_from_the_cursor() {
+fn sixel_a_card_after_a_shorter_resize_and_a_taller_one_back_lands_on_its_block() {
+    for shrunk in 1..=3 {
+        for (name, pushed) in pushes(12 - shrunk) {
+            for pulled in 0..=shrunk {
+                let case = format!("{name}, {shrunk} rows lost, {pushed} pushed, {pulled} pulled");
+                let mut p = Painter::new(12, 40, Route::Sixel, Fake::default());
+                let mut term = Term::new(12, 40);
+                term.write(&p.feed(&session()));
+                term.pictures.clear();
+                term.write(&p.resize(12 - shrunk, 40));
+                term.shrink(12 - shrunk, pushed);
+                term.write(&p.resize(12, 40));
+                term.grow(12, pulled);
+                term.write(&p.feed(b"x"));
+                let y = 6 - pushed + pulled;
+                assert_eq!(term.pictures, [(y, 0)], "{case}: on its block");
+                assert_eq!(term.cursor(), (y + 4, 3), "{case}: the cursor");
+                assert_eq!(term.row(y + 3), "text", "{case}");
+                assert_eq!(term.row(y + 4), "> x", "{case}");
+                assert_eq!(tokens_shown(&term.vt), [] as [usize; 0], "{case}");
+            }
+        }
+    }
+}
+
+/// A key after a shorter resize alone: the card lands on its block where
+/// the terminal pushed it, and the cursor is where the harness left it.
+#[test]
+fn sixel_a_card_after_a_shorter_resize_lands_on_its_block() {
+    for shrunk in 1..=3 {
+        for (name, pushed) in pushes(12 - shrunk) {
+            let case = format!("{name}, {shrunk} rows lost, {pushed} pushed");
+            let mut p = Painter::new(12, 40, Route::Sixel, Fake::default());
+            let mut term = Term::new(12, 40);
+            term.write(&p.feed(&session()));
+            term.pictures.clear();
+            term.write(&p.resize(12 - shrunk, 40));
+            term.shrink(12 - shrunk, pushed);
+            term.write(&p.feed(b"x"));
+            let y = 6 - pushed;
+            assert_eq!(term.pictures, [(y, 0)], "{case}: on its block");
+            assert_eq!(term.cursor(), (y + 4, 3), "{case}: the cursor");
+            assert_eq!(term.row(y + 4), "> x", "{case}");
+        }
+    }
+}
+
+/// Any resize of the main screen paints from the cursor; a taller one on
+/// the alternate screen (no scrollback to pull from) and the other routes
+/// paint by the model's rows as before.
+#[test]
+fn sixel_only_a_resize_of_the_main_screen_paints_from_the_cursor() {
     for rows in [12, 10] {
         let mut p = Painter::new(12, 40, Route::Sixel, Fake::default());
         let _ = p.feed(&session());
         let _ = p.resize(rows, 50);
         let out = p.feed(b"x");
-        assert!(!contains(&out, b"\x1b7"), "{rows}: {out:?}");
+        assert!(contains(&out, b"\x1b7"), "{rows}: {out:?}");
         assert!(contains(&out, b"\x1bP"), "{rows}: drawn again");
     }
     let mut p = Painter::new(12, 40, Route::Sixel, Fake::default());

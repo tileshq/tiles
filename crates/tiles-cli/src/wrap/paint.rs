@@ -17,9 +17,10 @@
 //! - on the sixel route a block still being typed shows its typed rows
 //!   from its first row, a picture of them sent again as each row arrives,
 //!   and no picture reaches the screen's last row, so a token there stays
-//!   blanked until it scrolls up; after a taller resize of the main screen,
-//!   which may pull rows back from the terminal's scrollback, it paints from
-//!   the harness's cursor until the harness puts it on a row by number,
+//!   blanked until it scrolls up; after a resize of the main screen, which
+//!   may push rows into the terminal's scrollback or pull them back, it
+//!   paints from the harness's cursor until the harness puts it on a row by
+//!   number,
 //!   while the alternate screen, with no scrollback, paints by row number as
 //!   before;
 //! - a whole card whose block shows only its first or last row (the rest
@@ -96,10 +97,13 @@
 //! - sixel: after a taller resize of the main screen the terminal may pull
 //!   rows back from its scrollback (foot and `XTerm` do, as many as the rows
 //!   gained, foot more when blank rows stand under the cursor), moving its
-//!   text and cursor down together while the model adds rows at the foot, so
-//!   until the harness puts its cursor on a row of the main screen by number
-//!   every paint of the main screen moves from the harness's cursor, saved
-//!   and restored around it, writes no row under the lowest that cursor has
+//!   text and cursor down together while the model adds rows at the foot,
+//!   and after a shorter one it pushes rows off its top (foot every row
+//!   lost, `XTerm` enough to keep the cursor), which the model pushes too,
+//!   every row lost up to its cursor's row; so after any resize, until the
+//!   harness puts its cursor on a row of the main screen by number, every
+//!   paint of the main screen moves from the harness's cursor, saved and
+//!   restored around it, writes no row under the lowest that cursor has
 //!   stood on, and paints nothing while the harness holds a cursor saved;
 //!   once it does, the model forgets the rows written before, which the
 //!   terminal keeps as it shows them; the alternate screen, with no
@@ -500,11 +504,14 @@ pub struct Painter<P: Pictures> {
     /// terminal may pull rows back from its scrollback, as many as it holds
     /// up to the rows gained, and foot more when blank rows stand under the
     /// cursor, moving its text and its cursor down together, while the model
-    /// adds its rows at the foot. Until the harness puts its cursor on a row
-    /// of the main screen by number, a paint of the main screen moves from
-    /// the harness's cursor, which stands as far from every row of text in
-    /// both ([`Painter::goto`]), and writes no row under the lowest the
-    /// cursor has stood on the main screen since the resize, kept here: the
+    /// adds its rows at the foot; after a shorter one the model pushes at
+    /// least as many rows off its top as the terminal
+    /// ([`Painter::push_lost_rows`]). After any resize of the main screen,
+    /// until the harness puts its cursor on a row of the main screen by
+    /// number, a paint of the main screen moves from the harness's cursor,
+    /// which stands as far from every row of text in both
+    /// ([`Painter::goto`]), and writes no row under the lowest the cursor
+    /// has stood on the main screen since the last resize, kept here: the
     /// terminal's cursor is on screen, so that row is too. The alternate
     /// screen has no scrollback to pull from: what happens there leaves this
     /// as it is, and a paint there moves by row number as before
@@ -1069,9 +1076,9 @@ impl<P: Pictures> Painter<P> {
     /// sequence, and a delete inside it lost the colour it set and showed
     /// the rest of it as text.
     ///
-    /// Sixel: a taller main screen starts [`Painter::drift`], and any resize
-    /// of the main screen during one starts its lowest row again from the
-    /// cursor's.
+    /// Sixel: a resize of the main screen starts [`Painter::drift`], or
+    /// during one starts its lowest row again from the cursor's, once a
+    /// shorter one has pushed the rows lost off the model's top.
     pub fn resize(&mut self, rows: u16, cols: u16) -> Vec<u8> {
         if self.broken {
             return self.pass(&[]);
@@ -1080,9 +1087,12 @@ impl<P: Pictures> Painter<P> {
         let out = contained(|| {
             let screen = self.parser.screen();
             let main = !screen.alternate_screen();
-            let taller = rows > screen.size().0 && main;
+            let sixel = self.route == Route::Sixel && main;
+            if sixel {
+                self.push_lost_rows(rows);
+            }
             self.parser.screen_mut().set_size(rows, cols);
-            if self.route == Route::Sixel && main && (taller || self.drift.is_some()) {
+            if sixel {
                 let y = self.parser.screen().cursor_position().0;
                 self.drift = Some(y);
                 self.note(|| {
@@ -1104,6 +1114,29 @@ impl<P: Pictures> Painter<P> {
             Vec::new()
         });
         self.after_cut(cut, out)
+    }
+
+    /// Sixel, before a resize of the main screen to `rows`: a shorter
+    /// terminal pushes rows off its top into its scrollback, foot every row
+    /// lost and `XTerm` just enough to keep the cursor on the screen, the
+    /// text and the cursor moving up together. The model, whose screen drops
+    /// rows at its foot and pulls its cursor up onto the last row, scrolls
+    /// as many rows off its top first, every row lost up to the cursor's
+    /// row, and moves its cursor up with them, so the cursor stands as far
+    /// from every row of text as in the terminal ([`Painter::goto`]). It
+    /// pushes at least as many rows as either terminal, so a row it keeps
+    /// is still on the terminal's screen.
+    fn push_lost_rows(&mut self, rows: u16) {
+        let screen = self.parser.screen();
+        let lost = screen.size().0.saturating_sub(rows);
+        let pushed = lost.min(screen.cursor_position().0);
+        if pushed == 0 {
+            return;
+        }
+        let mut bytes = Vec::new();
+        let _ = write!(Sink(&mut bytes), "\x1b[{pushed}S\x1b[{pushed}A");
+        self.parser.process(&bytes);
+        self.note(|| format!("{pushed} rows pushed off the top before the resize"));
     }
 
     /// The screen model panicked, so its picture of the screen is no longer
