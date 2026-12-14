@@ -11,8 +11,8 @@
 Claude Code with a real model passed that live run in kitty and in foot on Linux: the hold, the reveal, the entrance, a resize, a scroll, quitting, Ctrl-C, Ctrl-Z and `fg`, SIGTERM and `kill -9`. The composed path's cost against the older path's, from a release build with the feature:
 
 - kitty, on a dedicated quiet machine, one scripted session 20 times a path: start 53.5 ms against 68.3 (medians), key echo 2.12 ms on both, idle CPU 0.0 s against 0.002 s.
-- foot, on a shared machine in a quiet window, 4 sessions a path: key echo 11.23 ms against 11.18 (medians), idle CPU 0.00 s against 0.01 to 0.02 s, start 563 to 852 ms against 604 to 764 ms.
-- Quitting, which the gate does not time, takes 11.4 ms against 7.8 in kitty.
+- foot, the same way: start 31.4 ms against 33.5 (medians), key echo 2.07 ms on both, idle CPU 0.0 s on both.
+- Quitting, which the gate does not time, takes 11.4 ms against 7.8 in kitty and 5.6 against 4.2 in foot.
 
 Claude Code with a real model also passed the live run's actions in Konsole and WezTerm on Linux. Neither is on the list: Konsole's composed start is slower than its older path's (92.6 ms against 68.0 on the same dedicated machine), and about half of its live sessions showed no card, as it draws no picture whose id is above 2^31-1 (pre-cut ids have since been kept under it, not yet run live again); WezTerm's cost was not measured. On macOS, kitty and Ghostty passed quitting, Ctrl-C, Ctrl-Z and `fg`, SIGTERM and `kill -9`, but the hold, the reveal and a resize were judged only from the terminal's text, and the entrance, a Ghostty window resize and Tiles' own scroll were not run. No other harness has had a live run with a real model. macOS has had faults of its own on the composed path ([ADR-110](ADR-110-the-kernels-pendin-is-not-a-line-setting.md)), so a pair proved on Linux is not taken as proved there. A route the person forces, such as `--route kitty-precut` in kitty, draws with a sink the live run did not cover. A terminal the person names, with `--terminal` or `TILES_TERMINAL`, may be one no live run covered: `--terminal foot` in Konsole draws sixel as foot does.
 
@@ -29,5 +29,5 @@ Claude Code with a real model also passed the live run's actions in Konsole and 
 - Releases are built only for macOS, so a released tiles composes nothing by default until a macOS pair is proved live and added to the list; `TILES_COMPOSE=1` composes there as before. On Linux, a build with the `compose` feature composes Claude Code in kitty and foot by default.
 - `TILES_COMPOSE=0` turns the composed screen off for any session, and a build without the feature never composes.
 - The release job runs both suites, so its time-out rises from 40 to 60 minutes.
-- Quitting a composed session in kitty takes about 3.6 ms longer than on the older path (11.4 ms against 7.8, medians); the gate does not time it.
+- Quitting a composed session takes a little longer than on the older path: about 3.6 ms in kitty (11.4 ms against 7.8, medians) and 1.4 ms in foot (5.6 against 4.2); the gate does not time it.
 - Tests: `route_tests.rs` checks each value of the switch, that each listed pair is on by default only on its operating system and with its sink, that its route draws it with that sink, that a forced pre-cut route in kitty is not composed by default, that kitty or foot named by `TILES_TERMINAL` is not while the same terminal found by its environment or its own answers is, and that `1` and `0` read the same on Linux and macOS.
