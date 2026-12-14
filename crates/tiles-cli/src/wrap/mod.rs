@@ -1002,16 +1002,29 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
-        // A reply cut in two is read whole, then nothing is left.
+        // A reply cut in two is waited for a tenth of a second: its rest,
+        // come in that time, is read whole with it, then nothing is left.
+        // A loaded machine can write the rest later than that; then the
+        // cut piece is all there was, and it came back only after the wait.
         pty.write_all(b"\x1b[?62;").unwrap();
         let rest = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(30));
             pty.write_all(b"4cz").unwrap();
-            pty
+            (pty, std::time::Instant::now())
         });
         std::thread::sleep(std::time::Duration::from_millis(10));
-        assert_eq!(super::typed_ahead(pts.as_fd()), b"z");
-        let mut pty = rest.join().unwrap();
+        let asked = std::time::Instant::now();
+        let got = super::typed_ahead(pts.as_fd());
+        let returned = std::time::Instant::now();
+        let (mut pty, written) = rest.join().unwrap();
+        if written < returned {
+            assert_eq!(got, b"z");
+        } else {
+            assert_eq!(got, b"\x1b[?62;");
+            let waited = returned - asked;
+            assert!(waited >= std::time::Duration::from_millis(90), "{waited:?}");
+            let _ = super::typed_ahead(pts.as_fd());
+        }
         assert_eq!(super::typed_ahead(pts.as_fd()), b"");
         pty.write_all(LATE_KITTY).unwrap();
         let (replies, typed) = collect_replies(pts.as_fd(), true);
