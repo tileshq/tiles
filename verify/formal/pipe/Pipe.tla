@@ -304,10 +304,12 @@ Arrange(s0, g, cover, geo, room, plan, cached) ==
       \* Scene::hold for the block typed, or settling, unless it was let go.
       h == IF grId # 0 /\ ~aShows /\ s8.fate[grId] = "open" THEN grId ELSE 0
       \* A block is revealed while the next is typed: the snapshot is this
-      \* grid without that one. So too where a block comes whole in the
-      \* frame in which the next one's hold begins: the code's hold shows the
-      \* conversation above the block as it stands (`Keys::fit`, `order`).
-      s9 == IF /\ h # 0 /\ (revealed \/ (rv # {} /\ s8.still # h))
+      \* grid without that one. So too for any block revealed while the
+      \* next is held, whether its hold begins in this frame or stands: the
+      \* code's held grid shows the conversation above the held block as it
+      \* stands, its rows taken from the live grid where they fit
+      \* (`Keys::fit`, `order`, `build` with `From::Live`).
+      s9 == IF /\ h # 0 /\ rv # {}
                /\ ~Is("no-reveal-snapshot")
             THEN [s8 EXCEPT !.still = 0, !.snap = Without(g, h), !.hasSnap = TRUE]
             ELSE s8
