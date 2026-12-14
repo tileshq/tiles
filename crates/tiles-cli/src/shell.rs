@@ -673,6 +673,42 @@ pub fn follow(places: &Places, tiles: &Path) -> Result<Vec<(PathBuf, bool)>, Str
     Ok(out)
 }
 
+/// Brings each Tiles script that runs `this`, the running `tiles`, up to
+/// the format this version writes, for the `tiles` and harnesses it
+/// already names, as `tiles run --from-shell` and `tiles doctor` do: an
+/// update runs the older `tiles`'s [`follow`], which leaves an older
+/// format as it was. A script that runs another `tiles`, a file at that
+/// place Tiles did not write, and the startup files, stay as they are.
+/// Returns the scripts it rewrote.
+///
+/// # Errors
+///
+/// The first script that could not be written, with why.
+pub fn refresh(places: &Places, this: &Path) -> Result<Vec<PathBuf>, String> {
+    let id = |p: &Path| fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    let Some(here) = id(this) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for (path, make) in [
+        (&places.script, script as fn(&Path, &[Harness]) -> String),
+        (&places.fish, fish),
+    ] {
+        let Ok(text) = fs::read_to_string(path) else {
+            continue;
+        };
+        let Some(tiles) = recorded(&text).filter(|t| id(t) == Some(here)) else {
+            continue;
+        };
+        let wanted = make(&tiles, &defined(&text));
+        if text.starts_with(MARK) && text != wanted {
+            fs::write(path, wanted).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            out.push(path.clone());
+        }
+    }
+    Ok(out)
+}
+
 /// What [`undo`] did, or would do, to one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Undone {

@@ -771,3 +771,100 @@ fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+/// `shell.sh` exactly as `tiles setup` of v0.3.0 writes it for `tiles`, a
+/// path with no quote in it, with `pi` and `claude` on `PATH`: no line that
+/// puts the folder of `tiles` on `PATH`.
+fn v0_3_0_script(tiles: &Path) -> String {
+    format!(
+        r#"# Added by tiles setup: each harness below, typed at an interactive
+# prompt, starts through `tiles run`, which draws chart cards in this terminal.
+# `command claude` skips Tiles once; `tiles shell off` removes this file and
+# the lines that read it.
+function __tiles_start {{
+  local tiles='{}'
+  if [ -t 0 ] && [ -t 1 ] && [ -z "${{TILES_RUN-}}" ] && [ -f "$tiles" ] && [ -x "$tiles" ]; then
+    "$tiles" run --from-shell "$@"
+  else
+    command "$@"
+  fi
+}}
+function pi {{ __tiles_start pi "$@"; }}
+function claude {{ __tiles_start claude "$@"; }}
+"#,
+        tiles.display()
+    )
+}
+
+/// An update from v0.3.0: install.sh put `tiles` in `~/.local/bin`, which
+/// `PATH` does not name, setup of v0.3.0 wired the shell for `pi` and
+/// `claude`, and v0.3.0's `tiles update` wrote this version over it, which
+/// leaves the script as it was. The new `tiles`, run by a harness typed at
+/// a prompt, or as `tiles doctor`, brings the script up to date: a new
+/// terminal tab then finds `tiles`, with functions for `pi` and `claude`
+/// only, though `codex` is on `PATH` now.
+#[test]
+fn after_an_update_from_v0_3_0_a_harness_or_doctor_brings_the_script_up_to_date() {
+    let found = login_shells();
+    assert!(!found.is_empty(), "no zsh or bash here");
+    for how in [&["run", "--from-shell", "pi", "--version"][..], &["doctor"]] {
+        let root = machine(&format!("v030-{}", how[0]));
+        let codex = root.join("path/codex");
+        std::fs::write(&codex, "#!/bin/sh\necho codex\n").unwrap();
+        std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let bin = root.join("home/.local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let installed = bin.join("tiles");
+        if std::fs::hard_link(TILES, &installed).is_err() {
+            std::fs::copy(TILES, &installed).unwrap();
+        }
+        let script = root.join("config/shell.sh");
+        let read = format!(
+            "# Added by tiles setup: plain claude, codex, opencode and pi draw cards; tiles shell off removes it\nif [ -r '{0}' ]; then . '{0}'; fi\n",
+            script.display()
+        );
+        for rc in [".zshrc", ".bash_profile"] {
+            std::fs::write(root.join("home").join(rc), &read).unwrap();
+        }
+        std::fs::write(&script, v0_3_0_script(&installed)).unwrap();
+        let off_path = format!("{}:/usr/bin:/bin", root.join("path").display());
+        let line = "command -v tiles; for h in pi claude codex opencode; do typeset -f $h >/dev/null && echo $h; done";
+        for shell in &found {
+            let before = new_tab(&root, shell, line);
+            assert_eq!(
+                String::from_utf8_lossy(&before.stdout),
+                "pi\nclaude\n",
+                "{shell}, before: {}",
+                text(&before)
+            );
+        }
+
+        let out = command(&root, installed.to_str().unwrap())
+            .args(how)
+            .env("PATH", &off_path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{how:?}: {}", text(&out));
+        if how[0] == "run" {
+            assert_eq!(String::from_utf8_lossy(&out.stdout), "1.4.0\n", "{how:?}");
+            assert_eq!(String::from_utf8_lossy(&out.stderr), "", "{how:?}");
+        }
+        for shell in &found {
+            let after = new_tab(&root, shell, line);
+            assert_eq!(
+                String::from_utf8_lossy(&after.stdout),
+                format!("{}\npi\nclaude\n", installed.display()),
+                "{shell} after {how:?}: {}",
+                text(&after)
+            );
+        }
+        for rc in [".zshrc", ".bash_profile"] {
+            assert_eq!(
+                std::fs::read_to_string(root.join("home").join(rc)).unwrap(),
+                read
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

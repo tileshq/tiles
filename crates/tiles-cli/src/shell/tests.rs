@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::{
     Edit, Found, Kind, Places, Undone, answers_as_pi, apply, block, fish, follow, installed, plan,
-    script, status_line, steps_aside, undo,
+    refresh, script, status_line, steps_aside, undo,
 };
 use crate::harness::Harness;
 use crate::install::Dirs;
@@ -860,5 +860,36 @@ fn an_update_leaves_a_file_tiles_did_not_write_where_its_scripts_go() {
     for path in [&places.script, &places.fish] {
         assert_eq!(fs::read_to_string(path).unwrap(), theirs);
     }
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_refresh_leaves_a_script_for_another_tiles_and_a_file_tiles_did_not_write() {
+    let (root, places) = home("refresh-others");
+    let this = root.join(".local/bin/tiles");
+    let other = root.join("old/tiles");
+    for t in [&this, &other] {
+        fs::create_dir_all(t.parent().unwrap()).unwrap();
+        fs::write(t, "#!/bin/sh\n").unwrap();
+    }
+    fs::create_dir_all(places.script.parent().unwrap()).unwrap();
+    fs::create_dir_all(places.fish.parent().unwrap()).unwrap();
+    let theirs = "# my own fish file\nset -gx EDITOR vi\n";
+    fs::write(&places.script, older_script(&other, &["pi"])).unwrap();
+    fs::write(&places.fish, theirs).unwrap();
+    assert_eq!(refresh(&places, &this).unwrap(), Vec::<PathBuf>::new());
+    assert_eq!(
+        fs::read_to_string(&places.script).unwrap(),
+        older_script(&other, &["pi"])
+    );
+    assert_eq!(fs::read_to_string(&places.fish).unwrap(), theirs);
+    assert_eq!(
+        refresh(&places, &other).unwrap(),
+        std::slice::from_ref(&places.script)
+    );
+    assert_eq!(
+        fs::read_to_string(&places.script).unwrap(),
+        script(&other, &[Harness::Pi])
+    );
     let _ = fs::remove_dir_all(root);
 }
