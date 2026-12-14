@@ -91,7 +91,7 @@ pub fn watch(mut tell: impl FnMut(Told) -> bool + Send + 'static) -> io::Result<
 static FORCED: AtomicBool = AtomicBool::new(false);
 
 /// Ends the process with `code` if it still runs after `wait`. The line
-/// settings are held from then on: nothing may turn output on again.
+/// settings are held from then on (see `SETTINGS` for what that covers).
 fn force_after(wait: Duration, code: i32) {
     std::thread::spawn(move || {
         std::thread::sleep(wait);
