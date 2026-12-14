@@ -26,4 +26,5 @@
 - The tap's `main` takes direct pushes today. A ruleset that requires a pull request there would fail this job unless deploy keys may bypass it.
 - A new formula shape in the tap fails the job until `scripts/bump-formula.py` and `fixtures/homebrew/tiles.rb` follow it.
 - `tiles update` and the daily notice do not know about Homebrew yet: the notice says to run `tiles update`, which writes a second copy to `~/.local/bin`. [install.md](../install.md) tells brew users to run `brew upgrade tiles`.
+  - Update: `tiles update --check` and the daily notice now tell a `tiles` whose real path is in Homebrew's Cellar to run `brew upgrade tileshq/tap/tiles`, and `tiles update` refuses with the same command instead of writing a second copy ([install.md](../install.md)).
 - Related: [ADR-014](ADR-014-release-integrity.md), [ADR-035](ADR-035-macos-package-and-tiles-setup.md), [ADR-056](ADR-056-signed-sums-and-weekly-advisories.md), [ADR-059](ADR-059-public-cut.md).

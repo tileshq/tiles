@@ -819,7 +819,6 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
             bin_dir_set(cx.env),
             cx.running.as_deref(),
             Path::new(PACKAGE_BIN),
-            &cellars(cx.env),
         );
         return Ok(vec![check_line(
             current,
@@ -1037,63 +1036,39 @@ pub enum Installed {
     Homebrew,
 }
 
-/// The Cellars Homebrew may keep `tiles` in: `HOMEBREW_CELLAR` and
-/// `HOMEBREW_PREFIX`'s, which `brew shellenv` sets, then the default
-/// prefix's on Apple silicon, `/opt/homebrew`, and on Intel, `/usr/local`.
-#[must_use]
-pub fn cellars(env: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
-    let set = |k: &str| env(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-    set("HOMEBREW_CELLAR")
-        .into_iter()
-        .chain(set("HOMEBREW_PREFIX").map(|p| p.join("Cellar")))
-        .chain(["/opt/homebrew/Cellar", "/usr/local/Cellar"].map(PathBuf::from))
-        .collect()
-}
-
 /// Whether `real`, a path with every link resolved, is a file Homebrew
-/// keeps in its Cellar: under `<cellar>/tiles/` for one of `cellars`, or
-/// shaped `…/Cellar/tiles/<version>/bin/tiles` under any prefix. The real
-/// path is read, never `PATH`: Homebrew's `bin/tiles` is a link into the
-/// Cellar, and the package's `/usr/local/bin/tiles`, under Intel's default
-/// prefix, is a file of its own.
-fn in_cellar(real: &Path, cellars: &[PathBuf]) -> bool {
+/// keeps in its Cellar: shaped `…/Cellar/tiles/<version>/bin/tiles` under
+/// any prefix. The real path is read, never `PATH`: Homebrew's `bin/tiles`
+/// is a link into the Cellar, and the package's `/usr/local/bin/tiles`,
+/// under Intel's default prefix, is a file of its own.
+fn in_cellar(real: &Path) -> bool {
     let named = |p: Option<&Path>, name: &str| {
         p.and_then(Path::file_name)
             .is_some_and(|n| n == std::ffi::OsStr::new(name))
     };
     let bin = real.parent();
     let formula = bin.and_then(Path::parent).and_then(Path::parent);
-    let shaped = named(Some(real), FORMULA)
+    named(Some(real), FORMULA)
         && named(bin, "bin")
         && named(formula, FORMULA)
-        && named(formula.and_then(Path::parent), "Cellar");
-    shaped
-        || cellars
-            .iter()
-            .filter_map(|c| fs::canonicalize(c).ok())
-            .any(|c| real.starts_with(c.join(FORMULA)))
+        && named(formula.and_then(Path::parent), "Cellar")
 }
 
-/// How `running` was installed: by Homebrew when its real path is in one of
-/// `cellars` ([`in_cellar`]), by the macOS package when it is the file at
+/// How `running` was installed: by Homebrew when its real path is in a
+/// Cellar ([`in_cellar`]), by the macOS package when it is the file at
 /// `package`, else in place. Homebrew comes first: on Intel its link to the
 /// Cellar is `/usr/local/bin/tiles`, the package's path. With
 /// `TILES_BIN_DIR` set, `tiles update` writes there, so it is in place
 /// whatever `running` is.
 #[must_use]
-pub fn installed(
-    bin_dir_set: bool,
-    running: Option<&Path>,
-    package: &Path,
-    cellars: &[PathBuf],
-) -> Installed {
+pub fn installed(bin_dir_set: bool, running: Option<&Path>, package: &Path) -> Installed {
     let Some(real) = running
         .filter(|_| !bin_dir_set)
         .and_then(|r| fs::canonicalize(r).ok())
     else {
         return Installed::InPlace;
     };
-    if in_cellar(&real, cellars) {
+    if in_cellar(&real) {
         Installed::Homebrew
     } else if fs::canonicalize(package).is_ok_and(|p| p == real) {
         Installed::Package
@@ -1109,7 +1084,6 @@ pub fn installed_here(env: &dyn Fn(&str) -> Option<String>) -> Installed {
         bin_dir_set(env),
         std::env::current_exe().ok().as_deref(),
         Path::new(PACKAGE_BIN),
-        &cellars(env),
     )
 }
 
