@@ -8,8 +8,8 @@ use tiles_omni::{BaseUrl, ConfigError, Login, OmniConfig, SecretStore, Source};
 use tiles_term::style::{Mark, Style};
 
 use super::{
-    Args, CLAUDE_FIX, Change, Inputs, Plan, Registered, Report, Row, add_cards, apply, harness_row,
-    hints, parse, plan, report, run,
+    Args, CLAUDE_FIX, Change, Inputs, Plan, Registered, Report, Row, add_cards, apply,
+    claude_configured_in, harness_row, hints, parse, plan, report, run,
 };
 use crate::copies::{Copies, Other, Place};
 use crate::harness::Harness;
@@ -567,6 +567,42 @@ fn claude_codes_own_config_is_read_for_its_tiles_server_alone() {
     ] {
         assert_eq!(configured(odd), Err(()), "{odd}");
     }
+}
+
+/// A `.claude.json` holding a user-scope `tiles` server, the shape
+/// `claude mcp add --scope user tiles` writes.
+const CLAUDE_JSON_WITH_TILES: &str =
+    r#"{"mcpServers":{"tiles":{"type":"stdio","command":"/t/tiles","args":["mcp"],"env":{}}}}"#;
+
+#[test]
+fn claude_codes_config_is_read_from_claude_config_dir_when_it_is_set() {
+    let dirs = dirs("claude-config-dir");
+    let moved = dirs.home.parent().unwrap().join("claude-config");
+    std::fs::create_dir_all(&moved).unwrap();
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    std::fs::write(moved.join(".claude.json"), CLAUDE_JSON_WITH_TILES).unwrap();
+    let found = claude_configured_in(&dirs.home, Some(moved.display().to_string()));
+    assert!(matches!(found, Ok(Some(_))), "{found:?}");
+    // With the variable set, a `.claude.json` in HOME is not Claude Code's.
+    std::fs::remove_file(moved.join(".claude.json")).unwrap();
+    std::fs::write(dirs.home.join(".claude.json"), CLAUDE_JSON_WITH_TILES).unwrap();
+    assert_eq!(
+        claude_configured_in(&dirs.home, Some(moved.display().to_string())),
+        Err(())
+    );
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
+fn claude_codes_config_is_read_from_home_when_claude_config_dir_is_unset_or_empty() {
+    let dirs = dirs("claude-home");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    std::fs::write(dirs.home.join(".claude.json"), CLAUDE_JSON_WITH_TILES).unwrap();
+    for unset in [None, Some(String::new())] {
+        let found = claude_configured_in(&dirs.home, unset.clone());
+        assert!(matches!(found, Ok(Some(_))), "{unset:?}: {found:?}");
+    }
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
 }
 
 #[test]

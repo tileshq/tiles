@@ -158,7 +158,7 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
     let doctor = text(&tiles(&root, &["doctor"], None));
     assert!(
         doctor.contains(&format!(
-            "\n  shell: wired for zsh through {}: ",
+            "\n  shell: Tiles is in zsh ({}): ",
             zshrc.display()
         )),
         "{doctor}"
@@ -188,7 +188,7 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
     assert!(said.starts_with("Nothing to remove"), "{said}");
     let doctor = text(&tiles(&root, &["doctor"], None));
     assert!(
-        doctor.contains("\n  shell: not wired for zsh: "),
+        doctor.contains("\n  shell: Tiles is not in zsh yet, "),
         "{doctor}"
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -498,7 +498,7 @@ fn a_harness_typed_in_a_terminal_starts_plain_inside_tiles_run_or_once_its_tiles
     );
     assert!(
         doctor.contains(&format!(
-            "but {} is missing, so pi typed in a new terminal starts plain; run tiles setup",
+            "but {} is missing, so pi typed in a new terminal tab starts without Tiles; run tiles setup",
             root.join("bin/tiles").display()
         )),
         "{doctor}"
@@ -574,7 +574,7 @@ fn a_pi_that_is_another_program_gets_no_function_and_keeps_its_name() {
     );
     assert!(
         doctor.contains(
-            "; the pi on PATH answered --version as another program, so tiles setup does not wire pi"
+            "; the pi on PATH answered --version as another program, so tiles setup leaves pi as it is"
         ),
         "{doctor}"
     );
@@ -621,7 +621,7 @@ fn a_pi_whose_version_answer_never_comes_is_wired_anyway() {
     );
     assert!(
         doctor.contains(
-            "; the pi on PATH gave no --version answer in time, so tiles setup wires pi anyway"
+            "; the pi on PATH gave no --version answer in time, so tiles setup sets up pi anyway"
         ),
         "{doctor}"
     );

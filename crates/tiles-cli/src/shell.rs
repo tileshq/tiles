@@ -199,7 +199,7 @@ pub fn found() -> Found {
 pub fn typed(harnesses: &[Harness], tab: &str, how: &str) -> String {
     let names: Vec<&str> = harnesses.iter().map(|h| h.name()).collect();
     match names.as_slice() {
-        [] => "no harness Tiles supports was on PATH; tiles setup adds one installed later"
+        [] => "no coding tool Tiles supports was on PATH; tiles setup adds one installed later"
             .to_string(),
         [one] => format!("{one} typed in a new terminal{tab} starts {how}"),
         _ => format!(
@@ -732,15 +732,15 @@ pub fn undo(places: &Places, dry_run: bool) -> Result<Vec<Undone>, String> {
     Ok(out)
 }
 
-/// `tiles doctor`'s line: the shells wired, through which files, and the
-/// commands they start through Tiles, or the `tiles` their script runs when
-/// it is missing; then the shells and harnesses not wired yet, a function
-/// for a harness no longer on `PATH`, and a `pi` on `PATH` that answered
-/// `--version` as another program or gave no answer.
+/// `tiles doctor`'s line: the shells Tiles is in, through which files, and
+/// the coding tools typed there that start with Tiles, or the `tiles` their
+/// script runs when it is missing; then the shells and coding tools not set
+/// up yet, a function for one no longer on `PATH`, and a `pi` on `PATH` that
+/// answered `--version` as another program or gave no answer.
 #[must_use]
 pub fn status_line(plan: Option<&Plan>) -> String {
     let Some(plan) = plan else {
-        return "shell: no zsh, bash or fish found; start a session with tiles run <harness>"
+        return "shell: no zsh, bash or fish found; start each session with tiles run, such as tiles run claude"
             .to_string();
     };
     let mut wired: Vec<Kind> = Vec::new();
@@ -761,7 +761,7 @@ pub fn status_line(plan: Option<&Plan>) -> String {
         .collect();
     let mut line = if wired.is_empty() {
         format!(
-            "shell: not wired for {}: plain sessions get no inline card; run tiles setup",
+            "shell: Tiles is not in {} yet, so a coding tool typed there starts without it; run tiles setup",
             names(&plan.shells)
         )
     } else {
@@ -771,7 +771,7 @@ pub fn status_line(plan: Option<&Plan>) -> String {
             .map(|(_, p)| p.display().to_string())
             .collect();
         let head = format!(
-            "shell: wired for {} through {}",
+            "shell: Tiles is in {} ({})",
             names(&wired),
             files.join(", ")
         );
@@ -779,17 +779,21 @@ pub fn status_line(plan: Option<&Plan>) -> String {
             Some(tiles) if !runnable(tiles) => format!(
                 "{head}, but {} is missing, so {}; run tiles setup",
                 tiles.display(),
-                typed(&plan.commands, "", "plain")
+                typed(&plan.commands, " tab", "without Tiles")
             ),
             Some(tiles) if *tiles != plan.tiles => format!(
-                "{head}: {}; tiles setup rewrites the script for this tiles",
-                typed(&plan.commands, "", &format!("through {}", tiles.display()))
+                "{head}: {}; tiles setup points them at this tiles",
+                typed(&plan.commands, " tab", &format!("with {}", tiles.display()))
             ),
-            _ => format!("{head}: {}", typed(&plan.commands, "", "through tiles run")),
+            _ => format!("{head}: {}", typed(&plan.commands, " tab", "with Tiles")),
         }
     };
     if !wired.is_empty() && !pending.is_empty() {
-        let _ = write!(line, "; {} not wired yet: run tiles setup", names(&pending));
+        let _ = write!(
+            line,
+            "; Tiles is not in {} yet: run tiles setup",
+            names(&pending)
+        );
     }
     harness_clauses(plan, !wired.is_empty(), &mut line);
     for p in &plan.left {
@@ -818,9 +822,10 @@ fn harness_clauses(plan: &Plan, wired: bool, line: &mut String) {
             .filter(|h| !plan.commands.contains(h))
             .collect();
         if !missing.is_empty() {
+            let does = if missing.len() == 1 { "does" } else { "do" };
             let _ = write!(
                 line,
-                "; {} not wired yet: run tiles setup",
+                "; {} typed there {does} not start with Tiles yet: run tiles setup",
                 commands(missing)
             );
         }
@@ -841,14 +846,14 @@ fn harness_clauses(plan: &Plan, wired: bool, line: &mut String) {
     for h in &plan.others {
         let _ = write!(
             line,
-            "; the {0} on PATH answered --version as another program, so tiles setup does not wire {0}",
+            "; the {0} on PATH answered --version as another program, so tiles setup leaves {0} as it is",
             h.name()
         );
     }
     for h in &plan.unanswered {
         let _ = write!(
             line,
-            "; the {0} on PATH gave no --version answer in time, so tiles setup wires {0} anyway",
+            "; the {0} on PATH gave no --version answer in time, so tiles setup sets up {0} anyway",
             h.name()
         );
     }

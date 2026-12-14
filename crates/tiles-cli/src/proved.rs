@@ -177,7 +177,7 @@ pub fn check_line(harness: Harness, installed: Option<&str>) -> Option<(bool, St
 pub fn doctor_note(harness: Harness, cli: Option<Cli>, installed: Option<&str>) -> String {
     let version = installed.map_or_else(|| "version unknown".to_string(), str::to_string);
     match row(harness, cli) {
-        Some(row) => format!("{version} (proved on {})", row.newest()),
+        Some(row) => format!("{version} (tested with {})", row.newest()),
         None => version,
     }
 }
@@ -449,18 +449,18 @@ mod tests {
     }
 
     #[test]
-    fn doctor_prints_the_version_beside_the_proved_one() {
+    fn doctor_prints_the_version_beside_the_tested_one() {
         assert_eq!(
             doctor_note(Harness::Pi, None, Some("1.2.0")),
-            "1.2.0 (proved on 1.10.0)"
+            "1.2.0 (tested with 1.10.0)"
         );
         assert_eq!(
             doctor_note(Harness::Codex, None, None),
-            "version unknown (proved on 0.174.0)"
+            "version unknown (tested with 0.174.0)"
         );
         assert_eq!(
             doctor_note(Harness::OpenCode, Some(Cli::Launcher), Some("2.0.32")),
-            "2.0.32 (proved on 2.0.32)"
+            "2.0.32 (tested with 2.0.32)"
         );
         assert_eq!(
             doctor_note(Harness::OpenCode, None, None),

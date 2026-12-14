@@ -450,12 +450,34 @@ pub fn claude_tiles(claude: &Path) -> Option<Registered> {
         .map(|answer| Registered::printed(&answer))
 }
 
-/// The user-scope `tiles` server in Claude Code's `~/.claude.json` under
-/// `home`, read without starting anything: `Ok(None)` when it has none,
-/// `Err` when the file is missing, unreadable or of another shape.
-fn claude_configured(home: &Path) -> Result<Option<Registered>, ()> {
-    let text = fs::read_to_string(home.join(".claude.json")).map_err(|_| ())?;
+/// Claude Code's own config file, where `claude mcp add --scope user` keeps
+/// its servers: `.claude.json` in `config_dir`, the value of
+/// `CLAUDE_CONFIG_DIR`, when that is set and not empty, else in `home`.
+fn claude_json(home: &Path, config_dir: Option<String>) -> PathBuf {
+    config_dir
+        .filter(|d| !d.is_empty())
+        .map_or_else(|| home.to_path_buf(), PathBuf::from)
+        .join(".claude.json")
+}
+
+/// The user-scope `tiles` server in Claude Code's `.claude.json` (see
+/// [`claude_json`]), read without starting anything: `Ok(None)` when it has
+/// none, `Err` when the file is missing, unreadable or of another shape.
+fn claude_configured_in(home: &Path, config_dir: Option<String>) -> Result<Option<Registered>, ()> {
+    let text = fs::read_to_string(claude_json(home, config_dir)).map_err(|_| ())?;
     Registered::configured(&text)
+}
+
+/// [`claude_configured_in`] with this process's `CLAUDE_CONFIG_DIR`.
+fn claude_configured(home: &Path) -> Result<Option<Registered>, ()> {
+    claude_configured_in(home, crate::serve::env("CLAUDE_CONFIG_DIR"))
+}
+
+/// Whether Claude Code's `.claude.json` holds a user-scope `tiles` server, as
+/// `tiles install claude` adds it: in `config_dir`, the value of
+/// `CLAUDE_CONFIG_DIR`, when that is set, else under `home`.
+pub(crate) fn claude_has_tiles(home: &Path, config_dir: Option<String>) -> bool {
+    matches!(claude_configured_in(home, config_dir), Ok(Some(_)))
 }
 
 /// What setup reports of `login`, whose variables `env` reads. The API key is
@@ -1431,7 +1453,8 @@ pub fn hints(plans: &[(Harness, Plan)]) -> Vec<String> {
 }
 
 /// [`hints`] on this machine, for `tiles doctor`. Claude Code's
-/// registration comes from `~/.claude.json`, so no server starts; without
+/// registration comes from its `.claude.json` (in `CLAUDE_CONFIG_DIR` when
+/// that is set), so no server starts; without
 /// that file in the shape it expects, Claude Code is left out. `opencode`
 /// is the command line `tiles doctor` already read from `opencode --help`.
 pub(crate) fn doctor_hints(
