@@ -1647,10 +1647,15 @@ fn a_line_a_block_scrolled_over_gets_back_the_letter_the_harness_skips() {
             for chunk in [&line[..], over, last] {
                 term.process(&p.feed(chunk));
             }
+            let whole = if route == Route::Text {
+                "[tile:a1b2c3 02/03]"
+            } else {
+                ""
+            };
             assert_eq!(
                 term.screen().contents_between(4, 0, 4, 40).trim_end(),
-                "",
-                "{route:?}: the whole block's row stays blank"
+                whole,
+                "{route:?}: the whole block's row"
             );
             term.process(&p.feed(away.as_bytes()));
             assert_eq!(
