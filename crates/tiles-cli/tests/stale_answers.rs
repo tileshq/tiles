@@ -337,3 +337,120 @@ fn keys_queued_with_a_stale_reply_reach_the_agent_and_no_answer_does() {
         String::from_utf8_lossy(&seen.read)
     );
 }
+
+#[test]
+fn a_late_reply_sent_after_the_next_command_asked_never_ends_its_answers() {
+    // The terminal answers in order: still owing an earlier command its
+    // device attributes, it sends that reply first, once the next command
+    // has asked, then that command's own answers. The Mac pass's window.
+    let seen = session(
+        "in-order",
+        "\"$TILES\" doctor > \"$REPORT\" 2>&1",
+        Term::Iterm2,
+        &[
+            (When::Asked(1), Duration::from_millis(50), ITERM2_DA1),
+            (When::Asked(1), Duration::from_millis(20), ITERM2),
+        ],
+    );
+    assert_eq!(echoed_after("in-order", &seen, 1), None);
+    for line in [
+        "XTVERSION iTerm2 3.7.9",
+        "kitty graphics yes",
+        "sixel yes",
+        "cell 7x17 px",
+    ] {
+        assert!(
+            seen.report.contains(line),
+            "in-order: no {line:?} in\n{}",
+            seen.report
+        );
+    }
+}
+
+#[test]
+fn back_to_back_commands_each_read_their_own_answers() {
+    // The first command's device attributes reply comes past its wait,
+    // once the second has asked, ahead of the second's own answers.
+    let seen = session(
+        "back-to-back",
+        "\"$TILES\" doctor > \"$FIRST\" 2>&1; \"$TILES\" doctor > \"$REPORT\" 2>&1",
+        Term::Unnamed,
+        &[
+            (When::Asked(1), Duration::from_millis(50), PLAIN_FIRST),
+            (When::Asked(2), Duration::from_millis(50), PLAIN_STALE_DA1),
+            (When::Asked(2), Duration::from_millis(20), PLAIN_FIRST),
+            (When::Asked(2), Duration::ZERO, PLAIN_DA1),
+        ],
+    );
+    assert_eq!(echoed_after("back-to-back", &seen, 2), None);
+    for line in ["sixel no", "cell 9x18 px", "dark background"] {
+        assert!(
+            seen.report.contains(line),
+            "back-to-back: no {line:?} in\n{}",
+            seen.report
+        );
+    }
+}
+
+#[test]
+fn keys_typed_around_a_late_reply_after_the_questions_reach_the_agent() {
+    // Typed while Tiles waits: `a` and `b` before the late reply, `c`
+    // between it and this round's answers, then Enter once the agent runs.
+    let mut sent = b"ab".to_vec();
+    sent.extend_from_slice(b"\x1b[?62;4c");
+    sent.push(b'c');
+    sent.extend_from_slice(KITTY_2X);
+    let sent: &'static [u8] = sent.leak();
+    let seen = session(
+        "keys-in-order",
+        "\"$TILES\" run --terminal kitty codex",
+        Term::Kitty,
+        &[
+            (When::Asked(1), Duration::from_millis(50), sent),
+            (When::Asked(1), Duration::from_millis(1500), b"d\r"),
+        ],
+    );
+    assert_eq!(echoed_after("keys-in-order", &seen, 1), None);
+    let piece = ECHOED.iter().find(|p| has(&seen.read, p));
+    assert_eq!(
+        piece,
+        None,
+        "keys-in-order: the terminal's answers reached the harness as keys: {:?}",
+        String::from_utf8_lossy(&seen.read)
+    );
+    assert_eq!(
+        seen.keys.as_deref(),
+        Some("abcd"),
+        "keys-in-order: the keys did not all reach the agent, in order: {:?}",
+        String::from_utf8_lossy(&seen.read)
+    );
+}
+
+#[test]
+fn a_whole_round_answered_after_its_wait_never_reaches_the_next_command() {
+    // The terminal answers nothing within the first command's wait, then
+    // all of it between the commands: the late answers wait on the
+    // terminal, device attributes last, and none of them is the next
+    // command's.
+    let mut late = PLAIN_FIRST.to_vec();
+    late.extend_from_slice(PLAIN_STALE_DA1);
+    let late: &'static [u8] = late.leak();
+    let seen = session(
+        "whole-round",
+        "\"$TILES\" doctor > \"$FIRST\" 2>&1; sleep 1; \"$TILES\" doctor > \"$REPORT\" 2>&1",
+        Term::Unnamed,
+        &[
+            (When::Asked(1), Duration::from_millis(3500), late),
+            (When::Asked(2), Duration::from_millis(50), PLAIN_FIRST),
+            (When::Asked(2), Duration::ZERO, PLAIN_DA1),
+        ],
+    );
+    assert_eq!(echoed_after("whole-round", &seen, 2), None);
+    for line in ["sixel no", "cell 9x18 px", "dark background"] {
+        assert!(
+            seen.report.contains(line),
+            "whole-round: no {line:?} in\n{}",
+            seen.report
+        );
+    }
+}

@@ -1,6 +1,6 @@
 # ADR-109: A slow terminal is waited for, and no key typed meanwhile is lost
 
-- Status: Accepted; amends [ADR-103](ADR-103-an-unknown-terminal-is-composed-by-its-answers.md)'s 600 ms for the first answers; amended by [ADR-149](ADR-149-what-the-terminal-sent-before-the-questions-is-read-first.md), which reads what the terminal sent before the questions first, so an earlier command's late reply never ends the answers
+- Status: Accepted; amends [ADR-103](ADR-103-an-unknown-terminal-is-composed-by-its-answers.md)'s 600 ms for the first answers; amended by [ADR-149](ADR-149-an-earlier-commands-late-reply-never-ends-the-next-ones-answers.md), which keeps an earlier command's late reply from ending the answers
 - Date: 2026-12-02
 - Decision: `tiles run`, `tiles doctor` and `tiles check` read the terminal's answers to the first round of questions until its device attributes reply, for up to 10 s from a terminal Tiles names and 3 s from one it cannot, so a slow terminal's answers are read and used and none is echoed on the screen or typed into the harness; the keys the person types meanwhile are kept and reach the agent first, in order, on every way a harness starts; `tiles doctor` and `tiles check`, which cannot hand keys back to the shell, say so
 

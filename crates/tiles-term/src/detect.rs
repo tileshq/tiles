@@ -431,26 +431,50 @@ fn keys_and_cut(bytes: &[u8]) -> (Vec<u8>, Option<usize>) {
     (keys, None)
 }
 
-/// Whether `bytes` ends partway through an answer to [`QUERIES`], or
-/// through what may begin one (a lone `ESC`, `ESC [`): its rest may be on
-/// its way.
+/// What the terminal sent before Tiles asked, split: the keys typed ahead,
+/// in order, with the whole answers to [`QUERIES`] among them taken out (an
+/// earlier command's, late), and what an answer cut by the end of `bytes`
+/// had sent so far. The cut piece is no key yet: the read of the answers
+/// starts with it, where its rest completes it or it stays a key, an Escape
+/// pressed alone (ADR-149).
 #[must_use]
-pub fn ends_cut(bytes: &[u8]) -> bool {
-    keys_and_cut(bytes).1.is_some()
+pub fn typed_ahead(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let (keys, cut) = keys_and_cut(bytes);
+    (keys, cut.map_or_else(Vec::new, |at| bytes[at..].to_vec()))
 }
 
-/// The keys among `bytes` the terminal sent before Tiles asked: the
-/// answers in them, to an earlier command's questions, taken out, as
-/// [`typed`] does, but what is cut by their end kept, in order. The reader
-/// waits for the rest of a cut answer first ([`ends_cut`]), so what is
-/// still cut is a key: an Escape pressed alone, or Alt and `[` (ADR-149).
+/// Where the first whole answer to [`QUERIES`] in `bytes` is a device
+/// attributes (DA1) reply, its place: keys before it are passed over. Every
+/// terminal answers DA1 last, so a DA1 reply that comes before any other
+/// answer is the whole of a terminal's answers, or an earlier command's
+/// late reply (ADR-149).
 #[must_use]
-pub fn typed_ahead(bytes: &[u8]) -> Vec<u8> {
-    let (mut keys, cut) = keys_and_cut(bytes);
-    if let Some(at) = cut {
-        keys.extend_from_slice(&bytes[at..]);
+pub fn leading_device_attributes(bytes: &[u8]) -> Option<std::ops::Range<usize>> {
+    let mut i = 0;
+    while i < bytes.len() {
+        match answer_len(&bytes[i..]) {
+            Some((n, true)) => {
+                return bytes[i..].starts_with(b"\x1b[?").then_some(i..i + n);
+            }
+            Some((_, false)) => return None,
+            None => i += 1,
+        }
     }
-    keys
+    None
+}
+
+/// Whether a whole answer to [`QUERIES`] comes in `bytes` from `from` on.
+#[must_use]
+pub fn answered_from(bytes: &[u8], from: usize) -> bool {
+    let mut i = from;
+    while i < bytes.len() {
+        match answer_len(&bytes[i..]) {
+            Some((_, true)) => return true,
+            Some((n, false)) => i += n,
+            None => i += 1,
+        }
+    }
+    false
 }
 
 /// Whether the environment `env`, or the terminal's answers so far
@@ -1540,24 +1564,45 @@ mod tests {
         // An earlier command's late device attributes reply, between keys
         // typed ahead (ADR-149).
         let ahead = b"ab\x1b[?64;1;2;4;6;17;18;21;22;52cc\x1b_Gi=31;OK\x1b\\d";
-        assert!(!super::ends_cut(ahead));
-        assert_eq!(super::typed_ahead(ahead), b"abcd");
-        // Cut by the end: the reader waits for its rest. What stays cut
-        // after that is a key, an Escape pressed alone, and is kept.
-        for cut in [&b"x\x1b"[..], b"x\x1b[", b"x\x1b[?64;1", b"x\x1bP>|iTe"] {
-            assert!(super::ends_cut(cut), "{cut:?}");
-            assert_eq!(super::typed_ahead(cut), cut, "{cut:?}");
-            assert_eq!(super::typed(cut), b"x", "{cut:?}");
-        }
-        for whole in [
-            &b""[..],
-            b"x",
-            b"\x1b[A",
-            b"\x1b[?62c",
-            b"\x1bP>|kitty\x1b\\",
+        assert_eq!(super::typed_ahead(ahead), (b"abcd".to_vec(), Vec::new()));
+        // A piece cut by the end is handed on to the read, not kept as keys.
+        for (bytes, cut) in [
+            (&b"x\x1b"[..], &b"\x1b"[..]),
+            (b"x\x1b[", b"\x1b["),
+            (b"x\x1b[?64;1", b"\x1b[?64;1"),
+            (b"x\x1bP>|iTe", b"\x1bP>|iTe"),
         ] {
-            assert!(!super::ends_cut(whole), "{whole:?}");
+            assert_eq!(super::typed_ahead(bytes), (b"x".to_vec(), cut.to_vec()));
         }
+    }
+
+    #[test]
+    fn a_device_attributes_reply_before_any_other_answer_leads() {
+        let da1 = b"\x1b[?64;1;2;4;6;17;18;21;22;52c";
+        let mut stale = b"k".to_vec();
+        stale.extend_from_slice(da1);
+        assert_eq!(
+            super::leading_device_attributes(&stale),
+            Some(1..1 + da1.len())
+        );
+        assert!(!super::answered_from(&stale, 1 + da1.len()));
+        // A key after it is no answer; this round's first answer is.
+        stale.extend_from_slice(b"z\x1b_Gi=31;");
+        assert!(!super::answered_from(&stale, 1 + da1.len()));
+        stale.extend_from_slice(b"OK\x1b\\");
+        assert!(super::answered_from(&stale, 1 + da1.len()));
+        // DA1 after another answer, or after a cut one, does not lead.
+        assert_eq!(
+            super::leading_device_attributes(b"\x1b[6;18;9t\x1b[?62c"),
+            None
+        );
+        assert_eq!(super::leading_device_attributes(b"\x1bP>|kit"), None);
+        assert_eq!(super::leading_device_attributes(b"ab"), None);
+        // An arrow key that looks like CSI is a key.
+        assert_eq!(
+            super::leading_device_attributes(b"\x1b[A\x1b[?62c"),
+            Some(3..9)
+        );
     }
 
     #[test]
