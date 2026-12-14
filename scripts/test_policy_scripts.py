@@ -2821,11 +2821,25 @@ class CiWorkflow(unittest.TestCase):
         self.assertTrue(fixed)
 
     def test_the_bench_job_compares_a_pull_request_with_its_first_parent(self):
-        block = self.jobs()["bench"]
-        self.assertIn("github.event_name == 'pull_request'", self.field(block, "if"))
-        self.assertIn("fetch-depth: 2", block)
-        self.assertIn('git worktree add --detach "$RUNNER_TEMP/base" HEAD^1', block)
-        self.assertIn('python3 scripts/bench-gate.py --base "$RUNNER_TEMP/base" --head .', block)
+        doc = yaml_subset(self.workflow("ci.yml"))
+        self.assertIn("pull_request", doc["on"])
+        job = doc["jobs"]["bench"]
+        condition = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", job["if"])[1]
+        self.assertNotIn("||", condition)
+        self.assertIn("github.event_name == 'pull_request'", [part.strip() for part in condition.split("&&")])
+        steps = job["steps"]
+        self.assertRegex(steps[0]["uses"], r"^actions/checkout@")
+        self.assertEqual(int(steps[0]["with"]["fetch-depth"]), 2)
+        argv = [shlex.split(step.get("run", "")) for step in steps]
+        added = [i for i, words in enumerate(argv) if words[:4] == ["git", "worktree", "add", "--detach"]]
+        self.assertEqual(len(added), 1)
+        self.assertEqual(argv[added[0]][4:], ["$RUNNER_TEMP/base", "HEAD^1"])
+        gated = [i for i, words in enumerate(argv) if words[:2] == ["python3", "scripts/bench-gate.py"]]
+        self.assertEqual(len(gated), 1)
+        self.assertGreater(gated[0], added[0])
+        flags = argv[gated[0]][2:]
+        self.assertEqual(flags[flags.index("--base") + 1], "$RUNNER_TEMP/base")
+        self.assertEqual(flags[flags.index("--head") + 1], ".")
 
     def test_the_gate_and_budget_wait_for_every_job(self):
         jobs = self.jobs()
