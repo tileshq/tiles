@@ -55,6 +55,16 @@ fn theme_and_open_parse() {
     );
     assert!(parse_args(&args("theme dark light")).is_err());
     assert!(parse_args(&args("open")).is_err());
+    for (command, flag) in [("theme", "--bogus"), ("open", "--bogus"), ("theme", "-x")] {
+        assert_eq!(
+            parse_args(&args(&format!("{command} {flag}"))),
+            Err(help::Misuse::of(
+                command,
+                format!("{command} has no option \"{flag}\"")
+            )),
+            "{command} {flag}"
+        );
+    }
     assert_eq!(parse_args(&args("cache clear")), Ok(Command::CacheClear));
     for (wrong, why) in [
         ("cache", "the only cache command is tiles cache clear"),
