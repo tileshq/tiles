@@ -99,8 +99,9 @@ fn it_takes_yes_dry_run_and_verbose_only() {
     );
     assert!(args(&["-y"]).is_err(), "--yes is the one spelling");
     let e = args(&["--force\u{1b}[2J"]).unwrap_err();
-    assert!(e.contains("usage: tiles setup"), "{e}");
+    assert!(e.starts_with("setup has no option \"--force"), "{e}");
     assert!(!e.contains('\u{1b}'), "{e:?}");
+    assert_eq!(args(&["foo"]), Err("setup takes no arguments".to_string()));
 }
 
 #[test]
@@ -1071,7 +1072,7 @@ Set up Tiles for Claude Code and Codex? [y/N]\u{20}
   Claude Code    (skipped: not confirmed)
   Codex          (skipped: not confirmed)
   Warehouse      (not set up; found a gcloud login at /h/adc.json; to finish: tiles warehouse setup --billing-project <id> --project <id>; then tiles setup again)
-Nothing changed. To set it up, see the Tiles on PATH line, then run tiles setup again, or tiles install <harness> for one harness.
+Nothing changed. To set it up, see the Tiles on PATH line, then run tiles setup again, or tiles install <claude|codex|opencode|pi> for one coding tool.
 ",
             header(),
             "Claude Code",
@@ -1240,13 +1241,13 @@ fn the_closing_line_sends_no_one_to_a_tiles_that_will_not_start_this_one() {
         assert_eq!(
             last(install(), copies),
             format!(
-                "Nothing changed. To set it up, see the {row} line, then run tiles setup again, or tiles install <harness> for one harness."
+                "Nothing changed. To set it up, see the {row} line, then run tiles setup again, or tiles install <claude|codex|opencode|pi> for one coding tool."
             )
         );
         assert_eq!(
             last(none(), copies),
             format!(
-                "No harness Tiles supports is on PATH; see the {row} line, then install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
+                "No coding tool Tiles supports is on PATH; see the {row} line, then install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
             )
         );
     }
@@ -1316,7 +1317,7 @@ fn a_second_run_and_a_machine_with_no_harness_ask_nothing() {
         None,
     );
     assert!(
-        text.contains("No harness Tiles supports is on PATH"),
+        text.contains("No coding tool Tiles supports is on PATH"),
         "{text}"
     );
 }
@@ -1627,7 +1628,7 @@ fn with_a_harness_left_the_move_is_the_one_change_setup_names() {
     assert!(asked && ok);
     assert!(text.contains("Tiles will move it aside"), "{text}");
     assert!(
-        text.ends_with("Tiles changes no harness; see the lines above.\n"),
+        text.ends_with("Tiles changes no coding tool; see the lines above.\n"),
         "{text}"
     );
     assert!(!text.contains("Nothing for Tiles to change"), "{text}");
@@ -1681,7 +1682,7 @@ fn declining_the_install_says_no_harness_changed_and_still_asks_the_move() {
             text.contains("  Pi             (skipped: not confirmed)\n"),
             "{text}"
         );
-        assert!(text.contains("No harness changed."), "{text}");
+        assert!(text.contains("No coding tool changed."), "{text}");
         assert!(!text.contains("Nothing changed"), "{text}");
         assert_eq!((old.exists(), aside.exists()), (!moved, moved), "{text}");
         assert_eq!(text.contains("(moved "), moved, "{text}");
@@ -1979,7 +1980,7 @@ Set up Tiles for zsh? [y/N]
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
   Shell          (skipped: not confirmed)
-Nothing changed. To set it up, run tiles setup again, or tiles install <harness> for one harness.
+Nothing changed. To set it up, run tiles setup again, or tiles install <claude|codex|opencode|pi> for one coding tool.
 ",
                 header()
             )

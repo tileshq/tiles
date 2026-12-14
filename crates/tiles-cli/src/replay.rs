@@ -19,7 +19,7 @@ use tiles_term::compose::sink;
 use tiles_term::compose::types::{Art, CardId, LOG_HEAD, Rec};
 use tiles_term::image::Rgba;
 
-const USAGE: &str = "usage: tiles replay <log> [--sink <kitty|steps|precut|sixel>] [--no-motion] [--out <file>] [--text <file>] [--frames]";
+pub const USAGE: &str = "tiles replay <log> [--sink <kitty|steps|precut|sixel>] [--no-motion] [--out <file>] [--text <file>] [--frames]";
 
 /// Bytes of a stand-in picture.
 const PICTURE: usize = 64;
@@ -417,7 +417,11 @@ impl Replay {
 
 /// `tiles replay`.
 pub fn main(args: &[String]) -> ExitCode {
-    match run(args) {
+    let args = match parse(args) {
+        Ok(args) => args,
+        Err(why) => return crate::help::Misuse::of("replay", why).exit(),
+    };
+    match run(&args) {
         Ok(said) => {
             print!("{said}");
             ExitCode::SUCCESS
@@ -429,7 +433,17 @@ pub fn main(args: &[String]) -> ExitCode {
     }
 }
 
-fn run(args: &[String]) -> Result<String, String> {
+/// A parsed `tiles replay`.
+struct Args<'a> {
+    path: &'a str,
+    out: Option<&'a str>,
+    text: Option<&'a str>,
+    list: bool,
+    which: Sink,
+    motion: bool,
+}
+
+fn parse(args: &[String]) -> Result<Args<'_>, String> {
     let (mut path, mut out, mut text, mut list) = (None, None, None, false);
     let (mut which, mut motion) = (Sink::PlaceholderKitty, true);
     let mut it = args.iter();
@@ -441,18 +455,39 @@ fn run(args: &[String]) -> Result<String, String> {
                     Some("steps") => Sink::PlaceholderSteps,
                     Some("precut") => Sink::Precut,
                     Some("sixel") => Sink::Sixel,
-                    _ => return Err(USAGE.into()),
+                    _ => return Err("--sink needs kitty, steps, precut or sixel".into()),
                 }
             }
             "--no-motion" => motion = false,
             "--frames" => list = true,
-            "--out" => out = Some(it.next().ok_or(USAGE)?),
-            "--text" => text = Some(it.next().ok_or(USAGE)?),
-            a if !a.starts_with('-') && path.is_none() => path = Some(a),
-            _ => return Err(USAGE.into()),
+            "--out" => out = Some(it.next().ok_or("--out needs a file")?.as_str()),
+            "--text" => text = Some(it.next().ok_or("--text needs a file")?.as_str()),
+            flag if flag.starts_with('-') && flag != "-" => {
+                return Err(crate::help::unexpected("replay", flag));
+            }
+            a if path.is_none() => path = Some(a),
+            _ => return Err("replay takes one log".into()),
         }
     }
-    let path = path.ok_or(USAGE)?;
+    Ok(Args {
+        path: path.ok_or("replay needs a log")?,
+        out,
+        text,
+        list,
+        which,
+        motion,
+    })
+}
+
+fn run(args: &Args<'_>) -> Result<String, String> {
+    let Args {
+        path,
+        out,
+        text,
+        list,
+        which,
+        motion,
+    } = *args;
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
     let bytes = log::from_text(&bytes).unwrap_or(bytes);
     if let Some(text) = text {

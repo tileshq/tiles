@@ -77,12 +77,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--yes" => out.yes = true,
             "--dry-run" => out.dry_run = true,
             "--verbose" => out.verbose = true,
-            other => {
-                return Err(format!(
-                    "tiles setup does not take \"{}\"; usage: {USAGE}",
-                    sanitize::line(other, 40)
-                ));
-            }
+            other => return Err(crate::help::unexpected("setup", other)),
         }
     }
     Ok(out)
@@ -1258,17 +1253,22 @@ fn closing(
     } else if args.dry_run {
         "Dry run: nothing changed.".into()
     } else if report.changes() && !go {
-        let what = if move_asked { "No harness" } else { "Nothing" };
+        let what = if move_asked {
+            "No coding tool"
+        } else {
+            "Nothing"
+        };
         format!(
-            "{what} changed. To set it up, {first}run tiles setup again, or tiles install <harness> for one harness."
+            "{what} changed. To set it up, {first}run tiles setup again, or tiles install <{}> for one coding tool.",
+            crate::help::TOOLS
         )
     } else if !report.on_path {
         format!(
-            "No harness Tiles supports is on PATH; {first}install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
+            "No coding tool Tiles supports is on PATH; {first}install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
         )
     } else if report.left && !report.changes() {
         let what = if move_asked {
-            "Tiles changes no harness"
+            "Tiles changes no coding tool"
         } else {
             "Nothing for Tiles to change"
         };
@@ -1465,10 +1465,7 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
     use std::process::ExitCode;
     let args = match parse(args) {
         Ok(a) => a,
-        Err(e) => {
-            eprintln!("tiles: {e}");
-            return ExitCode::from(2);
-        }
+        Err(e) => return crate::help::Misuse::of("setup", e).exit(),
     };
     let Some(dirs) = Dirs::from_env(&crate::serve::env) else {
         eprintln!("tiles: HOME is not set");

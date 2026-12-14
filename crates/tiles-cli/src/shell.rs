@@ -740,8 +740,10 @@ pub fn undo(places: &Places, dry_run: bool) -> Result<Vec<Undone>, String> {
 #[must_use]
 pub fn status_line(plan: Option<&Plan>) -> String {
     let Some(plan) = plan else {
-        return "shell: no zsh, bash or fish found; start a session with tiles run <harness>"
-            .to_string();
+        return format!(
+            "shell: no zsh, bash or fish found; start a session with tiles run <{}>",
+            crate::help::TOOLS
+        );
     };
     let mut wired: Vec<Kind> = Vec::new();
     for (k, _) in &plan.wired {
@@ -1005,9 +1007,16 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
     let dry_run = match args.as_slice() {
         ["off"] => false,
         ["off", "--dry-run"] => true,
+        ["off", rest @ ..] => {
+            let why = match rest.iter().find(|a| **a != "--dry-run") {
+                Some(other) => crate::help::unexpected("shell off", other),
+                None => "shell off takes --dry-run once".to_string(),
+            };
+            return crate::help::Misuse::of("shell", why).exit();
+        }
         _ => {
-            eprintln!("tiles: usage: {USAGE}");
-            return ExitCode::from(2);
+            return crate::help::Misuse::of("shell", "the only shell command is tiles shell off")
+                .exit();
         }
     };
     let env = crate::serve::env;

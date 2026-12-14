@@ -469,6 +469,14 @@ impl Browse for Omni {
 /// `tiles mcp`: serves until standard input closes.
 pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
     let mut log = io::stderr();
+    if io::IsTerminal::is_terminal(&io::stdin()) {
+        // Typed at a prompt, where no coding tool is talking to it.
+        let _ = writeln!(
+            log,
+            "{} Press Ctrl-D to quit.",
+            crate::help::MCP_IN_A_TERMINAL
+        );
+    }
     let painter = match EnginePainter::new() {
         Ok(p) => p,
         Err(e) => {
@@ -507,7 +515,7 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
     }
 }
 
-/// `tiles card <intent.json | ->`: draws and saves one card and prints it as
+/// `tiles card <chart.json|->`: draws and saves one card and prints it as
 /// one JSON object, `{"ok": true, ...}` or `{"ok": false, "error"}`.
 pub fn card(input: &str, sources: &[&dyn Source]) -> ExitCode {
     let offered = offered(sources);
