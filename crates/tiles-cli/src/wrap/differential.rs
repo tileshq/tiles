@@ -312,13 +312,31 @@ impl Terminal {
         if bytes.is_empty() {
             return None;
         }
-        let mut pictures = Vec::new();
+        let mut pictures: Vec<String> = Vec::new();
+        // Where the deletes sent back to back up to the last picture start.
+        let mut deletes = None;
         let mut rest = bytes;
         while let Some((before, start, kind)) = next_picture(rest) {
             self.process(&rest[..before]);
             let end = string_end(&rest[start..]).map_or(rest.len(), |e| start + e);
             let (row, col) = self.screen.screen().cursor_position();
-            pictures.push(self.picture(&rest[start..end], kind, row, col));
+            let picture = self.picture(&rest[start..end], kind, row, col);
+            // Deleting one image never changes another, so deletes sent
+            // back to back are put in one order: the painter sends them in
+            // the order its maps hold them, which varies from run to run.
+            let delete = picture
+                .strip_prefix("G ")
+                .and_then(|p| p.split(' ').next())
+                .is_some_and(|keys| keys.split(',').any(|k| k == "a=d"));
+            deletes = match (delete, deletes) {
+                (true, Some(from)) if before == 0 => Some(from),
+                (true, _) => Some(pictures.len()),
+                (false, _) => None,
+            };
+            pictures.push(picture);
+            if let Some(from) = deletes {
+                pictures[from..].sort();
+            }
             rest = &rest[end..];
         }
         self.process(rest);

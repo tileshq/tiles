@@ -119,6 +119,26 @@ fn a_picture_is_named_by_where_it_went_and_the_order_of_its_ids() {
 }
 
 #[test]
+fn deletes_sent_back_to_back_draw_the_same_in_any_order() {
+    // Deleting one image never changes another, so the order of deletes
+    // sent together is no part of the drawing; the painter sends them in
+    // the order its maps hold them, which varies from run to run.
+    let shown = b"\x1b_Ga=T,i=32,f=100;QUJD\x1b\\\x1b_Ga=T,i=35,f=100;QUJD\x1b\\";
+    let frame = |deletes: &[u8]| {
+        let mut term = Terminal::new(5, 20);
+        term.write(shown, Duration::ZERO, false).unwrap();
+        term.write(deletes, Duration::ZERO, false).unwrap()
+    };
+    let one = frame(b"\x1b_Ga=d,d=I,q=2,i=32\x1b\\\x1b_Ga=d,d=I,q=2,i=35\x1b\\");
+    let other = frame(b"\x1b_Ga=d,d=I,q=2,i=35\x1b\\\x1b_Ga=d,d=I,q=2,i=32\x1b\\");
+    assert_eq!(one, other);
+    // Anything sent between two deletes keeps them in their order.
+    let one = frame(b"\x1b_Ga=d,d=I,q=2,i=32\x1b\\x\x1b_Ga=d,d=I,q=2,i=35\x1b\\");
+    let other = frame(b"\x1b_Ga=d,d=I,q=2,i=35\x1b\\x\x1b_Ga=d,d=I,q=2,i=32\x1b\\");
+    assert_ne!(one.pictures, other.pictures);
+}
+
+#[test]
 fn a_session_is_named_by_its_path_under_the_fixtures() {
     let dir = std::env::temp_dir().join(format!("tiles-diff-{}", std::process::id()));
     let path = dir.join("compose/kitty/one.txt");
