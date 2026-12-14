@@ -3,9 +3,10 @@
 
 use std::process::Command;
 
-/// The lines `bin` prints when it replays each bench once.
+/// The lines the binary `bin` prints when it replays each bench once.
 fn once(bin: &str) -> Vec<String> {
-    let out = Command::new(bin).output().unwrap();
+    let path = std::env::var(format!("CARGO_BIN_EXE_{bin}")).unwrap();
+    let out = Command::new(path).output().unwrap();
     assert!(
         out.status.success(),
         "{bin}: {}",
@@ -33,7 +34,7 @@ fn benches(lines: &[String]) -> Vec<(String, usize)> {
 
 #[test]
 fn the_painter_paints_every_session_on_every_route() {
-    let got = benches(&once(env!("CARGO_BIN_EXE_bench-paint")));
+    let got = benches(&once("bench-paint"));
     assert_eq!(got.len(), 5 * 3, "{got:?}");
     for (name, bytes) in &got {
         assert!(name.starts_with("paint/"), "{name}");
@@ -43,24 +44,10 @@ fn the_painter_paints_every_session_on_every_route() {
 
 #[test]
 fn the_stream_splits_and_pipes_every_session_on_every_sink() {
-    let got = benches(&once(env!("CARGO_BIN_EXE_bench-stream")));
+    let got = benches(&once("bench-stream"));
     assert_eq!(got.len(), 5 + 5 * 3, "{got:?}");
     for (name, bytes) in &got {
         assert!(name.starts_with("stream/"), "{name}");
         assert!(*bytes > 0, "{name} wrote nothing");
     }
-}
-
-#[test]
-fn a_word_keeps_only_its_benches() {
-    let out = Command::new(env!("CARGO_BIN_EXE_bench-stream"))
-        .arg("split/codex")
-        .output()
-        .unwrap();
-    let lines: Vec<String> = String::from_utf8(out.stdout)
-        .unwrap()
-        .lines()
-        .map(str::to_string)
-        .collect();
-    assert_eq!(benches(&lines).len(), 1, "{lines:?}");
 }

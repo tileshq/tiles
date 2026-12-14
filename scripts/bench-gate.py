@@ -14,7 +14,6 @@ same commit against itself. A bench only one side has is listed, not judged,
 and a base with no benches passes with a note.
 
     bench-gate.py --base <checkout> --head <checkout> [--rounds N] [--bound F] [--json OUT]
-    bench-gate.py --judge OUT [--bound F]      judge a saved run again
 
 Writes a table to GITHUB_STEP_SUMMARY when it is set. Exits 1 on a regression,
 2 on a build or run that failed, else 0.
@@ -178,16 +177,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--rounds", type=int, default=ROUNDS)
     parser.add_argument("--bound", type=float, default=BOUND)
     parser.add_argument("--json", type=Path, help="write every sample here")
-    parser.add_argument("--judge", type=Path, help="judge a run --json saved, without building")
-    parser.add_argument("--target-dir", type=Path, help="cargo's target folder for both sides")
     args = parser.parse_args(argv)
-    if args.judge:
-        runs = json.loads(args.judge.read_text())["runs"]
-        return report(judge(runs, args.bound), args.bound)
     if not args.base or not args.head or args.rounds < 1:
         parser.error("--base and --head are needed, and --rounds of 1 or more")
     work = Path(tempfile.mkdtemp(prefix="bench-gate-"))
-    target = args.target_dir or work / "target"
+    target = work / "target"
     try:
         binaries = {}
         for side, tree in (("base", args.base), ("head", args.head)):

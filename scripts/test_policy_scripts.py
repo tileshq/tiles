@@ -17,6 +17,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -2883,12 +2884,9 @@ class BenchGate(unittest.TestCase):
         runs = {"base": {"stream/split/gone": [[1]]}, "head": {"stream/split/new": [[1]]}}
         rows = bench_gate.judge(runs, 0.10)
         self.assertEqual([(r["bench"], r["verdict"]) for r in rows], [("stream/split/gone", "gone"), ("stream/split/new", "new")])
-        with tempfile.TemporaryDirectory() as tmp:
-            saved = Path(tmp) / "run.json"
-            saved.write_text(json.dumps({"runs": runs}))
-            with contextlib.redirect_stdout(io.StringIO()) as printed:
-                self.assertEqual(bench_gate.main(["--judge", str(saved)]), 0)
-            self.assertIn("0 of 0 benches slower than the base", printed.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report(rows, 0.10), 0)
+        self.assertIn("0 of 0 benches slower than the base", printed.getvalue())
 
     def test_the_summary_names_the_regression_first_and_the_run_fails(self):
         runs = {
@@ -2897,15 +2895,10 @@ class BenchGate(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp:
             summary = Path(tmp) / "summary.md"
-            saved = Path(tmp) / "run.json"
-            saved.write_text(json.dumps({"runs": runs}))
-            env = {**os.environ, "GITHUB_STEP_SUMMARY": str(summary)}
-            done = subprocess.run(
-                [sys.executable, str(HERE / "bench-gate.py"), "--judge", str(saved)],
-                env=env, capture_output=True, text=True, check=False,
-            )
-            self.assertEqual(done.returncode, 1, done.stdout)
-            self.assertIn("::error::paint/b/kitty is slower than on the base by more than 10%", done.stdout)
+            with unittest.mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}), \
+                    contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(bench_gate.report(bench_gate.judge(runs, 0.10), 0.10), 1)
+            self.assertIn("::error::paint/b/kitty is slower than on the base by more than 10%", printed.getvalue())
             lines = summary.read_text().splitlines()
             self.assertIn("1 of 2 benches slower than the base by more than 10%; the slowest at 1.300 times the base.", lines)
             rows = [line for line in lines if line.startswith("| paint/")]
@@ -2938,7 +2931,7 @@ class BenchGate(unittest.TestCase):
             env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"}
             done = subprocess.run(
                 [sys.executable, str(HERE / "bench-gate.py"), "--base", str(root / "base"), "--head", str(root / "head"),
-                 "--rounds", "2", "--json", str(saved), "--target-dir", str(root / "target")],
+                 "--rounds", "2", "--json", str(saved)],
                 env=env, capture_output=True, text=True, check=False,
             )
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)

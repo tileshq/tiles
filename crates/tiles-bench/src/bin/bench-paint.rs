@@ -95,7 +95,7 @@ impl Pictures for Cards {
         let row = usize::try_from(w).ok()? * 4;
         let px = (0..h)
             .flat_map(|y| {
-                let shade = if (u32::from(first) + y / self.cell.1) % 2 == 0 {
+                let shade = if (u32::from(first) + y / self.cell.1).is_multiple_of(2) {
                     [24, 28, 36, 255]
                 } else {
                     [210, 120, 80, 255]
@@ -186,7 +186,7 @@ fn replay(session: &Session, route: Route) -> usize {
 }
 
 fn main() {
-    let settings = Settings::from_env();
+    let settings = Settings::from_args();
     for session in Session::all() {
         for (route_name, route) in ROUTES {
             let name = format!("paint/{}/{route_name}", session.name);

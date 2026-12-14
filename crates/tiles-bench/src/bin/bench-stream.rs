@@ -142,7 +142,7 @@ fn pipe(session: &Session, which: Sink) -> usize {
 }
 
 fn main() {
-    let settings = Settings::from_env();
+    let settings = Settings::from_args();
     let sessions = Session::all();
     for session in &sessions {
         let _ = bench(&settings, &format!("stream/split/{}", session.name), || {

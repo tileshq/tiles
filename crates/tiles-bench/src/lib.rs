@@ -5,12 +5,10 @@
 //! The benches are the binaries `bench-paint` and `bench-stream`. Run with
 //! `--bench`, as the gate runs them, a binary times each bench: a warm-up
 //! replay sets how many replays one sample holds, so a sample lasts at least
-//! `TILES_BENCH_SAMPLE_MS` (40 by default), and `TILES_BENCH_SAMPLES`
-//! samples (10) follow. Each sample's time per replay is written in
+//! 40 ms, and ten samples follow. Each sample's time per replay is written in
 //! nanoseconds. Without `--bench`, as `tests/replay.rs` runs them, each
 //! bench replays once and says how many bytes it wrote, so a bench that
-//! panics fails the tests. Any other argument that does not start with `--`
-//! keeps only the benches whose name holds it.
+//! panics fails the tests.
 //!
 //! The harness is std only, so the benches add no dependency.
 
@@ -21,7 +19,7 @@ use std::time::{Duration, Instant};
 #[cfg(feature = "compose")]
 pub mod session;
 
-/// How a bench binary measures, from its arguments and environment.
+/// How a bench binary measures, from its arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// Time each bench (`--bench`); else replay each once.
@@ -30,53 +28,23 @@ pub struct Settings {
     pub samples: usize,
     /// The shortest a sample may last.
     pub sample: Duration,
-    /// Only benches whose name holds one of these run; all when empty.
-    pub only: Vec<String>,
 }
 
 impl Settings {
     /// The settings of this process.
     #[must_use]
-    pub fn from_env() -> Self {
-        let number = |key: &str| std::env::var(key).ok().and_then(|v| v.parse::<u64>().ok());
-        Self::parse(
-            std::env::args().skip(1),
-            number("TILES_BENCH_SAMPLES"),
-            number("TILES_BENCH_SAMPLE_MS"),
-        )
+    pub fn from_args() -> Self {
+        Self::parse(std::env::args().skip(1))
     }
 
-    /// The settings `args` and the two numbers give.
+    /// The settings `args` give.
     #[must_use]
-    pub fn parse(
-        args: impl IntoIterator<Item = String>,
-        samples: Option<u64>,
-        sample_ms: Option<u64>,
-    ) -> Self {
-        let mut timed = false;
-        let mut only = Vec::new();
-        for arg in args {
-            if arg == "--bench" {
-                timed = true;
-            } else if !arg.starts_with("--") {
-                only.push(arg);
-            }
-        }
+    pub fn parse(args: impl IntoIterator<Item = String>) -> Self {
         Self {
-            timed,
-            samples: samples
-                .and_then(|n| usize::try_from(n).ok())
-                .filter(|n| *n > 0)
-                .unwrap_or(10),
-            sample: Duration::from_millis(sample_ms.filter(|n| *n > 0).unwrap_or(40)),
-            only,
+            timed: args.into_iter().any(|arg| arg == "--bench"),
+            samples: 10,
+            sample: Duration::from_millis(40),
         }
-    }
-
-    /// Whether the bench `name` runs.
-    #[must_use]
-    pub fn wants(&self, name: &str) -> bool {
-        self.only.is_empty() || self.only.iter().any(|o| name.contains(o.as_str()))
     }
 }
 
@@ -123,32 +91,25 @@ impl Measured {
 
 /// Runs the bench `name` with `settings`: `replay` does the whole work once
 /// and returns the bytes it wrote. Writes the bench's line to stdout and
-/// returns what it measured; `None` when the settings leave it out.
+/// returns what it measured.
 ///
 /// # Panics
 ///
 /// When stdout cannot be written.
 #[must_use = "the bench's line is written already; the measure is for tests"]
-pub fn bench(
-    settings: &Settings,
-    name: &str,
-    mut replay: impl FnMut() -> usize,
-) -> Option<Measured> {
-    if !settings.wants(name) {
-        return None;
-    }
+pub fn bench(settings: &Settings, name: &str, mut replay: impl FnMut() -> usize) -> Measured {
     let started = Instant::now();
     let out = black_box(replay());
     let once = started.elapsed();
     let mut stdout = std::io::stdout().lock();
     if !settings.timed {
         writeln!(stdout, "bench {name}: ok, {out} bytes").expect("stdout");
-        return Some(Measured {
+        return Measured {
             name: name.to_string(),
             iters: 1,
             out,
             ns: vec![nanos(once)],
-        });
+        };
     }
     let iters = settings
         .sample
@@ -172,7 +133,7 @@ pub fn bench(
         ns,
     };
     writeln!(stdout, "{}", measured.json()).expect("stdout");
-    Some(measured)
+    measured
 }
 
 /// `d` in nanoseconds, saturating.
@@ -182,6 +143,8 @@ fn nanos(d: Duration) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::{Measured, Settings, bench};
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -190,39 +153,24 @@ mod tests {
 
     #[test]
     fn cargo_bench_times_and_cargo_test_replays_once() {
-        let timed = Settings::parse(args(&["--bench"]), None, None);
+        let timed = Settings::parse(args(&["--bench"]));
         assert!(timed.timed);
         assert_eq!((timed.samples, timed.sample.as_millis()), (10, 40));
-        let once = Settings::parse(args(&["--nocapture", "--test-threads=1"]), Some(3), Some(5));
-        assert!(!once.timed);
-        assert_eq!((once.samples, once.sample.as_millis()), (3, 5));
-        assert!(once.only.is_empty(), "flags are not filters");
-    }
-
-    #[test]
-    fn a_zero_from_the_environment_keeps_the_default() {
-        let s = Settings::parse(Vec::new(), Some(0), Some(0));
-        assert_eq!((s.samples, s.sample.as_millis()), (10, 40));
-    }
-
-    #[test]
-    fn a_word_keeps_only_the_benches_that_hold_it() {
-        let s = Settings::parse(args(&["--bench", "paint/", "sixel"]), None, None);
-        assert!(s.wants("paint/codex/kitty"));
-        assert!(s.wants("stream/pipe/codex/sixel"));
-        assert!(!s.wants("stream/split/codex"));
-        assert_eq!(bench(&s, "stream/split/codex", || 1), None);
+        assert!(!Settings::parse(args(&["--nocapture", "--test-threads=1"])).timed);
     }
 
     #[test]
     fn a_timed_bench_fills_each_sample_and_writes_one_json_line() {
-        let s = Settings::parse(args(&["--bench"]), Some(3), Some(1));
+        let s = Settings {
+            timed: true,
+            samples: 3,
+            sample: Duration::from_millis(1),
+        };
         let mut runs = 0;
         let m = bench(&s, "paint/x/kitty", || {
             runs += 1;
             7
-        })
-        .unwrap();
+        });
         assert_eq!(m.ns.len(), 3);
         assert_eq!(
             runs,
