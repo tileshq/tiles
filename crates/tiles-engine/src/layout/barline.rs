@@ -571,6 +571,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
 /// them; and last each value still left out, over or under its point where
 /// it touches no written value. No value but a named one is written nearer
 /// another point than its own.
+#[allow(clippy::too_many_lines)] // Its four passes read top to bottom, as the layouts do.
 fn placed(
     c: &Ctx,
     xs: &[String],
