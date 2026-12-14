@@ -2586,7 +2586,9 @@ fn in_light_and_dark(form: &str) -> Vec<(Scene, Palette)> {
 #[test]
 fn k1_a_grouped_bar_accents_the_series_its_title_names() {
     // "Every region but South closed more deals in 2026", sent with no
-    // highlight: 2026 takes the accent, not 2025 for coming first.
+    // highlight: 2026 takes the accent, not 2025 for coming first. Only the
+    // series is checked here: South, the exception the title names, is a
+    // category and still unmarked, which is a design decision of its own.
     for (s, pal) in in_light_and_dark("grouped-bar") {
         let bars: Vec<&Item> = s.marks().collect();
         assert_eq!(bars.len(), 8, "K1: two bars a region");
@@ -2718,6 +2720,76 @@ fn m10_a_dumbbell_keeps_each_rows_direction_beside_the_row_it_names() {
             );
         }
     }
+}
+
+/// `form`'s fixture sent with no highlight under `title` draws its marks and
+/// legend as it does under a title that names nothing, and says nothing of
+/// a highlight on either route.
+fn assert_title_reads_nothing(form: &str, title: &str) {
+    let mut v = fixture(form);
+    v.as_object_mut().unwrap().remove("highlight");
+    v["title"] = title.into();
+    let roles = |s: &Scene| -> Vec<(Part, Emphasis, Rgba, bool)> {
+        s.items
+            .iter()
+            .filter(|i| matches!(i.part, Part::Mark | Part::Legend))
+            .map(|i| (i.part, i.emphasis, i.color, i.highlighted))
+            .collect()
+    };
+    assert_eq!(
+        roles(&scene_of(&v).unwrap()),
+        roles(&without_highlight(form)),
+        "K6 {form}: \"{title}\" draws as a title that names nothing"
+    );
+    let e = engine();
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    assert!(e.read_notes(&intent).is_empty(), "{form}: {title}");
+    e.mend(&mut intent);
+    assert!(intent.highlight.is_empty(), "{form}: {title}");
+    assert!(
+        !intent.notes.iter().any(|n| n.contains("highlighted it")),
+        "{form}: {title}: {:?}",
+        intent.notes
+    );
+}
+
+#[test]
+fn k1_a_grouped_bar_title_naming_both_series_reads_nothing() {
+    // Which of two named series a title is about is not in its word order.
+    assert_title_reads_nothing(
+        "grouped-bar",
+        "Deals rose from 2025 to 2026 in every region",
+    );
+    assert_title_reads_nothing(
+        "grouped-bar",
+        "Unlike 2025, every region closed more deals in 2026",
+    );
+}
+
+#[test]
+fn k6_stacked_bar_reads_no_highlight_from_its_title() {
+    // Only grouped-bar and bar-line read a missing highlight from the
+    // title: a stacked bar naming its one series "Enterprise" keeps the
+    // categorical order.
+    assert_title_reads_nothing(
+        "stacked-bar",
+        "Enterprise accounts nearly doubled over the year",
+    );
+    let s = without_highlight("stacked-bar");
+    let keys: Vec<Emphasis> = s
+        .part(Part::Legend)
+        .filter(|i| i.text().is_none())
+        .map(|i| i.emphasis)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            Emphasis::Series(0),
+            Emphasis::Series(1),
+            Emphasis::Series(2)
+        ],
+        "K6: the categorical order"
+    );
 }
 
 #[test]
