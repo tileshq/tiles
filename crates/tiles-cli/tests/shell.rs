@@ -111,11 +111,11 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
     let out = tiles(&root, &["setup"], Some("n\n"));
     let said = text(&out);
     assert!(
-        said.contains("Set up Tiles for Pi and zsh? [y/N] "),
+        said.contains("Set up Tiles for Pi, and add it to zsh? [y/N] "),
         "{said}"
     );
     assert!(
-        said.contains("  Shell          (skipped: not confirmed)"),
+        said.contains("  Shell          (skipped: you answered no)"),
         "{said}"
     );
     assert_eq!(std::fs::read(&zshrc).unwrap(), before);
@@ -125,11 +125,11 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
     let said = text(&out);
     assert!(out.status.success(), "{said}");
     assert!(
-        said.contains("  Shell          (wired zsh; open a new terminal tab to use it)"),
+        said.contains("  Shell          (added Tiles to zsh; open a new terminal tab to use it)"),
         "{said}"
     );
     assert!(
-        said.ends_with("Next: run tiles check, then open a new terminal tab and type pi.\n"),
+        said.ends_with("Next: open a new terminal tab, type pi, and ask for a chart. If no card shows, run tiles check.\n"),
         "{said}"
     );
     let wired = std::fs::read_to_string(&zshrc).unwrap();
@@ -149,7 +149,7 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
     let out = tiles(&root, &["setup"], None);
     let said = text(&out);
     assert!(
-        said.contains("  Shell          (already wired for zsh)"),
+        said.contains("  Shell          (already set up in zsh)"),
         "{said}"
     );
     assert!(!said.contains("[y/N]"), "{said}");

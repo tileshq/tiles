@@ -16,13 +16,15 @@ On a Mac, Apple Silicon or Intel:
 curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh
 ```
 
-Then `tiles check` draws a test card.
+In a terminal, the script then runs `tiles setup`, which asks before it changes anything. `tiles check` tests how cards draw in your terminal.
 
 | Another way | How |
 |---|---|
 | Homebrew | `brew install tileshq/tap/tiles`, then `tiles setup` |
 | Installer package | `tiles-<version>-macos.pkg` on the [Releases page](https://github.com/tileshq/tiles/releases). Apple has not signed it, so macOS asks you to allow it once. |
 | Source | [docs/development.md](docs/development.md). A build from source draws the plain theme. |
+
+Releases are for macOS only. On Linux, build Tiles from source ([docs/development.md](docs/development.md)).
 
 [docs/install.md](docs/install.md) has each route in detail, and how to check a download by hand.
 
@@ -67,7 +69,7 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 - **Wrong charts refused.** A slip in the request is corrected and named. One that cannot be drawn right is refused with a one-line fix the model can act on.
 - **Three themes** in the official build: Obsidian, light and dark. `tiles theme light` switches.
 - **Dashboards.** Several cards in one reply, laid out to fit the width of your terminal.
-- **Your terminal as you left it.** Every byte Tiles writes passes one sanitizer, and the tests run hostile text through every output path.
+- **Your terminal as you left it.** Tiles cleans every character it prints, so text in a chart cannot scramble your terminal or take it over.
 
 ## Terminals
 
@@ -82,17 +84,17 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 
 ## Coding tools
 
-`tiles setup` finds the tools on your `PATH` and asks once before it changes anything.
+`tiles setup` finds the coding tools on your `PATH` and asks before it changes anything.
 
-| Tool | What Tiles adds |
+| Coding tool | What Tiles adds |
 |---|---|
-| Claude Code | An MCP server and a plugin that shows the picture |
+| Claude Code | An MCP server; `tiles run` draws the card, through a Claude Code plugin in kitty and Ghostty |
 | Codex, OpenCode | An MCP server; `tiles run` draws the card |
 | Pi | An extension |
 
 ## Privacy
 
-Rows you type stay in your conversation, which your coding tool sends to its model provider. With [Omni](docs/omni.md) connected, Tiles fetches the rows itself with your key, and the model sees the chart's title and id but not the values, unless you opt in. Tiles sends no telemetry; its one request of its own is a daily update check that `TILES_UPDATE_CHECK=off` stops ([docs/privacy.md](docs/privacy.md), [SECURITY.md](SECURITY.md)).
+Rows you type stay in your conversation, which your coding tool sends to its model provider. With your company's [Omni](docs/omni.md) analytics connected, Tiles fetches the rows itself with your key, and the model sees the chart's title and id but not the values, unless you opt in. Tiles sends no telemetry; its one request of its own is a daily update check that `TILES_UPDATE_CHECK=off` stops ([docs/privacy.md](docs/privacy.md), [SECURITY.md](SECURITY.md)).
 
 ## Docs
 

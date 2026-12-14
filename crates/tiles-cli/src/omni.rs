@@ -27,6 +27,7 @@ const USAGE: &str = "usage: tiles omni set-key <https://yourcompany.omniapp.co>
        tiles omni fields <topic>
        tiles omni rows <intent.json | ->
 
+To connect Tiles to your company's Omni, run set-key with your Omni URL.
 set-key reads the API key with echo off and stores it in the login Keychain,
 readable without a prompt only by this tiles binary, then sets the Tiles tools
 of every install Tiles made to ask before each call. Otherwise Tiles reads
@@ -959,7 +960,15 @@ mod tests {
             assert_eq!(result.code, 2);
             assert!(result.err.starts_with("usage: tiles omni set-key"));
         }
-        assert_eq!(drive(&refuse, &["--help"], "").code, 0);
+        let help = drive(&refuse, &["--help"], "");
+        assert_eq!(help.code, 0);
+        assert!(
+            help.out.contains(
+                "To connect Tiles to your company's Omni, run set-key with your Omni URL."
+            ),
+            "{}",
+            help.out
+        );
     }
 
     #[test]

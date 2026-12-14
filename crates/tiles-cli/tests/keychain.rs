@@ -478,7 +478,8 @@ esac",
         assert!(doctor.contains("omni: not configured: "), "{doctor}");
         let setup = self.setup();
         assert!(
-            setup.contains("no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL"),
+            setup.lines().any(|l| l.trim_start().starts_with("Omni ")
+                && l.ends_with(" (not connected; optional, see tiles omni --help)")),
             "{setup}"
         );
         self.run_omni(false);

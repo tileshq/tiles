@@ -381,7 +381,7 @@ fn a_replacement_is_named_before_the_one_question_with_its_steps_under_verbose()
     );
     assert!(
         text.contains(
-            "  Claude Code    (not confirmed; set up with another tiles, /old/tiles: run claude mcp remove tiles --scope user, then tiles setup)\n"
+            "  Claude Code    (no answer; set up with another tiles, /old/tiles: run claude mcp remove tiles --scope user, then tiles setup)\n"
         ),
         "{text}"
     );
@@ -699,7 +699,7 @@ fn a_launcher_reads_nothing_to_install_and_is_set_up() {
             );
             assert!(
                 text.ends_with(
-                    "Next: run tiles check, then start a session with tiles run opencode.\n"
+                    "Next: start a session with tiles run opencode, and ask for a chart. If no card shows, run tiles check.\n"
                 ),
                 "{text}"
             );
@@ -886,7 +886,7 @@ fn omni_is_found_from_its_url_and_the_key_is_never_read() {
     );
     assert_eq!(
         omni(&none, &absent, &store(None, false)).0.line,
-        "omni: no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL"
+        "omni: not connected; optional, see tiles omni --help"
     );
 
     let url = |k: &str| (k == "TILES_OMNI_URL").then(|| "https://acme.omniapp.co".to_string());
@@ -1068,10 +1068,10 @@ Set up Tiles for Claude Code and Codex? [y/N]\u{20}
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
   OpenCode       (skipped: not on PATH)
-  Claude Code    (skipped: not confirmed)
-  Codex          (skipped: not confirmed)
+  Claude Code    (skipped: no answer)
+  Codex          (skipped: no answer)
   Warehouse      (not set up; found a gcloud login at /h/adc.json; to finish: tiles warehouse setup --billing-project <id> --project <id>; then tiles setup again)
-Nothing changed. To set it up, see the Tiles on PATH line, then run tiles setup again, or tiles install <harness> for one harness.
+Nothing changed. See the Tiles on PATH line, then run tiles setup again to set Tiles up, or tiles install <tool> for one coding tool.
 ",
             header(),
             "Claude Code",
@@ -1079,6 +1079,35 @@ Nothing changed. To set it up, see the Tiles on PATH line, then run tiles setup 
         )
     );
     assert!(installed.is_empty() && ok);
+}
+
+#[test]
+fn each_row_says_why_a_reply_other_than_yes_changed_nothing() {
+    let tools = report(plans(), warp(), &Copies::default(), &data());
+    let (root, _places, shell) = zsh_machine("shell-reply");
+    for (reply, why) in [
+        (None, "skipped: no answer"),
+        (Some("maybe\n"), "skipped: you answered no"),
+        (Some("\n"), "skipped: you answered no"),
+        (Some("n\n"), "skipped: you answered no"),
+        (Some("No\n"), "skipped: you answered no"),
+    ] {
+        let (text, installed, ok) = drive(Args::default(), &tools, reply);
+        assert!(installed.is_empty() && ok, "{reply:?}: {text}");
+        for label in ["Claude Code", "Codex"] {
+            assert!(
+                text.contains(&format!("  {label:<13}  ({why})\n")),
+                "{reply:?}: {text}"
+            );
+        }
+        let (text, _, ok) = drive(Args::default(), &shell, reply);
+        assert!(ok, "{reply:?}: {text}");
+        assert!(
+            text.contains(&format!("  Shell          ({why})\n")),
+            "{reply:?}: {text}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -1105,7 +1134,7 @@ fn a_finished_machine_reads_already_set_up_with_paths_only_under_verbose() {
   Pi             (already set up)
   OpenCode       (skipped: not on PATH)
   Claude Code    (already set up)
-Next: run tiles check, then start a session with tiles run pi.
+Next: start a session with tiles run claude or tiles run pi, and ask for a chart. If no card shows, run tiles check.
 ",
             header()
         )
@@ -1234,19 +1263,19 @@ fn the_closing_line_sends_no_one_to_a_tiles_that_will_not_start_this_one() {
         assert_eq!(
             last(current(), copies),
             format!(
-                "Not yet: see the {row} line, then run tiles check, then start a session with tiles run pi."
+                "Not yet: see the {row} line, then start a session with tiles run pi, and ask for a chart. If no card shows, run tiles check."
             )
         );
         assert_eq!(
             last(install(), copies),
             format!(
-                "Nothing changed. To set it up, see the {row} line, then run tiles setup again, or tiles install <harness> for one harness."
+                "Nothing changed. See the {row} line, then run tiles setup again to set Tiles up, or tiles install <tool> for one coding tool."
             )
         );
         assert_eq!(
             last(none(), copies),
             format!(
-                "No harness Tiles supports is on PATH; see the {row} line, then install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
+                "No coding tool Tiles supports is on PATH; see the {row} line, then install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
             )
         );
     }
@@ -1304,7 +1333,10 @@ fn a_second_run_and_a_machine_with_no_harness_ask_nothing() {
     );
     assert!(installed.is_empty() && ok);
     assert!(text.contains("(already set up)"), "{text}");
-    assert!(text.ends_with("tiles run pi.\n"), "{text}");
+    assert!(
+        text.contains("start a session with tiles run pi, and ask for a chart."),
+        "{text}"
+    );
     assert!(
         !text.contains("[y/N]") && !text.contains("to finish"),
         "{text}"
@@ -1316,7 +1348,7 @@ fn a_second_run_and_a_machine_with_no_harness_ask_nothing() {
         None,
     );
     assert!(
-        text.contains("No harness Tiles supports is on PATH"),
+        text.contains("No coding tool Tiles supports is on PATH"),
         "{text}"
     );
 }
@@ -1537,7 +1569,7 @@ Move {} aside, to {}? [y/N] {}
   Other tiles    ({}, version 0.1.2, is older than this one and comes first on PATH, so a terminal runs it; run: {mv}; then open a new terminal tab)
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
-Not yet: see the Other tiles line, then run tiles check, then start a session with tiles run pi.
+Not yet: see the Other tiles line, then start a session with tiles run pi, and ask for a chart. If no card shows, run tiles check.
 ",
                 header(),
                 old.display(),
@@ -1560,7 +1592,7 @@ Not yet: see the Other tiles line, then run tiles check, then start a session wi
         "{text}"
     );
     assert!(
-        text.ends_with("Next: run tiles check, then start a session with tiles run pi.\n"),
+        text.ends_with("Next: start a session with tiles run pi, and ask for a chart. If no card shows, run tiles check.\n"),
         "{text}"
     );
     // Moved already: the name it wanted is taken, so the move fails, says
@@ -1627,7 +1659,7 @@ fn with_a_harness_left_the_move_is_the_one_change_setup_names() {
     assert!(asked && ok);
     assert!(text.contains("Tiles will move it aside"), "{text}");
     assert!(
-        text.ends_with("Tiles changes no harness; see the lines above.\n"),
+        text.ends_with("Tiles changes no coding tool; see the lines above.\n"),
         "{text}"
     );
     assert!(!text.contains("Nothing for Tiles to change"), "{text}");
@@ -1678,10 +1710,10 @@ fn declining_the_install_says_no_harness_changed_and_still_asks_the_move() {
             "{text}"
         );
         assert!(
-            text.contains("  Pi             (skipped: not confirmed)\n"),
+            text.contains("  Pi             (skipped: you answered no)\n"),
             "{text}"
         );
-        assert!(text.contains("No harness changed."), "{text}");
+        assert!(text.contains("No coding tool changed."), "{text}");
         assert!(!text.contains("Nothing changed"), "{text}");
         assert_eq!((old.exists(), aside.exists()), (!moved, moved), "{text}");
         assert_eq!(text.contains("(moved "), moved, "{text}");
@@ -1703,7 +1735,7 @@ fn a_newer_tiles_first_on_path_is_named_newer_and_never_offered() {
   Other tiles    ({}, version 0.2.0, is newer than this one and comes first on PATH, so a terminal runs it)
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
-Next: run tiles check, then start a session with tiles run pi.
+Next: start a session with tiles run pi, and ask for a chart. If no card shows, run tiles check.
 ",
                 header(),
                 newer.display(),
@@ -1727,7 +1759,7 @@ fn an_older_tiles_later_on_path_is_only_named_and_blocks_nothing() {
         "{text}"
     );
     assert!(
-        text.ends_with("Next: run tiles check, then start a session with tiles run pi.\n"),
+        text.ends_with("Next: start a session with tiles run pi, and ask for a chart. If no card shows, run tiles check.\n"),
         "{text}"
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -1749,7 +1781,7 @@ fn a_newer_tiles_later_on_path_is_named_newer_and_never_offered() {
             "{text}"
         );
         assert!(
-            text.ends_with("Next: run tiles check, then start a session with tiles run pi.\n"),
+            text.ends_with("Next: start a session with tiles run pi, and ask for a chart. If no card shows, run tiles check.\n"),
             "{text}"
         );
     }
@@ -1965,21 +1997,21 @@ fn zsh_machine(name: &str) -> (PathBuf, crate::shell::Places, Report) {
 #[test]
 fn the_shell_is_wired_only_after_the_one_question() {
     let (root, places, r) = zsh_machine("shell-ask");
-    for reply in [None, Some("n\n")] {
+    for (reply, why) in [(None, "no answer"), (Some("n\n"), "you answered no")] {
         let (text, _, ok) = drive(Args::default(), &r, reply);
         assert!(ok);
         assert_eq!(
             text,
             format!(
-                "{}  Shell          (will wire zsh: pi, opencode, claude and codex typed in a new terminal tab start through tiles run)
+                "{}  Shell          (will add Tiles to zsh: claude, codex, opencode or pi, typed in a new terminal tab, starts with Tiles)
 tiles setup --dry-run --verbose lists each change.
-Set up Tiles for zsh? [y/N] 
+Add Tiles to zsh? [y/N] 
 
   Tiles on PATH  (installed)
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
-  Shell          (skipped: not confirmed)
-Nothing changed. To set it up, run tiles setup again, or tiles install <harness> for one harness.
+  Shell          (skipped: {why})
+Nothing changed. Run tiles setup again to set Tiles up, or tiles install <tool> for one coding tool.
 ",
                 header()
             )
@@ -1988,7 +2020,7 @@ Nothing changed. To set it up, run tiles setup again, or tiles install <harness>
     }
     let (text, _, _) = drive(answered(false, true), &r, None);
     assert!(
-        text.contains("  Shell          (would wire zsh: "),
+        text.contains("  Shell          (would add Tiles to zsh: "),
         "{text}"
     );
     assert!(text.ends_with("Dry run: nothing changed.\n"), "{text}");
@@ -1997,11 +2029,11 @@ Nothing changed. To set it up, run tiles setup again, or tiles install <harness>
     let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
     assert!(ok);
     assert!(
-        text.contains("  Shell          (wired zsh; open a new terminal tab to use it)\n"),
+        text.contains("  Shell          (added Tiles to zsh; open a new terminal tab to use it)\n"),
         "{text}"
     );
     assert!(
-        text.ends_with("Next: run tiles check, then open a new terminal tab and type pi.\n"),
+        text.ends_with("Next: open a new terminal tab, type pi, and ask for a chart. If no card shows, run tiles check.\n"),
         "{text}"
     );
     assert_eq!(
@@ -2038,8 +2070,8 @@ fn a_wired_shell_is_left_as_it_is_and_listed_with_its_files_under_verbose() {
             "{}  Tiles on PATH  (already set up)
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
-  Shell          (already wired for zsh)
-Next: run tiles check, then open a new terminal tab and type pi.
+  Shell          (already set up in zsh)
+Next: open a new terminal tab, type pi, and ask for a chart. If no card shows, run tiles check.
 ",
             header()
         )
@@ -2051,7 +2083,7 @@ Next: run tiles check, then open a new terminal tab and type pi.
     let (text, _, _) = drive(verbose, &again, None);
     assert!(
         text.contains(&format!(
-            "  Shell          (already wired for zsh)\n      read from {}\n",
+            "  Shell          (already set up in zsh)\n      read from {}\n",
             places.zshrc.display()
         )),
         "{text}"
@@ -2060,17 +2092,22 @@ Next: run tiles check, then open a new terminal tab and type pi.
 }
 
 #[test]
-fn the_closing_line_names_only_a_harness_the_shell_wired() {
+fn the_closing_line_names_each_harness_set_up_and_the_shell_starts() {
     for (name, wired, last) in [
         (
             "shell-close-claude",
             vec![Harness::Claude],
-            "Next: run tiles check, then open a new terminal tab and type claude.\n",
+            "Next: open a new terminal tab, type claude, and ask for a chart. If no card shows, run tiles check.\n",
+        ),
+        (
+            "shell-close-both",
+            vec![Harness::Pi, Harness::Claude],
+            "Next: open a new terminal tab, type claude or pi, and ask for a chart. If no card shows, run tiles check.\n",
         ),
         (
             "shell-close-none",
             Vec::new(),
-            "Next: run tiles check, then start a session with tiles run pi.\n",
+            "Next: start a session with tiles run claude or tiles run pi, and ask for a chart. If no card shows, run tiles check.\n",
         ),
     ] {
         let (root, places, mut r) = zsh_machine(name);
@@ -2096,6 +2133,52 @@ fn the_closing_line_names_only_a_harness_the_shell_wired() {
 }
 
 #[test]
+fn the_shell_step_names_none_one_or_several_harnesses_in_the_readme_order() {
+    use super::shell_gives;
+    assert_eq!(
+        shell_gives(&[]),
+        "no coding tool Tiles supports was on PATH; tiles setup adds one installed later"
+    );
+    assert_eq!(
+        shell_gives(&[Harness::Codex]),
+        "codex, typed in a new terminal tab, starts with Tiles"
+    );
+    assert_eq!(
+        shell_gives(&Harness::ALL),
+        "claude, codex, opencode or pi, typed in a new terminal tab, starts with Tiles"
+    );
+}
+
+#[test]
+fn the_question_names_the_harnesses_in_the_readme_order_then_the_shell() {
+    let (root, _places, mut r) = zsh_machine("shell-question");
+    let steps = || vec![Step::Run("pi".into(), Vec::new())];
+    r.plans = vec![
+        (
+            Harness::Pi,
+            Plan::Install(PathBuf::from("/bin/pi"), steps()),
+        ),
+        (
+            Harness::Claude,
+            Plan::Install(PathBuf::from("/bin/claude"), steps()),
+        ),
+    ];
+    r.installs = vec![(Harness::Pi, steps()), (Harness::Claude, steps())];
+    let (text, _, _) = drive(Args::default(), &r, Some("n\n"));
+    assert!(
+        text.contains("Set up Tiles for Claude Code and Pi, and add it to zsh? [y/N] "),
+        "{text}"
+    );
+    r.shell = None;
+    let (text, _, _) = drive(Args::default(), &r, Some("n\n"));
+    assert!(
+        text.contains("Set up Tiles for Claude Code and Pi? [y/N] "),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_shell_found_after_another_was_wired_is_the_one_setup_names() {
     let (root, places, r) = zsh_machine("shell-partial");
     crate::shell::apply(&r.shell.as_ref().unwrap().edits).unwrap();
@@ -2113,12 +2196,12 @@ fn a_shell_found_after_another_was_wired_is_the_one_setup_names() {
     let (text, asked, _) = drive(Args::default(), &again, Some("n\n"));
     assert!(
         text.contains(
-            "  Shell          (will wire bash: pi typed in a new terminal tab starts through tiles run)\n"
+            "  Shell          (will add Tiles to bash: pi, typed in a new terminal tab, starts with Tiles)\n"
         ),
         "{text}"
     );
     assert!(
-        text.contains("Set up Tiles for bash? [y/N] "),
+        text.contains("Add Tiles to bash? [y/N] "),
         "{text} {asked:?}"
     );
     let _ = std::fs::remove_dir_all(root);
