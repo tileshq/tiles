@@ -809,18 +809,29 @@ fn every_id_a_precut_session_can_take_is_one_konsole_draws() {
 
 #[test]
 fn a_precut_session_that_starts_at_the_top_wraps_to_the_first_id() {
-    // This session's first picture takes the range's last id (its token
-    // is splitmix64's finaliser inverted at that start), so the sink's
-    // own wrap bound, not one a test builds, decides the next.
-    let mut sink = Precut::of_session(STEPS, 0xc3eb_f066_2191_22cf);
-    let mut ids: Vec<u32> = Vec::new();
-    for row in [3, 9, 15] {
-        let out = draw(&mut sink, &[settled(row)], &mut Fake::default());
-        ids.extend(keys(&out, "i").iter().map(|i| i.parse::<u32>().unwrap()));
+    // The first two pictures of a session from each token: one starting at
+    // the range's last wraps to its first (a bound set higher would step
+    // past it), one starting two below steps up to the last (a bound set
+    // lower would wrap early). Each token is splitmix64's finaliser
+    // inverted at that start.
+    for (session, want) in [
+        (
+            0xc3eb_f066_2191_22cf,
+            [precut::LAST_IMAGE, precut::FIRST_IMAGE],
+        ),
+        (
+            0x2ef4_deb6_1d08_4cc7,
+            [precut::LAST_IMAGE - 2, precut::LAST_IMAGE],
+        ),
+    ] {
+        let mut sink = Precut::of_session(STEPS, session);
+        let mut ids: Vec<u32> = Vec::new();
+        for row in [3, 9] {
+            let out = draw(&mut sink, &[settled(row)], &mut Fake::default());
+            ids.extend(keys(&out, "i").iter().map(|i| i.parse::<u32>().unwrap()));
+        }
+        assert_eq!(ids, want, "{session:#x}: {ids:x?}");
     }
-    assert_eq!(ids[0], precut::LAST_IMAGE, "{ids:x?}");
-    assert_eq!(ids[1], precut::FIRST_IMAGE, "{ids:x?}");
-    assert!(ids.iter().all(|id| *id <= KONSOLE_LAST), "{ids:x?}");
 }
 
 #[test]
