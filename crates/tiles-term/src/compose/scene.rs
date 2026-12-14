@@ -644,6 +644,9 @@ pub struct Scene {
     standing: bool,
     /// How far Tiles' own view of the grid just arranged is scrolled up.
     up: u16,
+    /// The block the agent is typing at the end of its own screen while
+    /// the view is up.
+    typing: Option<String>,
     notes: Vec<&'static str>,
 }
 
@@ -685,6 +688,7 @@ impl Default for Scene {
             settles: false,
             standing: false,
             up: 0,
+            typing: None,
             notes: Vec::new(),
         }
     }
@@ -817,6 +821,12 @@ impl Scene {
     /// end, if that can be told; else a block is held. Never at first.
     pub fn early(&mut self, when: When) {
         self.when = when;
+    }
+
+    /// The block the agent is typing at the end of its own screen, its last
+    /// row not yet written, while the view is up; `None` for none.
+    pub fn typing(&mut self, id: Option<String>) {
+        self.typing = id;
     }
 
     /// The person pressed a key, pasted or clicked: the lines a settle holds
@@ -1020,12 +1030,15 @@ impl Scene {
         // the one being typed is drawn.
         let typed = self.still.as_ref().is_some_and(|s| s.id == block.id);
         let hidden = self.hidden.as_ref() == Some(&block.id);
-        // In a view the person scrolled up, a block not yet seen whole is
-        // being typed: no hold stands on it there, but one will at the
+        // In a view the person scrolled up, the block the agent is typing at
+        // its screen's end has no hold on it there, but will have one at the
         // screen's end, so its card is not shown above either.
         let ahead = self.ahead.as_ref().is_some_and(|a| a.id == block.id);
-        let typing =
-            self.up > 0 && !ahead && !self.done.contains(&block.id) && !self.let_go(&block.id);
+        let typing = self.up > 0
+            && self.typing.as_ref() == Some(&block.id)
+            && !ahead
+            && !self.done.contains(&block.id)
+            && !self.let_go(&block.id);
         let waits = typed || hidden || typing || self.reserved.contains(&block.id);
         // The block held in the agent's own view is not drawn, whole or not,
         // while what comes under it settles: its card enters at the reveal.

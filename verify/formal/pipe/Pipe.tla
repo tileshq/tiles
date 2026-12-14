@@ -147,9 +147,10 @@ LiveF(s, g, hid, cached) ==
      drawn |-> TRUE]
 
 \* The harness's own grid in a view the person scrolled up (Scene::show
-\* with `up`): a block not yet seen whole is being typed, and no hold stands
-\* on it there, but one will at the screen's end, so it is blank, unless it
-\* was let go or its card is shown ahead.
+\* with `up`): the block being typed at the end of the harness's own screen
+\* (Pipe::typing), its last row not yet there, has no hold on it there, but
+\* will have one at the screen's end, so it is blank, unless it was let go or
+\* its card is shown ahead. A whole block the view's edge cuts is not blank.
 UpF(s, g, cached) ==
     LET f == LiveF(s, g, 0, cached)
         typing(b) == /\ 0 < g.typed[b] /\ g.typed[b] < Rows /\ s.fate[b] = "open"

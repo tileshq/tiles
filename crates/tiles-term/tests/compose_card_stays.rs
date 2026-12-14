@@ -179,3 +179,43 @@ fn a_block_typed_while_the_view_is_up_shows_no_card_until_whole() {
         "the card stays: {log:?}"
     );
 }
+
+/// A resumed conversation comes in one chunk: a whole block and the lines
+/// after it pass the screen's end before any frame is drawn, so the block
+/// is never shown whole there. The person scrolls up over it, a line at a
+/// time: its card shows while its last row is in view, and stays as the
+/// view's bottom edge cuts the block, for it is whole and nothing types it.
+#[test]
+fn a_whole_block_cut_by_the_view_s_edge_keeps_its_card() {
+    let facts = Facts::default();
+    let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+    let mut pipe = Pipe::new((ROWS, COLS), facts, sink, None);
+    let mut seen = vt100::Parser::new(ROWS, COLS, 0);
+    let mut deck = Deck1(true);
+    let mut now = Duration::ZERO;
+    let mut log = Vec::new();
+    pipe.scene.entrance(Some((10, 26)), 8);
+    let mut resumed = String::from("\x1b[2J\x1b[H");
+    for i in 0..30 {
+        resumed.push_str(&format!("line {i}\r\n"));
+    }
+    resumed.push_str(&rows("a1b2c3", 9));
+    for i in 30..60 {
+        resumed.push_str(&format!("line {i}\r\n"));
+    }
+    resumed.push_str("────────\r\n› ask\r\n  status");
+    pipe.feed(resumed.as_bytes(), now);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 200, &mut log);
+    // 72 lines, the screen's 24 the last: the block is lines 30 to 38, in
+    // view from 10 lines up, whole there from 18 to 33, and its first row
+    // is the last over the line that says how far up the view is at 40.
+    for _ in 0..40 {
+        pipe.scroll(1);
+        run(&mut pipe, &mut deck, &mut seen, &mut now, 100, &mut log);
+    }
+    let first = log.iter().position(|n| *n > 0).expect("its card, in view");
+    assert!(
+        log[first..].iter().all(|n| *n > 0),
+        "the card stays while the block is in view: {log:?}"
+    );
+}
