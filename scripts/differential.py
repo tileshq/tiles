@@ -4,7 +4,7 @@
     python3 scripts/differential.py <base dir> <head dir> [--summary <file>]
 
 Each directory holds one `<session>.<path>.frames` file per recorded session
-and drawing path, as the `differential::tests::frames_are_written` test
+and drawing path, as the `differential::tests::recorded_sessions` test
 writes them under `TILES_DIFF_OUT`. For every file the two sides share, it
 reports the first frame that differs: its number, its time on the log's
 clock, the cursor, the rows that differ and the pictures. A file only one
