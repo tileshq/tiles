@@ -1,4 +1,4 @@
-# ADR-144: Recorded sessions are drawn by every path that must agree, and every pull request's frames are compared with main's
+# ADR-150: Recorded sessions are drawn by every path that must agree, and every pull request's frames are compared with main's
 
 - Status: Accepted
 - Date: 2026-12-14

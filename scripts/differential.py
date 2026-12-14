@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compares the frames two builds drew from the same recorded sessions (ADR-144).
+"""Compares the frames two builds drew from the same recorded sessions (ADR-150).
 
     python3 scripts/differential.py <base dir> <head dir> [--summary <file>]
 

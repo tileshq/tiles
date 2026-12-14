@@ -1,4 +1,4 @@
-//! Differential replay (ADR-144): a recorded session through two drawing
+//! Differential replay (ADR-150): a recorded session through two drawing
 //! paths that are defined to draw the same, and each path's drawing written
 //! down frame by frame so a run on main and a run on a pull request's head
 //! can be compared.
