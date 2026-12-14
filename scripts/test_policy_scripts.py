@@ -953,10 +953,14 @@ class ReleaseBinary(unittest.TestCase):
             b"0x123456_u32",
             b"0xff123456",
             b"0x123456ff",
+            b"0x12_34_56",
+            b"0x_123456",
+            b"0xff_12_34_56",
+            b"0x12_34_56_ff",
         ]:
             with self.subTest(text=text):
                 self.assertTrue(self.colour_hits(text))
-        for text in [b"0x1234567", b"0x123456789", b"0x9123456", b"a0x123456", b"0x123456_7"]:
+        for text in [b"0x1234567", b"0x123456789", b"0x9123456", b"a0x123456", b"0x123456_7", b"0x12_34_56_7"]:
             with self.subTest(text=text):
                 self.assertFalse(self.colour_hits(text))
 
@@ -967,6 +971,7 @@ class ReleaseBinary(unittest.TestCase):
             b"rgb(0X12 ,  0x34,\n0x56)",
             b"0x12u8, 0x34, 0x56",
             b"[0x12_u8, 0x34_u8, 0x56_u8]",
+            b"0x1_2, 0x34, 0x5_6",
         ]:
             with self.subTest(text=text):
                 self.assertTrue(self.colour_hits(text))

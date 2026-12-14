@@ -151,38 +151,78 @@ def addon_text(root: Path) -> str:
     return "\n".join(p.read_text(errors="replace") for p in files)
 
 
-def colour_pattern(text: str) -> re.Pattern[bytes]:
+class ColourPattern:
+    """A colour's needle: a quick search for each spelling, with a decimal
+    triple's bracket pair checked only around each triple found."""
+
+    def __init__(self, spelled: list[re.Pattern[bytes]], triple: re.Pattern[bytes], decimal: re.Pattern[bytes]):
+        self.spelled = spelled
+        self.triple = triple
+        self.decimal = decimal
+
+    def search(self, data: bytes) -> re.Match[bytes] | None:
+        for pattern in self.spelled:
+            if hit := pattern.search(data):
+                return hit
+        for hit in self.triple.finditer(data):
+            opener = opener_before(data, hit.start())
+            if opener is not None and (found := self.decimal.match(data, opener)):
+                return found
+        return None
+
+
+def opener_before(data: bytes, end: int) -> int | None:
+    """The bracket that opens the pair holding `end`, passing back over
+    closed pairs nested up to PAIR_DEPTH deep."""
+    depth = 0
+    while (at := max(data.rfind(c, 0, end) for c in (b"(", b"[", b")", b"]"))) >= 0:
+        if data[at] in b"([":
+            if not depth:
+                return at
+            depth -= 1
+        elif (depth := depth + 1) > PAIR_DEPTH:
+            return None
+        end = at
+    return None
+
+
+def colour_pattern(text: str) -> re.Pattern[bytes] | ColourPattern:
     """`#rrggbb` and the same colour as a 0x literal (0xrrggbb, or with one
-    alpha byte in front or behind), a byte list (0xrr, 0xgg, 0xbb) or a decimal
-    triple anywhere inside one bracket pair ((r, g, b), [a, r, g, b] or
-    f(x, r, g, b), beside pairs nested up to PAIR_DEPTH deep), in any case and
-    spacing, each number whole and allowed a Rust integer suffix. White, which
-    x86 code spells bare, counts only as a hex colour in quotes."""
+    alpha byte in front or behind, its hex digits split by underscores or
+    not), a byte list (0xrr, 0xgg, 0xbb) or a decimal triple anywhere inside
+    one bracket pair ((r, g, b), [a, r, g, b] or f(x, r, g, b), beside pairs
+    nested up to PAIR_DEPTH deep), in any case and spacing, each number whole
+    and allowed a Rust integer suffix. White, which x86 code spells bare,
+    counts only as a hex colour in quotes."""
     if text.lower() in CODE_SPELLED:
         return re.compile(b'"' + re.escape(text.encode()) + b'"', re.I)
     digits = text[1:].lower()
     r, g, b = (int(digits[i : i + 2], 16) for i in (0, 2, 4))
-    # Each spelling starts with a literal or a bracket and looks behind only
-    # after it, so a search of a whole binary stays quick. Inside a pair, a
-    # decimal triple may sit beside other values and closed inner pairs.
+    # Each spelling is its own search that starts with a literal and looks
+    # behind only after it, so a search of a whole binary stays quick; the
+    # bracket pair around a decimal triple is matched from the one opener
+    # that can hold it.
     whole = r"(?!_*[0-9a-f])"
     suffix = r"(?:_?[iu](?:8|16|32|64|128|size))?"
-    alpha = r"[0-9a-f]{2}"
-    byte = lambda v: f"0*{v:x}" if v else "0+"
+    split = lambda hexes: "_*".join(hexes)
+    alpha = split(["[0-9a-f]"] * 2)
+    colour = split(digits)
+    byte = lambda v: rf"[0_]*{split(f'{v:x}')}"
     hexed = (
-        rf"0x(?<![0-9a-z_]0x)(?:0*(?:{alpha})?{digits}{whole}|0*{digits}{alpha}{whole}"
+        rf"0x(?<![0-9a-z_]0x)(?:[0_]*(?:{alpha}_*)?{colour}{whole}|[0_]*{colour}_*{alpha}{whole}"
         rf"|{byte(r)}{suffix}\s*,\s*0x{byte(g)}{suffix}\s*,\s*0x{byte(b)}{whole})"
     )
+    triple = rf"{r}(?<![\w.]{r}){suffix}\s*,\s*{g}{suffix}\s*,\s*{b}{suffix}(?![\w.])"
     plain = r"[^\[\]()]"
     pair = rf"[\[(]{plain}*+[\])]"
     for _ in range(PAIR_DEPTH - 1):
         pair = rf"[\[(](?:{plain}*+{pair})*+{plain}*+[\])]"
-    triple = rf"(?<![\w.]){r}{suffix}\s*,\s*{g}{suffix}\s*,\s*{b}{suffix}(?![\w.])"
     decimal = rf"[\[(](?:{plain}*+{pair})*?{plain}*?{triple}(?:{plain}*+{pair})*+{plain}*+[\])]"
-    return re.compile(f"#{digits}|{hexed}|{decimal}".encode(), re.I)
+    found = lambda pattern: re.compile(pattern.encode(), re.I)
+    return ColourPattern([found(f"#{digits}"), found(hexed)], found(triple), found(decimal))
 
 
-def colour_needles(tokens: dict) -> list[tuple[str, re.Pattern[bytes]]]:
+def colour_needles(tokens: dict) -> list[tuple[str, re.Pattern[bytes] | ColourPattern]]:
     """Each hex colour of one tokens file, as needles; scripts/public-scan.py
     looks for the house tokens' in the public tree (ADR-059)."""
     texts: set[str] = set()
@@ -190,7 +230,7 @@ def colour_needles(tokens: dict) -> list[tuple[str, re.Pattern[bytes]]]:
     return [(f"colour {t}", colour_pattern(t)) for t in sorted(texts) if re.fullmatch(r"#[0-9a-fA-F]{6}", t)]
 
 
-def needles(root: Path, pack: Path | None = None) -> list[tuple[str, re.Pattern[bytes]]]:
+def needles(root: Path, pack: Path | None = None) -> list[tuple[str, re.Pattern[bytes] | ColourPattern]]:
     """Each asset leak to look for, with a name for the report."""
     keys: set[str] = set()
     texts: set[str] = set()
@@ -198,7 +238,7 @@ def needles(root: Path, pack: Path | None = None) -> list[tuple[str, re.Pattern[
         walk(json.loads(text), keys, texts)
     addons = addon_text(root)
     names = {p.stem for p in (root / "crates/tiles-engine/assets/forms").glob("*.json")}
-    found: list[tuple[str, re.Pattern[bytes]]] = []
+    found: list[tuple[str, re.Pattern[bytes] | ColourPattern]] = []
     for text in sorted(texts):
         if re.fullmatch(r"#[0-9a-fA-F]{6}", text):
             found.append((f"colour {text}", colour_pattern(text)))
