@@ -96,8 +96,10 @@ pub fn conversation_file(cache_dir: &std::path::Path, session: u64) -> std::path
     cache_dir.join(format!("cols-{session:016x}"))
 }
 
-/// Held while the terminal's line settings change: a forced end holds it
-/// until the process is gone, so nothing turns its output on again.
+/// Held while the session's end puts the line settings back (`RawGuard`'s
+/// drop): a forced end holds it until the process is gone, so that does
+/// not turn its output on again. `RawGuard::enter` and `TimedReads`' drop
+/// set the line settings without it.
 static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// [`SETTINGS`], held.
