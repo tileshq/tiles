@@ -637,8 +637,8 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     screen.pipe.scene.entrance(entrance, sink_steps);
     screen.pipe.scene.paced(split);
     // The maker makes the pictures, and the agent's text waits for none; a
-    // frame makes one only for a card that has waited one make of its own
-    // while the maker is busy with another (ADR-144).
+    // frame makes one only for a card that has waited one make of its own,
+    // unless the maker has begun that very picture (ADR-144).
     screen.pipe.owing(maker.is_some());
     screen.pipe.scene.early(composed.early);
     let enter = screen.pipe.enter();
@@ -990,7 +990,7 @@ fn maker(woke: mpsc::SyncSender<Event>) -> Option<mpsc::Sender<Job>> {
 /// Gives the maker the next picture to make where it is idle: one a frame
 /// owes first, then one a coming step writes (ADR-114, ADR-144), past any
 /// there is none to make. The loop makes none itself but one a card has
-/// waited one make of its own for while the maker is busy (ADR-144).
+/// waited one make of its own for, the maker not making it (ADR-144).
 fn give(pipe: &mut Pipe, deck: &mut dyn Deck, maker: Option<&mpsc::Sender<Job>>, busy: &mut bool) {
     let Some(maker) = maker.filter(|_| !*busy) else {
         return;

@@ -469,8 +469,8 @@ impl Pipe {
     /// Whether every picture is made by a [`Job`] the caller runs on another
     /// thread (ADR-144): a frame's text goes at once, and a picture not made
     /// yet goes in a later frame, its entrance waiting for it; a frame makes
-    /// only one whose card has waited one make of its own for it while the
-    /// maker is busy with another. Off after a picture panicked as it was
+    /// only one whose card has waited one make of its own for it, unless the
+    /// maker has begun that very picture. Off after a picture panicked as it was
     /// made: each is made in its frame again.
     pub fn owing(&mut self, on: bool) {
         self.sink.owing(on && self.ahead_panics == 0);
