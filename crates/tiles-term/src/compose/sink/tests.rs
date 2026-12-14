@@ -808,6 +808,22 @@ fn every_id_a_precut_session_can_take_is_one_konsole_draws() {
 }
 
 #[test]
+fn a_precut_session_that_starts_at_the_top_wraps_to_the_first_id() {
+    // This session's first picture takes the range's last id (its token
+    // is splitmix64's finaliser inverted at that start), so the sink's
+    // own wrap bound, not one a test builds, decides the next.
+    let mut sink = Precut::of_session(STEPS, 0xc3eb_f066_2191_22cf);
+    let mut ids: Vec<u32> = Vec::new();
+    for row in [3, 9, 15] {
+        let out = draw(&mut sink, &[settled(row)], &mut Fake::default());
+        ids.extend(keys(&out, "i").iter().map(|i| i.parse::<u32>().unwrap()));
+    }
+    assert_eq!(ids[0], precut::LAST_IMAGE, "{ids:x?}");
+    assert_eq!(ids[1], precut::FIRST_IMAGE, "{ids:x?}");
+    assert!(ids.iter().all(|id| *id <= KONSOLE_LAST), "{ids:x?}");
+}
+
+#[test]
 fn after_leave_no_picture_of_any_sink_remains() {
     for which in [Sink::PlaceholderKitty, Sink::PlaceholderSteps, Sink::Precut] {
         let mut sink = make_for(which, FRAMES, 7, &Facts::default());
