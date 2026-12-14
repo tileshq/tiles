@@ -155,30 +155,54 @@ fn title_months(title: &str) -> Vec<usize> {
         .collect()
 }
 
-/// Which of `months` (0 for January) a thinned month axis writes: those on
-/// the first calendar step of 1, 2, 3, 6 or 12 months whose labels `fit`,
-/// phased to land on the first of the `named` months the axis carries, or on
-/// January when it carries none, and every named month besides. A step that
-/// divides the year keeps the same months in every year, so the step reads
-/// even.
+/// Which of `months` (0 for January) a thinned month axis writes: every
+/// month on one calendar step of 1, 2, 3, 6 or 12 months whose labels `fit`,
+/// and no other, so the step reads even; a step that divides the year keeps
+/// the same months in every year. Of the steps that fit, it takes the one
+/// and its phase that keep the most `named` months, which come in order of
+/// priority (highlighted months before title months, earlier before later),
+/// the higher priority on a tie and then the shorter step; with none named
+/// it lands on January. A named month off that step is left off the axis,
+/// where a highlighted point still carries its own label. When no step fits,
+/// it writes the first named month, or January, once a year.
 fn month_keep(months: &[usize], named: &[usize], fit: impl Fn(&[bool]) -> bool) -> Vec<bool> {
-    let named: Vec<usize> = named
-        .iter()
-        .copied()
-        .filter(|m| months.contains(m))
-        .collect();
-    let keep = |step: usize| -> Vec<bool> {
-        let phase = named.first().map_or(0, |m| m % step);
-        months
+    let mut ranked: Vec<usize> = Vec::new();
+    for &m in named {
+        if months.contains(&m) && !ranked.contains(&m) {
+            ranked.push(m);
+        }
+    }
+    let keep = |step: usize, phase: usize| -> Vec<bool> {
+        months.iter().map(|m| m % step == phase).collect()
+    };
+    let kept = |step: usize, phase: usize| -> Vec<usize> {
+        ranked
             .iter()
-            .map(|m| m % step == phase || named.contains(m))
+            .enumerate()
+            .filter(|(_, m)| *m % step == phase)
+            .map(|(i, _)| i)
             .collect()
     };
-    [1, 2, 3, 6]
+    [1, 2, 3, 6, 12]
         .into_iter()
-        .map(keep)
-        .find(|k| fit(k))
-        .unwrap_or_else(|| keep(12))
+        .flat_map(|step| {
+            let mut phases: Vec<usize> = ranked.iter().map(|m| m % step).collect();
+            phases.sort_unstable();
+            phases.dedup();
+            if phases.is_empty() {
+                phases.push(0);
+            }
+            phases.into_iter().map(move |phase| (step, phase))
+        })
+        .filter(|&(step, phase)| fit(&keep(step, phase)))
+        .min_by_key(|&(step, phase)| {
+            let k = kept(step, phase);
+            (std::cmp::Reverse(k.len()), k, step)
+        })
+        .map_or_else(
+            || keep(12, ranked.first().map_or(0, |m| m % 12)),
+            |(step, phase)| keep(step, phase),
+        )
 }
 
 /// Periods written `YYYY-MM`, as a time axis writes them: `Jan 26`, or
@@ -186,9 +210,10 @@ fn month_keep(months: &[usize], named: &[usize], fit: impl Fn(&[bool]) -> bool) 
 /// the first label, `Jan 26`, `Feb`, `Mar`, so a bar-line's twelve months
 /// fit a narrow card (ADR-159). With `thin`, as on a point-based time axis,
 /// thinned to a calendar-aligned step of 1, 2, 3, 6 or 12 months so at most
-/// [`MAX_MONTH_TICKS`] show, as the gallery's month axes do, and always
-/// keeping the `named` months ([`month_keep`]); otherwise every period keeps
-/// its label, one per band. `None` when any label is not such a period.
+/// [`MAX_MONTH_TICKS`] show, as the gallery's month axes do, on the step
+/// that keeps the most `named` months ([`month_keep`]); otherwise every
+/// period keeps its label, one per band. `None` when any label is not such a
+/// period.
 fn month_ticks(
     labels: &[(String, f32)],
     thin: bool,
@@ -3125,20 +3150,28 @@ impl Ctx<'_> {
     }
 
     /// The months a point-based axis's title or highlighted points name, 0
-    /// for January, the highlighted points first.
+    /// for January, in order of priority: the highlighted points first, then
+    /// the months the title names, each in the axis's order.
     fn named_months(&self, labels: &[(String, f32)]) -> Vec<usize> {
+        let titled = title_months(&self.intent.title);
+        let month = |l: &str| month_name(l).or_else(|| year_month(l).map(|(_, m)| m - 1));
         labels
             .iter()
             .filter(|(l, _)| self.is_highlight(l))
-            .filter_map(|(l, _)| month_name(l).or_else(|| year_month(l).map(|(_, m)| m - 1)))
-            .chain(title_months(&self.intent.title))
+            .filter_map(|(l, _)| month(l))
+            .chain(
+                labels
+                    .iter()
+                    .filter_map(|(l, _)| month(l))
+                    .filter(|m| titled.contains(m)),
+            )
             .collect()
     }
 
     /// Bare month names (`Jan`, `January`) under a point-based axis, thinned
-    /// to the first calendar step at which they clear each other by
-    /// [`LABEL_GAP`] and that keeps the `named` months ([`month_keep`]), so
-    /// the step stays even (T8). `None` when any label is not a month name.
+    /// to the calendar step at which they clear each other by [`LABEL_GAP`]
+    /// and that keeps the most `named` months ([`month_keep`]), so the step
+    /// stays even (T8). `None` when any label is not a month name.
     fn month_names_thinned(
         &self,
         labels: &[(String, f32)],
