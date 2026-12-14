@@ -1403,8 +1403,8 @@ network: none",
     }
 
     /// A card drawn with motion on is saved with its entrance frames, its
-    /// geometry and its call; the `cards:` line counts it once, as `tiles
-    /// check` and `tiles cache clear` do.
+    /// geometry and its call; the `cards:` line counts its `<id>.png` once,
+    /// as `tiles cache clear` does.
     #[test]
     fn the_cards_line_counts_a_card_with_its_entrance_frames_once() {
         let dir = std::env::temp_dir().join(format!("tiles-doctor-cards-{}", std::process::id()));
