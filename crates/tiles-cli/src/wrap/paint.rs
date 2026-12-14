@@ -1246,7 +1246,9 @@ impl<P: Pictures> Painter<P> {
     /// differ on some broken sequences.
     ///
     /// Each run of text goes in a call of its own too, so the rows it was
-    /// written on are known ([`Painter::written`]).
+    /// written on are known ([`Painter::written`]), and a run of sequences
+    /// ends with one that puts the cursor on a row by number, so the screen
+    /// it was put on is known.
     fn follow(&mut self, bytes: &[u8]) {
         let rest = bytes.iter().position(|b| !(0x80..0xc0).contains(b));
         let (half, rest) = bytes.split_at(rest.unwrap_or(bytes.len()));
@@ -1261,16 +1263,18 @@ impl<P: Pictures> Painter<P> {
         while at < rest.len() {
             let is_text = text(&self.reader, rest[at]);
             let start = at;
-            while at < rest.len() && text(&self.reader, rest[at]) == is_text {
+            let mut placed = false;
+            while !placed && at < rest.len() && text(&self.reader, rest[at]) == is_text {
                 self.reader.feed(&rest[at..=at]);
                 at += 1;
+                placed = !is_text && self.reader.take_placed();
             }
             let from = self.parser.screen().cursor_position().0;
             self.parser.process(&rest[start..at]);
             if is_text {
                 let to = self.parser.screen().cursor_position().0;
                 self.written.extend(from.min(to)..=from.max(to));
-            } else if self.reader.take_placed() && !self.parser.screen().alternate_screen() {
+            } else if placed && !self.parser.screen().alternate_screen() {
                 self.placed_by_harness();
             }
         }
@@ -1283,9 +1287,8 @@ impl<P: Pictures> Painter<P> {
     /// before may still stand where the terminal pulled them. The model
     /// forgets them, cleared, so their cards are neither drawn nor blanked
     /// until the harness writes them again; the terminal keeps what it shows
-    /// there. It runs once the sequences around the harness's move are read
-    /// and before any text after them, so the rows the harness writes next
-    /// are kept.
+    /// there. It runs once the harness's move is read and before anything
+    /// after it, so the rows the harness writes next are kept.
     fn placed_by_harness(&mut self) {
         if self.drift.take().is_none() {
             return;
