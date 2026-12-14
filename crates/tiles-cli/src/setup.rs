@@ -900,15 +900,15 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
 
 /// Makes the shell's edits when `go` and not `dry_run`. Returns why they
 /// failed, if they did, and the folder a new terminal tab gets on `PATH`
-/// from the wiring, which `PATH` here does not name, once its scripts are
-/// written.
+/// from the wiring, which `PATH` here does not name: once its files are
+/// written, and the one they would add in a dry run.
 fn shell_edits(
     shell: Option<&crate::shell::Plan>,
     dry_run: bool,
     go: bool,
-) -> (Option<String>, Option<&Path>) {
+) -> (Option<String>, (Option<&Path>, Option<&Path>)) {
     let Some(shell) = shell else {
-        return (None, None);
+        return (None, (None, None));
     };
     let written = shell.edits.is_empty() || (go && !dry_run);
     let failed = (go && !dry_run && !shell.edits.is_empty())
@@ -918,7 +918,11 @@ fn shell_edits(
         .path
         .as_deref()
         .filter(|_| written && failed.is_none() && !shell.files.is_empty());
-    (failed, added)
+    let would = shell
+        .path
+        .as_deref()
+        .filter(|_| dry_run && !shell.files.is_empty() && !shell.edits.is_empty());
+    (failed, (added, would))
 }
 
 /// Prints the shell's step, whose edits [`shell_edits`] made when `go` and
@@ -943,13 +947,14 @@ fn shell_step(
 }
 
 /// The step for the running `tiles`: `already` when this machine has nothing
-/// left to do, `added` the folder the shell wiring puts on `PATH`, and
-/// `shell` the wiring, whose hint says how to put the folder there by hand
-/// when the wiring does not.
+/// left to do, `added` the folder the shell wiring puts on `PATH`, `would`
+/// the folder it would put there in a dry run, and `shell` the wiring,
+/// whose hint says how to put the folder there by hand when the wiring does
+/// not.
 fn binary_row(
     copies: &Copies,
     already: bool,
-    added: Option<&Path>,
+    (added, would): (Option<&Path>, Option<&Path>),
     shell: Option<&crate::shell::Plan>,
 ) -> Row {
     let row = if copies.on_path {
@@ -964,6 +969,15 @@ fn binary_row(
             Mark::Done,
             ON_PATH,
             format!("added {} to PATH; open a new terminal tab", dir.display()),
+        )
+    } else if let Some(dir) = would {
+        Row::new(
+            Mark::Pending,
+            ON_PATH,
+            format!(
+                "would add {} to PATH through the shell wiring; open a new terminal tab",
+                dir.display()
+            ),
         )
     } else if let Some((dir, hint)) =
         shell.and_then(|p| Some((p.path.as_deref()?, p.hint.as_deref()?)))
@@ -1251,7 +1265,8 @@ pub fn run(
         writeln!(out)?;
     }
 
-    let (failed, added) = shell_edits(report.shell.as_ref(), args.dry_run, go);
+    let (failed, path) = shell_edits(report.shell.as_ref(), args.dry_run, go);
+    let added = path.0;
     let already = !report.changes()
         && moves.is_empty()
         && report
@@ -1259,7 +1274,7 @@ pub fn run(
             .iter()
             .any(|(_, p)| matches!(p, Plan::Current(_) | Plan::ByRun(..)));
     printer.print(
-        &binary_row(&report.copies, already, added, report.shell.as_ref()),
+        &binary_row(&report.copies, already, path, report.shell.as_ref()),
         out,
     )?;
     let (mut ok, stale_left) = copy_rows(&report.copies, &to_move, printer, out)?;
@@ -1326,8 +1341,13 @@ fn closing(
             "{what} changed. To set it up, {first}run tiles setup again, or tiles install <harness> for one harness."
         )
     } else if !report.on_path {
+        let tab = if tab_first {
+            " in a new terminal tab"
+        } else {
+            ""
+        };
         format!(
-            "No harness Tiles supports is on PATH; {first}install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
+            "No harness Tiles supports is on PATH; {first}install Claude Code, Codex, OpenCode or Pi, then run tiles setup again{tab}."
         )
     } else if report.left && !report.changes() {
         let what = if move_asked {

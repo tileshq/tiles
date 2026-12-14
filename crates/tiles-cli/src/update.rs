@@ -856,13 +856,13 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         ));
     }
     beside.rename_over(&cx.dest)?;
-    let mut wrote = Vec::new();
     let mut shell = Vec::new();
     let places =
         crate::install::Dirs::from_env(cx.env).map(|dirs| crate::shell::Places::new(&dirs, cx.env));
     if let Some(places) = &places {
         let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
-        match crate::shell::follow(places, &cx.dest) {
+        let path = (cx.env)("PATH").unwrap_or_default();
+        match crate::shell::follow(places, &cx.dest, std::ffi::OsStr::new(&path)) {
             Ok(rewritten) => {
                 for (p, moved) in rewritten {
                     shell.push(if moved {
@@ -870,7 +870,6 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
                     } else {
                         format!("updated {} so new terminals find tiles", shown(&p))
                     });
-                    wrote.push(p);
                 }
             }
             Err(e) => shell.push(format!(
@@ -878,13 +877,13 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
             )),
         }
     }
-    let login = (cx.env)("SHELL").unwrap_or_default();
-    let fish = login.ends_with("/fish");
-    let scripted = crate::shell::folder(&cx.dest).is_some()
-        && places
+    // No hint when Tiles' own files put the folder on PATH in a new tab.
+    let kept = crate::shell::folder(&cx.dest).is_some_and(|dir| {
+        places
             .as_ref()
-            .is_some_and(|p| wrote.contains(if fish { &p.fish } else { &p.script }));
-    let mut out = updated(cx, current, new, !scripted);
+            .is_some_and(|p| p.keeps(dir, crate::shell::login_shell(cx.env)))
+    });
+    let mut out = updated(cx, current, new, !kept);
     out.extend(shell);
     Ok(out)
 }

@@ -1,10 +1,11 @@
+use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use super::{
     Edit, Found, Kind, Places, Undone, answers_as_pi, apply, block, fish, follow, installed,
-    off_line, plan, refresh, script, status_line, steps_aside, undo, wired_tiles,
+    lost_tiles, off_line, plan, refresh, script, status_line, steps_aside, undo,
 };
 use crate::harness::Harness;
 use crate::install::Dirs;
@@ -23,8 +24,14 @@ fn home(name: &str) -> (PathBuf, Places) {
     (root, places)
 }
 
+/// `name` as the login shell, with Homebrew's folder, which holds
+/// [`TILES`], on `PATH`, as on a Mac.
 fn shell_is(name: &'static str) -> impl Fn(&str) -> Option<String> {
-    move |k: &str| (k == "SHELL").then(|| format!("/bin/{name}"))
+    move |k: &str| match k {
+        "SHELL" => Some(format!("/bin/{name}")),
+        "PATH" => Some("/opt/homebrew/bin:/usr/bin:/bin".to_string()),
+        _ => None,
+    }
 }
 
 /// What [`super::found`] finds when each of `harnesses` is on `PATH` and a
@@ -108,7 +115,7 @@ fn zsh_as_the_login_shell_gets_its_zshrc_and_the_script() {
         [
             Edit::Write(
                 places.script.clone(),
-                script(Path::new(TILES), &Harness::ALL)
+                script(Path::new(TILES), &Harness::ALL, None)
             ),
             Edit::Append(places.zshrc.clone(), block(&places.script, false)),
         ]
@@ -229,7 +236,7 @@ fn fish_gets_a_file_of_tiles_own_and_no_startup_file_changes() {
     let (root, places) = home("fish");
     let p = plan_for(&places, "fish").unwrap();
     assert_eq!(p.shells, [Kind::Fish]);
-    let wanted = fish(Path::new(TILES), &Harness::ALL);
+    let wanted = fish(Path::new(TILES), &Harness::ALL, None);
     assert_eq!(p.edits, [Edit::Write(places.fish.clone(), wanted.clone())]);
     apply(&p.edits).unwrap();
     assert_eq!(fs::read_to_string(&places.fish).unwrap(), wanted);
@@ -250,7 +257,7 @@ fn round_trip(name: &str, before: Option<&[u8]>) -> Option<Vec<u8>> {
     assert!(wired.ends_with(&block(&places.script, false)), "{wired}");
     assert_eq!(
         fs::read_to_string(&places.script).unwrap(),
-        script(Path::new(TILES), &Harness::ALL)
+        script(Path::new(TILES), &Harness::ALL, None)
     );
     let again = plan_for(&places, "zsh").unwrap();
     assert!(again.edits.is_empty(), "{again:?}");
@@ -457,11 +464,11 @@ fn the_scripts_follow_the_harnesses_on_path() {
         [
             Edit::Write(
                 places.script.clone(),
-                script(&tiles, &[Harness::Pi, Harness::Claude])
+                script(&tiles, &[Harness::Pi, Harness::Claude], None)
             ),
             Edit::Write(
                 places.fish.clone(),
-                fish(&tiles, &[Harness::Pi, Harness::Claude])
+                fish(&tiles, &[Harness::Pi, Harness::Claude], None)
             ),
         ]
     );
@@ -617,26 +624,32 @@ fn an_update_points_the_scripts_at_the_new_tiles() {
             .edits,
     )
     .unwrap();
+    // The new folder is on PATH, so no file needs to put it there.
+    let path = format!("{}:/usr/bin:/bin", new.parent().unwrap().display());
     assert_eq!(
-        follow(&places, &new).unwrap(),
+        follow(&places, &new, OsStr::new(&path)).unwrap(),
         [(places.script.clone(), true), (places.fish.clone(), true)]
     );
     assert_eq!(
         fs::read_to_string(&places.script).unwrap(),
-        script(&new, &Harness::ALL)
+        script(&new, &Harness::ALL, None)
     );
     assert_eq!(
         fs::read_to_string(&places.fish).unwrap(),
-        fish(&new, &Harness::ALL)
+        fish(&new, &Harness::ALL, None)
     );
+    // Setup there has nothing left to do.
+    let env = |k: &str| match k {
+        "SHELL" => Some("/bin/zsh".to_string()),
+        "PATH" => Some(path.clone()),
+        _ => None,
+    };
     assert_eq!(
-        plan(&places, &shell_is("zsh"), &new, &of(&Harness::ALL))
-            .unwrap()
-            .edits,
+        plan(&places, &env, &new, &of(&Harness::ALL)).unwrap().edits,
         Vec::<Edit>::new()
     );
     assert_eq!(
-        follow(&places, &new).unwrap(),
+        follow(&places, &new, OsStr::new(&path)).unwrap(),
         Vec::<(PathBuf, bool)>::new()
     );
     let _ = fs::remove_dir_all(root);
@@ -712,21 +725,20 @@ fn one_shot_scripted_and_management_uses_start_the_harness_untouched() {
 }
 
 #[test]
-fn each_script_puts_the_folder_of_its_tiles_on_path_once_and_quoted() {
+fn each_path_file_puts_the_folder_of_its_tiles_on_path_once_and_quoted() {
     let tiles = Path::new("/Users/o'neil/.local/bin/tiles");
-    assert!(script(tiles, &[]).contains(
-        "\ncase \":$PATH:\" in *:'/Users/o'\\''neil/.local/bin':*) ;; *) export PATH='/Users/o'\\''neil/.local/bin'\":$PATH\" ;; esac\nfunction __tiles_start {"
-    ));
-    assert!(fish(tiles, &[]).contains(
-        "\ncontains -- '/Users/o\\'neil/.local/bin' $PATH; or set -gx PATH '/Users/o\\'neil/.local/bin' $PATH\nfunction __tiles_start"
-    ));
+    let dir = super::folder(tiles).unwrap();
+    let sh = "case \":$PATH:\" in *:'/Users/o'\\''neil/.local/bin':*) ;; *) export PATH='/Users/o'\\''neil/.local/bin'\":$PATH\" ;; esac\n";
+    let fished = "contains -- '/Users/o\\'neil/.local/bin' $PATH; or set -gx PATH '/Users/o\\'neil/.local/bin' $PATH\n";
+    assert!(super::path_file(dir).ends_with(&format!(".\n{sh}")));
+    assert!(super::fish_path_file(dir).ends_with(&format!(".\n{fished}")));
+    // A v0.3.0 script refresh brings up carries the line itself.
+    assert!(script(tiles, &[], Some(dir)).contains(&format!("\n{sh}function __tiles_start {{")));
+    assert!(fish(tiles, &[], Some(dir)).contains(&format!("\n{fished}function __tiles_start")));
+    assert!(!script(tiles, &[], None).contains("PATH="));
     // PATH cannot name a folder with a colon, nor a relative one.
     for tiles in ["/Users/a:b/bin/tiles", "tiles", "bin/tiles"] {
-        assert!(!script(Path::new(tiles), &[]).contains("PATH="), "{tiles}");
-        assert!(
-            !fish(Path::new(tiles), &[]).contains("set -gx PATH"),
-            "{tiles}"
-        );
+        assert_eq!(super::folder(Path::new(tiles)), None, "{tiles}");
     }
 }
 
@@ -821,12 +833,12 @@ fn an_update_rewrites_a_script_an_older_tiles_wrote_so_a_new_tab_finds_tiles() {
     }
 
     assert_eq!(
-        follow(&places, &tiles).unwrap(),
+        follow(&places, &tiles, OsStr::new("/usr/bin:/bin")).unwrap(),
         [(places.script.clone(), false)]
     );
     assert_eq!(
         fs::read_to_string(&places.script).unwrap(),
-        script(&tiles, &[Harness::Pi, Harness::Claude])
+        script(&tiles, &[Harness::Pi, Harness::Claude], tiles.parent())
     );
     for (shell, found) in new_tab_finds(&root) {
         assert_eq!(found, tiles.display().to_string(), "{shell}");
@@ -838,7 +850,7 @@ fn an_update_rewrites_a_script_an_older_tiles_wrote_so_a_new_tab_finds_tiles() {
         );
     }
     assert_eq!(
-        follow(&places, &tiles).unwrap(),
+        follow(&places, &tiles, OsStr::new("/usr/bin:/bin")).unwrap(),
         Vec::<(PathBuf, bool)>::new()
     );
     let _ = fs::remove_dir_all(root);
@@ -854,7 +866,7 @@ fn an_update_leaves_a_file_tiles_did_not_write_where_its_scripts_go() {
         fs::write(path, theirs).unwrap();
     }
     assert_eq!(
-        follow(&places, &tiles).unwrap(),
+        follow(&places, &tiles, OsStr::new("/usr/bin:/bin")).unwrap(),
         Vec::<(PathBuf, bool)>::new()
     );
     for path in [&places.script, &places.fish] {
@@ -877,58 +889,82 @@ fn a_refresh_leaves_a_script_for_another_tiles_and_a_file_tiles_did_not_write() 
     let theirs = "# my own fish file\nset -gx EDITOR vi\n";
     fs::write(&places.script, older_script(&other, &["pi"])).unwrap();
     fs::write(&places.fish, theirs).unwrap();
-    assert_eq!(refresh(&places, &this).unwrap(), Vec::<PathBuf>::new());
+    assert_eq!(
+        refresh(&places, &this, OsStr::new("/usr/bin:/bin")).unwrap(),
+        Vec::<PathBuf>::new()
+    );
     assert_eq!(
         fs::read_to_string(&places.script).unwrap(),
         older_script(&other, &["pi"])
     );
     assert_eq!(fs::read_to_string(&places.fish).unwrap(), theirs);
     assert_eq!(
-        refresh(&places, &other).unwrap(),
+        refresh(&places, &other, OsStr::new("/usr/bin:/bin")).unwrap(),
         std::slice::from_ref(&places.script)
     );
+    // Its folder is off PATH and no Tiles file keeps it there, so the
+    // script gets the line that does.
     assert_eq!(
         fs::read_to_string(&places.script).unwrap(),
-        script(&other, &[Harness::Pi])
+        script(&other, &[Harness::Pi], other.parent())
+    );
+    // A v0.3.0 script whose folder is on PATH, as Homebrew's is, is
+    // already as this version writes it.
+    fs::write(&places.script, older_script(&other, &["pi"])).unwrap();
+    let path = format!("{}:/usr/bin", other.parent().unwrap().display());
+    assert_eq!(
+        refresh(&places, &other, OsStr::new(&path)).unwrap(),
+        Vec::<PathBuf>::new()
     );
     let _ = fs::remove_dir_all(root);
 }
 
 #[test]
-fn shell_off_names_tiles_by_its_full_path_and_makes_no_claim_about_path() {
+fn shell_off_names_tiles_setup_by_name_unless_tiles_leaves_path() {
     let (root, places) = home("off-line");
     let start = "Open a new terminal tab: claude, codex, opencode and pi start plain there.";
-    assert_eq!(wired_tiles(&places), None);
-    assert_eq!(
-        off_line(None, &root),
-        format!("{start} tiles setup wires them again.")
-    );
+    let bare = format!("{start} tiles setup wires them again.");
+    let tiles = root.join(".local/bin/tiles");
+    let dir = tiles.parent().unwrap();
+    let off_path = OsStr::new("/usr/bin:/bin");
+    assert_eq!(lost_tiles(&places, Some(Kind::Zsh), off_path), None);
+    assert_eq!(off_line(None, &root), bare);
     // A file at that place Tiles did not write names nothing.
     fs::create_dir_all(places.script.parent().unwrap()).unwrap();
     fs::write(
         &places.script,
-        format!("export PATH={}:$PATH\n", root.join("bin").display()),
+        format!("export PATH={}:$PATH\n", dir.display()),
     )
     .unwrap();
-    assert_eq!(wired_tiles(&places), None);
-    // Under the home folder, named with `~`.
-    let tiles = root.join(".local/bin/tiles");
-    fs::write(&places.script, script(&tiles, &[Harness::Pi])).unwrap();
-    assert_eq!(wired_tiles(&places), Some(tiles.clone()));
+    assert_eq!(lost_tiles(&places, Some(Kind::Zsh), off_path), None);
+    // A script v0.3.0 wrote, brought up with the line that puts the folder
+    // on PATH, and no file that keeps it there once the script is gone:
+    // tiles by its full path, under the home folder named with `~`.
+    fs::write(&places.script, script(&tiles, &[Harness::Pi], Some(dir))).unwrap();
+    assert_eq!(
+        lost_tiles(&places, Some(Kind::Zsh), off_path),
+        Some(tiles.clone())
+    );
     assert_eq!(
         off_line(Some(&tiles), &root),
         format!("{start} ~/.local/bin/tiles setup wires them again.")
     );
-    // A Homebrew folder already on PATH, from the fish script alone: no
-    // word that Tiles took it off PATH.
-    fs::remove_file(&places.script).unwrap();
-    fs::create_dir_all(places.fish.parent().unwrap()).unwrap();
+    // Setup's own files keep the folder on PATH: tiles setup by name.
+    fs::write(&places.path_sh, super::path_file(dir)).unwrap();
+    fs::write(&places.zshrc, super::path_block(&places.path_sh, false)).unwrap();
+    assert_eq!(lost_tiles(&places, Some(Kind::Zsh), off_path), None);
+    // A script with no PATH line, its folder on PATH without Tiles, as
+    // Homebrew's is: by name too.
+    fs::remove_file(&places.path_sh).unwrap();
     let brew = Path::new("/opt/homebrew/bin/tiles");
-    fs::write(&places.fish, fish(brew, &[Harness::Pi])).unwrap();
-    assert_eq!(wired_tiles(&places), Some(brew.to_path_buf()));
+    fs::write(&places.script, script(brew, &[Harness::Pi], None)).unwrap();
     assert_eq!(
-        off_line(Some(brew), &root),
-        format!("{start} /opt/homebrew/bin/tiles setup wires them again.")
+        lost_tiles(
+            &places,
+            Some(Kind::Zsh),
+            OsStr::new("/opt/homebrew/bin:/usr/bin")
+        ),
+        None
     );
     let _ = fs::remove_dir_all(&root);
 }

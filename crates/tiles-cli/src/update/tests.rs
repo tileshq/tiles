@@ -974,7 +974,10 @@ fn an_update_refreshes_the_shell_script_for_the_harnesses_it_wired() {
     m.vars.insert("HOME".into(), home.display().to_string());
     m.vars.insert("SHELL".into(), "/bin/bash".into());
     m.vars.insert("PATH".into(), "/usr/bin".into());
-    let wired = crate::shell::script(&m.dest(), &[Harness::Pi, Harness::Claude]);
+    // The folder of tiles is off PATH and no Tiles file keeps it there, so
+    // the script gets the line that does.
+    let dest = m.dest();
+    let wired = crate::shell::script(&dest, &[Harness::Pi, Harness::Claude], dest.parent());
 
     std::fs::write(&sh, older_script(&m.dest())).unwrap();
     let lines = m.run(&Args::default()).unwrap();
@@ -990,7 +993,7 @@ fn an_update_refreshes_the_shell_script_for_the_harnesses_it_wired() {
     let other = Path::new("/opt/homebrew/bin/tiles");
     std::fs::write(
         &sh,
-        crate::shell::script(other, &[Harness::Pi, Harness::Claude]),
+        crate::shell::script(other, &[Harness::Pi, Harness::Claude], None),
     )
     .unwrap();
     let lines = m.run(&Args::default()).unwrap();
@@ -1005,13 +1008,20 @@ fn an_update_refreshes_the_shell_script_for_the_harnesses_it_wired() {
     assert_eq!(std::fs::read_to_string(&sh).unwrap(), wired);
 
     let lines = m.run(&Args::default()).unwrap();
+    assert_eq!(
+        lines[1..],
+        [] as [String; 0],
+        "a script that puts the folder on PATH needs no hint"
+    );
+    std::fs::remove_file(&sh).unwrap();
+    let lines = m.run(&Args::default()).unwrap();
     let dir = m.root.join("bin").display().to_string();
     assert_eq!(
         lines[1..],
         [format!(
             "add {dir} to PATH, for example: echo 'export PATH=\"{dir}:$PATH\"' >> ~/.bash_profile"
         )],
-        "a script already as written leaves the hint for the shell running update"
+        "with no Tiles file to put the folder on PATH, the hint for the shell running update"
     );
     let _ = std::fs::remove_dir_all(&m.root);
 }

@@ -657,12 +657,18 @@ fn new_tab(root: &Path, shell: &str, line: &str) -> Output {
         .unwrap()
 }
 
-/// `tiles shell off` after setup put the folder of `installed`, under
-/// `~/.local/bin`, on `PATH`: its last line names `tiles` by its full path,
-/// with `~` for the home folder, since a new tab in `shell` no longer finds
-/// it by name.
-fn shell_off_takes_tiles_off_a_new_tab(root: &Path, shell: &str, installed: &Path) {
+/// `tiles shell off` after setup put the folder of `installed` on `PATH`:
+/// a new tab in `shell` no longer starts pi through Tiles, still finds
+/// `tiles` by name, so the last line names `tiles setup` by name, and the
+/// startup file `rc` keeps the lines that put the folder on `PATH`.
+fn shell_off_leaves_tiles_on_path(root: &Path, shell: &str, installed: &Path, rc: &Path) {
     let name = shell.rsplit('/').next().unwrap();
+    let wired = new_tab(root, shell, "type pi | grep -q function");
+    assert!(
+        wired.status.success(),
+        "{name}, before shell off: {}",
+        text(&wired)
+    );
     let off = command(root, installed.to_str().unwrap())
         .args(["shell", "off"])
         .stdin(Stdio::null())
@@ -672,25 +678,57 @@ fn shell_off_takes_tiles_off_a_new_tab(root: &Path, shell: &str, installed: &Pat
     assert!(off.status.success(), "{name}: {said}");
     assert!(
         said.ends_with(
-            "Open a new terminal tab: claude, codex, opencode and pi start plain there. ~/.local/bin/tiles setup wires them again.\n"
+            "Open a new terminal tab: claude, codex, opencode and pi start plain there. tiles setup wires them again.\n"
         ),
         "{name}: {said}"
     );
-    let gone = new_tab(root, shell, "command -v tiles");
-    assert!(
-        !gone.status.success(),
-        "{name}, after shell off: {}",
-        text(&gone)
+    let tab = new_tab(root, shell, "command -v tiles");
+    assert_eq!(
+        String::from_utf8_lossy(&tab.stdout).trim(),
+        installed.display().to_string(),
+        "{name}, new tab after shell off: {}",
+        text(&tab)
     );
+    let plain = new_tab(root, shell, "type pi | grep -q function");
+    assert!(
+        !plain.status.success(),
+        "{name}, after shell off: {}",
+        text(&plain)
+    );
+    assert_eq!(path_lines(rc), 1, "{name}");
+}
+
+/// How many times `PATH` names `dir` in a new tab of `shell` after it
+/// reads `file` once more.
+fn read_twice(root: &Path, shell: &str, file: &Path, dir: &str) -> usize {
+    let twice = new_tab(
+        root,
+        shell,
+        &format!(". '{}'; printf '%s\\n' \"$PATH\"", file.display()),
+    );
+    String::from_utf8_lossy(&twice.stdout)
+        .trim()
+        .split(':')
+        .filter(|d| *d == dir)
+        .count()
+}
+
+/// How many times the startup file `rc` holds the lines that put `tiles`
+/// on `PATH`.
+fn path_lines(rc: &Path) -> usize {
+    std::fs::read_to_string(rc)
+        .unwrap()
+        .matches("# Added by tiles setup to put tiles on PATH")
+        .count()
 }
 
 /// A new Mac user's first minute: install.sh puts `tiles` in
 /// `~/.local/bin`, which `PATH` does not name, and runs `tiles setup`,
 /// answered y. A new terminal tab then finds `tiles`, so `tiles check`, the
 /// README's next command, runs. A second setup there changes nothing,
-/// reading the script twice names the folder once, `tiles shell off` takes
-/// it off `PATH` again, and setup run again in that same tab, whose `PATH`
-/// still has the folder, puts it back for the next tab.
+/// reading the PATH file twice names the folder once, `tiles shell off`
+/// turns the harnesses off but leaves `tiles` on `PATH`, and setup run
+/// again in that same tab wires them again without a second PATH line.
 #[test]
 fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
     let found = login_shells();
@@ -705,6 +743,12 @@ fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
             std::fs::copy(TILES, &installed).unwrap();
         }
         let script = root.join("config/shell.sh");
+        let path_sh = root.join("config/path.sh");
+        let rc = root.join(if name == "zsh" {
+            "home/.zshrc"
+        } else {
+            "home/.bash_profile"
+        });
         let setup = |stdin: &str, path: &str| {
             use std::io::Write as _;
             let mut child = command(&root, installed.to_str().unwrap())
@@ -761,6 +805,7 @@ fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
         );
 
         let wired = std::fs::read_to_string(&script).unwrap();
+        let kept = std::fs::read_to_string(&path_sh).unwrap();
         let on_path = format!("{dir}:{off_path}");
         let again = setup("", &on_path);
         let again_said = text(&again);
@@ -771,29 +816,22 @@ fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
             "{name}: {again_said}"
         );
         assert_eq!(std::fs::read_to_string(&script).unwrap(), wired, "{name}");
+        assert_eq!(std::fs::read_to_string(&path_sh).unwrap(), kept, "{name}");
+        assert_eq!(path_lines(&rc), 1, "{name}");
 
-        let twice = new_tab(
-            &root,
-            shell,
-            &format!(". '{}'; printf '%s\\n' \"$PATH\"", script.display()),
-        );
-        let entries = String::from_utf8_lossy(&twice.stdout)
-            .trim()
-            .split(':')
-            .filter(|d| *d == dir)
-            .count();
-        assert_eq!(entries, 1, "{name}: {}", text(&twice));
+        assert_eq!(read_twice(&root, shell, &path_sh, &dir), 1, "{name}");
 
-        shell_off_takes_tiles_off_a_new_tab(&root, shell, &installed);
+        shell_off_leaves_tiles_on_path(&root, shell, &installed, &rc);
         let back = setup("y\n", &on_path);
         assert!(back.status.success(), "{name}: {}", text(&back));
-        let tab = new_tab(&root, shell, "command -v tiles");
-        assert_eq!(
-            String::from_utf8_lossy(&tab.stdout).trim(),
-            installed.display().to_string(),
+        let tab = new_tab(&root, shell, "command -v tiles; type pi | grep -q function");
+        assert!(tab.status.success(), "{name}: {}", text(&tab));
+        assert!(
+            String::from_utf8_lossy(&tab.stdout).starts_with(&format!("{}\n", installed.display())),
             "{name}, new tab after shell off and setup again in the same tab: {}",
             text(&tab)
         );
+        assert_eq!(path_lines(&rc), 1, "{name}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

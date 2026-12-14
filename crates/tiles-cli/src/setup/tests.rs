@@ -2020,7 +2020,7 @@ Nothing changed. To set it up, run tiles setup again, or tiles install <harness>
     );
     assert_eq!(
         std::fs::read_to_string(&places.script).unwrap(),
-        crate::shell::script(Path::new("/opt/homebrew/bin/tiles"), &Harness::ALL)
+        crate::shell::script(Path::new("/opt/homebrew/bin/tiles"), &Harness::ALL, None)
     );
     let _ = std::fs::remove_dir_all(root);
 }
@@ -2214,7 +2214,14 @@ fn a_tiles_off_path_is_put_on_path_by_the_shell_wiring_only_on_yes() {
         )),
         "{text}"
     );
-    assert!(text.contains(&off), "{text}");
+    // One instruction for one step: the line to paste is for a real n.
+    assert!(
+        text.contains(&format!(
+            "  Tiles on PATH  (would add {dir} to PATH through the shell wiring; open a new terminal tab)\n"
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("for example"), "{text}");
     assert!(!places.bash_login[0].exists());
 
     let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
@@ -2230,10 +2237,106 @@ fn a_tiles_off_path_is_put_on_path_by_the_shell_wiring_only_on_yes() {
         text.ends_with("Next: open a new terminal tab, run tiles check, then type pi.\n"),
         "{text}"
     );
+    // The PATH line is in its own file, read by its own lines, not in the
+    // harness script tiles shell off deletes.
     assert!(
-        std::fs::read_to_string(&places.script)
+        std::fs::read_to_string(&places.path_sh)
             .unwrap()
             .contains(&format!("export PATH='{dir}'\":$PATH\""))
+    );
+    assert!(
+        !std::fs::read_to_string(&places.script)
+            .unwrap()
+            .contains("PATH=")
+    );
+    assert!(
+        std::fs::read_to_string(&places.bash_login[0])
+            .unwrap()
+            .contains(&crate::shell::path_block(&places.path_sh, false))
+    );
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
+fn declined_the_path_hint_names_the_bash_login_file_that_exists() {
+    let dirs = dirs("shell-profile-hint");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    std::fs::write(dirs.home.join(".profile"), "export EDITOR=vi\n").unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let mut r = report(
+        vec![(Harness::Pi, Plan::Current(PathBuf::from("/bin/pi")))],
+        warp(),
+        &copies,
+        &[],
+    );
+    r.shell = crate::shell::plan(
+        &places,
+        &|k| match k {
+            "SHELL" => Some("/bin/bash".into()),
+            "PATH" => Some("/usr/bin:/bin".into()),
+            _ => None,
+        },
+        &bin.join("tiles"),
+        &crate::shell::Found {
+            harnesses: vec![Harness::Pi],
+            ..crate::shell::Found::default()
+        },
+    );
+    let dir = bin.display();
+    let (text, _, ok) = drive(Args::default(), &r, Some("n\n"));
+    assert!(ok, "{text}");
+    assert!(
+        text.contains(&format!(
+            "  Tiles on PATH  (not on PATH: add {dir} to PATH, then open a new terminal tab; for example, run: echo 'export PATH=\"{dir}:$PATH\"' >> ~/.profile)\n"
+        )),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
+fn with_no_harness_yet_the_next_setup_is_in_a_new_terminal_tab() {
+    let dirs = dirs("shell-no-harness");
+    std::fs::create_dir_all(&dirs.home).unwrap();
+    let places = crate::shell::Places::new(&dirs, &|_| None);
+    let bin = dirs.home.join(".local/bin");
+    let copies = Copies {
+        this: bin.join("tiles"),
+        current: "0.2.0".into(),
+        on_path: false,
+        ..Copies::default()
+    };
+    let mut r = report(Vec::new(), warp(), &copies, &[]);
+    r.shell = crate::shell::plan(
+        &places,
+        &|k| match k {
+            "SHELL" => Some("/bin/zsh".into()),
+            "PATH" => Some("/usr/bin:/bin".into()),
+            _ => None,
+        },
+        &bin.join("tiles"),
+        &crate::shell::Found::default(),
+    );
+    let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
+    assert!(ok, "{text}");
+    assert!(
+        text.contains(&format!(
+            "  Tiles on PATH  (added {} to PATH; open a new terminal tab)\n",
+            bin.display()
+        )),
+        "{text}"
+    );
+    // tiles is on PATH only in a new tab, where setup must run again.
+    assert!(
+        text.ends_with("No harness Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again in a new terminal tab.\n"),
+        "{text}"
     );
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
 }
