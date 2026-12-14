@@ -892,20 +892,23 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
 /// as `scripts/install.sh` says it: `fish_add_path` for fish; else a line
 /// for the startup file a new terminal reads: for bash the first of
 /// `~/.bash_profile`, `~/.bash_login` and `~/.profile` in `home` that
-/// exists, else `~/.bash_profile`, and `~/.zshrc` for any other shell.
-pub(crate) fn path_hint(login: &str, home: Option<&Path>, dir: &str) -> String {
+/// exists, else `~/.bash_profile`, and `~/.zshrc` for zsh; `None` for any
+/// other shell, whose startup file install.sh does not name either.
+pub(crate) fn path_hint(login: &str, home: Option<&Path>, dir: &str) -> Option<String> {
     if login.ends_with("/fish") {
-        return format!("fish_add_path '{dir}'");
+        return Some(format!("fish_add_path '{dir}'"));
     }
     let rc = if login.ends_with("/bash") {
         [".bash_profile", ".bash_login", ".profile"]
             .into_iter()
             .find(|f| home.is_some_and(|h| h.join(f).exists()))
             .unwrap_or(".bash_profile")
-    } else {
+    } else if login.ends_with("/zsh") {
         ".zshrc"
+    } else {
+        return None;
     };
-    format!("echo 'export PATH=\"{dir}:$PATH\"' >> ~/{rc}")
+    Some(format!("echo 'export PATH=\"{dir}:$PATH\"' >> ~/{rc}"))
 }
 
 /// The lines after an update: the old and new versions, where the
@@ -924,15 +927,16 @@ fn updated(cx: &Context<'_>, current: Option<Version>, new: Version, hint: bool)
         let home = (cx.env)("HOME")
             .filter(|h| !h.is_empty())
             .map(PathBuf::from);
-        out.push(format!(
-            "add {} to PATH, for example: {}",
-            shown(dir),
-            path_hint(
+        out.push(
+            match path_hint(
                 &(cx.env)("SHELL").unwrap_or_default(),
                 home.as_deref(),
-                &shown(dir)
-            )
-        ));
+                &shown(dir),
+            ) {
+                Some(how) => format!("add {} to PATH, for example: {how}", shown(dir)),
+                None => format!("add {} to PATH in your shell's startup file", shown(dir)),
+            },
+        );
     }
     let same = |a: &Path, b: &Path| match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,

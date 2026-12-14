@@ -683,7 +683,7 @@ pub fn plan(
         others: found.others.clone(),
         unanswered: found.unanswered.clone(),
         path: dir.map(Path::to_path_buf),
-        hint: dir.map(|d| {
+        hint: dir.and_then(|d| {
             crate::update::path_hint(
                 &env("SHELL").unwrap_or_default(),
                 places.bash_login[0].parent(),
@@ -899,21 +899,32 @@ pub fn refresh(places: &Places, this: &Path, path: &OsStr) -> Result<Vec<PathBuf
 }
 
 /// The `tiles` a Tiles script in `places` runs, read before [`undo`]
-/// deletes the scripts, when a new terminal tab of `shell`, with `path`,
-/// the `PATH` here, may not find it by name once they are gone: its folder
-/// is neither kept on `PATH` by the files [`undo`] leaves nor on `path`
-/// without Tiles' scripts, which a v0.3.0 script [`refresh`] brought up
-/// puts it on.
+/// deletes the scripts, with whether that script puts its folder on `PATH`
+/// itself, as a v0.3.0 script [`refresh`] brought up does.
 #[must_use]
-pub fn lost_tiles(places: &Places, shell: Option<Kind>, path: &OsStr) -> Option<PathBuf> {
-    let (tiles, text) = [&places.script, &places.fish].into_iter().find_map(|p| {
+pub fn wired_tiles(places: &Places) -> Option<(PathBuf, bool)> {
+    [&places.script, &places.fish].into_iter().find_map(|p| {
         let text = fs::read_to_string(p).ok()?;
         recorded(&text)
             .filter(|_| text.starts_with(MARK))
-            .map(|t| (t, text))
-    })?;
+            .map(|t| (t, added(&text).is_some()))
+    })
+}
+
+/// `tiles`, as [`wired_tiles`] read it, once [`undo`] ran, when a new
+/// terminal tab of `shell`, with `path`, the `PATH` here, may not find it
+/// by name: its folder is neither kept on `PATH` by the files [`undo`]
+/// leaves nor on `path` without Tiles' scripts, which put it there when
+/// `own`.
+#[must_use]
+pub fn lost_tiles(
+    places: &Places,
+    (tiles, own): (PathBuf, bool),
+    shell: Option<Kind>,
+    path: &OsStr,
+) -> Option<PathBuf> {
     let dir = folder(&tiles)?;
-    let on = added(&text).is_none() && std::env::split_paths(path).any(|d| d == dir);
+    let on = !own && std::env::split_paths(path).any(|d| d == dir);
     (!on && !places.keeps_after_off(dir, shell)).then_some(tiles)
 }
 
@@ -944,6 +955,9 @@ pub enum Undone {
     Deleted(PathBuf),
     /// Left this startup file: its Tiles lines were changed by hand.
     Left(PathBuf),
+    /// Wrote this [`path_file`] or [`fish_path_file`], which keeps `tiles`
+    /// on `PATH` in place of a Tiles script that put it there itself.
+    Kept(PathBuf),
 }
 
 impl Undone {
@@ -955,6 +969,10 @@ impl Undone {
             (Undone::Removed(p), true) => ("would remove the Tiles lines from", p),
             (Undone::Deleted(p), false) => ("deleted", p),
             (Undone::Deleted(p), true) => ("would delete", p),
+            (Undone::Kept(p), _) => {
+                let done = if dry_run { "would write" } else { "wrote" };
+                return format!("{done} {}, which keeps tiles on PATH", p.display());
+            }
             (Undone::Left(p), _) => {
                 return format!(
                     "left {}: its Tiles lines were changed; remove them by hand",
@@ -984,17 +1002,41 @@ fn without(text: &str, block: &str) -> Option<String> {
 /// Removes the wiring: the block from each startup file that holds it,
 /// leaving every other byte as it was, a startup file that holds only the
 /// block, and Tiles' scripts. The files and lines that put `tiles` on
-/// `PATH` stay, so `tiles` still runs by name. With `dry_run`, says what it
-/// would do.
+/// `PATH` stay, so `tiles` still runs by name; a Tiles script that put its
+/// folder there itself, as a v0.3.0 script [`refresh`] brought up does,
+/// leaves the [`path_file`], read by a [`path_block`] in place of each
+/// block, or the [`fish_path_file`] that does what it did. With `dry_run`,
+/// says what it would do.
 ///
 /// # Errors
 ///
 /// The first file that could not be changed, with why.
 pub fn undo(places: &Places, dry_run: bool) -> Result<Vec<Undone>, String> {
     let mut out = Vec::new();
-    let rcs = [&places.zshrc, &places.bashrc]
+    let rcs: Vec<&PathBuf> = [&places.zshrc, &places.bashrc]
         .into_iter()
-        .chain(&places.bash_login);
+        .chain(&places.bash_login)
+        .collect();
+    let own = |p: &Path| fs::read_to_string(p).ok().as_deref().and_then(added);
+    let reads = rcs
+        .iter()
+        .any(|rc| held(fs::read_to_string(rc).ok().as_deref(), &places.block(rc)) == Held::Block);
+    let sh_dir = own(&places.script).filter(|_| reads);
+    for (file, text) in [
+        (&places.path_sh, sh_dir.as_deref().map(path_file)),
+        (
+            &places.path_fish,
+            own(&places.fish).as_deref().map(fish_path_file),
+        ),
+    ] {
+        let Some(text) = text else {
+            continue;
+        };
+        if !dry_run {
+            fs::write(file, text).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+        }
+        out.push(Undone::Kept(file.clone()));
+    }
     for rc in rcs {
         let Ok(text) = fs::read_to_string(rc) else {
             continue;
@@ -1004,7 +1046,18 @@ pub fn undo(places: &Places, dry_run: bool) -> Result<Vec<Undone>, String> {
             Held::None => {}
             Held::Changed => out.push(Undone::Left(rc.clone())),
             Held::Block => {
-                let kept = without(&text, &block);
+                let mut kept = without(&text, &block);
+                if sh_dir.is_some() {
+                    let path_block = places.path_block(rc);
+                    let rest = kept.unwrap_or_default();
+                    kept = Some(if rest.contains(&path_block) {
+                        rest
+                    } else if rest.is_empty() {
+                        path_block
+                    } else {
+                        format!("{rest}\n{path_block}")
+                    });
+                }
                 if !dry_run {
                     match &kept {
                         Some(kept) => fs::write(rc, kept),
@@ -1318,11 +1371,7 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
     };
     let places = Places::new(&dirs, &env);
     let clean = |s: &str| tiles_term::sanitize::line(s, 600);
-    let tiles = lost_tiles(
-        &places,
-        login_shell(&env),
-        &std::env::var_os("PATH").unwrap_or_default(),
-    );
+    let wired = wired_tiles(&places);
     match undo(&places, dry_run) {
         Ok(done) if done.is_empty() => {
             println!("Nothing to remove: no shell is wired.");
@@ -1333,6 +1382,14 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
                 println!("{}", clean(&d.describe(dry_run)));
             }
             if !dry_run {
+                let tiles = wired.and_then(|w| {
+                    lost_tiles(
+                        &places,
+                        w,
+                        login_shell(&env),
+                        &std::env::var_os("PATH").unwrap_or_default(),
+                    )
+                });
                 println!("{}", clean(&off_line(tiles.as_deref(), &dirs.home)));
             }
             ExitCode::SUCCESS

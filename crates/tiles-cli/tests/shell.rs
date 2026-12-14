@@ -932,3 +932,112 @@ fn after_an_update_from_v0_3_0_a_harness_or_doctor_brings_the_script_up_to_date(
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+/// `tiles.fish` exactly as `tiles setup` of v0.3.0 writes it for `tiles`, a
+/// path with no quote in it, with `pi` on `PATH`.
+fn v0_3_0_fish(tiles: &Path) -> String {
+    format!(
+        r#"# Added by tiles setup: each harness below, typed at an interactive
+# prompt, starts through `tiles run`, which draws chart cards in this terminal.
+# `command claude` skips Tiles once; `tiles shell off` removes this file.
+function __tiles_start
+    set -l tiles '{}'
+    if isatty stdin; and isatty stdout; and test -z "$TILES_RUN"; and test -f $tiles; and test -x $tiles
+        command $tiles run --from-shell $argv
+    else
+        command $argv
+    end
+end
+function pi
+    __tiles_start pi $argv
+end
+"#,
+        tiles.display()
+    )
+}
+
+/// An update from v0.3.0 with `~/.local/bin` off `PATH`: a harness typed
+/// at a prompt brings the scripts up to date, so a new tab finds `tiles`.
+/// In that tab, whose `PATH` names the folder only through Tiles' script,
+/// `tiles shell off` names `tiles setup` by name, and `tiles setup` run
+/// again there, answered y, leaves a new tab that still finds `tiles` and
+/// starts pi through Tiles.
+#[test]
+fn shell_off_and_setup_again_after_an_update_from_v0_3_0_keep_tiles_on_path() {
+    let mut found: Vec<&str> = login_shells();
+    found.extend(
+        ["/usr/bin/fish", "/bin/fish", "/opt/homebrew/bin/fish"]
+            .into_iter()
+            .find(|f| Path::new(f).exists()),
+    );
+    for shell in found {
+        let name = shell.rsplit('/').next().unwrap();
+        let root = machine(&format!("v030-off-{name}"));
+        let bin = root.join("home/.local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let installed = bin.join("tiles");
+        if std::fs::hard_link(TILES, &installed).is_err() {
+            std::fs::copy(TILES, &installed).unwrap();
+        }
+        let script = root.join("config/shell.sh");
+        let read = format!(
+            "# Added by tiles setup: plain claude, codex, opencode and pi draw cards; tiles shell off removes it\nif [ -r '{0}' ]; then . '{0}'; fi\n",
+            script.display()
+        );
+        for rc in [".zshrc", ".bash_profile"] {
+            std::fs::write(root.join("home").join(rc), &read).unwrap();
+        }
+        std::fs::write(&script, v0_3_0_script(&installed)).unwrap();
+        let conf = root.join("home/.config/fish/conf.d");
+        std::fs::create_dir_all(&conf).unwrap();
+        std::fs::write(conf.join("tiles.fish"), v0_3_0_fish(&installed)).unwrap();
+        let off_path = format!("{}:/usr/bin:/bin", root.join("path").display());
+        let tab_path = format!("{}:{off_path}", bin.display());
+        let run = |args: &[&str], path: &str, stdin: &str| {
+            use std::io::Write as _;
+            let mut child = command(&root, installed.to_str().unwrap())
+                .args(args)
+                .env("SHELL", shell)
+                .env("PATH", path)
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(stdin.as_bytes())
+                .unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success(), "{name} {args:?}: {}", text(&out));
+            text(&out)
+        };
+        let finds = |when: &str| {
+            let tab = new_tab(&root, shell, "command -v tiles");
+            assert_eq!(
+                String::from_utf8_lossy(&tab.stdout).trim(),
+                installed.display().to_string(),
+                "{name}, new tab {when}: {}",
+                text(&tab)
+            );
+        };
+
+        run(&["run", "--from-shell", "pi", "--version"], &off_path, "");
+        finds("after a harness brought the script up");
+
+        let said = run(&["shell", "off"], &tab_path, "");
+        assert!(
+            said.ends_with(
+                "Open a new terminal tab: claude, codex, opencode and pi start plain there. tiles setup wires them again.\n"
+            ),
+            "{name}: {said}"
+        );
+        finds("after shell off");
+
+        run(&["setup"], &tab_path, "y\n");
+        finds("after shell off and setup again in the same tab");
+        let wired = new_tab(&root, shell, "type pi | grep -q function");
+        assert!(wired.status.success(), "{name}: {}", text(&wired));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

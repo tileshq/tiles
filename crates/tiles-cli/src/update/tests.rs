@@ -909,6 +909,7 @@ fn another_releases_location_is_read_from_the_override() {
 fn a_tiles_off_path_or_run_from_elsewhere_is_named() {
     let mut m = Machine::new("path");
     m.vars.insert("PATH".into(), "/usr/bin".into());
+    m.vars.insert("SHELL".into(), "/bin/zsh".into());
     let lines = m.run(&Args::default()).unwrap();
     let dir = m.root.join("bin").display().to_string();
     assert_eq!(
@@ -1047,6 +1048,16 @@ fn the_path_hint_names_the_startup_file_of_the_login_shell() {
             "/opt/homebrew/bin/fish",
             None,
             format!("add {dir} to PATH, for example: fish_add_path '{dir}'"),
+        ),
+        (
+            "/bin/tcsh",
+            None,
+            format!("add {dir} to PATH in your shell's startup file"),
+        ),
+        (
+            "",
+            None,
+            format!("add {dir} to PATH in your shell's startup file"),
         ),
     ] {
         if let Some(f) = made {
