@@ -1156,7 +1156,7 @@ fn doctor_and_check_say_the_graphics_question_was_not_asked() {
     done(&lab);
 }
 
-/// A kitty started from Terminal.app keeps its TERM_PROGRAM: it is asked
+/// A kitty started from Terminal.app keeps its `TERM_PROGRAM`: it is asked
 /// and described as kitty, the terminal its route is decided for.
 #[test]
 fn doctor_and_check_ask_and_name_the_terminal_the_route_is_for() {
