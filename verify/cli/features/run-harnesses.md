@@ -1,6 +1,6 @@
 # tiles run, per harness
 
-`tiles run <pi|opencode|claude|codex>` launches the harness with Tiles loaded for that session through the harness's own options, and runs it under the wrapper only where no hook draws the card (ADR-011). `--dry-run` prints the launch; `--terminal`, `--route` and `--wrapper` override detection. With Omni configured no Tiles tool is pre-approved unless `--allow-omni` is passed (ADR-013). Claude Code and OpenCode are told to keep the model's file and shell tools out of the card cache, and Pi's extension asks before a chart that fetches from Omni (ADR-028).
+`tiles run <claude|codex|opencode|pi>` launches the harness with Tiles loaded for that session through the harness's own options, and runs it under the wrapper only where no hook draws the card (ADR-011). `--dry-run` prints the launch; `--terminal`, `--route` and `--wrapper` override detection. With Omni configured no Tiles tool is pre-approved unless `--allow-omni` is passed (ADR-013). Claude Code and OpenCode are told to keep the model's file and shell tools out of the card cache, and Pi's extension asks before a chart that fetches from Omni (ADR-028).
 
 ## Sub-features
 
