@@ -116,13 +116,15 @@ impl<'a> Prepared<'a> {
         let mut matrix = Matrix::translate((0.0, m.lift));
         matrix.pre_scale((m.scale, m.scale), Some((cx, cy).into()));
         canvas.concat(&matrix);
+        let tile = Rect::from_wh(self.scene.width, self.scene.height);
+        let tile = matrix.invert().map_or(tile, |back| back.map_rect(tile).0);
         let layer = if m.opacity < 1.0 {
             Some(canvas.save_layer_alpha_f(None, m.opacity))
         } else {
             None
         };
         if self.scene.boxed {
-            self.chrome(canvas);
+            self.chrome(canvas, tile);
         }
         for (item, text) in self.scene.items.iter().zip(&self.text) {
             self.item(canvas, item, text.as_ref(), m);
@@ -133,14 +135,15 @@ impl<'a> Prepared<'a> {
         canvas.restore();
     }
 
-    fn chrome(&self, canvas: &skia_safe::Canvas) {
+    /// The card's chrome; `tile` is where the picture ends, in the card's
+    /// own space as the entrance moves and scales it.
+    fn chrome(&self, canvas: &skia_safe::Canvas, tile: Rect) {
         let t = &self.tokens.card;
         let pal = self.tokens.palette(self.scene.theme);
         let snap = Snap::of(canvas);
         let card = snap.map_or(self.scene.card, |s| s.rect(self.scene.card));
         let border = snap.map_or(t.border, |s| s.width(t.border, false));
         let outer = RRect::new_rect_xy(card, t.radius, t.radius);
-        let tile = Rect::from_wh(self.scene.width, self.scene.height);
         let px = snap.map_or((1.0, 1.0), |s| (1.0 / s.sx, 1.0 / s.sy));
         let fade = Fade::of(card, tile, &pal.shadows, px);
         let layer = fade
