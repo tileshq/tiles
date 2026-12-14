@@ -173,7 +173,7 @@ fn no_answer_or_no_changes_nothing() {
         let said = text(&out);
         assert!(out.status.success(), "{said}");
         assert!(
-            said.contains("Set up Tiles for Pi, OpenCode, Claude Code and Codex? [y/N] "),
+            said.contains("Set up Tiles for Claude Code, Codex, OpenCode and Pi? [y/N] "),
             "{said}"
         );
         assert!(said.contains("Nothing changed."), "{said}");
@@ -220,7 +220,7 @@ fn yes_sets_up_every_harness_and_a_second_run_changes_nothing() {
         "  Codex          (configured)\n",
         "  Omni           (TILES_OMNI_URL names acme.omniapp.co but TILES_OMNI_API_KEY is not set; to finish: ",
         "then tiles setup again)\n",
-        "Next: run tiles check, then start a session with tiles run pi.\n",
+        "Next: start a session with tiles run claude, tiles run codex, tiles run opencode or tiles run pi, and ask for a chart. If no card shows, run tiles check.\n",
     ] {
         assert!(said.contains(line), "{line}: {said}");
     }
@@ -248,7 +248,10 @@ fn yes_sets_up_every_harness_and_a_second_run_changes_nothing() {
         );
     }
     assert!(!said.contains("[y/N]"), "{said}");
-    assert!(said.contains("Next: run tiles check"), "{said}");
+    assert!(
+        said.contains("If no card shows, run tiles check."),
+        "{said}"
+    );
     assert_eq!(log(&root).matches("mcp add").count(), before);
 
     let doctor = text(&tiles(&root, &["doctor"], None));
@@ -427,7 +430,7 @@ fn no_login_or_a_blank_one_installs_as_before() {
         let said = text(&out);
         assert!(out.status.success(), "{said}");
         assert!(
-            said.contains("no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL"),
+            said.contains("  Omni           (not connected; optional: tiles omni set-key <your Omni URL> connects it)\n"),
             "{said}"
         );
         installed();
@@ -569,7 +572,7 @@ fn a_user_scope_claude_server_for_another_tiles_is_replaced_after_the_question()
     );
     assert!(
         said.contains(
-            "  Claude Code    (not confirmed; set up with another tiles, /old/tiles: run claude mcp remove tiles --scope user, then tiles setup)\n"
+            "  Claude Code    (you answered no; set up with another tiles, /old/tiles: run claude mcp remove tiles --scope user, then tiles setup)\n"
         ),
         "{said}"
     );
@@ -795,7 +798,7 @@ fn an_older_tiles_ahead_on_path_is_named_and_without_a_terminal_left_with_its_mv
     assert!(old.exists() && !aside.exists(), "moved without a terminal");
     assert!(
         setup.ends_with(
-            "Nothing changed. To set it up, see the Other tiles line, then run tiles setup again, or tiles install <harness> for one harness.\n"
+            "Nothing changed. See the Other tiles line, then run tiles setup again to set Tiles up, or tiles install <tool> for one coding tool.\n"
         ),
         "{setup}"
     );
@@ -835,7 +838,7 @@ fn a_fresh_setup_on_the_opencode_launcher_passes_its_own_check() {
         "{said}"
     );
     assert!(
-        said.contains("run tiles check, then start a session with tiles run opencode.\n"),
+        said.contains("start a session with tiles run opencode, and ask for a chart. If no card shows, run tiles check.\n"),
         "{said}"
     );
     assert_eq!(installed(&root), Vec::<&str>::new());
