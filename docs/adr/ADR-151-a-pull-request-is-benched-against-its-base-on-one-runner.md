@@ -1,0 +1,47 @@
+# ADR-151: A pull request is benched against its base on one runner, and fails beyond a measured noise bound
+
+- Status: Accepted
+- Date: 2026-12-14
+- Decision: The painter and the invisible screen's stream path are timed on the repository's recorded sessions by a std-only harness in `crates/tiles-bench`, and CI's `bench` job builds a pull request and its base on one runner, runs them in turns, and fails a bench whose paired ratio to the base is above 1.10
+
+## Context
+
+The paths every byte of a coding tool's output takes, the wrapper's painter (`crates/tiles-cli/src/wrap/paint.rs`) and the invisible screen's pipe (`tiles_term::compose`), are tested for what they write but not for how long they take. A change that made either slower reached `main` unseen. The repository had no benchmark of any kind: no criterion, no `[[bench]]` target, no timing beyond `tiles render --timings`, which times the chart engine.
+
+Absolute numbers from CI cannot be kept as a baseline: hosted runners differ from run to run by more than the changes worth catching. Only the same runner, timing both sides close together, compares like with like.
+
+## Decision
+
+**The benches.** `crates/tiles-bench` holds one harness (`src/lib.rs`, std only, so nothing new is downloaded) and two binaries:
+
+- `bench-paint`: the painter, compiled from `crates/tiles-cli/src/wrap/` itself as the `terminal_stream` fuzz target compiles it, on the kitty placeholder, pre-cut and sixel routes, with motion on as `tiles run` sets it. Each recorded read is fed as it came, a tick runs every 50 ms, each resize is followed, and two seconds of ticks after the last read let the entrances end.
+- `bench-stream`: `sniff::Splitter`, the first parser every byte of the agent's output meets, alone (`stream/split/*`), and the whole pipe on the kitty placeholder, pre-cut and sixel sinks (`stream/pipe/*`), replayed as `crates/tiles-term/tests/replay` replays a session.
+
+Both replay five sessions from `fixtures/compose/`: Codex, Claude Code inline (three resizes), OpenCode in Konsole (eight resizes), OpenCode in kitty scrolled by the wheel, and Pi in WezTerm with four cards moved about, the largest recording. The cards are stand-ins of each card's real size, so the timed work is the painter's and the pipe's, not the chart engine's. That gives 35 benches. Each bench's sample is as many whole replays as fill 40 ms, and ten samples are taken. A binary run without `--bench` replays each bench once, which `tests/replay.rs` does, so a bench that panics fails the tests, not only the bench job.
+
+They are binaries rather than `[[bench]]` targets because `cargo check --all-targets`, which clippy runs, compiles a bench target with `--cfg test`, and that pulls the painter's own test module, written for `tiles-cli`, into this crate.
+
+**The gate.** `scripts/bench-gate.py` builds both sides' binaries into one target folder (`cargo build --release`, the release profile) and runs them in turns: five rounds, each binary of each side once a round, the order swapped every round. A bench's ratio is the median over the rounds of the head's median sample divided by the base's in the same round, so a runner that slows down for a while slows both sides alike. A ratio above 1.10 fails the job; a bench only one side has is listed and not judged, and a base without benches, such as the one this record lands on, passes with a note. The job runs on pull requests only, on the merge commit and its first parent, and keeps every sample as an artifact.
+
+**The bound, 10%,** comes from the gate run on one commit against itself, not from a guess. On a quiet 4-core Linux machine (AMD EPYC, 16 GB, load about 1 from the runs themselves) the gate's whole run was repeated 10 times, each 5 rounds of 10 samples. Cargo built the second checkout of the same tree as the same binary, so this is the noise of running, not of a different build. Of the 350 ratios (35 benches a run), the median was 0.35% from 1, the 95th percentile 1.4% and the largest 4.8%, `stream/split/opencode-wheel` running faster in one run; the largest a slowdown reached was 3.1%, on `paint/pi-moved/sixel`. The bound is about twice that largest deviation, since a hosted runner shares its machine and is noisier than the quiet one measured.
+
+A run with a busy wait of 20 microseconds planted at the top of `Splitter::feed`, in the head only, failed the job as it should: the five `stream/split` benches at 18 to 43 times the base, and `stream/pipe/codex/kitty` at 1.11. The other pipe benches, where the splitter is a small part of the work, came in at 1.03 to 1.10 and passed, and every `paint` bench, which never calls it, stayed within 1.2% of the base. So a slowdown of a tenth on a whole path fails, and a smaller one passes.
+
+The base numbers on that machine, the median time of one whole replay in milliseconds:
+
+| Session | paint kitty | paint pre-cut | paint sixel | pipe kitty | pipe pre-cut | pipe sixel | split |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| codex | 34.1 | 34.5 | 54.3 | 34.0 | 41.7 | 54.7 | 0.10 |
+| claude | 22.8 | 24.6 | 64.6 | 19.3 | 26.7 | 60.8 | 0.05 |
+| opencode | 64.7 | 68.1 | 141.4 | 61.3 | 84.1 | 127.6 | 0.24 |
+| opencode-wheel | 130.3 | 134.9 | 211.8 | 121.6 | 142.6 | 179.6 | 0.30 |
+| pi-moved | 265.7 | 263.4 | 393.8 | 178.1 | 174.4 | 279.7 | 0.47 |
+
+## Consequences
+
+- A pull request that slows the painter or the stream path by more than 10% on any of the 35 benches fails `checks passed`. A slowdown it means to make, such as more work for a correct screen, needs the bound raised for that merge or the bench changed, and says why in its description.
+- A smaller slowdown passes, as the planted run's pipe benches did. The bound is about twice what one commit measured against itself, so the gate catches regressions, not drift; the job summary and the `bench` artifact show every ratio, so a trend is visible across pull requests.
+- The job adds two release builds of `tiles-term` and the bench binaries, without Skia (about 20 seconds each on the machine measured), and about seven minutes of runs there, more on a slower runner. It runs beside the other jobs, so the wall time of CI grows only if it is the slowest.
+- A change to a bench, its sessions or its stand-in cards changes what both sides of later pull requests run, and is compared like any other change: the base runs its own benches, the head its own, by name.
+- Frame time and memory bounds under a deterministic simulation are a later decision; this record times whole replays only.
+- Related: [ADR-024](ADR-024-security-baseline-in-ci.md), [ADR-064](ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md), [ADR-101](ADR-101-one-required-check-and-a-private-phase.md).

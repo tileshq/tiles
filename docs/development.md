@@ -21,6 +21,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | `crates/tiles-mcp` | The MCP server |
 | `crates/tiles-cli` | The `tiles` command, `tiles run` and the installers |
 | `crates/tiles-net`, `crates/tiles-omni` | The only crates that reach the network |
+| `crates/tiles-bench` | The paint and stream benches on the recorded sessions in `fixtures/compose/` |
 | `adapters/` | The Claude Code, Codex and Pi add-ons |
 | `verify/cli/` | Steps to check each form and surface by hand |
 | `verify/formal/` | The formal proofs |
@@ -35,6 +36,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | test | `cargo test --workspace --locked`; on a Mac also `sh scripts/test_install.sh` and `sh scripts/test_package.sh` |
 | add-ons | `node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts` and `claude plugin test adapters/claude` |
 | recorded sessions | `TILES_CUT_INLINE=1 TILES_DIFF_OUT=<dir> cargo test -p tiles-cli --features compose --lib wrap::differential::tests::recorded_sessions -- --ignored`, on main and on the branch, then `python3 scripts/differential.py <main dir> <branch dir>`. To see a difference, `TILES_CUT_INLINE=1 TILES_DIFF_SHOW='<log>|<path name>|<from ms>|<to ms>' cargo test -p tiles-cli --features compose --lib wrap::differential::tests::show -- --ignored --nocapture` prints that path's frames in the span, row by row, with their cursor and pictures, and the card rows at each quiet point |
+| bench | `python3 scripts/bench-gate.py --base <a checkout of main> --head .`; one side alone: `cargo run --release -p tiles-bench --features compose --bin bench-paint -- --bench` (or `bench-stream`) |
 | release build | `TILES_VERSION=0.0.1 RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli`, then `python3 scripts/check-release-binary.py target/release/tiles` |
 | no network | `scripts/no-network.py`, on Linux with strace |
 | licences and advisories | `cargo deny check`, `cargo audit`, `python3 scripts/check-docs.py`, `python3 scripts/check-network-owners.py`, `python3 -m unittest scripts/test_policy_scripts.py` |
