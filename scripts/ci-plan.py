@@ -6,12 +6,12 @@ Writes three outputs to GITHUB_OUTPUT, each `true` or `false`:
   outside     A pull request from a fork whose author has no write access and
               which lacks the full-ci label. Only policy and secrets run, and
               the `checks passed` check fails until a maintainer adds the label.
-  skip-build  rust, release-binary, no-network, fuzz and formal skip: every
+  skip-build  rust, release-binary, no-network, fuzz, tear and formal skip: every
               changed file is docs text that no build, test, fuzz target,
               proof or release check reads, or the pull request is outside.
-  skip-deep   fuzz and formal skip: every changed file is docs text or under
-              adapters/, which neither the fuzz targets nor the proofs read,
-              or the pull request is outside.
+  skip-deep   fuzz, tear and formal skip: every changed file is docs text
+              or under adapters/, which no fuzz target, model test or proof
+              reads, or the pull request is outside.
 
 A job skips only on the literal `true`. Any doubt writes `false`: an event
 other than a pull request or a push, a diff git cannot produce, an empty diff.
@@ -86,13 +86,13 @@ def plan(outside: bool, changed: list[str] | None) -> tuple[dict[str, bool], str
     if not code:
         return (
             {"outside": False, "skip-build": True, "skip-deep": True},
-            f"All {len(changed)} changed files are docs text: rust, release-binary, no-network, fuzz and formal skip.",
+            f"All {len(changed)} changed files are docs text: rust, release-binary, no-network, fuzz, tear and formal skip.",
         )
     deep = [path for path in code if not is_adapter(path)]
     if not deep:
         return (
             {"outside": False, "skip-build": False, "skip-deep": True},
-            f"All {len(changed)} changed files are docs text or add-ons: fuzz and formal skip.",
+            f"All {len(changed)} changed files are docs text or add-ons: fuzz, tear and formal skip.",
         )
     return _everything(f"{deep[0]} is code or a file a check reads, so every job runs")
 
