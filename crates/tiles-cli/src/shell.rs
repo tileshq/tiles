@@ -645,19 +645,17 @@ pub fn apply(edits: &[Edit]) -> Result<(), String> {
 }
 
 /// Rewrites each Tiles script that differs from the one this version writes
-/// for `tiles`, with a function for each of `harnesses`, as `tiles update`
-/// does after writing `tiles`: one that runs another `tiles`, or one an
-/// older Tiles wrote. A file at that place Tiles did not write, and the
-/// startup files, stay as they are. Returns the scripts it rewrote.
+/// for `tiles` and the harnesses it already defines, as `tiles update` does
+/// after writing `tiles`: one that runs another `tiles`, or one an older
+/// Tiles wrote. Which harnesses it starts through Tiles stays as it was;
+/// only `tiles setup` changes that. A file at that place Tiles did not
+/// write, and the startup files, stay as they are. Returns the scripts it
+/// rewrote, each with whether it ran another `tiles`.
 ///
 /// # Errors
 ///
 /// The first script that could not be written, with why.
-pub fn follow(
-    places: &Places,
-    tiles: &Path,
-    harnesses: &[Harness],
-) -> Result<Vec<PathBuf>, String> {
+pub fn follow(places: &Places, tiles: &Path) -> Result<Vec<(PathBuf, bool)>, String> {
     let mut out = Vec::new();
     for (path, make) in [
         (&places.script, script as fn(&Path, &[Harness]) -> String),
@@ -666,10 +664,10 @@ pub fn follow(
         let Ok(text) = fs::read_to_string(path) else {
             continue;
         };
-        let wanted = make(tiles, harnesses);
+        let wanted = make(tiles, &defined(&text));
         if text.starts_with(MARK) && text != wanted {
             fs::write(path, wanted).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-            out.push(path.clone());
+            out.push((path.clone(), recorded(&text).as_deref() != Some(tiles)));
         }
     }
     Ok(out)

@@ -618,8 +618,8 @@ fn an_update_points_the_scripts_at_the_new_tiles() {
     )
     .unwrap();
     assert_eq!(
-        follow(&places, &new, &Harness::ALL).unwrap(),
-        [places.script.clone(), places.fish.clone()]
+        follow(&places, &new).unwrap(),
+        [(places.script.clone(), true), (places.fish.clone(), true)]
     );
     assert_eq!(
         fs::read_to_string(&places.script).unwrap(),
@@ -636,8 +636,8 @@ fn an_update_points_the_scripts_at_the_new_tiles() {
         Vec::<Edit>::new()
     );
     assert_eq!(
-        follow(&places, &new, &Harness::ALL).unwrap(),
-        Vec::<std::path::PathBuf>::new()
+        follow(&places, &new).unwrap(),
+        Vec::<(PathBuf, bool)>::new()
     );
     let _ = fs::remove_dir_all(root);
 }
@@ -749,11 +749,11 @@ fn the_plan_names_the_folder_only_when_path_does_not() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// The `shell.sh` a Tiles from before the PATH line wrote for `tiles`, a path with no
-/// quote in it, and no harness: wired, with no line that puts the folder of
-/// `tiles` on `PATH`.
-fn older_script(tiles: &Path) -> String {
-    format!(
+/// The `shell.sh` a Tiles from before the PATH line wrote for `tiles`, a
+/// path with no quote in it, and `harnesses`: wired, with no line that puts
+/// the folder of `tiles` on `PATH`.
+fn older_script(tiles: &Path, harnesses: &[&str]) -> String {
+    let mut out = format!(
         r#"# Added by tiles setup: each harness below, typed at an interactive
 # prompt, starts through `tiles run`, which draws chart cards in this terminal.
 # `command claude` skips Tiles once; `tiles shell off` removes this file and
@@ -768,7 +768,13 @@ function __tiles_start {{
 }}
 "#,
         tiles.display()
-    )
+    );
+    out.extend(
+        harnesses
+            .iter()
+            .map(|h| format!("function {h} {{ __tiles_start {h} \"$@\"; }}\n")),
+    );
+    out
 }
 
 /// Where `command -v tiles` finds `tiles` in a new login shell of each zsh
@@ -807,7 +813,7 @@ fn an_update_rewrites_a_script_an_older_tiles_wrote_so_a_new_tab_finds_tiles() {
         fs::write(rc, block(&places.script, false)).unwrap();
     }
     fs::create_dir_all(places.script.parent().unwrap()).unwrap();
-    fs::write(&places.script, older_script(&tiles)).unwrap();
+    fs::write(&places.script, older_script(&tiles, &["pi", "claude"])).unwrap();
     let shells = new_tab_finds(&root);
     assert!(!shells.is_empty(), "no zsh or bash here");
     for (shell, found) in &shells {
@@ -815,8 +821,12 @@ fn an_update_rewrites_a_script_an_older_tiles_wrote_so_a_new_tab_finds_tiles() {
     }
 
     assert_eq!(
-        follow(&places, &tiles, &[]).unwrap(),
-        std::slice::from_ref(&places.script)
+        follow(&places, &tiles).unwrap(),
+        [(places.script.clone(), false)]
+    );
+    assert_eq!(
+        fs::read_to_string(&places.script).unwrap(),
+        script(&tiles, &[Harness::Pi, Harness::Claude])
     );
     for (shell, found) in new_tab_finds(&root) {
         assert_eq!(found, tiles.display().to_string(), "{shell}");
@@ -827,7 +837,10 @@ fn an_update_rewrites_a_script_an_older_tiles_wrote_so_a_new_tab_finds_tiles() {
             block(&places.script, false)
         );
     }
-    assert_eq!(follow(&places, &tiles, &[]).unwrap(), Vec::<PathBuf>::new());
+    assert_eq!(
+        follow(&places, &tiles).unwrap(),
+        Vec::<(PathBuf, bool)>::new()
+    );
     let _ = fs::remove_dir_all(root);
 }
 
@@ -841,8 +854,8 @@ fn an_update_leaves_a_file_tiles_did_not_write_where_its_scripts_go() {
         fs::write(path, theirs).unwrap();
     }
     assert_eq!(
-        follow(&places, &tiles, &Harness::ALL).unwrap(),
-        Vec::<PathBuf>::new()
+        follow(&places, &tiles).unwrap(),
+        Vec::<(PathBuf, bool)>::new()
     );
     for path in [&places.script, &places.fish] {
         assert_eq!(fs::read_to_string(path).unwrap(), theirs);

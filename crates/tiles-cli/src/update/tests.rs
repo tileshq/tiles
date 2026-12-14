@@ -941,6 +941,114 @@ fn a_tiles_off_path_or_run_from_elsewhere_is_named() {
     );
 }
 
+/// The `shell.sh` a Tiles from before the PATH line wrote for `tiles`,
+/// wired for pi and claude.
+fn older_script(tiles: &Path) -> String {
+    format!(
+        r#"# Added by tiles setup: each harness below, typed at an interactive
+# prompt, starts through `tiles run`, which draws chart cards in this terminal.
+# `command claude` skips Tiles once; `tiles shell off` removes this file and
+# the lines that read it.
+function __tiles_start {{
+  local tiles='{}'
+  if [ -t 0 ] && [ -t 1 ] && [ -z "${{TILES_RUN-}}" ] && [ -f "$tiles" ] && [ -x "$tiles" ]; then
+    "$tiles" run --from-shell "$@"
+  else
+    command "$@"
+  fi
+}}
+function pi {{ __tiles_start pi "$@"; }}
+function claude {{ __tiles_start claude "$@"; }}
+"#,
+        tiles.display()
+    )
+}
+
+#[test]
+fn an_update_refreshes_the_shell_script_for_the_harnesses_it_wired() {
+    use crate::harness::Harness;
+    let mut m = Machine::new("shell");
+    let home = m.root.join("home");
+    let sh = home.join(".config/tiles/shell.sh");
+    std::fs::create_dir_all(sh.parent().unwrap()).unwrap();
+    m.vars.insert("HOME".into(), home.display().to_string());
+    m.vars.insert("SHELL".into(), "/bin/bash".into());
+    m.vars.insert("PATH".into(), "/usr/bin".into());
+    let wired = crate::shell::script(&m.dest(), &[Harness::Pi, Harness::Claude]);
+
+    std::fs::write(&sh, older_script(&m.dest())).unwrap();
+    let lines = m.run(&Args::default()).unwrap();
+    assert_eq!(
+        lines[1..],
+        [format!(
+            "updated {} so new terminals find tiles",
+            sh.display()
+        )]
+    );
+    assert_eq!(std::fs::read_to_string(&sh).unwrap(), wired);
+
+    let other = Path::new("/opt/homebrew/bin/tiles");
+    std::fs::write(
+        &sh,
+        crate::shell::script(other, &[Harness::Pi, Harness::Claude]),
+    )
+    .unwrap();
+    let lines = m.run(&Args::default()).unwrap();
+    assert_eq!(
+        lines[1..],
+        [format!(
+            "pointed {} at {}",
+            sh.display(),
+            m.dest().display()
+        )]
+    );
+    assert_eq!(std::fs::read_to_string(&sh).unwrap(), wired);
+
+    let lines = m.run(&Args::default()).unwrap();
+    let dir = m.root.join("bin").display().to_string();
+    assert_eq!(
+        lines[1..],
+        [format!(
+            "add {dir} to PATH, for example: echo 'export PATH=\"{dir}:$PATH\"' >> ~/.bash_profile"
+        )],
+        "a script already as written leaves the hint for the shell running update"
+    );
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
+fn the_path_hint_names_the_startup_file_of_the_login_shell() {
+    let mut m = Machine::new("hint");
+    let home = m.root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    m.vars.insert("HOME".into(), home.display().to_string());
+    m.vars.insert("PATH".into(), "/usr/bin".into());
+    let dir = m.root.join("bin").display().to_string();
+    let echo = |rc: &str| {
+        format!("add {dir} to PATH, for example: echo 'export PATH=\"{dir}:$PATH\"' >> {rc}")
+    };
+    for (shell, made, said) in [
+        ("/bin/zsh", None, echo("~/.zshrc")),
+        ("/bin/bash", None, echo("~/.bash_profile")),
+        ("/bin/bash", Some(".profile"), echo("~/.profile")),
+        ("/bin/bash", Some(".bash_login"), echo("~/.bash_login")),
+        ("/bin/bash", Some(".bash_profile"), echo("~/.bash_profile")),
+        (
+            "/opt/homebrew/bin/fish",
+            None,
+            format!("add {dir} to PATH, for example: fish_add_path '{dir}'"),
+        ),
+    ] {
+        if let Some(f) = made {
+            std::fs::write(home.join(f), "").unwrap();
+        }
+        m.vars.insert("SHELL".into(), shell.into());
+        let lines = m.run(&Args::default()).unwrap();
+        assert_eq!(lines[1], said, "{shell} {made:?}");
+    }
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
 #[cfg(target_os = "macos")]
 fn quarantine(path: &Path) {
     rustix::fs::lsetxattr(
