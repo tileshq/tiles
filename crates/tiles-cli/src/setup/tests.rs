@@ -1029,7 +1029,7 @@ fn omni_is_found_from_its_url_and_the_key_is_never_read() {
     );
     assert_eq!(
         omni(&none, &absent, &store(None, false)).0.line,
-        "omni: not connected; optional: tiles omni set-key <your Omni URL> connects it"
+        "omni: not connected; optional, see tiles omni --help"
     );
 
     let url = |k: &str| (k == "TILES_OMNI_URL").then(|| "https://acme.omniapp.co".to_string());

@@ -514,7 +514,7 @@ fn claude_configured(home: &Path) -> Result<Option<Registered>, ()> {
 }
 
 /// What setup says of an Omni it finds no login for: most users have none.
-const NO_OMNI: &str = "not connected; optional: tiles omni set-key <your Omni URL> connects it";
+const NO_OMNI: &str = "not connected; optional, see tiles omni --help";
 
 /// What setup reports of `login`, whose variables `env` reads. The API key is
 /// never read: [`OmniConfig::find`](tiles_omni::OmniConfig::find) says only
