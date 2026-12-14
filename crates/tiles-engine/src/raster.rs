@@ -382,9 +382,9 @@ const IHDR_END: usize = 8 + 4 + 4 + 13 + 4;
 /// The engine draws sRGB colours into untagged surfaces, so the bytes are
 /// sRGB already, but Skia's encoder writes no colour-space chunk for an
 /// untagged or sRGB image (an ICC profile only for another space). The
-/// chunk says so explicitly, so every colour-managed reader agrees: macOS
-/// already assumes sRGB for an untagged PNG, but a reader may instead take
-/// untagged bytes as the display's own colours. It goes right after `IHDR`,
+/// chunk says so explicitly. macOS already assumes sRGB for an untagged
+/// PNG, so this changes nothing there; it makes readers that only
+/// colour-manage tagged images agree with it. It goes right after `IHDR`,
 /// ahead of the image data as the PNG spec asks; no pixel changes.
 pub(crate) fn encode_png(image: &Image, zlib: Option<i32>) -> Option<Vec<u8>> {
     let data = match zlib {

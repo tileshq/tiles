@@ -1,7 +1,7 @@
 //! Every PNG the engine writes says its pixels are sRGB, with an `sRGB`
 //! chunk ahead of the image data, so every colour-managed reader agrees on
-//! what the bytes mean: macOS already assumes sRGB for an untagged PNG, but
-//! a reader may instead take untagged bytes as the display's own colours.
+//! what the bytes mean: macOS already assumes sRGB for an untagged PNG, and
+//! the tag makes readers that only colour-manage tagged images agree.
 //! Each test draws in every theme the build carries (ADR-037).
 
 use std::path::PathBuf;
