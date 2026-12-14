@@ -50,7 +50,7 @@ pub struct Args {
 }
 
 /// Usage of `tiles run`.
-pub const USAGE: &str = "tiles run [--wrapper] [--allow-omni] [--terminal <name>] [--route <name>] [--dry-run] <pi|opencode|claude|codex> [harness arguments]";
+pub const USAGE: &str = "tiles run [<options>] <claude|codex|opencode|pi> [<tool arguments>]";
 
 /// Parses the arguments after `run`, where `sources` names the registered
 /// sources `--allow-<name>` takes. Tiles options come before the harness;
@@ -58,8 +58,8 @@ pub const USAGE: &str = "tiles run [--wrapper] [--allow-omni] [--terminal <name>
 ///
 /// # Errors
 ///
-/// A missing or unknown harness, an `--allow-` naming no source, or an
-/// option without its value.
+/// A missing or unknown harness, an unknown option, an `--allow-` naming
+/// no source, or an option without its value.
 pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
     let mut out = Args {
         harness: Harness::Pi,
@@ -93,19 +93,19 @@ pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
                 out.terminal = Some(it.next().ok_or("--terminal needs a name")?.clone());
             }
             "--route" => out.route = Some(it.next().ok_or("--route needs a name")?.clone()),
+            flag if flag.starts_with('-') => return Err(crate::help::unexpected("run", flag)),
             name => {
-                out.harness = Harness::from_name(name).ok_or_else(|| {
-                    format!(
-                        "\"{}\" is not a harness; use pi, opencode, claude or codex",
-                        tiles_term::sanitize::line(name, 40)
-                    )
-                })?;
+                out.harness =
+                    Harness::from_name(name).ok_or_else(|| crate::help::not_a_tool(name))?;
                 out.rest = it.cloned().collect();
                 return Ok(out);
             }
         }
     }
-    Err(format!("run needs a harness: {USAGE}"))
+    Err(format!(
+        "run needs a coding tool: {}",
+        crate::help::TOOLS_LISTED
+    ))
 }
 
 /// The display's scale, device pixels a CSS pixel, that cards are drawn
@@ -368,14 +368,7 @@ fn arguments(
     args: &[String],
     sources: &[&str],
 ) -> Result<(Args, Option<serde_json::Value>), ExitCode> {
-    let args = parse(args, sources).map_err(|e| {
-        eprintln!(
-            "tiles: {}\nusage: {}",
-            tiles_term::sanitize::line(&e, 400),
-            usage(sources)
-        );
-        ExitCode::from(2)
-    })?;
+    let args = parse(args, sources).map_err(|e| crate::help::Misuse::of("run", e).exit())?;
     let settings = user_settings(&args).map_err(|e| fail(&e))?;
     Ok((args, settings))
 }
@@ -503,17 +496,6 @@ fn overridden(args: &Args) -> impl Fn(&str) -> Option<String> + use<> {
     }
 }
 
-/// The usage of `tiles run` with each registered source's `--allow-<name>`.
-#[must_use]
-pub fn usage(sources: &[&str]) -> String {
-    let allow = sources
-        .iter()
-        .fold("[--allow-omni]".to_string(), |line, s| {
-            format!("{line} [--allow-{s}]")
-        });
-    USAGE.replacen("[--allow-omni]", &allow, 1)
-}
-
 /// The flag the shell wiring passes first ([`crate::shell`]).
 pub const FROM_SHELL: &str = "--from-shell";
 
@@ -550,7 +532,10 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
         };
     }
     let Some(harness) = args.get(1).and_then(|n| Harness::from_name(n)) else {
-        eprintln!("tiles: {FROM_SHELL} needs a harness: pi, opencode, claude or codex");
+        eprintln!(
+            "tiles: {FROM_SHELL} needs a coding tool: {}",
+            crate::help::TOOLS_LISTED
+        );
         return ExitCode::from(2);
     };
     let rest = args[2..].to_vec();
@@ -1126,11 +1111,17 @@ mod tests {
 
     #[test]
     fn a_missing_or_unknown_harness_is_refused() {
-        assert!(parse(&[], &[]).unwrap_err().contains("needs a harness"));
-        assert!(
-            parse(&["vim".into()], &[])
-                .unwrap_err()
-                .contains("not a harness")
+        assert_eq!(
+            parse(&[], &[]).unwrap_err(),
+            "run needs a coding tool: claude, codex, opencode or pi"
+        );
+        assert_eq!(
+            parse(&["vim".into()], &[]).unwrap_err(),
+            "\"vim\" is not a coding tool Tiles supports; use claude, codex, opencode or pi"
+        );
+        assert_eq!(
+            parse(&["--bogus".into(), "claude".into()], &[]).unwrap_err(),
+            "run has no option \"--bogus\""
         );
         assert!(
             parse(&["--terminal".into()], &[])
@@ -1156,9 +1147,7 @@ mod tests {
         let e = parse(&args(&["--allow-\u{1b}[2J", "claude"]), &["warehouse"]).unwrap_err();
         assert!(!e.contains('\u{1b}'), "{e}");
         assert!(e.ends_with("use --allow-omni or --allow-warehouse"), "{e}");
-        assert_eq!(
-            super::usage(&["warehouse"]),
-            "tiles run [--wrapper] [--allow-omni] [--allow-warehouse] [--terminal <name>] [--route <name>] [--dry-run] <pi|opencode|claude|codex> [harness arguments]"
-        );
+        let help = crate::help::command("run", &["warehouse"]).unwrap();
+        assert!(help.contains("\n  --allow-warehouse "), "{help}");
     }
 }

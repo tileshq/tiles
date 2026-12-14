@@ -20,8 +20,10 @@
 //! sentences and rows, so a crate outside this workspace adds a source
 //! without editing this one.
 //!
-//! Every failure prints its message to stderr and exits non-zero: a usage
-//! error on one line, a command's refusal whole, wrapped to the terminal.
+//! Every command answers `--help` and `-h` with what it does, its usage and
+//! its options ([`help`]). Every failure prints its message to stderr and
+//! exits non-zero: a usage error as one line and a pointer to that command's
+//! help, exit 2, a command's refusal whole, wrapped to the terminal.
 //! Text that came from the intent reaches the terminal only through
 //! [`tiles_intent::one_line`] or [`refusal`], which replace control and
 //! bidi characters (ADR-009).
@@ -32,9 +34,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use tiles_engine::{Engine, Options, Theme};
+use tiles_engine::{Engine, Options};
 use tiles_intent::{ARGUMENTS, MAX_PAYLOAD_BYTES, forbidden, one_line};
 use tiles_mcp::source::Source;
+
+use help::Misuse;
 
 mod addons;
 #[cfg(feature = "compose")]
@@ -44,6 +48,7 @@ mod companion;
 mod copies;
 mod doctor;
 mod harness;
+mod help;
 mod install;
 mod login;
 mod motion;
@@ -61,45 +66,6 @@ mod shell;
 mod update;
 mod window;
 mod wrap;
-
-const USAGE: &str = "usage: tiles render <intent.json|-> -o <out.png> [--theme <name>] [--width px] [--scale n] [--frames <dir>] [--timings]
-       tiles forms
-       tiles theme [<name>]
-       tiles open <card id>
-       tiles cache clear
-       tiles omni <topics | fields <topic> | rows <intent.json | ->>
-       tiles run [--wrapper] [--allow-omni] [--terminal <name>] [--route <name>] [--dry-run] <pi|opencode|claude|codex> [harness arguments]
-       tiles setup [--yes] [--dry-run] [--verbose]
-       tiles shell off [--dry-run]
-       tiles install [--dry-run] <pi|opencode|claude|codex>
-       tiles doctor
-       tiles check [--tag <release tag>]
-       tiles update [--check] [--allow-older] [vX.Y.Z]
-       tiles mcp
-       tiles card <intent.json|->
-       tiles --version
-       tiles --licence";
-
-/// The usage text, with a line for each registered source and its
-/// `--allow-<name>` on the `tiles run` line.
-fn usage(sources: &[&dyn Source]) -> String {
-    let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
-    let mut text = USAGE.replacen(run::USAGE, &run::usage(&names), 1);
-    // The pane's line, in a build that has the pane (ADR-070).
-    #[cfg(debug_assertions)]
-    {
-        text = text.replacen(
-            "\n       tiles --version",
-            &format!("\n       {}\n       tiles --version", pane::USAGE),
-            1,
-        );
-    }
-    for source in sources {
-        text.push_str("\n       ");
-        text.push_str(&one_line(source.usage()));
-    }
-    text
-}
 
 /// What `tiles --licence` prints: one line each for the code, the design
 /// assets and the Inter font (ADR-036). A build with a design pack carries it
@@ -120,7 +86,7 @@ fn licence_lines() -> String {
 
 fn version_line() -> String {
     format!(
-        "tiles {} (intent schema {})",
+        "tiles {} (chart schema {})",
         tiles_intent::TILES_VERSION,
         tiles_intent::SCHEMA_VERSION
     )
@@ -168,72 +134,119 @@ enum Command {
     Replay(Vec<String>),
     Version,
     Licence,
+    /// The list of commands.
     Help,
+    /// One command's help.
+    HelpFor(String),
 }
 
 #[cfg(test)]
-fn parse_args(args: &[String]) -> Result<Command, String> {
+fn parse_args(args: &[String]) -> Result<Command, Misuse> {
     parse(args, &[])
 }
 
 /// Parses the command line. A word no built-in command uses runs the
-/// source of that name, the index of its name in `sources`.
-fn parse(args: &[String], sources: &[&str]) -> Result<Command, String> {
+/// source of that name, the index of its name in `sources`. `--help` or `-h`
+/// after a command's name asks for that command's help ([`help::asks`]).
+fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
     let Some(first) = args.first() else {
         return Ok(Command::Help);
     };
+    let rest = &args[1..];
+    if help::is_command(first) && help::asks(first, rest) {
+        return Ok(Command::HelpFor(first.clone()));
+    }
+    // Takes no arguments.
+    let bare = |command: &'static str, made: Command| match rest.first() {
+        None => Ok(made),
+        Some(_) => Err(Misuse::of(command, format!("{command} takes no arguments"))),
+    };
     match first.as_str() {
         "--version" | "-V" | "version" => Ok(Command::Version),
-        "--licence" if args.len() == 1 => Ok(Command::Licence),
-        "--licence" => Err("tiles --licence takes no arguments".into()),
-        "--help" | "-h" | "help" => Ok(Command::Help),
-        "forms" if args.len() == 1 => Ok(Command::Forms),
-        "forms" => Err("tiles forms takes no arguments".into()),
-        "render" => parse_render(&args[1..]).map(Command::Render),
-        "omni" => Ok(Command::Omni(args[1..].to_vec())),
-        "run" => Ok(Command::Run(args[1..].to_vec())),
-        "install" => Ok(Command::Install(args[1..].to_vec())),
-        "setup" => Ok(Command::Setup(args[1..].to_vec())),
-        "shell" => Ok(Command::Shell(args[1..].to_vec())),
-        "update" => Ok(Command::Update(args[1..].to_vec())),
-        "doctor" if args.len() == 1 => Ok(Command::Doctor),
-        "check" if args.len() == 1 => Ok(Command::Check(None)),
-        "check" if args.len() == 3 && args[1] == "--tag" => {
-            Ok(Command::Check(Some(args[2].clone())))
-        }
-        "mcp" if args.len() == 1 => Ok(Command::Mcp),
-        "card" if args.len() == 2 => Ok(Command::Card(args[1].clone())),
-        "theme" if args.len() <= 2 => Ok(Command::Theme(args.get(1).cloned())),
-        "open" if args.len() == 2 => Ok(Command::Open(args[1].clone())),
-        "cache" if args.len() == 2 && args[1] == "clear" => Ok(Command::CacheClear),
-        "cache" => Err(format!("usage: {}", serve::CACHE_USAGE)),
+        "--licence" | "--license" if rest.is_empty() => Ok(Command::Licence),
+        "--licence" | "--license" => Err(Misuse {
+            command: None,
+            why: format!("{first} takes no arguments"),
+        }),
+        "--help" | "-h" | "help" => match rest {
+            [] => Ok(Command::Help),
+            [name] if help::is_command(name) => Ok(Command::HelpFor(name.clone())),
+            [name, ..] => Err(Misuse {
+                command: None,
+                why: format!("unknown command \"{}\"", one_line(name)),
+            }),
+        },
+        "forms" => bare("forms", Command::Forms),
+        "doctor" => bare("doctor", Command::Doctor),
+        "mcp" => bare("mcp", Command::Mcp),
+        "render" => parse_render(rest).map(Command::Render),
+        "omni" => Ok(Command::Omni(rest.to_vec())),
+        "run" => Ok(Command::Run(rest.to_vec())),
+        "install" => Ok(Command::Install(rest.to_vec())),
+        "setup" => Ok(Command::Setup(rest.to_vec())),
+        "shell" => Ok(Command::Shell(rest.to_vec())),
+        "update" => Ok(Command::Update(rest.to_vec())),
+        "check" => match rest {
+            [] => Ok(Command::Check(None)),
+            [flag, tag] if flag == "--tag" => Ok(Command::Check(Some(tag.clone()))),
+            [flag] if flag == "--tag" => Err(Misuse::of(
+                "check",
+                "--tag needs a release tag, such as v0.3.0",
+            )),
+            [other, ..] if other == "--tag" => {
+                Err(Misuse::of("check", "check takes one release tag"))
+            }
+            [other, ..] => Err(Misuse::of("check", help::unexpected("check", other))),
+        },
+        "card" => match rest {
+            [input] => Ok(Command::Card(input.clone())),
+            [] => Err(Misuse::of(
+                "card",
+                "card needs a chart file, or - for stdin",
+            )),
+            _ => Err(Misuse::of("card", "card takes one chart file")),
+        },
+        "theme" => match rest {
+            [] => Ok(Command::Theme(None)),
+            [name] => Ok(Command::Theme(Some(name.clone()))),
+            _ => Err(Misuse::of("theme", "theme takes one theme name")),
+        },
+        "open" => match rest {
+            [id] => Ok(Command::Open(id.clone())),
+            [] => Err(Misuse::of("open", "open needs a card id, such as a1b2c3")),
+            _ => Err(Misuse::of("open", "open takes one card id")),
+        },
+        "cache" => match rest {
+            [clear] if clear == "clear" => Ok(Command::CacheClear),
+            [clear, ..] if clear == "clear" => {
+                Err(Misuse::of("cache", "cache clear takes no arguments"))
+            }
+            _ => Err(Misuse::of(
+                "cache",
+                "the only cache command is tiles cache clear",
+            )),
+        },
         #[cfg(debug_assertions)]
-        "pane" => Ok(Command::Pane(args[1..].to_vec())),
+        "pane" => Ok(Command::Pane(rest.to_vec())),
         #[cfg(feature = "compose")]
-        "replay" => Ok(Command::Replay(args[1..].to_vec())),
-        "doctor" | "check" | "mcp" | "card" | "theme" | "open" => {
-            Err(format!("wrong arguments for {first}"))
-        }
+        "replay" => Ok(Command::Replay(rest.to_vec())),
         other => {
             if let Some(i) = sources.iter().position(|name| *name == other) {
-                return Ok(Command::Source(i, args[1..].to_vec()));
+                return Ok(Command::Source(i, rest.to_vec()));
             }
-            let mut names = vec![
-                "render", "forms", "theme", "open", "cache", "omni", "run", "setup", "shell",
-                "install", "doctor", "check", "update", "mcp", "card",
-            ];
-            names.extend(sources);
-            let last = names.pop().unwrap_or_default();
-            Err(format!(
-                "unknown command \"{}\"; use {} or {last}",
-                one_line(other),
-                names.join(", ")
-            ))
+            Err(Misuse {
+                command: None,
+                why: format!("unknown command \"{}\"", one_line(other)),
+            })
         }
     }
 }
 
-fn parse_render(args: &[String]) -> Result<Render, String> {
+fn parse_render(args: &[String]) -> Result<Render, Misuse> {
+    parse_render_words(args).map_err(|why| Misuse::of("render", why))
+}
+
+fn parse_render_words(args: &[String]) -> Result<Render, String> {
     let mut input = None;
     let mut output = None;
     let mut opts = Options::default();
@@ -253,31 +266,24 @@ fn parse_render(args: &[String]) -> Result<Render, String> {
             "--theme" => {
                 let name = value("--theme")?;
                 themed = true;
-                opts.theme = Theme::from_name(&name).ok_or_else(|| {
-                    let names: Vec<&str> = Theme::all().iter().map(|t| t.name()).collect();
-                    format!(
-                        "--theme \"{}\" is not a theme; use {}",
-                        one_line(&name),
-                        names.join(", ")
-                    )
-                })?;
+                opts.theme = tiles_mcp::theme::parse(&name)?;
             }
             "--width" => opts.width = number("--width", &value("--width")?)?,
             "--scale" => scale = number("--scale", &value("--scale")?)?,
             "--frames" => frames = Some(PathBuf::from(value("--frames")?)),
             "--timings" => timings = true,
             flag if flag.starts_with('-') && flag != "-" => {
-                return Err(format!("unknown option \"{}\"", one_line(flag)));
+                return Err(help::unexpected("render", flag));
             }
             path => {
                 if input.replace(path.to_string()).is_some() {
-                    return Err("render takes one intent file".into());
+                    return Err("render takes one chart file".into());
                 }
             }
         }
     }
     Ok(Render {
-        input: input.ok_or("render needs an intent file, or - for stdin")?,
+        input: input.ok_or("render needs a chart file, or - for stdin")?,
         output: output.ok_or("render needs -o <out.png>")?,
         opts,
         themed,
@@ -357,12 +363,33 @@ fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
 }
 
+/// A refusal about the whole chart, which names it as a tool call's
+/// [`ARGUMENTS`], made to name `input`, the file or stdin, instead.
+fn named(refusal: &str, input: &str) -> String {
+    let Some(rest) = refusal
+        .strip_prefix(ARGUMENTS)
+        .filter(|r| r.starts_with(':'))
+    else {
+        return refusal.to_string();
+    };
+    let input = if input == "-" {
+        "stdin".to_string()
+    } else {
+        one_line(input)
+    };
+    match rest.strip_prefix(": not ") {
+        Some(why) => format!("{input} is not {why}"),
+        None => format!("{input}{rest}"),
+    }
+}
+
 fn render(r: &Render, sources: &[&dyn Source]) -> Result<String, String> {
-    let json = read_input(&r.input)?;
+    let json = read_input(&r.input).map_err(|e| named(&e, &r.input))?;
     let t0 = Instant::now();
     let engine = Engine::new().map_err(|e| e.to_string())?;
     let load = ms(t0);
-    let request = tiles_intent::parse_request(&json).map_err(|e| e.to_string())?;
+    let request =
+        tiles_intent::parse_request(&json).map_err(|e| named(&e.to_string(), &r.input))?;
     let mut fetched_notes = Vec::new();
     let intent = if let Some(source) = request.omni() {
         let client = tiles_omni::OmniConfig::from_system()
@@ -379,7 +406,7 @@ fn render(r: &Render, sources: &[&dyn Source]) -> Result<String, String> {
     } else {
         request.into_intent()
     }
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| named(&e.to_string(), &r.input))?;
     for note in &fetched_notes {
         eprintln!("tiles: {}", one_line(note));
     }
@@ -643,18 +670,9 @@ fn check_main(tag: Option<&str>) -> ExitCode {
 }
 
 fn install_main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
-    let dry_run = args.first().is_some_and(|a| a == "--dry-run");
-    let rest = if dry_run { &args[1..] } else { args };
-    let [name] = rest else {
-        eprintln!("usage: tiles install [--dry-run] <pi|opencode|claude|codex>");
-        return ExitCode::from(2);
-    };
-    let Some(harness) = harness::Harness::from_name(name) else {
-        eprintln!(
-            "tiles: \"{}\" is not a harness; use pi, opencode, claude or codex",
-            one_line(name)
-        );
-        return ExitCode::from(2);
+    let (harness, dry_run) = match install_args(args) {
+        Ok(parsed) => parsed,
+        Err(why) => return Misuse::of("install", why).exit(),
     };
     let Some(dirs) = install::Dirs::from_env(&serve::env) else {
         eprintln!("tiles: HOME is not set");
@@ -685,6 +703,23 @@ fn install_main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The coding tool `tiles install` names, and whether `--dry-run` came
+/// before it, or why the words are not a `tiles install`.
+fn install_args(args: &[String]) -> Result<(harness::Harness, bool), String> {
+    let dry_run = args.first().is_some_and(|a| a == "--dry-run");
+    let rest = if dry_run { &args[1..] } else { args };
+    match rest {
+        [] => Err(format!(
+            "install needs a coding tool: {}",
+            help::TOOLS_LISTED
+        )),
+        [flag, ..] if flag.starts_with('-') => Err(help::unexpected("install", flag)),
+        [name] => harness::Harness::from_name(name).ok_or_else(|| help::not_a_tool(name)),
+        [_, extra, ..] => Err(help::unexpected("install", extra)),
+    }
+    .map(|h| (h, dry_run))
 }
 
 /// One `tiles install`.
@@ -797,7 +832,8 @@ pub fn main(sources: &[&dyn Source]) -> ExitCode {
     let result = match parse(&args, &names) {
         Ok(Command::Version) => Ok(version_line()),
         Ok(Command::Licence) => Ok(licence_lines()),
-        Ok(Command::Help) => Ok(usage(sources)),
+        Ok(Command::Help) => Ok(help::overview(sources)),
+        Ok(Command::HelpFor(name)) => Ok(help::command(&name, &names).unwrap_or_default()),
         Ok(Command::Forms) => forms(),
         Ok(Command::Render(r)) => render(&r, sources),
         Ok(Command::Omni(rest)) => return omni::main(&rest),
@@ -822,11 +858,7 @@ pub fn main(sources: &[&dyn Source]) -> ExitCode {
             &rest,
             install::Dirs::from_env(&serve::env).as_ref(),
         ),
-        Err(e) => {
-            eprintln!("tiles: {e}");
-            eprintln!("{}", usage(sources));
-            return ExitCode::from(2);
-        }
+        Err(misuse) => return misuse.exit(),
     };
     match result {
         Ok(text) => {

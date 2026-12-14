@@ -165,7 +165,10 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
     );
     let bare = tiles(&root, &["shell"], None);
     assert_eq!(bare.status.code(), Some(2));
-    assert_eq!(text(&bare), "tiles: usage: tiles shell off [--dry-run]\n");
+    assert_eq!(
+        text(&bare),
+        "tiles: the only shell command is tiles shell off\nSee tiles shell --help.\n"
+    );
 
     let out = tiles(&root, &["shell", "off", "--dry-run"], None);
     assert!(
