@@ -1067,7 +1067,6 @@ impl App<'_> {
         };
         let n = rows.len();
         *offset = (*offset + n).saturating_add_signed(by % isize::try_from(n).unwrap_or(1)) % n;
-        debug_assert!(*offset < n, "the stress grid scrolls only within its rows");
         self.begin("scroll");
         let scene = self.stress_scene()?;
         self.slots[0].scene = scene;

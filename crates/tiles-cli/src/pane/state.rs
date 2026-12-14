@@ -153,7 +153,6 @@ impl State {
                 *intent = sorted(intent, *order);
             }
         }
-        debug_assert_eq!(out.len(), call.len(), "every card of the call is drawn");
         out
     }
 
@@ -197,12 +196,6 @@ impl State {
         {
             self.focus = None;
         }
-        debug_assert!(
-            self.focus
-                .as_ref()
-                .is_none_or(|f| self.depth(f.card) == prev.depth(f.card)),
-            "a focus outlives only a drill on another card"
-        );
     }
 
     /// How many drill levels card `card` is down.
@@ -383,11 +376,6 @@ pub fn sorted(intent: &Intent, order: Order) -> Intent {
     out.table
         .rows
         .sort_by_cached_key(|r| rank(&r.get(x).map(Cell::label).unwrap_or_default()));
-    debug_assert_eq!(
-        out.table.rows.len(),
-        intent.table.rows.len(),
-        "a sort keeps every row"
-    );
     out
 }
 

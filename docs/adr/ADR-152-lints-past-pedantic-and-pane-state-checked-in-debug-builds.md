@@ -66,11 +66,10 @@ A lint with no hits today stays on so the fault cannot come in later. Left off, 
 The pane checks, with `debug_assert!`, each rule its state holds by design. A message names each rule in plain words:
 
 - `State::check`, run before the cards are drawn from a state and again once the pane keeps it: no card keeps an empty set of hidden series or an empty list of drill levels; every card hidden, sorted or drilled is a card of the call; the focused value was clicked on a card of the call.
-- The pane shows one card for each card of the call, and `State::apply` draws every one.
-- A focus outlives only a drill on another card.
-- A sort keeps every row.
+- The pane shows one card for each card of the call once it keeps a state.
 - A drill fetches the finer field once and no more fields than Omni takes.
-- The stress grid scrolls only within its rows.
+
+A check that the line before it already guarantees is left out: it could never fail. Where a focus survives a drill and how a sort orders its rows are pinned by tests instead.
 
 Each check reads a few small maps or compares two lengths. The `pane` profile keeps debug assertions on, so the build the pane is measured in runs them too.
 
