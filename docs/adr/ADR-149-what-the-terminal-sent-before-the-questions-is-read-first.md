@@ -1,4 +1,4 @@
-# ADR-148: What the terminal sent before the questions is read first, its answers dropped and its keys kept
+# ADR-149: What the terminal sent before the questions is read first, its answers dropped and its keys kept
 
 - Status: Accepted; amends [ADR-109](ADR-109-a-slow-terminal-is-waited-for.md), whose wait read the terminal only from the questions on
 - Date: 2026-12-14

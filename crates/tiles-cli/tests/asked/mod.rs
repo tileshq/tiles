@@ -1,7 +1,7 @@
 //! A terminal answers only what it was asked: a test that plays the
 //! terminal writes its answers once Tiles' questions are on the screen.
 //! What the terminal sent before them is an earlier command's, and Tiles
-//! drops the answers in it (ADR-148).
+//! drops the answers in it (ADR-149).
 
 use std::io::Read;
 

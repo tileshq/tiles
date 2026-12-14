@@ -5,7 +5,7 @@
 //! the end of its own answers, reported `kitty graphics no, sixel yes`
 //! where iTerm2 does kitty graphics, and its own answers then reached the
 //! screen as text. Input queued before Tiles asks is read first: the
-//! answers in it are dropped, the keys in it kept (ADR-148).
+//! answers in it are dropped, the keys in it kept (ADR-149).
 
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;

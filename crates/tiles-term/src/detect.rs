@@ -443,7 +443,7 @@ pub fn ends_cut(bytes: &[u8]) -> bool {
 /// answers in them, to an earlier command's questions, taken out, as
 /// [`typed`] does, but what is cut by their end kept, in order. The reader
 /// waits for the rest of a cut answer first ([`ends_cut`]), so what is
-/// still cut is a key: an Escape pressed alone, or Alt and `[` (ADR-148).
+/// still cut is a key: an Escape pressed alone, or Alt and `[` (ADR-149).
 #[must_use]
 pub fn typed_ahead(bytes: &[u8]) -> Vec<u8> {
     let (mut keys, cut) = keys_and_cut(bytes);
@@ -1538,7 +1538,7 @@ mod tests {
     #[test]
     fn what_came_before_the_questions_keeps_its_keys_and_drops_its_answers() {
         // An earlier command's late device attributes reply, between keys
-        // typed ahead (ADR-148).
+        // typed ahead (ADR-149).
         let ahead = b"ab\x1b[?64;1;2;4;6;17;18;21;22;52cc\x1b_Gi=31;OK\x1b\\d";
         assert!(!super::ends_cut(ahead));
         assert_eq!(super::typed_ahead(ahead), b"abcd");

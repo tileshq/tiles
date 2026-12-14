@@ -616,7 +616,7 @@ impl Drop for TimedReads<'_> {
 
 /// The most read of what the terminal sent before the questions: an
 /// earlier command's late answers are a few hundred bytes, and a paste typed
-/// ahead past this is left for the wait, which keeps its keys too (ADR-148).
+/// ahead past this is left for the wait, which keeps its keys too (ADR-149).
 const AHEAD_MAX: usize = 64 * 1024;
 
 /// The keys in what `input` holds already, read before Tiles asks its
@@ -625,7 +625,7 @@ const AHEAD_MAX: usize = 64 * 1024;
 /// reading before a slow terminal's device attributes reply left that reply
 /// on the terminal, and read with the new answers it ended them before the
 /// first of them came, which then reached the screen as text or the
-/// harness as keys (ADR-148).
+/// harness as keys (ADR-149).
 ///
 /// It is read with no wait (`VMIN` 0, `VTIME` 0), which `poll` cannot give
 /// on macOS's `/dev/tty` ([`Ready::Unwatched`]); while what was read ends
@@ -988,7 +988,7 @@ mod tests {
         // An earlier command's late device attributes reply, keys typed
         // ahead around it, and an Escape pressed alone last: the keys are
         // kept in order, the reply is gone, and the answers asked next are
-        // read whole (ADR-148).
+        // read whole (ADR-149).
         let (mut pty, pts) = raw_terminal();
         let before = rustix::termios::tcgetattr(&pts).unwrap();
         pty.write_all(b"ab\x1b[?64;1;2;4;6;17;18;21;22;52cc\x1b")
