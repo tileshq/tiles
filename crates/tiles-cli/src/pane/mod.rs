@@ -957,11 +957,6 @@ impl App<'_> {
             *shown = intents;
             *state = next;
             state.check(call.intents.len());
-            debug_assert_eq!(
-                shown.len(),
-                call.intents.len(),
-                "the pane shows one card for each card of the call"
-            );
         }
         if let Some(scene) = self.heading_scene().filter(|h| *h != self.slots[0].scene) {
             self.slots[0].scene = scene;

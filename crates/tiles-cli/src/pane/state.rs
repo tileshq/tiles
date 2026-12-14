@@ -164,12 +164,14 @@ impl State {
     /// The series is the last one the card shows.
     pub fn toggle(&mut self, call: &[Intent], card: usize, name: &str) -> Result<(), String> {
         let names = self.base(call, card).map(series).unwrap_or_default();
+        // A refusal returns before anything changes: no empty set is left.
+        let was = self.hidden.get(&card);
+        let hides = |s: &str| was.is_some_and(|h| h.contains(s));
+        if !hides(name) && names.iter().filter(|s| !hides(s)).count() <= 1 {
+            return Err(format!("{name} is the last series on its card"));
+        }
         let hidden = self.hidden.entry(card).or_default();
         if !hidden.remove(name) {
-            let left = names.iter().filter(|s| !hidden.contains(*s)).count();
-            if left <= 1 {
-                return Err(format!("{name} is the last series on its card"));
-            }
             hidden.insert(name.to_string());
         }
         self.hidden.retain(|_, h| !h.is_empty());
@@ -553,6 +555,22 @@ mod tests {
             state.apply(&call, &tiles_engine::forms::load(None).unwrap()),
             call
         );
+    }
+
+    #[test]
+    fn a_refused_legend_click_leaves_the_state_as_it_was() {
+        // One series, and no series hidden on the card yet.
+        let call = [intent(
+            r#"{"v":1,"form":"grouped-bar","title":"Lisbon leads","claim":{"kind":"compare","tone":"good"},
+            "fields":{"x":"city","y":"sales","series":"product"},
+            "data":{"rows":[{"city":"Porto","product":"Espresso","sales":2},{"city":"Lisbon","product":"Espresso","sales":5}]}}"#,
+        )];
+        assert_eq!(series(&call[0]), ["Espresso"]);
+        let mut state = State::default();
+        let before = state.clone();
+        assert!(state.toggle(&call, 0, "Espresso").is_err());
+        assert_eq!(state, before, "a refused click changes nothing");
+        state.check(call.len());
     }
 
     fn bar_line() -> Intent {
