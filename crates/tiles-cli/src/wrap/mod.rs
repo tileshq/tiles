@@ -357,9 +357,11 @@ impl Session {
 
     /// Asks the terminal what it is (kitty graphics, XTVERSION, cell size,
     /// background, device attributes), waiting longer where it is `named`
-    /// ([`collect_replies`]). Keys sent after the replies stay unread for the
-    /// harness, and keys typed among them are kept for it.
+    /// ([`collect_replies`]). What the terminal sent before the questions is
+    /// read first ([`typed_ahead`]). Keys sent after the replies stay unread
+    /// for the harness, and keys typed ahead or among them are kept for it.
     pub fn query(&mut self, named: bool) -> Replies {
+        self.typed.extend(typed_ahead(rustix::stdio::stdin()));
         let mut out = io::stdout();
         if out
             .write_all(QUERIES.as_bytes())
@@ -417,6 +419,7 @@ impl Tty {
 
     /// Asks the terminal what it is, as [`Session::query`] does.
     pub fn query(&mut self, named: bool) -> Replies {
+        self.typed.extend(typed_ahead(self.file.as_fd()));
         if self
             .file
             .write_all(QUERIES.as_bytes())
@@ -609,6 +612,58 @@ impl Drop for TimedReads<'_> {
             &self.saved,
         );
     }
+}
+
+/// The most read of what the terminal sent before the questions: an
+/// earlier command's late answers are a few hundred bytes, and a paste typed
+/// ahead past this is left for the wait, which keeps its keys too (ADR-148).
+const AHEAD_MAX: usize = 64 * 1024;
+
+/// The keys in what `input` holds already, read before Tiles asks its
+/// questions, with the answers among them dropped
+/// ([`tiles_term::detect::typed_ahead`]). An earlier command that stopped
+/// reading before a slow terminal's device attributes reply left that reply
+/// on the terminal, and read with the new answers it ended them before the
+/// first of them came, which then reached the screen as text or the
+/// harness as keys (ADR-148).
+///
+/// It is read with no wait (`VMIN` 0, `VTIME` 0), which `poll` cannot give
+/// on macOS's `/dev/tty` ([`Ready::Unwatched`]); while what was read ends
+/// partway through an answer, a tenth of a second more for its rest
+/// (`VTIME` 1). Nothing is read where the terminal is not raw.
+fn typed_ahead(input: BorrowedFd<'_>) -> Vec<u8> {
+    use rustix::termios::{LocalModes, OptionalActions, SpecialCodeIndex, tcgetattr, tcsetattr};
+    let Ok(saved) = tcgetattr(input) else {
+        return Vec::new();
+    };
+    if saved.local_modes.contains(LocalModes::ICANON) {
+        return Vec::new();
+    }
+    let reads = |tenths: u8| {
+        let mut t = saved.clone();
+        t.special_codes[SpecialCodeIndex::VMIN] = 0;
+        t.special_codes[SpecialCodeIndex::VTIME] = tenths;
+        tcsetattr(input, OptionalActions::Now, &t).is_ok()
+    };
+    let mut ahead = Vec::new();
+    let mut buf = [0u8; 1024];
+    let mut set = None;
+    while ahead.len() < AHEAD_MAX {
+        let tenths = u8::from(tiles_term::detect::ends_cut(&ahead));
+        if set != Some(tenths) {
+            if !reads(tenths) {
+                break;
+            }
+            set = Some(tenths);
+        }
+        let want = buf.len().min(AHEAD_MAX - ahead.len());
+        match rustix::io::read(input, &mut buf[..want]) {
+            Ok(n) if n > 0 => ahead.extend_from_slice(&buf[..n]),
+            _ => break,
+        }
+    }
+    let _ = tcsetattr(input, OptionalActions::Now, &saved);
+    tiles_term::detect::typed_ahead(&ahead)
 }
 
 /// [`collect_replies`], asking `ready` whether a byte has come. Where it
@@ -926,6 +981,53 @@ mod tests {
         raw.make_raw();
         rustix::termios::tcsetattr(&pts, rustix::termios::OptionalActions::Now, &raw).unwrap();
         (pty, pts)
+    }
+
+    #[test]
+    fn what_the_terminal_sent_before_the_questions_is_read_first() {
+        // An earlier command's late device attributes reply, keys typed
+        // ahead around it, and an Escape pressed alone last: the keys are
+        // kept in order, the reply is gone, and the answers asked next are
+        // read whole (ADR-148).
+        let (mut pty, pts) = raw_terminal();
+        let before = rustix::termios::tcgetattr(&pts).unwrap();
+        pty.write_all(b"ab\x1b[?64;1;2;4;6;17;18;21;22;52cc\x1b")
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let start = std::time::Instant::now();
+        assert_eq!(super::typed_ahead(pts.as_fd()), b"abc\x1b");
+        // The lone Escape was waited on for a tenth of a second, no more.
+        assert!(
+            start.elapsed() < std::time::Duration::from_millis(600),
+            "{:?}",
+            start.elapsed()
+        );
+        // A reply cut in two is read whole, then nothing is left.
+        pty.write_all(b"\x1b[?62;").unwrap();
+        let rest = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            pty.write_all(b"4cz").unwrap();
+            pty
+        });
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert_eq!(super::typed_ahead(pts.as_fd()), b"z");
+        let mut pty = rest.join().unwrap();
+        assert_eq!(super::typed_ahead(pts.as_fd()), b"");
+        pty.write_all(LATE_KITTY).unwrap();
+        let (replies, typed) = collect_replies(pts.as_fd(), true);
+        assert!(replies.complete && replies.kitty_graphics && !replies.sixel);
+        assert_eq!(typed, b"");
+        let after = rustix::termios::tcgetattr(&pts).unwrap();
+        for i in [
+            rustix::termios::SpecialCodeIndex::VMIN,
+            rustix::termios::SpecialCodeIndex::VTIME,
+        ] {
+            assert_eq!(after.special_codes[i], before.special_codes[i]);
+        }
+        // A terminal not in raw mode is not read.
+        let (mut pty, pts) = pty_process::blocking::open().unwrap();
+        pty.write_all(b"ls\n").unwrap();
+        assert_eq!(super::typed_ahead(pts.as_fd()), b"");
     }
 
     #[test]

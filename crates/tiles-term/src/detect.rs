@@ -356,11 +356,11 @@ impl Replies {
     }
 }
 
-/// The answer to one of [`QUERIES`] that `bytes` starts with, and its
-/// length: to its end, or to the end of `bytes` where it is cut there.
-/// Only answers to Tiles' own questions count, so a key's sequence (an
-/// arrow's `ESC [ A`, Alt and a letter) never does.
-fn answer_len(bytes: &[u8]) -> Option<usize> {
+/// The answer to one of [`QUERIES`] that `bytes` starts with, its length,
+/// and whether it is whole: to its end, or to the end of `bytes` where it
+/// is cut there. Only answers to Tiles' own questions count, so a key's
+/// sequence (an arrow's `ESC [ A`, Alt and a letter) never does.
+fn answer_len(bytes: &[u8]) -> Option<(usize, bool)> {
     const STRINGS: [&[u8]; 6] = [
         b"\x1b_G",
         b"\x1bP>|",
@@ -376,7 +376,7 @@ fn answer_len(bytes: &[u8]) -> Option<usize> {
         // A string ends at ST (ESC \\), or BEL for OSC.
         let end = (2..bytes.len())
             .find(|&i| bytes[i] == 0x07 || (bytes[i] == b'\\' && bytes[i - 1] == 0x1b));
-        return Some(end.map_or(bytes.len(), |i| i + 1));
+        return Some(end.map_or((bytes.len(), false), |i| (i + 1, true)));
     }
     // `CSI 6 ; h ; w t` and `CSI ? … c`.
     for (head, last) in [(&b"\x1b[6;"[..], b't'), (&b"\x1b[?"[..], b'c')] {
@@ -389,9 +389,9 @@ fn answer_len(bytes: &[u8]) -> Option<usize> {
             i += 1;
         }
         return match bytes.get(i) {
-            Some(&b) if b == last => Some(i + 1),
+            Some(&b) if b == last => Some((i + 1, true)),
             Some(_) => None,
-            None => Some(bytes.len()),
+            None => Some((bytes.len(), false)),
         };
     }
     None
@@ -409,15 +409,46 @@ fn answer_len(bytes: &[u8]) -> Option<usize> {
 /// the rest of a cut answer comes in the same live stream as the keys.
 #[must_use]
 pub fn typed(bytes: &[u8]) -> Vec<u8> {
+    keys_and_cut(bytes).0
+}
+
+/// [`typed`], and where an answer cut by the end of `bytes` starts, if one
+/// does.
+fn keys_and_cut(bytes: &[u8]) -> (Vec<u8>, Option<usize>) {
     let mut keys = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        if let Some(n) = answer_len(&bytes[i..]) {
+        if let Some((n, whole)) = answer_len(&bytes[i..]) {
+            if !whole {
+                return (keys, Some(i));
+            }
             i += n;
         } else {
             keys.push(bytes[i]);
             i += 1;
         }
+    }
+    (keys, None)
+}
+
+/// Whether `bytes` ends partway through an answer to [`QUERIES`], or
+/// through what may begin one (a lone `ESC`, `ESC [`): its rest may be on
+/// its way.
+#[must_use]
+pub fn ends_cut(bytes: &[u8]) -> bool {
+    keys_and_cut(bytes).1.is_some()
+}
+
+/// The keys among `bytes` the terminal sent before Tiles asked: the
+/// answers in them, to an earlier command's questions, taken out, as
+/// [`typed`] does, but what is cut by their end kept, in order. The reader
+/// waits for the rest of a cut answer first ([`ends_cut`]), so what is
+/// still cut is a key: an Escape pressed alone, or Alt and `[` (ADR-148).
+#[must_use]
+pub fn typed_ahead(bytes: &[u8]) -> Vec<u8> {
+    let (mut keys, cut) = keys_and_cut(bytes);
+    if let Some(at) = cut {
+        keys.extend_from_slice(&bytes[at..]);
     }
     keys
 }
@@ -1502,6 +1533,31 @@ mod tests {
         assert_eq!(super::typed(b"x\x1b"), b"x");
         // Keys that only look like an answer's start are keys.
         assert_eq!(super::typed(b"\x1b[6;5~\x1b[?"), b"\x1b[6;5~");
+    }
+
+    #[test]
+    fn what_came_before_the_questions_keeps_its_keys_and_drops_its_answers() {
+        // An earlier command's late device attributes reply, between keys
+        // typed ahead (ADR-148).
+        let ahead = b"ab\x1b[?64;1;2;4;6;17;18;21;22;52cc\x1b_Gi=31;OK\x1b\\d";
+        assert!(!super::ends_cut(ahead));
+        assert_eq!(super::typed_ahead(ahead), b"abcd");
+        // Cut by the end: the reader waits for its rest. What stays cut
+        // after that is a key, an Escape pressed alone, and is kept.
+        for cut in [&b"x\x1b"[..], b"x\x1b[", b"x\x1b[?64;1", b"x\x1bP>|iTe"] {
+            assert!(super::ends_cut(cut), "{cut:?}");
+            assert_eq!(super::typed_ahead(cut), cut, "{cut:?}");
+            assert_eq!(super::typed(cut), b"x", "{cut:?}");
+        }
+        for whole in [
+            &b""[..],
+            b"x",
+            b"\x1b[A",
+            b"\x1b[?62c",
+            b"\x1bP>|kitty\x1b\\",
+        ] {
+            assert!(!super::ends_cut(whole), "{whole:?}");
+        }
     }
 
     #[test]
