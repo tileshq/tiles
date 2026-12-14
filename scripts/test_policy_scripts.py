@@ -37,6 +37,7 @@ ci_budget = load("ci-budget")
 no_network = load("no-network")
 pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
+differential = load("differential")
 
 
 CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
@@ -3427,3 +3428,97 @@ class PaneTrace(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def frames_file(rows: list[list[str]], pictures: dict[int, list[str]] | None = None) -> str:
+    """A frames file as the differential harness writes one: each row once."""
+    table: dict[str, int] = {}
+    out: list[str] = []
+    for n, frame in enumerate(rows):
+        ids = []
+        for row in frame:
+            if row not in table:
+                table[row] = len(table)
+                out.append(f"row {table[row]} {row}")
+            ids.append(str(table[row]))
+        out.append(f"frame {n} {n * 50_000} cursor 0,0 rows {','.join(ids)}")
+        for p in (pictures or {}).get(n, []):
+            out.append(f"picture {p}")
+    return "\n".join(out) + "\n"
+
+
+class Differential(unittest.TestCase):
+    FRAMES = [["a", "b"], ["a", "c"], ["d", "c"], ["d", "e"]]
+
+    def run_both(self, base: dict[str, str], head: dict[str, str]) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            dirs = []
+            for side, files in (("base", base), ("head", head)):
+                d = Path(tmp) / side
+                d.mkdir()
+                for name, text in files.items():
+                    (d / name).write_text(text)
+                dirs.append(str(d))
+            summary = Path(tmp) / "summary.md"
+            out = subprocess.run(
+                [sys.executable, str(HERE / "differential.py"), *dirs, "--summary", str(summary)],
+                capture_output=True,
+                text=True,
+            )
+            if out.returncode in (0, 1):
+                self.assertIn("main against this head", summary.read_text())
+            return out.returncode, out.stdout
+
+    def test_the_same_frames_pass(self):
+        f = {"s.painter-text.frames": frames_file(self.FRAMES)}
+        code, said = self.run_both(f, f)
+        self.assertEqual(code, 0, said)
+        self.assertIn("All 1 recorded drawings are the same", said)
+
+    def test_names_the_first_differing_frame_and_its_rows(self):
+        changed = [list(f) for f in self.FRAMES]
+        changed[2][1] = "X"
+        changed[3][0] = "Y"
+        code, said = self.run_both(
+            {"s.painter-text.frames": frames_file(self.FRAMES)},
+            {"s.painter-text.frames": frames_file(changed)},
+        )
+        self.assertEqual(code, 1, said)
+        self.assertIn("frame 2: main at 0.100 s", said)
+        self.assertIn("row   1  main c", said)
+        self.assertIn("row   1  head X", said)
+        self.assertNotIn("frame 3", said)
+
+    def test_a_picture_sent_elsewhere_differs(self):
+        code, said = self.run_both(
+            {"s.composed-precut.frames": frames_file(self.FRAMES, {1: ["G a=p,i=#0 at 3,4 payload 0 0"]})},
+            {"s.composed-precut.frames": frames_file(self.FRAMES, {1: ["G a=p,i=#0 at 4,4 payload 0 0"]})},
+        )
+        self.assertEqual(code, 1, said)
+        self.assertIn("frame 1:", said)
+        self.assertIn("picture head G a=p,i=#0 at 4,4", said)
+
+    def test_more_frames_on_one_side_differ(self):
+        code, said = self.run_both(
+            {"s.painter-text.frames": frames_file(self.FRAMES)},
+            {"s.painter-text.frames": frames_file(self.FRAMES[:3])},
+        )
+        self.assertEqual(code, 1, said)
+        self.assertIn("the first 3 frames are the same; main draws 1 more", said)
+
+    def test_a_drawing_on_one_side_only_differs(self):
+        f = frames_file(self.FRAMES)
+        code, said = self.run_both({"a.painter-text.frames": f}, {"a.painter-text.frames": f, "b.painter-text.frames": f})
+        self.assertEqual(code, 1, said)
+        self.assertIn("b.painter-text.frames: drawn on the head only", said)
+
+    def test_nothing_to_compare_is_an_error(self):
+        code, _ = self.run_both({}, {})
+        self.assertEqual(code, 2)
+
+    def test_a_row_number_resolves_to_its_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.frames"
+            path.write_text(frames_file(self.FRAMES))
+            frames = differential.read(path)
+        self.assertEqual([f.rows for f in frames], self.FRAMES)

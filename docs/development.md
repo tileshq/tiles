@@ -34,6 +34,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | lint | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | test | `cargo test --workspace --locked`; on a Mac also `sh scripts/test_install.sh` and `sh scripts/test_package.sh` |
 | add-ons | `node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts` and `claude plugin test adapters/claude` |
+| recorded sessions | `TILES_DIFF_OUT=<dir> cargo test -p tiles-cli --features compose --lib wrap::differential::tests::recorded_sessions -- --ignored`, on main and on the branch, then `python3 scripts/differential.py <main dir> <branch dir>` |
 | release build | `TILES_VERSION=0.0.1 RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli`, then `python3 scripts/check-release-binary.py target/release/tiles` |
 | no network | `scripts/no-network.py`, on Linux with strace |
 | licences and advisories | `cargo deny check`, `cargo audit`, `python3 scripts/check-docs.py`, `python3 scripts/check-network-owners.py`, `python3 -m unittest scripts/test_policy_scripts.py` |

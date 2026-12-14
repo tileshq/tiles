@@ -6,9 +6,10 @@ Writes three outputs to GITHUB_OUTPUT, each `true` or `false`:
   outside     A pull request from a fork whose author has no write access and
               which lacks the full-ci label. Only policy and secrets run, and
               the `checks passed` check fails until a maintainer adds the label.
-  skip-build  rust, release-binary, no-network, fuzz and formal skip: every
-              changed file is docs text that no build, test, fuzz target,
-              proof or release check reads, or the pull request is outside.
+  skip-build  rust, differential, release-binary, no-network, fuzz and formal
+              skip: every changed file is docs text that no build, test, fuzz
+              target, proof or release check reads, or the pull request is
+              outside.
   skip-deep   fuzz and formal skip: every changed file is docs text or under
               adapters/, which neither the fuzz targets nor the proofs read,
               or the pull request is outside.
