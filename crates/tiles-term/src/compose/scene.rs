@@ -2420,11 +2420,13 @@ impl Scene {
     /// and after it until the block `g` changes, the agent may still be
     /// drawing its screen for the new size, with more of the block or with
     /// its old screen's more first: what is kept is made again from each of
-    /// its screens that has its box on another row than what is kept, or a
-    /// line over it that what is kept has nowhere, and the hold goes on from
-    /// the last. A block that outgrows the blank rows under it moves neither:
-    /// the conversation it pushes down or off the screen is the block's
-    /// growth the hold keeps still. Rows the block pushed off the screen are
+    /// its screens that has its box on another row than what is kept, and
+    /// the hold goes on from the last. A block that outgrows the blank rows
+    /// under it moves no box: the conversation it pushes down or off the
+    /// screen is the block's growth the hold keeps still, and so is a row that
+    /// turns by itself over the box. A width alone moves no box either: the
+    /// harness's new wrap shows, but lines it pushed off its screen stay at
+    /// the top until the hold ends. Rows the block pushed off the screen are
     /// not in it to make again: a place that would open blank over half of
     /// the view or more is given up as typed ([`Scene::hold`]).
     fn redrawn(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) {
@@ -2439,13 +2441,8 @@ impl Scene {
             Drawing::As(..) => Drawing::Done,
         };
         let made = without(grid, g, edge, None);
-        let anew = self.before.as_ref().is_none_or(|kept| {
-            let foot = boxed(&made, g.from, edge);
-            let (keys, then) = (Keys::of(&made, edge), Keys::of(kept, edge));
-            foot != boxed(kept, g.from, edge)
-                || (0..foot.unwrap_or(made.rows)).any(|y| keys.new_text(y, &then).is_some())
-        });
-        if anew {
+        let kept = self.before.as_ref().map(|b| boxed(b, g.from, edge));
+        if kept.is_none_or(|k| boxed(&made, g.from, edge) != k) {
             self.before = Some(made);
             self.keys = None;
         }
