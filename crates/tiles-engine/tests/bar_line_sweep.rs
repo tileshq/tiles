@@ -226,7 +226,7 @@ fn points(s: &Scene) -> Vec<(f32, f32, f32)> {
     points
 }
 
-#[allow(clippy::too_many_lines)] // One judge, read top to bottom.
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // One judge, read top to bottom.
 fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
     let points = points(s);
     let columns: Vec<B> = s
@@ -249,7 +249,7 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
         let text = v.text().unwrap_or_default().to_string();
         let b = ink(e, v);
         if text.ends_with('%') {
-            let cx = (b.0 + b.2) / 2.0;
+            let cx = f32::midpoint(b.0, b.2);
             let at = points
                 .iter()
                 .position(|p| (p.0 - cx).abs() < 0.6)
@@ -261,9 +261,10 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
     }
     let others: Vec<B> = s
         .part(Part::Legend)
-        .map(|i| match &i.shape {
-            Shape::Text { .. } => ink(e, i),
-            _ => {
+        .map(|i| {
+            if let Shape::Text { .. } = &i.shape {
+                ink(e, i)
+            } else {
                 let r = i.bounds();
                 (r.left, r.top, r.right, r.bottom)
             }
@@ -308,7 +309,7 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
     }
     for (n, (at, b, text)) in values.iter().enumerate() {
         let (px, py, _) = points[*at];
-        let (cx, cy) = ((b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0);
+        let (cx, cy) = (f32::midpoint(b.0, b.2), f32::midpoint(b.1, b.3));
         for (other, c, _) in &values[n + 1..] {
             if hit(*b, *c, 0.25) {
                 t.overlap += 1;
@@ -384,15 +385,16 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
         }
     }
     for g in s.part(Part::Grid) {
-        if let Shape::Line { points: gp, .. } = &g.shape {
-            if gp.len() == 2 && (gp[0].1 - gp[1].1).abs() < 0.01 {
-                let (gy, a, b) = (gp[0].1, gp[0].0.min(gp[1].0), gp[0].0.max(gp[1].0));
-                for (at, lb, _) in &values {
-                    let h = lb.3 - lb.1;
-                    if gy > lb.1 - 0.25 * h && gy < lb.3 + 0.3 * h && a < lb.2 && lb.0 < b {
-                        t.grid_strikes += 1;
-                        println!("GRID STRIKE {tag}: y {gy} through the value of point {at}");
-                    }
+        if let Shape::Line { points: gp, .. } = &g.shape
+            && gp.len() == 2
+            && (gp[0].1 - gp[1].1).abs() < 0.01
+        {
+            let (gy, a, b) = (gp[0].1, gp[0].0.min(gp[1].0), gp[0].0.max(gp[1].0));
+            for (at, lb, _) in &values {
+                let h = lb.3 - lb.1;
+                if gy > lb.1 - 0.25 * h && gy < lb.3 + 0.3 * h && a < lb.2 && lb.0 < b {
+                    t.grid_strikes += 1;
+                    println!("GRID STRIKE {tag}: y {gy} through the value of point {at}");
                 }
             }
         }
@@ -433,7 +435,7 @@ fn sweep(every: usize) -> Tally {
                     for width in [432.0f32, 640.0, 856.0] {
                         for (series, big) in [(1, false), (2, false), (3, false), (2, true)] {
                             n_card += 1;
-                            if n_card % every != 0 {
+                            if !n_card.is_multiple_of(every) {
                                 continue;
                             }
                             let tag = format!(
