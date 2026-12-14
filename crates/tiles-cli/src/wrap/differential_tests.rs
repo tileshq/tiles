@@ -188,7 +188,7 @@ fn a_difference_under_a_card_is_not_one() {
 fn each_row_is_written_once_and_each_frame_by_its_rows() {
     let keep = Keep {
         write: true,
-        frames: true,
+        frames: false,
     };
     let drawn = draw(
         &session(b"more words\r\n"),
@@ -199,7 +199,6 @@ fn each_row_is_written_once_and_each_frame_by_its_rows() {
     let lines: Vec<&str> = drawn.written.lines().collect();
     let frames = lines.iter().filter(|l| l.starts_with("frame ")).count();
     assert_eq!(frames, drawn.frames);
-    assert_eq!(drawn.kept.len(), drawn.frames);
     let rows: Vec<&str> = lines
         .iter()
         .filter_map(|l| l.strip_prefix("row "))

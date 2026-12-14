@@ -3426,10 +3426,6 @@ class PaneTrace(unittest.TestCase):
         self.assertIsNone(pane_trace.p95([]))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def frames_file(rows: list[list[str]], pictures: dict[int, list[str]] | None = None) -> str:
     """A frames file as the differential harness writes one: each row once."""
     table: dict[str, int] = {}
@@ -3522,3 +3518,22 @@ class Differential(unittest.TestCase):
             path.write_text(frames_file(self.FRAMES))
             frames = differential.read(path)
         self.assertEqual([f.rows for f in frames], self.FRAMES)
+
+    def test_a_row_holding_a_line_separator_stays_one_row(self):
+        rows = [["a\u2028b", "c\u2029d"], ["e", "f"]]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.frames"
+            path.write_text(frames_file(rows), encoding="utf-8")
+            frames = differential.read(path)
+        self.assertEqual([f.rows for f in frames], rows)
+
+    def test_a_file_it_cannot_read_is_an_error_not_a_difference(self):
+        f = frames_file(self.FRAMES)
+        for broken in ("frame 0 0 cursor 0,0 rows 7\n", "row 0 a\nframe x 0 cursor 0,0 rows 0\n", "nonsense\n"):
+            with self.subTest(broken=broken):
+                code, _ = self.run_both({"s.painter-text.frames": f}, {"s.painter-text.frames": broken})
+                self.assertEqual(code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
