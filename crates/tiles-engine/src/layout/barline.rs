@@ -80,7 +80,8 @@ pub(super) fn read(c: &Ctx) -> Rows {
 /// line of the `line` measure on a scale of its own, each point's value
 /// written over it: a count and its base as columns, their rate as the
 /// line. The line runs in a band of its own above the columns, so it never
-/// crosses one, and is drawn light, so the columns lead.
+/// crosses one, and is drawn light, so the columns lead, unless the
+/// highlight names the line, which then takes the accent beside grey columns.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -108,8 +109,15 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     } else {
         (vec![c.mark_color(false)], vec![false])
     };
-    let x_hl_any = !series_hl.iter().any(|b| *b) && c.any_highlight();
-    let line_color = (Emphasis::Muted, c.pal.muted);
+    // A highlight names a category, a series or the line: a named line
+    // takes the accent and is drawn firm, and the columns beside it grey.
+    let x_hl_any = !series_hl.iter().any(|b| *b) && xs.iter().any(|x| c.is_highlight(x));
+    let line_named = super::names_line(c.form, c.intent);
+    let (line_color, line_width) = if line_named {
+        (c.named(), c.t.marks.line_width_named)
+    } else {
+        ((Emphasis::Muted, c.pal.muted), c.t.marks.line_width_rest)
+    };
     let mut entries: Vec<(String, (Emphasis, Rgba), Swatch)> = series
         .iter()
         .cloned()
@@ -289,9 +297,11 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     if pts.len() > 1 {
         let shape = Shape::Line {
             points: pts.iter().map(|(_, x, y)| (*x, *y)).collect(),
-            width: c.t.marks.line_width_rest,
+            width: line_width,
         };
-        let mut item = Item::new(Part::Mark, shape, le, lcol).grow(Grow::Wipe);
+        let mut item = Item::new(Part::Mark, shape, le, lcol)
+            .highlighted(line_named)
+            .grow(Grow::Wipe);
         // The line draws its measure: its first row, without hover text,
         // since each point carries the hover.
         item.datum = line
@@ -319,7 +329,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .collect();
     let path: Vec<(f32, f32)> = pts.iter().map(|(_, x, y)| (*x, *y)).collect();
     let max_below_bottom = line_bottom + LINE_GAP - LINE_LABEL_CLEAR;
-    let line_half = c.t.marks.line_width_rest / 2.0;
+    let line_half = line_width / 2.0;
     let last = pts.last().map(|(xi, _, _)| *xi);
     let kept = |xi: usize| c.is_highlight(&xs[xi]) || last == Some(xi);
     let radius = |xi: usize| {
@@ -420,7 +430,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             c.items.push(
                 Item::new(Part::Mark, shape, pe, pc)
                     .datum(rows[0], tip.clone())
-                    .highlighted(named_point)
+                    .highlighted(named_point || line_named)
                     .grow(Grow::Wipe),
             );
         }

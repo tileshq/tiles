@@ -34,7 +34,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 
 | # | Rule | Checked by |
 |---|---|---|
-| K1 | The accent goes only on what the title names; every other mark is grey, and the lines beside a named line take ordered greys so each can be told apart | test `crates/tiles-engine/tests/rules.rs` |
+| K1 | The accent goes only on what the title names; every other mark is grey, and the lines beside a named line take ordered greys so each can be told apart; a grouped-bar or bar-line card sent with no highlight takes the line its title names, else the one series its title names (ADR-156) | test `crates/tiles-engine/tests/rules.rs` |
 | K2 | A bad finding colours its highlighted mark red instead of the accent, chosen by the intent's tone, and red means nothing else | test `crates/tiles-engine/tests/rules.rs` |
 | K3 | A single-series chart with no highlight uses the accent on every mark | test `crates/tiles-engine/tests/rules.rs` |
 | K4 | Value labels take their mark's emphasis | test `crates/tiles-engine/tests/rules.rs` |
@@ -66,7 +66,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 | M19 | Diverging bars meet at a zero rule, largest first, each value signed and written past its bar's end | test `crates/tiles-engine/tests/rules.rs` |
 | M20 | A heatmap never shades a larger value lighter, writes the named cells' values, and keys its shades from zero, or the lowest value when one is below zero, to the highest | test `crates/tiles-engine/tests/rules.rs` |
 | M21 | Small multiples share one scale, a named panel per series, each over the others in faint grey | test `crates/tiles-engine/tests/rules.rs` |
-| M22 | A bar-line chart writes its columns and its line on scales of their own, the line light in a band over the columns so it never crosses one, one line value per category, and every value it can fit | test `crates/tiles-engine/tests/rules.rs` |
+| M22 | A bar-line chart writes its columns and its line on scales of their own, the line light, or in the accent beside grey columns when the title names it, in a band over the columns so it never crosses one, one line value per category, and every value it can fit | test `crates/tiles-engine/tests/rules.rs` |
 
 ## Motion
 
