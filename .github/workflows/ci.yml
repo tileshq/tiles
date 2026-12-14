@@ -193,7 +193,7 @@ jobs:
       - name: installer package (macOS only; skips on Linux)
         run: sh scripts/test_package.sh
 
-  # Recorded sessions drawn two ways that must draw the same (ADR-144): the
+  # Recorded sessions drawn two ways that must draw the same (ADR-150): the
   # composed screen and the older painter, and the text and picture routes,
   # outside the cards' rows; then every frame this head draws against what
   # main draws, with this head's harness on both. A pull request that means
