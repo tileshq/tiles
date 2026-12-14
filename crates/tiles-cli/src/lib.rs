@@ -210,10 +210,16 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
         },
         "theme" => match rest {
             [] => Ok(Command::Theme(None)),
+            [flag] if flag.starts_with('-') && flag != "-" => {
+                Err(Misuse::of("theme", help::unexpected("theme", flag)))
+            }
             [name] => Ok(Command::Theme(Some(name.clone()))),
             _ => Err(Misuse::of("theme", "theme takes one theme name")),
         },
         "open" => match rest {
+            [flag] if flag.starts_with('-') && flag != "-" => {
+                Err(Misuse::of("open", help::unexpected("open", flag)))
+            }
             [id] => Ok(Command::Open(id.clone())),
             [] => Err(Misuse::of("open", "open needs a card id, such as a1b2c3")),
             _ => Err(Misuse::of("open", "open takes one card id")),
