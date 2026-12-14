@@ -461,17 +461,22 @@ fn cache_line(cards: &Path) -> String {
 }
 
 /// The claim tones anywhere in a call: one for a chart, one per card for a
-/// row or a dashboard. Only a tone the schema lists is kept.
+/// row or a dashboard. Each is read as the card drew it: trimmed and in any
+/// case, and neutral when a claim's tone is missing or unknown.
 fn tones(v: &serde_json::Value, out: &mut Vec<Tone>) {
     match v {
         serde_json::Value::Object(m) => {
-            if let Some(t) = m
-                .get("claim")
-                .and_then(|c| c.get("tone"))
-                .and_then(serde_json::Value::as_str)
-                .and_then(|s| Tone::ALL.into_iter().find(|t| t.name() == s))
-            {
-                out.push(t);
+            if let Some(claim) = m.get("claim").and_then(serde_json::Value::as_object) {
+                let given = claim
+                    .get("tone")
+                    .and_then(serde_json::Value::as_str)
+                    .map(|s| s.trim().to_lowercase());
+                out.push(
+                    Tone::ALL
+                        .into_iter()
+                        .find(|t| given.as_deref() == Some(t.name()))
+                        .unwrap_or(Tone::Neutral),
+                );
             }
             m.values().for_each(|v| tones(v, out));
         }
@@ -995,6 +1000,40 @@ mod tests {
             assert!(has(&lines, &format!("pass {want}")), "{want}\n{lines:#?}");
         }
         assert!(lines.iter().all(|l| !l.contains("tone")), "{lines:#?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_saved_card_reads_each_claim_as_the_card_drew_it() {
+        let dir = cache("loose-claims");
+        let claim = |claim: serde_json::Value| serde_json::json!({ "v": 1, "form": "column", "title": ROW_VALUE, "claim": claim });
+        let mut bad_board = claim(serde_json::json!({ "kind": "change", "tone": "bad" }));
+        bad_board["row"] = serde_json::json!([claim(
+            serde_json::json!({ "kind": "change", "tone": "Bad" })
+        )]);
+        for (id, call) in [
+            (
+                "bb0001",
+                claim(serde_json::json!({ "kind": "change", "tone": " Bad " })),
+            ),
+            ("bb0002", bad_board),
+            ("bb0003", claim(serde_json::json!({ "kind": "change" }))),
+            (
+                "bb0004",
+                claim(serde_json::json!({ "kind": "change", "tone": "loud" })),
+            ),
+        ] {
+            card_with(&dir, id, "dark", &call, 25, "00000000000000aa");
+        }
+        let lines = run(&[("TILES_THEME", "dark")], &dir, None);
+        for want in [
+            "card bb0001: column, dark theme, a bad-news claim (its highlight is red on purpose), 25 rows of 50, at most 40",
+            "card bb0002: column, dark theme, bad-news claims (their highlights are red on purpose), 25 rows of 50, at most 40",
+            "card bb0003: column, dark theme, a neutral claim (highlighted in the accent), 25 rows of 50, at most 40",
+            "card bb0004: column, dark theme, a neutral claim (highlighted in the accent), 25 rows of 50, at most 40",
+        ] {
+            assert!(has(&lines, &format!("pass {want}")), "{want}\n{lines:#?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
