@@ -1,0 +1,6 @@
+# Replay tokens CI replays against the pane's tear host before each run
+# (ADR-147), in the form of crates/tiles-term/tear/replays.txt: a test id,
+# its tpbt1_ token, and what the token guards. Each must pass now.
+pane-state tpbt1_VFBCVAEBsxiADk5zZUMCAAABAAsABgAAAQAACAAAAwAAAgABAgABCAAAAwAAAgAAAgAAAgAGAAALAQEJAgEEAwQBAgUEAwgBAAADBAABAAEAAQAAAQAqFhGX a sort gathers W1's rows apart from W10's
+pane-state tpbt1_VFBCVAEB1vbgYTnIFL8CAAABAAcABgAAAQAACAAAAwAAAgAAAgABAgAEAAAHAQEFAgEEAwQBAAABBAACAAEAAAMAAQAAAgCVLQHG a legend click cannot hide a card's last series
+pane-state tpbt1_VFBCVAEBAxkeFdZKI4UCAAABAAwABgAAAQAACAAAAwAAAgABAgABCAAAAwABAgACCQMAAgAAAgAGAAAMAQEKAgEEAwQBAgUFAwgCAAADBAABAAEAAQAAAQDZ4L__ smallest first ranks smallest first

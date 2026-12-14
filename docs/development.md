@@ -39,7 +39,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | licences and advisories | `cargo deny check`, `cargo audit`, `python3 scripts/check-docs.py`, `python3 scripts/check-network-owners.py`, `python3 -m unittest scripts/test_policy_scripts.py` |
 | secrets | gitleaks, from `scripts/fetch-gitleaks.sh`, over the tree and every commit |
 | fuzz | the targets in [fuzz/README.md](../fuzz/README.md), 60 seconds each |
-| model tests | `cargo build -p tiles-term --features compose --example tear-models`, then `tear test --host target/debug/examples/tear-models --runs 300` with the tear command at the pinned commit ([ADR-147](adr/ADR-147-model-tests-run-under-tear-pinned-to-one-commit.md)) |
+| model tests | `cargo build -p tiles-term -p tiles-cli --features tiles-cli/compose --example tear-models --example tear-pane`, then `tear test --host target/debug/examples/<host> --runs 300` for each host with the tear command at the pinned commit ([ADR-147](adr/ADR-147-model-tests-run-under-tear-pinned-to-one-commit.md)) |
 | proofs | `sh verify/formal/painter/check.sh` and `sh verify/formal/kitty/check.sh` |
 | checks passed | the one required check; it waits for the rest |
 
