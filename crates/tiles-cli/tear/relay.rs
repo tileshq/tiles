@@ -229,8 +229,9 @@ pub struct Relay {
     /// first listed it under that time, until the wrapper settles on it.
     listed_under: Option<SystemTime>,
     listing_since: Option<Duration>,
-    /// Cards written since the wrapper last listed the folder.
-    unlisted_writes: BTreeSet<String>,
+    /// Cards made due since the wrapper last listed the folder: by their
+    /// first geometry, or as listed cards drawn again not already untold.
+    unlisted_geometry: BTreeSet<String>,
     saves: Vec<Save>,
     cards: u32,
     /// Cards whose geometry is in place, in order.
@@ -281,7 +282,7 @@ impl Relay {
             dir: None,
             listed_under: None,
             listing_since: None,
-            unlisted_writes: BTreeSet::new(),
+            unlisted_geometry: BTreeSet::new(),
             saves: Vec::new(),
             cards: 0,
             saved: BTreeMap::new(),
@@ -391,13 +392,17 @@ impl Relay {
         }
         stamp(&self.cards_dir(), at);
         self.dir = Some(at);
-        self.unlisted_writes.insert(id.clone());
         if put == Put::Geometry {
-            if !self.saved.contains_key(&id) {
+            let new = !self.saved.contains_key(&id);
+            let redrawn = save.again && save.ours && self.listed.contains(&id);
+            if new || (redrawn && !self.untold.contains(&id)) {
+                self.unlisted_geometry.insert(id.clone());
+            }
+            if new {
                 self.order.push(id.clone());
             }
             self.saved.insert(id.clone(), Saved { ours: save.ours });
-            if save.again && save.ours && self.listed.contains(&id) {
+            if redrawn {
                 self.untold.insert(id);
             }
         }
@@ -422,7 +427,7 @@ impl Relay {
         } else {
             return;
         }
-        self.unlisted_writes.clear();
+        self.unlisted_geometry.clear();
     }
 
     /// The wrapper looks once, at the steady clock's time now.
@@ -566,9 +571,9 @@ impl Relay {
     /// by task tiles-clock-back-card: once the wall clock is set back, the
     /// file system can stamp the folder again with the time the wrapper has
     /// already settled on, and the folder is not listed again until its
-    /// time changes. Only cards written since the wrapper last listed the
-    /// folder, while it sits at such a time, are lost to it; any other
-    /// card lost fails.
+    /// time changes. Only cards made due since the wrapper last listed the
+    /// folder, while it sits at such a time, are lost to it; any other card
+    /// lost fails.
     fn settled(&self) -> Result<(), Failure> {
         let unlisted: Vec<&String> = self
             .saved
@@ -592,7 +597,7 @@ impl Relay {
         if unlisted
             .into_iter()
             .chain(&self.untold)
-            .all(|id| self.unlisted_writes.contains(id))
+            .all(|id| self.unlisted_geometry.contains(id))
         {
             return Err(Failure::known_bug("lost-after-the-clock-is-set-back")
                 .with_issue("tiles-clock-back-card"));
