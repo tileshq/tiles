@@ -26,6 +26,9 @@ const LINE_TICK_LINES: f32 = 1.5;
 /// Least space across between the ticks on the right and the values
 /// written over the line, so a tick and a value never read as one.
 const LINE_TICK_CLEAR: f32 = 16.0;
+/// The most named and last values whose places are chosen together; past
+/// it each takes the first place clear of those before it.
+const KEEP_SEARCH: usize = 6;
 
 /// The categories in data order, the series that hold a column value in
 /// it, and each category's line value with the rows that give it.
@@ -137,6 +140,11 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     // Every column's value over it when each fits its column, as the
     // grouped columns write them; else an axis on the left reads them.
     let n = series.len().max(1);
+    let widest_value = values
+        .iter()
+        .map(|v| c.width_of(&nf.format(*v), vs))
+        .fold(0.0, f32::max);
+    let axis_w = c.tick_label_width(lo, hi, count) + c.t.marks.label_padding;
     let lay = |c: &Ctx, right: f32| {
         let first = Band::new(
             xs.len(),
@@ -145,13 +153,11 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             GROUP_PADDING,
             c.t.marks.band_padding_outer,
         );
-        let fits = values
-            .iter()
-            .all(|v| c.width_of(&nf.format(*v), vs) <= first.width / f(n) + 2.0);
+        let fits = widest_value <= first.width / f(n) + 2.0;
         let left = if fits {
             c.left + PAD
         } else {
-            c.left + PAD + c.tick_label_width(lo, hi, count) + c.t.marks.label_padding
+            c.left + PAD + axis_w
         };
         let band = Band::new(
             xs.len(),
@@ -203,13 +209,73 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         })
         .collect();
 
+    // The columns' scale under the line's band, and what stands under the
+    // line: each column's top and, where written, its value's.
+    let cell_w: Vec<Vec<f32>> = columns
+        .iter()
+        .map(|cells| {
+            cells
+                .iter()
+                .map(|cell| {
+                    cell.as_ref()
+                        .map_or(0.0, |(v, _)| c.width_of(&nf.format(*v), vs))
+                })
+                .collect()
+        })
+        .collect();
+    let bars = |c: &Ctx, fits: bool, band: &Band| {
+        let bars_top = line_bottom
+            + LINE_GAP
+            + if fits {
+                label_room
+            } else {
+                (c.label_style().size * 0.5).ceil()
+            };
+        let y = Linear {
+            d0: lo,
+            d1: hi,
+            r0: bars_top + bars_h,
+            r1: bars_top,
+        };
+        let zero = y.map(0.0);
+        let sub_w = band.width / f(n);
+        let mut under = Vec::new();
+        for (xi, cells) in columns.iter().enumerate() {
+            for (si, cell) in cells.iter().enumerate() {
+                let Some((v, _)) = cell else { continue };
+                let x0 = band.at(xi) + sub_w * f(si);
+                let yv = y.map(*v);
+                under.push((x0, x0 + sub_w, yv.min(zero)));
+                if fits {
+                    let w = cell_w[xi][si];
+                    let cy = if *v >= 0.0 { yv - off } else { yv + off };
+                    let baseline = cy + (MIDDLE * vs.size).round();
+                    let cx = x0 + sub_w / 2.0;
+                    under.push((cx - w / 2.0, cx + w / 2.0, baseline - 0.85 * vs.size));
+                }
+            }
+        }
+        if !fits {
+            // The columns' axis labels, left of the first band.
+            let top = bars_top - (0.75 - MIDDLE) * c.label_style().size;
+            under.push((f32::NEG_INFINITY, band.start - c.t.marks.label_padding, top));
+        }
+        let room = Room {
+            under,
+            least: line_bottom + LINE_GAP,
+        };
+        (y, room)
+    };
+
     // The line's values over or under its points where they can be told
     // apart; where one is left out, the line takes an axis of its own on the
-    // right, in its colour, and the plot gives up the axis' room.
+    // right, in its colour, and the plot gives up the axis' room, keeping
+    // every value the whole plot writes.
     let full = c.left + c.width - PAD;
     let (mut fits, mut band) = lay(c, full);
+    let (mut y, mut room) = bars(c, fits, &band);
     let mut pts = points(&band);
-    let mut baselines = placed(c, &xs, &pts, &widths, line_bottom);
+    let mut baselines = placed(c, &xs, &pts, &widths, &room, None);
     let axis = if pts.iter().all(|(xi, _, _)| baselines[*xi].is_some()) {
         Vec::new()
     } else {
@@ -224,34 +290,53 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                 (*v, text, w)
             })
             .collect();
-        // Room for the widest tick, clear of a value over a point near the
-        // right end that reaches past the plot.
-        let reach = widths.iter().copied().fold(0.0, f32::max) / 2.0;
         let tick_w = marks.iter().map(|m| m.2).fold(0.0, f32::max);
-        (fits, band) = lay(c, full - tick_w - reach - LINE_TICK_CLEAR);
-        pts = points(&band);
-        baselines = placed(c, &xs, &pts, &widths, line_bottom);
-        marks
+        let whole = baselines.clone();
+        let mut give = tick_w + c.t.marks.label_padding;
+        for round in 0..8 {
+            if round == 7 {
+                // Room for the widest tick, clear of a value over a point
+                // near the right end that reaches past the plot.
+                give = tick_w + widths.iter().copied().fold(0.0, f32::max) / 2.0 + LINE_TICK_CLEAR;
+            }
+            (fits, band) = lay(c, full - give);
+            (y, room) = bars(c, fits, &band);
+            pts = points(&band);
+            baselines = placed(c, &xs, &pts, &widths, &room, Some(&whole));
+            let right = band.at(xs.len() - 1) + band.width;
+            let over =
+                tick_x(&pts, &baselines, &widths, right + c.t.marks.label_padding) + tick_w - full;
+            if over <= 0.0 {
+                break;
+            }
+            give += over;
+        }
+        // Where the narrower plot writes every value, the whole plot may
+        // too, given those values first; then it needs no axis.
+        let all = |pts: &[(usize, f32, f32)], b: &[Option<f32>]| {
+            pts.iter().all(|(xi, _, _)| b[*xi].is_some())
+        };
+        let (f0, b0) = lay(c, full);
+        let (y0, r0) = bars(c, f0, &b0);
+        let p0 = points(&b0);
+        let again = all(&pts, &baselines)
+            .then(|| placed(c, &xs, &p0, &widths, &r0, Some(&baselines)))
+            .filter(|b| all(&p0, b));
+        if let Some(again) = again {
+            (fits, band, y, pts, baselines) = (f0, b0, y0, p0, again);
+            Vec::new()
+        } else {
+            marks
+        }
     };
     let right = band.at(xs.len() - 1) + band.width;
     let sub_w = band.width / f(n);
-    let bars_top = line_bottom
-        + LINE_GAP
-        + if fits {
-            label_room
-        } else {
-            (c.label_style().size * 0.5).ceil()
-        };
-    let y = Linear {
-        d0: lo,
-        d1: hi,
-        r0: bars_top + bars_h,
-        r1: bars_top,
-    };
     let zero = y.map(0.0);
+    let axis_from = c.items.len();
     if !fits {
         c.y_axis(&y, Some(count), band.start, right);
     }
+    let axis_to = c.items.len();
 
     let tip_bar = |c: &Ctx, xi: usize, si: usize, v: f64| {
         let mut lines = vec![format!("{}: {}", c.column_name("x"), xs[xi])];
@@ -333,11 +418,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     // gridlines across its band under the line, broken where a value is
     // written over one, and ticks set as the left axis sets them, past the
     // plot and clear of every value written by a point.
-    let tick_x = pts
-        .iter()
-        .filter(|(xi, _, _)| baselines[*xi].is_some())
-        .map(|(xi, px, _)| px + widths[*xi] / 2.0 + LINE_TICK_CLEAR)
-        .fold(right + c.t.marks.label_padding, f32::max);
+    let tick_x = tick_x(&pts, &baselines, &widths, right + c.t.marks.label_padding);
     let grid_at = c.items.len();
     let (le, lcol) = line_color;
     if pts.len() > 1 {
@@ -398,41 +479,40 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .iter()
         .filter_map(|i| c.text_box(&c.items[*i]))
         .collect();
+    let grid_line = |c: &Ctx, ty: f32, (a, b): (f32, f32)| {
+        let shape = Shape::Line {
+            points: vec![(a, ty), (b, ty)],
+            width: c.t.marks.grid_width,
+        };
+        Item::new(Part::Grid, shape, Emphasis::Grid, c.pal.grid)
+    };
     let grid: Vec<Item> = axis
         .iter()
         .flat_map(|(v, _, _)| {
             let ty = ly.map(*v);
-            let mut cuts: Vec<(f32, f32)> = over
-                .iter()
-                .filter(|b| b.top - LINE_LABEL_CLEAR <= ty && ty <= b.bottom + LINE_LABEL_CLEAR)
-                .map(|b| (b.left - LINE_LABEL_CLEAR, b.right + LINE_LABEL_CLEAR))
-                .collect();
-            cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let mut runs = Vec::new();
-            let mut from = band.start;
-            for (a, b) in cuts {
-                if a > from {
-                    runs.push((from, a.min(right)));
-                }
-                from = from.max(b);
-            }
-            if from < right {
-                runs.push((from, right));
-            }
-            runs.into_iter()
-                .filter(|(a, b)| b > a)
-                .map(move |(a, b)| (ty, a, b))
-                .collect::<Vec<_>>()
+            gaps(ty, (band.start, right), &over)
+                .into_iter()
+                .map(move |run| (ty, run))
         })
-        .map(|(ty, a, b)| {
-            let shape = Shape::Line {
-                points: vec![(a, ty), (b, ty)],
-                width: c.t.marks.grid_width,
-            };
-            Item::new(Part::Grid, shape, Emphasis::Grid, c.pal.grid)
-        })
+        .map(|(ty, run)| grid_line(c, ty, run))
         .collect();
     c.items.splice(grid_at..grid_at, grid);
+    // The columns' gridlines break too where a value under its point
+    // reaches down among them.
+    let cut: Vec<Item> = c.items[axis_from..axis_to]
+        .iter()
+        .flat_map(|item| match (&item.part, &item.shape) {
+            (Part::Grid, Shape::Line { points, .. }) if points.len() == 2 => {
+                let ty = points[0].1;
+                gaps(ty, (points[0].0, points[1].0), &over)
+                    .into_iter()
+                    .map(|run| grid_line(c, ty, run))
+                    .collect()
+            }
+            _ => vec![item.clone()],
+        })
+        .collect();
+    c.items.splice(axis_from..axis_to, cut);
     let style = c.label_style();
     for (v, text, _) in &axis {
         c.text(
@@ -467,30 +547,29 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
 /// Where each of the line's values at points `pts` is written, by category:
 /// its baseline, or `None` where it is left out.
 ///
-/// Every point's value over it where the values fit side by side; else
-/// the named points', the last's, and as many more as fit from the right.
-/// A label that would sit closer to a neighbouring point than to its own
-/// tries below its point if clear of the line and columns; else a named
-/// or the last point keeps it over the point, and any other is skipped so
-/// it never reads as another point's value. A named or the last point's
-/// value that would sit beside one already written keeps its own place if
-/// that is clear of every written value, else tries below its point, clear
-/// of the line, the columns and every written value, and is left out only
-/// if that fails too.
+/// The named points' values and the last's come first, each over its point
+/// or under it, down to what stands in `room`, wherever it is nearer its own
+/// point than any other, chosen together so that as many as can be are
+/// written; a named value with no such place stays over its point, and a
+/// last value with none is left out. Where the plot has narrowed for the
+/// axis, the values the `whole` plot writes come next, over or under their
+/// points. Then from the right each value that fits beside those written,
+/// over its point or under it within the line's band, as ADR-143 places
+/// them; and last each value still left out, over or under its point where
+/// it touches no written value. No value but a named one is written nearer
+/// another point than its own.
 fn placed(
     c: &Ctx,
     xs: &[String],
     pts: &[(usize, f32, f32)],
     widths: &[f32],
-    line_bottom: f32,
+    room: &Room,
+    whole: Option<&[Option<f32>]>,
 ) -> Vec<Option<f32>> {
     let vs = c.value_style();
     let off = c.t.marks.value_offset;
     let path: Vec<(f32, f32)> = pts.iter().map(|(_, x, y)| (*x, *y)).collect();
-    let max_below_bottom = line_bottom + LINE_GAP - LINE_LABEL_CLEAR;
     let line_half = c.t.marks.line_width_rest / 2.0;
-    let last = pts.last().map(|(xi, _, _)| *xi);
-    let kept = |xi: usize| c.is_highlight(&xs[xi]) || last == Some(xi);
     let radius = |xi: usize| {
         if c.is_highlight(&xs[xi]) {
             c.t.marks.point_radius_highlight
@@ -502,24 +581,33 @@ fn placed(
         let half = widths[xi] / 2.0 + LINE_LABEL_CLEAR;
         extrema(&path, px - half, px + half).unwrap_or((py, py))
     };
-    let below_of = |xi: usize, px: f32, py: f32| -> Option<f32> {
+    let below_of = |xi: usize, px: f32, py: f32, wide: bool| -> Option<f32> {
         let (_, over) = span(xi, px, py);
         let top_below = (py + radius(xi) + LINE_LABEL_CLEAR)
             .max(over + line_half + LINE_LABEL_CLEAR)
             .ceil();
         let below = top_below + (0.85 * vs.size).round();
+        let half = widths[xi] / 2.0 + LINE_LABEL_CLEAR;
+        let max_below_bottom = if wide {
+            room.bottom(px - half, px + half)
+        } else {
+            room.least
+        } - LINE_LABEL_CLEAR;
         (below + 0.15 * vs.size <= max_below_bottom
             && belongs_to_point(&path, px, py, below, vs.size))
         .then_some(below)
     };
-    let place = |xi: usize, px: f32, py: f32| -> Option<f32> {
+    let over_of = |xi: usize, px: f32, py: f32| -> f32 {
         let (under, _) = span(xi, px, py);
         let clear = under - line_half - LINE_LABEL_CLEAR - 0.2 * vs.size;
-        let above = (py - radius(xi) - off + (MIDDLE * vs.size).round()).min(clear.floor());
+        (py - radius(xi) - off + (MIDDLE * vs.size).round()).min(clear.floor())
+    };
+    let place = |xi: usize, px: f32, py: f32, wide: bool| -> Option<f32> {
+        let above = over_of(xi, px, py);
         if belongs_to_point(&path, px, py, above, vs.size) {
             return Some(above);
         }
-        below_of(xi, px, py).or_else(|| kept(xi).then_some(above))
+        below_of(xi, px, py, wide)
     };
     let label_box = |xi: usize, px: f32, baseline: f32| {
         let w = widths[xi];
@@ -545,32 +633,217 @@ fn placed(
                 || t >= b2 + LINE_LABEL_CLEAR
         })
     };
-    let named: Vec<(usize, f32, f32)> = pts
+    let write = |baselines: &mut Vec<Option<f32>>,
+                 written: &mut Vec<(f32, f32, f32, f32)>,
+                 xi: usize,
+                 px: f32,
+                 b: Option<f32>| {
+        if let Some(b) = b {
+            baselines[xi] = Some(b);
+            written.push(label_box(xi, px, b));
+        }
+    };
+    // Over or under its point, where it reads as that point's and is clear
+    // of every value written so far.
+    let stacked = |written: &[(f32, f32, f32, f32)], xi: usize, px: f32, py: f32| {
+        let fits = |b: &f32| apart(written, label_box(xi, px, *b));
+        place(xi, px, py, true)
+            .filter(fits)
+            .or_else(|| below_of(xi, px, py, true).filter(fits))
+    };
+
+    // The named points' values and the last's first, each over or under its
+    // point, chosen together so that as many as can be are written.
+    let mut keep: Vec<(usize, f32, f32)> = pts
         .iter()
         .copied()
         .filter(|(xi, _, _)| c.is_highlight(&xs[*xi]))
         .collect();
-    let rest = pts.iter().rev().copied();
-    for (xi, px, py) in named.into_iter().chain(rest) {
-        if baselines[xi].is_some() {
+    if let Some(&p) = pts.last().filter(|p| !keep.contains(p)) {
+        keep.push(p);
+    }
+    let places: Vec<Vec<f32>> = keep
+        .iter()
+        .map(|&(xi, px, py)| {
+            let mut at: Vec<f32> = Vec::new();
+            let over = over_of(xi, px, py);
+            let own = belongs_to_point(&path, px, py, over, vs.size);
+            if own {
+                at.push(over);
+            }
+            at.extend(below_of(xi, px, py, true));
+            // A named value with no place of its own stays over its point,
+            // in the accent its point alone shares; a last value is left
+            // out, read from the axis on the right.
+            if !own && c.is_highlight(&xs[xi]) {
+                at.push(over);
+            }
+            at
+        })
+        .collect();
+    let boxes: Vec<Vec<(f32, f32, f32, f32)>> = keep
+        .iter()
+        .zip(&places)
+        .map(|(&(xi, px, _), at)| at.iter().map(|b| label_box(xi, px, *b)).collect())
+        .collect();
+    let choice = if keep.len() <= KEEP_SEARCH {
+        best_choice(&boxes, &|a, b| apart(&[*a], *b))
+    } else {
+        let mut chosen: Vec<(f32, f32, f32, f32)> = Vec::new();
+        boxes
+            .iter()
+            .map(|at| {
+                let k = at.iter().position(|b| apart(&chosen, *b));
+                if let Some(k) = k {
+                    chosen.push(at[k]);
+                }
+                k
+            })
+            .collect()
+    };
+    for (n, &(xi, px, _)) in keep.iter().enumerate() {
+        write(
+            &mut baselines,
+            &mut written,
+            xi,
+            px,
+            choice[n].map(|k| places[n][k]),
+        );
+    }
+    // The values the whole plot writes, where the plot has narrowed for the
+    // axis, before any other.
+    if let Some(whole) = whole {
+        for &(xi, px, py) in pts.iter().rev() {
+            if baselines[xi].is_some() || whole[xi].is_none() {
+                continue;
+            }
+            let b = if beside(&written, label_box(xi, px, 0.0)) {
+                place(xi, px, py, true)
+            } else {
+                stacked(&written, xi, px, py)
+            };
+            write(&mut baselines, &mut written, xi, px, b);
+        }
+    }
+    // Then from the right every value that fits beside those written.
+    for &(xi, px, py) in pts.iter().rev() {
+        if baselines[xi].is_some() || !beside(&written, label_box(xi, px, 0.0)) {
             continue;
         }
-        let baseline = if beside(&written, label_box(xi, px, 0.0)) {
-            place(xi, px, py)
-        } else if kept(xi) {
-            let fits = |b: &f32| apart(&written, label_box(xi, px, *b));
-            place(xi, px, py)
-                .filter(fits)
-                .or_else(|| below_of(xi, px, py).filter(fits))
-        } else {
-            None
-        };
-        if let Some(baseline) = baseline {
-            baselines[xi] = Some(baseline);
-            written.push(label_box(xi, px, baseline));
+        write(
+            &mut baselines,
+            &mut written,
+            xi,
+            px,
+            place(xi, px, py, false),
+        );
+    }
+    // Then each value still left out, over or under its point where that
+    // is clear of every written value.
+    for &(xi, px, py) in pts.iter().rev() {
+        if baselines[xi].is_none() {
+            let b = stacked(&written, xi, px, py);
+            write(&mut baselines, &mut written, xi, px, b);
         }
     }
     baselines
+}
+
+/// The runs of a gridline at `y` from `a` to `b` across that keep
+/// [`LINE_LABEL_CLEAR`] from each of the boxes `over`.
+fn gaps(y: f32, (a, b): (f32, f32), over: &[Rect]) -> Vec<(f32, f32)> {
+    let mut cuts: Vec<(f32, f32)> = over
+        .iter()
+        .filter(|r| r.top - LINE_LABEL_CLEAR <= y && y <= r.bottom + LINE_LABEL_CLEAR)
+        .map(|r| (r.left - LINE_LABEL_CLEAR, r.right + LINE_LABEL_CLEAR))
+        .collect();
+    cuts.sort_by(|p, q| p.0.total_cmp(&q.0));
+    let mut runs = Vec::new();
+    let mut from = a;
+    for (l, r) in cuts {
+        if l > from {
+            runs.push((from, l.min(b)));
+        }
+        from = from.max(r);
+    }
+    if from < b {
+        runs.push((from, b));
+    }
+    runs.retain(|(l, r)| r > l);
+    runs
+}
+
+/// Which of its places, by index into `boxes[n]`, each of a few labels
+/// takes so that as many as can be are written, every two `apart`: the
+/// first such choice in order, each label's earlier places first.
+fn best_choice<T>(boxes: &[Vec<T>], apart: &dyn Fn(&T, &T) -> bool) -> Vec<Option<usize>> {
+    fn go<T>(
+        boxes: &[Vec<T>],
+        apart: &dyn Fn(&T, &T) -> bool,
+        at: usize,
+        now: &mut Vec<Option<usize>>,
+        best: &mut (usize, Vec<Option<usize>>),
+    ) {
+        if at == boxes.len() {
+            let n = now.iter().flatten().count();
+            if n > best.0 {
+                *best = (n, now.clone());
+            }
+            return;
+        }
+        let left = boxes.len() - at;
+        if now.iter().flatten().count() + left <= best.0 {
+            return;
+        }
+        for (k, b) in boxes[at].iter().enumerate() {
+            let clear = now
+                .iter()
+                .enumerate()
+                .all(|(m, c)| c.is_none_or(|c| apart(&boxes[m][c], b)));
+            if clear {
+                now.push(Some(k));
+                go(boxes, apart, at + 1, now, best);
+                now.pop();
+            }
+        }
+        now.push(None);
+        go(boxes, apart, at + 1, now, best);
+        now.pop();
+    }
+    let mut best = (0, vec![None; boxes.len()]);
+    go(boxes, apart, 0, &mut Vec::new(), &mut best);
+    best.1
+}
+
+/// What stands under the line, which a value written under its point keeps
+/// clear of.
+struct Room {
+    /// Each column's and each written column value's left, right and top.
+    under: Vec<(f32, f32, f32)>,
+    /// The lowest a value under its point may always reach: the gap under
+    /// the line's band.
+    least: f32,
+}
+
+impl Room {
+    /// The lowest a value from `l` to `r` across may reach under its point.
+    fn bottom(&self, l: f32, r: f32) -> f32 {
+        self.under
+            .iter()
+            .filter(|(a, b, _)| *a < r && l < *b)
+            .map(|u| u.2)
+            .fold(f32::INFINITY, f32::min)
+            .max(self.least)
+    }
+}
+
+/// Where the ticks on the right start: `least` across, or further right to
+/// keep [`LINE_TICK_CLEAR`] from every value written at `baselines`.
+fn tick_x(pts: &[(usize, f32, f32)], baselines: &[Option<f32>], widths: &[f32], least: f32) -> f32 {
+    pts.iter()
+        .filter(|(xi, _, _)| baselines[*xi].is_some())
+        .map(|(xi, px, _)| px + widths[*xi] / 2.0 + LINE_TICK_CLEAR)
+        .fold(least, f32::max)
 }
 
 /// The line's ticks over its domain `l0` to `l1`, `band` high: about one

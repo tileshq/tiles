@@ -7532,12 +7532,11 @@ fn m22_crowded_values_take_an_axis_and_the_line_keeps_its_last_value() {
         "M22: no column value is written where they do not fit"
     );
     let boxes: Vec<skia_safe::Rect> = values.iter().map(|t| text_box(&e, t)).collect();
+    // Values stand side by side, or over and under the line, never on
+    // each other.
     for (i, a) in boxes.iter().enumerate() {
         for b in &boxes[i + 1..] {
-            assert!(
-                a.right <= b.left || b.right <= a.left,
-                "M9: the line's values never overlap"
-            );
+            assert!(!overlaps(a, b), "M9: the line's values never overlap");
         }
     }
     let last = line_points(&s).last().copied().unwrap();
@@ -7618,6 +7617,85 @@ fn assert_clear_of_the_card(e: &Engine, s: &Scene, ticks: &[Item], at: &str) {
     }
 }
 
+/// ADR-146's room and gridlines: every tick on the right stands at least
+/// 16 px right of every value written over the line; each tick has a
+/// gridline across the line's band at its own height; and no gridline, the
+/// line's or the columns', runs through a written line value.
+fn assert_right_axis_room_and_gridlines(e: &Engine, s: &Scene, ticks: &[Item], at: &str) {
+    let values: Vec<skia_safe::Rect> = s
+        .part(Part::Value)
+        .filter(|t| t.text().unwrap().ends_with('%'))
+        .map(|t| text_box(e, t))
+        .collect();
+    for t in ticks {
+        let b = text_box(e, t);
+        for v in &values {
+            assert!(
+                b.left - v.right >= 16.0 - 0.01,
+                "{at}: {:?} stands 16 px clear of the value at {v:?}",
+                t.text()
+            );
+        }
+    }
+    // The line's band ends over the columns' top gridline, level with the
+    // highest label of the columns' axis on the left.
+    let column_top = s
+        .marks()
+        .filter_map(|m| match &m.shape {
+            Shape::Rect { rect, .. } => Some(rect.top),
+            _ => None,
+        })
+        .chain(
+            s.part(Part::AxisLabel)
+                .filter(|t| text_box(e, t).right <= s.plot.left)
+                .map(|t| text_box(e, t).top),
+        )
+        .fold(f32::MAX, f32::min);
+    let grid: Vec<(f32, f32, f32)> = s
+        .part(Part::Grid)
+        .filter_map(|g| match &g.shape {
+            Shape::Line { points, .. }
+                if points.len() == 2 && (points[0].1 - points[1].1).abs() < 0.01 =>
+            {
+                let (a, b) = (points[0].0, points[1].0);
+                Some((points[0].1, a.min(b), a.max(b)))
+            }
+            _ => None,
+        })
+        .collect();
+    let mut levels: Vec<f32> = grid
+        .iter()
+        .filter(|g| g.0 < column_top)
+        .map(|g| g.0)
+        .collect();
+    levels.sort_by(f32::total_cmp);
+    levels.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+    assert_eq!(
+        levels.len(),
+        ticks.len(),
+        "{at}: a gridline across the line's band for each tick on the right: {levels:?}"
+    );
+    for t in ticks {
+        let Shape::Text { y, style, .. } = &t.shape else {
+            unreachable!()
+        };
+        let mid = y - (0.30 * style.size).round();
+        assert!(
+            levels.iter().any(|l| (l - mid).abs() < 0.5),
+            "{at}: {:?} stands level with its gridline: {levels:?}",
+            t.text()
+        );
+    }
+    for &(gy, a, b) in &grid {
+        for v in &values {
+            assert!(
+                !(gy >= v.top && gy <= v.bottom && a < v.right && v.left < b),
+                "{at}: the gridline at {gy} from {a} to {b} breaks around the value at {v:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
     let e = engine();
@@ -7630,6 +7708,7 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
             .filter_map(|r| r["rate"].as_f64())
             .collect();
         scene_of(&v).unwrap();
+        let mut dropped = Vec::new();
         for width in [432.0, 640.0, 856.0] {
             let intent = tiles_intent::parse(&v.to_string()).unwrap();
             let s = e
@@ -7653,12 +7732,14 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
                     .iter()
                     .any(|t| (text_box(&e, t).center_x() - x).abs() < 1.0)
             };
-            assert!(
-                points.iter().any(|p| !written(p.0)),
-                "{at}: the case drops some of the line's values"
-            );
-            // The axis on the right: two ticks or more, in the line's colour.
+            // Where every value is written, no axis repeats them.
             let ticks = right_axis(&e, &s);
+            if points.iter().all(|p| written(p.0)) {
+                assert!(ticks.is_empty(), "{at}: no axis repeats the values");
+                continue;
+            }
+            dropped.push(at.clone());
+            // The axis on the right: two ticks or more, in the line's colour.
             assert!(
                 ticks.len() >= 2,
                 "{at}: the line's dropped values read from an axis on the right: {:?}",
@@ -7701,7 +7782,12 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
                 );
             }
             assert_clear_of_the_card(&e, &s, &ticks, &at);
+            assert_right_axis_room_and_gridlines(&e, &s, &ticks, &at);
         }
+        assert!(
+            !dropped.is_empty(),
+            "{n} months: some width leaves a value out, so the axis is tested"
+        );
     }
     // Where every value fits over its point, nothing reads from the right.
     let s = scene("bar-line");
@@ -8470,14 +8556,15 @@ fn m22_a_last_value_beside_a_named_dip_written_below_keeps_its_place_over_its_po
 }
 
 #[test]
-fn m22_a_named_trough_with_no_room_below_keeps_its_value_over_its_point() {
-    // Oracle, from the ADR's rule that a named or the last value that would
-    // read as a neighbour's, and cannot go below its point, stays over it:
-    // twelve months at 432 px with M06 (8.6%) and M07 (7.8%) named. M07 is
-    // a trough between peaks at the foot of the line's band, so raised clear
-    // of the line its value sits nearer M08 than its own point, and the band
-    // leaves no room under it. It is written all the same, over its own
-    // point, as M06's is, and the line runs through neither.
+fn m22_a_named_trough_takes_its_value_under_its_point_into_free_space() {
+    // Oracle, from ADR-146's rule that a value may go under its point into
+    // the free space over its own columns: twelve months at 432 px with M06
+    // (8.6%) and M07 (7.8%) named. M07 is a trough between peaks at the foot
+    // of the line's band, so raised clear of the line its value would sit
+    // nearer M08 than its own point (as ADR-143 drew it), and the band alone
+    // leaves no room under it. Its column leaves room, so its value goes
+    // under its point, nearer it than any other; M06's is written too, and
+    // the line runs through neither.
     let e = engine();
     let rates = [7.8, 7.9, 8.2, 7.9, 8.5, 8.5, 8.6, 7.8, 8.4, 7.8, 8.3, 8.4];
     let rows: Vec<serde_json::Value> = rates
@@ -8499,10 +8586,6 @@ fn m22_a_named_trough_with_no_room_below_keeps_its_value_over_its_point() {
     let at = |i: usize| labels.iter().find(|(at, _)| *at == i).map(|(_, b)| *b);
     for named in [6usize, 7] {
         let b = at(named).unwrap_or_else(|| panic!("M{named:02}'s value written"));
-        assert!(
-            b.bottom < points[named].1,
-            "M{named:02}'s value over its point, {b:?}"
-        );
         for pair in points.windows(2) {
             let (from, to) = (pair[0], pair[1]);
             for step in 0..=40u8 {
@@ -8515,24 +8598,29 @@ fn m22_a_named_trough_with_no_room_below_keeps_its_value_over_its_point() {
             }
         }
     }
-    // The case the rule is for: M07's value over its point reads nearer M08.
+    // The case the rule is for: M07's value under its point, nearer it
+    // than any other point.
     let b = at(7).unwrap();
+    assert!(b.top > points[7].1, "M07's value under its point, {b:?}");
     let from = |(x, y): (f32, f32)| (x - b.center_x()).hypot(y - b.center_y());
-    assert!(
-        from(points[8]) < from(points[7]),
-        "M07's value is the one a neighbour's point sits nearer, {b:?}"
-    );
+    for (k, p) in points.iter().enumerate() {
+        assert!(
+            k == 7 || from(points[7]) <= from(*p),
+            "M07's value nearer its own point than M{k:02}, {b:?}"
+        );
+    }
 }
 
 #[test]
 fn m22_a_dense_smooth_or_flat_line_writes_its_named_last_and_spaced_values() {
     // Oracle: the ADR's rule that where values do not fit side by side, the
     // named point's, the last point's and as many more as fit are written.
-    // On a line that moves under a pixel a step, or not at all, no value is
-    // nearer another point than its own, so each sits over its point, and a
-    // point goes unwritten only where a written value within one value's
-    // width and gap of it leaves no room. Before the fix these lines lost
-    // their named and last values, and a flat one every value.
+    // On a line that moves under a pixel a step, or not at all, each value
+    // sits over or under its own point (ADR-146 writes those left out under
+    // their points where they fit), nearer it than any other, and a point
+    // goes unwritten only where a written value within one value's width
+    // and gap of it leaves no room. Before the fix these lines lost their
+    // named and last values, and a flat one every value.
     let e = engine();
     let cases: [(&str, f32, usize, usize, Rate); 4] = [
         ("rising", 640.0, 60, 30, |i| 5.0 + 0.1 * f64::from(i)),
@@ -8556,10 +8644,18 @@ fn m22_a_dense_smooth_or_flat_line_writes_its_named_last_and_spaced_values() {
             "{shape} at {width}: last value written, got {written:?}"
         );
         for &(at, b) in &labels {
+            let (px, py) = points[at];
             assert!(
-                b.bottom < points[at].1,
-                "{shape} at {width}: M{at:02}'s value is over its point"
+                (b.center_x() - px).abs() < 0.5 && (b.bottom < py || b.top > py),
+                "{shape} at {width}: M{at:02}'s value is over or under its point"
             );
+            let from = |(x, y): (f32, f32)| (x - b.center_x()).hypot(y - b.center_y());
+            for (k, p) in points.iter().enumerate() {
+                assert!(
+                    k == at || from(points[at]) <= from(*p),
+                    "{shape} at {width}: M{at:02}'s value nearer its own point than M{k:02}"
+                );
+            }
         }
         let widest = labels.iter().map(|(_, b)| b.width()).fold(0.0, f32::max);
         for (at, &(px, _)) in points.iter().enumerate() {
