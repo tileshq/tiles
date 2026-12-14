@@ -7567,6 +7567,51 @@ fn crowded_bar_line(n: i32) -> serde_json::Value {
     v
 }
 
+/// The ticks `ticks` take the line's colour and the left axis' type.
+fn assert_set_as_the_line(e: &Engine, s: &Scene, ticks: &[Item], at: &str) {
+    let line = s
+        .marks()
+        .find(|m| matches!(m.shape, Shape::Line { .. }))
+        .unwrap();
+    for t in ticks {
+        assert_eq!(
+            (t.emphasis, t.color),
+            (line.emphasis, line.color),
+            "{at}: {:?} takes the line's colour",
+            t.text()
+        );
+        let Shape::Text { style, .. } = &t.shape else {
+            unreachable!()
+        };
+        assert_eq!(
+            style.size,
+            e.tokens().text.label_size,
+            "{at}: the right axis is set as the left axis"
+        );
+    }
+}
+
+/// The crowded card `v` of `n` months with its line's value at the first
+/// and last month alone.
+fn ends_only(v: &serde_json::Value, n: i32) -> tiles_intent::Intent {
+    let mut twin = v.clone();
+    let last = format!("M{:02}", n - 1);
+    for row in twin["data"]["rows"].as_array_mut().unwrap() {
+        if row["m"] != "M00" && row["m"] != last.as_str() {
+            row.as_object_mut().unwrap().remove("rate");
+        }
+    }
+    tiles_intent::parse(&twin.to_string()).unwrap()
+}
+
+/// The category labels under the plot.
+fn labels_under(e: &Engine, s: &Scene) -> Vec<String> {
+    s.part(Part::AxisLabel)
+        .filter(|t| text_box(e, t).top >= s.plot.bottom)
+        .map(|t| t.text().unwrap().to_string())
+        .collect()
+}
+
 /// The number a tick or value label writes.
 fn label_number(text: &str) -> f64 {
     text.trim_end_matches('%')
@@ -7698,7 +7743,12 @@ fn assert_right_axis_room_and_gridlines(e: &Engine, s: &Scene, ticks: &[Item], a
 
 #[test]
 fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
+    // Oracle: ADR-146. The plot narrows for the axis only where it keeps
+    // every category label the whole plot writes, so each card writes the
+    // labels of its twin whose line has a value at its first and last month
+    // alone: two values that always fit, so the twin keeps the whole plot.
     let e = engine();
+    let mut taken = Vec::new();
     for n in [24, 60] {
         let v = crowded_bar_line(n);
         let rates: Vec<f64> = v["data"]["rows"]
@@ -7708,21 +7758,27 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
             .filter_map(|r| r["rate"].as_f64())
             .collect();
         scene_of(&v).unwrap();
-        let mut dropped = Vec::new();
+        let twin = ends_only(&v, n);
         for width in [432.0, 640.0, 856.0] {
             let intent = tiles_intent::parse(&v.to_string()).unwrap();
-            let s = e
-                .scene(
-                    &intent,
-                    &Options {
-                        width,
-                        ..Options::default()
-                    },
-                )
-                .unwrap();
+            let opts = Options {
+                width,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
             let at = format!("{n} months at {width}");
             let points = line_points(&s);
             assert_eq!(points.len(), rates.len(), "{at}: a point a month");
+            let whole = e.scene(&twin, &opts).unwrap();
+            assert!(
+                right_axis(&e, &whole).is_empty(),
+                "{at}: the twin keeps the whole plot"
+            );
+            assert_eq!(
+                labels_under(&e, &s),
+                labels_under(&e, &whole),
+                "{at}: the line's axis costs no category label"
+            );
             let values: Vec<&Item> = s
                 .part(Part::Value)
                 .filter(|t| t.text().unwrap().ends_with('%'))
@@ -7738,33 +7794,18 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
                 assert!(ticks.is_empty(), "{at}: no axis repeats the values");
                 continue;
             }
-            dropped.push(at.clone());
+            if ticks.is_empty() {
+                // The plot narrowed for the axis would write fewer labels.
+                continue;
+            }
+            taken.push(at.clone());
             // The axis on the right: two ticks or more, in the line's colour.
             assert!(
                 ticks.len() >= 2,
                 "{at}: the line's dropped values read from an axis on the right: {:?}",
                 texts(&s, Part::AxisLabel)
             );
-            let line = s
-                .marks()
-                .find(|m| matches!(m.shape, Shape::Line { .. }))
-                .unwrap();
-            for t in &ticks {
-                assert_eq!(
-                    (t.emphasis, t.color),
-                    (line.emphasis, line.color),
-                    "{at}: {:?} takes the line's colour",
-                    t.text()
-                );
-                let Shape::Text { style, .. } = &t.shape else {
-                    unreachable!()
-                };
-                assert_eq!(
-                    style.size,
-                    e.tokens().text.label_size,
-                    "{at}: the right axis is set as the left axis"
-                );
-            }
+            assert_set_as_the_line(&e, &s, &ticks, &at);
             // Each point reads from the ticks to within a twentieth of their
             // span, as a reader runs across from it.
             let read: Vec<(f32, f64)> = ticks
@@ -7784,9 +7825,13 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
             assert_clear_of_the_card(&e, &s, &ticks, &at);
             assert_right_axis_room_and_gridlines(&e, &s, &ticks, &at);
         }
+    }
+    for n in [24, 60] {
         assert!(
-            !dropped.is_empty(),
-            "{n} months: some width leaves a value out, so the axis is tested"
+            taken
+                .iter()
+                .any(|at| at.starts_with(&format!("{n} months"))),
+            "{n} months: some width takes the axis, so it is tested: {taken:?}"
         );
     }
     // Where every value fits over its point, nothing reads from the right.
@@ -7818,21 +7863,26 @@ fn single_digit_months(rate: &dyn Fn(i32) -> f64) -> tiles_intent::Intent {
     tiles_intent::parse(&v.to_string()).unwrap()
 }
 
+/// The crowded card's rising rate, month `i`.
+fn rising_rate(i: i32) -> f64 {
+    ((6.0 + f64::from(i % 7) * 0.31 + f64::from(i) * 0.04) * 10.0).round() / 10.0
+}
+
 #[test]
 fn m22_the_right_axis_never_costs_the_columns_their_values() {
     // Oracle: ADR-146's rule that the plot gives up only the axis' room
     // without costing a value. Whether the columns' values fit over them is
     // the columns' own question, so the same columns under a flat line,
     // whose every value fits and which takes no axis, write theirs; under a
-    // zigzag line that leaves values out they must write them too, not
-    // trade them for an axis on the left, whether it takes the axis on the
-    // right or, where the columns cannot keep their width beside it, keeps
-    // the whole plot.
+    // zigzag or a rising line that leaves values out they must write them
+    // too, not trade them for an axis on the left, whether it takes the
+    // axis on the right or keeps the whole plot.
     let e = engine();
     let flat = single_digit_months(&|_| 7.0);
     let zigzag = single_digit_months(&|i| if i % 2 == 0 { 6.6 } else { 7.7 });
+    let rising = single_digit_months(&rising_rate);
     let mut taken = Vec::new();
-    for width in [400.0, 408.0, 416.0, 448.0] {
+    for width in [400.0, 408.0, 416.0, 448.0, 512.0, 640.0] {
         let opts = Options {
             width,
             ..Options::default()
@@ -7853,14 +7903,16 @@ fn m22_the_right_axis_never_costs_the_columns_their_values() {
             (48, 0, 0),
             "flat at {width}: every column's value fits over it and no axis is drawn"
         );
-        let s = e.scene(&zigzag, &opts).unwrap();
-        assert_eq!(
-            (columns(&s), left_axis(&s)),
-            (48, 0),
-            "zigzag at {width}: the line's axis costs no column its value"
-        );
-        if !right_axis(&e, &s).is_empty() {
-            taken.push(width);
+        for (name, line) in [("zigzag", &zigzag), ("rising", &rising)] {
+            let s = e.scene(line, &opts).unwrap();
+            assert_eq!(
+                (columns(&s), left_axis(&s)),
+                (48, 0),
+                "{name} at {width}: the line's axis costs no column its value"
+            );
+            if !right_axis(&e, &s).is_empty() {
+                taken.push(width);
+            }
         }
     }
     assert!(
@@ -7875,14 +7927,15 @@ fn m22_the_right_axis_keeps_the_columns_as_wide_as_the_whole_plot() {
     // where it is at most 2 px wider than its column, so two values side by
     // side overlap by 2 px at most, and ADR-146's rule that the axis costs
     // the columns nothing. The flat line takes no axis, so its columns are
-    // as wide as the whole plot lays them. M10 to M13 give their two series
-    // equal values (2 and 2 up to 5 and 5), which stand side by side on one
-    // baseline: under the zigzag line each pair still overlaps by 2 px at
-    // most, so "2" and "2" never read as "22", and every column is as wide
-    // as under the flat line.
+    // as wide as the whole plot lays them; so are the columns under a
+    // zigzag or a rising line, which takes the axis at some width. M10 to
+    // M13 give their two series equal values (2 and 2 up to 5 and 5), which
+    // stand side by side on one baseline: each pair overlaps by no more than
+    // ADR-143's 2 px, as on the whole plot.
     let e = engine();
     let flat = single_digit_months(&|_| 7.0);
     let zigzag = single_digit_months(&|i| if i % 2 == 0 { 6.6 } else { 7.7 });
+    let rising = single_digit_months(&rising_rate);
     let by_x = |s: &Scene| {
         let mut columns: Vec<skia_safe::Rect> = s
             .marks()
@@ -7900,37 +7953,96 @@ fn m22_the_right_axis_keeps_the_columns_as_wide_as_the_whole_plot() {
         values.sort_by(|a, b| a.left.total_cmp(&b.left));
         (columns, values)
     };
-    for width in [400.0, 408.0, 416.0, 448.0] {
+    let mut taken = Vec::new();
+    for width in [400.0, 408.0, 416.0, 448.0, 512.0, 640.0] {
         let opts = Options {
             width,
             ..Options::default()
         };
         let (whole, _) = by_x(&e.scene(&flat, &opts).unwrap());
-        let (columns, values) = by_x(&e.scene(&zigzag, &opts).unwrap());
-        assert_eq!(
-            (columns.len(), values.len()),
-            (48, 48),
-            "zigzag at {width}: a value over each column"
-        );
-        for m in 10..=13 {
-            let (a, b) = (values[2 * m], values[2 * m + 1]);
-            assert!(
-                (a.bottom - b.bottom).abs() < 0.01,
-                "zigzag at {width}: M{m}'s equal values on one baseline"
+        for (name, line) in [("zigzag", &zigzag), ("rising", &rising)] {
+            let s = e.scene(line, &opts).unwrap();
+            if !right_axis(&e, &s).is_empty() {
+                taken.push(width);
+            }
+            let (columns, values) = by_x(&s);
+            assert_eq!(
+                (columns.len(), values.len()),
+                (48, 48),
+                "{name} at {width}: a value over each column"
             );
-            assert!(
-                a.right - b.left <= 2.0 + 0.01,
-                "zigzag at {width}: M{m}'s two values overlap by {} px, past ADR-143's 2",
-                a.right - b.left
-            );
+            for m in 10..=13 {
+                let (a, b) = (values[2 * m], values[2 * m + 1]);
+                assert!(
+                    (a.bottom - b.bottom).abs() < 0.01,
+                    "{name} at {width}: M{m}'s equal values on one baseline"
+                );
+                assert!(
+                    a.right - b.left <= 2.0 + 0.01,
+                    "{name} at {width}: M{m}'s two values overlap by {} px, past ADR-143's 2",
+                    a.right - b.left
+                );
+            }
+            for (k, (c, w)) in columns.iter().zip(&whole).enumerate() {
+                assert!(
+                    c.width() >= w.width() - 0.01,
+                    "{name} at {width}: column {k} as wide as on the whole plot, {} < {}",
+                    c.width(),
+                    w.width()
+                );
+            }
         }
-        for (k, (c, w)) in columns.iter().zip(&whole).enumerate() {
-            assert!(
-                c.width() >= w.width() - 0.01,
-                "zigzag at {width}: column {k} as wide as on the whole plot, {} < {}",
-                c.width(),
-                w.width()
-            );
+    }
+    assert!(
+        !taken.is_empty(),
+        "some width takes the line's axis, so the rule is tested"
+    );
+}
+
+#[test]
+fn m22_a_line_value_keeps_clear_of_the_left_axis_labels() {
+    // Oracle: ADR-146's rule that a line value keeps twice the 4 px kept
+    // between two line values side by side, 8 px, from every label of the
+    // columns' axis on the left, across or below, so that a value under
+    // the first point never reads as one more figure of that axis' top row
+    // ("300k 6.0%"). The crowded card's first value goes under its point,
+    // at the corner where the axis' top label stands.
+    let e = engine();
+    let intent = tiles_intent::parse(&crowded_bar_line(24).to_string()).unwrap();
+    for width in [432.0, 640.0, 856.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let left: Vec<skia_safe::Rect> = s
+            .part(Part::AxisLabel)
+            .map(|t| text_box(&e, t))
+            .filter(|b| b.right <= s.plot.left)
+            .collect();
+        assert!(
+            !left.is_empty(),
+            "{width}: the columns read from an axis on the left"
+        );
+        for t in s
+            .part(Part::Value)
+            .filter(|t| t.text().unwrap().ends_with('%'))
+        {
+            let v = text_box(&e, t);
+            for l in &left {
+                assert!(
+                    v.left >= l.right + 8.0
+                        || l.left >= v.right + 8.0
+                        || v.bottom + 8.0 <= l.top
+                        || v.top >= l.bottom + 8.0,
+                    "{width}: {:?} stands within 8 px of a left-axis label, {v:?} beside {l:?}",
+                    t.text()
+                );
+            }
         }
     }
 }

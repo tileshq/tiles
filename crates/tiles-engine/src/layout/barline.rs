@@ -258,23 +258,48 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                 }
             }
         }
-        if !fits {
-            // The columns' axis labels, left of the first band.
+        // The columns' axis labels, left of the first band: a line value
+        // keeps twice the gap between two of them from these, across or
+        // below, so it never reads as one more figure of the axis' top row.
+        let labels = (!fits).then(|| {
             let top = bars_top - (0.75 - MIDDLE) * c.label_style().size;
-            under.push((f32::NEG_INFINITY, band.start - c.t.marks.label_padding, top));
-        }
+            (
+                band.start - c.t.marks.label_padding + 2.0 * LINE_LABEL_GAP,
+                top - 2.0 * LINE_LABEL_GAP,
+            )
+        });
         let room = Room {
             under,
             least: line_bottom + LINE_GAP,
+            labels,
         };
         (y, room)
+    };
+
+    // The category labels a plot on `band` writes under it.
+    let labels_under = |c: &mut Ctx, band: &Band| -> Vec<String> {
+        let labels: Vec<(String, f32)> = xs
+            .iter()
+            .enumerate()
+            .map(|(i, l)| (l.clone(), band.center(i)))
+            .collect();
+        let at = c.items.len();
+        c.bottom_labels(&labels, 0.0, Under::Bands);
+        c.items
+            .drain(at..)
+            .filter_map(|item| match item.shape {
+                Shape::Text { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect()
     };
 
     // The line's values over or under its points where they can be told
     // apart; where one is left out, the line takes an axis of its own on the
     // right, in its colour, and the plot gives up the axis' room, keeping
     // every value the whole plot writes. Where its columns cannot keep their
-    // width on the narrower plot, it keeps the whole plot and takes no axis.
+    // width on the narrower plot, or it would write fewer category labels
+    // under it, it keeps the whole plot and takes no axis.
     let mut band = whole_band;
     let (mut y, mut room) = bars(c, &band);
     let mut pts = points(&band);
@@ -332,8 +357,13 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                 .then(|| placed(c, &xs, &p0, &widths, &r0, Some(&baselines)))
                 .filter(|b| all(&p0, b))
         } else {
-            Some(whole)
+            None
         };
+        // Nor does it take the axis at the cost of a category label: the
+        // narrower plot must write every label the whole plot writes.
+        let again = again.or_else(|| {
+            (!kept || labels_under(c, &band) != labels_under(c, &whole_band)).then_some(whole)
+        });
         if let Some(again) = again {
             (band, y, pts, baselines) = (whole_band, y0, p0, again);
             Vec::new()
@@ -427,7 +457,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     }
 
     // The line's axis on the right where values are left unwritten, unless
-    // its columns, with their values written, cannot keep their width:
+    // the narrower plot cannot keep its columns' width or category labels:
     // gridlines across its band under the line, broken where a value is
     // written over one, and ticks set as the left axis sets them, past the
     // plot and clear of every value written by a point.
@@ -605,7 +635,7 @@ fn placed(
         let max_below_bottom = if wide {
             room.bottom(px - half, px + half)
         } else {
-            room.least
+            room.least(px - half)
         } - LINE_LABEL_CLEAR;
         (below + 0.15 * vs.size <= max_below_bottom
             && belongs_to_point(&path, px, py, below, vs.size))
@@ -834,9 +864,13 @@ fn best_choice<T>(boxes: &[Vec<T>], apart: &dyn Fn(&T, &T) -> bool) -> Vec<Optio
 struct Room {
     /// Each column's and each written column value's left, right and top.
     under: Vec<(f32, f32, f32)>,
-    /// The lowest a value under its point may always reach: the gap under
-    /// the line's band.
+    /// The lowest a value under its point may reach whatever stands under
+    /// it, but beside the axis labels: the gap under the line's band.
     least: f32,
+    /// The right and the top of what a value keeps clear of beside the
+    /// columns' axis labels on the left, where they are drawn: no value
+    /// under its point reaches lower there, whatever the line's band gives.
+    labels: Option<(f32, f32)>,
 }
 
 impl Room {
@@ -848,6 +882,22 @@ impl Room {
             .map(|u| u.2)
             .fold(f32::INFINITY, f32::min)
             .max(self.least)
+            .min(self.beside_labels(l))
+    }
+
+    /// The lowest a value from `l` across may reach under its point within
+    /// the line's band.
+    fn least(&self, l: f32) -> f32 {
+        self.least.min(self.beside_labels(l))
+    }
+
+    /// The lowest a value starting at `l` across may reach beside the
+    /// columns' axis labels.
+    fn beside_labels(&self, l: f32) -> f32 {
+        match self.labels {
+            Some((right, top)) if l < right => top,
+            _ => f32::INFINITY,
+        }
     }
 }
 
