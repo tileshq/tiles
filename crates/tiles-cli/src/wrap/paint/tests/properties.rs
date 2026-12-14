@@ -202,5 +202,11 @@ proptest! {
                 prop_assert!(false, "after step {} {:?}: {}", n, step, wrong);
             }
         }
+        // The harness never opens a synchronized update of its own, so one
+        // still open here is the painter's, and it would hide every check above.
+        prop_assert!(!held, "the painter left a synchronized update open");
+        if let Some(wrong) = differs(&p, &term, &alone) {
+            prop_assert!(false, "at the end: {}", wrong);
+        }
     }
 }
