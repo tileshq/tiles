@@ -502,9 +502,10 @@ pub enum Swap {
     /// replaced picture goes a tick later, uncovered, since a cover needs
     /// no decoding and would show before the new card.
     Late,
-    /// Draws a synchronized update whole, each picture in it at once, as
-    /// kitty does (ADR-030): the replaced picture goes in the update that
-    /// places the new one.
+    /// Measured to draw a synchronized update whole, each picture in it at
+    /// once, so a picture swapped in one never leaves a frame without it:
+    /// the replaced picture goes in the update that places the new one. No
+    /// terminal is measured to yet ([`crate::harness::swap`]).
     AtOnce,
 }
 

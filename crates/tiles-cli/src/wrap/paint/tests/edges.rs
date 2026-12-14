@@ -46,9 +46,10 @@ enum Takes {
     /// whole, so the painter covers a replaced picture until it goes
     /// ([`Swap::Covered`]).
     Draws,
-    /// As [`Takes::Draws`], and known to draw a synchronized update whole,
-    /// as kitty does (ADR-030): the painter deletes a replaced picture in
-    /// the update that places its replacement ([`Swap::AtOnce`]).
+    /// As [`Takes::Draws`], and drawing a synchronized update whole: a
+    /// terminal a measured row of the swap table would name, for which the
+    /// painter deletes a replaced picture in the update that places its
+    /// replacement ([`Swap::AtOnce`]). No terminal is measured to yet.
     Swaps,
     /// Draws a PNG only some time after its data came, as it decodes it,
     /// and a flat colour, which needs no decoding, at once; keeps the old
@@ -566,12 +567,12 @@ fn precut_with_no_colour_for_the_conversation_a_moved_card_is_as_before() {
 }
 
 #[test]
-fn precut_a_card_moved_over_a_line_of_text_shows_no_old_row_where_the_swap_holds() {
+fn precut_with_the_swap_set_a_card_moved_over_a_line_of_text_shows_no_old_row() {
     // The reply's line right under the block: moved up a row, the row the
-    // old card leaves holds that line, which no cover may hide. Where the
-    // terminal draws an update whole, the old card goes in the update that
-    // places the new one (ADR-158); a move down under the prompt's line
-    // the same.
+    // old card leaves holds that line, which no cover may hide. With the
+    // swap set, as for a terminal measured to draw an update whole, the old
+    // card goes in the update that places the new one (ADR-158); a move
+    // down under the prompt's line the same.
     let rig = moved(Takes::Swaps, &[20, 19], (0, 0));
     assert_eq!(rig.astray, Vec::new());
     let rig = moved(Takes::Swaps, &[10, 11, 13], (0, 4));
@@ -580,7 +581,7 @@ fn precut_a_card_moved_over_a_line_of_text_shows_no_old_row_where_the_swap_holds
 }
 
 #[test]
-fn precut_after_a_width_change_no_old_row_shows_where_the_swap_holds() {
+fn precut_with_the_swap_set_no_old_row_shows_after_a_width_change() {
     // The terminal moves the card's picture a row with its text on a width
     // change, to a row the painter cannot know; the harness then draws its
     // screen again. The old picture goes by its id in the update that
