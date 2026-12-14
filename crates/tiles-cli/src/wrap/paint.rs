@@ -18,7 +18,11 @@
 //!   from its first row, a picture of them sent again as each row arrives,
 //!   and no picture reaches the screen's last row, so a token there stays
 //!   blanked until it scrolls up; the cells its picture leaves get the
-//!   harness's text back, as on pre-cut;
+//!   harness's text back, as on pre-cut; after a taller resize of the main
+//!   screen, which may pull rows back from the terminal's scrollback, it
+//!   paints from the harness's cursor until the harness puts it on a row by
+//!   number, while the alternate screen, with no scrollback, paints by row
+//!   number as before;
 //! - a whole card whose block shows only its first or last row (the rest
 //!   off the screen or the harness's viewport) still draws that row;
 //! - pre-cut: the card shows from its block's first row, never waiting for
@@ -513,12 +517,14 @@ pub struct Painter<P: Pictures> {
     /// up to the rows gained, and foot more when blank rows stand under the
     /// cursor, moving its text and its cursor down together, while the model
     /// adds its rows at the foot. Until the harness puts its cursor on a row
-    /// of the main screen by number, the paint moves from the harness's cursor, which stands as
-    /// far from every row of text in both ([`Painter::goto`]), and writes no
-    /// row under the lowest the cursor has stood on the main screen since the
-    /// resize, kept here: the terminal's cursor is on screen, so that row is
-    /// too. The alternate screen has no scrollback to pull from, so what
-    /// happens there leaves it as it is.
+    /// of the main screen by number, a paint of the main screen moves from
+    /// the harness's cursor, which stands as far from every row of text in
+    /// both ([`Painter::goto`]), and writes no row under the lowest the
+    /// cursor has stood on the main screen since the resize, kept here: the
+    /// terminal's cursor is on screen, so that row is too. The alternate
+    /// screen has no scrollback to pull from: what happens there leaves this
+    /// as it is, and a paint there moves by row number as before
+    /// ([`Painter::drifting`]).
     drift: Option<u16>,
 }
 
@@ -1323,12 +1329,20 @@ impl<P: Pictures> Painter<P> {
         });
     }
 
+    /// [`Painter::drift`] while the model is on the main screen: the
+    /// alternate screen has no scrollback to pull from, so its rows are the
+    /// terminal's.
+    fn drifting(&self) -> Option<u16> {
+        self.drift
+            .filter(|_| !self.parser.screen().alternate_screen())
+    }
+
     /// Moves to row `y`, column `x` of the model: by its number, or while the
-    /// rows drift ([`Painter::drift`]) from the harness's cursor, which
+    /// rows drift ([`Painter::drifting`]) from the harness's cursor, which
     /// [`Painter::paint_now`] saved: back to it, then up or down as many rows
     /// as the model has between them, then to the column.
     fn goto(&self, out: &mut Vec<u8>, y: u16, x: u16) {
-        if self.drift.is_none() {
+        if self.drifting().is_none() {
             cup(out, y, x);
             return;
         }
@@ -1343,9 +1357,9 @@ impl<P: Pictures> Painter<P> {
     }
 
     /// The last row a paint may write: while the rows drift
-    /// ([`Painter::drift`]), the lowest the cursor has stood on.
+    /// ([`Painter::drifting`]), the lowest the cursor has stood on.
     fn reach(&self) -> u16 {
-        self.drift.unwrap_or(u16::MAX)
+        self.drifting().unwrap_or(u16::MAX)
     }
 
     /// The paint for the screen as it stands, with the harness's cursor and
@@ -1353,12 +1367,12 @@ impl<P: Pictures> Painter<P> {
     /// unless the harness holds one, after `before`, the harness's bytes
     /// that update holds too.
     ///
-    /// While the rows drift ([`Painter::drift`]) the paint saves the
+    /// While the rows drift ([`Painter::drifting`]) the paint saves the
     /// harness's cursor first and restores it last, and paints nothing while
     /// the harness holds a cursor saved, which that save would overwrite.
     fn paint_now(&mut self, before: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
-        let drift = self.drift.is_some();
+        let drift = self.drifting().is_some();
         if drift && self.tracker.saved {
             self.note(|| "not painted: the harness has a cursor saved".to_string());
             out.extend_from_slice(before);
@@ -1499,12 +1513,8 @@ impl<P: Pictures> Painter<P> {
     /// the lowest row the cursor has stood on the main screen is brought up
     /// to date.
     fn scan_reach(&mut self, rows: u16, cols: u16) -> Scan {
-        let screen = self.parser.screen();
-        let y = screen.cursor_position().0;
-        if !screen.alternate_screen()
-            && let Some(lowest) = self.drift.as_mut()
-        {
-            *lowest = (*lowest).max(y);
+        if let Some(lowest) = self.drifting() {
+            self.drift = Some(lowest.max(self.parser.screen().cursor_position().0));
         }
         let mut scan = Self::scan(self.parser.screen(), rows, cols);
         let reach = self.reach();
@@ -1627,7 +1637,7 @@ impl<P: Pictures> Painter<P> {
     /// Sixel: cuts each copy in `best` short of the screen's last row, since
     /// a sixel reaching it would scroll the screen, and drops a copy that
     /// starts there, so its token stays blanked. While the rows drift
-    /// ([`Painter::drift`]), `rows` ends at the lowest row the cursor has
+    /// ([`Painter::drifting`]), `rows` ends at the lowest row the cursor has
     /// stood on, which is as far as the terminal's last row may be.
     fn above_last_row(&self, best: &mut HashMap<String, Copy>, rows: u16) {
         if self.route != Route::Sixel {

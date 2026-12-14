@@ -322,6 +322,29 @@ fn sixel_after_a_taller_resize_a_cursor_placed_right_before_entering_the_alterna
     );
 }
 
+/// The harness draws a card on its alternate screen while the main
+/// screen's rows still stand where the terminal pulled them: the alternate
+/// screen has no scrollback to pull from, so the card there is drawn at its
+/// row, and once the harness leaves it the main screen's card lands on its
+/// block.
+#[test]
+fn sixel_after_a_taller_resize_a_card_on_the_alternate_screen_is_drawn_at_its_row() {
+    let (mut p, mut term) = grown(16, 4);
+    let screen = [b"\x1b[?1049h\x1b[H> chart\r\n".as_slice(), BLOCK, b"> "].concat();
+    term.write(&p.feed(&screen));
+    term.write(&p.feed(b"y"));
+    assert_eq!(term.pictures, [(1, 0)], "on the alternate screen");
+    assert_eq!(term.cursor(), (4, 3));
+    assert_eq!(tokens_shown(&term.vt), [] as [usize; 0]);
+    term.pictures.clear();
+    term.write(&p.feed(b"\x1b[?1049l"));
+    term.write(&p.feed(b"x"));
+    assert_eq!(term.pictures, [(10, 0)], "on the main screen");
+    assert_eq!(term.cursor(), (14, 3));
+    assert_eq!(term.row(14), "> x");
+    assert_eq!(tokens_shown(&term.vt), [] as [usize; 0]);
+}
+
 /// A harness that draws its whole screen again from a row of its own after
 /// the resize, as Claude Code does on a change of width, gets its cards
 /// drawn by the model's rows again, which are then the terminal's.
