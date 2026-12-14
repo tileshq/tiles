@@ -289,9 +289,15 @@ impl Pipe {
     /// Waits until the server has read every byte delivered and waits for
     /// more, or has ended; `false` past [`BOUND`].
     fn quiet(&self) -> bool {
-        let until = Instant::now() + BOUND;
+        self.wait_until(Instant::now() + BOUND, |flow| {
+            flow.ended.is_some() || (flow.waiting && flow.bytes.is_empty())
+        })
+    }
+
+    /// Waits until `done` holds of the flow; `false` past `until`.
+    fn wait_until(&self, until: Instant, done: impl Fn(&Flow) -> bool) -> bool {
         let mut flow = self.lock();
-        while !(flow.ended.is_some() || (flow.waiting && flow.bytes.is_empty())) {
+        while !done(&flow) {
             let Some(left) = until.checked_duration_since(Instant::now()) else {
                 return false;
             };
@@ -934,8 +940,11 @@ impl Drop for Wire {
             flow.deaf = true;
             a.pipe.moved.notify_all();
         }
+        let until = Instant::now() + BOUND;
         for a in &mut self.agents {
-            if let Some(thread) = a.thread.take() {
+            if let Some(thread) = a.thread.take()
+                && a.pipe.wait_until(until, |flow| flow.ended.is_some())
+            {
                 let _ = thread.join();
             }
         }
