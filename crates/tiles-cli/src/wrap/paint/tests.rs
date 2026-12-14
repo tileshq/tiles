@@ -3696,6 +3696,21 @@ fn block_rows(p: &Painter<Named>, id: &str) -> HashMap<usize, Vec<u16>> {
         .collect()
 }
 
+/// The offsets, screen row less card row, of the card rows on the screen,
+/// each once and in order: a card drawn whole has one.
+fn card_offsets(shown: &HashMap<usize, Vec<u16>>) -> Vec<i64> {
+    let mut at: Vec<i64> = shown
+        .iter()
+        .flat_map(|(n, ys)| {
+            ys.iter()
+                .map(move |y| i64::from(*y) - i64::try_from(*n).unwrap())
+        })
+        .collect();
+    at.sort_unstable();
+    at.dedup();
+    at
+}
+
 #[test]
 fn placeholders_after_a_resize_never_show_a_second_card() {
     // Real `OpenCode` sessions that lose rows, as when a split opens
@@ -3705,12 +3720,19 @@ fn placeholders_after_a_resize_never_show_a_second_card() {
     // `OpenCode` draws again put a second card where the first used to be
     // (the Mac pass of 30 Nov: one frame, rows 10 to 21 of 22, under the
     // first card moved up 23 rows).
+    //
+    // Known and bounded: when the split opens while `OpenCode` still writes
+    // the card, its frames laid out for the old size write the next row of
+    // the block where the old size had it, and that one card row shows
+    // apart from the rest, which the terminal moved up, until `OpenCode`
+    // draws again: eight frames (two of them ticks) within 0.1 s in each
+    // resize-ahead log.
     let mut faults = Vec::new();
-    for log in [
-        "konsole/opencode.txt",
-        "foot/opencode.txt",
-        "kitty/opencode-resize-ahead-a.txt",
-        "kitty/opencode-resize-ahead-b.txt",
+    for (log, known) in [
+        ("konsole/opencode.txt", 0),
+        ("foot/opencode.txt", 0),
+        ("kitty/opencode-resize-ahead-a.txt", 8),
+        ("kitty/opencode-resize-ahead-b.txt", 8),
     ] {
         let (recs, id, total, (rows, cols)) = logged_card(log);
         let mut p = Painter::new(
@@ -3726,6 +3748,7 @@ fn placeholders_after_a_resize_never_show_a_second_card() {
         let mut first = true;
         let mut drawn = false;
         let mut lost = 0;
+        let mut split = Vec::new();
         for (t, rec) in &recs {
             let mut outs = Vec::new();
             while tick <= *t {
@@ -3763,16 +3786,26 @@ fn placeholders_after_a_resize_never_show_a_second_card() {
                 );
                 let shown = card_rows_shown(&term, image);
                 drawn |= !shown.is_empty();
-                let mut twice: Vec<_> = shown.into_iter().filter(|(_, ys)| ys.len() > 1).collect();
+                let mut twice: Vec<_> = shown.iter().filter(|(_, ys)| ys.len() > 1).collect();
                 twice.sort_unstable();
                 if !twice.is_empty() {
                     faults.push(format!(
                         "{log} at {at} us, card row on screen rows: {twice:?}"
                     ));
+                } else if card_offsets(&shown).len() > 1 {
+                    split.push(at);
                 }
             }
         }
         assert!(lost > 0, "{log}: the screen never lost rows under the card");
+        let span = split.last().zip(split.first()).map_or(0, |(l, f)| l - f);
+        if split.len() > known || span > 100_000 {
+            faults.push(format!(
+                "{log}: one card at two offsets in {} frames over {span} us \
+                 (known: {known} within 0.1 s): {split:?}",
+                split.len()
+            ));
+        }
         // Once `OpenCode` has drawn again, the card stands on its block.
         let block = block_rows(&p, &id);
         assert!(
@@ -3835,6 +3868,21 @@ fn a_screen_that_lost_rows_inside_a_held_sequence_forgets_before_the_update_ends
     let x = p.parser.screen().cell(7, 0).unwrap();
     assert_eq!(x.contents(), "X", "the colour is no text");
     assert_eq!(x.fgcolor(), vt100::Color::Rgb(10, 20, 30));
+}
+
+#[test]
+fn a_forget_owed_inside_a_sequence_survives_a_second_resize() {
+    // The screen loses rows while the harness's read ends inside a colour,
+    // then changes only its width, as a drag does, before the colour ends:
+    // the forget owed by the first resize still comes at ground.
+    let mut p = painter(Route::KittyPlaceholders);
+    let _ = p.feed(BLOCK);
+    let _ = p.feed(b"\x1b[8;1H\x1b[38;2;1");
+    let _ = p.resize(8, 40);
+    let _ = p.resize(8, 30);
+    let _ = p.feed(b"0;20;30mX");
+    let rows = screen_rows(&p.parser);
+    assert!(rows.iter().all(|r| !r.contains("[tile:")), "{rows:?}");
 }
 
 #[test]
