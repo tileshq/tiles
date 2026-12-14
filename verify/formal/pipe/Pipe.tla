@@ -146,6 +146,16 @@ LiveF(s, g, hid, cached) ==
      under |-> g.under, torn |-> Torn(g), settle |-> FALSE, up |-> g.up,
      drawn |-> TRUE]
 
+\* The harness's own grid in a view the person scrolled up (Scene::show
+\* with `up`): a block not yet seen whole is being typed, and no hold stands
+\* on it there, but one will at the screen's end, so it is blank, unless it
+\* was let go or its card is shown ahead.
+UpF(s, g, cached) ==
+    LET f == LiveF(s, g, 0, cached)
+        typing(b) == /\ 0 < g.typed[b] /\ g.typed[b] < Rows /\ s.fate[b] = "open"
+                     /\ s.ahead # b /\ ~Is("up-shows-typed")
+    IN [f EXCEPT !.show = [b \in Blocks |-> IF typing(b) THEN "blank" ELSE f.show[b]]]
+
 \* A grid built over the snapshot (scene.rs `build`): the conversation as it
 \* stood. Block h's place is not shown; `lines` when h is whole and the
 \* lines under it are held with it, or a tail holds lines.
@@ -218,7 +228,7 @@ Arrange(s0, g, cover, geo, room, plan, cached) ==
       \* Scene::arrange from here.
       s2 == [s1 EXCEPT !.settles = FALSE, !.stood = FALSE]
       \* The person reads above: the harness's grid, nothing typed in view.
-      fUp == LiveF(s2, g, 0, cached)
+      fUp == UpF(s2, g, cached)
       \* Scene::growing: the block being typed, unless it was let go.
       typing == {b \in Blocks : 0 < g.typed[b] /\ g.typed[b] < Rows /\ s2.fate[b] = "open"}
       gid == IF typing = {} THEN 0 ELSE CHOOSE b \in typing : TRUE
@@ -288,8 +298,11 @@ Arrange(s0, g, cover, geo, room, plan, cached) ==
       \* Scene::hold for the block typed, or settling, unless it was let go.
       h == IF grId # 0 /\ ~aShows /\ s8.fate[grId] = "open" THEN grId ELSE 0
       \* A block is revealed while the next is typed: the snapshot is this
-      \* grid without that one.
-      s9 == IF h # 0 /\ revealed /\ ~Is("no-reveal-snapshot")
+      \* grid without that one. So too where a block comes whole in the
+      \* frame in which the next one's hold begins: the code's hold shows the
+      \* conversation above the block as it stands (`Keys::fit`, `order`).
+      s9 == IF /\ h # 0 /\ (revealed \/ (rv # {} /\ s8.still # h))
+               /\ ~Is("no-reveal-snapshot")
             THEN [s8 EXCEPT !.still = 0, !.snap = Without(g, h), !.hasSnap = TRUE]
             ELSE s8
       new == h # 0 /\ s9.still # h
@@ -607,13 +620,13 @@ Draws(m) ==
 \* A row of block b; the blocks in order, each with its lines under it.
 Type(b) ==
     /\ Loop /\ mem.typed[b] < Rows
-    /\ b = 1 \/ (mem.typed[b - 1] = Rows /\ mem.under[b - 1] = Lines)
+    /\ IF b = 1 THEN TRUE ELSE mem.typed[b - 1] = Rows /\ mem.under[b - 1] = Lines
     /\ Draws([mem EXCEPT !.typed[b] = @ + 1, !.half = mem.upd])
 
 \* A line under block b once it is whole.
 Line(b) ==
     /\ Loop /\ mem.typed[b] = Rows /\ mem.under[b] < Lines
-    /\ b = N \/ mem.typed[b + 1] = 0
+    /\ IF b = N THEN TRUE ELSE mem.typed[b + 1] = 0
     /\ Draws([mem EXCEPT !.under[b] = @ + 1, !.half = mem.upd])
 
 \* Part of a screen drawn inside an update, the rest to come.
