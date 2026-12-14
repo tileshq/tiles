@@ -122,6 +122,15 @@ pub fn animates(detected: &Detected) -> bool {
     places_early(detected) || detected.route == Route::KittyPrecut
 }
 
+/// Whether the terminal shows a picture only once it has decoded it, so a
+/// picture sent with it that needs no decoding may show first: Warp, which
+/// showed no card for 33 to 100 ms when the old one went in the update that
+/// placed the new one (ADR-044, ADR-126, ADR-158).
+#[must_use]
+pub fn draws_late(detected: &Detected) -> bool {
+    detected.terminal == Terminal::Warp
+}
+
 /// The Tiles tools the harness may run without asking the user. With Omni
 /// or a warehouse configured, `chart` can fetch rows as well as draw
 /// rows the model typed, and a harness cannot tell the two apart by the
@@ -776,8 +785,8 @@ mod tests {
     use tiles_mcp::source::{Offer, Reach, Tool};
 
     use super::{
-        Harness, Plan, Setup, animates, claude_settings, draw_for, opencode_deny, places_early,
-        pre_approved, settings_value, take_settings, toml_string,
+        Harness, Plan, Setup, animates, claude_settings, draw_for, draws_late, opencode_deny,
+        places_early, pre_approved, settings_value, take_settings, toml_string,
     };
     use crate::motion::Motion;
     use crate::wrap::paint::conversation_cols;
@@ -840,6 +849,17 @@ mod tests {
         }
         assert!(animates(&rex));
         assert!(!places_early(&rex));
+    }
+
+    #[test]
+    fn only_warp_is_known_to_show_a_picture_once_decoded() {
+        // ADR-044: Warp showed no card for 33 to 100 ms until it had decoded
+        // the new one; Rex's recording drew a new picture at once.
+        assert!(draws_late(&warp()));
+        let rex = detected(Terminal::Rex, None, Route::KittyPrecut);
+        assert!(!draws_late(&rex));
+        let wezterm = detected(Terminal::Wezterm, None, Route::KittyPrecut);
+        assert!(!draws_late(&wezterm));
     }
 
     #[test]

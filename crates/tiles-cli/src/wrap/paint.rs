@@ -450,6 +450,9 @@ pub struct Painter<P: Pictures> {
     /// Pre-cut: sends each entrance's frames ahead; otherwise each frame
     /// is sent as it is placed ([`Painter::with_frames_each_tick`]).
     ahead: bool,
+    /// Pre-cut: the terminal shows a picture only once it has decoded it
+    /// ([`Painter::with_late_pictures`]).
+    late: bool,
     /// Pre-cut: each card's entrance.
     reels: HashMap<String, Reel>,
     /// Pre-cut: the last band of rows encoded for each card, keyed by its
@@ -786,6 +789,7 @@ impl<P: Pictures> Painter<P> {
             strips: HashMap::new(),
             precut: false,
             ahead: true,
+            late: false,
             reels: HashMap::new(),
             bands: HashMap::new(),
             replaced: HashMap::new(),
@@ -936,6 +940,16 @@ impl<P: Pictures> Painter<P> {
     #[must_use]
     pub fn with_frames_each_tick(mut self) -> Self {
         self.ahead = false;
+        self
+    }
+
+    /// Pre-cut: `late` for a terminal that shows a picture only once it has
+    /// decoded it, as Warp does: a cover, which needs no decoding, could
+    /// show before the card over it, so none goes where the new picture
+    /// will be (ADR-158).
+    #[must_use]
+    pub fn with_late_pictures(mut self, late: bool) -> Self {
+        self.late = late;
         self
     }
 
@@ -2892,13 +2906,16 @@ impl<P: Pictures> Painter<P> {
     /// over the old ones, until those go a tick later ([`Painter::retire`]).
     /// They hide what of the old pictures the new one leaves: the rows a
     /// move uncovers, and what shows through the new picture's shadow, its
-    /// corners and a fading entrance frame (ADR-158). Outside the new
-    /// picture a row is covered only when every cell of it the old picture
-    /// covers is empty on the conversation's colour in the harness's
-    /// screen, so no text the harness wrote is hidden. None when the colour
-    /// is not known, and none after a resize, since the terminal may have
-    /// moved the old pictures to rows the painter does not know. Their
-    /// bytes, each with the cursor moved to it first, and image ids.
+    /// corners and a fading entrance frame (ADR-158). Where the terminal
+    /// shows a picture only once it has decoded it, none goes where the new
+    /// picture will be, so the old card stays there until the new one
+    /// shows. Outside the new picture a row is covered only when every cell
+    /// of it the old picture covers is empty on the conversation's colour
+    /// in the harness's screen, so no text the harness wrote is hidden.
+    /// None when the colour is not known, and none after a resize, since
+    /// the terminal may have moved the old pictures to rows the painter
+    /// does not know. Their bytes, each with the cursor moved to it first,
+    /// and image ids.
     fn covers(&mut self, id: &str, old: &[Strip], piece: Copy, width: u16) -> (Vec<u8>, Vec<u32>) {
         let screen = self.parser.screen();
         // The colour the card's blanks take ([`Painter::surround`]).
@@ -2932,16 +2949,19 @@ impl<P: Pictures> Painter<P> {
             .filter(|(other, _)| *other != id)
             .flat_map(|(_, strips)| strips.iter().copied())
             .collect();
+        let late = self.late;
         let free = |y: u16, x: u16| {
-            inside(&new, y, x)
-                || (!others.iter().any(|s| inside(s, y, x))
-                    && screen.cell(y, x).is_some_and(|c| {
-                        c.contents().trim().is_empty()
-                            && c.bgcolor() == around
-                            && !c.is_wide_continuation()
-                            && !c.inverse()
-                            && !c.underline()
-                    }))
+            if inside(&new, y, x) {
+                return !late;
+            }
+            !others.iter().any(|s| inside(s, y, x))
+                && screen.cell(y, x).is_some_and(|c| {
+                    c.contents().trim().is_empty()
+                        && c.bgcolor() == around
+                        && !c.is_wide_continuation()
+                        && !c.inverse()
+                        && !c.underline()
+                })
         };
         // First row, column, rows, columns.
         let mut runs: Vec<(u16, u16, u16, u16)> = Vec::new();

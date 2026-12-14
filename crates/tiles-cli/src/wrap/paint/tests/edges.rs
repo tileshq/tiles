@@ -43,8 +43,9 @@ enum Takes {
     /// under its id, as kitty's protocol has it; Rex draws a new picture at
     /// once, as its recording shows.
     AtOnce,
-    /// Draws one only some time after its data came, and keeps the old copy
-    /// of a placement placed again, as Warp did (ADR-044, ADR-011).
+    /// Draws a PNG only some time after its data came, as it decodes it,
+    /// and a flat colour, which needs no decoding, at once; keeps the old
+    /// copy of a placement placed again, as Warp did (ADR-044, ADR-011).
     Late,
 }
 
@@ -142,9 +143,13 @@ impl Term {
         let num = |k: &str| get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
         let image = u32::try_from(num("i")).unwrap();
         let placement = u32::try_from(num("p")).unwrap();
-        let late = if self.takes == Takes::Late { 40 } else { 0 };
         if matches!(get("a"), Some("t" | "T")) {
             let what = shows(&unbase64(&data), &keys);
+            let late = if self.takes == Takes::Late && what != Shows::Flat {
+                40
+            } else {
+                0
+            };
             self.images.insert(image, (what, self.ms + late));
         }
         match get("a") {
@@ -338,7 +343,9 @@ impl Rig {
     fn new(takes: Takes, (rows, cols): (u16, u16), fake: Fake, bg: Option<(u8, u8, u8)>) -> Self {
         let (card, card_rows) = (fake.cols, fake.rows);
         Self {
-            painter: Painter::new(rows, cols, Route::KittyPrecut, fake).with_motion(bg),
+            painter: Painter::new(rows, cols, Route::KittyPrecut, fake)
+                .with_motion(bg)
+                .with_late_pictures(takes == Takes::Late),
             harness: vt100::Parser::new(rows, cols, 0),
             term: Term::new(rows, cols, takes, card_rows),
             ms: 0,
@@ -497,6 +504,8 @@ fn precut_a_card_scrolled_up_with_its_text_shows_no_old_row() {
 fn precut_a_terminal_that_draws_late_never_goes_without_the_card_on_a_move() {
     // Warp shows a new picture only once it has decoded it, so the old one
     // stays until then: the card lags its text for that time, never blank.
+    // A cover needs no decoding and would show first, so none goes where
+    // the new card will be.
     let rig = moved(Takes::Late, &[20, 19, 17, 14, 10, 11], (0, 4));
     assert!(rig.seen);
     assert_eq!(rig.blank, Vec::<u64>::new());

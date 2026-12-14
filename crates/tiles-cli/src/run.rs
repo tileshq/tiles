@@ -626,6 +626,7 @@ fn run_composed(
         motion: wrap::Motion {
             on: harness::animates(&setup.detected),
             each_tick: false,
+            late: harness::draws_late(&setup.detected),
             background: replies.and_then(|r| r.background),
             session: setup.session,
             panel: harness.side_panel(),
@@ -767,6 +768,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
             let motion = wrap::Motion {
                 on: harness::animates(&detected),
                 each_tick: env("TILES_PRECUT_SEND").as_deref() == Some("tick"),
+                late: harness::draws_late(&detected),
                 background: replies.as_ref().and_then(|r| r.background),
                 session: setup.session,
                 panel: args.harness.side_panel(),
