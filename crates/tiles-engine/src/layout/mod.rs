@@ -184,8 +184,9 @@ pub(crate) fn scene(
 ) -> Result<Scene, IntentError> {
     let pal = tokens.palette(opts.theme);
     validate(form, intent, pal)?;
-    // With no highlight sent, the series or line the title names takes it,
-    // so the title's subject leads rather than whichever series comes first.
+    // With no highlight sent, a grouped-bar or bar-line card's line or one
+    // series the title names takes it, so the title's subject leads rather
+    // than whichever series comes first.
     let read;
     let intent = match title_highlight(form, intent, pal) {
         Some(h) => {
@@ -1058,52 +1059,52 @@ pub(crate) fn read_notes(form: &Form, intent: &Intent, pal: &Palette) -> Vec<Str
     notes
 }
 
-/// The series, or on bar-line the line, that an intent sending no highlight
-/// has its title name, for the accent (K1): of the names the title holds as
-/// whole words, case aside, the one it names first, and the longer of two
-/// that start together. Without it the series take the categorical order
-/// and the first takes the accent's colour whatever the title says. `None`
-/// when the intent sends a highlight, the form has no series and no line,
-/// the title names none, or naming one would leave two series drawn alike.
+/// The series, or on bar-line the line, that a grouped-bar or bar-line
+/// intent sending no highlight has its title name, for the accent (K1):
+/// the line where the title names it, else the one series the title names,
+/// each as a whole word with case aside. Without it the series take the
+/// categorical order and the first takes the accent's colour whatever the
+/// title says. `None` on any other form, when the intent sends a highlight,
+/// when the title names no series or several and not the line, or when
+/// naming one would leave two series drawn alike.
 fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String> {
-    if !intent.highlight.is_empty() || !form.takes_highlight() {
+    if !intent.highlight.is_empty() || !matches!(form.layout, Layout::Grouped | Layout::BarLine) {
         return None;
     }
     let series = intent
         .column("series")
-        .filter(|_| form.layout.highlight_roles().contains(&"series"))
         .map(|sc| series_labels(form, intent, sc))
         .unwrap_or_default();
+    let title = intent.title.to_lowercase();
     let line = intent
         .fields
         .get("line")
-        .filter(|_| form.layout == Layout::BarLine && intent.column("line").is_some());
-    let title = intent.title.to_lowercase();
-    let (_, name) = series
-        .iter()
-        .chain(line)
-        .filter_map(|name| named_at(&title, &name.to_lowercase()).map(|at| (at, name)))
-        .min_by_key(|(at, name)| (*at, std::cmp::Reverse(name.len())))?;
+        .filter(|l| intent.column("line").is_some() && names(&title, l));
+    let name = if let Some(l) = line {
+        l
+    } else {
+        let mut named = series.iter().filter(|s| names(&title, s));
+        match (named.next(), named.next()) {
+            (Some(s), None) => s,
+            _ => return None,
+        }
+    };
     let named: Vec<bool> = series.iter().map(|s| s == name).collect();
     let beside = !named.contains(&true);
-    let filled = matches!(
-        form.layout,
-        Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
-    );
-    let apart = form.layout == Layout::Multiples
-        || distinct_series_colours(form, &named, beside, filled, pal, intent.claim.tone).is_ok();
-    apart.then(|| name.clone())
+    distinct_series_colours(form, &named, beside, true, pal, intent.claim.tone)
+        .is_ok()
+        .then(|| name.clone())
 }
 
-/// Where `title` first holds `name` as a whole word: not run into a letter
-/// or digit on either side. Both are lower case.
-fn named_at(title: &str, name: &str) -> Option<usize> {
-    let name = name.trim();
+/// Whether lower-case `title` holds `name` as a whole word, case aside: not
+/// run into a letter or digit on either side.
+fn names(title: &str, name: &str) -> bool {
+    let name = name.trim().to_lowercase();
     if name.is_empty() {
-        return None;
+        return false;
     }
     let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-    title.match_indices(name).map(|(at, _)| at).find(|&at| {
+    title.match_indices(&name).any(|(at, _)| {
         !word(title[..at].chars().next_back()) && !word(title[at + name.len()..].chars().next())
     })
 }
@@ -1135,8 +1136,9 @@ fn names_line(form: &Form, intent: &Intent) -> bool {
 /// that names a measure's value highlights that value's row; one that names
 /// nothing on the card is left out; of several series named where one
 /// can take the accent, the first keeps it; and with no highlight left, the
-/// series or line the title names takes it ([`title_highlight`]). What
-/// still breaks a rule is refused by [`validate`].
+/// line or the one series a grouped-bar or bar-line title names takes it
+/// ([`title_highlight`]). What still breaks a rule is refused by
+/// [`validate`].
 pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
     let extra: Vec<String> = intent
         .fields
@@ -1260,7 +1262,7 @@ fn mend_numbers(form: &Form, intent: &mut Intent) {
 /// [`mend`] for the highlight: ignored on a form without categories, a
 /// measure's value read as its row's category, a value that names nothing
 /// left out, one series kept where only one can take the accent, and the
-/// series or line the title names taken where none is left.
+/// line or one series the title names taken where none is left.
 fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
     let asked = intent.highlight.clone();
     if !intent.highlight.is_empty() && !form.takes_highlight() {

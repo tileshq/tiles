@@ -26,7 +26,7 @@ Preconditions:
 - The run id is new, so `target/verify/<run>/` holds only this run's evidence.
 
 - **Light card.** Run `verify/cli/scripts/drive.sh <run> grouped-bar-light render crates/tiles-engine/tests/intents/grouped-bar.json -o '$OUT/card.png' --theme light`. Exit 0; the transcript names `grouped-bar form, light theme, 1280x` and the PNG is 1280 px wide.
-- **What the card shows.** Open `card.png`. Four region groups with a 2025 bar (blue) and a 2026 bar (dark grey) each, values above every bar, a legend with both years.
+- **What the card shows.** Open `card.png`. Four region groups with a 2025 bar (grey) and a 2026 bar (blue) each, values above every bar, a legend with both years; South, the exception the title names, is not marked. The intent sends no highlight, so stderr reads `tiles: The title names "2026", so Tiles highlighted it.`
 - **Dark card.** Run the same with name `grouped-bar-dark` and `--theme dark`. The card is near-black with light text; the same mark carries the (lighter) accent and the PNG has the same pixel size as the light one.
 - **Obsidian card.** Run the same with name `grouped-bar-obsidian` and `--theme obsidian`. The transcript names `grouped-bar form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
 - **Entrance.** Run the light command with name `grouped-bar-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
