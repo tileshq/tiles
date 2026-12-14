@@ -360,6 +360,61 @@ jobs:
           path: fuzz/artifacts
           if-no-files-found: ignore
 
+  # The tear model tests (ADR-144): tear drives the host binary built from
+  # crates/tiles-term/tear/ through seeded steps, checks named facts after
+  # each, shrinks a failure and prints its replay token. Every token pinned
+  # in crates/tiles-term/tear/replays.txt is replayed first and must pass. A
+  # pull request or a push runs a fixed budget from one seed, so the same
+  # change always meets the same trials; the daily run, or one by hand, runs
+  # for longer from a seed of its own. The tear command is built at the same
+  # commit as the tear-host crate in Cargo.lock.
+  tear:
+    name: model tests
+    needs: [main-gate, plan]
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-deep != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TEAR_REV: d1cb093381c114b1cdd38c99385efd85478fdabc
+      TEAR_HOST: target/debug/examples/tear-models
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      # The host's build. The tear command is cached apart, by its commit.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: tear
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - id: tear-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/tear
+          key: tear-cli-${{ env.TEAR_REV }}-${{ runner.os }}
+      - name: Install the tear command at the pinned commit
+        if: steps.tear-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked --force --git https://github.com/anomalyco/tear --rev "$TEAR_REV" tear-cli
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.tear-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cargo/bin/tear
+          key: tear-cli-${{ env.TEAR_REV }}-${{ runner.os }}
+      - name: The pinned tear-host is the commit the command was built at
+        run: grep -q "anomalyco/tear?rev=$TEAR_REV#" Cargo.lock
+      - name: Build the host
+        run: cargo build --locked -p tiles-term --features compose --example tear-models
+      - name: Every pinned replay token passes
+        run: sh crates/tiles-term/tear/replay.sh "$TEAR_HOST"
+      - name: The model tests, the pull request's budget
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: tear test --host "$TEAR_HOST" --runs 300 --seed 1
+      - name: The model tests, the daily budget
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: tear test --host "$TEAR_HOST" --runs 1000000 --time 20m --seed "$GITHUB_RUN_ID"
+
   # The formal proofs (ADR-026): the painter's TLA+ model under TLC, which
   # fails the job on a counterexample, and the Kani proofs of the kitty
   # payload encoder, whose install and run may fail without blocking a PR
@@ -471,7 +526,7 @@ jobs:
   # plan job's output: a plan that fails cannot open it.
   checks-passed:
     name: checks passed
-    needs: [plan, pull-request-text, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, formal, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, tear, formal, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -496,7 +551,7 @@ jobs:
   # warning marks a job that has grown and should be split or sped up.
   budget:
     name: time budget
-    needs: [plan, pull-request-text, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, formal, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, tear, formal, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
