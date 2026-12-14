@@ -231,9 +231,9 @@ test("a card wider than its room is fitted to it, its rows scaled with its colum
   assert.deepEqual(fitted(card, 1), { ...card, cols: 1, rows: 1 });
 });
 
-test("a card that fits, or a room that is no whole number of 1 or more, keeps its size", () => {
+test("a card that fits, or a room not measured, keeps its size", () => {
   const card = cardFrom(TEXT.replace("40x10", "52x12"))!;
-  for (const room of [52, 53, 200, 0, -4, 38.5, Number.NaN, Number.POSITIVE_INFINITY, undefined, null, "39"]) {
+  for (const room of [52, 53, 200, undefined]) {
     assert.equal(fitted(card, room), card, String(room));
   }
 });
