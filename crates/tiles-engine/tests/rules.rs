@@ -17,6 +17,8 @@ use tiles_engine::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 use tiles_engine::tokens::Palette;
 use tiles_engine::{Engine, Moment, Options, RenderError, Scene, Theme};
 
+mod cvd;
+
 /// The light theme, which every build carries.
 fn light() -> Theme {
     Theme::from_name("light").expect("the build carries a light theme")
@@ -2718,6 +2720,92 @@ fn m10_a_dumbbell_keeps_each_rows_direction_beside_the_row_it_names() {
                 first.color, second.color,
                 "M10 {theme}: a row's two dots differ"
             );
+        }
+    }
+}
+
+#[test]
+fn every_theme_reads_the_same_subject_from_a_title() {
+    // `tiles render` prints what the title was read as before it knows the
+    // theme, so every theme the build carries must read it alike: the marks
+    // the note names are the marks drawn highlighted, in any theme.
+    let e = engine();
+    for (form, named) in [("grouped-bar", "2026"), ("bar-line", "trial rate")] {
+        let mut v = fixture(form);
+        v.as_object_mut().unwrap().remove("highlight");
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        assert_eq!(
+            e.read_notes(&intent),
+            [format!(
+                "The title names \"{named}\", so Tiles highlighted it."
+            )],
+            "{form}: the render route's note"
+        );
+        let drawn = |theme: Theme| -> Vec<(Part, Option<usize>, bool)> {
+            let opts = Options {
+                theme,
+                ..Options::default()
+            };
+            e.scene(&intent, &opts)
+                .unwrap()
+                .items
+                .iter()
+                .map(|m| (m.part, m.datum, m.highlighted))
+                .collect()
+        };
+        let first = drawn(Theme::all()[0]);
+        assert!(
+            first.iter().any(|(_, _, h)| *h),
+            "{form}: the read subject is drawn highlighted"
+        );
+        for &theme in Theme::all() {
+            assert_eq!(
+                drawn(theme),
+                first,
+                "{form} {}: as every theme reads it",
+                theme.name()
+            );
+        }
+    }
+}
+
+#[test]
+fn m10_a_dumbbells_faded_rows_keep_their_direction_for_colour_blind_readers() {
+    // A faded row's second dot lies over the card's ring, so the reader sees
+    // the faded accent laid on the card beside the grey first dot. On the
+    // light card the two meet in lightness, and differ by hue alone; with
+    // deuteranopia or protanopia the dots of each row must still stay as
+    // far apart as two categories do, or that row's direction is lost.
+    for (s, pal) in in_light_and_dark("dumbbell") {
+        let theme = s.theme.name();
+        let dots: Vec<&Item> = s
+            .marks()
+            .filter(|m| matches!(m.shape, Shape::Circle { .. }))
+            .collect();
+        let faded: Vec<(&Item, &Item)> = dots
+            .chunks(2)
+            .map(|p| (p[0], p[1]))
+            .filter(|(_, second)| second.color.a < 255)
+            .collect();
+        assert_eq!(faded.len(), 4, "{theme}: every queue but Billing fades");
+        for (first, second) in faded {
+            let (a, b) = (
+                cvd::over(first.color, pal.card),
+                cvd::over(second.color, pal.card),
+            );
+            for (kind, m) in [
+                ("deuteranopia", &cvd::MACHADO_DEUTAN),
+                ("protanopia", &cvd::MACHADO_PROTAN),
+            ] {
+                let d =
+                    cvd::ciede2000(cvd::lab(cvd::simulate(a, m)), cvd::lab(cvd::simulate(b, m)));
+                assert!(
+                    d >= cvd::MIN_SEPARATION,
+                    "M10 {theme}: a faded row's two dots are {d:.1} apart with {kind}, \
+                     under {}",
+                    cvd::MIN_SEPARATION
+                );
+            }
         }
     }
 }
