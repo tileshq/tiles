@@ -123,18 +123,28 @@ pub fn animates(detected: &Detected) -> bool {
     places_early(detected) || detected.route == Route::KittyPrecut
 }
 
+/// How each terminal measured takes a pre-cut picture placed over one it
+/// replaces, with nothing in between (ADR-158). Warp shows a picture only
+/// once it has decoded it, and showed no card for 33 to 100 ms when the old
+/// one went in the update that placed the new one (ADR-044, ADR-126), so
+/// it stays late behind a multiplexer too. kitty draws a synchronized
+/// update whole, a picture swapped in one with no gap (ADR-030); it takes
+/// the pre-cut route only when the route is forced. A terminal goes in
+/// here once measured; every other one is covered.
+const MEASURED_SWAPS: [(Terminal, Swap); 2] = [
+    (Terminal::Warp, Swap::Late),
+    (Terminal::Kitty, Swap::AtOnce),
+];
+
 /// How the terminal takes a pre-cut picture placed over one it replaces
-/// (ADR-158), as measured: Warp shows a picture only once it has decoded
-/// it, and showed no card for 33 to 100 ms when the old one went in the
-/// update that placed the new one (ADR-044, ADR-126); kitty with nothing
-/// in between draws a synchronized update whole, a picture swapped in one
-/// with no gap (ADR-030). Every other terminal is not measured.
+/// ([`MEASURED_SWAPS`]): a swap in one update only with nothing in between,
+/// since a multiplexer may not keep the update whole.
 #[must_use]
 pub fn swap(detected: &Detected) -> Swap {
-    match detected.terminal {
-        Terminal::Warp => Swap::Late,
-        Terminal::Kitty if detected.multiplexer.is_none() => Swap::AtOnce,
-        _ => Swap::Covered,
+    match MEASURED_SWAPS.iter().find(|(t, _)| *t == detected.terminal) {
+        Some((_, Swap::AtOnce)) if detected.multiplexer.is_some() => Swap::Covered,
+        Some((_, swap)) => *swap,
+        None => Swap::Covered,
     }
 }
 
@@ -865,6 +875,14 @@ mod tests {
         // the new one; ADR-030: kitty swapped a picture in one update with
         // no gap. Rex, WezTerm and kitty behind a multiplexer: not measured.
         assert_eq!(swap(&warp()), Swap::Late);
+        let warp_behind = detected(Terminal::Warp, Some(Multiplexer::Herdr), Route::KittyPrecut);
+        assert_eq!(swap(&warp_behind), Swap::Late);
+        let ghostty = detected(
+            Terminal::Ghostty,
+            Some(Multiplexer::Herdr),
+            Route::KittyPrecut,
+        );
+        assert_eq!(swap(&ghostty), Swap::Covered);
         let kitty = detected(Terminal::Kitty, None, Route::KittyPrecut);
         assert_eq!(swap(&kitty), Swap::AtOnce);
         let rex = detected(Terminal::Rex, None, Route::KittyPrecut);

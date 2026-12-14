@@ -43,11 +43,12 @@ enum Takes {
     /// Draws one as soon as it has it, and moves a placement placed again
     /// under its id, as kitty's protocol has it; Rex draws a new picture at
     /// once, as its recording shows. Not known to draw a synchronized update
-    /// whole, so the painter covers a replaced picture until it goes.
-    AtOnce,
-    /// As [`Takes::AtOnce`], and known to draw a synchronized update whole,
+    /// whole, so the painter covers a replaced picture until it goes
+    /// ([`Swap::Covered`]).
+    Draws,
+    /// As [`Takes::Draws`], and known to draw a synchronized update whole,
     /// as kitty does (ADR-030): the painter deletes a replaced picture in
-    /// the update that places its replacement.
+    /// the update that places its replacement ([`Swap::AtOnce`]).
     Swaps,
     /// Draws a PNG only some time after its data came, as it decodes it,
     /// and a flat colour, which needs no decoding, at once; keeps the old
@@ -354,7 +355,7 @@ impl Rig {
             painter: Painter::new(rows, cols, Route::KittyPrecut, fake)
                 .with_motion(bg)
                 .with_swap(match takes {
-                    Takes::AtOnce => Swap::Covered,
+                    Takes::Draws => Swap::Covered,
                     Takes::Swaps => Swap::AtOnce,
                     Takes::Late => Swap::Late,
                 }),
@@ -503,7 +504,7 @@ fn precut_a_card_moved_up_shows_no_old_row_below_it() {
     // Up a row, two, three: as Claude Code's reply grew under the first
     // card in Rex. Blank rows under the block, so every row the old picture
     // leaves holds nothing.
-    for takes in [Takes::AtOnce, Takes::Swaps] {
+    for takes in [Takes::Draws, Takes::Swaps] {
         let rig = moved(takes, &[20, 19, 17, 14], (0, 4));
         assert!(rig.seen);
         assert_eq!(rig.astray, Vec::new(), "{takes:?}");
@@ -514,7 +515,7 @@ fn precut_a_card_moved_up_shows_no_old_row_below_it() {
 #[test]
 fn precut_a_card_moved_down_shows_no_old_row_above_it() {
     // Down a row, two, three, under blank rows: a line put in above it.
-    for takes in [Takes::AtOnce, Takes::Swaps] {
+    for takes in [Takes::Draws, Takes::Swaps] {
         let rig = moved(takes, &[10, 11, 13, 16], (4, 4));
         assert_eq!(rig.astray, Vec::new(), "{takes:?}");
         assert_eq!(rig.blank, Vec::<u64>::new(), "{takes:?}");
@@ -525,7 +526,7 @@ fn precut_a_card_moved_down_shows_no_old_row_above_it() {
 fn precut_a_card_scrolled_up_with_its_text_shows_no_old_row() {
     // The terminal moves the pictures with the text when the harness
     // scrolls: nothing was left there before, nor now.
-    let mut rig = Rig::new(Takes::AtOnce, (30, 60), card(6), Some(BG));
+    let mut rig = Rig::new(Takes::Draws, (30, 60), card(6), Some(BG));
     rig.write(&frame(30, (20, 0), 6, 4));
     for n in 0..3u64 {
         rig.at(400 * (n + 1));
@@ -556,7 +557,7 @@ fn precut_with_no_colour_for_the_conversation_a_moved_card_is_as_before() {
     // Not knowing the conversation's colour, nothing covers the old rows:
     // the old picture shows below the moved card and through its edge
     // until the next tick.
-    let mut rig = Rig::new(Takes::AtOnce, (30, 60), card(6), None);
+    let mut rig = Rig::new(Takes::Draws, (30, 60), card(6), None);
     rig.write(&frame(30, (20, 0), 6, 4));
     rig.at(400);
     rig.write(&frame(30, (19, 0), 6, 4));
@@ -601,7 +602,7 @@ fn precut_after_a_width_change_no_old_row_shows_where_the_swap_holds() {
 fn precut_an_entrance_frame_never_shows_over_the_one_before() {
     // Each frame fades in over the conversation, not over the frame before
     // it, which stays a tick: the fade, lift and scale as drawn.
-    for takes in [Takes::AtOnce, Takes::Swaps] {
+    for takes in [Takes::Draws, Takes::Swaps] {
         let fake = Fake {
             frames: 8,
             ..card(6)
@@ -622,7 +623,7 @@ fn precut_an_entrance_frame_never_shows_over_the_one_before() {
 fn precut_a_moved_card_shows_no_old_card_through_its_edge() {
     // Under the new card's shadow and corners the old one, a row lower,
     // showed: the edge's row of the new card is see-through.
-    for takes in [Takes::AtOnce, Takes::Swaps] {
+    for takes in [Takes::Draws, Takes::Swaps] {
         let rig = moved(takes, &[20, 19], (0, 4));
         assert_eq!(rig.doubled, Vec::<u64>::new(), "{takes:?}");
     }
@@ -643,7 +644,7 @@ fn precut_a_cover_never_hides_another_card() {
         s.push_str("\x1b[?2026l");
         s.into_bytes()
     };
-    let mut rig = Rig::new(Takes::AtOnce, (30, 60), card(6), Some(BG));
+    let mut rig = Rig::new(Takes::Draws, (30, 60), card(6), Some(BG));
     rig.write(&two(4));
     rig.at(400);
     rig.write(&two(1));

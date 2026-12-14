@@ -1,6 +1,6 @@
 # ADR-126: A replaced pre-cut picture goes at the first paint or tick a tick after its replacement
 
-- Status: Accepted; amends [ADR-044](ADR-044-precut-card-whole-from-its-first-row.md)'s rule that a replaced picture goes at the first tick at least 50 ms later; a replaced picture is covered in the conversation's colour until it goes, by [ADR-158](ADR-158-a-replaced-precut-picture-is-covered-until-it-goes.md)
+- Status: Accepted; amends [ADR-044](ADR-044-precut-card-whole-from-its-first-row.md)'s rule that a replaced picture goes at the first tick at least 50 ms later; [ADR-158](ADR-158-a-replaced-precut-picture-is-covered-until-it-goes.md), proposed, would have a replaced picture go in the update that places its replacement where the terminal is measured to draw that update whole, and elsewhere covered in the conversation's colour until it goes, but for Warp
 - Date: 2026-12-04
 - Decision: On the pre-cut route a picture replaced by another is deleted in the first paint or tick at least one tick (50 ms) after its replacement went up, still never in the update that places the replacement
 
