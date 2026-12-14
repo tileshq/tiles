@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { BLANK as BLANK_START, TOOL, cardFrom, cardsIn, isChart } from "./hooks/card.ts";
+import { BLANK as BLANK_START, TOOL, cardFrom, cardsIn, fitted, isChart } from "./hooks/card.ts";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../../fixtures/${name}.json`, import.meta.url), "utf8"));
 
@@ -219,5 +219,21 @@ test("the card of the chart tool is read under its name and an older server's (A
   assert.equal(isChart("mcp__tiles__tiles_chart"), true);
   for (const tool of ["mcp__tiles__theme", "mcp__other__chart", "chart", "Read", "", undefined]) {
     assert.equal(isChart(tool), false, String(tool));
+  }
+});
+
+test("a card wider than its room is fitted to it, its rows scaled with its columns", () => {
+  const card = cardFrom(TEXT.replace("40x10", "52x12"))!;
+  // The Mac pass's 39-column pane: 52x12 is drawn 39x9, the shape kept.
+  assert.deepEqual(fitted(card, 39), { ...card, cols: 39, rows: 9 });
+  assert.deepEqual(fitted(card, 34), { ...card, cols: 34, rows: 8 });
+  assert.deepEqual(fitted(card, 2), { ...card, cols: 2, rows: 1 }, "never under one row");
+  assert.deepEqual(fitted(card, 1), { ...card, cols: 1, rows: 1 });
+});
+
+test("a card that fits, or a room that is no whole number of 1 or more, keeps its size", () => {
+  const card = cardFrom(TEXT.replace("40x10", "52x12"))!;
+  for (const room of [52, 53, 200, 0, -4, 38.5, Number.NaN, Number.POSITIVE_INFINITY, undefined, null, "39"]) {
+    assert.equal(fitted(card, room), card, String(room));
   }
 });
