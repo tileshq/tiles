@@ -192,6 +192,77 @@ jobs:
       - name: installer package (macOS only; skips on Linux)
         run: sh scripts/test_package.sh
 
+  # Recorded sessions drawn two ways that must draw the same (ADR-150): the
+  # composed screen and the older painter, and the text and picture routes,
+  # outside the cards' rows; then every frame this head draws against what
+  # main draws, with this head's harness on both. A pull request that means
+  # to draw otherwise is passed by a maintainer's draws-differently label,
+  # which keeps the report.
+  differential:
+    name: recorded sessions
+    needs: [plan]
+    if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      # Two commits: the pull request's merge commit and main, its first parent.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Install Skia's system libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype-dev
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: test
+          save-if: false
+      - name: The paths that must agree draw the same, and this head's frames
+        env:
+          TILES_DIFF_OUT: ${{ runner.temp }}/frames-head
+        run: |
+          cargo test -p tiles-cli --features compose --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact --nocapture
+      # Main's tree with this head's harness, over this head's recordings.
+      - name: Main's frames
+        id: main
+        continue-on-error: true
+        env:
+          MAIN: ${{ runner.temp }}/main
+          TILES_DIFF_OUT: ${{ runner.temp }}/frames-main
+          TILES_DIFF_WRITE_ONLY: "1"
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          set -eu
+          TILES_DIFF_LOGS=$(find "$GITHUB_WORKSPACE/fixtures/compose" -name '*.txt' | sort | tr '\n' ':')
+          export TILES_DIFF_LOGS
+          git worktree add --detach "$MAIN" HEAD^1
+          wrap="$MAIN/crates/tiles-cli/src/wrap"
+          cp crates/tiles-cli/src/wrap/differential.rs crates/tiles-cli/src/wrap/differential_tests.rs "$wrap/"
+          grep -q '^mod differential;$' "$wrap/mod.rs" || printf '\n#[cfg(all(test, feature = "compose"))]\nmod differential;\n' >> "$wrap/mod.rs"
+          cd "$MAIN"
+          cargo test -p tiles-cli --features compose --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact
+      - name: Every frame this head draws against main's
+        env:
+          MAIN_BUILT: ${{ steps.main.outcome }}
+          ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'draws-differently') }}
+        run: |
+          set -u
+          if [ "$MAIN_BUILT" != success ]; then
+            echo "This head's differential harness did not build or run on main, so nothing was compared." | tee -a "$GITHUB_STEP_SUMMARY"
+            status=1
+          else
+            status=0
+            python3 scripts/differential.py "$RUNNER_TEMP/frames-main" "$RUNNER_TEMP/frames-head" --summary "$GITHUB_STEP_SUMMARY" || status=$?
+          fi
+          if [ "$status" = 0 ]; then exit 0; fi
+          if [ "$status" = 1 ] && [ "$ACCEPTED" = true ]; then
+            echo "::warning::This pull request draws recorded sessions differently from main; a maintainer's draws-differently label accepts it."
+            exit 0
+          fi
+          echo "::error::This head draws recorded sessions differently from main (above, and in the run's summary). If that is the change's purpose, say so in the description; a maintainer's draws-differently label passes it."
+          exit 1
+
   # The release job's build and binary check (ADR-022), on Linux so every PR
   # proves the forms and tokens stay sealed and no source path leaks.
   release-binary:
@@ -471,7 +542,7 @@ jobs:
   # plan job's output: a plan that fails cannot open it.
   checks-passed:
     name: checks passed
-    needs: [plan, pull-request-text, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, formal, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, differential, release-binary, adapters, no-network, policy, fuzz, formal, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -496,7 +567,7 @@ jobs:
   # warning marks a job that has grown and should be split or sped up.
   budget:
     name: time budget
-    needs: [plan, pull-request-text, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, formal, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, differential, release-binary, adapters, no-network, policy, fuzz, formal, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
