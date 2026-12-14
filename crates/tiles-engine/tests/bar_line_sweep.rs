@@ -5,12 +5,14 @@
 //! label to its own point unless it is a named value (its accent ties it to
 //! its point), no two words touch, the line takes an axis on the right
 //! only where a value is left out, and that axis keeps its room. A card
-//! that leaves a value out takes it unless the plot narrowed for it could
-//! not keep its columns' width, with their values written, or its category
-//! labels; those cards are held to the count recorded here. No card writes fewer line values, column values or category
-//! labels than it did under ADR-143 alone, as `bar_line_sweep_adr143.txt`
-//! records them, and no line value stands within 8 px of a label of the
-//! columns' axis on the left on more cards than then.
+//! that leaves a value out takes it unless its columns write their values
+//! and the plot narrowed for it could not keep their width, or that plot
+//! could write other category labels (`axis_costs_labels`); those cards are
+//! held to the count recorded here. No card writes fewer line values,
+//! column values or category labels than it did under ADR-143 alone, as
+//! `bar_line_sweep_adr143.txt` records them, and no line value stands
+//! within 8 px of a label of the columns' axis on the left, as on 8 cards
+//! then.
 //!
 //! The default run judges every seventh card; the whole sweep is ignored by
 //! default and runs with `cargo test -p tiles-engine --test bar_line_sweep
@@ -174,14 +176,16 @@ struct Tally {
     /// The last value left out (allowed: it reads from the right axis where
     /// the card takes one).
     last_missing: usize,
-    /// A value left out and an axis on the right of fewer than two ticks.
+    /// A value left out and an axis on the right of one tick, or of none
+    /// where the card withholds it for neither reason `axis_withheld` names.
     axis_missing: usize,
     /// A card that takes an axis on the right.
     axis: usize,
-    /// A value left out and no axis on the right (allowed where the plot
-    /// narrowed for the axis could not keep its columns' width, with their
-    /// values written, or its category labels: the card keeps the whole
-    /// plot, as under ADR-143).
+    /// A value left out and no axis on the right (allowed where the columns
+    /// write their values and the plot narrowed for the axis could not keep
+    /// their width, or where that plot would write other category labels, as
+    /// `axis_costs_labels` finds: the card keeps the whole plot, as under
+    /// ADR-143).
     axis_withheld: usize,
     /// Every value written and still an axis on the right.
     axis_needless: usize,
@@ -240,7 +244,7 @@ fn points(s: &Scene) -> Vec<(f32, f32, f32)> {
 }
 
 #[allow(clippy::too_many_lines, clippy::many_single_char_names)] // One judge: its geometry reads top to bottom, with x, y and sizes as short names, as the layouts do.
-fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
+fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) -> bool {
     let points = points(s);
     let columns: Vec<B> = s
         .marks()
@@ -391,10 +395,7 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
     if !ticks.is_empty() {
         t.axis += 1;
     }
-    if unwritten && ticks.is_empty() {
-        t.axis_withheld += 1;
-        println!("AXIS WITHHELD {tag}");
-    } else if unwritten && ticks.len() < 2 {
+    if unwritten && ticks.len() == 1 {
         t.axis_missing += 1;
         println!("NO AXIS {tag}");
     }
@@ -431,6 +432,58 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) {
             }
         }
     }
+    unwritten && ticks.is_empty()
+}
+
+/// The card `v` with its line at 5% on its first and last category alone,
+/// and nothing named: two values that always fit, so it keeps the whole
+/// plot, laid out as `v`'s.
+fn ends_only(v: &serde_json::Value) -> tiles_intent::Intent {
+    let mut twin = v.clone();
+    twin.as_object_mut().unwrap().remove("highlight");
+    let rows = twin["data"]["rows"].as_array_mut().unwrap();
+    let last = rows.len() - 1;
+    for (i, row) in rows.iter_mut().enumerate() {
+        let row = row.as_object_mut().unwrap();
+        if i == 0 || i == last {
+            row.insert("rate".into(), 5.0.into());
+        } else {
+            row.remove("rate");
+        }
+    }
+    tiles_intent::parse(&twin.to_string()).unwrap()
+}
+
+/// Whether the plot narrowed for the line's axis could write other
+/// category labels than the whole plot of `v` at `width`: as the plot of the
+/// card's twin `ends_only` on a card narrower by the most room ADR-146 lets
+/// the axis take. That room is its ticks' width and padding, or as far as
+/// keeps them 16 px right of every value written, a value reaching at most
+/// half its width past the last point; a tick is taken as no wider than the
+/// widest line value `s` writes.
+fn axis_costs_labels(e: &Engine, s: &Scene, v: &serde_json::Value, width: f32) -> bool {
+    let widest = s
+        .part(Part::Value)
+        .filter(|i| i.text().is_some_and(|t| t.ends_with('%')))
+        .map(|i| {
+            let b = ink(e, i);
+            b.2 - b.0
+        })
+        .fold(0.0, f32::max);
+    let room = widest + e.tokens().marks.label_padding.max(widest / 2.0 + 16.0);
+    let twin = ends_only(v);
+    let labels = |width: f32| -> Vec<String> {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let s = e.scene(&twin, &opts).unwrap();
+        s.part(Part::AxisLabel)
+            .filter(|i| i.text().is_some() && ink(e, i).1 >= s.plot.bottom)
+            .map(|i| i.text().unwrap().to_string())
+            .collect()
+    };
+    labels(width - room) != labels(width)
 }
 
 /// Judges every `every`-th card of the sweep.
@@ -473,9 +526,8 @@ fn sweep(every: usize) -> Tally {
                             let tag = format!(
                                 "{shape} n={n} seed={seed} named={hl:?} width={width} series={series} big={big}"
                             );
-                            let Ok(intent) =
-                                tiles_intent::parse(&card(&r, series, big, hl).to_string())
-                            else {
+                            let json = card(&r, series, big, hl);
+                            let Ok(intent) = tiles_intent::parse(&json.to_string()) else {
                                 // Rates read as fractions of one are refused.
                                 assert!(before[n_card - 1].is_none(), "{tag}: refused");
                                 t.refused += 1;
@@ -490,7 +542,17 @@ fn sweep(every: usize) -> Tally {
                                 .unwrap_or_else(|err| panic!("{tag}: {err}"));
                             let (lines, cols, cats) =
                                 (t.written, t.column_written, t.category_labels);
-                            judge(&e, &s, &tag, hl, &mut t);
+                            if judge(&e, &s, &tag, hl, &mut t) {
+                                if t.column_written > cols
+                                    || axis_costs_labels(&e, &s, &json, width)
+                                {
+                                    t.axis_withheld += 1;
+                                    println!("AXIS WITHHELD {tag}");
+                                } else {
+                                    t.axis_missing += 1;
+                                    println!("NO AXIS {tag}");
+                                }
+                            }
                             let [was, was_cols, was_cats] = before[n_card - 1]
                                 .unwrap_or_else(|| panic!("{tag}: refused under ADR-143"));
                             if t.category_labels - cats < was_cats {
@@ -538,7 +600,7 @@ fn assert_sweep(t: &Tally, recorded: &Tally) {
             t.column_overlap
         ),
         (0, 0, 0, 0, 0, 0, 0, 0),
-        "M22: no two words touch, no two column values overlap past ADR-143's 2 px, no grey value reads as another point's, the right axis has two ticks or more where it is taken, and keeps its room: {t:#?}"
+        "M22: no two words touch, no two column values overlap past ADR-143's 2 px, no grey value reads as another point's, the right axis has two ticks or more where it is taken, is withheld only where it would cost the columns' width or a category label, and keeps its room: {t:#?}"
     );
     assert_eq!(
         t.named_missing_alone, 0,
@@ -553,9 +615,9 @@ fn assert_sweep(t: &Tally, recorded: &Tally) {
         (0, 0, 0),
         "M22: no card writes fewer line values, column values or category labels than under ADR-143: {t:#?}"
     );
-    assert!(
-        t.near_left_labels <= recorded.near_left_labels,
-        "M22: no more cards with a line value within 8 px of a left-axis label than under ADR-143: {t:#?}"
+    assert_eq!(
+        t.near_left_labels, 0,
+        "M22: no line value stands within 8 px of a left-axis label (8 cards under ADR-143): {t:#?}"
     );
     assert_eq!(
         (t.cards, t.refused),
@@ -594,7 +656,6 @@ fn m22_every_seventh_card_of_the_sweep_holds_the_line_rules() {
             axis_needless: SAMPLE_AXIS_NEEDLESS,
             axis_withheld: SAMPLE_AXIS_WITHHELD,
             axis: SAMPLE_AXIS,
-            near_left_labels: SAMPLE_NEAR_LEFT_LABELS,
             ..Tally::default()
         },
     );
@@ -617,7 +678,6 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
             axis_needless: ALL_AXIS_NEEDLESS,
             axis_withheld: ALL_AXIS_WITHHELD,
             axis: ALL_AXIS,
-            near_left_labels: ALL_NEAR_LEFT_LABELS,
             ..Tally::default()
         },
     );
@@ -645,7 +705,3 @@ const ALL_LAST_MISSING: usize = 137;
 const ALL_AXIS_NEEDLESS: usize = 4;
 const ALL_AXIS_WITHHELD: usize = 2_278;
 const ALL_AXIS: usize = 2_027;
-// The cards with a line value within 8 px of a left-axis label under
-// ADR-143, measured on main at 44e9c49 by this file's own count.
-const SAMPLE_NEAR_LEFT_LABELS: usize = 1;
-const ALL_NEAR_LEFT_LABELS: usize = 8;

@@ -7612,6 +7612,35 @@ fn labels_under(e: &Engine, s: &Scene) -> Vec<String> {
         .collect()
 }
 
+/// A crowded card of `n` months that leaves values out and takes no axis
+/// at each of `widths` keeps the whole plot because the plot narrowed by the
+/// axis' `room` at least, its widest tick and their padding, would write
+/// other category labels: its `twin`, which keeps the whole plot, writes
+/// them on a card as much narrower.
+fn assert_withheld_for_labels(
+    e: &Engine,
+    twin: &tiles_intent::Intent,
+    room: f32,
+    widths: &[f32],
+    n: i32,
+) {
+    let labels = |width: f32| {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        labels_under(e, &e.scene(twin, &opts).unwrap())
+    };
+    for &width in widths {
+        assert!(room > 0.0, "{n} months: some width takes the axis");
+        assert_ne!(
+            labels(width - room),
+            labels(width),
+            "{n} months at {width}: the axis is withheld only where it would cost a category label"
+        );
+    }
+}
+
 /// The number a tick or value label writes.
 fn label_number(text: &str) -> f64 {
     text.trim_end_matches('%')
@@ -7759,6 +7788,8 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
             .collect();
         scene_of(&v).unwrap();
         let twin = ends_only(&v, n);
+        let mut withheld = Vec::new();
+        let mut room: f32 = 0.0;
         for width in [432.0, 640.0, 856.0] {
             let intent = tiles_intent::parse(&v.to_string()).unwrap();
             let opts = Options {
@@ -7795,10 +7826,13 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
                 continue;
             }
             if ticks.is_empty() {
-                // The plot narrowed for the axis would write fewer labels.
+                withheld.push(width);
                 continue;
             }
             taken.push(at.clone());
+            for t in &ticks {
+                room = room.max(text_box(&e, t).width() + e.tokens().marks.label_padding);
+            }
             // The axis on the right: two ticks or more, in the line's colour.
             assert!(
                 ticks.len() >= 2,
@@ -7825,6 +7859,7 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
             assert_clear_of_the_card(&e, &s, &ticks, &at);
             assert_right_axis_room_and_gridlines(&e, &s, &ticks, &at);
         }
+        assert_withheld_for_labels(&e, &twin, room, &withheld, n);
     }
     for n in [24, 60] {
         assert!(
