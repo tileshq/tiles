@@ -7,8 +7,10 @@
 //! in a terminal moves off it there.
 
 pub mod escape;
+pub mod job;
 pub mod paint;
 pub mod pictures;
+pub mod relay;
 
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -140,6 +142,41 @@ impl Drop for RawGuard {
     }
 }
 
+/// Takes the echo, the signal keys, the line editing and Enter's turn into
+/// a newline out of the input of the harness's terminal `pts`, before the
+/// harness starts, when keys were `kept` for it (ADR-109): the kept keys then
+/// reach the harness byte for byte, and are not shown a second time, the
+/// person's terminal having echoed those typed before Tiles took it. Every
+/// harness takes its terminal raw itself; the output modes stay.
+///
+/// # Errors
+///
+/// When the terminal's modes cannot be read or set.
+pub(crate) fn keys_input(pts: &impl AsFd, kept: bool) -> io::Result<()> {
+    use rustix::termios::{InputModes, LocalModes, OptionalActions, SpecialCodeIndex};
+    if !kept {
+        return Ok(());
+    }
+    let mut modes = rustix::termios::tcgetattr(pts)?;
+    modes.input_modes -= InputModes::IGNBRK
+        | InputModes::BRKINT
+        | InputModes::PARMRK
+        | InputModes::ISTRIP
+        | InputModes::INLCR
+        | InputModes::IGNCR
+        | InputModes::ICRNL
+        | InputModes::IXON;
+    modes.local_modes -= LocalModes::ECHO
+        | LocalModes::ECHONL
+        | LocalModes::ICANON
+        | LocalModes::ISIG
+        | LocalModes::IEXTEN;
+    modes.special_codes[SpecialCodeIndex::VMIN] = 1;
+    modes.special_codes[SpecialCodeIndex::VTIME] = 0;
+    rustix::termios::tcsetattr(pts, OptionalActions::Now, &modes)?;
+    Ok(())
+}
+
 fn size() -> (u16, u16) {
     rustix::termios::tcgetwinsize(rustix::stdio::stdout())
         .ok()
@@ -265,6 +302,18 @@ pub struct Session {
     typed: Vec<u8>,
 }
 
+/// Keys kept that no harness took, the session gone (`tiles run` stopped
+/// before a harness started): lost, as `tiles doctor`'s are, and the person
+/// is told so once the terminal has its line settings back (ADR-109).
+impl Drop for Session {
+    fn drop(&mut self) {
+        drop(std::mem::replace(&mut self.raw, RawGuard(None)));
+        if !self.typed.is_empty() {
+            eprintln!("{}", crate::KEYS_NOT_KEPT);
+        }
+    }
+}
+
 impl Session {
     /// Takes the terminal, when standard input and output are one.
     #[must_use]
@@ -277,6 +326,31 @@ impl Session {
             raw: RawGuard::enter(),
             typed: Vec::new(),
         })
+    }
+
+    /// The terminal's saved line settings and the kept keys, for a way on
+    /// that gives the keys to the harness.
+    fn into_parts(mut self) -> (RawGuard, Vec<u8>) {
+        let raw = std::mem::replace(&mut self.raw, RawGuard(None));
+        (raw, std::mem::take(&mut self.typed))
+    }
+
+    /// Gives the terminal back with no harness to take the kept keys:
+    /// whether keys were kept, now lost. The caller says so ([`Drop`]
+    /// would, at once).
+    #[must_use]
+    pub fn let_go(self) -> bool {
+        let (raw, typed) = self.into_parts();
+        drop(raw);
+        !typed.is_empty()
+    }
+
+    /// Whether keys were typed while Tiles waited for the terminal's
+    /// answers: a harness launched directly then runs behind
+    /// [`relay::run`], which passes them on.
+    #[must_use]
+    pub fn kept_keys(&self) -> bool {
+        !self.typed.is_empty()
     }
 
     /// Asks the terminal what it is (kitty graphics, XTVERSION, cell size,
@@ -303,6 +377,8 @@ impl Session {
 pub struct Tty {
     file: std::fs::File,
     saved: Option<rustix::termios::Termios>,
+    /// Keys typed while Tiles waited for the terminal's answers.
+    typed: Vec<u8>,
 }
 
 impl Tty {
@@ -330,7 +406,11 @@ impl Tty {
             raw.make_raw();
             let _ = rustix::termios::tcsetattr(&file, rustix::termios::OptionalActions::Now, &raw);
         }
-        Ok(Self { file, saved })
+        Ok(Self {
+            file,
+            saved,
+            typed: Vec::new(),
+        })
     }
 
     /// Asks the terminal what it is, as [`Session::query`] does.
@@ -343,7 +423,9 @@ impl Tty {
         {
             return Replies::default();
         }
-        collect_replies(self.file.as_fd(), named).0
+        let (replies, typed) = collect_replies(self.file.as_fd(), named);
+        self.typed.extend(typed);
+        replies
     }
 
     /// The terminal itself, for its window size.
@@ -422,6 +504,15 @@ impl Probe {
         match self {
             Self::Stdio(s) => s.query(named),
             Self::Tty(t) => t.query(named),
+        }
+    }
+
+    /// The keys typed while Tiles waited for the terminal's answers: meant
+    /// for the shell, which cannot have them back (ADR-109).
+    pub fn take_typed(&mut self) -> Vec<u8> {
+        match self {
+            Self::Stdio(s) => std::mem::take(&mut s.typed),
+            Self::Tty(t) => std::mem::take(&mut t.typed),
         }
     }
 
@@ -663,11 +754,12 @@ pub fn run(
     motion: Motion,
     cache_dir: &std::path::Path,
 ) -> io::Result<i32> {
-    let Session { raw, typed } = session;
+    let (raw, typed) = session.into_parts();
     let (rows, cols) = size();
     let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
     pty.resize(pty_process::Size::new(rows, cols))
         .map_err(io::Error::other)?;
+    keys_input(&pts, !typed.is_empty())?;
     // Before the harness starts, so every card it makes counts as this run's.
     let pictures = pictures::CachePictures::new(cache_dir, motion.session);
     let mut child = pty_process::blocking::Command::new(&launch.program)

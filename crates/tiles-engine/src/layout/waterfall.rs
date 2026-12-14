@@ -186,7 +186,7 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
         .collect();
     let name = closing.map_or_else(|| "Total".to_string(), |p| p.label);
     labels.push((name, band.center(i)));
-    let below = c.bottom_labels(&labels, bottom, Under::Closing);
+    let below = c.bottom_labels(&labels, bottom, Under::Steps);
     bottom + below + PAD - c.top
 }
 
