@@ -91,15 +91,24 @@ pub fn watch(mut tell: impl FnMut(Told) -> bool + Send + 'static) -> io::Result<
 static FORCED: AtomicBool = AtomicBool::new(false);
 
 /// Ends the process with `code` if it still runs after `wait`. The line
-/// settings are held from then on: nothing may turn output on again.
+/// settings are held from then on (see `SETTINGS` for what that covers).
 fn force_after(wait: Duration, code: i32) {
     std::thread::spawn(move || {
         std::thread::sleep(wait);
-        let _settings = super::super::settings();
-        FORCED.store(true, Ordering::SeqCst);
-        unsent_dropped();
-        std::process::exit(code);
+        end_forced(&FORCED, || {
+            unsent_dropped();
+            std::process::exit(code);
+        });
     });
+}
+
+/// The forced end: with the line settings held, marks the end `forced`,
+/// then runs `end`, which throws away what the terminal has not taken and
+/// ends the process.
+fn end_forced(forced: &AtomicBool, end: impl FnOnce()) {
+    let _settings = super::super::settings();
+    forced.store(true, Ordering::SeqCst);
+    end();
 }
 
 /// Whether the terminal has taken every byte written to it, and the end
@@ -329,5 +338,25 @@ mod tests {
         let (_pty, pts) = pty_process::blocking::open().unwrap();
         assert!(taken_on(&pts, &AtomicBool::new(false)));
         assert!(!taken_on(&pts, &AtomicBool::new(true)));
+    }
+
+    /// The forced end marks itself forced before it throws anything away,
+    /// with the line settings held: from then on the terminal is never
+    /// taken, whatever it took.
+    #[test]
+    fn a_forced_end_marks_itself_forced_before_it_ends() {
+        let (_pty, pts) = pty_process::blocking::open().unwrap();
+        let forced = AtomicBool::new(false);
+        let mut ended = false;
+        end_forced(&forced, || {
+            assert!(forced.load(Ordering::SeqCst), "ended before it was marked");
+            assert!(
+                super::super::super::SETTINGS.try_lock().is_err(),
+                "ended without the line settings held"
+            );
+            ended = true;
+        });
+        assert!(ended);
+        assert!(!taken_on(&pts, &forced));
     }
 }
