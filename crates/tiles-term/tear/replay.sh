@@ -1,6 +1,6 @@
 #!/bin/sh
 # Replays every token in replays.txt against the tear host binary given as
-# the one argument (ADR-144). Each line is a test id and a tpbt1_ token, then
+# the one argument (ADR-147). Each line is a test id and a tpbt1_ token, then
 # what it guards; a line starting with # is a comment. A token is a failure
 # tear found once, so each must now pass: tear exits 0 on a pass and 1 on a
 # failure, and this script stops at the first that does not pass.

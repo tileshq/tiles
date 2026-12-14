@@ -1,4 +1,4 @@
-//! The host binary for this crate's tear model tests (ADR-144).
+//! The host binary for this crate's tear model tests (ADR-147).
 //!
 //! tear drives it: `tear test --host target/debug/examples/tear-models`
 //! after `cargo build -p tiles-term --features compose --example

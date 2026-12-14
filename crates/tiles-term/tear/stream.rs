@@ -26,9 +26,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tear_host::{
-    Choice, Failure, Host, HostCtx, Hosts, Sent, Test, TestInfo, World, expect_eq, g,
-};
+use tear_host::{Choice, Failure, Host, HostCtx, Hosts, Sent, Test, TestInfo, World, expect_eq, g};
 use tiles_term::compose::Memory as _;
 use tiles_term::compose::facts::Facts;
 use tiles_term::compose::memory::Vt100Memory;
@@ -276,7 +274,10 @@ impl Stream {
     fn read(&mut self, len: usize) -> Result<StreamReply, Failure> {
         let len = len.min(self.pending.len());
         let bytes: Vec<u8> = self.pending.drain(..len).collect();
-        let (answered, sent) = (self.split.screen.answers.len(), self.split.screen.terminal.len());
+        let (answered, sent) = (
+            self.split.screen.answers.len(),
+            self.split.screen.terminal.len(),
+        );
         self.split.feed(&bytes);
         self.read += len;
         let mut reply = StreamReply::default();
@@ -379,7 +380,12 @@ impl Stream {
         expect_eq!("split-updates", &a.updates, &b.updates);
         let (r, s) = (&self.split.router, &self.whole.router);
         expect_eq!("split-dropped", &r.dropped, &s.dropped);
-        let lost = |r: &Router| r.lost.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect::<BTreeMap<_, _>>();
+        let lost = |r: &Router| {
+            r.lost
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), *v))
+                .collect::<BTreeMap<_, _>>()
+        };
         expect_eq!("split-lost", lost(r), lost(s));
         expect_eq!(
             "split-left-set",
@@ -418,7 +424,9 @@ fn background(bytes: &[u8]) -> Option<(u8, u8, u8)> {
     let text = std::str::from_utf8(bytes).ok()?;
     let rgb = text.strip_prefix("\x1b]11;rgb:")?;
     let rgb = rgb.trim_end_matches('\x07').trim_end_matches("\x1b\\");
-    let mut parts = rgb.split('/').map(|p| u8::from_str_radix(p.get(..2)?, 16).ok());
+    let mut parts = rgb
+        .split('/')
+        .map(|p| u8::from_str_radix(p.get(..2)?, 16).ok());
     Some((parts.next()??, parts.next()??, parts.next()??))
 }
 
@@ -522,7 +530,9 @@ impl Test for StreamTest {
                 )
                 .weight(3),
             );
-            choices.push(Choice::exact(StreamAction::Read { len: app.pending.len() }));
+            choices.push(Choice::exact(StreamAction::Read {
+                len: app.pending.len(),
+            }));
         }
         choices
     }
@@ -536,7 +546,11 @@ impl Test for StreamTest {
         let reply: StreamReply = serde_json::from_value(reply)
             .map_err(|e| Failure::assert("reply", format!("not a step's reply: {e}")))?;
         let app = w.app::<Stream>(HOST);
-        expect_eq!("bell-once-a-read", reply.bells, usize::from(reply.bell_read));
+        expect_eq!(
+            "bell-once-a-read",
+            reply.bells,
+            usize::from(reply.bell_read)
+        );
         for n in &reply.told {
             expect_eq!("told-as-reported", Some(n), app.taken.last());
         }
