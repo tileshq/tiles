@@ -1924,19 +1924,6 @@ impl<P: Pictures> Painter<P> {
         });
     }
 
-    /// The rows and columns each copy in `best` is drawn over this paint:
-    /// first row, last row, first column and the column past its last.
-    fn covers(&mut self, best: &HashMap<String, Copy>) -> Vec<(u16, u16, u16, u16)> {
-        let mut covers = Vec::new();
-        for (id, c) in best {
-            if let Some(card) = self.pictures.card(id).filter(|card| card.rows >= c.hi) {
-                let width = self.drawn_width(*c, &card);
-                covers.push((c.y, c.y + (c.hi - c.lo), c.col, c.col.saturating_add(width)));
-            }
-        }
-        covers
-    }
-
     /// Pre-cut: writes back what the harness last wrote in the cells a
     /// card's pictures cover on the rows no copy in `best` will cover this
     /// paint: the rows a moved card left, or all of a card that left the
@@ -1946,7 +1933,13 @@ impl<P: Pictures> Painter<P> {
     /// "[tile:"). Runs before the blanks, which win on any row they take.
     fn give_back_left(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
         let rows = self.parser.screen().size().0;
-        let covers = self.covers(best);
+        let covers: Vec<(u16, u16, u16, u16)> = best
+            .iter()
+            .filter_map(|(id, c)| {
+                let cols = self.pictures.card(id)?.cols;
+                Some((c.y, c.y + (c.hi - c.lo), c.col, c.col.saturating_add(cols)))
+            })
+            .collect();
         let mut left: Vec<(u16, u16, u16)> = Vec::new();
         for s in self.strips.values().flatten() {
             let end = s.col.saturating_add(s.width);
@@ -1973,7 +1966,13 @@ impl<P: Pictures> Painter<P> {
     /// lands on another card's old rows in the same paint keeps its
     /// placeholders rather than showing its block's tokens again.
     fn give_back_placed(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
-        let covers = self.covers(best);
+        let mut covers: Vec<(u16, u16, u16, u16)> = Vec::new();
+        for (id, c) in best {
+            if let Some(card) = self.pictures.card(id).filter(|card| card.rows >= c.hi) {
+                let width = self.drawn_width(*c, &card);
+                covers.push((c.y, c.y + (c.hi - c.lo), c.col, c.col.saturating_add(width)));
+            }
+        }
         let left: Vec<(String, Copy)> = self
             .placed
             .iter()
