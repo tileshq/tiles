@@ -426,7 +426,8 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         }
     }
 
-    // The line's axis on the right where values are left unwritten:
+    // The line's axis on the right where values are left unwritten, unless
+    // its columns, with their values written, cannot keep their width:
     // gridlines across its band under the line, broken where a value is
     // written over one, and ticks set as the left axis sets them, past the
     // plot and clear of every value written by a point.
@@ -686,7 +687,7 @@ fn placed(
             at.extend(below_of(xi, px, py, true));
             // A named value with no place of its own stays over its point,
             // in the accent its point alone shares; a last value is left
-            // out, read from the axis on the right.
+            // out, read from the axis on the right where the card takes one.
             if !own && c.is_highlight(&xs[xi]) {
                 at.push(over);
             }

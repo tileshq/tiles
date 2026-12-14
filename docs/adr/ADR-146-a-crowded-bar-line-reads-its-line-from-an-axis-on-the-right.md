@@ -1,6 +1,6 @@
 # ADR-146: A crowded bar-line chart reads its line from an axis on the right
 
-- Status: Accepted; amends [ADR-143](ADR-143-bar-line-draws-columns-and-a-line-on-scales-of-their-own.md): its "no second axis is drawn" now holds only where every value of the line is written, and its placement of the line's values gains the room under a point, a second pass and a joint place for the named and last values
+- Status: Accepted; amends [ADR-143](ADR-143-bar-line-draws-columns-and-a-line-on-scales-of-their-own.md): its "no second axis is drawn" now holds only where every value of the line is written, or where its columns, with their values written, cannot keep their width beside the axis, and its placement of the line's values gains the room under a point, a second pass and a joint place for the named and last values
 - Date: 2026-12-08, revised 2026-12-14
 - Decision: Where a bar-line chart's line leaves a value out, the line takes an axis of its own on the right, in its colour, with gridlines across its band, unless its columns, with their values written, cannot keep their width beside it, and the plot gives up only the axis' room without costing a value; the line's values may go under their points into free space over their columns, so a card writes at least as many as before
 

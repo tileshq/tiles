@@ -4,9 +4,10 @@
 //! file's own geometry, not the layout's: every line value is the nearest
 //! label to its own point unless it is a named value (its accent ties it to
 //! its point), no two words touch, the line takes an axis on the right
-//! exactly where a value is left out, and that axis keeps its room. No
-//! card writes fewer line values, or fewer column values, than it did under
-//! ADR-143 alone, as `bar_line_sweep_adr143.txt` records them.
+//! exactly where a value is left out, unless its columns, with their values
+//! written, cannot keep their width beside it, and that axis keeps its
+//! room. No card writes fewer line values, or fewer column values, than it
+//! did under ADR-143 alone, as `bar_line_sweep_adr143.txt` records them.
 //!
 //! The default run judges every seventh card; the whole sweep is ignored by
 //! default and runs with `cargo test -p tiles-engine --test bar_line_sweep
@@ -167,7 +168,8 @@ struct Tally {
     named_missing: usize,
     /// A named value left out with no named or last neighbour.
     named_missing_alone: usize,
-    /// The last value left out (allowed: it reads from the right axis).
+    /// The last value left out (allowed: it reads from the right axis where
+    /// the card takes one).
     last_missing: usize,
     /// A value left out and no axis on the right, unless the columns
     /// write their values.
@@ -494,7 +496,7 @@ fn assert_sweep(t: &Tally, recorded: &Tally) {
             t.column_overlap
         ),
         (0, 0, 0, 0, 0, 0, 0, 0),
-        "M22: no two words touch, no two column values overlap past ADR-143's 2 px, no grey value reads as another point's, the right axis is where a value is left out and keeps its room: {t:#?}"
+        "M22: no two words touch, no two column values overlap past ADR-143's 2 px, no grey value reads as another point's, the right axis is where a value is left out, unless its columns, with their values written, cannot keep their width beside it, and keeps its room: {t:#?}"
     );
     assert_eq!(
         t.named_missing_alone, 0,
