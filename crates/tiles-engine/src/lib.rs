@@ -392,8 +392,9 @@ impl Engine {
     /// parser's notes. An unknown form reads nothing.
     #[must_use]
     pub fn read_notes(&self, intent: &Intent) -> Vec<String> {
+        let pal = self.tokens.themes.default_palette();
         self.form(&intent.form)
-            .map(|form| layout::read_notes(form, intent))
+            .map(|form| layout::read_notes(form, intent, pal))
             .unwrap_or_default()
     }
 

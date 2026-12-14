@@ -176,11 +176,21 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     } else {
         (vec![c.mark_color(false)], vec![false])
     };
-    let x_hl_any = !series_hl.iter().any(|b| *b) && c.any_highlight();
-    let line_color = all_colors
-        .last()
-        .copied()
-        .unwrap_or((Emphasis::Ink, c.pal.ink));
+    // A highlight names a category, a series or the line: a named line
+    // takes the accent and is drawn firm, and the columns beside it grey.
+    let x_hl_any = !series_hl.iter().any(|b| *b) && xs.iter().any(|x| c.is_highlight(x));
+    let line_named = super::names_line(c.form, c.intent);
+    let (line_color, line_width) = if line_named {
+        (c.named(), c.t.marks.line_width_named)
+    } else {
+        (
+            all_colors
+                .last()
+                .copied()
+                .unwrap_or((Emphasis::Ink, c.pal.ink)),
+            c.t.marks.line_width,
+        )
+    };
     let mut entries: Vec<(String, (Emphasis, Rgba), Swatch)> = series
         .iter()
         .cloned()
@@ -194,7 +204,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     let vs = c.value_style();
     let off = c.t.marks.value_offset;
     let dot_r = c.t.marks.point_radius_highlight;
-    let line_half = c.t.marks.line_width / 2.0;
+    let line_half = line_width / 2.0;
     let h = c.t.marks.plot_height;
     let count = (h / c.t.marks.tick_spacing).ceil();
     let n = series.len().max(1);
@@ -372,6 +382,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             c.left + PAD,
             wide_x.tick_x,
             wide_lift,
+            line_width,
         );
         if placed.len() == wide_rects.len() {
             return Ok(placed);
@@ -420,6 +431,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                 left_clear,
                 narrow_x.tick_x,
                 MAX_COL_LIFT_LINES * vs.size,
+                line_width,
             );
             (
                 narrow_x,
@@ -544,9 +556,11 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     if pts.len() > 1 {
         let shape = Shape::Line {
             points: path,
-            width: c.t.marks.line_width,
+            width: line_width,
         };
-        let mut item = Item::new(Part::Mark, shape, le, lcol).grow(Grow::Wipe);
+        let mut item = Item::new(Part::Mark, shape, le, lcol)
+            .highlighted(line_named)
+            .grow(Grow::Wipe);
         item.datum = line
             .iter()
             .flatten()
@@ -572,7 +586,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         c.items.push(
             Item::new(Part::Mark, shape, pe, pc)
                 .datum(rows[0], tip)
-                .highlighted(named_point)
+                .highlighted(named_point || line_named)
                 .grow(Grow::Wipe),
         );
     }
@@ -859,11 +873,12 @@ fn place_column_values(
     left_bound: f32,
     tick_x: f32,
     lift: f32,
+    line_width: f32,
 ) -> Vec<PlacedColValue> {
     let vs = c.value_style();
     let off = c.t.marks.value_offset;
     let dot_r = c.t.marks.point_radius_highlight;
-    let line_half = c.t.marks.line_width / 2.0;
+    let line_half = line_width / 2.0;
     let max_lift = lift.ceil() as u16;
 
     // Tallest first so the taller series claims its space before a short
