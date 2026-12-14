@@ -10,13 +10,18 @@
 //! begin one are held until it is whole, and dropped; as soon as they cannot
 //! be one, they go on as they came. Only an answer cut between two reads is
 //! held across them, and for [`CUT`] at most: past that, what was held goes
-//! on, as a lone Esc key must.
+//! on, as a lone Esc key must. Cut before its `G`, it is held only when the
+//! read filled its buffer: else that Esc, or Alt with `_`, is the person's
+//! and goes on at once, never joined to the next key.
 
 use std::io::Write;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 const ESC: u8 = 0x1b;
+
+/// What a read of the keys holds at most (`wrap::read_keys`).
+const BUFFER: usize = 4096;
 
 /// How long the rest of an answer cut between two reads is waited for, as
 /// the invisible screen's input waits for the rest of a cut sequence.
@@ -40,11 +45,14 @@ impl Answers {
         !self.held.is_empty()
     }
 
-    /// The keys among `bytes`, the graphics answers taken out.
+    /// The keys among `bytes`, one read, the graphics answers taken out.
     pub fn take(&mut self, bytes: &[u8]) -> Vec<u8> {
         let mut keys = Vec::with_capacity(bytes.len());
         for &b in bytes {
             self.step(b, &mut keys);
+        }
+        if bytes.len() < BUFFER && matches!(self.held.as_slice(), [ESC] | [ESC, b'_']) {
+            keys.append(&mut self.held);
         }
         keys
     }
@@ -145,12 +153,21 @@ mod tests {
     fn iterm2_s_answer_to_a_card_never_reaches_the_harness() {
         let whole = [b"ab".as_slice(), OK, b"cd"].concat();
         assert_eq!(harness_gets(&[&whole]), b"abcd");
-        // Cut between two reads, anywhere.
-        for at in 1..OK.len() {
+        // Cut between two reads anywhere after its `G`.
+        for at in 3..OK.len() {
             let (head, tail) = OK.split_at(at);
             let first = [b"ab".as_slice(), head].concat();
             let second = [tail, b"cd"].concat();
             assert_eq!(harness_gets(&[&first, &second]), b"abcd", "cut at {at}");
+        }
+        // Before it, only where the read filled its buffer.
+        for at in 1..3 {
+            let (head, tail) = OK.split_at(at);
+            let first = [&vec![b'a'; 4096 - at][..], head].concat();
+            let second = [tail, b"cd"].concat();
+            let mut want = vec![b'a'; 4096 - at];
+            want.extend_from_slice(b"cd");
+            assert_eq!(harness_gets(&[&first, &second]), want, "full, cut at {at}");
         }
         // Back to back, and an error answer.
         let two = [OK, OK, b"\x1b_Gi=7;ENOENT:no such image\x1b\\x"].concat();
@@ -181,9 +198,9 @@ mod tests {
                 want.truncate(keys.len() - OK.len());
             }
             assert_eq!(harness_gets(&[keys]), want, "{keys:?}");
-            // Byte by byte, each its own read.
+            // Byte by byte, each its own read: no Esc waits for the next.
             let reads: Vec<&[u8]> = keys.chunks(1).collect();
-            assert_eq!(harness_gets(&reads), want, "{keys:?} byte by byte");
+            assert_eq!(harness_gets(&reads), keys, "{keys:?} byte by byte");
         }
         let long = [b"\x1b_G".as_slice(), &[b'a'; 300], b"\x1b\\"].concat();
         assert_eq!(harness_gets(&[&long]), long, "longer than any answer");
@@ -212,6 +229,24 @@ mod tests {
         assert_eq!(got, b"\x1b");
         drop(tx);
         passing.join().unwrap();
+    }
+
+    #[test]
+    fn an_esc_key_and_the_next_key_reach_the_harness_as_two_writes() {
+        for first in [b"\x1b".as_slice(), b"\x1b_"] {
+            let (tx, rx) = mpsc::channel::<Vec<u8>>();
+            let (wrote, written) = mpsc::channel();
+            let passing = std::thread::spawn(move || {
+                pass_keys(b"", &rx, &mut Harness(wrote));
+            });
+            tx.send(first.to_vec()).unwrap();
+            std::thread::sleep(Duration::from_millis(30));
+            tx.send(b"j".to_vec()).unwrap();
+            drop(tx);
+            passing.join().unwrap();
+            let writes: Vec<Vec<u8>> = written.iter().collect();
+            assert_eq!(writes, [first.to_vec(), b"j".to_vec()], "{first:?}");
+        }
     }
 
     #[test]
