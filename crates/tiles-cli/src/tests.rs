@@ -743,7 +743,7 @@ Cards
 Set up by hand
   tiles install      add Tiles to one coding tool
   tiles shell off    undo setup's change to your shell
-  tiles omni         connect Omni, and list its topics and fields
+  tiles omni set-key connect your Omni account
 
 For scripts and add-ons
   tiles render       draw a chart file to a PNG

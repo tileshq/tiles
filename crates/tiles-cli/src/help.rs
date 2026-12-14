@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 use tiles_intent::one_line;
 use tiles_mcp::source::Source;
-use tiles_term::detect::{Route, Terminal};
+use tiles_term::detect::Route;
 
 /// The width the help text is wrapped to.
 const WIDTH: usize = 80;
@@ -27,11 +27,11 @@ const USAGE_INDENT: usize = "usage: tiles ".len();
 pub const TOOLS_LISTED: &str = "claude, codex, opencode or pi";
 
 /// The commands in `tiles --help`, in groups, in the order a new user meets
-/// them, each as typed: `cache` and `shell` take a second word.
+/// them, each as typed: `cache`, `shell` and `omni` take a second word.
 const GROUPS: [(&str, &[&str]); 4] = [
     ("Start here", &["setup", "run", "check", "doctor", "update"]),
     ("Cards", &["theme", "open", "cache clear"]),
-    ("Set up by hand", &["install", "shell off", "omni"]),
+    ("Set up by hand", &["install", "shell off", "omni set-key"]),
     (
         "For scripts and add-ons",
         &["render", "forms", "card", "mcp", "pane"],
@@ -98,15 +98,7 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
             options.extend([
                 opt(
                     "--terminal <name>",
-                    &format!(
-                        "treat this terminal as <name> instead of asking it: {}",
-                        Terminal::ALL
-                            .iter()
-                            .filter(|t| **t != Terminal::Unknown)
-                            .map(|t| t.name())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
+                    "treat this terminal as <name> instead of asking it",
                 ),
                 opt(
                     "--route <name>",
@@ -212,7 +204,7 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
             options: vec![dry_run()],
         },
         "omni" => Help {
-            summary: "connect Omni, and list its topics and fields",
+            summary: "connect your Omni account",
             about: "tiles omni connects Tiles to your Omni account, so your coding tool can \
                     chart your Omni data. tiles omni set-key asks for your Omni API key and \
                     saves it with the URL in your Mac's Keychain; from then on your coding \

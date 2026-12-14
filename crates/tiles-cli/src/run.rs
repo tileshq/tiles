@@ -90,32 +90,9 @@ pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
                 out.allow.push(name.to_string());
             }
             "--terminal" => {
-                let name = it.next().ok_or("--terminal needs a name")?;
-                let known: Vec<&str> = detect::Terminal::ALL
-                    .iter()
-                    .filter(|t| **t != detect::Terminal::Unknown)
-                    .map(|t| t.name())
-                    .collect();
-                if !known.contains(&name.as_str()) {
-                    return Err(format!(
-                        "\"{}\" is not a terminal Tiles knows; use {}",
-                        tiles_term::sanitize::line(name, 40),
-                        known.join(", ")
-                    ));
-                }
-                out.terminal = Some(name.clone());
+                out.terminal = Some(it.next().ok_or("--terminal needs a name")?.clone());
             }
-            "--route" => {
-                let name = it.next().ok_or("--route needs a name")?;
-                if detect::Route::from_name(name).is_none() {
-                    return Err(format!(
-                        "\"{}\" is not a route; use {}",
-                        tiles_term::sanitize::line(name, 40),
-                        detect::Route::ALL.map(detect::Route::name).join(", ")
-                    ));
-                }
-                out.route = Some(name.clone());
-            }
+            "--route" => out.route = Some(it.next().ok_or("--route needs a name")?.clone()),
             flag if flag.starts_with('-') && flag != "-" => {
                 return Err(crate::help::unexpected("run", flag));
             }
@@ -1156,29 +1133,6 @@ mod tests {
             parse(&["--terminal".into()], &[])
                 .unwrap_err()
                 .contains("needs a name")
-        );
-    }
-
-    #[test]
-    fn a_terminal_or_route_tiles_does_not_know_is_a_usage_error() {
-        let words = |a: &str| a.split(' ').map(String::from).collect::<Vec<_>>();
-        let terminal = parse(&words("--terminal nope claude"), &[]).unwrap_err();
-        assert!(
-            terminal.starts_with("\"nope\" is not a terminal Tiles knows; use kitty, "),
-            "{terminal}"
-        );
-        // `unknown` is what detection says when it cannot tell; it names no
-        // terminal to treat this one as, so neither run --help nor this offers it.
-        assert!(!terminal.contains("unknown"), "{terminal}");
-        assert!(parse(&words("--terminal unknown claude"), &[]).is_err());
-        assert_eq!(
-            parse(&words("--route nope claude"), &[]).unwrap_err(),
-            "\"nope\" is not a route; use kitty-placeholders, kitty-precut, sixel, text"
-        );
-        let a = parse(&words("--terminal foot --route sixel claude"), &[]).unwrap();
-        assert_eq!(
-            (a.terminal.as_deref(), a.route.as_deref()),
-            (Some("foot"), Some("sixel"))
         );
     }
 
