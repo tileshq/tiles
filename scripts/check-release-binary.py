@@ -44,8 +44,6 @@ PATHS = (b"/Users/", b"/home/", b".cargo/registry", b"crates/tiles-")
 UNRELEASED = (b"tiles pane <intent.json",)
 # Bytes x86 code holds anyway: `jmp` (0x23 operand) then 0x66 NOP prefixes.
 CODE_SPELLED = {"#ffffff"}
-# The most whitespace between a bracket and the decimal triple it opens.
-TRIPLE_INDENT = 64
 TEXT_MIN = 16
 ADDON_SUFFIXES = (".ts", ".tsx", ".json", ".md")
 
@@ -153,20 +151,24 @@ def addon_text(root: Path) -> str:
 
 def colour_pattern(text: str) -> re.Pattern[bytes]:
     """`#rrggbb` and the same colour as a 0x literal (0xrrggbb), a byte list
-    (0xrr, 0xgg, 0xbb) or a decimal triple opening a bracket pair ((r, g, b) or
-    [r, g, b, ...]), in any case and spacing, each number whole. White, which
-    x86 code spells bare, counts only as a hex colour in quotes."""
+    (0xrr, 0xgg, 0xbb) or a decimal triple anywhere inside one bracket pair
+    ((r, g, b), [a, r, g, b] or f(x, r, g, b)), in any case and spacing, each
+    number whole. White, which x86 code spells bare, counts only as a hex
+    colour in quotes."""
     if text.lower() in CODE_SPELLED:
         return re.compile(b'"' + re.escape(text.encode()) + b'"', re.I)
     digits = text[1:].lower()
     r, g, b = (int(digits[i : i + 2], 16) for i in (0, 2, 4))
-    # Each spelling starts with a literal and looks behind it only after, so a
-    # search of a whole binary stays quick; a Python lookbehind has one width.
+    # Each spelling starts with a literal or a bracket and looks behind only
+    # after it, so a search of a whole binary stays quick. Inside a pair, a
+    # decimal triple may sit beside other values and closed inner pairs.
     whole = r"(?!_*[0-9a-f])"
     byte = lambda v: f"0*{v:x}" if v else "0+"
     hexed = rf"0x(?<![0-9a-z_]0x)(?:0*{digits}{whole}|{byte(r)}\s*,\s*0x{byte(g)}\s*,\s*0x{byte(b)}{whole})"
-    opened = "|".join(rf"(?<=[\[(]\s{{{n}}}{r})" for n in range(TRIPLE_INDENT + 1))
-    decimal = rf"{r}(?:{opened})\s*,\s*{g}\s*,\s*{b}\s*[,\])]"
+    plain = r"[^\[\]()]"
+    pair = rf"[\[(]{plain}*[\])]"
+    triple = rf"(?<![\w.]){r}\s*,\s*{g}\s*,\s*{b}(?![\w.])"
+    decimal = rf"[\[(](?:{plain}*+{pair})*?{plain}*?{triple}(?:{plain}*+{pair})*{plain}*[\])]"
     return re.compile(f"#{digits}|{hexed}|{decimal}".encode(), re.I)
 
 

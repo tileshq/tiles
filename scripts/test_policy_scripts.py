@@ -970,6 +970,16 @@ class ReleaseBinary(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(self.colour_hits(text))
 
+    def test_finds_a_colour_as_a_decimal_triple_after_other_values(self):
+        for text in [
+            b"(1, 18, 52, 86)",
+            b"Argb(255, 18, 52, 86)",
+            b"fill(&mut buf, 18, 52, 86)",
+            b"[(0, 1), 18, 52, 86, 255]",
+        ]:
+            with self.subTest(text=text):
+                self.assertTrue(self.colour_hits(text))
+
     def test_leaves_an_unrelated_decimal_triple(self):
         for text in [
             b"[18, 52] [86]",
@@ -980,7 +990,11 @@ class ReleaseBinary(unittest.TestCase):
             b"(118, 52, 86)",
             b"(18, 52, 860)",
             b"(18, 52, 86.5)",
-            b"(1, 18, 52, 86)",
+            b"(1.18, 52, 86)",
+            b"(18, 52, 0, 86)",
+            b"(18, 1, 52, 86)",
+            b"(1, (18, 52), 86)",
+            b"(1, 18, 52, 86",
         ]:
             with self.subTest(text=text):
                 self.assertFalse(self.colour_hits(text))
