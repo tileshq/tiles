@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# Each seed below is the shrunk failure of a bug planted on purpose to show
+# the property catches it; the bug was never committed, so each must pass.
+cc 606d0f6e1ac830d9ecedb2b381a4c0dc3294aa1b5c2aef0f76c7b0e1f9640faf # shrinks to (call, acts) = ([Intent { form: "column", title: "Sales by week", subtitle: None, claim: Claim { kind: Compare, tone: Neutral }, fields: {"x": "week", "y": "sales"}, y_measures: [], highlight: [], unit: None, line_unit: None, note: None, axis: None, total: None, table: Table { columns: ["sales", "week"], rows: [[Number(0.0), Text("W1")], [Number(0.0), Text("W10")]] }, notes: [] }], [Sort(Index(0))])
+cc 05935201e59614435ab312bb5575d0b7fe28c1cf3879e05290889df213e675da # shrinks to (call, acts) = ([Intent { form: "column", title: "Sales by week", subtitle: None, claim: Claim { kind: Compare, tone: Neutral }, fields: {"series": "product", "x": "week", "y": "sales"}, y_measures: [], highlight: [], unit: None, line_unit: None, note: None, axis: None, total: None, table: Table { columns: ["product", "sales", "week"], rows: [[Text("Espresso"), Number(0.0), Text("W1")], [Text("Filter"), Number(0.0), Text("W1")]] }, notes: [] }], [Legend(Index(0), Index(9223372036854775808)), Legend(Index(0), Index(0))])
+cc ac210df5ca5737bc423b35e2f604d738c7c35ab9fac69221bf14a83ef546a55a # shrinks to (call, acts) = ([Intent { form: "column", title: "Sales by week", subtitle: None, claim: Claim { kind: Compare, tone: Neutral }, fields: {"x": "week", "y": "sales"}, y_measures: [], highlight: [], unit: None, line_unit: None, note: None, axis: None, total: None, table: Table { columns: ["sales", "week"], rows: [[Number(1.0), Text("W1")], [Null, Text("W10")]] }, notes: [] }], [Sort(Index(0)), Sort(Index(0)), Sort(Index(0))])
