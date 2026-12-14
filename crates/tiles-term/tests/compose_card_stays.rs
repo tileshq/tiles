@@ -260,3 +260,116 @@ fn a_block_typed_stays_blank_through_an_update_that_redraws_it() {
         "no card while it is typed: {log:?}"
     );
 }
+
+/// [`Deck1`] whose card is known only once `ready`.
+struct Late {
+    deck: Deck1,
+    ready: bool,
+}
+
+impl Art for Late {
+    fn png(&mut self, card: CardId, frame: u8, cols: u16, rows: u16) -> Option<Vec<u8>> {
+        self.deck.png(card, frame, cols, rows)
+    }
+    fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
+        self.deck.size(card)
+    }
+}
+
+impl Deck for Late {
+    fn card(&mut self, id: &str) -> Option<Card> {
+        if self.ready { self.deck.card(id) } else { None }
+    }
+    fn missing(&mut self) -> bool {
+        !self.ready
+    }
+    fn fresh(&mut self) -> Vec<CardId> {
+        if self.ready {
+            self.deck.fresh()
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+/// The agent types a block's first rows at the screen's end; the person
+/// scrolls up a line, the card comes and the agent types the rest, so the
+/// block is whole in the view above and its card shows there; a key brings
+/// the view back to its end, at once or later. TLC's trace of `CardStays`
+/// in `Two.cfg` held the block while its card was not yet known, and took
+/// the card away there, the end's hold still settling. The code holds no
+/// block whose card is not known (`Scene::growing`: "not known here"), so
+/// the card stays: the model was corrected, not the code. With the card
+/// known from the start the block is held at the end, the person's wheel
+/// moves the held view, and the card stays too.
+#[test]
+fn a_block_made_whole_while_the_view_is_up_keeps_its_card_back_at_the_end() {
+    for (late, wait) in [false, true]
+        .into_iter()
+        .flat_map(|l| [20, 60, 140, 400].map(|w| (l, w)))
+    {
+        let facts = Facts::default();
+        let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+        let mut pipe = Pipe::new((ROWS, COLS), facts, sink, None);
+        let mut seen = vt100::Parser::new(ROWS, COLS, 0);
+        let mut deck = Late {
+            deck: Deck1(true),
+            ready: !late,
+        };
+        let mut now = Duration::ZERO;
+        let mut log = Vec::new();
+        pipe.scene.entrance(Some((10, 26)), 8);
+        let mut start = String::from("\x1b[2J\x1b[H");
+        for i in 0..40 {
+            start.push_str(&format!("line {i}\r\n"));
+        }
+        start.push_str("────────\r\n› ask\r\n  status");
+        let row = |r: u16| {
+            format!(
+                "\x1b[2A\r  [tile:a1b2c3 {r:02}/09]\x1b[K\r\n────────\x1b[K\r\n› ask\x1b[K\r\n  status\x1b[K"
+            )
+        };
+        let mut step = |pipe: &mut Pipe,
+                        deck: &mut Late,
+                        now: &mut Duration,
+                        log: &mut Vec<usize>,
+                        by: u64| {
+            let end = *now + ms(by);
+            while *now < end {
+                *now += ms(20);
+                if pipe.due().is_some_and(|d| d <= *now) {
+                    let bytes = pipe.frame(deck, *now);
+                    seen.process(&bytes);
+                    log.push(placed(&seen));
+                }
+            }
+        };
+        pipe.feed(start.as_bytes(), now);
+        step(&mut pipe, &mut deck, &mut now, &mut log, 200);
+        let first: String = (1..=4).map(row).collect();
+        pipe.feed(first.as_bytes(), now);
+        step(&mut pipe, &mut deck, &mut now, &mut log, 200);
+        pipe.scroll(1);
+        step(&mut pipe, &mut deck, &mut now, &mut log, 100);
+        deck.ready = true;
+        let rest: String = (5..=9).map(row).collect();
+        pipe.feed(rest.as_bytes(), now);
+        step(&mut pipe, &mut deck, &mut now, &mut log, wait);
+        let up = log.len();
+        let shown_up = log[..up].iter().any(|n| *n > 0);
+        pipe.typed();
+        step(&mut pipe, &mut deck, &mut now, &mut log, 3000);
+        // The trace's own case: the card came while the view was up, and
+        // was shown there.
+        assert!(
+            !late || shown_up,
+            "late={late} wait={wait}: shown while up: {log:?}"
+        );
+        if let Some(first) = log.iter().position(|n| *n > 0) {
+            assert!(
+                log[first..].iter().all(|n| *n > 0),
+                "late={late} wait={wait}: the card stays: {log:?}"
+            );
+        }
+    }
+}
