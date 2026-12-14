@@ -1582,9 +1582,12 @@ impl<P: Pictures> Painter<P> {
         }
         // A row a card covers is drawn over this paint: writing its old
         // text back first would only be blanked again.
+        let text = self.route == Route::Text;
         let covered = |y: u16, x: u16| {
-            best.values()
-                .any(|c| x == c.col && y >= c.y && y <= c.y + (c.hi - c.lo))
+            !text
+                && best
+                    .values()
+                    .any(|c| x == c.col && y >= c.y && y <= c.y + (c.hi - c.lo))
         };
         self.unblank(out, &blanks, covered);
         // A row can take several blanks in one paint, as a fence left of
@@ -1862,36 +1865,25 @@ impl<P: Pictures> Painter<P> {
     /// column, length) the harness's text back. A harness that redraws only
     /// the cells it changed (`OpenCode`) leaves a blanked cell blank when its
     /// new text has the same letter there ("[tile" and "The example" share
-    /// the fifth). A cell `covered` by a card this paint is left to it. The
-    /// text route draws no card there, so such a cell stays blank and on
-    /// record until no copy covers it: a token row blanked while its block
-    /// was half typed then gets back the line scrolled under it ("Said."
-    /// shares the "i" with "[tile").
+    /// the fifth).
     fn unblank(
         &mut self,
         out: &mut Vec<u8>,
         blanks: &[(u16, usize, usize)],
         covered: impl Fn(u16, u16) -> bool,
     ) {
-        let mut blanked: Vec<(u16, u16, u16)> = blanks
+        let blanked: Vec<(u16, u16, u16)> = blanks
             .iter()
             .map(|(y, x, len)| {
                 let x = u16::try_from(*x).unwrap_or(u16::MAX);
                 (*y, x, u16::try_from(*len).unwrap_or(u16::MAX))
             })
             .collect();
-        let mut kept = Vec::new();
         for (y, x, len) in std::mem::take(&mut self.blanked) {
-            if blanked.contains(&(y, x, len)) {
-                continue;
-            }
-            if !covered(y, x) {
+            if !blanked.contains(&(y, x, len)) && !covered(y, x) {
                 self.write_back(out, y, x, len);
-            } else if self.route == Route::Text {
-                kept.push((y, x, len));
             }
         }
-        blanked.extend(kept);
         self.blanked = blanked;
     }
 
