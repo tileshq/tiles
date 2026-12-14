@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod asked;
+
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
 /// A full-screen agent that makes one card, types its block at once and
@@ -133,10 +135,12 @@ impl Session {
             .env_remove("HERDR_SESSION")
             .spawn(pts)
             .unwrap();
+        let early = asked::first_questions(&mut pty);
         pty.write_all(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c\x1b[?0u\x1b[?62;4c")
             .unwrap();
         let mut reader = std::fs::File::from(pty.as_fd().try_clone_to_owned().unwrap());
         let out = Out::default();
+        out.lock().unwrap().push((at.elapsed(), early));
         let to = Arc::clone(&out);
         std::thread::spawn(move || {
             let mut buf = vec![0u8; 1 << 18];

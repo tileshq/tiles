@@ -14,6 +14,8 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{Signal, kill_process};
 use rustix::termios::{LocalModes, Termios, Winsize, tcgetattr, tcsetwinsize};
 
+mod asked;
+
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 const WAIT: Duration = Duration::from_secs(20);
 /// Longest a session may live. One that outlives it names its test and
@@ -78,7 +80,8 @@ impl Session {
         Self::answered(name, script, read, shell, answers)
     }
 
-    /// The terminal's `answers` are all there from the start.
+    /// The terminal's `answers`, written once Tiles has asked its first
+    /// round (none asked for where there are none).
     fn answered(name: &str, script: &str, read: bool, shell: &str, answers: &[u8]) -> Self {
         let dir = lab(name, script);
         let (pty, pts) = pty_process::blocking::open().unwrap();
@@ -107,12 +110,17 @@ impl Session {
             .spawn(pts)
             .unwrap();
         let mut pty = std::fs::File::from(rustix::io::dup(&pty).unwrap());
+        let early = if answers.is_empty() {
+            Vec::new()
+        } else {
+            asked::first_questions(&mut pty)
+        };
         pty.write_all(answers).unwrap();
         let s = Self {
             dir,
             pty,
             child,
-            out: Arc::default(),
+            out: Arc::new(Mutex::new(early)),
             ended: Arc::default(),
             reading: AtomicBool::new(false),
             paused: Arc::default(),
