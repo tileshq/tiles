@@ -721,9 +721,12 @@ fn composed(session: &Session, which: Sink, keep: Keep) -> Result<Drawn, String>
     let end = recs.last().map_or(Duration::ZERO, |r| r.0) + AFTER;
     let records = recs.iter().map(|(t, r)| (*t, Some(r)));
     for (at, rec) in records.chain([(end, None)]) {
-        // Every frame due before this record, then the quiet points passed.
+        // Every frame due before this record, and the quiet points passed,
+        // in order. A frame due again at once makes no progress: the rest
+        // wait for the record, as in `tiles replay`, but the points do not.
+        let mut stuck = false;
         loop {
-            let due = pipe.due().filter(|d| *d < at);
+            let due = pipe.due().filter(|d| *d < at && !stuck);
             let mark = quiet.peek().copied().filter(|q| *q <= at);
             match (due, mark) {
                 (Some(d), m) if m.is_none_or(|m| d < m) => {
@@ -731,9 +734,7 @@ fn composed(session: &Session, which: Sink, keep: Keep) -> Result<Drawn, String>
                     let bytes = pipe.frame(&mut cards, clock);
                     out.write(&bytes, clock);
                     pipe.landed(clock);
-                    if pipe.due().is_some_and(|n| n <= clock) {
-                        break;
-                    }
+                    stuck = pipe.due().is_some_and(|n| n <= clock);
                 }
                 (_, Some(m)) => {
                     quiet.next();
