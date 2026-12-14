@@ -1268,8 +1268,12 @@ impl<P: Pictures> Painter<P> {
     /// model is at ground, when the screen lost rows since
     /// ([`Painter::forget`]), and puts its cursor and attributes back: an
     /// erase inside one of the harness's sequences would end it for the
-    /// model and show the rest as text. No text of the harness's reaches the
-    /// model before it, since a run of text starts at ground. A row the
+    /// model and show the rest as text. The erase is in default colours,
+    /// since `vt100` erases in the current ones and the painter reads the
+    /// background beside a block from these cells. No text of the harness's
+    /// reaches the model before it, since a run of text starts at ground.
+    /// It runs again at the end of [`Painter::follow`], so a paint at the
+    /// end of the harness's update never reads the rows it lost. A row the
     /// harness wrote since the last paint stays: its tokens are on the
     /// terminal unblanked, and the next paint blanks them.
     fn forget_screen(&mut self) {
