@@ -161,26 +161,26 @@ mod tests {
 
     #[test]
     fn the_coloured_status_line_puts_its_keys_at_the_right() {
-        let grey = [138, 143, 152];
+        let grey = [12, 34, 56];
         let left = [
-            Span::new("tiles pane", [247, 248, 248]),
+            Span::new("tiles pane", [65, 43, 21]),
             Span::new(" · a.json", grey),
         ];
         let key = Span {
-            bg: Some([28, 29, 33]),
-            ..Span::new(" q ", [247, 248, 248])
+            bg: Some([78, 90, 12]),
+            ..Span::new(" q ", [65, 43, 21])
         };
         let right = [key, Span::new(" quit", grey)];
         let line = status_spans(9, 40, &left, &right);
         assert_eq!(
             line,
-            "\x1b[10;1H\x1b[2K\x1b[38;2;247;248;248mtiles pane\x1b[0m\x1b[38;2;138;143;152m · a.json\x1b[0m\
-             \x1b[10;32H\x1b[38;2;247;248;248;48;2;28;29;33m q \x1b[0m\x1b[38;2;138;143;152m quit\x1b[0m"
+            "\x1b[10;1H\x1b[2K\x1b[38;2;65;43;21mtiles pane\x1b[0m\x1b[38;2;12;34;56m · a.json\x1b[0m\
+             \x1b[10;32H\x1b[38;2;65;43;21;48;2;78;90;12m q \x1b[0m\x1b[38;2;12;34;56m quit\x1b[0m"
         );
         // Too narrow for both: the left alone, cut short of the last column.
         let line = status_spans(0, 12, &left, &right);
         assert!(
-            line.ends_with("tiles pane\x1b[0m\x1b[38;2;138;143;152m…\x1b[0m"),
+            line.ends_with("tiles pane\x1b[0m\x1b[38;2;12;34;56m…\x1b[0m"),
             "{line:?}"
         );
     }
