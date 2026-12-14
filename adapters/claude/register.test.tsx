@@ -83,6 +83,13 @@ test("in a result row the card is fitted right of the row's indent", async ($, o
   await ui.unmount()
 })
 
+test("in a pane no wider than a result row's indent the card keeps one column", async ($, on) => {
+  engineRow(on)
+  const ui = await $.ui.mount({ ...ROW, viewport: { columns: 3, rows: 45 } })
+  expect((await ui.find({ type: 'Image' }))?.props).toMatchObject({ columns: 1, rows: 1 })
+  await ui.unmount()
+})
+
 test('each card of a folded run is fitted on its own', async ($, on) => {
   engineLine(on)
   const narrow = { ...CALL, output: OUTPUT.replace('52x12', '30x10').replaceAll('a1b2c3', 'd4e5f6') }

@@ -120,13 +120,11 @@ export const RESULT_INDENT = 5;
 /** `card` within `room` columns, its rows scaled with its columns so the
  * picture keeps its shape. Claude Code scales a picture to fill its box and
  * cuts a box wider than the conversation at the edge, so a card made for a
- * wider pane lost its right side. A card that fits is
- * drawn at its own size, never wider; a room that is not a whole number of 1
- * or more leaves it so. */
-export function fitted(card: CardRef, room: unknown): CardRef {
-  if (!Number.isInteger(room) || (room as number) < 1 || card.cols <= (room as number)) return card;
-  const cols = room as number;
-  return { ...card, cols, rows: clamp((card.rows * cols) / card.cols) };
+ * wider pane lost its right side. A card that fits, or a room not measured,
+ * leaves it at its own size, never wider. */
+export function fitted(card: CardRef, room: number | undefined): CardRef {
+  if (room === undefined || card.cols <= room) return card;
+  return { ...card, cols: room, rows: clamp((card.rows * room) / card.cols) };
 }
 
 /** The chart tool as Claude Code names it (ADR-116). */
