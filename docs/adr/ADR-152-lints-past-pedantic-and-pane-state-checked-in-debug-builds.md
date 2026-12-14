@@ -14,7 +14,7 @@ The pane ([ADR-063](ADR-063-interactive-pane-in-the-skia-engine.md), [ADR-065](A
 
 ### Lints
 
-Each lint below is on at `warn` in `[workspace.lints]`, so CI's `-D warnings` makes it an error. `Cargo.toml` names the fault each one finds.
+Each lint below is on at `warn` in `[workspace.lints]`, so CI's `-D warnings` makes it an error, in both of its clippy runs: the default build and the one with the invisible screen's `compose` feature. `Cargo.toml` names the fault each one finds.
 
 | Lint | Group | Fault it finds | Hits fixed |
 |---|---|---|---|
@@ -24,14 +24,14 @@ Each lint below is on at `warn` in `[workspace.lints]`, so CI's `-D warnings` ma
 | `mixed_read_write_in_expression` | restriction | a value that depends on evaluation order | 0 |
 | `rc_mutex` | restriction | a lock only one thread can take | 0 |
 | `fn_to_numeric_cast_any` | restriction | a function's address cast to a number | 0 |
-| `same_name_method` | restriction | a call that reaches the trait's method, or the type's | 0 |
-| `suspicious_xor_used_as_pow`, `precedence_bits` | restriction | `^` read as a power; bit operator precedence in image ids and flags | 0 |
+| `same_name_method` | restriction | a call that reaches the trait's method, or the type's | 1 |
+| `suspicious_xor_used_as_pow`, `precedence_bits` | restriction | `^` read as a power; bit operator precedence in image ids and flags | 4 |
 | `unused_result_ok` | restriction | an error dropped by `.ok();` | 0 |
 | `infinite_loop` | restriction | a loop that never ends without saying so in its type | 1 |
 | `clone_on_ref_ptr` | restriction | a shared pointer copy that reads like a deep copy | 3 |
 | `significant_drop_in_scrutinee` | nursery | a lock held through every arm of a `match` | 3 |
 | `debug_assert_with_mut_call` | nursery | a side effect inside `debug_assert!`, gone in a release build | 0 |
-| `redundant_clone` | nursery | a copy never needed | 16 |
+| `redundant_clone` | nursery | a copy never needed | 24 |
 | `collection_is_never_read`, `unused_peekable` | nursery | code that does nothing | 0 |
 | `path_buf_push_overwrite` | nursery | an absolute path pushed onto a path replaces it | 0 |
 | `read_zero_byte_vec` | nursery | a read into an empty buffer | 0 |
@@ -76,6 +76,6 @@ Each check reads a few small maps or compares two lengths. The `pane` profile ke
 ## Consequences
 
 - A new hit of any lint above fails CI. A deliberate exception takes `#[allow]` on the narrowest item, with the reason, as before.
-- The lints' fixes change no behaviour: a lock released at the end of its statement instead of its `match`, `Arc::clone` and `Rc::clone` spelled out, copies dropped, a thread's never-ending closure typed `-> !`, and one method that changed nothing takes `&self`.
+- The lints' fixes change no behaviour: a lock released at the end of its statement instead of its `match`, `Arc::clone` and `Rc::clone` spelled out, copies dropped, bit shifts parenthesised, a thread's never-ending closure typed `-> !`, one method that changed nothing takes `&self`, and the precut sink's private `ahead` is renamed `sent_ahead` so it no longer shadows `BandSink::ahead`.
 - A broken pane state now panics in a debug build or a test at the transition that made it, not later as a wrong picture. A release build compiles the checks out.
 - The survey found one real fault, in the wrapper's paint pass: a card shown twice can be drawn at either copy, picked by hash order. That fault gets a fix of its own.

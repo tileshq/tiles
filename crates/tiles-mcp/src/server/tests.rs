@@ -2020,7 +2020,7 @@ fn the_tool_says_when_several_charts_are_one_call() {
         }
         .tools();
         // The chart tool's description has more words, and nothing else.
-        let mut more = plain.clone();
+        let mut more = plain;
         let said = more.pointer_mut("/tools/0/description").unwrap();
         *said = format!("{}{}", said.as_str().unwrap(), super::BESIDE).into();
         assert_eq!(asked, more);
