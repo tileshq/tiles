@@ -370,9 +370,8 @@ impl Lab {
             }
         }
         // A picture this frame made: only of a card that has waited one
-        // make of its own since its band stood without its picture, or would
-        // by the floor's end, when the next frame could come at the soonest,
-        // and not while the maker made this card's picture as its band is.
+        // make of its own since its band stood without its picture, and not
+        // while the maker made this card's picture as its band is.
         for card in self.cards.made_since(from) {
             if !self.owing {
                 continue;
@@ -380,7 +379,7 @@ impl Lab {
             let waited = self
                 .bare_since
                 .get(&card)
-                .is_some_and(|since| at + FLOOR > *since + self.make_of(card));
+                .is_some_and(|since| at >= *since + self.make_of(card));
             let now_since = self.band_since.get(&card).map(|(_, t)| *t);
             let begun = self.making.as_ref().is_some_and(|(_, _, of, taken)| {
                 *of == Some(card) && now_since.is_some_and(|t| *taken > t)
@@ -681,9 +680,6 @@ fn replay_with(name: &str, make: &[Duration], owing: bool, writes: Writes) -> La
 /// card's entrance shows each of its steps on main's time: every moving
 /// step on screen 50 ms, give or take a frame of the screen, however often
 /// the card moved or was re-cut meanwhile, its picture sent again there.
-/// With the agent writing every few milliseconds a write waits for none
-/// but a picture ADR-144 has a frame make: a card's that has waited one
-/// make of its own, the maker not making it.
 #[test]
 fn on_foot_the_agents_text_never_waits_for_a_picture() {
     let lab = replay("claude-board-cut.txt");
@@ -731,13 +727,8 @@ fn on_foot_the_agents_text_never_waits_for_a_picture() {
     // The agent writes every few milliseconds: each write is on screen in
     // the first frame it would be in were pictures free (none owed, none
     // taking any time), give or take the floor between two frames, which a
-    // frame writing a picture once made may have moved; but a write a frame
-    // making a picture holds back, by that make, shows in it or the next:
-    // the board, cut anew in its entrance as the maker makes a step of its
-    // old cut, has waited one make of its own, and ADR-144 has that frame
-    // make it.
+    // frame writing a picture once made may have moved.
     let probed = replay_with("claude-board-cut.txt", &[MAKE], true, Writes::Probed);
-    bad.extend(kept_to_the_rule(&probed));
     let free = replay_with(
         "claude-board-cut.txt",
         &[Duration::ZERO],
@@ -759,15 +750,6 @@ fn on_foot_the_agents_text_never_waits_for_a_picture() {
         .zip(&free.probes)
         .filter_map(|((at, shown), (_, free))| match (shown, free) {
             (Some(shown), Some(free)) if *shown <= *free + FLOOR => None,
-            (Some(shown), Some(free))
-                if *shown <= *free + FLOOR + MAKE
-                    && probed
-                        .made_in_frame
-                        .iter()
-                        .any(|(f, _)| f < shown && *shown <= *f + MAKE + FLOOR) =>
-            {
-                None
-            }
             _ => Some(format!(
                 "a write at {at:?} on screen at {shown:?}, with pictures free at {free:?}"
             )),
@@ -789,8 +771,8 @@ fn on_foot_the_agents_text_never_waits_for_a_picture() {
 /// comes. Its frame makes it once the board has waited one make of its own,
 /// as `tiles run`'s maker measured it, so the board never stands without
 /// its picture longer than that, counted from the making of the frame that
-/// left it so to the making of the one that writes it; a cut it shows once
-/// cut anew while it waits goes to no maker, for its frame makes it.
+/// left it so to the making of the one that writes it; a maker come free
+/// before then takes the cut it shows, and that one it waits for.
 #[test]
 fn on_foot_a_cut_card_scrolled_faster_than_a_make_waits_no_longer_than_one() {
     let lab = replay_with(

@@ -574,9 +574,8 @@ fn a_picture_made_of_what_a_band_no_longer_shows_is_not_written() {
     let low = band(20, 4);
     assert_eq!(pictures(&draw(&mut s, &mut art, &[low])), []);
     assert!(!s.made(key, work()), "of four rows; three show");
-    // Cut anew while owed: its frame makes it once its card waited a make.
-    assert!(s.ahead(&mut art, GROUND).is_none(), "not for the maker");
-    s.at(super::OWED_MOST);
+    let (key, work) = s.ahead(&mut art, GROUND).unwrap();
+    assert!(s.made(key, work()));
     let out = draw(&mut s, &mut art, &[low]);
     assert_eq!(pictures(&out), [(21, 5, 10, 18)]);
 }
@@ -670,10 +669,10 @@ fn an_owed_band_whose_card_has_no_pixels_owes_nothing() {
     assert_eq!(s.making(), None);
 }
 
-/// A card cut anew while it was owed is not handed to the maker, which
-/// could not make that cut within one make of when the card was first owed
-/// (ADR-144): its frame makes it at that make's end, the card's own as last
-/// measured, and a picture of the cut it showed before is not written.
+/// A card cut anew while the maker makes the cut it owed before waits one
+/// make of its own from when it was first owed (ADR-144): its frame makes
+/// it then, the card's make as last measured, and the picture of the cut
+/// it showed before is not written.
 #[test]
 fn an_owed_card_cut_anew_is_made_in_its_frame_after_one_make() {
     let ms = Duration::from_millis;
@@ -696,36 +695,34 @@ fn an_owed_card_cut_anew_is_made_in_its_frame_after_one_make() {
     s.at(ms(40));
     draw(&mut s, &mut art, &[cut(1)]);
     let (key, work) = s.ahead(&mut art, GROUND).unwrap();
-    // Cut anew again while owed.
+    // Cut anew again while owed, the maker still making the cut before.
     s.at(ms(56));
     draw(&mut s, &mut art, &[cut(2)]);
-    assert!(
-        s.ahead(&mut art, GROUND).is_none(),
-        "not handed to the maker"
-    );
     assert_eq!(s.wake(Duration::MAX), Some(ms(70)), "one make of its own");
     let asked = art.asked.len();
     s.at(ms(60));
     assert_eq!(pictures(&draw(&mut s, &mut art, &[cut(2)])), []);
     assert_eq!(art.asked.len(), asked, "none made in a frame before");
-    assert!(!s.made(key, work()), "of a cut it no longer shows");
     s.at(ms(70));
     let out = draw(&mut s, &mut art, &[cut(2)]);
     assert_eq!(pictures(&out), [(4, 5, 10, 12)], "made in its frame");
     assert_eq!(s.owed(), Vec::<CardId>::new());
+    assert!(!s.made(key, work()), "of a cut it no longer shows");
 }
 
-/// A card whose picture, as its band shows it, the maker has begun waits
-/// for it past one make of its own (ADR-144): it comes within one make of
-/// its beginning, and is not made a second time in a frame.
+/// A maker come free takes the cut an owed card shows now, not one it
+/// showed before, and the card whose picture as its band shows it the
+/// maker has begun waits for it past one make of its own (ADR-144): it
+/// comes within one make of its beginning, and is not made a second time
+/// in a frame.
 #[test]
 fn an_owed_card_whose_picture_the_maker_began_waits_for_it() {
     let ms = Duration::from_millis;
     let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
     s.owing(true);
-    let cut = Band {
-        first: 1,
-        rows: 3,
+    let cut = |first: u16| Band {
+        first,
+        rows: 4 - first,
         ..band(3, 4)
     };
     s.at(ms(0));
@@ -735,19 +732,24 @@ fn an_owed_card_whose_picture_the_maker_began_waits_for_it() {
     assert!(s.made(key, work()));
     s.at(ms(30));
     assert_eq!(pictures(&draw(&mut s, &mut art, &[band(3, 4)])).len(), 1);
-    // Cut anew while the maker was free: it begins the cut at once.
+    // Cut anew: owed, and the maker begins it.
     s.at(ms(40));
-    draw(&mut s, &mut art, &[cut]);
+    draw(&mut s, &mut art, &[cut(1)]);
+    let (key, work) = s.ahead(&mut art, GROUND).unwrap();
+    // Cut anew again; the maker comes free and takes the cut shown now.
+    s.at(ms(48));
+    draw(&mut s, &mut art, &[cut(2)]);
+    assert!(!s.made(key, work()), "of a cut it no longer shows");
     let (key, work) = s.ahead(&mut art, GROUND).unwrap();
     s.at(ms(70));
     assert_eq!(s.wake(Duration::MAX), None, "no frame called for it");
-    assert_eq!(pictures(&draw(&mut s, &mut art, &[cut])), []);
-    s.took(key, ms(32));
+    assert_eq!(pictures(&draw(&mut s, &mut art, &[cut(2)])), []);
+    s.took(key, ms(30));
     assert!(s.made(key, work()));
-    s.at(ms(72));
-    let out = draw(&mut s, &mut art, &[cut]);
-    assert_eq!(pictures(&out), [(4, 5, 10, 18)], "the maker's");
-    assert_eq!(art.asked.len(), 2, "each made once, away");
+    s.at(ms(78));
+    let out = draw(&mut s, &mut art, &[cut(2)]);
+    assert_eq!(pictures(&out), [(4, 5, 10, 12)], "the maker's");
+    assert_eq!(art.asked.len(), 3, "each made once, away");
 }
 
 /// A card owed while the maker makes another card's picture waits one make
