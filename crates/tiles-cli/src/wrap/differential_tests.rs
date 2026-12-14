@@ -18,7 +18,11 @@ const KNOWN: &[(&str, &str, &str)] = &[
     // each token row; the painter's placeholder route leaves each such digit
     // over its card and the card's cells on the two conversation rows it
     // left, and the composed screen draws them right.
-    ("konsole/opencode-wheel.txt", "painter-kitty", "composed-kitty"),
+    (
+        "konsole/opencode-wheel.txt",
+        "painter-kitty",
+        "composed-kitty",
+    ),
 ];
 
 /// The terminal a synthetic log names.
@@ -208,7 +212,8 @@ fn each_row_is_written_once_and_each_frame_by_its_rows() {
 /// Every recorded session through every path: the pairs of [`AGREE`] agree
 /// but for [`KNOWN`], and, with `TILES_DIFF_OUT` set, each path's frames
 /// are written there for `scripts/differential.py`. `TILES_DIFF_LOGS`
-/// names other logs; `TILES_DIFF_WRITE_ONLY` writes and judges nothing.
+/// names other logs; `TILES_DIFF_WRITE_ONLY` writes and judges nothing;
+/// `TILES_DIFF_THREADS` caps the sessions replayed at once.
 #[test]
 #[ignore = "every recorded session through nine paths, some minutes: CI's differential job runs it"]
 fn recorded_sessions() {
@@ -226,7 +231,10 @@ fn recorded_sessions() {
     };
     let next = AtomicUsize::new(0);
     let results = Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(2, usize::from);
+    let threads = std::env::var("TILES_DIFF_THREADS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(2, usize::from));
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
