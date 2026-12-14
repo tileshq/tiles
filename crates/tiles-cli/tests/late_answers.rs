@@ -7,6 +7,7 @@
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -82,13 +83,15 @@ impl Drop for Lab {
 }
 
 /// What the screen showed, what Tiles wrote to the file `report`, every
-/// byte the harness read and the line it was typed, and how long after its
-/// questions Tiles ended.
+/// byte the harness read and the line it was typed, how long after its
+/// questions Tiles gave the terminal its line settings back, and how long
+/// after them Tiles ended.
 struct Seen {
     screen: Vec<u8>,
     report: String,
     read: Vec<u8>,
     keys: Option<String>,
+    let_go: Option<Duration>,
     took: Option<Duration>,
 }
 
@@ -201,11 +204,35 @@ fn session_in(
         std::thread::sleep(Duration::from_millis(5));
     }
     let asked = Instant::now();
+    // Tiles holds the terminal raw from before its questions until its wait
+    // ends, then puts its line settings back: the first moment it is no
+    // longer raw is the end of the wait, before any work that follows.
+    let ended = Arc::new(AtomicBool::new(false));
+    let let_go = {
+        let tty = pty.as_fd().try_clone_to_owned().unwrap();
+        let (done, ended) = (Arc::clone(&done), Arc::clone(&ended));
+        std::thread::spawn(move || {
+            loop {
+                let over = ended.load(Ordering::SeqCst) || done.lock().unwrap().is_some();
+                let cooked = rustix::termios::tcgetattr(&tty)
+                    .is_ok_and(|t| t.local_modes.contains(rustix::termios::LocalModes::ICANON));
+                if cooked {
+                    return Some(Instant::now());
+                }
+                if over {
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        })
+    };
     for (at, bytes) in writes {
         std::thread::sleep(at.saturating_sub(asked.elapsed()));
         pty.write_all(bytes).unwrap();
     }
     child.wait().unwrap();
+    ended.store(true, Ordering::SeqCst);
+    let let_go = let_go.join().unwrap().map(|at| at - asked);
     drop(pty);
     read.join().unwrap();
     let screen = screen.lock().unwrap().clone();
@@ -215,6 +242,7 @@ fn session_in(
         report: std::fs::read_to_string(&report).unwrap_or_default(),
         read: std::fs::read(&read_by).unwrap_or_default(),
         keys: std::fs::read_to_string(&keys).ok(),
+        let_go,
         took,
     }
 }
@@ -351,15 +379,26 @@ fn a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows() {
     let named = std::thread::spawn(move || session_of("silent-kitty", check, Named::Kitty, &[]));
     let unnamed = session_of("silent", check, Named::Unnamed, &[]);
     let named = named.join().unwrap();
+    // The wait alone is timed, from the questions to the moment Tiles gives
+    // the terminal its line settings back. What `tiles check` does after it
+    // (asking each harness on the path for its version: the fake `codex`, a
+    // Python start) is not: timed to `tiles-done` instead, every run on a
+    // loaded Mac (load 16 to 21) came to 13.2 to 13.3 s, past the ceiling.
+    // The bounds are for the wait alone: up to 3 s past it for a thread
+    // woken late on a busy host.
     for (name, seen, least, most) in [
-        // The wait, and up to 3 s of the report's own work on a busy host.
         ("a named terminal", &named, 9.5, 13.0),
         ("a terminal Tiles cannot name", &unnamed, 2.5, 6.0),
     ] {
         let took = seen.took.expect("Tiles never ended").as_secs_f32();
+        let waited = seen
+            .let_go
+            .unwrap_or_else(|| panic!("{name}: Tiles never gave the terminal back"))
+            .as_secs_f32();
         assert!(
-            (least..most).contains(&took),
-            "{name} that never answers was waited for {took:.1} s, not {least} to {most}"
+            (least..most).contains(&waited),
+            "{name} that never answers was waited for {waited:.1} s, not {least} to {most} \
+             (Tiles ended {took:.1} s after its questions)"
         );
         // Nothing but the questions reaches the screen while Tiles waits.
         let end = seen
