@@ -216,7 +216,7 @@ fn early_cards(harness: Harness) -> When {
 /// nobody's. Anything else, unset too, is [`When::ByDefault`] for the agents
 /// whose card stands in its block's own place from the block's second row
 /// (ADR-137), and nobody's for `OpenCode`: its early card is held as before
-/// until it is proved for Escape, a drag and the wheel.
+/// until it is proved for Escape and a drag.
 fn early_of(value: Option<&str>, harness: Harness) -> When {
     match value {
         Some("1") => When::Always,
