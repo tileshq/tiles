@@ -9,7 +9,7 @@ writes them under `TILES_DIFF_OUT`. For every file the two sides share, it
 reports the first frame that differs: its number, its time on the log's
 clock, the cursor, the rows that differ and the pictures. A file only one
 side has is reported too. The exit status is 1 when anything differs, 0
-when every frame is the same, 2 on a usage error.
+when every frame is the same, 2 on a usage error or a file it cannot read.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ def read(path: Path) -> list[Frame]:
     """The frames of one file, each row resolved to its text."""
     table: dict[str, str] = {}
     frames: list[Frame] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").split("\n"):
         kind, _, rest = line.partition(" ")
         if kind == "row":
             number, _, text = rest.partition(" ")
@@ -130,7 +130,11 @@ def main(argv: list[str]) -> int:
         if not d.is_dir():
             print(f"differential: {d} is not a directory", file=sys.stderr)
             return 2
-    report, differ, total = compare(args.base, args.head)
+    try:
+        report, differ, total = compare(args.base, args.head)
+    except (OSError, LookupError, ValueError) as e:
+        print(f"differential: {e}", file=sys.stderr)
+        return 2
     if total == 0:
         print("differential: no frames to compare", file=sys.stderr)
         return 2

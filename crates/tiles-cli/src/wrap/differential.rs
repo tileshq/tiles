@@ -642,14 +642,10 @@ fn setup(session: &Session) -> Result<Setup<'_>, String> {
         .iter()
         .position(|(_, r)| matches!(r, Rec::Out(_)))
         .unwrap_or(recs.len());
-    let still = std::env::var("TILES_DIFF_QUIET_MS")
-        .ok()
-        .and_then(|ms| ms.parse().ok())
-        .map_or(QUIET, Duration::from_millis);
     let mut quiet: Vec<Duration> = recs[from..]
         .windows(2)
-        .filter(|w| w[1].0.saturating_sub(w[0].0) >= still)
-        .map(|w| w[0].0 + still)
+        .filter(|w| w[1].0.saturating_sub(w[0].0) >= QUIET)
+        .map(|w| w[0].0 + QUIET)
         .collect();
     quiet.extend(recs.last().map(|r| r.0 + AFTER));
     Ok(Setup {

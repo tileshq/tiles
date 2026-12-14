@@ -223,9 +223,6 @@ jobs:
         env:
           TILES_DIFF_OUT: ${{ runner.temp }}/frames-head
         run: |
-          set -eu
-          TILES_DIFF_LOGS=$(find "$GITHUB_WORKSPACE/fixtures/compose" -name '*.txt' | sort | tr '\n' ':')
-          export TILES_DIFF_LOGS
           cargo test -p tiles-cli --features compose --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact --nocapture
       # Main's tree with this head's harness, over this head's recordings.
       - name: Main's frames
@@ -256,8 +253,8 @@ jobs:
             echo "This head's differential harness did not build or run on main, so nothing was compared." | tee -a "$GITHUB_STEP_SUMMARY"
             status=1
           else
-            python3 scripts/differential.py "$RUNNER_TEMP/frames-main" "$RUNNER_TEMP/frames-head" --summary "$GITHUB_STEP_SUMMARY"
-            status=$?
+            status=0
+            python3 scripts/differential.py "$RUNNER_TEMP/frames-main" "$RUNNER_TEMP/frames-head" --summary "$GITHUB_STEP_SUMMARY" || status=$?
           fi
           if [ "$status" = 0 ]; then exit 0; fi
           if [ "$status" = 1 ] && [ "$ACCEPTED" = true ]; then
