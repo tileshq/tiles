@@ -274,7 +274,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         match a.as_str() {
             "--check" => out.check = true,
             "--allow-older" => out.allow_older = true,
-            flag if flag.starts_with('-') => return Err(crate::help::unexpected("update", flag)),
+            flag if flag.starts_with('-') && flag != "-" => {
+                return Err(crate::help::unexpected("update", flag));
+            }
             _ if out.tag.is_some() => return Err("update takes one release tag".into()),
             tag => {
                 let version = Version::parse(tag).filter(|_| tag.starts_with('v'));

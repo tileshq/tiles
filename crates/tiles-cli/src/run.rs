@@ -93,7 +93,9 @@ pub fn parse(args: &[String], sources: &[&str]) -> Result<Args, String> {
                 out.terminal = Some(it.next().ok_or("--terminal needs a name")?.clone());
             }
             "--route" => out.route = Some(it.next().ok_or("--route needs a name")?.clone()),
-            flag if flag.starts_with('-') => return Err(crate::help::unexpected("run", flag)),
+            flag if flag.starts_with('-') && flag != "-" => {
+                return Err(crate::help::unexpected("run", flag));
+            }
             name => {
                 out.harness =
                     Harness::from_name(name).ok_or_else(|| crate::help::not_a_tool(name))?;
@@ -1122,6 +1124,10 @@ mod tests {
         assert_eq!(
             parse(&["--bogus".into(), "claude".into()], &[]).unwrap_err(),
             "run has no option \"--bogus\""
+        );
+        assert_eq!(
+            parse(&["-".into()], &[]).unwrap_err(),
+            "\"-\" is not a coding tool Tiles supports; use claude, codex, opencode or pi"
         );
         assert!(
             parse(&["--terminal".into()], &[])

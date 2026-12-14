@@ -462,9 +462,11 @@ fn parse(args: &[String]) -> Result<Args<'_>, String> {
             "--frames" => list = true,
             "--out" => out = Some(it.next().ok_or("--out needs a file")?.as_str()),
             "--text" => text = Some(it.next().ok_or("--text needs a file")?.as_str()),
-            a if !a.starts_with('-') && path.is_none() => path = Some(a),
-            a if !a.starts_with('-') => return Err("replay takes one log".into()),
-            flag => return Err(crate::help::unexpected("replay", flag)),
+            flag if flag.starts_with('-') && flag != "-" => {
+                return Err(crate::help::unexpected("replay", flag));
+            }
+            a if path.is_none() => path = Some(a),
+            _ => return Err("replay takes one log".into()),
         }
     }
     Ok(Args {

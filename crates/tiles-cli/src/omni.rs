@@ -251,7 +251,9 @@ fn misuse(args: &[&str]) -> crate::help::Misuse {
         ["fields", ..] => "omni fields takes one topic".to_string(),
         ["rows"] => "omni rows needs a chart file, or - for stdin".to_string(),
         ["rows", ..] => "omni rows takes one chart file".to_string(),
-        [flag, ..] if flag.starts_with('-') => crate::help::unexpected("omni", flag),
+        [flag, ..] if flag.starts_with('-') && *flag != "-" => {
+            crate::help::unexpected("omni", flag)
+        }
         [other, ..] => format!(
             "omni has no command \"{}\"",
             tiles_term::sanitize::line(other, 40)
@@ -975,6 +977,7 @@ mod tests {
         let refuse = || -> Result<OmniClient, OmniError> { panic!("must not connect") };
         for (args, why) in [
             (&["bogus"][..], "omni has no command \"bogus\""),
+            (&["-"], "omni has no command \"-\""),
             (&["--bogus"], "omni has no option \"--bogus\""),
             (&["fields"], "omni fields needs a topic"),
             (&["topics", "extra"], "omni topics takes no arguments"),
