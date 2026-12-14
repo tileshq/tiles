@@ -7481,3 +7481,63 @@ fn a_hold_after_a_narrower_window_shows_the_agent_s_new_wrap() {
         }
     }
 }
+
+/// No early cards: `OpenCode`'s 17 rows by 58, one line said, and a block of
+/// five rows held in it when the window shrinks to 16 rows. The agent draws
+/// its screen for 16 rows, its box at row 12, the block's rows taking every
+/// blank row over it: what is kept is made again from that screen, not from
+/// the 17-row one cut at the foot, so the block's place would open the view
+/// blank over half of it, and the hold gives it up as typed
+/// (docs/invisible-screen.md). Every frame from the redraw on shows the box
+/// and cursor where the agent has them.
+#[test]
+fn a_hold_after_a_shorter_window_lays_the_box_out_from_the_agent_s_new_screen() {
+    let mut s = Redrawn::with(17, &["  line 1"], When::Never);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.type_on(0, 2);
+    for _ in 0..4 {
+        s.type_on(40, 22);
+    }
+    assert!(s.shots.last().unwrap().held, "the fifth row begun is held");
+    s.resize(16);
+    s.redraw(0);
+    let from = s.shots.len() - 1;
+    assert_eq!(s.shots[from].agent, (Some(12), (12, true)), "the agent's");
+    s.type_on(4000, 1);
+    s.boxed_as_drawn(from, "17 to 16, five rows");
+    assert!(
+        s.scene.notes().contains(&"hold: resized, as typed"),
+        "given up as typed"
+    );
+}
+
+/// The same from 16 rows: the window grows to 20, the agent draws for 20
+/// rows and types the block's five rows on it, and the window shrinks back
+/// to 16: what is kept is made again from the agent's 16-row screen, not
+/// from the 20-row one cut at the foot, box and cursor gone, and is given up
+/// as typed the same way. Every frame from the redraw on shows the box and
+/// cursor where the agent has them.
+#[test]
+fn a_hold_after_a_window_back_to_16_rows_lays_the_box_out_from_the_agent_s_screen() {
+    let mut s = Redrawn::with(16, &["  line 1"], When::Never);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.type_on(0, 2);
+    s.resize(20);
+    s.redraw(0);
+    for _ in 0..5 {
+        s.type_on(200, 22);
+    }
+    assert!(s.shots.last().unwrap().held, "the sixth row begun is held");
+    s.resize(16);
+    s.redraw(0);
+    let from = s.shots.len() - 1;
+    assert_eq!(s.shots[from].agent, (Some(12), (12, true)), "the agent's");
+    s.type_on(4000, 1);
+    s.boxed_as_drawn(from, "16 to 20 to 16, five rows");
+    assert!(
+        s.scene.notes().contains(&"hold: resized, as typed"),
+        "given up as typed"
+    );
+}
