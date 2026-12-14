@@ -385,7 +385,8 @@ fn keys_typed_while_tiles_waits_reach_the_agent_in_order() {
 
 #[test]
 fn a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows() {
-    // `tiles check`: its report takes a tenth of a second past the wait.
+    // `tiles check`: the wait, then its report (each harness's version),
+    // which is bounded apart from the wait below.
     let check = "check > \"$REPORT\" 2>&1";
     let named = std::thread::spawn(move || session_of("silent-kitty", check, Named::Kitty, &[]));
     let unnamed = session_of("silent", check, Named::Unnamed, &[]);
@@ -410,6 +411,14 @@ fn a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows() {
             (least..most).contains(&waited),
             "{name} that never answers was waited for {waited:.1} s, not {least} to {most} \
              (Tiles ended {took:.1} s after its questions)"
+        );
+        // What follows the wait (each harness's version, the report) stays
+        // bounded, loosely, so a stall there still fails: it took 3.2 s on a
+        // Mac at load 16 to 21, and 0.05 to 1.4 s on Linux at load 21 to 23.
+        let after = took - waited;
+        assert!(
+            after < 8.0,
+            "{name}: Tiles ended {after:.1} s after its wait, not within 8 s"
         );
         // Nothing but the questions reaches the screen while Tiles waits.
         let end = seen
