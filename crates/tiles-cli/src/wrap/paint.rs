@@ -1456,6 +1456,7 @@ impl<P: Pictures> Painter<P> {
             best.extend(growing);
         }
         self.above_last_row(&mut best, rows);
+        self.give_back_gone(&mut out, &best);
         self.blank_tokens(&mut out, &best, (&cells, &sigs), &found, &partials);
         let mut ids: Vec<&String> = best.keys().collect();
         ids.sort();
@@ -1958,10 +1959,12 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
-    /// Forgets the cards that left the screen, deleting their pre-cut
-    /// pictures, with a trace line for each, and writing back the
-    /// harness's cells under placeholders.
-    fn drop_gone(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
+    /// Forgets the placed cards no copy in `best` will cover this paint,
+    /// writing back the harness's cells under their placeholders. Runs
+    /// before the blanks and the draws, which win on any row they take: a
+    /// card that lands on a gone card's rows in the same paint keeps its
+    /// placeholders rather than showing its block's tokens again.
+    fn give_back_gone(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
         let gone: Vec<String> = self
             .placed
             .keys()
@@ -1976,6 +1979,11 @@ impl<P: Pictures> Painter<P> {
                 self.restore(out, old, card.cols, |_| false);
             }
         }
+    }
+
+    /// Forgets the cards that left the screen, deleting their pre-cut
+    /// pictures, with a trace line for each.
+    fn drop_gone(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
         let gone: Vec<String> = self
             .strips
             .keys()

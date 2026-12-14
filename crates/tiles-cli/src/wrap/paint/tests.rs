@@ -420,6 +420,43 @@ fn a_fence_the_block_left_gets_its_text_back() {
 }
 
 #[test]
+fn a_card_that_takes_a_gone_cards_rows_in_one_paint_stays_drawn() {
+    let mut p = painter(Route::KittyPlaceholders);
+    let mut term = vt100::Parser::new(10, 40, 0);
+    term.process(&p.feed(BLOCK));
+    // One write clears the screen and types another card's block on the
+    // same rows: the first card leaves as the second lands.
+    let next = format!(
+        "\x1b[H\x1b[2J[tile:{SECOND} 01/03] Churn rose\r\n[tile:{SECOND} 02/03]\r\n[tile:{SECOND} 03/03]\r\n"
+    );
+    term.process(&p.feed(next.as_bytes()));
+    for y in 0..3 {
+        let row = term.screen().contents_between(y, 0, y, 40);
+        assert!(!row.contains("[tile:"), "row {y} shows its token: {row:?}");
+        assert!(
+            row.starts_with('\u{10EEEE}'),
+            "row {y} is not drawn: {row:?}"
+        );
+    }
+}
+
+#[test]
+fn a_half_typed_token_on_a_gone_cards_rows_stays_blank() {
+    let mut p = painter(Route::KittyPlaceholders);
+    let mut term = vt100::Parser::new(10, 40, 0);
+    term.process(&p.feed(BLOCK));
+    // The next card's first row lands where the first card was, and its
+    // second token is still half typed on the row under it.
+    let next = format!("\x1b[H\x1b[2J[tile:{SECOND} 01/03] Churn rose\r\n[tile:b0");
+    term.process(&p.feed(next.as_bytes()));
+    let row = term.screen().contents_between(1, 0, 1, 40);
+    assert!(
+        !row.contains("[tile:"),
+        "the half-typed token shows: {row:?}"
+    );
+}
+
+#[test]
 fn a_fence_row_from_the_hostile_corpus_adds_no_sequence_of_its_own() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
