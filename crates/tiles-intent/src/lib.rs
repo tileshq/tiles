@@ -1354,24 +1354,13 @@ fn mend_text(
 }
 
 /// A note, trimmed; blank is none. It sits beside a highlighted mark, so
-/// without one it is left out (ADR-012).
-fn note(
-    note: Option<&str>,
-    highlighted: bool,
-    notes: &mut Vec<String>,
-) -> Result<Option<String>, IntentError> {
+/// [`validate`] leaves it out when no highlight value is kept (ADR-012).
+fn note(note: Option<&str>, notes: &mut Vec<String>) -> Result<Option<String>, IntentError> {
     let Some(n) = note.map(str::trim).filter(|n| !n.is_empty()) else {
         return Ok(None);
     };
     let n = mend_text("note", n, MAX_NOTE_CHARS, notes)?;
-    if n.is_empty() {
-        return Ok(None);
-    }
-    if !highlighted {
-        notes.push(NO_MARK.into());
-        return Ok(None);
-    }
-    Ok(Some(n))
+    Ok(Some(n).filter(|n| !n.is_empty()))
 }
 
 /// Joins `names` in plain prose: `a`, `a and b`, `a, b and c`.
@@ -1570,11 +1559,7 @@ fn validate(
         None => None,
     }
     .filter(|s| !s.is_empty());
-    let note = note(
-        raw.note.as_deref(),
-        !raw.highlight.is_empty() || listed.is_some(),
-        &mut notes,
-    )?;
+    let note = note(raw.note.as_deref(), &mut notes)?;
     let axis = match raw.axis.as_deref() {
         Some(a) => Some(mend_text("axis", a, MAX_AXIS_CHARS, &mut notes)?),
         None => None,
@@ -1593,6 +1578,16 @@ fn validate(
         Ok(highlight) => (highlight, None),
         Err(e) if listed.is_some() => (Vec::new(), Some(e)),
         Err(e) => return Err(e),
+    };
+    // The note follows the highlight values kept, not those sent: blank,
+    // too long or not a name, a value left out carries no note. A text read
+    // as a list settles its note once the rows are known.
+    let note = match note {
+        Some(_) if highlight.is_empty() && listed.is_none() => {
+            notes.push(NO_MARK.into());
+            None
+        }
+        note => note,
     };
     let listed = listed.map(|text| Listed {
         text,
