@@ -167,8 +167,13 @@ impl Folder {
     /// folder cannot have changed since the last listing, or cannot be
     /// listed.
     pub(crate) fn listing(&mut self) -> Vec<(String, Stamp)> {
+        self.listing_at(Instant::now())
+    }
+
+    /// [`Folder::listing`] at `now` on this process's steady clock.
+    pub(crate) fn listing_at(&mut self, now: Instant) -> Vec<(String, Stamp)> {
         let changed = std::fs::metadata(&self.cards).and_then(|m| m.modified());
-        if !self.gate.due(changed.ok(), Instant::now()) {
+        if !self.gate.due(changed.ok(), now) {
             return Vec::new();
         }
         let Ok(entries) = std::fs::read_dir(&self.cards) else {
@@ -414,11 +419,22 @@ impl Pictures for CachePictures {
     }
 
     fn fresh(&mut self) -> Vec<String> {
+        self.fresh_at(Instant::now())
+    }
+
+    fn redrawn(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.redrawn)
+    }
+}
+
+impl CachePictures {
+    /// [`Pictures::fresh`] at `now` on this process's steady clock.
+    pub(crate) fn fresh_at(&mut self, now: Instant) -> Vec<String> {
         // A card's geometry file is written last, after its picture and
         // frames. Another session's cards share the cache but never reach
         // this window.
         let mut out = Vec::new();
-        for (id, stamp) in self.folder.listing() {
+        for (id, stamp) in self.folder.listing_at(now) {
             let before = self.seen.get(&id).copied();
             if before.is_some_and(|b| b.stamp == stamp) {
                 continue;
@@ -450,10 +466,6 @@ impl Pictures for CachePictures {
         self.redrawn.sort();
         self.redrawn.dedup();
         out
-    }
-
-    fn redrawn(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.redrawn)
     }
 }
 

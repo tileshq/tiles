@@ -1,0 +1,37 @@
+//! What the wrapper's card reader (`src/wrap/pictures.rs`) needs of the
+//! painter, as `src/wrap/paint.rs` declares it: the reader is compiled into
+//! this host without the painter. A change to either declaration there
+//! fails this host's build until it is made here too.
+
+use std::rc::Rc;
+
+use tiles_term::image::Rgba;
+
+/// A card the painter can place, as `paint.rs` declares it.
+#[derive(Debug, Clone)]
+pub struct CardInfo {
+    /// Columns the card covers.
+    pub cols: u16,
+    /// Rows the card covers.
+    pub rows: u16,
+    /// The whole card as PNG.
+    pub png: Rc<Vec<u8>>,
+    /// The PNG's size in pixels: width, height.
+    pub size_px: (u32, u32),
+    /// Entrance frames in the cache beside it.
+    pub frames: u16,
+    /// Milliseconds from one entrance frame to the next.
+    pub frame_ms: u16,
+}
+
+/// Where the painter gets cards, as `paint.rs` declares it.
+pub trait Pictures {
+    fn card(&mut self, id: &str) -> Option<CardInfo>;
+    fn band(&mut self, id: &str, first: u16, count: u16) -> Option<Rgba>;
+    fn band_png(&mut self, id: &str, first: u16, count: u16) -> Option<Vec<u8>>;
+    fn frames(&mut self, id: &str) -> Vec<Vec<u8>>;
+    fn frame_band_png(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Vec<u8>>;
+    fn flat_png(&mut self, w: u32, h: u32, rgb: (u8, u8, u8)) -> Option<Vec<u8>>;
+    fn fresh(&mut self) -> Vec<String>;
+    fn redrawn(&mut self) -> Vec<String>;
+}
