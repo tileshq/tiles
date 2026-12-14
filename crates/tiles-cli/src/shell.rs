@@ -1106,8 +1106,10 @@ pub fn undo(places: &Places, dry_run: bool) -> Result<Vec<Undone>, String> {
 #[must_use]
 pub fn status_line(plan: Option<&Plan>) -> String {
     let Some(plan) = plan else {
-        return "shell: no zsh, bash or fish found; start a session with tiles run <harness>"
-            .to_string();
+        return format!(
+            "shell: no zsh, bash or fish found; start a session with tiles run <{}>",
+            crate::help::TOOLS
+        );
     };
     let mut wired: Vec<Kind> = Vec::new();
     for (k, _) in &plan.wired {
