@@ -1,6 +1,6 @@
 # ADR-121: A chart result opens with three lines for the person and ends with two, and its notes to the model sit between them
 
-- Status: Accepted (the maintainer's task of 2 December, the choice of 3 December); amends [ADR-081](ADR-081-a-row-that-is-no-object.md)'s last line; its reply note amended 14 Dec 2026 by [ADR-155](ADR-155-on-the-text-route-the-reply-gives-the-cards-numbers.md): on the plain text route, where the person sees no chart, it asks for the title's claim and its key numbers
+- Status: Accepted (the maintainer's task of 2 December, the choice of 3 December); amends [ADR-081](ADR-081-a-row-that-is-no-object.md)'s last line; its reply note amended 14 Dec 2026 by [ADR-155](ADR-155-on-the-text-route-the-reply-gives-the-cards-numbers.md): on the plain text route, where the person sees no chart, it asks for the title's claim and its key numbers, or each card's label with its key number
 - Date: 2026-12-03
 - Decision: A chart result opens with what was drawn, where else to see it and its values, ends with two lines saying what was drawn and where to see it, and holds its notes to the model, the reply note last among them, in between
 
@@ -29,7 +29,7 @@ The result reads, in order:
 2. **The notes to the model.** The card's notes, the route's instruction (the block to copy and its fence, the picture below, the path to give, the companion window), the `tiles open` note on macOS, the file question, and the reply note last among them.
 3. **For the person, last.** `Tiles drew "<title>" as a <form> card.` (or `Tiles drew the dashboard "<heading>", <n> cards.`, or `Tiles drew <n> cards as one picture.`), then the same line on where to see it.
 
-The model reads every note where it read them before, the reply note just before the two closing lines. The wording of every note is unchanged, but for `The PNG path above is for reference.`, since the path now comes first. (Amended 14 Dec 2026 by [ADR-155](ADR-155-on-the-text-route-the-reply-gives-the-cards-numbers.md): the reply note on the plain text route asks for the title's claim and its key numbers, since the person saw no chart.)
+The model reads every note where it read them before, the reply note just before the two closing lines. The wording of every note is unchanged, but for `The PNG path above is for reference.`, since the path now comes first. (Amended 14 Dec 2026 by [ADR-155](ADR-155-on-the-text-route-the-reply-gives-the-cards-numbers.md): the reply note on the plain text route asks for the title's claim and its key numbers, or for a dashboard or row of cards each card's label with its key number, since the person saw no chart.)
 
 ## Consequences
 

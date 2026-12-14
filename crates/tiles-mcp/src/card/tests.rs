@@ -916,6 +916,67 @@ fn only_the_plain_text_route_asks_the_reply_for_the_cards_numbers() {
     }
 }
 
+/// A dashboard of four scorecards, each titled with a metric's label: on
+/// the plain text route the person sees none of them, so the reply gives
+/// every card's label with its key number, not two numbers in all. Where a
+/// picture is drawn the note is as it was, and a dashboard with a card
+/// whose values stay here keeps the model from guessing them (ADR-155).
+#[test]
+fn on_the_plain_text_route_a_dashboard_asks_for_every_cards_number() {
+    const EACH: &str = "\nReply: each card's label with its key number, in 1 short line or a \
+                        compact list, plus 1 own line of takeaway if the cards share one, since \
+                        the user sees no chart\n";
+    const NONE: &str = "\nReply after the chart: 1-2 own lines, none of its numbers\n";
+    const GUESSED: &str =
+        "\nReply after the chart: 1 own line, none of its numbers, none guessed\n";
+    let kpi = |title: &str, value: &str| Face {
+        title: title.into(),
+        form: "scorecard".into(),
+        values: vec![value.into()],
+        ..face()
+    };
+    let dashboard = Card {
+        title: "Q3".into(),
+        heading: Some("Q3".into()),
+        faces: vec![
+            kpi("Monthly revenue", "revenue: 41200"),
+            kpi("Active users", "users: 8930"),
+            kpi("Churn", "churn: 2.1%"),
+            kpi("Signups", "signups: 1204"),
+        ],
+        ..card()
+    };
+    let row = Card {
+        heading: None,
+        ..dashboard.clone()
+    };
+    for card in [&dashboard, &row] {
+        let text = text_result(card, Draw::Text, false, &[]);
+        assert!(text.contains(EACH), "{text}");
+        assert_eq!(text.matches("\nReply").count(), 1, "{text}");
+        assert!(!text.contains("key numbers"), "{text}");
+        for value in ["41200", "8930", "2.1%", "1204"] {
+            assert!(text.contains(value), "{value}: {text}");
+        }
+        for (draw, companion) in [
+            (Draw::Image, false),
+            (Draw::Block, false),
+            (Draw::Text, true),
+        ] {
+            let text = text_result(card, draw, companion, &[]);
+            assert!(text.contains(NONE), "{draw:?} {companion}: {text}");
+            assert_eq!(text.matches("\nReply").count(), 1, "{text}");
+        }
+        let mut kept = card.clone();
+        kept.faces[2].fetched = Some("Omni".into());
+        for (draw, companion) in [(Draw::Image, false), (Draw::Text, false)] {
+            let text = text_result(&kept, draw, companion, &[]);
+            assert!(text.contains(GUESSED), "{draw:?} {companion}: {text}");
+            assert_eq!(text.matches("\nReply").count(), 1, "{text}");
+        }
+    }
+}
+
 /// Claude Code, an unknown client and a person's `tiles open` are given the
 /// file on every route; `OpenCode`, Codex and Pi on the plain text route
 /// alone, and elsewhere what answers where it is.
