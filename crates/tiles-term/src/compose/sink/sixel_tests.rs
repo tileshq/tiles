@@ -112,13 +112,21 @@ fn pictures(out: &str) -> Vec<(u16, u16, u32, u32)> {
     found
 }
 
+/// Whether a sixel in `out` defines a register of `rgb`, in percents.
+fn defines(out: &str, [r, g, b]: [u8; 3]) -> bool {
+    out.contains(&format!(";2;{r};{g};{b}#"))
+}
+
 #[test]
 fn a_band_goes_up_as_one_sixel_at_its_cell_the_size_of_its_cells() {
     let (mut s, mut art) = (sink(24, (2, 6)), Paint::new((2, 6)));
     let out = draw(&mut s, &mut art, &[band(3, 4)]);
     assert_eq!(pictures(&out), [(4, 5, 10, 24)], "{out:?}");
     assert!(out.ends_with("\x1b\\"), "{out:?}");
-    assert!(out.contains("#180;2;100;0;0") && out.contains("#5;2;0;0;100"));
+    assert!(
+        defines(&out, [100, 0, 0]) && defines(&out, [0, 0, 100]),
+        "{out:?}"
+    );
     assert_eq!(art.asked, [(SETTLED, 0, 4)]);
 }
 
@@ -172,7 +180,10 @@ fn a_narrowed_band_shows_the_cards_left_part() {
     };
     let out = draw(&mut s, &mut art, &[narrow]);
     assert_eq!(pictures(&out), [(4, 5, 6, 24)]);
-    assert!(out.contains("#180;") && !out.contains("#5;"), "{out:?}");
+    assert!(
+        defines(&out, [100, 0, 0]) && !defines(&out, [0, 0, 100]),
+        "{out:?}"
+    );
 }
 
 #[test]
@@ -243,8 +254,8 @@ fn a_cards_clear_corners_take_the_colour_it_sits_on() {
     art.alpha = 0;
     let mut s = sink(24, (2, 6));
     let out = draw(&mut s, &mut art, &[band(3, 4)]);
-    // 16, 20, 24 is a grey: the ramp's third step.
-    assert!(out.contains("#218;2;8;8;8"), "{out:?}");
+    // 16, 20, 24 at sixel's whole percents.
+    assert!(defines(&out, [6, 8, 9]), "{out:?}");
     let facts = Facts {
         colours: [None, Some((255, 255, 255)), None],
         ..Facts::default()
@@ -256,11 +267,11 @@ fn a_cards_clear_corners_take_the_colour_it_sits_on() {
         ..band(3, 4)
     };
     let out = draw(&mut s, &mut art, &[page]);
-    assert!(out.contains("#239;2;100;100;100"), "{out:?}");
+    assert!(defines(&out, [100, 100, 100]), "{out:?}");
     s.page((0, 0, 0));
     s.reset(&mut Vec::new());
     let out = draw(&mut s, &mut art, &[page]);
-    assert!(out.contains("#216;2;0;0;0"), "the new page: {out:?}");
+    assert!(defines(&out, [0, 0, 0]), "the new page: {out:?}");
 }
 
 fn frame(bands: &[Band]) -> Frame {
