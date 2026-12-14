@@ -82,7 +82,10 @@
 //!   the update that places its replacement, since Warp then showed no card
 //!   until it had decoded the new one (ADR-126), and until then a flat
 //!   picture in the conversation's colour lies between the two, over the
-//!   old one's cells but never over the harness's text (ADR-158); the cells
+//!   old one's cells but never over the harness's text, except in a
+//!   terminal that shows a picture only once decoded, where a cover would
+//!   show before the card; a terminal known to draw a synchronized update
+//!   whole gets the replaced picture deleted in that update (ADR-158); the cells
 //!   a card's pictures leave get the harness's text back, since `OpenCode`
 //!   leaves a cell it thinks unchanged as the blank it got; a whole card in
 //!   several strips goes up again as one; each
@@ -450,9 +453,9 @@ pub struct Painter<P: Pictures> {
     /// Pre-cut: sends each entrance's frames ahead; otherwise each frame
     /// is sent as it is placed ([`Painter::with_frames_each_tick`]).
     ahead: bool,
-    /// Pre-cut: the terminal shows a picture only once it has decoded it
-    /// ([`Painter::with_late_pictures`]).
-    late: bool,
+    /// Pre-cut: how the terminal takes a picture placed over one it
+    /// replaces ([`Painter::with_swap`]).
+    swap: Swap,
     /// Pre-cut: each card's entrance.
     reels: HashMap<String, Reel>,
     /// Pre-cut: the last band of rows encoded for each card, keyed by its
@@ -485,6 +488,24 @@ pub struct Painter<P: Pictures> {
     resized: HashSet<String>,
     /// Where the painter's own image ids wrap back to.
     first_image: u32,
+}
+
+/// Pre-cut: how a terminal takes a picture placed over one it replaces,
+/// and so how the replaced one goes (ADR-158).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Swap {
+    /// Not measured: the replaced picture goes a tick later, covered in the
+    /// conversation's colour until then.
+    #[default]
+    Covered,
+    /// Shows a picture only once it has decoded it, as Warp does: the
+    /// replaced picture goes a tick later, uncovered, since a cover needs
+    /// no decoding and would show before the new card.
+    Late,
+    /// Draws a synchronized update whole, each picture in it at once, as
+    /// kitty does (ADR-030): the replaced picture goes in the update that
+    /// places the new one.
+    AtOnce,
 }
 
 /// First image id the painter's own pictures use (pre-cut and sixel
@@ -789,7 +810,7 @@ impl<P: Pictures> Painter<P> {
             strips: HashMap::new(),
             precut: false,
             ahead: true,
-            late: false,
+            swap: Swap::Covered,
             reels: HashMap::new(),
             bands: HashMap::new(),
             replaced: HashMap::new(),
@@ -943,13 +964,11 @@ impl<P: Pictures> Painter<P> {
         self
     }
 
-    /// Pre-cut: `late` for a terminal that shows a picture only once it has
-    /// decoded it, as Warp does: a cover, which needs no decoding, could
-    /// show before the card over it, so none goes where the new picture
-    /// will be (ADR-158).
+    /// Pre-cut: how the terminal takes a picture placed over one it
+    /// replaces ([`Swap`], ADR-158).
     #[must_use]
-    pub fn with_late_pictures(mut self, late: bool) -> Self {
-        self.late = late;
+    pub fn with_swap(mut self, swap: Swap) -> Self {
+        self.swap = swap;
         self
     }
 
@@ -2775,7 +2794,8 @@ impl<P: Pictures> Painter<P> {
     /// moved, lost rows off the top, changed width, moved on to its
     /// entrance's next frame, or the terminal changed size, one strip of
     /// its visible rows goes up under a new image id over the old ones,
-    /// which go a tick later, since Warp keeps old copies of a moved
+    /// which go a tick later (in the same update where the terminal draws
+    /// it whole, [`Swap::AtOnce`]), since Warp keeps old copies of a moved
     /// picture and shows nothing until it has decoded a new one. A whole
     /// card in several strips goes up again as one. A card still being
     /// typed is placed again for a move at most once a [`TICK`]: a second
@@ -2891,7 +2911,7 @@ impl<P: Pictures> Painter<P> {
             image,
             frame,
         };
-        let kept = if stays { old } else { self.replace(old) };
+        let kept = if stays { old } else { self.replace(out, old) };
         // After the pictures they cover, so none of those is ever bare.
         for image in under {
             self.retire(image);
@@ -2906,16 +2926,15 @@ impl<P: Pictures> Painter<P> {
     /// over the old ones, until those go a tick later ([`Painter::retire`]).
     /// They hide what of the old pictures the new one leaves: the rows a
     /// move uncovers, and what shows through the new picture's shadow, its
-    /// corners and a fading entrance frame (ADR-158). Where the terminal
-    /// shows a picture only once it has decoded it, none goes where the new
-    /// picture will be, so the old card stays there until the new one
-    /// shows. Outside the new picture a row is covered only when every cell
-    /// of it the old picture covers is empty on the conversation's colour
-    /// in the harness's screen, so no text the harness wrote is hidden.
-    /// None when the colour is not known, and none after a resize, since
-    /// the terminal may have moved the old pictures to rows the painter
-    /// does not know. Their bytes, each with the cursor moved to it first,
-    /// and image ids.
+    /// corners and a fading entrance frame (ADR-158). Outside the new
+    /// picture a row is covered only when every cell of it the old picture
+    /// covers is empty on the conversation's colour in the harness's
+    /// screen, so no text the harness wrote is hidden. Only where the old
+    /// pictures go a tick later and the terminal draws a picture at once
+    /// ([`Swap::Covered`]); none when the colour is not known, and none
+    /// after a resize, since the terminal may have moved the old pictures
+    /// to rows the painter does not know. Their bytes, each with the cursor
+    /// moved to it first, and image ids.
     fn covers(&mut self, id: &str, old: &[Strip], piece: Copy, width: u16) -> (Vec<u8>, Vec<u32>) {
         let screen = self.parser.screen();
         // The colour the card's blanks take ([`Painter::surround`]).
@@ -2926,7 +2945,7 @@ impl<P: Pictures> Painter<P> {
         let Some((red, green, blue)) = rgb(around, self.default_bg) else {
             return (Vec::new(), Vec::new());
         };
-        if old.is_empty() || self.resized.contains(id) {
+        if old.is_empty() || self.swap != Swap::Covered || self.resized.contains(id) {
             return (Vec::new(), Vec::new());
         }
         let (rows, cols) = screen.size();
@@ -2949,19 +2968,16 @@ impl<P: Pictures> Painter<P> {
             .filter(|(other, _)| *other != id)
             .flat_map(|(_, strips)| strips.iter().copied())
             .collect();
-        let late = self.late;
         let free = |y: u16, x: u16| {
-            if inside(&new, y, x) {
-                return !late;
-            }
-            !others.iter().any(|s| inside(s, y, x))
-                && screen.cell(y, x).is_some_and(|c| {
-                    c.contents().trim().is_empty()
-                        && c.bgcolor() == around
-                        && !c.is_wide_continuation()
-                        && !c.inverse()
-                        && !c.underline()
-                })
+            inside(&new, y, x)
+                || (!others.iter().any(|s| inside(s, y, x))
+                    && screen.cell(y, x).is_some_and(|c| {
+                        c.contents().trim().is_empty()
+                            && c.bgcolor() == around
+                            && !c.is_wide_continuation()
+                            && !c.inverse()
+                            && !c.underline()
+                    }))
         };
         // First row, column, rows, columns.
         let mut runs: Vec<(u16, u16, u16, u16)> = Vec::new();
@@ -2998,10 +3014,16 @@ impl<P: Pictures> Painter<P> {
     /// Pre-cut: retires `old`, the strips a new picture has just gone up
     /// over, and keeps none of them: Warp showed no card for up to 100 ms
     /// when the old ones were deleted in the update that placed the new
-    /// one, so they go a tick later ([`Painter::retire`]).
-    fn replace(&mut self, old: Vec<Strip>) -> Vec<Strip> {
+    /// one, so they go a tick later ([`Painter::retire`]); in a terminal
+    /// that draws the update whole ([`Swap::AtOnce`]) they go in `out`,
+    /// after the new one, by their ids, wherever the terminal moved them.
+    fn replace(&mut self, out: &mut Vec<u8>, old: Vec<Strip>) -> Vec<Strip> {
         for gone in old {
-            self.retire(gone.image);
+            if self.swap == Swap::AtOnce {
+                out.extend(kitty::delete(gone.image));
+            } else {
+                self.retire(gone.image);
+            }
         }
         Vec::new()
     }

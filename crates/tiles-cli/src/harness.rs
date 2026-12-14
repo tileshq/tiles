@@ -28,6 +28,7 @@ use tiles_term::detect::{Detected, Route, Terminal};
 
 use crate::motion::Motion;
 use crate::wrap::Launch;
+use crate::wrap::paint::Swap;
 
 /// A harness `tiles run` knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,13 +123,19 @@ pub fn animates(detected: &Detected) -> bool {
     places_early(detected) || detected.route == Route::KittyPrecut
 }
 
-/// Whether the terminal shows a picture only once it has decoded it, so a
-/// picture sent with it that needs no decoding may show first: Warp, which
-/// showed no card for 33 to 100 ms when the old one went in the update that
-/// placed the new one (ADR-044, ADR-126, ADR-158).
+/// How the terminal takes a pre-cut picture placed over one it replaces
+/// (ADR-158), as measured: Warp shows a picture only once it has decoded
+/// it, and showed no card for 33 to 100 ms when the old one went in the
+/// update that placed the new one (ADR-044, ADR-126); kitty with nothing
+/// in between draws a synchronized update whole, a picture swapped in one
+/// with no gap (ADR-030). Every other terminal is not measured.
 #[must_use]
-pub fn draws_late(detected: &Detected) -> bool {
-    detected.terminal == Terminal::Warp
+pub fn swap(detected: &Detected) -> Swap {
+    match detected.terminal {
+        Terminal::Warp => Swap::Late,
+        Terminal::Kitty if detected.multiplexer.is_none() => Swap::AtOnce,
+        _ => Swap::Covered,
+    }
 }
 
 /// The Tiles tools the harness may run without asking the user. With Omni
@@ -785,10 +792,11 @@ mod tests {
     use tiles_mcp::source::{Offer, Reach, Tool};
 
     use super::{
-        Harness, Plan, Setup, animates, claude_settings, draw_for, draws_late, opencode_deny,
-        places_early, pre_approved, settings_value, take_settings, toml_string,
+        Harness, Plan, Setup, animates, claude_settings, draw_for, opencode_deny, places_early,
+        pre_approved, settings_value, swap, take_settings, toml_string,
     };
     use crate::motion::Motion;
+    use crate::wrap::paint::Swap;
     use crate::wrap::paint::conversation_cols;
 
     fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Plan {
@@ -852,14 +860,23 @@ mod tests {
     }
 
     #[test]
-    fn only_warp_is_known_to_show_a_picture_once_decoded() {
+    fn a_replaced_picture_goes_at_once_only_where_the_swap_was_measured() {
         // ADR-044: Warp showed no card for 33 to 100 ms until it had decoded
-        // the new one; Rex's recording drew a new picture at once.
-        assert!(draws_late(&warp()));
+        // the new one; ADR-030: kitty swapped a picture in one update with
+        // no gap. Rex, WezTerm and kitty behind a multiplexer: not measured.
+        assert_eq!(swap(&warp()), Swap::Late);
+        let kitty = detected(Terminal::Kitty, None, Route::KittyPrecut);
+        assert_eq!(swap(&kitty), Swap::AtOnce);
         let rex = detected(Terminal::Rex, None, Route::KittyPrecut);
-        assert!(!draws_late(&rex));
+        assert_eq!(swap(&rex), Swap::Covered);
         let wezterm = detected(Terminal::Wezterm, None, Route::KittyPrecut);
-        assert!(!draws_late(&wezterm));
+        assert_eq!(swap(&wezterm), Swap::Covered);
+        let behind = detected(
+            Terminal::Kitty,
+            Some(Multiplexer::Herdr),
+            Route::KittyPrecut,
+        );
+        assert_eq!(swap(&behind), Swap::Covered);
     }
 
     #[test]

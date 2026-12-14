@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::wrap::escape::Tracker;
+use crate::wrap::paint::Swap;
 
 /// The conversation's colour, as the terminal reported its default.
 const BG: (u8, u8, u8) = (13, 17, 21);
@@ -41,8 +42,13 @@ struct Placed {
 enum Takes {
     /// Draws one as soon as it has it, and moves a placement placed again
     /// under its id, as kitty's protocol has it; Rex draws a new picture at
-    /// once, as its recording shows.
+    /// once, as its recording shows. Not known to draw a synchronized update
+    /// whole, so the painter covers a replaced picture until it goes.
     AtOnce,
+    /// As [`Takes::AtOnce`], and known to draw a synchronized update whole,
+    /// as kitty does (ADR-030): the painter deletes a replaced picture in
+    /// the update that places its replacement.
+    Swaps,
     /// Draws a PNG only some time after its data came, as it decodes it,
     /// and a flat colour, which needs no decoding, at once; keeps the old
     /// copy of a placement placed again, as Warp did (ADR-044, ADR-011).
@@ -154,7 +160,7 @@ impl Term {
         }
         match get("a") {
             Some("T" | "p") if self.images.contains_key(&image) => {
-                if placement != 0 && self.takes == Takes::AtOnce {
+                if placement != 0 && self.takes != Takes::Late {
                     self.placed
                         .retain(|p| p.image != image || p.placement != placement);
                 }
@@ -337,6 +343,8 @@ struct Rig {
     /// Times an entrance frame or a card's edge showed over another
     /// picture of the card.
     doubled: Vec<u64>,
+    /// Where the block stood before its last move.
+    was: Option<(i32, u16)>,
 }
 
 impl Rig {
@@ -345,7 +353,11 @@ impl Rig {
         Self {
             painter: Painter::new(rows, cols, Route::KittyPrecut, fake)
                 .with_motion(bg)
-                .with_late_pictures(takes == Takes::Late),
+                .with_swap(match takes {
+                    Takes::AtOnce => Swap::Covered,
+                    Takes::Swaps => Swap::AtOnce,
+                    Takes::Late => Swap::Late,
+                }),
             harness: vt100::Parser::new(rows, cols, 0),
             term: Term::new(rows, cols, takes, card_rows),
             ms: 0,
@@ -354,6 +366,7 @@ impl Rig {
             astray: Vec::new(),
             blank: Vec::new(),
             doubled: Vec::new(),
+            was: None,
         }
     }
 
@@ -363,7 +376,7 @@ impl Rig {
             .windows(8)
             .position(|w| w == b"\x1b[?2026l")
             .map_or(0, |at| at + 8);
-        let (cols, ms) = (self.cols, self.ms);
+        let (cols, ms, was) = (self.cols, self.ms, self.was);
         let (mut astray, mut blank, mut seen) = (Vec::new(), false, self.seen);
         let mut doubled = false;
         self.term.process(out, |term, at| {
@@ -374,11 +387,13 @@ impl Rig {
             }
             let any = term.any_card();
             // A terminal that draws at once shows every row of the card
-            // where it stands; one that draws late may lag, never go blank.
+            // where it stands; one that draws late may lag, showing the
+            // whole card where it stood, never a part of it or none.
             blank |= seen
-                && place.is_some_and(|at| match term.takes {
-                    Takes::AtOnce => !term.missing(at).is_empty(),
-                    Takes::Late => !any,
+                && place.is_some_and(|at| {
+                    !term.missing(at).is_empty()
+                        && (term.takes != Takes::Late
+                            || was.is_none_or(|w| !term.missing(w).is_empty()))
                 });
             seen |= any;
             doubled |= term.doubled() > 0;
@@ -399,8 +414,25 @@ impl Rig {
         let before = block_at(self.harness.screen());
         self.harness.process(chunk);
         let after = block_at(self.harness.screen());
+        if before.is_some() && before != after {
+            self.was = before;
+        }
         let out = self.painter.feed(chunk);
         self.read(&out, before, after);
+    }
+
+    /// The terminal changes size to `rows` by `cols`, reflowing its text and
+    /// moving every picture `shift` rows with it, as Rex did on a width
+    /// change; the harness's screen keeps its rows until it draws again.
+    fn resize(&mut self, (rows, cols): (u16, u16), shift: i32) {
+        let out = self.painter.resize(rows, cols);
+        self.harness.screen_mut().set_size(rows, cols);
+        self.term.cells.screen_mut().set_size(rows, cols);
+        for p in &mut self.term.placed {
+            p.top += shift;
+        }
+        let place = block_at(self.harness.screen());
+        self.read(&out, place, place);
     }
 
     /// The clock moves on to `ms`, ticking every 50 ms on the way.
@@ -471,18 +503,22 @@ fn precut_a_card_moved_up_shows_no_old_row_below_it() {
     // Up a row, two, three: as Claude Code's reply grew under the first
     // card in Rex. Blank rows under the block, so every row the old picture
     // leaves holds nothing.
-    let rig = moved(Takes::AtOnce, &[20, 19, 17, 14], (0, 4));
-    assert!(rig.seen);
-    assert_eq!(rig.astray, Vec::new());
-    assert_eq!(rig.blank, Vec::<u64>::new());
+    for takes in [Takes::AtOnce, Takes::Swaps] {
+        let rig = moved(takes, &[20, 19, 17, 14], (0, 4));
+        assert!(rig.seen);
+        assert_eq!(rig.astray, Vec::new(), "{takes:?}");
+        assert_eq!(rig.blank, Vec::<u64>::new(), "{takes:?}");
+    }
 }
 
 #[test]
 fn precut_a_card_moved_down_shows_no_old_row_above_it() {
     // Down a row, two, three, under blank rows: a line put in above it.
-    let rig = moved(Takes::AtOnce, &[10, 11, 13, 16], (4, 4));
-    assert_eq!(rig.astray, Vec::new());
-    assert_eq!(rig.blank, Vec::<u64>::new());
+    for takes in [Takes::AtOnce, Takes::Swaps] {
+        let rig = moved(takes, &[10, 11, 13, 16], (4, 4));
+        assert_eq!(rig.astray, Vec::new(), "{takes:?}");
+        assert_eq!(rig.blank, Vec::<u64>::new(), "{takes:?}");
+    }
 }
 
 #[test]
@@ -503,10 +539,14 @@ fn precut_a_card_scrolled_up_with_its_text_shows_no_old_row() {
 #[test]
 fn precut_a_terminal_that_draws_late_never_goes_without_the_card_on_a_move() {
     // Warp shows a new picture only once it has decoded it, so the old one
-    // stays until then: the card lags its text for that time, never blank.
-    // A cover needs no decoding and would show first, so none goes where
-    // the new card will be.
+    // stays whole until then: the card lags its text for that time, never
+    // blank or cut. A cover needs no decoding and would show first, over
+    // the old card, so none goes up; nor on a move longer than the card,
+    // where the old card and the new one share no row.
     let rig = moved(Takes::Late, &[20, 19, 17, 14, 10, 11], (0, 4));
+    assert!(rig.seen);
+    assert_eq!(rig.blank, Vec::<u64>::new());
+    let rig = moved(Takes::Late, &[20, 10, 22], (0, 0));
     assert!(rig.seen);
     assert_eq!(rig.blank, Vec::<u64>::new());
 }
@@ -525,43 +565,67 @@ fn precut_with_no_colour_for_the_conversation_a_moved_card_is_as_before() {
 }
 
 #[test]
-fn precut_a_card_moved_up_over_a_line_of_text_leaves_only_that_row() {
+fn precut_a_card_moved_over_a_line_of_text_shows_no_old_row_where_the_swap_holds() {
     // The reply's line right under the block: moved up a row, the row the
-    // old card leaves holds that line, which no cover may hide. Only that
-    // row of the old card shows, for a tick (ADR-158); a move down under
-    // the prompt's line leaves that line's row the same way.
-    let rig = moved(Takes::AtOnce, &[20, 19], (0, 0));
-    assert_eq!(rig.astray, [(410, vec![25])]);
-    let rig = moved(Takes::AtOnce, &[10, 11, 13], (0, 4));
-    assert_eq!(rig.astray, [(410, vec![10]), (810, vec![12])]);
+    // old card leaves holds that line, which no cover may hide. Where the
+    // terminal draws an update whole, the old card goes in the update that
+    // places the new one (ADR-158); a move down under the prompt's line
+    // the same.
+    let rig = moved(Takes::Swaps, &[20, 19], (0, 0));
+    assert_eq!(rig.astray, Vec::new());
+    let rig = moved(Takes::Swaps, &[10, 11, 13], (0, 4));
+    assert_eq!(rig.astray, Vec::new());
     assert_eq!(rig.blank, Vec::<u64>::new());
+}
+
+#[test]
+fn precut_after_a_width_change_no_old_row_shows_where_the_swap_holds() {
+    // The terminal moves the card's picture a row with its text on a width
+    // change, to a row the painter cannot know; the harness then draws its
+    // screen again. The old picture goes by its id in the update that
+    // places the card again, wherever it is.
+    for shift in [1, -1] {
+        let mut rig = Rig::new(Takes::Swaps, (30, 60), card(6), Some(BG));
+        rig.write(&frame(30, (20, 0), 6, 4));
+        rig.at(400);
+        rig.resize((30, 50), shift);
+        rig.write(&frame(30, (20, 0), 6, 4));
+        rig.at(800);
+        assert!(rig.seen);
+        assert_eq!(rig.astray, Vec::new(), "{shift}");
+        assert_eq!(rig.blank, Vec::<u64>::new(), "{shift}");
+    }
 }
 
 #[test]
 fn precut_an_entrance_frame_never_shows_over_the_one_before() {
     // Each frame fades in over the conversation, not over the frame before
     // it, which stays a tick: the fade, lift and scale as drawn.
-    let fake = Fake {
-        frames: 8,
-        ..card(6)
-    };
-    let mut rig = Rig::new(Takes::AtOnce, (30, 60), fake, Some(BG));
-    rig.painter.pictures.fresh = vec!["a1b2c3".into()];
-    rig.at(300);
-    rig.write(&frame(30, (10, 0), 6, 4));
-    rig.at(1000);
-    assert!(rig.seen);
-    assert_eq!(rig.term.flats(), 0);
-    assert_eq!(rig.doubled, Vec::<u64>::new());
-    assert_eq!(rig.astray, Vec::new());
+    for takes in [Takes::AtOnce, Takes::Swaps] {
+        let fake = Fake {
+            frames: 8,
+            ..card(6)
+        };
+        let mut rig = Rig::new(takes, (30, 60), fake, Some(BG));
+        rig.painter.pictures.fresh = vec!["a1b2c3".into()];
+        rig.at(300);
+        rig.write(&frame(30, (10, 0), 6, 4));
+        rig.at(1000);
+        assert!(rig.seen);
+        assert_eq!(rig.term.flats(), 0);
+        assert_eq!(rig.doubled, Vec::<u64>::new(), "{takes:?}");
+        assert_eq!(rig.astray, Vec::new(), "{takes:?}");
+    }
 }
 
 #[test]
 fn precut_a_moved_card_shows_no_old_card_through_its_edge() {
     // Under the new card's shadow and corners the old one, a row lower,
     // showed: the edge's row of the new card is see-through.
-    let rig = moved(Takes::AtOnce, &[20, 19], (0, 4));
-    assert_eq!(rig.doubled, Vec::<u64>::new());
+    for takes in [Takes::AtOnce, Takes::Swaps] {
+        let rig = moved(takes, &[20, 19], (0, 4));
+        assert_eq!(rig.doubled, Vec::<u64>::new(), "{takes:?}");
+    }
 }
 
 #[test]

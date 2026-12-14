@@ -1110,7 +1110,7 @@ fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u
     let mut painter = Painter::new(at.0, at.1, run.route, pictures)
         .with_panel(motion.panel)
         .with_session(motion.session)
-        .with_late_pictures(motion.late);
+        .with_swap(motion.swap);
     if motion.on {
         painter = painter.with_motion(motion.background);
     }
