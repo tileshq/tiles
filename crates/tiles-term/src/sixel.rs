@@ -1,23 +1,33 @@
 //! Sixel, for terminals with sixel and no kitty graphics (ADR-004).
 //!
-//! Each picture has a palette of its own: its colours at the precision sixel
-//! writes them, a whole percent a channel, the most used first, up to
-//! [`REGISTERS`]. A card's colours are flat, so each keeps a register of its
-//! own and comes back within half a percent of what the engine drew; a
-//! colour past the last register, a rare anti-aliased shade at an edge,
-//! takes the nearest register. Equal counts and equal distances go to the
-//! lower colour and register, so a picture always encodes to the same bytes.
+//! Each picture has a palette of its own, its colours at the precision sixel
+//! writes them, a whole percent a channel. A mark's colour, one that fills a
+//! 2x2 block somewhere in the picture (a bar, a dot, a swatch, a stroke),
+//! always gets a register of its own, so it comes back within half a percent
+//! of what the engine drew. Any other colour, an anti-aliased shade at an
+//! edge, takes the nearest register already given whose every channel is
+//! within [`MERGE`] percent of it, else a register of its own. Marks go
+//! first, then the rest, the most used first in each, up to [`REGISTERS`]; a
+//! colour past the last register takes the nearest. Equal counts and equal
+//! distances go to the lower colour and register, so a picture always
+//! encodes to the same bytes.
 //! Pixels under half opacity are left transparent.
 //! The output holds only the DCS introducer, numbers, the sixel data
 //! characters `?` to `~`, `#`, `!`, `$`, `-` and the ST terminator.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use crate::image::Rgba;
 
 /// The most colour registers one picture defines.
 const REGISTERS: usize = 256;
+
+/// How far, in percent on every channel, a shade that is no mark's colour
+/// may be from the register it takes. Edge shades are most of a card's
+/// colours; sharing registers keeps the picture small and the terminal's
+/// work low, as each register drawn in a band is one more walk across it.
+const MERGE: u32 = 2;
 
 /// A channel as the whole percent sixel writes it, rounded to the nearest.
 fn percent(v: u8) -> u32 {
@@ -34,45 +44,77 @@ fn channels(c: u32) -> [u32; 3] {
     [c >> 16, c >> 8 & 0xff, c & 0xff]
 }
 
-/// The register of the colour in `palette` nearest `c`.
-fn nearest(palette: &[u32], c: u32) -> usize {
-    let [r, g, b] = channels(c);
-    let distance = |p: &u32| {
-        let [pr, pg, pb] = channels(*p);
-        r.abs_diff(pr).pow(2) + g.abs_diff(pg).pow(2) + b.abs_diff(pb).pow(2)
-    };
+/// The register of the colour in `palette` nearest `c` among those within
+/// `within` percent of it on every channel, or among all of them.
+fn nearest(palette: &[u32], c: u32, within: Option<u32>) -> Option<usize> {
+    let want = channels(c);
     // The first of equals: the lower register.
     palette
         .iter()
         .enumerate()
-        .min_by_key(|(_, p)| distance(p))
-        .map_or(0, |(i, _)| i)
+        .filter_map(|(reg, p)| {
+            let have = channels(*p);
+            let apart: [u32; 3] = std::array::from_fn(|i| want[i].abs_diff(have[i]));
+            within
+                .is_none_or(|most| apart.iter().all(|&d| d <= most))
+                .then(|| (apart.iter().map(|d| d * d).sum::<u32>(), reg))
+        })
+        .min()
+        .map(|(_, reg)| reg)
 }
 
-/// The palette of `pixels`, the most used colour first, and each colour's
-/// register.
-fn palette(pixels: &[Option<u32>]) -> (Vec<u32>, HashMap<u32, usize>) {
+/// The colours that fill a 2x2 block of `pixels`, rows of `w`: the marks'.
+fn marks(pixels: &[Option<u32>], w: usize) -> HashSet<u32> {
+    let mut found = HashSet::new();
+    if w < 2 {
+        return found;
+    }
+    // The last colour found, as a flat area finds the same one at each pixel.
+    let mut last = None;
+    for (top, below) in pixels.chunks_exact(w).zip(pixels.chunks_exact(w).skip(1)) {
+        for x in 0..w - 1 {
+            if let Some(c) = top[x]
+                && last != Some(c)
+                && top[x + 1] == Some(c)
+                && below[x] == Some(c)
+                && below[x + 1] == Some(c)
+            {
+                found.insert(c);
+                last = Some(c);
+            }
+        }
+    }
+    found
+}
+
+/// The palette of `pixels`, rows of `w`, and each colour's register.
+fn palette(pixels: &[Option<u32>], w: usize) -> (Vec<u32>, HashMap<u32, usize>) {
     let mut count: HashMap<u32, usize> = HashMap::new();
     for run in pixels.chunk_by(|a, b| a == b) {
         if let Some(c) = run[0] {
             *count.entry(c).or_default() += run.len();
         }
     }
-    let mut ranked: Vec<(u32, usize)> = count.into_iter().collect();
-    ranked.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    let palette: Vec<u32> = ranked.iter().take(REGISTERS).map(|(c, _)| *c).collect();
-    let register = ranked
-        .iter()
-        .enumerate()
-        .map(|(i, (c, _))| {
-            let reg = if i < REGISTERS {
-                i
-            } else {
-                nearest(&palette, *c)
-            };
-            (*c, reg)
-        })
+    let marks = marks(pixels, w);
+    let mut ranked: Vec<(bool, usize, u32)> = count
+        .into_iter()
+        .map(|(c, n)| (marks.contains(&c), n, c))
         .collect();
+    ranked.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    let mut palette: Vec<u32> = Vec::new();
+    let mut register = HashMap::with_capacity(ranked.len());
+    for (mark, _, c) in ranked {
+        let shared = (!mark).then(|| nearest(&palette, c, Some(MERGE))).flatten();
+        let reg = match shared {
+            Some(reg) => reg,
+            None if palette.len() < REGISTERS => {
+                palette.push(c);
+                palette.len() - 1
+            }
+            None => nearest(&palette, c, None).unwrap_or(0),
+        };
+        register.insert(c, reg);
+    }
     (palette, register)
 }
 
@@ -88,7 +130,7 @@ pub fn encode(img: &Rgba) -> Vec<u8> {
         .iter()
         .map(|p| (p[3] >= 128).then(|| colour(*p)))
         .collect();
-    let (palette, register) = palette(&pixels);
+    let (palette, register) = palette(&pixels, w);
     let mut regs: Vec<Option<usize>> = Vec::with_capacity(pixels.len());
     for run in pixels.chunk_by(|a, b| a == b) {
         let reg = run[0].map(|c| register[&c]);

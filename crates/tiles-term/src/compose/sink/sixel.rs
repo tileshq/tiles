@@ -54,7 +54,7 @@ type Cut = (
 const MOST_AHEAD: usize = 40;
 /// Most bytes of pictures made ahead held at once: a card's entrance on
 /// foot is 9 pictures of 5 to 35 KB on the encoder's old fixed palette,
-/// about twice that with each picture's own.
+/// about 1.4 times that with each picture's own.
 const MOST_BYTES: usize = 8 << 20;
 /// Longest a card waits for its picture made away before its frame makes
 /// it (ADR-144): the frame tick, main's 50 ms, a step of an entrance. A
