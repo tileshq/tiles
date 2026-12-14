@@ -935,6 +935,56 @@ class ReleaseBinary(unittest.TestCase):
         summary = json.loads((self.ROOT / "crates/tiles-engine/assets/forms/bar.json").read_text())["summary"]
         self.assertTrue(release_binary.scan(summary.encode(), self.ROOT, [], pack))
 
+    def colour_hits(self, text: bytes) -> bool:
+        """Whether a made-up token colour, #123456, is found in `text`, by the
+        release check and by the needles the public-tree scan takes."""
+        pack = self.pack('{"themes": {"list": [{"name": "made-up", "accent": "#123456"}]}}')
+        binary = any("colour #123456" in p for p in release_binary.scan(text, self.ROOT, [], pack))
+        tree = [p.search(text) is not None for _, p in release_binary.colour_needles({"accent": "#123456"})]
+        self.assertEqual([binary], tree, text)
+        return binary
+
+    def test_finds_a_colour_as_a_0x_literal(self):
+        for text in [b"let c = 0x123456;", b"0X123456u32", b"[0xAbCdEf, 0x123456]", b"0x00123456", b"0x123456_u32"]:
+            with self.subTest(text=text):
+                self.assertTrue(self.colour_hits(text))
+        for text in [b"0x1234567", b"0x9123456", b"a0x123456", b"0x123456_7"]:
+            with self.subTest(text=text):
+                self.assertFalse(self.colour_hits(text))
+
+    def test_finds_a_colour_as_a_byte_list(self):
+        for text in [b"[0x12, 0x34, 0x56]", b"0x12,0x34,0x56", b"rgb(0X12 ,  0x34,\n0x56)"]:
+            with self.subTest(text=text):
+                self.assertTrue(self.colour_hits(text))
+        for text in [b"0x12, 0x34, 0x567", b"0x112, 0x34, 0x56", b"0x34, 0x12, 0x56"]:
+            with self.subTest(text=text):
+                self.assertFalse(self.colour_hits(text))
+
+    def test_finds_a_colour_as_a_decimal_triple_in_brackets(self):
+        for text in [b"[18, 52, 86]", b"[ 18,52 ,86 ]", b"[18, 52, 86, 255]"]:
+            with self.subTest(text=text):
+                self.assertTrue(self.colour_hits(text))
+
+    def test_finds_a_colour_as_a_decimal_triple_in_parentheses(self):
+        for text in [b"(18, 52, 86)", b"Rgb(18,52,86)", b"as in (\n  18,\n  52,\n  86\n)"]:
+            with self.subTest(text=text):
+                self.assertTrue(self.colour_hits(text))
+
+    def test_leaves_an_unrelated_decimal_triple(self):
+        for text in [
+            b"[18, 52] [86]",
+            b"(18, 52), (86)",
+            b"(52, 18, 86)",
+            b"(86, 52, 18)",
+            b"18, 52, 86",
+            b"(118, 52, 86)",
+            b"(18, 52, 860)",
+            b"(18, 52, 86.5)",
+            b"(1, 18, 52, 86)",
+        ]:
+            with self.subTest(text=text):
+                self.assertFalse(self.colour_hits(text))
+
     def test_refuses_a_file_that_is_not_a_pack(self):
         with self.assertRaises(ValueError):
             release_binary.open_pack(b"tiles-design-pack 2\nend\n")
