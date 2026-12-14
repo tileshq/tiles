@@ -3409,6 +3409,103 @@ fn t8_month_names_thin_to_an_even_step_that_keeps_the_named_month() {
     }
 }
 
+/// The months a point-based axis writes, each as a count of months from the
+/// year 0, read from `Mar` or from `Mar 25` (2025).
+fn axis_months(s: &Scene) -> Vec<(String, usize)> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    texts(s, Part::AxisLabel)
+        .into_iter()
+        .filter_map(|t| {
+            let (name, year) = t.split_once(' ').unwrap_or((t.as_str(), "0"));
+            let m = MONTHS.iter().position(|m| *m == name)?;
+            let y: usize = year.parse().ok()?;
+            Some((t.clone(), y * 12 + m))
+        })
+        .collect()
+}
+
+/// Whether `months` (as [`axis_months`] counts them) step evenly by 1, 2, 3,
+/// 6 or 12 months.
+fn steps_evenly(months: &[(String, usize)]) -> bool {
+    let steps: Vec<usize> = months.windows(2).map(|w| w[1].1 - w[0].1).collect();
+    steps.windows(2).all(|w| w[0] == w[1])
+        && steps.first().is_none_or(|s| [1, 2, 3, 6, 12].contains(s))
+}
+
+/// When the months a card names do not all fall on one even calendar step
+/// that fits, the axis still steps evenly, on the first highlighted month,
+/// and writes no named month off that step: Apr and Sep, five months apart,
+/// share only a step of one month (T8).
+#[test]
+fn t8_two_highlighted_months_off_one_step_keep_the_axis_even() {
+    let e = engine();
+    let mut v = fixture("line");
+    v["highlight"] = serde_json::json!(["Apr", "Sep"]);
+    let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in [320.0, 432.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        let shown = axis_months(&e.scene(&parsed, &opts).unwrap());
+        let names: Vec<&str> = shown.iter().map(|(t, _)| t.as_str()).collect();
+        assert!(names.len() < 12, "T8: {width} px has no room for all 12");
+        assert!(steps_evenly(&shown), "T8 at {width} px: uneven {names:?}");
+        assert!(
+            names.contains(&"Apr"),
+            "T8 at {width} px leaves out Apr: {names:?}"
+        );
+    }
+}
+
+/// Months a title names that share an even step longer than the shortest
+/// that fits are both written on that longer step: March and June, three
+/// months apart, read Mar Jun Sep Dec under twelve month names and Mar 26
+/// Jun 26 under six `YYYY-MM` periods, never Jan Mar May with June added
+/// (T8).
+#[test]
+fn t8_two_title_months_on_one_step_are_both_written() {
+    let e = engine();
+    let title = "Weekly active teams dipped in March, then climbed from June";
+    let mut names = fixture("line");
+    names["title"] = title.into();
+    let rows: Vec<serde_json::Value> = (1..=6)
+        .map(|m| serde_json::json!({"m": format!("2026-{m:02}"), "v": 100 + m}))
+        .collect();
+    let mut periods = intent("line", &serde_json::json!({"x": "m", "y": "v"}), &rows);
+    periods["title"] = title.into();
+    for (v, want) in [
+        (names, vec!["Mar", "Jun", "Sep", "Dec"]),
+        (periods, vec!["Mar 26", "Jun 26"]),
+    ] {
+        let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+        let opts = Options {
+            width: 432.0,
+            ..Options::default()
+        };
+        let shown = axis_months(&e.scene(&parsed, &opts).unwrap());
+        let shown: Vec<&str> = shown.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(shown, want, "T8");
+    }
+}
+
+/// Two years of `YYYY-MM` periods whose title names March and June, which
+/// share no step of six months or more, keep at most four ticks on an even
+/// step through March: Mar 25, Sep 25, Mar 26, Sep 26 (T8).
+#[test]
+fn t8_named_months_never_crowd_or_unbalance_a_two_year_axis() {
+    let rows: Vec<serde_json::Value> = (0..24)
+        .map(|i| serde_json::json!({"m": format!("{}-{:02}", 2025 + i / 12, i % 12 + 1), "v": 100 + i}))
+        .collect();
+    let mut v = intent("line", &serde_json::json!({"x": "m", "y": "v"}), &rows);
+    v["title"] = "Signups dipped each March and peaked each June".into();
+    let shown = axis_months(&scene_of(&v).unwrap());
+    let names: Vec<&str> = shown.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(names, ["Mar 25", "Sep 25", "Mar 26", "Sep 26"], "T8");
+}
+
 #[test]
 fn negative_ranked_values_stay_on_the_card() {
     let e = engine();
