@@ -108,8 +108,8 @@ pub fn matches(row: &Row, installed: &str) -> bool {
     matched(row, installed).is_some()
 }
 
-/// The version in `row` that `installed` matches by the parts that harness
-/// compares, oldest first.
+/// The version in `row` that `installed` matches: itself when the row holds
+/// it, else the newest that matches by the parts that harness compares.
 fn matched(row: &Row, installed: &str) -> Option<&'static str> {
     let parts = if row.harness == Harness::OpenCode {
         1
@@ -122,9 +122,12 @@ fn matched(row: &Row, installed: &str) -> Option<&'static str> {
             .map(str::to_string)
             .collect::<Vec<_>>()
     };
-    row.versions.iter().copied().find(|v| {
-        let want = head(v);
-        want.len() == parts && head(installed) == want
+    let mut versions = row.versions.iter().copied();
+    versions.clone().find(|v| *v == installed).or_else(|| {
+        versions.rfind(|v| {
+            let want = head(v);
+            want.len() == parts && head(installed) == want
+        })
     })
 }
 
@@ -150,11 +153,14 @@ pub fn run_line(harness: Harness, cli: Option<Cli>, installed: Option<&str>) -> 
 /// is the `opencode server:` line (ADR-029).
 #[must_use]
 pub fn check_line(harness: Harness, installed: Option<&str>) -> Option<(bool, String)> {
-    let row = row(harness, None)?;
-    let name = harness.name();
-    let title = title(harness);
+    row(harness, None).map(|row| row_line(row, installed))
+}
+
+fn row_line(row: &Row, installed: Option<&str>) -> (bool, String) {
+    let name = row.harness.name();
+    let title = title(row.harness);
     let newest = row.newest();
-    Some(match installed.map(|v| (v, matched(row, v))) {
+    match installed.map(|v| (v, matched(row, v))) {
         None => (
             true,
             format!(
@@ -175,7 +181,7 @@ pub fn check_line(harness: Harness, installed: Option<&str>) -> Option<(bool, St
                 "{name} version: {title} {v}; Tiles is tested with {newest}, so a card may draw wrong"
             ),
         ),
-    })
+    }
 }
 
 /// What `tiles doctor` prints beside a harness's row.
@@ -190,7 +196,7 @@ pub fn doctor_note(harness: Harness, cli: Option<Cli>, installed: Option<&str>) 
 
 #[cfg(test)]
 mod tests {
-    use super::{PROVED, check_line, doctor_note, matches, row, run_line};
+    use super::{PROVED, Row, check_line, doctor_note, matches, row, row_line, run_line};
     use crate::harness::Harness;
     use crate::opencode::Cli;
 
@@ -454,6 +460,37 @@ mod tests {
             ))
         );
         assert_eq!(check_line(Harness::OpenCode, Some("1.19.3")), None);
+    }
+
+    #[test]
+    fn check_names_a_tested_patch_exactly_and_a_near_one_beside_the_newest() {
+        let row = Row {
+            harness: Harness::Claude,
+            cli: None,
+            versions: &["2.1.346", "2.1.350"],
+            record: "ADR-032",
+        };
+        assert_eq!(
+            row_line(&row, Some("2.1.350")),
+            (
+                true,
+                "claude version: Claude Code 2.1.350, the version Tiles is tested with".into()
+            )
+        );
+        assert_eq!(
+            row_line(&row, Some("2.1.346")),
+            (
+                true,
+                "claude version: Claude Code 2.1.346, the version Tiles is tested with".into()
+            )
+        );
+        assert_eq!(
+            row_line(&row, Some("2.1.348")),
+            (
+                true,
+                "claude version: Claude Code 2.1.348; Tiles is tested with 2.1.350".into()
+            )
+        );
     }
 
     #[test]
