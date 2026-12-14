@@ -79,11 +79,14 @@ vars == <<mem, grid, dirty, ready, size, rz, sc, pp, out, term, pics, modes, alt
 \* shows rows of a screen the harness had half drawn (`torn`); whether it
 \* holds lines under a whole block back (`settle`); whether the person's
 \* view is scrolled up (`up`); `drawn` is FALSE for a screen no frame has
-\* drawn yet, as after the session takes the terminal back.
+\* drawn yet, as after the session takes the terminal back. A terminal
+\* blanked by a stop or `fg` still lacks the lines the frame it showed last
+\* held back: Gone keeps its `settle`.
 Blank == [show |-> [b \in Blocks |-> "none"], under |-> [b \in Blocks |-> 0],
           torn |-> FALSE, settle |-> FALSE, up |-> FALSE, drawn |-> FALSE]
 
 CardsOf(f) == {b \in Blocks : f.show[b] = "card"}
+Gone(f) == [Blank EXCEPT !.settle = f.settle]
 
 NoOut == [kind |-> "none", f |-> Blank, carry |-> {}]
 
@@ -364,7 +367,7 @@ Due == IF pp.kept THEN pp.keptOver
        ELSE ready \/ DirtyDue
 
 \* Pipe::holding: a key between two slices of a write waits for its end.
-Holding == sc.settles \/ (pp.reveals /\ ~Is("keys-mid-reveal"))
+Holding == sc.settles \/ pp.owes \/ (pp.reveals /\ ~Is("keys-mid-reveal"))
 
 \* Pipe::withholds: what the person sent waits, the loop free, while lines a
 \* settle holds cannot be shown at once: the frame that shows them, or
@@ -372,8 +375,8 @@ Holding == sc.settles \/ (pp.reveals /\ ~Is("keys-mid-reveal"))
 \* update holds a screen of another size, which no frame draws.
 Withholds ==
     IF Is("keys-wait-holding") THEN Holding
-    ELSE \/ pp.kept /\ (pp.reveals \/ sc.settles)
-         \/ sc.settles /\ Held /\ Stale
+    ELSE \/ pp.kept /\ (pp.reveals \/ sc.settles \/ pp.owes)
+         \/ (sc.settles \/ pp.owes) /\ Held /\ Stale
 
 Sizes == IF pp.holds THEN {"small", "sliced", "heavy"} ELSE {"small", "sliced"}
 Plans == IF Early THEN {"ok", "wait", "refuse"} ELSE {"wait"}
@@ -399,9 +402,9 @@ FrameAt(s0, p0, m0, gr0, d0, sz, cover, geo, room, plan) ==
       shown == CardsOf(f)
       carry == IF Is("no-uploads-of") THEN {}
                ELSE shown \cap (p1.queued \cup (Blocks \ p1.sent))
-      reveals == s0.settles /\ ~r.s.settles
+      reveals == (s0.settles \/ p0.owes) /\ ~r.s.settles
       p2 == [p1 EXCEPT !.queued = IF Is("no-uploads-of") THEN @ ELSE @ \ shown,
-                       !.sent = @ \cup shown, !.reveals = reveals,
+                       !.sent = @ \cup shown, !.reveals = reveals, !.owes = FALSE,
                        !.over = @ /\ ~letGo]
       kept == p0.holds /\ sz = "heavy"
   IN [g |-> g, mem |-> [m0 EXCEPT !.up = @ \/ letGo],
@@ -429,7 +432,7 @@ Init ==
     /\ dirty = TRUE /\ ready = FALSE /\ size = 0 /\ rz = 0
     /\ sc = SceneInit
     /\ pp = [kept |-> FALSE, keptF |-> Blank, keptCarry |-> {}, keptOver |-> FALSE,
-             reveals |-> FALSE, queued |-> {}, sent |-> {}, cached |-> {},
+             reveals |-> FALSE, owes |-> FALSE, queued |-> {}, sent |-> {}, cached |-> {},
              fresh |-> {}, holds |-> FALSE, over |-> FALSE]
     /\ out = NoOut /\ term = Blank /\ pics = {} /\ modes = TRUE /\ alt = TRUE
     /\ key = "none" /\ life = "composed" /\ ever = {}
@@ -513,35 +516,39 @@ BackToEnd ==
 
 \* `typed` with the screen (`show` is Some) and `pass`: what the person sent
 \* waits while lines held under a block cannot be shown at once; bytes that
-\* waited go first. A key, where a settle holds lines, is preceded by the
-\* frame that shows them (Pipe::touched, Pipe::frame); where that frame is
-\* kept back, the key's bytes wait for it (Input::wait). The view is back at
-\* its end first (Pipe::typed).
+\* waited go first, through `pass` again. A key, where a settle holds lines
+\* or a stop dropped the frame that showed them (Reveal::Owes), is preceded
+\* by the frame that shows them (Pipe::touched, Pipe::frame); where that
+\* frame is kept back, the key's bytes wait for it (Input::wait). A key
+\* taken now brings the view back to its end first (Pipe::typed); bytes
+\* that waited did so when they were taken.
 PassKey ==
     /\ Loop /\ key \in Sends
     /\ ~Withholds \/ Is("keys-past-held")
-    /\ LET s1 == Touched(IF key = "esc" THEN Interrupt(sc) ELSE sc)
-           m1 == [mem EXCEPT !.up = FALSE]
-           back == grid.up /\ ~mem.upd
+    /\ LET taken == key # "waits"
+           s1 == Touched(IF key = "esc" THEN Interrupt(sc) ELSE sc)
+           m1 == IF taken THEN [mem EXCEPT !.up = FALSE] ELSE mem
+           back == taken /\ grid.up /\ ~mem.upd
            gr1 == IF back THEN ReadOf(m1, size) ELSE grid
-           d1 == IF back THEN FALSE ELSE dirty \/ grid.up
-           p1 == [pp EXCEPT !.over = FALSE]
-       IN IF key = "waits"
-          THEN UNCHANGED <<mem, grid, dirty, ready, sc, pp, term, pics, ever, made>>
-          ELSE IF ~sc.settles
-          THEN /\ sc' = s1 /\ BackToEnd
-               /\ UNCHANGED <<term, pics, ever, made>>
+           d1 == IF back THEN FALSE ELSE dirty \/ (taken /\ grid.up)
+           p1 == [pp EXCEPT !.over = @ /\ ~taken]
+           owed == sc.settles \/ pp.owes
+       IN IF ~owed
+          THEN IF taken
+               THEN /\ sc' = s1 /\ BackToEnd
+                    /\ UNCHANGED <<term, pics, ever, made>>
+               ELSE UNCHANGED <<mem, grid, dirty, ready, sc, pp, term, pics, ever, made>>
           ELSE IF pp.kept
           THEN \* The frame kept back goes now.
                /\ Shown(pp.keptF, pp.keptCarry)
-               /\ pp' = [pp EXCEPT !.kept = FALSE, !.keptF = Blank, !.keptCarry = {},
-                                   !.keptOver = FALSE, !.holds = FALSE, !.over = FALSE]
+               /\ pp' = [p1 EXCEPT !.kept = FALSE, !.keptF = Blank, !.keptCarry = {},
+                                   !.keptOver = FALSE, !.holds = FALSE]
                /\ sc' = s1
                /\ UNCHANGED <<mem, grid, dirty, ready, made>>
           ELSE IF Held /\ Stale
           THEN \* Pipe::frame draws nothing.
                /\ sc' = s1
-               /\ pp' = [pp EXCEPT !.over = FALSE]
+               /\ pp' = p1
                /\ UNCHANGED <<mem, grid, dirty, ready, term, pics, ever, made>>
           ELSE \E sz \in Sizes, cover \in BOOLEAN, geo \in BOOLEAN, room \in BOOLEAN,
                   plan \in Plans :
@@ -551,9 +558,8 @@ PassKey ==
                   /\ IF r.kept
                      THEN UNCHANGED <<term, pics, ever>>
                      ELSE Shown(r.f, r.carry)
-    \* The frame drawn for the key was kept back.
-    /\ key' = IF /\ key \in ToHarness /\ sc.settles /\ ~pp.kept /\ pp'.kept
-                 /\ ~Is("keys-past-held")
+    \* The frame drawn for the key was kept back, or no frame could be drawn.
+    /\ key' = IF /\ ~Is("keys-past-held") /\ Withholds'
               THEN "waits" ELSE "none"
     /\ UNCHANGED <<size, rz, out, modes, alt, life>>
 
@@ -716,8 +722,9 @@ Suspend ==
     /\ pp' = IF Is("leave-keeps-kept")
              THEN [PpLeft EXCEPT !.kept = pp.kept, !.keptF = pp.keptF,
                                  !.keptCarry = pp.keptCarry, !.keptOver = pp.keptOver]
-             ELSE PpLeft
-    /\ term' = Blank
+             ELSE [PpLeft EXCEPT !.owes = (pp.owes \/ (pp.kept /\ pp.reveals))
+                                         /\ ~Is("stop-drops-reveal")]
+    /\ term' = Gone(term)
     /\ UNCHANGED <<mem, grid, dirty, ready, size, rz, sc, out, key, ever, made>>
 
 \* `fg`: Pipe::resume takes the terminal again; the next frame is drawn whole.
@@ -725,7 +732,7 @@ Fg ==
     /\ life = "stopped"
     /\ life' = "composed" /\ modes' = TRUE /\ alt' = TRUE
     /\ grid' = Read(size) /\ dirty' = FALSE /\ ready' = TRUE
-    /\ term' = Blank
+    /\ term' = Gone(term)
     /\ UNCHANGED <<mem, size, rz, sc, pp, out, pics, key, ever, made>>
 
 \* A signal while stopped: the terminal is the shell's already.
@@ -813,7 +820,9 @@ TypeOK ==
 
 \* ADR-100, "A key ends the settle": a key, a paste or a click reaches the
 \* harness only once the terminal shows every line a settle held under a
-\* whole block: no answer is given to text that is not on screen.
+\* whole block: no answer is given to text that is not on screen. `settle`
+\* stays on a terminal blanked by a stop or `fg` (Gone), so a key after
+\* `fg` needs the frame that shows the lines first.
 KeysSeeHeldLines ==
     [][(key \in Sends /\ key' = "none") => ~term'.settle]_vars
 
