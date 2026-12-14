@@ -1456,7 +1456,7 @@ impl<P: Pictures> Painter<P> {
             best.extend(growing);
         }
         self.above_last_row(&mut best, rows);
-        self.give_back_gone(&mut out, &best);
+        self.give_back_placed(&mut out, &best);
         self.blank_tokens(&mut out, &best, (&cells, &sigs), &found, &partials);
         let mut ids: Vec<&String> = best.keys().collect();
         ids.sort();
@@ -1959,24 +1959,39 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
-    /// Forgets the placed cards no copy in `best` will cover this paint,
-    /// writing back the harness's cells under their placeholders. Runs
-    /// before the blanks and the draws, which win on any row they take: a
-    /// card that lands on a gone card's rows in the same paint keeps its
+    /// Writes back the harness's cells under the placeholders of every
+    /// placed card that left the screen or moved, on the rows no copy in
+    /// `best` covers, and forgets the cards that left. Runs before the
+    /// blanks and the draws, which win on any row they take: a card that
+    /// lands on another card's old rows in the same paint keeps its
     /// placeholders rather than showing its block's tokens again.
-    fn give_back_gone(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
-        let gone: Vec<String> = self
-            .placed
-            .keys()
-            .filter(|k| !best.contains_key(*k))
-            .cloned()
+    fn give_back_placed(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
+        let covers: Vec<(u16, u16, u16, u16)> = best
+            .iter()
+            .filter_map(|(id, c)| {
+                let cols = self.pictures.card(id)?.cols;
+                Some((c.y, c.y + (c.hi - c.lo), c.col, c.col.saturating_add(cols)))
+            })
             .collect();
-        for id in gone {
-            if let Some((old, _)) = self.placed.remove(&id)
-                && self.route == Route::KittyPlaceholders
+        let left: Vec<(String, Copy)> = self
+            .placed
+            .iter()
+            .filter(|(id, (old, _))| best.get(*id) != Some(old))
+            .map(|(id, (old, _))| (id.clone(), *old))
+            .collect();
+        for (id, old) in left {
+            if !best.contains_key(&id) {
+                self.placed.remove(&id);
+            }
+            if self.route == Route::KittyPlaceholders
                 && let Some(card) = self.pictures.card(&id)
             {
-                self.restore(out, old, card.cols, |_| false);
+                let end = old.col.saturating_add(card.cols);
+                self.restore(out, old, card.cols, |y| {
+                    covers.iter().any(|&(top, last, from, to)| {
+                        (top..=last).contains(&y) && from <= old.col && end <= to
+                    })
+                });
             }
         }
     }
@@ -2537,14 +2552,8 @@ impl<P: Pictures> Painter<P> {
         }
         // Remembered so an unchanged card is not repainted; placeholder
         // images are never deleted, since scrollback still shows them.
-        if let Some((old, _)) = self
-            .placed
-            .insert(id.to_string(), (copy, self.cards.id(id)))
-            && old != copy
-        {
-            let now = copy.y..copy.y + visible;
-            self.restore(out, old, card.cols, |y| now.contains(&y));
-        }
+        self.placed
+            .insert(id.to_string(), (copy, self.cards.id(id)));
     }
 
     /// Pre-cut, per tick: queues the entrances of new cards, sends queued

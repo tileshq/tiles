@@ -456,6 +456,50 @@ fn a_half_typed_token_on_a_gone_cards_rows_stays_blank() {
     );
 }
 
+/// Two six-row cards, `top` on rows 0 to 5 and `lower` on rows 7 to 12,
+/// scrolled up 3 rows by a reply: `top` keeps rows 0 to 2 and `lower` moves
+/// onto rows 4 to 9, two of which `top` held. Every row either card shows
+/// must be its placeholders, whichever id is drawn first.
+fn two_cards_scroll_up_together(top: &str, lower: &str) {
+    let mut p = Painter::new(
+        16,
+        40,
+        Route::KittyPlaceholders,
+        Fake {
+            rows: 6,
+            ..Fake::default()
+        },
+    );
+    let mut term = vt100::Parser::new(16, 40, 0);
+    let mut screen = String::new();
+    for id in [top, lower] {
+        for n in 1..=6 {
+            write!(screen, "[tile:{id} {n:02}/06]\r\n").unwrap();
+        }
+        screen.push_str("\r\n");
+    }
+    term.process(&p.feed(screen.as_bytes()));
+    term.process(&p.feed(b"\x1b[16;1H\r\n\r\n\r\n"));
+    for y in (0..3).chain(4..10) {
+        let row = term.screen().contents_between(y, 0, y, 40);
+        assert!(!row.contains("[tile:"), "row {y} shows its token: {row:?}");
+        assert!(
+            row.starts_with('\u{10EEEE}'),
+            "row {y} is not drawn: {row:?}"
+        );
+    }
+}
+
+#[test]
+fn a_card_scrolled_onto_a_moved_cards_old_rows_stays_drawn() {
+    two_cards_scroll_up_together(SECOND, "a1b2c3");
+}
+
+#[test]
+fn a_moved_card_drawn_first_keeps_the_rows_it_scrolled_onto() {
+    two_cards_scroll_up_together("a1b2c3", SECOND);
+}
+
 #[test]
 fn a_fence_row_from_the_hostile_corpus_adds_no_sequence_of_its_own() {
     let path = concat!(
