@@ -1074,7 +1074,13 @@ impl Scene {
         // the one being typed is drawn.
         let typed = self.still.as_ref().is_some_and(|s| s.id == block.id);
         let hidden = self.hidden.as_ref() == Some(&block.id);
-        let waits = typed || hidden || self.reserved.contains(&block.id);
+        // In a view the person scrolled up, a block not yet seen whole is
+        // being typed: no hold stands on it there, but one will at the
+        // screen's end, so its card is not shown above either.
+        let ahead = self.ahead.as_ref().is_some_and(|a| a.id == block.id);
+        let typing =
+            self.up > 0 && !ahead && !self.done.contains(&block.id) && !self.let_go(&block.id);
+        let waits = typed || hidden || typing || self.reserved.contains(&block.id);
         // The block held in the agent's own view is not drawn, whole or not,
         // while what comes under it settles: its card enters at the reveal.
         if hidden || !block.ends() && waits {

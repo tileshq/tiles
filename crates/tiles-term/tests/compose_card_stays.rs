@@ -1,0 +1,181 @@
+//! A card once shown stays: a frame of the screen's end drawn from a whole
+//! screen shows every card the session has shown (the frame model's
+//! `CardStays`, verify/formal/pipe).
+#![cfg(feature = "compose")]
+#![allow(clippy::format_push_string, clippy::format_collect)]
+
+use std::time::Duration;
+
+use tiles_term::compose::facts::Facts;
+use tiles_term::compose::frame::Card;
+use tiles_term::compose::pipe::{Deck, Pipe};
+use tiles_term::compose::route::Sink;
+use tiles_term::compose::sink;
+use tiles_term::compose::types::{Art, CardId};
+use tiles_term::kitty;
+
+const ROWS: u16 = 24;
+const COLS: u16 = 80;
+
+/// The one card, `a1b2c3`, new at the first frame.
+struct Deck1(bool);
+
+fn image(id: &str) -> CardId {
+    kitty::image_id(u64::from_str_radix(id, 16).unwrap_or(1))
+}
+
+impl Art for Deck1 {
+    fn png(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Vec<u8>> {
+        Some(vec![1; 16])
+    }
+    fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
+        (card == image("a1b2c3")).then_some((40, 9))
+    }
+}
+
+impl Deck for Deck1 {
+    fn card(&mut self, id: &str) -> Option<Card> {
+        (id == "a1b2c3").then(|| Card {
+            id: image(id),
+            cols: 40,
+            rows: 9,
+        })
+    }
+    fn missing(&mut self) -> bool {
+        false
+    }
+    fn fresh(&mut self) -> Vec<CardId> {
+        std::mem::take(&mut self.0)
+            .then(|| image("a1b2c3"))
+            .into_iter()
+            .collect()
+    }
+}
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+fn placed(p: &vt100::Parser) -> usize {
+    let (h, w) = p.screen().size();
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| (y, x)))
+        .filter(|&(y, x)| {
+            p.screen()
+                .cell(y, x)
+                .is_some_and(|c| c.contents().contains(kitty::PLACEHOLDER))
+        })
+        .count()
+}
+
+fn rows(id: &str, n: u16) -> String {
+    (1..=n)
+        .map(|r| format!("  [tile:{id} {r:02}/09]\r\n"))
+        .collect()
+}
+
+/// Frames every 20 ms for `by`, each frame's placeholder cells in `log`.
+fn run(
+    pipe: &mut Pipe,
+    deck: &mut Deck1,
+    seen: &mut vt100::Parser,
+    now: &mut Duration,
+    by: u64,
+    log: &mut Vec<usize>,
+) {
+    let end = *now + ms(by);
+    while *now < end {
+        *now += ms(20);
+        if pipe.due().is_some_and(|d| d <= *now) {
+            let bytes = pipe.frame(deck, *now);
+            seen.process(&bytes);
+            log.push(placed(seen));
+        }
+    }
+}
+
+const START: &str =
+    "\x1b[?1049h\x1b[2J\x1b[H\x1b[22;1H────────\r\n› ask\r\n  status\x1b[Hline 1\r\nline 2\r\n";
+
+/// A whole block, a line under it and the next block's first row come
+/// between two frames: the hold on the next block shows the conversation
+/// above it as it stands, the first block's card with it. TLC's trace of
+/// `CardStays` in `Two.cfg` held the next block over the snapshot taken
+/// before the first was there: the model was corrected, not the code.
+#[test]
+fn a_card_stays_when_the_next_block_begins_in_the_same_frame() {
+    let facts = Facts::default();
+    let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+    let mut pipe = Pipe::new((ROWS, COLS), facts, sink, None);
+    pipe.scene.entrance(Some((10, 26)), 8);
+    let mut seen = vt100::Parser::new(ROWS, COLS, 0);
+    let mut deck = Deck1(true);
+    let mut now = Duration::ZERO;
+    let mut log = Vec::new();
+    pipe.feed(START.as_bytes(), now);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 200, &mut log);
+    let burst = format!("{}  done.\r\n  [tile:d4e5f6 01/09]\r\n", rows("a1b2c3", 9));
+    pipe.feed(burst.as_bytes(), now);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 600, &mut log);
+    pipe.feed(b"  [tile:d4e5f6 02/09]\r\n", now);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 3000, &mut log);
+    let first = log.iter().position(|n| *n > 0).expect("the card is shown");
+    assert!(
+        log[first..].iter().all(|n| *n > 0),
+        "the card stays: {log:?}"
+    );
+}
+
+/// The person's view is a line up, over the agent's box, while the agent
+/// types a block's first row; then a key brings the view back to its end,
+/// where the block is held until it is whole. Its card is not shown in the
+/// view above either, so no card shown is taken away. The frame model of
+/// the pipe found it (`CardStays`, finding F4 of ADR-026).
+#[test]
+fn a_block_typed_while_the_view_is_up_shows_no_card_until_whole() {
+    let facts = Facts::default();
+    let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+    let mut pipe = Pipe::new((ROWS, COLS), facts, sink, None);
+    let mut seen = vt100::Parser::new(ROWS, COLS, 0);
+    let mut deck = Deck1(true);
+    let mut now = Duration::ZERO;
+    let mut log = Vec::new();
+    pipe.scene.entrance(Some((10, 26)), 8);
+    let mut start = String::from("\x1b[2J\x1b[H");
+    for i in 0..40 {
+        start.push_str(&format!("line {i}\r\n"));
+    }
+    start.push_str("────────\r\n› ask\r\n  status");
+    pipe.feed(start.as_bytes(), now);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 200, &mut log);
+    pipe.scroll(1);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 100, &mut log);
+    // The block's first row over the box, which moves down a line.
+    pipe.feed(
+        "\x1b[2A\r  [tile:a1b2c3 01/09]\x1b[K\r\n────────\x1b[K\r\n› ask\x1b[K\r\n  status\x1b[K"
+            .as_bytes(),
+        now,
+    );
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 200, &mut log);
+    assert!(
+        log.iter().all(|n| *n == 0),
+        "no card while it is typed: {log:?}"
+    );
+    pipe.typed();
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 1000, &mut log);
+    assert!(log.iter().all(|n| *n == 0), "none at the end: {log:?}");
+    // Whole, its card enters and stays.
+    let rest: String = (2..=9).map(|r| format!("\x1b[2A\r  [tile:a1b2c3 {r:02}/09]\x1b[K\r\n────────\x1b[K\r\n› ask\x1b[K\r\n  status\x1b[K")).collect();
+    pipe.feed(rest.as_bytes(), now);
+    let from = log.len();
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 3000, &mut log);
+    let first = from
+        + log[from..]
+            .iter()
+            .position(|n| *n > 0)
+            .expect("its card, whole");
+    assert!(
+        log[first..].iter().all(|n| *n > 0),
+        "the card stays: {log:?}"
+    );
+}
