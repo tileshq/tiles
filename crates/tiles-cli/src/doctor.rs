@@ -1,5 +1,5 @@
 //! `tiles doctor`: the terminal, the image route and why, the cell size cards
-//! are drawn for and where it came from, each harness and its add-on, the card
+//! are drawn for and where it came from, each coding tool, the card
 //! cache, and the Omni configuration, with no secret in any line (ADR-008,
 //! ADR-009). The Omni key is reported as set or not; the URL
 //! only by its host. With Omni, or an Omni login that cannot be read
