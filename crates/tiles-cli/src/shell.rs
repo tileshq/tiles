@@ -644,9 +644,11 @@ pub fn apply(edits: &[Edit]) -> Result<(), String> {
     Ok(())
 }
 
-/// Points each Tiles script that runs another `tiles` at `tiles`, with a
-/// function for each of `harnesses`, as `tiles update` does after writing
-/// `tiles`. Returns the scripts it rewrote.
+/// Rewrites each Tiles script that differs from the one this version writes
+/// for `tiles`, with a function for each of `harnesses`, as `tiles update`
+/// does after writing `tiles`: one that runs another `tiles`, or one an
+/// older Tiles wrote. A file at that place Tiles did not write, and the
+/// startup files, stay as they are. Returns the scripts it rewrote.
 ///
 /// # Errors
 ///
@@ -664,9 +666,9 @@ pub fn follow(
         let Ok(text) = fs::read_to_string(path) else {
             continue;
         };
-        if text.starts_with(MARK) && recorded(&text).is_some_and(|r| r != tiles) {
-            fs::write(path, make(tiles, harnesses))
-                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        let wanted = make(tiles, harnesses);
+        if text.starts_with(MARK) && text != wanted {
+            fs::write(path, wanted).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
             out.push(path.clone());
         }
     }

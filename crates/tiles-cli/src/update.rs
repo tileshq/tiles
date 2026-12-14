@@ -11,7 +11,8 @@
 //! quarantine flag from a by-hand download and from the unpacked binary,
 //! write the binary beside the installed one, run its `--version`, and
 //! rename it over. A shell script `tiles setup` wrote that runs another
-//! `tiles` is pointed at the new one ([`crate::shell::follow`]). Nothing
+//! `tiles`, or that an older Tiles wrote, is written again for the new one
+//! ([`crate::shell::follow`]). Nothing
 //! updates without the command.
 //!
 //! The notice: at most once a day, `tiles run` and `tiles doctor` send one

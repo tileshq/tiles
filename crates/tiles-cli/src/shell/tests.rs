@@ -748,3 +748,104 @@ fn the_plan_names_the_folder_only_when_path_does_not() {
     assert_eq!(on.path, None);
     let _ = fs::remove_dir_all(&root);
 }
+
+/// The `shell.sh` a Tiles from before the PATH line wrote for `tiles`, a path with no
+/// quote in it, and no harness: wired, with no line that puts the folder of
+/// `tiles` on `PATH`.
+fn older_script(tiles: &Path) -> String {
+    format!(
+        r#"# Added by tiles setup: each harness below, typed at an interactive
+# prompt, starts through `tiles run`, which draws chart cards in this terminal.
+# `command claude` skips Tiles once; `tiles shell off` removes this file and
+# the lines that read it.
+function __tiles_start {{
+  local tiles='{}'
+  if [ -t 0 ] && [ -t 1 ] && [ -z "${{TILES_RUN-}}" ] && [ -f "$tiles" ] && [ -x "$tiles" ]; then
+    "$tiles" run --from-shell "$@"
+  else
+    command "$@"
+  fi
+}}
+"#,
+        tiles.display()
+    )
+}
+
+/// Where `command -v tiles` finds `tiles` in a new login shell of each zsh
+/// and bash here, as a new terminal tab starts it, with `root` as `HOME`.
+fn new_tab_finds(root: &Path) -> Vec<(&'static str, String)> {
+    ["/bin/zsh", "/bin/bash"]
+        .into_iter()
+        .filter(|s| Path::new(s).exists())
+        .map(|shell| {
+            let out = std::process::Command::new(shell)
+                .args(["-l", "-i", "-c", "command -v tiles"])
+                .env_clear()
+                .env("HOME", root)
+                .env("PATH", "/usr/bin:/bin")
+                .env("TERM", "dumb")
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            (
+                shell,
+                String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_update_rewrites_a_script_an_older_tiles_wrote_so_a_new_tab_finds_tiles() {
+    let (root, places) = home("follow-older");
+    let tiles = root.join(".local/bin/tiles");
+    fs::create_dir_all(tiles.parent().unwrap()).unwrap();
+    fs::write(&tiles, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&tiles, fs::Permissions::from_mode(0o755)).unwrap();
+    let rcs = [places.zshrc.clone(), places.bash_login[0].clone()];
+    for rc in &rcs {
+        fs::write(rc, block(&places.script, false)).unwrap();
+    }
+    fs::create_dir_all(places.script.parent().unwrap()).unwrap();
+    fs::write(&places.script, older_script(&tiles)).unwrap();
+    let shells = new_tab_finds(&root);
+    assert!(!shells.is_empty(), "no zsh or bash here");
+    for (shell, found) in &shells {
+        assert_eq!(found, "", "{shell}, before the update");
+    }
+
+    assert_eq!(
+        follow(&places, &tiles, &[]).unwrap(),
+        std::slice::from_ref(&places.script)
+    );
+    for (shell, found) in new_tab_finds(&root) {
+        assert_eq!(found, tiles.display().to_string(), "{shell}");
+    }
+    for rc in &rcs {
+        assert_eq!(
+            fs::read_to_string(rc).unwrap(),
+            block(&places.script, false)
+        );
+    }
+    assert_eq!(follow(&places, &tiles, &[]).unwrap(), Vec::<PathBuf>::new());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn an_update_leaves_a_file_tiles_did_not_write_where_its_scripts_go() {
+    let (root, places) = home("follow-theirs");
+    let tiles = root.join(".local/bin/tiles");
+    let theirs = "# my own shell.sh\nexport EDITOR=vi\n";
+    for path in [&places.script, &places.fish] {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, theirs).unwrap();
+    }
+    assert_eq!(
+        follow(&places, &tiles, &Harness::ALL).unwrap(),
+        Vec::<PathBuf>::new()
+    );
+    for path in [&places.script, &places.fish] {
+        assert_eq!(fs::read_to_string(path).unwrap(), theirs);
+    }
+    let _ = fs::remove_dir_all(root);
+}
