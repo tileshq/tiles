@@ -300,8 +300,6 @@ const QUERIES_NO_DCS: &str = after_graphics!(no_xtgettcap);
 pub struct Plain {
     /// What it is.
     pub name: &'static str,
-    /// Why it is not asked.
-    pub why: &'static str,
     /// What it is asked instead.
     pub asked: &'static str,
 }
@@ -314,94 +312,65 @@ pub struct Plain {
 mod plain_terminals {
     use super::{Plain, QUERIES_NO_DCS, QUERIES_NO_GRAPHICS};
 
-    /// `TERM=dumb`, such as Emacs' `shell`.
-    pub const DUMB: Plain = Plain {
-        name: "a dumb terminal",
-        why: "TERM=dumb, which prints every question",
-        asked: "",
-    };
-    /// tmux.
+    /// tmux, which takes the question as the pane's title and shows it in
+    /// the status line.
     pub const TMUX: Plain = Plain {
         name: "tmux",
-        why: "it takes the question as the pane's title and shows it in the status line",
         asked: QUERIES_NO_GRAPHICS,
     };
-    /// GNU screen.
+    /// GNU screen, which passes no graphics and writes a DCS string's body
+    /// to the terminal it runs in as text.
     pub const SCREEN: Plain = Plain {
         name: "GNU screen",
-        why: "it passes no graphics",
-        asked: QUERIES_NO_GRAPHICS,
-    };
-    /// Terminal.app.
-    pub const APPLE: Plain = Plain {
-        name: "Terminal.app",
-        why: "it prints the question",
-        // It prints a DCS string's body too, and answers no XTGETTCAP.
         asked: QUERIES_NO_DCS,
     };
-    /// Alacritty.
+    /// Terminal.app, which prints the question, and a DCS string's body
+    /// too: it answers no XTGETTCAP.
+    pub const APPLE: Plain = Plain {
+        name: "Terminal.app",
+        asked: QUERIES_NO_DCS,
+    };
+    /// Alacritty, which draws no pictures.
     pub const ALACRITTY: Plain = Plain {
         name: "Alacritty",
-        why: "it draws no pictures",
         asked: QUERIES_NO_GRAPHICS,
     };
-    /// A VTE terminal such as GNOME Terminal.
+    /// A VTE terminal such as GNOME Terminal, where Tiles draws text
+    /// whatever it answers.
     pub const VTE: Plain = Plain {
         name: "a VTE terminal",
-        why: "Tiles draws text there whatever it answers",
         asked: QUERIES_NO_GRAPHICS,
     };
-    /// The Linux console.
+    /// The Linux console, which draws no pictures.
     pub const LINUX: Plain = Plain {
         name: "the Linux console",
-        why: "it draws no pictures",
         asked: QUERIES_NO_GRAPHICS,
     };
 }
 
-/// Which terminal of the list above this is, by what the environment says
-/// before anything is written.
+/// Which terminal of the list above this is, as [`detect`] names it from
+/// the environment before anything is written.
 #[must_use]
 pub fn plain(env: &dyn Fn(&str) -> Option<String>) -> Option<&'static Plain> {
-    use plain_terminals::{ALACRITTY, APPLE, DUMB, LINUX, SCREEN, TMUX, VTE};
-    let term = env("TERM").unwrap_or_default().to_ascii_lowercase();
-    let program = env("TERM_PROGRAM").unwrap_or_default().to_ascii_lowercase();
-    let forced = env(ENV_TERMINAL).and_then(|name| Terminal::from_name(&name));
-    if forced.is_none() && term == "dumb" {
-        return Some(&DUMB);
-    }
-    match multiplexer_from_env(env) {
-        Some(Multiplexer::Tmux) => return Some(&TMUX),
-        Some(Multiplexer::Screen) => return Some(&SCREEN),
-        Some(Multiplexer::Herdr) | None => {}
-    }
-    let named = forced.or_else(|| {
-        // Terminal.app keeps the variables of the shell it was opened from,
-        // and a terminal opened from it keeps its TERM_PROGRAM, so TERM
-        // decides: Terminal.app's names no other terminal.
-        let apple = (program == "apple_terminal" && term_names(&term).is_none())
-            || term.starts_with("nsterm");
-        apple
-            .then_some(Terminal::AppleTerminal)
-            .or_else(|| terminal_from_env(env).map(|(t, _)| t))
-    });
-    match named {
-        Some(Terminal::AppleTerminal) => Some(&APPLE),
-        Some(Terminal::Alacritty) => Some(&ALACRITTY),
-        Some(Terminal::Vte) => Some(&VTE),
-        None if term == "linux" => Some(&LINUX),
+    use plain_terminals::{ALACRITTY, APPLE, LINUX, SCREEN, TMUX, VTE};
+    let d = detect(env, None).ok()?;
+    let linux = || {
+        env(ENV_TERMINAL).is_none_or(|v| v.is_empty())
+            && env("TERM").is_some_and(|t| t.eq_ignore_ascii_case("linux"))
+    };
+    match (d.multiplexer, d.terminal) {
+        (Some(Multiplexer::Tmux), _) => Some(&TMUX),
+        (Some(Multiplexer::Screen), _) => Some(&SCREEN),
+        (_, Terminal::AppleTerminal) => Some(&APPLE),
+        (_, Terminal::Alacritty) => Some(&ALACRITTY),
+        (_, Terminal::Vte) => Some(&VTE),
+        (_, Terminal::Unknown) if linux() => Some(&LINUX),
         _ => None,
     }
 }
 
-/// The terminal a `TERM` of its own names.
-fn term_names(term: &str) -> Option<Terminal> {
-    let only_term = |k: &str| (k == "TERM").then(|| term.to_string());
-    terminal_from_env(&only_term).map(|(t, _)| t)
-}
-
 /// The questions to send this terminal: all of [`QUERIES`] unless it is
-/// [`plain`]; empty where nothing may be asked.
+/// [`plain`].
 #[must_use]
 pub fn questions(env: &dyn Fn(&str) -> Option<String>) -> &'static str {
     plain(env).map_or(QUERIES, |p| p.asked)
@@ -1311,33 +1280,27 @@ mod tests {
     #[test]
     fn each_plain_terminal_is_named_before_it_is_asked() {
         let apple = ("TERM_PROGRAM", "Apple_Terminal");
-        let named: [(&[(&str, &str)], &str); 14] = [
+        let named: [(&[(&str, &str)], &str); 11] = [
             (&[apple, ("TERM", "xterm-256color")], "Terminal.app"),
             (&[apple], "Terminal.app"),
-            (&[apple, ("KITTY_WINDOW_ID", "1")], "Terminal.app"),
-            (&[apple, ("TILES_TERMINAL", "no-such")], "Terminal.app"),
-            (&[("TERM", "nsterm-256color")], "Terminal.app"),
             (&[("TILES_TERMINAL", "apple-terminal")], "Terminal.app"),
-            (
-                &[("TERM_PROGRAM", "tmux"), ("TERM", "dumb")],
-                "a dumb terminal",
-            ),
+            (&[("TERM_PROGRAM", "tmux"), ("TERM", "dumb")], "tmux"),
             (&[("KITTY_WINDOW_ID", "1"), ("TMUX", "/t,1,0")], "tmux"),
             (&[("TILES_TERMINAL", "kitty"), ("TMUX", "/t,1,0")], "tmux"),
             (&[("TERM", "screen")], "GNU screen"),
+            (&[("STY", "1.a"), ("KITTY_WINDOW_ID", "1")], "GNU screen"),
             (&[("TERM", "alacritty")], "Alacritty"),
             (&[("VTE_VERSION", "7600")], "a VTE terminal"),
             (&[("TERM", "linux")], "the Linux console"),
-            (
-                &[("TERM", "DUMB"), ("WARP_SESSION_ID", "w")],
-                "a dumb terminal",
-            ),
         ];
         for (pairs, name) in named {
             assert_eq!(plain(pairs), Some(name), "{pairs:?}");
         }
-        assert_eq!(super::questions(&env(&[("TERM", "dumb")])), "");
         assert_eq!(super::questions(&env(&[apple])), super::QUERIES_NO_DCS);
+        assert_eq!(
+            super::questions(&env(&[("STY", "1.a")])),
+            super::QUERIES_NO_DCS
+        );
         assert_eq!(
             super::questions(&env(&[("TMUX", "/t,1,0")])),
             super::QUERIES_NO_GRAPHICS
@@ -1347,9 +1310,15 @@ mod tests {
     #[test]
     fn a_terminal_not_named_plain_is_asked_everything() {
         let apple = ("TERM_PROGRAM", "Apple_Terminal");
-        let asked: [&[(&str, &str)]; 10] = [
+        let asked: [&[(&str, &str)]; 16] = [
             &[],
             &[("TERM", "xterm-256color")],
+            &[("TERM", "dumb")],
+            &[apple, ("KITTY_WINDOW_ID", "1")],
+            &[apple, ("TERM", "xterm-256color"), ("KITTY_WINDOW_ID", "1")],
+            &[apple, ("WARP_SESSION_ID", "w"), ("HERDR_PANE_ID", "p1")],
+            &[apple, ("TILES_TERMINAL", "no-such")],
+            &[("TERM", "linux"), ("TILES_TERMINAL", "unknown")],
             &[apple, ("TERM", "xterm-kitty")],
             &[apple, ("TERM", "xterm-ghostty")],
             &[apple, ("TERM", "xterm-rex")],
