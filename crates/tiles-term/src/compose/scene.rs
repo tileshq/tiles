@@ -235,6 +235,8 @@ struct Still {
     wheeled: bool,
     /// The window changed size: fewer rows are no wheel.
     resized: bool,
+    /// Whether the agent may be drawing its screen for a new size.
+    drawing: Drawing,
     /// Its card, once its block was in view.
     card: Option<CardId>,
     /// The line right under the block that is the agent's new text, by its
@@ -250,6 +252,21 @@ struct Still {
     rows: u16,
     /// When the hold ends, as the last held grid had it.
     until: Option<Duration>,
+}
+
+/// Whether the agent may be drawing its screen for the window's new size
+/// while a block is held ([`Scene::redrawn`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Drawing {
+    /// The hold has not looked since the window changed size.
+    Sized,
+    /// The block as the last look had it: its rows, half a row and its last
+    /// row's text (a width alone changes none of it); and [`REDRAW`] after
+    /// the first look at the new size, before which its growth may be the
+    /// agent's old screen's.
+    As((u16, bool, u64), Duration),
+    /// The block has changed since, or the window never changed size.
+    Done,
 }
 
 /// A block the person wheeled in its hold ([`Still::wheel`]): the agent's
@@ -1069,7 +1086,7 @@ impl Scene {
     pub fn resized(&mut self) {
         self.room = None;
         if let Some(s) = &mut self.still {
-            s.resized = true;
+            (s.resized, s.drawing) = (true, Drawing::Sized);
             self.note("hold: resized");
         }
         if let Some(a) = &mut self.ahead {
@@ -2170,6 +2187,7 @@ impl Scene {
                 fewer: None,
                 wheeled: false,
                 resized: false,
+                drawing: Drawing::Done,
                 card: None,
                 under: None,
                 whole: None,
@@ -2228,11 +2246,46 @@ impl Scene {
         remember(&mut self.reserved, g.id.clone());
     }
 
+    /// After a resize the screen kept is the agent's own as the hold first
+    /// saw it, as at the hold's first frame. Until [`REDRAW`] after that
+    /// first look, as the early card's place is kept ([`Scene::keep_place`]),
+    /// and after it until the block `g` changes, the agent may still be
+    /// drawing its screen for the new size, with more of the block or with
+    /// its old screen's more first: what is kept is made again from each of
+    /// its screens that has its box on another row than what is kept, and
+    /// the hold goes on from the last. A block that outgrows the blank rows
+    /// under it moves no box: the conversation it pushes down or off the
+    /// screen is the block's growth the hold keeps still, and so is a row that
+    /// turns by itself over the box. A width alone moves no box either: the
+    /// harness's new wrap shows, but lines it pushed off its screen stay at
+    /// the top until the hold ends. Rows the block pushed off the screen are
+    /// not in it to make again: a place that would open blank over half of
+    /// the view or more is given up as typed ([`Scene::hold`]).
+    fn redrawn(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) {
+        let Some(still) = self.still.as_mut() else {
+            return;
+        };
+        let mark = (g.typed, g.half, g.text);
+        still.drawing = match still.drawing {
+            Drawing::Done => return,
+            Drawing::Sized => Drawing::As(mark, now + REDRAW),
+            Drawing::As(m, bound) if m == mark || now < bound => Drawing::As(mark, bound),
+            Drawing::As(..) => Drawing::Done,
+        };
+        let made = without(grid, g, edge);
+        let kept = self.before.as_ref().map(|b| boxed(b, g.from, edge));
+        if kept.is_none_or(|k| boxed(&made, g.from, edge) != k) {
+            self.before = Some(made);
+            self.keys = None;
+        }
+    }
+
     /// The still grid while `g` is typed; `None` when the agent's own shows.
     fn hold(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) -> Option<Arranged> {
         if !self.begin(grid, g, edge, now) {
             return None;
         }
+        self.redrawn(grid, g, edge, now);
         let before = self.before.take()?;
         let then = self.keys.take().filter(|(e, _)| *e == edge);
         let then = then.map_or_else(|| Keys::of(&before, edge), |(_, keys)| keys);
