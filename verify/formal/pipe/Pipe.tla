@@ -150,8 +150,10 @@ LiveF(s, g, hid, cached) ==
 \* with `up`): the block being typed at the end of the harness's own screen
 \* (Body::read), its last row not yet there, has no hold on it there, but
 \* will have one at the screen's end, so it is blank, unless it was let go or
-\* its card is shown ahead. So is the block held there, whole or not, which
-\* is revealed there. A whole block the view's edge cuts is not blank.
+\* its card is shown ahead. So is the block held there, whole or not, while
+\* it is on the harness's screen, which is revealed there (a held block
+\* scrolled off that screen is left out, as `away` is). A whole block the
+\* view's edge cuts is not blank.
 UpF(s, g, cached) ==
     LET f == LiveF(s, g, 0, cached)
         typing(b) == /\ 0 < g.typed[b] /\ g.typed[b] < Rows /\ s.fate[b] = "open"

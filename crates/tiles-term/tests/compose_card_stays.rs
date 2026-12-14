@@ -502,6 +502,65 @@ fn a_block_held_under_a_dialog_shows_no_card_above_until_its_reveal() {
     }
 }
 
+/// The agent types a block whole at the screen's end, held while what
+/// comes under it settles; before its reveal more output scrolls it off
+/// the top of the agent's own screen, so no reveal there will come. The
+/// person wheels up, which moves the agent's own view as no held screen
+/// stands, until the whole block is in view: its card shows there and
+/// stays, as a whole block's does, while the view is up (ADR-100: a card
+/// once shown stays).
+#[test]
+fn a_held_block_scrolled_off_the_screen_shows_its_card_above() {
+    let facts = Facts::default();
+    let sink = sink::make_for(Sink::PlaceholderKitty, 10, 7, &facts);
+    let mut pipe = Pipe::new((ROWS, COLS), facts, sink, None);
+    let mut seen = vt100::Parser::new(ROWS, COLS, 0);
+    let mut deck = Deck1(true);
+    let mut now = Duration::ZERO;
+    let mut log = Vec::new();
+    pipe.scene.entrance(Some((10, 26)), 8);
+    let mut start = String::from("\x1b[2J\x1b[H");
+    for i in 0..40 {
+        start.push_str(&format!("line {i}\r\n"));
+    }
+    start.push_str("────────\r\n› ask\r\n  status");
+    let line = |text: &str| {
+        format!("\x1b[2A\r  {text}\x1b[K\r\n────────\x1b[K\r\n› ask\x1b[K\r\n  status\x1b[K")
+    };
+    let row = |r: u16| line(&format!("[tile:a1b2c3 {r:02}/09]"));
+    pipe.feed(start.as_bytes(), now);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 200, &mut log);
+    let first: String = (1..=4).map(row).collect();
+    pipe.feed(first.as_bytes(), now);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 200, &mut log);
+    assert!(pipe.scene.held_view().is_some(), "held at the end");
+    let rest: String = (5..=9).map(row).collect();
+    pipe.feed(rest.as_bytes(), now);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 40, &mut log);
+    assert!(pipe.scene.held_view().is_some(), "held while it settles");
+    let after: String = (0..30).map(|i| line(&format!("output {i}"))).collect();
+    pipe.feed(after.as_bytes(), now);
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 200, &mut log);
+    // The block's last row is 31 lines over the box: whole in view from
+    // 18 lines up to 32.
+    let from = log.len();
+    for _ in 0..25 {
+        pipe.scroll(1);
+        run(&mut pipe, &mut deck, &mut seen, &mut now, 100, &mut log);
+    }
+    run(&mut pipe, &mut deck, &mut seen, &mut now, 5000, &mut log);
+    assert!(
+        seen.screen().contents().contains("25 lines up"),
+        "the view up: {}",
+        seen.screen().contents()
+    );
+    let first = log[from..].iter().position(|n| *n > 0).map(|f| from + f);
+    assert!(
+        first.is_some_and(|f| log[f..].iter().all(|n| *n > 0)),
+        "the card shows and stays: {log:?}"
+    );
+}
+
 /// One block whole and a line under it, then the next block's first row,
 /// a half-typed token under it, come before any frame, no card known: the
 /// next block is held, its card not known, over the screen as it stood

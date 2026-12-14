@@ -122,6 +122,9 @@ struct Body {
     /// `grid` was read with the view up: the last there, its last row not
     /// yet written.
     typing: Option<String>,
+    /// The blocks on the agent's own screen when `grid` was read with the
+    /// view up.
+    live: Vec<String>,
 }
 
 impl Body {
@@ -131,12 +134,14 @@ impl Body {
         self.dirty = false;
         self.ready = true;
         self.typing = None;
+        self.live.clear();
         if self.grid.up > 0 {
             let mut live = Grid::default();
             self.memory.screen(&mut live);
             let look = frame::read(&live, self.edge(), &mut |_| None);
             let last = look.blocks.last().filter(|b| !b.ends());
             self.typing = last.map(|b| b.id.clone());
+            self.live.extend(look.blocks.iter().map(|b| b.id.clone()));
         }
     }
 
@@ -286,6 +291,7 @@ impl Pipe {
                 size,
                 panel,
                 typing: None,
+                live: Vec::new(),
             },
             encoder: Encoder::default(),
             uploads: Uploads::default(),
@@ -775,7 +781,7 @@ impl Pipe {
 
     fn compose(&mut self, deck: &mut dyn Deck, now: Duration) -> Option<Frame> {
         let edge = self.body.edge();
-        self.scene.typing(self.body.typing.clone());
+        self.scene.typing(self.body.typing.clone(), &self.body.live);
         let (scene, grid) = (&mut self.scene, &self.body.grid);
         let frame = contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now))?;
         let mut frame = if self.over > 0 {
@@ -820,7 +826,7 @@ impl Pipe {
             let up = std::mem::take(&mut self.over);
             self.body.memory.scroll(i32::from(up));
             self.body.read();
-            self.scene.typing(self.body.typing.clone());
+            self.scene.typing(self.body.typing.clone(), &self.body.live);
             let (scene, grid) = (&mut self.scene, &self.body.grid);
             return contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now));
         };

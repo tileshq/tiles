@@ -653,6 +653,8 @@ pub struct Scene {
     /// The block the agent is typing at the end of its own screen while
     /// the view is up.
     typing: Option<String>,
+    /// The blocks on the agent's own screen while the view is up.
+    live: Vec<String>,
     notes: Vec<&'static str>,
 }
 
@@ -697,6 +699,7 @@ impl Default for Scene {
             suspended: false,
             up: 0,
             typing: None,
+            live: Vec::new(),
             notes: Vec::new(),
         }
     }
@@ -878,9 +881,12 @@ impl Scene {
     }
 
     /// The block the agent is typing at the end of its own screen, its last
-    /// row not yet written, while the view is up; `None` for none.
-    pub fn typing(&mut self, id: Option<String>) {
+    /// row not yet written, while the view is up; `None` for none. `live`
+    /// are the blocks on that screen.
+    pub fn typing(&mut self, id: Option<String>, live: &[String]) {
         self.typing = id;
+        self.live.clear();
+        self.live.extend_from_slice(live);
     }
 
     /// The person pressed a key, pasted or clicked: the lines a settle holds
@@ -1087,7 +1093,8 @@ impl Scene {
         // In a view the person scrolled up, the block the agent is typing at
         // its screen's end has no hold on it there, but will have one at the
         // screen's end, so its card is not shown above either; nor is the
-        // block held there, whole or not, which is revealed there.
+        // block held there, whole or not, while it is on the agent's
+        // screen, which is revealed there.
         let ahead = self.ahead.as_ref().is_some_and(|a| a.id == block.id);
         let typing = self.up > 0
             && self.typing.as_ref() == Some(&block.id)
@@ -1097,7 +1104,8 @@ impl Scene {
         let waits = typed || hidden || typing || self.reserved.contains(&block.id);
         // The block held in the agent's own view is not drawn, whole or not,
         // while what comes under it settles: its card enters at the reveal.
-        if hidden || self.up > 0 && typed || !block.ends() && waits {
+        let held = typed && self.live.contains(&block.id);
+        if hidden || self.up > 0 && held || !block.ends() && waits {
             return Show::Blank;
         }
         let steps = self.clock(card.id).frames.saturating_sub(1);
