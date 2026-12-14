@@ -303,20 +303,29 @@ Arrange(s0, g, cover, geo, room, plan, cached) ==
       sAhead == [s8 EXCEPT !.snap = Snap(g), !.hasSnap = TRUE]
       \* Scene::hold for the block typed, or settling, unless it was let go.
       h == IF grId # 0 /\ ~aShows /\ s8.fate[grId] = "open" THEN grId ELSE 0
-      \* A block is revealed while the next is typed: the snapshot is this
-      \* grid without that one. So too for any block revealed while the
-      \* next is held, whether its hold begins in this frame or stands: the
-      \* code's held grid shows the conversation above the held block as it
-      \* stands, its rows taken from the live grid where they fit
-      \* (`Keys::fit`, `order`, `build` with `From::Live`).
-      s9 == IF /\ h # 0 /\ rv # {}
-               /\ ~Is("no-reveal-snapshot")
+      \* A block held or reserved is revealed while the next is typed: the
+      \* hold begins again on this grid without the next one (`revealed`
+      \* in Scene::arrange). So too where a block comes whole in the frame
+      \* in which the next one's hold begins. Any other block revealed while
+      \* the next is held leaves the hold as it is, its Esc, resize, settle
+      \* and key with it: the code's held grid shows the conversation above
+      \* the held block as it stands, its rows taken from the live grid
+      \* where they fit (`Keys::fit`, `order`, `build` with `From::Live`).
+      restart == h # 0 /\ (revealed \/ (rv # {} /\ s8.still # h))
+      s9 == IF Is("no-reveal-snapshot") THEN s8
+            ELSE IF restart
             THEN [s8 EXCEPT !.still = 0, !.snap = Without(g, h), !.hasSnap = TRUE]
+            ELSE IF h # 0 /\ rv # {}
+            THEN [s8 EXCEPT !.snap = Without(g, h), !.hasSnap = TRUE]
             ELSE s8
       new == h # 0 /\ s9.still # h
       \* Nothing to stand still on: given up.
       noGround == new /\ ~s9.hasSnap
-      s10 == IF new /\ ~noGround THEN Begin(s9, h) ELSE s9
+      \* A hold begun again on a block that settles settles on: its settle
+      \* starts in the next frame (Scene::settling with `whole` None), at
+      \* the moment of a key passed then (Pipe::touched before Pipe::frame),
+      \* so a key after this frame ends it.
+      s10 == IF new /\ ~noGround THEN [Begin(s9, h) EXCEPT !.whole = grWhole] ELSE s9
       s11 == IF h # 0 /\ ~noGround /\ ~s10.hasSnap
              THEN [s10 EXCEPT !.snap = Without(g, h), !.hasSnap = TRUE]
              ELSE s10
