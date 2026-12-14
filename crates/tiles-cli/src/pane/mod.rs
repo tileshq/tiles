@@ -49,7 +49,7 @@ use state::{Drilled, State};
 use trace::Trace;
 
 /// The command's usage line.
-pub const USAGE: &str = "tiles pane <intent.json | card id> [--trace <file>]";
+pub const USAGE: &str = "tiles pane <chart.json|card id> [--trace <file>]";
 
 /// Rows of the stress grid on screen at once.
 const STRESS_ROWS: usize = 40;
@@ -104,6 +104,9 @@ struct Args {
     trace: Option<PathBuf>,
 }
 
+/// Why the pane's words name no one call to show.
+const TAKES_ONE: &str = "pane takes one chart file or card id";
+
 fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut fixture = None;
     let mut trace = None;
@@ -120,15 +123,13 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                     "the pane reads the keyboard on standard input; pass the call as a file".into(),
                 );
             }
-            flag if flag.starts_with('-') => {
-                return Err(format!("unknown flag {}; usage: {USAGE}", one_line(flag)));
-            }
+            flag if flag.starts_with('-') => return Err(crate::help::unexpected("pane", flag)),
             path if fixture.is_none() => fixture = Some(path.to_string()),
-            _ => return Err(format!("usage: {USAGE}")),
+            _ => return Err(TAKES_ONE.into()),
         }
     }
     Ok(Args {
-        fixture: fixture.ok_or(format!("usage: {USAGE}"))?,
+        fixture: fixture.ok_or(TAKES_ONE)?,
         trace,
     })
 }
@@ -1291,7 +1292,11 @@ fn cell_rows(height: f32, cell: f32) -> u16 {
 /// exit code.
 pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
     let started = Instant::now();
-    match run(args, sources, started) {
+    let args = match parse_args(args) {
+        Ok(args) => args,
+        Err(why) => return crate::help::Misuse::of("pane", why).exit(),
+    };
+    match run(&args, sources, started) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("tiles pane: {}", one_line(&e));
@@ -1300,8 +1305,7 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
     }
 }
 
-fn run(args: &[String], sources: &[&dyn Source], started: Instant) -> Result<(), String> {
-    let args = parse_args(args)?;
+fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), String> {
     let (json, name) = read_call(&args.fixture)?;
     let painter = EnginePainter::new()?;
     let fetcher = crate::serve::Fetcher::new(sources, crate::serve::own_login);
@@ -1414,10 +1418,10 @@ fn serve(app: &mut App, signals: &screen::Signals, probed: screen::Probed) -> Re
 
 #[cfg(test)]
 mod tests {
-    use super::{Args, USAGE, cell_rows, parse_args};
+    use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args};
 
     fn usage() -> String {
-        format!("usage: {USAGE}")
+        TAKES_ONE.to_string()
     }
 
     fn args(words: &[&str]) -> Vec<String> {
@@ -1454,14 +1458,12 @@ mod tests {
 
     #[test]
     fn the_usage_text_names_the_pane() {
-        // A build with the pane (this one, with debug assertions) adds its
-        // line before `--version`; the fixed text leaves it out (ADR-070).
-        let text = crate::usage(&[]);
-        assert!(
-            text.contains(&format!("{USAGE}\n       tiles --version")),
-            "{text}"
-        );
-        assert!(!crate::USAGE.contains(USAGE));
+        // A build with the pane (this one, with debug assertions) lists it
+        // with its help; a release build leaves it out (ADR-070).
+        let text = crate::help::overview(&[]);
+        assert!(text.contains("\n  tiles pane     "), "{text}");
+        let help = crate::help::command("pane", &[]).unwrap();
+        assert!(help.contains(&format!("usage: {USAGE}\n")), "{help}");
     }
 
     /// A column card of Lumen Coffee's orders by month, from Omni.

@@ -1,6 +1,6 @@
 use super::{
-    Command, Render, USAGE, parse, parse_args, refusal, render, source_command, source_lines,
-    usage, version_line, write_atomic,
+    Command, Render, help, named, parse, parse_args, refusal, render, source_command, source_lines,
+    version_line, write_atomic,
 };
 use tiles_engine::{Options, Theme};
 use tiles_mcp::source::Source;
@@ -12,7 +12,7 @@ fn args(s: &str) -> Vec<String> {
 #[test]
 fn version_line_names_the_schema() {
     assert!(version_line().starts_with("tiles "));
-    assert!(version_line().contains("intent schema 1"));
+    assert!(version_line().contains("chart schema 1"));
 }
 
 #[test]
@@ -56,10 +56,14 @@ fn theme_and_open_parse() {
     assert!(parse_args(&args("theme dark light")).is_err());
     assert!(parse_args(&args("open")).is_err());
     assert_eq!(parse_args(&args("cache clear")), Ok(Command::CacheClear));
-    for wrong in ["cache", "cache empty", "cache clear now"] {
+    for (wrong, why) in [
+        ("cache", "the only cache command is tiles cache clear"),
+        ("cache empty", "the only cache command is tiles cache clear"),
+        ("cache clear now", "cache clear takes no arguments"),
+    ] {
         assert_eq!(
             parse_args(&args(wrong)),
-            Err("usage: tiles cache clear".into()),
+            Err(help::Misuse::of("cache", why)),
             "{wrong}"
         );
     }
@@ -190,21 +194,32 @@ fn an_unmatched_backtick_wraps_as_plain_words() {
 fn usage_errors_are_one_line_and_clean() {
     for (a, want) in [
         ("render in.json", "needs -o"),
-        ("render -o out.png", "needs an intent file"),
+        ("render -o out.png", "needs a chart file"),
         ("render in.json -o x --theme blue", "is not a theme; use "),
         ("render in.json -o x --width wide", "not a number"),
         ("render in.json -o x --width NaN", "not a number"),
-        ("render a b -o x", "one intent file"),
-        ("render in.json -o x --bogus", "unknown option"),
-        ("draw", "unknown command"),
+        ("render a b -o x", "one chart file"),
+        (
+            "render in.json -o x --bogus",
+            "render has no option \"--bogus\"",
+        ),
+        ("draw", "unknown command \"draw\""),
+        ("doctor now", "doctor takes no arguments"),
+        ("forms x", "forms takes no arguments"),
+        ("--licence x", "--licence takes no arguments"),
+        ("check --tags", "check has no option \"--tags\""),
+        ("open", "open needs a card id"),
+        ("card", "card needs a chart file"),
     ] {
         let e = parse_args(&args(a)).unwrap_err();
-        assert!(e.contains(want), "{a}: {e}");
-        assert!(!e.contains('\n'));
+        assert!(e.why.contains(want), "{a}: {e:?}");
+        assert!(!e.why.contains('\n'));
     }
     let hostile = vec!["\u{1b}]52;c;aGk=\u{7}".to_string()];
     let e = parse_args(&hostile).unwrap_err();
-    assert!(!e.chars().any(tiles_intent::forbidden), "{e:?}");
+    for line in e.lines().lines() {
+        assert!(!line.chars().any(tiles_intent::forbidden), "{e:?}");
+    }
 }
 
 #[test]
@@ -285,20 +300,17 @@ fn a_registered_source_gets_its_command_usage_and_doctor_lines() {
         source_command(sources[0], &args("hello"), None),
         Ok("hello\nok".to_string())
     );
-    assert!(usage(&sources).ends_with("\n       tiles echo <text>"));
+    let overview = help::overview(&sources);
     assert!(
-        usage(&sources).contains("tiles run [--wrapper] [--allow-omni] [--allow-echo] [--terminal")
+        overview.contains("\nMore data sources\n  tiles echo <text>\n"),
+        "{overview}"
     );
+    let run = help::command("run", &["echo"]).unwrap();
+    assert!(run.contains("\n  --allow-echo "), "{run}");
     assert_eq!(source_lines(&sources), vec!["echo: ok".to_string()]);
-    let unknown = parse(&args("draw"), &["echo"]).unwrap_err();
-    assert!(
-        unknown.ends_with("check, update, mcp, card or echo"),
-        "{unknown}"
-    );
-    assert!(
-        parse_args(&args("echo"))
-            .unwrap_err()
-            .ends_with("mcp or card")
+    assert_eq!(
+        parse_args(&args("echo")).unwrap_err().why,
+        "unknown command \"echo\""
     );
 }
 
@@ -309,7 +321,11 @@ fn update_takes_its_own_arguments() {
         Ok(Command::Update(args("--check")))
     );
     assert_eq!(parse_args(&args("update")), Ok(Command::Update(vec![])));
-    assert!(USAGE.contains("\n       tiles update [--check] [--allow-older] [vX.Y.Z]\n"));
+    let help = help::command("update", &[]).unwrap();
+    assert!(
+        help.contains("\nusage: tiles update [--check] [--allow-older] [<tag>]\n"),
+        "{help}"
+    );
 }
 
 #[test]
@@ -529,5 +545,187 @@ fn licence_prints_the_code_design_and_font_licences() {
         lines[1].contains("the Tiles Design Licence"),
         pack.is_some(),
         "{text}"
+    );
+}
+
+/// Every command this build has, as `tiles --help` and the parser know them.
+fn every_command() -> Vec<&'static str> {
+    let mut names = vec![
+        "setup", "run", "check", "doctor", "update", "theme", "open", "cache", "install", "shell",
+        "omni", "render", "forms", "card", "mcp",
+    ];
+    if cfg!(debug_assertions) {
+        names.push("pane");
+    }
+    if cfg!(feature = "compose") {
+        names.push("replay");
+    }
+    names
+}
+
+#[test]
+fn every_command_answers_help_and_dash_h() {
+    for name in every_command() {
+        for flag in ["--help", "-h"] {
+            assert_eq!(
+                parse_args(&args(&format!("{name} {flag}"))),
+                Ok(Command::HelpFor(name.to_string())),
+                "{name} {flag}"
+            );
+        }
+        assert_eq!(
+            parse_args(&args(&format!("help {name}"))),
+            Ok(Command::HelpFor(name.to_string())),
+        );
+        let text = help::command(name, &[]).unwrap();
+        assert!(text.starts_with(&format!("tiles {name} ")), "{text}");
+        assert!(text.contains(&format!("\nusage: tiles {name}")), "{text}");
+        for line in text
+            .lines()
+            .filter(|l| !l.starts_with("usage: ") && !l.starts_with("    "))
+        {
+            assert!(line.chars().count() <= 80, "{name}: {line}");
+        }
+    }
+    // A flag after the options goes to the tool, even --help.
+    assert_eq!(
+        parse_args(&args("run --wrapper claude --help")),
+        Ok(Command::Run(args("--wrapper claude --help")))
+    );
+    assert_eq!(
+        parse_args(&args("run --terminal kitty -h")),
+        Ok(Command::HelpFor("run".into()))
+    );
+    assert_eq!(
+        parse_args(&args("run --from-shell claude -h")),
+        Ok(Command::Run(args("--from-shell claude -h")))
+    );
+}
+
+#[test]
+fn the_list_of_commands_names_each_once_in_a_new_users_order() {
+    let text = help::overview(&[]);
+    let at = |name: &str| {
+        let line = format!("\n  tiles {name} ");
+        assert_eq!(text.matches(&line).count(), 1, "{name}: {text}");
+        text.find(&line).unwrap()
+    };
+    let order: Vec<usize> = every_command()
+        .iter()
+        .filter(|n| **n != "replay")
+        .map(|n| at(n))
+        .collect();
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{text}");
+    for line in text.lines() {
+        assert!(line.chars().count() <= 80, "{line}");
+    }
+    assert!(!text.contains("harness"), "{text}");
+    assert!(!text.contains("intent"), "{text}");
+}
+
+#[test]
+fn a_usage_error_is_one_line_and_a_pointer_to_help() {
+    for (a, help) in [
+        ("render x.json", "See tiles render --help."),
+        ("doctor x", "See tiles doctor --help."),
+        ("cache", "See tiles cache --help."),
+        ("foo", "See tiles --help."),
+        ("help foo", "See tiles --help."),
+    ] {
+        let lines = parse_args(&args(a)).unwrap_err().lines();
+        let lines: Vec<&str> = lines.lines().collect();
+        assert_eq!(lines.len(), 2, "{a}: {lines:?}");
+        assert!(lines[0].starts_with("tiles: "), "{a}: {lines:?}");
+        assert_eq!(lines[1], help, "{a}");
+    }
+    assert_eq!(
+        parse_args(&args("render x.json")).unwrap_err().lines(),
+        "tiles: render needs -o <out.png>\nSee tiles render --help."
+    );
+}
+
+#[test]
+fn licence_takes_either_spelling() {
+    assert_eq!(parse_args(&args("--licence")), Ok(Command::Licence));
+    assert_eq!(parse_args(&args("--license")), Ok(Command::Licence));
+}
+
+#[test]
+fn a_refusal_about_the_whole_chart_names_the_file() {
+    assert_eq!(
+        named(
+            "arguments: not a valid chart: missing field `form`",
+            "x.json"
+        ),
+        "x.json is not a valid chart: missing field `form`"
+    );
+    assert_eq!(
+        named("arguments: larger than the 2 byte limit", "-"),
+        "stdin: larger than the 2 byte limit"
+    );
+    assert_eq!(named("title: too long", "x.json"), "title: too long");
+}
+
+/// `tiles --help` as a new user reads it, pinned whole.
+#[test]
+fn the_list_of_commands_reads_as_pinned() {
+    let text = help::overview(&[]);
+    let pane = if cfg!(debug_assertions) {
+        "  tiles pane     show a card as an interactive dashboard (development builds)\n"
+    } else {
+        ""
+    };
+    assert_eq!(
+        text,
+        format!(
+            "\
+Tiles draws charts in your terminal for Claude Code, Codex, OpenCode and Pi.
+
+usage: tiles <command> [<options>]
+
+Start here
+  tiles setup    add Tiles to every coding tool on your PATH
+  tiles run      start a coding tool with Tiles
+  tiles check    test how cards draw in this terminal
+  tiles doctor   show what Tiles found, and what to fix
+  tiles update   install a newer release of Tiles
+
+Cards
+  tiles theme    list the themes, or switch to one
+  tiles open     show a card again and print its file
+  tiles cache    delete every saved card
+
+Set up by hand
+  tiles install  add Tiles to one coding tool
+  tiles shell    undo setup's change to your shell
+  tiles omni     connect Omni, and list its topics and fields
+
+For scripts and add-ons
+  tiles render   draw a chart file to a PNG
+  tiles forms    list the chart forms and when to use each
+  tiles card     draw one card (the Pi extension runs this)
+  tiles mcp      the MCP server (coding tools start it)
+{pane}
+tiles <command> --help shows what a command does and its options.
+tiles --version prints the version, and tiles --licence the licences."
+        )
+    );
+}
+
+/// `tiles setup --help`, pinned whole.
+#[test]
+fn setup_help_reads_as_pinned() {
+    assert_eq!(
+        help::command("setup", &[]).unwrap(),
+        "\
+tiles setup adds Tiles to every coding tool on your PATH, so cards draw when you
+start one in a new terminal tab. It lists what it will change and asks once.
+
+usage: tiles setup [--yes] [--dry-run] [--verbose]
+
+options:
+  --yes      change without asking
+  --dry-run  list what would change, and change nothing
+  --verbose  list each file a step changes"
     );
 }

@@ -105,7 +105,7 @@ fn cards_made_beside_a_loop_of_clears_are_saved_and_counted_once() {
 }
 
 #[test]
-fn anything_but_clear_prints_the_usage_line_and_hostile_text_stays_out() {
+fn anything_but_clear_points_to_the_help_and_hostile_text_stays_out() {
     let dir = std::env::temp_dir().join(format!("tiles-cache-usage-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let cache = dir.join("cache");
@@ -130,11 +130,14 @@ fn anything_but_clear_prints_the_usage_line_and_hostile_text_stays_out() {
     ] {
         let out = tiles(&cache, args);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.starts_with("tiles: "), "{}", text(&out));
         assert!(
-            String::from_utf8_lossy(&out.stderr).starts_with("tiles: usage: tiles cache clear\n"),
+            said.ends_with("\nSee tiles cache --help.\n"),
             "{}",
             text(&out)
         );
+        assert_eq!(said.lines().count(), 2, "{}", text(&out));
     }
     // A NUL can be neither an argument nor a path.
     for e in entries.iter().filter(|e| !e.contains('\0')) {

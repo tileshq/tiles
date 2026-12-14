@@ -22,17 +22,13 @@ use crate::login::OMNI_TOOLS;
 /// Largest intent file `tiles omni rows` reads (ADR-009's 2 MB payload limit).
 const MAX_INTENT_BYTES: u64 = 2 * 1024 * 1024;
 
-const USAGE: &str = "usage: tiles omni set-key <https://yourcompany.omniapp.co>
-       tiles omni topics
-       tiles omni fields <topic>
-       tiles omni rows <intent.json | ->
-
-To connect Tiles to your company's Omni, run set-key with your Omni URL.
-set-key reads the API key with echo off and stores it in the login Keychain,
-readable without a prompt only by this tiles binary, then sets the Tiles tools
-of every install Tiles made to ask before each call. Otherwise Tiles reads
-TILES_OMNI_URL and TILES_OMNI_API_KEY, or the Omni CLI's OMNI_BASE_URL and
-OMNI_API_TOKEN, each as a pair from the environment (docs/omni.md).";
+/// The forms of `tiles omni`, one a line, for its help ([`crate::help`]).
+pub const USAGE: [&str; 4] = [
+    "tiles omni set-key <https://yourcompany.omniapp.co>",
+    "tiles omni topics",
+    "tiles omni fields <topic>",
+    "tiles omni rows <chart.json|->",
+];
 
 /// Stores the URL and the key read from `key_input` in `store`, and before
 /// and after, even when the store fails, gives the harness installs Tiles
@@ -226,11 +222,11 @@ pub fn run(
             }
         },
         [] | ["help" | "--help" | "-h"] => {
-            line(out, USAGE);
+            line(out, &crate::help::command("omni", &[]).unwrap_or_default());
             return 0;
         }
         _ => {
-            line(err, USAGE);
+            line(err, &misuse(&args).lines());
             return 2;
         }
     };
@@ -241,6 +237,24 @@ pub fn run(
             1
         }
     }
+}
+
+/// Why `args` are not a `tiles omni` command.
+fn misuse(args: &[&str]) -> crate::help::Misuse {
+    let why = match args {
+        ["set-key"] => {
+            "omni set-key needs your Omni URL, such as https://yourcompany.omniapp.co".to_string()
+        }
+        ["set-key", ..] => "omni set-key takes one URL".to_string(),
+        ["topics", ..] => "omni topics takes no arguments".to_string(),
+        ["fields"] => "omni fields needs a topic".to_string(),
+        ["fields", ..] => "omni fields takes one topic".to_string(),
+        ["rows"] => "omni rows needs a chart file, or - for stdin".to_string(),
+        ["rows", ..] => "omni rows takes one chart file".to_string(),
+        [other, ..] => crate::help::unexpected("omni", other),
+        [] => "omni needs a command".to_string(),
+    };
+    crate::help::Misuse::of("omni", why)
 }
 
 /// Writes `text` made plain, line by line. Output errors (a closed pipe) are
@@ -953,19 +967,31 @@ mod tests {
     }
 
     #[test]
-    fn misuse_prints_usage_and_exits_2() {
+    fn misuse_says_what_was_wrong_and_exits_2() {
         let refuse = || -> Result<OmniClient, OmniError> { panic!("must not connect") };
-        for args in [&["bogus"][..], &["fields"], &["topics", "extra"]] {
+        for (args, why) in [
+            (&["bogus"][..], "omni does not take \"bogus\""),
+            (&["fields"], "omni fields needs a topic"),
+            (&["topics", "extra"], "omni topics takes no arguments"),
+            (&["set-key"], "omni set-key needs your Omni URL"),
+        ] {
             let result = drive(&refuse, args, "");
             assert_eq!(result.code, 2);
-            assert!(result.err.starts_with("usage: tiles omni set-key"));
+            assert!(
+                result.err.starts_with(&format!("tiles: {why}")),
+                "{}",
+                result.err
+            );
+            assert!(
+                result.err.ends_with("\nSee tiles omni --help.\n"),
+                "{}",
+                result.err
+            );
         }
         let help = drive(&refuse, &["--help"], "");
         assert_eq!(help.code, 0);
         assert!(
-            help.out.contains(
-                "To connect Tiles to your company's Omni, run set-key with your Omni URL."
-            ),
+            help.out.contains("usage: tiles omni set-key"),
             "{}",
             help.out
         );

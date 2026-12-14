@@ -278,11 +278,7 @@ fn omni_line(i: &Inputs<'_>) -> (String, bool) {
 #[must_use]
 pub fn report(i: &Inputs<'_>) -> Vec<String> {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
-    let mut out = vec![format!(
-        "tiles {} (intent schema {})",
-        tiles_intent::TILES_VERSION,
-        tiles_intent::SCHEMA_VERSION
-    )];
+    let mut out = vec![crate::version_line()];
     out.extend(i.copies.iter().map(|l| {
         format!(
             "  {}",

@@ -99,7 +99,7 @@ fn it_takes_yes_dry_run_and_verbose_only() {
     );
     assert!(args(&["-y"]).is_err(), "--yes is the one spelling");
     let e = args(&["--force\u{1b}[2J"]).unwrap_err();
-    assert!(e.contains("usage: tiles setup"), "{e}");
+    assert!(e.starts_with("setup has no option \"--force"), "{e}");
     assert!(!e.contains('\u{1b}'), "{e:?}");
 }
 
