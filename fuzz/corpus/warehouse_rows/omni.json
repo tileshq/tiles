@@ -1,0 +1,1 @@
+{"omni": {"topic": "orders", "fields": ["orders.count", "orders.created_at[WEEK]", "orders.count"], "sorts": [{"field": "orders.status\u001b[2J", "desc": true}], "limit": 0}}
