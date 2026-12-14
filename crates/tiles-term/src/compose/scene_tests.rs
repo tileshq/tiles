@@ -5397,6 +5397,85 @@ fn a_change_in_view_is_the_resizes_up_to_redraw_after_it() {
     }
 }
 
+/// The person reads above with half of row 11 begun under row 10, and the
+/// window is resized there. They come back after the stall: rows 11 to 16
+/// were typed meanwhile, and half of row 17 begun as row 11 was. The rows
+/// are growth though the block's last row reads as it did, so the card
+/// stands whole.
+#[test]
+fn rows_typed_while_the_person_reads_above_are_growth_though_the_last_reads_as_before() {
+    for when in [When::ByDefault, When::Always] {
+        let mut lab = Lab::new(40, 60);
+        lab.scene.early(when);
+        lab.cursor = (INPUT, true);
+        let (all, s) = half(&mut lab, OPENCODE, 36);
+        assert_eq!((s.held, s.bands.len(), s.bands[0].2), (false, 1, N));
+        let last = lab.now;
+        let (l, input) = opencode(36);
+        let small = typed(l, N);
+        let after = 4 + 3 * 16 + 1;
+        for on in [&all[35], &small[after]] {
+            assert!(on.iter().any(|line| line == "  [ti"), "{when:?}");
+        }
+        lab.up = 5;
+        lab.scene.resized();
+        (lab.rows, lab.cursor.0) = (36, input);
+        lab.at(last + 2 * MS, &small[37]);
+        lab.at(last + MOST, &small[after]);
+        let _ = lab.scene.notes();
+        lab.up = 0;
+        let back = last + MOST + MS;
+        let s = lab.at(back, &small[after]);
+        assert_eq!(
+            (s.held, s.bands.len(), s.bands[0].2),
+            (false, 1, N),
+            "{when:?}"
+        );
+        assert_eq!(grew(&lab), back, "{when:?}");
+        assert_eq!(s.next, Some(back + MOST), "{when:?}");
+        let s = lab.at(back + 200 * MS, &small[4 + 3 * 17]);
+        assert_eq!((s.bands.len(), s.bands[0].2), (1, N), "{when:?}");
+        assert_eq!(lab.scene.notes(), Vec::<&str>::new(), "{when:?}");
+    }
+}
+
+/// Row 11 typed on the old screen kept at a resize, in the resize's own
+/// look or after it, then cut off and brought back by two more resizes with
+/// nothing typed: it was typed once, so the stall comes [`MOST`] after it,
+/// not after it is back.
+#[test]
+fn a_row_clipped_and_back_after_a_kept_frame_is_typed_once() {
+    for in_first in [true, false] {
+        let (mut lab, _, cut) = resized_ahead();
+        let on = typed_on(&cut, 11);
+        let last = lab.now;
+        if !in_first {
+            lab.at(last + 45 * MS, &cut);
+            assert_eq!(grew(&lab), last);
+        }
+        let row = last + 100 * MS;
+        lab.at(row, &on);
+        assert_eq!((grew(&lab), kept(&lab)), (row, (true, false)), "{in_first}");
+        lab.scene.resized();
+        (lab.rows, lab.cursor.0) = (34, 33);
+        lab.at(row + 100 * MS, &on[..34]);
+        assert_eq!(grew(&lab), row, "{in_first}");
+        lab.scene.resized();
+        (lab.rows, lab.cursor.0) = (36, 35);
+        let s = lab.at(row + 200 * MS, &on);
+        assert_eq!(grew(&lab), row, "{in_first}");
+        assert_eq!(s.next, Some(row + MOST), "{in_first}");
+        lab.at(row + MOST - MS, &on);
+        assert!(lab.scene.ahead.is_some(), "{in_first}");
+        assert!(!lab.scene.notes().contains(&"early: stalled"), "{in_first}");
+        let s = lab.at(row + MOST, &on);
+        let heights: Vec<_> = s.bands.iter().map(|b| b.2).collect();
+        assert_eq!(heights, [11], "{in_first}");
+        assert_eq!(lab.scene.notes(), ["early: stalled"], "{in_first}");
+        assert!(lab.scene.ahead.is_none(), "{in_first}");
+    }
+}
+
 /// A resize under an early card whose layout can not be told at the new
 /// size: it stays whole, and never climbs a row at a time.
 #[test]
