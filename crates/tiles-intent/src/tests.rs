@@ -650,6 +650,52 @@ fn unit_and_note_are_optional_and_checked() {
     );
 }
 
+/// A note sits beside a highlighted mark (ADR-012), so it follows the
+/// highlight values Tiles keeps, not those sent: with every value left out
+/// as blank, too long or not a name, the note goes too, and the intent
+/// read back with what was kept reads the same.
+#[test]
+fn a_note_goes_with_highlight_values_that_are_all_left_out() {
+    let no_mark = "Tiles left the note out, since no highlighted mark carries it.";
+    let smallest = r#"{"v":1,"form":"column","title":"W1","claim":{"kind":"rank","tone":"good"},"fields":{"x":"week","y":"signups"},"highlight":"","note":"w","data":{"rows":[{"week":0,"signups":"W1"}]}}"#;
+    let i = parse(smallest).unwrap();
+    assert!(i.highlight.is_empty() && i.note.is_none(), "{i:?}");
+    assert_eq!(
+        i.notes,
+        [
+            "Tiles read highlight as a list of one value.",
+            "Tiles left out 1 highlight value that named nothing it can draw.",
+            no_mark,
+        ]
+    );
+    let mut back: serde_json::Value = serde_json::from_str(smallest).unwrap();
+    back["highlight"] = serde_json::json!(i.highlight);
+    let again = parse(&back.to_string()).unwrap();
+    assert_eq!((again.highlight, again.note), (i.highlight, i.note));
+
+    let long = "x".repeat(crate::MAX_TEXT_CHARS + 1);
+    for sent in [
+        serde_json::json!(["  "]),
+        serde_json::json!([long]),
+        serde_json::json!([true, {}, null]),
+        serde_json::json!(["", long, false]),
+    ] {
+        let mut v: serde_json::Value = serde_json::from_str(GOOD).unwrap();
+        v["highlight"] = sent.clone();
+        v["note"] = "Launch week".into();
+        let i = parse(&v.to_string()).unwrap();
+        assert!(i.highlight.is_empty() && i.note.is_none(), "{sent}: {i:?}");
+        assert_eq!(i.notes.last().map(String::as_str), Some(no_mark), "{sent}");
+    }
+    // One value kept still carries the note.
+    let mut v: serde_json::Value = serde_json::from_str(GOOD).unwrap();
+    v["highlight"] = serde_json::json!(["", "W3"]);
+    v["note"] = "Launch week".into();
+    let i = parse(&v.to_string()).unwrap();
+    assert_eq!(i.highlight, ["W3"]);
+    assert_eq!(i.note.as_deref(), Some("Launch week"));
+}
+
 #[test]
 fn axis_is_optional_trimmed_cut_and_checked() {
     assert_eq!(parse(GOOD).unwrap().axis, None);
