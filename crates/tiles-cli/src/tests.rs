@@ -1,6 +1,6 @@
 use super::{
-    Command, Render, help, named, parse, parse_args, refusal, render, source_command, source_lines,
-    version_line, write_atomic,
+    Command, Render, harness, help, install_args, named, parse, parse_args, refusal, render,
+    source_command, source_lines, version_line, write_atomic,
 };
 use tiles_engine::{Options, Theme};
 use tiles_mcp::source::Source;
@@ -573,10 +573,14 @@ fn every_command_answers_help_and_dash_h() {
                 "{name} {flag}"
             );
         }
-        assert_eq!(
-            parse_args(&args(&format!("help {name}"))),
-            Ok(Command::HelpFor(name.to_string())),
-        );
+        for help in ["help", "--help", "-h"] {
+            assert_eq!(
+                parse_args(&args(&format!("{help} {name}")))
+                    .unwrap_err()
+                    .lines(),
+                format!("tiles: {help} takes no arguments\nSee tiles {name} --help."),
+            );
+        }
         let text = help::command(name, &[]).unwrap();
         assert!(text.starts_with(&format!("tiles {name} ")), "{text}");
         assert!(text.contains(&format!("\nusage: tiles {name}")), "{text}");
@@ -631,6 +635,7 @@ fn a_usage_error_is_one_line_and_a_pointer_to_help() {
         ("cache", "See tiles cache --help."),
         ("foo", "See tiles --help."),
         ("help foo", "See tiles --help."),
+        ("help run extra", "See tiles run --help."),
     ] {
         let lines = parse_args(&args(a)).unwrap_err().lines();
         let lines: Vec<&str> = lines.lines().collect();
@@ -642,6 +647,49 @@ fn a_usage_error_is_one_line_and_a_pointer_to_help() {
         parse_args(&args("render x.json")).unwrap_err().lines(),
         "tiles: render needs -o <out.png>\nSee tiles render --help."
     );
+}
+
+#[test]
+fn help_before_a_sources_name_points_at_its_own_help() {
+    assert_eq!(
+        parse(&args("help warehouse"), &["warehouse"])
+            .unwrap_err()
+            .lines(),
+        "tiles: help takes no arguments\nSee tiles warehouse --help."
+    );
+    assert_eq!(
+        parse(&args("help warehouse"), &[]).unwrap_err().lines(),
+        "tiles: unknown command \"warehouse\"\nSee tiles --help."
+    );
+}
+
+#[test]
+fn install_takes_dry_run_on_either_side_of_the_tool() {
+    for a in ["--dry-run claude", "claude --dry-run"] {
+        assert_eq!(
+            install_args(&args(a)),
+            Ok((harness::Harness::Claude, true)),
+            "{a}"
+        );
+    }
+    assert_eq!(
+        install_args(&args("claude")),
+        Ok((harness::Harness::Claude, false))
+    );
+    for (a, why) in [
+        ("claude extra", "install takes one coding tool"),
+        ("claude --bogus", "install has no option \"--bogus\""),
+        (
+            "",
+            "install needs a coding tool: claude, codex, opencode or pi",
+        ),
+        (
+            "vim",
+            "\"vim\" is not a coding tool Tiles supports; use claude, codex, opencode or pi",
+        ),
+    ] {
+        assert_eq!(install_args(&args(a)), Err(why.to_string()), "{a}");
+    }
 }
 
 #[test]
