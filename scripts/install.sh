@@ -145,29 +145,37 @@ elif [ -t 1 ] && (: < /dev/tty) 2>/dev/null; then
 else
   setup=
 fi
-# With the folder off PATH, a tiles setup run next offers to add it, so the
-# step only says so. Without one, the hint names the startup file of the
-# user's shell: a login bash, as a Mac terminal starts it, reads the first
-# of its three login files that exists.
+# With the folder off PATH, a tiles setup run next offers to add it for
+# the shells it wires, zsh, bash and fish, so the step only says so.
+# Otherwise the hint names the startup file of the user's shell: a login
+# bash, as a Mac terminal starts it, reads the first of its three login
+# files that exists. A shell Tiles does not know gets no file name.
+case "${SHELL:-}" in
+  */zsh|*/bash|*/fish) wired=yes ;;
+  *) wired= ;;
+esac
 case ":$PATH:" in
   *":$dest:"*) ;;
   *)
-    if [ -n "$setup" ]; then
+    if [ -n "$setup" ] && [ -n "$wired" ]; then
       step "$pending_mark" PATH "$dest is not on PATH yet; tiles setup below offers to add it"
     else
-      rc='~/.zshrc'
       case "${SHELL:-}" in
+        */zsh) how="echo 'export PATH=\"$dest:\$PATH\"' >> ~/.zshrc" ;;
         */bash)
           rc='~/.bash_profile'
           for f in .bash_profile .bash_login .profile; do
             if [ -e "$HOME/$f" ]; then rc="~/$f"; break; fi
-          done ;;
-      esac
-      case "${SHELL:-}" in
+          done
+          how="echo 'export PATH=\"$dest:\$PATH\"' >> $rc" ;;
         */fish) how="fish_add_path '$dest'" ;;
-        *) how="echo 'export PATH=\"$dest:\$PATH\"' >> $rc" ;;
+        *) how= ;;
       esac
-      step "$note_mark" PATH "add $dest to PATH, for example: $how"
+      if [ -n "$how" ]; then
+        step "$note_mark" PATH "add $dest to PATH, for example: $how"
+      else
+        step "$note_mark" PATH "add $dest to PATH in your shell's startup file"
+      fi
     fi ;;
 esac
 if [ "$setup" = terminal ]; then
