@@ -465,10 +465,8 @@ mod tests {
     #[test]
     fn check_names_a_tested_patch_exactly_and_a_near_one_beside_the_newest() {
         let row = Row {
-            harness: Harness::Claude,
-            cli: None,
             versions: &["2.1.346", "2.1.350"],
-            record: "ADR-032",
+            ..*row(Harness::Claude, None).unwrap()
         };
         assert_eq!(
             row_line(&row, Some("2.1.350")),
