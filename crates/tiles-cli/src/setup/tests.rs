@@ -1247,7 +1247,7 @@ fn the_closing_line_sends_no_one_to_a_tiles_that_will_not_start_this_one() {
         assert_eq!(
             last(none(), copies),
             format!(
-                "No harness Tiles supports is on PATH; see the {row} line, then install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
+                "No coding tool Tiles supports is on PATH; see the {row} line, then install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
             )
         );
     }
@@ -1317,7 +1317,7 @@ fn a_second_run_and_a_machine_with_no_harness_ask_nothing() {
         None,
     );
     assert!(
-        text.contains("No harness Tiles supports is on PATH"),
+        text.contains("No coding tool Tiles supports is on PATH"),
         "{text}"
     );
 }
@@ -1628,7 +1628,7 @@ fn with_a_harness_left_the_move_is_the_one_change_setup_names() {
     assert!(asked && ok);
     assert!(text.contains("Tiles will move it aside"), "{text}");
     assert!(
-        text.ends_with("Tiles changes no harness; see the lines above.\n"),
+        text.ends_with("Tiles changes no coding tool; see the lines above.\n"),
         "{text}"
     );
     assert!(!text.contains("Nothing for Tiles to change"), "{text}");
@@ -1682,7 +1682,7 @@ fn declining_the_install_says_no_harness_changed_and_still_asks_the_move() {
             text.contains("  Pi             (skipped: not confirmed)\n"),
             "{text}"
         );
-        assert!(text.contains("No harness changed."), "{text}");
+        assert!(text.contains("No coding tool changed."), "{text}");
         assert!(!text.contains("Nothing changed"), "{text}");
         assert_eq!((old.exists(), aside.exists()), (!moved, moved), "{text}");
         assert_eq!(text.contains("(moved "), moved, "{text}");
