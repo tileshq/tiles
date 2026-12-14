@@ -381,7 +381,7 @@ fn a_replacement_is_named_before_the_one_question_with_its_steps_under_verbose()
     );
     assert!(
         text.contains(
-            "  Claude Code    (not confirmed; set up with another tiles, /old/tiles: run claude mcp remove tiles --scope user, then tiles setup)\n"
+            "  Claude Code    (you answered no; set up with another tiles, /old/tiles: run claude mcp remove tiles --scope user, then tiles setup)\n"
         ),
         "{text}"
     );
@@ -765,7 +765,7 @@ fn a_launcher_cleanup_asks_once_and_counts_as_set_up() {
             declined.contains("Set up Tiles for OpenCode? [y/N] "),
             "{declined}"
         );
-        assert!(declined.contains("not confirmed;"), "{declined}");
+        assert!(declined.contains("you answered no;"), "{declined}");
         assert!(declined.contains("Nothing changed."), "{declined}");
 
         // Accepted applies the cleanup step, names the backup/aside path, and
@@ -1029,7 +1029,7 @@ fn omni_is_found_from_its_url_and_the_key_is_never_read() {
     );
     assert_eq!(
         omni(&none, &absent, &store(None, false)).0.line,
-        "omni: no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL"
+        "omni: not connected; optional: tiles omni set-key <your Omni URL> connects it"
     );
 
     let url = |k: &str| (k == "TILES_OMNI_URL").then(|| "https://acme.omniapp.co".to_string());
@@ -1211,10 +1211,10 @@ Set up Tiles for Claude Code and Codex? [y/N]\u{20}
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
   OpenCode       (skipped: not on PATH)
-  Claude Code    (skipped: not confirmed)
-  Codex          (skipped: not confirmed)
+  Claude Code    (skipped: you answered no)
+  Codex          (skipped: you answered no)
   Warehouse      (not set up; found a gcloud login at /h/adc.json; to finish: tiles warehouse setup --billing-project <id> --project <id>; then tiles setup again)
-Nothing changed. To set it up, see the Tiles on PATH line, then run tiles setup again, or tiles install <harness> for one harness.
+Nothing changed. See the Tiles on PATH line, then run tiles setup again to set Tiles up, or tiles install <tool> for one coding tool.
 ",
             header(),
             "Claude Code",
@@ -1377,19 +1377,19 @@ fn the_closing_line_sends_no_one_to_a_tiles_that_will_not_start_this_one() {
         assert_eq!(
             last(current(), copies),
             format!(
-                "Not yet: see the {row} line, then run tiles check, then start a session with tiles run pi."
+                "Not yet: see the {row} line, then start a session with tiles run pi, and ask for a chart. If no card shows, run tiles check."
             )
         );
         assert_eq!(
             last(install(), copies),
             format!(
-                "Nothing changed. To set it up, see the {row} line, then run tiles setup again, or tiles install <harness> for one harness."
+                "Nothing changed. See the {row} line, then run tiles setup again to set Tiles up, or tiles install <tool> for one coding tool."
             )
         );
         assert_eq!(
             last(none(), copies),
             format!(
-                "No harness Tiles supports is on PATH; see the {row} line, then install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
+                "No coding tool Tiles supports is on PATH; see the {row} line, then install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
             )
         );
     }
@@ -1447,7 +1447,10 @@ fn a_second_run_and_a_machine_with_no_harness_ask_nothing() {
     );
     assert!(installed.is_empty() && ok);
     assert!(text.contains("(already set up)"), "{text}");
-    assert!(text.ends_with("tiles run pi.\n"), "{text}");
+    assert!(
+        text.contains("start a session with tiles run pi, and ask for a chart."),
+        "{text}"
+    );
     assert!(
         !text.contains("[y/N]") && !text.contains("to finish"),
         "{text}"
@@ -1459,7 +1462,7 @@ fn a_second_run_and_a_machine_with_no_harness_ask_nothing() {
         None,
     );
     assert!(
-        text.contains("No harness Tiles supports is on PATH"),
+        text.contains("No coding tool Tiles supports is on PATH"),
         "{text}"
     );
 }
@@ -1680,7 +1683,7 @@ Move {} aside, to {}? [y/N] {}
   Other tiles    ({}, version 0.1.2, is older than this one and comes first on PATH, so a terminal runs it; run: {mv}; then open a new terminal tab)
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
-Not yet: see the Other tiles line, then run tiles check, then start a session with tiles run pi.
+Not yet: see the Other tiles line, then start a session with tiles run pi, and ask for a chart. If no card shows, run tiles check.
 ",
                 header(),
                 old.display(),
@@ -1767,7 +1770,7 @@ fn with_a_harness_left_the_move_is_the_one_change_setup_names() {
     assert!(asked && ok);
     assert!(text.contains("Tiles will move it aside"), "{text}");
     assert!(
-        text.ends_with("Tiles changes no harness; see the lines above.\n"),
+        text.ends_with("Tiles changes no coding tool; see the lines above.\n"),
         "{text}"
     );
     assert!(!text.contains("Nothing for Tiles to change"), "{text}");
@@ -1818,10 +1821,10 @@ fn declining_the_install_says_no_harness_changed_and_still_asks_the_move() {
             "{text}"
         );
         assert!(
-            text.contains("  Pi             (skipped: not confirmed)\n"),
+            text.contains("  Pi             (skipped: you answered no)\n"),
             "{text}"
         );
-        assert!(text.contains("No harness changed."), "{text}");
+        assert!(text.contains("No coding tool changed."), "{text}");
         assert!(!text.contains("Nothing changed"), "{text}");
         assert_eq!((old.exists(), aside.exists()), (!moved, moved), "{text}");
         assert_eq!(text.contains("(moved "), moved, "{text}");
@@ -2115,15 +2118,15 @@ fn the_shell_is_wired_only_after_the_one_question() {
         assert_eq!(
             text,
             format!(
-                "{}  Shell          (will wire zsh: pi, opencode, claude and codex typed in a new terminal tab start through tiles run)
+                "{}  Shell          (will add Tiles to zsh: claude, codex, opencode or pi, typed in a new terminal tab, starts with Tiles)
 tiles setup --dry-run --verbose lists each change.
-Set up Tiles for zsh? [y/N] 
+Add Tiles to zsh? [y/N] 
 
   Tiles on PATH  (installed)
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
-  Shell          (skipped: not confirmed)
-Nothing changed. To set it up, run tiles setup again, or tiles install <harness> for one harness.
+  Shell          (skipped: you answered no)
+Nothing changed. Run tiles setup again to set Tiles up, or tiles install <tool> for one coding tool.
 ",
                 header()
             )
@@ -2132,7 +2135,7 @@ Nothing changed. To set it up, run tiles setup again, or tiles install <harness>
     }
     let (text, _, _) = drive(answered(false, true), &r, None);
     assert!(
-        text.contains("  Shell          (would wire zsh: "),
+        text.contains("  Shell          (would add Tiles to zsh: "),
         "{text}"
     );
     assert!(text.ends_with("Dry run: nothing changed.\n"), "{text}");
@@ -2141,7 +2144,7 @@ Nothing changed. To set it up, run tiles setup again, or tiles install <harness>
     let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
     assert!(ok);
     assert!(
-        text.contains("  Shell          (wired zsh; open a new terminal tab to use it)\n"),
+        text.contains("  Shell          (added Tiles to zsh; open a new terminal tab to use it)\n"),
         "{text}"
     );
     assert!(text.ends_with("Tiles is installed.\n"), "{text}");
@@ -2179,7 +2182,7 @@ fn a_wired_shell_is_left_as_it_is_and_listed_with_its_files_under_verbose() {
             "{}  Tiles on PATH  (already set up)
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
-  Shell          (already wired for zsh)
+  Shell          (already set up in zsh)
 Tiles is installed.
 ",
             header()
@@ -2192,7 +2195,7 @@ Tiles is installed.
     let (text, _, _) = drive(verbose, &again, None);
     assert!(
         text.contains(&format!(
-            "  Shell          (already wired for zsh)\n      read from {}\n",
+            "  Shell          (already set up in zsh)\n      read from {}\n",
             places.zshrc.display()
         )),
         "{text}"
@@ -2201,17 +2204,22 @@ Tiles is installed.
 }
 
 #[test]
-fn the_closing_line_names_only_a_harness_the_shell_wired() {
+fn the_closing_line_names_each_harness_set_up_and_the_shell_starts() {
     for (name, wired, blocked_last) in [
         (
             "shell-close-claude",
             vec![Harness::Claude],
-            "Not yet: see the Tiles on PATH line, then run tiles check, then open a new terminal tab and type claude.\n",
+            "Not yet: see the Tiles on PATH line, then open a new terminal tab, type claude, and ask for a chart. If no card shows, run tiles check.\n",
+        ),
+        (
+            "shell-close-both",
+            vec![Harness::Pi, Harness::Claude],
+            "Not yet: see the Tiles on PATH line, then open a new terminal tab, type claude or pi, and ask for a chart. If no card shows, run tiles check.\n",
         ),
         (
             "shell-close-none",
             Vec::new(),
-            "Not yet: see the Tiles on PATH line, then run tiles check, then start a session with tiles run pi.\n",
+            "Not yet: see the Tiles on PATH line, then start a session with tiles run claude or tiles run pi, and ask for a chart. If no card shows, run tiles check.\n",
         ),
     ] {
         for (suffix, on_path, last) in [
@@ -2257,6 +2265,52 @@ fn an_unblocked_setup_with_only_shell_wiring_says_tiles_is_installed() {
 }
 
 #[test]
+fn the_shell_step_names_none_one_or_several_harnesses_in_the_readme_order() {
+    use super::shell_gives;
+    assert_eq!(
+        shell_gives(&[]),
+        "no coding tool Tiles supports was on PATH; tiles setup adds one installed later"
+    );
+    assert_eq!(
+        shell_gives(&[Harness::Codex]),
+        "codex, typed in a new terminal tab, starts with Tiles"
+    );
+    assert_eq!(
+        shell_gives(&Harness::ALL),
+        "claude, codex, opencode or pi, typed in a new terminal tab, starts with Tiles"
+    );
+}
+
+#[test]
+fn the_question_names_the_harnesses_in_the_readme_order_then_the_shell() {
+    let (root, _places, mut r) = zsh_machine("shell-question");
+    let steps = || vec![Step::Run("pi".into(), Vec::new())];
+    r.plans = vec![
+        (
+            Harness::Pi,
+            Plan::Install(PathBuf::from("/bin/pi"), steps()),
+        ),
+        (
+            Harness::Claude,
+            Plan::Install(PathBuf::from("/bin/claude"), steps()),
+        ),
+    ];
+    r.installs = vec![(Harness::Pi, steps()), (Harness::Claude, steps())];
+    let (text, _, _) = drive(Args::default(), &r, Some("n\n"));
+    assert!(
+        text.contains("Set up Tiles for Claude Code and Pi, and add it to zsh? [y/N] "),
+        "{text}"
+    );
+    r.shell = None;
+    let (text, _, _) = drive(Args::default(), &r, Some("n\n"));
+    assert!(
+        text.contains("Set up Tiles for Claude Code and Pi? [y/N] "),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_shell_found_after_another_was_wired_is_the_one_setup_names() {
     let (root, places, r) = zsh_machine("shell-partial");
     crate::shell::apply(&r.shell.as_ref().unwrap().edits).unwrap();
@@ -2274,12 +2328,12 @@ fn a_shell_found_after_another_was_wired_is_the_one_setup_names() {
     let (text, asked, _) = drive(Args::default(), &again, Some("n\n"));
     assert!(
         text.contains(
-            "  Shell          (will wire bash: pi typed in a new terminal tab starts through tiles run)\n"
+            "  Shell          (will add Tiles to bash: pi, typed in a new terminal tab, starts with Tiles)\n"
         ),
         "{text}"
     );
     assert!(
-        text.contains("Set up Tiles for bash? [y/N] "),
+        text.contains("Add Tiles to bash? [y/N] "),
         "{text} {asked:?}"
     );
     let _ = std::fs::remove_dir_all(root);
@@ -2338,7 +2392,7 @@ fn a_tiles_off_path_is_put_on_path_by_the_shell_wiring_only_on_yes() {
     );
     let dir = bin.display();
     let will = format!(
-        "  Shell          (will wire bash: pi typed in a new terminal tab starts through tiles run; it also adds {dir} to PATH)\n"
+        "  Shell          (will add Tiles to bash: pi, typed in a new terminal tab, starts with Tiles; it also adds {dir} to PATH)\n"
     );
     let off = format!(
         "  Tiles on PATH  (not on PATH: add {dir} to PATH, then open a new terminal tab; for example, run: echo 'export PATH=\"{dir}:$PATH\"' >> ~/.bash_profile)\n"
@@ -2349,7 +2403,7 @@ fn a_tiles_off_path_is_put_on_path_by_the_shell_wiring_only_on_yes() {
     assert!(text.contains(&will), "{text}");
     assert!(text.contains(&off), "{text}");
     assert!(
-        text.ends_with("Nothing changed. To set it up, see the Tiles on PATH line, then run tiles setup again, or tiles install <harness> for one harness.\n"),
+        text.ends_with("Nothing changed. See the Tiles on PATH line, then run tiles setup again to set Tiles up, or tiles install <tool> for one coding tool.\n"),
         "{text}"
     );
     assert!(!places.bash_login[0].exists());
@@ -2361,7 +2415,7 @@ fn a_tiles_off_path_is_put_on_path_by_the_shell_wiring_only_on_yes() {
     let (text, _, _) = drive(dry, &r, None);
     assert!(
         text.contains(&format!(
-            "  Shell          (would wire bash: pi typed in a new terminal tab starts through tiles run; it also adds {dir} to PATH)\n"
+            "  Shell          (would add Tiles to bash: pi, typed in a new terminal tab, starts with Tiles; it also adds {dir} to PATH)\n"
         )),
         "{text}"
     );
@@ -2483,7 +2537,7 @@ fn with_no_harness_yet_the_next_setup_is_in_a_new_terminal_tab() {
     );
     // tiles is on PATH only in a new tab, where setup must run again.
     assert!(
-        text.ends_with("No harness Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again in a new terminal tab.\n"),
+        text.ends_with("No coding tool Tiles supports is on PATH; install Claude Code, Codex, OpenCode or Pi, then run tiles setup again in a new terminal tab.\n"),
         "{text}"
     );
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());

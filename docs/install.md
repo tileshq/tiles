@@ -27,26 +27,26 @@ What the package cannot do yet ([ADR-035](adr/ADR-035-macos-package-and-tiles-se
 Tiles 0.2.0 setup
   Claude Code    (will configure)
   Codex          (will configure)
-  Shell          (will wire zsh: pi, claude and codex typed in a new terminal tab start through tiles run)
+  Shell          (will add Tiles to zsh: claude, codex or pi, typed in a new terminal tab, starts with Tiles)
 tiles setup --dry-run --verbose lists each change.
-Set up Tiles for Claude Code, Codex and zsh? [y/N] y
+Set up Tiles for Claude Code and Codex, and add it to zsh? [y/N] y
 
   Tiles on PATH  (installed)
   Terminal       (warp: nothing to set up)
-  Pi             (already set up)
-  OpenCode       (skipped: not on PATH)
   Claude Code    (configured)
   Codex          (configured)
-  Shell          (wired zsh; open a new terminal tab to use it)
+  OpenCode       (skipped: not on PATH)
+  Pi             (already set up)
+  Shell          (added Tiles to zsh; open a new terminal tab to use it)
   Omni           (the Keychain names acme.omniapp.co but holds no API key for it; to finish: tiles omni set-key https://acme.omniapp.co; then tiles setup again)
-Next: run tiles check, then open a new terminal tab and type pi.
+Next: open a new terminal tab, type claude, codex or pi, and ask for a chart. If no card shows, run tiles check.
 ```
 
 In a terminal each line starts with a mark: a green check for a finished step, a dot for a pending one, `-` for a skipped one, `!` for one left to you and a red cross for a failure. Piped, or with `NO_COLOR` set, the words stay the same and the marks go. `tiles setup --verbose` adds each path and each change under its step, and shows what each harness's own command prints; `tiles doctor` shows the paths as well.
 
 On `y` it runs, for each harness, the steps `tiles install <harness>` runs (none for an OpenCode launcher, [surfaces.md](surfaces.md#permanent-install)), and wires the shell: from the next terminal tab, `claude`, `codex`, `opencode` and `pi` typed at the prompt start through `tiles run`, which draws the cards inline ([surfaces.md](surfaces.md#from-your-shell), [ADR-069](adr/ADR-069-shell-starts-a-typed-harness-through-tiles-run.md)). The shell runs the `tiles` that ran setup by its full path. When the folder that holds that `tiles`, such as `~/.local/bin`, is not on `PATH`, setup also writes a small file of its own that puts it there, read by two lines of their own, so `tiles` runs by name from the next terminal tab, and `tiles shell off` leaves them. When that folder is not on your `PATH` as setup runs, its `Shell` line says so before the question (`it also adds /Users/<you>/.local/bin to PATH`), the `Tiles on PATH` line reads `added /Users/<you>/.local/bin to PATH; open a new terminal tab`, and the closing line starts `Next: open a new terminal tab, run tiles check`. If you answer `n`, the `Tiles on PATH` line names the line that adds the folder to the startup file of your `$SHELL` instead (`~/.zshrc` for zsh; for bash the first of `~/.bash_profile`, `~/.bash_login` and `~/.profile` you have, else `~/.bash_profile`; `fish_add_path` for fish; no file for another shell). Each harness on your `PATH` gets a function, except a `pi` whose `--version` answers as another program, which is left alone; after installing another harness, run `tiles setup` again. A data source's line names the commands that finish it, which need a key or a choice only you have, such as `tiles omni set-key https://<host>` ([omni.md](omni.md)). After those, run `tiles setup` again so each harness gets the data tools and asks before each Tiles tool call; a harness may already ask because of an Omni login Tiles could not read ([omni.md](omni.md#approving-omni-calls)).
 
-Running it again changes nothing and prints the same list with `(already set up)` and `Shell (already wired for zsh)`. `tiles setup --dry-run` prints the list and changes nothing; `tiles setup --yes` answers for a script. A harness installed later shows up in `tiles doctor` as `setup: Tiles is not set up, or is out of date, for <harness>; run tiles setup`; for Claude Code, doctor reads its registration from `~/.claude.json` and starts nothing. `tiles setup` leaves alone an OpenCode `config.json` or a Codex approval setting of your own, as `tiles install` does, and says so.
+Running it again changes nothing and prints the same list with `(already set up)` and `Shell (already set up in zsh)`. `tiles setup --dry-run` prints the list and changes nothing; `tiles setup --yes` answers for a script. A harness installed later shows up in `tiles doctor` as `setup: Tiles is not set up, or is out of date, for <harness>; run tiles setup`; for Claude Code, doctor reads its registration from `~/.claude.json` and starts nothing. `tiles setup` leaves alone an OpenCode `config.json` or a Codex approval setting of your own, as `tiles install` does, and says so.
 
 When Claude Code already has a user-scope `tiles` server that runs another `tiles`, such as `~/.local/bin/tiles` from an earlier `install.sh`, its line reads `Claude Code (set up with another tiles, /Users/<you>/.local/bin/tiles; Tiles will replace it)`, and on `y` setup runs `claude mcp remove tiles --scope user` and then `claude mcp add` ([ADR-039](adr/ADR-039-setup-replaces-a-stale-claude-code-server.md)). If the remove fails it adds nothing and its line names the two commands to run yourself. A `tiles` server in a project's or a folder's Claude Code config, or one that sets variables of your own, is named with the commands that replace it and left as it is.
 
