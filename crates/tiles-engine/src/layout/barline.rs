@@ -131,7 +131,8 @@ struct Scales {
 /// numbers do not fit, a series in two figures where three do not, or
 /// per-label with a left axis on a narrow card), and across the same plot a
 /// line of the `line` measure in a series colour of its own on a
-/// zero-anchored right-hand axis sharing the columns' gridlines.
+/// zero-anchored right-hand axis sharing the columns' gridlines, unless the
+/// highlight names the line, which then takes the accent beside grey columns.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
