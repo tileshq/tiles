@@ -510,7 +510,7 @@ mod tests {
         let joined = text.join("\n");
         assert!(
             joined.contains(
-                "\n  pi       /usr/local/bin/pi  1.7.0 (proved on 1.8.0)  add-on not installed"
+                "\n  pi       /usr/local/bin/pi  1.7.0 (proved on 1.10.0)  add-on not installed"
             ),
             "{joined}"
         );
