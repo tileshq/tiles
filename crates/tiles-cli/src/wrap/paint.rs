@@ -103,6 +103,14 @@
 //!   goes up again as one; each
 //!   session numbers its pictures from an id of its own, since Warp keeps
 //!   an earlier session's pictures by id in the same tab;
+//! - when the screen loses rows, as when a split opens below, the terminal
+//!   keeps the rows it chooses (Ghostty those at the foot, so the cursor
+//!   stays on its text) and the screen model those at the top. Off the
+//!   pre-cut route, where a card is cells that move with the text, the
+//!   model then forgets every row a paint has had, and a card is drawn
+//!   again only where the harness writes its block after the resize: a
+//!   paint between the resize and `OpenCode`'s redraw drew a second card
+//!   in Ghostty where the first used to be;
 //! - while the harness holds a synchronized update, the paint waits for the
 //!   update's end and goes in just before it, so it never reads a frame the
 //!   harness has half drawn; otherwise it is wrapped in synchronized output;
@@ -689,6 +697,12 @@ pub struct Painter<P: Pictures> {
     /// them, wherever its block now is, since the terminal may have moved
     /// a picture with its text.
     resized: HashSet<String>,
+    /// The screen lost rows on a route that places cards by its cells: the
+    /// terminal kept the rows it chose (Ghostty those at the foot, with the
+    /// cursor), the screen model those at the top, so what the harness
+    /// wrote before is no longer where the model has it. The model forgets
+    /// it at its next ground point ([`Painter::forget_screen`]).
+    forget: bool,
     /// Where the painter's own image ids wrap back to.
     first_image: u32,
     /// Sixel: the model's rows may stand above the terminal's, by a count
@@ -1088,6 +1102,7 @@ impl<P: Pictures> Painter<P> {
             next_z: 1,
             typing: HashMap::new(),
             resized: HashSet::new(),
+            forget: false,
             first_image: FIRST_IMAGE,
             drift: None,
             margins: None,
@@ -1360,6 +1375,13 @@ impl<P: Pictures> Painter<P> {
     /// Sixel: a resize of the main screen starts [`Painter::drift`], or
     /// during one starts its lowest row again from the cursor's, once a
     /// shorter one has pushed the rows lost off the model's top.
+    ///
+    /// On the other routes a screen that lost rows also forgets what the
+    /// harness wrote on it ([`Painter::forget`]), so a card is drawn again
+    /// only where the harness writes its block after the resize: a paint
+    /// before `OpenCode` drew its screen again, at its size question
+    /// (`CSI 14 t`), drew a second card in Ghostty where the first had
+    /// been, under the first moved up with its text.
     pub fn resize(&mut self, rows: u16, cols: u16) -> Vec<u8> {
         if self.broken {
             return self.pass(&[]);
@@ -1368,6 +1390,7 @@ impl<P: Pictures> Painter<P> {
         let out = contained(|| {
             let screen = self.parser.screen();
             let main = !screen.alternate_screen();
+            let lost = rows < screen.size().0;
             let sixel = self.route == Route::Sixel && main;
             if sixel {
                 self.push_lost_rows(rows);
@@ -1385,6 +1408,8 @@ impl<P: Pictures> Painter<P> {
             self.margins = None;
             self.reflows += 1;
             if self.route != Route::KittyPrecut {
+                self.forget |= lost;
+                self.forget_screen();
                 let mut owed = self.forget_placements();
                 self.pending.append(&mut owed);
                 return self.pass(&[]);
@@ -1579,6 +1604,7 @@ impl<P: Pictures> Painter<P> {
     /// ends with one that puts the cursor on a row by number, so the screen
     /// it was put on is known.
     fn follow(&mut self, bytes: &[u8]) {
+        self.forget_screen();
         let rest = bytes.iter().position(|b| !(0x80..0xc0).contains(b));
         let (half, rest) = bytes.split_at(rest.unwrap_or(bytes.len()));
         self.reader.feed(half);
@@ -1591,6 +1617,7 @@ impl<P: Pictures> Painter<P> {
         let text = |reader: &Tracker, b: u8| reader.in_text() && b >= 0x20 && b != 0x7f;
         let mut at = 0;
         while at < rest.len() {
+            self.forget_screen();
             let is_text = text(&self.reader, rest[at]);
             let start = at;
             if !is_text {
@@ -1775,6 +1802,34 @@ impl<P: Pictures> Painter<P> {
     /// ([`Painter::drifting`]), the lowest the cursor has stood on.
     fn reach(&self) -> u16 {
         self.drifting().unwrap_or(u16::MAX)
+    }
+
+    /// Erases the rows of the screen model the paint has had, once the
+    /// model is at ground, when the screen lost rows since
+    /// ([`Painter::forget`]), and puts its cursor and attributes back: an
+    /// erase inside one of the harness's sequences would end it for the
+    /// model and show the rest as text. No text of the harness's reaches the
+    /// model before it, since a run of text starts at ground. A row the
+    /// harness wrote since the last paint stays: its tokens are on the
+    /// terminal unblanked, and the next paint blanks them.
+    fn forget_screen(&mut self) {
+        if !self.forget || !self.reader.ground() {
+            return;
+        }
+        self.forget = false;
+        let screen = self.parser.screen();
+        let back = [
+            screen.cursor_state_formatted(),
+            screen.attributes_formatted(),
+        ]
+        .concat();
+        let mut erase = Vec::new();
+        for y in (0..screen.size().0).filter(|y| !self.written.contains(y)) {
+            cup(&mut erase, y, 0);
+            erase.extend_from_slice(b"\x1b[2K");
+        }
+        self.parser.process(&erase);
+        self.parser.process(&back);
     }
 
     /// The paint for the screen as it stands, with the harness's cursor and
