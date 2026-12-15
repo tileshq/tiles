@@ -28,6 +28,7 @@ use tiles_term::detect::{Detected, Route, Terminal};
 
 use crate::motion::Motion;
 use crate::wrap::Launch;
+use crate::wrap::paint::Swap;
 
 /// A harness `tiles run` knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,6 +121,34 @@ pub fn places_early(detected: &Detected) -> bool {
 #[must_use]
 pub fn animates(detected: &Detected) -> bool {
     places_early(detected) || detected.route == Route::KittyPrecut
+}
+
+/// How each terminal measured takes a pre-cut picture placed over one it
+/// replaces, with nothing in between (ADR-158). Warp shows a picture only
+/// once it has decoded it, and showed no card for 33 to 100 ms when the old
+/// one went in the update that placed the new one (ADR-044, ADR-126), so
+/// it stays late behind a multiplexer too. No terminal is measured yet to
+/// draw a picture swapped in one update with no frame without it, so none
+/// takes [`Swap::AtOnce`]; one goes in here once measured, and every
+/// terminal not here is covered.
+const MEASURED_SWAPS: [(Terminal, Swap); 1] = [(Terminal::Warp, Swap::Late)];
+
+/// How the terminal takes a pre-cut picture placed over one it replaces
+/// ([`MEASURED_SWAPS`]).
+#[must_use]
+pub fn swap(detected: &Detected) -> Swap {
+    swap_in(&MEASURED_SWAPS, detected)
+}
+
+/// How the terminal takes a pre-cut picture placed over one it replaces,
+/// by `measured`: a swap in one update only with nothing in between, since
+/// a multiplexer may not keep the update whole.
+fn swap_in(measured: &[(Terminal, Swap)], detected: &Detected) -> Swap {
+    match measured.iter().find(|(t, _)| *t == detected.terminal) {
+        Some((_, Swap::AtOnce)) if detected.multiplexer.is_some() => Swap::Covered,
+        Some((_, swap)) => *swap,
+        None => Swap::Covered,
+    }
 }
 
 /// The Tiles tools the harness may run without asking the user. With Omni
@@ -777,9 +806,10 @@ mod tests {
 
     use super::{
         Harness, Plan, Setup, animates, claude_settings, draw_for, opencode_deny, places_early,
-        pre_approved, settings_value, take_settings, toml_string,
+        pre_approved, settings_value, swap, swap_in, take_settings, toml_string,
     };
     use crate::motion::Motion;
+    use crate::wrap::paint::Swap;
     use crate::wrap::paint::conversation_cols;
 
     fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Plan {
@@ -840,6 +870,45 @@ mod tests {
         }
         assert!(animates(&rex));
         assert!(!places_early(&rex));
+    }
+
+    #[test]
+    fn no_terminal_swaps_a_picture_in_one_update_until_measured() {
+        // ADR-044: Warp showed no card for 33 to 100 ms until it had decoded
+        // the new one. No terminal is measured to swap a picture in one
+        // update with no frame without it: kitty, Rex, WezTerm and Ghostty
+        // behind herdr are all covered.
+        assert_eq!(swap(&warp()), Swap::Late);
+        let warp_behind = detected(Terminal::Warp, Some(Multiplexer::Herdr), Route::KittyPrecut);
+        assert_eq!(swap(&warp_behind), Swap::Late);
+        for terminal in [
+            Terminal::Kitty,
+            Terminal::Rex,
+            Terminal::Wezterm,
+            Terminal::Vscode,
+        ] {
+            let bare = detected(terminal, None, Route::KittyPrecut);
+            assert_eq!(swap(&bare), Swap::Covered, "{terminal:?}");
+        }
+        let ghostty = detected(
+            Terminal::Ghostty,
+            Some(Multiplexer::Herdr),
+            Route::KittyPrecut,
+        );
+        assert_eq!(swap(&ghostty), Swap::Covered);
+    }
+
+    #[test]
+    fn a_terminal_measured_to_swap_in_one_update_swaps_only_with_nothing_between() {
+        // A row the measurement would add: the swap holds for the terminal
+        // itself, and a multiplexer in between may split the update.
+        let measured = [(Terminal::Rex, Swap::AtOnce)];
+        let rex = detected(Terminal::Rex, None, Route::KittyPrecut);
+        assert_eq!(swap_in(&measured, &rex), Swap::AtOnce);
+        let behind = detected(Terminal::Rex, Some(Multiplexer::Herdr), Route::KittyPrecut);
+        assert_eq!(swap_in(&measured, &behind), Swap::Covered);
+        let other = detected(Terminal::Wezterm, None, Route::KittyPrecut);
+        assert_eq!(swap_in(&measured, &other), Swap::Covered);
     }
 
     #[test]

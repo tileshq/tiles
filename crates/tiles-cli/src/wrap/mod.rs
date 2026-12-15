@@ -64,6 +64,9 @@ pub struct Motion {
     /// Pre-cut: send each entrance frame as it is placed, not ahead
     /// (`TILES_PRECUT_SEND=tick`).
     pub each_tick: bool,
+    /// Pre-cut: how the terminal takes a picture placed over one it
+    /// replaces ([`crate::harness::swap`]).
+    pub swap: paint::Swap,
     /// The terminal's default background, from `OSC 11`.
     pub background: Option<(u8, u8, u8)>,
     /// The run's token: only cards carrying it are drawn or sent ahead.
@@ -812,7 +815,8 @@ pub fn run(
     watch_size(pty.as_fd().try_clone_to_owned()?, (rows, cols), tx);
     let mut painter = paint::Painter::new(rows, cols, route, pictures)
         .with_panel(motion.panel)
-        .with_session(motion.session);
+        .with_session(motion.session)
+        .with_swap(motion.swap);
     note_size(cache_dir, motion.session, motion.panel, (rows, cols));
     if motion.on {
         painter = painter.with_motion(motion.background);

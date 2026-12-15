@@ -1,5 +1,7 @@
 //! Byte-level tests of every wrapper route.
 
+mod edges;
+
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
