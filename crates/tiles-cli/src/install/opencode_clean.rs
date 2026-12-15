@@ -335,7 +335,7 @@ fn remove_member(text: &str, members: &[Member], idx: usize) -> Option<String> {
     let m = members.get(idx)?;
     let spans = if idx + 1 < members.len() {
         member_self_spans(bytes, m, true)
-    } else if idx == 0 {
+    } else if idx == 0 || m.comma_pos.is_some() {
         member_self_spans(bytes, m, false)
     } else {
         let prev_comma = members[idx - 1].comma_pos?;
@@ -751,7 +751,7 @@ mod tests {
     \"github\": {\n\
       \"type\": \"local\",\n\
       \"command\": [\"npx\", \"mcp-github\"],\n\
-    } // inline comment after github\n\
+    }, // inline comment after github\n\
   },\n\
   \"model\": \"claude-sonnet\",\n\
 }\n";
