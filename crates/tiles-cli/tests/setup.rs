@@ -220,7 +220,7 @@ fn yes_sets_up_every_harness_and_a_second_run_changes_nothing() {
         "  Codex          (configured)\n",
         "  Omni           (TILES_OMNI_URL names acme.omniapp.co but TILES_OMNI_API_KEY is not set; to finish: ",
         "then tiles setup again)\n",
-        "Next: run tiles check, then start a session with tiles run pi.\n",
+        "Tiles is installed.\n",
     ] {
         assert!(said.contains(line), "{line}: {said}");
     }
@@ -248,7 +248,7 @@ fn yes_sets_up_every_harness_and_a_second_run_changes_nothing() {
         );
     }
     assert!(!said.contains("[y/N]"), "{said}");
-    assert!(said.contains("Next: run tiles check"), "{said}");
+    assert!(said.ends_with("Tiles is installed.\n"), "{said}");
     assert_eq!(log(&root).matches("mcp add").count(), before);
 
     let doctor = text(&tiles(&root, &["doctor"], None));
@@ -834,10 +834,7 @@ fn a_fresh_setup_on_the_opencode_launcher_passes_its_own_check() {
         ),
         "{said}"
     );
-    assert!(
-        said.contains("run tiles check, then start a session with tiles run opencode.\n"),
-        "{said}"
-    );
+    assert!(said.ends_with("Tiles is installed.\n"), "{said}");
     assert_eq!(installed(&root), Vec::<&str>::new());
 
     let check = text(&tiles(&root, &["check"], None));
