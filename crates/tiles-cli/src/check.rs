@@ -1105,6 +1105,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)] // One file, read by each OpenCode kind in turn.
     fn a_commented_opencode_config_keeps_the_opencode_install_line() {
         use crate::install::Dirs;
         use crate::opencode::{Cli, Found};

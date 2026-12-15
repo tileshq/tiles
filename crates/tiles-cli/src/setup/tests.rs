@@ -706,7 +706,7 @@ fn a_launcher_cleanup_asks_once_and_counts_as_set_up() {
                 "{} holds a tiles server from an earlier install",
                 file.display()
             ),
-            vec![step.clone()],
+            vec![step],
         ),
     )];
     let copies = Copies {
