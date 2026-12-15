@@ -28,6 +28,20 @@ pub enum OpencodeCleanup {
     RemoveServer(Vec<u8>),
 }
 
+/// What cleaning up `OpenCode`'s `config.json` actually did on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CleanedOpencode {
+    /// The file held only an earlier Tiles install and was moved aside to this
+    /// path.
+    MovedAside(PathBuf),
+    /// Only `mcp.tiles` was removed from the file; a copy of the original is at
+    /// this path.
+    RemovedWithBackup(PathBuf),
+    /// The file was already gone or no longer held `mcp.tiles`, so nothing
+    /// changed.
+    AlreadyClean,
+}
+
 /// Whether the `OpenCode` `mcp.tiles` entry `server` matches what an earlier
 /// `tiles install` wrote: a `local` server whose `command` is `[<tiles>, "mcp"]`
 /// (with `<tiles>` a `tiles` binary), optionally `enabled: true` and
@@ -476,8 +490,8 @@ fn write_backup(path: &Path, suffix: &str, bytes: &[u8]) -> Result<PathBuf, Stri
 }
 
 /// Moves `path` aside to a fresh `.aside` (or `.aside-N`) path beside it
-/// without ever overwriting an existing file.
-fn move_opencode_aside(path: &Path, is_symlink: bool, original: &[u8]) -> Result<(), String> {
+/// without ever overwriting an existing file, returning the path created.
+fn move_opencode_aside(path: &Path, is_symlink: bool, original: &[u8]) -> Result<PathBuf, String> {
     let candidates = backup_candidates(path, "aside")
         .ok_or_else(|| format!("cannot choose a backup path beside {}", show_path(path)))?;
     if is_symlink {
@@ -487,7 +501,7 @@ fn move_opencode_aside(path: &Path, is_symlink: bool, original: &[u8]) -> Result
             }
             fs::rename(path, &candidate)
                 .map_err(|e| format!("cannot move {} aside: {e}", show_path(path)))?;
-            return Ok(());
+            return Ok(candidate);
         }
         return Err(format!(
             "every .aside name beside {} is taken",
@@ -502,7 +516,7 @@ fn move_opencode_aside(path: &Path, is_symlink: bool, original: &[u8]) -> Result
                     let _ = fs::remove_file(&candidate);
                     return Err(format!("cannot move {} aside: {e}", show_path(path)));
                 }
-                return Ok(());
+                return Ok(candidate);
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(_) => {
@@ -522,7 +536,7 @@ fn move_opencode_aside(path: &Path, is_symlink: bool, original: &[u8]) -> Result
         let _ = fs::remove_file(&backup);
         return Err(format!("cannot move {} aside: {e}", show_path(path)));
     }
-    Ok(())
+    Ok(backup)
 }
 
 /// Atomically writes `bytes` to `target` with permissions `mode` through a
@@ -545,10 +559,13 @@ fn write_preserving_mode(target: &Path, bytes: &[u8], mode: u32) -> Result<(), S
             .open(&tmp)
         {
             Ok(mut file) => {
-                let res = file.write_all(bytes).and_then(|()| {
-                    drop(file);
-                    fs::rename(&tmp, target)
-                });
+                let res = file
+                    .write_all(bytes)
+                    .and_then(|()| {
+                        drop(file);
+                        fs::set_permissions(&tmp, fs::Permissions::from_mode(mode))
+                    })
+                    .and_then(|()| fs::rename(&tmp, target));
                 return res.map_err(|e| {
                     let _ = fs::remove_file(&tmp);
                     format!("cannot write {}: {e}", show_path(target))
@@ -565,13 +582,14 @@ fn write_preserving_mode(target: &Path, bytes: &[u8], mode: u32) -> Result<(), S
 }
 
 /// Backs up `path` beside itself (never overwriting an existing backup), then
-/// writes `edited` atomically in place (following a symlink to its target).
+/// writes `edited` atomically in place (following a symlink to its target),
+/// returning the backup path created.
 fn edit_opencode_with_backup(
     path: &Path,
     is_symlink: bool,
     original: &[u8],
     edited: &[u8],
-) -> Result<(), String> {
+) -> Result<PathBuf, String> {
     let target = if is_symlink {
         fs::canonicalize(path).map_err(|e| format!("cannot read {}: {e}", show_path(path)))?
     } else {
@@ -580,28 +598,32 @@ fn edit_opencode_with_backup(
     let mode = fs::metadata(&target)
         .ok()
         .map_or(0o600, |m| m.permissions().mode() & 0o777);
-    write_backup(path, "bak", original)?;
-    write_preserving_mode(&target, edited, mode)
+    let backup = write_backup(path, "bak", original)?;
+    write_preserving_mode(&target, edited, mode)?;
+    Ok(backup)
 }
 
 /// Cleans up an earlier `tiles install`'s `mcp.tiles` entry in `path`,
 /// re-reading and re-checking the file so a change since planning is never
-/// overwritten.
-pub(super) fn clean_opencode_file(path: &Path) -> Result<(), String> {
+/// overwritten, and returns what was done and where the original went.
+pub(super) fn clean_opencode_file(path: &Path) -> Result<CleanedOpencode, String> {
     let meta = match fs::symlink_metadata(path) {
         Ok(m) => m,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(CleanedOpencode::AlreadyClean),
         Err(e) => return Err(format!("cannot read {}: {e}", show_path(path))),
     };
     let is_symlink = meta.file_type().is_symlink();
     let bytes = fs::read(path).map_err(|e| format!("cannot read {}: {e}", show_path(path)))?;
     if parse_opencode_jsonc(&bytes).is_ok_and(|v| v.pointer("/mcp/tiles").is_none()) {
-        return Ok(());
+        return Ok(CleanedOpencode::AlreadyClean);
     }
     match plan_opencode_cleanup(&bytes) {
-        Some(OpencodeCleanup::MoveAside) => move_opencode_aside(path, is_symlink, &bytes),
+        Some(OpencodeCleanup::MoveAside) => {
+            move_opencode_aside(path, is_symlink, &bytes).map(CleanedOpencode::MovedAside)
+        }
         Some(OpencodeCleanup::RemoveServer(edited)) => {
             edit_opencode_with_backup(path, is_symlink, &bytes, &edited)
+                .map(CleanedOpencode::RemovedWithBackup)
         }
         None => Err(format!(
             "{} no longer holds a Tiles-owned tiles server; left as it is",
@@ -612,13 +634,14 @@ pub(super) fn clean_opencode_file(path: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
     use std::os::unix::fs::PermissionsExt as _;
 
     use serde_json::json;
 
     use super::{
-        OpencodeCleanup, clean_opencode_file, opencode_server_is_provably_tiles,
-        plan_opencode_cleanup,
+        CleanedOpencode, OpencodeCleanup, clean_opencode_file, opencode_server_is_provably_tiles,
+        parse_opencode_jsonc, plan_opencode_cleanup,
     };
 
     fn tmp_dir(name: &str) -> std::path::PathBuf {
@@ -708,14 +731,20 @@ mod tests {
         let aside1 = dir.join("config.json.aside");
         std::fs::write(&aside1, b"earlier backup").unwrap();
 
-        clean_opencode_file(&file).unwrap();
+        let aside2 = dir.join("config.json.aside-2");
+        assert_eq!(
+            clean_opencode_file(&file).unwrap(),
+            CleanedOpencode::MovedAside(aside2.clone())
+        );
         assert!(!file.exists(), "config.json should be moved aside");
         assert_eq!(std::fs::read(&aside1).unwrap(), b"earlier backup");
-        let aside2 = dir.join("config.json.aside-2");
         assert_eq!(std::fs::read(&aside2).unwrap(), original);
 
         // Cleaning again when the file is already gone is a no-op.
-        clean_opencode_file(&file).unwrap();
+        assert_eq!(
+            clean_opencode_file(&file).unwrap(),
+            CleanedOpencode::AlreadyClean
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -762,17 +791,18 @@ mod tests {
         let bak1 = dir.join("config.json.bak");
         std::fs::write(&bak1, b"do not touch").unwrap();
 
-        clean_opencode_file(&file).unwrap();
+        let bak2 = dir.join("config.json.bak-2");
+        assert_eq!(
+            clean_opencode_file(&file).unwrap(),
+            CleanedOpencode::RemovedWithBackup(bak2.clone())
+        );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), expected);
         assert_eq!(
             std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
             0o640
         );
         assert_eq!(std::fs::read(&bak1).unwrap(), b"do not touch");
-        assert_eq!(
-            std::fs::read_to_string(dir.join("config.json.bak-2")).unwrap(),
-            original
-        );
+        assert_eq!(std::fs::read_to_string(&bak2).unwrap(), original);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -824,6 +854,11 @@ mod tests {
                 "{\n  \"command\": {\"theme\": {\"template\": \"my own theme\"}},\n  \"mcp\": {\n    \"tiles\": {\"type\": \"local\", \"command\": [\"/opt/tiles\", \"mcp\"]}\n  }\n}\n",
                 "{\n  \"command\": {\"theme\": {\"template\": \"my own theme\"}},\n  \"mcp\": {\n  }\n}\n",
             ),
+            // Comment between Tiles' value and its comma must stay byte-for-byte.
+            (
+                "{\n  \"mcp\": {\n    \"tiles\": {\"type\": \"local\", \"command\": [\"/opt/tiles\", \"mcp\"]} /* mine */,\n    \"b\": {\"type\": \"local\"}\n  }\n}\n",
+                "{\n  \"mcp\": {\n     /* mine */\n    \"b\": {\"type\": \"local\"}\n  }\n}\n",
+            ),
         ];
         for (input, want) in cases {
             let Some(OpencodeCleanup::RemoveServer(got)) = plan_opencode_cleanup(input.as_bytes())
@@ -831,8 +866,11 @@ mod tests {
                 panic!("expected RemoveServer for:\n{input}");
             };
             assert_eq!(String::from_utf8(got).unwrap(), *want, "input:\n{input}");
-            // Strict JSON input stays strict JSON.
-            assert!(serde_json::from_str::<serde_json::Value>(want).is_ok());
+            assert!(parse_opencode_jsonc(want.as_bytes()).is_ok());
+            if serde_json::from_str::<serde_json::Value>(input).is_ok() {
+                // Strict JSON input stays strict JSON.
+                assert!(serde_json::from_str::<serde_json::Value>(want).is_ok());
+            }
         }
     }
 
@@ -849,5 +887,146 @@ mod tests {
         ] {
             assert_eq!(plan_opencode_cleanup(bad), None, "{bad:?}");
         }
+    }
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn pick(&mut self, n: usize) -> usize {
+            let n = u64::try_from(n).unwrap();
+            usize::try_from(self.next() % n).unwrap()
+        }
+    }
+
+    /// Whitespace or a comment, as `jsonc` allows.
+    fn gap(r: &mut Rng, nl: &str, jsonc: bool) -> String {
+        let opts = if jsonc { 7 } else { 4 };
+        match r.pick(opts) {
+            0 => String::new(),
+            1 => " ".into(),
+            2 => format!("{nl}    "),
+            3 => "\t".into(),
+            4 => format!(" /* c{} */ ", r.pick(100)),
+            5 => format!(" // c{}{nl}    ", r.pick(100)),
+            _ => format!("{nl}  // c{}{nl}  ", r.pick(100)),
+        }
+    }
+
+    /// The bytes deleted from `from` to make `to`, if `to` is a subsequence.
+    fn dels(from: &[u8], to: &[u8]) -> Option<Vec<u8>> {
+        let mut gone = Vec::new();
+        let mut j = 0;
+        for &c in from {
+            if j < to.len() && to[j] == c {
+                j += 1;
+            } else {
+                gone.push(c);
+            }
+        }
+        (j == to.len()).then_some(gone)
+    }
+
+    #[test]
+    fn removal_cuts_only_tiles_member_one_comma_and_whitespace() {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        let (mut removed, mut none) = (0usize, 0usize);
+        for _ in 0..20_000 {
+            let jsonc = rng.pick(2) == 0;
+            let nl = if rng.pick(3) == 0 { "\r\n" } else { "\n" };
+            let others = rng.pick(4);
+            let at = rng.pick(others + 1);
+            let tiles_val = match rng.pick(3) {
+                0 => r#"{"type":"local","command":["/usr/local/bin/tiles","mcp"],"enabled":true}"#
+                    .to_string(),
+                1 => format!(
+                    "{{{nl}      \"type\": \"local\",{nl}      \"command\": [\"/Users/a/.local/bin/tiles\", \"mcp\"],{nl}      \"environment\": {{ \"TILES_DRAW\": \"text\" }},{nl}      \"enabled\": true{nl}    }}"
+                ),
+                _ => r#"{ "command": ["tiles", "mcp"], "type": "local" }"#.to_string(),
+            };
+            let mut doc = String::from("{");
+            doc += &gap(&mut rng, nl, jsonc);
+            doc += "\"theme\": \"x\",";
+            doc += &gap(&mut rng, nl, jsonc);
+            doc += "\"mcp\":";
+            doc += &gap(&mut rng, nl, jsonc);
+            doc += "{";
+            let count = others + 1;
+            let (mut t0, mut t1, mut own) = (0, 0, false);
+            for i in 0..count {
+                doc += &gap(&mut rng, nl, jsonc);
+                if i == at {
+                    t0 = doc.len();
+                    doc += "\"tiles\"";
+                    doc += &gap(&mut rng, nl, jsonc);
+                    doc += ":";
+                    doc += &gap(&mut rng, nl, jsonc);
+                    doc += &tiles_val;
+                    t1 = doc.len();
+                } else {
+                    let _ = write!(
+                        doc,
+                        "\"s{i}\": {{\"type\": \"local\", \"command\": [\"x{i}\"]}}"
+                    );
+                }
+                doc += &gap(&mut rng, nl, jsonc);
+                if i + 1 < count || (jsonc && rng.pick(2) == 0) {
+                    doc += ",";
+                    if i == at {
+                        own = true;
+                    }
+                }
+            }
+            doc += &gap(&mut rng, nl, jsonc);
+            doc += "}";
+            doc += &gap(&mut rng, nl, jsonc);
+            doc += "}";
+            doc += nl;
+            let input = doc.as_bytes();
+            match plan_opencode_cleanup(input) {
+                Some(OpencodeCleanup::RemoveServer(out)) => {
+                    removed += 1;
+                    // Every byte of input outside [t0, t1) that is not in out
+                    // must be ',' or whitespace, and at most one ',' goes.
+                    let (pre, post) = (&input[..t0], &input[t1..]);
+                    let mut ok = false;
+                    for split in 0..=out.len() {
+                        let (left, right) = out.split_at(split);
+                        if let (Some(da), Some(db)) = (dels(pre, left), dels(post, right)) {
+                            let gone: Vec<u8> = da.into_iter().chain(db).collect();
+                            let commas = gone
+                                .iter()
+                                .fold(0usize, |acc, &c| acc + usize::from(c == b','));
+                            if gone.iter().all(|c| b", \t\r\n".contains(c))
+                                && commas == usize::from(count > 1 || own)
+                            {
+                                ok = true;
+                                break;
+                            }
+                        }
+                    }
+                    assert!(
+                        ok,
+                        "bad cut\nIN:\n{doc}\nOUT:\n{}",
+                        String::from_utf8_lossy(&out)
+                    );
+                }
+                Some(OpencodeCleanup::MoveAside) => {
+                    panic!("move aside for a file with user keys:\n{doc}");
+                }
+                None => none += 1,
+            }
+        }
+        assert!(
+            none * 100 < removed,
+            "too many valid files left alone: {none} of {}",
+            removed + none
+        );
     }
 }

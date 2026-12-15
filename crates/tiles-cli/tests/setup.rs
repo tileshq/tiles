@@ -947,12 +947,24 @@ fn opencode_launcher_setup_moves_aside_an_old_install_config_and_check_passes() 
 
     // Interactive setup (same path as the installer's setup run) cleans it up
     // under the single confirmation question.
+    let aside2 = config_file.with_extension("json.aside-2");
     let setup_out = tiles(&root, &["setup"], Some("y\n"));
     let said = text(&setup_out);
     assert!(setup_out.status.success(), "{said}");
+    assert!(
+        said.contains(&format!(
+            "  OpenCode       ({} holds a tiles server from an earlier install; Tiles will move it aside)\n",
+            config_file.display()
+        )),
+        "{said}"
+    );
     assert!(said.contains("Set up Tiles for OpenCode? [y/N] "), "{said}");
     assert!(
-        said.contains("  OpenCode       (removed old tiles server; nothing to install: "),
+        said.contains(&format!(
+            "  OpenCode       (moved {} aside, to {}, as it held only an old tiles server; nothing to install: ",
+            config_file.display(),
+            aside2.display(),
+        )),
         "{said}"
     );
     assert!(
@@ -960,10 +972,7 @@ fn opencode_launcher_setup_moves_aside_an_old_install_config_and_check_passes() 
         "old install config should be moved aside"
     );
     assert_eq!(std::fs::read(&aside1).unwrap(), b"existing aside");
-    assert_eq!(
-        std::fs::read(config_file.with_extension("json.aside-2")).unwrap(),
-        original
-    );
+    assert_eq!(std::fs::read(&aside2).unwrap(), original);
 
     // After cleanup, tiles check passes OpenCode with no opencode install line.
     let after = text(&tiles(&root, &["check"], None));
@@ -1028,21 +1037,37 @@ fn opencode_launcher_setup_removes_only_tiles_entry_keeping_user_settings_byte_f
 
     // Pre-existing config.json.bak must never be overwritten.
     let bak1 = config_file.with_extension("json.bak");
+    let bak2 = config_file.with_extension("json.bak-2");
     std::fs::write(&bak1, b"earlier backup").unwrap();
+
+    // Dry run names the removal-with-copy plan and changes nothing.
+    let dry_out = tiles(&root, &["setup", "--dry-run"], None);
+    let dry_said = text(&dry_out);
+    assert!(dry_out.status.success(), "{dry_said}");
+    assert!(
+        dry_said.contains(&format!(
+            "  OpenCode       ({} holds a tiles server from an earlier install; Tiles would remove it, keeping a copy beside it)\n",
+            config_file.display()
+        )),
+        "{dry_said}"
+    );
+    assert_eq!(std::fs::read_to_string(&config_file).unwrap(), original);
+    assert!(!bak2.exists(), "dry run should not write a backup");
 
     let setup_out = tiles(&root, &["setup", "--yes"], None);
     let said = text(&setup_out);
     assert!(setup_out.status.success(), "{said}");
     assert!(
-        said.contains("  OpenCode       (removed old tiles server; nothing to install: "),
+        said.contains(&format!(
+            "  OpenCode       (removed the old tiles server from {}, a copy is at {}; nothing to install: ",
+            config_file.display(),
+            bak2.display(),
+        )),
         "{said}"
     );
     assert_eq!(std::fs::read_to_string(&config_file).unwrap(), expected);
     assert_eq!(std::fs::read(&bak1).unwrap(), b"earlier backup");
-    assert_eq!(
-        std::fs::read_to_string(config_file.with_extension("json.bak-2")).unwrap(),
-        original
-    );
+    assert_eq!(std::fs::read_to_string(&bak2).unwrap(), original);
 
     let after = text(&tiles(&root, &["check"], None));
     assert!(

@@ -694,64 +694,122 @@ fn an_opencode_launcher_gets_no_config_file_and_an_old_one_is_named() {
 #[test]
 fn a_launcher_cleanup_asks_once_and_counts_as_set_up() {
     let file = PathBuf::from("/home/u/.config/opencode/config.json");
-    let step = Step::CleanOpencode {
-        path: file.clone(),
-        move_aside: false,
-    };
-    let plans = vec![(
-        Harness::OpenCode,
-        Plan::Clean(
-            PathBuf::from("/bin/opencode"),
-            format!(
-                "{} holds a tiles server from an earlier install",
-                file.display()
-            ),
-            vec![step],
-        ),
-    )];
     let copies = Copies {
         this: PathBuf::from("/opt/homebrew/bin/tiles"),
         current: "0.3.1".into(),
         on_path: true,
         ..Copies::default()
     };
-    let r = report(plans.clone(), warp(), &copies, &[]);
-    assert_eq!(
-        hints(&plans),
-        vec![format!(
-            "  setup: OpenCode: {} holds a tiles server from an earlier install; run tiles setup to remove it",
-            file.display()
-        )]
-    );
+    let cases = [
+        (
+            true,
+            "Tiles will move it aside",
+            "Tiles would move it aside",
+            install::CleanedOpencode::MovedAside(file.with_extension("json.aside-2")),
+            format!(
+                "moved {} aside, to {}, as it held only an old tiles server; {}",
+                file.display(),
+                file.with_extension("json.aside-2").display(),
+                super::LAUNCHER
+            ),
+        ),
+        (
+            false,
+            "Tiles will remove it, keeping a copy beside it",
+            "Tiles would remove it, keeping a copy beside it",
+            install::CleanedOpencode::RemovedWithBackup(file.with_extension("json.bak")),
+            format!(
+                "removed the old tiles server from {}, a copy is at {}; {}",
+                file.display(),
+                file.with_extension("json.bak").display(),
+                super::LAUNCHER
+            ),
+        ),
+    ];
+    for (move_aside, will_phrase, would_phrase, outcome, done_phrase) in cases {
+        let step = Step::CleanOpencode {
+            path: file.clone(),
+            move_aside,
+        };
+        let plans = vec![(
+            Harness::OpenCode,
+            Plan::Clean(
+                PathBuf::from("/bin/opencode"),
+                format!(
+                    "{} holds a tiles server from an earlier install",
+                    file.display()
+                ),
+                vec![step],
+            ),
+        )];
+        let r = report(plans.clone(), warp(), &copies, &[]);
+        assert_eq!(
+            hints(&plans),
+            vec![format!(
+                "  setup: OpenCode: {} holds a tiles server from an earlier install; run tiles setup to remove it",
+                file.display()
+            )]
+        );
 
-    // Dry run changes nothing and names the cleanup.
-    let (dry, installed, ok) = drive(answered(false, true), &r, None);
-    assert!(installed.is_empty() && ok, "{dry}");
-    assert!(dry.contains("Tiles would remove it"), "{dry}");
-    assert!(dry.contains("Dry run: nothing changed."), "{dry}");
+        // Dry run changes nothing and names which action would happen.
+        let (dry, installed, ok) = drive(answered(false, true), &r, None);
+        assert!(installed.is_empty() && ok, "{dry}");
+        assert!(dry.contains(would_phrase), "{dry}");
+        assert!(dry.contains("Dry run: nothing changed."), "{dry}");
 
-    // Declined changes nothing.
-    let (declined, installed, ok) = drive(Args::default(), &r, Some("n"));
-    assert!(installed.is_empty() && ok, "{declined}");
-    assert!(
-        declined.contains("Set up Tiles for OpenCode? [y/N] "),
-        "{declined}"
-    );
-    assert!(declined.contains("not confirmed;"), "{declined}");
-    assert!(declined.contains("Nothing changed."), "{declined}");
+        // Declined asks with the planned action and changes nothing.
+        let (declined, installed, ok) = drive(Args::default(), &r, Some("n"));
+        assert!(installed.is_empty() && ok, "{declined}");
+        assert!(declined.contains(will_phrase), "{declined}");
+        assert!(
+            declined.contains("Set up Tiles for OpenCode? [y/N] "),
+            "{declined}"
+        );
+        assert!(declined.contains("not confirmed;"), "{declined}");
+        assert!(declined.contains("Nothing changed."), "{declined}");
 
-    // Accepted applies the cleanup step and points at tiles check.
-    let (done, installed, ok) = drive(Args::default(), &r, Some("y"));
-    assert_eq!(installed, vec![Harness::OpenCode]);
-    assert!(ok, "{done}");
-    assert!(
-        done.contains(&format!("removed old tiles server; {}", super::LAUNCHER)),
-        "{done}"
-    );
-    assert!(
-        done.ends_with("Next: run tiles check, then start a session with tiles run opencode.\n"),
-        "{done}"
-    );
+        // Accepted applies the cleanup step, names the backup/aside path, and
+        // points at tiles check.
+        let (done, applied, ok) =
+            drive_with_cleaned(Args::default(), &r, Some("y\n"), Some(&outcome));
+        assert!(ok && applied == vec![Harness::OpenCode], "{done}");
+        assert!(
+            done.contains(will_phrase) && done.contains(&done_phrase),
+            "{done}"
+        );
+        assert!(
+            done.ends_with(
+                "Next: run tiles check, then start a session with tiles run opencode.\n"
+            ),
+            "{done}"
+        );
+    }
+}
+
+fn drive_with_cleaned(
+    args: Args,
+    report: &Report,
+    reply: Option<&str>,
+    cleaned: Option<&install::CleanedOpencode>,
+) -> (String, Vec<Harness>, bool) {
+    let mut out = Vec::new();
+    let mut answer = || reply.map(str::to_string);
+    let applied = RefCell::new(Vec::new());
+    let apply = |h: Harness, _: &[Step]| {
+        applied.borrow_mut().push(h);
+        (None, Ok(cleaned.cloned()))
+    };
+    let ok = run(
+        args,
+        report,
+        false,
+        Style::default(),
+        &mut out,
+        &mut answer,
+        &apply,
+    )
+    .unwrap();
+    (String::from_utf8(out).unwrap(), applied.into_inner(), ok)
 }
 
 /// ADR-127: a launcher's row says why there is nothing to install, asks
@@ -1110,7 +1168,7 @@ fn drive(args: Args, report: &Report, reply: Option<&str>) -> (String, Vec<Harne
         if h == Harness::Codex {
             (None, Err("codex exited with exit status: 1".to_string()))
         } else {
-            (None, Ok(()))
+            (None, Ok(None))
         }
     };
     let mut out = Vec::new();
@@ -1226,7 +1284,7 @@ fn a_terminal_gets_marks_and_the_same_words_as_a_pipe() {
             if h == Harness::Codex {
                 (None, Err("codex exited with exit status: 1".to_string()))
             } else {
-                (None, Ok(()))
+                (None, Ok(None))
             }
         };
         let args = answered(true, false);
@@ -1560,7 +1618,7 @@ fn drive_replies(args: Args, copies: &Copies, style: Style, replies: &[&str]) ->
     let mut answer = || replies.next().map(ToString::to_string);
     let mut out = Vec::new();
     run(args, &r, true, style, &mut out, &mut answer, &|_, _| {
-        (None, Ok(()))
+        (None, Ok(None))
     })
     .unwrap();
     assert_eq!(replies.next(), None, "a reply no question took");
@@ -1602,7 +1660,7 @@ fn drive_plan(
     let mut out = Vec::new();
     let style = Style::default();
     let ok = run(args, &r, tty, style, &mut out, &mut answer, &|_, _| {
-        (None, Ok(()))
+        (None, Ok(None))
     })
     .unwrap();
     (String::from_utf8(out).unwrap(), asked.into_inner(), ok)
@@ -1740,7 +1798,7 @@ fn declining_the_install_says_no_harness_changed_and_still_asks_the_move() {
         let applied = RefCell::new(false);
         let apply = |_: Harness, _: &[Step]| {
             *applied.borrow_mut() = true;
-            (None, Ok(()))
+            (None, Ok(None))
         };
         let mut out = Vec::new();
         let ok = run(

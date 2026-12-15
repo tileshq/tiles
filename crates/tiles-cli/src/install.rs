@@ -29,7 +29,7 @@ use crate::harness::{self, Harness};
 use crate::login::{self, Counted};
 
 mod opencode_clean;
-pub use opencode_clean::{OpencodeCleanup, plan_opencode_cleanup};
+pub use opencode_clean::{CleanedOpencode, OpencodeCleanup, plan_opencode_cleanup};
 
 /// Where the harnesses Tiles installs into keep their config.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1296,16 +1296,18 @@ pub fn run_quiet(program: &str, args: &[String]) -> Result<(), String> {
 
 /// Carries out the steps, running commands through `run`. Codex's
 /// `env_vars` are read first, since `codex mcp add` writes the server's table
-/// afresh.
+/// afresh. Returns the [`CleanedOpencode`] outcome when a step cleaned up
+/// `OpenCode`'s `config.json`.
 ///
 /// # Errors
 ///
 /// The first step that failed.
-pub fn apply(steps: &[Step], run: &RunCommand<'_>) -> Result<(), String> {
+pub fn apply(steps: &[Step], run: &RunCommand<'_>) -> Result<Option<CleanedOpencode>, String> {
     let before = steps.iter().find_map(|step| match step {
         Step::CodexForward(path, _) => fs::read_to_string(path).ok(),
         _ => None,
     });
+    let mut cleaned = None;
     for step in steps {
         match step {
             Step::Write(path, bytes) => addons::write_file(path, bytes)?,
@@ -1315,10 +1317,12 @@ pub fn apply(steps: &[Step], run: &RunCommand<'_>) -> Result<(), String> {
             Step::CodexForward(path, forward) => {
                 edit_codex(path, &|c| codex_forward(c, before.as_deref(), *forward))?;
             }
-            Step::CleanOpencode { path, .. } => opencode_clean::clean_opencode_file(path)?,
+            Step::CleanOpencode { path, .. } => {
+                cleaned = Some(opencode_clean::clean_opencode_file(path)?);
+            }
         }
     }
-    Ok(())
+    Ok(cleaned)
 }
 
 #[cfg(test)]
