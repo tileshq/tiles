@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 
+mod asked;
+
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
 /// How long the server may run on after its agent ended.
@@ -274,6 +276,7 @@ fn session(dir: &Path, script: &str) -> (std::fs::File, Child) {
         .spawn(pts)
         .unwrap();
     let mut pty = std::fs::File::from(rustix::io::dup(&pty).unwrap());
+    asked::first_questions(&mut pty);
     std::io::Write::write_all(
         &mut pty,
         b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c\x1b[?0u\x1b[?62;4c",

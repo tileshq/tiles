@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+mod asked;
+
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
 /// foot's answers: the page's colour and device attributes with sixel, to
@@ -155,6 +157,7 @@ fn on_foot_every_picture_is_made_away_from_the_loop_and_none_held_text() {
         .env_remove("HERDR_SESSION")
         .spawn(pts)
         .unwrap();
+    let early = asked::first_questions(&mut pty);
     pty.write_all(ANSWERS).unwrap();
     let reader = std::os::fd::AsFd::as_fd(&pty).try_clone_to_owned().unwrap();
     let (chunks, read) = mpsc::channel::<Vec<u8>>();
@@ -167,7 +170,7 @@ fn on_foot_every_picture_is_made_away_from_the_loop_and_none_held_text() {
             }
         }
     });
-    let mut out = Vec::new();
+    let mut out = early;
     // Reads until `done` holds of what reached the terminal, or PATIENCE.
     let until = |out: &mut Vec<u8>, done: &dyn Fn(&[u8]) -> bool| {
         let at = Instant::now();

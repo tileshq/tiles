@@ -8,6 +8,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+mod asked;
+
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 /// How long the stand-in takes over the question it is slow on.
 const SLOW: f64 = 2.0;
@@ -63,9 +65,10 @@ impl Lab {
             .env_remove("HERDR_SESSION")
             .spawn(pts)
             .unwrap();
+        let early = asked::first_questions(&mut pty);
         pty.write_all(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c\x1b[?0u\x1b[?62;4c")
             .unwrap();
-        let (mut out, mut up) = (Vec::new(), None);
+        let (mut out, mut up) = (early, None);
         let mut buf = vec![0u8; 65536];
         while at.elapsed() < Duration::from_secs(30) {
             match pty.read(&mut buf) {
