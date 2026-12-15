@@ -125,6 +125,35 @@ fn session_of(
     session_in(name, args, terminal, &[], writes)
 }
 
+/// The questions Tiles sends a session of `terminal` run with `args` and
+/// `env`: fewer where `--terminal` or the environment names a terminal
+/// that would print some of them.
+fn questions_of(args: &str, terminal: Named, env: &[(&str, &str)]) -> &'static [u8] {
+    let forced = args
+        .split_whitespace()
+        .skip_while(|a| *a != "--terminal")
+        .nth(1);
+    let lookup = |k: &str| {
+        let set = env
+            .iter()
+            .rev()
+            .find(|(e, _)| *e == k)
+            .map(|(_, v)| (*v).to_string());
+        let own = match (k, terminal) {
+            ("TERM", Named::Kitty) => Some("xterm-kitty"),
+            ("KITTY_WINDOW_ID", Named::Kitty) => Some("1"),
+            ("TERM", Named::Unnamed) => Some("xterm-256color"),
+            ("TILES_TERMINAL", _) => forced,
+            _ => None,
+        };
+        match k {
+            "TILES_TERMINAL" => own.map(str::to_string).or(set),
+            _ => set.or_else(|| own.map(str::to_string)),
+        }
+    };
+    tiles_term::detect::questions(&lookup).as_bytes()
+}
+
 /// [`session_of`] with each of `env` set in the session too.
 fn session_in(
     name: &str,
@@ -194,7 +223,7 @@ fn session_in(
             }
         })
     };
-    let questions = tiles_term::detect::QUERIES.as_bytes();
+    let questions = questions_of(args, terminal, env);
     let deadline = Instant::now() + Duration::from_secs(20);
     while !has(&screen.lock().unwrap(), questions) {
         assert!(Instant::now() < deadline, "{name}: Tiles asked nothing");

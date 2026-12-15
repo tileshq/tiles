@@ -66,6 +66,15 @@ fn has(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
 
+/// The questions Terminal.app is sent, which `--terminal apple-terminal`
+/// names: none it would print.
+fn apple_questions() -> &'static [u8] {
+    tiles_term::detect::questions(&|k| {
+        (k == "TILES_TERMINAL").then(|| "apple-terminal".to_string())
+    })
+    .as_bytes()
+}
+
 /// Waits up to 20 s for `file` to hold `text`.
 fn wait_for(file: &Path, text: &str, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -146,7 +155,7 @@ fn session(name: &str, early: &[&'static [u8]], starting: &[u8]) -> Seen {
             }
         })
     };
-    let questions = tiles_term::detect::QUERIES.as_bytes();
+    let questions = apple_questions();
     let deadline = Instant::now() + Duration::from_secs(20);
     while !has(&screen.lock().unwrap(), questions) {
         assert!(Instant::now() < deadline, "{name}: Tiles asked nothing");
@@ -232,7 +241,7 @@ fn keys_typed_while_tiles_waits_reach_a_harness_it_launches_directly() {
     assert_ne!(harness_tty(&seen), outer);
     // Typed while Tiles held the terminal, they were never shown: the
     // harness's terminal does not echo them either.
-    let questions = tiles_term::detect::QUERIES.as_bytes();
+    let questions = apple_questions();
     let asked = seen
         .screen
         .windows(questions.len())
@@ -412,7 +421,7 @@ fn stopped_and_back(shell: &JobShell, name: &str, early: &[u8]) -> Result<String
         }
         true
     };
-    let questions = tiles_term::detect::QUERIES.as_bytes();
+    let questions = apple_questions();
     assert!(until(questions, 20), "{name}: Tiles asked nothing");
     std::thread::sleep(Duration::from_millis(100));
     pty.write_all(early).unwrap();

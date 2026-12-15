@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tiles_term::detect::Route;
@@ -61,7 +61,7 @@ impl Pictures for Fake {
         (id == "a1b2c3" || id == SECOND || NEIGHBOURS.contains(&id)).then(|| CardInfo {
             cols: if self.cols == 0 { 20 } else { self.cols },
             rows,
-            png: Rc::new(self.png.clone().unwrap_or_else(|| PNG.to_vec())),
+            png: Arc::new(self.png.clone().unwrap_or_else(|| PNG.to_vec())),
             size_px: (40, u32::from(rows) * 6),
             frames: self.frames,
             frame_ms: 50,
@@ -417,6 +417,121 @@ fn a_fence_the_block_left_gets_its_text_back() {
         "```tiles"
     );
     assert_eq!(term.screen().contents_between(5, 0, 5, 40).trim(), "```");
+}
+
+#[test]
+fn a_card_that_takes_a_gone_cards_rows_in_one_paint_stays_drawn() {
+    let mut p = painter(Route::KittyPlaceholders);
+    let mut term = vt100::Parser::new(10, 40, 0);
+    term.process(&p.feed(BLOCK));
+    // One write clears the screen and types another card's block on the
+    // same rows: the first card leaves as the second lands.
+    let next = format!(
+        "\x1b[H\x1b[2J[tile:{SECOND} 01/03] Churn rose\r\n[tile:{SECOND} 02/03]\r\n[tile:{SECOND} 03/03]\r\n"
+    );
+    term.process(&p.feed(next.as_bytes()));
+    for y in 0..3 {
+        let row = term.screen().contents_between(y, 0, y, 40);
+        assert!(!row.contains("[tile:"), "row {y} shows its token: {row:?}");
+        assert!(
+            row.starts_with('\u{10EEEE}'),
+            "row {y} is not drawn: {row:?}"
+        );
+    }
+}
+
+#[test]
+fn a_half_typed_token_on_a_gone_cards_rows_stays_blank() {
+    let mut p = painter(Route::KittyPlaceholders);
+    let mut term = vt100::Parser::new(10, 40, 0);
+    term.process(&p.feed(BLOCK));
+    // The next card's first row lands where the first card was, and its
+    // second token is still half typed on the row under it.
+    let next = format!("\x1b[H\x1b[2J[tile:{SECOND} 01/03] Churn rose\r\n[tile:b0");
+    term.process(&p.feed(next.as_bytes()));
+    let row = term.screen().contents_between(1, 0, 1, 40);
+    assert!(
+        !row.contains("[tile:"),
+        "the half-typed token shows: {row:?}"
+    );
+}
+
+/// Two six-row cards, `top` on rows 0 to 5 and `lower` on rows 7 to 12,
+/// scrolled up 3 rows by a reply: `top` keeps rows 0 to 2 and `lower` moves
+/// onto rows 4 to 9, two of which `top` held. Every row either card shows
+/// must be its placeholders, whichever id is drawn first.
+fn two_cards_scroll_up_together(top: &str, lower: &str) {
+    let mut p = Painter::new(
+        16,
+        40,
+        Route::KittyPlaceholders,
+        Fake {
+            rows: 6,
+            ..Fake::default()
+        },
+    );
+    let mut term = vt100::Parser::new(16, 40, 0);
+    let mut screen = String::new();
+    for id in [top, lower] {
+        for n in 1..=6 {
+            write!(screen, "[tile:{id} {n:02}/06]\r\n").unwrap();
+        }
+        screen.push_str("\r\n");
+    }
+    term.process(&p.feed(screen.as_bytes()));
+    term.process(&p.feed(b"\x1b[16;1H\r\n\r\n\r\n"));
+    for y in (0..3).chain(4..10) {
+        let row = term.screen().contents_between(y, 0, y, 40);
+        assert!(!row.contains("[tile:"), "row {y} shows its token: {row:?}");
+        assert!(
+            row.starts_with('\u{10EEEE}'),
+            "row {y} is not drawn: {row:?}"
+        );
+    }
+}
+
+#[test]
+fn a_card_scrolled_onto_a_moved_cards_old_rows_stays_drawn() {
+    two_cards_scroll_up_together(SECOND, "a1b2c3");
+}
+
+#[test]
+fn a_moved_card_drawn_first_keeps_the_rows_it_scrolled_onto() {
+    two_cards_scroll_up_together("a1b2c3", SECOND);
+}
+
+#[test]
+fn a_narrower_card_on_a_gone_cards_rows_leaves_none_of_its_cells() {
+    let mut p = Painter::new(
+        10,
+        40,
+        Route::KittyPlaceholders,
+        Fake {
+            cols: 30,
+            ..Fake::default()
+        },
+    );
+    let mut term = vt100::Parser::new(10, 40, 0);
+    term.process(&p.feed(BLOCK));
+    // The harness types the next card's block over the first one's rows
+    // without clearing them, with text at column 25 right of its second
+    // token, so the second card is drawn 25 columns wide, not 30.
+    let next = format!(
+        "\x1b[H[tile:{SECOND} 01/03]\r\n[tile:{SECOND} 02/03]\x1b[2;26Hx\r\n[tile:{SECOND} 03/03]\r\n"
+    );
+    term.process(&p.feed(next.as_bytes()));
+    for y in 0..3 {
+        let row = term.screen().contents_between(y, 0, y, 40);
+        assert!(
+            row.starts_with('\u{10EEEE}'),
+            "row {y} is not drawn: {row:?}"
+        );
+        let right = term.screen().contents_between(y, 25, y, 30);
+        assert!(
+            !right.contains('\u{10EEEE}'),
+            "row {y} keeps the first card's cells right of the second: {right:?}"
+        );
+    }
 }
 
 #[test]
@@ -3424,7 +3539,7 @@ impl Pictures for Named {
         (id == self.0).then(|| CardInfo {
             cols: 60,
             rows: self.1,
-            png: Rc::new(PNG.to_vec()),
+            png: Arc::new(PNG.to_vec()),
             size_px: (540, u32::from(self.1) * 18),
             frames: 0,
             frame_ms: 50,

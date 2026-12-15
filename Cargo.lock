@@ -797,6 +797,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "tear-host"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/tear?rev=d1cb093381c114b1cdd38c99385efd85478fdabc#d1cb093381c114b1cdd38c99385efd85478fdabc"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "tear-protocol",
+]
+
+[[package]]
+name = "tear-protocol"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/tear?rev=d1cb093381c114b1cdd38c99385efd85478fdabc#d1cb093381c114b1cdd38c99385efd85478fdabc"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "thiserror"
 version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -894,6 +914,7 @@ version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",
+ "tear-host",
  "tiles-intent",
  "vt100",
 ]

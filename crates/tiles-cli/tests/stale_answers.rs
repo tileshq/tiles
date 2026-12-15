@@ -454,3 +454,76 @@ fn a_whole_round_answered_after_its_wait_never_reaches_the_next_command() {
         );
     }
 }
+
+#[test]
+fn a_cut_late_reply_before_the_questions_is_not_handed_to_the_agent() {
+    // An earlier command's late device attributes reply cut by the end of
+    // what the terminal held before Tiles asked: Session::query starts the
+    // read of this round's answers with that cut piece, so its rest
+    // completes the late reply (held and dropped) rather than reaching the
+    // agent as keys.
+    let mut rest = b"4c".to_vec();
+    rest.extend_from_slice(KITTY_2X);
+    let rest: &'static [u8] = rest.leak();
+    let seen = session(
+        "cut-session",
+        &planted("run --terminal kitty codex"),
+        Term::Kitty,
+        &[
+            (When::Quiet, Duration::from_millis(100), b"a\x1b[?62;"),
+            (When::Asked(1), Duration::from_millis(50), rest),
+            (When::Asked(1), Duration::from_millis(1500), b"b\r"),
+        ],
+    );
+    assert_eq!(echoed_after("cut-session", &seen, 1), None);
+    let piece = ECHOED.iter().find(|p| has(&seen.read, p));
+    assert_eq!(
+        piece,
+        None,
+        "cut-session: the terminal's answers reached the harness as keys: {:?}",
+        String::from_utf8_lossy(&seen.read)
+    );
+    assert_eq!(
+        seen.keys.as_deref(),
+        Some("ab"),
+        "cut-session: the cut reply's rest reached the agent or a key was lost: {:?}",
+        String::from_utf8_lossy(&seen.read)
+    );
+}
+
+#[test]
+fn a_cut_late_reply_on_dev_tty_is_not_taken_for_keys() {
+    // Same cut late reply through Tty::query (/dev/tty, stdout redirected):
+    // the rest completes the late reply and is dropped, so no stray bytes
+    // are reported as keys that were not kept.
+    let mut rest = b";4;6;17;18;21;22;52c".to_vec();
+    rest.extend_from_slice(ITERM2);
+    let rest: &'static [u8] = rest.leak();
+    let seen = session(
+        "cut-tty",
+        &planted("doctor > \"$REPORT\" 2>&1"),
+        Term::Iterm2,
+        &[
+            (When::Quiet, Duration::from_millis(100), b"\x1b[?64;1;2"),
+            (When::Asked(1), Duration::from_millis(50), rest),
+        ],
+    );
+    assert_eq!(echoed_after("cut-tty", &seen, 1), None);
+    for line in [
+        "XTVERSION iTerm2 3.7.9",
+        "kitty graphics yes",
+        "sixel yes",
+        "cell 7x17 px",
+    ] {
+        assert!(
+            seen.report.contains(line),
+            "cut-tty: no {line:?} in\n{}",
+            seen.report
+        );
+    }
+    assert!(
+        !seen.report.contains("were not kept"),
+        "cut-tty: the cut reply's rest was taken for keys:\n{}",
+        seen.report
+    );
+}

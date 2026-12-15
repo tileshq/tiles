@@ -16,7 +16,7 @@ The late reply can reach the next command two ways:
 Three cures were weighed:
 
 - **Read first** what the terminal holds before asking. That cures only the first way.
-- **A leading question.** Ask device status (`CSI 5 n`) first and count DA1 only after its answer. Every terminal answers it, but it changes the question list, which every terminal on the list is asked byte for byte.
+- **A leading question.** Ask device status (`CSI 5 n`) first and count DA1 only after its answer. Every terminal answers it, but it changes what Tiles asks every terminal, where each terminal's questions are pinned byte for byte.
 - **Position.** A DA1 reply carries nothing that says which question it answers, but where it comes does. A terminal answers DA1 last, after every other question it answers. A DA1 reply that comes before any other answer is either the whole of a terminal's answers (one that answers DA1 alone) or an earlier command's, late. Which of the two shows within moments: a terminal answers in order, so its own answers follow a late reply as soon as it reads the questions. This one is chosen, with the read first kept for what position cannot see: a whole late round waiting on the terminal, DA1 last, which starts with another answer.
 
 Skipping such a reply outright, for terminals Tiles names, would rest on every named terminal answering something before DA1, which no record shows for Terminal.app, Windows Terminal or VS Code. One that answers DA1 alone would then wait out the 10 s at every start.

@@ -8,7 +8,9 @@
 //! It starts the harness untouched, in place of `tiles`, for the uses
 //! [`crate::shell::steps_aside`] names, and when anything fails or panics
 //! before the harness starts, after one line saying why, so a broken Tiles
-//! never keeps the harness from starting.
+//! never keeps the harness from starting. It first brings a Tiles script
+//! that runs this `tiles` up to this version's format
+//! ([`crate::shell::refresh`]), saying nothing either way.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -554,6 +556,14 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
         return ExitCode::from(2);
     };
     let rest = args[2..].to_vec();
+    if let (Some(dirs), Ok(this)) = (
+        crate::install::Dirs::from_env(&crate::serve::env),
+        std::env::current_exe(),
+    ) {
+        let places = crate::shell::Places::new(&dirs, &crate::serve::env);
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let _ = crate::shell::refresh(&places, &this, &path);
+    }
     if crate::which(harness.name()).is_none() {
         // As the shell says it, with its status.
         eprintln!("{}: command not found", harness.name());
@@ -651,7 +661,8 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
     let env = overridden(&args);
     let mut session = Session::start();
     let knows = detect::names(&env, None);
-    let replies = session.as_mut().map(|s| s.query(knows));
+    let questions = detect::questions(&env);
+    let replies = session.as_mut().map(|s| s.query(questions, knows));
     let detected = match detect::detect(&env, replies.as_ref()) {
         Ok(d) => d,
         Err(e) => return Err(Early::Failed(e.to_string())),

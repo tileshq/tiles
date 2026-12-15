@@ -5,14 +5,20 @@
 
 use std::io::Read;
 
+/// The tail every first-round question list ends with, whether full
+/// ([`tiles_term::detect::QUERIES`]) or a plain terminal's shorter list.
+const FIRST_QUESTIONS_END: &[u8] = b"\x1b]1337;ReportCellSize\x1b\\\x1b[c";
+
 /// Reads what `pty` shows until Tiles has asked its first round of
 /// questions, and returns all of it: the questions, what came before them,
 /// and anything after them read in the same go.
 pub fn first_questions(pty: &mut impl Read) -> Vec<u8> {
-    let q = tiles_term::detect::QUERIES.as_bytes();
     let mut seen = Vec::new();
     let mut buf = [0u8; 4096];
-    while !seen.windows(q.len()).any(|w| w == q) {
+    while !seen
+        .windows(FIRST_QUESTIONS_END.len())
+        .any(|w| w == FIRST_QUESTIONS_END)
+    {
         match pty.read(&mut buf) {
             Ok(n) if n > 0 => seen.extend_from_slice(&buf[..n]),
             _ => panic!(
