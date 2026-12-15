@@ -1,17 +1,20 @@
 //! Scene to pixels with Skia's CPU raster (ADR-002): the card chrome
 //! (playbook C1 to C6), then every item, at an explicit device scale.
 
+use skia_safe::canvas::SaveLayerRec;
+use skia_safe::gradient::shaders::linear_gradient;
+use skia_safe::gradient::{Colors, Gradient, Interpolation};
 use skia_safe::{
-    AlphaType, BlurStyle, ClipOp, Color, ColorType, EncodedImageFormat, ImageInfo, MaskFilter,
-    Matrix, Paint, PaintCap, PaintJoin, PaintStyle, Path, PathBuilder, RRect, Rect, Vector,
-    surfaces,
+    AlphaType, BlendMode, BlurStyle, ClipOp, Color, Color4f, ColorType, EncodedImageFormat,
+    ImageInfo, MaskFilter, Matrix, Paint, PaintCap, PaintJoin, PaintStyle, Path, PathBuilder,
+    RRect, Rect, TileMode, Vector, surfaces,
 };
 
 use crate::color::Rgba;
 use crate::motion::Moment;
 use crate::scene::{Anchor, Board, Corners, Grow, Item, Part, Scene, Shape};
 use crate::text::{Fonts, Shaped};
-use crate::tokens::Tokens;
+use crate::tokens::{Shadow, Tokens};
 
 fn color(c: Rgba) -> Color {
     Color::from_argb(c.a, c.r, c.g, c.b)
@@ -113,13 +116,15 @@ impl<'a> Prepared<'a> {
         let mut matrix = Matrix::translate((0.0, m.lift));
         matrix.pre_scale((m.scale, m.scale), Some((cx, cy).into()));
         canvas.concat(&matrix);
+        let tile = Rect::from_wh(self.scene.width, self.scene.height);
+        let tile = matrix.invert().map_or(tile, |back| back.map_rect(tile).0);
         let layer = if m.opacity < 1.0 {
             Some(canvas.save_layer_alpha_f(None, m.opacity))
         } else {
             None
         };
         if self.scene.boxed {
-            self.chrome(canvas);
+            self.chrome(canvas, tile);
         }
         for (item, text) in self.scene.items.iter().zip(&self.text) {
             self.item(canvas, item, text.as_ref(), m);
@@ -130,13 +135,20 @@ impl<'a> Prepared<'a> {
         canvas.restore();
     }
 
-    fn chrome(&self, canvas: &skia_safe::Canvas) {
+    /// The card's chrome; `tile` is where the picture ends, in the card's
+    /// own space as the entrance moves and scales it.
+    fn chrome(&self, canvas: &skia_safe::Canvas, tile: Rect) {
         let t = &self.tokens.card;
         let pal = self.tokens.palette(self.scene.theme);
         let snap = Snap::of(canvas);
         let card = snap.map_or(self.scene.card, |s| s.rect(self.scene.card));
         let border = snap.map_or(t.border, |s| s.width(t.border, false));
         let outer = RRect::new_rect_xy(card, t.radius, t.radius);
+        let px = snap.map_or((1.0, 1.0), |s| (1.0 / s.sx, 1.0 / s.sy));
+        let fade = Fade::of(card, tile, &pal.shadows, px);
+        let layer = fade
+            .any()
+            .then(|| canvas.save_layer(&SaveLayerRec::default().bounds(&tile)));
         for s in &pal.shadows {
             let mut p = paint(Rgba::black(s.alpha));
             // A CSS blur radius is twice the Gaussian sigma.
@@ -145,6 +157,10 @@ impl<'a> Prepared<'a> {
                 RRect::new_rect_xy(card.with_offset((0.0, s.dy)), t.radius, t.radius),
                 &p,
             );
+        }
+        if let Some(n) = layer {
+            fade.draw(canvas, card, tile, px);
+            canvas.restore_to_count(n);
         }
         canvas.draw_rrect(outer, &paint(pal.line));
         let inner = card.with_inset((border, border));
@@ -352,6 +368,91 @@ pub(crate) fn board_png(
     scale: f32,
 ) -> Option<Vec<u8>> {
     PreparedBoard::new(board, tokens, fonts).png(scale, Moment::FINAL, None)
+}
+
+/// The sides of a tile where the card's shadow would still show at the
+/// tile's edge, its blur reaching past the margin (C5): the picture would
+/// end on a straight cut there. Each such side fades the shadow out across
+/// its margin; a side the shadow fits in is drawn as it is.
+#[derive(Clone, Copy)]
+struct Fade {
+    /// Left, right, top and bottom.
+    sides: [bool; 4],
+}
+
+impl Fade {
+    /// `px` is one device pixel across and down: each side keeps at least
+    /// one clear.
+    fn of(card: Rect, tile: Rect, shadows: &[Shadow], px: (f32, f32)) -> Self {
+        // How far past the card's edge the shadow reaches, moved `down`
+        // times its offset. Skia's blur ends three sigma out, one and a half
+        // CSS blur radii; the tail it leaves there is under half a level.
+        let reach = |down: f32| {
+            shadows
+                .iter()
+                .map(|s| 1.5 * s.blur + down * s.dy)
+                .fold(0.0_f32, f32::max)
+        };
+        let (across, up, down) = (reach(0.0), reach(-1.0), reach(1.0));
+        Self {
+            sides: [
+                across > card.left - tile.left - px.0,
+                across > tile.right - card.right - px.0,
+                up > card.top - tile.top - px.1,
+                down > tile.bottom - card.bottom - px.1,
+            ],
+        }
+    }
+
+    fn any(self) -> bool {
+        self.sides.contains(&true)
+    }
+
+    /// Fades what the layer holds on each side that needs it: from the
+    /// card's edge to a device pixel short of the tile's by an ease
+    /// (smoothstep), so the shadow tapers out with no seam, and clear past
+    /// that. A margin thinner than a device pixel is cleared whole.
+    fn draw(self, canvas: &skia_safe::Canvas, card: Rect, tile: Rect, px: (f32, f32)) {
+        const STEPS: u8 = 8;
+        let pos: Vec<f32> = (0..=STEPS)
+            .map(|i| f32::from(i) / f32::from(STEPS))
+            .collect();
+        let keep: Vec<Color4f> = pos
+            .iter()
+            .map(|t| Color4f::new(0.0, 0.0, 0.0, 1.0 - t * t * (3.0 - 2.0 * t)))
+            .collect();
+        let gradient = Gradient::new(
+            Colors::new(&keep, Some(&pos), TileMode::Clamp, None),
+            Interpolation::default(),
+        );
+        // Each side: whether it runs across, the card's edge, the tile's
+        // edge, and one device pixel in from the tile's edge.
+        let sides = [
+            (true, card.left, tile.left, px.0),
+            (true, card.right, tile.right, -px.0),
+            (false, card.top, tile.top, px.1),
+            (false, card.bottom, tile.bottom, -px.1),
+        ];
+        let faded = sides.into_iter().zip(self.sides).filter(|s| s.1);
+        for ((across, from, edge, inward), _) in faded {
+            let (lo, hi) = (from.min(edge), from.max(edge));
+            let band = if across {
+                Rect::from_ltrb(lo, tile.top, hi, tile.bottom)
+            } else {
+                Rect::from_ltrb(tile.left, lo, tile.right, hi)
+            };
+            let to = edge + inward;
+            let at = |v: f32| if across { (v, 0.0) } else { (0.0, v) };
+            let mut p = Paint::default();
+            if (from - to) * inward > 0.0 {
+                p.set_shader(linear_gradient((at(from), at(to)), &gradient, None));
+                p.set_blend_mode(BlendMode::DstIn);
+            } else {
+                p.set_blend_mode(BlendMode::Clear);
+            }
+            canvas.draw_rect(band, &p);
+        }
+    }
 }
 
 /// The canvas's current transform when it only scales and moves, used to

@@ -544,6 +544,154 @@ fn c5_the_tile_snaps_to_whole_cells() {
     );
 }
 
+/// C5: the shadow fades out inside the tile, so no terminal or window shows
+/// it cut on a straight line at the picture's edge: every card's outer ring
+/// of pixels is clear, settled and in each frame of its entrance while it
+/// floats up, with the tokens the build carries and with a made-up shadow
+/// that reaches well past the margins.
+#[test]
+fn c5_the_shadow_fades_out_inside_the_tile() {
+    let e = engine();
+    let mut cut = outer_ring_cuts(&e, Theme::all());
+    cut.extend(entrance_ring_cuts(&e));
+    let deep = deep_shadow_engine();
+    cut.extend(
+        outer_ring_cuts(&deep, &[light(), dark()])
+            .into_iter()
+            .chain(entrance_ring_cuts(&deep))
+            .map(|c| format!("made-up deep shadow: {c}")),
+    );
+    assert!(
+        cut.is_empty(),
+        "C5: the shadow is cut at the edge:\n{}",
+        cut.join("\n")
+    );
+}
+
+/// The plain tokens with every theme's shadow made deeper than the margins:
+/// a tight layer and a long soft one that falls 12 px below the card.
+fn deep_shadow_engine() -> Engine {
+    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/plain");
+    let mut tokens: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(assets.join("tokens.json")).unwrap())
+            .unwrap();
+    for theme in tokens["themes"]["list"].as_array_mut().unwrap() {
+        theme["shadows"] = serde_json::json!([
+            { "dy": 1, "blur": 3, "alpha": 0.3 },
+            { "dy": 12, "blur": 32, "alpha": 0.35 }
+        ]);
+    }
+    let dir = std::env::temp_dir().join(format!("tiles-deep-shadow-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("tokens.json"), tokens.to_string()).unwrap();
+    let e = Engine::with_assets(Some(&dir)).expect("the made-up tokens should load");
+    std::fs::remove_dir_all(&dir).unwrap();
+    e
+}
+
+/// Each card, of every form's fixture and of a dashboard heading at full
+/// and at short height, in `themes` at scales 1, 1.5 and 2, whose PNG has a
+/// pixel not fully clear in its first or last row or column, with the most
+/// alpha found there.
+fn outer_ring_cuts(e: &Engine, themes: &[Theme]) -> Vec<String> {
+    use skia_safe::{AlphaType, ColorType, Data, Image, ImageInfo};
+    let mut cut = Vec::new();
+    for &theme in themes {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let mut scenes: Vec<(String, Scene)> = e
+            .forms()
+            .iter()
+            .map(|f| {
+                let intent = tiles_intent::parse(&fixture(&f.name).to_string()).unwrap();
+                (f.name.clone(), e.scene(&intent, &opts).unwrap())
+            })
+            .collect();
+        // A heading at full height, and one given two rows back, whose bar
+        // keeps a fifth of its margins (ADR-138).
+        for (name, give) in [("heading", 0.0), ("heading-short", 32.0)] {
+            let opts = Options {
+                width: 432.0,
+                cell_height: Some(16.0),
+                ..opts
+            };
+            let title = "Shop, last 12 months";
+            let scene = e.short_heading(title, Some("Example data"), give, &opts);
+            scenes.push((name.into(), scene));
+        }
+        for (name, scene) in &scenes {
+            for scale in [1.0, 1.5, 2.0] {
+                let png = e.png(scene, scale).expect("the card draws");
+                let image = Image::from_encoded(Data::new_copy(&png)).expect("a PNG");
+                let (w, h) = (image.width(), image.height());
+                let row = usize::try_from(w).unwrap() * 4;
+                let mut rgba = vec![0u8; row * usize::try_from(h).unwrap()];
+                assert!(image.read_pixels(
+                    &ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None),
+                    &mut rgba,
+                    row,
+                    (0, 0),
+                    skia_safe::image::CachingHint::Disallow,
+                ));
+                for (side, a) in ring_alpha(w, h, &rgba) {
+                    cut.push(format!(
+                        "{name} {} at {scale}: alpha {a} on the {side} edge",
+                        theme.name()
+                    ));
+                }
+            }
+        }
+    }
+    cut
+}
+
+/// Each frame of a few forms' entrance in the light and dark themes at
+/// scale 2, while the card floats up into its place, whose outer ring of
+/// pixels is not fully clear, with the most alpha found there.
+fn entrance_ring_cuts(e: &Engine) -> Vec<String> {
+    let mut cut = Vec::new();
+    for theme in [light(), dark()] {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        for form in ["column", "line", "big-number"] {
+            let intent = tiles_intent::parse(&fixture(form).to_string()).unwrap();
+            let scene = e.scene(&intent, &opts).unwrap();
+            for (i, frame) in e.frames(&scene, 2.0).unwrap().enumerate() {
+                let f = frame.expect("the frame draws");
+                for (side, a) in ring_alpha(f.width, f.height, &f.rgba) {
+                    cut.push(format!(
+                        "{form} {} entrance frame {i}: alpha {a} on the {side} edge",
+                        theme.name()
+                    ));
+                }
+            }
+        }
+    }
+    cut
+}
+
+/// Each side of a `w` by `h` unpremultiplied RGBA picture whose first or
+/// last row or column has a pixel not fully clear, with the most alpha
+/// found there.
+fn ring_alpha(w: i32, h: i32, rgba: &[u8]) -> Vec<(&'static str, u8)> {
+    let (w, h) = (usize::try_from(w).unwrap(), usize::try_from(h).unwrap());
+    let alpha = |x: usize, y: usize| rgba[(y * w + x) * 4 + 3];
+    let sides = [
+        ("top", (0..w).map(|x| alpha(x, 0)).max()),
+        ("bottom", (0..w).map(|x| alpha(x, h - 1)).max()),
+        ("left", (0..h).map(|y| alpha(0, y)).max()),
+        ("right", (0..h).map(|y| alpha(w - 1, y)).max()),
+    ];
+    sides
+        .into_iter()
+        .filter_map(|(side, most)| most.filter(|a| *a > 0).map(|a| (side, a)))
+        .collect()
+}
+
 #[test]
 fn themes_change_colours_but_not_geometry() {
     let intent = tiles_intent::parse(&fixture("column").to_string()).unwrap();
