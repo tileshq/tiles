@@ -16,7 +16,7 @@ On a Mac, Apple Silicon or Intel:
 curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh
 ```
 
-Then `tiles check` draws a test card.
+Then open a new terminal tab, where `tiles check` draws a test card.
 
 | Another way | How |
 |---|---|

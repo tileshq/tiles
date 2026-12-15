@@ -17,7 +17,7 @@ use std::os::fd::{AsFd, BorrowedFd};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use tiles_term::detect::{QUERIES, Replies, Route};
+use tiles_term::detect::{Replies, Route};
 
 /// How long the second round of questions waits for the terminal's answers
 /// (the invisible screen's): a terminal asked it answered the first round.
@@ -355,14 +355,14 @@ impl Session {
         !self.typed.is_empty()
     }
 
-    /// Asks the terminal what it is (kitty graphics, XTVERSION, cell size,
-    /// background, device attributes), waiting longer where it is `named`
-    /// ([`collect_replies`]). Keys sent after the replies stay unread for the
-    /// harness, and keys typed among them are kept for it.
-    pub fn query(&mut self, named: bool) -> Replies {
+    /// Asks the terminal what it is with `questions`
+    /// ([`tiles_term::detect::questions`]), waiting longer where it is
+    /// `named` ([`collect_replies`]). Keys sent after the replies stay unread
+    /// for the harness, and keys typed among them are kept for it.
+    pub fn query(&mut self, questions: &str, named: bool) -> Replies {
         let mut out = io::stdout();
         if out
-            .write_all(QUERIES.as_bytes())
+            .write_all(questions.as_bytes())
             .and_then(|()| out.flush())
             .is_err()
         {
@@ -416,10 +416,10 @@ impl Tty {
     }
 
     /// Asks the terminal what it is, as [`Session::query`] does.
-    pub fn query(&mut self, named: bool) -> Replies {
+    pub fn query(&mut self, questions: &str, named: bool) -> Replies {
         if self
             .file
-            .write_all(QUERIES.as_bytes())
+            .write_all(questions.as_bytes())
             .and_then(|()| self.file.flush())
             .is_err()
         {
@@ -501,11 +501,11 @@ impl Probe {
             .map_err(|e| format!("stdin or stdout is not a terminal and {e}"))
     }
 
-    /// Asks the terminal what it is, waiting longer where it is `named`.
-    pub fn query(&mut self, named: bool) -> Replies {
+    /// Asks the terminal what it is, as [`Session::query`] does.
+    pub fn query(&mut self, questions: &str, named: bool) -> Replies {
         match self {
-            Self::Stdio(s) => s.query(named),
-            Self::Tty(t) => t.query(named),
+            Self::Stdio(s) => s.query(questions, named),
+            Self::Tty(t) => t.query(questions, named),
         }
     }
 

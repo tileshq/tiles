@@ -542,7 +542,8 @@ fn ask_terminal() -> (
 ) {
     let mut probe = wrap::Probe::open();
     let named = tiles_term::detect::names(&serve::env, None);
-    let replies = probe.as_mut().ok().map(|p| p.query(named));
+    let questions = tiles_term::detect::questions(&serve::env);
+    let replies = probe.as_mut().ok().map(|p| p.query(questions, named));
     let typed = probe.as_mut().is_ok_and(|p| !p.take_typed().is_empty());
     let screen = run::Screen::of(probe.as_ref().ok());
     (replies, screen, probe.err(), typed)
@@ -560,12 +561,12 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
     if let Some(d) = dirs.as_ref() {
         // Whether a harness typed at a prompt starts through tiles run
         // (ADR-069).
-        let wiring = shell::plan(
-            &shell::Places::new(d, &serve::env),
-            &serve::env,
-            &shell::this_tiles(),
-            &shell::found(),
-        );
+        let places = shell::Places::new(d, &serve::env);
+        if let Ok(this) = std::env::current_exe() {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let _ = shell::refresh(&places, &this, &path);
+        }
+        let wiring = shell::plan(&places, &serve::env, &shell::this_tiles(), &shell::found());
         setup.push(format!(
             "  {}",
             tiles_term::sanitize::line(&shell::status_line(wiring.as_ref()), 600)

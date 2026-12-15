@@ -92,6 +92,18 @@ fn installed(h: Harness, dirs: Option<&Dirs>) -> &'static str {
     }
 }
 
+/// The terminal's answer to the kitty graphics question, which a plain
+/// terminal is not sent ([`detect::plain`]).
+pub(crate) fn graphics_answer(r: &Replies, env: &dyn Fn(&str) -> Option<String>) -> &'static str {
+    if r.kitty_graphics {
+        "yes"
+    } else if detect::plain(env).is_some() {
+        "not asked"
+    } else {
+        "no"
+    }
+}
+
 /// The terminal, its answers and the cell size cards are drawn for.
 fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
@@ -113,10 +125,7 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
         if let Some(v) = &r.xtversion {
             answers.push(format!("XTVERSION {v}"));
         }
-        answers.push(format!(
-            "kitty graphics {}",
-            if r.kitty_graphics { "yes" } else { "no" }
-        ));
+        answers.push(format!("kitty graphics {}", graphics_answer(r, i.env)));
         answers.push(format!("sixel {}", if r.sixel { "yes" } else { "no" }));
         if let Some((w, h)) = r.cell_px {
             answers.push(format!("cell {w}x{h} px"));

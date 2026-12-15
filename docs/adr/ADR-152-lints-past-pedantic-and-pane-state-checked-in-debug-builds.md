@@ -28,7 +28,7 @@ Each lint below is on at `warn` in `[workspace.lints]`, so CI's `-D warnings` ma
 | `suspicious_xor_used_as_pow`, `precedence_bits` | restriction | `^` read as a power; bit operator precedence in image ids and flags | 4 |
 | `unused_result_ok` | restriction | an error dropped by `.ok();` | 0 |
 | `infinite_loop` | restriction | a loop that never ends without saying so in its type | 1 |
-| `clone_on_ref_ptr` | restriction | a shared pointer copy that reads like a deep copy | 3 |
+| `clone_on_ref_ptr` | restriction | a shared pointer copy that reads like a deep copy | 6 |
 | `significant_drop_in_scrutinee` | nursery | a lock held through every arm of a `match` | 3 |
 | `debug_assert_with_mut_call` | nursery | a side effect inside `debug_assert!`, gone in a release build | 0 |
 | `redundant_clone` | nursery | a copy never needed | 24 |
@@ -75,6 +75,6 @@ Each check reads a few small maps or one short list of fields. The `pane` profil
 ## Consequences
 
 - A new hit of any lint above fails CI. A deliberate exception takes `#[allow]` on the narrowest item, with the reason, as before.
-- The lints' fixes change no behaviour: a lock released at the end of its statement instead of its `match`, `Arc::clone` and `Rc::clone` spelled out, copies dropped, bit shifts parenthesised, a thread's never-ending closure typed `-> !`, one method that changed nothing takes `&self`, and the precut sink's private `ahead` is renamed `sent_ahead` so it no longer shadows `BandSink::ahead`.
+- The lints' fixes change no behaviour: a lock released at the end of its statement instead of its `match`, `Arc::clone` spelled out, copies dropped, bit shifts parenthesised, a thread's never-ending closure typed `-> !`, one method that changed nothing takes `&self`, and the precut sink's private `ahead` is renamed `sent_ahead` so it no longer shadows `BandSink::ahead`.
 - A broken pane state now panics in a debug build or a test at the transition that made it, not later as a wrong picture. A release build compiles the checks out.
 - The survey found one real fault, in the wrapper's paint pass: a card shown twice can be drawn at either copy, picked by hash order. That fault gets a fix of its own.

@@ -11,7 +11,8 @@
 //! quarantine flag from a by-hand download and from the unpacked binary,
 //! write the binary beside the installed one, run its `--version`, and
 //! rename it over. A shell script `tiles setup` wrote that runs another
-//! `tiles` is pointed at the new one ([`crate::shell::follow`]). Nothing
+//! `tiles`, or that an older Tiles wrote, is written again for the new one,
+//! for the same harnesses ([`crate::shell::follow`]). Nothing
 //! updates without the command.
 //!
 //! The notice: at most once a day, `tiles run` and `tiles doctor` send one
@@ -855,28 +856,65 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
         ));
     }
     beside.rename_over(&cx.dest)?;
-    let mut out = updated(cx, current, new);
-    if let Some(dirs) = crate::install::Dirs::from_env(cx.env) {
-        let places = crate::shell::Places::new(&dirs, cx.env);
-        match crate::shell::follow(&places, &cx.dest, &crate::shell::found().harnesses) {
-            Ok(rewritten) => out.extend(rewritten.iter().map(|p| {
-                format!(
-                    "pointed {} at {}",
-                    sanitize::line(&p.display().to_string(), 200),
-                    sanitize::line(&cx.dest.display().to_string(), 200)
-                )
-            })),
-            Err(e) => out.push(format!(
+    let mut shell = Vec::new();
+    let places =
+        crate::install::Dirs::from_env(cx.env).map(|dirs| crate::shell::Places::new(&dirs, cx.env));
+    if let Some(places) = &places {
+        let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
+        let path = (cx.env)("PATH").unwrap_or_default();
+        match crate::shell::follow(places, &cx.dest, std::ffi::OsStr::new(&path)) {
+            Ok(rewritten) => {
+                for (p, moved) in rewritten {
+                    shell.push(if moved {
+                        format!("pointed {} at {}", shown(&p), shown(&cx.dest))
+                    } else {
+                        format!("updated {} so new terminals find tiles", shown(&p))
+                    });
+                }
+            }
+            Err(e) => shell.push(format!(
                 "{e}; run tiles setup to point the shell at the new tiles"
             )),
         }
     }
+    // No hint when Tiles' own files put the folder on PATH in a new tab.
+    let kept = crate::shell::folder(&cx.dest).is_some_and(|dir| {
+        places
+            .as_ref()
+            .is_some_and(|p| p.keeps(dir, crate::shell::login_shell(cx.env)))
+    });
+    let mut out = updated(cx, current, new, !kept);
+    out.extend(shell);
     Ok(out)
 }
 
-/// The lines after an update: the old and new versions, and where the
-/// installed `tiles` and `PATH` disagree.
-fn updated(cx: &Context<'_>, current: Option<Version>, new: Version) -> Vec<String> {
+/// How to put `dir` on `PATH` in a new terminal of `login`, the `$SHELL`,
+/// as `scripts/install.sh` says it: `fish_add_path` for fish; else a line
+/// for the startup file a new terminal reads: for bash the first of
+/// `~/.bash_profile`, `~/.bash_login` and `~/.profile` in `home` that
+/// exists, else `~/.bash_profile`, and `~/.zshrc` for zsh; `None` for any
+/// other shell, whose startup file install.sh does not name either.
+pub(crate) fn path_hint(login: &str, home: Option<&Path>, dir: &str) -> Option<String> {
+    if login.ends_with("/fish") {
+        return Some(format!("fish_add_path '{dir}'"));
+    }
+    let rc = if login.ends_with("/bash") {
+        [".bash_profile", ".bash_login", ".profile"]
+            .into_iter()
+            .find(|f| home.is_some_and(|h| h.join(f).exists()))
+            .unwrap_or(".bash_profile")
+    } else if login.ends_with("/zsh") {
+        ".zshrc"
+    } else {
+        return None;
+    };
+    Some(format!("echo 'export PATH=\"{dir}:$PATH\"' >> ~/{rc}"))
+}
+
+/// The lines after an update: the old and new versions, where the
+/// installed `tiles` and `PATH` disagree, with how to add its folder to
+/// `PATH` when `hint`, and where the running `tiles` is another.
+fn updated(cx: &Context<'_>, current: Option<Version>, new: Version, hint: bool) -> Vec<String> {
     let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
     let mut out = vec![format!(
         "updated tiles from {} to {new} at {}",
@@ -885,11 +923,20 @@ fn updated(cx: &Context<'_>, current: Option<Version>, new: Version) -> Vec<Stri
     )];
     let dir = cx.dest.parent().unwrap_or(Path::new("."));
     let on_path = (cx.env)("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d == dir));
-    if !on_path {
-        out.push(format!(
-            "add {0} to PATH, for example: echo 'export PATH=\"{0}:$PATH\"' >> ~/.zshrc",
-            shown(dir)
-        ));
+    if hint && !on_path {
+        let home = (cx.env)("HOME")
+            .filter(|h| !h.is_empty())
+            .map(PathBuf::from);
+        out.push(
+            match path_hint(
+                &(cx.env)("SHELL").unwrap_or_default(),
+                home.as_deref(),
+                &shown(dir),
+            ) {
+                Some(how) => format!("add {} to PATH, for example: {how}", shown(dir)),
+                None => format!("add {} to PATH in your shell's startup file", shown(dir)),
+            },
+        );
     }
     let same = |a: &Path, b: &Path| match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
