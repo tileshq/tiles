@@ -35,7 +35,7 @@ sign() { # <SHA256SUMS> [key] [namespace]: writes <SHA256SUMS>.sig
 }
 name="tiles-v0.0.0-$target"
 mkdir "$work/$name"
-printf '#!/bin/sh\necho "$*" >> "$0.calls"\n[ "$1" != setup ] || [ ! -t 0 ] || echo "setup read a terminal" >> "$0.calls"\necho "tiles 0.0.0 (intent schema 1)"\n' > "$work/$name/tiles"
+printf '#!/bin/sh\necho "$*" >> "$0.calls"\n[ "$1" != setup ] || [ ! -t 0 ] || echo "setup read a terminal" >> "$0.calls"\necho "tiles 0.0.0"\n' > "$work/$name/tiles"
 chmod +x "$work/$name/tiles"
 tar -czf "$work/$name.tar.gz" -C "$work" "$name"
 ( cd "$work" && shasum -a 256 "$name.tar.gz" > SHA256SUMS )
@@ -138,7 +138,7 @@ refused removed 'rm -f "$0"; kill -9 $$' "was removed as soon as it was written"
 # nothing.
 s="$work/sig"
 mkdir -p "$s/$name"
-printf '#!/bin/sh\necho "tiles 6.6.6 (intent schema 1)"\n' > "$s/$name/tiles"
+printf '#!/bin/sh\necho "tiles 6.6.6"\n' > "$s/$name/tiles"
 chmod +x "$s/$name/tiles"
 tar -czf "$s/$name.tar.gz" -C "$s" "$name"
 cp "$work/SHA256SUMS.sig" "$s/SHA256SUMS.sig"
