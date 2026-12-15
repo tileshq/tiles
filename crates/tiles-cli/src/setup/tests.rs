@@ -769,7 +769,7 @@ fn a_launcher_cleanup_asks_once_and_counts_as_set_up() {
         assert!(declined.contains("Nothing changed."), "{declined}");
 
         // Accepted applies the cleanup step, names the backup/aside path, and
-        // points at tiles check.
+        // closes with Tiles installed.
         let (done, applied, ok) =
             drive_with_cleaned(Args::default(), &r, Some("y\n"), Some(&outcome));
         assert!(ok && applied == vec![Harness::OpenCode], "{done}");
@@ -777,12 +777,7 @@ fn a_launcher_cleanup_asks_once_and_counts_as_set_up() {
             done.contains(will_phrase) && done.contains(&done_phrase),
             "{done}"
         );
-        assert!(
-            done.ends_with(
-                "Next: run tiles check, then start a session with tiles run opencode.\n"
-            ),
-            "{done}"
-        );
+        assert!(done.ends_with("Tiles is installed.\n"), "{done}");
     }
 }
 
