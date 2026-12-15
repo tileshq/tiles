@@ -1,0 +1,8 @@
+# Replay tokens CI replays against the tear-mcp host before each run
+# (ADR-147), apart from the pane host's replays.txt: a test id, its tpbt1_ token, and what the token guards. Each is
+# a failure tear found and printed; each must pass now. A fix for a bug a
+# token found adds its line here in the same pull request.
+mcp-wire tpbt1_VFBCVAEBNlgTa0zv1AYEAAYJAAEKHwABAAABAQADAAAADgABAB8AAQAAAQEAAwAAABMAAgAfAAofAAIAAAEAAQECAQMACBMAABIYAAFkkAMAAQAAAQIBAwAJGACD6uRu two servers handed theme sets in one step save the settings file one at a time
+mcp-wire tpbt1_VFBCVAEB6y3qBszjC9EDAAQJAAEKHwABAAABAgEDAAMJAAAADQABCh8AAQAAAQEAAwAAABIAAgAfAGSQAwACAAABAAEBAwIDAAkSAAISABYl3Aw two servers handed theme sets in one step save the settings file one at a time
+mcp-wire tpbt1_VFBCVAEBy-mRQEQtIagEAAMJAAEDHwABAAABAQADAAAFDgAAAAEAAwAAAAkAAgsfAAAfAAIAAAEAAQEDAgMAAAkAAQkAAAANAAEAHwABAAABAwIDAAYNAAINAOvVsBc an agent that dies in a step delivers nothing after it
+# card-relay tpbt1_VFBCVAEBW3VZF9fxkQoIAAABAAEDBQABAAABAAAABgACAAMAAQIAAQAAAgAAAgcAAZ8bkU6IJwEAAAEAAAQHAAAAAAAGBwABAAQAAQAAAQAABgcAAQAEAAEAAAEAAAYHAAEABAABAAABAAAEBgAAAACW4NOx a card saved after the wall clock is set back is drawn (known bug lost-after-the-clock-is-set-back, masked until its own fix; that fix turns this token into its regression test)

@@ -848,6 +848,7 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "skia-safe",
+ "tear-host",
  "tiles-engine",
  "tiles-intent",
  "tiles-mcp",
