@@ -909,3 +909,214 @@ fn check_reads_commented_opencode_config_json() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn launcher_machine(name: &str) -> (PathBuf, PathBuf) {
+    let root = machine(name);
+    script(
+        &root.join("path/opencode"),
+        "case \"$1\" in\n  --help) echo '  --standalone           Run with a private server instead of the background service' ;;\n  --version) echo 'opencode v2.5.1' ;;\nesac",
+    );
+    for h in ["pi", "claude", "codex"] {
+        std::fs::remove_file(root.join("path").join(h)).unwrap();
+    }
+    let config_file = root.join("home/.config/opencode/config.json");
+    (root, config_file)
+}
+
+#[test]
+fn opencode_launcher_setup_moves_aside_an_old_install_config_and_check_passes() {
+    let (root, config_file) = launcher_machine("launcher-clean-alone");
+
+    // Produce a real earlier Tiles install's config.json.
+    let installed_out = tiles(&root, &["install", "opencode"], None);
+    assert!(installed_out.status.success(), "{}", text(&installed_out));
+    let original = std::fs::read(&config_file).unwrap();
+
+    // Before setup cleanup, tiles check fails opencode install.
+    let before = text(&tiles(&root, &["check"], None));
+    assert!(
+        before
+            .lines()
+            .any(|l| l.starts_with("fail opencode install:")),
+        "{before}"
+    );
+
+    // Pre-existing config.json.aside must never be overwritten.
+    let aside1 = config_file.with_extension("json.aside");
+    std::fs::write(&aside1, b"existing aside").unwrap();
+
+    // Interactive setup (same path as the installer's setup run) cleans it up
+    // under the single confirmation question.
+    let aside2 = config_file.with_extension("json.aside-2");
+    let setup_out = tiles(&root, &["setup"], Some("y\n"));
+    let said = text(&setup_out);
+    assert!(setup_out.status.success(), "{said}");
+    assert!(
+        said.contains(&format!(
+            "  OpenCode       ({} holds a tiles server from an earlier install; Tiles will move it aside)\n",
+            config_file.display()
+        )),
+        "{said}"
+    );
+    assert!(said.contains("Set up Tiles for OpenCode? [y/N] "), "{said}");
+    assert!(
+        said.contains(&format!(
+            "  OpenCode       (moved {} aside, to {}, as it held only an old tiles server; nothing to install: ",
+            config_file.display(),
+            aside2.display(),
+        )),
+        "{said}"
+    );
+    assert!(
+        !config_file.exists(),
+        "old install config should be moved aside"
+    );
+    assert_eq!(std::fs::read(&aside1).unwrap(), b"existing aside");
+    assert_eq!(std::fs::read(&aside2).unwrap(), original);
+
+    // After cleanup, tiles check passes OpenCode with no opencode install line.
+    let after = text(&tiles(&root, &["check"], None));
+    assert!(
+        !after.lines().any(|l| l.contains("opencode install")),
+        "{after}"
+    );
+    assert!(
+        !after.lines().any(|l| l.starts_with("fail opencode")),
+        "{after}"
+    );
+
+    // Second setup asks nothing and changes nothing; doctor gives no setup hint.
+    let again = text(&tiles(&root, &["setup"], None));
+    assert!(!again.contains("[y/N]"), "{again}");
+    let doctor = text(&tiles(&root, &["doctor"], None));
+    assert!(!doctor.contains("  setup: "), "{doctor}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn opencode_launcher_setup_removes_only_tiles_entry_keeping_user_settings_byte_for_byte() {
+    let (root, config_file) = launcher_machine("launcher-clean-mixed");
+    std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
+    let original = "{\n\
+  // User comment stays\n\
+  \"theme\": \"catppuccin\",\n\
+  \"mcp\": {\n\
+    \"github\": {\n\
+      \"type\": \"local\",\n\
+      \"command\": [\"npx\", \"mcp-github\"]\n\
+    },\n\
+    \"tiles\": {\n\
+      \"type\": \"local\",\n\
+      \"command\": [\"/Users/alice/.local/bin/tiles\", \"mcp\"],\n\
+      \"environment\": { \"TILES_DRAW\": \"text\" },\n\
+      \"enabled\": true\n\
+    }\n\
+  },\n\
+  \"model\": \"claude-sonnet\"\n\
+}\n";
+    let expected = "{\n\
+  // User comment stays\n\
+  \"theme\": \"catppuccin\",\n\
+  \"mcp\": {\n\
+    \"github\": {\n\
+      \"type\": \"local\",\n\
+      \"command\": [\"npx\", \"mcp-github\"]\n\
+    }\n\
+  },\n\
+  \"model\": \"claude-sonnet\"\n\
+}\n";
+    std::fs::write(&config_file, original).unwrap();
+
+    let before = text(&tiles(&root, &["check"], None));
+    assert!(
+        before
+            .lines()
+            .any(|l| l.starts_with("fail opencode install:")),
+        "{before}"
+    );
+
+    // Pre-existing config.json.bak must never be overwritten.
+    let bak1 = config_file.with_extension("json.bak");
+    let bak2 = config_file.with_extension("json.bak-2");
+    std::fs::write(&bak1, b"earlier backup").unwrap();
+
+    // Dry run names the removal-with-copy plan and changes nothing.
+    let dry_out = tiles(&root, &["setup", "--dry-run"], None);
+    let dry_said = text(&dry_out);
+    assert!(dry_out.status.success(), "{dry_said}");
+    assert!(
+        dry_said.contains(&format!(
+            "  OpenCode       ({} holds a tiles server from an earlier install; Tiles would remove it, keeping a copy beside it)\n",
+            config_file.display()
+        )),
+        "{dry_said}"
+    );
+    assert_eq!(std::fs::read_to_string(&config_file).unwrap(), original);
+    assert!(!bak2.exists(), "dry run should not write a backup");
+
+    let setup_out = tiles(&root, &["setup", "--yes"], None);
+    let said = text(&setup_out);
+    assert!(setup_out.status.success(), "{said}");
+    assert!(
+        said.contains(&format!(
+            "  OpenCode       (removed the old tiles server from {}, a copy is at {}; nothing to install: ",
+            config_file.display(),
+            bak2.display(),
+        )),
+        "{said}"
+    );
+    assert_eq!(std::fs::read_to_string(&config_file).unwrap(), expected);
+    assert_eq!(std::fs::read(&bak1).unwrap(), b"earlier backup");
+    assert_eq!(std::fs::read_to_string(&bak2).unwrap(), original);
+
+    let after = text(&tiles(&root, &["check"], None));
+    assert!(
+        !after.lines().any(|l| l.contains("opencode install")),
+        "{after}"
+    );
+    assert!(
+        !after.lines().any(|l| l.starts_with("fail opencode")),
+        "{after}"
+    );
+
+    let again = text(&tiles(&root, &["setup"], None));
+    assert!(!again.contains("[y/N]"), "{again}");
+    assert_eq!(std::fs::read_to_string(&config_file).unwrap(), expected);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn opencode_launcher_setup_leaves_unparseable_or_custom_config_alone() {
+    for (name, raw) in [
+        ("unparseable", b"{\"mcp\": {\"tiles\": {}".as_slice()),
+        (
+            "custom-server",
+            br#"{"mcp":{"tiles":{"type":"local","command":["/usr/local/bin/custom-server","mcp"],"enabled":true}}}"#,
+        ),
+    ] {
+        let (root, config_file) = launcher_machine(&format!("launcher-leave-{name}"));
+        std::fs::create_dir_all(config_file.parent().unwrap()).unwrap();
+        std::fs::write(&config_file, raw).unwrap();
+
+        let setup_out = tiles(&root, &["setup", "--yes"], None);
+        let said = text(&setup_out);
+        assert!(setup_out.status.success(), "{name}: {said}");
+        let aside = config_file.with_extension("json.aside");
+        assert!(
+            said.contains(&format!(
+                "  OpenCode       (left as it is: a launcher with a background service, and {} holds a tiles server from an earlier install, which tiles setup no longer writes for a launcher; run: mv -n {} {})\n",
+                config_file.display(),
+                config_file.display(),
+                aside.display(),
+            )),
+            "{name}: {said}"
+        );
+        assert_eq!(std::fs::read(&config_file).unwrap(), raw, "{name}");
+        assert!(!aside.exists(), "{name}: should not create .aside");
+        assert!(
+            !config_file.with_extension("json.bak").exists(),
+            "{name}: should not create .bak"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
