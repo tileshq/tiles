@@ -342,7 +342,7 @@ fn a_user_scope_claude_server_for_another_tiles_is_replaced_and_any_other_is_lef
     let mine = CLAUDE_ADDED.replace("    TILES_DRAW=text\n", "    TILES_DRAW=text\n    MINE=1\n");
     assert_eq!(
         other(mine),
-        Plan::Current(claude.clone()),
+        Plan::Current(claude),
         "a variable of the user's is kept"
     );
     assert!(matches!(

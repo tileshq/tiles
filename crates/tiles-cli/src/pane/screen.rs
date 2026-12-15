@@ -141,7 +141,8 @@ pub fn write(bytes: &[u8]) -> Result<(), String> {
 /// When reading fails.
 pub fn read() -> Result<Option<Vec<u8>>, String> {
     let mut buf = vec![0u8; 1 << 16];
-    match std::io::stdin().lock().read(&mut buf) {
+    let read = std::io::stdin().lock().read(&mut buf);
+    match read {
         Ok(0) => Ok(None),
         Ok(n) => {
             buf.truncate(n);

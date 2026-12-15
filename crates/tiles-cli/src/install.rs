@@ -2027,8 +2027,8 @@ mod tests {
         users_env["mcp"]["tiles"]["environment"]["MINE"] = serde_json::json!("1");
         assert!(by_hand(&users_env));
 
-        let mut asks_everything = installed.clone();
-        asks_everything["permission"] = asks.clone();
+        let mut asks_everything = installed;
+        asks_everything["permission"] = asks;
         asks_everything["permission"]["bash"] = serde_json::json!("ask");
         assert!(!by_hand(&asks_everything), "every Tiles tool asks");
         let mut no_server = extra_permission.clone();

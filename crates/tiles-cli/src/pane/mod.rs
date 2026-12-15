@@ -566,7 +566,7 @@ impl App<'_> {
     }
 
     /// Every card from nothing: the first frame and after a resize.
-    fn draw_all(&mut self, kind: &str) -> Result<Update, String> {
+    fn draw_all(&self, kind: &str) -> Result<Update, String> {
         let update = self.update;
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         bytes.extend(pane::CLEAR.as_bytes());
@@ -949,10 +949,14 @@ impl App<'_> {
         if self.note.is_none() {
             self.note = note;
         }
-        if let Content::Dashboard { shown, state, .. } = &mut self.content {
+        if let Content::Dashboard {
+            call, shown, state, ..
+        } = &mut self.content
+        {
             next.keep(state, &refused);
             *shown = intents;
             *state = next;
+            state.check(call.intents.len());
         }
         if let Some(scene) = self.heading_scene().filter(|h| *h != self.slots[0].scene) {
             self.slots[0].scene = scene;
@@ -1618,7 +1622,7 @@ mod tests {
 
         let mut undrilled = State {
             focus: board::pick(&deeper.apply(&call.intents, forms), 0, 1, forms),
-            ..deeper.clone()
+            ..deeper
         };
         assert!(undrilled.focus.is_some());
         let picked = undrilled.clone();

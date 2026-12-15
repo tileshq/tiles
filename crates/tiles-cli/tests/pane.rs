@@ -181,12 +181,16 @@ struct Dashboard {
 
 impl Dashboard {
     fn new() -> Self {
-        let json = std::fs::read_to_string(fixture("dashboard.json")).unwrap();
+        Self::of(&std::fs::read_to_string(fixture("dashboard.json")).unwrap())
+    }
+
+    /// The call `json` laid out as the pane lays it out for this terminal.
+    fn of(json: &str) -> Self {
         let painter = tiles_mcp::card::EnginePainter::new().unwrap();
         let refuse = |_: tiles_mcp::card::Query<'_>, _: Instant| -> Result<_, String> {
             Err("the fixture holds its rows".into())
         };
-        let call = tiles_mcp::card::Call::read(&json, &painter, &refuse).unwrap();
+        let call = tiles_mcp::card::Call::read(json, &painter, &refuse).unwrap();
         let look = tiles_mcp::card::Look {
             theme: tiles_engine::Theme::default(),
             term_cols: COLS,
@@ -572,6 +576,71 @@ fn a_legend_click_hides_its_series_and_r_brings_it_back() {
     );
     assert!(has(&out, b"1 hidden"), "the status line counts it");
     assert!(updates(&trace, "reset")[0].ends_with("cards=1"), "{trace}");
+}
+
+// ADR-065 and ADR-152: a click on the one series a card shows is refused
+// on the status line and sends no card, though nothing was hidden on that
+// card yet; the pane stays up, and its state checks (on in a debug build)
+// hold on the redraws after it.
+#[test]
+fn a_click_on_a_cards_only_series_is_refused_and_the_pane_goes_on() {
+    // The dashboard fixture with its stacked bars paid by card alone.
+    let mut call: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap()).unwrap();
+    let stacked = call["rows"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .flat_map(|r| r.as_array_mut().unwrap().iter_mut())
+        .find(|c| c["form"] == "stacked-bar")
+        .unwrap();
+    stacked["data"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|r| r["method"] == "Card");
+    let json = call.to_string();
+    let board = Dashboard::of(&json);
+    let (_, card) = board.card("stacked-bar");
+    let legend = board.painter.engine().legend(&card.scene, board.look.scale);
+    let entry = legend
+        .iter()
+        .find(|l| l.label == "Card")
+        .unwrap_or_else(|| panic!("a legend entry for Card in {legend:?}"));
+    let (x, y) = on_pane(
+        card,
+        i32::midpoint(entry.left, entry.right),
+        i32::midpoint(entry.top, entry.bottom),
+    );
+    let dir = std::env::temp_dir().join(format!(
+        "tiles-pane-call-only-series-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("call.json");
+    std::fs::write(&path, &json).unwrap();
+    let mut pane = Pane::start("only-series", &path, &[]);
+    let first = pane.first_frame();
+    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 1);
+    pane.wait_from(first, b"Card is the last series on its card");
+    // A second refusal, then a sort of the same card, both on the state
+    // the refusal left.
+    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 2);
+    pane.send(b"s");
+    pane.wait_trace("kind=sort bytes", 1);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success(), "{status:?}: {trace}");
+    let clicks = updates(&trace, "click");
+    assert_eq!(clicks.len(), 2, "{trace}");
+    assert!(
+        clicks.iter().all(|c| c.ends_with("cards=0")),
+        "a refusal sends no card: {trace}"
+    );
+    assert!(!has(&out, b"hidden"), "nothing is counted hidden");
+    assert!(!has(&out, b"panicked"), "no state check failed");
 }
 
 // ADR-065: `s` steps the order of the card under the pointer, sending that

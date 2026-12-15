@@ -1006,7 +1006,7 @@ mod tests {
                 vec!["topics"],
             ),
             (
-                vec![Exchange::new("POST", "/v1/query/run", 400, echo.clone())],
+                vec![Exchange::new("POST", "/v1/query/run", 400, echo)],
                 vec!["rows", "-"],
             ),
         ];

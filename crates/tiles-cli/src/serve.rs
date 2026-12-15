@@ -498,7 +498,8 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
         env: &env,
     };
     let stdin = io::stdin();
-    match server.serve(&mut stdin.lock(), &mut io::stdout().lock(), &mut log) {
+    let outcome = server.serve(&mut stdin.lock(), &mut io::stdout().lock(), &mut log);
+    match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let _ = writeln!(log, "tiles: {e}");

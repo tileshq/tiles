@@ -4726,10 +4726,7 @@ fn an_early_card_stays_where_it_stood_until_the_agent_draws_its_new_screen() {
 fn an_early_card_kept_at_a_resize_moves_when_the_agent_moves_the_block() {
     let (mut lab, before, cut) = resized_ahead();
     let s = lab.step(&cut);
-    assert_eq!(
-        (s.bands.clone(), kept(&lab)),
-        (before.bands.clone(), (true, false))
-    );
+    assert_eq!((s.bands, kept(&lab)), (before.bands, (true, false)));
     // The agent's cut screen, everything a row higher.
     let mut up = cut[1..].to_vec();
     up.push(String::new());
@@ -4762,10 +4759,7 @@ fn an_early_card_is_kept_at_a_resize_until_the_agent_types_on_its_old_screen() {
     let (mut lab, before, cut) = resized_ahead();
     let t = lab.now + 45 * MS;
     let s = lab.at(t, &cut);
-    assert_eq!(
-        (s.bands.clone(), kept(&lab)),
-        (before.bands.clone(), (true, false))
-    );
+    assert_eq!((s.bands, kept(&lab)), (before.bands.clone(), (true, false)));
     // A row on the old screen under the bound, then nothing: no wake at the
     // bound, and the card stays.
     let on = typed_on(&cut, 11);

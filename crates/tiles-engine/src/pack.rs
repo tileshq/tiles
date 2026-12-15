@@ -415,7 +415,7 @@ mod tests {
         );
         // Another seed: the bytes no longer open.
         let seed_at = text.find("seed-a ").unwrap() + 7;
-        let mut other = good.clone();
+        let mut other = good;
         other[seed_at] = if other[seed_at] == b'0' { b'1' } else { b'0' };
         refused(&other, "does not open");
         let head = &text[..text.find("asset ").unwrap()];

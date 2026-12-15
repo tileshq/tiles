@@ -911,7 +911,7 @@ fn a_cut_pictures_entrance_goes_ahead_and_each_frame_is_placed_once() {
     );
     let images = keys(&ahead, "i");
     assert!(
-        String::from_utf8(ahead.clone())
+        String::from_utf8(ahead)
             .unwrap()
             .contains(&crate::b64::encode(b"f1r0n4")),
         "frame 1 first; frame 0 is never sent"

@@ -264,7 +264,7 @@ impl Companion {
         let stop = Arc::new(AtomicBool::new(false));
         let cards = cache.join("cards");
         let file = dir.join("window");
-        let stopping = stop.clone();
+        let stopping = Arc::clone(&stop);
         // Listed here, before the harness starts, so no card of this session
         // is taken for an earlier one.
         let mut watched = Cards::new(cards.clone(), session);
