@@ -3705,6 +3705,361 @@ fn recorded_opencode_sessions_never_show_a_token_or_lose_a_letter() {
     }
 }
 
+/// Takes `term` to `rows` by `cols` as Ghostty does with a screen that
+/// loses rows: its blank rows at the foot go first, then the rows at the
+/// top, so the cursor and the rows under it stay. A placeholder cell is
+/// text, so a card moves up with the rows around it.
+fn resize_as_ghostty(term: &mut vt100::Parser, rows: u16, cols: u16) {
+    let (old, _) = term.screen().size();
+    let blank = (0..old)
+        .rev()
+        .take_while(|&y| {
+            (0..term.screen().size().1)
+                .all(|x| term.screen().cell(y, x).is_none_or(|c| !c.has_contents()))
+        })
+        .count();
+    let off = old
+        .saturating_sub(rows)
+        .saturating_sub(u16::try_from(blank).unwrap());
+    if off > 0 {
+        let (y, x) = term.screen().cursor_position();
+        term.process(format!("\x1b[{old};1H").as_bytes());
+        term.process(&b"\n".repeat(usize::from(off)));
+        term.process(format!("\x1b[{};{}H", y.saturating_sub(off) + 1, x + 1).as_bytes());
+    }
+    term.screen_mut().set_size(rows, cols);
+}
+
+/// Each card row the screen shows by `image`'s placeholder cells, with the
+/// screen rows it shows on: a card row on two screen rows is two cards.
+fn card_rows_shown(term: &vt100::Parser, image: u32) -> HashMap<usize, Vec<u16>> {
+    let marks: HashMap<char, usize> = kitty::placeholder_rows(image, 1, 200)
+        .iter()
+        .enumerate()
+        .map(|(n, row)| {
+            let mark = row.chars().skip_while(|&c| c != '\u{10EEEE}').nth(1);
+            (mark.unwrap(), n)
+        })
+        .collect();
+    let colour = vt100::Color::Rgb(
+        u8::try_from((image >> 16) & 0xff).unwrap(),
+        u8::try_from((image >> 8) & 0xff).unwrap(),
+        u8::try_from(image & 0xff).unwrap(),
+    );
+    let (rows, cols) = term.screen().size();
+    let mut shown: HashMap<usize, Vec<u16>> = HashMap::new();
+    for y in 0..rows {
+        let row = (0..cols).find_map(|x| {
+            let cell = term.screen().cell(y, x)?;
+            let mut chars = cell.contents().chars();
+            (chars.next() == Some('\u{10EEEE}') && cell.fgcolor() == colour)
+                .then(|| marks.get(&chars.next()?).copied())
+                .flatten()
+        });
+        if let Some(n) = row {
+            shown.entry(n).or_default().push(y);
+        }
+    }
+    shown
+}
+
+/// A recorded log's records, the id and rows of the first card it types,
+/// and the size it starts at.
+type LoggedCard = (Vec<(u64, Logged)>, String, u16, (u16, u16));
+
+/// The recorded log `log` in `fixtures/compose` ([`LoggedCard`]).
+fn logged_card(log: &str) -> LoggedCard {
+    let path = format!(
+        "{}/../../fixtures/compose/{log}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let recs = read_log(&std::fs::read_to_string(path).unwrap());
+    let all: Vec<u8> = recs
+        .iter()
+        .filter_map(|(_, r)| match r {
+            Logged::Out(b) => Some(b.as_slice()),
+            Logged::Resize(..) => None,
+        })
+        .flatten()
+        .copied()
+        .collect();
+    let text = String::from_utf8_lossy(&all);
+    let at = text.find("[tile:").unwrap();
+    let id = text[at + 6..at + 12].to_string();
+    let total: u16 = text[at + 16..at + 18].parse().unwrap();
+    let size = recs.iter().find_map(|(_, r)| match r {
+        Logged::Resize(rows, cols) => Some((*rows, *cols)),
+        Logged::Out(_) => None,
+    });
+    (
+        recs,
+        id,
+        total,
+        size.unwrap_or_else(|| panic!("{log}: no size")),
+    )
+}
+
+/// Each card row of `id`'s block on the model's screen, with its screen row.
+fn block_rows(p: &Painter<Named>, id: &str) -> HashMap<usize, Vec<u16>> {
+    screen_rows(&p.parser)
+        .iter()
+        .zip(0..)
+        .filter_map(|(row, y)| {
+            let at = row.find(&format!("[tile:{id} "))? + 13;
+            Some((row[at..at + 2].parse::<usize>().ok()? - 1, vec![y]))
+        })
+        .collect()
+}
+
+/// The offsets, screen row less card row, of the card rows on the screen,
+/// each once and in order: a card drawn whole has one.
+fn card_offsets(shown: &HashMap<usize, Vec<u16>>) -> Vec<i64> {
+    let mut at: Vec<i64> = shown
+        .iter()
+        .flat_map(|(n, ys)| {
+            ys.iter()
+                .map(move |y| i64::from(*y) - i64::try_from(*n).unwrap())
+        })
+        .collect();
+    at.sort_unstable();
+    at.dedup();
+    at
+}
+
+#[test]
+fn placeholders_after_a_resize_never_show_a_second_card() {
+    // Real `OpenCode` sessions that lose rows, as when a split opens
+    // below, in a terminal that keeps the rows at the foot (Ghostty):
+    // `OpenCode` asks its size (`CSI 14 t`) alone, then draws its screen
+    // again. The screen model keeps the rows at the top, so a paint before
+    // `OpenCode` draws again put a second card where the first used to be
+    // (the Mac pass of 30 Nov: one frame, rows 10 to 21 of 22, under the
+    // first card moved up 23 rows).
+    //
+    // Known and bounded: when the split opens while `OpenCode` still writes
+    // the card, its frames laid out for the old size write the next row of
+    // the block where the old size had it, and that one card row shows
+    // apart from the rest, which the terminal moved up, until `OpenCode`
+    // draws again: eight frames (two of them ticks) within 0.1 s in each
+    // resize-ahead log.
+    let mut faults = Vec::new();
+    for (log, known) in [
+        ("konsole/opencode.txt", 0),
+        ("foot/opencode.txt", 0),
+        ("kitty/opencode-resize-ahead-a.txt", 8),
+        ("kitty/opencode-resize-ahead-b.txt", 8),
+    ] {
+        let (recs, id, total, (rows, cols)) = logged_card(log);
+        let mut p = Painter::new(
+            rows,
+            cols,
+            Route::KittyPlaceholders,
+            Named(id.clone(), total),
+        );
+        let image = p.cards.id(&id);
+        let mut term = vt100::Parser::new(rows, cols, 0);
+        let mut held = false;
+        let mut tick = 50_000;
+        let mut first = true;
+        let mut drawn = false;
+        let mut lost = 0;
+        let mut split = Vec::new();
+        for (t, rec) in &recs {
+            let mut outs = Vec::new();
+            while tick <= *t {
+                outs.push((tick, p.tick(Duration::from_micros(tick))));
+                tick += 50_000;
+            }
+            p.set_now(Duration::from_micros(*t));
+            match rec {
+                Logged::Out(bytes) => outs.push((*t, p.feed(bytes))),
+                Logged::Resize(..) if first => first = false,
+                Logged::Resize(rows, cols) => {
+                    if *rows < term.screen().size().0 && drawn {
+                        lost += 1;
+                    }
+                    resize_as_ghostty(&mut term, *rows, *cols);
+                    outs.push((*t, p.resize(*rows, *cols)));
+                }
+            }
+            for (at, out) in outs {
+                term.process(&out);
+                for w in out.windows(SYNC_ON.len()) {
+                    if w == SYNC_ON {
+                        held = true;
+                    } else if w == b"\x1b[?2026l" {
+                        held = false;
+                    }
+                }
+                if held {
+                    continue;
+                }
+                let tokens = tokens_shown(&term);
+                assert!(
+                    tokens.is_empty(),
+                    "{log}: at {at} us a token shows on {tokens:?}"
+                );
+                let shown = card_rows_shown(&term, image);
+                drawn |= !shown.is_empty();
+                let mut twice: Vec<_> = shown.iter().filter(|(_, ys)| ys.len() > 1).collect();
+                twice.sort_unstable();
+                if !twice.is_empty() {
+                    faults.push(format!(
+                        "{log} at {at} us, card row on screen rows: {twice:?}"
+                    ));
+                } else if card_offsets(&shown).len() > 1 {
+                    split.push(at);
+                }
+            }
+        }
+        assert!(lost > 0, "{log}: the screen never lost rows under the card");
+        let span = split.last().zip(split.first()).map_or(0, |(l, f)| l - f);
+        if split.len() > known || span > 100_000 {
+            faults.push(format!(
+                "{log}: one card at two offsets in {} frames over {span} us \
+                 (known: {known} within 0.1 s): {split:?}",
+                split.len()
+            ));
+        }
+        // Once `OpenCode` has drawn again, the card stands on its block.
+        let block = block_rows(&p, &id);
+        assert!(
+            !block.is_empty(),
+            "{log}: the block is off the screen at the end"
+        );
+        assert_eq!(card_rows_shown(&term, image), block, "{log}: at the end");
+    }
+    assert!(
+        faults.is_empty(),
+        "the card shows twice:\n{}",
+        faults.join("\n")
+    );
+}
+
+#[test]
+fn a_screen_that_lost_rows_inside_a_sequence_forgets_only_at_ground() {
+    // The resize comes between two reads of one colour: the model ends
+    // the colour first, so its rest is no text, and forgets the screen
+    // before the next text, also when the read ends the harness's update
+    // and reaches the model in one piece.
+    for end in [&b""[..], b"\x1b[?2026l"] {
+        let mut p = painter(Route::KittyPlaceholders);
+        let _ = p.feed(BLOCK);
+        let _ = p.feed(b"\x1b[8;1Hold");
+        let _ = p.feed(b"\x1b[8;1H\x1b[38;2;1");
+        let _ = p.resize(8, 40);
+        let _ = p.feed(&[b"0;20;30mX", end].concat());
+        let rows = screen_rows(&p.parser);
+        assert!(
+            rows.iter()
+                .all(|r| !r.contains("old") && !r.contains("[tile:")),
+            "{end:?}: {rows:?}"
+        );
+        assert_eq!(rows[7].trim(), "X", "{end:?}: the colour is no text");
+        let x = p.parser.screen().cell(7, 0).unwrap();
+        assert_eq!(x.fgcolor(), vt100::Color::Rgb(10, 20, 30));
+    }
+}
+
+#[test]
+fn a_screen_that_lost_rows_inside_a_held_sequence_forgets_before_the_update_ends() {
+    // The harness holds its update and its read ends inside a colour when
+    // the screen loses rows; the next read ends the colour and the update
+    // with no text between. The paint at the update's end reads the model
+    // only after it forgot the block's old rows, so it draws no card there.
+    // The Unicode placeholder of the kitty graphics protocol is U+10EEEE.
+    let placeholder = "\u{10EEEE}".as_bytes();
+    let mut p = painter(Route::KittyPlaceholders);
+    assert!(contains(&p.feed(BLOCK), placeholder), "the card is drawn");
+    let _ = p.feed(b"\x1b[?2026h\x1b[8;1H\x1b[38;2;1");
+    let _ = p.resize(8, 40);
+    let out = p.feed(b"0;20;30m\x1b[?2026l");
+    assert!(
+        !contains(&out, placeholder),
+        "a card is drawn on the block's old rows: {:?}",
+        String::from_utf8_lossy(&out)
+    );
+    let _ = p.feed(b"X");
+    let x = p.parser.screen().cell(7, 0).unwrap();
+    assert_eq!(x.contents(), "X", "the colour is no text");
+    assert_eq!(x.fgcolor(), vt100::Color::Rgb(10, 20, 30));
+}
+
+#[test]
+fn a_forget_owed_inside_a_sequence_survives_a_second_resize() {
+    // The screen loses rows while the harness's read ends inside a colour,
+    // then changes only its width, as a drag does, before the colour ends:
+    // the forget owed by the first resize still comes at ground.
+    let mut p = painter(Route::KittyPlaceholders);
+    let _ = p.feed(BLOCK);
+    let _ = p.feed(b"\x1b[8;1H\x1b[38;2;1");
+    let _ = p.resize(8, 40);
+    let _ = p.resize(8, 30);
+    let _ = p.feed(b"0;20;30mX");
+    let rows = screen_rows(&p.parser);
+    assert!(rows.iter().all(|r| !r.contains("[tile:")), "{rows:?}");
+}
+
+#[test]
+fn a_token_not_painted_yet_when_the_screen_lost_rows_is_still_blanked() {
+    // The harness's update holds a typed row when the screen loses rows:
+    // the row stays in the model, so the paint at the update's end covers
+    // its token.
+    let mut p = painter(Route::KittyPlaceholders);
+    let mut term = vt100::Parser::new(10, 40, 0);
+    term.process(&p.feed(b"\x1b[?2026h\x1b[6;1H[tile:a1b2c3 01/03] Signups"));
+    term.process(&p.resize(8, 40));
+    term.screen_mut().set_size(8, 40);
+    term.process(&p.feed(b"\x1b[?2026l"));
+    assert_eq!(tokens_shown(&term), Vec::<usize>::new());
+}
+
+#[test]
+fn the_cursor_and_colours_stay_when_the_screen_lost_rows() {
+    let mut p = painter(Route::KittyPlaceholders);
+    let _ = p.feed(BLOCK);
+    let _ = p.feed(b"\x1b[5;7H\x1b[1;38;2;9;8;7;48;2;1;2;3m");
+    let _ = p.resize(8, 40);
+    for (y, x) in [(0, 0), (4, 0), (7, 39)] {
+        let forgotten = p.parser.screen().cell(y, x).unwrap();
+        assert_eq!(
+            forgotten.bgcolor(),
+            vt100::Color::Default,
+            "a forgotten cell at {y},{x} keeps the harness's background"
+        );
+    }
+    let _ = p.feed(b"Q");
+    let q = p.parser.screen().cell(4, 6).unwrap();
+    assert_eq!(q.contents(), "Q");
+    assert!(q.bold());
+    assert_eq!(q.fgcolor(), vt100::Color::Rgb(9, 8, 7));
+    assert_eq!(q.bgcolor(), vt100::Color::Rgb(1, 2, 3));
+}
+
+#[test]
+fn placeholders_draw_the_card_again_after_a_resize_that_keeps_every_row() {
+    // Wider, then taller: the terminal and the model keep every row where
+    // it was, so the paint at the harness's next write draws the card on
+    // its block, its rows not written again.
+    for (rows, cols) in [(10, 50), (12, 50)] {
+        let mut p = painter(Route::KittyPlaceholders);
+        let _ = p.feed(BLOCK);
+        let _ = p.resize(rows, cols);
+        let paint = added(b"\x1b[14t", &p.feed(b"\x1b[14t"));
+        for (y, row) in kitty::placeholder_rows(FIRST_CARD, 20, 3)
+            .iter()
+            .enumerate()
+        {
+            let at = [
+                format!("\x1b[{};1H\x1b[0m", y + 1).as_bytes(),
+                row.as_bytes(),
+            ]
+            .concat();
+            assert!(contains(&paint, &at), "{rows} by {cols}: card row {y}");
+        }
+    }
+}
+
 #[test]
 fn precut_a_block_at_the_foot_shows_no_title_and_places_its_card() {
     let mut p = waiting_for_room();
