@@ -633,19 +633,51 @@ fn an_opencode_launcher_gets_no_config_file_and_an_old_one_is_named() {
     crate::addons::write_file(&file, br#"{"theme":"mine"}"#).unwrap();
     assert!(matches!(inputs(Some(Cli::Launcher)), Plan::ByRun(..)));
 
-    // What an earlier install wrote, or a file naming tiles that does not
-    // parse, is named with the command that moves it aside.
+    // What an earlier install wrote is planned to be moved aside; one with
+    // other user settings is planned to have only mcp.tiles removed.
     std::fs::remove_file(&file).unwrap();
     let Plan::Install(_, steps) = inputs(Some(Cli::Public)) else {
         panic!("sst/opencode should be installed");
     };
     install::apply(&steps, &|_, _| Ok(())).unwrap();
-    for text in [None, Some(&b"{\"mcp\": {\"tiles\": {}}"[..])] {
-        if let Some(text) = text {
-            crate::addons::write_file(&file, text).unwrap();
-        }
+    let Plan::Clean(path, _, clean_steps) = inputs(Some(Cli::Launcher)) else {
+        panic!("an old Tiles-only install should be planned for cleanup");
+    };
+    assert_eq!(path, on_path("opencode"));
+    assert_eq!(
+        clean_steps,
+        vec![Step::CleanOpencode {
+            path: file.clone(),
+            move_aside: true,
+        }]
+    );
+
+    crate::addons::write_file(
+        &file,
+        br#"{"theme":"mine","mcp":{"tiles":{"type":"local","command":["/opt/tiles","mcp"],"enabled":true}}}"#,
+    )
+    .unwrap();
+    let Plan::Clean(path, _, clean_steps) = inputs(Some(Cli::Launcher)) else {
+        panic!("a Tiles server alongside user settings should be planned for surgical cleanup");
+    };
+    assert_eq!(path, on_path("opencode"));
+    assert_eq!(
+        clean_steps,
+        vec![Step::CleanOpencode {
+            path: file.clone(),
+            move_aside: false,
+        }]
+    );
+
+    // An unparseable file naming tiles, or a tiles entry not provably Tiles'
+    // own, is left alone with the command that moves it aside.
+    for text in [
+        &b"{\"mcp\": {\"tiles\": {}"[..],
+        &b"{\"mcp\":{\"tiles\":{\"type\":\"local\",\"command\":[\"/usr/bin/custom\",\"mcp\"]}}}"[..],
+    ] {
+        crate::addons::write_file(&file, text).unwrap();
         let Plan::Other(path, why) = inputs(Some(Cli::Launcher)) else {
-            panic!("an old tiles server is not named: {text:?}");
+            panic!("unparseable or non-Tiles server should be left alone: {text:?}");
         };
         assert_eq!(path, on_path("opencode"));
         assert_eq!(
@@ -657,6 +689,69 @@ fn an_opencode_launcher_gets_no_config_file_and_an_old_one_is_named() {
         );
     }
     let _ = std::fs::remove_dir_all(dirs.home.parent().unwrap());
+}
+
+#[test]
+fn a_launcher_cleanup_asks_once_and_counts_as_set_up() {
+    let file = PathBuf::from("/home/u/.config/opencode/config.json");
+    let step = Step::CleanOpencode {
+        path: file.clone(),
+        move_aside: false,
+    };
+    let plans = vec![(
+        Harness::OpenCode,
+        Plan::Clean(
+            PathBuf::from("/bin/opencode"),
+            format!(
+                "{} holds a tiles server from an earlier install",
+                file.display()
+            ),
+            vec![step.clone()],
+        ),
+    )];
+    let copies = Copies {
+        this: PathBuf::from("/opt/homebrew/bin/tiles"),
+        current: "0.3.1".into(),
+        on_path: true,
+        ..Copies::default()
+    };
+    let r = report(plans.clone(), warp(), &copies, &[]);
+    assert_eq!(
+        hints(&plans),
+        vec![format!(
+            "  setup: OpenCode: {} holds a tiles server from an earlier install; run tiles setup to remove it",
+            file.display()
+        )]
+    );
+
+    // Dry run changes nothing and names the cleanup.
+    let (dry, installed, ok) = drive(answered(false, true), &r, None);
+    assert!(installed.is_empty() && ok, "{dry}");
+    assert!(dry.contains("Tiles would remove it"), "{dry}");
+    assert!(dry.contains("Dry run: nothing changed."), "{dry}");
+
+    // Declined changes nothing.
+    let (declined, installed, ok) = drive(Args::default(), &r, Some("n"));
+    assert!(installed.is_empty() && ok, "{declined}");
+    assert!(
+        declined.contains("Set up Tiles for OpenCode? [y/N] "),
+        "{declined}"
+    );
+    assert!(declined.contains("not confirmed;"), "{declined}");
+    assert!(declined.contains("Nothing changed."), "{declined}");
+
+    // Accepted applies the cleanup step and points at tiles check.
+    let (done, installed, ok) = drive(Args::default(), &r, Some("y"));
+    assert_eq!(installed, vec![Harness::OpenCode]);
+    assert!(ok, "{done}");
+    assert!(
+        done.contains(&format!("removed old tiles server; {}", super::LAUNCHER)),
+        "{done}"
+    );
+    assert!(
+        done.ends_with("Next: run tiles check, then start a session with tiles run opencode.\n"),
+        "{done}"
+    );
 }
 
 /// ADR-127: a launcher's row says why there is nothing to install, asks
