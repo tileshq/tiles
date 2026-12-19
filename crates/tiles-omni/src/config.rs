@@ -690,7 +690,7 @@ impl fmt::Display for ConfigError {
         match self {
             Self::Missing("URL") => write!(
                 f,
-                "no Omni URL: set {ENV_URL}, {ENV_CLI_URL}, or the Keychain item {KEYCHAIN_SERVICE}/{KEYCHAIN_URL} (docs/omni.md)"
+                "no Omni URL: set {ENV_URL}, {ENV_CLI_URL}, or run tiles omni set-key <your Omni URL> (docs/omni.md)"
             ),
             Self::Missing(_) => write!(
                 f,
@@ -947,7 +947,10 @@ mod tests {
     fn missing_and_malformed_settings_name_the_fix_without_the_key() {
         let empty = Fake(HashMap::new());
         let missing = OmniConfig::resolve(env(&[]), &empty).expect_err("missing");
-        assert!(missing.to_string().contains("TILES_OMNI_URL"));
+        assert_eq!(
+            missing.to_string(),
+            "no Omni URL: set TILES_OMNI_URL, OMNI_BASE_URL, or run tiles omni set-key <your Omni URL> (docs/omni.md)"
+        );
         let no_key = OmniConfig::resolve(
             env(&[]),
             &Fake(HashMap::from([("url", "https://a.omniapp.co")])),

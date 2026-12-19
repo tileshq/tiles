@@ -1032,4 +1032,21 @@ mod tests {
         assert_eq!(result.code, 1);
         assert!(result.err.contains("401"), "{}", result.err);
     }
+
+    #[test]
+    fn missing_omni_url_names_tiles_omni_set_key() {
+        let empty = Store(std::cell::RefCell::new(Vec::new()));
+        let connect = || {
+            tiles_omni::OmniConfig::resolve(|_| None, &empty)
+                .map(OmniClient::new)
+                .map_err(OmniError::from)
+        };
+        let result = drive(&connect, &["topics"], "");
+        assert_eq!(result.code, 1);
+        assert!(result.out.is_empty(), "{}", result.out);
+        assert_eq!(
+            result.err,
+            "tiles: no Omni URL: set TILES_OMNI_URL, OMNI_BASE_URL, or run tiles omni set-key <your Omni URL> (docs/omni.md)\n"
+        );
+    }
 }
