@@ -543,7 +543,11 @@ fn ask_terminal() -> (
     let mut probe = wrap::Probe::open();
     let named = tiles_term::detect::names(&serve::env, None);
     let questions = tiles_term::detect::questions(&serve::env);
-    let replies = probe.as_mut().ok().map(|p| p.query(questions, named));
+    let da1_alone = tiles_term::detect::da1_alone(&serve::env);
+    let replies = probe
+        .as_mut()
+        .ok()
+        .map(|p| p.query(questions, named, da1_alone));
     let typed = probe.as_mut().is_ok_and(|p| !p.take_typed().is_empty());
     let screen = run::Screen::of(probe.as_ref().ok());
     (replies, screen, probe.err(), typed)

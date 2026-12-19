@@ -357,11 +357,12 @@ impl Session {
 
     /// Asks the terminal what it is with `questions`
     /// ([`tiles_term::detect::questions`]), waiting longer where it is
-    /// `named` ([`collect_replies`]). What the terminal sent before the
-    /// questions is read first ([`typed_ahead`]). Keys sent after the replies
-    /// stay unread for the harness, and keys typed ahead or among them are
-    /// kept for it.
-    pub fn query(&mut self, questions: &str, named: bool) -> Replies {
+    /// `named` and skipping the leading-DA1 hold where it is recorded as
+    /// answering device attributes alone (`da1_alone`, [`collect_replies`]).
+    /// What the terminal sent before the questions is read first
+    /// ([`typed_ahead`]). Keys sent after the replies stay unread for the
+    /// harness, and keys typed ahead or among them are kept for it.
+    pub fn query(&mut self, questions: &str, named: bool, da1_alone: bool) -> Replies {
         let (keys, cut) = typed_ahead(rustix::stdio::stdin());
         self.typed.extend(keys);
         let mut out = io::stdout();
@@ -372,7 +373,7 @@ impl Session {
         {
             return Replies::default();
         }
-        let (replies, typed) = collect_replies(rustix::stdio::stdin(), named, cut);
+        let (replies, typed) = collect_replies(rustix::stdio::stdin(), named, da1_alone, cut);
         self.typed.extend(typed);
         replies
     }
@@ -420,7 +421,7 @@ impl Tty {
     }
 
     /// Asks the terminal what it is, as [`Session::query`] does.
-    pub fn query(&mut self, questions: &str, named: bool) -> Replies {
+    pub fn query(&mut self, questions: &str, named: bool, da1_alone: bool) -> Replies {
         let (keys, cut) = typed_ahead(self.file.as_fd());
         self.typed.extend(keys);
         if self
@@ -431,7 +432,7 @@ impl Tty {
         {
             return Replies::default();
         }
-        let (replies, typed) = collect_replies(self.file.as_fd(), named, cut);
+        let (replies, typed) = collect_replies(self.file.as_fd(), named, da1_alone, cut);
         self.typed.extend(typed);
         replies
     }
@@ -508,10 +509,10 @@ impl Probe {
     }
 
     /// Asks the terminal what it is, as [`Session::query`] does.
-    pub fn query(&mut self, questions: &str, named: bool) -> Replies {
+    pub fn query(&mut self, questions: &str, named: bool, da1_alone: bool) -> Replies {
         match self {
-            Self::Stdio(s) => s.query(questions, named),
-            Self::Tty(t) => t.query(questions, named),
+            Self::Stdio(s) => s.query(questions, named, da1_alone),
+            Self::Tty(t) => t.query(questions, named, da1_alone),
         }
     }
 
@@ -576,24 +577,31 @@ fn ready(input: BorrowedFd<'_>, left: &rustix::event::Timespec) -> Ready {
 /// XTVERSION names it, else after [`ANSWER_WAIT`]. Returns the answers, and
 /// the keys typed among them, in order.
 ///
-/// A device attributes reply that comes before any other answer is held
-/// for [`LEADING_GRACE`]: an answer to this round within it shows the
-/// reply was an earlier command's, late, and it is dropped and the read
-/// goes on; with none, it ends the answers, a terminal's that answers
-/// device attributes alone (ADR-149).
+/// Unless `da1_alone` is set (a terminal recorded in
+/// [`tiles_term::detect::plain`] as answering device attributes alone), a
+/// device attributes reply that comes before any other answer is held for
+/// [`LEADING_GRACE`]: an answer to this round within it shows the reply was
+/// an earlier command's, late, and it is dropped and the read goes on; with
+/// none, it ends the answers (ADR-149).
 ///
 /// The read starts with `cut`: what an answer cut by the end of what came
 /// before the questions had sent ([`typed_ahead`]).
-fn collect_replies(input: BorrowedFd<'_>, named: bool, cut: Vec<u8>) -> (Replies, Vec<u8>) {
-    collect_replies_by(input, named, cut, ready)
+fn collect_replies(
+    input: BorrowedFd<'_>,
+    named: bool,
+    da1_alone: bool,
+    cut: Vec<u8>,
+) -> (Replies, Vec<u8>) {
+    collect_replies_by(input, named, da1_alone, cut, ready)
 }
 
 /// How long a device attributes reply that comes before any other answer
 /// is held for this round's first answer, which shows it was an earlier
 /// command's (ADR-149). A terminal answers its questions in order, so its
-/// own answers follow a late reply as soon as it reads the questions; a
-/// terminal that answers device attributes alone, GNU screen's own, waits
-/// this much longer at each start.
+/// own answers follow a late reply as soon as it reads the questions; an
+/// unrecorded terminal that answers device attributes alone waits this much
+/// longer at each start, while GNU screen and the Linux console skip the
+/// hold (`da1_alone`).
 pub const LEADING_GRACE: Duration = Duration::from_millis(200);
 
 /// The terminal's line settings while it is read with a timeout, where
@@ -684,6 +692,7 @@ fn typed_ahead(input: BorrowedFd<'_>) -> (Vec<u8>, Vec<u8>) {
 fn collect_replies_by(
     input: BorrowedFd<'_>,
     named: bool,
+    da1_alone: bool,
     mut seen: Vec<u8>,
     ready: impl Fn(BorrowedFd<'_>, &rustix::event::Timespec) -> Ready,
 ) -> (Replies, Vec<u8>) {
@@ -728,7 +737,7 @@ fn collect_replies_by(
                     seen.drain(late);
                     held = None;
                 }
-                if held.is_none() && leading_device_attributes(&seen).is_some() {
+                if !da1_alone && held.is_none() && leading_device_attributes(&seen).is_some() {
                     held = Some(Instant::now());
                     continue;
                 }
@@ -964,7 +973,7 @@ mod tests {
         let (mut reader, mut writer) = std::io::pipe().unwrap();
         writer.write_all(b"\x1b_Gi=31;OK\x1b\\").unwrap();
         writer.write_all(b"\x1b[?62;4cls\r").unwrap();
-        let replies = collect_replies(reader.as_fd(), false, Vec::new()).0;
+        let replies = collect_replies(reader.as_fd(), false, false, Vec::new()).0;
         assert!(replies.kitty_graphics && replies.sixel && replies.complete);
         drop(writer);
         let mut later = Vec::new();
@@ -1064,7 +1073,7 @@ mod tests {
         let mut rest = b";6;17;18;21;22;52c".to_vec();
         rest.extend_from_slice(LATE_KITTY);
         sent(&mut pty, &pts, &rest);
-        let (replies, typed) = super::collect_replies(pts.as_fd(), true, cut);
+        let (replies, typed) = super::collect_replies(pts.as_fd(), true, false, cut);
         assert!(replies.complete && replies.kitty_graphics && !replies.sixel);
         assert_eq!(typed, b"");
         let after = rustix::termios::tcgetattr(&pts).unwrap();
@@ -1090,7 +1099,7 @@ mod tests {
         writer.write_all(LATE_KITTY).unwrap();
         writer.write_all(b"ls").unwrap();
         drop(writer);
-        let (replies, typed) = collect_replies(reader.as_fd(), true, Vec::new());
+        let (replies, typed) = collect_replies(reader.as_fd(), true, false, Vec::new());
         assert!(replies.complete && replies.kitty_graphics, "{replies:?}");
         assert!(!replies.sixel, "the late reply was taken for this round's");
         assert_eq!(replies.cell_px, Some((18, 36)));
@@ -1114,23 +1123,43 @@ mod tests {
             let (reader, mut writer) = std::io::pipe().unwrap();
             writer.write_all(answers).unwrap();
             let start = std::time::Instant::now();
-            let (replies, typed) = collect_replies(reader.as_fd(), true, Vec::new());
+            let (replies, typed) = collect_replies(reader.as_fd(), true, false, Vec::new());
             let took = start.elapsed();
             assert!(replies.complete, "{answers:?}");
             assert_eq!(replies.sixel, sixel, "{answers:?}");
             assert_eq!(typed, b"");
             assert!(
-                took >= super::LEADING_GRACE && took < super::ANSWER_WAIT,
+                took >= super::LEADING_GRACE
+                    && took < super::LEADING_GRACE + std::time::Duration::from_millis(500),
                 "{answers:?}: {took:?}"
             );
             drop(writer);
         }
+        // A terminal recorded as answering device attributes alone skips the
+        // hold: its reply ends the answers at once, and what follows is not
+        // read (ADR-149).
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"\x1b[?6cZ").unwrap();
+        let start = std::time::Instant::now();
+        let (replies, typed) = collect_replies(reader.as_fd(), false, true, Vec::new());
+        let took = start.elapsed();
+        assert!(replies.complete && !replies.sixel);
+        assert_eq!(typed, b"");
+        assert!(took < super::LEADING_GRACE, "{took:?}");
+        drop(writer);
+        let mut later = Vec::new();
+        reader.read_to_end(&mut later).unwrap();
+        assert_eq!(later, b"Z");
         // A reply after another answer ends the answers at once: what comes
         // after it is not read.
         let (mut reader, mut writer) = std::io::pipe().unwrap();
         writer.write_all(b"\x1b[6;18;9t\x1b[?62cZ").unwrap();
         drop(writer);
-        assert!(collect_replies(reader.as_fd(), true, Vec::new()).0.complete);
+        assert!(
+            collect_replies(reader.as_fd(), true, false, Vec::new())
+                .0
+                .complete
+        );
         let mut later = Vec::new();
         reader.read_to_end(&mut later).unwrap();
         assert_eq!(later, b"Z");
@@ -1152,7 +1181,8 @@ mod tests {
             let (tx, rx) = std::sync::mpsc::channel();
             let reader = std::thread::spawn(move || {
                 let start = std::time::Instant::now();
-                let got = super::collect_replies_by(pts.as_fd(), named, Vec::new(), unwatched);
+                let got =
+                    super::collect_replies_by(pts.as_fd(), named, false, Vec::new(), unwatched);
                 let after = rustix::termios::tcgetattr(&pts).unwrap();
                 tx.send((got, start.elapsed(), after)).unwrap();
             });
@@ -1188,7 +1218,7 @@ mod tests {
         let (reader, _writer) = std::io::pipe().unwrap();
         let start = std::time::Instant::now();
         assert!(
-            !collect_replies(reader.as_fd(), false, Vec::new())
+            !collect_replies(reader.as_fd(), false, false, Vec::new())
                 .0
                 .complete
         );
@@ -1211,7 +1241,7 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(3700));
                 writer.write_all(LATE_KITTY).unwrap();
             });
-            let (replies, typed) = collect_replies(reader.as_fd(), named, Vec::new());
+            let (replies, typed) = collect_replies(reader.as_fd(), named, false, Vec::new());
             terminal.join().unwrap();
             assert!(
                 replies.complete,
@@ -1230,7 +1260,7 @@ mod tests {
                 writer.write_all(bytes).unwrap();
             }
         });
-        let (replies, typed) = collect_replies(reader.as_fd(), true, Vec::new());
+        let (replies, typed) = collect_replies(reader.as_fd(), true, false, Vec::new());
         terminal.join().unwrap();
         assert!(replies.complete);
         assert_eq!(typed, b"a\x1b[A");
@@ -1253,7 +1283,7 @@ mod tests {
             writer.write_all(LATE_KITTY).unwrap();
             writer.write_all(b"ls\r").unwrap();
         });
-        let replies = collect_replies(reader.as_fd(), false, Vec::new()).0;
+        let replies = collect_replies(reader.as_fd(), false, false, Vec::new()).0;
         terminal.join().unwrap();
         assert!(replies.complete, "the device attributes reply was not read");
         assert!(replies.kitty_graphics);
@@ -1270,7 +1300,7 @@ mod tests {
         let (mut reader, mut writer) = std::io::pipe().unwrap();
         writer.write_all(b"\x1b[?62c").unwrap();
         assert!(
-            collect_replies(reader.as_fd(), false, Vec::new())
+            collect_replies(reader.as_fd(), false, false, Vec::new())
                 .0
                 .complete
         );

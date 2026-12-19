@@ -302,6 +302,9 @@ pub struct Plain {
     pub name: &'static str,
     /// What it is asked instead.
     pub asked: &'static str,
+    /// Whether this terminal is recorded as answering device attributes
+    /// (DA1) alone, so a leading DA1 reply is not held (ADR-149).
+    pub da1_alone: bool,
 }
 
 /// The terminals that are not sent the kitty graphics question. Each draws
@@ -317,34 +320,40 @@ mod plain_terminals {
     pub const TMUX: Plain = Plain {
         name: "tmux",
         asked: QUERIES_NO_GRAPHICS,
+        da1_alone: false,
     };
-    /// GNU screen, which passes no graphics and writes a DCS string's body
-    /// to the terminal it runs in as text.
+    /// GNU screen, which passes no graphics, writes a DCS string's body to
+    /// the terminal it runs in as text, and answers DA1 alone.
     pub const SCREEN: Plain = Plain {
         name: "GNU screen",
         asked: QUERIES_NO_DCS,
+        da1_alone: true,
     };
     /// Terminal.app, which prints the question, and a DCS string's body
-    /// too: it answers no XTGETTCAP.
+    /// too: it answers no XTGETTCAP (it does answer OSC 11 before DA1).
     pub const APPLE: Plain = Plain {
         name: "Terminal.app",
         asked: QUERIES_NO_DCS,
+        da1_alone: false,
     };
     /// Alacritty, which draws no pictures.
     pub const ALACRITTY: Plain = Plain {
         name: "Alacritty",
         asked: QUERIES_NO_GRAPHICS,
+        da1_alone: false,
     };
     /// A VTE terminal such as GNOME Terminal, where Tiles draws text
     /// whatever it answers.
     pub const VTE: Plain = Plain {
         name: "a VTE terminal",
         asked: QUERIES_NO_GRAPHICS,
+        da1_alone: false,
     };
-    /// The Linux console, which draws no pictures.
+    /// The Linux console, which draws no pictures and answers DA1 alone.
     pub const LINUX: Plain = Plain {
         name: "the Linux console",
         asked: QUERIES_NO_GRAPHICS,
+        da1_alone: true,
     };
 }
 
@@ -374,6 +383,13 @@ pub fn plain(env: &dyn Fn(&str) -> Option<String>) -> Option<&'static Plain> {
 #[must_use]
 pub fn questions(env: &dyn Fn(&str) -> Option<String>) -> &'static str {
     plain(env).map_or(QUERIES, |p| p.asked)
+}
+
+/// Whether [`plain`] names a terminal recorded as answering device
+/// attributes (DA1) alone: GNU screen or the Linux console (ADR-149).
+#[must_use]
+pub fn da1_alone(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    plain(env).is_some_and(|p| p.da1_alone)
 }
 
 impl Replies {
@@ -1334,22 +1350,40 @@ mod tests {
 
     #[test]
     fn each_plain_terminal_is_named_before_it_is_asked() {
+        type Case<'a> = (&'a [(&'a str, &'a str)], &'a str, bool);
         let apple = ("TERM_PROGRAM", "Apple_Terminal");
-        let named: [(&[(&str, &str)], &str); 11] = [
-            (&[apple, ("TERM", "xterm-256color")], "Terminal.app"),
-            (&[apple], "Terminal.app"),
-            (&[("TILES_TERMINAL", "apple-terminal")], "Terminal.app"),
-            (&[("TERM_PROGRAM", "tmux"), ("TERM", "dumb")], "tmux"),
-            (&[("KITTY_WINDOW_ID", "1"), ("TMUX", "/t,1,0")], "tmux"),
-            (&[("TILES_TERMINAL", "kitty"), ("TMUX", "/t,1,0")], "tmux"),
-            (&[("TERM", "screen")], "GNU screen"),
-            (&[("STY", "1.a"), ("KITTY_WINDOW_ID", "1")], "GNU screen"),
-            (&[("TERM", "alacritty")], "Alacritty"),
-            (&[("VTE_VERSION", "7600")], "a VTE terminal"),
-            (&[("TERM", "linux")], "the Linux console"),
+        let named: [Case<'_>; 11] = [
+            (&[apple, ("TERM", "xterm-256color")], "Terminal.app", false),
+            (&[apple], "Terminal.app", false),
+            (
+                &[("TILES_TERMINAL", "apple-terminal")],
+                "Terminal.app",
+                false,
+            ),
+            (&[("TERM_PROGRAM", "tmux"), ("TERM", "dumb")], "tmux", false),
+            (
+                &[("KITTY_WINDOW_ID", "1"), ("TMUX", "/t,1,0")],
+                "tmux",
+                false,
+            ),
+            (
+                &[("TILES_TERMINAL", "kitty"), ("TMUX", "/t,1,0")],
+                "tmux",
+                false,
+            ),
+            (&[("TERM", "screen")], "GNU screen", true),
+            (
+                &[("STY", "1.a"), ("KITTY_WINDOW_ID", "1")],
+                "GNU screen",
+                true,
+            ),
+            (&[("TERM", "alacritty")], "Alacritty", false),
+            (&[("VTE_VERSION", "7600")], "a VTE terminal", false),
+            (&[("TERM", "linux")], "the Linux console", true),
         ];
-        for (pairs, name) in named {
+        for (pairs, name, da1_alone) in named {
             assert_eq!(plain(pairs), Some(name), "{pairs:?}");
+            assert_eq!(super::da1_alone(&env(pairs)), da1_alone, "{pairs:?}");
         }
         assert_eq!(super::questions(&env(&[apple])), super::QUERIES_NO_DCS);
         assert_eq!(
@@ -1386,6 +1420,7 @@ mod tests {
         for pairs in asked {
             assert_eq!(plain(pairs), None, "{pairs:?}");
             assert_eq!(super::questions(&env(pairs)), super::QUERIES);
+            assert!(!super::da1_alone(&env(pairs)), "{pairs:?}");
         }
     }
 
