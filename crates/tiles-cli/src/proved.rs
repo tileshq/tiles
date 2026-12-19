@@ -41,7 +41,7 @@ pub const PROVED: [Row; 5] = [
     Row {
         harness: Harness::Claude,
         cli: None,
-        versions: &["2.1.347"],
+        versions: &["2.1.348"],
         record: "ADR-032",
     },
     Row {
@@ -201,7 +201,7 @@ mod tests {
             ]
         );
         assert_eq!(row(Harness::Pi, None).unwrap().newest(), "1.10.0");
-        assert_eq!(row(Harness::Claude, None).unwrap().versions, ["2.1.347"]);
+        assert_eq!(row(Harness::Claude, None).unwrap().versions, ["2.1.348"]);
         assert_eq!(
             row(Harness::Codex, None).unwrap().versions,
             ["0.163.0", "0.164.0", "0.166.0", "0.172.0", "0.174.0"]
@@ -223,6 +223,7 @@ mod tests {
     #[test]
     fn pi_claude_and_codex_compare_major_and_minor() {
         let claude = row(Harness::Claude, None).unwrap();
+        assert!(matches(claude, "2.1.348"));
         assert!(matches(claude, "2.1.347"));
         assert!(matches(claude, "2.1.346"));
         assert!(matches(claude, "2.1.337"));
@@ -299,7 +300,7 @@ mod tests {
         assert_eq!(
             run_line(Harness::Claude, None, Some("2.2.0")).as_deref(),
             Some(
-                "Tiles was proved on Claude Code 2.1.347, and this is 2.2.0; if a card misdraws, run tiles check"
+                "Tiles was proved on Claude Code 2.1.348, and this is 2.2.0; if a card misdraws, run tiles check"
             )
         );
         assert_eq!(run_line(Harness::Codex, None, Some("0.174.0")), None);
@@ -356,24 +357,31 @@ mod tests {
     #[test]
     fn check_fails_another_minor_and_only_says_an_unread_version() {
         assert_eq!(
+            check_line(Harness::Claude, Some("2.1.348")),
+            Some((
+                true,
+                "claude version: Claude Code 2.1.348, proved on 2.1.348 (ADR-032)".into()
+            ))
+        );
+        assert_eq!(
             check_line(Harness::Claude, Some("2.1.347")),
             Some((
                 true,
-                "claude version: Claude Code 2.1.347, proved on 2.1.347 (ADR-032)".into()
+                "claude version: Claude Code 2.1.347, proved on 2.1.348 (ADR-032)".into()
             ))
         );
         assert_eq!(
             check_line(Harness::Claude, Some("2.1.346")),
             Some((
                 true,
-                "claude version: Claude Code 2.1.346, proved on 2.1.347 (ADR-032)".into()
+                "claude version: Claude Code 2.1.346, proved on 2.1.348 (ADR-032)".into()
             ))
         );
         assert_eq!(
             check_line(Harness::Claude, Some("2.1.337")),
             Some((
                 true,
-                "claude version: Claude Code 2.1.337, proved on 2.1.347 (ADR-032)".into()
+                "claude version: Claude Code 2.1.337, proved on 2.1.348 (ADR-032)".into()
             ))
         );
         assert_eq!(
@@ -459,8 +467,8 @@ mod tests {
     #[test]
     fn doctor_prints_the_version_beside_the_proved_one() {
         assert_eq!(
-            doctor_note(Harness::Claude, None, Some("2.1.346")),
-            "2.1.346 (proved on 2.1.347)"
+            doctor_note(Harness::Claude, None, Some("2.1.347")),
+            "2.1.347 (proved on 2.1.348)"
         );
         assert_eq!(
             doctor_note(Harness::Pi, None, Some("1.2.0")),
