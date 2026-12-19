@@ -491,7 +491,7 @@ fn write_backup(path: &Path, suffix: &str, bytes: &[u8]) -> Result<PathBuf, Stri
 
 /// Moves `path` aside to a fresh `.aside` (or `.aside-N`) path beside it
 /// without ever overwriting an existing file, returning the path created.
-fn move_opencode_aside(path: &Path, is_symlink: bool, original: &[u8]) -> Result<PathBuf, String> {
+fn move_opencode_aside(path: &Path, is_symlink: bool) -> Result<PathBuf, String> {
     let candidates = backup_candidates(path, "aside")
         .ok_or_else(|| format!("cannot choose a backup path beside {}", show_path(path)))?;
     if is_symlink {
@@ -508,7 +508,6 @@ fn move_opencode_aside(path: &Path, is_symlink: bool, original: &[u8]) -> Result
             show_path(path)
         ));
     }
-    let mut use_copy_fallback = false;
     for candidate in candidates {
         match fs::hard_link(path, &candidate) {
             Ok(()) => {
@@ -519,24 +518,13 @@ fn move_opencode_aside(path: &Path, is_symlink: bool, original: &[u8]) -> Result
                 return Ok(candidate);
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-            Err(_) => {
-                use_copy_fallback = true;
-                break;
-            }
+            Err(e) => return Err(format!("cannot move {} aside: {e}", show_path(path))),
         }
     }
-    if !use_copy_fallback {
-        return Err(format!(
-            "every .aside name beside {} is taken",
-            show_path(path)
-        ));
-    }
-    let backup = write_backup(path, "aside", original)?;
-    if let Err(e) = fs::remove_file(path) {
-        let _ = fs::remove_file(&backup);
-        return Err(format!("cannot move {} aside: {e}", show_path(path)));
-    }
-    Ok(backup)
+    Err(format!(
+        "every .aside name beside {} is taken",
+        show_path(path)
+    ))
 }
 
 /// Atomically writes `bytes` to `target` with permissions `mode` through a
@@ -619,7 +607,7 @@ pub(super) fn clean_opencode_file(path: &Path) -> Result<CleanedOpencode, String
     }
     match plan_opencode_cleanup(&bytes) {
         Some(OpencodeCleanup::MoveAside) => {
-            move_opencode_aside(path, is_symlink, &bytes).map(CleanedOpencode::MovedAside)
+            move_opencode_aside(path, is_symlink).map(CleanedOpencode::MovedAside)
         }
         Some(OpencodeCleanup::RemoveServer(edited)) => {
             edit_opencode_with_backup(path, is_symlink, &bytes, &edited)

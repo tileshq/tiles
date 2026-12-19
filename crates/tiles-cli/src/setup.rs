@@ -897,19 +897,25 @@ fn cleaning(label: &str, what: &str, steps: &[Step], change: Change<'_>) -> Row 
                     "removed the old tiles server from {file}, a copy is at {}",
                     backup.display()
                 ),
+                (Some(file), Some(install::CleanedOpencode::AlreadyClean)) => {
+                    format!("nothing to remove: {file} no longer holds a tiles server")
+                }
                 _ => "removed old tiles server".to_string(),
             };
             Row::new(Mark::Done, label, format!("{did}; {LAUNCHER}"))
         }
-        Change::Failed(e) => {
-            let again = if e.ends_with("tiles setup") || e.ends_with("tiles setup again") {
-                ""
-            } else {
-                "; then tiles setup again"
-            };
-            Row::new(Mark::Failed, label, format!("failed: {e}{again}"))
-        }
+        Change::Failed(e) => failed_row(label, e),
     }
+}
+
+/// The step for a harness whose change failed with `e`.
+fn failed_row(label: &str, e: &str) -> Row {
+    let again = if e.ends_with("tiles setup") || e.ends_with("tiles setup again") {
+        ""
+    } else {
+        "; then tiles setup again"
+    };
+    Row::new(Mark::Failed, label, format!("failed: {e}{again}"))
 }
 
 /// The step for a harness with something to change; `replacing` says what its
@@ -938,14 +944,7 @@ fn changing(label: &str, replacing: Option<&String>, change: Change<'_>) -> Row 
         (Change::Done(_), Some(other)) => {
             Row::new(Mark::Done, label, format!("configured; it was {other}"))
         }
-        (Change::Failed(e), _) => {
-            let again = if e.ends_with("tiles setup") || e.ends_with("tiles setup again") {
-                ""
-            } else {
-                "; then tiles setup again"
-            };
-            Row::new(Mark::Failed, label, format!("failed: {e}{again}"))
-        }
+        (Change::Failed(e), _) => failed_row(label, e),
     }
 }
 
