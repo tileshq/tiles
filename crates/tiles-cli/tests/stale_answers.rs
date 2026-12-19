@@ -110,9 +110,6 @@ enum Term {
     Iterm2,
     Kitty,
     Unnamed,
-    Screen,
-    Linux,
-    Apple,
 }
 
 /// What the screen showed, what Tiles wrote to `"$REPORT"`, and every byte
@@ -184,11 +181,6 @@ fn session(name: &str, script: &str, term: Term, writes: &[(When, Duration, &[u8
             .env("TERM", "xterm-kitty")
             .env("KITTY_WINDOW_ID", "1"),
         Term::Unnamed => command.env("TERM", "xterm-256color"),
-        Term::Screen => command.env("TERM", "screen").env("STY", "1.a"),
-        Term::Linux => command.env("TERM", "linux"),
-        Term::Apple => command
-            .env("TERM", "xterm-256color")
-            .env("TERM_PROGRAM", "Apple_Terminal"),
     };
     let mut child = command.spawn(pts).unwrap();
     let screen = Arc::new(Mutex::new(Vec::new()));
@@ -536,59 +528,6 @@ fn a_cut_late_reply_on_dev_tty_is_not_taken_for_keys() {
     assert!(
         !seen.report.contains("were not kept"),
         "cut-tty: the cut reply's rest was taken for keys:\n{}",
-        seen.report
-    );
-}
-
-#[test]
-fn gnu_screen_and_the_linux_console_skip_the_leading_da1_hold() {
-    // GNU screen and the Linux console are recorded in detect::plain as
-    // answering DA1 alone: a key sent straight after DA1 stays unread for the
-    // next reader instead of being read during LEADING_GRACE, on both
-    // Tty::query (doctor redirected) and Session::query (run --dry-run).
-    for (name, term) in [("screen", Term::Screen), ("linux", Term::Linux)] {
-        let seen = session(
-            &format!("da1-alone-doctor-{name}"),
-            "\"$TILES\" doctor > \"$REPORT\" 2>&1",
-            term,
-            &[(When::Asked(1), Duration::from_millis(20), b"\x1b[?6cZ")],
-        );
-        assert!(
-            !seen.report.contains("were not kept"),
-            "{name} doctor held DA1 and read the trailing key:\n{}",
-            seen.report
-        );
-        let seen = session(
-            &format!("da1-alone-run-{name}"),
-            "\"$TILES\" run --dry-run codex 2> \"$REPORT\"",
-            term,
-            &[(When::Asked(1), Duration::from_millis(20), b"\x1b[?6cZ")],
-        );
-        assert!(
-            !seen.report.contains("were not kept"),
-            "{name} run held DA1 and read the trailing key:\n{}",
-            seen.report
-        );
-    }
-    // Terminal.app answers OSC 11 before DA1, so it is not on the DA1-alone
-    // list and still holds a leading late DA1 reply.
-    let seen = session(
-        "apple-holds-late-da1",
-        "\"$TILES\" doctor > \"$REPORT\" 2>&1",
-        Term::Apple,
-        &[
-            (When::Asked(1), Duration::from_millis(20), b"\x1b[?1;2c"),
-            (
-                When::Asked(1),
-                Duration::from_millis(20),
-                b"\x1b]11;rgb:ffff/ffff/ffff\x1b\\\x1b[?1;2c",
-            ),
-        ],
-    );
-    assert_eq!(echoed_after("apple-holds-late-da1", &seen, 1), None);
-    assert!(
-        seen.report.contains("light background"),
-        "apple-holds-late-da1: late DA1 ended the read:\n{}",
         seen.report
     );
 }
