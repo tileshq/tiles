@@ -1,0 +1,10 @@
+label=iterm-b-80
+date=Mon Dec 21 12:00:56 PST 2026
+TERM_PROGRAM=iTerm.app
+TERM=xterm-256color
+HOME=/tmp/tiles-final-vm2/homes/iterm-b-80.UHul3Y
+scratch=/tmp/tiles-final-vm2/homes/iterm-b-80.UHul3Y
+model=opencode/deepseek-v4.1-flash-free
+stty=16 80
+tty=/dev/ttys002
+tiles=tiles 0.0.0 (chart schema 1)

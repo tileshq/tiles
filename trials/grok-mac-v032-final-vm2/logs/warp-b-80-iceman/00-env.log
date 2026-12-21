@@ -1,0 +1,10 @@
+label=warp-b-80-iceman
+date=Mon Dec 21 12:45:26 PST 2026
+TERM_PROGRAM=WarpTerminal
+TERM=xterm-256color
+HOME=/tmp/tiles-final-vm2/homes/warp-b-80-iceman.LX2Vn6
+scratch=/tmp/tiles-final-vm2/homes/warp-b-80-iceman.LX2Vn6
+model=opencode/iceman-free
+stty=16 80
+tty=/dev/ttys001
+tiles=tiles 0.0.0 (chart schema 1)

@@ -1,0 +1,1 @@
+{"call":{"claim":{"kind":"compare","tone":"neutral"},"data":{"rows":[{"label":"Status","value":1}]},"fields":{"x":"label","y":"value"},"form":"big-number","title":"Foot check"},"fetched":[null],"labels":[null],"look":{"cell_px":[7.0,17.0],"scale":1.0,"term_cols":104,"term_rows":null},"omni":[false]}

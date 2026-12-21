@@ -1,0 +1,10 @@
+label=warp-b-80-flint
+date=Mon Dec 21 12:42:56 PST 2026
+TERM_PROGRAM=WarpTerminal
+TERM=xterm-256color
+HOME=/tmp/tiles-final-vm2/homes/warp-b-80-flint.UeugJL
+scratch=/tmp/tiles-final-vm2/homes/warp-b-80-flint.UeugJL
+model=opencode/flint-v1.1-free
+stty=16 80
+tty=/dev/ttys001
+tiles=tiles 0.0.0 (chart schema 1)

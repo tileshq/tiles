@@ -1,0 +1,10 @@
+label=warp-a-100-hy4c
+date=Mon Dec 21 12:37:30 PST 2026
+TERM_PROGRAM=WarpTerminal
+TERM=xterm-256color
+HOME=/tmp/tiles-final-vm2/homes/warp-a-100-hy4c.bJAyCt
+scratch=/tmp/tiles-final-vm2/homes/warp-a-100-hy4c.bJAyCt
+model=opencode/hy4-flash-free
+stty=41 100
+tty=/dev/ttys001
+tiles=tiles 0.0.0 (chart schema 1)

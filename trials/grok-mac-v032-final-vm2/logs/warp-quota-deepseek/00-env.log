@@ -1,0 +1,10 @@
+label=warp-quota-deepseek
+date=Mon Dec 21 12:36:08 PST 2026
+TERM_PROGRAM=WarpTerminal
+TERM=xterm-256color
+HOME=/tmp/tiles-final-vm2/homes/warp-quota-deepseek.Tzqb4W
+scratch=/tmp/tiles-final-vm2/homes/warp-quota-deepseek.Tzqb4W
+model=opencode/deepseek-v4.1-flash-free
+stty=41 100
+tty=/dev/ttys001
+tiles=tiles 0.0.0 (chart schema 1)

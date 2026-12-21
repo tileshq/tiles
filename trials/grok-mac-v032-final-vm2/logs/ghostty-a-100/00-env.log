@@ -1,0 +1,10 @@
+label=ghostty-a-100
+date=Mon Dec 21 12:03:57 PST 2026
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+HOME=/tmp/tiles-final-vm2/homes/ghostty-a-100.7NnApX
+scratch=/tmp/tiles-final-vm2/homes/ghostty-a-100.7NnApX
+model=opencode/deepseek-v4.1-flash-free
+stty=39 100
+tty=/dev/ttys001
+tiles=tiles 0.0.0 (chart schema 1)
