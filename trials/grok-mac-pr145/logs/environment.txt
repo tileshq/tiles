@@ -1,0 +1,11 @@
+=== environment ===
+Mon Dec 21 06:22:38 PST 2026
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+Darwin Apple-Virtual-Machine-1.local 25.6.0 Darwin Kernel Version 25.6.0: Fri Jul 31 19:16:43 PDT 2026; root:xnu-12377.161.14~5/RELEASE_ARM64_VMAPPLE arm64
+HOME=/Users/lume
+HEAD=048ebf805fe489d7173149e6727548e50d026eab
+branch=scratch/grok-mac-pr145-goldens
+cargo 1.99.1 (5f94df478 2026-08-27)
+rustc 1.99.1 (58cf8f9c3 2026-10-13)

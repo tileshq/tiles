@@ -1,0 +1,20 @@
+=== engine system_fonts at 048ebf805fe489d7173149e6727548e50d026eab ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/golden.rs (target/debug/deps/golden-82b9336d83d01d8d)
+
+running 1 test
+this machine's system fonts differ from those in /Users/lume/agent/repos/tiles/crates/tiles-engine/tests/golden-plain/worst-case-macos/fonts.txt: worst cases beyond Inter are checked with Inter alone. This machine has:
+PingFang SC 400 45f6f9fb50b6d31a1c65998fa5dc0b5fd70430a092fe4396ac19da39d1a98ed3
+PingFang SC 500 45f6f9fb50b6d31a1c65998fa5dc0b5fd70430a092fe4396ac19da39d1a98ed3
+PingFang SC 600 45f6f9fb50b6d31a1c65998fa5dc0b5fd70430a092fe4396ac19da39d1a98ed3
+Geeza Pro 400 23b7b9e52a62bcca03fc3020bd1ac8240c8c26683d1dc21bb72d50ab6676e85c
+Geeza Pro 500 1d733f86e9ec382833ba44a26e052244c68853f686fcaf51ebb0c6e8ffa76021
+Geeza Pro 600 1d733f86e9ec382833ba44a26e052244c68853f686fcaf51ebb0c6e8ffa76021
+Apple Color Emoji 400 581a994aeefdf8f4a5ff4183a7f360532af9a8c0112034bd9900974b4606ddc4
+Apple Color Emoji 500 581a994aeefdf8f4a5ff4183a7f360532af9a8c0112034bd9900974b4606ddc4
+Apple Color Emoji 600 581a994aeefdf8f4a5ff4183a7f360532af9a8c0112034bd9900974b4606ddc4
+
+test worst_cases_beyond_inter_match_their_macos_baselines ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.02s
+

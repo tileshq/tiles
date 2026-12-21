@@ -1,0 +1,107 @@
+=== golden test ===
+    Updating crates.io index
+    Updating git repository `https://github.com/anomalyco/tear`
+ Downloading crates ...
+  Downloaded serde_spanned v1.1.2
+  Downloaded flate2 v1.1.10
+  Downloaded itoa v1.0.18
+  Downloaded xattr v1.6.1
+  Downloaded find-msvc-tools v0.1.14
+  Downloaded toml_writer v1.1.3+spec-1.1.0
+  Downloaded toml_datetime v1.1.2+spec-1.1.0
+  Downloaded crc32fast v1.5.2
+  Downloaded tar v0.4.46
+  Downloaded log v0.4.34
+  Downloaded toml v1.1.8+spec-1.1.0
+  Downloaded hashbrown v0.17.1
+  Downloaded memchr v2.8.3
+  Downloaded cc v1.8.0
+  Downloaded indexmap v2.14.2
+  Downloaded syn v3.0.9
+  Downloaded winnow v1.0.4
+  Downloaded regex-syntax v0.8.11
+  Downloaded filetime v0.2.29
+  Downloaded regex v1.13.1
+  Downloaded toml_parser v1.1.5+spec-1.1.0
+  Downloaded regex-automata v0.4.18
+  Downloaded errno v0.3.14
+  Downloaded libc v0.2.191
+  Downloaded rustc-hash v2.1.3
+  Downloaded zlib-rs v0.6.8
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.191
+   Compiling memchr v2.8.3
+   Compiling cfg-if v1.0.5
+   Compiling serde_core v1.0.230
+   Compiling glob v0.3.4
+   Compiling zmij v1.0.23
+   Compiling clang-sys v1.9.1
+   Compiling rustix v1.1.6
+   Compiling bitflags v2.13.2
+   Compiling prettyplease v0.2.37
+   Compiling serde_json v1.0.157
+   Compiling errno v0.3.14
+   Compiling aho-corasick v1.1.5
+   Compiling regex-syntax v0.8.11
+   Compiling minimal-lexical v0.2.1
+   Compiling crc32fast v1.5.2
+   Compiling itoa v1.0.18
+   Compiling nom v7.1.3
+   Compiling syn v2.0.119
+   Compiling libloading v0.8.9
+   Compiling regex-automata v0.4.18
+   Compiling winnow v1.0.4
+   Compiling either v1.19.0
+   Compiling bindgen v0.72.1
+   Compiling simd-adler32 v0.3.10
+   Compiling adler2 v2.0.1
+   Compiling itertools v0.13.0
+   Compiling miniz_oxide v0.9.1
+   Compiling cexpr v0.6.0
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling xattr v1.6.1
+   Compiling toml_datetime v1.1.2+spec-1.1.0
+   Compiling serde_spanned v1.1.2
+   Compiling filetime v0.2.29
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.14
+   Compiling regex v1.13.1
+   Compiling shlex v1.3.0
+   Compiling toml_writer v1.1.3+spec-1.1.0
+   Compiling log v0.4.34
+   Compiling rustc-hash v2.1.3
+   Compiling toml v1.1.8+spec-1.1.0
+   Compiling cc v1.8.0
+   Compiling flate2 v1.1.10
+   Compiling tar v0.4.46
+   Compiling pkg-config v0.3.34
+   Compiling heck v0.5.0
+   Compiling syn v3.0.9
+   Compiling serde v1.0.230
+   Compiling tiles-engine v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-engine)
+   Compiling serde_derive v1.0.230
+   Compiling skia-bindings v0.153.3
+   Compiling tiles-intent v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-intent)
+   Compiling skia-safe v0.153.3
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.07s
+     Running tests/golden.rs (target/debug/deps/golden-82b9336d83d01d8d)
+
+running 1 test
+this machine's system fonts differ from those in /Users/lume/agent/repos/tiles/crates/tiles-engine/tests/golden-plain/worst-case-macos/fonts.txt: worst cases beyond Inter are checked with Inter alone. This machine has:
+PingFang SC 400 45f6f9fb50b6d31a1c65998fa5dc0b5fd70430a092fe4396ac19da39d1a98ed3
+PingFang SC 500 45f6f9fb50b6d31a1c65998fa5dc0b5fd70430a092fe4396ac19da39d1a98ed3
+PingFang SC 600 45f6f9fb50b6d31a1c65998fa5dc0b5fd70430a092fe4396ac19da39d1a98ed3
+Geeza Pro 400 23b7b9e52a62bcca03fc3020bd1ac8240c8c26683d1dc21bb72d50ab6676e85c
+Geeza Pro 500 1d733f86e9ec382833ba44a26e052244c68853f686fcaf51ebb0c6e8ffa76021
+Geeza Pro 600 1d733f86e9ec382833ba44a26e052244c68853f686fcaf51ebb0c6e8ffa76021
+Apple Color Emoji 400 581a994aeefdf8f4a5ff4183a7f360532af9a8c0112034bd9900974b4606ddc4
+Apple Color Emoji 500 581a994aeefdf8f4a5ff4183a7f360532af9a8c0112034bd9900974b4606ddc4
+Apple Color Emoji 600 581a994aeefdf8f4a5ff4183a7f360532af9a8c0112034bd9900974b4606ddc4
+
+test worst_cases_beyond_inter_match_their_macos_baselines ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.11s
+
+EXIT:0

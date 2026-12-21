@@ -1,0 +1,11 @@
+=== exact command ===
+cargo test -p tiles-engine --test golden worst_cases_beyond_inter
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running tests/golden.rs (target/debug/deps/golden-82b9336d83d01d8d)
+
+running 1 test
+test worst_cases_beyond_inter_match_their_macos_baselines ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.02s
+
+EXACT_EXIT:0
