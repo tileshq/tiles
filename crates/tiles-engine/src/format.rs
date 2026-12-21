@@ -14,6 +14,9 @@ pub struct NumberFormat {
     /// Each value to three significant figures with no trailing zeros, in
     /// place of `decimals`: a headline and its change.
     significant: bool,
+    /// The significant figures a `significant` format keeps: three, or two
+    /// where a mark's value has no room for three.
+    figures: i32,
 }
 
 impl NumberFormat {
@@ -65,6 +68,7 @@ impl NumberFormat {
             suffix,
             unit: None,
             significant: false,
+            figures: 3,
         }
     }
 
@@ -72,6 +76,14 @@ impl NumberFormat {
     #[must_use]
     pub fn with_unit(self, unit: Option<Unit>) -> Self {
         Self { unit, ..self }
+    }
+
+    /// The headline format a figure shorter, for a mark's value with no
+    /// room for three: 5120 reads 5.1K and 98600 99K, while 104200 keeps
+    /// 104K, as no figure left of the point is dropped.
+    #[must_use]
+    pub fn shorter(self) -> Self {
+        Self { figures: 2, ..self }
     }
 
     /// For axis ticks: thousands written `3k` when every tick is a whole
@@ -88,6 +100,7 @@ impl NumberFormat {
                 suffix: "k",
                 unit: None,
                 significant: false,
+                figures: 3,
             }
         } else {
             plain
@@ -102,7 +115,10 @@ impl NumberFormat {
         // 0.00M, and a headline's change +$27K beside $1.03M, not +$0.027M.
         if self.divisor > 1.0 && v != 0.0 && (v / self.divisor).abs() < 0.1 {
             let own = if self.significant {
-                Self::for_headline(&[v])
+                Self {
+                    figures: self.figures,
+                    ..Self::for_headline(&[v])
+                }
             } else {
                 Self::for_values(&[v])
             };
@@ -114,7 +130,7 @@ impl NumberFormat {
         let decimals = if zero {
             0
         } else if self.significant {
-            significant_decimals(x)
+            significant_decimals(x, self.figures)
         } else {
             self.decimals
         };
@@ -184,15 +200,15 @@ fn round_significant(x: f64) -> f64 {
     (x * k).round() / k
 }
 
-/// Decimals that show `x` to three significant figures: 23.6 takes one,
-/// 0.7 two (then trimmed), 262 none.
-fn significant_decimals(x: f64) -> usize {
+/// Decimals that show `x` to `figures` significant figures: to three, 23.6
+/// takes one, 0.7 two (then trimmed), 262 none.
+fn significant_decimals(x: f64, figures: i32) -> usize {
     if x == 0.0 || !x.is_finite() {
         return 0;
     }
     #[allow(clippy::cast_possible_truncation)] // A power of ten.
     let magnitude = x.abs().log10().floor() as i32;
-    usize::try_from(2 - magnitude).unwrap_or(0).min(6)
+    usize::try_from(figures - 1 - magnitude).unwrap_or(0).min(6)
 }
 
 #[cfg(test)]
@@ -282,6 +298,24 @@ mod tests {
         let small = NumberFormat::for_headline(&[12.345, 3.0]);
         assert_eq!(small.format(12.345), "12.3");
         assert_eq!(small.signed(-0.5), "\u{2212}0.5");
+    }
+
+    #[test]
+    fn a_shorter_headline_drops_a_decimal_but_no_whole_figure() {
+        // ADR-159: a column value with no room for three figures takes two,
+        // as a decimal fewer; a value of three whole figures keeps them.
+        let short = NumberFormat::for_headline(&[5_120.0, 104_200.0]).shorter();
+        assert_eq!(short.format(5_120.0), "5.1K");
+        assert_eq!(short.format(4_870.0), "4.9K");
+        assert_eq!(short.format(98_600.0), "99K");
+        assert_eq!(short.format(104_200.0), "104K");
+        assert_eq!(short.format(5_000.0), "5K");
+        let usd = NumberFormat::for_headline(&[1_032_000.0])
+            .shorter()
+            .with_unit(Some(tiles_intent::Unit::Usd));
+        assert_eq!(usd.format(1_032_000.0), "$1M");
+        assert_eq!(usd.format(27_400.0), "$27K");
+        assert_eq!(usd.format(4_870.0), "$4.9K");
     }
 
     #[test]
