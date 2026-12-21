@@ -1216,6 +1216,9 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
         // note quotes only what the model wrote, never a label read from
         // rows it may not see (ADR-013).
         let mut kept: Vec<(String, Vec<String>)> = Vec::new();
+        // Each row read from a value, with the value sent: its note is
+        // said only if the title check keeps the row.
+        let mut valued: Vec<(String, String)> = Vec::new();
         let keep = |kept: &mut Vec<(String, Vec<String>)>, label: String, sent: String| match kept
             .iter_mut()
             .find(|(l, _)| *l == label)
@@ -1243,10 +1246,7 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             });
             match row.and_then(|row| cols.first().map(|&c| row[c].label())) {
                 Some(label) => {
-                    intent.notes.push(format!(
-                        "Highlight \"{h}\" is a value, not a category, so Tiles highlighted \
-                         the row it is in."
-                    ));
+                    valued.push((label.clone(), h.clone()));
                     keep(&mut kept, label, h);
                 }
                 None => intent.notes.push(format!(
@@ -1260,7 +1260,7 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             .iter()
             .flat_map(|row| cols.iter().map(|&c| row[c].label()))
             .collect();
-        unnamed_highlight(intent, kept, &labels);
+        unnamed_highlight(intent, kept, valued, &labels);
     }
     // Small multiples colour every named panel; only lines that share one
     // plot keep one accent.
@@ -1301,10 +1301,13 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
 /// every text the call sent for it, one the title names by none of them,
 /// nor as a [`period_named`] among the card's `labels`, is left out, and
 /// with none named the card draws as an overview (one series every mark in
-/// the accent, several their category colours).
+/// the accent, several their category colours). Of `valued`, each row read
+/// from a value with the value sent, only a kept row's is noted, before the
+/// note on what was left out.
 fn unnamed_highlight(
     intent: &mut Intent,
     kept: Vec<(String, Vec<String>)>,
+    valued: Vec<(String, String)>,
     labels: &BTreeSet<String>,
 ) {
     let before = kept.len();
@@ -1321,6 +1324,16 @@ fn unnamed_highlight(
         }
     }
     intent.highlight = named;
+    let notes = valued
+        .into_iter()
+        .filter(|(label, _)| intent.highlight.contains(label))
+        .map(|(_, h)| {
+            format!(
+                "Highlight \"{h}\" is a value, not a category, so Tiles highlighted the \
+                 row it is in."
+            )
+        });
+    intent.notes.extend(notes);
     if unnamed.is_empty() {
         return;
     }
@@ -1336,6 +1349,14 @@ fn unnamed_highlight(
             if unnamed.len() == 1 { "it" } else { "them" }
         )
     });
+}
+
+/// The day of a day period `YYYY-MM-DD`, as [`period`] reads it.
+fn period_day(label: &str) -> Option<u32> {
+    let label = label.trim();
+    period(label)?;
+    let (_, d) = label.rsplit_once('-')?;
+    (label.len() == 10).then(|| d.parse().ok()).flatten()
 }
 
 /// A date period's year, month (none for a quarter) and quarter, as
@@ -1373,7 +1394,11 @@ fn period(label: &str) -> Option<Period> {
 /// quarter, so "Daily signups in July" names no single day. A year of one
 /// of the card's periods right beside the word, "July 2026" or "2026 Q3",
 /// keeps it to that year's period; a year elsewhere in the title, as in
-/// "July topped 2025's record", or a count such as 1500, does not.
+/// "July topped 2025's record", or a count such as 1500, does not. A day
+/// `YYYY-MM-DD` is also named by its month's name beside its day number,
+/// "July 4", "4 July" or "Jul 4", kept to its year the same way. A month
+/// word that is also a common word, "may" or "march", names a month only
+/// beside a card year or a day number, so "Signups may recover" names none.
 fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
     const MONTHS: [&str; 12] = [
         "January",
@@ -1389,9 +1414,11 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
         "November",
         "December",
     ];
+    const COMMON: [&str; 3] = ["may", "march", "mar"];
     let Some((y, m, q)) = period(label) else {
         return false;
     };
+    let day = period_day(label);
     let periods: Vec<_> = labels.iter().filter_map(|l| period(l)).collect();
     let words: Vec<String> = title
         .split(|c: char| !c.is_alphanumeric())
@@ -1404,15 +1431,57 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
             && w.parse()
                 .is_ok_and(|n: u32| periods.iter().any(|p| p.0 == n))
     };
+    let day_number = |w: &str| {
+        w.len() <= 2
+            && w.bytes().all(|b| b.is_ascii_digit())
+            && matches!(w.parse::<u32>(), Ok(1..=31))
+    };
+    // The words right before and after words[from..=to].
+    let beside = |from: usize, to: usize| -> Vec<&String> {
+        [from.checked_sub(1), Some(to + 1)]
+            .into_iter()
+            .flatten()
+            .filter_map(|j| words.get(j))
+            .collect()
+    };
+    let of_year = |from: usize, to: usize| {
+        let years: Vec<&String> = beside(from, to)
+            .into_iter()
+            .filter(|w| card_year(w))
+            .collect();
+        years.is_empty() || years.iter().any(|w| **w == y.to_string())
+    };
+    // A month word with its day number, "July 4, 2026", takes the year
+    // beside the pair.
+    let span = |i: usize| {
+        let day_at = |j: Option<usize>| j.filter(|&j| words.get(j).is_some_and(|w| day_number(w)));
+        (
+            day_at(i.checked_sub(1)).unwrap_or(i),
+            day_at(Some(i + 1)).unwrap_or(i),
+        )
+    };
     let names = |word: &str| {
         (0..words.len()).any(|i| {
-            let beside: Vec<&String> = [i.checked_sub(1), Some(i + 1)]
-                .into_iter()
-                .flatten()
-                .filter_map(|j| words.get(j))
-                .filter(|w| card_year(w))
-                .collect();
-            words[i] == word && (beside.is_empty() || beside.iter().any(|w| **w == y.to_string()))
+            let (from, to) = span(i);
+            words[i] == word
+                && of_year(from, to)
+                && (!COMMON.contains(&word)
+                    || beside(i, i).iter().any(|w| card_year(w) || day_number(w)))
+        })
+    };
+    let day_named = |word: &str| {
+        day.is_some_and(|d| {
+            (0..words.len()).any(|i| {
+                words[i] == word
+                    && [i.checked_sub(1), Some(i + 1)]
+                        .into_iter()
+                        .flatten()
+                        .any(|j| {
+                            words.get(j).is_some_and(|w| {
+                                day_number(w) && w.parse() == Ok(d) && of_year(i.min(j), i.max(j))
+                            })
+                        })
+            })
         })
     };
     let alone = |same: &dyn Fn(&Period) -> bool| {
@@ -1420,17 +1489,33 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
     };
     let month = m.is_some_and(|m| {
         let name = MONTHS[m - 1].to_lowercase();
-        alone(&|p| p.1 == Some(m)) && (names(&name) || names(&name[..3]))
+        (alone(&|p| p.1 == Some(m)) && (names(&name) || names(&name[..3])))
+            || day_named(&name)
+            || day_named(&name[..3])
     });
     month || (alone(&|p| p.2 == q) && names(&format!("q{q}")))
 }
 
 /// Whether `title` names `label`: the label as written, ignoring case, as
 /// whole words, so `W3` is named in "Signups dropped in W3" but neither in
-/// "W30" nor by "Berlin" in "Berliners".
+/// "W30" nor by "Berlin" in "Berliners". A label of one or two characters,
+/// or one all in capitals, is often also a common word (`IN`, `US`, `A`),
+/// so it is named only in its own case, and a single letter not by the
+/// title's first word, which is capitalized anyway: "Revenue by country in
+/// 2026" names no `IN`, "A look at plan revenue" no plan `A`.
 pub(crate) fn title_names(title: &str, label: &str) -> bool {
-    let words = |s: &str| -> Vec<char> { s.chars().flat_map(char::to_lowercase).collect() };
-    let (title, label) = (words(title), words(label.trim()));
+    let label = label.trim();
+    let exact = label.chars().count() <= 2
+        || (label.chars().any(char::is_alphabetic) && !label.chars().any(char::is_lowercase));
+    let words = |s: &str| -> Vec<char> {
+        if exact {
+            s.chars().collect()
+        } else {
+            s.chars().flat_map(char::to_lowercase).collect()
+        }
+    };
+    let (title, label) = (words(title), words(label));
+    let letter = label.len() == 1 && label[0].is_alphabetic();
     if label.is_empty() || label.len() > title.len() {
         return false;
     }
@@ -1439,6 +1524,7 @@ pub(crate) fn title_names(title: &str, label: &str) -> bool {
         title[at..at + label.len()] == label[..]
             && (!label[0].is_alphanumeric() || edge(at.checked_sub(1).map(|i| &title[i])))
             && (!label[label.len() - 1].is_alphanumeric() || edge(title.get(at + label.len())))
+            && !(letter && title[..at].iter().all(|c| !c.is_alphanumeric()))
     })
 }
 

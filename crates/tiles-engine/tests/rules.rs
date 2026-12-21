@@ -5700,7 +5700,8 @@ fn titled(title: &str, highlight: &[&str], series: bool) -> (tiles_intent::Inten
 
 /// K1 (owner, 21 Dec 2026): a highlight is a claim the title makes about
 /// the items it names. Highlighted labels the title names, as written,
-/// ignoring case, as whole words, keep the accent; one or several.
+/// ignoring case unless short or in capitals, as whole words, keep the
+/// accent; one or several.
 #[test]
 fn k1_a_highlight_the_title_names_is_kept() {
     let (i, s) = titled("Signups dropped in W3", &["W3"], false);
@@ -5713,8 +5714,8 @@ fn k1_a_highlight_the_title_names_is_kept() {
             .all(|m| (m.emphasis == Emphasis::Accent) == m.highlighted),
         "K1: the accent on W3 alone"
     );
-    // Several named, in any case.
-    let (i, s) = titled("w2 and W4 beat every other week", &["W2", "W4"], false);
+    // Several named; a label of two characters only in its own case.
+    let (i, s) = titled("W2 and W4 beat every other week", &["W2", "W4"], false);
     assert_eq!(i.highlight, ["W2", "W4"], "K1");
     assert!(i.notes.is_empty(), "K1: {:?}", i.notes);
     assert_eq!(s.marks().filter(|m| m.highlighted).count(), 2, "K1");
@@ -5779,11 +5780,11 @@ fn k1_a_value_the_title_states_keeps_its_row() {
     assert_eq!(i.highlight, ["W3"], "K1");
     assert_eq!(i.notes, [value]);
     assert_eq!(s.marks().filter(|m| m.highlighted).count(), 1, "K1");
+    // Its row then left out, no note says Tiles highlighted it.
     let (i, s) = titled("Signups fell", &["360"], false);
     assert!(i.highlight.is_empty(), "K1: {:?}", i.highlight);
-    assert_eq!(i.notes.len(), 2, "{:?}", i.notes);
-    assert_eq!(i.notes[0], value);
-    assert!(i.notes[1].starts_with("The title names no highlighted value (\"360\")"));
+    assert_eq!(i.notes.len(), 1, "{:?}", i.notes);
+    assert!(i.notes[0].starts_with("The title names no highlighted value (\"360\")"));
     assert!(s.marks().all(|m| !m.highlighted), "K1");
     // The same week sent as its label and as its value, in either order, is
     // one item the title names by its value: kept, and no note says it went.
@@ -5796,9 +5797,9 @@ fn k1_a_value_the_title_states_keeps_its_row() {
     // Named by neither, the week goes once, quoting both texts sent.
     let (i, _) = titled("Signups fell", &["W3", "360"], false);
     assert!(i.highlight.is_empty(), "K1: {:?}", i.highlight);
-    assert_eq!(i.notes.len(), 2, "{:?}", i.notes);
+    assert_eq!(i.notes.len(), 1, "{:?}", i.notes);
     assert!(
-        i.notes[1].starts_with("The title names no highlighted value (\"W3\", \"360\")"),
+        i.notes[0].starts_with("The title names no highlighted value (\"W3\", \"360\")"),
         "{:?}",
         i.notes
     );
@@ -5913,7 +5914,11 @@ fn k1_a_month_or_quarter_of_several_periods_names_none_of_them() {
     // A four-digit number that is no year of the card's periods is a count
     // or another year's mark, not the year the title is about.
     let months = ["2026-06", "2026-07", "2026-08"];
-    for title in ["July signups hit 1500", "July topped 2025's record"] {
+    for title in [
+        "July signups hit 1500",
+        "July topped 2025's record",
+        "July: 1500 signups, a record",
+    ] {
         let kept = periods_kept(&months, title, &["2026-07"]);
         assert_eq!(kept, ["2026-07"], "K1 {title:?}");
     }
@@ -5941,6 +5946,72 @@ fn k1_a_month_or_quarter_of_several_periods_names_none_of_them() {
         periods_kept(&quarters, "2026 Q3 beat Q2", &["2025-Q3"]),
         Vec::<String>::new()
     );
+}
+
+/// K1: a day is named by its month's name beside its day number, as a
+/// reader writes it, and kept to the year beside it.
+#[test]
+fn k1_a_title_names_a_day_by_its_month_and_day_number() {
+    let july: Vec<String> = (1..=31).map(|d| format!("2026-07-{d:02}")).collect();
+    let july: Vec<&str> = july.iter().map(String::as_str).collect();
+    for title in [
+        "Signups spiked on July 4",
+        "Signups spiked on 4 July",
+        "Jul 4 set a record",
+        "July 4, 2026 set a record",
+        "Signups spiked on 2026-07-04",
+    ] {
+        let kept = periods_kept(&july, title, &["2026-07-04"]);
+        assert_eq!(kept, ["2026-07-04"], "K1 {title:?}");
+    }
+    for title in ["Signups spiked on July 5", "Signups spiked in July"] {
+        let kept = periods_kept(&july, title, &["2026-07-04"]);
+        assert!(kept.is_empty(), "K1 {title:?}: {kept:?}");
+    }
+    let two_julys = ["2025-07-04", "2026-07-04"];
+    assert_eq!(
+        periods_kept(&two_julys, "July 4, 2026 set a record", &two_julys),
+        ["2026-07-04"],
+        "K1"
+    );
+}
+
+/// K1: a short label, or one in capitals, that is also a common word is
+/// not named by that word on an overview title, nor is a month that is
+/// one, "may", without a year or day beside it.
+#[test]
+fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
+    let bars = |labels: &[&str], title: &str, highlight: &str| {
+        let rows: Vec<serde_json::Value> = labels
+            .iter()
+            .enumerate()
+            .map(|(n, l)| serde_json::json!({"k": l, "v": 10 + n}))
+            .collect();
+        let mut v = intent("bar", &serde_json::json!({"x": "k", "y": "v"}), &rows);
+        v["title"] = title.into();
+        v["highlight"] = serde_json::json!([highlight]);
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        i.highlight
+    };
+    let countries = ["US", "IN", "DE"];
+    let kept = bars(&countries, "Revenue by country in 2026", "IN");
+    assert!(kept.is_empty(), "K1: {kept:?}");
+    assert_eq!(bars(&countries, "IN leads revenue", "IN"), ["IN"], "K1");
+    let plans = ["A", "B", "C"];
+    let kept = bars(&plans, "A look at plan revenue", "A");
+    assert!(kept.is_empty(), "K1: {kept:?}");
+    assert_eq!(bars(&plans, "Plan A leads revenue", "A"), ["A"], "K1");
+    let months = ["2026-04", "2026-05", "2026-06"];
+    let kept = periods_kept(&months, "Signups may recover", &["2026-05"]);
+    assert!(kept.is_empty(), "K1: {kept:?}");
+    assert_eq!(
+        periods_kept(&months, "May 2026 set a record", &["2026-05"]),
+        ["2026-05"],
+        "K1"
+    );
+    let kept = periods_kept(&months, "May was the busiest month of 2026", &["2026-05"]);
+    assert!(kept.is_empty(), "K1: {kept:?}");
 }
 
 /// K1: a label the title holds only part of, or holds only inside a longer

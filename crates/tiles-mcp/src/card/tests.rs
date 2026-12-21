@@ -1540,14 +1540,15 @@ const VALUE_NOTE: &str = "Highlight \"9\" is a value, not a category, so Tiles h
 #[test]
 fn a_value_highlight_returns_its_note_without_an_omni_label() {
     let card = omni_orders_card("Orders peaked");
-    // The title names no week, so the highlight then goes (playbook K1),
-    // and that note too quotes the value sent, never the row's label.
+    // The title names no week, so the highlight then goes (playbook K1);
+    // its note quotes the value sent, never the row's label, and no note
+    // says Tiles highlighted the row it then left out.
     let unnamed = "The title names no highlighted value (\"9\"), so Tiles drew the card \
                    without a highlight; highlight only the items a title's claim names.";
-    assert_eq!(card.faces[0].notes, [VALUE_NOTE, unnamed]);
+    assert_eq!(card.faces[0].notes, [unnamed]);
     let text = text_result(&card, Draw::Image, false, &[]);
     assert!(
-        text.contains(VALUE_NOTE) && text.contains(unnamed),
+        text.contains(unnamed) && !text.contains(VALUE_NOTE),
         "{text}"
     );
     assert!(
@@ -2221,10 +2222,11 @@ fn the_live_dashboards_slips_draw_with_a_note() {
     )
     .unwrap_or_else(|e| panic!("{e}"));
     let text = text_result(&card, Draw::Block, false, &[]);
+    // The line's title names no such value, so its highlight goes, and
+    // the note says so, quoting the value sent.
     assert!(
         text.contains(&format!(
-            "Highlight \"{last}\" is a value, not a category, so Tiles highlighted the row \
-             it is in."
+            "The title names no highlighted value (\"{last}\")"
         )),
         "{text}"
     );
