@@ -4563,12 +4563,15 @@ fn saved_card(json: &str) -> (serde_json::Value, Look) {
     (saved["call"].clone(), look)
 }
 
-/// Two more of the owner's kind of card at 100 columns from a Mac release
-/// run on 21 December 2026, both drawn below ADR-159's floor before the
+/// Three more of the owner's kind of card at 100 columns from Mac release
+/// runs on 21 December 2026, all drawn below ADR-159's floor before the
 /// amendment: in Ghostty (an 8x17 px cell at scale 2, 4 CSS px a column)
-/// every second month went unlabelled, and in iTerm2 (7x17 at scale 1), with
-/// `orders` the shorter series, no `orders` column carried its value. Each
-/// now writes every value of both series, every month and no left axis.
+/// every second month went unlabelled; in iTerm2 (7x17 at scale 1), with
+/// `orders` the shorter series, no `orders` column carried its value; and in
+/// kitty on a Retina screen (14x25 at scale 2, 7 CSS px a column), with
+/// `Contacts` about a twentieth of `Orders`, no `Contacts` column carried its
+/// value and a left axis 0-35k was drawn. Each now writes every value of both
+/// series, every month and no left axis.
 #[test]
 fn the_release_runs_bar_lines_write_every_value_at_100_columns() {
     for (name, json) in [
@@ -4581,6 +4584,10 @@ fn the_release_runs_bar_lines_write_every_value_at_100_columns() {
             include_str!(
                 "../../../../fixtures/cards/bar-line-iterm2-100-columns-small-orders.json"
             ),
+        ),
+        (
+            "kitty 14x25 at 2",
+            include_str!("../../../../fixtures/cards/bar-line-kitty-14x25-at-2-100-columns.json"),
         ),
     ] {
         let (call, look) = saved_card(json);
