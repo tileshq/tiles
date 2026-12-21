@@ -28,6 +28,8 @@
 mod board;
 mod screen;
 mod state;
+#[cfg(test)]
+mod state_properties;
 mod trace;
 
 use std::io::Write as _;

@@ -19,6 +19,7 @@ tiles-intent.workspace = true
 vt100 = { version = "0.16.2", optional = true }
 
 [dev-dependencies]
+proptest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Model tests (ADR-147): a test-only host binary that `tear test` drives.
