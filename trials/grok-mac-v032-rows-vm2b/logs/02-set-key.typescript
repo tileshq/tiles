@@ -1,0 +1,2 @@
+Omni API key for 127.0.0.1:9 (input hidden): 
+tiles: stored the Omni URL and API key for 127.0.0.1:9 in the login Keychain; only this tiles binary reads them without a macOS prompt. To check, run: security find-generic-password -s tiles.omni -a api-key@127.0.0.1:9 -w, which should ask first (choose Deny)

@@ -1,0 +1,11 @@
+First set-key attempt used a scratch HOME with no login Keychain reachable.
+HOME=/tmp/tiles-vm2b/home.0hw3qm
+Command: tiles omni set-key https://127.0.0.1:9
+Prompt: Omni API key for 127.0.0.1:9 (input hidden):
+macOS dialog: Keychain Not Found — A keychain cannot be found to store "url".
+Action: Cancel (did not Reset To Defaults)
+Result: tiles: the Keychain refused to store tiles.omni/url (status -60006)
+exit=1
+Still: stills/02-keychain-not-found-scratch-home.png
+
+The successful re-run used a fresh scratch HOME with the VM login Keychain symlinked in so the login Keychain stayed accessible.

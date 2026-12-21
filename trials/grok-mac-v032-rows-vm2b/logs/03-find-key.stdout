@@ -1,0 +1,20 @@
+keychain: "/Users/lume/Library/Keychains/login.keychain-db"
+version: 512
+class: "genp"
+attributes:
+    0x00000007 <blob>="tiles.omni"
+    0x00000008 <blob>=<NULL>
+    "acct"<blob>="api-key@127.0.0.1:9"
+    "cdat"<timedate>=0x32303236313232313136333733335A00  "20261221163733Z\000"
+    "crtr"<uint32>=<NULL>
+    "cusi"<sint32>=<NULL>
+    "desc"<blob>=<NULL>
+    "gena"<blob>=<NULL>
+    "icmt"<blob>=<NULL>
+    "invi"<sint32>=<NULL>
+    "mdat"<timedate>=0x32303236313232313136333733335A00  "20261221163733Z\000"
+    "nega"<sint32>=<NULL>
+    "prot"<blob>=<NULL>
+    "scrp"<sint32>=<NULL>
+    "svce"<blob>="tiles.omni"
+    "type"<uint32>=<NULL>
