@@ -57,7 +57,26 @@ Run once, outside CI, on this model:
 
 ### The broken variants
 
-On this model, `room-keeps-old` breaks `CardStays` in `CI_two.cfg`'s bounds (above). The others were last run on earlier versions of the model (14 December), each in its config's full bounds. These broke the property named for them: `keys-past-held` and `keys-mid-reveal` break `KeysSeeHeldLines` (traces of 11 states); `no-torn` breaks `HoldOnWholeScreens` (8); `no-reveal-snapshot` breaks `RevealShowsCard` (9); `stale-snapshot` (9), `up-shows-typed` (10) and `up-shows-held` (12) break `CardStays`; `enter-twice` breaks `EntersOnce` (10); `no-uploads-of` (4) and `leave-keeps-kept` (13) break `PlacedPicturesExist`; `handover-keeps-pictures` breaks `GaveUpCleanly` (7); `suspend-keeps-pictures` breaks `TerminalGivenBack` (8). `stop-drops-reveal` was cut at 25 minutes in `Pipe.cfg` with no verdict. The four liveness variants have no verdict, as above.
+Every safety variant breaks the property named for it on this model, in the bounds `check.sh mutants` gives it, each cut at 10 minutes:
+
+| Variant | Config | Breaks | Trace | Distinct states | Time |
+|---|---|---|---|---|---|
+| `keys-past-held` | `Pipe.cfg` | `KeysSeeHeldLines` | 11 states | 130,341 | 13 s |
+| `keys-mid-reveal` | `Pipe.cfg` | `KeysSeeHeldLines` | 11 | 130,511 | 13 s |
+| `stop-drops-reveal` | `Pipe.cfg` | `KeysSeeHeldLines` | 16 | 3,822,126 | 8 min 30 s |
+| `no-torn` | `Pipe.cfg` | `HoldOnWholeScreens` | 8 | 7,694 | 1 s |
+| `no-reveal-snapshot` | `Two.cfg` | `RevealShowsCard` | 9 | 15,914 | 3 s |
+| `stale-snapshot` | `Two.cfg` | `CardStays` | 9 | 28,249 | 5 s |
+| `up-shows-typed` | `Pipe.cfg` | `CardStays` | 10 | 90,947 | 9 s |
+| `up-shows-held` | `Two.cfg` | `CardStays` | 12 | 265,576 | 48 s |
+| `room-keeps-old` | `CI_two.cfg` | `CardStays` | 11 | 23,644 | 7 s |
+| `enter-twice` | `Early.cfg` | `EntersOnce` | 10 | 22,120 | 10 s |
+| `no-uploads-of` | `Pipe.cfg` | `PlacedPicturesExist` | 6 | 1,000 | under 1 s |
+| `leave-keeps-kept` | `Pipe.cfg` | `PlacedPicturesExist` | 13 | 2,784,632 | 5 min 56 s |
+| `handover-keeps-pictures` | `Pipe.cfg` | `GaveUpCleanly` | 7 | 2,132 | 1 s |
+| `suspend-keeps-pictures` | `Pipe.cfg` | `TerminalGivenBack` | 8 | 9,255 | 2 s |
+
+`stop-drops-reveal` also breaks it in `CI_ends.cfg`'s bounds, in 20 s. The four liveness variants have no verdict, as above.
 
 ## What one step stands for
 
