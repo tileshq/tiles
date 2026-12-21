@@ -5785,6 +5785,23 @@ fn k1_a_value_the_title_states_keeps_its_row() {
     assert_eq!(i.notes[0], value);
     assert!(i.notes[1].starts_with("The title names no highlighted value (\"360\")"));
     assert!(s.marks().all(|m| !m.highlighted), "K1");
+    // The same week sent as its label and as its value, in either order, is
+    // one item the title names by its value: kept, and no note says it went.
+    for highlight in [["W3", "360"], ["360", "W3"]] {
+        let (i, s) = titled("Signups fell to 360", &highlight, false);
+        assert_eq!(i.highlight, ["W3"], "K1 {highlight:?}");
+        assert_eq!(i.notes, [value], "K1 {highlight:?}");
+        assert_eq!(s.marks().filter(|m| m.highlighted).count(), 1, "K1");
+    }
+    // Named by neither, the week goes once, quoting both texts sent.
+    let (i, _) = titled("Signups fell", &["W3", "360"], false);
+    assert!(i.highlight.is_empty(), "K1: {:?}", i.highlight);
+    assert_eq!(i.notes.len(), 2, "{:?}", i.notes);
+    assert!(
+        i.notes[1].starts_with("The title names no highlighted value (\"W3\", \"360\")"),
+        "{:?}",
+        i.notes
+    );
 }
 
 /// K1: a label the title holds only part of, or holds only inside a longer

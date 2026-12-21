@@ -1211,17 +1211,25 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             .filter(|r| r.kind == RoleKind::Number)
             .filter_map(|r| intent.column(&r.name))
             .collect();
-        // Each kept label with the text the call sent for it, so that a
+        // Each kept label with every text the call sent for it, so that a
         // note quotes only what the model wrote, never a label read from
         // rows it may not see (ADR-013).
-        let mut kept: Vec<(String, String)> = Vec::new();
+        let mut kept: Vec<(String, Vec<String>)> = Vec::new();
+        let keep = |kept: &mut Vec<(String, Vec<String>)>, label: String, sent: String| match kept
+            .iter_mut()
+            .find(|(l, _)| *l == label)
+        {
+            Some((_, texts)) if !texts.contains(&sent) => texts.push(sent),
+            Some(_) => {}
+            None => kept.push((label, vec![sent])),
+        };
         for h in std::mem::take(&mut intent.highlight) {
             let rows = &intent.table.rows;
             if rows
                 .iter()
                 .any(|row| cols.iter().any(|&c| row[c].label() == h))
             {
-                kept.push((h.clone(), h));
+                keep(&mut kept, h.clone(), h);
                 continue;
             }
             let value = h.trim().replace(',', "").parse::<f64>().ok();
@@ -1238,9 +1246,7 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
                         "Highlight \"{h}\" is a value, not a category, so Tiles highlighted \
                          the row it is in."
                     ));
-                    if !kept.iter().any(|(l, _)| *l == label) {
-                        kept.push((label, h));
-                    }
+                    keep(&mut kept, label, h);
                 }
                 None => intent.notes.push(format!(
                     "Highlight \"{h}\" names nothing on the card, so Tiles left it out."
@@ -1285,17 +1291,19 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
 
 /// [`mend_highlight`] for the title: a highlight is a claim the title makes
 /// about the items it names (playbook K1), so of `kept`, each label with
-/// the text the call sent for it, one the title names by neither is left
-/// out, and with none named the card draws as an overview (one series every
+/// every text the call sent for it, one the title names by none of them is
+/// left out, and with none named the card draws as an overview (one series every
 /// mark in the accent, several their category colours).
-fn unnamed_highlight(intent: &mut Intent, kept: Vec<(String, String)>) {
+fn unnamed_highlight(intent: &mut Intent, kept: Vec<(String, Vec<String>)>) {
     let before = kept.len();
-    let (mut named, mut unnamed) = (Vec::new(), Vec::new());
+    let (mut named, mut unnamed, mut dropped) = (Vec::new(), Vec::new(), 0);
     for (label, sent) in kept {
-        if title_names(&intent.title, &label) || title_names(&intent.title, &sent) {
+        if title_names(&intent.title, &label) || sent.iter().any(|s| title_names(&intent.title, s))
+        {
             named.push(label);
         } else {
-            unnamed.push(format!("\"{sent}\""));
+            dropped += 1;
+            unnamed.extend(sent.iter().map(|s| format!("\"{s}\"")));
         }
     }
     intent.highlight = named;
@@ -1303,7 +1311,7 @@ fn unnamed_highlight(intent: &mut Intent, kept: Vec<(String, String)>) {
         return;
     }
     let list = unnamed.join(", ");
-    intent.notes.push(if unnamed.len() == before {
+    intent.notes.push(if dropped == before {
         format!(
             "The title names no highlighted value ({list}), so Tiles drew the card without a \
              highlight; highlight only the items a title's claim names."
