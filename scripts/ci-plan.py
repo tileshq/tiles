@@ -6,10 +6,10 @@ Writes three outputs to GITHUB_OUTPUT, each `true` or `false`:
   outside     A pull request from a fork whose author has no write access and
               which lacks the full-ci label. Only policy and secrets run, and
               the `checks passed` check fails until a maintainer adds the label.
-  skip-build  rust, release-binary, no-network, fuzz, tear, formal and
-              frame-model skip: every changed file is docs text that no
-              build, test, fuzz target, proof or release check reads, or the
-              pull request is outside.
+  skip-build  rust, differential, release-binary, no-network, fuzz, tear,
+              formal and frame-model skip: every changed file is docs text
+              that no build, test, fuzz target, proof or release check reads,
+              or the pull request is outside.
   skip-deep   fuzz, tear, formal and frame-model skip: every changed file is
               docs text or under adapters/, which no fuzz target, model test
               or proof reads, or the pull request is outside.
@@ -87,7 +87,7 @@ def plan(outside: bool, changed: list[str] | None) -> tuple[dict[str, bool], str
     if not code:
         return (
             {"outside": False, "skip-build": True, "skip-deep": True},
-            f"All {len(changed)} changed files are docs text: rust, release-binary, no-network, fuzz, tear, formal and frame-model skip.",
+            f"All {len(changed)} changed files are docs text: rust, differential, release-binary, no-network, fuzz, tear, formal and frame-model skip.",
         )
     deep = [path for path in code if not is_adapter(path)]
     if not deep:
