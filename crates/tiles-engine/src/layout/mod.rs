@@ -111,13 +111,18 @@ fn year_month(label: &str) -> Option<(u32, usize)> {
 }
 
 /// Periods written `YYYY-MM`, as a time axis writes them: `Jan 26`, or
-/// where every period falls in one year that year only on the first label,
-/// `Jan 26`, `Feb`, `Mar`, so twelve months fit a narrow card. With
+/// with `year_once` where every period falls in one year that year only on
+/// the first label, `Jan 26`, `Feb`, `Mar`, so a bar-line's twelve months
+/// fit a narrow card (ADR-159). With
 /// `thin`, as on a point-based time axis, thinned to a calendar-aligned step
 /// of 1, 2, 3, 6 or 12 months so at most [`MAX_MONTH_TICKS`] show, as the
 /// gallery's month axes do; otherwise every period keeps its label, one per
 /// band. `None` when any label is not such a period.
-fn month_ticks(labels: &[(String, f32)], thin: bool) -> Option<Vec<(String, f32)>> {
+fn month_ticks(
+    labels: &[(String, f32)],
+    thin: bool,
+    year_once: bool,
+) -> Option<Vec<(String, f32)>> {
     const NAMES: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -136,7 +141,7 @@ fn month_ticks(labels: &[(String, f32)], thin: bool) -> Option<Vec<(String, f32)
     } else {
         1
     };
-    let one_year = parsed.iter().all(|p| p.0 == parsed[0].0);
+    let one_year = year_once && parsed.iter().all(|p| p.0 == parsed[0].0);
     let mut out: Vec<(String, f32)> = parsed
         .iter()
         .filter(|p| (p.1 - 1) % step == 0)
@@ -2111,7 +2116,7 @@ impl Ctx<'_> {
     /// steps wrapped or cut (ADR-139), for the axis `under` names. Returns the height they take below `plot_bottom`.
     fn bottom_labels(&mut self, labels: &[(String, f32)], plot_bottom: f32, under: Under) -> f32 {
         let style = self.label_style();
-        let months = month_ticks(labels, under == Under::Points);
+        let months = month_ticks(labels, under == Under::Points, under == Under::YearOnce);
         let labels = months.as_deref().unwrap_or(labels);
         let names: Vec<String> = labels.iter().map(|(l, _)| l.clone()).collect();
         // Each label's lines. A waterfall step's name is never left out: it
@@ -2612,6 +2617,9 @@ const LINE_SWATCH: f32 = 14.0;
 enum Under {
     /// One category per band.
     Bands,
+    /// One category per band, whose months of one year write that year on
+    /// the first label alone, as a bar-line's do (ADR-159).
+    YearOnce,
     /// One waterfall step per band, the last the total, each of which is
     /// named: a name wider than its band wraps or is cut, never left out
     /// (ADR-139), and the total's is drawn first and never thinned out

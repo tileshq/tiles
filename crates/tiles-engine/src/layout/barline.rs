@@ -692,7 +692,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .enumerate()
         .map(|(i, l)| (l.clone(), band.center(i)))
         .collect();
-    let below = c.bottom_labels(&labels, bottom, Under::Bands);
+    let below = c.bottom_labels(&labels, bottom, Under::YearOnce);
     bottom + below + PAD - c.top
 }
 

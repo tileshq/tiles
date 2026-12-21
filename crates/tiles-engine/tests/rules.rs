@@ -3347,8 +3347,8 @@ fn t8_monthly_periods_read_as_a_thinned_time_axis() {
     let months = texts(&scene_of(&v).unwrap(), Part::AxisLabel);
     assert_eq!(
         months,
-        ["Jan 26", "Feb", "Mar", "Apr", "May", "Jun"],
-        "T8: a column per month keeps its label, the shared year once"
+        ["Jan 26", "Feb 26", "Mar 26", "Apr 26", "May 26", "Jun 26"],
+        "T8: a column per month keeps its label"
     );
 }
 
