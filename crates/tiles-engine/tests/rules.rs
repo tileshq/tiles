@@ -5768,6 +5768,25 @@ fn k1_a_highlight_the_title_does_not_name_is_dropped() {
     assert_eq!(series.len(), 3, "K1: each line its own category colour");
 }
 
+/// K1: a value the call sent is read as its row's category, and a title
+/// that states that value names the row, so "Signups fell to 360" keeps the
+/// column holding 360; a title that states neither drops it.
+#[test]
+fn k1_a_value_the_title_states_keeps_its_row() {
+    let value = "Highlight \"360\" is a value, not a category, so Tiles highlighted the row it \
+                 is in.";
+    let (i, s) = titled("Signups fell to 360", &["360"], false);
+    assert_eq!(i.highlight, ["W3"], "K1");
+    assert_eq!(i.notes, [value]);
+    assert_eq!(s.marks().filter(|m| m.highlighted).count(), 1, "K1");
+    let (i, s) = titled("Signups fell", &["360"], false);
+    assert!(i.highlight.is_empty(), "K1: {:?}", i.highlight);
+    assert_eq!(i.notes.len(), 2, "{:?}", i.notes);
+    assert_eq!(i.notes[0], value);
+    assert!(i.notes[1].starts_with("The title names no highlighted value (\"360\")"));
+    assert!(s.marks().all(|m| !m.highlighted), "K1");
+}
+
 /// K1: a label the title holds only part of, or holds only inside a longer
 /// word, is not named; of several highlighted labels the named ones stay.
 #[test]
@@ -5797,49 +5816,6 @@ fn k1_a_label_the_title_only_partly_matches_is_not_named() {
         ["The title does not name highlight \"New York\", so Tiles left it out."]
     );
     assert!(engine().scene(&i, &Options::default()).is_ok());
-}
-
-/// K1 on a bar-line (PR 111's review): a title that names the line and a
-/// month, "Trial rate passed 10% in June", makes its claim about the line,
-/// so the month is left out of the highlight; a month the title does not
-/// name as written ("Jun" beside "June") is left out as any unnamed label.
-#[test]
-fn k1_a_bar_line_titled_by_its_line_drops_the_month_beside_it() {
-    let mut v = fixture("bar-line");
-    let x = v["fields"]["x"].as_str().unwrap().to_string();
-    for row in v["data"]["rows"].as_array_mut().unwrap() {
-        if row[&x] == "Jun" {
-            row[&x] = "June".into();
-        }
-    }
-    v["title"] = "Trial rate passed 10% in June".into();
-    v["highlight"] = serde_json::json!(["June"]);
-    let mut i = tiles_intent::parse(&v.to_string()).unwrap();
-    engine().mend(&mut i);
-    assert!(i.highlight.is_empty(), "K1: {:?}", i.highlight);
-    assert_eq!(
-        i.notes,
-        [
-            "The title's claim is about the line \"trial rate\", so Tiles left highlight \"June\" \
-          out."
-        ]
-    );
-    let s = engine().scene(&i, &Options::default()).unwrap();
-    assert!(s.marks().all(|m| !m.highlighted), "K1: no month is named");
-    // A title that does not name the line keeps the month it names.
-    v["title"] = "Trials peaked in June".into();
-    let mut i = tiles_intent::parse(&v.to_string()).unwrap();
-    engine().mend(&mut i);
-    assert_eq!(i.highlight, ["June"], "K1");
-    assert!(i.notes.is_empty(), "{:?}", i.notes);
-    // Rows that write the month "Jun" are not named by "June".
-    let mut v = fixture("bar-line");
-    v["title"] = "Trial rate passed 10% in June".into();
-    v["highlight"] = serde_json::json!(["Jun"]);
-    let mut i = tiles_intent::parse(&v.to_string()).unwrap();
-    engine().mend(&mut i);
-    assert!(i.highlight.is_empty(), "K1: {:?}", i.highlight);
-    assert!(i.notes[0].starts_with("The title names no highlighted value (\"Jun\")"));
 }
 
 /// A model's slip draws a card with a note instead of a refusal wherever

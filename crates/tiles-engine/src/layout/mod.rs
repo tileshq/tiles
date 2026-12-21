@@ -1247,7 +1247,7 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
                 )),
             }
         }
-        unnamed_highlight(form, intent, kept);
+        unnamed_highlight(intent, kept);
     }
     // Small multiples colour every named panel; only lines that share one
     // plot keep one accent.
@@ -1285,43 +1285,20 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
 
 /// [`mend_highlight`] for the title: a highlight is a claim the title makes
 /// about the items it names (playbook K1), so of `kept`, each label with
-/// the text the call sent for it, a label the title does not name is left
+/// the text the call sent for it, one the title names by neither is left
 /// out, and with none named the card draws as an overview (one series every
-/// mark in the accent, several their category colours). On a bar-line
-/// whose title names its line, the claim is the line's, so a period
-/// highlighted beside it is left out too.
-fn unnamed_highlight(form: &Form, intent: &mut Intent, kept: Vec<(String, String)>) {
-    let title = intent.title.clone();
-    let line_named = form.layout == Layout::BarLine
-        && intent
-            .fields
-            .get("line")
-            .is_some_and(|line| title_names(&title, line));
-    let x = intent.column("x");
-    let period = |label: &str| {
-        x.is_some_and(|x| intent.table.rows.iter().any(|row| row[x].label() == label))
-    };
+/// mark in the accent, several their category colours).
+fn unnamed_highlight(intent: &mut Intent, kept: Vec<(String, String)>) {
     let before = kept.len();
-    let (mut unnamed, mut beside_line) = (Vec::new(), Vec::new());
-    let mut named = Vec::new();
+    let (mut named, mut unnamed) = (Vec::new(), Vec::new());
     for (label, sent) in kept {
-        if !title_names(&title, &label) {
-            unnamed.push(format!("\"{sent}\""));
-        } else if line_named && period(&label) {
-            beside_line.push(format!("\"{sent}\""));
-        } else {
+        if title_names(&intent.title, &label) || title_names(&intent.title, &sent) {
             named.push(label);
+        } else {
+            unnamed.push(format!("\"{sent}\""));
         }
     }
     intent.highlight = named;
-    let out = |n: usize| if n == 1 { "it" } else { "them" };
-    if !beside_line.is_empty() {
-        let line = intent.fields.get("line").cloned().unwrap_or_default();
-        intent.notes.push(format!(
-            "The title's claim is about the line \"{line}\", so Tiles left highlight {} out.",
-            beside_line.join(", ")
-        ));
-    }
     if unnamed.is_empty() {
         return;
     }
@@ -1334,7 +1311,7 @@ fn unnamed_highlight(form: &Form, intent: &mut Intent, kept: Vec<(String, String
     } else {
         format!(
             "The title does not name highlight {list}, so Tiles left {} out.",
-            out(unnamed.len())
+            if unnamed.len() == 1 { "it" } else { "them" }
         )
     });
 }

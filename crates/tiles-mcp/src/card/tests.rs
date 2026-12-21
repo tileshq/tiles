@@ -1500,8 +1500,9 @@ fn a_big_number_ignores_a_highlight_and_says_so() {
     );
 }
 
-#[test]
-fn a_value_highlight_returns_its_note_without_an_omni_label() {
+/// A column card of two weeks' orders from Omni, Acme 3 and Initech 9,
+/// titled `title` and highlighting the value 9.
+fn omni_orders_card(title: &str) -> Card {
     let fetch = |query: super::Query<'_>, _: std::time::Instant| {
         let super::Query::Omni(source) = query else {
             return Err("not Omni".to_string());
@@ -1517,29 +1518,51 @@ fn a_value_highlight_returns_its_note_without_an_omni_label() {
             .map_err(|e| e.to_string())
     };
     let v = serde_json::json!({
-        "v": 1, "form": "column", "title": "Orders peaked",
+        "v": 1, "form": "column", "title": title,
         "claim": { "kind": "rank", "tone": "good" },
         "fields": { "x": "orders.week", "y": "orders.count" },
         "highlight": ["9"],
         "data": { "omni": { "topic": "orders", "fields": ["orders.week", "orders.count"] } }
     });
-    let card = make(
+    make(
         &v.to_string(),
         &EnginePainter::new().unwrap(),
         &fetch,
         &cache(),
         &Look::default(),
     )
-    .unwrap();
-    let note = "Highlight \"9\" is a value, not a category, so Tiles highlighted the row it \
-                is in.";
+    .unwrap()
+}
+
+const VALUE_NOTE: &str = "Highlight \"9\" is a value, not a category, so Tiles highlighted \
+                          the row it is in.";
+
+#[test]
+fn a_value_highlight_returns_its_note_without_an_omni_label() {
+    let card = omni_orders_card("Orders peaked");
     // The title names no week, so the highlight then goes (playbook K1),
     // and that note too quotes the value sent, never the row's label.
     let unnamed = "The title names no highlighted value (\"9\"), so Tiles drew the card \
                    without a highlight; highlight only the items a title's claim names.";
-    assert_eq!(card.faces[0].notes, [note, unnamed]);
+    assert_eq!(card.faces[0].notes, [VALUE_NOTE, unnamed]);
     let text = text_result(&card, Draw::Image, false, &[]);
-    assert!(text.contains(note) && text.contains(unnamed), "{text}");
+    assert!(
+        text.contains(VALUE_NOTE) && text.contains(unnamed),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Initech") && !text.contains("Acme"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_value_the_title_states_keeps_its_highlight_without_an_omni_label() {
+    let card = omni_orders_card("Orders peaked at 9");
+    assert_eq!(card.faces[0].notes, [VALUE_NOTE]);
+    let text = text_result(&card, Draw::Image, false, &[]);
+    assert!(text.contains(VALUE_NOTE), "{text}");
+    assert!(!text.contains("names no highlighted value"), "{text}");
     assert!(
         !text.contains("Initech") && !text.contains("Acme"),
         "{text}"
