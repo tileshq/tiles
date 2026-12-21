@@ -34,7 +34,7 @@ CONSTANTS
     Ends,     \* the session may stop, end, fail or be killed
     Main,     \* the harness is on its main screen
     Resizes,  \* the most times the window changes size
-    Bug       \* "none", or a broken variant that mutants.sh checks fails
+    Bug       \* "none", or a broken variant that `check.sh mutants` checks fails
 
 Blocks == 1..N
 Is(b) == Bug = b

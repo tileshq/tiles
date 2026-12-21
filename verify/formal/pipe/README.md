@@ -65,7 +65,7 @@ Every safety variant breaks the property named for it on this model, in the boun
 |---|---|---|---|---|---|
 | `keys-past-held` | `Pipe.cfg` | `KeysSeeHeldLines` | 11 states | 130,341 | 13 s |
 | `keys-mid-reveal` | `Pipe.cfg` | `KeysSeeHeldLines` | 11 | 130,511 | 13 s |
-| `stop-drops-reveal` | `Pipe.cfg` | `KeysSeeHeldLines` | 16 | 3,822,126 | 8 min 30 s |
+| `stop-drops-reveal` | `CI_ends.cfg` | `KeysSeeHeldLines` | 16 | 90,178 | 20 s |
 | `no-torn` | `Pipe.cfg` | `HoldOnWholeScreens` | 8 | 7,694 | 1 s |
 | `no-reveal-snapshot` | `Two.cfg` | `RevealShowsCard` | 9 | 15,914 | 3 s |
 | `stale-snapshot` | `Two.cfg` | `CardStays` | 9 | 28,249 | 5 s |
@@ -78,7 +78,7 @@ Every safety variant breaks the property named for it on this model, in the boun
 | `handover-keeps-pictures` | `Pipe.cfg` | `GaveUpCleanly` | 7 | 2,132 | 1 s |
 | `suspend-keeps-pictures` | `Pipe.cfg` | `TerminalGivenBack` | 8 | 9,255 | 2 s |
 
-`stop-drops-reveal` also breaks it in `CI_ends.cfg`'s bounds, in 20 s. The four liveness variants have no verdict, as above; `check.sh mutants` lists them as unjudged and runs none of them.
+`stop-drops-reveal` also breaks it in `Pipe.cfg`'s bounds, in 8 min 30 s (3,822,126 distinct states). The four liveness variants have no verdict, as above; `check.sh mutants` lists them as unjudged and runs none of them.
 
 ## What one step stands for
 
