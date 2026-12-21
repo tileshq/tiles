@@ -74,7 +74,7 @@ Everything else is corrected, and the result text says what changed in one sente
 - A unit written as a symbol or a word reads as that unit (`$` is usd). An unknown unit is left out, and a percent unit on a measure reaching 1,000 draws a count.
 - A title, subtitle or note past its limit is cut at a word. A missing title is the measure's name.
 - More than 50 highlight values keep the first 50. A highlight that names a measure's value highlights that value's row; one that names nothing on the card is left out.
-- On a form without categories, a highlight is ignored. Of several series named where one can take the accent, the first keeps it.
+- On a form without categories, a highlight is ignored. A highlight that names a bar-line's line keeps the line alone. Of several series named where one can take the accent, the first keeps it.
 - A role the form does not have is left out. Text in a number column that spells a plain number is that number, to the pre-scaled and percent rules as well, and text with no digit (`n/a`) becomes a gap.
 - A field naming a column with other capitals or spaces names that column.
 - A note with no highlighted mark, on a form that draws none, or with no room beside its mark, is left out.

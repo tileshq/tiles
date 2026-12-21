@@ -2681,6 +2681,114 @@ fn k1_a_bar_line_accents_the_line_its_title_names() {
     );
 }
 
+/// The bar-line fixture sent with `highlight`, mended, its notes and its
+/// scene in light and dark.
+fn mended_bar_line(highlight: &[&str]) -> (tiles_intent::Intent, Vec<(Scene, Palette)>) {
+    let e = engine();
+    let mut v = fixture("bar-line");
+    v["highlight"] = serde_json::json!(highlight);
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    let scenes = [light(), dark()]
+        .into_iter()
+        .map(|theme| {
+            let opts = Options {
+                theme,
+                ..Options::default()
+            };
+            let s = e
+                .scene(&intent, &opts)
+                .expect("a mended bar-line highlight draws");
+            (s, e.tokens().palette(theme).clone())
+        })
+        .collect();
+    (intent, scenes)
+}
+
+#[test]
+fn k1_a_bar_line_highlight_naming_the_line_and_a_series_keeps_the_line() {
+    // The title leads with the trial rate and names trials too: the line
+    // takes the accent alone, the card draws, and the note says what was
+    // left out rather than that a series was kept.
+    let (intent, scenes) = mended_bar_line(&["trial rate", "Trials"]);
+    assert_eq!(intent.highlight, ["trial rate"], "the line alone");
+    assert!(
+        intent.notes.iter().any(|n| n
+            == "The line \"trial rate\" takes the accent alone, so Tiles left \"Trials\" out."),
+        "{:?}",
+        intent.notes
+    );
+    assert!(
+        !intent
+            .notes
+            .iter()
+            .any(|n| n.contains("highlighted Trials")),
+        "{:?}",
+        intent.notes
+    );
+    for (s, pal) in scenes {
+        let theme = s.theme.name();
+        for m in s.marks() {
+            let line = matches!(m.shape, Shape::Line { .. } | Shape::Circle { .. });
+            assert_eq!(
+                m.color == pal.accent,
+                line,
+                "K1 {theme}: only the line and its points in the accent: {m:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn k1_a_bar_line_highlight_naming_the_line_and_a_month_keeps_the_line() {
+    // "Trial rate passed 10% in June": June's columns are drawn as every
+    // other month's, not half highlighted in a neutral beside the line.
+    let (intent, scenes) = mended_bar_line(&["trial rate", "Jun"]);
+    assert_eq!(intent.highlight, ["trial rate"], "the line alone");
+    assert!(
+        intent
+            .notes
+            .iter()
+            .any(|n| n
+                == "The line \"trial rate\" takes the accent alone, so Tiles left \"Jun\" out."),
+        "{:?}",
+        intent.notes
+    );
+    for (s, pal) in scenes {
+        let theme = s.theme.name();
+        let columns: Vec<&Item> = s
+            .marks()
+            .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+            .collect();
+        assert_eq!(columns.len(), 12, "two columns a month");
+        for m in &columns {
+            // Rows alternate Trials and Visitors; row 0 is January's Trials.
+            let jan = columns
+                .iter()
+                .find(|j| j.datum.map(|r| r % 2) == m.datum.map(|r| r % 2) && j.datum < Some(2))
+                .unwrap();
+            assert_eq!(
+                (m.emphasis, m.color, m.highlighted),
+                (jan.emphasis, jan.color, false),
+                "K1 {theme}: every month's column drawn alike: {m:?}"
+            );
+            assert_ne!(m.color, pal.accent, "K1 {theme}: {m:?}");
+        }
+        let column_values: Vec<&Item> = s
+            .part(Part::Value)
+            .filter(|v| v.text().is_some_and(|t| !t.ends_with('%')))
+            .collect();
+        assert!(!column_values.is_empty(), "{theme}: column values drawn");
+        for v in &column_values {
+            assert_eq!(
+                (v.color, v.highlighted),
+                (column_values[0].color, false),
+                "K4 {theme}: June's column values muted like the rest: {v:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn m10_a_dumbbell_keeps_each_rows_direction_beside_the_row_it_names() {
     // "Routing got faster in every queue, most in Billing": Billing leads,

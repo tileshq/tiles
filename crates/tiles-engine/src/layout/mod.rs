@@ -1159,8 +1159,9 @@ fn names_line(form: &Form, intent: &Intent) -> bool {
 /// the closing total because the rows before it add up to it; a
 /// highlight on a form without categories is ignored; a highlight value
 /// that names a measure's value highlights that value's row; one that names
-/// nothing on the card is left out; of several series named where one
-/// can take the accent, the first keeps it; and with no highlight left, the
+/// nothing on the card is left out; one that names a bar-line's line keeps
+/// the line alone; of several series named where one can take the accent,
+/// the first keeps it; and with no highlight left, the
 /// line or the one series a grouped-bar or bar-line title names takes it
 /// ([`title_highlight`]). What still breaks a rule is refused by
 /// [`validate`].
@@ -1286,7 +1287,8 @@ fn mend_numbers(form: &Form, intent: &mut Intent) {
 
 /// [`mend`] for the highlight: ignored on a form without categories, a
 /// measure's value read as its row's category, a value that names nothing
-/// left out, one series kept where only one can take the accent, and the
+/// left out, a bar-line's line kept alone where the highlight names it, one
+/// series kept where only one can take the accent, and the
 /// line or one series the title names taken where none is left.
 fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
     let asked = intent.highlight.clone();
@@ -1348,6 +1350,7 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             }
         }
         intent.highlight = kept;
+        keep_line_alone(form, intent);
     }
     // Small multiples colour every named panel; only lines that share one
     // plot keep one accent.
@@ -1385,6 +1388,29 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
     if let Some(h) = title_highlight(form, intent, pal) {
         intent.notes.push(title_note(&h));
         intent.highlight = vec![h];
+    }
+}
+
+/// [`mend_highlight`] for a highlight naming a bar-line's line: the line
+/// keeps it alone, noting what else was left out.
+fn keep_line_alone(form: &Form, intent: &mut Intent) {
+    if !names_line(form, intent) {
+        return;
+    }
+    let line = intent.fields["line"].clone();
+    let mut dropped: Vec<String> = Vec::new();
+    for h in &intent.highlight {
+        if *h != line && !dropped.contains(h) {
+            dropped.push(h.clone());
+        }
+    }
+    intent.highlight = vec![line.clone()];
+    if !dropped.is_empty() {
+        let quoted: Vec<String> = dropped.iter().map(|h| format!("\"{h}\"")).collect();
+        intent.notes.push(format!(
+            "The line \"{line}\" takes the accent alone, so Tiles left {} out.",
+            quoted.join(" and ")
+        ));
     }
 }
 
