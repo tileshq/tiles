@@ -79,6 +79,32 @@ impl Term {
         self.vt.process(&attrs);
     }
 
+    /// A taller screen of `rows` while the alternate screen shows, as
+    /// `XTerm` does it: the main screen behind it keeps its text where it
+    /// was, adding rows at its foot, while its saved cursor moves `pulled`
+    /// rows down, and the alternate screen gains rows at its foot.
+    fn grow_under_alternate_keeping_text(&mut self, rows: u16, pulled: u16) {
+        let screen = self.vt.screen();
+        let cols = screen.size().1;
+        let shown: Vec<Vec<u8>> = screen.rows_formatted(0, cols).collect();
+        let (y, x) = screen.cursor_position();
+        let attrs = screen.attributes_formatted();
+        self.vt.process(b"\x1b[?1049l");
+        let (my, mx) = self.vt.screen().cursor_position();
+        self.vt.screen_mut().set_size(rows, cols);
+        self.vt
+            .process(format!("\x1b[{};{}H", my + pulled + 1, mx + 1).as_bytes());
+        self.vt.process(b"\x1b[?1049h");
+        for (i, row) in shown.iter().enumerate() {
+            self.vt
+                .process(format!("\x1b[{};1H\x1b[0m", i + 1).as_bytes());
+            self.vt.process(row);
+        }
+        self.vt
+            .process(format!("\x1b[{};{}H", y + 1, x + 1).as_bytes());
+        self.vt.process(&attrs);
+    }
+
     /// A shorter screen of `rows`: `pushed` rows go off the top into the
     /// scrollback, the cursor moving up with them, and the rows under the
     /// new last one are dropped.
@@ -428,7 +454,8 @@ fn sixel_after_a_taller_resize_cells_written_back_keep_their_own_attributes() {
 fn sixel_a_card_after_a_taller_resize_under_the_alternate_screen_lands_on_its_block() {
     for (rows, pulled) in pulls() {
         let case = format!("{rows} rows, {pulled} pulled");
-        let mut p = Painter::new(12, 40, Route::Sixel, Fake::default());
+        let mut p = Painter::new(12, 40, Route::Sixel, Fake::default())
+            .with_pulls_under_alternate(true);
         let mut term = Term::new(12, 40);
         term.write(&p.feed(&session()));
         assert_eq!(term.pictures, [(6, 0)], "drawn on its block");
@@ -442,6 +469,34 @@ fn sixel_a_card_after_a_taller_resize_under_the_alternate_screen_lands_on_its_bl
         assert_eq!(term.cursor(), (10 + pulled, 3), "{case}: the cursor");
         assert_eq!(term.row(5 + pulled), "> chart", "{case}");
         assert_eq!(term.row(10 + pulled), "> x", "{case}");
+        assert_eq!(tokens_shown(&term.vt), [] as [usize; 0], "{case}");
+    }
+}
+
+/// The same taller resize under the alternate screen in `XTerm`, which
+/// keeps the main screen's text where it was and moves only its saved
+/// cursor down (XTerm(390), 48 rows grown to 57: `> chart` and its block
+/// kept their rows, the key echoed 9 rows under the prompt). A painter not
+/// told the terminal pulls rows behind the alternate screen draws the card
+/// on its block by row number, never from the moved cursor.
+#[test]
+fn sixel_a_card_after_a_taller_resize_under_the_alternate_screen_stays_on_its_block_where_text_keeps_its_rows()
+ {
+    for (rows, pulled) in pulls() {
+        let case = format!("{rows} rows, {pulled} pulled");
+        let mut p = Painter::new(12, 40, Route::Sixel, Fake::default());
+        let mut term = Term::new(12, 40);
+        term.write(&p.feed(&session()));
+        assert_eq!(term.pictures, [(6, 0)], "drawn on its block");
+        term.pictures.clear();
+        term.write(&p.feed(b"\x1b[?1049h\x1b[Hediting"));
+        term.write(&p.resize(rows, 40));
+        term.grow_under_alternate_keeping_text(rows, pulled);
+        term.write(&p.feed(b"\x1b[?1049l"));
+        term.write(&p.feed(b"x"));
+        assert_eq!(term.pictures, [(6, 0)], "{case}: on its block");
+        assert_eq!(term.row(5), "> chart", "{case}");
+        assert_eq!(term.row(9), "text", "{case}");
         assert_eq!(tokens_shown(&term.vt), [] as [usize; 0], "{case}");
     }
 }

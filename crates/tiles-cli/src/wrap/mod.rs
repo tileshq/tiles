@@ -71,6 +71,10 @@ pub struct Motion {
     /// The harness's side panel ([`crate::harness::Harness::side_panel`]):
     /// no card draws over it.
     pub panel: Option<(u16, u16)>,
+    /// Sixel: the terminal pulls rows back into the main screen on a taller
+    /// resize made under the alternate screen, as foot does
+    /// ([`paint::Painter::with_pulls_under_alternate`]).
+    pub pulls_under_alternate: bool,
 }
 
 /// Writes the conversation's width in a terminal `cols` wide, and the
@@ -899,7 +903,8 @@ pub fn run(
     watch_size(pty.as_fd().try_clone_to_owned()?, (rows, cols), tx);
     let mut painter = paint::Painter::new(rows, cols, route, pictures)
         .with_panel(motion.panel)
-        .with_session(motion.session);
+        .with_session(motion.session)
+        .with_pulls_under_alternate(motion.pulls_under_alternate);
     note_size(cache_dir, motion.session, motion.panel, (rows, cols));
     if motion.on {
         painter = painter.with_motion(motion.background);

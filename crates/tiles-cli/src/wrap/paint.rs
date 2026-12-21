@@ -103,8 +103,9 @@
 //!   lost, `XTerm` enough to keep the cursor), which the model pushes too,
 //!   every row lost up to its cursor's row; foot pulls rows back into the
 //!   main screen on a taller resize made while the alternate screen shows
-//!   too, its text and saved cursor alike; so after any resize of the main
-//!   screen, and after a taller one under the alternate screen (not a
+//!   too, its text and saved cursor alike (`XTerm` keeps the text there and
+//!   moves only the saved cursor); so after any resize of the main screen,
+//!   and, in foot, after a taller one under the alternate screen (not a
 //!   shorter one, which the model does not follow), until the harness puts
 //!   its cursor on a row of the main screen by number, every paint of the
 //!   main screen moves from the harness's cursor, saved and restored around
@@ -530,8 +531,9 @@ pub struct Painter<P: Pictures> {
     /// least as many rows off its top as the terminal
     /// ([`Painter::push_lost_rows`]). foot pulls rows back into the main
     /// screen on a taller resize made while the alternate screen shows too,
-    /// its saved cursor with them. After any resize of the main screen, and
-    /// after a taller one under the alternate screen (not a shorter one),
+    /// its saved cursor with them ([`Painter::pulls_under_alternate`]).
+    /// After any resize of the main screen, and, there, after a taller one
+    /// under the alternate screen (not a shorter one),
     /// until the harness puts its cursor on a row of the main screen by
     /// number, a paint of the main screen moves from the harness's cursor,
     /// which stands as far from every row of text in both
@@ -543,6 +545,12 @@ pub struct Painter<P: Pictures> {
     /// pull from: what happens there leaves this as it is, and a paint there
     /// moves by row number as before ([`Painter::drifting`]).
     drift: Option<u16>,
+    /// Sixel: the terminal pulls rows back into the main screen on a taller
+    /// resize made while the alternate screen shows, its text and saved
+    /// cursor alike, as foot 1.16.2 does; `XTerm`(390) keeps the text where
+    /// it was and moves only the saved cursor, so there the model's rows
+    /// stay the terminal's and no drift starts.
+    pulls_under_alternate: bool,
 }
 
 /// First image id the painter's own pictures use (pre-cut and sixel
@@ -858,7 +866,17 @@ impl<P: Pictures> Painter<P> {
             resized: HashSet::new(),
             first_image: FIRST_IMAGE,
             drift: None,
+            pulls_under_alternate: false,
         }
+    }
+
+    /// Sixel: follows a taller resize made under the alternate screen as
+    /// one of the main screen ([`Painter::pulls_under_alternate`]), for a
+    /// terminal that pulls rows back behind the alternate screen.
+    #[must_use]
+    pub fn with_pulls_under_alternate(mut self, pulls: bool) -> Self {
+        self.pulls_under_alternate = pulls;
+        self
     }
 
     /// Sends and draws cards under session `session`'s image ids
@@ -1105,10 +1123,11 @@ impl<P: Pictures> Painter<P> {
     /// Sixel: a resize of the main screen starts [`Painter::drift`], or
     /// during one starts its lowest row again from the cursor's, once a
     /// shorter one has pushed the rows lost off the model's top. A taller
-    /// resize under the alternate screen starts it too, its lowest row
-    /// taken from the main screen's cursor on the first paint back, or
-    /// keeps one already on as it is; a shorter one there leaves it as it
-    /// is and pushes no rows.
+    /// resize under the alternate screen, in a terminal that pulls rows
+    /// back behind it ([`Painter::pulls_under_alternate`]), starts it too,
+    /// its lowest row taken from the main screen's cursor on the first
+    /// paint back, or keeps one already on as it is; a shorter one there
+    /// leaves it as it is and pushes no rows.
     pub fn resize(&mut self, rows: u16, cols: u16) -> Vec<u8> {
         if self.broken {
             return self.pass(&[]);
@@ -1129,7 +1148,7 @@ impl<P: Pictures> Painter<P> {
                 self.note(|| {
                     format!("resized to {rows} by {cols}; painting from the cursor, rows to {y}")
                 });
-            } else if self.route == Route::Sixel && taller {
+            } else if self.route == Route::Sixel && taller && self.pulls_under_alternate {
                 self.drift.get_or_insert(0);
                 self.note(|| {
                     format!("resized to {rows} by {cols} under the alternate screen; the main screen paints from the cursor")
