@@ -1063,8 +1063,7 @@ pub(crate) fn read_notes(form: &Form, intent: &Intent) -> Vec<String> {
 /// that names a measure's value highlights that value's row; one that names
 /// nothing on the card, or that the title does not name, is left out; and
 /// of several series named where one can take the accent, the first keeps
-/// it. What still breaks a rule is
-/// refused by [`validate`].
+/// it. What still breaks a rule is refused by [`validate`].
 pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
     let extra: Vec<String> = intent
         .fields
