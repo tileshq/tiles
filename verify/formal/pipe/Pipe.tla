@@ -353,17 +353,25 @@ Arrange(s0, g, cover, geo, room, plan, cached) ==
       late == IF moved \/ (asTyped /\ grWhole) THEN {h} ELSE {}
       \* Scene::hold_space: while a card is in the cache and its block not
       \* seen, blank rows that open with text over them are not shown until
-      \* SPACE has passed (the room kept).
+      \* SPACE has passed (the room kept). The grid shown is built from the
+      \* harness's own rows in the snapshot's order, the room left out
+      \* (`build` with `Words::still` or `Words::trimmed`): every block and
+      \* line as it stands now. That grid is the snapshot from then on
+      \* (`self.before`), so a hold that begins on it shows them.
       expected == \E b \in cached : g.typed[b] = 0
       unfinished == \E b \in Blocks : sGone.fate[b] = "cut" /\ 0 < g.typed[b] /\ g.typed[b] < Rows
       asks == ~revealed /\ late = {} /\ ~unfinished
       keeps == /\ asks /\ room /\ expected /\ sGone.still = 0 /\ sGone.hasSnap
                /\ ~(sGone.opening /\ sGone.spaceOver)
                /\ (g.typed # sGone.snap.rows \/ g.under # sGone.snap.under)
-      fRoom == SnapF(sGone, 0, Torn(g) \/ sGone.snap.torn, FALSE, cached)
-      sRoom == [sGone EXCEPT !.opening = TRUE,
-                             !.spaceOver = IF sGone.opening THEN @ ELSE FALSE,
-                             !.snap.torn = fRoom.torn]
+      roomTorn == Torn(g) \/ sGone.snap.torn
+      sBuilt == IF Is("room-keeps-old") THEN sGone
+                ELSE [sGone EXCEPT !.snap = [rows |-> g.typed, under |-> g.under,
+                                             torn |-> roomTorn]]
+      fRoom == SnapF(sBuilt, 0, roomTorn, FALSE, cached)
+      sRoom == [sBuilt EXCEPT !.opening = TRUE,
+                              !.spaceOver = IF sGone.opening THEN @ ELSE FALSE,
+                              !.snap.torn = roomTorn]
       sAsked == IF asks THEN [sGone EXCEPT !.opening = FALSE, !.spaceOver = FALSE]
                 ELSE sGone
       keepSnap == Is("stale-snapshot") /\ sAsked.hasSnap
