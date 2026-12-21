@@ -1441,10 +1441,16 @@ impl<P: Pictures> Painter<P> {
         if drift {
             out.extend_from_slice(b"\x1b8");
         }
+        let (y, x) = screen.cursor_position();
+        if !drift && x >= screen.size().1 {
+            // The harness's cursor waits past the last column to wrap,
+            // which no move can put back: the last cell is written again,
+            // as vt100 does, and leaves the cursor waiting there.
+            out.extend_from_slice(&screen.cursor_state_formatted());
+        }
         out.extend_from_slice(&screen.attributes_formatted());
-        if !drift {
-            let (y, x) = screen.cursor_position();
-            cup(&mut out, y, x.min(screen.size().1.saturating_sub(1)));
+        if !drift && x < screen.size().1 {
+            cup(&mut out, y, x);
         }
         if sync {
             out.extend_from_slice(b"\x1b[?2026l");
