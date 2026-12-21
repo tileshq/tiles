@@ -1,0 +1,15 @@
+date: Mon Dec 21 08:58:38 PST 2026
+macos: 26.6.2 (25G83)
+uname: Darwin Apple-Virtual-Machine-1.local 25.6.0 Darwin Kernel Version 25.6.0: Fri Jul 31 19:16:43 PDT 2026; root:xnu-12377.161.14~5/RELEASE_ARM64_VMAPPLE arm64
+iterm2: 3.7.10
+opencode: 1.19.6
+sha: 00126bb009f297ed59c68fbef5e5876f22bb2e4c
+binary: /Users/lume/agent/repos/tiles/target/release/tiles
+tiles 0.0.0 (intent schema 1)
+home_build: /Users/lume
+scratch_100: /tmp/tiles-row77-100-home-giGh
+scratch_80: /tmp/tiles-row77-80-home-45iH
+model: opencode/deepseek-v4.1-flash-free
+kitty: skipped
+signin: none
+paid_keys: none

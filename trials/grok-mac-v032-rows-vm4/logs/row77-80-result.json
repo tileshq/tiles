@@ -1,0 +1,46 @@
+{
+  "name": "row77-80",
+  "ok": true,
+  "model": "opencode/deepseek-v4.1-flash-free",
+  "cols": 80,
+  "prompt": "contacts and orders as columns with contact rate as a line, Jan to Jun 2026",
+  "scratch": "/tmp/tiles-row77-80-home-45iH",
+  "card": "/tmp/tiles-row77-80-home-45iH/Library/Caches/tiles/cards/7f1cc8.png",
+  "frames": [
+    {
+      "target": 0.0,
+      "rel": 0.0,
+      "iso": "2026-12-21T08:54:47.504-08:00",
+      "path": "/tmp/vm4-out/stills/row77-80-t0.0s.png",
+      "visible": true,
+      "burst": 22
+    },
+    {
+      "target": 0.1,
+      "rel": 0.102,
+      "iso": "2026-12-21T08:54:47.606-08:00",
+      "path": "/tmp/vm4-out/stills/row77-80-t0.1s.png",
+      "visible": true,
+      "burst": 23
+    },
+    {
+      "target": 0.2,
+      "rel": 0.196,
+      "iso": "2026-12-21T08:54:47.701-08:00",
+      "path": "/tmp/vm4-out/stills/row77-80-t0.2s.png",
+      "visible": true,
+      "burst": 24
+    },
+    {
+      "target": 0.3,
+      "rel": 0.293,
+      "iso": "2026-12-21T08:54:47.798-08:00",
+      "path": "/tmp/vm4-out/stills/row77-80-t0.3s.png",
+      "visible": true,
+      "burst": 25
+    }
+  ],
+  "trace": "tiles session 18efcd1029851ea0 on the kitty-placeholders route, 38 rows by 80 columns\n  81953.4 7f1cc8 drawn in its block at row 27\n  81953.4 7f1cc8 sent settled, 56600 bytes\n  81970.3 rows 27 to 27 written back from column 5 over 72 columns\n  82042.8 row 27 written back from column 5 over 15 columns\n  82132.1 row 27 written back from column 5 over 12 columns\n  82183.2 row 27 written back from column 5 over 11 columns\n  82236.4 row 27 written back from column 5 over 9 columns\n  82287.4 row 27 written back from column 5 over 8 columns\n  82343.6 row 27 written back from column 5 over 7 columns\n  82396.0 row 27 written back from column 5 over 6 columns\n  82446.7 row 27 written back from column 5 over 5 columns\n  82577.5 rows 27 to 27 written back from column 5 over 72 columns\n  82631.1 row 27 written back from column 5 over 18 columns\n  82685.9 row 27 written back from column 5 over 16 columns\n  82736.7 row 27 written back from column 5 over 15 columns\n  82849.0 row 27 written back from column 5 over 12 columns\n  82901.3 row 27 written back from column 5 over 11 columns\n  82956.4 row 27 written back from column 5 over 9 columns\n  83015.9 row 27 written back from column 5 over 8 columns\n  83071.5 row 27 written back from column 5 over 7 columns\n  83126.1 row 27 written back from column 5 over 6 columns\n  83164.2 row 27 written back from column 5 over 5 columns\n  83270.3 rows 27 to 27 written back from column 5 over 72 columns\n  83330.6 rows 25 to 26 written back from column 5 over 72 columns\n  83330.6 row 27 written back from column 5 over 18 columns\n  83348.0 7f1cc8 whole: rows 1 to 24 from screen row 2\n  83415.3 rows 25 to 25 written back from column 5 over 72 columns\n",
+  "asked_iso": "2026-12-21T08:53:32.027-08:00",
+  "card_iso": "2026-12-21T08:54:47.504-08:00"
+}

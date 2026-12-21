@@ -1,0 +1,91 @@
+OCR of row77-100-card.png
+Orders climb every month while contact rate falls to 11.2% in Dec
+Monthly totals, 2026; contact rate = contacts + orders
+• contacts
+• orders
+- contact_rate
+12k
+10,9K
+10k
+9.54K
+9.76K
+10.1K
+10.5K
+8k
+7.84K
+20.7%
+8,46K
+8.79K
+8.12K
+18.6%
+9.02K
+17.0%
+11,2K 30%
+25%
+9.31K
+20%|
+15.3%
+6k
+18.9%
+16.7%
+14.5%
+14.9%
+13.5%]
+13,4%]
+12.1%
+11.2%
+15%
+4k
+2k
+10%
+5%
+0%
+Jan
+Feb
+Mar
+Аpr
+May
+Jun
+Jul
+Aug
+Sep
+Oct
+Nov
+Dec
+
+OCR of row77-80-card.png
+Contacts grew faster than orders,
+lifting contact rate to 22.1% in Jun
+Contacts and Orders by Month, with Contact rate
+• Contacts
+• Orders
+- Contact rate
+71.8K
+75.9K
+80.6K
+40%
+69.2K
+65.8K
+62.4K
+30%
+19.9%
+19.9%
+20.5%
+21.0%
+21.6%
+22.1%
+20%
+12.4K
+13.1K
+14.2K
+15.1K
+16.4K
+17.8K
+10%
+0%
+Jan
+Feb
+Mar
+Apr
+May
+Jun

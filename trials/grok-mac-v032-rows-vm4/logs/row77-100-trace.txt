@@ -1,0 +1,48 @@
+tiles session 18eba2bfd3d15370 on the kitty-placeholders route, 38 rows by 100 columns
+  55755.3 318e91 drawn in its block at row 27
+  55755.3 318e91 sent settled, 72697 bytes
+  55773.0 rows 27 to 27 written back from column 5 over 92 columns
+  55807.1 row 27 written back from column 5 over 5 columns
+  55824.8 row 27 written back from column 5 over 6 columns
+  55858.3 row 27 written back from column 5 over 9 columns
+  55876.0 row 27 written back from column 5 over 10 columns
+  55947.6 row 27 written back from column 5 over 12 columns
+  55964.8 row 27 written back from column 5 over 15 columns
+  56000.2 row 27 written back from column 5 over 16 columns
+  56051.7 rows 27 to 27 written back from column 5 over 92 columns
+  56087.7 row 27 written back from column 5 over 2 columns
+  56124.2 row 27 written back from column 5 over 5 columns
+  56141.7 row 27 written back from column 5 over 6 columns
+  56244.8 row 27 written back from column 5 over 9 columns
+  56298.8 row 27 written back from column 5 over 12 columns
+  56335.5 row 27 written back from column 5 over 15 columns
+  56373.5 row 27 written back from column 5 over 16 columns
+  56410.5 318e91 whole: rows 1 to 23 from screen row 5
+  56481.0 rows 26 to 27 written back from column 5 over 92 columns
+  56515.2 rows 25 to 25 written back from column 5 over 92 columns
+  93645.4 rows 2 to 4 written back from column 5 over 92 columns
+  93676.1 rows 5 to 7 written back from column 5 over 92 columns
+  93711.1 rows 8 to 10 written back from column 5 over 92 columns
+  93728.7 rows 11 to 13 written back from column 5 over 92 columns
+  93760.3 rows 14 to 16 written back from column 5 over 92 columns
+  93776.8 rows 17 to 19 written back from column 5 over 92 columns
+  93808.7 rows 20 to 22 written back from column 5 over 92 columns
+  93826.6 rows 23 to 25 written back from column 5 over 92 columns
+  93843.2 rows 26 to 28 written back from column 5 over 92 columns
+  93877.2 rows 29 to 29 written back from column 5 over 92 columns
+  94025.1 318e91 drawn in its block at row 29
+  94225.7 rows 28 to 29 written back from column 5 over 92 columns
+  94242.8 rows 25 to 27 written back from column 5 over 92 columns
+  94737.5 rows 2 to 4 written back from column 5 over 92 columns
+  94919.6 rows 5 to 7 written back from column 5 over 92 columns
+  95105.4 rows 8 to 10 written back from column 5 over 92 columns
+  95292.1 rows 11 to 13 written back from column 5 over 92 columns
+  95478.8 rows 14 to 16 written back from column 5 over 92 columns
+  95665.8 rows 17 to 19 written back from column 5 over 92 columns
+  95849.0 rows 20 to 22 written back from column 5 over 92 columns
+  96035.4 rows 23 to 25 written back from column 5 over 92 columns
+  96219.8 rows 26 to 28 written back from column 5 over 92 columns
+  96401.9 rows 29 to 29 written back from column 5 over 92 columns
+  97002.2 318e91 drawn in its block at row 29
+  98464.4 rows 28 to 29 written back from column 5 over 92 columns
+  98644.9 rows 25 to 27 written back from column 5 over 92 columns

@@ -1,0 +1,12 @@
+2026-12-21T08:53:21.413-08:00 scratch HOME /tmp/tiles-row77-80-home-45iH
+2026-12-21T08:53:21.413-08:00 work /tmp/tiles-row77-80-work-kjof
+2026-12-21T08:53:23.496-08:00 launch export HOME=/tmp/tiles-row77-80-home-45iH PATH=/Users/lume/.local/bin:/opt/homebrew/bin:/usr/bin:/bin TILES_UPDATE_CHECK=off TILES_TRACE=/tmp/vm4-out/logs/row77-80-trace.txt TILES_CACHE_DIR=/tmp/tiles-row77-80-home-45iH/Library/Caches/tiles; cd /tmp/tiles-row77-80-work-kjof; /Users/lume/agent/repos/tiles/target/release/tiles run opencode --model opencode/deepseek-v4.1-flash-free --auto
+2026-12-21T08:53:31.472-08:00 prompt contacts and orders as columns with contact rate as a line, Jan to Jun 2026
+2026-12-21T08:53:32.027-08:00 asked at 2026-12-21T08:53:32.027-08:00
+2026-12-21T08:54:45.204-08:00 card png /tmp/tiles-row77-80-home-45iH/Library/Caches/tiles/cards/7f1cc8.png at 2026-12-21T08:54:45.204-08:00 after 73.178s
+2026-12-21T08:54:47.504-08:00 card first visible on screen at 2026-12-21T08:54:47.504-08:00 (2.300s after png)
+2026-12-21T08:54:47.892-08:00 still t=0.0s rel=0.000 from burst 22 row77-80-t0.0s.png
+2026-12-21T08:54:47.893-08:00 still t=0.1s rel=0.102 from burst 23 row77-80-t0.1s.png
+2026-12-21T08:54:47.893-08:00 still t=0.2s rel=0.196 from burst 24 row77-80-t0.2s.png
+2026-12-21T08:54:47.893-08:00 still t=0.3s rel=0.293 from burst 25 row77-80-t0.3s.png
+2026-12-21T08:54:56.004-08:00 done

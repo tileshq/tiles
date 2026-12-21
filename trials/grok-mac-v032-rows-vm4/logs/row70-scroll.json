@@ -1,0 +1,261 @@
+{
+  "window": [
+    8,
+    30,
+    728,
+    699
+  ],
+  "cursor": [
+    372,
+    323
+  ],
+  "started": "2026-12-21T08:49:13.463-08:00",
+  "frames": [
+    {
+      "tag": "fast-up",
+      "i": 0,
+      "rel": 0.059,
+      "iso": "2026-12-21T08:49:13.585-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-fast-up-000.png"
+    },
+    {
+      "tag": "fast-up",
+      "i": 1,
+      "rel": 0.22,
+      "iso": "2026-12-21T08:49:13.746-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-fast-up-001.png"
+    },
+    {
+      "tag": "fast-up",
+      "i": 2,
+      "rel": 0.388,
+      "iso": "2026-12-21T08:49:13.914-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-fast-up-002.png"
+    },
+    {
+      "tag": "fast-up",
+      "i": 3,
+      "rel": 0.557,
+      "iso": "2026-12-21T08:49:14.083-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-fast-up-003.png"
+    },
+    {
+      "tag": "fast-down",
+      "i": 0,
+      "rel": 0.058,
+      "iso": "2026-12-21T08:49:14.306-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-fast-down-000.png"
+    },
+    {
+      "tag": "fast-down",
+      "i": 1,
+      "rel": 0.225,
+      "iso": "2026-12-21T08:49:14.473-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-fast-down-001.png"
+    },
+    {
+      "tag": "fast-down",
+      "i": 2,
+      "rel": 0.387,
+      "iso": "2026-12-21T08:49:14.636-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-fast-down-002.png"
+    },
+    {
+      "tag": "fast-down",
+      "i": 3,
+      "rel": 0.553,
+      "iso": "2026-12-21T08:49:14.801-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-fast-down-003.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 0,
+      "rel": 0.055,
+      "iso": "2026-12-21T08:49:15.022-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-000.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 1,
+      "rel": 0.22,
+      "iso": "2026-12-21T08:49:15.186-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-001.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 2,
+      "rel": 0.39,
+      "iso": "2026-12-21T08:49:15.356-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-002.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 3,
+      "rel": 0.555,
+      "iso": "2026-12-21T08:49:15.521-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-003.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 4,
+      "rel": 0.721,
+      "iso": "2026-12-21T08:49:15.687-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-004.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 5,
+      "rel": 0.891,
+      "iso": "2026-12-21T08:49:15.857-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-005.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 6,
+      "rel": 1.109,
+      "iso": "2026-12-21T08:49:16.075-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-006.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 7,
+      "rel": 1.272,
+      "iso": "2026-12-21T08:49:16.238-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-007.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 8,
+      "rel": 1.436,
+      "iso": "2026-12-21T08:49:16.402-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-008.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 9,
+      "rel": 1.597,
+      "iso": "2026-12-21T08:49:16.563-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-009.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 10,
+      "rel": 1.764,
+      "iso": "2026-12-21T08:49:16.730-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-010.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 11,
+      "rel": 1.929,
+      "iso": "2026-12-21T08:49:16.895-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-011.png"
+    },
+    {
+      "tag": "slow-up",
+      "i": 12,
+      "rel": 2.102,
+      "iso": "2026-12-21T08:49:17.068-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-up-012.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 0,
+      "rel": 0.055,
+      "iso": "2026-12-21T08:49:17.283-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-000.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 1,
+      "rel": 0.225,
+      "iso": "2026-12-21T08:49:17.453-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-001.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 2,
+      "rel": 0.384,
+      "iso": "2026-12-21T08:49:17.612-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-002.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 3,
+      "rel": 0.548,
+      "iso": "2026-12-21T08:49:17.776-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-003.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 4,
+      "rel": 0.714,
+      "iso": "2026-12-21T08:49:17.942-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-004.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 5,
+      "rel": 0.879,
+      "iso": "2026-12-21T08:49:18.107-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-005.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 6,
+      "rel": 1.044,
+      "iso": "2026-12-21T08:49:18.272-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-006.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 7,
+      "rel": 1.206,
+      "iso": "2026-12-21T08:49:18.434-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-007.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 8,
+      "rel": 1.373,
+      "iso": "2026-12-21T08:49:18.601-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-008.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 9,
+      "rel": 1.533,
+      "iso": "2026-12-21T08:49:18.761-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-009.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 10,
+      "rel": 1.704,
+      "iso": "2026-12-21T08:49:18.932-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-010.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 11,
+      "rel": 1.872,
+      "iso": "2026-12-21T08:49:19.100-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-011.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 12,
+      "rel": 2.031,
+      "iso": "2026-12-21T08:49:19.259-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-012.png"
+    },
+    {
+      "tag": "slow-down",
+      "i": 13,
+      "rel": 2.199,
+      "iso": "2026-12-21T08:49:19.427-08:00",
+      "path": "/tmp/vm4-out/stills/row70/row70-slow-down-013.png"
+    }
+  ],
+  "ended": "2026-12-21T08:49:19.652-08:00"
+}
