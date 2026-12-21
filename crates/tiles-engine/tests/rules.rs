@@ -5804,6 +5804,79 @@ fn k1_a_value_the_title_states_keeps_its_row() {
     );
 }
 
+/// `highlight` kept on a column of the periods `labels`, titled `title`,
+/// as the chart tool mends it.
+fn periods_kept(labels: &[&str], title: &str, highlight: &str) -> Vec<String> {
+    let rows: Vec<serde_json::Value> = labels
+        .iter()
+        .enumerate()
+        .map(|(n, p)| serde_json::json!({"period": p, "orders": 100 + n}))
+        .collect();
+    let mut v = intent(
+        "column",
+        &serde_json::json!({"x": "period", "y": "orders"}),
+        &rows,
+    );
+    v["title"] = title.into();
+    v["highlight"] = serde_json::json!([highlight]);
+    let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+    engine().mend(&mut i);
+    i.highlight
+}
+
+/// K1 (owner, 21 Dec 2026): a title names a date period, as Omni and
+/// warehouse sources write it, by its month's name, full or three-letter,
+/// or its quarter, as a reader would; any other label only as written.
+#[test]
+fn k1_a_title_names_a_date_period_by_its_month_or_quarter() {
+    let days = ["2026-06-01", "2026-07-01", "2026-08-01"];
+    let months = ["2026-06", "2026-07", "2026-08"];
+    // The Omni cards of `tiles pane`'s tests, drawn through the chart tool.
+    let kept = periods_kept(&days, "July was the busiest month", "2026-07-01");
+    assert_eq!(kept, ["2026-07-01"], "K1");
+    assert_eq!(
+        periods_kept(&months, "August is busiest", "2026-08"),
+        ["2026-08"],
+        "K1"
+    );
+    assert_eq!(
+        periods_kept(&months, "Orders peaked in jul", "2026-07"),
+        ["2026-07"],
+        "K1"
+    );
+    assert_eq!(
+        periods_kept(&days, "Q3 opened strong", "2026-07-01"),
+        ["2026-07-01"],
+        "K1"
+    );
+    let quarters = ["2026-Q2", "2026-Q3", "2026-Q4"];
+    assert_eq!(
+        periods_kept(&quarters, "Q3 led the year", "2026-Q3"),
+        ["2026-Q3"],
+        "K1"
+    );
+    assert_eq!(
+        periods_kept(&["2025", "2026"], "2026 beat 2025", "2026"),
+        ["2026"],
+        "K1"
+    );
+    // Another month, quarter or year named is not the highlighted one.
+    for (labels, title, highlight) in [
+        (&months[..], "July was the busiest month", "2026-08"),
+        (&months[..], "Q2 was slow", "2026-07"),
+        (&quarters[..], "Q3 led the year", "2026-Q4"),
+        (&["2025", "2026"][..], "2025 was slow", "2026"),
+        (&months[..], "Julys are busy", "2026-07"),
+    ] {
+        let kept = periods_kept(labels, title, highlight);
+        assert!(kept.is_empty(), "K1 {title:?} {highlight}: {kept:?}");
+    }
+    // A label that is not a date period is named only as written.
+    let cities = ["Berlin, DE", "Paris, FR"];
+    assert!(periods_kept(&cities, "Berlin leads", "Berlin, DE").is_empty());
+    assert!(periods_kept(&["W6", "W7"], "July was busy", "W7").is_empty());
+}
+
 /// K1: a label the title holds only part of, or holds only inside a longer
 /// word, is not named; of several highlighted labels the named ones stay.
 #[test]

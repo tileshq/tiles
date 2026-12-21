@@ -1291,14 +1291,19 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
 
 /// [`mend_highlight`] for the title: a highlight is a claim the title makes
 /// about the items it names (playbook K1), so of `kept`, each label with
-/// every text the call sent for it, one the title names by none of them is
-/// left out, and with none named the card draws as an overview (one series every
-/// mark in the accent, several their category colours).
+/// every text the call sent for it, one the title names by none of them,
+/// nor by its [`period_words`], is left out, and with none named the card
+/// draws as an overview (one series every mark in the accent, several their
+/// category colours).
 fn unnamed_highlight(intent: &mut Intent, kept: Vec<(String, Vec<String>)>) {
     let before = kept.len();
     let (mut named, mut unnamed, mut dropped) = (Vec::new(), Vec::new(), 0);
     for (label, sent) in kept {
-        if title_names(&intent.title, &label) || sent.iter().any(|s| title_names(&intent.title, s))
+        if title_names(&intent.title, &label)
+            || period_words(&label)
+                .iter()
+                .any(|w| title_names(&intent.title, w))
+            || sent.iter().any(|s| title_names(&intent.title, s))
         {
             named.push(label);
         } else {
@@ -1322,6 +1327,53 @@ fn unnamed_highlight(intent: &mut Intent, kept: Vec<(String, Vec<String>)>) {
             if unnamed.len() == 1 { "it" } else { "them" }
         )
     });
+}
+
+/// The words a title names a date period by besides its label: for a month
+/// written `YYYY-MM` or a day `YYYY-MM-DD`, the month's name, full or
+/// three-letter, and its quarter (`July`, `Jul`, `Q3` for `2026-07-01`);
+/// for a quarter written `YYYY-Qn`, `Qn`. None for any other label.
+fn period_words(label: &str) -> Vec<String> {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let label = label.trim();
+    if let Some((y, q)) = label.split_once("-Q")
+        && y.len() == 4
+        && y.bytes().all(|b| b.is_ascii_digit())
+        && matches!(q, "1" | "2" | "3" | "4")
+    {
+        return vec![format!("Q{q}")];
+    }
+    let month = match label.len() {
+        7 => year_month(label),
+        10 => label
+            .rsplit_once('-')
+            .filter(|(_, d)| {
+                d.bytes().all(|b| b.is_ascii_digit()) && matches!(d.parse::<u32>(), Ok(1..=31))
+            })
+            .and_then(|(ym, _)| year_month(ym)),
+        _ => None,
+    };
+    month.map_or_else(Vec::new, |(_, m)| {
+        let name = MONTHS[m - 1];
+        vec![
+            name.into(),
+            name[..3].into(),
+            format!("Q{}", (m - 1) / 3 + 1),
+        ]
+    })
 }
 
 /// Whether `title` names `label`: the label as written, ignoring case, as
