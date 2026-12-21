@@ -116,7 +116,9 @@ impl Default for Look {
 /// reply's first lines ([`Look::card_rows`]).
 pub const REPLY_ROWS: u16 = 10;
 
-/// Narrowest and widest card, in columns.
+/// Narrowest and widest card, in columns; a form whose width opts in with
+/// `wide_single` may ask past the widest, up to its own `max`
+/// ([`Look::card_cols`]).
 pub const CARD_COLS: (u16, u16) = (30, 72);
 /// Most cards in one row.
 pub const MAX_CARDS: usize = 4;
