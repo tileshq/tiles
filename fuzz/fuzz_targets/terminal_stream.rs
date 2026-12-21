@@ -92,28 +92,26 @@ const SYNC_END: &[u8] = b"\x1b[?2026l";
 /// the harness's bytes through whole and in order, the painter's own bytes
 /// only where `Painter::feed_painted` puts them. `tracker` follows the
 /// harness's stream across chunks, so the split points are the painter's:
-/// a chunk holding the end of an update of the harness's passes up to that
-/// end first, the paint going in before the end; after it, and in a chunk
-/// without one, the bytes up to the first ground point pass first, then
-/// the painter may open its own update, then the bytes up to the last
+/// each end of an update of the harness's in a chunk passes up to that end
+/// in turn, the paint going in before the end; after the last, and in a
+/// chunk without one, the bytes up to the first ground point pass first,
+/// then the painter may open its own update, then the bytes up to the last
 /// ground point, then the paint, and an unfinished sequence last.
 fn passes_through(tracker: &mut Tracker, chunk: &[u8], out: &[u8]) -> bool {
-    let (chunk, out) = match chunk.windows(SYNC_END.len()).rposition(|w| w == SYNC_END) {
-        Some(at) => {
-            let (head, rest) = chunk.split_at(at);
-            if !out.starts_with(head) {
-                return false;
-            }
-            tracker.feed(head);
-            tracker.feed(SYNC_END);
-            let after = &out[head.len()..];
-            let Some(end) = after.windows(SYNC_END.len()).position(|w| w == SYNC_END) else {
-                return false;
-            };
-            (&rest[SYNC_END.len()..], &after[end + SYNC_END.len()..])
-        }
-        None => (chunk, out),
-    };
+    let (mut chunk, mut out) = (chunk, out);
+    while let Some(at) = chunk.windows(SYNC_END.len()).position(|w| w == SYNC_END) {
+        let (head, rest) = chunk.split_at(at);
+        let Some(after) = out.strip_prefix(head) else {
+            return false;
+        };
+        tracker.feed(head);
+        tracker.feed(SYNC_END);
+        let Some(end) = after.windows(SYNC_END.len()).position(|w| w == SYNC_END) else {
+            return false;
+        };
+        chunk = &rest[SYNC_END.len()..];
+        out = &after[end + SYNC_END.len()..];
+    }
     let mut probe = tracker.clone();
     let mut first = probe.ground().then_some(0);
     let mut last = first;
