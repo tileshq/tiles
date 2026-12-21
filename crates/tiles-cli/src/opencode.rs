@@ -102,7 +102,7 @@ impl Found {
     }
 
     /// One line on the version and on which server a `tiles run opencode`
-    /// session's model calls, and whether Tiles was proved on that version.
+    /// session's model calls, and whether Tiles is tested with that version.
     #[must_use]
     pub fn describe(&self) -> (bool, String) {
         let version = self.version.as_deref().unwrap_or("of unknown version");
@@ -128,9 +128,9 @@ impl Found {
         };
         let ok = self.same_major(proved);
         let verdict = if ok {
-            format!("proved on {proved}")
+            format!("tested with {proved}")
         } else {
-            format!("not the major version Tiles was proved on, {proved}")
+            format!("not the major version Tiles is tested with, {proved}")
         };
         (
             ok,
@@ -318,20 +318,20 @@ Options:
             found(Some(Cli::Launcher), Some("2.0.32")).describe(),
             (
                 true,
-                "OpenCode 2.0.32, a launcher with a background service: tiles run passes --standalone for a private server, which loads the session's tiles server; proved on 2.0.32".into()
+                "OpenCode 2.0.32, a launcher with a background service: tiles run passes --standalone for a private server, which loads the session's tiles server; tested with 2.0.32".into()
             )
         );
         assert_eq!(
             found(Some(Cli::Public), Some("1.20.0")).describe(),
             (
                 true,
-                "OpenCode 1.20.0, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6".into()
+                "OpenCode 1.20.0, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6".into()
             )
         );
         let (ok, said) = found(Some(Cli::Public), Some("2.1.0")).describe();
         assert!(!ok);
         assert!(
-            said.ends_with("not the major version Tiles was proved on, 1.19.6"),
+            said.ends_with("not the major version Tiles is tested with, 1.19.6"),
             "{said}"
         );
         let (ok, said) = found(Some(Cli::Launcher), None).describe();

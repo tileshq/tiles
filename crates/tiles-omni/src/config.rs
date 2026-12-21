@@ -690,7 +690,7 @@ impl fmt::Display for ConfigError {
         match self {
             Self::Missing("URL") => write!(
                 f,
-                "no Omni URL: set {ENV_URL}, {ENV_CLI_URL}, or run tiles omni set-key <your Omni URL> (docs/omni.md)"
+                "Omni is not connected; run tiles omni set-key https://yourcompany.omniapp.co first (docs/omni.md)"
             ),
             Self::Missing(_) => write!(
                 f,
@@ -949,7 +949,7 @@ mod tests {
         let missing = OmniConfig::resolve(env(&[]), &empty).expect_err("missing");
         assert_eq!(
             missing.to_string(),
-            "no Omni URL: set TILES_OMNI_URL, OMNI_BASE_URL, or run tiles omni set-key <your Omni URL> (docs/omni.md)"
+            "Omni is not connected; run tiles omni set-key https://yourcompany.omniapp.co first (docs/omni.md)"
         );
         let no_key = OmniConfig::resolve(
             env(&[]),

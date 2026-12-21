@@ -1099,7 +1099,7 @@ mod tests {
         assert!(result.out.is_empty(), "{}", result.out);
         assert_eq!(
             result.err,
-            "tiles: no Omni URL: set TILES_OMNI_URL, OMNI_BASE_URL, or run tiles omni set-key <your Omni URL> (docs/omni.md)\n"
+            "tiles: Omni is not connected; run tiles omni set-key https://yourcompany.omniapp.co first (docs/omni.md)\n"
         );
     }
 }

@@ -1333,7 +1333,7 @@ motion: on, from default (TILES_MOTION=on|reduce|off)
                 "{}coding tools:
   pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles extension installed
   opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
-           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6
+           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
   claude   /usr/local/bin/claude  2.1.354 (tested with 2.1.354)  Tiles installed
   codex    /usr/local/bin/codex  0.179.0 (tested with 0.179.0)  Tiles installed
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
@@ -1364,7 +1364,7 @@ network: only Omni queries to acme.omniapp.co",
                 "{}coding tools:
   pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles extension installed
   opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
-           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6
+           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
   claude   /usr/local/bin/claude  2.1.354 (tested with 2.1.354)  Tiles not installed; tiles run claude loads it per session
   codex    not found on PATH
   setup: Tiles is not set up, or is out of date, for Claude Code; run tiles setup
@@ -1391,7 +1391,7 @@ network: only Omni queries to acme.omniapp.co",
                 "{}coding tools:
   pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles extension installed
   opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
-           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6
+           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
   claude   /usr/local/bin/claude  2.1.354 (tested with 2.1.354)  Tiles installed
   codex    /usr/local/bin/codex  0.179.0 (tested with 0.179.0)  Tiles installed
   shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
