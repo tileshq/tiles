@@ -1,0 +1,32 @@
+=== debug: /Users/lume/agent/repos/tiles/target/debug/tiles doctor ===
+started: 2026-12-21T15:08:40Z
+binary: /Users/lume/agent/repos/tiles/target/debug/tiles
+scratch HOME: /tmp/grok-mac-pr142-353-scratch/home-debug
+cwd: /tmp/grok-mac-pr142-353-scratch/cwd-debug
+TILES_UPDATE_CHECK=off
+PATH=/opt/rlp/python-bin:/opt/homebrew/bin:/opt/homebrew/sbin:/Users/lume/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin:/pkg/env/global/bin:/Library/Apple/usr/bin:/exec-daemon:/Users/lume/exec-daemon/bin:/Users/lume/exec-daemon/tools:/Users/lume/exec-daemon
+claude: /opt/homebrew/bin/claude
+claude --version: 2.1.353 (Claude Code)
+real HOME remains /Users/lume for later git push; this command uses scratch HOME
+
+tiles 0.0.0 (intent schema 1)
+terminal: unknown, route text (nothing identified it)
+  answers: not asked (stdin and stdout are not terminals)
+  cell size: not reported; cards use 16x32 device px
+  scale: 2 device px a CSS px, as the terminal proves none
+  pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here tiles run shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed).
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+harnesses:
+  pi       not found on PATH
+  opencode not found on PATH
+  claude   /opt/homebrew/bin/claude  2.1.353 (proved on 2.1.353)  MCP server per session through tiles run; tiles install adds it for good
+  codex    not found on PATH
+  shell: not wired for zsh: plain sessions get no inline card; run tiles setup
+cards: /tmp/grok-mac-pr142-353-scratch/home-debug/Library/Caches/tiles (0 saved)
+omni: not configured: no Omni URL: set TILES_OMNI_URL, OMNI_BASE_URL, or run tiles omni set-key <your Omni URL> (docs/omni.md)
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: none, except Omni queries to the host above (ADR-005) and the update check (ADR-032)
+
+exit code: 0
+finished: 2026-12-21T15:08:41Z

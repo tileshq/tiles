@@ -1,0 +1,25 @@
+=== release: /Users/lume/agent/repos/tiles/target/release/tiles check --tag v0.0.0 ===
+started: 2026-12-21T15:08:41Z
+binary: /Users/lume/agent/repos/tiles/target/release/tiles
+scratch HOME: /tmp/grok-mac-pr142-353-scratch/home-release
+cwd: /tmp/grok-mac-pr142-353-scratch/cwd-release
+TILES_UPDATE_CHECK=off
+PATH=/opt/rlp/python-bin:/opt/homebrew/bin:/opt/homebrew/sbin:/Users/lume/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin:/pkg/env/global/bin:/Library/Apple/usr/bin:/exec-daemon:/Users/lume/exec-daemon/bin:/Users/lume/exec-daemon/tools:/Users/lume/exec-daemon
+claude: /opt/homebrew/bin/claude
+claude --version: 2.1.353 (Claude Code)
+real HOME remains /Users/lume for later git push; this command uses scratch HOME
+
+pass version: tiles 0.0.0 is release v0.0.0
+pass terminal: unknown, route text (nothing identified it); cards show in a window beside the terminal
+pass graphics: not asked (stdin and stdout are not terminals); the window beside the terminal needs no answer
+pass cell size: the terminal was not asked, so cards use 16x32 device px (window size: none)
+pass scale: 2 device px per CSS px, the default; the terminal was not asked
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+pass claude: /opt/homebrew/bin/claude, shown in the window beside the terminal
+pass claude version: Claude Code 2.1.353, the version Tiles is tested with
+pass theme: dark, the default, for every coding tool
+pass cards: /tmp/grok-mac-pr142-353-scratch/home-release/Library/Caches/tiles/cards, 0 saved
+
+exit code: 0
+finished: 2026-12-21T15:08:41Z
