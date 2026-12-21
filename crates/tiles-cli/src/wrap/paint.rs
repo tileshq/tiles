@@ -709,8 +709,10 @@ fn fence(row: &[char], edge: usize) -> Option<(usize, usize)> {
 }
 
 /// The first screen row from `from` up to `end` that is the harness's own
-/// footer over `cols` (first column, width): a box border, or a background
-/// other than `bg` and the default; `end` when there is none.
+/// footer over `cols` (first column, width): a box border or a background
+/// other than `bg` and the default over those columns, or a box border left
+/// of them, as `OpenCode`'s input box draws its left edge (`┃`, `╹`) two
+/// columns left of the conversation's text; `end` when there is none.
 fn footer(
     screen: &vt100::Screen,
     (col, width): (u16, u16),
@@ -718,18 +720,21 @@ fn footer(
     from: i32,
     end: i32,
 ) -> i32 {
+    let border = |c: &vt100::Cell| {
+        c.contents()
+            .chars()
+            .next()
+            .is_some_and(|ch| ('\u{2500}'..='\u{257f}').contains(&ch))
+    };
     (from..end)
         .find(|y| {
             let y = u16::try_from(*y).unwrap_or(u16::MAX);
-            (col..col + width).any(|x| {
-                screen.cell(y, x).is_some_and(|c| {
-                    c.contents()
-                        .chars()
-                        .next()
-                        .is_some_and(|ch| ('\u{2500}'..='\u{257f}').contains(&ch))
-                        || (c.bgcolor() != bg && c.bgcolor() != vt100::Color::Default)
+            (0..col).any(|x| screen.cell(y, x).is_some_and(border))
+                || (col..col.saturating_add(width)).any(|x| {
+                    screen.cell(y, x).is_some_and(|c| {
+                        border(c) || (c.bgcolor() != bg && c.bgcolor() != vt100::Color::Default)
+                    })
                 })
-            })
         })
         .unwrap_or(end)
 }
@@ -1946,21 +1951,32 @@ impl<P: Pictures> Painter<P> {
         }
         let free = self.free_cols(col_u16, members.iter().map(|&(row, y)| (y, row)));
         let width = self.pictures.card(id).map_or(free, |c| c.cols.min(free));
+        let screen = self.parser.screen();
+        let bg = match beside(screen, first_y, col_u16, usize::from(width)) {
+            vt100::Color::Default => self.conversation.unwrap_or(vt100::Color::Default),
+            bg => bg,
+        };
         if foot {
+            // Blank cells of a box (`OpenCode`'s input box, a blank row in
+            // its own background or under its left border) are the box,
+            // not room for the card.
             let to = (col + usize::from(width)).min(edge);
-            (after..end)
+            let blank = (after..end)
                 .find(|&y| {
                     let row = &cells[usize::from(y)];
                     let to = to.min(row.len());
                     row[col.min(to)..to].iter().any(|c| *c != ' ')
                 })
-                .unwrap_or(end)
+                .unwrap_or(end);
+            let boxed = footer(
+                screen,
+                (col_u16, width),
+                bg,
+                i32::from(after),
+                i32::from(end),
+            );
+            blank.min(u16::try_from(boxed).unwrap_or(end))
         } else {
-            let screen = self.parser.screen();
-            let bg = match beside(screen, first_y, col_u16, usize::from(width)) {
-                vt100::Color::Default => self.conversation.unwrap_or(vt100::Color::Default),
-                bg => bg,
-            };
             pinned_footer(screen, cells, edge, (col_u16, width), bg, after, end)
         }
     }
@@ -2579,7 +2595,7 @@ impl<P: Pictures> Painter<P> {
         }
         let bg = beside(screen, first, col, usize::from(card.cols));
         let end = i32::from(rows).min(top + i32::from(card.rows));
-        let bottom = footer(screen, (col, width), bg, i32::from(last) + 3, end);
+        let bottom = footer(screen, (col, width), bg, i32::from(last) + 1, end);
         let covered = u16::try_from(bottom - i32::from(first)).unwrap_or(0);
         if covered == 0 {
             return;

@@ -5492,6 +5492,223 @@ fn precut_claude_input_rule_is_pinned_on_a_full_screen_and_covered_while_floatin
     );
 }
 
+/// `OpenCode`'s screen, 31 rows by 100, as it draws it in one synchronized
+/// update while the model types a 17-row block a row at a time: its
+/// conversation scrolled to its foot on rows 0 to 22 in its own background,
+/// a blank row, the input box on rows 24 to 27 with its left border `┃` two
+/// columns left of the text, its `╹▀▀▀` edge on row 28 and its hints on row
+/// 29. `earlier` lines come before the reply, `under` is what shows under
+/// the block, and `panel` gives the box a background of its own; without
+/// one, as under a theme whose panels take the conversation's colour, only
+/// its left border marks the box.
+fn opencode_screen(earlier: usize, typed: u16, under: Under, panel: bool) -> Vec<u8> {
+    let conv = "\x1b[48;2;10;10;10m";
+    let boxed = if panel { "\x1b[48;2;30;30;30m" } else { conv };
+    let mut lines: Vec<String> = (0..earlier).map(|i| format!("    earlier {i}")).collect();
+    lines.push("    Here is the chart.".to_string());
+    lines.push(String::new());
+    for row in 1..=typed {
+        lines.push(format!("    [tile:a1b2c3 {row:02}/{OPENCODE_ROWS:02}]"));
+    }
+    if under != Under::Nothing {
+        lines.push(String::new());
+    }
+    if under == Under::Status {
+        lines.push("    \u{25a3}  Build \u{b7} scripted".to_string());
+    }
+    let start = lines.len().saturating_sub(23);
+    let mut s = SYNC_ON.iter().map(|b| char::from(*b)).collect::<String>();
+    for y in 0..23 {
+        let text = lines.get(start + y).map_or("", String::as_str);
+        let _ = write!(s, "\x1b[{};1H{conv}\x1b[2K{text}", y + 1);
+    }
+    let _ = write!(s, "\x1b[24;1H{conv}\x1b[2K");
+    for y in 24..28 {
+        let text = if y == 27 {
+            "  Build \u{b7} scripted"
+        } else {
+            ""
+        };
+        let _ = write!(
+            s,
+            "\x1b[{};1H{conv}\x1b[2K  {boxed}\u{2503}\x1b[K{text}",
+            y + 1
+        );
+    }
+    let _ = write!(
+        s,
+        "\x1b[29;1H{conv}\x1b[2K  \u{2579}{}\x1b[30;1H{conv}\x1b[2K   esc interrupt\
+         \x1b[31;1H{conv}\x1b[2K\x1b[?2026l",
+        "\u{2580}".repeat(90)
+    );
+    s.into_bytes()
+}
+
+/// What [`opencode_screen`] shows under the block on the conversation's
+/// last rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Under {
+    /// The message's `▣ Build` line under a blank row, as `OpenCode` types.
+    Status,
+    /// A blank row.
+    Blank,
+    /// Nothing: the block's last typed row is the conversation's last row,
+    /// two rows over the input box, as when the wheel holds the view there.
+    Nothing,
+}
+
+/// Rows in [`opencode_screen`]'s card.
+const OPENCODE_ROWS: u16 = 17;
+
+/// [`opencode_screen`]'s input box's first row.
+const OPENCODE_BOX: u16 = 24;
+
+/// Each route a card can reach past its typed rows on, or follow them on:
+/// pre-cut (Warp, Rex), kitty's early placement, placeholders without it
+/// (Ghostty, `iTerm2`) and sixel.
+const OPENCODE_ROUTES: [(&str, Route, bool); 4] = [
+    ("pre-cut", Route::KittyPrecut, true),
+    ("kitty", Route::KittyPlaceholders, true),
+    ("placeholders", Route::KittyPlaceholders, false),
+    ("sixel", Route::Sixel, false),
+];
+
+/// The screen rows card `a1b2c3` is drawn over now, first and last, on
+/// `route`: its pre-cut strips, its early placement, or its placeholders or
+/// sixel.
+fn opencode_drawn(p: &Painter<Fake>, route: Route) -> Option<(u16, u16)> {
+    let id = "a1b2c3";
+    let placed = || p.placed.get(id).map(|(c, _)| (c.y, c.y + (c.hi - c.lo)));
+    match route {
+        Route::KittyPrecut => p.strips.get(id).and_then(|s| {
+            let last = s.last()?;
+            Some((s.first()?.y, last.y + (last.hi - last.lo)))
+        }),
+        _ if p.motion => p
+            .early
+            .get(id)
+            .map(|e| (e.at.row, e.at.row + e.at.rows - 1))
+            .or_else(placed),
+        _ => placed(),
+    }
+}
+
+/// A moment of [`opencode_typed`]: its time in ms, the screen rows the
+/// block's typed tokens show on, and the rows the card is drawn over.
+type Moment = (u64, std::ops::RangeInclusive<u16>, Option<(u16, u16)>);
+
+/// Types [`opencode_screen`]'s block a row each 209 ms, as `OpenCode` did in
+/// the owner's trial, with the 50 ms ticks between, through a painter on
+/// `route`, and gives each moment's time in ms, the screen rows the block's
+/// typed tokens show on, and the rows the card is drawn over.
+fn opencode_typed(
+    route: Route,
+    motion: bool,
+    (earlier, under, panel): (usize, Under, bool),
+) -> Vec<Moment> {
+    let fake = Fake {
+        cols: 63,
+        rows: OPENCODE_ROWS,
+        frames: 8,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(31, 100, route, fake);
+    if motion {
+        p = p.with_motion(Some((10, 10, 10)));
+    }
+    let _ = p.feed(&opencode_screen(earlier, 0, under, panel));
+    let mut seen = Vec::new();
+    let mut look = |p: &Painter<Fake>, t: u64| {
+        let screen = p.parser.screen();
+        let rows: Vec<u16> = (0..31u16)
+            .filter(|y| {
+                screen
+                    .contents_between(*y, 0, *y, 100)
+                    .contains("[tile:a1b2c3")
+            })
+            .collect();
+        if let (Some(first), Some(last)) = (rows.first(), rows.last()) {
+            seen.push((t, *first..=*last, opencode_drawn(p, route)));
+        }
+    };
+    let mut tick = 50;
+    for typed in 1..=OPENCODE_ROWS {
+        let t = u64::from(typed) * 209;
+        while tick < t {
+            let _ = p.tick(Duration::from_millis(tick));
+            look(&p, tick);
+            tick += 50;
+        }
+        p.set_now(Duration::from_millis(t));
+        let _ = p.feed(&opencode_screen(earlier, typed, under, panel));
+        look(&p, t);
+    }
+    seen
+}
+
+/// The `OpenCode` screens the owner's trial could have shown: a full and a
+/// short conversation (the block typed at the foot, or with room for the
+/// whole card), each of [`Under`] under the block, and the input box with
+/// and without a background of its own.
+fn opencode_cases() -> Vec<(usize, Under, bool)> {
+    let mut cases = Vec::new();
+    for earlier in [30, 8, 12] {
+        for under in [Under::Status, Under::Blank, Under::Nothing] {
+            for panel in [true, false] {
+                cases.push((earlier, under, panel));
+            }
+        }
+    }
+    cases
+}
+
+#[test]
+fn opencode_card_lands_above_its_input_box_from_its_first_frame() {
+    // ADR-145: a card stops above a pinned footer. In the owner's trial the
+    // card's first frames drew over OpenCode's input box for 0.23 s, then
+    // vanished for 0.37 s and drew again above it.
+    for (name, route, motion) in OPENCODE_ROUTES {
+        for case in opencode_cases() {
+            let seen = opencode_typed(route, motion, case);
+            let (t, typed, drawn) = seen.first().cloned().expect("the block shows");
+            assert!(
+                drawn.is_some(),
+                "{name} {case:?}: nothing drawn at the first frame ({t} ms, rows {typed:?})"
+            );
+            for (t, typed, drawn) in seen {
+                if let Some((top, last)) = drawn {
+                    assert!(
+                        last < OPENCODE_BOX,
+                        "{name} {case:?}: at {t} ms the card on rows {top} to {last} covers \
+                         the input box from row {OPENCODE_BOX} (typed rows {typed:?})"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn opencode_card_never_leaves_a_typed_row_blank_once_it_shows() {
+    // From the card's first frame to its last row, every typed row of its
+    // block is under the card at every paint and tick: no blank gap while
+    // the card moves above the input box.
+    for (name, route, motion) in OPENCODE_ROUTES {
+        for case in opencode_cases() {
+            for (t, typed, drawn) in opencode_typed(route, motion, case) {
+                let Some((top, last)) = drawn else {
+                    panic!("{name} {case:?}: at {t} ms typed rows {typed:?} stand blank");
+                };
+                assert!(
+                    top <= *typed.start() && *typed.end() <= last,
+                    "{name} {case:?}: at {t} ms the card on rows {top} to {last} leaves \
+                     part of typed rows {typed:?} blank"
+                );
+            }
+        }
+    }
+}
+
 /// The composed screen against main's painter, over the same card cache:
 /// the engine frame each shows at each moment, read back from their bytes,
 /// is the same (ADR-030).
