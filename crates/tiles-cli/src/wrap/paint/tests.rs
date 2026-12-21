@@ -2,8 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::thread::ThreadId;
+use std::time::{Duration, Instant};
 
 use tiles_term::detect::Route;
 use tiles_term::image::Rgba;
@@ -37,6 +38,15 @@ struct Fake {
     png: Option<Vec<u8>>,
     /// [`Pictures::fresh`] panics.
     broken: bool,
+    /// The thread each cut of a picture (decode, cut, encode) ran on.
+    cut_on: Arc<Mutex<Vec<ThreadId>>>,
+}
+
+impl Fake {
+    /// Notes the thread a cut runs on.
+    fn cutting(&self) {
+        self.cut_on.lock().unwrap().push(std::thread::current().id());
+    }
 }
 
 const PNG: &[u8] = b"\x89PNG whole card";
@@ -71,10 +81,12 @@ impl Pictures for Fake {
     }
     fn band(&mut self, _: &str, first: u16, count: u16) -> Option<Rgba> {
         self.bands.push((first, count));
+        self.cutting();
         Rgba::new(2, u32::from(count) * 6, vec![255; usize::from(count) * 48])
     }
     fn band_png(&mut self, _: &str, first: u16, count: u16) -> Option<Vec<u8>> {
         self.bands.push((first, count));
+        self.cutting();
         Some(format!("band {first} {count}").into_bytes())
     }
     fn frames(&mut self, _: &str) -> Vec<Vec<u8>> {
@@ -91,6 +103,9 @@ impl Pictures for Fake {
     }
     fn frame_band_png(&mut self, _: &str, n: u16, first: u16, count: u16) -> Option<Vec<u8>> {
         self.frame_bands.push((n, first, count));
+        if first > 0 || count < self.card("a1b2c3").map_or(0, |c| c.rows) {
+            self.cutting();
+        }
         if self.huge {
             return Some(vec![b'x'; 70 * 1024]);
         }
@@ -2264,6 +2279,83 @@ fn precut_a_block_at_the_foot_shows_its_typed_rows_from_row_one() {
     assert_eq!(
         (p.strips["a1b2c3"][0].lo, p.strips["a1b2c3"][0].hi),
         (1, 23)
+    );
+}
+
+/// A 23-row card with an entrance typed at the foot of a full screen, a
+/// row every 20 ms with a tick every 50 ms, on the clock: each paint shows
+/// only the rows on screen so far, a part of the card or of its entrance
+/// frame that has to be cut out of the picture, decoded and encoded again.
+/// The harness's output waits for whatever a feed or a tick does, and a
+/// dashboard's cut takes hundreds of milliseconds, so no cut runs on the
+/// relay's thread (this test's): each is made on a thread of its own and
+/// its rows go up once it is ready, and the card still ends whole.
+#[test]
+fn precut_a_card_arriving_at_the_foot_is_never_cut_on_the_relay_thread() {
+    let fake = Fake {
+        frames: 10,
+        rows: 23,
+        ..Fake::default()
+    };
+    let cut_on = Arc::clone(&fake.cut_on);
+    let mut p = Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None);
+    p.pictures.fresh = vec!["a1b2c3".into()];
+    let _ = p.tick(Duration::from_millis(50));
+    let _ = p.feed(&b"\r\n".repeat(29));
+    let relay = std::thread::current().id();
+    let started = Instant::now();
+    let mut rows = 1..=23u16;
+    let mut placed = Vec::new();
+    let mut step = 0u64;
+    while started.elapsed() < Duration::from_secs(5) {
+        step += 1;
+        let at = Duration::from_millis(step * 10);
+        if let Some(wait) = at.checked_sub(started.elapsed()) {
+            std::thread::sleep(wait);
+        }
+        let now = Duration::from_millis(100) + started.elapsed();
+        if step % 5 == 0 {
+            placed.extend(rows_placed(&p.tick(now)));
+        }
+        if step % 2 == 0
+            && let Some(row) = rows.next()
+        {
+            p.set_now(now);
+            let mut chunk = format!("\x1b[26;1H\x1b[J[tile:a1b2c3 {row:02}/23]");
+            for line in ["+------+", "| > ask", "|", "|", "+------+"] {
+                chunk.push_str("\r\n");
+                chunk.push_str(line);
+            }
+            placed.extend(rows_placed(&added(chunk.as_bytes(), &p.feed(chunk.as_bytes()))));
+        }
+        let crisp = p.strips.get("a1b2c3").is_some_and(|s| {
+            s.len() == 1 && (s[0].lo, s[0].hi, s[0].frame) == (1, 23, None)
+        });
+        if rows.len() == 0 && crisp {
+            break;
+        }
+    }
+    let threads = cut_on.lock().unwrap().clone();
+    assert!(!threads.is_empty(), "parts of the card were cut");
+    assert!(
+        threads.iter().all(|t| *t != relay),
+        "{} of {} cuts ran on the relay's thread",
+        threads.iter().filter(|t| **t == relay).count(),
+        threads.len()
+    );
+    assert!(rows.next().is_none(), "23 rows typed");
+    assert!(
+        placed.iter().any(|r| *r < 23),
+        "a part of the card went up while it was typed: {placed:?}"
+    );
+    let strips = &p.strips["a1b2c3"];
+    assert_eq!(
+        strips
+            .iter()
+            .map(|s| (s.lo, s.hi, s.frame))
+            .collect::<Vec<_>>(),
+        [(1, 23, None)],
+        "the crisp card, whole"
     );
 }
 
