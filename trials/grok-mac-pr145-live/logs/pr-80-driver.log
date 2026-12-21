@@ -1,0 +1,8 @@
+2026-12-21T07:35:52.764-08:00 START case=pr-80 binary=/tmp/t-pr145/target/release/tiles size=80x48 model=opencode/deepseek-v4.1-flash-free
+2026-12-21T07:35:55.816-08:00 ghostty windows after dismiss: [{'id': '134', 'owner': 'Ghostty', 'name': '/tmp/pr145-live/pr-80/run.sh', 'raw': '134\tGhostty\t/tmp/pr145-live/pr-80/run.sh\t["Width": 644, "Height": 699, "Y": 30, "X": 0]'}]
+2026-12-21T07:35:56.285-08:00 ghostty windows after dismiss: [{'id': '134', 'owner': 'Ghostty', 'name': '/tmp/pr145-live/pr-80/run.sh', 'raw': '134\tGhostty\t/tmp/pr145-live/pr-80/run.sh\t["Height": 699, "Y": 30, "X": 0, "Width": 644]'}]
+2026-12-21T07:35:56.941-08:00 TUI ready named=True score=0.0032
+2026-12-21T07:35:58.081-08:00 prompt sent at 2026-12-21T07:35:58.081-08:00
+2026-12-21T07:35:58.557-08:00 baseline colorful score 0.0032
+2026-12-21T07:36:35.116-08:00 cache png appeared /tmp/pr145-live/pr-80/cache/cards/5a48a1.png score=0.0049
+2026-12-21T07:36:36.574-08:00 visual card first seen i=588 score=0.0132 baseline=0.0032

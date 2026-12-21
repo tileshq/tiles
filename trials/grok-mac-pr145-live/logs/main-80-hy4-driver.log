@@ -1,0 +1,8 @@
+2026-12-21T07:39:31.374-08:00 START case=main-80-hy4 binary=/tmp/t-main/target/release/tiles size=80x48 model=opencode/hy4-flash-free
+2026-12-21T07:39:34.484-08:00 ghostty windows after dismiss: [{'id': '158', 'owner': 'Ghostty', 'name': '/tmp/pr145-live/main-80-hy4/run.sh', 'raw': '158\tGhostty\t/tmp/pr145-live/main-80-hy4/run.sh\t["Width": 644, "Y": 30, "Height": 699, "X": 0]'}]
+2026-12-21T07:39:34.932-08:00 ghostty windows after dismiss: [{'id': '158', 'owner': 'Ghostty', 'name': '/tmp/pr145-live/main-80-hy4/run.sh', 'raw': '158\tGhostty\t/tmp/pr145-live/main-80-hy4/run.sh\t["Y": 30, "Height": 699, "Width": 644, "X": 0]'}]
+2026-12-21T07:39:35.593-08:00 TUI ready named=True score=0.0032
+2026-12-21T07:39:36.719-08:00 prompt sent at 2026-12-21T07:39:36.719-08:00
+2026-12-21T07:39:37.209-08:00 baseline colorful score 0.0032
+2026-12-21T07:40:12.544-08:00 cache png appeared /tmp/pr145-live/main-80-hy4/cache/cards/71280d.png score=0.0048
+2026-12-21T07:40:17.149-08:00 visual card first seen i=603 score=0.0114 baseline=0.0032

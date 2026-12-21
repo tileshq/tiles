@@ -1,0 +1,64 @@
+{
+  "case": "pr-normal",
+  "binary": "/tmp/t-pr145/target/release/tiles",
+  "model": "opencode/deepseek-v4.1-flash-free",
+  "requested_window": {
+    "width": 99,
+    "height": 42
+  },
+  "prompt_sent_iso": "2026-12-21T07:33:49.123-08:00",
+  "baseline_score": 0.00275,
+  "first_visual_unix": 1797867244.307116,
+  "first_cache_unix": 1797867240.39344,
+  "settled_iso": "2026-12-21T07:34:11.885-08:00",
+  "frames": 257,
+  "doctor": "HOME=/tmp/pr145-live/pr-normal/home\nPWD=/tmp/pr145-live/pr-normal/work\nstty: 39 99\ncols=80 rows=24\n===== doctor =====\ntiles 0.0.0 (intent schema 1)\nterminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)\n  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background\n  cell size: 8x17 device px, from the terminal's cell-size reply\n  scale: 2 device px a CSS px, as the terminal proves none\n  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset\nmotion: on, from default (TILES_MOTION=on|reduce|off)\nharnesses:\n  pi       not found on PATH\n  opencode /opt/homebrew/bin/opencode  1.19.6 (proved on 1.19.6)  not installed (tiles run opencode loads Tiles per session)\n           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6\n  claude   not found on PATH\n  codex    not found on PATH\n  setup: Tiles is not set up, or is out of date, for OpenCode; run tiles setup\n  shell: not wired for zsh: plain sessions get no inline card; run tiles setup\ncards: /tmp/pr145-live/pr-normal/cache (0 saved)\nomni: not configured: no Omni URL: set TILES_OMNI_URL, OMNI_BASE_URL, or run tiles omni set-key <your Omni URL> (docs/omni.md)\nupdate check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles\nnetwork: none, except Omni queries to the host above (ADR-005) and the update check (ADR-032)\n",
+  "trace": "tiles session 18dd81b07d9f89d0 on the kitty-placeholders route, 39 rows by 99 columns\n  46451.5 ee33e0 drawn in its block at row 14\n  46451.5 ee33e0 sent settled, 114922 bytes\n  48740.9 rows 26 to 27 written back from column 5 over 88 columns\n  48740.9 row 28 written back from column 5 over 10 columns\n  48757.4 ee33e0 whole: rows 22 to 48 from screen row 0\n  48941.8 rows 26 to 26 written back from column 5 over 88 columns\n",
+  "stills": {
+    "t0": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-normal-t0.000.png",
+      "iso": "2026-12-21T07:34:04.370-08:00",
+      "rel_s": 0.0,
+      "score": 0.03575,
+      "unix": 1797867244.307116
+    },
+    "0.1s": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-normal-t0.1s.png",
+      "iso": "2026-12-21T07:34:04.495-08:00",
+      "rel_s": 0.127,
+      "score": 0.03875,
+      "unix": 1797867244.433627,
+      "target_rel_s": 0.1
+    },
+    "0.2s": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-normal-t0.2s.png",
+      "iso": "2026-12-21T07:34:04.559-08:00",
+      "rel_s": 0.189,
+      "score": 0.0435625,
+      "unix": 1797867244.4964778,
+      "target_rel_s": 0.2
+    },
+    "0.3s": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-normal-t0.3s.png",
+      "iso": "2026-12-21T07:34:04.683-08:00",
+      "rel_s": 0.314,
+      "score": 0.0435625,
+      "unix": 1797867244.6212428,
+      "target_rel_s": 0.3
+    },
+    "0.4s": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-normal-t0.4s.png",
+      "iso": "2026-12-21T07:34:04.745-08:00",
+      "rel_s": 0.377,
+      "score": 0.04625,
+      "unix": 1797867244.683796,
+      "target_rel_s": 0.4
+    },
+    "settled": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-normal-settled.png",
+      "iso": "2026-12-21T07:34:11.885-08:00",
+      "rel_s": 7.579
+    }
+  },
+  "timeout": false
+}

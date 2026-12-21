@@ -1,0 +1,32 @@
+tiles session 18c1fcc8e4851eb8 on the kitty-placeholders route, 39 rows by 99 columns
+  40906.7 50bab7 drawn in its block at row 12
+  40906.7 50bab7 sent settled, 97158 bytes
+  41681.1 row 28 written back from column 5 over 16 columns
+  41768.4 rows 28 to 28 written back from column 5 over 72 columns
+  41820.1 row 28 written back from column 5 over 2 columns
+  41873.1 row 28 written back from column 5 over 5 columns
+  41907.1 row 28 written back from column 5 over 6 columns
+  41961.8 row 28 written back from column 5 over 8 columns
+  42012.2 row 28 written back from column 5 over 11 columns
+  42099.4 row 28 written back from column 5 over 12 columns
+  42151.5 row 28 written back from column 5 over 15 columns
+  42186.2 row 28 written back from column 5 over 16 columns
+  42289.1 rows 28 to 28 written back from column 5 over 72 columns
+  42341.6 row 28 written back from column 5 over 2 columns
+  42375.8 row 28 written back from column 5 over 5 columns
+  42428.2 row 28 written back from column 5 over 6 columns
+  42479.7 row 28 written back from column 5 over 8 columns
+  42513.5 row 28 written back from column 5 over 11 columns
+  42617.5 row 28 written back from column 5 over 12 columns
+  42652.0 row 28 written back from column 5 over 15 columns
+  42705.0 row 28 written back from column 5 over 16 columns
+  42773.0 rows 28 to 28 written back from column 5 over 72 columns
+  42825.7 row 28 written back from column 5 over 2 columns
+  42879.7 row 28 written back from column 5 over 5 columns
+  42932.9 row 28 written back from column 5 over 6 columns
+  42984.6 row 28 written back from column 5 over 8 columns
+  43019.2 row 28 written back from column 5 over 11 columns
+  43071.0 rows 26 to 27 written back from column 5 over 72 columns
+  43071.0 row 28 written back from column 5 over 12 columns
+  43087.3 50bab7 whole: rows 24 to 50 from screen row 0
+  43158.6 rows 26 to 26 written back from column 5 over 72 columns

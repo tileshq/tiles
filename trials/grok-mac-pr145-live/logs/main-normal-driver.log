@@ -1,0 +1,8 @@
+2026-12-21T07:34:58.591-08:00 START case=main-normal binary=/tmp/t-main/target/release/tiles size=99x48 model=opencode/deepseek-v4.1-flash-free
+2026-12-21T07:35:01.651-08:00 ghostty windows after dismiss: [{'id': '122', 'owner': 'Ghostty', 'name': '/tmp/pr145-live/main-normal/run.sh', 'raw': '122\tGhostty\t/tmp/pr145-live/main-normal/run.sh\t["Height": 699, "Y": 30, "X": 0, "Width": 796]'}]
+2026-12-21T07:35:02.115-08:00 ghostty windows after dismiss: [{'id': '122', 'owner': 'Ghostty', 'name': '/tmp/pr145-live/main-normal/run.sh', 'raw': '122\tGhostty\t/tmp/pr145-live/main-normal/run.sh\t["Y": 30, "Height": 699, "X": 0, "Width": 796]'}]
+2026-12-21T07:35:02.856-08:00 TUI ready named=True score=0.0026
+2026-12-21T07:35:03.990-08:00 prompt sent at 2026-12-21T07:35:03.990-08:00
+2026-12-21T07:35:04.472-08:00 baseline colorful score 0.0026
+2026-12-21T07:35:40.511-08:00 cache png appeared /tmp/pr145-live/main-normal/cache/cards/50bab7.png score=0.0043
+2026-12-21T07:35:43.491-08:00 visual card first seen i=608 score=0.0133 baseline=0.0026

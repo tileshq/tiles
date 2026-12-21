@@ -1,0 +1,46 @@
+{
+  "t0": {
+    "i": 225,
+    "t": 1797867243.740837,
+    "iso": "2026-12-21T07:34:03.802-08:00",
+    "path": "/tmp/pr145-live/pr-normal/frames/f0225.png",
+    "score": 0.011
+  },
+  "stills": {
+    "t0.000": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-normal-t0.000.png",
+      "iso": "2026-12-21T07:34:03.802-08:00",
+      "rel_s": 0.0,
+      "score": 0.011,
+      "frame": 225
+    },
+    "t0.1s": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-normal-t0.1s.png",
+      "iso": "2026-12-21T07:34:03.929-08:00",
+      "rel_s": 0.125,
+      "score": 0.0125625,
+      "frame": 227
+    },
+    "t0.2s": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-normal-t0.2s.png",
+      "iso": "2026-12-21T07:34:03.992-08:00",
+      "rel_s": 0.189,
+      "score": 0.012875,
+      "frame": 228
+    },
+    "t0.3s": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-normal-t0.3s.png",
+      "iso": "2026-12-21T07:34:04.116-08:00",
+      "rel_s": 0.312,
+      "score": 0.01975,
+      "frame": 230
+    },
+    "t0.4s": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-normal-t0.4s.png",
+      "iso": "2026-12-21T07:34:04.180-08:00",
+      "rel_s": 0.376,
+      "score": 0.0209375,
+      "frame": 231
+    }
+  }
+}

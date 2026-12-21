@@ -1,0 +1,64 @@
+{
+  "case": "pr-80",
+  "binary": "/tmp/t-pr145/target/release/tiles",
+  "model": "opencode/deepseek-v4.1-flash-free",
+  "requested_window": {
+    "width": 80,
+    "height": 48
+  },
+  "prompt_sent_iso": "2026-12-21T07:35:58.081-08:00",
+  "baseline_score": 0.0031875,
+  "first_visual_unix": 1797867396.5113611,
+  "first_cache_unix": 1797867395.0282419,
+  "settled_iso": "2026-12-21T07:36:44.481-08:00",
+  "frames": 617,
+  "doctor": "HOME=/tmp/pr145-live/pr-80/home\nPWD=/tmp/pr145-live/pr-80/work\nstty: 39 80\ncols=80 rows=24\n===== doctor =====\ntiles 0.0.0 (intent schema 1)\nterminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)\n  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background\n  cell size: 8x17 device px, from the terminal's cell-size reply\n  scale: 2 device px a CSS px, as the terminal proves none\n  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset\nmotion: on, from default (TILES_MOTION=on|reduce|off)\nharnesses:\n  pi       not found on PATH\n  opencode /opt/homebrew/bin/opencode  1.19.6 (proved on 1.19.6)  not installed (tiles run opencode loads Tiles per session)\n           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6\n  claude   not found on PATH\n  codex    not found on PATH\n  setup: Tiles is not set up, or is out of date, for OpenCode; run tiles setup\n  shell: not wired for zsh: plain sessions get no inline card; run tiles setup\ncards: /tmp/pr145-live/pr-80/cache (0 saved)\nomni: not configured: no Omni URL: set TILES_OMNI_URL, OMNI_BASE_URL, or run tiles omni set-key <your Omni URL> (docs/omni.md)\nupdate check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles\nnetwork: none, except Omni queries to the host above (ADR-005) and the update check (ADR-032)\n",
+  "trace": "tiles session 18cb61d572b11b90 on the kitty-placeholders route, 39 rows by 80 columns\n  40541.2 5a48a1 drawn in its block at row 14\n  40541.2 5a48a1 sent settled, 102296 bytes\n  41007.2 row 28 written back from column 5 over 16 columns\n  41040.8 row 28 written back from column 5 over 15 columns\n  41093.4 row 28 written back from column 5 over 12 columns\n  41128.2 row 28 written back from column 5 over 11 columns\n  41145.3 row 28 written back from column 5 over 10 columns\n  41180.4 row 28 written back from column 5 over 8 columns\n  41216.0 row 28 written back from column 5 over 7 columns\n  41233.5 row 28 written back from column 5 over 6 columns\n  41267.7 row 28 written back from column 5 over 5 columns\n  41317.6 rows 28 to 28 written back from column 5 over 72 columns\n  41335.3 row 28 written back from column 5 over 18 columns\n  41387.4 row 28 written back from column 5 over 16 columns\n  41404.0 row 28 written back from column 5 over 15 columns\n  41456.6 row 28 written back from column 5 over 12 columns\n  41491.6 row 28 written back from column 5 over 11 columns\n  41508.5 row 28 written back from column 5 over 10 columns\n  41543.5 row 28 written back from column 5 over 8 columns\n  41561.3 row 28 written back from column 5 over 7 columns\n  41597.4 row 28 written back from column 5 over 6 columns\n  41615.0 row 28 written back from column 5 over 5 columns\n  41684.3 rows 28 to 28 written back from column 5 over 72 columns\n  41701.8 row 28 written back from column 5 over 18 columns\n  41736.5 row 28 written back from column 5 over 16 columns\n  41770.5 row 28 written back from column 5 over 15 columns\n  41822.7 row 28 written back from column 5 over 12 columns\n  41840.6 row 28 written back from column 5 over 11 columns\n  41875.4 row 28 written back from column 5 over 10 columns\n  41909.4 row 28 written back from column 5 over 8 columns\n  41926.3 row 28 written back from column 5 over 7 columns\n  41961.4 row 28 written back from column 5 over 6 columns\n  41996.2 row 28 written back from column 5 over 5 columns\n  42047.1 rows 28 to 28 written back from column 5 over 72 columns\n  42064.8 row 28 written back from column 5 over 18 columns\n  42099.8 row 28 written back from column 5 over 16 columns\n  42133.8 rows 26 to 27 written back from column 5 over 72 columns\n  42133.8 row 28 written back from column 5 over 15 columns\n  42150.5 5a48a1 whole: rows 26 to 52 from screen row 0\n",
+  "stills": {
+    "t0": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-80-t0.000.png",
+      "iso": "2026-12-21T07:36:36.574-08:00",
+      "rel_s": 0.0,
+      "score": 0.0131875,
+      "unix": 1797867396.5113611
+    },
+    "0.1s": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-80-t0.1s.png",
+      "iso": "2026-12-21T07:36:36.702-08:00",
+      "rel_s": 0.127,
+      "score": 0.026,
+      "unix": 1797867396.6388118,
+      "target_rel_s": 0.1
+    },
+    "0.2s": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-80-t0.2s.png",
+      "iso": "2026-12-21T07:36:36.767-08:00",
+      "rel_s": 0.192,
+      "score": 0.030125,
+      "unix": 1797867396.7034519,
+      "target_rel_s": 0.2
+    },
+    "0.3s": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-80-t0.3s.png",
+      "iso": "2026-12-21T07:36:36.895-08:00",
+      "rel_s": 0.32,
+      "score": 0.033875,
+      "unix": 1797867396.831388,
+      "target_rel_s": 0.3
+    },
+    "0.4s": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-80-t0.4s.png",
+      "iso": "2026-12-21T07:36:36.959-08:00",
+      "rel_s": 0.384,
+      "score": 0.0365625,
+      "unix": 1797867396.895721,
+      "target_rel_s": 0.4
+    },
+    "settled": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-live/stills/pr-80-settled.png",
+      "iso": "2026-12-21T07:36:44.481-08:00",
+      "rel_s": 7.971
+    }
+  },
+  "timeout": false
+}

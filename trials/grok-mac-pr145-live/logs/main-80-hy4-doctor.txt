@@ -1,0 +1,24 @@
+HOME=/tmp/pr145-live/main-80-hy4/home
+PWD=/tmp/pr145-live/main-80-hy4/work
+stty: 39 80
+cols=80 rows=24
+===== doctor =====
+tiles 0.0.0 (intent schema 1)
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 2 device px a CSS px, as the terminal proves none
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+harnesses:
+  pi       not found on PATH
+  opencode /opt/homebrew/bin/opencode  1.19.6 (proved on 1.19.6)  not installed (tiles run opencode loads Tiles per session)
+           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6
+  claude   not found on PATH
+  codex    not found on PATH
+  setup: Tiles is not set up, or is out of date, for OpenCode; run tiles setup
+  shell: not wired for zsh: plain sessions get no inline card; run tiles setup
+cards: /tmp/pr145-live/main-80-hy4/cache (0 saved)
+omni: not configured: no Omni URL: set TILES_OMNI_URL, OMNI_BASE_URL, or run tiles omni set-key <your Omni URL> (docs/omni.md)
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: none, except Omni queries to the host above (ADR-005) and the update check (ADR-032)

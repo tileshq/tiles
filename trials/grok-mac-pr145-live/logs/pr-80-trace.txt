@@ -1,0 +1,40 @@
+tiles session 18cb61d572b11b90 on the kitty-placeholders route, 39 rows by 80 columns
+  40541.2 5a48a1 drawn in its block at row 14
+  40541.2 5a48a1 sent settled, 102296 bytes
+  41007.2 row 28 written back from column 5 over 16 columns
+  41040.8 row 28 written back from column 5 over 15 columns
+  41093.4 row 28 written back from column 5 over 12 columns
+  41128.2 row 28 written back from column 5 over 11 columns
+  41145.3 row 28 written back from column 5 over 10 columns
+  41180.4 row 28 written back from column 5 over 8 columns
+  41216.0 row 28 written back from column 5 over 7 columns
+  41233.5 row 28 written back from column 5 over 6 columns
+  41267.7 row 28 written back from column 5 over 5 columns
+  41317.6 rows 28 to 28 written back from column 5 over 72 columns
+  41335.3 row 28 written back from column 5 over 18 columns
+  41387.4 row 28 written back from column 5 over 16 columns
+  41404.0 row 28 written back from column 5 over 15 columns
+  41456.6 row 28 written back from column 5 over 12 columns
+  41491.6 row 28 written back from column 5 over 11 columns
+  41508.5 row 28 written back from column 5 over 10 columns
+  41543.5 row 28 written back from column 5 over 8 columns
+  41561.3 row 28 written back from column 5 over 7 columns
+  41597.4 row 28 written back from column 5 over 6 columns
+  41615.0 row 28 written back from column 5 over 5 columns
+  41684.3 rows 28 to 28 written back from column 5 over 72 columns
+  41701.8 row 28 written back from column 5 over 18 columns
+  41736.5 row 28 written back from column 5 over 16 columns
+  41770.5 row 28 written back from column 5 over 15 columns
+  41822.7 row 28 written back from column 5 over 12 columns
+  41840.6 row 28 written back from column 5 over 11 columns
+  41875.4 row 28 written back from column 5 over 10 columns
+  41909.4 row 28 written back from column 5 over 8 columns
+  41926.3 row 28 written back from column 5 over 7 columns
+  41961.4 row 28 written back from column 5 over 6 columns
+  41996.2 row 28 written back from column 5 over 5 columns
+  42047.1 rows 28 to 28 written back from column 5 over 72 columns
+  42064.8 row 28 written back from column 5 over 18 columns
+  42099.8 row 28 written back from column 5 over 16 columns
+  42133.8 rows 26 to 27 written back from column 5 over 72 columns
+  42133.8 row 28 written back from column 5 over 15 columns
+  42150.5 5a48a1 whole: rows 26 to 52 from screen row 0
