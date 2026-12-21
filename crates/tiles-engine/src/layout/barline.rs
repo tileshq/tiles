@@ -29,7 +29,7 @@ const KNOCKOUT_PAD: (f32, f32) = (2.0, 1.0);
 const KNOCKOUT_RADIUS: f32 = 2.0;
 /// Most lines of value type a column value may lift to clear the line or a
 /// point sitting right at its bar's end.
-const MAX_COL_LIFT_LINES: f32 = 1.25;
+const MAX_COL_LIFT_LINES: f32 = 2.0;
 
 /// The categories in data order, the series that hold a column value in
 /// it, and each category's line value with the rows that give it.
@@ -127,7 +127,7 @@ struct Scales {
 }
 
 /// Grouped columns from zero with their values over them (compact when full
-/// numbers do not fit, a figure or two shorter where three do not, or
+/// numbers do not fit, a series in two figures where three do not, or
 /// per-label with a left axis on a narrow card), and across the same plot a
 /// line of the `line` measure in a series colour of its own on a
 /// zero-anchored right-hand axis sharing the columns' gridlines.
@@ -340,13 +340,13 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     };
 
     // Column values: try full numbers on the wide plot, then compact
-    // (`NumberFormat::for_headline`, a figure or two shorter where three do
-    // not fit),
-    // else draw a left axis and write each three-figure compact value that
-    // fits clear of other columns, other values and the line.
+    // (`NumberFormat::for_headline`, each series in two figures where three
+    // do not fit all of its values), else draw a left axis and write each
+    // three-figure compact value that fits clear of other columns, other
+    // values and the line.
     let wide_x = layout_x(c.left + PAD, false);
     let (wide_rects, wide_pts, wide_path) = build_geometry(&wide_x);
-    let wide_fits = |nfs: &[NumberFormat]| -> Option<Vec<PlacedColValue>> {
+    let wide_fits = |nfs: &[NumberFormat]| -> Result<Vec<PlacedColValue>, Vec<usize>> {
         let placed = place_column_values(
             c,
             &wide_rects,
@@ -358,17 +358,37 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             c.left + PAD,
             wide_x.tick_x,
         );
-        (placed.len() == wide_rects.len()).then_some(placed)
+        if placed.len() == wide_rects.len() {
+            return Ok(placed);
+        }
+        Err(wide_rects
+            .iter()
+            .filter(|r| !placed.iter().any(|p| (p.xi, p.si) == (r.0, r.1)))
+            .map(|r| r.1)
+            .collect())
+    };
+    let wide_compact = || {
+        let mut nfs = vec![compact_nf; n];
+        loop {
+            let short = match wide_fits(&nfs) {
+                Ok(placed) => return Some(placed),
+                Err(short) => short,
+            };
+            let longer: Vec<usize> = short
+                .into_iter()
+                .filter(|&si| nfs[si] == compact_nf)
+                .collect();
+            if longer.is_empty() {
+                return None;
+            }
+            for si in longer {
+                nfs[si] = compact_nf.shorter();
+            }
+        }
     };
 
     let (plot_x, col_rects, pts, path, has_left_axis, col_values) =
-        if let Some(placed) = wide_fits(&[full_nf]) {
-            (wide_x, wide_rects, wide_pts, wide_path, false, placed)
-        } else if let Some(placed) = wide_fits(&[
-            compact_nf,
-            compact_nf.shorter(),
-            compact_nf.shorter().shorter(),
-        ]) {
+        if let Some(placed) = wide_fits(&vec![full_nf; n]).ok().or_else(wide_compact) {
             (wide_x, wide_rects, wide_pts, wide_path, false, placed)
         } else {
             let narrow_x = layout_x(c.left + PAD + axis_w, true);
@@ -379,7 +399,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                 &narrow_rects,
                 &narrow_pts,
                 &narrow_path,
-                &[compact_nf],
+                &vec![compact_nf; n],
                 narrow_x.band.step,
                 top,
                 left_clear,
@@ -779,7 +799,7 @@ fn label_rect(cx: f32, baseline: f32, w: f32, size: f32) -> Rect {
     )
 }
 
-/// Places column values tallest first, each in the first of `nfs` that fits,
+/// Places column values tallest first, each in its series' format in `nfs`,
 /// keeping each value within its category's band step and clear of every
 /// other column, every already-placed column value, the line's path and
 /// points, the legend above and both value axes. A value never lifts to dodge
@@ -855,15 +875,13 @@ fn place_column_values(
             })
         };
 
-        let found = nfs.iter().find_map(|nf| {
-            let text = nf.format(v);
-            let w = c.width_of(&text, vs);
-            // Must clear columns and other column values at its natural
-            // height so values never float into a staggered cloud over
-            // crowded bars.
-            if w > band_step || !clear_static(label_rect(cx, base, w, vs.size)) {
-                return None;
-            }
+        let text = nfs[si].format(v);
+        let w = c.width_of(&text, vs);
+        // Must clear columns and other column values at its natural height
+        // so values never float into a staggered cloud over crowded bars.
+        let found = if w > band_step || !clear_static(label_rect(cx, base, w, vs.size)) {
+            None
+        } else {
             (0..=max_lift).step_by(2).find_map(|lift| {
                 let delta = f32::from(lift);
                 let baseline = if v >= 0.0 { base - delta } else { base + delta };
@@ -871,7 +889,7 @@ fn place_column_values(
                 (clear_static(bx) && clear_of_line_and_dots(bx, path, line_half, pts, dot_r, None))
                     .then(|| (text.clone(), baseline, bx))
             })
-        });
+        };
 
         if let Some((text, baseline, bx)) = found {
             placed_boxes.push(bx);

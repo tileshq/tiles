@@ -1,6 +1,6 @@
 {
   "name": "bar-line",
-  "summary": "Wide columns side by side for each category, one per series, carrying their values over them (in compact form when full numbers do not fit, a figure or two shorter where three do not, or per-label with a left axis on a narrow card), with a line of a second measure drawn across the same plot in a series colour of its own on a zero-anchored right-hand axis sharing the columns' gridlines, each point labelled on a knockout patch: such as a count and its base as columns with their rate as the line. The line's values take line_unit.",
+  "summary": "Wide columns side by side for each category, one per series, carrying their values over them (in compact form when full numbers do not fit, a series in two figures where three do not, or per-label with a left axis on a narrow card), with a line of a second measure drawn across the same plot in a series colour of its own on a zero-anchored right-hand axis sharing the columns' gridlines, each point labelled on a knockout patch: such as a count and its base as columns with their rate as the line. The line's values take line_unit.",
   "layout": "barline",
   "width": { "min": 52, "max": 120, "per_column": 3, "wide_single": true },
   "roles": [
