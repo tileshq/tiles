@@ -127,7 +127,8 @@ struct Scales {
 }
 
 /// Grouped columns from zero with their values over them (compact when full
-/// numbers do not fit, or per-label with a left axis on a narrow card), and
+/// numbers do not fit, a figure shorter where three do not, or per-label with
+/// a left axis on a narrow card), and
 /// across the same plot a line of the `line` measure in a series colour of
 /// its own on a zero-anchored right-hand axis sharing the columns' gridlines.
 #[allow(
@@ -339,17 +340,18 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     };
 
     // Column values: try full numbers on the wide plot, then compact
-    // (`NumberFormat::for_headline`), else draw a left axis and write each
-    // compact value that fits clear of other columns, other values and the line.
+    // (`NumberFormat::for_headline`, a figure shorter where three do not fit),
+    // else draw a left axis and write each three-figure compact value that
+    // fits clear of other columns, other values and the line.
     let wide_x = layout_x(c.left + PAD, false);
     let (wide_rects, wide_pts, wide_path) = build_geometry(&wide_x);
-    let wide_fits = |nf: &NumberFormat| -> Option<Vec<PlacedColValue>> {
+    let wide_fits = |nfs: &[NumberFormat]| -> Option<Vec<PlacedColValue>> {
         let placed = place_column_values(
             c,
             &wide_rects,
             &wide_pts,
             &wide_path,
-            nf,
+            nfs,
             wide_x.band.step,
             top,
             c.left + PAD,
@@ -359,9 +361,9 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     };
 
     let (plot_x, col_rects, pts, path, has_left_axis, col_values) =
-        if let Some(placed) = wide_fits(&full_nf) {
+        if let Some(placed) = wide_fits(&[full_nf]) {
             (wide_x, wide_rects, wide_pts, wide_path, false, placed)
-        } else if let Some(placed) = wide_fits(&compact_nf) {
+        } else if let Some(placed) = wide_fits(&[compact_nf, compact_nf.shorter()]) {
             (wide_x, wide_rects, wide_pts, wide_path, false, placed)
         } else {
             let narrow_x = layout_x(c.left + PAD + axis_w, true);
@@ -372,7 +374,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                 &narrow_rects,
                 &narrow_pts,
                 &narrow_path,
-                &compact_nf,
+                &[compact_nf],
                 narrow_x.band.step,
                 top,
                 left_clear,
@@ -772,12 +774,13 @@ fn label_rect(cx: f32, baseline: f32, w: f32, size: f32) -> Rect {
     )
 }
 
-/// Places column values tallest first, keeping each value within its
-/// category's band step and clear of every other column, every already-placed
-/// column value, the line's path and points, the legend above and both value
-/// axes. A value never lifts to dodge another column or column value; only
-/// where the line or a point grazes its bar's end may it nudge outward up to
-/// [`MAX_COL_LIFT_LINES`] lines of its type.
+/// Places column values tallest first, each in the first of `nfs` that fits,
+/// keeping each value within its category's band step and clear of every
+/// other column, every already-placed column value, the line's path and
+/// points, the legend above and both value axes. A value never lifts to dodge
+/// another column or column value; only where the line or a point grazes its
+/// bar's end may it nudge outward up to [`MAX_COL_LIFT_LINES`] lines of its
+/// type.
 #[allow(
     clippy::too_many_arguments,
     clippy::cast_possible_truncation,
@@ -788,7 +791,7 @@ fn place_column_values(
     col_rects: &[(usize, usize, f64, Rect)],
     pts: &[(usize, f32, f32)],
     path: &[(f32, f32)],
-    nf: &NumberFormat,
+    nfs: &[NumberFormat],
     band_step: f32,
     top_bound: f32,
     left_bound: f32,
@@ -816,11 +819,6 @@ fn place_column_values(
     let mut placed_boxes: Vec<Rect> = Vec::new();
     for idx in order {
         let (xi, si, v, rect) = col_rects[idx];
-        let text = nf.format(v);
-        let w = c.width_of(&text, vs);
-        if w > band_step {
-            continue;
-        }
         let cx = rect.center_x();
         let base = if v >= 0.0 {
             rect.top - off + (MIDDLE * vs.size).round()
@@ -852,27 +850,25 @@ fn place_column_values(
             })
         };
 
-        // Must clear columns and other column values at its natural height so
-        // values never float into a staggered cloud over crowded bars.
-        let natural = label_rect(cx, base, w, vs.size);
-        if !clear_static(natural) {
-            continue;
-        }
-
-        let found = (0..=max_lift).step_by(2).find_map(|lift| {
-            let delta = f32::from(lift);
-            let baseline = if v >= 0.0 { base - delta } else { base + delta };
-            let bx = label_rect(cx, baseline, w, vs.size);
-            if !clear_static(bx) {
+        let found = nfs.iter().find_map(|nf| {
+            let text = nf.format(v);
+            let w = c.width_of(&text, vs);
+            // Must clear columns and other column values at its natural
+            // height so values never float into a staggered cloud over
+            // crowded bars.
+            if w > band_step || !clear_static(label_rect(cx, base, w, vs.size)) {
                 return None;
             }
-            if !clear_of_line_and_dots(bx, path, line_half, pts, dot_r, None) {
-                return None;
-            }
-            Some((baseline, bx))
+            (0..=max_lift).step_by(2).find_map(|lift| {
+                let delta = f32::from(lift);
+                let baseline = if v >= 0.0 { base - delta } else { base + delta };
+                let bx = label_rect(cx, baseline, w, vs.size);
+                (clear_static(bx) && clear_of_line_and_dots(bx, path, line_half, pts, dot_r, None))
+                    .then(|| (text.clone(), baseline, bx))
+            })
         });
 
-        if let Some((baseline, bx)) = found {
+        if let Some((text, baseline, bx)) = found {
             placed_boxes.push(bx);
             placed.push(PlacedColValue {
                 xi,
@@ -1037,24 +1033,22 @@ fn placed(
             .filter(|&&(oi, ox, _)| oi != xi && (ox - px).abs() <= reach)
             .fold((py, py), |(lo, hi), &(_, _, oy)| (lo.min(oy), hi.max(oy)))
     };
-    let over_of = |xi: usize, px: f32, py: f32, check_own: bool| -> Option<f32> {
+    let over_at = |xi: usize, px: f32, py: f32| -> f32 {
         let (under, _) = span(xi, px, py);
         let (dot_top, _) = dot_span(xi, px, py);
         let clear_line = under - room.line_half - LINE_LABEL_CLEAR - 0.2 * vs.size;
         let clear_dots = dot_top - room.dot_r - LINE_LABEL_CLEAR - 0.15 * vs.size;
-        let b = (py - room.dot_r - off + (MIDDLE * vs.size).round())
+        (py - room.dot_r - off + (MIDDLE * vs.size).round())
             .min(clear_line.floor())
-            .min(clear_dots.floor());
-        valid_box(xi, px, py, b, check_own).then_some(b)
+            .min(clear_dots.floor())
     };
-    let below_of = |xi: usize, px: f32, py: f32, check_own: bool| -> Option<f32> {
+    let below_at = |xi: usize, px: f32, py: f32| -> f32 {
         let (_, over) = span(xi, px, py);
         let (_, dot_bot) = dot_span(xi, px, py);
         let top_below = (py + room.dot_r + LINE_LABEL_CLEAR)
             .max(over + room.line_half + LINE_LABEL_CLEAR)
             .max(dot_bot + room.dot_r + LINE_LABEL_CLEAR);
-        let b = (top_below + 0.85 * vs.size).ceil();
-        valid_box(xi, px, py, b, check_own).then_some(b)
+        (top_below + 0.85 * vs.size).ceil()
     };
 
     // Valid candidates per point index in `pts`, ordered by preference: under
@@ -1066,26 +1060,33 @@ fn placed(
             let prev_higher = i > 0 && pts[i - 1].2 < py;
             let next_higher = i + 1 < pts.len() && pts[i + 1].2 < py;
             let trough = prev_higher && next_higher;
-            let over = over_of(xi, px, py, true);
-            let below = below_of(xi, px, py, true);
-            let mut at: Vec<f32> = if trough {
-                below.into_iter().chain(over).collect()
-            } else {
-                over.into_iter().chain(below).collect()
-            };
-            // A named point with no place nearer its own point than another's
-            // still tries over/under without the nearest-point check, keeping
-            // every non-overlap rule intact.
-            if at.is_empty() && c.is_highlight(&xs[xi]) {
-                let over_any = over_of(xi, px, py, false);
-                let below_any = below_of(xi, px, py, false);
+            let (over, below) = (over_at(xi, px, py), below_at(xi, px, py));
+            let sides = |d: f32| {
                 if trough {
-                    at.extend(below_any);
-                    at.extend(over_any);
+                    [below + d, over - d]
                 } else {
-                    at.extend(over_any);
-                    at.extend(below_any);
+                    [over - d, below + d]
                 }
+            };
+            let mut at: Vec<f32> = sides(0.0)
+                .into_iter()
+                .filter(|&b| valid_box(xi, px, py, b, true))
+                .collect();
+            // A named point with no place nearer its own point than another's
+            // drops the nearest-point check and moves on away from its point,
+            // over or under, to the first place clear by every other rule.
+            let mut d = 0.0;
+            while at.is_empty()
+                && c.is_highlight(&xs[xi])
+                && (over - d - 0.85 * vs.size >= room.top
+                    || below + d + 0.15 * vs.size <= room.bottom)
+            {
+                at.extend(
+                    sides(d)
+                        .into_iter()
+                        .filter(|&b| valid_box(xi, px, py, b, false)),
+                );
+                d += 2.0;
             }
             at
         })

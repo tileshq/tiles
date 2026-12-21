@@ -7301,6 +7301,29 @@ fn m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own() {
             "M22: the line's colour differs from every column colour"
         );
     }
+    // At the most measures drawn, alone or beside a named one, the line still
+    // takes a colour no column takes; one more would wrap it onto the first
+    // column's, so that card is refused (the refusals are pinned in
+    // `m22_too_many_listed_measures_are_refused_under_fields_y_as_sent`).
+    for (n, named) in [(4, None), (3, Some("M2"))] {
+        let s = listed_measures(&e, "bar-line", n, named).unwrap();
+        let line = s
+            .marks()
+            .find(|m| matches!(m.shape, Shape::Line { .. }))
+            .unwrap();
+        let mut colours = Vec::new();
+        for m in s.marks().filter(|m| matches!(m.shape, Shape::Rect { .. })) {
+            if !colours.contains(&m.color) {
+                colours.push(m.color);
+            }
+        }
+        assert_eq!(colours.len(), n, "{n} measures, {named:?}: a colour each");
+        assert!(
+            !colours.contains(&line.color),
+            "M22: {n} measures, {named:?}: the line's colour differs from every column's"
+        );
+        assert!(listed_measures(&e, "bar-line", n + 1, named).is_err());
+    }
     let points = line_points(&s);
     assert_eq!(points.len(), 6, "M22: a point a month");
     let values = texts(&s, Part::Value);
@@ -7868,6 +7891,64 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
     }
 }
 
+/// Twenty-four months of two single-digit counts as columns under a line
+/// of `rate`.
+fn single_digit_months(rate: &dyn Fn(i32) -> f64) -> tiles_intent::Intent {
+    let rows: Vec<serde_json::Value> = (0..24)
+        .flat_map(|i| {
+            [
+                serde_json::json!({"m": format!("M{i:02}"), "k": "Count", "n": i % 9 + 1, "rate": rate(i)}),
+                serde_json::json!({"m": format!("M{i:02}"), "k": "Base", "n": i % 5 + 2}),
+            ]
+        })
+        .collect();
+    let mut v = intent(
+        "bar-line",
+        &serde_json::json!({"x": "m", "y": "n", "series": "k", "line": "rate"}),
+        &rows,
+    );
+    v["line_unit"] = "percent".into();
+    tiles_intent::parse(&v.to_string()).unwrap()
+}
+
+#[test]
+fn m22_the_right_axis_never_costs_the_columns_their_values() {
+    // Oracle: ADR-146's rule, kept by ADR-159, that the line's axis on the
+    // right costs no column its value. A flat line at 7% and one along the
+    // top gridline at 10% run clear of the values over these 48 single-digit
+    // columns, so only the axis' room could cost one; from 640 px, where the
+    // plot left of the axis keeps two values side by side 2 px apart, every
+    // column writes its value and no axis is drawn on the left. (Under 640 px
+    // it costs them: ADR-159 records it.)
+    let e = engine();
+    for width in [640.0, 768.0, 896.0] {
+        let opts = Options {
+            width,
+            ..Options::default()
+        };
+        for rate in [7.0, 10.0] {
+            let s = e.scene(&single_digit_months(&|_| rate), &opts).unwrap();
+            let columns = s
+                .part(Part::Value)
+                .filter(|t| !t.text().unwrap().ends_with('%'))
+                .count();
+            let left_axis = s
+                .part(Part::AxisLabel)
+                .filter(|t| text_box(&e, t).right <= s.plot.left)
+                .count();
+            assert!(
+                right_axis(&e, &s).len() >= 2,
+                "{rate}% at {width}: the line's axis is drawn"
+            );
+            assert_eq!(
+                (columns, left_axis),
+                (48, 0),
+                "{rate}% at {width}: the line's axis costs no column its value"
+            );
+        }
+    }
+}
+
 #[test]
 #[allow(clippy::too_many_lines)] // Checks 896 px and 960 px layout invariants on the combo fixture.
 fn m22_combo_chart_writes_wide_columns_values_and_rate_line_across_the_plot() {
@@ -7989,6 +8070,7 @@ fn m22_combo_chart_writes_wide_columns_values_and_rate_line_across_the_plot() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // Checks 6 and 12 months at 576 and 736 px in turn.
 fn m22_combo_chart_on_80_and_100_column_terminals() {
     let e = engine();
     let combo = fixture("bar-line-combo");
@@ -8000,85 +8082,134 @@ fn m22_combo_chart_on_80_and_100_column_terminals() {
         .collect();
     let full_year = tiles_intent::parse(&combo.to_string()).unwrap();
 
-    // 6 months at 80-column terminal width (576 px): all 12 compact column
-    // values, no left axis, all 6 line values, all 6 month labels.
+    // 6 months at 80- and 100-column terminal widths (576 and 736 px): all
+    // 12 column values (compact at 576, whole at 736), no left axis, all 6
+    // line values, all 6 month labels.
     let mut half = combo.clone();
     half["data"]["rows"] =
         serde_json::Value::Array(combo["data"]["rows"].as_array().unwrap()[..6].to_vec());
     let half_year = tiles_intent::parse(&half.to_string()).unwrap();
-    let s6 = e
-        .scene(
-            &half_year,
-            &Options {
-                width: 576.0,
-                ..Options::default()
-            },
-        )
-        .unwrap();
-    let col_vals_6 = s6
-        .part(Part::Value)
-        .filter(|t| !t.text().unwrap().ends_with('%'))
-        .count();
-    let line_vals_6 = s6
-        .part(Part::Value)
-        .filter(|t| t.text().unwrap().ends_with('%'))
-        .count();
-    let left_ticks_6 = s6
-        .part(Part::AxisLabel)
-        .filter(|t| text_box(&e, t).right <= s6.plot.left)
-        .count();
-    assert_eq!(
-        (
-            col_vals_6,
-            line_vals_6,
-            left_ticks_6,
-            labels_under(&e, &s6).len()
-        ),
-        (12, 6, 0, 6),
-        "combo-6m at 576: all 12 compact column values, all 6 line values, no left axis, 6 months"
-    );
-
-    // 12 months at 80- and 100-column terminal widths (576 and 736 px, the
-    // owner's terminal): every denominator column carries its compact value,
-    // the last month's included, a left axis reads the short columns, and the
-    // right axis reads the line.
-    let orders = [
-        "104K", "98.6K", "112K", "109K", "110K", "108K", "114K", "118K", "110K", "112K", "131K",
-        "143K",
-    ];
-    for width in [576.0_f32, 736.0] {
-        let at = format!("combo-12m at {width}");
-        let s = e
+    for (width, january) in [(576.0_f32, "5.12K"), (736.0, "5,120")] {
+        let s6 = e
             .scene(
-                &full_year,
+                &half_year,
                 &Options {
                     width,
                     ..Options::default()
                 },
             )
             .unwrap();
-        let col_vals: Vec<&str> = s
+        let col_vals_6: Vec<&str> = s6
             .part(Part::Value)
             .filter(|t| !t.text().unwrap().ends_with('%'))
             .map(|t| t.text().unwrap())
             .collect();
-        assert_eq!(
-            col_vals, orders,
-            "{at}: all 12 denominator values written, in month order"
-        );
-        let left_ticks = s
-            .part(Part::AxisLabel)
-            .filter(|t| text_box(&e, t).right <= s.plot.left)
+        let line_vals_6 = s6
+            .part(Part::Value)
+            .filter(|t| t.text().unwrap().ends_with('%'))
             .count();
-        assert!(
-            left_ticks >= 2,
-            "{at}: left axis drawn when numerator values are left out (M1)"
+        let left_ticks_6 = s6
+            .part(Part::AxisLabel)
+            .filter(|t| text_box(&e, t).right <= s6.plot.left)
+            .count();
+        assert_eq!(
+            (
+                col_vals_6.len(),
+                col_vals_6.first().copied(),
+                line_vals_6,
+                left_ticks_6,
+                labels_under(&e, &s6).len()
+            ),
+            (12, Some(january), 6, 0, 6),
+            "combo-6m at {width}: all 12 column values, all 6 line values, no left axis, 6 months"
         );
-        let rticks = right_axis(&e, &s);
-        assert_set_as_the_line(&e, &s, &rticks, &at);
-        assert_reads_from_right_axis(&e, &rticks, &line_points(&s), &rates, &at);
-        assert_right_axis_room_and_gridlines(&e, &s, &rticks, &at);
     }
+
+    // 12 months at a 100-column terminal (736 px, the owner's): every column
+    // carries its compact value, the numerators a figure shorter (5.1K) as
+    // three (5.12K, 32 px) would run into the taller denominator beside them,
+    // with no left axis, all 12 line values and all 12 months.
+    let s = e
+        .scene(
+            &full_year,
+            &Options {
+                width: 736.0,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+    let at = "combo-12m at 736";
+    let col_vals: Vec<&str> = s
+        .part(Part::Value)
+        .filter(|t| !t.text().unwrap().ends_with('%'))
+        .map(|t| t.text().unwrap())
+        .collect();
+    assert_eq!(
+        col_vals,
+        [
+            "5.1K", "104K", "4.9K", "98.6K", "5.3K", "112K", "5K", "109K", "4.7K", "110K", "4.6K",
+            "108K", "4.9K", "114K", "5.2K", "118K", "4.7K", "110K", "4.4K", "112K", "5.6K", "131K",
+            "6.1K", "143K"
+        ],
+        "{at}: all 24 column values written, in month order"
+    );
+    let left_ticks = s
+        .part(Part::AxisLabel)
+        .filter(|t| text_box(&e, t).right <= s.plot.left)
+        .count();
+    let line_vals = s
+        .part(Part::Value)
+        .filter(|t| t.text().unwrap().ends_with('%'))
+        .count();
+    assert_eq!(
+        (left_ticks, line_vals, labels_under(&e, &s).len()),
+        (0, 12, 12),
+        "{at}: no left axis, every point's value and every month"
+    );
+    let rticks = right_axis(&e, &s);
+    assert_set_as_the_line(&e, &s, &rticks, at);
+    assert_reads_from_right_axis(&e, &rticks, &line_points(&s), &rates, at);
+    assert_right_axis_room_and_gridlines(&e, &s, &rticks, at);
+
+    // 12 months at an 80-column terminal (576 px): a column is 17 px, and a
+    // numerator's shorter value (5.1K, 25 px) is wider than the 23 px between
+    // the denominators beside it, so the numerators read from a left axis
+    // while every denominator carries its compact value, the last included.
+    let s = e
+        .scene(
+            &full_year,
+            &Options {
+                width: 576.0,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+    let at = "combo-12m at 576";
+    let col_vals: Vec<&str> = s
+        .part(Part::Value)
+        .filter(|t| !t.text().unwrap().ends_with('%'))
+        .map(|t| t.text().unwrap())
+        .collect();
+    assert_eq!(
+        col_vals,
+        [
+            "104K", "98.6K", "112K", "109K", "110K", "108K", "114K", "118K", "110K", "112K",
+            "131K", "143K"
+        ],
+        "{at}: all 12 denominator values written, in month order"
+    );
+    let left_ticks = s
+        .part(Part::AxisLabel)
+        .filter(|t| text_box(&e, t).right <= s.plot.left)
+        .count();
+    assert!(
+        left_ticks >= 2,
+        "{at}: left axis drawn when numerator values are left out (M1)"
+    );
+    let rticks = right_axis(&e, &s);
+    assert_set_as_the_line(&e, &s, &rticks, at);
+    assert_reads_from_right_axis(&e, &rticks, &line_points(&s), &rates, at);
+    assert_right_axis_room_and_gridlines(&e, &s, &rticks, at);
 }
 
 #[test]
@@ -8613,7 +8744,7 @@ fn listed_measures(
     form: &str,
     n: usize,
     highlight: Option<&str>,
-) -> Result<(), String> {
+) -> Result<Scene, String> {
     let names: Vec<String> = (1..=n).map(|i| format!("M{i}")).collect();
     let rows: Vec<serde_json::Value> = (0..2u32)
         .map(|r| {
@@ -8639,11 +8770,11 @@ fn listed_measures(
     let mut intent = tiles_intent::parse(&v.to_string()).map_err(|e| e.to_string())?;
     e.mend(&mut intent);
     e.scene(&intent, &Options::default())
-        .map(|_| ())
         .map_err(|e| e.to_string())
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // Each form's limit, alone and beside a highlight, in one pass.
 fn m22_too_many_listed_measures_are_refused_under_fields_y_as_sent() {
     // Oracle: a fields.y list is the key the model sent. A wide card with
     // more measures than its form tells apart is refused under fields.y, in
@@ -8658,7 +8789,6 @@ fn m22_too_many_listed_measures_are_refused_under_fields_y_as_sent() {
         "multi-line",
         "slope",
         "bump",
-        "bar-line",
     ] {
         listed_measures(&e, form, 5, None).unwrap_or_else(|err| panic!("{form}: {err}"));
         assert_eq!(
@@ -8669,7 +8799,7 @@ fn m22_too_many_listed_measures_are_refused_under_fields_y_as_sent() {
         );
     }
     // Beside a highlighted measure, columns take three neutrals: 4 in all.
-    for form in ["grouped-bar", "stacked-bar", "stacked-100-bar", "bar-line"] {
+    for form in ["grouped-bar", "stacked-bar", "stacked-100-bar"] {
         listed_measures(&e, form, 4, Some("M2")).unwrap_or_else(|err| panic!("{form}: {err}"));
         assert_eq!(
             listed_measures(&e, form, 5, Some("M2")).unwrap_err(),
@@ -8679,6 +8809,21 @@ fn m22_too_many_listed_measures_are_refused_under_fields_y_as_sent() {
             "{form}"
         );
     }
+    // Bar-line's line takes the next colour after its columns' (ADR-159), so
+    // its columns tell one fewer apart: 4, and 3 beside a highlight.
+    listed_measures(&e, "bar-line", 4, None).unwrap();
+    assert_eq!(
+        listed_measures(&e, "bar-line", 5, None).unwrap_err(),
+        "fields.y: lists 5 measure columns, at most 4 can be told apart; keep at most 4 \
+         measure columns in the list, or pick another form"
+    );
+    listed_measures(&e, "bar-line", 3, Some("M2")).unwrap();
+    assert_eq!(
+        listed_measures(&e, "bar-line", 4, Some("M2")).unwrap_err(),
+        "fields.y: lists 4 measure columns, at most 3 can be told apart beside a highlight; \
+         keep at most 3 measure columns in the list, the highlighted one among them, or \
+         pick another form"
+    );
     // The schema says these limits from tiles-intent: every theme keeps them.
     for pal in e.tokens().themes.all() {
         assert_eq!(pal.series, tiles_intent::MEASURES_TOLD_APART);
@@ -8731,7 +8876,7 @@ fn m22_too_many_listed_measures_are_refused_under_fields_y_as_sent() {
         .unwrap_err()
         .to_string();
     assert!(
-        err.starts_with("fields.y: lists 7 measure columns, at most 5 can be told apart"),
+        err.starts_with("fields.y: lists 7 measure columns, at most 4 can be told apart"),
         "{err}"
     );
 

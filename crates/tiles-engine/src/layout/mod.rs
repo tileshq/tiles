@@ -2683,7 +2683,10 @@ fn distinct_series_colours(
     pal: &Palette,
     tone: Tone,
 ) -> Result<(), IntentError> {
-    let scheme = series_scheme(named, filled);
+    let line = line_colours(form);
+    let mut marks = named.to_vec();
+    marks.resize(named.len() + line, false);
+    let scheme = series_scheme(&marks, filled);
     let drawn: Vec<Rgba> = scheme.iter().map(|s| s.resolve(pal, tone).1).collect();
     let rest: Vec<usize> = (0..scheme.len())
         .filter(|&i| matches!(scheme[i], SeriesColor::Rest(_)))
@@ -2713,30 +2716,37 @@ fn distinct_series_colours(
                 "fields.series",
                 format!(
                     "{} series outside the highlight, at most {} can be told apart",
-                    count(|s| matches!(s, SeriesColor::Neutral(_))),
-                    pal.neutrals.len()
+                    count(|s| matches!(s, SeriesColor::Neutral(_))) - line,
+                    pal.neutrals.len() - line
                 ),
                 format!(
                     "keep the top {} beside the highlight and group the rest as Other, or pick \
                      another form",
-                    pal.neutrals.len() - 1
+                    pal.neutrals.len() - 1 - line
                 ),
             ),
             SeriesColor::Series(_) | SeriesColor::Rest(_) => IntentError::new(
                 "fields.series",
                 format!(
                     "{} distinct values, at most {} can be told apart",
-                    scheme.len(),
-                    pal.series
+                    named.len(),
+                    pal.series - line
                 ),
                 format!(
                     "keep the top {} and group the rest as Other, or pick another form",
-                    pal.series - 1
+                    pal.series - 1 - line
                 ),
             ),
         });
     }
     Ok(())
+}
+
+/// The series colours a form's own line takes after its series': bar-line's
+/// line is drawn in the next one, so its columns tell one fewer apart
+/// (ADR-159).
+fn line_colours(form: &Form) -> usize {
+    usize::from(form.layout == Layout::BarLine)
 }
 
 /// The refusal of a wide card whose `fields.y` list names more measures than
@@ -2756,7 +2766,7 @@ fn too_many_measures(form: &Form, n: usize, named: &[bool], pal: &Palette) -> In
             format!("keep at most {most} measure columns in the list, or use multi-line"),
         )
     } else if named.contains(&true) {
-        let most = pal.neutrals.len() + 1;
+        let most = pal.neutrals.len() + 1 - line_colours(form);
         (
             format!(
                 "lists {n} measure columns, at most {most} can be told apart beside a highlight"
@@ -2767,7 +2777,7 @@ fn too_many_measures(form: &Form, n: usize, named: &[bool], pal: &Palette) -> In
             ),
         )
     } else {
-        let most = pal.series;
+        let most = pal.series - line_colours(form);
         (
             format!("lists {n} measure columns, at most {most} can be told apart"),
             format!("keep at most {most} measure columns in the list, or pick another form"),
