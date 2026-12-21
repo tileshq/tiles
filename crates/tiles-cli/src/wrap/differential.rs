@@ -9,7 +9,7 @@
 //! terminal after one write. Pictures are stand-ins of one colour, so a frame
 //! says where each picture went and what it showed, never its pixels.
 //!
-//! Where two paths agree:
+//! Where two paths agree, eleven pairs in all:
 //!
 //! - the composed screen and the painter, on the same picture protocol: the
 //!   terminal's text outside the cards' rows (ADR-100, its gate's fifth
@@ -94,7 +94,7 @@ impl Way {
 }
 
 /// The pairs of paths defined to agree outside the cards' rows.
-pub const AGREE: [(Way, Way); 10] = [
+pub const AGREE: [(Way, Way); 11] = [
     // The composed screen and the painter, protocol by protocol (ADR-100).
     (Way::Painter(Route::Text), Way::Composed(Sink::Text)),
     (
@@ -117,6 +117,10 @@ pub const AGREE: [(Way, Way); 10] = [
     ),
     (Way::Composed(Sink::Text), Way::Composed(Sink::Precut)),
     (Way::Composed(Sink::Text), Way::Composed(Sink::Sixel)),
+    (
+        Way::Painter(Route::Text),
+        Way::Painter(Route::KittyPlaceholders),
+    ),
     (Way::Painter(Route::Text), Way::Painter(Route::KittyPrecut)),
     (Way::Painter(Route::Text), Way::Painter(Route::Sixel)),
 ];
