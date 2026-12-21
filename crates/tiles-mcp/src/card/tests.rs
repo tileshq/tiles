@@ -4548,6 +4548,24 @@ fn a_bar_lines_floors_hold_in_columns_on_every_cell() {
     }
 }
 
+/// A lone bar-line on a cell under 4 px (3x8 at scale 1, 100 columns) is
+/// laid out at the engine's least scale, 0.5, rather than 3/8, which the
+/// engine refuses: it is drawn, 3 px a column on its cells.
+#[test]
+fn a_bar_line_on_a_cell_under_4_px_is_drawn_at_the_least_scale() {
+    let combo: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tiles-engine/tests/intents/bar-line-combo.json"
+    ))
+    .unwrap();
+    let look = Look {
+        term_cols: 100,
+        cell_px: (3.0, 8.0),
+        scale: 1.0,
+        ..Look::default()
+    };
+    written(&combo, &look);
+}
+
 /// A saved call and the look it was drawn for.
 fn saved_card(json: &str) -> (serde_json::Value, Look) {
     let saved: serde_json::Value = serde_json::from_str(json).unwrap();
