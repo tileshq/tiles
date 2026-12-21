@@ -355,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn check_fails_another_minor_and_only_says_an_unread_version() {
+    fn check_passes_claude_releases_on_the_proved_minor() {
         assert_eq!(
             check_line(Harness::Claude, Some("2.1.348")),
             Some((
@@ -384,6 +384,10 @@ mod tests {
                 "claude version: Claude Code 2.1.337, proved on 2.1.348 (ADR-032)".into()
             ))
         );
+    }
+
+    #[test]
+    fn check_fails_another_minor_and_only_says_an_unread_version() {
         assert_eq!(
             check_line(Harness::Codex, Some("0.174.0")),
             Some((
