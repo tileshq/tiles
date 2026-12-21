@@ -652,6 +652,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A hidden file is a write's temporary file only with both halves of
+    /// its name: a card's id and the end of a write. A file with one half
+    /// is someone else's, and a clear leaves it.
+    #[test]
+    fn clear_leaves_a_hidden_file_that_is_not_a_cards_write() {
+        let dir = temp("clear-hidden");
+        let cache = Cache::open(&dir).unwrap();
+        let cards = dir.join("cards");
+        let theirs = [".000002.swp", ".0000zz.123-0.tmp"];
+        for name in theirs {
+            std::fs::write(cards.join(name), b"theirs").unwrap();
+        }
+        std::fs::write(cards.join(".000002.123-0.tmp"), b"half").unwrap();
+        assert_eq!(cache.clear().unwrap(), 0);
+        let mut left: Vec<String> = std::fs::read_dir(&cards)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, theirs);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A saved picture that takes a disk long enough to write that a clear
     /// meets it half written.
     fn slow_picture() -> Vec<u8> {

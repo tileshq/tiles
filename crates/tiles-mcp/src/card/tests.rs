@@ -653,6 +653,113 @@ fn a_dashboard_fitted_to_the_windows_rows_keeps_its_heading() {
     assert_eq!(bare, 0, "{bare} of {all} paints had no heading");
 }
 
+/// [`FakePainter`]'s cards `px` pixels tall, so as many rows as fit them
+/// at the cells painted on, under a heading's bar of `bar` rows that gives
+/// back what it is asked to. It keeps what the last paint gave back and the
+/// cell height it was painted at.
+struct Tall {
+    px: f32,
+    bar: u16,
+    last: std::cell::Cell<Option<(u16, f32)>>,
+}
+
+impl Painter for Tall {
+    fn forms(&self) -> Vec<FormEntry> {
+        FakePainter.forms()
+    }
+    fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
+        FakePainter.fit(intent, among)
+    }
+    fn paint(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<Painted, Refusal> {
+        let card = super::whole(f64::from(self.px / look.cell_px.1).ceil(), 999);
+        let card = u16::try_from(card).unwrap();
+        let sizes: Vec<Vec<(u16, u16)>> = rows
+            .iter()
+            .map(|r| r.iter().map(|t| (t.cols, card)).collect())
+            .collect();
+        let (_, (cols, mut tall)) = board::place(&sizes);
+        if let Some(h) = heading {
+            tall += self.bar.saturating_sub(h.give);
+        }
+        self.last
+            .set(Some((heading.map_or(0, |h| h.give), look.cell_px.1)));
+        Ok(Painted {
+            png: b"\x89PNG fake".to_vec(),
+            width_px: 1,
+            height_px: 1,
+            cells: (cols, tall),
+            faces: Vec::new(),
+            frames: Vec::new(),
+            frame_ms: 50,
+        })
+    }
+}
+
+/// The column card fixture.
+fn column_card() -> serde_json::Value {
+    let json = include_str!("../../../tiles-engine/tests/intents/column.json");
+    serde_json::from_str(json).unwrap()
+}
+
+/// A lone card is never refused for its height: the refusal asks for
+/// fewer cards, and one is the fewest. Two cards as tall are.
+#[test]
+fn a_lone_card_is_never_refused_as_too_tall() {
+    let tall = Tall {
+        px: 3600.0,
+        bar: 0,
+        last: std::cell::Cell::new(None),
+    };
+    let look = Look::default();
+    let column = column_card();
+    let drawn = super::draw(&column.to_string(), &tall, &no_omni, &look)
+        .unwrap_or_else(|e| panic!("a lone card was refused: {e}"));
+    assert_eq!(drawn.art.cells.1, 113, "3600 pixels over cells of 32");
+    let mut two = column.clone();
+    two["row"] = serde_json::json!([column]);
+    let Err(refused) = super::draw(&two.to_string(), &tall, &no_omni, &look) else {
+        panic!("two cards 113 rows tall were drawn");
+    };
+    assert!(
+        refused
+            .to_string()
+            .contains("the cards stack 113 rows tall in this terminal, over 99"),
+        "{refused}"
+    );
+}
+
+/// A dashboard fitted to a window to exactly the 99 rows a picture may
+/// cover keeps its heading's bar whole at the cells it was fitted to: the
+/// bar gives back only rows over 99, and there are none. A card of 95 rows
+/// under a bar of 9 takes 104 at the terminal's own cells; a window of 109
+/// rows leaves 99 for it, and fitted to them it takes 99.
+#[test]
+fn a_dashboard_fitted_to_exactly_99_rows_keeps_its_bar_whole() {
+    let tall = Tall {
+        px: 95.0 * 32.0,
+        bar: 9,
+        last: std::cell::Cell::new(None),
+    };
+    let look = Look {
+        term_rows: Some(109),
+        ..Look::default()
+    };
+    assert_eq!(look.card_rows(), Some(99));
+    let mut json = column_card();
+    json["dashboard"] = serde_json::json!({ "title": "Signups" });
+    let drawn = super::draw(&json.to_string(), &tall, &no_omni, &look).unwrap();
+    assert_eq!(drawn.art.cells.1, 99);
+    assert_eq!(drawn.heading.as_deref(), Some("Signups"));
+    let (give, cell) = tall.last.get().unwrap();
+    assert_eq!(give, 0, "the bar gave back {give} rows");
+    assert!(cell > look.cell_px.1, "painted at the terminal's own cells");
+}
+
 /// Whether a result's text names the card's file, or any other.
 fn names_a_file(text: &str) -> bool {
     text.contains("PNG:") || text.split_whitespace().any(|w| w.starts_with('/'))
@@ -2450,6 +2557,28 @@ mod second_reading {
         assert!((plain[0] - plain[1]).abs() > 0.5, "{plain:?}");
         let beside = feet(&super::asked());
         assert!((beside[0] - beside[1]).abs() < 0.5, "{beside:?}");
+    }
+
+    /// Only a plot drawn up from a line under it is lowered to stand on its
+    /// neighbours' line: one whose rows are its height, or that has no
+    /// plot, has no such line.
+    #[test]
+    fn only_a_plot_drawn_up_from_a_line_stands_on_one() {
+        let stands = super::super::compare::stands;
+        for form in [
+            "column",
+            "line",
+            "area",
+            "multi-line",
+            "grouped-bar",
+            "stacked-bar",
+            "bar-line",
+        ] {
+            assert!(stands(form), "{form}");
+        }
+        for form in ["bar", "diverging-bar", "funnel", "big-number"] {
+            assert!(!stands(form), "{form}");
+        }
     }
 }
 
