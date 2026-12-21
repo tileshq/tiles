@@ -144,6 +144,9 @@ pub struct Input {
     until: Duration,
     /// The cell's size in pixels, as the terminal answered late.
     cell: Option<(u16, u16)>,
+    /// What the person sent for the agent that waits for a frame kept back,
+    /// one that shows the lines a settle held ([`Pipe::withholds`]).
+    waiting: Vec<u8>,
 }
 
 impl Input {
@@ -158,6 +161,16 @@ impl Input {
     /// the last call.
     pub fn cell(&mut self) -> Option<(u16, u16)> {
         self.cell.take()
+    }
+
+    /// Keeps `bytes` for the agent until the pipe withholds no frame.
+    pub fn wait(&mut self, bytes: Vec<u8>) {
+        self.waiting.extend(bytes);
+    }
+
+    /// What waited, to go to the agent before anything sent after it.
+    pub fn waited(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.waiting)
     }
 
     /// Takes one read of the person's input: scrolls the view, tells the

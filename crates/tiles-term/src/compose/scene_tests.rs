@@ -6194,3 +6194,72 @@ fn claude_codes_box_moves_once_at_most_when_it_grows_down_after_a_stop() {
         assert_eq!(moves, open, "{esc}: a move once the list is closed");
     }
 }
+
+/// TLC's trace of `CardStays` in `Two.cfg` without the resize (ADR-026,
+/// the frame model's `hold_space`): a whole block, the line under it and
+/// the space `OpenCode` opens for the next block come between two frames,
+/// both cards known; under a conversation that fills the view the space is
+/// kept off the screen in that very frame. The next block's first row is
+/// held; a dialog over the held row shows the agent's own grid, the first
+/// card in it; once the dialog goes the hold stands again. The first card,
+/// once shown, stays. A conversation that does not fill the view leaves no
+/// room to keep, and the same steps must keep the card too.
+#[test]
+fn a_card_shown_while_a_space_is_kept_stays_under_the_next_hold() {
+    let has = |s: &Shown| s.bands.iter().any(|b| b.0 == 0x00a1_b2c3);
+    for opens in [1, 2, 3, 4] {
+        for said in [4, 12, 27, 36, 80] {
+            let name = format!("opens {opens} said {said}");
+            let l = Layout { said, ..OPENCODE };
+            let mut lab = Lab::new(40, 60);
+            lab.alternate = true;
+            lab.cursor = (INPUT, true);
+            let mut talk: Vec<String> = (1..=said).map(|i| format!("  line {i}")).collect();
+            let mut tick = 0;
+            let mut draw = |talk: &[String]| {
+                tick += 1;
+                screen(l, talk, tick)
+            };
+            lab.step(&draw(&talk));
+            for id in ["a1b2c3", "0d0e0f"] {
+                lab.scene
+                    .expect(u32::from_str_radix(id, 16).expect("an id"));
+            }
+            let row = |id: &str, r: u16| format!("  [tile:{id} {r:02}/{N:02}]");
+            talk.extend((1..=N).map(|r| row("a1b2c3", r)));
+            talk.push("  done.".into());
+            talk.push("  Here is the next.".into());
+            talk.extend(std::iter::repeat_n(String::new(), opens));
+            let mut log = vec![lab.step(&draw(&talk))];
+            if said >= 36 {
+                let s = &log[0];
+                let live: Vec<String> = s.live.iter().map(|r| agents(r)).collect();
+                assert_ne!(s.text, live, "{name}: the space is kept: {s:#?}");
+            }
+            talk.truncate(talk.len() - opens + 1);
+            talk.push(row("0d0e0f", 1));
+            let own = draw(&talk);
+            let held = lab.step(&own);
+            assert!(held.held, "{name}: the next block is held: {held:#?}");
+            log.push(held);
+            let at = own
+                .iter()
+                .position(|r| r.contains("0d0e0f"))
+                .expect("its row");
+            let mut covered = own.clone();
+            for (y, r) in covered.iter_mut().enumerate().skip(at) {
+                *r = format!("dialog {y}");
+            }
+            log.push(lab.step(&covered));
+            for _ in 0..3 {
+                log.push(lab.step(&draw(&talk)));
+            }
+            let first = log.iter().position(has);
+            assert!(first.is_some(), "{name}: the first card shows: {log:#?}");
+            assert!(
+                first.is_some_and(|f| log[f..].iter().all(has)),
+                "{name}: the first card stays: {log:#?}"
+            );
+        }
+    }
+}

@@ -115,6 +115,16 @@ struct Body {
     in_update: Option<Duration>,
     now: Duration,
     size: (u16, u16),
+    /// The agent's panel right of its conversation: the width above which
+    /// it shows, and the columns it takes.
+    panel: Option<(u16, u16)>,
+    /// The block the agent is typing at the end of its own screen when
+    /// `grid` was read with the view up: the last there, its last row not
+    /// yet written.
+    typing: Option<String>,
+    /// The blocks on the agent's own screen when `grid` was read with the
+    /// view up.
+    live: Vec<String>,
 }
 
 impl Body {
@@ -123,6 +133,25 @@ impl Body {
         self.grid.in_update = self.in_update.is_some();
         self.dirty = false;
         self.ready = true;
+        self.typing = None;
+        self.live.clear();
+        if self.grid.up > 0 {
+            let mut live = Grid::default();
+            self.memory.screen(&mut live);
+            let look = frame::read(&live, self.edge(), &mut |_| None);
+            let last = look.blocks.last().filter(|b| !b.ends());
+            self.typing = last.map(|b| b.id.clone());
+            self.live.extend(look.blocks.iter().map(|b| b.id.clone()));
+        }
+    }
+
+    /// The conversation's last column: where the panel starts.
+    fn edge(&self) -> u16 {
+        let cols = self.grid.cols;
+        match self.panel {
+            Some((above, takes)) if cols > above => cols.saturating_sub(takes),
+            _ => cols,
+        }
     }
 }
 
@@ -186,7 +215,6 @@ pub struct Pipe {
     /// Pictures on their way, outside any frame.
     uploads: Uploads,
     sink: Box<dyn BandSink>,
-    panel: Option<(u16, u16)>,
     shown: Option<Frame>,
     last_frame: Option<Duration>,
     changed: Duration,
@@ -195,9 +223,8 @@ pub struct Pipe {
     /// Panics caught outside the memory terminal.
     panics: u32,
     left: bool,
-    /// The frame before the last held lines a settle kept back, and the
-    /// last shows them.
-    reveals: bool,
+    /// Whether the last frame shows lines a settle held back, or owes them.
+    reveal: Reveal,
     /// Lines the view is up over a held screen: Tiles' own scroll while a
     /// block is held, which moves over what the person looks at.
     over: u16,
@@ -221,6 +248,18 @@ pub struct Pipe {
     /// When that frame was made, when its write began and those cards:
     /// until it lands, the terminal shows the step before.
     written: Option<(Duration, Duration, Vec<CardId>)>,
+}
+
+/// What the last frame did with lines a settle held back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reveal {
+    /// Nothing.
+    No,
+    /// The frame before it held them back, and it shows them.
+    Shows,
+    /// The frame that showed them was kept back when the terminal was given
+    /// back, and dropped: the next frame shows them.
+    Owes,
 }
 
 impl Pipe {
@@ -250,11 +289,13 @@ impl Pipe {
                 in_update: None,
                 now: Duration::ZERO,
                 size,
+                panel,
+                typing: None,
+                live: Vec::new(),
             },
             encoder: Encoder::default(),
             uploads: Uploads::default(),
             sink,
-            panel,
             shown: None,
             last_frame: None,
             changed: Duration::ZERO,
@@ -262,7 +303,7 @@ impl Pipe {
             seen: 0,
             panics: 0,
             left: false,
-            reveals: false,
+            reveal: Reveal::No,
             over: 0,
             top: 0,
             ahead_panics: 0,
@@ -417,7 +458,7 @@ impl Pipe {
     /// no answer is given to text that is not on screen.
     pub fn touched(&mut self, now: Duration) -> bool {
         self.scene.touched(now);
-        let held = self.scene.settles();
+        let held = self.scene.settles() || self.reveal == Reveal::Owes;
         self.body.ready |= held;
         held
     }
@@ -432,7 +473,20 @@ impl Pipe {
     /// end: that frame holds lines a settle keeps back, or shows them.
     #[must_use]
     pub fn holding(&self) -> bool {
-        self.scene.settles() || self.reveals
+        self.scene.settles() || self.reveal != Reveal::No
+    }
+
+    /// Whether what the person sends waits though no frame is written: the
+    /// frame that shows the lines a settle held, or still holds them, is
+    /// kept back for the pictures it replaces, a tick at most; or the
+    /// agent's update holds a screen of another size, which no frame draws,
+    /// [`SYNC_WAIT`] at most. No answer is given to text that is not on
+    /// screen.
+    #[must_use]
+    pub fn withholds(&self, now: Duration) -> bool {
+        let settles = self.scene.settles() || self.reveal == Reveal::Owes;
+        let kept = self.kept.is_some() && (settles || self.reveal != Reveal::No);
+        kept || (settles && self.held(now) && self.stale())
     }
 
     /// A card was drawn again: a frame is due.
@@ -687,9 +741,13 @@ impl Pipe {
             self.body.read();
         }
         self.body.ready = false;
-        let settled = self.scene.settles();
+        let settled = self.scene.settles() || self.reveal == Reveal::Owes;
         let composed = self.compose(deck, now);
-        self.reveals = settled && !self.scene.settles();
+        self.reveal = if settled && !self.scene.settles() {
+            Reveal::Shows
+        } else {
+            Reveal::No
+        };
         let Some(frame) = composed else {
             self.panics += 1;
             self.encoder.reset();
@@ -722,7 +780,8 @@ impl Pipe {
     }
 
     fn compose(&mut self, deck: &mut dyn Deck, now: Duration) -> Option<Frame> {
-        let edge = self.edge();
+        let edge = self.body.edge();
+        self.scene.typing(self.body.typing.clone(), &self.body.live);
         let (scene, grid) = (&mut self.scene, &self.body.grid);
         let frame = contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now))?;
         let mut frame = if self.over > 0 {
@@ -767,6 +826,7 @@ impl Pipe {
             let up = std::mem::take(&mut self.over);
             self.body.memory.scroll(i32::from(up));
             self.body.read();
+            self.scene.typing(self.body.typing.clone(), &self.body.live);
             let (scene, grid) = (&mut self.scene, &self.body.grid);
             return contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now));
         };
@@ -828,15 +888,6 @@ impl Pipe {
         if best.0 == 0 { live } else { best.2 }
     }
 
-    /// The conversation's last column: where the panel starts.
-    fn edge(&self) -> u16 {
-        let cols = self.body.grid.cols;
-        match self.panel {
-            Some((above, takes)) if cols > above => cols.saturating_sub(takes),
-            _ => cols,
-        }
-    }
-
     /// The cards the last frame shows, each once, with the columns and rows
     /// it shows them at: what a picture drawn anew is drawn for.
     #[must_use]
@@ -892,6 +943,11 @@ impl Pipe {
             return Vec::new();
         }
         self.scene.suspend();
+        // A frame kept back that shows held lines is not written after the
+        // stop: the first frame after `fg` shows them, before any key goes.
+        if self.kept.is_some() && self.reveal == Reveal::Shows {
+            self.reveal = Reveal::Owes;
+        }
         let mut out = self.let_go();
         out.extend_from_slice(mirror::give_back());
         out

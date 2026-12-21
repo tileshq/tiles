@@ -64,12 +64,14 @@ It is turned on for one harness in one terminal at a time. Each needs all of the
 7. Every fault in [invisible-screen.md](../invisible-screen.md#what-does-not-work-yet) marked **before default** is mended.
 8. `TILES_COMPOSE=0` turns it off again. Today an unset variable means off; the switch must be read before the default changes.
 
+Item 2 is not met yet. The pipe's frame model (`verify/formal/pipe/`) is checked in CI at narrowed bounds only: its full bounds have no verdict on the corrected model, and its liveness properties have not been judged. The switch stays off until both are in.
+
 The card that shows at a block's first row (`TILES_COMPOSE_EARLY`) has a gate of its own: 0 predictions that differ at the last row over that harness's recordings, and a live run.
 
 ## Consequences
 
 - A fault of Tiles' is a display fault for the whole session. It is answered by the caught panics, the hand-over and the guard.
-- The person's keys go through the same loop as the frames. A large write goes out 8 KB at a time with the keys taken between two pieces, so a terminal that takes 2 MB a second holds a key for a few milliseconds; a terminal that takes no bytes holds the keys for as long as it does. While a settle holds lines, and in the frame that shows them, a key waits for the end of the write in progress, a card's picture included, and for the frame that shows them.
+- The person's keys go through the same loop as the frames. A large write goes out 8 KB at a time with the keys taken between two pieces, so a terminal that takes 2 MB a second holds a key for a few milliseconds; a terminal that takes no bytes holds the keys for as long as it does. While a settle holds lines, and in the frame that shows them, a key waits for the end of the write in progress, a card's picture included, and for the frame that shows them: while that frame is kept back for the pictures it replaces, a tick at most, and while the harness's update holds a screen of another size, which no frame draws, a second at most.
 - The hand-over lets the harness's bytes through again. 8,000 random sessions found none that forces it, which is not a proof.
 - A harness can no longer send an escape sequence, load a file through the terminal, or delete or replace a picture. It can still write the clipboard, up to 100,000 bytes.
 - `vt100` holds no link, strikethrough or underline style, so each of those waits for another memory terminal behind the same trait.
