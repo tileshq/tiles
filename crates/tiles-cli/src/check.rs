@@ -1548,7 +1548,7 @@ mod tests {
         );
         assert_eq!(
             at(
-                "fail claude version: Claude Code 2.2.0; Tiles is tested with 2.1.353, so a card may draw wrong"
+                "fail claude version: Claude Code 2.2.0; Tiles is tested with 2.1.354, so a card may draw wrong"
             ),
             at("pass claude: /opt/bin/claude, drawn by tiles run") + 1
         );
@@ -1560,7 +1560,7 @@ mod tests {
         let lines = run_with(&warp, &dir, None, &[(Harness::Claude, None)]);
         assert!(has(
             &lines,
-            "pass claude version: claude --version could not be read; Tiles is tested with 2.1.353"
+            "pass claude version: claude --version could not be read; Tiles is tested with 2.1.354"
         ));
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -1754,7 +1754,7 @@ mod snapshot_tests {
 
     /// Each coding tool at the newest version Tiles is tested with.
     const ALL: [(Harness, &str); 4] = [
-        (Harness::Claude, "2.1.353"),
+        (Harness::Claude, "2.1.354"),
         (Harness::Codex, "0.174.0"),
         (Harness::OpenCode, "1.19.6"),
         (Harness::Pi, "1.10.0"),
@@ -1803,7 +1803,7 @@ pass scale: 2 device px per CSS px, the default; the terminal reported no scale
 pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows
 pass motion: entrance on the kitty-precut route, 10 frames at 50 ms
 pass claude: /opt/homebrew/bin/claude, drawn by tiles run
-pass claude version: Claude Code 2.1.353, the version Tiles is tested with
+pass claude version: Claude Code 2.1.354, the version Tiles is tested with
 pass codex: /opt/homebrew/bin/codex, drawn by tiles run
 pass codex version: Codex 0.174.0, the version Tiles is tested with
 pass opencode: /opt/homebrew/bin/opencode, drawn by tiles run
@@ -1842,7 +1842,7 @@ pass scale: 2 device px per CSS px, the default; the terminal reported no scale
 pass rows: the text route needs no TILES_ROWS
 pass motion: no entrance on the text route
 pass claude: /opt/homebrew/bin/claude, shown in the window beside the terminal
-pass claude version: Claude Code 2.1.353, the version Tiles is tested with
+pass claude version: Claude Code 2.1.354, the version Tiles is tested with
 pass codex: /opt/homebrew/bin/codex, shown in the window beside the terminal
 pass codex version: Codex 0.174.0, the version Tiles is tested with
 pass opencode: /opt/homebrew/bin/opencode, shown in the window beside the terminal
@@ -1907,7 +1907,7 @@ pass scale: 2 device px per CSS px, the default; the terminal was not asked
 pass rows: the text route needs no TILES_ROWS
 pass motion: no entrance on the text route
 pass claude: /opt/homebrew/bin/claude, shown in the window beside the terminal
-pass claude version: Claude Code 2.1.353, the version Tiles is tested with
+pass claude version: Claude Code 2.1.354, the version Tiles is tested with
 {}",
                 tail(&dir)
             )
@@ -1994,7 +1994,7 @@ pass scale: 2 device px per CSS px, the default; the terminal reported no scale
 pass rows: TILES_ROWS=50 on the kitty-precut route, so a card stands at most 40 rows
 pass motion: entrance on the kitty-precut route, 10 frames at 50 ms
 pass claude: /opt/homebrew/bin/claude, drawn by tiles run
-pass claude version: Claude Code 2.1.353, the version Tiles is tested with
+pass claude version: Claude Code 2.1.354, the version Tiles is tested with
 {}",
                 tail(&dir)
             )
