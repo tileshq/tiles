@@ -1339,10 +1339,14 @@ fn unnamed_highlight(
     });
 }
 
+/// A date period's year, month (none for a quarter) and quarter, as
+/// [`period`] reads it.
+type Period = (u32, Option<usize>, usize);
+
 /// A date period as Omni and warehouse sources write it: its year, its
 /// month for a month `YYYY-MM` or a day `YYYY-MM-DD`, and its quarter, also
 /// for a quarter `YYYY-Qn`. `None` for any other label.
-fn period(label: &str) -> Option<(u32, Option<usize>, usize)> {
+fn period(label: &str) -> Option<Period> {
     let label = label.trim();
     if let Some((y, q)) = label.split_once("-Q")
         && y.len() == 4
@@ -1412,7 +1416,7 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
             words[i] == word && (beside.is_empty() || beside.iter().any(|w| **w == y.to_string()))
         })
     };
-    let alone = |same: &dyn Fn(&(u32, Option<usize>, usize)) -> bool| {
+    let alone = |same: &dyn Fn(&Period) -> bool| {
         periods.iter().filter(|p| p.0 == y && same(p)).count() == 1
     };
     let month = m.is_some_and(|m| {

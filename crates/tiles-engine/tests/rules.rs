@@ -5876,8 +5876,14 @@ fn k1_a_title_names_a_date_period_by_its_month_or_quarter() {
     }
     // A label that is not a date period is named only as written.
     let cities = ["Berlin, DE", "Paris, FR"];
-    assert!(periods_kept(&cities, "Berlin leads", &["Berlin, DE"]).is_empty());
-    assert!(periods_kept(&["W6", "W7"], "July was busy", &["W7"]).is_empty());
+    assert_eq!(
+        periods_kept(&cities, "Berlin leads", &["Berlin, DE"]),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        periods_kept(&["W6", "W7"], "July was busy", &["W7"]),
+        Vec::<String>::new()
+    );
 }
 
 /// K1: a month or quarter the card holds several periods of is the scope of
@@ -5931,7 +5937,10 @@ fn k1_a_month_or_quarter_of_several_periods_names_none_of_them() {
         ["2026-Q3"],
         "K1"
     );
-    assert!(periods_kept(&quarters, "2026 Q3 beat Q2", &["2025-Q3"]).is_empty());
+    assert_eq!(
+        periods_kept(&quarters, "2026 Q3 beat Q2", &["2025-Q3"]),
+        Vec::<String>::new()
+    );
 }
 
 /// K1: a label the title holds only part of, or holds only inside a longer
