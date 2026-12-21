@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod asked;
+
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
 /// An agent that calls `chart` once each of the files `c1`, `c2` and
@@ -188,8 +190,9 @@ fn session(unit: Unit, when: When) -> Seen {
     }
     // The first round's device attributes, then the second round's answers.
     first.extend_from_slice(b"\x1b[?62;4c\x1b[?0u\x1b[?62;4c");
+    let early = asked::first_questions(&mut pty);
     pty.write_all(&first).unwrap();
-    let out = Arc::new(Mutex::new(Vec::new()));
+    let out = Arc::new(Mutex::new(early));
     let mut reader = std::fs::File::from(pty.as_fd().try_clone_to_owned().unwrap());
     let read = {
         let out = Arc::clone(&out);

@@ -18,6 +18,8 @@ use tiles_term::compose::types::{Art, CardId, Rec};
 use tiles_term::image::Rgba;
 use tiles_term::kitty;
 
+mod asked;
+
 const SINKS: [Sink; 4] = [
     Sink::PlaceholderKitty,
     Sink::PlaceholderSteps,
@@ -499,9 +501,10 @@ fn session(
         .env_remove("HERDR_SESSION")
         .spawn(pts)
         .unwrap();
+    let early = asked::first_questions(&mut pty);
     pty.write_all(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c\x1b[?0u\x1b[?62;4c")
         .unwrap();
-    let (mut out, mut typed) = (Vec::new(), false);
+    let (mut out, mut typed) = (early, false);
     let mut buf = vec![0u8; 65536];
     while let Ok(n) = pty.read(&mut buf) {
         out.extend_from_slice(&buf[..n]);

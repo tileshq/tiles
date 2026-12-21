@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod asked;
+
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
 /// An agent that calls `tiles_chart` once the file `ask` is there and notes
@@ -146,9 +148,10 @@ fn session(name: &str, answers: &[u8], with: With) -> Seen {
         .env_remove("HERDR_SESSION")
         .spawn(pts)
         .unwrap();
+    let early = asked::first_questions(&mut pty);
     pty.write_all(answers).unwrap();
     let mut reader = std::fs::File::from(pty.as_fd().try_clone_to_owned().unwrap());
-    let shown = Arc::new(Mutex::new(Vec::new()));
+    let shown = Arc::new(Mutex::new(early));
     let read = std::thread::spawn({
         let shown = Arc::clone(&shown);
         move || {
