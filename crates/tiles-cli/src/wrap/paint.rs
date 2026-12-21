@@ -65,6 +65,14 @@
 //!   shows its current frame or the settled card, never the entrance from
 //!   the start; a moved card whose current frame is too large to send
 //!   again in a tick shows the next frame sent ahead, ahead of its turn;
+//!   each frame sent ahead is encoded as the tick's budget sends it;
+//! - pre-cut: no paint cuts a picture. A part of a card or of an entrance
+//!   frame, cut out at the screen's edge, a harness's footer or viewport, is
+//!   decoded, cut and encoded on the cutter's thread ([`super::cutter`]) and
+//!   placed at the first paint or tick once it is made, about a tick later;
+//!   its rows stand blanked meanwhile, and an entrance's clock stands while
+//!   its frame's part is cut. A part of a card gone or drawn again since it
+//!   was asked for is never placed (ADR-162);
 //! - token text that is not drawn over, or is half typed, is blanked, and
 //!   so is a code fence line (```` ```tiles ````, ```` ``` ````) on the row
 //!   right above a block's first row or right below its last; any other

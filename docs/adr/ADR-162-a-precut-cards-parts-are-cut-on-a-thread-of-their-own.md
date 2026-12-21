@@ -1,0 +1,61 @@
+# ADR-162: A pre-cut card's parts are cut on a thread of their own and go up a tick later
+
+- Status: Accepted; amends [ADR-044](ADR-044-precut-card-whole-from-its-first-row.md)'s partly visible card, sent as a new picture of its visible rows in the paint that shows it, and [ADR-030](ADR-030-entrance-by-the-clock-on-every-route.md)'s entrance by the clock on the pre-cut route, whose clock now stands while a frame's part is cut
+- Date: 2026-12-21
+- Decision: On the pre-cut route every part of a card's picture or of an entrance frame that has to be cut out (read, decoded, cut and encoded) is made on a thread of its own, the cutter; the paint asks for it and places it at the first paint or tick once it is made, about a tick later, and no feed or tick waits for it
+
+## Context
+
+The painter runs on the relay's thread. What the harness writes reaches the terminal only once the painter's feed or tick has returned, so whatever a paint does, the coding tool waits for. Since ADR-044 the pre-cut route (Warp, Rex, WezTerm, VS Code, herdr) sends a card shown in part, cut at the screen's edge, at a harness's input box or by a viewport like `OpenCode`'s, as a new picture of its visible rows. The paint cut it: it decoded the card's PNG, cut the rows and encoded them again. For an entrance frame shown in part it also read the frame's file first. A whole card or a whole frame needs no cut: its own PNG goes as it is.
+
+A dashboard's part takes hundreds of milliseconds to cut. The fix for a moved card's stale edge (ADR-161, on a branch of its own, not yet merged) sends every picture one image a card row, so every card and every entrance frame is cut. Measured with that fix at card arrival, release build, `TILES_SCALE=2`: the largest single tick was 908 ms for a dashboard (main 9.5 ms) and 50 ms for a single card (main 1.1 ms), over the 16 ms budget for one step.
+
+On 21 December it was decided to move the cutting onto a worker thread, as the composed route makes its pictures on a thread of its own (ADR-144), as its own change first, with the stale-edge fix on top: "A card about one tick later is acceptable; going over the 16 ms budget is not."
+
+## Decision
+
+- **The cutter.** One thread (`wrap::cutter`), started at the first cut, so a session that cuts nothing has none. The paint asks for a part with what is cheap to have now (`Pictures::cut_work`): the card's geometry, already read, which file and which rows. The thread reads the frame's file, decodes the picture, cuts its rows at whole pixel rows (`row_span`: card row `k` of `n` in a picture `H` pixels high starts at `round(k × H / n)`) and encodes them, as one PNG or as one PNG a row for the stale-edge fix. The files keep the limits they had: 16 MiB a file, 16384 pixels a side and 2^26 pixels.
+- **Bounded, owed first.** At most 16 parts wait; an ask past that is refused and the paint asks again later. A part a card on screen waits for goes before any part cut ahead.
+- **Placed once made.** The paint asks and goes on. The rows the part covers are blanked as before, and the card's pictures already on screen stay where they are, until the first paint or tick once the part is made. Each tick takes what the cutter has made. A part made once is kept (8 a card, 16 cards) and sent again as it is while the card only moves, as ADR-044's band was.
+- **A part that grows.** A card typed at the foot of a full screen grows a row at a time, often faster than its part is cut. Until the part of all its rows is made, the newest part made from the same first row goes up, and the rows under it come as a strip of their own once cut, as a strip under a card's strips did before. Once the part of all its rows is made, it goes up as one picture. A card still being typed is placed again at most once a tick (ADR-044); one that waits for the tick asks for its part at once, so the tick has it.
+- **The entrance waits.** An entrance frame whose part is being cut holds the entrance's clock from that frame's first paint until it goes up, as an owed card's entrance waits on the composed route (ADR-144), so every frame still shows its 50 ms and none is skipped. Each frame's part asks for the next frame's same rows ahead. With the first frame's part, the crisp card's same part is cut ahead too, so an entrance dropped because its part is too large to send in a tick shows the crisp card at once.
+- **Never placed.** A part of a card that leaves the screen while it is cut, or is drawn again (`tiles theme`), is never placed: a part waiting is dropped, and one being cut comes back under a ticket no longer asked for and is thrown away. A card drawn again forgets every part made of its old picture.
+- **Failures.** A part that panics, or whose file is gone or no picture, gives nothing, as a picture that cannot be had did. If the thread cannot be started, each part is cut where it is asked, as before.
+- **Shutdown.** The painter's end closes the cutter's queue and joins its thread, which ends the part it is on first.
+- **An entrance sent ahead is encoded a frame at a time.** The frames are queued when the card is in the cache. Each is encoded for the terminal only when the tick's budget (64 KB) is about to send it, not all in the tick that queues them. A dashboard's frames are megabytes, and their rows a picture each are more.
+- **Unchanged.** A whole card and a whole entrance frame go as their own PNG, at once. Every other route is unchanged.
+
+## Consequences
+
+- No feed or tick of the pre-cut route decodes or encodes a picture. Measured at card arrival in the setup above, a row every 20 ms and a tick every 50 ms, median of 3 runs:
+
+Each step in ms:
+- main is 00126bb0;
+- "this change" is this branch;
+- "with the stale-edge fix" is that branch's head applied on top, its row cuts asked of the cutter, in a scratch build.
+
+Release build, `TILES_SCALE=2`, a 16x34 px cell, 160 columns, 100x160 screen, the first row 2 s after the card is in the cache. "Foot" is a block typed at the foot of a full screen, where parts are cut. "Top" is one with room on screen, where the whole card goes up uncut.
+
+| Card | Where | Build | Largest feed | Largest tick |
+|---|---|---|---|---|
+| Dashboard (152x61) | foot | main | 233 | 135 |
+| Dashboard (152x61) | foot | this change | 4.6 | 2.8 |
+| Dashboard (152x61) | foot | with the stale-edge fix | 3.7 | 3.2 |
+| Dashboard (152x61) | top | main | 2.6 | 7.1 |
+| Dashboard (152x61) | top | this change | 2.8 | 1.8 |
+| Dashboard (152x61) | top | with the stale-edge fix | 2.5 | 0.6 |
+| Single card (38x15) | foot | main | 6.3 | 6.7 |
+| Single card (38x15) | foot | this change | 1.4 | 1.5 |
+| Single card (38x15) | foot | with the stale-edge fix | 1.0 | 1.0 |
+| Single card (38x15) | top | main | 1.4 | 1.2 |
+| Single card (38x15) | top | this change | 1.3 | 1.2 |
+| Single card (38x15) | top | with the stale-edge fix | 1.3 | 1.3 |
+
+On main, the dashboard typed at the foot was last placed 6.4 s after its first row, as the relay fell behind the harness. With this change it is last placed 1.2 s after its first row, as soon as its last row is typed.
+
+- A part of a card shows about a tick (50 ms) after the paint that called for it, longer when the cutter is on a dashboard, whose part takes it 100 ms or more. Meanwhile the rows the card will take stand blank: a card shown in part from its first row shows its first row's part a tick later; an entrance frame shown in part waits for it and plays on from there. A whole card shows at once, as before.
+- A card scrolled so that its first rows leave the screen, faster than its part is cut and with no tick between, keeps its last part where it was placed until the harness pauses for a tick.
+- One more thread in a pre-cut session that cuts.
+- Tests: in `crates/tiles-cli/src/wrap/paint/tests.rs`, `precut_a_card_arriving_at_the_foot_is_never_cut_on_the_relay_thread` types a card with an entrance at the foot of a full screen and fails while any cut runs on the relay's thread (on main 19 of 19 did); `precut_a_card_gone_while_its_part_is_cut_is_never_placed`, `precut_a_card_drawn_again_while_its_part_is_cut_shows_only_its_new_picture` and `precut_an_entrance_waits_for_its_frames_part_and_loses_no_frame`, and `precut_encodes_an_entrance_sent_ahead_a_frame_at_a_time`. The tests that placed a part in the paint that called for it now place it at the tick once it is cut (`cut_by`), and the `OpenCode` replays allow a typed row blank until that tick. In `crates/tiles-cli/src/wrap/cutter.rs`: the thread, owed before ahead, the bound, forgotten parts never cut, a panic giving nothing, and the join at the end. In `crates/tiles-cli/src/wrap/pictures.rs`: `a_cut_made_on_another_thread_is_the_cut_made_here`, `a_cut_of_what_is_not_there_gives_nothing` and `a_card_whose_height_is_no_multiple_of_its_rows_loses_no_pixel_row`.
+- Not yet seen in Warp. The Mac check looks at a card arriving: its rows blank for about a tick, then the card, with no stale edge, no flicker and the entrance at its pace.
+- Related: [ADR-044](ADR-044-precut-card-whole-from-its-first-row.md), [ADR-126](ADR-126-a-replaced-precut-picture-goes-at-the-first-paint-a-tick-on.md), [ADR-144](ADR-144-on-foot-no-picture-is-made-on-the-loop.md), [ADR-145](ADR-145-inline-card-shows-from-the-foot-without-a-blank-hole.md).
