@@ -738,6 +738,18 @@ fn a_lone_card_is_never_refused_as_too_tall() {
 /// bar gives back only rows over 99, and there are none. A card of 95 rows
 /// under a bar of 9 takes 104 at the terminal's own cells; a window of 109
 /// rows leaves 99 for it, and fitted to them it takes 99.
+///
+/// The `zoom > 1.0` tests in `draw.rs`'s `picture` and `paint_at` have no
+/// test that tells them from `zoom >= 1.0`, and none can: the two are
+/// equivalent. `fit_rows` starts the zoom at 1 and only multiplies it by
+/// `tall / most` with `tall > most`, both `u16`, so it is exactly 1 where
+/// nothing was fitted and over 1 (by at least `65535 / 65534` in `f32`)
+/// where anything was. At exactly 1, `zoomed` gives back the same cells
+/// (`cell_px * 1.0`) and the same widths (`smaller(cols, 1.0) == cols`, as
+/// no card is narrower than `CARD_COLS.0`), so `paint_at` paints the same
+/// either way; in `picture` the fitted rows are the unfitted ones, so the
+/// tight heading is the crisp one, and measuring it again gives the same
+/// rows over 99 that the crisp check just refused.
 #[test]
 fn a_dashboard_fitted_to_exactly_99_rows_keeps_its_bar_whole() {
     let tall = Tall {
