@@ -5806,7 +5806,7 @@ fn k1_a_value_the_title_states_keeps_its_row() {
 
 /// `highlight` kept on a column of the periods `labels`, titled `title`,
 /// as the chart tool mends it.
-fn periods_kept(labels: &[&str], title: &str, highlight: &str) -> Vec<String> {
+fn periods_kept(labels: &[&str], title: &str, highlight: &[&str]) -> Vec<String> {
     let rows: Vec<serde_json::Value> = labels
         .iter()
         .enumerate()
@@ -5818,7 +5818,7 @@ fn periods_kept(labels: &[&str], title: &str, highlight: &str) -> Vec<String> {
         &rows,
     );
     v["title"] = title.into();
-    v["highlight"] = serde_json::json!([highlight]);
+    v["highlight"] = serde_json::json!(highlight);
     let mut i = tiles_intent::parse(&v.to_string()).unwrap();
     engine().mend(&mut i);
     i.highlight
@@ -5826,37 +5826,40 @@ fn periods_kept(labels: &[&str], title: &str, highlight: &str) -> Vec<String> {
 
 /// K1 (owner, 21 Dec 2026): a title names a date period, as Omni and
 /// warehouse sources write it, by its month's name, full or three-letter,
-/// or its quarter, as a reader would; any other label only as written.
+/// or its quarter, as a reader would, where it is the card's only period in
+/// that month or quarter and of any year the title holds; any other label
+/// only as written.
 #[test]
 fn k1_a_title_names_a_date_period_by_its_month_or_quarter() {
     let days = ["2026-06-01", "2026-07-01", "2026-08-01"];
     let months = ["2026-06", "2026-07", "2026-08"];
     // The Omni cards of `tiles pane`'s tests, drawn through the chart tool.
-    let kept = periods_kept(&days, "July was the busiest month", "2026-07-01");
+    let kept = periods_kept(&days, "July was the busiest month", &["2026-07-01"]);
     assert_eq!(kept, ["2026-07-01"], "K1");
     assert_eq!(
-        periods_kept(&months, "August is busiest", "2026-08"),
+        periods_kept(&months, "August is busiest", &["2026-08"]),
         ["2026-08"],
         "K1"
     );
     assert_eq!(
-        periods_kept(&months, "Orders peaked in jul", "2026-07"),
+        periods_kept(&months, "Orders peaked in jul", &["2026-07"]),
         ["2026-07"],
         "K1"
     );
+    let spring = ["2026-05-01", "2026-06-01", "2026-07-01"];
     assert_eq!(
-        periods_kept(&days, "Q3 opened strong", "2026-07-01"),
+        periods_kept(&spring, "Q3 opened strong", &["2026-07-01"]),
         ["2026-07-01"],
         "K1"
     );
     let quarters = ["2026-Q2", "2026-Q3", "2026-Q4"];
     assert_eq!(
-        periods_kept(&quarters, "Q3 led the year", "2026-Q3"),
+        periods_kept(&quarters, "Q3 led the year", &["2026-Q3"]),
         ["2026-Q3"],
         "K1"
     );
     assert_eq!(
-        periods_kept(&["2025", "2026"], "2026 beat 2025", "2026"),
+        periods_kept(&["2025", "2026"], "2026 beat 2025", &["2026"]),
         ["2026"],
         "K1"
     );
@@ -5868,13 +5871,39 @@ fn k1_a_title_names_a_date_period_by_its_month_or_quarter() {
         (&["2025", "2026"][..], "2025 was slow", "2026"),
         (&months[..], "Julys are busy", "2026-07"),
     ] {
-        let kept = periods_kept(labels, title, highlight);
+        let kept = periods_kept(labels, title, &[highlight]);
         assert!(kept.is_empty(), "K1 {title:?} {highlight}: {kept:?}");
     }
     // A label that is not a date period is named only as written.
     let cities = ["Berlin, DE", "Paris, FR"];
-    assert!(periods_kept(&cities, "Berlin leads", "Berlin, DE").is_empty());
-    assert!(periods_kept(&["W6", "W7"], "July was busy", "W7").is_empty());
+    assert!(periods_kept(&cities, "Berlin leads", &["Berlin, DE"]).is_empty());
+    assert!(periods_kept(&["W6", "W7"], "July was busy", &["W7"]).is_empty());
+}
+
+/// K1: a month or quarter the card holds several periods of is the scope of
+/// an overview, not one of them: "Daily signups in July" names no single
+/// day, and a title that holds a year names only that year's month.
+#[test]
+fn k1_a_month_or_quarter_of_several_periods_names_none_of_them() {
+    let july: Vec<String> = (1..=31).map(|d| format!("2026-07-{d:02}")).collect();
+    let july: Vec<&str> = july.iter().map(String::as_str).collect();
+    let kept = periods_kept(&july, "Daily signups in July", &["2026-07-15"]);
+    assert!(kept.is_empty(), "K1: {kept:?}");
+    let q3 = ["2026-07", "2026-08", "2026-09"];
+    let kept = periods_kept(&q3, "Q3 orders by month", &["2026-08"]);
+    assert!(kept.is_empty(), "K1: {kept:?}");
+    let two_years = [
+        "2025-06", "2025-07", "2025-08", "2026-06", "2026-07", "2026-08",
+    ];
+    assert_eq!(
+        periods_kept(
+            &two_years,
+            "July 2026 set a record",
+            &["2025-07", "2026-07"]
+        ),
+        ["2026-07"],
+        "K1"
+    );
 }
 
 /// K1: a label the title holds only part of, or holds only inside a longer

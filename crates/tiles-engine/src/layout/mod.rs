@@ -27,6 +27,8 @@ mod slope;
 mod stacked;
 mod waterfall;
 
+use std::collections::BTreeSet;
+
 use skia_safe::Rect;
 use tiles_intent::{Intent, IntentError, Tone};
 
@@ -1253,7 +1255,13 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
                 )),
             }
         }
-        unnamed_highlight(intent, kept);
+        let labels: BTreeSet<String> = intent
+            .table
+            .rows
+            .iter()
+            .flat_map(|row| cols.iter().map(|&c| row[c].label()))
+            .collect();
+        unnamed_highlight(intent, kept, &labels);
     }
     // Small multiples colour every named panel; only lines that share one
     // plot keep one accent.
@@ -1292,17 +1300,19 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
 /// [`mend_highlight`] for the title: a highlight is a claim the title makes
 /// about the items it names (playbook K1), so of `kept`, each label with
 /// every text the call sent for it, one the title names by none of them,
-/// nor by its [`period_words`], is left out, and with none named the card
-/// draws as an overview (one series every mark in the accent, several their
-/// category colours).
-fn unnamed_highlight(intent: &mut Intent, kept: Vec<(String, Vec<String>)>) {
+/// nor as a [`period_named`] among the card's `labels`, is left out, and
+/// with none named the card draws as an overview (one series every mark in
+/// the accent, several their category colours).
+fn unnamed_highlight(
+    intent: &mut Intent,
+    kept: Vec<(String, Vec<String>)>,
+    labels: &BTreeSet<String>,
+) {
     let before = kept.len();
     let (mut named, mut unnamed, mut dropped) = (Vec::new(), Vec::new(), 0);
     for (label, sent) in kept {
         if title_names(&intent.title, &label)
-            || period_words(&label)
-                .iter()
-                .any(|w| title_names(&intent.title, w))
+            || period_named(&intent.title, &label, labels)
             || sent.iter().any(|s| title_names(&intent.title, s))
         {
             named.push(label);
@@ -1329,11 +1339,37 @@ fn unnamed_highlight(intent: &mut Intent, kept: Vec<(String, Vec<String>)>) {
     });
 }
 
-/// The words a title names a date period by besides its label: for a month
-/// written `YYYY-MM` or a day `YYYY-MM-DD`, the month's name, full or
-/// three-letter, and its quarter (`July`, `Jul`, `Q3` for `2026-07-01`);
-/// for a quarter written `YYYY-Qn`, `Qn`. None for any other label.
-fn period_words(label: &str) -> Vec<String> {
+/// A date period as Omni and warehouse sources write it: its year, its
+/// month for a month `YYYY-MM` or a day `YYYY-MM-DD`, and its quarter, also
+/// for a quarter `YYYY-Qn`. `None` for any other label.
+fn period(label: &str) -> Option<(u32, Option<usize>, usize)> {
+    let label = label.trim();
+    if let Some((y, q)) = label.split_once("-Q")
+        && y.len() == 4
+        && y.bytes().all(|b| b.is_ascii_digit())
+        && matches!(q, "1" | "2" | "3" | "4")
+    {
+        return Some((y.parse().ok()?, None, q.parse().ok()?));
+    }
+    let (y, m) = match label.len() {
+        7 => year_month(label),
+        10 => label
+            .rsplit_once('-')
+            .filter(|(_, d)| {
+                d.bytes().all(|b| b.is_ascii_digit()) && matches!(d.parse::<u32>(), Ok(1..=31))
+            })
+            .and_then(|(ym, _)| year_month(ym)),
+        _ => None,
+    }?;
+    Some((y, Some(m), (m - 1) / 3 + 1))
+}
+
+/// Whether `title` names the date period `label` by its month's name, full
+/// or three-letter, or its quarter (`July`, `Jul`, `Q3` for `2026-07-01`),
+/// where `label` is the only one of the card's `labels` in that month or
+/// quarter, so "Daily signups in July" names no single day; and where the
+/// title holds a year, only a period of that year.
+fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
     const MONTHS: [&str; 12] = [
         "January",
         "February",
@@ -1348,32 +1384,25 @@ fn period_words(label: &str) -> Vec<String> {
         "November",
         "December",
     ];
-    let label = label.trim();
-    if let Some((y, q)) = label.split_once("-Q")
-        && y.len() == 4
-        && y.bytes().all(|b| b.is_ascii_digit())
-        && matches!(q, "1" | "2" | "3" | "4")
-    {
-        return vec![format!("Q{q}")];
-    }
-    let month = match label.len() {
-        7 => year_month(label),
-        10 => label
-            .rsplit_once('-')
-            .filter(|(_, d)| {
-                d.bytes().all(|b| b.is_ascii_digit()) && matches!(d.parse::<u32>(), Ok(1..=31))
-            })
-            .and_then(|(ym, _)| year_month(ym)),
-        _ => None,
+    let Some((y, m, q)) = period(label) else {
+        return false;
     };
-    month.map_or_else(Vec::new, |(_, m)| {
+    let years: Vec<&str> = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() == 4 && w.bytes().all(|b| b.is_ascii_digit()))
+        .collect();
+    if !years.is_empty() && !years.contains(&y.to_string().as_str()) {
+        return false;
+    }
+    let periods: Vec<_> = labels.iter().filter_map(|l| period(l)).collect();
+    let alone = |same: &dyn Fn(&(u32, Option<usize>, usize)) -> bool| {
+        periods.iter().filter(|p| p.0 == y && same(p)).count() == 1
+    };
+    let month = m.is_some_and(|m| {
         let name = MONTHS[m - 1];
-        vec![
-            name.into(),
-            name[..3].into(),
-            format!("Q{}", (m - 1) / 3 + 1),
-        ]
-    })
+        alone(&|p| p.1 == Some(m)) && (title_names(title, name) || title_names(title, &name[..3]))
+    });
+    month || (alone(&|p| p.2 == q) && title_names(title, &format!("Q{q}")))
 }
 
 /// Whether `title` names `label`: the label as written, ignoring case, as
