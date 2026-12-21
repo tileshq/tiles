@@ -1,0 +1,7 @@
+tty=not a tty
+TERM=dumb
+NO_COLOR=1
+STDIN_TTY=no
+STDOUT_TTY=no
+HOME=/Users/lume
+PWD=/Users/lume/agent/repos/tiles

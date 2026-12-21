@@ -1,0 +1,13 @@
+run_id=terminal-cmd2-no-color-1
+tty=/dev/ttys004
+TERM=xterm-256color
+NO_COLOR=1
+STDIN_TTY=yes
+STDOUT_TTY=yes
+HOME=/Users/lume
+PWD=/Users/lume
+command=NO_COLOR=1 sh scripts/test_install.sh
+----- output -----
+install.sh: good archive installs, the PATH hint names the startup file of the shell in SHELL, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run is refused, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS and gh is never called, and a bad tag or a failed download installs nothing
+----- end output -----
+exit_code=0
