@@ -4349,3 +4349,277 @@ fn a_dashboard_its_own_note_drops_with_its_heading_gives_no_card_a_build() {
         [None, Some(own), None, Some(own)].map(|s| s.map(str::to_string))
     );
 }
+
+/// The engine's painter, keeping the scenes of the last picture it
+/// painted, laid out as it paints them.
+struct Scenes {
+    painter: EnginePainter,
+    last: std::cell::RefCell<Vec<tiles_engine::Scene>>,
+}
+
+impl Painter for Scenes {
+    fn forms(&self) -> Vec<FormEntry> {
+        self.painter.forms()
+    }
+    fn mend(&self, intent: &mut Intent) {
+        self.painter.mend(intent);
+    }
+    fn scorecard(&self, intent: &Intent) -> bool {
+        self.painter.scorecard(intent)
+    }
+    fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
+        self.painter.fit(intent, among)
+    }
+    fn paint(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<Painted, Refusal> {
+        let among = rows.iter().map(Vec::len).sum::<usize>() > 1;
+        let mut scenes = Vec::new();
+        for row in rows {
+            scenes.extend(
+                self.painter
+                    .row_faces(row, look, among)?
+                    .into_iter()
+                    .map(|(scene, _)| scene),
+            );
+        }
+        *self.last.borrow_mut() = scenes;
+        self.painter.paint(rows, heading, look)
+    }
+}
+
+/// What a lone bar-line card writes: its column values and line values in
+/// order, its left-axis ticks, its right-axis ticks and the labels under
+/// its plot.
+#[derive(Debug, PartialEq)]
+struct Written {
+    columns: Vec<String>,
+    line: Vec<String>,
+    left: usize,
+    right: Vec<String>,
+    under: Vec<String>,
+}
+
+/// `json` drawn as a lone card for `look`, and what it writes, after
+/// checking the picture covers its cells exactly, pixel for pixel.
+fn written(json: &serde_json::Value, look: &Look) -> Written {
+    use tiles_engine::scene::Part;
+    let painter = Scenes {
+        painter: EnginePainter::new().unwrap(),
+        last: std::cell::RefCell::new(Vec::new()),
+    };
+    let card = make(&json.to_string(), &painter, &no_omni, &cache(), look)
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let on_cells = |cells: u16, px: f32| f64::from(cells) * f64::from(px);
+    for (px, on) in [
+        (card.size_px.0, on_cells(card.cells.0, look.cell_px.0)),
+        (card.size_px.1, on_cells(card.cells.1, look.cell_px.1)),
+    ] {
+        assert!(
+            (f64::from(px) - on).abs() < 1.0,
+            "{look:?}: {px} px on {on} px of cells"
+        );
+    }
+    let scenes = painter.last.borrow();
+    let [s] = scenes.as_slice() else {
+        panic!("one card, not {}", scenes.len())
+    };
+    let text = |t: &tiles_engine::scene::Item| t.text().unwrap().to_string();
+    let values = |line: bool| -> Vec<String> {
+        s.part(Part::Value)
+            .map(text)
+            .filter(|t| t.ends_with('%') == line)
+            .collect()
+    };
+    let ticks = || s.part(Part::AxisLabel);
+    Written {
+        columns: values(false),
+        line: values(true),
+        left: ticks().filter(|t| t.bounds().right <= s.plot.left).count(),
+        right: ticks()
+            .filter(|t| t.bounds().left >= s.plot.right)
+            .map(text)
+            .collect(),
+        under: ticks()
+            .filter(|t| t.bounds().top >= s.plot.bottom)
+            .map(text)
+            .collect(),
+    }
+}
+
+/// The owner's card in iTerm2, 21 December 2026 (100 columns, a 7x17 px
+/// cell at scale 1): 92 columns at 7 px each laid it out 644 CSS px wide,
+/// where ADR-159's floor counted 736, so the `contacts` values found no room
+/// between the `orders` columns and the card drew a left axis 0-12k and
+/// wrote only the `orders`. Laid out 8 px a column and painted on the same
+/// 92 cells, it writes all 24 column values, every point's value and every
+/// month, the rate on the right from 0%.
+#[test]
+fn the_owners_bar_line_in_iterm2_writes_every_value_at_100_columns() {
+    let saved: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../fixtures/cards/bar-line-iterm2-100-columns.json"
+    ))
+    .unwrap();
+    let look = Look {
+        term_cols: 100,
+        cell_px: (7.0, 17.0),
+        scale: 1.0,
+        ..Look::default()
+    };
+    let at = &saved["look"];
+    assert_eq!(
+        (at["term_cols"].as_u64(), at["scale"].as_f64()),
+        (Some(100), Some(1.0))
+    );
+    assert_eq!(at["cell_px"], serde_json::json!([7.0, 17.0]));
+    let w = written(&saved["call"], &look);
+    assert_eq!(
+        w.columns,
+        [
+            "1.6K", "7.84K", "1.5K", "8.12K", "1.6K", "8.46K", "1.5K", "8.79K", "1.5K", "9.02K",
+            "1.4K", "9.31K", "1.4K", "9.54K", "1.4K", "9.76K", "1.4K", "10.1K", "1.4K", "10.5K",
+            "1.3K", "10.9K", "1.3K", "11.2K"
+        ],
+        "every contacts and orders value"
+    );
+    assert_eq!(
+        w.line,
+        [
+            "20.7%", "18.6%", "18.9%", "16.7%", "17.0%", "15.3%", "14.5%", "14.9%", "13.5%",
+            "13.4%", "12.1%", "11.2%"
+        ]
+    );
+    assert_eq!(w.left, 0, "no left axis");
+    assert_eq!(w.right.first().map(String::as_str), Some("0%"));
+    assert_eq!(
+        w.under,
+        [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+        ]
+    );
+}
+
+/// ADR-159's floors hold in columns on every cell: 12 months on 100- and
+/// 120-column terminals and 6 on 80, 100 and 120 write every column's value
+/// with no left axis, every point's value and every month, the rate on a
+/// right-hand axis from 0%, with a cell of 7x17 px at scale 1 (iTerm2), 8x17
+/// at scale 1, 8x17 at scale 2 (Ghostty, 4 CSS px a column), 16x32 at scale 2
+/// (Warp, kitty, Ghostty) and 14x34 at scale 2 (iTerm2 on a Retina screen);
+/// the picture covers its columns' cells exactly.
+#[test]
+fn a_bar_lines_floors_hold_in_columns_on_every_cell() {
+    let combo: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tiles-engine/tests/intents/bar-line-combo.json"
+    ))
+    .unwrap();
+    for (cell_px, scale) in [
+        ((7.0, 17.0), 1.0),
+        ((8.0, 17.0), 1.0),
+        ((8.0, 17.0), 2.0),
+        ((16.0, 32.0), 2.0),
+        ((14.0, 34.0), 2.0),
+    ] {
+        for (term_cols, months) in [(100, 12), (120, 12), (80, 6), (100, 6), (120, 6)] {
+            let mut json = combo.clone();
+            let rows = json["data"]["rows"].as_array().unwrap()[..months].to_vec();
+            json["data"]["rows"] = serde_json::Value::Array(rows);
+            let look = Look {
+                term_cols,
+                cell_px,
+                scale,
+                ..Look::default()
+            };
+            let at = format!("{months} months on {term_cols} columns, {cell_px:?} at {scale}");
+            let w = written(&json, &look);
+            assert_eq!(w.columns.len(), 2 * months, "{at}: {:?}", w.columns);
+            assert_eq!(w.line.len(), months, "{at}: {:?}", w.line);
+            assert_eq!(w.left, 0, "{at}: no left axis");
+            assert_eq!(
+                w.right.first().map(String::as_str),
+                Some("0%"),
+                "{at}: {:?}",
+                w.right
+            );
+            assert_eq!(w.under.len(), months, "{at}: {:?}", w.under);
+        }
+    }
+}
+
+/// A lone bar-line on a cell under 4 px (3x8 at scale 1, 100 columns) is
+/// laid out at the engine's least scale, 0.5, rather than 3/8, which the
+/// engine refuses: it is drawn, 3 px a column on its cells.
+#[test]
+fn a_bar_line_on_a_cell_under_4_px_is_drawn_at_the_least_scale() {
+    let combo: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tiles-engine/tests/intents/bar-line-combo.json"
+    ))
+    .unwrap();
+    let look = Look {
+        term_cols: 100,
+        cell_px: (3.0, 8.0),
+        scale: 1.0,
+        ..Look::default()
+    };
+    written(&combo, &look);
+}
+
+/// A saved call and the look it was drawn for.
+fn saved_card(json: &str) -> (serde_json::Value, Look) {
+    let saved: serde_json::Value = serde_json::from_str(json).unwrap();
+    let at = &saved["look"];
+    #[allow(clippy::cast_possible_truncation)]
+    let px = |v: &serde_json::Value| v.as_f64().unwrap() as f32;
+    let look = Look {
+        term_cols: u16::try_from(at["term_cols"].as_u64().unwrap()).unwrap(),
+        cell_px: (px(&at["cell_px"][0]), px(&at["cell_px"][1])),
+        scale: px(&at["scale"]),
+        ..Look::default()
+    };
+    (saved["call"].clone(), look)
+}
+
+/// Three more of the owner's kind of card at 100 columns from Mac release
+/// runs on 21 December 2026, all drawn below ADR-159's floor before the
+/// amendment: in Ghostty (an 8x17 px cell at scale 2, 4 CSS px a column)
+/// every second month went unlabelled; in iTerm2 (7x17 at scale 1), with
+/// `orders` the shorter series, no `orders` column carried its value; and in
+/// kitty on a Retina screen (14x25 at scale 2, 7 CSS px a column), with
+/// `Contacts` about a twentieth of `Orders`, no `Contacts` column carried its
+/// value and a left axis 0-35k was drawn. Each now writes every value of both
+/// series, every month and no left axis.
+#[test]
+fn the_release_runs_bar_lines_write_every_value_at_100_columns() {
+    for (name, json) in [
+        (
+            "ghostty 8x17 at 2",
+            include_str!("../../../../fixtures/cards/bar-line-ghostty-8x17-at-2-100-columns.json"),
+        ),
+        (
+            "iterm2 7x17 at 1",
+            include_str!(
+                "../../../../fixtures/cards/bar-line-iterm2-100-columns-small-orders.json"
+            ),
+        ),
+        (
+            "kitty 14x25 at 2",
+            include_str!("../../../../fixtures/cards/bar-line-kitty-14x25-at-2-100-columns.json"),
+        ),
+    ] {
+        let (call, look) = saved_card(json);
+        let w = written(&call, &look);
+        assert_eq!(w.columns.len(), 24, "{name}: {:?}", w.columns);
+        assert_eq!(w.line.len(), 12, "{name}: {:?}", w.line);
+        assert_eq!(w.left, 0, "{name}: no left axis");
+        assert_eq!(w.right.first().map(String::as_str), Some("0%"), "{name}");
+        assert_eq!(
+            w.under,
+            [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+            ],
+            "{name}"
+        );
+    }
+}

@@ -120,6 +120,13 @@ pub const REPLY_ROWS: u16 = 10;
 /// `wide_single` may ask past the widest, up to its own `max`
 /// ([`Look::card_cols`]).
 pub const CARD_COLS: (u16, u16) = (30, 72);
+/// The CSS pixels one column stands for where a form sets its floors in
+/// columns, as ADR-159 does a bar-line's: [`Look::default`]'s 16 px cell at
+/// scale 2 ([`Look::in_columns`]).
+pub const COLUMN_CSS: f32 = 8.0;
+/// The least scale the engine paints at (its `check_scale` refuses less),
+/// which [`Look::in_columns`] never goes below.
+pub const MIN_SCALE: f32 = 0.5;
 /// Most cards in one row.
 pub const MAX_CARDS: usize = 4;
 /// Most rows in a dashboard.
@@ -162,6 +169,26 @@ impl Look {
     #[must_use]
     pub fn width_css(&self, cols: u16) -> f32 {
         f32::from(cols) * self.cell_px.0 / self.scale
+    }
+
+    /// The look a lone card of a form that sets its floors in columns
+    /// (`wide_single`, the bar-line) is drawn with. Where a cell is narrower
+    /// than [`COLUMN_CSS`] CSS pixels (iTerm2's 7 px cell at scale 1), the
+    /// card is laid out [`COLUMN_CSS`] a column and painted that much
+    /// smaller on the same cells, so it writes on every terminal what its
+    /// floors promise in columns (ADR-159, amended 21 December 2026), though
+    /// never below [`MIN_SCALE`], so a cell under 4 px is laid out at twice
+    /// its own width a column; a wider cell keeps its look.
+    #[must_use]
+    pub fn in_columns(&self) -> Self {
+        if self.cell_px.0 > 0.0 && self.width_css(1) < COLUMN_CSS {
+            Self {
+                scale: (self.cell_px.0 / COLUMN_CSS).max(MIN_SCALE),
+                ..*self
+            }
+        } else {
+            *self
+        }
     }
 
     /// One cell's height in CSS pixels.
