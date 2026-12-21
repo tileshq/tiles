@@ -168,12 +168,15 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
             command: None,
             why: format!("{first} takes no arguments"),
         }),
-        "--help" | "-h" | "help" => match rest {
-            [] => Ok(Command::Help),
-            [name, ..] if help::is_command(name) || sources.contains(&name.as_str()) => {
+        "--help" | "-h" | "help" => match rest
+            .iter()
+            .find(|a| !matches!(a.as_str(), "--help" | "-h" | "help"))
+        {
+            None => Ok(Command::Help),
+            Some(name) if help::is_command(name) || sources.contains(&name.as_str()) => {
                 Err(Misuse::of(name, format!("{first} takes no arguments")))
             }
-            [name, ..] => Err(Misuse {
+            Some(name) => Err(Misuse {
                 command: None,
                 why: format!("unknown command \"{}\"", one_line(name)),
             }),
