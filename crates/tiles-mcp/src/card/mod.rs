@@ -144,13 +144,16 @@ impl Look {
     }
 
     /// A card's width in columns: what its form and rows ask for, within the
-    /// terminal's room and [`CARD_COLS`].
+    /// terminal's room and [`CARD_COLS`] (or `fit.max` where the form opts in
+    /// to wider single cards).
     #[must_use]
     pub fn card_cols(&self, fit: Fit) -> u16 {
-        fit.ideal
-            .min(self.room())
-            .min(CARD_COLS.1)
-            .max(self.min_cols())
+        let cap = if fit.wide {
+            CARD_COLS.1.max(fit.max)
+        } else {
+            CARD_COLS.1
+        };
+        fit.ideal.min(self.room()).min(cap).max(self.min_cols())
     }
 
     /// A width in columns as CSS pixels.

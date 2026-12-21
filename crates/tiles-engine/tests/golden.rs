@@ -203,6 +203,27 @@ fn every_form_matches_its_baselines_in_every_theme() {
     assert_eq!(drawn, Theme::all().len() * engine.forms().len());
 }
 
+/// The 12-month paired bar-line combo fixture at its 120-column width (960 px),
+/// in every theme, at scale 1.
+#[test]
+fn bar_line_combo_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("bar-line-combo"))
+        .expect("bar-line-combo fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 960.0,
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("bar-line-combo should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("bar-line-combo-{}", theme.name()), &png);
+    }
+}
+
 /// A dashboard's heading in every theme: its note beside its title, under
 /// it, and absent (ADR-086), and with two rows of its bar given back (ADR-138).
 #[test]
