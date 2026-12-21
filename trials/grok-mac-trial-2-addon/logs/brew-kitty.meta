@@ -1,0 +1,5 @@
+command=brew install --cask kitty
+exit_code=0
+elapsed_seconds=33.158
+kitty_version=0.51.1
+kitty_binary=/Applications/kitty.app/Contents/MacOS/kitty

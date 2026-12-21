@@ -1,0 +1,6 @@
+command=cargo build --release -p tiles-cli
+exit_code=0
+elapsed_seconds=45.285
+note=first release build wall clock; cargo reported Finished in 38.14s
+binary=/Users/lume/agent/repos/tiles/target/release/tiles
+binary_bytes=21732480

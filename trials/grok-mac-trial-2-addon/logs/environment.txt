@@ -1,0 +1,15 @@
+SHA=d6dceace04d6877fea5f4fe87d1cac1af763da06
+branch=scratch/grok-mac-trial-2-addon
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+chip=Apple M4 Pro (Virtual)
+ncpu=6
+mem_bytes=10737418240
+model=VirtualMac2,1
+Darwin Apple-Virtual-Machine-1.local 25.6.0 Darwin Kernel Version 25.6.0: Fri Jul 31 19:16:43 PDT 2026; root:xnu-12377.161.14~5/RELEASE_ARM64_VMAPPLE arm64
+cargo=cargo 1.99.1 (5f94df478 2026-08-27)
+rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13)
+node=v24.24.0
+npm=11.21.3
+brew=Homebrew 7.0.10

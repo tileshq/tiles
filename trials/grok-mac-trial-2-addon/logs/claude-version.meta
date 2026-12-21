@@ -1,0 +1,6 @@
+command=claude-version
+exit_code=0
+elapsed_seconds=0.035
+stdout_bytes=22
+stderr_bytes=0
+total_bytes=22

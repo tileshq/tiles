@@ -1,0 +1,5 @@
+exit_code=0
+elapsed_seconds=14.673
+stdout_bytes=0
+stderr_bytes=3288
+note=incremental rebuild after first debug build

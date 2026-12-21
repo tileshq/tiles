@@ -1,0 +1,8 @@
+[0.159] [glfw error 65545]: NSGL: Failed to find a suitable pixel format
+[0.171] Traceback (most recent call last):
+  File "lib/python3.14/kitty/main.py", line 698, in main
+  File "lib/python3.14/kitty/main.py", line 682, in kitty_main
+  File "lib/python3.14/kitty/main.py", line 413, in __call__
+  File "lib/python3.14/kitty/main.py", line 361, in _run_app
+OSError: Failed to create GLFWwindow with error: NSGL: Failed to find a suitable pixel format. This usually happens because of old/broken OpenGL drivers. kitty requires working OpenGL 3.3 drivers.
+

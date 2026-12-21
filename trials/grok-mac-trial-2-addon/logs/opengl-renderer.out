@@ -1,0 +1,3 @@
+accel_core32 pixel_format=no
+any_core32 pixel_format=yes context=yes vendor=Apple Inc. renderer=Apple Software Renderer version=4.1 APPLE-23.1.1
+legacy pixel_format=yes context=yes vendor=Apple Inc. renderer=Apple Software Renderer version=2.1 APPLE-23.1.1

@@ -1,0 +1,6 @@
+command=cargo build -p tiles-cli
+exit_code=0
+elapsed_seconds=34.800
+note=first debug build wall clock; cargo reported Finished in 34.99s
+binary=/Users/lume/agent/repos/tiles/target/debug/tiles
+binary_bytes=51244280

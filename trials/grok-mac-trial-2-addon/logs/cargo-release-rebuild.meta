@@ -1,0 +1,5 @@
+exit_code=0
+elapsed_seconds=0.125
+stdout_bytes=0
+stderr_bytes=379
+note=incremental rebuild after first release build

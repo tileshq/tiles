@@ -1,0 +1,4 @@
+command=npm install -g @anthropic-ai/claude-code@2.1.348
+exit_code=0
+elapsed_seconds=18.364
+note=npm warned postinstall install.cjs was not covered by allowScripts; claude --version still printed 2.1.348 (Claude Code)

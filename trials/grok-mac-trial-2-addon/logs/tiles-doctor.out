@@ -1,0 +1,18 @@
+tiles 0.0.0 (intent schema 1)
+terminal: unknown, route text (nothing identified it)
+  answers: not asked (stdin and stdout are not terminals)
+  cell size: not reported; cards use 16x32 device px
+  scale: 2 device px a CSS px, as the terminal proves none
+  pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here tiles run shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed).
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+harnesses:
+  pi       not found on PATH
+  opencode not found on PATH
+  claude   /opt/homebrew/bin/claude  2.1.348 (proved on 2.1.348)  MCP server per session through tiles run; tiles install adds it for good
+  codex    not found on PATH
+  shell: not wired for zsh: plain sessions get no inline card; run tiles setup
+cards: /tmp/grok-mac-trial-2-addon/home/Library/Caches/tiles (0 saved)
+omni: not configured: no Omni URL: set TILES_OMNI_URL, OMNI_BASE_URL, or the Keychain item tiles.omni/url (docs/omni.md)
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: none, except Omni queries to the host above (ADR-005) and the update check (ADR-032)

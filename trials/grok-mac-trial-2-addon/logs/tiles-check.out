@@ -1,0 +1,11 @@
+pass version: tiles 0.0.0 is release v0.0.0
+fail terminal: unknown, route text (nothing identified it)
+fail graphics: not asked; stdin and stdout are not terminals
+fail cell size: none found, so cards use 16x32 device px; CSI 16 t reply none; window size none
+pass scale: 2 device px a CSS px, as the terminal proves none
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+fail claude: /opt/homebrew/bin/claude, text only, no card
+pass claude version: Claude Code 2.1.348, proved on 2.1.348 (ADR-032)
+pass theme: dark for every harness, from the default
+pass cards: /tmp/grok-mac-trial-2-addon/home/Library/Caches/tiles/cards, 0 saved
