@@ -48,6 +48,13 @@ pub(super) fn draw(
     let noted = asked.heading.as_ref().is_some_and(|h| h.note.is_some());
     label(&mut intents, asked.heading.as_mut(), &tables);
     let among = intents.len() > 1;
+    // A lone card of a form whose floors are set in columns is laid out at
+    // least `COLUMN_CSS` a column, whatever the terminal's cell.
+    let floored = look.in_columns();
+    let look = match intents.as_slice() {
+        [one] if painter.fit(one, false).is_ok_and(|f| f.wide) => &floored,
+        _ => look,
+    };
     let headed = asked.heading.is_some();
     let lay = |intents: &[Intent], heading: Option<&Heading>| {
         picture(intents, &keys, &shape, heading, painter, look)
