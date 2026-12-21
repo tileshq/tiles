@@ -316,12 +316,16 @@ fn a_highlight_text_that_names_a_category_is_that_category() {
     }
     // Rows fetched for a query name categories the same way, in the column
     // a field names with other capitals; a label too long to be a highlight
-    // value is still not read as the list it holds.
+    // value is still not read as the list it holds, and one just long enough
+    // is that category.
     let long = format!(r#"["W2", "{}"]"#, "a".repeat(super::MAX_TEXT_CHARS));
+    let longest = format!(r#"["W2", "{}"]"#, "a".repeat(super::MAX_TEXT_CHARS - 10));
+    assert_eq!(longest.chars().count(), super::MAX_TEXT_CHARS);
     let fold =
         r#"Tiles read fields.x "Orders.Created_At[Week]" as the column "orders.created_at[week]"."#;
     for (label, want, notes) in [
         ("[10, 20]", vec!["[10, 20]"], vec![one, fold]),
+        (longest.as_str(), vec![longest.as_str()], vec![one, fold]),
         (
             long.as_str(),
             vec![],
@@ -1986,4 +1990,160 @@ fn a_field_that_is_no_column_name_says_what_fields_take() {
     }
     let e = err(&with("fields", r#"{"x": "week", "y": ["signups", 5]}"#));
     assert!(e.problem.contains("expected a string"), "{e}");
+}
+
+/// A measure listed in `fields.y` becomes rows of a series column and a
+/// value column; the other columns stay on each row, and each cell traces
+/// back to the row and the `fields.y` entry it was sent as.
+#[test]
+fn an_unpivoted_cell_names_the_row_and_measure_it_was_sent_as() {
+    let i = parse(
+        r#"{"v":1,"form":"grouped-bar","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["a","b","c"]},
+        "data":{"rows":[{"m":"Jan","a":1,"b":2,"c":3},{"m":"Feb","a":4,"b":5,"c":6}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(i.table.columns, ["m", "measure", "value"]);
+    assert_eq!(i.fields["series"], "measure");
+    assert_eq!(i.fields["y"], "value");
+    let rows: Vec<Vec<String>> = i
+        .table
+        .rows
+        .iter()
+        .map(|r| r.iter().map(Cell::label).collect())
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ["Jan", "a", "1"],
+            ["Jan", "b", "2"],
+            ["Jan", "c", "3"],
+            ["Feb", "a", "4"],
+            ["Feb", "b", "5"],
+            ["Feb", "c", "6"],
+        ]
+    );
+    let (x, y) = (i.column("x").unwrap(), i.column("y").unwrap());
+    let sent: Vec<usize> = (0..i.table.rows.len()).map(|r| i.sent_row(r)).collect();
+    assert_eq!(sent, [0, 0, 0, 1, 1, 1]);
+    for (row, (key, column)) in [
+        ("fields.y[0]", "a"),
+        ("fields.y[1]", "b"),
+        ("fields.y[2]", "c"),
+        ("fields.y[0]", "a"),
+        ("fields.y[1]", "b"),
+        ("fields.y[2]", "c"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            i.sent_column("y", row, y),
+            (key.to_string(), column),
+            "{row}"
+        );
+        assert_eq!(
+            i.sent_column("x", row, x),
+            ("fields.x".to_string(), "m"),
+            "{row}"
+        );
+    }
+
+    // With one measure each row was sent as itself, under its own role.
+    let i = parse(GOOD).unwrap();
+    let y = i.column("y").unwrap();
+    assert_eq!(i.sent_row(2), 2);
+    assert_eq!(
+        i.sent_column("y", 2, y),
+        ("fields.y".to_string(), "signups")
+    );
+}
+
+/// The series and value columns take the next free name, however many of
+/// the call's own columns already hold `measure`, `measure_1`, ...
+#[test]
+fn an_unpivoted_series_takes_the_next_free_name() {
+    let json = r#"{"v":1,"form":"grouped-bar","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["measure","measure_1"]},
+        "data":{"rows":[{"m":"Jan","measure":1,"measure_1":2}]}}"#;
+    // A name search that never ends fails here rather than hanging the run.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(parse(json).map(|i| i.fields)));
+    let fields = rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("naming the series column ends")
+        .unwrap();
+    assert_eq!(fields["series"], "measure_2");
+    assert_eq!(fields["y"], "value");
+}
+
+/// The limits on a `fields.y` list hold at their edge: as many measures as
+/// any form draws, and exactly as many unpivoted rows as a card takes.
+#[test]
+fn fields_y_takes_a_list_at_its_limits() {
+    let measures: Vec<String> = (0..crate::MAX_Y_MEASURES)
+        .map(|n| format!("m{n}"))
+        .collect();
+    let row: serde_json::Map<String, serde_json::Value> =
+        std::iter::once(("x".into(), "Jan".into()))
+            .chain(measures.iter().map(|m| (m.clone(), 1.into())))
+            .collect();
+    let i = parse(
+        &serde_json::json!({
+            "v": 1, "form": "small-multiples", "title": "t",
+            "claim": {"kind": "trend", "tone": "good"},
+            "fields": {"x": "x", "y": measures},
+            "data": {"rows": [row]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(i.y_measures, measures);
+
+    let rows: Vec<serde_json::Value> = (0..MAX_ROWS / 2)
+        .map(|n| serde_json::json!({"m": format!("r{n}"), "a": 1, "b": 2}))
+        .collect();
+    let i = parse(
+        &serde_json::json!({
+            "v": 1, "form": "grouped-bar", "title": "t",
+            "claim": {"kind": "trend", "tone": "good"},
+            "fields": {"x": "m", "y": ["a", "b"]},
+            "data": {"rows": rows}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(i.table.rows.len(), MAX_ROWS);
+}
+
+/// A highlight value the call listed that holds a control character is
+/// refused, as it is in any text: only a lone highlight text read as a
+/// list waits for the rows before its refusal stands.
+#[test]
+fn a_listed_highlight_value_with_a_control_character_is_refused() {
+    let e = err(&with("highlight", r#"["W1", "W\u0007"]"#));
+    assert_eq!(e.key, "highlight[1]", "{e}");
+    assert!(e.problem.contains("control character"), "{e}");
+}
+
+/// Up to [`MAX_HIGHLIGHT`](crate::MAX_HIGHLIGHT) highlight values are kept
+/// without a note; past it, the first ones are kept and a note says so.
+#[test]
+fn highlight_values_past_the_limit_are_noted() {
+    let max = crate::MAX_HIGHLIGHT;
+    let weeks: Vec<String> = (0..=max).map(|n| format!("W{n}")).collect();
+    let rows: Vec<serde_json::Value> = weeks
+        .iter()
+        .map(|w| serde_json::json!({"week": w, "signups": 1}))
+        .collect();
+    for sent in [max, max + 1] {
+        let mut v: serde_json::Value = serde_json::from_str(GOOD).unwrap();
+        v["highlight"] = weeks[..sent].into();
+        v["data"] = serde_json::json!({ "rows": rows });
+        let i = parse(&v.to_string()).unwrap();
+        assert_eq!(i.highlight, weeks[..max], "{sent}");
+        let kept = format!("Tiles kept the first {max} highlight values of {sent}.");
+        let notes: &[String] = if sent > max { &[kept] } else { &[] };
+        assert_eq!(i.notes, notes, "{sent}");
+    }
 }
