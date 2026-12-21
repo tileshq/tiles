@@ -69,15 +69,18 @@ grep -qF "  PATH       (add $work/binh to PATH in your shell's startup file)" "$
 PATH="$work/binh:$PATH" SHELL=/bin/zsh TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binh" sh "$installer" > "$work/outh.txt"
 ! grep -q "^  PATH " "$work/outh.txt" || { cat "$work/outh.txt"; echo "FAIL: PATH hint with the folder on PATH"; exit 1; }
 # Without a terminal it names tiles setup and never runs it; in one (script
-# gives it a pseudo-terminal) it runs the installed tiles setup.
+# gives it a pseudo-terminal) it runs the installed tiles setup. The caller's
+# NO_COLOR is dropped there, so the check mark is asked for on any machine.
 grep -q "^Next: run tiles setup" "$work/out.txt" || { cat "$work/out.txt"; echo "FAIL: next step not named"; exit 1; }
 ! grep -q "^setup" "$work/bin/tiles.calls" || { echo "FAIL: tiles setup ran without a terminal"; exit 1; }
-TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/bint" script -q "$work/tty.txt" sh "$installer" < /dev/null > /dev/null
+TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/bint" env -u NO_COLOR script -q "$work/tty.txt" sh "$installer" < /dev/null > /dev/null
 grep -q "^setup\$" "$work/bint/tiles.calls" || { cat "$work/tty.txt"; echo "FAIL: tiles setup not run in a terminal"; exit 1; }
 ! grep -q "Next: run tiles setup" "$work/tty.txt" || { cat "$work/tty.txt"; echo "FAIL: named tiles setup after running it"; exit 1; }
 grep -qF "$(printf '\342\234\223\033[0m') Signature" "$work/tty.txt" || { cat "$work/tty.txt"; echo "FAIL: no check mark in a terminal"; exit 1; }
 NO_COLOR=1 SHELL=/bin/zsh TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binc" script -q "$work/nocolor.txt" sh "$installer" < /dev/null > /dev/null
 grep -q "^  Signature " "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: NO_COLOR did not take the marks away"; exit 1; }
+! grep -q "$(printf '\033')" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: escape sequence in a terminal with NO_COLOR"; exit 1; }
+! grep -qF "$(printf '\342\234\223')" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: check mark in a terminal with NO_COLOR"; exit 1; }
 # With tiles setup about to run, the folder off PATH gets one quiet line
 # that leaves the change to setup, and no line to paste.
 grep -qF "  PATH       ($work/binc is not on PATH yet; tiles setup below offers to add it)" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: no quiet PATH line before setup"; exit 1; }
