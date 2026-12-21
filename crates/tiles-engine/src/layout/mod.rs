@@ -1059,8 +1059,9 @@ pub(crate) fn read_notes(form: &Form, intent: &Intent) -> Vec<String> {
 /// the closing total because the rows before it add up to it; a
 /// highlight on a form without categories is ignored; a highlight value
 /// that names a measure's value highlights that value's row; one that names
-/// nothing on the card is left out; and of several series named where one
-/// can take the accent, the first keeps it. What still breaks a rule is
+/// nothing on the card, or that the title does not name, is left out; and
+/// of several series named where one can take the accent, the first keeps
+/// it. What still breaks a rule is
 /// refused by [`validate`].
 pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
     let extra: Vec<String> = intent
@@ -1184,7 +1185,8 @@ fn mend_numbers(form: &Form, intent: &mut Intent) {
 
 /// [`mend`] for the highlight: ignored on a form without categories, a
 /// measure's value read as its row's category, a value that names nothing
-/// left out, and one series kept where only one can take the accent.
+/// or that the title does not name left out, and one series kept where only
+/// one can take the accent.
 fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
     let asked = intent.highlight.clone();
     if !intent.highlight.is_empty() && !form.takes_highlight() {
@@ -1209,14 +1211,17 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             .filter(|r| r.kind == RoleKind::Number)
             .filter_map(|r| intent.column(&r.name))
             .collect();
-        let mut kept: Vec<String> = Vec::new();
+        // Each kept label with the text the call sent for it, so that a
+        // note quotes only what the model wrote, never a label read from
+        // rows it may not see (ADR-013).
+        let mut kept: Vec<(String, String)> = Vec::new();
         for h in std::mem::take(&mut intent.highlight) {
             let rows = &intent.table.rows;
             if rows
                 .iter()
                 .any(|row| cols.iter().any(|&c| row[c].label() == h))
             {
-                kept.push(h);
+                kept.push((h.clone(), h));
                 continue;
             }
             let value = h.trim().replace(',', "").parse::<f64>().ok();
@@ -1233,8 +1238,8 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
                         "Highlight \"{h}\" is a value, not a category, so Tiles highlighted \
                          the row it is in."
                     ));
-                    if !kept.contains(&label) {
-                        kept.push(label);
+                    if !kept.iter().any(|(l, _)| *l == label) {
+                        kept.push((label, h));
                     }
                 }
                 None => intent.notes.push(format!(
@@ -1242,7 +1247,7 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
                 )),
             }
         }
-        intent.highlight = kept;
+        unnamed_highlight(form, intent, kept);
     }
     // Small multiples colour every named panel; only lines that share one
     // plot keep one accent.
@@ -1276,6 +1281,79 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             ));
         }
     }
+}
+
+/// [`mend_highlight`] for the title: a highlight is a claim the title makes
+/// about the items it names (playbook K1), so of `kept`, each label with
+/// the text the call sent for it, a label the title does not name is left
+/// out, and with none named the card draws as an overview (one series every
+/// mark in the accent, several their category colours). On a bar-line
+/// whose title names its line, the claim is the line's, so a period
+/// highlighted beside it is left out too.
+fn unnamed_highlight(form: &Form, intent: &mut Intent, kept: Vec<(String, String)>) {
+    let title = intent.title.clone();
+    let line_named = form.layout == Layout::BarLine
+        && intent
+            .fields
+            .get("line")
+            .is_some_and(|line| title_names(&title, line));
+    let x = intent.column("x");
+    let period = |label: &str| {
+        x.is_some_and(|x| intent.table.rows.iter().any(|row| row[x].label() == label))
+    };
+    let before = kept.len();
+    let (mut unnamed, mut beside_line) = (Vec::new(), Vec::new());
+    let mut named = Vec::new();
+    for (label, sent) in kept {
+        if !title_names(&title, &label) {
+            unnamed.push(format!("\"{sent}\""));
+        } else if line_named && period(&label) {
+            beside_line.push(format!("\"{sent}\""));
+        } else {
+            named.push(label);
+        }
+    }
+    intent.highlight = named;
+    let out = |n: usize| if n == 1 { "it" } else { "them" };
+    if !beside_line.is_empty() {
+        let line = intent.fields.get("line").cloned().unwrap_or_default();
+        intent.notes.push(format!(
+            "The title's claim is about the line \"{line}\", so Tiles left highlight {} out.",
+            beside_line.join(", ")
+        ));
+    }
+    if unnamed.is_empty() {
+        return;
+    }
+    let list = unnamed.join(", ");
+    intent.notes.push(if unnamed.len() == before {
+        format!(
+            "The title names no highlighted value ({list}), so Tiles drew the card without a \
+             highlight; highlight only the items a title's claim names."
+        )
+    } else {
+        format!(
+            "The title does not name highlight {list}, so Tiles left {} out.",
+            out(unnamed.len())
+        )
+    });
+}
+
+/// Whether `title` names `label`: the label as written, ignoring case, as
+/// whole words, so `W3` is named in "Signups dropped in W3" but neither in
+/// "W30" nor by "Berlin" in "Berliners".
+pub(crate) fn title_names(title: &str, label: &str) -> bool {
+    let words = |s: &str| -> Vec<char> { s.chars().flat_map(char::to_lowercase).collect() };
+    let (title, label) = (words(title), words(label.trim()));
+    if label.is_empty() || label.len() > title.len() {
+        return false;
+    }
+    let edge = |c: Option<&char>| c.is_none_or(|c| !c.is_alphanumeric());
+    (0..=title.len() - label.len()).any(|at| {
+        title[at..at + label.len()] == label[..]
+            && (!label[0].is_alphanumeric() || edge(at.checked_sub(1).map(|i| &title[i])))
+            && (!label[label.len() - 1].is_alphanumeric() || edge(title.get(at + label.len())))
+    })
 }
 
 /// A form that draws a line across periods needs two of them.

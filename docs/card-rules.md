@@ -34,7 +34,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 
 | # | Rule | Checked by |
 |---|---|---|
-| K1 | The accent goes only on what the title names; every other mark is grey, and the lines beside a named line take ordered greys so each can be told apart | test `crates/tiles-engine/tests/rules.rs` |
+| K1 | The accent goes only on what the title names; every other mark is grey, and the lines beside a named line take ordered greys so each can be told apart. A highlight the title does not name is dropped, and the card draws as an overview (ADR-003, amended 2026-12-21) | test `crates/tiles-engine/tests/rules.rs` |
 | K2 | A bad finding colours its highlighted mark red instead of the accent, chosen by the intent's tone, and red means nothing else | test `crates/tiles-engine/tests/rules.rs` |
 | K3 | A single-series chart with no highlight uses the accent on every mark | test `crates/tiles-engine/tests/rules.rs` |
 | K4 | Value labels take their mark's emphasis | test `crates/tiles-engine/tests/rules.rs` |

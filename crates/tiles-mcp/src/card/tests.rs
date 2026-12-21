@@ -1533,9 +1533,13 @@ fn a_value_highlight_returns_its_note_without_an_omni_label() {
     .unwrap();
     let note = "Highlight \"9\" is a value, not a category, so Tiles highlighted the row it \
                 is in.";
-    assert_eq!(card.faces[0].notes, [note]);
+    // The title names no week, so the highlight then goes (playbook K1),
+    // and that note too quotes the value sent, never the row's label.
+    let unnamed = "The title names no highlighted value (\"9\"), so Tiles drew the card \
+                   without a highlight; highlight only the items a title's claim names.";
+    assert_eq!(card.faces[0].notes, [note, unnamed]);
     let text = text_result(&card, Draw::Image, false, &[]);
-    assert!(text.contains(note), "{text}");
+    assert!(text.contains(note) && text.contains(unnamed), "{text}");
     assert!(
         !text.contains("Initech") && !text.contains("Acme"),
         "{text}"

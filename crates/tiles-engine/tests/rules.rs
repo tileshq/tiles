@@ -5614,6 +5614,7 @@ fn a_highlight_text_holding_a_list_highlights_on_the_first_call() {
     let x = v["fields"]["x"].as_str().unwrap().to_string();
     let label = v["data"]["rows"][1][&x].as_str().unwrap().to_string();
     v["highlight"] = serde_json::json!([label]).to_string().into();
+    v["title"] = format!("Signups dipped in {label}").into();
     v["note"] = "Launch week".into();
     let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
     engine.mend(&mut intent);
@@ -5635,7 +5636,7 @@ fn a_highlight_text_that_names_a_category_highlights_that_category() {
     let bins = serde_json::json!({
         "v": 1,
         "form": "column",
-        "title": "Most tickets close in 10 to 20 minutes",
+        "title": "Most tickets close in [10, 20] minutes, a few in []",
         "claim": { "kind": "rank", "tone": "neutral" },
         "fields": { "x": "bin", "y": "tickets" },
         "note": "The busy bin",
@@ -5663,6 +5664,184 @@ fn a_highlight_text_that_names_a_category_highlights_that_category() {
     }
 }
 
+/// A card titled `title` with `highlight`, one series of four weeks on a
+/// column chart, or with `series` three regions on a multi-line chart,
+/// mended as the chart tool mends it: its intent and its scene.
+fn titled(title: &str, highlight: &[&str], series: bool) -> (tiles_intent::Intent, Scene) {
+    let engine = engine();
+    let mut rows = Vec::new();
+    for (w, week) in ["W1", "W2", "W3", "W4"].iter().enumerate() {
+        if series {
+            for (r, region) in ["North", "South", "East"].iter().enumerate() {
+                rows.push(
+                    serde_json::json!({"week": week, "region": region, "n": 100 + 10 * w + r}),
+                );
+            }
+        } else {
+            rows.push(serde_json::json!({"week": week, "n": 400 - 20 * w}));
+        }
+    }
+    let (form, fields) = if series {
+        (
+            "multi-line",
+            serde_json::json!({"x": "week", "y": "n", "series": "region"}),
+        )
+    } else {
+        ("column", serde_json::json!({"x": "week", "y": "n"}))
+    };
+    let mut v = intent(form, &fields, &rows);
+    v["title"] = title.into();
+    v["highlight"] = serde_json::json!(highlight);
+    let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+    engine.mend(&mut i);
+    let s = engine.scene(&i, &Options::default()).unwrap();
+    (i, s)
+}
+
+/// K1 (owner, 21 Dec 2026): a highlight is a claim the title makes about
+/// the items it names. Highlighted labels the title names, as written,
+/// ignoring case, as whole words, keep the accent; one or several.
+#[test]
+fn k1_a_highlight_the_title_names_is_kept() {
+    let (i, s) = titled("Signups dropped in W3", &["W3"], false);
+    assert_eq!(i.highlight, ["W3"], "K1");
+    assert!(i.notes.is_empty(), "K1: {:?}", i.notes);
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert_eq!(named.len(), 1, "K1: W3's column alone is named");
+    assert!(
+        s.marks()
+            .all(|m| (m.emphasis == Emphasis::Accent) == m.highlighted),
+        "K1: the accent on W3 alone"
+    );
+    // Several named, in any case.
+    let (i, s) = titled("w2 and W4 beat every other week", &["W2", "W4"], false);
+    assert_eq!(i.highlight, ["W2", "W4"], "K1");
+    assert!(i.notes.is_empty(), "K1: {:?}", i.notes);
+    assert_eq!(s.marks().filter(|m| m.highlighted).count(), 2, "K1");
+    // A named series on several lines keeps the accent too.
+    let (i, s) = titled("north leads every week", &["North"], true);
+    assert_eq!(i.highlight, ["North"], "K1");
+    assert!(
+        s.marks()
+            .any(|m| m.highlighted && m.emphasis == Emphasis::Accent)
+    );
+}
+
+/// K1: a plain trend or overview title names no item, so its highlight is
+/// dropped and the card draws as an overview: one series every mark in the
+/// accent (K3), several series each in its own category colour. The result
+/// says why.
+#[test]
+fn k1_a_highlight_the_title_does_not_name_is_dropped() {
+    let (i, s) = titled("Weekly signups", &["W3"], false);
+    assert!(i.highlight.is_empty(), "K1: {:?}", i.highlight);
+    assert_eq!(
+        i.notes,
+        [
+            "The title names no highlighted value (\"W3\"), so Tiles drew the card without a \
+             highlight; highlight only the items a title's claim names."
+        ]
+    );
+    assert!(
+        s.marks()
+            .all(|m| m.emphasis == Emphasis::Accent && !m.highlighted),
+        "K1/K3: every column in the accent"
+    );
+    let (i, s) = titled("Signups by region", &["North", "East"], true);
+    assert!(i.highlight.is_empty(), "K1: {:?}", i.highlight);
+    assert_eq!(i.notes.len(), 1, "{:?}", i.notes);
+    assert!(
+        i.notes[0].contains("(\"North\", \"East\")"),
+        "{:?}",
+        i.notes
+    );
+    let mut series: Vec<usize> = Vec::new();
+    for m in s.marks() {
+        let Emphasis::Series(k) = m.emphasis else {
+            panic!("K1: {:?} mark on an overview of three lines", m.emphasis);
+        };
+        assert!(!m.highlighted, "K1");
+        if !series.contains(&k) {
+            series.push(k);
+        }
+    }
+    assert_eq!(series.len(), 3, "K1: each line its own category colour");
+}
+
+/// K1: a label the title holds only part of, or holds only inside a longer
+/// word, is not named; of several highlighted labels the named ones stay.
+#[test]
+fn k1_a_label_the_title_only_partly_matches_is_not_named() {
+    for title in [
+        "W30 set a record",
+        "Signups dropped in week 3",
+        "AW3 dropped",
+    ] {
+        let (i, _) = titled(title, &["W3"], false);
+        assert!(i.highlight.is_empty(), "K1 {title:?}: {:?}", i.highlight);
+    }
+    // Labels of more than one word must stand whole in the title.
+    let rows = [
+        serde_json::json!({"city": "New York", "n": 9}),
+        serde_json::json!({"city": "York", "n": 7}),
+        serde_json::json!({"city": "Berlin", "n": 5}),
+    ];
+    let mut v = intent("bar", &serde_json::json!({"x": "city", "y": "n"}), &rows);
+    v["title"] = "York and Berlin trail".into();
+    v["highlight"] = serde_json::json!(["New York", "York", "Berlin"]);
+    let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+    engine().mend(&mut i);
+    assert_eq!(i.highlight, ["York", "Berlin"], "K1");
+    assert_eq!(
+        i.notes,
+        ["The title does not name highlight \"New York\", so Tiles left it out."]
+    );
+    assert!(engine().scene(&i, &Options::default()).is_ok());
+}
+
+/// K1 on a bar-line (PR 111's review): a title that names the line and a
+/// month, "Trial rate passed 10% in June", makes its claim about the line,
+/// so the month is left out of the highlight; a month the title does not
+/// name as written ("Jun" beside "June") is left out as any unnamed label.
+#[test]
+fn k1_a_bar_line_titled_by_its_line_drops_the_month_beside_it() {
+    let mut v = fixture("bar-line");
+    let x = v["fields"]["x"].as_str().unwrap().to_string();
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        if row[&x] == "Jun" {
+            row[&x] = "June".into();
+        }
+    }
+    v["title"] = "Trial rate passed 10% in June".into();
+    v["highlight"] = serde_json::json!(["June"]);
+    let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+    engine().mend(&mut i);
+    assert!(i.highlight.is_empty(), "K1: {:?}", i.highlight);
+    assert_eq!(
+        i.notes,
+        [
+            "The title's claim is about the line \"trial rate\", so Tiles left highlight \"June\" \
+          out."
+        ]
+    );
+    let s = engine().scene(&i, &Options::default()).unwrap();
+    assert!(s.marks().all(|m| !m.highlighted), "K1: no month is named");
+    // A title that does not name the line keeps the month it names.
+    v["title"] = "Trials peaked in June".into();
+    let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+    engine().mend(&mut i);
+    assert_eq!(i.highlight, ["June"], "K1");
+    assert!(i.notes.is_empty(), "{:?}", i.notes);
+    // Rows that write the month "Jun" are not named by "June".
+    let mut v = fixture("bar-line");
+    v["title"] = "Trial rate passed 10% in June".into();
+    v["highlight"] = serde_json::json!(["Jun"]);
+    let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+    engine().mend(&mut i);
+    assert!(i.highlight.is_empty(), "K1: {:?}", i.highlight);
+    assert!(i.notes[0].starts_with("The title names no highlighted value (\"Jun\")"));
+}
+
 /// A model's slip draws a card with a note instead of a refusal wherever
 /// the card shows no wrong number (ADR-020), and the card path's `mend`
 /// leaves nothing for the form rules to refuse.
@@ -5687,8 +5866,9 @@ fn mend_corrects_what_draws_no_wrong_number() {
         .unwrap()
         .clone();
     v["highlight"] = serde_json::json!([last[&y].to_string()]);
-    let (intent, scene) = mended(&v);
     let month = last[&x].as_str().unwrap();
+    v["title"] = format!("Weekly active teams peaked in {month}").into();
+    let (intent, scene) = mended(&v);
     assert_eq!(intent.highlight, [month]);
     assert!(
         intent.notes[0].contains("is a value, not a category"),
@@ -8822,6 +9002,7 @@ fn listed_measures(
     }
     if let Some(name) = highlight {
         v["highlight"] = serde_json::json!([name]);
+        v["title"] = format!("{name} leads the measures by month").into();
     }
     let mut intent = tiles_intent::parse(&v.to_string()).map_err(|e| e.to_string())?;
     e.mend(&mut intent);

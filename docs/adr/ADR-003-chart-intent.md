@@ -1,6 +1,6 @@
 # ADR-003: The model fills a short chart intent (form, fields, claim, highlight, title); Tiles owns the spec
 
-- Status: Accepted; amended by [ADR-012](ADR-012-prototype-parity.md) and by [ADR-066](ADR-066-distribution-forms-and-an-axis-title.md), which adds an optional `axis` key, by [ADR-135](ADR-135-a-waterfall-draws-its-closing-total-row-once.md), which adds an optional `total` key, and by [ADR-143](ADR-143-bar-line-draws-columns-and-a-line-on-scales-of-their-own.md), which adds an optional `line_unit` key and lets `fields.y` list measure columns; the hosted intelligence reading ranges is superseded by [ADR-019](ADR-019-copying-without-company-data.md); for cards `tiles_chart` draws, its refusal of a highlight that names no category is superseded by [ADR-020](ADR-020-dashboards.md), which corrects the slips that draw no wrong number and says so in the result
+- Status: Accepted; amended by [ADR-012](ADR-012-prototype-parity.md) and by [ADR-066](ADR-066-distribution-forms-and-an-axis-title.md), which adds an optional `axis` key, by [ADR-135](ADR-135-a-waterfall-draws-its-closing-total-row-once.md), which adds an optional `total` key, and by [ADR-143](ADR-143-bar-line-draws-columns-and-a-line-on-scales-of-their-own.md), which adds an optional `line_unit` key and lets `fields.y` list measure columns; the hosted intelligence reading ranges is superseded by [ADR-019](ADR-019-copying-without-company-data.md); for cards `tiles_chart` draws, its refusal of a highlight that names no category is superseded by [ADR-020](ADR-020-dashboards.md), which corrects the slips that draw no wrong number and says so in the result; amended 2026-12-21 (below): a highlight is kept only where the title names it
 - Date: 2026-10-17
 - Decision: The model fills a short chart intent (form, fields, claim, highlight, title); Tiles owns the spec
 
@@ -31,7 +31,7 @@ The MCP tool's only chart input is a **chart intent**: about 50 tokens plus the 
 | `title` | The headline the reader sees: the finding in words | Required, at most 90 characters, plain text |
 | `claim` | What kind of finding the title states, and its tone | `kind` from a closed list (`rank`, `change`, `compare`, `trend`, `share`, `distribution`, `relation`, `target`); `tone` is `good`, `bad` or `neutral`. The tone picks the accent colour, replacing the prototype's word list |
 | `fields` | Which column fills each role the form declares | Roles per form, below. Every named column must exist in the data |
-| `highlight` | The values the title names | Optional. Each value must occur in the data, or the intent is refused: no silent wrong highlight |
+| `highlight` | The values the title names | Optional, and only when the title makes a claim about the items it names (amendment of 2026-12-21). Each value must occur in the data, or the intent is refused: no silent wrong highlight |
 | `data` | Where the rows come from | `rows` inline (at most 10,000 rows), or an Omni source (ADR-008). Exactly one |
 | `subtitle` | Optional second line | At most 120 characters |
 
@@ -61,6 +61,15 @@ Tiles, not the model, decides the rest from the form, the claim and the data: so
 - **Vega-Lite bridge:** a model-written Vega-Lite spec compiled in a sandboxed embedded engine with no network and no file access, its scene drawn by our renderer and card. It covers the long tail; the native forms stay the default.
 - **Filters** (stage 2, ADR-001) arrive as a new key with a version bump.
 - **Shape-only hosted intelligence** (ADR-005) can fill an intent from column types and ranges without seeing values.
+
+## Amendment, 2026-12-21: a highlight only where the title names it
+
+The owner decided the highlight rule on 21 Dec 2026: a card highlights only when its title makes a claim about specific items, such as "Signups dropped in W3" or "Berlin leads". A plain trend or overview chart gets no highlight, so one series draws every mark in the accent (playbook K3) and several series keep their category colours. K1, the accent only on what the title names, stays for titles that name items.
+
+- **The model is told the rule.** The chart tool's description, the `highlight` key's description and the session instructions say it, each with one example of a title that names an item and one of a plain overview title.
+- **The engine drops a highlight the title does not name.** In the correction pass of the cards `tiles_chart` draws (ADR-020), after a value is read as its row's category, each highlighted label is kept only if the title holds it as written, case ignored, as whole words: `W3` is named in "Signups dropped in w3" but not in "W30 set a record", and `New York` is not named in "York and Berlin trail". A label that starts or ends with a sign or a bracket, such as `[10, 20]`, needs no word edge on that side. Of several labels, the named ones stay; with none named, the card draws as an overview. A highlight the title names is never dropped by this check. The result says what was left out, quoting only what the call sent, never a label read from rows the model may not see (ADR-013).
+- **A bar-line titled by its line.** On a bar-line whose title names the line's column ("Trial rate passed 10% in June"), the claim is about the line, so a period highlighted beside it is left out too, with its own note. Whether the named period should still get its own mark on the line, a larger or ringed point, is an open question for the owner.
+- `tiles render` draws an intent unmended, as before, so the engine's fixtures and goldens are unchanged.
 
 ## Consequences
 

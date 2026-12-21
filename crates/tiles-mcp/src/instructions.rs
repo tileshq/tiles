@@ -87,7 +87,10 @@ pub fn session(draw: Draw, companion: bool, reader: Reader, reach: &Reach) -> St
          Tiles' {TOOL_NAME} tool. Send its keys (title, form, claim, fields, data, in that order) at the top \
          level of the call, never nested under another key; pick the form that fits the finding, name \
          the column for each role the form declares, write the finding itself as the title, set \
-         the claim's kind and tone, and highlight only the values the title names. Pass small, \
+         the claim's kind and tone, and highlight only when the title makes a claim about items it \
+         names: \"Berlin leads\" highlights Berlin, while a plain trend or overview such as \
+         \"Weekly signups\" gets no highlight, so one series draws every mark in the accent and \
+         several series keep their category colours. Pass small, \
          already aggregated rows inline as objects under data.rows, in full units (128000, not 128 for a \
          title's $128K). When the user asks for several metrics at once, such as KPI scorecards, \
          a dashboard or an overview, or for cards side by side, draw them all with one \
