@@ -1,0 +1,190 @@
+tiles session 18e3cdbd5d259820 on the kitty-placeholders route, 39 rows by 140 columns
+  44852.4 8a9ea0 drawn in its block at row 11
+  44852.4 8a9ea0 sent settled, 48194 bytes
+  45339.0 row 19 written back from column 5 over 5 columns
+  45787.1 row 26 written back from column 5 over 11 columns
+  46722.2 rows 25 to 27 written back from column 5 over 70 columns
+  46738.7 8a9ea0 whole: rows 20 to 45 from screen row 0
+  67105.6 rows 25 to 25 written back from column 5 over 70 columns
+  67875.9 rows 19 to 25 written back from column 5 over 70 columns
+  68719.2 rows 17 to 18 written back from column 5 over 70 columns
+  69882.3 rows 15 to 16 written back from column 5 over 70 columns
+  69919.4 rows 14 to 14 written back from column 5 over 70 columns
+  70296.0 rows 13 to 13 written back from column 5 over 70 columns
+  70312.9 rows 11 to 12 written back from column 5 over 70 columns
+  70365.2 rows 10 to 10 written back from column 5 over 70 columns
+  70438.6 rows 9 to 9 written back from column 5 over 70 columns
+  70456.4 rows 8 to 8 written back from column 5 over 70 columns
+  70584.3 rows 7 to 7 written back from column 5 over 70 columns
+  70685.5 rows 6 to 6 written back from column 5 over 70 columns
+  70839.0 rows 5 to 5 written back from column 5 over 70 columns
+  70891.8 rows 4 to 4 written back from column 5 over 70 columns
+  71180.8 rows 3 to 3 written back from column 5 over 70 columns
+  71201.1 rows 2 to 2 written back from column 5 over 70 columns
+  71339.1 rows 1 to 1 written back from column 5 over 70 columns
+  71356.5 rows 0 to 0 written back from column 5 over 70 columns
+  96076.1 8a9ea0 drawn in its block at row 0
+  96207.5 rows 0 to 10 written back from column 5 over 70 columns
+ 108106.3 rows 29 to 30 written back from column 5 over 70 columns
+ 108214.1 rows 26 to 28 written back from column 5 over 70 columns
+ 108230.5 rows 20 to 25 written back from column 5 over 70 columns
+ 108455.6 rows 11 to 19 written back from column 5 over 70 columns
+ 108473.6 rows 0 to 10 written back from column 5 over 70 columns
+ 108960.0 8a9ea0 drawn in its block at row 0
+ 109487.8 rows 0 to 5 written back from column 5 over 70 columns
+ 109505.1 rows 6 to 10 written back from column 5 over 70 columns
+ 109948.3 rows 29 to 30 written back from column 5 over 70 columns
+ 110038.7 rows 26 to 28 written back from column 5 over 70 columns
+ 110056.3 rows 20 to 25 written back from column 5 over 70 columns
+ 110142.7 rows 17 to 19 written back from column 5 over 70 columns
+ 110161.5 rows 11 to 16 written back from column 5 over 70 columns
+ 110248.8 rows 5 to 10 written back from column 5 over 70 columns
+ 110267.8 rows 2 to 4 written back from column 5 over 70 columns
+ 110505.2 rows 0 to 10 written back from column 5 over 70 columns
+ 110644.7 rows 20 to 30 written back from column 5 over 70 columns
+ 110662.6 rows 0 to 19 written back from column 5 over 70 columns
+ 124047.0 8a9ea0 drawn in its block at row 0
+ 124125.3 rows 0 to 10 written back from column 5 over 70 columns
+ 125524.3 rows 29 to 30 written back from column 5 over 70 columns
+ 125728.2 rows 23 to 28 written back from column 5 over 70 columns
+ 125745.2 rows 2 to 22 written back from column 5 over 70 columns
+ 125762.4 rows 0 to 1 written back from column 5 over 70 columns
+ 126157.9 8a9ea0 drawn in its block at row 0
+ 126396.8 rows 0 to 10 written back from column 5 over 70 columns
+ 126656.4 rows 20 to 30 written back from column 5 over 70 columns
+ 126673.0 rows 2 to 19 written back from column 5 over 70 columns
+ 126713.3 rows 0 to 1 written back from column 5 over 70 columns
+ 126863.1 8a9ea0 drawn in its block at row 0
+ 126988.2 rows 0 to 10 written back from column 5 over 70 columns
+ 127382.6 rows 29 to 30 written back from column 5 over 70 columns
+ 127556.8 rows 23 to 28 written back from column 5 over 70 columns
+ 127575.0 rows 2 to 22 written back from column 5 over 70 columns
+ 127592.3 rows 0 to 1 written back from column 5 over 70 columns
+ 127990.0 8a9ea0 drawn in its block at row 0
+ 128218.4 rows 0 to 10 written back from column 5 over 70 columns
+ 128472.7 rows 20 to 30 written back from column 5 over 70 columns
+ 128503.9 rows 8 to 19 written back from column 5 over 70 columns
+ 128521.6 rows 2 to 7 written back from column 5 over 70 columns
+ 128538.2 rows 0 to 1 written back from column 5 over 70 columns
+ 128692.6 8a9ea0 drawn in its block at row 0
+ 128839.4 rows 0 to 10 written back from column 5 over 70 columns
+ 129202.4 rows 29 to 30 written back from column 5 over 70 columns
+ 129405.1 rows 26 to 28 written back from column 5 over 70 columns
+ 129422.9 rows 2 to 25 written back from column 5 over 70 columns
+ 129439.8 rows 0 to 1 written back from column 5 over 70 columns
+ 129851.2 8a9ea0 drawn in its block at row 0
+ 130077.9 rows 0 to 10 written back from column 5 over 70 columns
+ 130337.0 rows 20 to 30 written back from column 5 over 70 columns
+ 130369.6 rows 14 to 19 written back from column 5 over 70 columns
+ 130388.6 rows 2 to 13 written back from column 5 over 70 columns
+ 130422.9 rows 0 to 1 written back from column 5 over 70 columns
+ 130573.8 8a9ea0 drawn in its block at row 0
+ 130703.9 rows 0 to 10 written back from column 5 over 70 columns
+ 131069.4 rows 29 to 30 written back from column 5 over 70 columns
+ 131286.9 rows 11 to 28 written back from column 5 over 70 columns
+ 131305.7 rows 2 to 10 written back from column 5 over 70 columns
+ 131322.7 rows 0 to 1 written back from column 5 over 70 columns
+ 131722.1 8a9ea0 drawn in its block at row 0
+ 131964.1 rows 0 to 10 written back from column 5 over 70 columns
+ 132203.5 rows 29 to 30 written back from column 5 over 70 columns
+ 132221.2 rows 20 to 28 written back from column 5 over 70 columns
+ 132254.3 rows 14 to 19 written back from column 5 over 70 columns
+ 132271.1 rows 2 to 13 written back from column 5 over 70 columns
+ 132288.9 rows 0 to 1 written back from column 5 over 70 columns
+ 132432.1 8a9ea0 drawn in its block at row 0
+ 132554.0 rows 0 to 10 written back from column 5 over 70 columns
+ 132947.6 rows 29 to 30 written back from column 5 over 70 columns
+ 133125.7 rows 26 to 28 written back from column 5 over 70 columns
+ 133143.8 rows 2 to 25 written back from column 5 over 70 columns
+ 133162.0 rows 0 to 1 written back from column 5 over 70 columns
+ 133552.1 8a9ea0 drawn in its block at row 0
+ 133787.0 rows 0 to 10 written back from column 5 over 70 columns
+ 134054.2 rows 20 to 30 written back from column 5 over 70 columns
+ 134088.5 rows 14 to 19 written back from column 5 over 70 columns
+ 134106.5 rows 2 to 13 written back from column 5 over 70 columns
+ 134138.7 rows 0 to 1 written back from column 5 over 70 columns
+ 134270.5 8a9ea0 drawn in its block at row 0
+ 134437.8 rows 0 to 10 written back from column 5 over 70 columns
+ 134979.9 rows 23 to 30 written back from column 5 over 70 columns
+ 134999.3 rows 2 to 22 written back from column 5 over 70 columns
+ 135018.5 rows 0 to 1 written back from column 5 over 70 columns
+ 135395.8 8a9ea0 drawn in its block at row 0
+ 154405.7 rows 0 to 10 written back from column 5 over 70 columns
+ 155573.4 rows 29 to 30 written back from column 5 over 70 columns
+ 155639.8 rows 26 to 28 written back from column 5 over 70 columns
+ 155659.7 rows 20 to 25 written back from column 5 over 70 columns
+ 155706.8 rows 17 to 19 written back from column 5 over 70 columns
+ 155770.1 rows 5 to 16 written back from column 5 over 70 columns
+ 155788.3 rows 2 to 4 written back from column 5 over 70 columns
+ 155837.9 rows 0 to 1 written back from column 5 over 70 columns
+ 158390.0 8a9ea0 drawn in its block at row 0
+ 158689.6 rows 0 to 2 written back from column 5 over 70 columns
+ 158707.1 rows 3 to 5 written back from column 5 over 70 columns
+ 158890.1 rows 6 to 10 written back from column 5 over 70 columns
+ 160223.1 rows 8 to 30 written back from column 5 over 70 columns
+ 160306.4 rows 0 to 1 written back from column 5 over 70 columns
+ 162037.0 8a9ea0 drawn in its block at row 0
+ 162281.2 rows 0 to 2 written back from column 5 over 70 columns
+ 162298.6 rows 3 to 5 written back from column 5 over 70 columns
+ 162450.2 rows 6 to 10 written back from column 5 over 70 columns
+ 163852.4 rows 29 to 30 written back from column 5 over 70 columns
+ 163870.7 rows 2 to 28 written back from column 5 over 70 columns
+ 163929.3 rows 0 to 1 written back from column 5 over 70 columns
+ 165614.5 8a9ea0 drawn in its block at row 0
+ 165853.4 rows 0 to 2 written back from column 5 over 70 columns
+ 165871.3 rows 3 to 5 written back from column 5 over 70 columns
+ 166022.9 rows 6 to 10 written back from column 5 over 70 columns
+ 183939.0 rows 29 to 30 written back from column 5 over 70 columns
+ 184074.5 rows 23 to 28 written back from column 5 over 70 columns
+ 184207.7 rows 17 to 22 written back from column 5 over 70 columns
+ 184341.5 rows 2 to 16 written back from column 5 over 70 columns
+ 184490.5 rows 0 to 1 written back from column 5 over 70 columns
+ 198311.9 8a9ea0 drawn in its block at row 0
+ 198354.7 rows 0 to 10 written back from column 5 over 70 columns
+ 199972.8 rows 29 to 30 written back from column 5 over 70 columns
+ 200125.8 rows 20 to 28 written back from column 5 over 70 columns
+ 200143.6 rows 11 to 19 written back from column 5 over 70 columns
+ 200261.1 rows 2 to 10 written back from column 5 over 70 columns
+ 200430.4 rows 0 to 1 written back from column 5 over 70 columns
+ 200791.6 8a9ea0 drawn in its block at row 0
+ 201388.3 rows 0 to 1 written back from column 5 over 70 columns
+ 201502.1 rows 2 to 7 written back from column 5 over 70 columns
+ 201522.3 rows 8 to 10 written back from column 5 over 70 columns
+ 202040.1 rows 29 to 30 written back from column 5 over 70 columns
+ 202149.6 rows 20 to 28 written back from column 5 over 70 columns
+ 202282.6 rows 14 to 19 written back from column 5 over 70 columns
+ 202300.7 rows 11 to 13 written back from column 5 over 70 columns
+ 202406.7 rows 5 to 10 written back from column 5 over 70 columns
+ 202425.3 rows 0 to 4 written back from column 5 over 70 columns
+ 202944.1 8a9ea0 drawn in its block at row 0
+ 203427.1 rows 0 to 5 written back from column 5 over 70 columns
+ 203528.3 rows 6 to 10 written back from column 5 over 70 columns
+ 203875.6 rows 29 to 30 written back from column 5 over 70 columns
+ 204004.2 rows 23 to 28 written back from column 5 over 70 columns
+ 204022.9 rows 20 to 22 written back from column 5 over 70 columns
+ 204136.0 rows 14 to 19 written back from column 5 over 70 columns
+ 204266.8 rows 5 to 13 written back from column 5 over 70 columns
+ 204287.0 rows 0 to 4 written back from column 5 over 70 columns
+ 204837.7 8a9ea0 drawn in its block at row 0
+ 205322.7 rows 0 to 2 written back from column 5 over 70 columns
+ 205340.5 rows 3 to 5 written back from column 5 over 70 columns
+ 205454.5 rows 6 to 10 written back from column 5 over 70 columns
+ 205821.6 rows 29 to 30 written back from column 5 over 70 columns
+ 205938.2 rows 20 to 28 written back from column 5 over 70 columns
+ 206061.8 rows 11 to 19 written back from column 5 over 70 columns
+ 206179.0 rows 2 to 10 written back from column 5 over 70 columns
+ 206197.0 rows 0 to 1 written back from column 5 over 70 columns
+ 206729.4 8a9ea0 drawn in its block at row 0
+ 207195.4 rows 0 to 2 written back from column 5 over 70 columns
+ 207212.8 rows 3 to 5 written back from column 5 over 70 columns
+ 207325.3 rows 6 to 10 written back from column 5 over 70 columns
+ 207703.3 rows 29 to 30 written back from column 5 over 70 columns
+ 207813.8 rows 23 to 28 written back from column 5 over 70 columns
+ 207941.4 rows 14 to 22 written back from column 5 over 70 columns
+ 208070.0 rows 5 to 13 written back from column 5 over 70 columns
+ 208088.6 rows 0 to 4 written back from column 5 over 70 columns
+ 208640.2 8a9ea0 drawn in its block at row 0
+ 209112.7 rows 0 to 5 written back from column 5 over 70 columns
+ 209222.4 rows 6 to 8 written back from column 5 over 70 columns
+ 209239.7 rows 9 to 10 written back from column 5 over 70 columns
+ 209582.3 rows 29 to 30 written back from column 5 over 70 columns

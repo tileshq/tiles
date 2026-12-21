@@ -1,0 +1,40 @@
+timestamp=2026-12-21T13:13:28.056Z level=INFO run=23af4c7b message="creating instance" directory=/private/tmp/grok-mac-pr144/iterm-work
+timestamp=2026-12-21T13:13:28.057Z level=INFO run=23af4c7b message=fromDirectory directory=/private/tmp/grok-mac-pr144/iterm-work
+timestamp=2026-12-21T13:13:28.061Z level=INFO run=23af4c7b message=bootstrapping directory=/private/tmp/grok-mac-pr144/iterm-work
+timestamp=2026-12-21T13:13:28.063Z level=INFO run=23af4c7b message=loading path=/tmp/grok-mac-pr144/iterm-home/.config/opencode/config.json
+timestamp=2026-12-21T13:13:28.063Z level=INFO run=23af4c7b message=loading path=/tmp/grok-mac-pr144/iterm-home/.config/opencode/opencode.json
+timestamp=2026-12-21T13:13:28.065Z level=INFO run=23af4c7b message=loading path=/tmp/grok-mac-pr144/iterm-home/.config/opencode/opencode.jsonc
+timestamp=2026-12-21T13:13:28.121Z level=INFO run=23af4c7b message="all LSPs are disabled"
+timestamp=2026-12-21T13:13:28.122Z level=INFO run=23af4c7b message="all formatters are disabled"
+timestamp=2026-12-21T13:13:28.122Z level=INFO run=23af4c7b message=init
+timestamp=2026-12-21T13:13:28.733Z level=INFO run=23af4c7b message="watcher backend" directory=/private/tmp/grok-mac-pr144/iterm-work platform=darwin backend=fs-events
+timestamp=2026-12-21T13:13:28.741Z level=INFO run=23af4c7b message="project copy refresh started" projectID=global
+timestamp=2026-12-21T13:13:28.742Z level=INFO run=23af4c7b message="project copy refresh done" projectID=global updated=[] removed=[]
+timestamp=2026-12-21T13:13:28.752Z level=INFO run=23af4c7b message="booting location services" directory=/private/tmp/grok-mac-pr144/iterm-work workspaceID=undefined
+timestamp=2026-12-21T13:13:28.778Z level=INFO run=23af4c7b message=init count=1
+timestamp=2026-12-21T13:13:28.881Z level=ERROR run=23af4c7b message="failed to getPrompt" clientName=tiles promptName=theme error="MCP error -32602: \"$1\" is not a theme; use dark, light"
+timestamp=2026-12-21T13:14:01.732Z level=INFO run=23af4c7b message=created id=ses_d67432b7bffelKgDoQCPQMRicB slug=crisp-planet version=1.19.6 projectID=global directory=/private/tmp/grok-mac-pr144/iterm-work path=private/tmp/grok-mac-pr144/iterm-work workspaceID=undefined parentID=undefined title="New session - 2026-12-21T13:14:01.732Z" agent=build model.id=deepseek-v4.1-flash-free model.providerID=opencode metadata=undefined permission=undefined cost=0 tokens.input=0 tokens.output=0 tokens.reasoning=0 tokens.cache.read=0 tokens.cache.write=0 time.created=1797858841732 time.updated=1797858841732
+timestamp=2026-12-21T13:14:01.763Z level=INFO run=23af4c7b message=loop session.id=ses_d67432b7bffelKgDoQCPQMRicB step=0
+timestamp=2026-12-21T13:14:01.769Z level=INFO run=23af4c7b message="shell tool using shell" shell=/bin/zsh
+timestamp=2026-12-21T13:14:01.777Z level=INFO run=23af4c7b message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d67432b7bffelKgDoQCPQMRicB small=true agent=title mode=primary
+timestamp=2026-12-21T13:14:01.780Z level=INFO run=23af4c7b message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T13:14:01.790Z level=INFO run=23af4c7b message="watcher backend" directory=/private/tmp/grok-mac-pr144/iterm-work platform=darwin backend=fs-events
+timestamp=2026-12-21T13:14:01.791Z level=INFO run=23af4c7b message="project copy refresh started" projectID=global
+timestamp=2026-12-21T13:14:01.791Z level=INFO run=23af4c7b message="project copy refresh done" projectID=global updated=[] removed=[]
+timestamp=2026-12-21T13:14:01.794Z level=INFO run=23af4c7b message="booting location services" directory=/private/tmp/grok-mac-pr144/iterm-work workspaceID=undefined
+timestamp=2026-12-21T13:14:02.185Z level=INFO run=23af4c7b message=process session.id=ses_d67432b7bffelKgDoQCPQMRicB messageID=msg_298bcd4a5001xCzixUsfJ4WYWW
+timestamp=2026-12-21T13:14:02.186Z level=INFO run=23af4c7b message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d67432b7bffelKgDoQCPQMRicB small=false agent=build mode=primary
+timestamp=2026-12-21T13:14:02.187Z level=INFO run=23af4c7b message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T13:14:04.190Z level=INFO run=23af4c7b message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T13:14:04.269Z level=INFO run=23af4c7b message=loop session.id=ses_d67432b7bffelKgDoQCPQMRicB step=1
+timestamp=2026-12-21T13:14:04.274Z level=INFO run=23af4c7b message=process session.id=ses_d67432b7bffelKgDoQCPQMRicB messageID=msg_298bcde6d001z0hyeb6Z0YOEwE
+timestamp=2026-12-21T13:14:04.274Z level=INFO run=23af4c7b message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d67432b7bffelKgDoQCPQMRicB small=false agent=build mode=primary
+timestamp=2026-12-21T13:14:04.274Z level=INFO run=23af4c7b message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T13:14:06.557Z level=INFO run=23af4c7b message=loop session.id=ses_d67432b7bffelKgDoQCPQMRicB step=2
+timestamp=2026-12-21T13:14:06.558Z level=INFO run=23af4c7b message="exiting loop" session.id=ses_d67432b7bffelKgDoQCPQMRicB
+timestamp=2026-12-21T13:14:41.893Z level=INFO run=23af4c7b message=loop session.id=ses_d67432b7bffelKgDoQCPQMRicB step=0
+timestamp=2026-12-21T13:14:41.900Z level=INFO run=23af4c7b message=process session.id=ses_d67432b7bffelKgDoQCPQMRicB messageID=msg_298bd7166001acYPgXKS975min
+timestamp=2026-12-21T13:14:41.900Z level=INFO run=23af4c7b message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d67432b7bffelKgDoQCPQMRicB small=false agent=build mode=primary
+timestamp=2026-12-21T13:14:41.901Z level=INFO run=23af4c7b message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T13:14:47.018Z level=INFO run=23af4c7b message=loop session.id=ses_d67432b7bffelKgDoQCPQMRicB step=1
+timestamp=2026-12-21T13:14:47.019Z level=INFO run=23af4c7b message="exiting loop" session.id=ses_d67432b7bffelKgDoQCPQMRicB

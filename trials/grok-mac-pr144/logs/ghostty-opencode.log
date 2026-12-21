@@ -1,0 +1,40 @@
+timestamp=2026-12-21T13:07:36.356Z level=INFO run=5dad0351 message="creating instance" directory=/private/tmp/grok-mac-pr144/ghostty-work
+timestamp=2026-12-21T13:07:36.357Z level=INFO run=5dad0351 message=fromDirectory directory=/private/tmp/grok-mac-pr144/ghostty-work
+timestamp=2026-12-21T13:07:36.361Z level=INFO run=5dad0351 message=bootstrapping directory=/private/tmp/grok-mac-pr144/ghostty-work
+timestamp=2026-12-21T13:07:36.364Z level=INFO run=5dad0351 message=loading path=/tmp/grok-mac-pr144/ghostty-home/.config/opencode/config.json
+timestamp=2026-12-21T13:07:36.364Z level=INFO run=5dad0351 message=loading path=/tmp/grok-mac-pr144/ghostty-home/.config/opencode/opencode.json
+timestamp=2026-12-21T13:07:36.367Z level=INFO run=5dad0351 message=loading path=/tmp/grok-mac-pr144/ghostty-home/.config/opencode/opencode.jsonc
+timestamp=2026-12-21T13:07:36.444Z level=INFO run=5dad0351 message="all LSPs are disabled"
+timestamp=2026-12-21T13:07:36.445Z level=INFO run=5dad0351 message="all formatters are disabled"
+timestamp=2026-12-21T13:07:36.445Z level=INFO run=5dad0351 message=init
+timestamp=2026-12-21T13:07:37.135Z level=INFO run=5dad0351 message=init count=1
+timestamp=2026-12-21T13:07:37.137Z level=ERROR run=5dad0351 message="failed to getPrompt" clientName=tiles promptName=theme error="MCP error -32602: \"$1\" is not a theme; use dark, light"
+timestamp=2026-12-21T13:07:37.220Z level=INFO run=5dad0351 message="watcher backend" directory=/private/tmp/grok-mac-pr144/ghostty-work platform=darwin backend=fs-events
+timestamp=2026-12-21T13:07:37.224Z level=INFO run=5dad0351 message="project copy refresh started" projectID=global
+timestamp=2026-12-21T13:07:37.225Z level=INFO run=5dad0351 message="project copy refresh done" projectID=global updated=[] removed=[]
+timestamp=2026-12-21T13:07:37.244Z level=INFO run=5dad0351 message="booting location services" directory=/private/tmp/grok-mac-pr144/ghostty-work workspaceID=undefined
+timestamp=2026-12-21T13:08:12.260Z level=INFO run=5dad0351 message=created id=ses_d6748809bffe8BD22Gccn9zosm slug=clever-harbor version=1.19.6 projectID=global directory=/private/tmp/grok-mac-pr144/ghostty-work path=private/tmp/grok-mac-pr144/ghostty-work workspaceID=undefined parentID=undefined title="New session - 2026-12-21T13:08:12.260Z" agent=build model.id=deepseek-v4.1-flash-free model.providerID=opencode metadata=undefined permission=undefined cost=0 tokens.input=0 tokens.output=0 tokens.reasoning=0 tokens.cache.read=0 tokens.cache.write=0 time.created=1797858492260 time.updated=1797858492260
+timestamp=2026-12-21T13:08:12.290Z level=INFO run=5dad0351 message=loop session.id=ses_d6748809bffe8BD22Gccn9zosm step=0
+timestamp=2026-12-21T13:08:12.295Z level=INFO run=5dad0351 message="shell tool using shell" shell=/bin/zsh
+timestamp=2026-12-21T13:08:12.303Z level=INFO run=5dad0351 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d6748809bffe8BD22Gccn9zosm small=true agent=title mode=primary
+timestamp=2026-12-21T13:08:12.307Z level=INFO run=5dad0351 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T13:08:12.317Z level=INFO run=5dad0351 message="watcher backend" directory=/private/tmp/grok-mac-pr144/ghostty-work platform=darwin backend=fs-events
+timestamp=2026-12-21T13:08:12.319Z level=INFO run=5dad0351 message="project copy refresh started" projectID=global
+timestamp=2026-12-21T13:08:12.320Z level=INFO run=5dad0351 message="project copy refresh done" projectID=global updated=[] removed=[]
+timestamp=2026-12-21T13:08:12.320Z level=INFO run=5dad0351 message="booting location services" directory=/private/tmp/grok-mac-pr144/ghostty-work workspaceID=undefined
+timestamp=2026-12-21T13:08:12.672Z level=INFO run=5dad0351 message=process session.id=ses_d6748809bffe8BD22Gccn9zosm messageID=msg_298b77f84001Ocrv5916NziypW
+timestamp=2026-12-21T13:08:12.673Z level=INFO run=5dad0351 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d6748809bffe8BD22Gccn9zosm small=false agent=build mode=primary
+timestamp=2026-12-21T13:08:12.674Z level=INFO run=5dad0351 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T13:08:17.177Z level=INFO run=5dad0351 message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T13:08:17.278Z level=INFO run=5dad0351 message=loop session.id=ses_d6748809bffe8BD22Gccn9zosm step=1
+timestamp=2026-12-21T13:08:17.288Z level=INFO run=5dad0351 message=process session.id=ses_d6748809bffe8BD22Gccn9zosm messageID=msg_298b792fe001Wvi5ohYJ24a4kO
+timestamp=2026-12-21T13:08:17.289Z level=INFO run=5dad0351 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d6748809bffe8BD22Gccn9zosm small=false agent=build mode=primary
+timestamp=2026-12-21T13:08:17.289Z level=INFO run=5dad0351 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T13:08:22.330Z level=INFO run=5dad0351 message=loop session.id=ses_d6748809bffe8BD22Gccn9zosm step=2
+timestamp=2026-12-21T13:08:22.330Z level=INFO run=5dad0351 message="exiting loop" session.id=ses_d6748809bffe8BD22Gccn9zosm
+timestamp=2026-12-21T13:08:43.473Z level=INFO run=5dad0351 message=loop session.id=ses_d6748809bffe8BD22Gccn9zosm step=0
+timestamp=2026-12-21T13:08:43.479Z level=INFO run=5dad0351 message=process session.id=ses_d6748809bffe8BD22Gccn9zosm messageID=msg_298b7f951001Zv8FFb2QtiZnMK
+timestamp=2026-12-21T13:08:43.480Z level=INFO run=5dad0351 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d6748809bffe8BD22Gccn9zosm small=false agent=build mode=primary
+timestamp=2026-12-21T13:08:43.480Z level=INFO run=5dad0351 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T13:08:48.761Z level=INFO run=5dad0351 message=loop session.id=ses_d6748809bffe8BD22Gccn9zosm step=1
+timestamp=2026-12-21T13:08:48.761Z level=INFO run=5dad0351 message="exiting loop" session.id=ses_d6748809bffe8BD22Gccn9zosm

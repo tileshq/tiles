@@ -1,0 +1,14 @@
+iterm tick-by-tick 10s scroll start 05:15:13
+still 01 tick=1 dir=-1 speed=slow 05:15:13
+still 02 tick=2 dir=-1 speed=slow 05:15:13
+still 03 tick=3 dir=-1 speed=slow 05:15:14
+still 04 tick=4 dir=-1 speed=fast 05:15:14
+still 05 tick=5 dir=-1 speed=slow 05:15:14
+still 06 tick=6 dir=-1 speed=slow 05:15:14
+still 07 tick=7 dir=-1 speed=slow 05:15:14
+still 08 tick=8 dir=1 speed=fast 05:15:14
+still 09 tick=9 dir=1 speed=slow 05:15:15
+still 10 tick=10 dir=1 speed=slow 05:15:15
+still 11 tick=12 dir=1 speed=fast 05:15:15
+still 12 tick=15 dir=1 speed=slow 05:15:15
+after scroll 05:15:24 ticks=82 shots=12

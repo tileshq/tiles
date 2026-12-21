@@ -1,0 +1,16 @@
+date: Mon Dec 21 05:15:50 PST 2026
+macos: 26.6.2 (25G83)
+uname: Darwin Apple-Virtual-Machine-1.local 25.6.0 Darwin Kernel Version 25.6.0: Fri Jul 31 19:16:43 PDT 2026; root:xnu-12377.161.14~5/RELEASE_ARM64_VMAPPLE arm64
+Apple M4 Pro (Virtual)
+6
+10737418240
+display: 1280x800 (screencapture)
+tiles: tiles 0.0.0 (intent schema 1)
+tiles path: /Users/lume/agent/repos/tiles/target/debug/tiles
+opencode: 1.19.6
+ghostty: Ghostty 1.4.0
+
+Version
+iterm: 3.7.10
+commit: ec176f12c5b33e4d60317e934fbb7579ada98e34
+branch: scratch/grok-mac-pr144
