@@ -5,3 +5,4 @@
 # Each seed below is the shrunk failure of a bug planted on purpose to show
 # the property catches it; the bug was never committed, so each must pass.
 cc 5c14beecf6f1205c740850b0fd23914905747f5127f4f041efc2b042992dd3aa # shrinks to way = PlaceholdersMoving, rows = 6, cols = 40, steps = [Block(3), Redraw]
+cc f8f041775fd32c509c5b20cd590a0fb8dcb8a0e054ce2ab0de990cc7e1b56387 # shrinks to way = Placeholders, rows = 6, cols = 40, steps = [Block(1)]
