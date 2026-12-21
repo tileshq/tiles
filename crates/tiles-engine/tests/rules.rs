@@ -5755,6 +5755,34 @@ fn a_closing_total_the_steps_miss_is_noted() {
         notes,
         ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
     );
+    // A closing total written to a tenth after steps written to a hundredth:
+    // 8.24 + 1.13 + 0.62 - 0.24 - 0.51 is 9.24, which rounds to the 9.2 written.
+    let notes = mended(
+        &rows(&[
+            ("Opening", 8.24),
+            ("New", 1.13),
+            ("Expansion", 0.62),
+            ("Contraction", -0.24),
+            ("Churn", -0.51),
+            ("Closing", 9.2),
+        ]),
+        "Closing",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    // A whole closing total after steps written to a hundredth: the steps end
+    // at 152.70, which rounds to the 153 written.
+    let notes = mended(
+        &rows(&[
+            ("Opening", 120.04),
+            ("New", 25.55),
+            ("Expansion", 7.43),
+            ("Contraction", -0.21),
+            ("Churn", -0.11),
+            ("Closing", 153.0),
+        ]),
+        "Closing",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(
         mended(&closing_bridge(), "This month"),
         Vec::<String>::new()
