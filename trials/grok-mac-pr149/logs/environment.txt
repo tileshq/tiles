@@ -1,0 +1,12 @@
+date: Mon Dec 21 06:57:07 PST 2026
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+warp: 0.2026.12.16.08.18.00
+opencode: 1.19.6
+display: 
+pr: 6797961595ca0ff2368ef34a83899c70c2b6883d
+main: 33e0c6b03b968e613efc0755afa13f803fabf4e0
+origin/main: 33e0c6b03b968e613efc0755afa13f803fabf4e0
+16f236c90ee18a01cd0df689c4368cc532c9e7d4f5330179e87bb33ad417dcf9  /tmp/tiles-bins/tiles-pr
+f5a611932ca129b0ab4d87a0cb9202a093fee3b7becc83054f0520a9774c4892  /tmp/tiles-bins/tiles-main

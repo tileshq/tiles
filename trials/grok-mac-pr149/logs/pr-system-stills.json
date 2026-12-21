@@ -1,0 +1,47 @@
+{
+  "t0_source": "f0116.png",
+  "t0": 1797864436.261874,
+  "baseline": {
+    "cyan": 0,
+    "card": 11868,
+    "samples": 108288
+  },
+  "stills": [
+    {
+      "target": 0.0,
+      "actual": 0.0,
+      "source": "f0116.png",
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/pr-system-t0.0s.png"
+    },
+    {
+      "target": 0.2,
+      "actual": 0.20126986503601074,
+      "source": "f0120.png",
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/pr-system-t0.2s.png"
+    },
+    {
+      "target": 0.4,
+      "actual": 0.4044919013977051,
+      "source": "f0124.png",
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/pr-system-t0.4s.png"
+    },
+    {
+      "target": 0.6,
+      "actual": 0.6168088912963867,
+      "source": "f0126.png",
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/pr-system-t0.6s.png"
+    },
+    {
+      "target": 0.8,
+      "actual": 0.7846450805664062,
+      "source": "f0129.png",
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/pr-system-t0.8s.png"
+    },
+    {
+      "target": 1.0,
+      "actual": 1.0121159553527832,
+      "source": "f0133.png",
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/pr-system-t1.0s.png"
+    }
+  ]
+}

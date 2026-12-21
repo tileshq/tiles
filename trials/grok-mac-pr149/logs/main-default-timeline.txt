@@ -1,0 +1,6 @@
+06:49:01 launch: cd /tmp/grok-mac-pr149-vm2/main-default/work && HOME=/tmp/grok-mac-pr149-vm2/main-default/home TILES_UPDATE_CHECK=off PATH=/opt/homebrew/bin:/usr/bin:/bin /tmp/tiles-bins/tiles-main run opencode --model opencode/deepseek-v4.1-flash-free --auto
+06:49:07 opencode ready
+06:49:08 sent fill prompt
+06:49:47 fill done in 39.0s
+06:49:48 sent chart prompt
+06:50:06 burst captured 356 frames

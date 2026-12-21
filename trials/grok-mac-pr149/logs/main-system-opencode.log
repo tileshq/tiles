@@ -1,0 +1,87 @@
+timestamp=2026-12-21T14:54:18.967Z level=INFO run=a9b2a2b5 message="loading tui config" path=/tmp/grok-mac-pr149-vm2/main-system/home/.config/opencode/tui.json
+timestamp=2026-12-21T14:54:18.968Z level=INFO run=a9b2a2b5 message="applying tui config" path=/tmp/grok-mac-pr149-vm2/main-system/home/.config/opencode/tui.json order=1
+timestamp=2026-12-21T14:54:19.299Z level=INFO run=96d02fc8 message="creating instance" directory=/private/tmp/grok-mac-pr149-vm2/main-system/work
+timestamp=2026-12-21T14:54:19.300Z level=INFO run=96d02fc8 message=fromDirectory directory=/private/tmp/grok-mac-pr149-vm2/main-system/work
+timestamp=2026-12-21T14:54:19.303Z level=INFO run=96d02fc8 message=bootstrapping directory=/private/tmp/grok-mac-pr149-vm2/main-system/work
+timestamp=2026-12-21T14:54:19.306Z level=INFO run=96d02fc8 message=loading path=/tmp/grok-mac-pr149-vm2/main-system/home/.config/opencode/config.json
+timestamp=2026-12-21T14:54:19.306Z level=INFO run=96d02fc8 message=loading path=/tmp/grok-mac-pr149-vm2/main-system/home/.config/opencode/opencode.json
+timestamp=2026-12-21T14:54:19.307Z level=INFO run=96d02fc8 message=loading path=/tmp/grok-mac-pr149-vm2/main-system/home/.config/opencode/opencode.jsonc
+timestamp=2026-12-21T14:54:19.364Z level=INFO run=96d02fc8 message="all LSPs are disabled"
+timestamp=2026-12-21T14:54:19.364Z level=INFO run=96d02fc8 message="all formatters are disabled"
+timestamp=2026-12-21T14:54:19.364Z level=INFO run=96d02fc8 message=init
+timestamp=2026-12-21T14:54:19.947Z level=INFO run=96d02fc8 message="watcher backend" directory=/private/tmp/grok-mac-pr149-vm2/main-system/work platform=darwin backend=fs-events
+timestamp=2026-12-21T14:54:19.950Z level=INFO run=96d02fc8 message="project copy refresh started" projectID=global
+timestamp=2026-12-21T14:54:19.951Z level=INFO run=96d02fc8 message="project copy refresh done" projectID=global updated=[] removed=[]
+timestamp=2026-12-21T14:54:19.964Z level=INFO run=96d02fc8 message="booting location services" directory=/private/tmp/grok-mac-pr149-vm2/main-system/work workspaceID=undefined
+timestamp=2026-12-21T14:54:20.014Z level=INFO run=96d02fc8 message=init count=1
+timestamp=2026-12-21T14:54:20.098Z level=ERROR run=96d02fc8 message="failed to getPrompt" clientName=tiles promptName=theme error="MCP error -32602: \"$1\" is not a theme; use dark, light"
+timestamp=2026-12-21T14:54:52.304Z level=INFO run=96d02fc8 message=created id=ses_d66e6d86fffeammNBZa44yfJz1 slug=silent-pixel version=1.19.6 projectID=global directory=/private/tmp/grok-mac-pr149-vm2/main-system/work path=private/tmp/grok-mac-pr149-vm2/main-system/work workspaceID=undefined parentID=undefined title="New session - 2026-12-21T14:54:52.304Z" agent=build model.id=deepseek-v4.1-flash-free model.providerID=opencode metadata=undefined permission=undefined cost=0 tokens.input=0 tokens.output=0 tokens.reasoning=0 tokens.cache.read=0 tokens.cache.write=0 time.created=1797864892304 time.updated=1797864892304
+timestamp=2026-12-21T14:54:52.323Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=0
+timestamp=2026-12-21T14:54:52.327Z level=INFO run=96d02fc8 message="shell tool using shell" shell=/bin/zsh
+timestamp=2026-12-21T14:54:52.336Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=true agent=title mode=primary
+timestamp=2026-12-21T14:54:52.340Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:54:52.348Z level=INFO run=96d02fc8 message="watcher backend" directory=/private/tmp/grok-mac-pr149-vm2/main-system/work platform=darwin backend=fs-events
+timestamp=2026-12-21T14:54:52.350Z level=INFO run=96d02fc8 message="project copy refresh started" projectID=global
+timestamp=2026-12-21T14:54:52.350Z level=INFO run=96d02fc8 message="project copy refresh done" projectID=global updated=[] removed=[]
+timestamp=2026-12-21T14:54:52.353Z level=INFO run=96d02fc8 message="booting location services" directory=/private/tmp/grok-mac-pr149-vm2/main-system/work workspaceID=undefined
+timestamp=2026-12-21T14:54:52.692Z level=INFO run=96d02fc8 message=process session.id=ses_d66e6d86fffeammNBZa44yfJz1 messageID=msg_2991927a4001MHSJLyIz4Mu43l
+timestamp=2026-12-21T14:54:52.693Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=false agent=build mode=primary
+timestamp=2026-12-21T14:54:52.693Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:55:00.973Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=1
+timestamp=2026-12-21T14:55:00.974Z level=INFO run=96d02fc8 message="exiting loop" session.id=ses_d66e6d86fffeammNBZa44yfJz1
+timestamp=2026-12-21T14:55:04.585Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=0
+timestamp=2026-12-21T14:55:04.592Z level=INFO run=96d02fc8 message=process session.id=ses_d66e6d86fffeammNBZa44yfJz1 messageID=msg_29919578a001yB7NzcrdoFBaOY
+timestamp=2026-12-21T14:55:04.592Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=false agent=build mode=primary
+timestamp=2026-12-21T14:55:04.593Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:55:08.101Z level=INFO run=96d02fc8 message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T14:55:08.108Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=1
+timestamp=2026-12-21T14:55:08.112Z level=INFO run=96d02fc8 message=process session.id=ses_d66e6d86fffeammNBZa44yfJz1 messageID=msg_29919654c001DLIClBa4vwJWjL
+timestamp=2026-12-21T14:55:08.113Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=false agent=build mode=primary
+timestamp=2026-12-21T14:55:08.113Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:55:10.723Z level=INFO run=96d02fc8 message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T14:55:10.733Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=2
+timestamp=2026-12-21T14:55:10.738Z level=INFO run=96d02fc8 message=process session.id=ses_d66e6d86fffeammNBZa44yfJz1 messageID=msg_299196f8d001ZmQj23Kqvh6aFa
+timestamp=2026-12-21T14:55:10.739Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=false agent=build mode=primary
+timestamp=2026-12-21T14:55:10.739Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:55:13.109Z level=INFO run=96d02fc8 message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T14:55:13.133Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=3
+timestamp=2026-12-21T14:55:13.137Z level=INFO run=96d02fc8 message=process session.id=ses_d66e6d86fffeammNBZa44yfJz1 messageID=msg_2991978ed001yTrOvf7zGjLLU3
+timestamp=2026-12-21T14:55:13.138Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=false agent=build mode=primary
+timestamp=2026-12-21T14:55:13.138Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:55:15.583Z level=INFO run=96d02fc8 message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T14:55:15.607Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=4
+timestamp=2026-12-21T14:55:15.612Z level=INFO run=96d02fc8 message=process session.id=ses_d66e6d86fffeammNBZa44yfJz1 messageID=msg_299198297001CY28icc1Z2GilM
+timestamp=2026-12-21T14:55:15.613Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=false agent=build mode=primary
+timestamp=2026-12-21T14:55:15.613Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:55:17.472Z level=INFO run=96d02fc8 message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T14:55:17.495Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=5
+timestamp=2026-12-21T14:55:17.499Z level=INFO run=96d02fc8 message=process session.id=ses_d66e6d86fffeammNBZa44yfJz1 messageID=msg_2991989f7001r0OhZ38OpkHapD
+timestamp=2026-12-21T14:55:17.500Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=false agent=build mode=primary
+timestamp=2026-12-21T14:55:17.500Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:55:20.262Z level=INFO run=96d02fc8 message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T14:55:20.303Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=6
+timestamp=2026-12-21T14:55:20.310Z level=INFO run=96d02fc8 message=process session.id=ses_d66e6d86fffeammNBZa44yfJz1 messageID=msg_2991994ef001QKVpUjlPbeKz06
+timestamp=2026-12-21T14:55:20.310Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=false agent=build mode=primary
+timestamp=2026-12-21T14:55:20.311Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:55:22.738Z level=INFO run=96d02fc8 message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T14:55:22.768Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=7
+timestamp=2026-12-21T14:55:22.774Z level=INFO run=96d02fc8 message=process session.id=ses_d66e6d86fffeammNBZa44yfJz1 messageID=msg_299199e91001ODtk4GBy7tjxfI
+timestamp=2026-12-21T14:55:22.774Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=false agent=build mode=primary
+timestamp=2026-12-21T14:55:22.775Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:55:25.776Z level=INFO run=96d02fc8 message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T14:55:25.859Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=8
+timestamp=2026-12-21T14:55:25.863Z level=INFO run=96d02fc8 message=process session.id=ses_d66e6d86fffeammNBZa44yfJz1 messageID=msg_29919aaa30013DdOMrKVhlbj5z
+timestamp=2026-12-21T14:55:25.863Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=false agent=build mode=primary
+timestamp=2026-12-21T14:55:25.863Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:55:28.293Z level=INFO run=96d02fc8 message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T14:55:28.306Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=9
+timestamp=2026-12-21T14:55:28.312Z level=INFO run=96d02fc8 message=process session.id=ses_d66e6d86fffeammNBZa44yfJz1 messageID=msg_29919b433001TT0x0tD0JdrMrm
+timestamp=2026-12-21T14:55:28.312Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=false agent=build mode=primary
+timestamp=2026-12-21T14:55:28.313Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:55:31.247Z level=INFO run=96d02fc8 message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T14:55:31.406Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=10
+timestamp=2026-12-21T14:55:31.411Z level=INFO run=96d02fc8 message=process session.id=ses_d66e6d86fffeammNBZa44yfJz1 messageID=msg_29919c04e001zdRDnJKcdbZknT
+timestamp=2026-12-21T14:55:31.411Z level=INFO run=96d02fc8 message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66e6d86fffeammNBZa44yfJz1 small=false agent=build mode=primary
+timestamp=2026-12-21T14:55:31.411Z level=INFO run=96d02fc8 message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:55:33.812Z level=INFO run=96d02fc8 message=loop session.id=ses_d66e6d86fffeammNBZa44yfJz1 step=11
+timestamp=2026-12-21T14:55:33.812Z level=INFO run=96d02fc8 message="exiting loop" session.id=ses_d66e6d86fffeammNBZa44yfJz1

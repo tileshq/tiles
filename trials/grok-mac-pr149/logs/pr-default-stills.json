@@ -1,0 +1,48 @@
+{
+  "t0_source": "f0050.png",
+  "t0_mtime": 1797864251.1192093,
+  "stills": [
+    {
+      "target": 0.0,
+      "actual": 0.0,
+      "source": "f0050.png",
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/pr-default-t0.0s.png",
+      "mtime": 1797864251.1192093
+    },
+    {
+      "target": 0.2,
+      "actual": 0.20885729789733887,
+      "source": "f0052.png",
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/pr-default-t0.2s.png",
+      "mtime": 1797864251.3280666
+    },
+    {
+      "target": 0.4,
+      "actual": 0.4145081043243408,
+      "source": "f0054.png",
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/pr-default-t0.4s.png",
+      "mtime": 1797864251.5337174
+    },
+    {
+      "target": 0.6,
+      "actual": 0.620110034942627,
+      "source": "f0056.png",
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/pr-default-t0.6s.png",
+      "mtime": 1797864251.7393193
+    },
+    {
+      "target": 0.8,
+      "actual": 0.8287937641143799,
+      "source": "f0058.png",
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/pr-default-t0.8s.png",
+      "mtime": 1797864251.948003
+    },
+    {
+      "target": 1.0,
+      "actual": 1.0360231399536133,
+      "source": "f0060.png",
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/pr-default-t1.0s.png",
+      "mtime": 1797864252.1552324
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+timestamp=2026-12-21T14:46:22.231Z level=INFO run=e9b364dd message="loading tui config" path=/tmp/grok-mac-pr149-vm2/pr-system/home/.config/opencode/tui.json
+timestamp=2026-12-21T14:46:22.231Z level=INFO run=e9b364dd message="applying tui config" path=/tmp/grok-mac-pr149-vm2/pr-system/home/.config/opencode/tui.json order=1
+timestamp=2026-12-21T14:46:22.545Z level=INFO run=253d790d message="creating instance" directory=/private/tmp/grok-mac-pr149-vm2/pr-system/work
+timestamp=2026-12-21T14:46:22.546Z level=INFO run=253d790d message=fromDirectory directory=/private/tmp/grok-mac-pr149-vm2/pr-system/work
+timestamp=2026-12-21T14:46:22.549Z level=INFO run=253d790d message=bootstrapping directory=/private/tmp/grok-mac-pr149-vm2/pr-system/work
+timestamp=2026-12-21T14:46:22.552Z level=INFO run=253d790d message=loading path=/tmp/grok-mac-pr149-vm2/pr-system/home/.config/opencode/config.json
+timestamp=2026-12-21T14:46:22.552Z level=INFO run=253d790d message=loading path=/tmp/grok-mac-pr149-vm2/pr-system/home/.config/opencode/opencode.json
+timestamp=2026-12-21T14:46:22.553Z level=INFO run=253d790d message=loading path=/tmp/grok-mac-pr149-vm2/pr-system/home/.config/opencode/opencode.jsonc
+timestamp=2026-12-21T14:46:22.611Z level=INFO run=253d790d message="all LSPs are disabled"
+timestamp=2026-12-21T14:46:22.611Z level=INFO run=253d790d message="all formatters are disabled"
+timestamp=2026-12-21T14:46:22.611Z level=INFO run=253d790d message=init
+timestamp=2026-12-21T14:46:23.187Z level=INFO run=253d790d message="watcher backend" directory=/private/tmp/grok-mac-pr149-vm2/pr-system/work platform=darwin backend=fs-events
+timestamp=2026-12-21T14:46:23.191Z level=INFO run=253d790d message="project copy refresh started" projectID=global
+timestamp=2026-12-21T14:46:23.191Z level=INFO run=253d790d message="project copy refresh done" projectID=global updated=[] removed=[]
+timestamp=2026-12-21T14:46:23.199Z level=INFO run=253d790d message="booting location services" directory=/private/tmp/grok-mac-pr149-vm2/pr-system/work workspaceID=undefined
+timestamp=2026-12-21T14:46:23.210Z level=INFO run=253d790d message=init count=1
+timestamp=2026-12-21T14:46:23.500Z level=ERROR run=253d790d message="failed to getPrompt" clientName=tiles promptName=theme error="MCP error -32602: \"$1\" is not a theme; use dark, light"
+timestamp=2026-12-21T14:46:55.050Z level=INFO run=253d790d message=created id=ses_d66ee20b5ffe7oOcmIlkM1zBHm slug=hidden-circuit version=1.19.6 projectID=global directory=/private/tmp/grok-mac-pr149-vm2/pr-system/work path=private/tmp/grok-mac-pr149-vm2/pr-system/work workspaceID=undefined parentID=undefined title="New session - 2026-12-21T14:46:55.050Z" agent=build model.id=deepseek-v4.1-flash-free model.providerID=opencode metadata=undefined permission=undefined cost=0 tokens.input=0 tokens.output=0 tokens.reasoning=0 tokens.cache.read=0 tokens.cache.write=0 time.created=1797864415050 time.updated=1797864415050
+timestamp=2026-12-21T14:46:55.070Z level=INFO run=253d790d message=loop session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm step=0
+timestamp=2026-12-21T14:46:55.084Z level=INFO run=253d790d message="shell tool using shell" shell=/bin/zsh
+timestamp=2026-12-21T14:46:55.094Z level=INFO run=253d790d message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm small=true agent=title mode=primary
+timestamp=2026-12-21T14:46:55.102Z level=INFO run=253d790d message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:46:55.112Z level=INFO run=253d790d message="watcher backend" directory=/private/tmp/grok-mac-pr149-vm2/pr-system/work platform=darwin backend=fs-events
+timestamp=2026-12-21T14:46:55.113Z level=INFO run=253d790d message="project copy refresh started" projectID=global
+timestamp=2026-12-21T14:46:55.113Z level=INFO run=253d790d message="project copy refresh done" projectID=global updated=[] removed=[]
+timestamp=2026-12-21T14:46:55.116Z level=INFO run=253d790d message="booting location services" directory=/private/tmp/grok-mac-pr149-vm2/pr-system/work workspaceID=undefined
+timestamp=2026-12-21T14:46:55.452Z level=INFO run=253d790d message=process session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm messageID=msg_29911df67001bsDjrfSTBj5Y60
+timestamp=2026-12-21T14:46:55.453Z level=INFO run=253d790d message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm small=false agent=build mode=primary
+timestamp=2026-12-21T14:46:55.453Z level=INFO run=253d790d message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:47:06.748Z level=INFO run=253d790d message=loop session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm step=1
+timestamp=2026-12-21T14:47:06.749Z level=INFO run=253d790d message="exiting loop" session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm
+timestamp=2026-12-21T14:47:10.391Z level=INFO run=253d790d message=loop session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm step=0
+timestamp=2026-12-21T14:47:10.396Z level=INFO run=253d790d message=process session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm messageID=msg_299121b370011aT4S4mf9cgO8L
+timestamp=2026-12-21T14:47:10.396Z level=INFO run=253d790d message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm small=false agent=build mode=primary
+timestamp=2026-12-21T14:47:10.397Z level=INFO run=253d790d message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:47:14.390Z level=INFO run=253d790d message=evaluated permission=tiles_chart pattern=* action.permission=tiles_chart action.action=allow action.pattern=*
+timestamp=2026-12-21T14:47:14.536Z level=INFO run=253d790d message=loop session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm step=1
+timestamp=2026-12-21T14:47:14.540Z level=INFO run=253d790d message=process session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm messageID=msg_299122b68001sGBHv8t8NMXZbd
+timestamp=2026-12-21T14:47:14.540Z level=INFO run=253d790d message=stream providerID=opencode modelID=deepseek-v4.1-flash-free session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm small=false agent=build mode=primary
+timestamp=2026-12-21T14:47:14.541Z level=INFO run=253d790d message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=deepseek-v4.1-flash-free
+timestamp=2026-12-21T14:47:17.355Z level=INFO run=253d790d message=loop session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm step=2
+timestamp=2026-12-21T14:47:17.355Z level=INFO run=253d790d message="exiting loop" session.id=ses_d66ee20b5ffe7oOcmIlkM1zBHm

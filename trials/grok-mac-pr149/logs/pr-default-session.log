@@ -1,0 +1,2 @@
+START Mon Dec 21 06:43:15 2026 HOME=/tmp/grok-mac-pr149-vm2/pr-default/home WORK=/tmp/grok-mac-pr149-vm2/pr-default/work
+CMD cd /tmp/grok-mac-pr149-vm2/pr-default/work && HOME=/tmp/grok-mac-pr149-vm2/pr-default/home TILES_UPDATE_CHECK=off PATH=/opt/homebrew/bin:/usr/bin:/bin /tmp/tiles-bins/tiles-pr run opencode --model opencode/deepseek-v4.1-flash-free --auto

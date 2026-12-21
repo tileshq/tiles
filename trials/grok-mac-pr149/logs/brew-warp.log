@@ -1,0 +1,9 @@
+=== brew install warp Mon Dec 21 06:34:36 PST 2026 ===
+==> Downloading Homebrew API data
+✔︎ JSON API packages.arm64_tahoe.jws.json
+==> Fetching downloads for: warp
+✔︎ Cask warp (0.2026.12.16.08.18.stable_00)
+==> Installing Cask warp
+==> Moving App 'Warp.app' to '/Applications/Warp.app'
+🍺  warp was successfully installed!
+=== warp brew exit: 0 ===
