@@ -139,7 +139,7 @@ def issue(key: str, version: str, proved: list[str]) -> dict:
         users = (
             f"Its {compared} matches no proved release, so `tiles run` names {newest_proved} before "
             f"{name} starts, `tiles check` fails its version line and `tiles doctor` prints "
-            f"`{version} (proved on {newest_proved})`."
+            f"`{version} (tested with {newest_proved})`."
         )
     steps = [
         f"Install `{package}@{version}` under a scratch npm prefix, put its `bin` first on `PATH` and use a scratch `HOME` with no sign-in.",
