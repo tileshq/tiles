@@ -146,19 +146,16 @@ impl Pictures for Fake {
         Some(format!("frame {n} band {first} {count}").into_bytes())
     }
     /// Notes the parts asked for here, as the card cache looks at the
-    /// card's geometry here, and cuts them on the cutter's thread.
+    /// card's geometry here, and cuts them on the cutter's thread; a frame
+    /// the card has not has no part, as in the card cache.
     fn cut_work(&mut self, cut: &Cut) -> Option<CutWork> {
         let (first, count) = (cut.first, cut.count);
-        let parts: Vec<(u16, u16)> = if cut.each {
-            (first..first + count).map(|r| (r, 1)).collect()
-        } else {
-            vec![(first, count)]
-        };
-        for (first, count) in &parts {
-            match cut.frame {
-                Some(n) => self.frame_bands.push((n, *first, *count)),
-                None => self.bands.push((*first, *count)),
-            }
+        if cut.frame.is_some_and(|n| n >= self.frames) {
+            return None;
+        }
+        match cut.frame {
+            Some(n) => self.frame_bands.push((n, first, count)),
+            None => self.bands.push((first, count)),
         }
         let (frame, huge, cut_on) = (cut.frame, self.huge, Arc::clone(&self.cut_on));
         let (gate, again) = (self.gate.clone(), if self.again { " again" } else { "" });
@@ -167,12 +164,12 @@ impl Pictures for Fake {
                 gate.pass();
             }
             cut_on.lock().unwrap().push(std::thread::current().id());
-            let png = |(first, count): (u16, u16)| match frame {
+            let png = match frame {
                 Some(_) if huge => vec![b'x'; 70 * 1024],
                 Some(n) => format!("frame {n} band {first} {count}{again}").into_bytes(),
                 None => format!("band {first} {count}{again}").into_bytes(),
             };
-            Some(parts.into_iter().map(png).collect())
+            Some(vec![png])
         }))
     }
     fn flat_png(&mut self, w: u32, h: u32, rgb: (u8, u8, u8)) -> Option<Vec<u8>> {
@@ -2294,6 +2291,43 @@ fn precut_an_entrance_waits_for_its_frames_part_and_loses_no_frame() {
             None
         ],
         "every frame its 50 ms from the first's showing, then the crisp card"
+    );
+}
+
+/// A card shown in part mid-entrance whose frames are gone, as `tiles theme`
+/// leaves them when it draws the card again: the frame's part cannot be
+/// had, so the entrance is dropped and the new crisp card shows, the
+/// entrance's clock never left standing.
+#[test]
+fn precut_an_entrance_whose_frames_part_cannot_be_had_shows_the_crisp_card() {
+    let fake = Fake {
+        frames: 10,
+        rows: 23,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None);
+    p.pictures.fresh = vec!["a1b2c3".into()];
+    let _ = p.tick(Duration::from_millis(50));
+    let _ = p.feed(&b"\r\n".repeat(29));
+    p.set_now(Duration::from_millis(60));
+    let _ = p.feed(b"[tile:a1b2c3 01/23]\r\n");
+    let _ = cut_by(&mut p, 100);
+    assert_eq!(p.strips["a1b2c3"].last().unwrap().frame, Some(1));
+    // `tiles theme` draws the card again and its frames go.
+    p.pictures.redrawn = vec!["a1b2c3".into()];
+    p.pictures.frames = 0;
+    p.pictures.again = true;
+    let mut paint = p.tick(Duration::from_millis(150));
+    assert!(!p.reels.contains_key("a1b2c3"), "the entrance is dropped");
+    paint.extend(cut_by(&mut p, 200));
+    paint.extend(cut_by(&mut p, 250));
+    let shown = p.strips["a1b2c3"].last().unwrap();
+    assert_eq!(shown.frame, None, "the crisp card");
+    let crisp = format!("band {} {} again", shown.lo - 1, shown.hi - shown.lo + 1);
+    let paint = String::from_utf8_lossy(&paint).into_owned();
+    assert!(
+        paint.contains(&tiles_term::b64::encode(crisp.as_bytes())),
+        "{paint:?}"
     );
 }
 

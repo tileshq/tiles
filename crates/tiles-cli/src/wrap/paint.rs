@@ -163,19 +163,17 @@ pub struct CardInfo {
 
 /// Pre-cut: a part of a card's picture to cut out on the cutter's thread
 /// ([`super::cutter`]): rows `first` (from 0) to `first + count` of card
-/// `id`, of its crisp picture or of its entrance frame `frame`, as one PNG,
-/// or as one PNG a row when `each`.
+/// `id`, of its crisp picture or of its entrance frame `frame`, as one PNG.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Cut {
     pub id: String,
     pub frame: Option<u16>,
     pub first: u16,
     pub count: u16,
-    pub each: bool,
 }
 
-/// The work of a [`Cut`], for the cutter's thread: its PNGs, one or one a
-/// row, `None` when the picture cannot be had.
+/// The work of a [`Cut`], for the cutter's thread: its PNG, `None` when the
+/// picture cannot be had.
 pub type CutWork = Box<dyn FnOnce() -> Option<Vec<Vec<u8>>> + Send>;
 
 /// Where the painter gets cards.
@@ -214,22 +212,11 @@ pub trait Pictures {
     /// to the work. Here all had now, through [`Pictures::band_png`] and
     /// [`Pictures::frame_band_png`].
     fn cut_work(&mut self, cut: &Cut) -> Option<CutWork> {
-        let (first, count) = (cut.first, cut.count);
-        let rows: Vec<(u16, u16)> = if cut.each {
-            (first..first.saturating_add(count))
-                .map(|r| (r, 1))
-                .collect()
-        } else {
-            vec![(first, count)]
+        let png = match cut.frame {
+            Some(n) => self.frame_band_png(&cut.id, n, cut.first, cut.count),
+            None => self.band_png(&cut.id, cut.first, cut.count),
         };
-        let pngs = rows
-            .into_iter()
-            .map(|(first, count)| match cut.frame {
-                Some(n) => self.frame_band_png(&cut.id, n, first, count),
-                None => self.band_png(&cut.id, first, count),
-            })
-            .collect::<Option<Vec<_>>>();
-        Some(Box::new(move || pngs))
+        Some(Box::new(move || Some(vec![png?])))
     }
     /// A flat picture `w` by `h` pixels in one colour, as PNG.
     fn flat_png(&mut self, w: u32, h: u32, rgb: (u8, u8, u8)) -> Option<Vec<u8>>;
@@ -873,20 +860,6 @@ fn whole_px(v: f64) -> u64 {
     } else {
         0
     }
-}
-
-/// The pixel rows card rows `first` (from 0) to `first + count` take of a
-/// picture `height` pixels high of a card of `rows` rows: the first and how
-/// many. Card row `k` starts at `round(k * height / rows)`, so every pixel
-/// row is in exactly one card row and the last ends at `height`.
-pub(crate) fn row_span(height: u32, rows: u16, first: u16, count: u16) -> (u32, u32) {
-    let rows = u64::from(rows.max(1));
-    let at = |k: u16| {
-        let k = u64::from(k).min(rows);
-        u32::try_from((2 * k * u64::from(height) + rows) / (2 * rows)).unwrap_or(height)
-    };
-    let top = at(first);
-    (top, at(first.saturating_add(count)) - top)
 }
 
 /// The left `cols` of a band `of` columns wide, for a card cut at a
@@ -2929,8 +2902,8 @@ impl<P: Pictures> Painter<P> {
     /// asked for if not; until it is, the newest made from the same first
     /// row that ends higher, so a card typed at the foot of a full screen,
     /// whose rows grow each tick, shows those made so far and gets the rest
-    /// as a strip under them. `None` while nothing of it is made, and for a
-    /// picture that cannot be had.
+    /// as a strip under them. `None` while nothing of it is made; no PNG
+    /// once made for a picture that cannot be had.
     fn made_band(
         &mut self,
         id: &str,
@@ -2943,21 +2916,16 @@ impl<P: Pictures> Painter<P> {
             frame,
             first: lo - 1,
             count: hi - lo + 1,
-            each: false,
         };
         if let Some(pngs) = self.cut(&cut, true) {
-            return (!pngs.is_empty()).then_some((hi, pngs));
+            return Some((hi, pngs));
         }
         self.made
             .get(id)?
             .iter()
             .rev()
             .find(|(c, pngs)| {
-                c.frame == frame
-                    && !c.each
-                    && c.first == lo - 1
-                    && c.count < cut.count
-                    && !pngs.is_empty()
+                c.frame == frame && c.first == lo - 1 && c.count < cut.count && !pngs.is_empty()
             })
             .map(|(c, pngs)| (lo + c.count - 1, Rc::clone(pngs)))
     }
@@ -2967,11 +2935,7 @@ impl<P: Pictures> Painter<P> {
     fn has_made(&self, id: &str, frame: Option<u16>, lo: u16, hi: u16) -> bool {
         self.made.get(id).is_some_and(|m| {
             m.iter().any(|(c, pngs)| {
-                c.frame == frame
-                    && !c.each
-                    && c.first + 1 == lo
-                    && c.first + c.count == hi
-                    && !pngs.is_empty()
+                c.frame == frame && c.first + 1 == lo && c.first + c.count == hi && !pngs.is_empty()
             })
         })
     }
@@ -3289,7 +3253,6 @@ impl<P: Pictures> Painter<P> {
                     frame,
                     first: piece.lo - 1,
                     count,
-                    each: false,
                 };
                 let _ = self.cut(&cut, false);
             }
