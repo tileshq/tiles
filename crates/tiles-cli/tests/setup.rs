@@ -168,13 +168,23 @@ fn installed(root: &Path) -> Vec<&'static str> {
 #[test]
 fn no_answer_or_no_changes_nothing() {
     let root = machine("declined");
-    for stdin in [None, Some(""), Some("n\n"), Some("N\n")] {
+    for (stdin, why) in [
+        (None, "no answer"),
+        (Some(""), "no answer"),
+        (Some("n\n"), "you answered no"),
+        (Some("N\n"), "you answered no"),
+        (Some("maybe\n"), "you answered no"),
+    ] {
         let out = tiles(&root, &["setup"], stdin);
         let said = text(&out);
         assert!(out.status.success(), "{said}");
         assert!(
-            said.contains("Set up Tiles for Pi, OpenCode, Claude Code and Codex? [y/N] "),
+            said.contains("Set up Tiles for Claude Code, Codex, OpenCode and Pi? [y/N] "),
             "{said}"
+        );
+        assert!(
+            said.contains(&format!("  Pi             (skipped: {why})\n")),
+            "{stdin:?}: {said}"
         );
         assert!(said.contains("Nothing changed."), "{said}");
         assert_eq!(installed(&root), Vec::<&str>::new(), "{stdin:?}");
@@ -427,7 +437,7 @@ fn no_login_or_a_blank_one_installs_as_before() {
         let said = text(&out);
         assert!(out.status.success(), "{said}");
         assert!(
-            said.contains("no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL"),
+            said.contains("  Omni           (not connected; optional, see tiles omni --help)\n"),
             "{said}"
         );
         installed();
@@ -569,7 +579,7 @@ fn a_user_scope_claude_server_for_another_tiles_is_replaced_after_the_question()
     );
     assert!(
         said.contains(
-            "  Claude Code    (not confirmed; set up with another tiles, /old/tiles: run claude mcp remove tiles --scope user, then tiles setup)\n"
+            "  Claude Code    (you answered no; set up with another tiles, /old/tiles: run claude mcp remove tiles --scope user, then tiles setup)\n"
         ),
         "{said}"
     );
@@ -795,7 +805,7 @@ fn an_older_tiles_ahead_on_path_is_named_and_without_a_terminal_left_with_its_mv
     assert!(old.exists() && !aside.exists(), "moved without a terminal");
     assert!(
         setup.ends_with(
-            "Nothing changed. To set it up, see the Other tiles line, then run tiles setup again, or tiles install <harness> for one harness.\n"
+            "Nothing changed. See the Other tiles line, then run tiles setup again to set Tiles up, or tiles install <tool> for one coding tool.\n"
         ),
         "{setup}"
     );

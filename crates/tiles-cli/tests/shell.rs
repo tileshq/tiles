@@ -111,11 +111,11 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
     let out = tiles(&root, &["setup"], Some("n\n"));
     let said = text(&out);
     assert!(
-        said.contains("Set up Tiles for Pi and zsh? [y/N] "),
+        said.contains("Set up Tiles for Pi, and add it to zsh? [y/N] "),
         "{said}"
     );
     assert!(
-        said.contains("  Shell          (skipped: not confirmed)"),
+        said.contains("  Shell          (skipped: you answered no)"),
         "{said}"
     );
     assert_eq!(std::fs::read(&zshrc).unwrap(), before);
@@ -125,7 +125,7 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
     let said = text(&out);
     assert!(out.status.success(), "{said}");
     assert!(
-        said.contains("  Shell          (wired zsh; open a new terminal tab to use it)"),
+        said.contains("  Shell          (added Tiles to zsh; open a new terminal tab to use it)"),
         "{said}"
     );
     assert!(said.ends_with("Tiles is installed.\n"), "{said}");
@@ -146,7 +146,7 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
     let out = tiles(&root, &["setup"], None);
     let said = text(&out);
     assert!(
-        said.contains("  Shell          (already wired for zsh)"),
+        said.contains("  Shell          (already set up in zsh)"),
         "{said}"
     );
     assert!(!said.contains("[y/N]"), "{said}");
@@ -786,7 +786,7 @@ fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
         let dir = bin.display().to_string();
         assert!(
             said.contains(&format!(
-                "  Shell          (will wire {name}: pi typed in a new terminal tab starts through tiles run; it also adds {dir} to PATH)\n"
+                "  Shell          (will add Tiles to {name}: pi, typed in a new terminal tab, starts with Tiles; it also adds {dir} to PATH)\n"
             )),
             "{name}: {said}"
         );
@@ -806,7 +806,7 @@ fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
         assert!(again.status.success(), "{name}: {again_said}");
         assert!(!again_said.contains("[y/N]"), "{name}: {again_said}");
         assert!(
-            again_said.contains("  Shell          (already wired for "),
+            again_said.contains("  Shell          (already set up in "),
             "{name}: {again_said}"
         );
         assert_eq!(std::fs::read_to_string(&script).unwrap(), wired, "{name}");
