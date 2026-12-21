@@ -1,0 +1,434 @@
+//! Pre-cut: the thread that cuts cards' pictures, so the relay never waits
+//! for a decode, a cut or an encode.
+//!
+//! The painter runs on the relay's thread: the harness's output reaches the
+//! terminal only once a feed or a tick has returned. Cutting a part of a
+//! dashboard out of its picture (decoding it, cutting its rows, encoding them
+//! as PNG) takes hundreds of milliseconds, so it is done here: the painter
+//! asks with what is cheap to have (which file, which rows), this thread does
+//! the rest, and the painter places the rows at the first paint or tick
+//! after they are ready.
+//!
+//! - **Bounded.** At most [`QUEUE`] jobs wait; an ask past it is refused and
+//!   the painter asks again at a later paint.
+//! - **Owed first.** A job a card on screen waits for goes before any job
+//!   cut ahead.
+//! - **Forgotten jobs.** A card dropped or drawn again has its waiting jobs
+//!   dropped; one already being cut comes back under a ticket the painter no
+//!   longer holds, and is never placed.
+//! - **Panics.** A job that panics gives nothing, as a picture that cannot be
+//!   had; the thread goes on.
+//! - **Shutdown.** Dropping the cutter closes the queue and joins the thread,
+//!   which ends the job it is on first.
+//!
+//! The thread starts at the first ask, so a session that never cuts has none.
+
+use std::collections::VecDeque;
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+
+use super::paint::CutWork;
+
+/// Most jobs waiting at once.
+pub(crate) const QUEUE: usize = 16;
+
+/// A finished job: its ticket and its PNGs, `None` when the picture could
+/// not be had.
+pub(crate) type Done = (u64, Option<Vec<Vec<u8>>>);
+
+/// A job waiting.
+struct Job {
+    ticket: u64,
+    card: String,
+    work: CutWork,
+}
+
+/// What the painter and the thread share.
+#[derive(Default)]
+struct Queue {
+    /// Jobs a card on screen waits for.
+    owed: VecDeque<Job>,
+    /// Jobs cut ahead.
+    ahead: VecDeque<Job>,
+    /// Jobs taken by the thread and not finished yet.
+    cutting: usize,
+    /// The painter is gone: the thread ends.
+    closed: bool,
+}
+
+impl Queue {
+    fn waiting(&self) -> usize {
+        self.owed.len() + self.ahead.len()
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    queue: Mutex<Queue>,
+    /// Wakes the thread for a job or the end; wakes a waiter when a job ends.
+    wake: Condvar,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Queue> {
+        // A job runs outside the lock, so a poisoned lock holds no half-made
+        // state.
+        self.queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// The cutting thread, as the painter holds it.
+pub(crate) struct Cutter {
+    shared: Arc<Shared>,
+    done: Option<Receiver<Done>>,
+    thread: Option<JoinHandle<()>>,
+    next: u64,
+    /// The thread could not be started: every job is cut where it is asked.
+    inline: VecDeque<Done>,
+    failed: bool,
+}
+
+impl Cutter {
+    /// A cutter with no thread yet.
+    pub(crate) fn new() -> Self {
+        Self {
+            shared: Arc::default(),
+            done: None,
+            thread: None,
+            next: 0,
+            inline: VecDeque::new(),
+            failed: false,
+        }
+    }
+
+    /// Starts the thread, once.
+    fn start(&mut self) {
+        if self.thread.is_some() || self.failed {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let shared = Arc::clone(&self.shared);
+        match std::thread::Builder::new()
+            .name("tiles-cutter".into())
+            .spawn(move || run(&shared, &tx))
+        {
+            Ok(thread) => {
+                self.thread = Some(thread);
+                self.done = Some(rx);
+            }
+            Err(_) => self.failed = true,
+        }
+    }
+
+    /// Queues `work` for card `card`, before any job ahead when `owed`: its
+    /// ticket, or `None` when [`QUEUE`] jobs wait already.
+    pub(crate) fn ask(&mut self, card: &str, owed: bool, work: CutWork) -> Option<u64> {
+        self.start();
+        let ticket = self.next;
+        if self.failed {
+            // No thread could be had: cut here rather than never.
+            self.next += 1;
+            self.inline.push_back((ticket, cut(work)));
+            return Some(ticket);
+        }
+        let mut queue = self.shared.lock();
+        if queue.waiting() >= QUEUE {
+            return None;
+        }
+        self.next += 1;
+        let job = Job {
+            ticket,
+            card: card.to_string(),
+            work,
+        };
+        if owed {
+            queue.owed.push_back(job);
+        } else {
+            queue.ahead.push_back(job);
+        }
+        drop(queue);
+        self.shared.wake.notify_all();
+        Some(ticket)
+    }
+
+    /// Drops every job waiting for card `card`, or for every card when
+    /// `None`: the tickets dropped.
+    pub(crate) fn forget(&self, card: Option<&str>) -> Vec<u64> {
+        let mut queue = self.shared.lock();
+        let mut dropped = Vec::new();
+        let Queue { owed, ahead, .. } = &mut *queue;
+        for jobs in [owed, ahead] {
+            jobs.retain(|j| {
+                let keep = card.is_some_and(|c| c != j.card);
+                if !keep {
+                    dropped.push(j.ticket);
+                }
+                keep
+            });
+        }
+        dropped
+    }
+
+    /// The jobs finished since the last call, never waiting for one.
+    pub(crate) fn take(&mut self) -> Vec<Done> {
+        let mut out: Vec<Done> = self.inline.drain(..).collect();
+        if let Some(rx) = &self.done {
+            out.extend(rx.try_iter());
+        }
+        out
+    }
+
+    /// Waits until no job waits or is being cut.
+    #[cfg(test)]
+    pub(crate) fn settle(&self) {
+        let mut queue = self.shared.lock();
+        while self.thread.is_some() && (queue.waiting() > 0 || queue.cutting > 0) {
+            queue = self
+                .shared
+                .wake
+                .wait(queue)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+}
+
+impl Drop for Cutter {
+    fn drop(&mut self) {
+        {
+            let mut queue = self.shared.lock();
+            queue.closed = true;
+            queue.owed.clear();
+            queue.ahead.clear();
+        }
+        self.shared.wake.notify_all();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Does `work`; a panic gives nothing.
+fn cut(work: CutWork) -> Option<Vec<Vec<u8>>> {
+    panic::catch_unwind(AssertUnwindSafe(work)).unwrap_or(None)
+}
+
+/// The thread: takes owed jobs before jobs ahead, one at a time, until the
+/// cutter is dropped.
+fn run(shared: &Shared, done: &Sender<Done>) {
+    loop {
+        let job = {
+            let mut queue = shared.lock();
+            loop {
+                if queue.closed {
+                    return;
+                }
+                if let Some(job) = queue.owed.pop_front().or_else(|| queue.ahead.pop_front()) {
+                    queue.cutting += 1;
+                    break job;
+                }
+                queue = shared
+                    .wake
+                    .wait(queue)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
+        };
+        let pngs = cut(job.work);
+        let sent = done.send((job.ticket, pngs));
+        shared.lock().cutting -= 1;
+        shared.wake.notify_all();
+        if sent.is_err() {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Barrier};
+    use std::time::{Duration, Instant};
+
+    use super::{Cutter, QUEUE};
+    use crate::wrap::paint::CutWork;
+
+    /// Work that gives `bytes` as one PNG.
+    fn gives(bytes: &'static [u8]) -> CutWork {
+        Box::new(move || Some(vec![bytes.to_vec()]))
+    }
+
+    /// Work that waits at `gate` (twice: once to say it began, once to go
+    /// on) and gives `bytes`.
+    fn held(gate: &Arc<Barrier>, bytes: &'static [u8]) -> CutWork {
+        let gate = Arc::clone(gate);
+        Box::new(move || {
+            gate.wait();
+            gate.wait();
+            Some(vec![bytes.to_vec()])
+        })
+    }
+
+    /// Every job finished, by ticket, waiting up to a second.
+    fn finished(cutter: &mut Cutter, n: usize) -> Vec<(u64, Option<Vec<Vec<u8>>>)> {
+        let start = Instant::now();
+        let mut out = Vec::new();
+        while out.len() < n && start.elapsed() < Duration::from_secs(1) {
+            out.extend(cutter.take());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        out
+    }
+
+    #[test]
+    fn a_job_is_cut_on_a_thread_of_its_own_and_handed_back() {
+        let mut cutter = Cutter::new();
+        let relay = std::thread::current().id();
+        let on = Arc::new(std::sync::Mutex::new(None));
+        let seen = Arc::clone(&on);
+        let ticket = cutter
+            .ask(
+                "a1b2c3",
+                true,
+                Box::new(move || {
+                    *seen.lock().unwrap() = Some(std::thread::current().id());
+                    Some(vec![b"row".to_vec()])
+                }),
+            )
+            .unwrap();
+        assert_eq!(
+            finished(&mut cutter, 1),
+            [(ticket, Some(vec![b"row".to_vec()]))]
+        );
+        let on = on.lock().unwrap().unwrap();
+        assert_ne!(on, relay, "not on the asking thread");
+    }
+
+    #[test]
+    fn take_never_waits_for_a_job_being_cut() {
+        let mut cutter = Cutter::new();
+        let gate = Arc::new(Barrier::new(2));
+        cutter.ask("a1b2c3", true, held(&gate, b"slow")).unwrap();
+        gate.wait();
+        let start = Instant::now();
+        assert_eq!(cutter.take().len(), 0);
+        assert!(start.elapsed() < Duration::from_millis(100));
+        gate.wait();
+        assert_eq!(finished(&mut cutter, 1).len(), 1);
+    }
+
+    #[test]
+    fn an_owed_job_goes_before_every_job_ahead() {
+        let mut cutter = Cutter::new();
+        let gate = Arc::new(Barrier::new(2));
+        let first = cutter.ask("a1b2c3", false, held(&gate, b"busy")).unwrap();
+        gate.wait();
+        let ahead = cutter.ask("a1b2c3", false, gives(b"ahead")).unwrap();
+        let owed = cutter.ask("b0b0b0", true, gives(b"owed")).unwrap();
+        gate.wait();
+        let order: Vec<u64> = finished(&mut cutter, 3).into_iter().map(|d| d.0).collect();
+        assert_eq!(order, [first, owed, ahead]);
+    }
+
+    #[test]
+    fn past_the_bound_an_ask_is_refused_and_taken_once_there_is_room() {
+        let mut cutter = Cutter::new();
+        let gate = Arc::new(Barrier::new(2));
+        cutter.ask("a1b2c3", true, held(&gate, b"busy")).unwrap();
+        gate.wait();
+        for _ in 0..QUEUE {
+            assert!(cutter.ask("a1b2c3", false, gives(b"x")).is_some());
+        }
+        assert!(cutter.ask("a1b2c3", true, gives(b"x")).is_none(), "full");
+        gate.wait();
+        assert_eq!(finished(&mut cutter, QUEUE + 1).len(), QUEUE + 1);
+        assert!(cutter.ask("a1b2c3", true, gives(b"x")).is_some());
+    }
+
+    #[test]
+    fn a_forgotten_cards_waiting_jobs_are_never_cut() {
+        let mut cutter = Cutter::new();
+        let gate = Arc::new(Barrier::new(2));
+        let busy = cutter.ask("b0b0b0", true, held(&gate, b"busy")).unwrap();
+        gate.wait();
+        let cut = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&cut);
+        let gone = cutter
+            .ask(
+                "a1b2c3",
+                true,
+                Box::new(move || {
+                    flag.store(true, Ordering::SeqCst);
+                    None
+                }),
+            )
+            .unwrap();
+        let other = cutter.ask("b0b0b0", false, gives(b"kept")).unwrap();
+        assert_eq!(cutter.forget(Some("a1b2c3")), [gone]);
+        gate.wait();
+        let done: Vec<u64> = finished(&mut cutter, 2).into_iter().map(|d| d.0).collect();
+        assert_eq!(done, [busy, other]);
+        assert!(!cut.load(Ordering::SeqCst));
+        assert_eq!(cutter.take().len(), 0);
+    }
+
+    #[test]
+    fn a_job_that_panics_gives_nothing_and_the_thread_goes_on() {
+        let mut cutter = Cutter::new();
+        let bad = cutter
+            .ask("a1b2c3", true, Box::new(|| panic!("a broken picture")))
+            .unwrap();
+        let good = cutter.ask("a1b2c3", true, gives(b"row")).unwrap();
+        assert_eq!(
+            finished(&mut cutter, 2),
+            [(bad, None), (good, Some(vec![b"row".to_vec()]))]
+        );
+    }
+
+    #[test]
+    fn dropping_the_cutter_ends_the_job_it_is_on_and_joins_the_thread() {
+        let mut cutter = Cutter::new();
+        let gate = Arc::new(Barrier::new(2));
+        let ended = Arc::new(AtomicBool::new(false));
+        let (g, e) = (Arc::clone(&gate), Arc::clone(&ended));
+        cutter
+            .ask(
+                "a1b2c3",
+                true,
+                Box::new(move || {
+                    g.wait();
+                    std::thread::sleep(Duration::from_millis(50));
+                    e.store(true, Ordering::SeqCst);
+                    None
+                }),
+            )
+            .unwrap();
+        let never = Arc::new(AtomicBool::new(false));
+        let n = Arc::clone(&never);
+        cutter
+            .ask(
+                "a1b2c3",
+                true,
+                Box::new(move || {
+                    n.store(true, Ordering::SeqCst);
+                    None
+                }),
+            )
+            .unwrap();
+        gate.wait();
+        drop(cutter);
+        assert!(ended.load(Ordering::SeqCst), "joined after its job");
+        assert!(
+            !never.load(Ordering::SeqCst),
+            "the jobs waiting are dropped"
+        );
+    }
+
+    #[test]
+    fn a_cutter_never_asked_starts_no_thread() {
+        let cutter = Cutter::new();
+        assert!(cutter.thread.is_none());
+    }
+}
