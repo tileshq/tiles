@@ -178,6 +178,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .collect();
     entries.push((c.column_name("line"), line_color, Swatch::Line));
     let legend = c.legend_swatches(&entries, c.top);
+    let plot_from = c.items.len();
 
     let vs = c.value_style();
     let off = c.t.marks.value_offset;
@@ -672,6 +673,19 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .iter()
         .map(|b| b.bottom)
         .fold(bars_bottom, f32::max);
+
+    // The plot keeps over its bars only the room its values and ticks take,
+    // as a column card does, so a row's charts can stand on one line: what is
+    // drawn rises by the room nothing took.
+    let highest = c.items[plot_from..]
+        .iter()
+        .map(|i| c.text_box(i).unwrap_or_else(|| i.bounds()).top)
+        .fold(bars_top, f32::min);
+    let lift = (highest - top).floor().max(0.0);
+    for item in &mut c.items[plot_from..] {
+        item.shift(0.0, -lift);
+    }
+    let bottom = bottom - lift;
     c.plot = Rect::from_ltrb(axis_start, top, right, bottom);
     let labels: Vec<(String, f32)> = xs
         .iter()
