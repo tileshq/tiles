@@ -1,0 +1,23 @@
+[
+  {
+    "path": "/tmp/tiles-vm2/home69.kYHk0P/.config/opencode/config.json",
+    "mtime": 1797870781.7656863,
+    "mtime_iso": "2026-12-21T08:33:01",
+    "size": 606,
+    "sha256": "8ef15c83bfdc6369b6c9806c5479fe17d05bd6177c74825452ac7d7c4034fdb6"
+  },
+  {
+    "path": "/tmp/tiles-vm2/home69.kYHk0P/.config/opencode/config.json.bak",
+    "mtime": 1797870781.7656221,
+    "mtime_iso": "2026-12-21T08:33:01",
+    "size": 747,
+    "sha256": "312449e5cc5d7b8ec9ce829f2372b71f4261fdb1e9494643a7fe502f6322ec06"
+  },
+  {
+    "path": "/tmp/tiles-vm2/home69.kYHk0P/.config/opencode/tiles-instructions.md",
+    "mtime": 1797870781.6009147,
+    "mtime_iso": "2026-12-21T08:33:01",
+    "size": 1835,
+    "sha256": "24db349c4db110371eca9d129eadb0d646afe1260dd4bbb949dc46c559fa8268"
+  }
+]

@@ -1,0 +1,10 @@
+Tiles 0.0.0 setup
+  Tiles on PATH  (already set up)
+  Terminal       (nothing to set up; tiles check tests how cards draw here)
+  Pi             (skipped: not on PATH)
+  OpenCode       (nothing to install: a launcher with a background service, so tiles run opencode gives each session a private server with Tiles)
+  Claude Code    (skipped: not on PATH)
+  Codex          (skipped: not on PATH)
+  Shell          (already wired for zsh)
+  Omni           (skipped: no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL)
+Tiles is installed.

@@ -1,0 +1,10 @@
+usage: tiles omni set-key <https://yourcompany.omniapp.co>
+       tiles omni topics
+       tiles omni fields <topic>
+       tiles omni rows <intent.json | ->
+
+set-key reads the API key with echo off and stores it in the login Keychain,
+readable without a prompt only by this tiles binary, then sets the Tiles tools
+of every install Tiles made to ask before each call. Otherwise Tiles reads
+TILES_OMNI_URL and TILES_OMNI_API_KEY, or the Omni CLI's OMNI_BASE_URL and
+OMNI_API_TOKEN, each as a pair from the environment (docs/omni.md).

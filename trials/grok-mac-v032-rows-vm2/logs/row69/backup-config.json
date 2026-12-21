@@ -1,0 +1,4 @@
+{
+  // vm2 custom comment for row 69
+  "model": "vm2-custom-model",
+  "command":{"theme":{"description":"List Tiles' card themes, or switch to one (obsidian, light, dark)","template":"Call the theme tool from the tiles MCP server. If \"$ARGUMENTS\" names a theme, pass it as name; if it is empty, call the tool with no arguments, show me the themes it lists, and ask which one I want, then call it again with my pick. Tell me what its result says."}},"instructions":["/tmp/tiles-vm2/home69.kYHk0P/.config/opencode/tiles-instructions.md"],"mcp":{},"permission":{"tiles_chart":"allow","tiles_theme":"allow"}}

@@ -1,0 +1,13 @@
+=== tiles check ===
+pass version: tiles 0.0.0, built from source (no release tag)
+pass terminal: unknown, route text (nothing identified it); cards show in a window beside the terminal
+pass graphics: not asked (stdin and stdout are not terminals); the window beside the terminal needs no answer
+pass cell size: the terminal was not asked, so cards use 16x32 device px (window size: none)
+pass scale: 2 device px per CSS px, the default; the terminal was not asked
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+pass opencode: /tmp/tiles-vm2/home69.kYHk0P/.opencode/bin/opencode, shown in the window beside the terminal
+pass opencode server: OpenCode 2.6.6 runs as a background service, so tiles run starts it with --standalone to load Tiles in each session; tested with 2.0.32
+pass theme: dark, the default, for every coding tool
+pass cards: /tmp/tiles-vm2/home69.kYHk0P/Library/Caches/tiles/cards, 0 saved
+check_exit=0

@@ -1,0 +1,48 @@
+=== verdict ===
+MAIN SETUP CLEAN:
+Tiles 0.0.0 setup
+  OpenCode       (/tmp/tiles-vm2/home69.kYHk0P/.config/opencode/config.json holds a tiles server from an earlier install; Tiles will remove it, keeping a copy beside it)
+tiles setup --dry-run --verbose lists each change.
+Set up Tiles for OpenCode? [y/N] y
+
+  Tiles on PATH  (installed)
+  Terminal       (nothing to set up; tiles check tests how cards draw here)
+  Pi             (skipped: not on PATH)
+  OpenCode       (removed the old tiles server from /tmp/tiles-vm2/home69.kYHk0P/.config/opencode/config.json, a copy is at /tmp/tiles-vm2/home69.kYHk0P/.config/opencode/config.json.bak; nothing to install: a launcher with a background service, so tiles run opencode gives each session a private server with Tiles)
+  Claude Code    (skipped: not on PATH)
+  Codex          (skipped: not on PATH)
+  Shell          (already wired for zsh)
+  Omni           (skipped: no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL)
+Tiles is installed.
+
+OPENCODE LINES:
+'  OpenCode       (/tmp/tiles-vm2/home69.kYHk0P/.config/opencode/config.json holds a tiles server from an earlier install; Tiles will remove it, keeping a copy beside it)'
+'Set up Tiles for OpenCode? [y/N] y'
+'  OpenCode       (removed the old tiles server from /tmp/tiles-vm2/home69.kYHk0P/.config/opencode/config.json, a copy is at /tmp/tiles-vm2/home69.kYHk0P/.config/opencode/config.json.bak; nothing to install: a launcher with a background service, so tiles run opencode gives each session a private server with Tiles)'
+PASS_OPENCODE_LINE True
+FAIL_LEFT_AS_IT_IS_MV False
+CONFIG AFTER:
+{
+  // vm2 custom comment for row 69
+  "model": "vm2-custom-model",
+  "command":{"theme":{"description":"List Tiles' card themes, or switch to one (obsidian, light, dark)","template":"Call the theme tool from the tiles MCP server. If \"$ARGUMENTS\" names a theme, pass it as name; if it is empty, call the tool with no arguments, show me the themes it lists, and ask which one I want, then call it again with my pick. Tell me what its result says."}},"instructions":["/tmp/tiles-vm2/home69.kYHk0P/.config/opencode/tiles-instructions.md"],"mcp":{},"permission":{"tiles_chart":"allow","tiles_theme":"allow"}}
+HAS_SETTING True
+HAS_COMMENT True
+CHECK:
+=== tiles check ===
+pass version: tiles 0.0.0, built from source (no release tag)
+pass terminal: unknown, route text (nothing identified it); cards show in a window beside the terminal
+pass graphics: not asked (stdin and stdout are not terminals); the window beside the terminal needs no answer
+pass cell size: the terminal was not asked, so cards use 16x32 device px (window size: none)
+pass scale: 2 device px per CSS px, the default; the terminal was not asked
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+pass opencode: /tmp/tiles-vm2/home69.kYHk0P/.opencode/bin/opencode, shown in the window beside the terminal
+pass opencode server: OpenCode 2.6.6 runs as a background service, so tiles run starts it with --standalone to load Tiles in each session; tested with 2.0.32
+pass theme: dark, the default, for every coding tool
+pass cards: /tmp/tiles-vm2/home69.kYHk0P/Library/Caches/tiles/cards, 0 saved
+check_exit=0
+
+HAS_OPENCODE_INSTALL_LINE False
+HAS_FAIL_OPENCODE_INSTALL False
+BACKUP_OVERWRITTEN False

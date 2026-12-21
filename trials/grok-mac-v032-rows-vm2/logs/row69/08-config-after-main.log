@@ -1,0 +1,11 @@
+=== config.json after main setup ===
+total 24
+drwxr-xr-x  5 lume  wheel   160 Dec 21 08:33 .
+drwxr-xr-x  4 lume  wheel   128 Dec 21 08:33 ..
+-rw-------  1 lume  wheel   606 Dec 21 08:33 config.json
+-rw-------  1 lume  wheel   747 Dec 21 08:33 config.json.bak
+-rw-------  1 lume  wheel  1835 Dec 21 08:33 tiles-instructions.md
+{
+  // vm2 custom comment for row 69
+  "model": "vm2-custom-model",
+  "command":{"theme":{"description":"List Tiles' card themes, or switch to one (obsidian, light, dark)","template":"Call the theme tool from the tiles MCP server. If \"$ARGUMENTS\" names a theme, pass it as name; if it is empty, call the tool with no arguments, show me the themes it lists, and ask which one I want, then call it again with my pick. Tell me what its result says."}},"instructions":["/tmp/tiles-vm2/home69.kYHk0P/.config/opencode/tiles-instructions.md"],"mcp":{},"permission":{"tiles_chart":"allow","tiles_theme":"allow"}}

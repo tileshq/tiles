@@ -1,0 +1,7 @@
+=== row 72 environment ===
+HOME=/tmp/tiles-vm2/home72b.OKibSp
+PATH=/tmp/tiles-vm2/home72b.OKibSp/.local/bin:/tmp/tiles-vm2/home72b.OKibSp/.opencode/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin
+date=Mon Dec 21 08:32:04 PST 2026
+main=/tmp/tiles-vm2/tiles-main
+tiles 0.0.0 (intent schema 1)
+HEAD=00126bb009f297ed59c68fbef5e5876f22bb2e4c

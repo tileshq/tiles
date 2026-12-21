@@ -1,0 +1,5 @@
+=== put main build in place of v0.3.1 ===
+/tmp/tiles-vm2/home72b.OKibSp/.local/bin/tiles
+tiles 0.0.0 (intent schema 1)
+-rwxr-xr-x  1 lume  wheel  21766032 Dec 21 08:32 /tmp/tiles-vm2/home72b.OKibSp/.local/bin/tiles
+binary matches main build

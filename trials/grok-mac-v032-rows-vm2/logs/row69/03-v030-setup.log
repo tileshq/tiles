@@ -1,0 +1,17 @@
+=== v0.3.0 tiles setup, answering y ===
+Tiles 0.3.0 setup
+  OpenCode       (will configure)
+  Shell          (will wire zsh: opencode typed in a new terminal tab starts through tiles run)
+tiles setup --dry-run --verbose lists each change.
+Set up Tiles for OpenCode and zsh? [y/N] y
+
+  Tiles on PATH  (installed)
+  Terminal       (nothing to set up; tiles check tests how cards draw here)
+  Pi             (skipped: not on PATH)
+  OpenCode       (configured)
+  Claude Code    (skipped: not on PATH)
+  Codex          (skipped: not on PATH)
+  Shell          (wired zsh; open a new terminal tab to use it)
+  Omni           (skipped: no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL)
+Next: run tiles check, then open a new terminal tab and type opencode.
+setup_exit=0

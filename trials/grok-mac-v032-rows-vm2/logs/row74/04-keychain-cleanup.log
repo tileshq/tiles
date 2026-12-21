@@ -1,0 +1,26 @@
+=== Keychain before row 74 ===
+security find-generic-password -s tiles.omni
+security: The specified item could not be found in the keychain.
+security dump-keychain login.keychain-db | grep -i tiles/omni
+no tiles/omni in dump
+
+=== set-key outcome ===
+tiles omni set-key http://127.0.0.1:9/omni
+tiles: the Omni URL must start with https://
+exit=1
+No Keychain dialog appeared.
+
+=== cleanup ===
+security delete-generic-password -s tiles.omni -a url
+The specified item could not be found in the keychain.
+security delete-generic-password -s tiles.omni
+The specified item could not be found in the keychain.
+security delete-generic-password -s tiles.omni -a api-key@127.0.0.1:9
+The specified item could not be found in the keychain.
+
+=== verify removed ===
+security find-generic-password -s tiles.omni
+The specified item could not be found in the keychain.
+security find-generic-password -s tiles.omni -a url
+The specified item could not be found in the keychain.
+dump: no tiles/omni in dump

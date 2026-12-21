@@ -1,0 +1,21 @@
+=== last line / Next: checks ===
+CLEAN_OUTPUT:
+Tiles 0.0.0 setup
+  Shell          (will wire zsh: opencode typed in a new terminal tab starts through tiles run)
+tiles setup --dry-run --verbose lists each change.
+Set up Tiles for zsh? [y/N] y
+
+  Tiles on PATH  (installed)
+  Terminal       (nothing to set up; tiles check tests how cards draw here)
+  Pi             (skipped: not on PATH)
+  OpenCode       (nothing to install: a launcher with a background service, so tiles run opencode gives each session a private server with Tiles)
+  Claude Code    (skipped: not on PATH)
+  Codex          (skipped: not on PATH)
+  Shell          (wired zsh; open a new terminal tab to use it)
+  Omni           (skipped: no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL)
+Tiles is installed.
+
+---
+LAST_LINE: 'Tiles is installed.'
+HAS_NEXT: False
+LAST_IS_INSTALLED: True

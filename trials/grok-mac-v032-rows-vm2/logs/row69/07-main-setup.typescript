@@ -1,0 +1,14 @@
+Tiles 0.0.0 setup
+  OpenCode       (/tmp/tiles-vm2/home69.kYHk0P/.config/opencode/config.json holds a tiles server from an earlier install; Tiles will remove it, keeping a copy beside it)
+tiles setup --dry-run --verbose lists each change.
+Set up Tiles for OpenCode? [y/N] y
+
+  Tiles on PATH  (installed)
+  Terminal       (nothing to set up; tiles check tests how cards draw here)
+  Pi             (skipped: not on PATH)
+  OpenCode       (removed the old tiles server from /tmp/tiles-vm2/home69.kYHk0P/.config/opencode/config.json, a copy is at /tmp/tiles-vm2/home69.kYHk0P/.config/opencode/config.json.bak; nothing to install: a launcher with a background service, so tiles run opencode gives each session a private server with Tiles)
+  Claude Code    (skipped: not on PATH)
+  Codex          (skipped: not on PATH)
+  Shell          (already wired for zsh)
+  Omni           (skipped: no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL)
+Tiles is installed.

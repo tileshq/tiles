@@ -1,0 +1,10 @@
+=== install Tiles v0.3.1 with repo install.sh ===
+Tiles install
+  Download   (v0.3.1)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /tmp/tiles-vm2/home72b.OKibSp/.local/bin/tiles, tiles 0.3.1 (intent schema 1))
+Next: run tiles setup, which sets Tiles up for every harness it finds after one question.
+install_exit=0
+tiles 0.3.1 (intent schema 1)
+-rwxr-xr-x  1 lume  wheel  21633216 Dec 21 08:32 /tmp/tiles-vm2/home72b.OKibSp/.local/bin/tiles
