@@ -1121,7 +1121,7 @@ impl<P: Pictures> Painter<P> {
     /// While the harness holds a synchronized update its frame is half
     /// drawn, and the screen model shows parts of two frames: a paint then
     /// cut a card at text from the next frame and blanked letters the
-    /// harness had just written. So the paint goes in just before the
+    /// harness had just written. So the paint goes in just before each
     /// update ends, inside it, or once the update has been held for
     /// [`SYNC_WAIT`].
     ///
@@ -1132,26 +1132,28 @@ impl<P: Pictures> Painter<P> {
     fn feed_painted(&mut self, chunk: &[u8]) -> Vec<u8> {
         const END: &[u8] = b"\x1b[?2026l";
         let mut out = Vec::with_capacity(chunk.len());
-        let end = chunk.windows(END.len()).rposition(|w| w == END);
-        let rest = match end {
-            Some(at) => {
-                let head = &chunk[..at];
-                out.extend_from_slice(head);
-                self.tracker.feed(head);
-                self.follow(head);
-                out.extend(self.pass(&[]));
-                if self.tracker.ground() && self.tracker.harness_sync {
-                    self.sync_since = None;
-                    out.extend(self.paint_now(&[]));
-                }
-                let (end, rest) = chunk[at..].split_at(END.len());
-                out.extend_from_slice(end);
-                self.tracker.feed(end);
-                self.follow(end);
-                rest
+        let mut rest = chunk;
+        // Every update that ends in the read is painted before its end: under
+        // the wheel `OpenCode`'s steps reached the wrapper two and three to a
+        // read, and painting only before the last left the others as the
+        // harness wrote them, the card's old rows over the reply and its moved
+        // rows as token text, for as long as the terminal showed them.
+        while let Some(at) = rest.windows(END.len()).position(|w| w == END) {
+            let head = &rest[..at];
+            out.extend_from_slice(head);
+            self.tracker.feed(head);
+            self.follow(head);
+            out.extend(self.pass(&[]));
+            if self.tracker.ground() && self.tracker.harness_sync {
+                self.sync_since = None;
+                out.extend(self.paint_now(&[]));
             }
-            None => chunk,
-        };
+            let (end, after) = rest[at..].split_at(END.len());
+            out.extend_from_slice(end);
+            self.tracker.feed(end);
+            self.follow(end);
+            rest = after;
+        }
         // A read that ends inside a sequence is painted at its last ground
         // point, and the unfinished sequence follows the paint: a block
         // written in one go reached the wrapper in reads that ended mid

@@ -3447,6 +3447,84 @@ fn precut_rows_a_moved_card_left_get_the_harness_text_back_letter_for_letter() {
 }
 
 #[test]
+fn each_update_in_a_read_of_two_ends_painted() {
+    // `OpenCode` under the wheel: two scroll steps reached the wrapper in
+    // one read. Only the second update's end was painted, so the terminal
+    // could show the first as the harness left it: the card's old last row
+    // and old rows over the reply, and the moved rows as token text.
+    let screens = [
+        [
+            "header",
+            "",
+            "[tile:a1b2c3 01/03] Signups dipped",
+            "[tile:a1b2c3 02/03]",
+            "[tile:a1b2c3 03/03]",
+            "The reply goes on.",
+            "",
+        ],
+        [
+            "",
+            "[tile:a1b2c3 01/03] Signups dipped",
+            "[tile:a1b2c3 02/03]",
+            "[tile:a1b2c3 03/03]",
+            "The reply goes on.",
+            "",
+            "And on.",
+        ],
+        [
+            "[tile:a1b2c3 01/03] Signups dipped",
+            "[tile:a1b2c3 02/03]",
+            "[tile:a1b2c3 03/03]",
+            "The reply goes on.",
+            "",
+            "And on.",
+            "",
+        ],
+    ];
+    let blank = [""; 7];
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut] {
+        let mut p = Painter::new(10, 40, route, Fake::default());
+        let mut term = vt100::Parser::new(10, 40, 0);
+        term.process(&p.feed(&diff_frame(&blank, &screens[0])));
+        p.set_now(Duration::from_millis(100));
+        let read = [
+            diff_frame(&screens[0], &screens[1]),
+            diff_frame(&screens[1], &screens[2]),
+        ]
+        .concat();
+        let out = p.feed(&read);
+        // The terminal shows each update as it ends.
+        let mut frames = out.as_slice();
+        for (n, card_top) in [(1, 1usize), (2, 0)] {
+            let end = frames
+                .windows(8)
+                .position(|w| w == b"\x1b[?2026l")
+                .map_or(frames.len(), |at| at + 8);
+            term.process(&frames[..end]);
+            frames = &frames[end..];
+            let rows = screen_rows(&term);
+            assert_eq!(
+                tokens_shown(&term),
+                [] as [usize; 0],
+                "{route:?} update {n}"
+            );
+            assert_eq!(
+                rows[card_top + 3].trim_end(),
+                "The reply goes on.",
+                "{route:?} update {n}: the row under the card is the reply's"
+            );
+            for (y, row) in rows.iter().enumerate() {
+                let card = (card_top..card_top + 3).contains(&y);
+                assert!(
+                    card || !row.contains('\u{10EEEE}'),
+                    "{route:?} update {n}: a card row left at screen row {y}: {row:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn precut_a_card_scrolled_away_gives_its_rows_back() {
     let before = [
         "[tile:a1b2c3 01/03] Signups dipped",
