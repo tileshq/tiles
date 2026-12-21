@@ -22,7 +22,7 @@ The `policy` job runs `cargo deny check` (advisories, licences, bans and sources
 
 | Target | Input | Holds |
 |---|---|---|
-| `terminal_stream` | The harness's output through the wrapper's painter on every route, with resizes and clock ticks | No panic escapes; each chunk comes out whole and in order, the painter's own bytes only where `Painter::feed_painted` puts them: before the harness's synchronized-update end, around the bytes at ground in an update of its own (ADR-030), and before an unfinished sequence |
+| `terminal_stream` | The harness's output through the wrapper's painter on every route, with resizes and clock ticks | No panic escapes; each chunk comes out whole and in order, the painter's own bytes only where `Painter::feed_painted` puts them: before each end of a synchronized update of the harness's, around the bytes at ground in an update of its own (ADR-030), and before an unfinished sequence |
 | `terminal_replies` | The terminal's answers to Tiles' queries (`Replies::parse`) | No panic; the version text is safe to print |
 | `intent` | A chart intent (`parse_request`, `into_intent`) | No panic; a refusal's text is safe to print |
 | `block` | Placeholder tokens on a screen row (`block::find`, `block::partial`) and the lines Tiles prints for a title | No panic; tokens are valid; printed lines are safe |
