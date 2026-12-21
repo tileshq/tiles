@@ -1368,7 +1368,8 @@ fn period(label: &str) -> Option<(u32, Option<usize>, usize)> {
 /// or three-letter, or its quarter (`July`, `Jul`, `Q3` for `2026-07-01`),
 /// where `label` is the only one of the card's `labels` in that month or
 /// quarter, so "Daily signups in July" names no single day; and where the
-/// title holds a year, only a period of that year.
+/// title holds the year of one of the card's periods, only a period of that
+/// year, so a count such as 1500 is no year.
 fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
     const MONTHS: [&str; 12] = [
         "January",
@@ -1387,14 +1388,16 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
     let Some((y, m, q)) = period(label) else {
         return false;
     };
-    let years: Vec<&str> = title
+    let periods: Vec<_> = labels.iter().filter_map(|l| period(l)).collect();
+    let years: Vec<u32> = title
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| w.len() == 4 && w.bytes().all(|b| b.is_ascii_digit()))
+        .filter_map(|w| w.parse().ok())
+        .filter(|w| periods.iter().any(|p| p.0 == *w))
         .collect();
-    if !years.is_empty() && !years.contains(&y.to_string().as_str()) {
+    if !years.is_empty() && !years.contains(&y) {
         return false;
     }
-    let periods: Vec<_> = labels.iter().filter_map(|l| period(l)).collect();
     let alone = |same: &dyn Fn(&(u32, Option<usize>, usize)) -> bool| {
         periods.iter().filter(|p| p.0 == y && same(p)).count() == 1
     };

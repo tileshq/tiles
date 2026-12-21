@@ -5904,6 +5904,13 @@ fn k1_a_month_or_quarter_of_several_periods_names_none_of_them() {
         ["2026-07"],
         "K1"
     );
+    // A four-digit number that is no year of the card's periods is a count
+    // or another year's mark, not the year the title is about.
+    let months = ["2026-06", "2026-07", "2026-08"];
+    for title in ["July signups hit 1500", "July topped 2025's record"] {
+        let kept = periods_kept(&months, title, &["2026-07"]);
+        assert_eq!(kept, ["2026-07"], "K1 {title:?}");
+    }
 }
 
 /// K1: a label the title holds only part of, or holds only inside a longer
