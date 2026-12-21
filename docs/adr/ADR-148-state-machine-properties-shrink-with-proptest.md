@@ -27,7 +27,7 @@ The xorshift tests and the seeded session loops stay as they are: they already n
 
 ## Consequences
 
-- A failure arrives shrunk. Eight bugs planted one at a time, one or more per property, each failed at 256 cases and shrank to its core: one card of two rows and one to three `s` presses or legend clicks for the pane's state, one mouse report for its input, a whole block and one redraw for the painter, a one-row intent for the round trip. One of them, a cut one character too long, passed until the intent generator also sent a long text with no space to cut at.
+- A failure arrives shrunk. Ten bugs planted one at a time, one or more per property, each failed at 256 cases and shrank to its core: one card of two rows and one to three `s` presses or legend clicks for the pane's state, one mouse report for its input, one block, with or without a redraw, for the painter, a one-row intent for the round trip. One of them, a cut one character too long, passed until the intent generator also sent a long text with no space to cut at.
 - The round trip found a fault on its first run: a note was kept when every highlight value was left out, so no highlighted mark carried it. It was fixed in its own pull request, and the smallest case the round trip found stays as a regression test.
 - A pull request runs each property's 256 cases in under a second, the painter's in about 5 s; the nightly 8,192 take about 2.5 minutes, nearly all of it the painter's.
 - The same facts of the pane's input and state were also written as tear model tests. They caught the same five planted bugs, shrunk to two or three steps, and nothing the properties missed, at about a hundred times the time per case, so the pane's facts are checked once, here, and tear keeps the agent's stream.
