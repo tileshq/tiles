@@ -56,29 +56,6 @@ impl Term {
         self.vt = vt;
     }
 
-    /// A taller screen of `rows` while the alternate screen shows, as foot
-    /// does it: the main screen behind it pulls back `pulled` rows, its
-    /// saved cursor moving down with them, and the alternate screen gains
-    /// rows at its foot.
-    fn grow_under_alternate(&mut self, rows: u16, pulled: u16) {
-        let screen = self.vt.screen();
-        let cols = screen.size().1;
-        let shown: Vec<Vec<u8>> = screen.rows_formatted(0, cols).collect();
-        let (y, x) = screen.cursor_position();
-        let attrs = screen.attributes_formatted();
-        self.vt.process(b"\x1b[?1049l");
-        self.grow(rows, pulled);
-        self.vt.process(b"\x1b[?1049h");
-        for (i, row) in shown.iter().enumerate() {
-            self.vt
-                .process(format!("\x1b[{};1H\x1b[0m", i + 1).as_bytes());
-            self.vt.process(row);
-        }
-        self.vt
-            .process(format!("\x1b[{};{}H", y + 1, x + 1).as_bytes());
-        self.vt.process(&attrs);
-    }
-
     /// A taller screen of `rows` while the alternate screen shows, as
     /// `XTerm` does it: the main screen behind it keeps its text where it
     /// was, adding rows at its foot, while its saved cursor moves `pulled`
@@ -444,41 +421,13 @@ fn sixel_after_a_taller_resize_cells_written_back_keep_their_own_attributes() {
     }
 }
 
-/// The window is made taller while a program on the alternate screen, such
-/// as an editor opened from the harness, is shown: foot pulls rows back into
-/// the main screen behind it, its saved cursor with them, and the model adds
-/// its rows at the foot. Once the program leaves, a key at the harness's
-/// prompt draws the card on its block and leaves the cursor where the
-/// harness has it.
-#[test]
-fn sixel_a_card_after_a_taller_resize_under_the_alternate_screen_lands_on_its_block() {
-    for (rows, pulled) in pulls() {
-        let case = format!("{rows} rows, {pulled} pulled");
-        let mut p = Painter::new(12, 40, Route::Sixel, Fake::default())
-            .with_pulls_under_alternate(true);
-        let mut term = Term::new(12, 40);
-        term.write(&p.feed(&session()));
-        assert_eq!(term.pictures, [(6, 0)], "drawn on its block");
-        term.pictures.clear();
-        term.write(&p.feed(b"\x1b[?1049h\x1b[Hediting"));
-        term.write(&p.resize(rows, 40));
-        term.grow_under_alternate(rows, pulled);
-        term.write(&p.feed(b"\x1b[?1049l"));
-        term.write(&p.feed(b"x"));
-        assert_eq!(term.pictures, [(6 + pulled, 0)], "{case}: on its block");
-        assert_eq!(term.cursor(), (10 + pulled, 3), "{case}: the cursor");
-        assert_eq!(term.row(5 + pulled), "> chart", "{case}");
-        assert_eq!(term.row(10 + pulled), "> x", "{case}");
-        assert_eq!(tokens_shown(&term.vt), [] as [usize; 0], "{case}");
-    }
-}
-
-/// The same taller resize under the alternate screen in `XTerm`, which
+/// A taller resize made while a program on the alternate screen, such as
+/// an editor opened from the harness, is shown starts no drift: `XTerm`
 /// keeps the main screen's text where it was and moves only its saved
 /// cursor down (XTerm(390), 48 rows grown to 57: `> chart` and its block
-/// kept their rows, the key echoed 9 rows under the prompt). A painter not
-/// told the terminal pulls rows behind the alternate screen draws the card
-/// on its block by row number, never from the moved cursor.
+/// kept their rows, the key echoed 9 rows under the prompt). Once the
+/// program leaves, the card is drawn on its block by row number, never
+/// from the moved cursor.
 #[test]
 fn sixel_a_card_after_a_taller_resize_under_the_alternate_screen_stays_on_its_block_where_text_keeps_its_rows()
  {
@@ -604,11 +553,11 @@ fn sixel_a_card_after_a_shorter_resize_lands_on_its_block() {
     }
 }
 
-/// Any resize of the main screen paints from the cursor; a card on the
-/// alternate screen (no scrollback to pull from) after a taller resize
-/// there, and the other routes, paint by the model's rows as before.
+/// Any resize of the main screen paints from the cursor; a taller one on
+/// the alternate screen (no scrollback to pull from) and the other routes
+/// paint by the model's rows as before.
 #[test]
-fn sixel_after_a_resize_the_alternate_screen_and_other_routes_paint_by_rows() {
+fn sixel_only_a_resize_of_the_main_screen_paints_from_the_cursor() {
     for rows in [12, 10] {
         let mut p = Painter::new(12, 40, Route::Sixel, Fake::default());
         let _ = p.feed(&session());

@@ -639,7 +639,6 @@ fn run_composed(
             background: replies.and_then(|r| r.background),
             session: setup.session,
             panel: harness.side_panel(),
-            pulls_under_alternate: setup.detected.terminal == detect::Terminal::Foot,
         },
         cache: &setup.cache,
         frames: setup.motion.frames(),
@@ -781,7 +780,6 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
                 background: replies.as_ref().and_then(|r| r.background),
                 session: setup.session,
                 panel: args.harness.side_panel(),
-                pulls_under_alternate: detected.terminal == detect::Terminal::Foot,
             };
             wrap::run(session, &plan.launch, detected.route, motion, &cache)
                 .map_err(|e| e.to_string())

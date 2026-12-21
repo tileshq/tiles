@@ -20,10 +20,9 @@
 //!   blanked until it scrolls up; the cells its picture leaves get the
 //!   harness's text back, as on pre-cut; after a resize of the main screen,
 //!   which may push rows into the terminal's scrollback or pull them back,
-//!   or a taller one under the alternate screen, which may pull them back,
-//!   it paints the main screen from the harness's cursor until the harness
-//!   puts it on a row by number, while the alternate screen, with no
-//!   scrollback, paints by row number as before;
+//!   it paints from the harness's cursor until the harness puts it on a row
+//!   by number, while the alternate screen, with no scrollback, paints by
+//!   row number as before;
 //! - a whole card whose block shows only its first or last row (the rest
 //!   off the screen or the harness's viewport) still draws that row;
 //! - pre-cut: the card shows from its block's first row, never waiting for
@@ -101,19 +100,14 @@
 //!   text and cursor down together while the model adds rows at the foot,
 //!   and after a shorter one it pushes rows off its top (foot every row
 //!   lost, `XTerm` enough to keep the cursor), which the model pushes too,
-//!   every row lost up to its cursor's row; foot pulls rows back into the
-//!   main screen on a taller resize made while the alternate screen shows
-//!   too, its text and saved cursor alike (`XTerm` keeps the text there and
-//!   moves only the saved cursor); so after any resize of the main screen,
-//!   and, in foot, after a taller one under the alternate screen (not a
-//!   shorter one, which the model does not follow), until the harness puts
-//!   its cursor on a row of the main screen by number, every paint of the
-//!   main screen moves from the harness's cursor, saved and restored around
-//!   it, writes no row under the lowest that cursor has stood on, and
-//!   paints nothing while the harness holds a cursor saved; once it does,
-//!   the model forgets the rows written before, which the terminal keeps
-//!   as it shows them; the alternate screen, with no scrollback, neither
-//!   ends this nor paints under it;
+//!   every row lost up to its cursor's row; so after any resize, until the
+//!   harness puts its cursor on a row of the main screen by number, every
+//!   paint of the main screen moves from the harness's cursor, saved and
+//!   restored around it, writes no row under the lowest that cursor has
+//!   stood on, and paints nothing while the harness holds a cursor saved;
+//!   once it does, the model forgets the rows written before, which the
+//!   terminal keeps as it shows them; the alternate screen, with no
+//!   scrollback, neither ends this nor paints under it;
 //! - a panic inside the screen model (`vt100` has some on narrowing resizes
 //!   and one-row screens) never reaches the harness: the painter stops
 //!   drawing and passes every later byte through unchanged, adding only the
@@ -529,28 +523,17 @@ pub struct Painter<P: Pictures> {
     /// cursor, moving its text and its cursor down together, while the model
     /// adds its rows at the foot; after a shorter one the model pushes at
     /// least as many rows off its top as the terminal
-    /// ([`Painter::push_lost_rows`]). foot pulls rows back into the main
-    /// screen on a taller resize made while the alternate screen shows too,
-    /// its saved cursor with them ([`Painter::pulls_under_alternate`]).
-    /// After any resize of the main screen, and, there, after a taller one
-    /// under the alternate screen (not a shorter one),
+    /// ([`Painter::push_lost_rows`]). After any resize of the main screen,
     /// until the harness puts its cursor on a row of the main screen by
     /// number, a paint of the main screen moves from the harness's cursor,
     /// which stands as far from every row of text in both
     /// ([`Painter::goto`]), and writes no row under the lowest the cursor
-    /// has stood on the main screen since the last resize, kept here (0
-    /// after a resize under the alternate screen, raised to the main
-    /// cursor's row on the first paint back): the terminal's cursor is on
-    /// screen, so that row is too. The alternate screen has no scrollback to
-    /// pull from: what happens there leaves this as it is, and a paint there
-    /// moves by row number as before ([`Painter::drifting`]).
+    /// has stood on the main screen since the last resize, kept here: the
+    /// terminal's cursor is on screen, so that row is too. The alternate
+    /// screen has no scrollback to pull from: what happens there leaves this
+    /// as it is, and a paint there moves by row number as before
+    /// ([`Painter::drifting`]).
     drift: Option<u16>,
-    /// Sixel: the terminal pulls rows back into the main screen on a taller
-    /// resize made while the alternate screen shows, its text and saved
-    /// cursor alike, as foot 1.16.2 does; `XTerm`(390) keeps the text where
-    /// it was and moves only the saved cursor, so there the model's rows
-    /// stay the terminal's and no drift starts.
-    pulls_under_alternate: bool,
 }
 
 /// First image id the painter's own pictures use (pre-cut and sixel
@@ -866,17 +849,7 @@ impl<P: Pictures> Painter<P> {
             resized: HashSet::new(),
             first_image: FIRST_IMAGE,
             drift: None,
-            pulls_under_alternate: false,
         }
-    }
-
-    /// Sixel: follows a taller resize made under the alternate screen as
-    /// one of the main screen ([`Painter::pulls_under_alternate`]), for a
-    /// terminal that pulls rows back behind the alternate screen.
-    #[must_use]
-    pub fn with_pulls_under_alternate(mut self, pulls: bool) -> Self {
-        self.pulls_under_alternate = pulls;
-        self
     }
 
     /// Sends and draws cards under session `session`'s image ids
@@ -1122,12 +1095,7 @@ impl<P: Pictures> Painter<P> {
     ///
     /// Sixel: a resize of the main screen starts [`Painter::drift`], or
     /// during one starts its lowest row again from the cursor's, once a
-    /// shorter one has pushed the rows lost off the model's top. A taller
-    /// resize under the alternate screen, in a terminal that pulls rows
-    /// back behind it ([`Painter::pulls_under_alternate`]), starts it too,
-    /// its lowest row taken from the main screen's cursor on the first
-    /// paint back, or keeps one already on as it is; a shorter one there
-    /// leaves it as it is and pushes no rows.
+    /// shorter one has pushed the rows lost off the model's top.
     pub fn resize(&mut self, rows: u16, cols: u16) -> Vec<u8> {
         if self.broken {
             return self.pass(&[]);
@@ -1136,7 +1104,6 @@ impl<P: Pictures> Painter<P> {
         let out = contained(|| {
             let screen = self.parser.screen();
             let main = !screen.alternate_screen();
-            let taller = rows > screen.size().0;
             let sixel = self.route == Route::Sixel && main;
             if sixel {
                 self.push_lost_rows(rows);
@@ -1147,11 +1114,6 @@ impl<P: Pictures> Painter<P> {
                 self.drift = Some(y);
                 self.note(|| {
                     format!("resized to {rows} by {cols}; painting from the cursor, rows to {y}")
-                });
-            } else if self.route == Route::Sixel && taller && self.pulls_under_alternate {
-                self.drift.get_or_insert(0);
-                self.note(|| {
-                    format!("resized to {rows} by {cols} under the alternate screen; the main screen paints from the cursor")
                 });
             }
             self.painted.clear();
@@ -1622,7 +1584,6 @@ impl<P: Pictures> Painter<P> {
             found,
             partials,
         } = self.scan_reach(rows, cols);
-        let reach = self.reach();
         if (!found.is_empty() || !partials.is_empty())
             && let Some(bg) = screen_background(self.parser.screen())
         {
@@ -1685,7 +1646,7 @@ impl<P: Pictures> Painter<P> {
             let growing = self.growing_typed(&copies, &totals, &cells, rows);
             best.extend(growing);
         }
-        self.above_last_row(&mut best, rows.min(reach.saturating_add(1)));
+        self.above_last_row(&mut best, rows.min(self.reach().saturating_add(1)));
         self.give_back_left(&mut out, &best);
         self.give_back_placed(&mut out, &best);
         self.blank_tokens(&mut out, &best, (&cells, &sigs), &found, &partials);
