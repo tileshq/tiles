@@ -10,11 +10,9 @@
 //! line; a left axis appears if and only if any column value is left out (M1);
 //! paired columns keep a pair gap of at most 2 px and group padding of at most
 //! 0.1 of the band step; no gridline strikes any written value; and a named
-//! value is left out only beside another named or the last point. Each
-//! card's category labels are held to what it wrote under ADR-143 alone, as
-//! `bar_line_sweep_adr143.txt` records them: the cards writing fewer, where
-//! the always-drawn right-hand axis takes the room of the plot, to the count
-//! recorded here, and the labels written to the recorded total.
+//! value is left out only beside another named or the last point. No card
+//! writes fewer line values, column values or category labels than it did
+//! under ADR-143 alone, as `bar_line_sweep_adr143.txt` records them.
 //!
 //! The default run judges every seventh card; the whole sweep is ignored by
 //! default and runs with `cargo test -p tiles-engine --test bar_line_sweep
@@ -205,9 +203,11 @@ struct Tally {
     wide_column_faults: usize,
     /// The category labels written under the plot.
     category_labels: usize,
-    /// A card writing fewer category labels than under ADR-143 (allowed up to
-    /// the recorded count: the always-drawn right-hand axis takes 27 to 43 px
-    /// of the plot, ADR-159).
+    /// A card writing fewer line values than under ADR-143.
+    fewer_values: usize,
+    /// A card writing fewer column values than under ADR-143.
+    fewer_column_values: usize,
+    /// A card writing fewer category labels than under ADR-143.
     fewer_category_labels: usize,
 }
 
@@ -588,15 +588,27 @@ fn sweep(every: usize) -> Tally {
                             let s = e
                                 .scene(&intent, &opts)
                                 .unwrap_or_else(|err| panic!("{tag}: {err}"));
-                            let cats = t.category_labels;
+                            let (lines, cols, cats) =
+                                (t.written, t.column_written, t.category_labels);
                             judge(&e, &s, &tag, &r, series, hl, &mut t);
-                            let [_, _, was_cats] = before[n_card - 1]
+                            let [was, was_cols, was_cats] = before[n_card - 1]
                                 .unwrap_or_else(|| panic!("{tag}: refused under ADR-143"));
                             if t.category_labels - cats < was_cats {
                                 t.fewer_category_labels += 1;
                                 println!(
                                     "FEWER CATEGORY LABELS {tag}: {} of {was_cats}",
                                     t.category_labels - cats
+                                );
+                            }
+                            if t.written - lines < was {
+                                t.fewer_values += 1;
+                                println!("FEWER VALUES {tag}: {} of {was}", t.written - lines);
+                            }
+                            if t.column_written - cols < was_cols {
+                                t.fewer_column_values += 1;
+                                println!(
+                                    "FEWER COLUMN VALUES {tag}: {} of {was_cols}",
+                                    t.column_written - cols
                                 );
                             }
                         }
@@ -641,20 +653,25 @@ fn assert_sweep(t: &Tally, recorded: &Tally) {
         (recorded.cards, recorded.refused),
         "the sweep's cards"
     );
+    assert_eq!(
+        (
+            t.fewer_values,
+            t.fewer_column_values,
+            t.fewer_category_labels
+        ),
+        (0, 0, 0),
+        "M22: no card writes fewer line values, column values or category labels than under \
+         ADR-143: {t:#?}"
+    );
     assert!(
-        t.written >= recorded.written
-            && t.column_written >= recorded.column_written
-            && t.category_labels >= recorded.category_labels,
-        "M22: at least the recorded line values, column values and category labels are \
-         written: {t:#?}"
+        t.written >= recorded.written && t.column_written >= recorded.column_written,
+        "M22: at least the recorded line and column values are written: {t:#?}"
     );
     assert!(
         t.named_float <= recorded.named_float
             && t.named_missing <= recorded.named_missing
-            && t.last_missing <= recorded.last_missing
-            && t.fewer_category_labels <= recorded.fewer_category_labels,
-        "M22: no more of each residue than recorded, nor more cards writing fewer category \
-         labels than under ADR-143, where the right-hand axis takes its room: {t:#?}"
+            && t.last_missing <= recorded.last_missing,
+        "M22: no more of each residue than recorded: {t:#?}"
     );
 }
 
@@ -671,8 +688,6 @@ fn m22_every_seventh_card_of_the_sweep_holds_the_line_rules() {
             named_float: SAMPLE_NAMED_FLOAT,
             named_missing: SAMPLE_NAMED_MISSING,
             last_missing: SAMPLE_LAST_MISSING,
-            category_labels: SAMPLE_CATEGORY_LABELS,
-            fewer_category_labels: SAMPLE_FEWER_CATEGORY_LABELS,
             ..Tally::default()
         },
     );
@@ -692,8 +707,6 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
             named_float: ALL_NAMED_FLOAT,
             named_missing: ALL_NAMED_MISSING,
             last_missing: ALL_LAST_MISSING,
-            category_labels: ALL_CATEGORY_LABELS,
-            fewer_category_labels: ALL_FEWER_CATEGORY_LABELS,
             ..Tally::default()
         },
     );
@@ -708,12 +721,8 @@ const SAMPLE_COLUMN_WRITTEN: usize = 11_377;
 const SAMPLE_NAMED_FLOAT: usize = 131;
 const SAMPLE_NAMED_MISSING: usize = 16;
 const SAMPLE_LAST_MISSING: usize = 80;
-const SAMPLE_CATEGORY_LABELS: usize = 15_210;
-const SAMPLE_FEWER_CATEGORY_LABELS: usize = 409;
 const ALL_WRITTEN: usize = 141_997;
 const ALL_COLUMN_WRITTEN: usize = 79_589;
 const ALL_NAMED_FLOAT: usize = 939;
 const ALL_NAMED_MISSING: usize = 94;
 const ALL_LAST_MISSING: usize = 556;
-const ALL_CATEGORY_LABELS: usize = 106_399;
-const ALL_FEWER_CATEGORY_LABELS: usize = 2_895;
