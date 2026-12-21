@@ -49,6 +49,8 @@ struct Fake {
     gate: Option<Gate>,
     /// Each part cut says so after its rows: the card drawn again.
     again: bool,
+    /// Each part takes this many milliseconds to cut, as a dashboard's.
+    cut_ms: u64,
 }
 
 /// Holds the cuts asked while it is shut, until it opens.
@@ -159,10 +161,12 @@ impl Pictures for Fake {
         }
         let (frame, huge, cut_on) = (cut.frame, self.huge, Arc::clone(&self.cut_on));
         let (gate, again) = (self.gate.clone(), if self.again { " again" } else { "" });
+        let takes = Duration::from_millis(self.cut_ms);
         Some(Box::new(move || {
             if let Some(gate) = gate {
                 gate.pass();
             }
+            std::thread::sleep(takes);
             cut_on.lock().unwrap().push(std::thread::current().id());
             let png = match frame {
                 Some(_) if huge => vec![b'x'; 70 * 1024],
@@ -2590,6 +2594,76 @@ fn precut_a_card_arriving_at_the_foot_is_never_cut_on_the_relay_thread() {
             .collect::<Vec<_>>(),
         [(1, 23, None)],
         "the crisp card, whole"
+    );
+}
+
+/// A card shown in part and scrolled a row a line by the harness's output,
+/// faster than its part is cut, goes up where it stands once the output
+/// stops, within the part being cut then and its own cut, and a tick: it
+/// never waits for the parts of the places it scrolled through.
+#[test]
+fn precut_a_card_scrolled_by_output_goes_up_one_cut_after_the_output_stops() {
+    const CUT_MS: u64 = 150;
+    let fake = Fake {
+        rows: 23,
+        cut_ms: CUT_MS,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None);
+    let mut block = String::new();
+    for row in 1..=23u16 {
+        let _ = write!(block, "[tile:a1b2c3 {row:02}/23]\r\n");
+    }
+    let _ = p.feed(block.as_bytes());
+    assert!(p.whole.contains("a1b2c3"), "typed whole at the top");
+    // 26 lines under it, 20 ms apart, a tick every 50 ms: the screen fills
+    // with the first 6, and each of the other 20 scrolls the card up a row,
+    // leaving its rows 21 to 23 on screen.
+    let started = Instant::now();
+    let mut lines = 1..=26u16;
+    let mut stopped = None;
+    let mut step = 0u64;
+    while started.elapsed() < Duration::from_secs(8) {
+        step += 1;
+        let at = Duration::from_millis(step * 10);
+        if let Some(wait) = at.checked_sub(started.elapsed()) {
+            std::thread::sleep(wait);
+        }
+        let now = Duration::from_millis(100) + started.elapsed();
+        if step.is_multiple_of(5) {
+            let _ = p.tick(now);
+        }
+        if step.is_multiple_of(2)
+            && let Some(n) = lines.next()
+        {
+            p.set_now(now);
+            let line = format!("line {n}\r\n");
+            let _ = p.feed(line.as_bytes());
+            if lines.is_empty() {
+                stopped = Some(Instant::now());
+            }
+        }
+        let placed = p.strips.get("a1b2c3").is_some_and(|s| {
+            s.first().is_some_and(|f| f.lo == 21) && s.last().is_some_and(|l| l.hi == 23)
+        });
+        if placed && stopped.is_some() {
+            break;
+        }
+    }
+    let stopped = stopped.expect("26 lines written");
+    let late = stopped.elapsed();
+    let strips = &p.strips["a1b2c3"];
+    assert_eq!(
+        (strips[0].lo, strips.last().map(|s| s.hi), strips[0].y),
+        (21, Some(23), 0),
+        "rows 21 to 23 at the top"
+    );
+    // The part being cut when the output stopped, the card's own part and a
+    // tick, with as much again to spare for a busy machine.
+    let bound = Duration::from_millis(2 * (2 * CUT_MS + 50));
+    assert!(
+        late <= bound,
+        "the card went up {late:?} after the output stopped, over {bound:?}"
     );
 }
 

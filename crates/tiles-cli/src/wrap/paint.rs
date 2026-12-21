@@ -71,8 +71,10 @@
 //!   decoded, cut and encoded on the cutter's thread ([`super::cutter`]) and
 //!   placed at the first paint or tick once it is made, about a tick later;
 //!   its rows stand blanked meanwhile, and an entrance's clock stands while
-//!   its frame's part is cut. A part of a card gone or drawn again since it
-//!   was asked for is never placed (ADR-162);
+//!   its frame's part is cut. A card's new part takes the place of its
+//!   parts still waiting, so a moved card never waits behind cuts of places
+//!   it has left. A part of a card gone or drawn again since it was asked
+//!   for is never placed (ADR-162);
 //! - token text that is not drawn over, or is half typed, is blanked, and
 //!   so is a code fence line (```` ```tiles ````, ```` ``` ````) on the row
 //!   right above a block's first row or right below its last; any other
@@ -2872,8 +2874,9 @@ impl<P: Pictures> Painter<P> {
     }
 
     /// Pre-cut: the cut `cut` as made, if it is; else asks the cutter for
-    /// it, once, before the cuts ahead when `owed`. A cut that gave nothing
-    /// is had as no PNG and not asked for again.
+    /// it, once, before the cuts ahead when `owed`, in place of the card's
+    /// owed cuts still waiting: a card moved since needs only this one. A
+    /// cut that gave nothing is had as no PNG and not asked for again.
     fn cut(&mut self, cut: &Cut, owed: bool) -> Option<Rc<Vec<Vec<u8>>>> {
         if let Some((_, pngs)) = self
             .made
@@ -2889,6 +2892,11 @@ impl<P: Pictures> Painter<P> {
             self.keep_made(cut.clone(), Vec::new());
             return Some(Rc::new(Vec::new()));
         };
+        if owed {
+            for ticket in self.cutter.supersede(&cut.id) {
+                self.asked.remove(&ticket);
+            }
+        }
         if let Some(ticket) = self.cutter.ask(&cut.id, owed, work) {
             self.asked.insert(ticket, cut.clone());
             let (rows, frame) = (cut.first + 1..=cut.first + cut.count, cut.frame);

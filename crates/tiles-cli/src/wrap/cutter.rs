@@ -13,6 +13,10 @@
 //!   the painter asks again at a later paint.
 //! - **Owed first.** A job a card on screen waits for goes before any job
 //!   cut ahead.
+//! - **Newest owed.** A card's new owed job takes the place of its owed jobs
+//!   still waiting ([`Cutter::supersede`]): a card moved again before its
+//!   part is cut needs only the part for where it stands now, so it never
+//!   waits behind cuts of places it has left.
 //! - **Forgotten jobs.** A card dropped or drawn again has its waiting jobs
 //!   dropped; one already being cut comes back under a ticket the painter no
 //!   longer holds, and is never placed.
@@ -170,6 +174,21 @@ impl Cutter {
                 keep
             });
         }
+        dropped
+    }
+
+    /// Drops the owed jobs waiting for card `card`: the tickets dropped.
+    /// Its jobs ahead, and the one being cut, stay.
+    pub(crate) fn supersede(&self, card: &str) -> Vec<u64> {
+        let mut queue = self.shared.lock();
+        let mut dropped = Vec::new();
+        queue.owed.retain(|j| {
+            let keep = j.card != card;
+            if !keep {
+                dropped.push(j.ticket);
+            }
+            keep
+        });
         dropped
     }
 
@@ -372,6 +391,34 @@ mod tests {
         assert_eq!(done, [busy, other]);
         assert!(!cut.load(Ordering::SeqCst));
         assert_eq!(cutter.take().len(), 0);
+    }
+
+    #[test]
+    fn a_cards_owed_jobs_waiting_are_dropped_and_its_others_kept() {
+        let mut cutter = Cutter::new();
+        let gate = Arc::new(Barrier::new(2));
+        let busy = cutter.ask("a1b2c3", true, held(&gate, b"busy")).unwrap();
+        gate.wait();
+        let cut = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&cut);
+        let old = cutter
+            .ask(
+                "a1b2c3",
+                true,
+                Box::new(move || {
+                    flag.store(true, Ordering::SeqCst);
+                    None
+                }),
+            )
+            .unwrap();
+        let ahead = cutter.ask("a1b2c3", false, gives(b"ahead")).unwrap();
+        let other = cutter.ask("b0b0b0", true, gives(b"other")).unwrap();
+        assert_eq!(cutter.supersede("a1b2c3"), [old]);
+        let new = cutter.ask("a1b2c3", true, gives(b"new")).unwrap();
+        gate.wait();
+        let done: Vec<u64> = finished(&mut cutter, 4).into_iter().map(|d| d.0).collect();
+        assert_eq!(done, [busy, other, new, ahead]);
+        assert!(!cut.load(Ordering::SeqCst), "the old owed job is never cut");
     }
 
     #[test]
