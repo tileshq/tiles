@@ -128,10 +128,7 @@ fn setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back() {
         said.contains("  Shell          (wired zsh; open a new terminal tab to use it)"),
         "{said}"
     );
-    assert!(
-        said.ends_with("Next: run tiles check, then open a new terminal tab and type pi.\n"),
-        "{said}"
-    );
+    assert!(said.ends_with("Tiles is installed.\n"), "{said}");
     let wired = std::fs::read_to_string(&zshrc).unwrap();
     assert_eq!(
         wired,
@@ -799,10 +796,7 @@ fn a_new_terminal_tab_after_setup_finds_tiles_installed_off_path() {
             )),
             "{name}: {said}"
         );
-        assert!(
-            said.ends_with("Next: open a new terminal tab, run tiles check, then type pi.\n"),
-            "{name}: {said}"
-        );
+        assert!(said.ends_with("Tiles is installed.\n"), "{name}: {said}");
 
         let wired = std::fs::read_to_string(&script).unwrap();
         let kept = std::fs::read_to_string(&path_sh).unwrap();

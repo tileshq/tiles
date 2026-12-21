@@ -307,12 +307,6 @@ impl Fonts {
         ((line_height - content) / 2.0).floor() + ascent
     }
 
-    /// Ascent and descent per em.
-    #[must_use]
-    pub fn vertical_metrics(&self) -> (f32, f32) {
-        (self.ascent_em, self.descent_em)
-    }
-
     /// One line of text as glyph outlines and colour glyphs, with the
     /// baseline at y = 0 and the left edge at x = 0.
     #[must_use]

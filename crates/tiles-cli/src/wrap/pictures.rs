@@ -300,7 +300,7 @@ impl Decoded {
             if d.pixels.len() > 8 {
                 d.pixels.clear();
             }
-            d.pixels.insert(id.to_string(), pixels.clone());
+            d.pixels.insert(id.to_string(), Arc::clone(pixels));
         }
     }
 

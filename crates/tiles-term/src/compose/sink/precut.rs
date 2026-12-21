@@ -301,7 +301,7 @@ impl Precut {
     /// The entrance frame sent ahead that `band` shows, or the settled card
     /// sent with them, once: only over the whole card, and never placed
     /// before.
-    fn ahead(&mut self, band: &Band) -> Option<u32> {
+    fn sent_ahead(&mut self, band: &Band) -> Option<u32> {
         let whole = band.first == 0 && band.rows == band.card_rows && band.cols == band.card_cols;
         let reel = self.reels.get_mut(&band.card).filter(|_| whole)?;
         let Some(frame) = frame_of(band) else {
@@ -338,7 +338,7 @@ impl Precut {
         if band.rows == 0 || band.cols == 0 {
             return None;
         }
-        if let Some(image) = self.ahead(band) {
+        if let Some(image) = self.sent_ahead(band) {
             let z = self.z;
             self.z = z.saturating_add(1);
             cup(out, band.row, band.col);

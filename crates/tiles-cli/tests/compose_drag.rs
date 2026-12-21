@@ -214,7 +214,7 @@ impl Session {
         let png: Vec<u8> = head
             .chunks(4)
             .flat_map(|c| {
-                let n = c.iter().fold(0u32, |n, v| n << 6 | u32::from(*v));
+                let n = c.iter().fold(0u32, |n, v| (n << 6) | u32::from(*v));
                 n.to_be_bytes()[1..].to_vec()
             })
             .collect();

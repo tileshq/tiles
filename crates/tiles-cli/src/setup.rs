@@ -1315,11 +1315,12 @@ pub fn run(
     Ok(ok)
 }
 
-/// The closing line: what to try next, or why not yet. `go` says the harnesses
-/// were to change, `ok` that nothing failed, `move_asked` that a move was asked
-/// about, `blocked` names the step to see first, while `tiles` in a terminal
-/// would not start this one, and `added` names the folder the shell wiring
-/// puts on `PATH`, so `tiles` runs by name only in a new terminal tab.
+/// The closing line: that Tiles is installed, or why not yet. `go` says the
+/// harnesses were to change, `ok` that nothing failed, `move_asked` that a
+/// move was asked about, `blocked` names the step to see first, while `tiles`
+/// in a terminal would not start this one, and `added` names the folder the
+/// shell wiring puts on `PATH`, so `tiles` runs by name only in a new terminal
+/// tab.
 fn closing(
     args: Args,
     report: &Report,
@@ -1356,6 +1357,8 @@ fn closing(
             "Nothing for Tiles to change"
         };
         format!("{what}; see the lines above.")
+    } else if blocked.is_none() {
+        "Tiles is installed.".into()
     } else {
         let set_up: Vec<Harness> = report
             .plans
@@ -1368,11 +1371,7 @@ fn closing(
             })
             .map(|(h, _)| *h)
             .collect();
-        let next = if blocked.is_some() {
-            format!("Not yet: {first}")
-        } else {
-            "Next: ".to_string()
-        };
+        let next = format!("Not yet: {first}");
         // A harness the shell starts through tiles run once its edits have
         // run (ADR-069): one with a function in the script.
         let typed = report
@@ -1600,7 +1599,8 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
     );
     let mut answer = || {
         let mut line = String::new();
-        match std::io::stdin().lock().read_line(&mut line) {
+        let read = std::io::stdin().lock().read_line(&mut line);
+        match read {
             Ok(0) | Err(_) => None,
             Ok(_) => Some(line),
         }

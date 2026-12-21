@@ -97,6 +97,31 @@ impl State {
             && self.drills.is_empty()
     }
 
+    /// Asserts, in a build with debug assertions, what every state the
+    /// pane draws holds by design, for a call of `cards` cards.
+    pub fn check(&self, cards: usize) {
+        debug_assert!(
+            self.hidden.values().all(|names| !names.is_empty()),
+            "no card keeps an empty set of hidden series"
+        );
+        debug_assert!(
+            self.drills.values().all(|levels| !levels.is_empty()),
+            "no card keeps an empty list of drill levels"
+        );
+        debug_assert!(
+            self.hidden
+                .keys()
+                .chain(self.sorts.keys())
+                .chain(self.drills.keys())
+                .all(|card| *card < cards),
+            "every card hidden, sorted or drilled is a card of the call"
+        );
+        debug_assert!(
+            self.focus.as_ref().is_none_or(|f| f.card < cards),
+            "the focused value was clicked on a card of the call"
+        );
+    }
+
     /// The intent card `card` draws before any focus, hide or sort: its
     /// deepest drill, else the call's own.
     #[must_use]
@@ -113,6 +138,7 @@ impl State {
     /// `forms` are the engine's, to tell which columns a card highlights by.
     #[must_use]
     pub fn apply(&self, call: &[Intent], forms: &[Form]) -> Vec<Intent> {
+        self.check(call.len());
         let mut out: Vec<Intent> = (0..call.len())
             .filter_map(|i| self.base(call, i).cloned())
             .collect();
@@ -138,12 +164,14 @@ impl State {
     /// The series is the last one the card shows.
     pub fn toggle(&mut self, call: &[Intent], card: usize, name: &str) -> Result<(), String> {
         let names = self.base(call, card).map(series).unwrap_or_default();
+        // A refusal returns before anything changes: no empty set is left.
+        let was = self.hidden.get(&card);
+        let hides = |s: &str| was.is_some_and(|h| h.contains(s));
+        if !hides(name) && names.iter().filter(|s| !hides(s)).count() <= 1 {
+            return Err(format!("{name} is the last series on its card"));
+        }
         let hidden = self.hidden.entry(card).or_default();
         if !hidden.remove(name) {
-            let left = names.iter().filter(|s| !hidden.contains(*s)).count();
-            if left <= 1 {
-                return Err(format!("{name} is the last series on its card"));
-            }
             hidden.insert(name.to_string());
         }
         self.hidden.retain(|_, h| !h.is_empty());
@@ -397,6 +425,11 @@ pub fn drill(request: &Request, label: &str) -> Result<Request, String> {
             .map_or(fields.len(), |i| i + 1);
         fields.insert(at, next.clone());
     }
+    debug_assert!(
+        fields.iter().filter(|f| **f == next).count() == 1
+            && fields.len() <= tiles_intent::source::MAX_COLUMNS,
+        "a drill fetches the finer field once and no more fields than Omni takes"
+    );
     let mut sorts = source.sorts.clone();
     for sort in &mut sorts {
         if sort.field == *x && !source.sorts.iter().any(|s| s.field == next) {
@@ -522,6 +555,22 @@ mod tests {
             state.apply(&call, &tiles_engine::forms::load(None).unwrap()),
             call
         );
+    }
+
+    #[test]
+    fn a_refused_legend_click_leaves_the_state_as_it_was() {
+        // One series, and no series hidden on the card yet.
+        let call = [intent(
+            r#"{"v":1,"form":"grouped-bar","title":"Lisbon leads","claim":{"kind":"compare","tone":"good"},
+            "fields":{"x":"city","y":"sales","series":"product"},
+            "data":{"rows":[{"city":"Porto","product":"Espresso","sales":2},{"city":"Lisbon","product":"Espresso","sales":5}]}}"#,
+        )];
+        assert_eq!(series(&call[0]), ["Espresso"]);
+        let mut state = State::default();
+        let before = state.clone();
+        assert!(state.toggle(&call, 0, "Espresso").is_err());
+        assert_eq!(state, before, "a refused click changes nothing");
+        state.check(call.len());
     }
 
     fn bar_line() -> Intent {
@@ -670,6 +719,24 @@ mod tests {
             });
             assert_eq!(back.focus.is_some(), kept, "undrill, selection on {card}");
         }
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "no card keeps an empty list of drill levels")]
+    fn a_state_left_with_an_empty_drill_list_fails_its_check() {
+        let mut state = State::default();
+        state.drills.insert(0, Vec::new());
+        state.check(1);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "every card hidden, sorted or drilled is a card of the call")]
+    fn a_state_naming_a_card_the_call_lacks_fails_its_check() {
+        let mut state = State::default();
+        state.sorts.insert(2, Order::Desc);
+        state.check(2);
     }
 
     #[test]

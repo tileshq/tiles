@@ -117,8 +117,8 @@ fn a_block_typed_a_character_at_a_time_never_shows_a_short_mark_once_it_has_its_
 fn two_copies_two_cards_and_another_sessions_keep_their_own_ids() {
     let one = short(10);
     let two = block::short_lines("00aa11", 10, "Other", 60);
-    let mut text = one.clone();
-    text.extend(two.clone());
+    let mut text = one;
+    text.extend(two);
     let mut want = long(10);
     want.extend(block::lines("00aa11", 10, "Other", 60));
     assert_eq!(

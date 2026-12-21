@@ -1515,7 +1515,7 @@ fn two_big_numbers_in_a_row_are_compact_and_alike() {
     };
     let one = big_number("ARR reached $4.82M", 1.0);
     let alone = make(&one.to_string(), &painter, &no_omni, &cache(), &look).unwrap();
-    let mut two = one.clone();
+    let mut two = one;
     two["row"] = serde_json::json!([big_number("Users reached 482K", 0.1)]);
     let row = make(&two.to_string(), &painter, &no_omni, &cache(), &look).unwrap();
     assert_eq!(alone.cells.0, 39, "35 + 0.5 x 7 quarters, rounded up");

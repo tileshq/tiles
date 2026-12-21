@@ -332,7 +332,7 @@ impl Input {
             return true;
         }
         let motion = report.button & 32 != 0;
-        let which = (report.button & 3) | (report.button & 0xc0) >> 4;
+        let which = (report.button & 3) | ((report.button & 0xc0) >> 4);
         let bit = 1u16 << (which & 15);
         // `CSI M` names no button on a release, only "none".
         let named = matches!(mouse, Mouse::Cells | Mouse::Pixels(_));

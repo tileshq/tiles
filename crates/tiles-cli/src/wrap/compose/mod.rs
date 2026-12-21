@@ -1423,7 +1423,7 @@ mod tests {
                 self.2 -= 1;
                 return None;
             }
-            let made = self.1.clone();
+            let made = Arc::clone(&self.1);
             Some(Box::new(move || {
                 let here = std::thread::current().name().unwrap_or("").to_string();
                 made.lock().ok()?.push(here);
@@ -1469,7 +1469,7 @@ mod tests {
     #[test]
     fn the_loop_hands_pictures_to_the_maker_and_makes_none() {
         let made = Arc::new(Mutex::new(Vec::new()));
-        let mut deck = Away(vec![kitty::image_id(0x00a1_b2c3)], made.clone(), 0);
+        let mut deck = Away(vec![kitty::image_id(0x00a1_b2c3)], Arc::clone(&made), 0);
         let mut pipe = on_foot(&mut deck);
         assert_eq!(pipe.making(), Some(true), "the reveal's picture");
         let (tx, rx) = mpsc::sync_channel(4);
@@ -1497,7 +1497,7 @@ mod tests {
     fn a_picture_there_is_none_to_make_holds_back_none_after_it() {
         let made = Arc::new(Mutex::new(Vec::new()));
         // The reveal's step and the settled card both gone.
-        let mut deck = Away(vec![kitty::image_id(0x00a1_b2c3)], made.clone(), 2);
+        let mut deck = Away(vec![kitty::image_id(0x00a1_b2c3)], Arc::clone(&made), 2);
         let mut pipe = on_foot(&mut deck);
         assert_eq!(pipe.making(), Some(true), "the reveal's picture");
         let (tx, rx) = mpsc::sync_channel(4);

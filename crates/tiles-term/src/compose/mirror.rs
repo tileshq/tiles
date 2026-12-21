@@ -604,11 +604,11 @@ pub fn decode(data: &[u8]) -> Option<Vec<u8>> {
             b'/' => 63,
             _ => return None,
         };
-        acc = (acc << 6 | u32::from(v)) & 0xff_ffff;
+        acc = ((acc << 6) | u32::from(v)) & 0xff_ffff;
         bits += 6;
         if bits >= 8 {
             bits -= 8;
-            out.push(u8::try_from(acc >> bits & 0xff).unwrap_or(0));
+            out.push(u8::try_from((acc >> bits) & 0xff).unwrap_or(0));
         }
     }
     Some(out)

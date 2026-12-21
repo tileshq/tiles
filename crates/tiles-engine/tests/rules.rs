@@ -5613,7 +5613,7 @@ fn a_highlight_text_holding_a_list_highlights_on_the_first_call() {
     let mut v = fixture("column");
     let x = v["fields"]["x"].as_str().unwrap().to_string();
     let label = v["data"]["rows"][1][&x].as_str().unwrap().to_string();
-    v["highlight"] = serde_json::json!([label.clone()]).to_string().into();
+    v["highlight"] = serde_json::json!([label]).to_string().into();
     v["note"] = "Launch week".into();
     let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
     engine.mend(&mut intent);
@@ -7374,7 +7374,7 @@ fn m22_the_line_takes_one_value_per_category_from_any_of_its_rows() {
     // Given on every row of its month, the value is drawn once, not added.
     let mut v = fixture("bar-line");
     let rows = bar_line_rows(&v);
-    let mut repeated = rows.clone();
+    let mut repeated = rows;
     for pair in repeated.chunks_mut(2) {
         let rate = pair[0]["trial rate"].clone();
         pair[1]["trial rate"] = rate;

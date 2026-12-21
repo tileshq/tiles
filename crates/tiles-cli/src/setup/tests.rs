@@ -342,7 +342,7 @@ fn a_user_scope_claude_server_for_another_tiles_is_replaced_and_any_other_is_lef
     let mine = CLAUDE_ADDED.replace("    TILES_DRAW=text\n", "    TILES_DRAW=text\n    MINE=1\n");
     assert_eq!(
         other(mine),
-        Plan::Current(claude.clone()),
+        Plan::Current(claude),
         "a variable of the user's is kept"
     );
     assert!(matches!(
@@ -697,12 +697,7 @@ fn a_launcher_reads_nothing_to_install_and_is_set_up() {
                 text.contains("  Tiles on PATH  (already set up)\n"),
                 "{text}"
             );
-            assert!(
-                text.ends_with(
-                    "Next: run tiles check, then start a session with tiles run opencode.\n"
-                ),
-                "{text}"
-            );
+            assert!(text.ends_with("Tiles is installed.\n"), "{text}");
         }
     }
     assert_eq!(hints(&plans), Vec::<String>::new());
@@ -1105,7 +1100,7 @@ fn a_finished_machine_reads_already_set_up_with_paths_only_under_verbose() {
   Pi             (already set up)
   OpenCode       (skipped: not on PATH)
   Claude Code    (already set up)
-Next: run tiles check, then start a session with tiles run pi.
+Tiles is installed.
 ",
             header()
         )
@@ -1559,10 +1554,7 @@ Not yet: see the Other tiles line, then run tiles check, then start a session wi
         )),
         "{text}"
     );
-    assert!(
-        text.ends_with("Next: run tiles check, then start a session with tiles run pi.\n"),
-        "{text}"
-    );
+    assert!(text.ends_with("Tiles is installed.\n"), "{text}");
     // Moved already: the name it wanted is taken, so the move fails, says
     // so, and replaces nothing.
     std::fs::write(&old, "new").unwrap();
@@ -1703,7 +1695,7 @@ fn a_newer_tiles_first_on_path_is_named_newer_and_never_offered() {
   Other tiles    ({}, version 0.2.0, is newer than this one and comes first on PATH, so a terminal runs it)
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
-Next: run tiles check, then start a session with tiles run pi.
+Tiles is installed.
 ",
                 header(),
                 newer.display(),
@@ -1726,10 +1718,7 @@ fn an_older_tiles_later_on_path_is_only_named_and_blocks_nothing() {
         )),
         "{text}"
     );
-    assert!(
-        text.ends_with("Next: run tiles check, then start a session with tiles run pi.\n"),
-        "{text}"
-    );
+    assert!(text.ends_with("Tiles is installed.\n"), "{text}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1748,10 +1737,7 @@ fn a_newer_tiles_later_on_path_is_named_newer_and_never_offered() {
             )),
             "{text}"
         );
-        assert!(
-            text.ends_with("Next: run tiles check, then start a session with tiles run pi.\n"),
-            "{text}"
-        );
+        assert!(text.ends_with("Tiles is installed.\n"), "{text}");
     }
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -2010,10 +1996,7 @@ Nothing changed. To set it up, run tiles setup again, or tiles install <harness>
         text.contains("  Shell          (wired zsh; open a new terminal tab to use it)\n"),
         "{text}"
     );
-    assert!(
-        text.ends_with("Next: run tiles check, then open a new terminal tab and type pi.\n"),
-        "{text}"
-    );
+    assert!(text.ends_with("Tiles is installed.\n"), "{text}");
     assert_eq!(
         std::fs::read_to_string(&places.zshrc).unwrap(),
         crate::shell::block(&places.script, false)
@@ -2049,7 +2032,7 @@ fn a_wired_shell_is_left_as_it_is_and_listed_with_its_files_under_verbose() {
   Terminal       (warp: nothing to set up)
   Pi             (already set up)
   Shell          (already wired for zsh)
-Next: run tiles check, then open a new terminal tab and type pi.
+Tiles is installed.
 ",
             header()
         )
@@ -2071,38 +2054,58 @@ Next: run tiles check, then open a new terminal tab and type pi.
 
 #[test]
 fn the_closing_line_names_only_a_harness_the_shell_wired() {
-    for (name, wired, last) in [
+    for (name, wired, blocked_last) in [
         (
             "shell-close-claude",
             vec![Harness::Claude],
-            "Next: run tiles check, then open a new terminal tab and type claude.\n",
+            "Not yet: see the Tiles on PATH line, then run tiles check, then open a new terminal tab and type claude.\n",
         ),
         (
             "shell-close-none",
             Vec::new(),
-            "Next: run tiles check, then start a session with tiles run pi.\n",
+            "Not yet: see the Tiles on PATH line, then run tiles check, then start a session with tiles run pi.\n",
         ),
     ] {
-        let (root, places, mut r) = zsh_machine(name);
-        r.plans = vec![
-            (Harness::Pi, Plan::Current(PathBuf::from("/usr/bin/pi"))),
-            (Harness::Claude, Plan::Current(PathBuf::from("/bin/claude"))),
-        ];
-        r.shell = crate::shell::plan(
-            &places,
-            &zsh_on_path,
-            Path::new("/opt/homebrew/bin/tiles"),
-            &crate::shell::Found {
-                harnesses: wired,
-                others: vec![Harness::Pi],
-                ..crate::shell::Found::default()
-            },
-        );
-        let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
-        assert!(ok, "{text}");
-        assert!(text.ends_with(last), "{name}: {text}");
-        let _ = std::fs::remove_dir_all(root);
+        for (suffix, on_path, last) in [
+            ("open", true, "Tiles is installed.\n"),
+            ("blocked", false, blocked_last),
+        ] {
+            let (root, places, mut r) = zsh_machine(&format!("{name}-{suffix}"));
+            r.copies.on_path = on_path;
+            r.plans = vec![
+                (Harness::Pi, Plan::Current(PathBuf::from("/usr/bin/pi"))),
+                (Harness::Claude, Plan::Current(PathBuf::from("/bin/claude"))),
+            ];
+            r.shell = crate::shell::plan(
+                &places,
+                &zsh_on_path,
+                Path::new("/opt/homebrew/bin/tiles"),
+                &crate::shell::Found {
+                    harnesses: wired.clone(),
+                    others: vec![Harness::Pi],
+                    ..crate::shell::Found::default()
+                },
+            );
+            let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
+            assert!(ok, "{text}");
+            assert!(text.ends_with(last), "{name}-{suffix}: {text}");
+            let _ = std::fs::remove_dir_all(root);
+        }
     }
+}
+
+#[test]
+fn an_unblocked_setup_with_only_shell_wiring_says_tiles_is_installed() {
+    let (root, _, mut r) = zsh_machine("shell-close-refused");
+    r.plans = vec![(
+        Harness::Pi,
+        Plan::Refused(PathBuf::from("/bin/pi"), "holds settings of yours".into()),
+    )];
+    r.left = true;
+    let (text, _, ok) = drive(Args::default(), &r, Some("y\n"));
+    assert!(ok, "{text}");
+    assert!(text.ends_with("Tiles is installed.\n"), "{text}");
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -2233,10 +2236,7 @@ fn a_tiles_off_path_is_put_on_path_by_the_shell_wiring_only_on_yes() {
         )),
         "{text}"
     );
-    assert!(
-        text.ends_with("Next: open a new terminal tab, run tiles check, then type pi.\n"),
-        "{text}"
-    );
+    assert!(text.ends_with("Tiles is installed.\n"), "{text}");
     // The PATH line is in its own file, read by its own lines, not in the
     // harness script tiles shell off deletes.
     assert!(

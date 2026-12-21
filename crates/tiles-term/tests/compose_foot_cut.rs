@@ -99,7 +99,7 @@ impl Art for Cards {
     /// decode their file then.
     fn source(&mut self, card: CardId, step: u8, _: u16, count: u16) -> Option<Source> {
         let (cols, _) = *self.known.get(&card)?;
-        let made = self.made.clone();
+        let made = Arc::clone(&self.made);
         Some(Box::new(move || pixels(&made, card, cols, count, step)))
     }
     fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
