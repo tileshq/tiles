@@ -1,0 +1,103 @@
+tiles session 185845be9f6097f8 on the kitty-precut route, 35 rows by 52 columns
+  41545.7 6f5be0 in the cache
+  41545.7 6f5be0 entrance of 10 frames queued
+  42020.1 6f5be0 entrance in the terminal
+  43061.0 row 16 written back from column 5 over 11 columns
+  43079.0 6f5be0 entrance starts
+  43079.0 6f5be0 rows 1 to 1 placed frame 1 at screen row 16
+  43135.3 row 17 written back from column 5 over 9 columns
+  43135.3 6f5be0 rows 1 to 1 placed frame 2 at screen row 16
+  43157.5 6f5be0 rows 2 to 3 placed frame 2 at screen row 17
+  43213.4 6f5be0 rows 1 to 3 placed frame 3 at screen row 16
+  43230.6 6f5be0 rows 1 to 5 placed frame 4 at screen row 16
+  43284.9 row 21 written back from column 5 over 5 columns
+  43284.9 6f5be0 rows 1 to 5 placed frame 5 at screen row 16
+  43304.0 6f5be0 rows 6 to 6 placed frame 5 at screen row 21
+  43332.9 6f5be0 rows 1 to 6 placed frame 6 at screen row 16
+  43390.5 6f5be0 rows 1 to 6 placed frame 7 at screen row 16
+  43400.3 row 22 written back from column 5 over 18 columns
+  43400.3 6f5be0 rows 1 to 7 placed frame 7 at screen row 15
+  43413.7 row 22 written back from column 5 over 9 columns
+  43443.3 6f5be0 rows 1 to 8 placed frame 8 at screen row 14
+  43496.7 row 22 written back from column 5 over 16 columns
+  43496.7 6f5be0 rows 1 to 9 placed frame 9 at screen row 13
+  43513.1 row 22 written back from column 5 over 7 columns
+  43513.1 6f5be0 rows 1 to 10 placed frame 9 at screen row 12
+  43529.7 6f5be0 rows 1 to 10 placed frame 10 at screen row 12
+  43584.5 row 22 written back from column 5 over 12 columns
+  43584.5 6f5be0 rows 1 to 12 placed settled at screen row 10
+  43584.5 6f5be0 entrance over
+  43639.9 row 22 written back from column 5 over 11 columns
+  43657.2 row 22 written back from column 5 over 18 columns
+  43657.2 6f5be0 rows 1 to 14 placed settled at screen row 8
+  43909.6 row 22 written back from column 5 over 8 columns
+  43909.6 6f5be0 rows 1 to 16 placed settled at screen row 6
+  43978.6 row 22 written back from column 5 over 6 columns
+  43997.7 row 22 written back from column 5 over 12 columns
+  43997.7 6f5be0 rows 1 to 18 placed settled at screen row 4
+  44054.4 row 22 written back from column 5 over 2 columns
+  44073.2 row 22 written back from column 5 over 11 columns
+  44073.2 6f5be0 rows 1 to 19 placed settled at screen row 3
+  44175.4 row 17 written back from column 5 over 16 columns
+  44175.4 row 18 written back from column 5 over 16 columns
+  44175.4 row 19 written back from column 5 over 16 columns
+  44175.4 row 20 written back from column 5 over 16 columns
+  44175.4 row 21 written back from column 5 over 16 columns
+  44175.4 row 22 written back from column 5 over 18 columns
+  44175.4 6f5be0 rows 4 to 20 placed settled at screen row 0
+  44195.0 6f5be0 whole: rows 7 to 25 from screen row 0
+  44195.0 6f5be0 rows 7 to 25 placed settled at screen row 0
+ 158929.8 row 0 written back from column 5 over 16 columns
+ 158929.8 row 1 written back from column 5 over 16 columns
+ 158929.8 row 2 written back from column 5 over 16 columns
+ 158929.8 6f5be0 rows 1 to 23 placed settled at screen row 3
+ 158954.7 row 3 written back from column 5 over 16 columns
+ 158954.7 row 4 written back from column 5 over 16 columns
+ 158954.7 row 5 written back from column 5 over 16 columns
+ 158954.7 row 6 written back from column 5 over 16 columns
+ 158954.7 row 7 written back from column 5 over 16 columns
+ 158954.7 row 8 written back from column 5 over 16 columns
+ 158954.7 row 9 written back from column 5 over 16 columns
+ 158954.7 row 10 written back from column 5 over 16 columns
+ 158954.7 row 11 written back from column 5 over 16 columns
+ 158954.7 row 12 written back from column 5 over 16 columns
+ 158954.7 row 13 written back from column 5 over 16 columns
+ 158954.7 row 14 written back from column 5 over 16 columns
+ 158954.7 row 15 written back from column 5 over 16 columns
+ 158954.7 6f5be0 rows 1 to 10 placed settled at screen row 16
+ 159976.5 6f5be0 rows 1 to 22 placed settled at screen row 4
+ 160002.4 row 19 written back from column 5 over 16 columns
+ 160002.4 row 20 written back from column 5 over 16 columns
+ 160002.4 row 21 written back from column 5 over 16 columns
+ 160002.4 row 22 written back from column 5 over 16 columns
+ 160002.4 row 23 written back from column 5 over 16 columns
+ 160002.4 row 24 written back from column 5 over 16 columns
+ 160002.4 row 25 written back from column 5 over 16 columns
+ 160002.4 6f5be0 rows 7 to 25 placed settled at screen row 0
+ 161765.5 6f5be0 rows 1 to 25 placed settled at screen row 0
+ 161782.9 row 0 written back from column 5 over 16 columns
+ 161782.9 row 1 written back from column 5 over 16 columns
+ 161782.9 row 2 written back from column 5 over 16 columns
+ 161782.9 row 3 written back from column 5 over 16 columns
+ 161782.9 row 4 written back from column 5 over 16 columns
+ 161782.9 row 5 written back from column 5 over 16 columns
+ 161782.9 row 6 written back from column 5 over 16 columns
+ 161782.9 row 7 written back from column 5 over 16 columns
+ 161782.9 row 8 written back from column 5 over 16 columns
+ 161782.9 row 9 written back from column 5 over 16 columns
+ 161782.9 row 10 written back from column 5 over 16 columns
+ 161782.9 row 11 written back from column 5 over 16 columns
+ 161782.9 row 12 written back from column 5 over 16 columns
+ 161782.9 row 13 written back from column 5 over 16 columns
+ 161782.9 row 14 written back from column 5 over 16 columns
+ 161782.9 row 15 written back from column 5 over 16 columns
+ 161782.9 6f5be0 rows 1 to 10 placed settled at screen row 16
+ 165903.0 6f5be0 rows 1 to 16 placed settled at screen row 10
+ 165920.5 row 19 written back from column 5 over 16 columns
+ 165920.5 row 20 written back from column 5 over 16 columns
+ 165920.5 row 21 written back from column 5 over 16 columns
+ 165920.5 row 22 written back from column 5 over 16 columns
+ 165920.5 row 23 written back from column 5 over 16 columns
+ 165920.5 row 24 written back from column 5 over 16 columns
+ 165920.5 row 25 written back from column 5 over 16 columns
+ 165920.5 6f5be0 rows 7 to 25 placed settled at screen row 0

@@ -1,0 +1,152 @@
+{
+  "speed": "fast",
+  "gap_s": 0.04,
+  "x": "180",
+  "y": "360",
+  "stills": [
+    {
+      "i": 0,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-000.png",
+      "t": "2026-12-21T09:26:53.016-08:00",
+      "capture_ms": 87.0
+    },
+    {
+      "i": 1,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-001.png",
+      "t": "2026-12-21T09:26:53.082-08:00",
+      "capture_ms": 48.4
+    },
+    {
+      "i": 2,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-002.png",
+      "t": "2026-12-21T09:26:53.182-08:00",
+      "capture_ms": 52.7
+    },
+    {
+      "i": 3,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-003.png",
+      "t": "2026-12-21T09:26:53.280-08:00",
+      "capture_ms": 46.7
+    },
+    {
+      "i": 4,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-004.png",
+      "t": "2026-12-21T09:26:53.423-08:00",
+      "capture_ms": 88.6
+    },
+    {
+      "i": 5,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-005.png",
+      "t": "2026-12-21T09:26:53.478-08:00",
+      "capture_ms": 47.3
+    },
+    {
+      "i": 6,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-006.png",
+      "t": "2026-12-21T09:26:53.576-08:00",
+      "capture_ms": 47.3
+    },
+    {
+      "i": 7,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-007.png",
+      "t": "2026-12-21T09:26:53.680-08:00",
+      "capture_ms": 47.4
+    },
+    {
+      "i": 8,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-008.png",
+      "t": "2026-12-21T09:26:53.782-08:00",
+      "capture_ms": 48.0
+    },
+    {
+      "i": 9,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-009.png",
+      "t": "2026-12-21T09:26:53.885-08:00",
+      "capture_ms": 47.1
+    },
+    {
+      "i": 10,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-010.png",
+      "t": "2026-12-21T09:26:53.973-08:00",
+      "capture_ms": 43.8
+    },
+    {
+      "i": 11,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-011.png",
+      "t": "2026-12-21T09:26:54.081-08:00",
+      "capture_ms": 45.4
+    },
+    {
+      "i": 12,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-012.png",
+      "t": "2026-12-21T09:26:54.182-08:00",
+      "capture_ms": 49.2
+    },
+    {
+      "i": 13,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-013.png",
+      "t": "2026-12-21T09:26:54.281-08:00",
+      "capture_ms": 45.2
+    },
+    {
+      "i": 14,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-014.png",
+      "t": "2026-12-21T09:26:54.415-08:00",
+      "capture_ms": 83.2
+    },
+    {
+      "i": 15,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-015.png",
+      "t": "2026-12-21T09:26:54.477-08:00",
+      "capture_ms": 43.8
+    },
+    {
+      "i": 16,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-016.png",
+      "t": "2026-12-21T09:26:54.578-08:00",
+      "capture_ms": 44.0
+    },
+    {
+      "i": 17,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-017.png",
+      "t": "2026-12-21T09:26:54.676-08:00",
+      "capture_ms": 42.6
+    },
+    {
+      "i": 18,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-018.png",
+      "t": "2026-12-21T09:26:54.777-08:00",
+      "capture_ms": 44.4
+    },
+    {
+      "i": 19,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-019.png",
+      "t": "2026-12-21T09:26:54.879-08:00",
+      "capture_ms": 45.1
+    },
+    {
+      "i": 20,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-020.png",
+      "t": "2026-12-21T09:26:54.981-08:00",
+      "capture_ms": 44.9
+    },
+    {
+      "i": 21,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-021.png",
+      "t": "2026-12-21T09:26:55.073-08:00",
+      "capture_ms": 43.7
+    },
+    {
+      "i": 22,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-022.png",
+      "t": "2026-12-21T09:26:55.175-08:00",
+      "capture_ms": 44.8
+    },
+    {
+      "i": 23,
+      "path": "/tmp/tiles-vm3b/stills/v031-rex-wheel-fast/v031-rex-wheel-fast-023.png",
+      "t": "2026-12-21T09:26:55.275-08:00",
+      "capture_ms": 45.4
+    }
+  ]
+}

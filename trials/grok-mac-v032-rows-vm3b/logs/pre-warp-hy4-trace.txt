@@ -1,0 +1,74 @@
+tiles session 1848022c61b80df0 on the kitty-precut route, 52 rows by 100 columns
+    404.1 resized to 52 by 104; 0 cards kept until placed again
+   7051.9 resized to 52 by 100; 0 cards kept until placed again
+  46080.4 d14131 in the cache
+  46080.4 d14131 entrance of 10 frames queued
+  46512.1 d14131 entrance in the terminal
+  48957.0 d14131 entrance starts
+  48957.0 d14131 rows 1 to 4 placed frame 1 at screen row 13
+  49033.3 d14131 rows 1 to 4 placed frame 2 at screen row 13
+  49066.7 row 16 written back from column 5 over 49 columns
+  49066.7 row 16 written back from column 5 over 49 columns
+  49066.7 d14131 rows 1 to 3 placed frame 3 at screen row 13
+  49084.1 d14131 rows 4 to 7 placed frame 3 at screen row 16
+  49119.6 d14131 rows 1 to 7 placed frame 4 at screen row 13
+  49196.8 d14131 rows 1 to 7 placed frame 5 at screen row 13
+  49207.4 d14131 rows 1 to 7 placed frame 6 at screen row 13
+  49230.7 d14131 rows 8 to 10 placed frame 6 at screen row 20
+  49247.8 d14131 rows 11 to 13 placed frame 6 at screen row 23
+  49260.2 d14131 rows 1 to 13 placed frame 7 at screen row 13
+  49322.7 d14131 rows 1 to 13 placed frame 8 at screen row 13
+  49360.3 row 25 written back from column 5 over 49 columns
+  49360.3 row 25 written back from column 5 over 49 columns
+  49360.3 d14131 rows 1 to 12 placed frame 9 at screen row 13
+  49395.7 d14131 rows 13 to 13 placed frame 9 at screen row 25
+  49414.0 d14131 rows 1 to 15 placed frame 10 at screen row 13
+  49483.9 d14131 rows 1 to 15 placed settled at screen row 13
+  49483.9 d14131 entrance over
+  49498.5 d14131 rows 16 to 16 placed settled at screen row 28
+  49503.3 d14131 rows 17 to 19 placed settled at screen row 29
+  49643.2 row 32 written back from column 5 over 5 columns
+  49662.2 d14131 rows 20 to 22 placed settled at screen row 32
+  49823.4 d14131 rows 23 to 26 placed settled at screen row 35
+  49946.4 d14131 rows 1 to 31 placed settled at screen row 12
+  50055.5 row 41 written back from column 5 over 49 columns
+  50055.5 row 42 written back from column 5 over 49 columns
+  50055.5 row 42 written back from column 5 over 49 columns
+  50055.5 d14131 rows 1 to 30 placed settled at screen row 11
+  50110.1 d14131 rows 1 to 33 placed settled at screen row 8
+  50218.6 row 41 written back from column 5 over 12 columns
+  50218.6 d14131 rows 1 to 34 placed settled at screen row 7
+  50241.7 row 41 written back from column 5 over 5 columns
+  50273.7 d14131 rows 1 to 37 placed settled at screen row 4
+  50339.9 row 39 written back from column 5 over 49 columns
+  50339.9 row 40 written back from column 5 over 49 columns
+  50339.9 row 41 written back from column 5 over 16 columns
+  50339.9 d14131 rows 1 to 38 placed settled at screen row 1
+  50368.0 d14131 whole: rows 2 to 41 from screen row 0
+  50368.0 d14131 rows 2 to 41 placed settled at screen row 0
+  50663.3 row 39 written back from column 5 over 49 columns
+  50663.3 d14131 rows 3 to 41 placed settled at screen row 0
+  69578.0 resized to 52 by 104; 1 cards kept until placed again
+  69679.9 d14131 rows 3 to 41 placed settled at screen row 0
+ 155062.4 resized to 52 by 100; 1 cards kept until placed again
+ 155163.4 d14131 rows 3 to 41 placed settled at screen row 0
+ 211585.8 row 0 written back from column 5 over 49 columns
+ 211585.8 row 1 written back from column 5 over 49 columns
+ 211585.8 row 2 written back from column 5 over 49 columns
+ 211585.8 row 3 written back from column 5 over 49 columns
+ 211585.8 row 4 written back from column 5 over 49 columns
+ 211585.8 row 5 written back from column 5 over 49 columns
+ 211585.8 row 6 written back from column 5 over 49 columns
+ 211585.8 row 7 written back from column 5 over 49 columns
+ 211585.8 row 8 written back from column 5 over 49 columns
+ 211585.8 row 9 written back from column 5 over 49 columns
+ 211585.8 row 10 written back from column 5 over 49 columns
+ 211585.8 row 11 written back from column 5 over 49 columns
+ 211585.8 row 12 written back from column 5 over 49 columns
+ 211585.8 d14131 rows 1 to 31 placed settled at screen row 13
+ 223831.0 row 39 written back from column 5 over 49 columns
+ 223831.0 row 40 written back from column 5 over 49 columns
+ 223831.0 row 41 written back from column 5 over 49 columns
+ 223831.0 row 42 written back from column 5 over 49 columns
+ 223831.0 row 43 written back from column 5 over 49 columns
+ 223831.0 d14131 rows 3 to 41 placed settled at screen row 0
