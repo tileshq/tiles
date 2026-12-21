@@ -3347,8 +3347,8 @@ fn t8_monthly_periods_read_as_a_thinned_time_axis() {
     let months = texts(&scene_of(&v).unwrap(), Part::AxisLabel);
     assert_eq!(
         months,
-        ["Jan 26", "Feb 26", "Mar 26", "Apr 26", "May 26", "Jun 26"],
-        "T8: a column per month keeps its label"
+        ["Jan 26", "Feb", "Mar", "Apr", "May", "Jun"],
+        "T8: a column per month keeps its label, the shared year once"
     );
 }
 
@@ -7891,11 +7891,10 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
     }
 }
 
-/// Twenty-four months of two single-digit counts as columns, whose values
-/// just fit over them from 400 to 416 px and fit at 448, under a line of
+/// `months` months of two single-digit counts as columns under a line of
 /// `rate`.
-fn single_digit_months(rate: &dyn Fn(i32) -> f64) -> tiles_intent::Intent {
-    let rows: Vec<serde_json::Value> = (0..24)
+fn single_digit_months(months: i32, rate: &dyn Fn(i32) -> f64) -> tiles_intent::Intent {
+    let rows: Vec<serde_json::Value> = (0..months)
         .flat_map(|i| {
             [
                 serde_json::json!({"m": format!("M{i:02}"), "k": "Count", "n": i % 9 + 1, "rate": rate(i)}),
@@ -7912,7 +7911,7 @@ fn single_digit_months(rate: &dyn Fn(i32) -> f64) -> tiles_intent::Intent {
     tiles_intent::parse(&v.to_string()).unwrap()
 }
 
-/// The crowded card's rising rate, month `i`.
+/// A rising rate, month `i`.
 fn rising_rate(i: i32) -> f64 {
     ((6.0 + f64::from(i % 7) * 0.31 + f64::from(i) * 0.04) * 10.0).round() / 10.0
 }
@@ -7920,21 +7919,21 @@ fn rising_rate(i: i32) -> f64 {
 #[test]
 fn m22_the_right_axis_never_costs_the_columns_their_values() {
     // Oracle: ADR-146's rule, kept by ADR-159, that the line's axis on the
-    // right costs no column its value. Whether the columns' values fit over
-    // them is the columns' own question: ADR-143's whole plot writes all 48
-    // from 400 px, so under a flat, a zigzag or a rising line, each taking
-    // the axis on the right, every column writes its value too and no axis
-    // is drawn on the left.
+    // right costs no column its value. At ADR-159's floors, 6 months on 80-,
+    // 100- and 120-column terminals (576, 736 and 704 px cards) and 12 on
+    // 100 and 120 (736 and 896 px), every single-digit column writes its
+    // value under a flat, a zigzag or a rising line, each taking the axis on
+    // the right, and no axis is drawn on the left.
     let e = engine();
-    let flat = single_digit_months(&|_| 7.0);
-    let zigzag = single_digit_months(&|i| if i % 2 == 0 { 6.6 } else { 7.7 });
-    let rising = single_digit_months(&rising_rate);
     let mut short = Vec::new();
-    for width in [400.0, 408.0, 416.0, 448.0, 512.0, 640.0] {
+    for (months, width) in [(6, 576.0), (6, 704.0), (6, 736.0), (12, 736.0), (12, 896.0)] {
         let opts = Options {
             width,
             ..Options::default()
         };
+        let flat = single_digit_months(months, &|_| 7.0);
+        let zigzag = single_digit_months(months, &|i| if i % 2 == 0 { 6.6 } else { 7.7 });
+        let rising = single_digit_months(months, &rising_rate);
         for (name, line) in [("flat", &flat), ("zigzag", &zigzag), ("rising", &rising)] {
             let s = e.scene(line, &opts).unwrap();
             let columns = s
@@ -7947,11 +7946,11 @@ fn m22_the_right_axis_never_costs_the_columns_their_values() {
                 .count();
             assert!(
                 right_axis(&e, &s).len() >= 2,
-                "{name} at {width}: the line's axis is drawn"
+                "{name} {months}m at {width}: the line's axis is drawn"
             );
-            if (columns, left_axis) != (48, 0) {
+            if (columns, left_axis) != (2 * usize::try_from(months).unwrap(), 0) {
                 short.push(format!(
-                    "{name} at {width}: {columns} of 48, {left_axis} left ticks"
+                    "{name} {months}m at {width}: {columns} column values, {left_axis} left ticks"
                 ));
             }
         }
@@ -8082,152 +8081,187 @@ fn m22_combo_chart_writes_wide_columns_values_and_rate_line_across_the_plot() {
     }
 }
 
-#[test]
-#[allow(clippy::too_many_lines)] // Checks 6 and 12 months at 576 and 736 px in turn.
-fn m22_combo_chart_on_80_and_100_column_terminals() {
-    let e = engine();
-    let combo = fixture("bar-line-combo");
-    let rates: Vec<f64> = combo["data"]["rows"]
-        .as_array()
-        .unwrap()
+/// The combo fixture's first `months` months as a card `width` px wide: its
+/// column values in month order, line values, left-axis ticks and month
+/// labels, after checking the line reads from its right-hand axis.
+fn combo_on_a_terminal(
+    e: &Engine,
+    months: usize,
+    width: f32,
+) -> (Vec<String>, Vec<String>, usize, Vec<String>) {
+    let mut combo = fixture("bar-line-combo");
+    let rows = combo["data"]["rows"].as_array().unwrap()[..months].to_vec();
+    let rates: Vec<f64> = rows
         .iter()
         .map(|r| r["contact rate"].as_f64().unwrap())
         .collect();
-    let full_year = tiles_intent::parse(&combo.to_string()).unwrap();
-
-    // 6 months at 80- and 100-column terminal widths (576 and 736 px): all
-    // 12 column values (compact at 576, whole at 736), no left axis, all 6
-    // line values, all 6 month labels.
-    let mut half = combo.clone();
-    half["data"]["rows"] =
-        serde_json::Value::Array(combo["data"]["rows"].as_array().unwrap()[..6].to_vec());
-    let half_year = tiles_intent::parse(&half.to_string()).unwrap();
-    for (width, january) in [(576.0_f32, "5.12K"), (736.0, "5,120")] {
-        let s6 = e
-            .scene(
-                &half_year,
-                &Options {
-                    width,
-                    ..Options::default()
-                },
-            )
-            .unwrap();
-        let col_vals_6: Vec<&str> = s6
-            .part(Part::Value)
-            .filter(|t| !t.text().unwrap().ends_with('%'))
-            .map(|t| t.text().unwrap())
-            .collect();
-        let line_vals_6 = s6
-            .part(Part::Value)
-            .filter(|t| t.text().unwrap().ends_with('%'))
-            .count();
-        let left_ticks_6 = s6
-            .part(Part::AxisLabel)
-            .filter(|t| text_box(&e, t).right <= s6.plot.left)
-            .count();
-        assert_eq!(
-            (
-                col_vals_6.len(),
-                col_vals_6.first().copied(),
-                line_vals_6,
-                left_ticks_6,
-                labels_under(&e, &s6).len()
-            ),
-            (12, Some(january), 6, 0, 6),
-            "combo-6m at {width}: all 12 column values, all 6 line values, no left axis, 6 months"
-        );
-    }
-
-    // 12 months at a 100-column terminal (736 px, the owner's): every column
-    // carries its compact value, the numerators a figure shorter (5.1K) as
-    // three (5.12K, 32 px) would run into the taller denominator beside them,
-    // with no left axis, all 12 line values and all 12 months.
+    combo["data"]["rows"] = serde_json::Value::Array(rows);
     let s = e
         .scene(
-            &full_year,
+            &tiles_intent::parse(&combo.to_string()).unwrap(),
             &Options {
-                width: 736.0,
+                width,
                 ..Options::default()
             },
         )
         .unwrap();
-    let at = "combo-12m at 736";
-    let col_vals: Vec<&str> = s
-        .part(Part::Value)
-        .filter(|t| !t.text().unwrap().ends_with('%'))
-        .map(|t| t.text().unwrap())
-        .collect();
-    assert_eq!(
-        col_vals,
-        [
-            "5.1K", "104K", "4.9K", "98.6K", "5.3K", "112K", "5K", "109K", "4.7K", "110K", "4.6K",
-            "108K", "4.9K", "114K", "5.2K", "118K", "4.7K", "110K", "4.4K", "112K", "5.6K", "131K",
-            "6.1K", "143K"
-        ],
-        "{at}: all 24 column values written, in month order"
-    );
+    let at = format!("combo-{months}m at {width}");
+    let rticks = right_axis(e, &s);
+    assert_set_as_the_line(e, &s, &rticks, &at);
+    assert_reads_from_right_axis(e, &rticks, &line_points(&s), &rates, &at);
+    assert_right_axis_room_and_gridlines(e, &s, &rticks, &at);
+    let values = |line: bool| -> Vec<String> {
+        s.part(Part::Value)
+            .map(|t| t.text().unwrap().to_string())
+            .filter(|t| t.ends_with('%') == line)
+            .collect()
+    };
     let left_ticks = s
         .part(Part::AxisLabel)
-        .filter(|t| text_box(&e, t).right <= s.plot.left)
+        .filter(|t| text_box(e, t).right <= s.plot.left)
         .count();
-    let line_vals = s
-        .part(Part::Value)
-        .filter(|t| t.text().unwrap().ends_with('%'))
-        .count();
-    assert_eq!(
-        (left_ticks, line_vals, labels_under(&e, &s).len()),
-        (0, 12, 12),
-        "{at}: no left axis, every point's value and every month"
-    );
-    let rticks = right_axis(&e, &s);
-    assert_set_as_the_line(&e, &s, &rticks, at);
-    assert_reads_from_right_axis(&e, &rticks, &line_points(&s), &rates, at);
-    assert_right_axis_room_and_gridlines(&e, &s, &rticks, at);
+    (values(false), values(true), left_ticks, labels_under(e, &s))
+}
 
-    // 12 months at an 80-column terminal (576 px): a column is 17 px, too
-    // narrow for a numerator's value in two figures (5.1K, 25 px) between the
-    // denominators beside it, so the numerators take one (5K, 15 px): every
-    // column carries its value with no left axis, every point its value, and
-    // every month its label.
-    let s = e
-        .scene(
-            &full_year,
-            &Options {
-                width: 576.0,
-                ..Options::default()
-            },
-        )
-        .unwrap();
-    let at = "combo-12m at 576";
-    let col_vals: Vec<&str> = s
-        .part(Part::Value)
-        .filter(|t| !t.text().unwrap().ends_with('%'))
-        .map(|t| t.text().unwrap())
-        .collect();
+/// The combo fixture's line values, its first `months` of them.
+fn combo_rates(months: usize) -> Vec<&'static str> {
+    [
+        "4.91%", "4.94%", "4.72%", "4.55%", "4.28%", "4.25%", "4.31%", "4.43%", "4.24%", "3.94%",
+        "4.28%", "4.26%",
+    ][..months]
+        .to_vec()
+}
+
+/// Its month labels: the year once, on the first, as every month is in 2026.
+fn combo_months(months: usize) -> Vec<&'static str> {
+    [
+        "Jan 26", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ][..months]
+        .to_vec()
+}
+
+#[test]
+fn m22_combo_chart_on_80_and_100_column_terminals() {
+    // ADR-159's floors: on an 80-column terminal (a 576 px card) 6 months,
+    // and on a 100-column one (736 px) 6 and 12 months, write every column's
+    // value with no left axis, every point's value and every month's label.
+    // Each series takes one precision: three figures, or two where three do
+    // not fit all of its values.
+    let e = engine();
     assert_eq!(
-        col_vals,
-        [
-            "5K", "104K", "5K", "98.6K", "5K", "112K", "5K", "109K", "5K", "110K", "5K", "108K",
-            "5K", "114K", "5K", "118K", "5K", "110K", "4K", "112K", "6K", "131K", "6K", "143K"
-        ],
-        "{at}: all 24 column values written, in month order"
+        combo_on_a_terminal(&e, 6, 576.0),
+        (
+            [
+                "5.12K", "104K", "4.87K", "98.6K", "5.31K", "112K", "4.96K", "109K", "4.72K",
+                "110K", "4.58K", "108K"
+            ]
+            .map(String::from)
+            .to_vec(),
+            combo_rates(6).into_iter().map(String::from).collect(),
+            0,
+            combo_months(6).into_iter().map(String::from).collect(),
+        ),
+        "combo-6m at 576: every value in three figures, every month"
     );
-    let left_ticks = s
-        .part(Part::AxisLabel)
-        .filter(|t| text_box(&e, t).right <= s.plot.left)
-        .count();
-    let line_vals = s
-        .part(Part::Value)
-        .filter(|t| t.text().unwrap().ends_with('%'))
-        .count();
-    let rticks = right_axis(&e, &s);
-    assert_set_as_the_line(&e, &s, &rticks, at);
-    assert_reads_from_right_axis(&e, &rticks, &line_points(&s), &rates, at);
-    assert_right_axis_room_and_gridlines(&e, &s, &rticks, at);
     assert_eq!(
-        (left_ticks, line_vals, labels_under(&e, &s).len()),
-        (0, 12, 12),
-        "{at}: no left axis, every point's value and every month"
+        combo_on_a_terminal(&e, 6, 736.0),
+        (
+            [
+                "5,120", "104,200", "4,870", "98,600", "5,310", "112,400", "4,960", "108,900",
+                "4,720", "110,300", "4,580", "107,800"
+            ]
+            .map(String::from)
+            .to_vec(),
+            combo_rates(6).into_iter().map(String::from).collect(),
+            0,
+            combo_months(6).into_iter().map(String::from).collect(),
+        ),
+        "combo-6m at 736: every value in full, every month"
+    );
+    // 12 months at 736 px, the owner's: the contacts in two figures, as three
+    // (5.12K, 32 px) would run into the taller orders beside them; the orders
+    // keep three.
+    assert_eq!(
+        combo_on_a_terminal(&e, 12, 736.0),
+        (
+            [
+                "5.1K", "104K", "4.9K", "98.6K", "5.3K", "112K", "5K", "109K", "4.7K", "110K",
+                "4.6K", "108K", "4.9K", "114K", "5.2K", "118K", "4.7K", "110K", "4.4K", "112K",
+                "5.6K", "131K", "6.1K", "143K"
+            ]
+            .map(String::from)
+            .to_vec(),
+            combo_rates(12).into_iter().map(String::from).collect(),
+            0,
+            combo_months(12).into_iter().map(String::from).collect(),
+        ),
+        "combo-12m at 736: every value, the contacts in two figures, every month"
+    );
+    // Below the floors, ADR-159's fallback: 12 months at 576 px give a
+    // column 17 px, too narrow for a contacts value even in two figures
+    // (5.1K, 25 px) beside the orders, so the card draws a left axis and
+    // writes each value in three figures where it fits, tallest first: all
+    // 12 orders and no contacts. Line values are placed named and last
+    // first, then each where it is clear; February's (39 px) finds no room
+    // between January's and March's (35 px apart) under the orders' value
+    // over its point, so it is left out, read from the right-hand axis.
+    // Every month keeps its label.
+    let (columns, line, left_ticks, months) = combo_on_a_terminal(&e, 12, 576.0);
+    assert_eq!(
+        columns,
+        [
+            "104K", "98.6K", "112K", "109K", "110K", "108K", "114K", "118K", "110K", "112K",
+            "131K", "143K"
+        ],
+        "combo-12m at 576: the orders' values"
+    );
+    let mut without_february = combo_rates(12);
+    without_february.remove(1);
+    assert_eq!(
+        line, without_february,
+        "combo-12m at 576: February's left out"
+    );
+    assert!(left_ticks >= 2, "combo-12m at 576: a left axis");
+    assert_eq!(months, combo_months(12), "combo-12m at 576: every month");
+}
+
+#[test]
+fn m22_combo_chart_on_a_120_column_terminal() {
+    // ADR-159's floors on a 120-column terminal: 6 months ask 88 columns (a
+    // 704 px card) and write every value in full; 12 months take 112 (896
+    // px) and write every value in three figures. Each with no left axis,
+    // every point's value and every month's label.
+    let e = engine();
+    assert_eq!(
+        combo_on_a_terminal(&e, 6, 704.0),
+        (
+            [
+                "5,120", "104,200", "4,870", "98,600", "5,310", "112,400", "4,960", "108,900",
+                "4,720", "110,300", "4,580", "107,800"
+            ]
+            .map(String::from)
+            .to_vec(),
+            combo_rates(6).into_iter().map(String::from).collect(),
+            0,
+            combo_months(6).into_iter().map(String::from).collect(),
+        ),
+        "combo-6m at 704"
+    );
+    assert_eq!(
+        combo_on_a_terminal(&e, 12, 896.0),
+        (
+            [
+                "5.12K", "104K", "4.87K", "98.6K", "5.31K", "112K", "4.96K", "109K", "4.72K",
+                "110K", "4.58K", "108K", "4.89K", "114K", "5.24K", "118K", "4.65K", "110K",
+                "4.41K", "112K", "5.63K", "131K", "6.08K", "143K"
+            ]
+            .map(String::from)
+            .to_vec(),
+            combo_rates(12).into_iter().map(String::from).collect(),
+            0,
+            combo_months(12).into_iter().map(String::from).collect(),
+        ),
+        "combo-12m at 896"
     );
 }
 

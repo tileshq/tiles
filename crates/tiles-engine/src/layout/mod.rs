@@ -110,7 +110,9 @@ fn year_month(label: &str) -> Option<(u32, usize)> {
     (ok && (1..=12).contains(&m)).then_some((y, m))
 }
 
-/// Periods written `YYYY-MM`, as a time axis writes them: `Jan 26`. With
+/// Periods written `YYYY-MM`, as a time axis writes them: `Jan 26`, or
+/// where every period falls in one year that year only on the first label,
+/// `Jan 26`, `Feb`, `Mar`, so twelve months fit a narrow card. With
 /// `thin`, as on a point-based time axis, thinned to a calendar-aligned step
 /// of 1, 2, 3, 6 or 12 months so at most [`MAX_MONTH_TICKS`] show, as the
 /// gallery's month axes do; otherwise every period keeps its label, one per
@@ -134,10 +136,19 @@ fn month_ticks(labels: &[(String, f32)], thin: bool) -> Option<Vec<(String, f32)
     } else {
         1
     };
+    let one_year = parsed.iter().all(|p| p.0 == parsed[0].0);
     let mut out: Vec<(String, f32)> = parsed
         .iter()
         .filter(|p| (p.1 - 1) % step == 0)
-        .map(|(y, m, x)| (format!("{} {:02}", NAMES[m - 1], y % 100), *x))
+        .enumerate()
+        .map(|(i, (y, m, x))| {
+            let name = if one_year && i > 0 {
+                NAMES[m - 1].to_string()
+            } else {
+                format!("{} {:02}", NAMES[m - 1], y % 100)
+            };
+            (name, *x)
+        })
         .collect();
     if out.is_empty() {
         let (y, m, x) = parsed[0];
