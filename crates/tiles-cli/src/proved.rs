@@ -366,6 +366,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)] // One line per version, harness by harness.
     fn check_fails_another_minor_and_only_says_an_unread_version() {
         assert_eq!(
             check_line(Harness::Claude, Some("2.1.347")),
