@@ -561,7 +561,7 @@ mod tests {
         let joined = text.join("\n");
         assert!(
             joined.contains(
-                "\n  pi       /usr/local/bin/pi  1.7.0 (tested with 1.10.0)  Tiles extension not installed; tiles run pi loads it per session\n"
+                "\n  pi       /usr/local/bin/pi  1.7.0 (tested with 1.11.0)  Tiles extension not installed; tiles run pi loads it per session\n"
             ),
             "{joined}"
         );

@@ -1385,7 +1385,7 @@ const OPENCODE_COMMANDS: &[&str] = &[
     "web",
 ];
 
-/// Pi's subcommands.
+/// Pi's subcommands (Pi 1.11.0's `--help`).
 const PI_COMMANDS: &[&str] = &[
     "auth",
     "config",
