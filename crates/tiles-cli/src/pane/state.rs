@@ -301,7 +301,8 @@ fn only_line(intent: &Intent, row: &[Cell]) -> bool {
 
 /// `intent` without the rows of the series `names`, and without the
 /// highlights only those rows held. On a card with a line of its own, a
-/// hidden row that carries the line's value keeps it, with no column.
+/// hidden row that carries the line's value keeps it, with no column, and a
+/// highlight naming the line stays.
 #[must_use]
 pub fn without(intent: &Intent, names: &BTreeSet<String>) -> Intent {
     let Some(c) = intent.column("series") else {
@@ -325,12 +326,13 @@ pub fn without(intent: &Intent, names: &BTreeSet<String>) -> Intent {
         keeps
     });
     out.highlight.retain(|h| {
-        !names.contains(h)
-            && out
-                .table
-                .rows
-                .iter()
-                .any(|r| r.iter().any(|v| v.label() == *h))
+        (line.is_some() && intent.fields.get("line") == Some(h))
+            || !names.contains(h)
+                && out
+                    .table
+                    .rows
+                    .iter()
+                    .any(|r| r.iter().any(|v| v.label() == *h))
     });
     out
 }
@@ -612,6 +614,25 @@ mod tests {
                 .scene(&shown[0], &tiles_engine::Options::default())
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn a_hidden_column_series_keeps_the_line_highlighted() {
+        let mut named = bar_line();
+        named.highlight = vec!["trial rate".into()];
+        named.title = "The rate rose to 7.9%".into();
+        let shown = without(&named, &BTreeSet::from(["Trials".to_string()]));
+        assert_eq!(shown.highlight, ["trial rate"], "the line stays named");
+        assert_eq!(series(&shown), ["Visitors"]);
+        let engine = tiles_engine::Engine::new().unwrap();
+        let s = engine
+            .scene(&shown, &tiles_engine::Options::default())
+            .unwrap();
+        let line = s
+            .marks()
+            .find(|m| matches!(m.shape, tiles_engine::scene::Shape::Line { .. }))
+            .unwrap();
+        assert!(line.highlighted, "the line keeps the accent: {line:?}");
     }
 
     #[test]

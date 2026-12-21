@@ -134,7 +134,7 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
                 "type": "array",
                 "maxItems": MAX_HIGHLIGHT,
                 "items": { "type": ["string", "number"] },
-                "description": "The values the title names, exactly as they appear in the data. Only these marks get the accent",
+                "description": "The values the title names, exactly as they appear in the data. Only these marks get the accent. On bar-line, the line's column name highlights the line. Left out on grouped-bar or bar-line, Tiles highlights the line if the title names it, else the series if the title names exactly one",
             },
             "data": {
                 "description": "Exactly one source: inline rows, an Omni topic Tiles queries itself, or a warehouse SELECT Tiles checks and runs itself",
