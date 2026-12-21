@@ -1,0 +1,20 @@
+=== time 1 HOME=/tmp/vm1/homes/time-ELx11n ===
+real 0.13
+user 0.10
+sys 0.03
+=== time 2 HOME=/tmp/vm1/homes/time-uwM0hj ===
+real 0.12
+user 0.10
+sys 0.02
+=== time 3 HOME=/tmp/vm1/homes/time-08UAWQ ===
+real 0.12
+user 0.10
+sys 0.02
+=== time 4 HOME=/tmp/vm1/homes/time-iTrS7G ===
+real 0.12
+user 0.10
+sys 0.02
+=== time 5 HOME=/tmp/vm1/homes/time-7ukakl ===
+real 0.13
+user 0.10
+sys 0.02

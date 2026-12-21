@@ -1,0 +1,46 @@
+=== ghostty cold 01 ===
+PASS ghostty 01: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty) |   answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+quit ghostty 01
+=== ghostty cold 02 ===
+PASS ghostty 02: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty) |   answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+quit ghostty 02
+=== ghostty cold 03 ===
+PASS ghostty 03: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty) |   answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+quit ghostty 03
+=== ghostty cold 04 ===
+PASS ghostty 04: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty) |   answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+quit ghostty 04
+=== ghostty cold 05 ===
+PASS ghostty 05: terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty) |   answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+quit ghostty 05
+=== terminal cold 01 ===
+PASS terminal 01: terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal) |   answers: kitty graphics not asked, sixel no, dark background
+quit terminal 01
+=== terminal cold 02 ===
+PASS terminal 02: terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal) |   answers: kitty graphics not asked, sixel no, dark background
+quit terminal 02
+=== terminal cold 03 ===
+PASS terminal 03: terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal) |   answers: kitty graphics not asked, sixel no, dark background
+quit terminal 03
+=== terminal cold 04 ===
+PASS terminal 04: terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal) |   answers: kitty graphics not asked, sixel no, dark background
+quit terminal 04
+=== terminal cold 05 ===
+PASS terminal 05: terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal) |   answers: kitty graphics not asked, sixel no, dark background
+quit terminal 05
+=== warp cold 01 ===
+PASS warp 01: terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*) |   answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
+quit warp 01
+=== warp cold 02 ===
+PASS warp 02: terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*) |   answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
+quit warp 02
+=== warp cold 03 ===
+PASS warp 03: terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*) |   answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
+quit warp 03
+=== warp cold 04 ===
+PASS warp 04: terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*) |   answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
+quit warp 04
+=== warp cold 05 ===
+PASS warp 05: terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*) |   answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
+quit warp 05
+=== done ===

@@ -1,0 +1,61 @@
+=== cold launch 01 ===
+PASS 01:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 01: iTerm2 fully gone
+=== cold launch 02 ===
+PASS 02:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 02: iTerm2 fully gone
+=== cold launch 03 ===
+PASS 03:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 03: iTerm2 fully gone
+=== cold launch 04 ===
+PASS 04:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 04: iTerm2 fully gone
+=== cold launch 05 ===
+PASS 05:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 05: iTerm2 fully gone
+=== cold launch 06 ===
+PASS 06:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 06: iTerm2 fully gone
+=== cold launch 07 ===
+PASS 07:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 07: iTerm2 fully gone
+=== cold launch 08 ===
+PASS 08:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 08: iTerm2 fully gone
+=== cold launch 09 ===
+PASS 09:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 09: iTerm2 fully gone
+=== cold launch 10 ===
+PASS 10:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 10: iTerm2 fully gone
+=== cold launch 11 ===
+PASS 11:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 11: iTerm2 fully gone
+=== cold launch 12 ===
+PASS 12:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 12: iTerm2 fully gone
+=== cold launch 13 ===
+PASS 13:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 13: iTerm2 fully gone
+=== cold launch 14 ===
+PASS 14:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 14: iTerm2 fully gone
+=== cold launch 15 ===
+PASS 15:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 15: iTerm2 fully gone
+=== cold launch 16 ===
+PASS 16:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 16: iTerm2 fully gone
+=== cold launch 17 ===
+PASS 17:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 17: iTerm2 fully gone
+=== cold launch 18 ===
+PASS 18:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 18: iTerm2 fully gone
+=== cold launch 19 ===
+PASS 19:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 19: iTerm2 fully gone
+=== cold launch 20 ===
+PASS 20:   answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background
+quit 20: iTerm2 fully gone
+=== done ===

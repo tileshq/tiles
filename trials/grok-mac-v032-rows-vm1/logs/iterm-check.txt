@@ -1,0 +1,11 @@
+pass version: tiles 0.0.0, built from source (no release tag)
+pass terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app)
+pass graphics: kitty yes, sixel yes, for the kitty-placeholders route
+pass cell size: TILES_CELL_PX=7x17, from the terminal's cell-size reply (cell-size reply: 7x17; window size: 7x17 per cell, as device px 7x17)
+pass scale: 1 device px per CSS px, from the terminal's ReportCellSize answer
+pass rows: the kitty-placeholders route scrolls a whole card except Pi's own, which Pi draws within the window, so it needs no TILES_ROWS
+pass motion: no entrance on the kitty-placeholders route
+pass opencode: /Users/lume/.opencode/bin/opencode, drawn by tiles run
+pass opencode server: OpenCode 2.6.6 runs as a background service, so tiles run starts it with --standalone to load Tiles in each session; tested with 2.0.32
+pass theme: dark, the default, for every coding tool
+pass cards: /tmp/vm1/homes/iterm-check-GXoYZZ/Library/Caches/tiles/cards, 0 saved

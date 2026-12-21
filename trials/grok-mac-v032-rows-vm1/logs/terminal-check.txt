@@ -1,0 +1,11 @@
+pass version: tiles 0.0.0, built from source (no release tag)
+pass terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal); cards show in a window beside the terminal
+pass graphics: kitty not asked, sixel no; the window beside the terminal needs neither
+pass cell size: TILES_CELL_PX=14x30, from the window size, read as points (cell-size reply: none; window size: 7x15 per cell, read as points 14x30)
+pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+pass opencode: /Users/lume/.opencode/bin/opencode, shown in the window beside the terminal
+pass opencode server: OpenCode 2.6.6 runs as a background service, so tiles run starts it with --standalone to load Tiles in each session; tested with 2.0.32
+pass theme: dark, the default, for every coding tool
+pass cards: /tmp/vm1/homes/check-3ERUhw/Library/Caches/tiles/cards, 0 saved
