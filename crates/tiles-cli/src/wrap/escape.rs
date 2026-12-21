@@ -67,6 +67,21 @@ impl Tracker {
         self.state == State::Ground
     }
 
+    /// Whether an escape sequence has begun with no intermediate byte and is
+    /// not a CSI or a string: the next byte may end it as a sequence of its
+    /// own, as `ESC D`, `ESC M` or `ESC c`.
+    #[must_use]
+    pub fn in_escape(&self) -> bool {
+        self.state == State::Esc && !self.intermediate
+    }
+
+    /// The parameter and intermediate bytes of the CSI sequence open, if
+    /// one is (only its first 32).
+    #[must_use]
+    pub fn csi(&self) -> Option<&[u8]> {
+        (self.state == State::Csi).then_some(self.csi.as_slice())
+    }
+
     /// Whether the painter must end a string before it writes: the harness
     /// cut one short, which ends it for the model and for some terminals,
     /// while others read it on to its terminator and swallow the paint. Once
