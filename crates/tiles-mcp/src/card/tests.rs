@@ -2559,25 +2559,53 @@ mod second_reading {
         assert!((beside[0] - beside[1]).abs() < 0.5, "{beside:?}");
     }
 
-    /// Only a plot drawn up from a line under it is lowered to stand on its
-    /// neighbours' line: one whose rows are its height, or that has no
-    /// plot, has no such line.
+    /// A plot whose rows are its height, or a card with no plot, has no
+    /// line under it to stand on: beside a column card, each of the two
+    /// keeps its plot where it is laid out alone, and neither is lowered to
+    /// the other's foot.
     #[test]
-    fn only_a_plot_drawn_up_from_a_line_stands_on_one() {
-        let stands = super::super::compare::stands;
-        for form in [
-            "column",
-            "line",
-            "area",
-            "multi-line",
-            "grouped-bar",
-            "stacked-bar",
-            "bar-line",
-        ] {
-            assert!(stands(form), "{form}");
+    fn a_plot_without_a_line_under_it_is_not_lowered_beside_a_column() {
+        let column = include_str!("../../../tiles-engine/tests/intents/column.json");
+        let others = [
+            include_str!("../../../tiles-engine/tests/intents/bar.json"),
+            include_str!("../../../tiles-engine/tests/intents/diverging-bar.json"),
+            include_str!("../../../tiles-engine/tests/intents/funnel.json"),
+            include_str!("../../../tiles-engine/tests/intents/big-number.json"),
+        ];
+        let painter = super::super::EnginePainter::new().unwrap();
+        for other in others {
+            let cards: Vec<tiles_intent::Intent> = [column, other]
+                .iter()
+                .map(|json| tiles_intent::parse(json).unwrap())
+                .collect();
+            let form = &cards[1].form;
+            let row: Vec<Tile<'_>> = cards
+                .iter()
+                .map(|intent| Tile {
+                    intent,
+                    cols: 40,
+                    key: "",
+                })
+                .collect();
+            let plots = |look: &super::Look| -> Vec<(f32, f32)> {
+                let faces = painter.row_faces(&row, look, true).unwrap();
+                faces
+                    .iter()
+                    .map(|(s, _)| (s.plot.top, s.plot.bottom))
+                    .collect()
+            };
+            let plain = plots(&super::Look::default());
+            assert!((plain[0].1 - plain[1].1).abs() > 0.5, "{form} {plain:?}");
+            let beside = plots(&super::asked());
+            for (b, p) in beside.iter().zip(&plain) {
+                assert!(
+                    (b.0 - p.0).abs() < 0.5 && (b.1 - p.1).abs() < 0.5,
+                    "{form} {beside:?} {plain:?}"
+                );
+            }
         }
         for form in ["bar", "diverging-bar", "funnel", "big-number"] {
-            assert!(!stands(form), "{form}");
+            assert!(!super::super::compare::stands(form), "{form}");
         }
     }
 }
