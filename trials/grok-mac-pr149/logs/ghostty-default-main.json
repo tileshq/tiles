@@ -1,0 +1,69 @@
+{
+  "run_id": "ghostty-default-main",
+  "terminal": "ghostty",
+  "theme": "default",
+  "binary": "main",
+  "model": "opencode/hy4-flash-free",
+  "home": "/tmp/pr149-home-ghostty-default-main-1797864621",
+  "window": {
+    "id": "162",
+    "owner": "Ghostty",
+    "name": "OC | 60 numbered lines about weekly signups",
+    "x": 0,
+    "y": 81,
+    "w": 964,
+    "h": 648
+  },
+  "t0_burst": 8.899548053741455,
+  "stills": [
+    {
+      "target": 0.0,
+      "rel": 0.0,
+      "burst_t": 8.9,
+      "gray": 90586,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/ghostty-default-main-t0.000.png",
+      "src": "/tmp/pr149-burst-ghostty-default-main/f0098_8.900.png"
+    },
+    {
+      "target": 0.2,
+      "rel": 0.18,
+      "burst_t": 9.079,
+      "gray": 128539,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/ghostty-default-main-t0.180.png",
+      "src": "/tmp/pr149-burst-ghostty-default-main/f0100_9.079.png"
+    },
+    {
+      "target": 0.4,
+      "rel": 0.36,
+      "burst_t": 9.26,
+      "gray": 169987,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/ghostty-default-main-t0.360.png",
+      "src": "/tmp/pr149-burst-ghostty-default-main/f0102_9.260.png"
+    },
+    {
+      "target": 0.6,
+      "rel": 0.645,
+      "burst_t": 9.545,
+      "gray": 230272,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/ghostty-default-main-t0.645.png",
+      "src": "/tmp/pr149-burst-ghostty-default-main/f0105_9.545.png"
+    },
+    {
+      "target": 0.8,
+      "rel": 0.839,
+      "burst_t": 9.739,
+      "gray": 272636,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/ghostty-default-main-t0.839.png",
+      "src": "/tmp/pr149-burst-ghostty-default-main/f0107_9.739.png"
+    },
+    {
+      "target": 1.0,
+      "rel": 1.031,
+      "burst_t": 9.931,
+      "gray": 277213,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/ghostty-default-main-t1.031.png",
+      "src": "/tmp/pr149-burst-ghostty-default-main/f0109_9.931.png"
+    }
+  ],
+  "trace": "tiles session 18ede8592675d280 on the kitty-placeholders route, 36 rows by 120 columns\n  51059.9 420259 drawn in its block at row 25\n  51059.9 420259 sent settled, 88704 bytes\n  51149.5 rows 25 to 25 written back from column 5 over 72 columns\n  51167.3 row 25 written back from column 5 over 2 columns\n  51204.5 row 25 written back from column 5 over 15 columns\n  51224.1 row 25 written back from column 5 over 6 columns\n  51241.5 row 25 written back from column 5 over 18 columns\n  51276.0 row 25 written back from column 5 over 12 columns\n  51293.6 row 25 written back from column 5 over 2 columns\n  51310.5 row 25 written back from column 5 over 15 columns\n  51328.0 row 25 written back from column 5 over 6 columns\n  51345.9 row 25 written back from column 5 over 18 columns\n  51381.0 row 25 written back from column 5 over 12 columns\n  51398.0 row 25 written back from column 5 over 2 columns\n  51415.8 row 25 written back from column 5 over 15 columns\n  51450.3 row 25 written back from column 5 over 6 columns\n  51469.7 row 25 written back from column 5 over 18 columns\n  51524.2 row 25 written back from column 5 over 12 columns\n  51541.9 row 25 written back from column 5 over 15 columns\n  51575.9 row 25 written back from column 5 over 6 columns\n  51592.8 row 25 written back from column 5 over 18 columns\n  51609.8 row 25 written back from column 5 over 12 columns\n  51644.5 row 25 written back from column 5 over 2 columns\n  51662.8 row 25 written back from column 5 over 15 columns\n  51679.3 row 25 written back from column 5 over 6 columns\n  51697.0 row 25 written back from column 5 over 18 columns\n  51731.9 row 25 written back from column 5 over 12 columns\n  51748.7 row 25 written back from column 5 over 2 columns\n  51765.9 row 25 written back from column 5 over 15 columns\n  51800.6 row 25 written back from column 5 over 6 columns\n  51818.1 row 25 written back from column 5 over 18 columns\n  51836.0 row 25 written back from column 5 over 12 columns\n  51871.9 row 25 written back from column 5 over 2 columns\n  51888.8 row 25 written back from column 5 over 15 columns\n  51905.3 row 25 written back from column 5 over 6 columns\n  51922.8 row 25 written back from column 5 over 18 columns\n  51957.7 row 25 written back from column 5 over 12 columns\n  51976.1 row 25 written back from column 5 over 2 columns\n  52010.9 row 25 written back from column 5 over 15 columns\n  52028.6 row 25 written back from column 5 over 6 columns\n  52047.0 row 25 written back from column 5 over 18 columns\n  52066.7 row 25 written back from column 5 over 12 columns\n  52101.8 row 25 written back from column 5 over 2 columns\n  52118.7 row 25 written back from column 5 over 15 columns\n  52137.6 row 25 written back from column 5 over 6 columns\n  52175.1 row 25 written back from column 5 over 18 columns\n  52192.7 row 25 written back from column 5 over 12 columns\n  52210.0 row 25 written back from column 5 over 2 columns\n  52245.0 row 25 written back from column 5 over 15 columns\n  52262.0 row 25 written back from column 5 over 6 columns\n  52279.9 row 25 written back from column 5 over 18 columns\n  52314.4 row 25 written back from column 5 over 12 columns\n  52331.2 row 25 written back from column 5 over 2 columns\n  52366.8 row 25 written back from column 5 over 15 columns\n  52383.8 row 25 written back from column 5 over 6 columns\n  52408.2 row 25 written back from column 5 over 18 columns\n  52440.1 row 25 written back from column 5 over 12 columns\n  52457.1 row 25 written back from column 5 over 2 columns\n  52491.4 row 25 written back from column 5 over 15 columns\n  52511.6 row 25 written back from column 5 over 6 columns\n  52530.4 row 25 written back from column 5 over 18 columns\n  52548.5 row 25 written back from column 5 over 12 columns\n  52582.3 row 25 written back from column 5 over 2 columns\n  52600.4 row 25 written back from column 5 over 15 columns\n  52635.8 row 25 written back from column 5 over 6 columns\n"
+}

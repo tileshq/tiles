@@ -1,0 +1,69 @@
+{
+  "run_id": "iterm2-default-pr",
+  "terminal": "iterm2",
+  "theme": "default",
+  "binary": "pr",
+  "model": "opencode/hy4-flash-free",
+  "home": "/tmp/pr149-home-iterm2-default-pr-1797865267",
+  "window": {
+    "id": "290",
+    "owner": "iTerm2",
+    "name": "OC | 60 numbered lines about weekly signups",
+    "x": 20,
+    "y": 40,
+    "w": 1100,
+    "h": 688
+  },
+  "t0_burst": 6.672760963439941,
+  "stills": [
+    {
+      "target": 0.0,
+      "rel": 0.0,
+      "burst_t": 6.673,
+      "hits": 12,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-default-pr-t0.000.png",
+      "src": "/tmp/pr149-burst-iterm2-default-pr/f0065_6.673.png"
+    },
+    {
+      "target": 0.2,
+      "rel": 0.208,
+      "burst_t": 6.881,
+      "hits": 97,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-default-pr-t0.208.png",
+      "src": "/tmp/pr149-burst-iterm2-default-pr/f0067_6.881.png"
+    },
+    {
+      "target": 0.4,
+      "rel": 0.418,
+      "burst_t": 7.091,
+      "hits": 199,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-default-pr-t0.418.png",
+      "src": "/tmp/pr149-burst-iterm2-default-pr/f0069_7.091.png"
+    },
+    {
+      "target": 0.6,
+      "rel": 0.637,
+      "burst_t": 7.309,
+      "hits": 284,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-default-pr-t0.637.png",
+      "src": "/tmp/pr149-burst-iterm2-default-pr/f0071_7.309.png"
+    },
+    {
+      "target": 0.8,
+      "rel": 0.748,
+      "burst_t": 7.421,
+      "hits": 335,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-default-pr-t0.748.png",
+      "src": "/tmp/pr149-burst-iterm2-default-pr/f0072_7.421.png"
+    },
+    {
+      "target": 1.0,
+      "rel": 0.966,
+      "burst_t": 7.638,
+      "hits": 394,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-default-pr-t0.966.png",
+      "src": "/tmp/pr149-burst-iterm2-default-pr/f0074_7.638.png"
+    }
+  ],
+  "trace": "tiles session 18daeff06adfaaa8 on the kitty-placeholders route, 38 rows by 153 columns\n  47641.4 e30994 drawn in its block at row 27\n  47641.4 e30994 sent settled, 42090 bytes\n  47729.8 rows 27 to 27 written back from column 5 over 72 columns\n  47764.1 rows 27 to 27 written back from column 5 over 72 columns\n  47906.1 rows 27 to 27 written back from column 5 over 72 columns\n  48032.6 rows 27 to 27 written back from column 5 over 72 columns\n  48140.8 rows 27 to 27 written back from column 5 over 72 columns\n  48247.7 rows 27 to 27 written back from column 5 over 72 columns\n  48353.0 rows 27 to 27 written back from column 5 over 72 columns\n  48478.0 rows 27 to 27 written back from column 5 over 72 columns\n  48615.0 e30994 whole: rows 1 to 24 from screen row 4\n"
+}

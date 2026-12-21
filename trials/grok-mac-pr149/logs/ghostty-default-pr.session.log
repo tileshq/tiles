@@ -1,0 +1,10 @@
+session start 2026-12-21T14:49:30Z
+HOME=/tmp/pr149-home-ghostty-default-pr-1797864570
+BINARY=/tmp/tiles-pr149
+THEME=default
+MODEL=opencode/hy4-flash-free
+TERM=xterm-ghostty
+TERM_PROGRAM=ghostty
+COLORTERM=truecolor
+tiles 0.0.0 (intent schema 1)
+1.19.6

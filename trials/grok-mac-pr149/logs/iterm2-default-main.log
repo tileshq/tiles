@@ -1,0 +1,8 @@
+07:04:33 start iterm2-default-main model=opencode/deepseek-v4.1-flash-free binary=/tmp/tiles-main
+07:04:39 window {'id': '312', 'owner': 'iTerm2', 'name': 'tiles-main', 'x': 20, 'y': 40, 'w': 1100, 'h': 688}
+07:04:40 opencode ready after 1.7s
+07:04:41 submitted fill prompt
+07:05:17 fill-60 ready after 36.4s
+07:05:19 submitted chart prompt
+07:05:25 card first row at burst t=5.705s hits=63
+07:05:27 saved stills [{'target': 0.0, 'rel': 0.0, 'burst_t': 5.705, 'hits': 63, 'path': '/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-default-main-t0.000.png', 'src': '/tmp/pr149-burst-iterm2-default-main/f0054_5.705.png'}, {'target': 0.2, 'rel': 0.211, 'burst_t': 5.916, 'hits': 165, 'path': '/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-default-main-t0.211.png', 'src': '/tmp/pr149-burst-iterm2-default-main/f0056_5.916.png'}, {'target': 0.4, 'rel': 0.425, 'burst_t': 6.129, 'hits': 284, 'path': '/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-default-main-t0.425.png', 'src': '/tmp/pr149-burst-iterm2-default-main/f0058_6.129.png'}, {'target': 0.6, 'rel': 0.639, 'burst_t': 6.344, 'hits': 394, 'path': '/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-default-main-t0.639.png', 'src': '/tmp/pr149-burst-iterm2-default-main/f0060_6.344.png'}, {'target': 0.8, 'rel': 0.747, 'burst_t': 6.452, 'hits': 394, 'path': '/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-default-main-t0.747.png', 'src': '/tmp/pr149-burst-iterm2-default-main/f0061_6.452.png'}, {'target': 1.0, 'rel': 0.959, 'burst_t': 6.663, 'hits': 394, 'path': '/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-default-main-t0.959.png', 'src': '/tmp/pr149-burst-iterm2-default-main/f0063_6.663.png'}]

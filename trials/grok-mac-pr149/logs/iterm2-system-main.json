@@ -1,0 +1,69 @@
+{
+  "run_id": "iterm2-system-main",
+  "terminal": "iterm2",
+  "theme": "system",
+  "binary": "main",
+  "model": "opencode/deepseek-v4.1-flash-free",
+  "home": "/tmp/pr149-home-iterm2-system-main-1797865851",
+  "window": {
+    "id": "373",
+    "owner": "iTerm2",
+    "name": "OC | 60 numbered lines on weekly signups",
+    "x": 20,
+    "y": 40,
+    "w": 1100,
+    "h": 688
+  },
+  "t0_burst": 8.073055028915405,
+  "stills": [
+    {
+      "target": 0.0,
+      "rel": 0.0,
+      "burst_t": 8.073,
+      "hits": 11,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-system-main-t0.000.png",
+      "src": "/tmp/pr149-burst-iterm2-system-main/f0097_8.073.png"
+    },
+    {
+      "target": 0.2,
+      "rel": 0.163,
+      "burst_t": 8.236,
+      "hits": 35,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-system-main-t0.163.png",
+      "src": "/tmp/pr149-burst-iterm2-system-main/f0099_8.236.png"
+    },
+    {
+      "target": 0.4,
+      "rel": 0.412,
+      "burst_t": 8.485,
+      "hits": 102,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-system-main-t0.412.png",
+      "src": "/tmp/pr149-burst-iterm2-system-main/f0102_8.485.png"
+    },
+    {
+      "target": 0.6,
+      "rel": 0.581,
+      "burst_t": 8.655,
+      "hits": 131,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-system-main-t0.581.png",
+      "src": "/tmp/pr149-burst-iterm2-system-main/f0104_8.655.png"
+    },
+    {
+      "target": 0.8,
+      "rel": 0.826,
+      "burst_t": 8.899,
+      "hits": 131,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-system-main-t0.826.png",
+      "src": "/tmp/pr149-burst-iterm2-system-main/f0107_8.899.png"
+    },
+    {
+      "target": 1.0,
+      "rel": 0.99,
+      "burst_t": 9.063,
+      "hits": 148,
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr149/stills/iterm2-system-main-t0.990.png",
+      "src": "/tmp/pr149-burst-iterm2-system-main/f0109_9.063.png"
+    }
+  ],
+  "trace": "tiles session 18c084785da737b0 on the kitty-placeholders route, 38 rows by 153 columns\n  49769.6 198006 drawn in its block at row 27\n  49769.6 198006 sent settled, 43882 bytes\n  49854.6 rows 27 to 27 written back from column 5 over 72 columns\n  50866.9 rows 25 to 26 written back from column 5 over 72 columns\n  50884.7 198006 whole: rows 1 to 24 from screen row 2\n"
+}
