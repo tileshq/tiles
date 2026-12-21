@@ -28,7 +28,8 @@ const KNOCKOUT_PAD: (f32, f32) = (2.0, 1.0);
 /// Corner radius of a line value's knockout patch.
 const KNOCKOUT_RADIUS: f32 = 2.0;
 /// Most lines of value type a column value may lift to clear the line or a
-/// point sitting right at its bar's end.
+/// point sitting right at its bar's end, on a card with a left axis; with
+/// none it may lift past a point there ([`point_lift`]).
 const MAX_COL_LIFT_LINES: f32 = 2.0;
 
 /// The categories in data order, the series that hold a column value in
@@ -152,7 +153,17 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .collect();
     let rates: Vec<f64> = line.iter().flatten().map(|(v, _)| *v).collect();
     let full_nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
-    let compact_nf = NumberFormat::for_headline(&values).with_unit(c.intent.unit);
+    // Each series is written in its own headline format, so a series of
+    // hundreds beside one of thousands reads `324`, not `0.324K`.
+    let compact_nfs: Vec<NumberFormat> = (0..series.len().max(1))
+        .map(|si| {
+            let own: Vec<f64> = columns
+                .iter()
+                .filter_map(|cells| cells.get(si).and_then(|c| c.as_ref()).map(|(v, _)| *v))
+                .collect();
+            NumberFormat::for_headline(&own).with_unit(c.intent.unit)
+        })
+        .collect();
     let lf = NumberFormat::for_values(&rates).with_unit(c.intent.line_unit);
 
     // Colours: columns keep their series (or single-series) colours, and the
@@ -224,7 +235,8 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     let last_col_w = columns[k - 1]
         .last()
         .and_then(|cell| cell.as_ref())
-        .map_or(0.0, |(v, _)| c.width_of(&compact_nf.format(*v), vs));
+        .zip(compact_nfs.last())
+        .map_or(0.0, |((v, _), nf)| c.width_of(&nf.format(*v), vs));
     let axis_w = c.tick_label_width(scales.lo, scales.hi, count) + c.t.marks.label_padding;
 
     let layout_x = |axis_start: f32, with_left_axis: bool| -> PlotX {
@@ -346,6 +358,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     // three-figure compact value that fits clear of other columns, other
     // values and the line.
     let wide_x = layout_x(c.left + PAD, false);
+    let wide_lift = point_lift(c).max(MAX_COL_LIFT_LINES * vs.size);
     let (wide_rects, wide_pts, wide_path) = build_geometry(&wide_x);
     let wide_fits = |nfs: &[NumberFormat]| -> Result<Vec<PlacedColValue>, Vec<usize>> {
         let placed = place_column_values(
@@ -358,6 +371,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             top,
             c.left + PAD,
             wide_x.tick_x,
+            wide_lift,
         );
         if placed.len() == wide_rects.len() {
             return Ok(placed);
@@ -369,7 +383,7 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             .collect())
     };
     let wide_compact = || {
-        let mut nfs = vec![compact_nf; n];
+        let mut nfs = compact_nfs.clone();
         loop {
             let short = match wide_fits(&nfs) {
                 Ok(placed) => return Some(placed),
@@ -377,13 +391,13 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             };
             let longer: Vec<usize> = short
                 .into_iter()
-                .filter(|&si| nfs[si] == compact_nf)
+                .filter(|&si| nfs[si] == compact_nfs[si])
                 .collect();
             if longer.is_empty() {
                 return None;
             }
             for si in longer {
-                nfs[si] = compact_nf.shorter();
+                nfs[si] = compact_nfs[si].shorter();
             }
         }
     };
@@ -400,11 +414,12 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
                 &narrow_rects,
                 &narrow_pts,
                 &narrow_path,
-                &vec![compact_nf; n],
+                &compact_nfs,
                 narrow_x.band.step,
                 top,
                 left_clear,
                 narrow_x.tick_x,
+                MAX_COL_LIFT_LINES * vs.size,
             );
             (
                 narrow_x,
@@ -803,6 +818,15 @@ fn build_scales(
     }
 }
 
+/// How far a column value lifts to pass a point sitting at its bar's end:
+/// its own height and the point's clearance on both sides, and a pixel
+/// over (24 px), so a point never leaves a value out where no left axis is
+/// drawn, as on ADR-159's floors.
+fn point_lift(c: &Ctx) -> f32 {
+    let clear = c.t.marks.point_radius_highlight + LINE_LABEL_CLEAR;
+    (c.value_style().size + 2.0 * clear).ceil() + 1.0
+}
+
 /// Bounding box for a centred text label of width `w` and size `size`.
 fn label_rect(cx: f32, baseline: f32, w: f32, size: f32) -> Rect {
     Rect::from_ltrb(
@@ -818,8 +842,7 @@ fn label_rect(cx: f32, baseline: f32, w: f32, size: f32) -> Rect {
 /// other column, every already-placed column value, the line's path and
 /// points, the legend above and both value axes. A value never lifts to dodge
 /// another column or column value; only where the line or a point grazes its
-/// bar's end may it nudge outward up to [`MAX_COL_LIFT_LINES`] lines of its
-/// type.
+/// bar's end may it nudge outward, up to `lift` px.
 #[allow(
     clippy::too_many_arguments,
     clippy::cast_possible_truncation,
@@ -835,12 +858,13 @@ fn place_column_values(
     top_bound: f32,
     left_bound: f32,
     tick_x: f32,
+    lift: f32,
 ) -> Vec<PlacedColValue> {
     let vs = c.value_style();
     let off = c.t.marks.value_offset;
     let dot_r = c.t.marks.point_radius_highlight;
     let line_half = c.t.marks.line_width / 2.0;
-    let max_lift = (MAX_COL_LIFT_LINES * vs.size).ceil() as u16;
+    let max_lift = lift.ceil() as u16;
 
     // Tallest first so the taller series claims its space before a short
     // neighbour beside it.

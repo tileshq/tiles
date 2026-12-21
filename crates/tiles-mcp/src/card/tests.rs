@@ -4506,9 +4506,9 @@ fn the_owners_bar_line_in_iterm2_writes_every_value_at_100_columns() {
 /// 120-column terminals and 6 on 80, 100 and 120 write every column's value
 /// with no left axis, every point's value and every month, the rate on a
 /// right-hand axis from 0%, with a cell of 7x17 px at scale 1 (iTerm2), 8x17
-/// at scale 1, 16x32 at scale 2 (Warp, kitty, Ghostty) and 14x34 at scale 2
-/// (iTerm2 on a Retina screen); the picture covers its columns' cells
-/// exactly.
+/// at scale 1, 8x17 at scale 2 (Ghostty, 4 CSS px a column), 16x32 at scale 2
+/// (Warp, kitty, Ghostty) and 14x34 at scale 2 (iTerm2 on a Retina screen);
+/// the picture covers its columns' cells exactly.
 #[test]
 fn a_bar_lines_floors_hold_in_columns_on_every_cell() {
     let combo: serde_json::Value = serde_json::from_str(include_str!(
@@ -4518,6 +4518,7 @@ fn a_bar_lines_floors_hold_in_columns_on_every_cell() {
     for (cell_px, scale) in [
         ((7.0, 17.0), 1.0),
         ((8.0, 17.0), 1.0),
+        ((8.0, 17.0), 2.0),
         ((16.0, 32.0), 2.0),
         ((14.0, 34.0), 2.0),
     ] {
@@ -4544,5 +4545,56 @@ fn a_bar_lines_floors_hold_in_columns_on_every_cell() {
             );
             assert_eq!(w.under.len(), months, "{at}: {:?}", w.under);
         }
+    }
+}
+
+/// A saved call and the look it was drawn for.
+fn saved_card(json: &str) -> (serde_json::Value, Look) {
+    let saved: serde_json::Value = serde_json::from_str(json).unwrap();
+    let at = &saved["look"];
+    #[allow(clippy::cast_possible_truncation)]
+    let px = |v: &serde_json::Value| v.as_f64().unwrap() as f32;
+    let look = Look {
+        term_cols: u16::try_from(at["term_cols"].as_u64().unwrap()).unwrap(),
+        cell_px: (px(&at["cell_px"][0]), px(&at["cell_px"][1])),
+        scale: px(&at["scale"]),
+        ..Look::default()
+    };
+    (saved["call"].clone(), look)
+}
+
+/// Two more of the owner's kind of card at 100 columns from a Mac release
+/// run on 21 December 2026, both drawn below ADR-159's floor before the
+/// amendment: in Ghostty (an 8x17 px cell at scale 2, 4 CSS px a column)
+/// every second month went unlabelled, and in iTerm2 (7x17 at scale 1), with
+/// `orders` the shorter series, no `orders` column carried its value. Each
+/// now writes every value of both series, every month and no left axis.
+#[test]
+fn the_release_runs_bar_lines_write_every_value_at_100_columns() {
+    for (name, json) in [
+        (
+            "ghostty 8x17 at 2",
+            include_str!("../../../../fixtures/cards/bar-line-ghostty-8x17-at-2-100-columns.json"),
+        ),
+        (
+            "iterm2 7x17 at 1",
+            include_str!(
+                "../../../../fixtures/cards/bar-line-iterm2-100-columns-small-orders.json"
+            ),
+        ),
+    ] {
+        let (call, look) = saved_card(json);
+        let w = written(&call, &look);
+        assert_eq!(w.columns.len(), 24, "{name}: {:?}", w.columns);
+        assert_eq!(w.line.len(), 12, "{name}: {:?}", w.line);
+        assert_eq!(w.left, 0, "{name}: no left axis");
+        assert_eq!(w.right.first().map(String::as_str), Some("0%"), "{name}");
+        assert_eq!(
+            w.under,
+            [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+            ],
+            "{name}"
+        );
     }
 }
