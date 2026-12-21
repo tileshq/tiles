@@ -1,0 +1,31 @@
+{
+  "case": "run4-pr-120-signups-live120",
+  "binary": "/tmp/t-pr145/target/release/tiles",
+  "model": "opencode/deepseek-v4.1-flash-free",
+  "target_cols": 120,
+  "stty": "52 120",
+  "shell_window_px": 1000,
+  "live_window_px": 974,
+  "live_cols": "120 52",
+  "prompt_sent_iso": "2026-12-21T08:09:13.219-08:00",
+  "first_visual_unix": 1797869387.81603,
+  "first_cache_unix": 1797869386.692673,
+  "settled_iso": "2026-12-21T08:09:55.849-08:00",
+  "card": {
+    "cols": 88,
+    "frame_ms": 50,
+    "frames": 10,
+    "rows": 25,
+    "session": "184f9aa478863d90",
+    "theme": "dark",
+    "title": "Signups doubled to 2,400 while conversion climbed to 5.8% by Dec"
+  },
+  "timeout": false,
+  "stills": {
+    "settled": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run4-pr-120-signups-live120-settled.png",
+      "iso": "2026-12-21T08:09:55.849-08:00"
+    }
+  },
+  "trace": "tiles session 184f9aa478863d90 on the kitty-precut route, 52 rows by 120 columns\n    406.2 resized to 52 by 124; 0 cards kept until placed again\n   7162.0 resized to 52 by 120; 0 cards kept until placed again\n  43025.8 cead72 in the cache\n  43025.8 cead72 entrance of 8 frames queued\n  43406.2 cead72 entrance in the terminal\n  43846.8 cead72 entrance starts\n  43846.8 cead72 rows 1 to 25 placed frame 1 at screen row 12\n  43897.3 cead72 rows 1 to 25 placed frame 2 at screen row 12\n  43950.0 cead72 rows 1 to 25 placed frame 3 at screen row 12\n  43998.8 cead72 rows 1 to 25 placed frame 4 at screen row 12\n  44053.9 cead72 rows 1 to 25 placed frame 5 at screen row 12\n  44106.7 cead72 rows 1 to 25 placed frame 6 at screen row 12\n  44162.1 cead72 rows 1 to 25 placed frame 7 at screen row 12\n  44217.1 cead72 rows 1 to 25 placed frame 8 at screen row 12\n  44261.4 cead72 rows 1 to 25 placed settled at screen row 12\n  44261.4 cead72 entrance over\n  44642.3 cead72 whole: rows 1 to 25 from screen row 12\n"
+}

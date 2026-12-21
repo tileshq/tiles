@@ -1,0 +1,20 @@
+{
+  "case": "run2-pr-120",
+  "binary": "/tmp/t-pr145/target/release/tiles",
+  "model": "opencode/deepseek-v4.1-flash-free",
+  "target_cols": 120,
+  "stty": "52 120",
+  "prompt_sent_iso": "2026-12-21T07:56:51.734-08:00",
+  "first_visual_unix": null,
+  "first_cache_unix": null,
+  "settled_iso": "2026-12-21T07:59:29.949-08:00",
+  "card": {},
+  "timeout": true,
+  "stills": {
+    "settled": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run2-pr-120-settled.png",
+      "iso": "2026-12-21T07:59:29.949-08:00"
+    }
+  },
+  "trace": "tiles session 1877f8f7f2fb1ee0 on the kitty-precut route, 52 rows by 120 columns\n    406.6 resized to 52 by 124; 0 cards kept until placed again\n"
+}

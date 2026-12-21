@@ -1,0 +1,23 @@
+tiles session 189f44ba6f01b898 on the kitty-precut route, 52 rows by 100 columns
+    412.2 resized to 52 by 104; 0 cards kept until placed again
+  46577.6 b9ab3e in the cache
+  46577.6 b9ab3e entrance of 8 frames queued
+  46958.0 b9ab3e entrance in the terminal
+  49488.6 row 16 written back from column 5 over 5 columns
+  49506.4 b9ab3e entrance starts
+  49506.4 b9ab3e rows 1 to 25 placed frame 1 at screen row 16
+  49568.8 b9ab3e rows 1 to 25 placed frame 2 at screen row 16
+  49607.2 b9ab3e rows 1 to 25 placed frame 3 at screen row 16
+  49662.2 b9ab3e rows 1 to 25 placed frame 4 at screen row 16
+  49717.3 b9ab3e rows 1 to 25 placed frame 5 at screen row 16
+  49770.7 b9ab3e rows 1 to 25 placed frame 6 at screen row 16
+  49810.8 b9ab3e rows 1 to 25 placed frame 7 at screen row 16
+  49878.4 b9ab3e rows 1 to 25 placed frame 8 at screen row 16
+  49933.5 b9ab3e rows 1 to 25 placed settled at screen row 16
+  49933.5 b9ab3e entrance over
+  50509.6 b9ab3e whole: rows 1 to 25 from screen row 15
+  50509.6 row 40 written back from column 5 over 96 columns
+  50509.6 row 40 written back from column 5 over 96 columns
+  50509.6 b9ab3e rows 1 to 25 placed settled at screen row 15
+  50581.2 row 39 written back from column 5 over 96 columns
+  50581.2 b9ab3e rows 1 to 25 placed settled at screen row 14

@@ -1,0 +1,7 @@
+2026-12-21T08:06:00.202-08:00 START run2-pr-120-live120 binary=/tmp/t-pr145/target/release/tiles cols=120 model=opencode/deepseek-v4.1-flash-free live_px=974
+2026-12-21T08:06:05.776-08:00 stty size: 52 120
+2026-12-21T08:06:14.732-08:00 live conversation cols after shrink: 120 52
+2026-12-21T08:06:14.804-08:00 tui ready /Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run2-pr-120-live120-tui-ready.png
+2026-12-21T08:06:16.144-08:00 prompt sent 2026-12-21T08:06:16.144-08:00
+2026-12-21T08:06:53.873-08:00 cache png 00f9b4-anim-00.png score=0.0035
+2026-12-21T08:08:46.250-08:00 TIMEOUT waiting for card

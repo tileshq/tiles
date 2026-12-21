@@ -1,0 +1,5 @@
+2026-12-21T07:56:36.101-08:00 START run2-pr-120 binary=/tmp/t-pr145/target/release/tiles cols=120 model=opencode/deepseek-v4.1-flash-free
+2026-12-21T07:56:41.831-08:00 stty size: 52 120
+2026-12-21T07:56:50.391-08:00 tui ready /Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run2-pr-120-tui-ready.png
+2026-12-21T07:56:51.734-08:00 prompt sent 2026-12-21T07:56:51.734-08:00
+2026-12-21T07:59:21.788-08:00 TIMEOUT waiting for card

@@ -1,0 +1,28 @@
+{
+  "case": "run3-pr-80",
+  "binary": "/tmp/t-pr145/target/release/tiles",
+  "model": "opencode/deepseek-v4.1-flash-free",
+  "target_cols": 80,
+  "stty": "52 80",
+  "prompt_sent_iso": "2026-12-21T08:00:55.637-08:00",
+  "first_visual_unix": 1797868890.8931992,
+  "first_cache_unix": 1797868889.7967958,
+  "settled_iso": "2026-12-21T08:01:38.873-08:00",
+  "card": {
+    "cols": 76,
+    "frame_ms": 50,
+    "frames": 10,
+    "rows": 25,
+    "session": "18684a30bd8e9be0",
+    "theme": "dark",
+    "title": "Contact rate slid from 4.91% to 4.25% as contacts outpaced orders"
+  },
+  "timeout": false,
+  "stills": {
+    "settled": {
+      "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run3-pr-80-settled.png",
+      "iso": "2026-12-21T08:01:38.873-08:00"
+    }
+  },
+  "trace": "tiles session 18684a30bd8e9be0 on the kitty-precut route, 52 rows by 80 columns\n    410.3 resized to 52 by 84; 0 cards kept until placed again\n  43204.5 cb6bf6 in the cache\n  43204.5 cb6bf6 entrance of 8 frames queued\n  43586.5 cb6bf6 entrance in the terminal\n  44058.0 cb6bf6 entrance starts\n  44058.0 cb6bf6 rows 1 to 25 placed frame 1 at screen row 14\n  44123.0 cb6bf6 rows 1 to 25 placed frame 2 at screen row 14\n  44160.4 cb6bf6 rows 1 to 25 placed frame 3 at screen row 14\n  44212.7 cb6bf6 rows 1 to 25 placed frame 4 at screen row 14\n  44264.3 cb6bf6 rows 1 to 25 placed frame 5 at screen row 14\n  44316.1 cb6bf6 rows 1 to 25 placed frame 6 at screen row 14\n  44385.9 cb6bf6 rows 1 to 25 placed frame 7 at screen row 14\n  44419.1 cb6bf6 rows 1 to 25 placed frame 8 at screen row 14\n  44488.7 cb6bf6 rows 1 to 25 placed settled at screen row 14\n  44488.7 cb6bf6 entrance over\n  44908.7 cb6bf6 whole: rows 1 to 25 from screen row 14\n"
+}

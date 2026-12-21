@@ -1,0 +1,6 @@
+2026-12-21T08:00:40.124-08:00 START run3-pr-80 binary=/tmp/t-pr145/target/release/tiles cols=80 model=opencode/deepseek-v4.1-flash-free
+2026-12-21T08:00:45.755-08:00 stty size: 52 80
+2026-12-21T08:00:54.295-08:00 tui ready /Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run3-pr-80-tui-ready.png
+2026-12-21T08:00:55.637-08:00 prompt sent 2026-12-21T08:00:55.637-08:00
+2026-12-21T08:01:29.895-08:00 cache png cb6bf6-anim-00.png score=0.0043
+2026-12-21T08:01:30.970-08:00 visual first row i=474 score=0.0274

@@ -1,0 +1,6 @@
+2026-12-21T07:59:32.795-08:00 START run2-pr-120-hy4 binary=/tmp/t-pr145/target/release/tiles cols=120 model=opencode/hy4-flash-free
+2026-12-21T07:59:38.404-08:00 stty size: 52 120
+2026-12-21T07:59:46.983-08:00 tui ready /Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run2-pr-120-hy4-tui-ready.png
+2026-12-21T07:59:48.587-08:00 prompt sent 2026-12-21T07:59:48.587-08:00
+2026-12-21T08:00:25.879-08:00 cache png f8f4c0-anim-00.png score=0.0039
+2026-12-21T08:00:29.329-08:00 visual first row i=528 score=0.0190

@@ -1,0 +1,7 @@
+tiles session 185bcd6a5fdd0a88 on the kitty-precut route, 52 rows by 120 columns
+    409.1 resized to 52 by 124; 0 cards kept until placed again
+   8228.2 resized to 52 by 121; 0 cards kept until placed again
+  10073.5 resized to 52 by 118; 0 cards kept until placed again
+  11928.0 resized to 52 by 115; 0 cards kept until placed again
+  13778.8 resized to 52 by 112; 0 cards kept until placed again
+  15635.9 resized to 52 by 108; 0 cards kept until placed again

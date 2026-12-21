@@ -1,0 +1,6 @@
+2026-12-21T07:53:39.506-08:00 START run1-main-100 binary=/tmp/t-main/target/release/tiles cols=100 model=opencode/deepseek-v4.1-flash-free
+2026-12-21T07:53:45.075-08:00 stty size: 52 100
+2026-12-21T07:53:53.679-08:00 tui ready /Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run1-main-100-tui-ready.png
+2026-12-21T07:53:55.033-08:00 prompt sent 2026-12-21T07:53:55.033-08:00
+2026-12-21T07:54:35.257-08:00 cache png 06b905-anim-00.png score=0.0041
+2026-12-21T07:56:25.100-08:00 TIMEOUT waiting for card

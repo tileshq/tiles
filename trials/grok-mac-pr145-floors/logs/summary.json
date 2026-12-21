@@ -1,0 +1,111 @@
+[
+  {
+    "case": "run1-main-100",
+    "binary": "/tmp/t-main/target/release/tiles",
+    "model": "opencode/deepseek-v4.1-flash-free",
+    "target_cols": 100,
+    "stty": "52 100",
+    "prompt_sent_iso": "2026-12-21T07:53:55.033-08:00",
+    "first_visual_unix": null,
+    "first_cache_unix": 1797868475.167733,
+    "settled_iso": "2026-12-21T07:56:33.256-08:00",
+    "card": {
+      "cols": 72,
+      "frame_ms": 50,
+      "frames": 10,
+      "rows": 25,
+      "session": "188139cecc739500",
+      "theme": "dark",
+      "title": "Contacts and orders peaked in Dec while contact rate eased to 4.26%"
+    },
+    "timeout": false,
+    "stills": {
+      "settled": {
+        "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run1-main-100-settled.png",
+        "iso": "2026-12-21T07:56:33.256-08:00"
+      }
+    }
+  },
+  {
+    "case": "run2-pr-120-hy4",
+    "binary": "/tmp/t-pr145/target/release/tiles",
+    "model": "opencode/hy4-flash-free",
+    "target_cols": 120,
+    "stty": "52 120",
+    "prompt_sent_iso": "2026-12-21T07:59:48.587-08:00",
+    "first_visual_unix": 1797868829.245224,
+    "first_cache_unix": 1797868825.782654,
+    "settled_iso": "2026-12-21T08:00:37.292-08:00",
+    "card": {
+      "cols": 74,
+      "frame_ms": 50,
+      "frames": 10,
+      "rows": 25,
+      "session": "18667d21105a8ee8",
+      "theme": "dark",
+      "title": "Contact rate softened as orders climbed through 2026"
+    },
+    "timeout": false,
+    "stills": {
+      "settled": {
+        "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run2-pr-120-hy4-settled.png",
+        "iso": "2026-12-21T08:00:37.292-08:00"
+      }
+    },
+    "fallback_from": "opencode/deepseek-v4.1-flash-free"
+  },
+  {
+    "case": "run3-pr-80",
+    "binary": "/tmp/t-pr145/target/release/tiles",
+    "model": "opencode/deepseek-v4.1-flash-free",
+    "target_cols": 80,
+    "stty": "52 80",
+    "prompt_sent_iso": "2026-12-21T08:00:55.637-08:00",
+    "first_visual_unix": 1797868890.8931992,
+    "first_cache_unix": 1797868889.7967958,
+    "settled_iso": "2026-12-21T08:01:38.873-08:00",
+    "card": {
+      "cols": 76,
+      "frame_ms": 50,
+      "frames": 10,
+      "rows": 25,
+      "session": "18684a30bd8e9be0",
+      "theme": "dark",
+      "title": "Contact rate slid from 4.91% to 4.25% as contacts outpaced orders"
+    },
+    "timeout": false,
+    "stills": {
+      "settled": {
+        "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run3-pr-80-settled.png",
+        "iso": "2026-12-21T08:01:38.873-08:00"
+      }
+    }
+  },
+  {
+    "case": "run4-pr-120-signups",
+    "binary": "/tmp/t-pr145/target/release/tiles",
+    "model": "opencode/deepseek-v4.1-flash-free",
+    "target_cols": 120,
+    "stty": "52 120",
+    "prompt_sent_iso": "2026-12-21T08:01:57.245-08:00",
+    "first_visual_unix": 1797868956.6768231,
+    "first_cache_unix": 1797868954.730165,
+    "settled_iso": "2026-12-21T08:02:44.661-08:00",
+    "card": {
+      "cols": 74,
+      "frame_ms": 50,
+      "frames": 10,
+      "rows": 25,
+      "session": "1853fc3f13f532b0",
+      "theme": "dark",
+      "title": "Signups climbed to 2,400 as conversion reached 5.8%"
+    },
+    "timeout": false,
+    "stills": {
+      "settled": {
+        "path": "/Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run4-pr-120-signups-settled.png",
+        "iso": "2026-12-21T08:02:44.661-08:00"
+      }
+    }
+  }
+]

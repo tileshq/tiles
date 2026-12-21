@@ -1,0 +1,6 @@
+tiles session 185f187b402a0518 on the kitty-precut route, 52 rows by 120 columns
+    411.7 resized to 52 by 124; 0 cards kept until placed again
+   7197.6 resized to 52 by 120; 0 cards kept until placed again
+  47161.4 00f9b4 in the cache
+  47161.4 00f9b4 entrance of 8 frames queued
+  47542.7 00f9b4 entrance in the terminal

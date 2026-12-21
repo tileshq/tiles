@@ -1,0 +1,6 @@
+2026-12-21T08:01:41.710-08:00 START run4-pr-120-signups binary=/tmp/t-pr145/target/release/tiles cols=120 model=opencode/deepseek-v4.1-flash-free
+2026-12-21T08:01:47.291-08:00 stty size: 52 120
+2026-12-21T08:01:55.893-08:00 tui ready /Users/lume/agent/repos/tiles/trials/grok-mac-pr145-floors/stills/run4-pr-120-signups-tui-ready.png
+2026-12-21T08:01:57.245-08:00 prompt sent 2026-12-21T08:01:57.245-08:00
+2026-12-21T08:02:34.862-08:00 cache png 6b4db4-anim-00.png score=0.0037
+2026-12-21T08:02:36.762-08:00 visual first row i=505 score=0.0131
