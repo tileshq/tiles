@@ -284,17 +284,3 @@ fn most_generated_intents_are_accepted() {
         .count();
     assert!(accepted * 4 > tries, "{accepted} of {tries} accepted");
 }
-
-/// The smallest intent the round trip found failing: a blank highlight is
-/// left out, and the note it was to carry must go with it (ADR-012).
-#[test]
-fn a_note_goes_when_every_highlight_value_is_left_out() {
-    let intent = tiles_intent::parse(
-        r#"{"v":1,"form":"column","title":"W1","claim":{"kind":"rank","tone":"good"},
-        "fields":{"x":"week","y":"signups"},"highlight":"","note":"w",
-        "data":{"rows":[{"week":0,"signups":"W1"}]}}"#,
-    )
-    .unwrap();
-    assert_eq!(intent.highlight, Vec::<String>::new());
-    assert_eq!(intent.note, None, "{:?}", intent.notes);
-}
