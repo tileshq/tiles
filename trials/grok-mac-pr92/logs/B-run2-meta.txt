@@ -1,0 +1,7 @@
+label=B-run2
+script=/tmp/late-da-b.sh
+start_utc=2026-12-21T13:06:32Z
+end_utc=2026-12-21T13:06:35Z
+found_end=1
+iterm_running_after_capture=yes
+Finder, Apps, Safari, Messages, Mail, Maps, Photos, FaceTime, Phone, Calendar, Contacts, Reminders, Notes, TV, Music, Games, App Store, iPhone Mirroring, System Settings, iTerm, missing value, Downloads, Trash

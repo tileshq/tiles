@@ -1,0 +1,25 @@
+windows=2
+WIN 135 name=zsh
+== first: main 
+terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app) 
+  answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background 
+== second: pr 
+terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app) 
+  answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background 
+== third: pr 
+terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app) 
+  answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background 
+== end 
+lume@Apple-Virtual-Machine-1 ~ %  
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+

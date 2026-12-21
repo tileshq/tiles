@@ -1,0 +1,34 @@
+echo START_NPM $(date -u +%Y-%m-%dT%H:%M:%SZ); npm i -g @anthropic-ai/claude-cod
+e opencode-ai @openai/codex; echo NPM1:$?; npm i -g --ignore-scripts @earendil-w
+orks/pi-coding-agent; echo NPM2:$?; echo END_NPM $(date -u +%Y-%m-%dT%H:%M:%SZ)
+lume@Apple-Virtual-Machine-1 /tmp % echo START_NPM $(date -u +%Y-%m-%dT%H:%M:%SZ
+); npm i -g @anthropic-ai/claude-code opencode-ai @openai/codex; echo NPM1:$?; n
+pm i -g --ignore-scripts @earendil-works/pi-coding-agent; echo NPM2:$?; echo END
+_NPM $(date -u +%Y-%m-%dT%H:%M:%SZ)
+START_NPM 2026-12-21T13:07:01Z
+
+added 6 packages in 13s
+npm warn install-scripts 2 packages have install scripts not yet covered by allo
+wScripts:
+npm warn install-scripts   @anthropic-ai/claude-code@2.1.353 (postinstall: node
+install.cjs)
+npm warn install-scripts   opencode-ai@1.19.6 (postinstall: node ./postinstall.m
+js)
+npm warn install-scripts
+npm warn install-scripts Run `npm install -g --allow-scripts=@anthropic-ai/claud
+e-code,opencode-ai` to allow these scripts once, or `npm config set allow-script
+s=@anthropic-ai/claude-code,opencode-ai --location=user` to allow them for all g
+lobal installs.
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+NPM1:0
+npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMExcep
+tion instead
+
+added 121 packages in 6s
+NPM2:0
+END_NPM 2026-12-21T13:07:19Z
+lume@Apple-Virtual-Machine-1 /tmp %

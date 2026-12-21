@@ -1,0 +1,39 @@
+Last login: Mon Dec 21 05:07:05 on ttys003 
+lume@Apple-Virtual-Machine-1 ~ % export TILES_UPDATE_CHECK=off 
+lume@Apple-Virtual-Machine-1 ~ % /tmp/t-pr/target/release/tiles doctor 
+tiles 0.0.0 (intent schema 1) 
+terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app) 
+  answers: XTVERSION iTerm2 3.7.10, kitty graphics yes, sixel yes, cell 7x17 px, ReportCellSize 1.0 px a point, light background 
+  cell size: 7x17 device px, from the terminal's CSI 16 t reply 
+  scale: 1 device px a CSS px, from the terminal's ReportCellSize answer 
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset 
+motion: on, from default (TILES_MOTION=on|reduce|off) 
+harnesses: 
+  pi       not found on PATH 
+  opencode not found on PATH 
+  claude   not found on PATH 
+  codex    not found on PATH 
+  shell: not wired for zsh: plain sessions get no inline card; run tiles setup 
+cards: /Users/lume/Library/Caches/tiles (0 saved) 
+omni: not configured: no Omni URL: set TILES_OMNI_URL, OMNI_BASE_URL, or the Keychain item tiles.omni/url (docs/omni.md) 
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles 
+network: none, except Omni queries to the host above (ADR-005) and the update check (ADR-032) 
+lume@Apple-Virtual-Machine-1 ~ % ls 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+

@@ -1,0 +1,38 @@
+                                                                                                                                                                       
+  ┃                                                                                                                            Weekly signups chart with W3 outage     
+  ┃  chart our weekly signups: W1 412, W2 431, W3 298, W4 447, W5 463, W6 489; W3 dipped because of the outage                 dip                                     
+  ┃                                                                                                                                                                    
+                                                                                                                               Context                                 
+     + Thought: 111ms                                                                                                          16,555 tokens                           
+                                                                                                                               8% used                                 
+     ⚙ tiles_chart [form=column, note=Outage, W3, title=W3 signups dipped to 298 during the outage]                            $0.00 spent                             
+                                                                                                                                                                       
+     Weekly signups charted, with the outage week marked as the dip. Run tiles open 097055 to view it on its own.              MCP                                     
+                                                                                                                               • tiles Connected                       
+     ▣  Build · DeepSeek V4.1 Flash 1214 Free · 6.5s                                                                                                                   
+                                                                                                                               LSP                                     
+                                                                                                                               LSPs are disabled                       
+                                                                                                                                                                       
+                                                                                                                                                                       
+                                                                                                                                                                       
+                                                                                                                                                                       
+                                                                                                                                                                       
+                                                                                                                                                                       
+                                                                                                                                                                       
+                                                                                                                                                                       
+                                                                                                                                 ⬖ Getting started                ✕    
+                                                                                                                                                                       
+                                                                                                                                   OpenCode includes free models       
+                                                                                                                                   so you can start immediately.       
+                                                                                                                                                                       
+                                                                                                                                   Connect from 75+ providers to       
+                                                                                                                                   use other models, including         
+                                                                                                                                   Claude, GPT, Gemini etc             
+                                                                                                                                                                       
+  ┃                                                                                                                                Connect provider        /connect    
+  ┃                                                                                                                                                                    
+  ┃                                                                                                                                                                    
+  ┃  Build · DeepSeek V4.1 Flash 1214 Free OpenCode                                                                            /private/tmp/tiles-pr92-d               
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                                            
+   /private/tmp/tiles-pr92-d                                                                    16.6K (8%)  ctrl+p commands    • OpenCode 1.19.6                       
+                                                                                                                                                                       

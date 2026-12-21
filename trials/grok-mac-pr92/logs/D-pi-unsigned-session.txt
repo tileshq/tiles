@@ -1,0 +1,38 @@
+ 
+ ▀▀█  v1.10.0                                                                                                                                                    
+ █▀ █ escape interrupt · ctrl+c/ctrl+d clear/exit · / commands · ! bash · ctrl+o more                                                                            
+ Press ctrl+o to show full startup help and loaded resources.                                                                                                    
+                                                                                                                                                                 
+ Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.                                                                           
+ 
+[Extensions]                                                                                                                                                     
+  pi                                                                                                                                                             
+ 
+ 
+ Warning: No models available. Use /login to log into a provider via OAuth or API key. See:                                                                      
+   /opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/docs/providers.md                                                                              
+   /opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/docs/models.md                                                                                 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                                                                                                 
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/private/tmp/tiles-pr92-d 
+0.0%/0 (auto)                                                                                                                                             unknown
