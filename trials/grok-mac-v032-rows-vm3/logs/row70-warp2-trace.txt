@@ -1,0 +1,208 @@
+tiles session 18c6af0a03552168 on the kitty-precut route, 41 rows by 52 columns
+    410.5 resized to 41 by 56; 0 cards kept until placed again
+  39641.9 90e8f5 in the cache
+  39641.9 90e8f5 entrance of 10 frames queued
+  40086.6 90e8f5 entrance in the terminal
+  40681.4 90e8f5 entrance starts
+  40681.4 90e8f5 rows 1 to 2 placed frame 1 at screen row 16
+  40699.0 row 17 written back from column 5 over 31 columns
+  40699.0 row 17 written back from column 5 over 31 columns
+  40699.0 90e8f5 rows 1 to 1 placed frame 1 at screen row 16
+  40732.8 90e8f5 rows 1 to 1 placed frame 2 at screen row 16
+  40735.2 90e8f5 rows 2 to 2 placed frame 2 at screen row 17
+  40751.5 90e8f5 rows 3 to 3 placed frame 2 at screen row 18
+  40768.4 90e8f5 rows 4 to 4 placed frame 2 at screen row 19
+  40785.9 90e8f5 rows 1 to 5 placed frame 3 at screen row 16
+  40820.6 90e8f5 rows 6 to 6 placed frame 3 at screen row 21
+  40842.6 90e8f5 rows 1 to 6 placed frame 4 at screen row 16
+  40854.6 90e8f5 rows 7 to 7 placed frame 4 at screen row 22
+  40873.8 90e8f5 rows 8 to 9 placed frame 4 at screen row 23
+  40893.1 90e8f5 rows 1 to 9 placed frame 5 at screen row 16
+  40909.1 row 24 written back from column 5 over 31 columns
+  40909.1 row 24 written back from column 5 over 31 columns
+  40909.1 90e8f5 rows 1 to 8 placed frame 5 at screen row 16
+  40927.3 90e8f5 rows 9 to 9 placed frame 5 at screen row 24
+  40949.2 90e8f5 rows 1 to 9 placed frame 6 at screen row 16
+  40978.2 90e8f5 rows 10 to 10 placed frame 6 at screen row 25
+  40995.8 90e8f5 rows 1 to 11 placed frame 7 at screen row 16
+  41030.0 90e8f5 rows 12 to 12 placed frame 7 at screen row 27
+  41047.6 90e8f5 rows 1 to 13 placed frame 8 at screen row 16
+  41081.8 90e8f5 rows 1 to 14 placed frame 9 at screen row 16
+  41119.7 row 30 written back from column 5 over 10 columns
+  41119.7 90e8f5 rows 1 to 15 placed frame 9 at screen row 15
+  41133.3 90e8f5 rows 1 to 15 placed frame 10 at screen row 15
+  41151.2 row 30 written back from column 5 over 9 columns
+  41151.2 90e8f5 rows 1 to 16 placed frame 10 at screen row 14
+  41168.5 row 30 written back from column 5 over 8 columns
+  41203.1 row 30 written back from column 5 over 6 columns
+  41203.1 90e8f5 rows 1 to 18 placed settled at screen row 12
+  41203.1 90e8f5 entrance over
+  41222.2 row 30 written back from column 5 over 5 columns
+  41222.2 90e8f5 rows 1 to 19 placed settled at screen row 11
+  41257.1 90e8f5 rows 20 to 21 placed settled at screen row 30
+  41278.7 row 30 written back from column 5 over 31 columns
+  41278.7 row 31 written back from column 5 over 31 columns
+  41278.7 row 31 written back from column 5 over 31 columns
+  41278.7 90e8f5 rows 1 to 20 placed settled at screen row 10
+  41313.1 row 30 written back from column 5 over 18 columns
+  41313.1 90e8f5 rows 1 to 21 placed settled at screen row 9
+  41346.5 row 30 written back from column 5 over 16 columns
+  41364.2 row 30 written back from column 5 over 15 columns
+  41364.2 90e8f5 rows 1 to 23 placed settled at screen row 7
+  41415.6 row 30 written back from column 5 over 12 columns
+  41415.6 90e8f5 rows 1 to 25 placed settled at screen row 5
+  41499.4 row 30 written back from column 5 over 11 columns
+  41499.4 90e8f5 rows 1 to 26 placed settled at screen row 4
+  41533.8 row 30 written back from column 5 over 10 columns
+  41533.8 90e8f5 rows 1 to 27 placed settled at screen row 3
+  41568.4 row 30 written back from column 5 over 9 columns
+  41568.4 90e8f5 rows 1 to 28 placed settled at screen row 2
+  41604.7 row 30 written back from column 5 over 8 columns
+  41604.7 90e8f5 rows 1 to 29 placed settled at screen row 1
+  41628.6 row 30 written back from column 5 over 6 columns
+  41658.9 90e8f5 whole: rows 1 to 31 from screen row 0
+  41658.9 90e8f5 rows 1 to 31 placed settled at screen row 0
+  41677.2 row 29 written back from column 5 over 31 columns
+  41677.2 row 30 written back from column 5 over 31 columns
+  41677.2 90e8f5 rows 3 to 31 placed settled at screen row 0
+  41712.5 row 28 written back from column 5 over 31 columns
+  41712.5 90e8f5 rows 4 to 31 placed settled at screen row 0
+  41762.7 row 27 written back from column 5 over 31 columns
+  41762.7 90e8f5 rows 5 to 31 placed settled at screen row 0
+ 102029.5 row 0 written back from column 5 over 31 columns
+ 102029.5 row 1 written back from column 5 over 31 columns
+ 102029.5 row 2 written back from column 5 over 31 columns
+ 102029.5 row 3 written back from column 5 over 31 columns
+ 102029.5 row 4 written back from column 5 over 31 columns
+ 102029.5 row 5 written back from column 5 over 31 columns
+ 102029.5 row 6 written back from column 5 over 31 columns
+ 102029.5 row 7 written back from column 5 over 31 columns
+ 102029.5 row 8 written back from column 5 over 31 columns
+ 102029.5 row 9 written back from column 5 over 31 columns
+ 102029.5 row 10 written back from column 5 over 31 columns
+ 102029.5 row 11 written back from column 5 over 31 columns
+ 102029.5 row 12 written back from column 5 over 31 columns
+ 102029.5 row 13 written back from column 5 over 31 columns
+ 102029.5 row 14 written back from column 5 over 31 columns
+ 102029.5 row 15 written back from column 5 over 31 columns
+ 102029.5 90e8f5 rows 1 to 17 placed settled at screen row 16
+ 182781.7 row 30 written back from column 5 over 31 columns
+ 182781.7 row 31 written back from column 5 over 31 columns
+ 182781.7 row 32 written back from column 5 over 31 columns
+ 182781.7 90e8f5 rows 2 to 31 placed settled at screen row 0
+ 182933.8 row 27 written back from column 5 over 31 columns
+ 182933.8 row 28 written back from column 5 over 31 columns
+ 182933.8 row 29 written back from column 5 over 31 columns
+ 182933.8 90e8f5 rows 5 to 31 placed settled at screen row 0
+ 307390.0 row 0 written back from column 5 over 31 columns
+ 307390.0 row 1 written back from column 5 over 31 columns
+ 307390.0 row 2 written back from column 5 over 31 columns
+ 307390.0 row 3 written back from column 5 over 31 columns
+ 307390.0 row 4 written back from column 5 over 31 columns
+ 307390.0 row 5 written back from column 5 over 31 columns
+ 307390.0 row 6 written back from column 5 over 31 columns
+ 307390.0 row 7 written back from column 5 over 31 columns
+ 307390.0 row 8 written back from column 5 over 31 columns
+ 307390.0 row 9 written back from column 5 over 31 columns
+ 307390.0 row 10 written back from column 5 over 31 columns
+ 307390.0 row 11 written back from column 5 over 31 columns
+ 307390.0 row 12 written back from column 5 over 31 columns
+ 307390.0 row 13 written back from column 5 over 31 columns
+ 307390.0 row 14 written back from column 5 over 31 columns
+ 307390.0 row 15 written back from column 5 over 31 columns
+ 307390.0 90e8f5 rows 1 to 17 placed settled at screen row 16
+ 357048.2 row 30 written back from column 5 over 31 columns
+ 357048.2 row 31 written back from column 5 over 31 columns
+ 357048.2 row 32 written back from column 5 over 31 columns
+ 357048.2 90e8f5 rows 2 to 31 placed settled at screen row 0
+ 357165.7 row 27 written back from column 5 over 31 columns
+ 357165.7 row 28 written back from column 5 over 31 columns
+ 357165.7 row 29 written back from column 5 over 31 columns
+ 357165.7 90e8f5 rows 5 to 31 placed settled at screen row 0
+ 376767.4 row 0 written back from column 5 over 31 columns
+ 376767.4 row 1 written back from column 5 over 31 columns
+ 376767.4 row 2 written back from column 5 over 31 columns
+ 376767.4 row 3 written back from column 5 over 31 columns
+ 376767.4 row 4 written back from column 5 over 31 columns
+ 376767.4 row 5 written back from column 5 over 31 columns
+ 376767.4 row 6 written back from column 5 over 31 columns
+ 376767.4 row 7 written back from column 5 over 31 columns
+ 376767.4 row 8 written back from column 5 over 31 columns
+ 376767.4 row 9 written back from column 5 over 31 columns
+ 376767.4 row 10 written back from column 5 over 31 columns
+ 376767.4 row 11 written back from column 5 over 31 columns
+ 376767.4 row 12 written back from column 5 over 31 columns
+ 376767.4 row 13 written back from column 5 over 31 columns
+ 376767.4 row 14 written back from column 5 over 31 columns
+ 376767.4 row 15 written back from column 5 over 31 columns
+ 376767.4 90e8f5 rows 1 to 17 placed settled at screen row 16
+ 431050.4 row 30 written back from column 5 over 31 columns
+ 431050.4 row 31 written back from column 5 over 31 columns
+ 431050.4 row 32 written back from column 5 over 31 columns
+ 431050.4 90e8f5 rows 2 to 31 placed settled at screen row 0
+ 431173.9 row 27 written back from column 5 over 31 columns
+ 431173.9 row 28 written back from column 5 over 31 columns
+ 431173.9 row 29 written back from column 5 over 31 columns
+ 431173.9 90e8f5 rows 5 to 31 placed settled at screen row 0
+ 482886.5 row 0 written back from column 5 over 31 columns
+ 482886.5 row 1 written back from column 5 over 31 columns
+ 482886.5 90e8f5 rows 1 to 31 placed settled at screen row 2
+ 590481.6 row 27 written back from column 5 over 31 columns
+ 590481.6 row 28 written back from column 5 over 31 columns
+ 590481.6 row 29 written back from column 5 over 31 columns
+ 590481.6 row 30 written back from column 5 over 31 columns
+ 590481.6 row 31 written back from column 5 over 31 columns
+ 590481.6 row 32 written back from column 5 over 31 columns
+ 590481.6 90e8f5 rows 5 to 31 placed settled at screen row 0
+ 592063.8 row 0 written back from column 5 over 31 columns
+ 592063.8 row 1 written back from column 5 over 31 columns
+ 592063.8 row 2 written back from column 5 over 31 columns
+ 592063.8 row 3 written back from column 5 over 31 columns
+ 592063.8 row 4 written back from column 5 over 31 columns
+ 592063.8 row 5 written back from column 5 over 31 columns
+ 592063.8 row 6 written back from column 5 over 31 columns
+ 592063.8 row 7 written back from column 5 over 31 columns
+ 592063.8 row 8 written back from column 5 over 31 columns
+ 592063.8 row 9 written back from column 5 over 31 columns
+ 592063.8 row 10 written back from column 5 over 31 columns
+ 592063.8 row 11 written back from column 5 over 31 columns
+ 592063.8 90e8f5 rows 1 to 21 placed settled at screen row 12
+ 592197.8 row 12 written back from column 5 over 31 columns
+ 592197.8 row 13 written back from column 5 over 31 columns
+ 592197.8 row 14 written back from column 5 over 31 columns
+ 592197.8 row 15 written back from column 5 over 31 columns
+ 592197.8 90e8f5 rows 1 to 17 placed settled at screen row 16
+ 593629.8 row 30 written back from column 5 over 31 columns
+ 593629.8 row 31 written back from column 5 over 31 columns
+ 593629.8 row 32 written back from column 5 over 31 columns
+ 593629.8 90e8f5 rows 2 to 31 placed settled at screen row 0
+ 593782.4 row 27 written back from column 5 over 31 columns
+ 593782.4 row 28 written back from column 5 over 31 columns
+ 593782.4 row 29 written back from column 5 over 31 columns
+ 593782.4 90e8f5 rows 5 to 31 placed settled at screen row 0
+ 596446.3 row 0 written back from column 5 over 31 columns
+ 596446.3 row 1 written back from column 5 over 31 columns
+ 596446.3 row 2 written back from column 5 over 31 columns
+ 596446.3 row 3 written back from column 5 over 31 columns
+ 596446.3 row 4 written back from column 5 over 31 columns
+ 596446.3 row 5 written back from column 5 over 31 columns
+ 596446.3 row 6 written back from column 5 over 31 columns
+ 596446.3 row 7 written back from column 5 over 31 columns
+ 596446.3 row 8 written back from column 5 over 31 columns
+ 596446.3 row 9 written back from column 5 over 31 columns
+ 596446.3 row 10 written back from column 5 over 31 columns
+ 596446.3 row 11 written back from column 5 over 31 columns
+ 596446.3 90e8f5 rows 1 to 21 placed settled at screen row 12
+ 596898.5 row 12 written back from column 5 over 31 columns
+ 596898.5 row 13 written back from column 5 over 31 columns
+ 596898.5 row 14 written back from column 5 over 31 columns
+ 596898.5 row 15 written back from column 5 over 31 columns
+ 596898.5 90e8f5 rows 1 to 17 placed settled at screen row 16
+ 601062.8 row 30 written back from column 5 over 31 columns
+ 601062.8 row 31 written back from column 5 over 31 columns
+ 601062.8 row 32 written back from column 5 over 31 columns
+ 601062.8 90e8f5 rows 2 to 31 placed settled at screen row 0
+ 601515.4 row 27 written back from column 5 over 31 columns
+ 601515.4 row 28 written back from column 5 over 31 columns
+ 601515.4 row 29 written back from column 5 over 31 columns
+ 601515.4 90e8f5 rows 5 to 31 placed settled at screen row 0

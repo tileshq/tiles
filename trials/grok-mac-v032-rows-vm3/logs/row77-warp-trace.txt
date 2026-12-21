@@ -1,0 +1,191 @@
+tiles session 18a0e219a8266520 on the kitty-precut route, 59 rows by 160 columns
+    410.0 resized to 60 by 164; 0 cards kept until placed again
+   9198.6 resized to 60 by 160; 0 cards kept until placed again
+ 135976.8 9a2969 in the cache
+ 135976.8 9a2969 entrance of 8 frames queued
+ 136358.6 9a2969 entrance in the terminal
+ 136434.5 9a2969 entrance starts
+ 136434.5 9a2969 rows 1 to 2 placed frame 1 at screen row 49
+ 136452.4 row 49 written back from column 5 over 110 columns
+ 136452.4 row 50 written back from column 5 over 110 columns
+ 136452.4 row 50 written back from column 5 over 110 columns
+ 136452.4 9a2969 rows 1 to 1 placed frame 1 at screen row 48
+ 136486.4 9a2969 rows 1 to 2 placed frame 2 at screen row 47
+ 136504.1 9a2969 rows 1 to 3 placed frame 2 at screen row 46
+ 136537.2 9a2969 rows 1 to 4 placed frame 3 at screen row 45
+ 136570.7 9a2969 rows 1 to 5 placed frame 3 at screen row 44
+ 136607.2 9a2969 rows 1 to 6 placed frame 4 at screen row 43
+ 136625.3 9a2969 rows 1 to 7 placed frame 4 at screen row 42
+ 136642.0 9a2969 rows 1 to 7 placed frame 5 at screen row 42
+ 136659.2 9a2969 rows 1 to 8 placed frame 5 at screen row 41
+ 136695.3 9a2969 rows 1 to 9 placed frame 6 at screen row 40
+ 136714.5 9a2969 rows 1 to 10 placed frame 6 at screen row 39
+ 136734.5 9a2969 rows 1 to 10 placed frame 7 at screen row 39
+ 136752.6 9a2969 rows 1 to 11 placed frame 7 at screen row 38
+ 136787.2 9a2969 rows 1 to 13 placed frame 8 at screen row 36
+ 136822.1 9a2969 rows 1 to 14 placed frame 8 at screen row 35
+ 136846.6 9a2969 rows 1 to 14 placed settled at screen row 35
+ 136846.6 9a2969 entrance over
+ 136875.9 9a2969 rows 1 to 15 placed settled at screen row 34
+ 136910.9 9a2969 rows 1 to 17 placed settled at screen row 32
+ 136952.2 9a2969 rows 1 to 18 placed settled at screen row 31
+ 137001.3 9a2969 rows 1 to 20 placed settled at screen row 29
+ 137053.5 9a2969 rows 1 to 22 placed settled at screen row 27
+ 137113.8 9a2969 rows 1 to 23 placed settled at screen row 26
+ 137146.9 row 47 written back from column 5 over 110 columns
+ 137146.9 row 48 written back from column 5 over 110 columns
+ 137146.9 row 47 written back from column 5 over 110 columns
+ 137146.9 row 48 written back from column 5 over 110 columns
+ 137147.5 9a2969 whole: rows 1 to 25 from screen row 23
+ 137147.5 row 48 written back from column 5 over 110 columns
+ 137147.5 9a2969 rows 1 to 25 placed settled at screen row 23
+ 164798.4 row 47 written back from column 5 over 110 columns
+ 164798.4 9a2969 rows 1 to 25 placed settled at screen row 22
+ 164879.5 row 46 written back from column 5 over 110 columns
+ 164879.5 9a2969 rows 1 to 25 placed settled at screen row 21
+ 165237.2 row 21 written back from column 5 over 110 columns
+ 165237.2 row 22 written back from column 5 over 110 columns
+ 165237.2 9a2969 rows 1 to 25 placed settled at screen row 23
+ 165271.5 row 40 written back from column 5 over 110 columns
+ 165271.5 row 41 written back from column 5 over 110 columns
+ 165271.5 row 42 written back from column 5 over 110 columns
+ 165271.5 row 43 written back from column 5 over 110 columns
+ 165271.5 row 44 written back from column 5 over 110 columns
+ 165271.5 row 45 written back from column 5 over 110 columns
+ 165271.5 row 46 written back from column 5 over 110 columns
+ 165271.5 row 47 written back from column 5 over 110 columns
+ 165271.5 9a2969 rows 1 to 25 placed settled at screen row 15
+ 165728.8 row 38 written back from column 5 over 110 columns
+ 165728.8 row 39 written back from column 5 over 110 columns
+ 165728.8 9a2969 rows 1 to 25 placed settled at screen row 13
+ 171139.0 row 36 written back from column 5 over 110 columns
+ 171139.0 row 37 written back from column 5 over 110 columns
+ 171139.0 9a2969 rows 1 to 25 placed settled at screen row 11
+ 171354.9 f49e6a in the cache
+ 171354.9 f49e6a entrance of 11 frames queued
+ 171887.0 f49e6a entrance in the terminal
+ 171931.1 row 34 written back from column 5 over 110 columns
+ 171931.1 row 35 written back from column 5 over 110 columns
+ 171931.1 9a2969 rows 1 to 25 placed settled at screen row 9
+ 171964.1 f49e6a entrance starts
+ 171964.1 f49e6a rows 1 to 2 placed frame 1 at screen row 49
+ 171999.9 row 33 written back from column 5 over 110 columns
+ 171999.9 row 49 written back from column 5 over 110 columns
+ 171999.9 row 50 written back from column 5 over 110 columns
+ 171999.9 row 50 written back from column 5 over 110 columns
+ 171999.9 9a2969 rows 1 to 25 placed settled at screen row 8
+ 171999.9 f49e6a rows 1 to 1 placed frame 1 at screen row 48
+ 172017.4 row 32 written back from column 5 over 110 columns
+ 172017.4 9a2969 rows 1 to 25 placed settled at screen row 7
+ 172017.4 f49e6a rows 1 to 2 placed frame 2 at screen row 47
+ 172034.4 row 31 written back from column 5 over 110 columns
+ 172034.4 9a2969 rows 1 to 25 placed settled at screen row 6
+ 172034.4 f49e6a rows 1 to 3 placed frame 2 at screen row 46
+ 172068.7 row 30 written back from column 5 over 110 columns
+ 172068.7 9a2969 rows 1 to 25 placed settled at screen row 5
+ 172068.7 f49e6a rows 1 to 4 placed frame 3 at screen row 45
+ 172104.2 row 29 written back from column 5 over 110 columns
+ 172104.2 9a2969 rows 1 to 25 placed settled at screen row 4
+ 172104.2 f49e6a rows 1 to 5 placed frame 3 at screen row 44
+ 172121.1 row 28 written back from column 5 over 110 columns
+ 172121.1 9a2969 rows 1 to 25 placed settled at screen row 3
+ 172121.1 f49e6a rows 1 to 6 placed frame 4 at screen row 43
+ 172155.6 row 27 written back from column 5 over 110 columns
+ 172155.6 9a2969 rows 1 to 25 placed settled at screen row 2
+ 172155.6 f49e6a rows 1 to 7 placed frame 4 at screen row 42
+ 172173.9 row 26 written back from column 5 over 110 columns
+ 172173.9 9a2969 rows 1 to 25 placed settled at screen row 1
+ 172173.9 f49e6a rows 1 to 8 placed frame 5 at screen row 41
+ 172210.2 row 25 written back from column 5 over 110 columns
+ 172210.2 9a2969 rows 1 to 25 placed settled at screen row 0
+ 172210.2 f49e6a rows 1 to 9 placed frame 5 at screen row 40
+ 172217.5 f49e6a rows 1 to 9 placed frame 6 at screen row 40
+ 172264.5 row 24 written back from column 5 over 110 columns
+ 172264.5 9a2969 rows 2 to 25 placed settled at screen row 0
+ 172264.5 f49e6a rows 1 to 10 placed frame 7 at screen row 39
+ 172303.6 row 23 written back from column 5 over 110 columns
+ 172303.6 9a2969 rows 3 to 25 placed settled at screen row 0
+ 172303.6 f49e6a rows 1 to 11 placed frame 7 at screen row 38
+ 172341.0 row 22 written back from column 5 over 110 columns
+ 172341.0 9a2969 rows 4 to 25 placed settled at screen row 0
+ 172341.0 f49e6a rows 1 to 12 placed frame 8 at screen row 37
+ 172372.5 f49e6a rows 1 to 12 placed frame 9 at screen row 37
+ 172378.8 row 21 written back from column 5 over 110 columns
+ 172378.8 9a2969 rows 5 to 25 placed settled at screen row 0
+ 172378.8 f49e6a rows 1 to 13 placed frame 9 at screen row 36
+ 172414.3 row 20 written back from column 5 over 110 columns
+ 172414.3 9a2969 rows 6 to 25 placed settled at screen row 0
+ 172414.3 f49e6a rows 1 to 14 placed frame 10 at screen row 35
+ 172449.1 row 19 written back from column 5 over 110 columns
+ 172449.1 9a2969 rows 7 to 25 placed settled at screen row 0
+ 172449.1 f49e6a rows 1 to 15 placed frame 10 at screen row 34
+ 172482.4 row 18 written back from column 5 over 110 columns
+ 172482.4 9a2969 rows 8 to 25 placed settled at screen row 0
+ 172482.4 f49e6a rows 1 to 16 placed frame 11 at screen row 33
+ 172514.6 row 17 written back from column 5 over 110 columns
+ 172514.6 9a2969 rows 9 to 25 placed settled at screen row 0
+ 172514.6 f49e6a rows 1 to 17 placed settled at screen row 32
+ 172514.6 f49e6a entrance over
+ 172570.2 row 16 written back from column 5 over 110 columns
+ 172570.2 9a2969 rows 10 to 25 placed settled at screen row 0
+ 172570.2 f49e6a rows 1 to 18 placed settled at screen row 31
+ 172616.0 row 15 written back from column 5 over 110 columns
+ 172616.0 9a2969 rows 11 to 25 placed settled at screen row 0
+ 172616.0 f49e6a rows 1 to 19 placed settled at screen row 30
+ 172661.7 row 14 written back from column 5 over 110 columns
+ 172661.7 9a2969 rows 12 to 25 placed settled at screen row 0
+ 172661.7 f49e6a rows 1 to 20 placed settled at screen row 29
+ 172706.5 row 13 written back from column 5 over 110 columns
+ 172706.5 9a2969 rows 13 to 25 placed settled at screen row 0
+ 172706.5 f49e6a rows 1 to 21 placed settled at screen row 28
+ 172751.9 row 12 written back from column 5 over 110 columns
+ 172751.9 9a2969 rows 14 to 25 placed settled at screen row 0
+ 172751.9 f49e6a rows 1 to 22 placed settled at screen row 27
+ 172797.2 row 11 written back from column 5 over 110 columns
+ 172797.2 9a2969 rows 15 to 25 placed settled at screen row 0
+ 172809.9 f49e6a rows 1 to 23 placed settled at screen row 26
+ 172841.2 row 10 written back from column 5 over 110 columns
+ 172841.2 9a2969 rows 16 to 25 placed settled at screen row 0
+ 172851.7 f49e6a rows 1 to 24 placed settled at screen row 25
+ 172885.5 row 9 written back from column 5 over 110 columns
+ 172885.5 9a2969 rows 17 to 25 placed settled at screen row 0
+ 172898.1 row 8 written back from column 5 over 110 columns
+ 172898.1 9a2969 rows 18 to 25 placed settled at screen row 0
+ 172908.5 f49e6a rows 1 to 26 placed settled at screen row 23
+ 172945.4 row 7 written back from column 5 over 110 columns
+ 172945.4 9a2969 rows 19 to 25 placed settled at screen row 0
+ 172953.4 f49e6a rows 1 to 27 placed settled at screen row 22
+ 172992.1 row 6 written back from column 5 over 110 columns
+ 172992.1 9a2969 rows 20 to 25 placed settled at screen row 0
+ 173000.0 row 5 written back from column 5 over 110 columns
+ 173000.0 9a2969 rows 21 to 25 placed settled at screen row 0
+ 173006.5 f49e6a rows 1 to 29 placed settled at screen row 20
+ 173046.2 row 4 written back from column 5 over 110 columns
+ 173046.2 9a2969 rows 22 to 25 placed settled at screen row 0
+ 173050.6 f49e6a rows 1 to 30 placed settled at screen row 19
+ 173091.7 row 3 written back from column 5 over 110 columns
+ 173091.7 9a2969 rows 23 to 25 placed settled at screen row 0
+ 173095.0 row 2 written back from column 5 over 110 columns
+ 173095.0 9a2969 rows 24 to 25 placed settled at screen row 0
+ 173097.6 row 1 written back from column 5 over 110 columns
+ 173097.6 9a2969 rows 25 to 25 placed settled at screen row 0
+ 173099.2 row 0 written back from column 5 over 110 columns
+ 173099.2 9a2969 scrolled away; pictures deleted
+ 173100.2 f49e6a rows 1 to 34 placed settled at screen row 15
+ 173173.8 f49e6a rows 1 to 39 placed settled at screen row 10
+ 173223.3 f49e6a rows 1 to 40 placed settled at screen row 9
+ 173275.0 f49e6a rows 1 to 41 placed settled at screen row 8
+ 173327.3 f49e6a rows 1 to 42 placed settled at screen row 7
+ 173380.9 f49e6a rows 1 to 43 placed settled at screen row 6
+ 173436.7 f49e6a rows 1 to 44 placed settled at screen row 5
+ 173493.2 f49e6a rows 1 to 45 placed settled at screen row 4
+ 173550.1 f49e6a rows 1 to 46 placed settled at screen row 3
+ 173610.0 f49e6a rows 1 to 47 placed settled at screen row 2
+ 173671.0 f49e6a rows 1 to 48 placed settled at screen row 1
+ 173732.2 row 47 written back from column 5 over 110 columns
+ 173732.2 row 48 written back from column 5 over 110 columns
+ 173732.2 f49e6a rows 2 to 48 placed settled at screen row 0
+ 173785.1 f49e6a whole: rows 2 to 49 from screen row 0
+ 173785.1 f49e6a rows 2 to 49 placed settled at screen row 0
+ 173845.0 row 47 written back from column 5 over 110 columns
+ 173845.0 f49e6a rows 3 to 49 placed settled at screen row 0

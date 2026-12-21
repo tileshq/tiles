@@ -1,0 +1,210 @@
+{
+  "speed": "fast",
+  "gap_s": 0.04,
+  "stills": [
+    {
+      "i": 0,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-000.png",
+      "t": "2026-12-21T09:02:50.783-08:00",
+      "capture_ms": 59.7
+    },
+    {
+      "i": 1,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-001.png",
+      "t": "2026-12-21T09:02:50.884-08:00",
+      "capture_ms": 54.2
+    },
+    {
+      "i": 2,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-002.png",
+      "t": "2026-12-21T09:02:50.980-08:00",
+      "capture_ms": 52.4
+    },
+    {
+      "i": 3,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-003.png",
+      "t": "2026-12-21T09:02:51.083-08:00",
+      "capture_ms": 53.5
+    },
+    {
+      "i": 4,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-004.png",
+      "t": "2026-12-21T09:02:51.180-08:00",
+      "capture_ms": 53.4
+    },
+    {
+      "i": 5,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-005.png",
+      "t": "2026-12-21T09:02:51.273-08:00",
+      "capture_ms": 49.0
+    },
+    {
+      "i": 6,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-006.png",
+      "t": "2026-12-21T09:02:51.394-08:00",
+      "capture_ms": 66.9
+    },
+    {
+      "i": 7,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-007.png",
+      "t": "2026-12-21T09:02:51.481-08:00",
+      "capture_ms": 52.0
+    },
+    {
+      "i": 8,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-008.png",
+      "t": "2026-12-21T09:02:51.573-08:00",
+      "capture_ms": 48.5
+    },
+    {
+      "i": 9,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-009.png",
+      "t": "2026-12-21T09:02:51.682-08:00",
+      "capture_ms": 53.8
+    },
+    {
+      "i": 10,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-010.png",
+      "t": "2026-12-21T09:02:51.776-08:00",
+      "capture_ms": 48.1
+    },
+    {
+      "i": 11,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-011.png",
+      "t": "2026-12-21T09:02:51.878-08:00",
+      "capture_ms": 48.0
+    },
+    {
+      "i": 12,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-012.png",
+      "t": "2026-12-21T09:02:51.979-08:00",
+      "capture_ms": 50.5
+    },
+    {
+      "i": 13,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-013.png",
+      "t": "2026-12-21T09:02:52.079-08:00",
+      "capture_ms": 47.8
+    },
+    {
+      "i": 14,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-014.png",
+      "t": "2026-12-21T09:02:52.180-08:00",
+      "capture_ms": 51.2
+    },
+    {
+      "i": 15,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-015.png",
+      "t": "2026-12-21T09:02:52.276-08:00",
+      "capture_ms": 48.2
+    },
+    {
+      "i": 16,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-016.png",
+      "t": "2026-12-21T09:02:52.403-08:00",
+      "capture_ms": 73.5
+    },
+    {
+      "i": 17,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-017.png",
+      "t": "2026-12-21T09:02:52.477-08:00",
+      "capture_ms": 48.3
+    },
+    {
+      "i": 18,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-018.png",
+      "t": "2026-12-21T09:02:52.574-08:00",
+      "capture_ms": 46.4
+    },
+    {
+      "i": 19,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-019.png",
+      "t": "2026-12-21T09:02:52.679-08:00",
+      "capture_ms": 49.7
+    },
+    {
+      "i": 20,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-020.png",
+      "t": "2026-12-21T09:02:52.777-08:00",
+      "capture_ms": 48.3
+    },
+    {
+      "i": 21,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-021.png",
+      "t": "2026-12-21T09:02:52.874-08:00",
+      "capture_ms": 44.8
+    },
+    {
+      "i": 22,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-022.png",
+      "t": "2026-12-21T09:02:52.971-08:00",
+      "capture_ms": 46.2
+    },
+    {
+      "i": 23,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-023.png",
+      "t": "2026-12-21T09:02:53.072-08:00",
+      "capture_ms": 44.0
+    },
+    {
+      "i": 24,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-024.png",
+      "t": "2026-12-21T09:02:53.174-08:00",
+      "capture_ms": 45.5
+    },
+    {
+      "i": 25,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-025.png",
+      "t": "2026-12-21T09:02:53.273-08:00",
+      "capture_ms": 43.5
+    },
+    {
+      "i": 26,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-026.png",
+      "t": "2026-12-21T09:02:53.396-08:00",
+      "capture_ms": 67.5
+    },
+    {
+      "i": 27,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-027.png",
+      "t": "2026-12-21T09:02:53.475-08:00",
+      "capture_ms": 43.9
+    },
+    {
+      "i": 28,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-028.png",
+      "t": "2026-12-21T09:02:53.575-08:00",
+      "capture_ms": 45.9
+    },
+    {
+      "i": 29,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-029.png",
+      "t": "2026-12-21T09:02:53.668-08:00",
+      "capture_ms": 42.7
+    },
+    {
+      "i": 30,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-030.png",
+      "t": "2026-12-21T09:02:53.777-08:00",
+      "capture_ms": 49.0
+    },
+    {
+      "i": 31,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-031.png",
+      "t": "2026-12-21T09:02:53.872-08:00",
+      "capture_ms": 43.9
+    },
+    {
+      "i": 32,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-032.png",
+      "t": "2026-12-21T09:02:53.970-08:00",
+      "capture_ms": 43.5
+    },
+    {
+      "i": 33,
+      "path": "/tmp/tiles-vm3/stills/row70-warp2-keys/row70-warp2-keys-fast-033.png",
+      "t": "2026-12-21T09:02:54.073-08:00",
+      "capture_ms": 44.8
+    }
+  ]
+}

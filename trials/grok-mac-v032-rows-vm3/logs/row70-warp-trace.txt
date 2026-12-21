@@ -1,0 +1,89 @@
+tiles session 18d72359ba65f190 on the kitty-precut route, 41 rows by 52 columns
+    617.1 resized to 41 by 56; 0 cards kept until placed again
+  48319.2 820fcc in the cache
+  48319.2 820fcc entrance of 10 frames queued
+  48750.5 820fcc entrance in the terminal
+  49674.5 row 14 written back from column 5 over 5 columns
+  49694.5 820fcc entrance starts
+  49694.5 820fcc rows 1 to 1 placed frame 1 at screen row 14
+  49782.6 820fcc rows 1 to 1 placed frame 2 at screen row 14
+  49816.6 row 15 written back from column 5 over 10 columns
+  49816.6 820fcc rows 1 to 1 placed frame 3 at screen row 14
+  49834.3 820fcc rows 2 to 3 placed frame 3 at screen row 15
+  49868.5 820fcc rows 1 to 3 placed frame 4 at screen row 14
+  49886.6 820fcc rows 4 to 4 placed frame 4 at screen row 17
+  49903.3 820fcc rows 1 to 6 placed frame 5 at screen row 14
+  49958.9 820fcc rows 1 to 7 placed frame 6 at screen row 14
+  49976.3 820fcc rows 8 to 9 placed frame 6 at screen row 21
+  49995.7 820fcc rows 1 to 9 placed frame 7 at screen row 14
+  50035.0 row 23 written back from column 5 over 2 columns
+  50053.0 820fcc rows 1 to 9 placed frame 8 at screen row 14
+  50070.1 820fcc rows 10 to 11 placed frame 8 at screen row 23
+  50105.0 row 25 written back from column 5 over 6 columns
+  50105.0 820fcc rows 1 to 11 placed frame 9 at screen row 14
+  50122.5 820fcc rows 12 to 12 placed frame 9 at screen row 25
+  50159.1 820fcc rows 1 to 13 placed frame 10 at screen row 14
+  50197.6 820fcc rows 1 to 13 placed settled at screen row 14
+  50197.6 820fcc entrance over
+  50234.1 820fcc rows 14 to 15 placed settled at screen row 27
+  50309.5 820fcc rows 16 to 16 placed settled at screen row 29
+  50328.0 row 30 written back from column 5 over 5 columns
+  50328.0 820fcc rows 1 to 17 placed settled at screen row 13
+  50429.3 row 30 written back from column 5 over 16 columns
+  50429.3 820fcc rows 1 to 18 placed settled at screen row 12
+  50446.7 row 30 written back from column 5 over 9 columns
+  50479.9 row 30 written back from column 5 over 18 columns
+  50479.9 820fcc rows 1 to 20 placed settled at screen row 10
+  50499.1 row 30 written back from column 5 over 12 columns
+  50533.0 820fcc rows 1 to 22 placed settled at screen row 8
+  50566.4 row 30 written back from column 5 over 15 columns
+  50566.4 820fcc rows 1 to 23 placed settled at screen row 7
+  50588.9 row 30 written back from column 5 over 6 columns
+  50600.5 820fcc rows 1 to 24 placed settled at screen row 6
+  50636.8 row 30 written back from column 5 over 18 columns
+  50652.9 820fcc rows 1 to 25 placed settled at screen row 5
+  50677.0 row 30 written back from column 5 over 10 columns
+  50703.4 820fcc rows 1 to 27 placed settled at screen row 3
+  50935.8 row 30 written back from column 5 over 2 columns
+  50935.8 820fcc rows 1 to 29 placed settled at screen row 1
+  51086.5 row 27 written back from column 5 over 31 columns
+  51086.5 row 28 written back from column 5 over 31 columns
+  51086.5 row 29 written back from column 5 over 31 columns
+  51086.5 row 30 written back from column 5 over 6 columns
+  51086.5 820fcc rows 3 to 29 placed settled at screen row 0
+  51117.3 820fcc whole: rows 4 to 31 from screen row 0
+  51117.3 820fcc rows 4 to 31 placed settled at screen row 0
+ 119103.2 row 0 written back from column 5 over 31 columns
+ 119103.2 row 1 written back from column 5 over 31 columns
+ 119103.2 row 2 written back from column 5 over 31 columns
+ 119103.2 row 3 written back from column 5 over 31 columns
+ 119103.2 row 4 written back from column 5 over 31 columns
+ 119103.2 row 5 written back from column 5 over 31 columns
+ 119103.2 row 6 written back from column 5 over 31 columns
+ 119103.2 row 7 written back from column 5 over 31 columns
+ 119103.2 row 8 written back from column 5 over 31 columns
+ 119103.2 row 9 written back from column 5 over 31 columns
+ 119103.2 row 10 written back from column 5 over 31 columns
+ 119103.2 row 11 written back from column 5 over 31 columns
+ 119103.2 row 12 written back from column 5 over 31 columns
+ 119103.2 820fcc rows 1 to 20 placed settled at screen row 13
+ 371220.4 row 28 written back from column 5 over 31 columns
+ 371220.4 row 29 written back from column 5 over 31 columns
+ 371220.4 row 30 written back from column 5 over 31 columns
+ 371220.4 row 31 written back from column 5 over 31 columns
+ 371220.4 row 32 written back from column 5 over 31 columns
+ 371220.4 820fcc rows 4 to 31 placed settled at screen row 0
+ 720556.4 row 0 written back from column 5 over 31 columns
+ 720556.4 row 1 written back from column 5 over 31 columns
+ 720556.4 row 2 written back from column 5 over 31 columns
+ 720556.4 row 3 written back from column 5 over 31 columns
+ 720556.4 row 4 written back from column 5 over 31 columns
+ 720556.4 row 5 written back from column 5 over 31 columns
+ 720556.4 row 6 written back from column 5 over 31 columns
+ 720556.4 row 7 written back from column 5 over 31 columns
+ 720556.4 row 8 written back from column 5 over 31 columns
+ 720556.4 row 9 written back from column 5 over 31 columns
+ 720556.4 row 10 written back from column 5 over 31 columns
+ 720556.4 row 11 written back from column 5 over 31 columns
+ 720556.4 row 12 written back from column 5 over 31 columns
+ 720556.4 820fcc rows 1 to 20 placed settled at screen row 13

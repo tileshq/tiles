@@ -1,0 +1,7 @@
+==> Fetching downloads for: rex-app
+✔︎ Cask rex-app (1.0.1,2429)
+==> Installing Cask rex-app
+==> Moving App 'Rex.app' to '/Applications/Rex.app'
+==> Linking Binary 'rex' to '/opt/homebrew/bin/rex'
+🍺  rex-app was successfully installed!
+REX:0

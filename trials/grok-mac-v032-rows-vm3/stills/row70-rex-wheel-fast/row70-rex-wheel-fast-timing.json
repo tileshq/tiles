@@ -1,0 +1,146 @@
+{
+  "speed": "fast",
+  "gap_s": 0.04,
+  "x": "180",
+  "y": "320",
+  "stills": [
+    {
+      "i": 0,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-000.png",
+      "t": "2026-12-21T09:10:24.270-08:00",
+      "capture_ms": 62.1
+    },
+    {
+      "i": 1,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-001.png",
+      "t": "2026-12-21T09:10:24.400-08:00",
+      "capture_ms": 89.5
+    },
+    {
+      "i": 2,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-002.png",
+      "t": "2026-12-21T09:10:24.456-08:00",
+      "capture_ms": 47.0
+    },
+    {
+      "i": 3,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-003.png",
+      "t": "2026-12-21T09:10:24.561-08:00",
+      "capture_ms": 47.9
+    },
+    {
+      "i": 4,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-004.png",
+      "t": "2026-12-21T09:10:24.653-08:00",
+      "capture_ms": 43.9
+    },
+    {
+      "i": 5,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-005.png",
+      "t": "2026-12-21T09:10:24.758-08:00",
+      "capture_ms": 44.1
+    },
+    {
+      "i": 6,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-006.png",
+      "t": "2026-12-21T09:10:24.853-08:00",
+      "capture_ms": 43.7
+    },
+    {
+      "i": 7,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-007.png",
+      "t": "2026-12-21T09:10:24.957-08:00",
+      "capture_ms": 44.9
+    },
+    {
+      "i": 8,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-008.png",
+      "t": "2026-12-21T09:10:25.060-08:00",
+      "capture_ms": 44.7
+    },
+    {
+      "i": 9,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-009.png",
+      "t": "2026-12-21T09:10:25.159-08:00",
+      "capture_ms": 48.3
+    },
+    {
+      "i": 10,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-010.png",
+      "t": "2026-12-21T09:10:25.261-08:00",
+      "capture_ms": 45.0
+    },
+    {
+      "i": 11,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-011.png",
+      "t": "2026-12-21T09:10:25.399-08:00",
+      "capture_ms": 90.8
+    },
+    {
+      "i": 12,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-012.png",
+      "t": "2026-12-21T09:10:25.462-08:00",
+      "capture_ms": 48.4
+    },
+    {
+      "i": 13,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-013.png",
+      "t": "2026-12-21T09:10:25.552-08:00",
+      "capture_ms": 44.3
+    },
+    {
+      "i": 14,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-014.png",
+      "t": "2026-12-21T09:10:25.658-08:00",
+      "capture_ms": 48.3
+    },
+    {
+      "i": 15,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-015.png",
+      "t": "2026-12-21T09:10:25.762-08:00",
+      "capture_ms": 46.2
+    },
+    {
+      "i": 16,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-016.png",
+      "t": "2026-12-21T09:10:25.853-08:00",
+      "capture_ms": 44.5
+    },
+    {
+      "i": 17,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-017.png",
+      "t": "2026-12-21T09:10:25.955-08:00",
+      "capture_ms": 43.8
+    },
+    {
+      "i": 18,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-018.png",
+      "t": "2026-12-21T09:10:26.057-08:00",
+      "capture_ms": 43.5
+    },
+    {
+      "i": 19,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-019.png",
+      "t": "2026-12-21T09:10:26.161-08:00",
+      "capture_ms": 44.7
+    },
+    {
+      "i": 20,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-020.png",
+      "t": "2026-12-21T09:10:26.256-08:00",
+      "capture_ms": 43.9
+    },
+    {
+      "i": 21,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-021.png",
+      "t": "2026-12-21T09:10:26.399-08:00",
+      "capture_ms": 84.3
+    },
+    {
+      "i": 22,
+      "path": "/tmp/tiles-vm3/stills/row70-rex-wheel-fast/row70-rex-wheel-fast-022.png",
+      "t": "2026-12-21T09:10:26.451-08:00",
+      "capture_ms": 43.2
+    }
+  ]
+}
