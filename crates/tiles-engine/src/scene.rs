@@ -246,6 +246,11 @@ impl Item {
                 *base += dy;
             }
         }
+        match &mut self.grow {
+            Grow::FromY(base) => *base += dy,
+            Grow::FromX(base) => *base += dx,
+            _ => {}
+        }
     }
 
     /// The item's box, without stroke width or text extent.

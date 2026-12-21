@@ -9281,3 +9281,58 @@ fn m22_a_dense_smooth_or_flat_line_writes_its_named_last_and_spaced_values() {
         }
     }
 }
+
+#[test]
+fn m22_every_column_grows_from_its_drawn_base() {
+    // Oracle: playbook N1, bars grow from their baseline: a growing column is
+    // scaled about the y it is drawn from, the zero line, so during the
+    // entrance it never reaches past that line (over the month labels). The
+    // plot is lifted into the headroom nothing takes (ADR-159); the grow
+    // origin must move with it. Every column's `Grow::FromY` base is its
+    // drawn base, its bottom or (below zero) its top, and every column of a
+    // card grows from the same line.
+    let e = engine();
+    let mut negative = fixture("bar-line-combo");
+    negative["data"]["rows"][2]["contacts"] = serde_json::json!(-2400);
+    let cards = [
+        ("bar-line", fixture("bar-line"), 576.0),
+        ("bar-line", fixture("bar-line"), 720.0),
+        ("bar-line-combo", fixture("bar-line-combo"), 576.0),
+        ("bar-line-combo", fixture("bar-line-combo"), 736.0),
+        ("bar-line-combo", fixture("bar-line-combo"), 960.0),
+        ("bar-line-combo below zero", negative, 736.0),
+    ];
+    for (name, v, width) in cards {
+        let s = e
+            .scene(
+                &tiles_intent::parse(&v.to_string()).unwrap(),
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let mut bases = Vec::new();
+        for m in s.part(Part::Mark) {
+            let (Shape::Rect { rect, .. }, Grow::FromY(base)) = (&m.shape, m.grow) else {
+                continue;
+            };
+            assert!(
+                (base - rect.bottom).abs() < 0.01 || (base - rect.top).abs() < 0.01,
+                "{name} at {width}: a column drawn {:.1}..{:.1} grows from {base:.1}",
+                rect.top,
+                rect.bottom
+            );
+            bases.push(base);
+        }
+        assert!(
+            bases.len() >= 12,
+            "{name} at {width}: {} growing columns",
+            bases.len()
+        );
+        assert!(
+            bases.iter().all(|b| (b - bases[0]).abs() < 0.01),
+            "{name} at {width}: every column grows from one zero line: {bases:?}"
+        );
+    }
+}
