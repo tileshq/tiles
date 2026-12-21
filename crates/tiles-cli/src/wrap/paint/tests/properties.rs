@@ -231,7 +231,7 @@ fn a_paint_keeps_a_cursor_waiting_past_the_last_column_to_wrap() {
     let mut p = painter(Way::Placeholders, rows, cols);
     let mut term = vt100::Parser::new(rows, cols, 0);
     let mut alone = vt100::Parser::new(rows, cols, 0);
-    let block: String = BLOCK_ROWS.iter().map(|row| format!("{row}\r\n")).collect();
+    let block: String = BLOCK_ROWS.iter().flat_map(|row| [*row, "\r\n"]).collect();
     let steps: [&[u8]; 4] = [block.as_bytes(), b"\x1b[1;51H", b"$ ", b"x"];
     let mut now = 0;
     for (n, harness) in steps.into_iter().enumerate() {
