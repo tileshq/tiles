@@ -1,0 +1,20 @@
+STEP: h-nocolor-1
+COMMAND: env NO_COLOR=1 sh scripts/test_install.sh
+START_UTC: 2026-12-21T12:47:03Z
+CWD: /Users/lume/agent/repos/tiles
+NO_COLOR=1
+TERM=dumb
+----- output -----
+^DTiles install
+  Archive    (from TILES_ARCHIVE)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tmp.CgleWDINmG/bint/tiles, tiles 0.0.0 (intent schema 1))
+  PATH       (/var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tmp.CgleWDINmG/bint is not on PATH yet; tiles setup below offers to add it)
+
+tiles 0.0.0 (intent schema 1)
+FAIL: no check mark in a terminal
+----- end output -----
+END_UTC: 2026-12-21T12:47:04Z
+WALL_SECONDS: 1.288
+EXIT_CODE: 1

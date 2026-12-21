@@ -1,0 +1,74 @@
+recorded_utc=2026-12-21T12:24:24Z
+sha=958ba53895b64ee988199588ac72e86923ac505c
+branch=scratch/grok-mac-trial-2
+subject=fix(cli): setup removes an old tiles server from OpenCode config (#133)
+NO_COLOR=UNSET
+TERM=dumb
+CI=UNSET
+GITHUB_ACTIONS=UNSET
+RUNNER_ENVIRONMENT=UNSET
+CARGO_TERM_COLOR=always
+CARGO_INCREMENTAL=0
+=== sw_vers ===
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+=== uname ===
+Darwin Apple-Virtual-Machine-1.local 25.6.0 Darwin Kernel Version 25.6.0: Fri Jul 31 19:16:43 PDT 2026; root:xnu-12377.161.14~5/RELEASE_ARM64_VMAPPLE arm64
+=== hardware ===
+Hardware:
+
+    Hardware Overview:
+
+      Model Name: Apple Virtual Machine 1
+      Model Identifier: VirtualMac2,1
+      Model Number: VM0001LL/A
+      Chip: Apple M4 Pro (Virtual)
+      Total Number of Cores: 6
+      Memory: 10 GB
+      System Firmware Version: 18000.161.10
+      OS Loader Version: 18000.161.10
+      Serial Number (system): ZFDHH73MY7
+      Hardware UUID: F216BE97-EA34-5055-B5C6-9BE9C79DB839
+      Provisioning UDID: 27e928b144549f9cf6f50199f24257096979a904
+      Activation Lock Status: Disabled
+
+=== displays ===
+finder_desktop_bounds=0, 0, 1280, 800
+screencapture_probe=/tmp/grok-mac-trial-2/display-probe.png: PNG image data, 1280 x 800, 8-bit/color RGBA, non-interlaced
+=== cache ===
+rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13)
+cargo=cargo 1.99.1 (5f94df478 2026-08-27)
+rustup=rustup 1.29.1 (d95a37b6a 2026-08-13)
+cargo_home_listing:
+total 16
+drwxr-xr-x   5 lume  staff  160 Oct 22 22:36 .
+drwxr-xr-x  25 lume  staff  800 Dec 21 04:23 ..
+drwxr-xr-x  16 lume  staff  512 Oct 22 22:36 bin
+-rw-r--r--   1 lume  staff  300 Oct 22 22:36 env
+-rw-r--r--   1 lume  staff  196 Oct 22 22:36 env.tcsh
+cargo_registry_exists=no
+cargo_git_exists=no
+target_exists=no
+=== rustup show ===
+Default host: aarch64-apple-darwin
+rustup home:  /Users/lume/.rustup
+
+installed toolchains
+--------------------
+1.94.1-aarch64-apple-darwin (default)
+1.99.1-aarch64-apple-darwin (active)
+
+active toolchain
+----------------
+name: 1.99.1-aarch64-apple-darwin
+active because: overridden by '/Users/lume/agent/repos/tiles/rust-toolchain.toml'
+installed targets:
+  aarch64-apple-darwin
+=== keychains before ===
+    "/Users/lume/Library/Keychains/login.keychain-db"
+    "/Users/lume/Library/Keychains/login.keychain-db"
+    "/Users/lume/Library/Keychains/cua-image.keychain-db"
+    "/Library/Keychains/System.keychain"
+=== PATH ===
+/opt/rlp/python-bin:/opt/homebrew/bin:/opt/homebrew/sbin:/Users/lume/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin:/pkg/env/global/bin:/Library/Apple/usr/bin:/exec-daemon:/Users/lume/exec-daemon/bin:/Users/lume/exec-daemon/tools:/Users/lume/exec-daemon

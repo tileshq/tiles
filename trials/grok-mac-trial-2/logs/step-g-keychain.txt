@@ -1,0 +1,10 @@
+=== keychain before ===
+    "/Users/lume/Library/Keychains/login.keychain-db"
+    "/Users/lume/Library/Keychains/login.keychain-db"
+    "/Users/lume/Library/Keychains/cua-image.keychain-db"
+    "/Library/Keychains/System.keychain"
+=== keychain after ===
+    "/Users/lume/Library/Keychains/login.keychain-db"
+    "/Users/lume/Library/Keychains/login.keychain-db"
+    "/Users/lume/Library/Keychains/cua-image.keychain-db"
+    "/Library/Keychains/System.keychain"

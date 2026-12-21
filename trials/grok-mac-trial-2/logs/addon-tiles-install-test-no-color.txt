@@ -1,0 +1,14 @@
+Add-on: tiles-install-test-no-color
+recorded_utc=2026-12-21T12:55:30Z
+
+git fetch origin tiles-install-test-no-color
+fatal: couldn't find remote ref tiles-install-test-no-color
+fetch_exit=128
+
+git ls-remote origin refs/heads/tiles-install-test-no-color
+(empty)
+
+GitHub get_branch tiles-install-test-no-color: 404 Branch not found
+
+The branch is not on GitHub. FM's local commit was noted as 69188902; no pushed head SHA exists to record.
+The add-on tests were not run.

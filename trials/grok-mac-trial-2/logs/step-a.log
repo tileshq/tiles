@@ -1,0 +1,16 @@
+STEP: a
+COMMAND: rustup toolchain install
+START_UTC: 2026-12-21T12:24:32Z
+CWD: /Users/lume/agent/repos/tiles
+NO_COLOR=UNSET
+TERM=dumb
+----- output -----
+info: using existing install for 1.99.1-aarch64-apple-darwin
+info: the active toolchain `1.99.1-aarch64-apple-darwin` has been installed
+info: it's active because: overridden by '/Users/lume/agent/repos/tiles/rust-toolchain.toml'
+info: checking for self-update (current version: 1.29.1)
+info: downloading self-update (new version: 1.29.4)
+----- end output -----
+END_UTC: 2026-12-21T12:24:33Z
+WALL_SECONDS: 0.93
+EXIT_CODE: 0

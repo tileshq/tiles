@@ -1,0 +1,2 @@
+kitty: skipped after NSGL failure; see logs/kitty-nsgl.txt
+release tiles --version: tiles 0.3.1 (intent schema 1)

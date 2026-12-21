@@ -1,0 +1,36 @@
+label=ghostty
+tiles_bin=/opt/homebrew/bin/tiles
+TERM=xterm-ghostty
+TERM_PROGRAM=ghostty
+NO_COLOR=UNSET
+start_utc=2026-12-21T12:55:12Z
+----- output -----
+Tiles 0.3.1 setup
+  Tiles on PATH  (installed)
+      /opt/homebrew/bin/tiles, version 0.3.1
+  Terminal       (ghostty: nothing to set up)
+      tiles doctor shows how cards draw here
+  Pi             (would configure)
+      /opt/homebrew/bin/pi
+      write /Users/lume/.pi/agent/extensions/tiles/index.ts
+      write /Users/lume/.pi/agent/extensions/tiles/tool.json
+  OpenCode       (would configure)
+      /opt/homebrew/bin/opencode
+      write /Users/lume/.config/opencode/tiles-instructions.md
+      write /Users/lume/.config/opencode/config.json
+  Claude Code    (would configure)
+      /opt/homebrew/bin/claude
+      run claude mcp add --scope user tiles -e TILES_DRAW=text -- /opt/homebrew/bin/tiles mcp
+  Codex          (would configure)
+      /opt/homebrew/bin/codex
+      run codex mcp add tiles --env TILES_DRAW=text -- /opt/homebrew/bin/tiles mcp
+      write /Users/lume/.codex/skills/tiles-theme/SKILL.md
+  Shell          (would wire zsh: pi, opencode, claude and codex typed in a new terminal tab start through tiles run)
+      write /Users/lume/.config/tiles/shell.sh
+      add 2 lines to the end of /Users/lume/.zshrc
+  Omni           (skipped: no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL)
+      omni: no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL
+Dry run: nothing changed.
+----- end output -----
+exit_code=0
+end_utc=2026-12-21T12:55:12Z

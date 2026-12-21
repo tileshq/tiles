@@ -1,0 +1,11 @@
+STEP: b
+COMMAND: cargo fmt --all --check
+START_UTC: 2026-12-21T12:24:33Z
+CWD: /Users/lume/agent/repos/tiles
+NO_COLOR=UNSET
+TERM=dumb
+----- output -----
+----- end output -----
+END_UTC: 2026-12-21T12:24:34Z
+WALL_SECONDS: 1.677
+EXIT_CODE: 0

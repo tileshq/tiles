@@ -1,0 +1,28 @@
+label=iterm
+tiles_bin=/Users/lume/agent/repos/tiles/target/release/tiles
+TERM=xterm-256color
+TERM_PROGRAM=iTerm.app
+NO_COLOR=UNSET
+PATH=/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/rlp/python-bin:/opt/homebrew/bin:/opt/homebrew/sbin:/Users/lume/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin:/pkg/env/global/bin:/Library/Apple/usr/bin:/exec-daemon:/Users/lume/exec-daemon/bin:/Users/lume/exec-daemon/tools:/Users/lume/exec-daemon:/Applications/iTerm.app/Contents/Resources/utilities
+start_utc=2026-12-21T12:54:47Z
+----- output -----
+pass version: tiles 0.3.1, from release v0.3.1
+pass terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app)
+pass graphics: kitty yes, sixel yes, for the kitty-placeholders route
+pass cell size: TILES_CELL_PX=7x17, from the terminal's CSI 16 t reply; CSI 16 t reply 7x17; window size 7x17 per cell, as device px 7x17
+pass scale: 1 device px a CSS px, from the terminal's ReportCellSize answer
+pass rows: the kitty-placeholders route scrolls a whole card except Pi's own, which Pi draws within the window, so it needs no TILES_ROWS
+pass motion: no entrance on the kitty-placeholders route
+pass pi: /opt/homebrew/bin/pi, drawn by Pi itself
+pass pi version: Pi 1.10.0, proved on 1.10.0 (ADR-032)
+pass opencode: /opt/homebrew/bin/opencode, drawn by the wrapper
+pass claude: /opt/homebrew/bin/claude, drawn by the wrapper
+pass claude version: Claude Code 2.1.353, proved on 2.1.347 (ADR-032)
+pass codex: /opt/homebrew/bin/codex, drawn by the wrapper
+fail codex version: Codex 0.179.0, not the major and minor version Tiles was proved on, 0.174.0 (ADR-032)
+pass opencode server: OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6
+pass theme: dark for every harness, from the default
+pass cards: /Users/lume/Library/Caches/tiles/cards, 0 saved
+----- end output -----
+exit_code=1
+end_utc=2026-12-21T12:54:48Z

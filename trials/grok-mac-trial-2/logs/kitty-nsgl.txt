@@ -1,0 +1,15 @@
+kitty probe 2026-12-21T12:48:39Z
+kitty 0.51.1 installed at /Applications/kitty.app
+Launch failed; no window opened.
+----- stderr -----
+Polling for monitors: 1 found
+[0.322] [glfw error 65545]: NSGL: Failed to find a suitable pixel format
+[0.333] Traceback (most recent call last):
+  File "lib/python3.14/kitty/main.py", line 698, in main
+  File "lib/python3.14/kitty/main.py", line 682, in kitty_main
+  File "lib/python3.14/kitty/main.py", line 413, in __call__
+  File "lib/python3.14/kitty/main.py", line 361, in _run_app
+OSError: Failed to create GLFWwindow with error: NSGL: Failed to find a suitable pixel format. This usually happens because of old/broken OpenGL drivers. kitty requires working OpenGL 3.3 drivers.
+
+----- end -----
+Skipping tiles check and setup stills in kitty per VM NSGL limitation.

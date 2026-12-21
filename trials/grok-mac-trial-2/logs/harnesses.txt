@@ -1,0 +1,8 @@
+=== harness install 2026-12-21T12:47:45Z ===
+claude=/opt/homebrew/bin/claude 2.1.353 (Claude Code)
+opencode=/opt/homebrew/bin/opencode 1.19.6
+codex=/opt/homebrew/bin/codex codex-cli 0.179.0
+pi=/opt/homebrew/bin/pi 1.10.0
+README at 958ba53 names Pi as a coding tool and gives no install command.
+Installed Pi with: npm i -g --ignore-scripts @earendil-works/pi-coding-agent
+No sign-in, no API keys, no harness sessions.
