@@ -589,20 +589,7 @@ pub fn drawn_cell(cell: (u16, u16), window: Option<(u16, u16)>) -> (u16, u16) {
 /// answers. An answer cut by the end of the wait is left in, as its rest
 /// comes with the keys.
 pub fn typed(read: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while let Some(rest) = read.get(i..).filter(|r| !r.is_empty()) {
-        let (n, what) = match sequence(rest, false, Mouse::Off) {
-            Seq::Whole(n, what) => (n, what),
-            Seq::Cut => (rest.len(), What::Key),
-        };
-        let bytes = &rest[..n];
-        if !(matches!(what, What::Quiet) && answer(bytes) && !status(bytes)) {
-            out.extend_from_slice(bytes);
-        }
-        i += n;
-    }
-    out
+    tiles_term::detect::typed_with(read, tiles_term::detect::Wait::Live)
 }
 
 #[cfg(test)]
@@ -1010,6 +997,15 @@ mod tests {
         ] {
             assert_eq!(typed(read.as_bytes()), keys.as_bytes(), "{read:?}");
         }
+    }
+
+    #[test]
+    fn an_answer_cut_by_the_waits_end_stays_with_the_keys() {
+        assert_eq!(typed(b"a\x1b]11;rgb:12"), b"a\x1b]11;rgb:12");
+        assert_eq!(typed(b"a\x1b[6;36"), b"a\x1b[6;36");
+        assert_eq!(typed(b"a\x1b"), b"a\x1b");
+        // A complete answer in the same live stream still comes out.
+        assert_eq!(typed(b"a\x1b]11;rgb:12\x1b[6;36;18t"), b"a\x1b]11;rgb:12");
     }
 
     #[test]
