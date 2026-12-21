@@ -1148,7 +1148,7 @@ fn doctor_and_check_say_the_graphics_question_was_not_asked() {
         "{doctor}"
     );
     let check = printed(&typed(&lab, "\"$TILES\" check | head -5", vars));
-    assert!(check.starts_with("fail version: "), "{check}");
+    assert!(check.starts_with("pass version: "), "{check}");
     assert!(
         check.contains("fail graphics: kitty not asked, sixel no, for the text route"),
         "{check}"
