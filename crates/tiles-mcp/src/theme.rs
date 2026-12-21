@@ -40,17 +40,20 @@ pub fn list(env: &dyn Fn(&str) -> Option<String>) -> String {
         let _ = writeln!(out, "{mark} {:<9} {}", t.name(), describe(t));
     }
     let why = match source {
-        Source::Env => "TILES_THEME sets it for this session",
-        Source::Saved => "saved with tiles theme",
-        Source::Default => "nothing chosen yet, so the default",
+        Source::Env => "; TILES_THEME sets it for this session",
+        Source::Saved => ", saved with tiles theme",
+        Source::Default => ", the default; nothing is chosen yet",
     };
     let _ = write!(
         out,
-        "Cards are drawn in {} ({why}). Set one with tiles theme <name>, or your harness's Tiles theme command.",
+        "Cards use the {} theme{why}. Switch with tiles theme <name>, or with your coding tool's Tiles theme command.",
         current.name()
     );
     out
 }
+
+/// The official build's default theme.
+const OFFICIAL_DEFAULT: &str = "obsidian";
 
 /// The theme `name` names, or a one-line refusal listing the names.
 ///
@@ -60,6 +63,17 @@ pub fn list(env: &dyn Fn(&str) -> Option<String>) -> String {
 pub fn parse(name: &str) -> Result<Theme, String> {
     Theme::from_name(name.trim()).ok_or_else(|| {
         let names: Vec<&str> = Theme::all().iter().map(|t| t.name()).collect();
+        let listed = match names.split_last() {
+            Some((last, [_, ..])) => format!("{} and {last}", names[..names.len() - 1].join(", ")),
+            _ => names.join(", "),
+        };
+        // The official build's default, which a build from source lacks
+        // (ADR-037).
+        if name.trim() == OFFICIAL_DEFAULT {
+            return format!(
+                "\"{OFFICIAL_DEFAULT}\" is a theme of the official build; this build has {listed}"
+            );
+        }
         format!(
             "\"{}\" is not a theme; use {}",
             tiles_term::sanitize::line(name, 40),

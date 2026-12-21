@@ -22,8 +22,8 @@ Preconditions:
 - Unset `TILES_THEME`, and pass `--env TILES_CONFIG_DIR=<an empty directory under target/verify/<run>/>` to each drive below, written as an absolute path (`--env` values are not given `$OUT`), so no saved theme applies.
 
 - **Licence.** `drive.sh <run> plain-licence --licence`: the second line starts `Design assets (built from source)`.
-- **Theme list.** `drive.sh <run> plain-theme-list --env TILES_CONFIG_DIR=<dir> theme`: exit 0, the lines `* dark      charcoal card, cyan accent (the default)` and `  light     warm white card, teal accent`, then `Cards are drawn in dark (nothing chosen yet, so the default).`
-- **Obsidian refused.** `drive.sh <run> plain-refused --env TILES_CONFIG_DIR=<dir> theme obsidian`: exit 1 and `tiles: "obsidian" is not a theme; use dark, light`.
+- **Theme list.** `drive.sh <run> plain-theme-list --env TILES_CONFIG_DIR=<dir> theme`: exit 0, the lines `* dark      charcoal card, cyan accent (the default)` and `  light     warm white card, teal accent`, then `Cards use the dark theme, the default; nothing is chosen yet.`
+- **Obsidian refused.** `drive.sh <run> plain-refused --env TILES_CONFIG_DIR=<dir> theme obsidian`: exit 1 and `tiles: "obsidian" is a theme of the official build; this build has dark and light`.
 - **Every form.** For each form in `tiles forms`, `drive.sh <run> plain-<form>-dark --env TILES_CONFIG_DIR=<dir> render crates/tiles-engine/tests/intents/<form>.json -o '$OUT/card.png'` and the same with name `plain-<form>-light` and `--theme light`. Each exits 0 and names `<form> form, dark theme` or `light theme`. Open each PNG: the card is charcoal with light text in dark and warm white with dark text in light, the marks the form's own feature file names carry the accent (cyan in dark, teal in light) or red, the others are warm grey, no text overlaps another, and nothing runs off the card.
 
 ## Gotchas

@@ -41,8 +41,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PATHS = (b"/Users/", b"/home/", b".cargo/registry", b"crates/tiles-")
 # Commands a release build leaves out until they launch (ADR-070), by their
-# usage line.
-UNRELEASED = (b"tiles pane <intent.json",)
+# usage line. Each needle must stay a prefix of that command's `USAGE`
+# constant.
+UNRELEASED = (b"tiles pane <chart.json",)
 # Bytes x86 code holds anyway: `jmp` (0x23 operand) then 0x66 NOP prefixes.
 CODE_SPELLED = {"#ffffff"}
 # The deepest a bracket pair beside a decimal triple may nest.

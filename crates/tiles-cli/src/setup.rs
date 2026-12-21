@@ -77,12 +77,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--yes" => out.yes = true,
             "--dry-run" => out.dry_run = true,
             "--verbose" => out.verbose = true,
-            other => {
-                return Err(format!(
-                    "tiles setup does not take \"{}\"; usage: {USAGE}",
-                    sanitize::line(other, 40)
-                ));
-            }
+            other => return Err(crate::help::unexpected("setup", other)),
         }
     }
     Ok(out)
@@ -1785,10 +1780,7 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
     use std::process::ExitCode;
     let args = match parse(args) {
         Ok(a) => a,
-        Err(e) => {
-            eprintln!("tiles: {e}");
-            return ExitCode::from(2);
-        }
+        Err(e) => return crate::help::Misuse::of("setup", e).exit(),
     };
     let Some(dirs) = Dirs::from_env(&crate::serve::env) else {
         eprintln!("tiles: HOME is not set");

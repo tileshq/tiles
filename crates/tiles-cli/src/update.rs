@@ -43,7 +43,7 @@ pub const ENV_CHECK: &str = "TILES_UPDATE_CHECK";
 /// Moves the state directory that holds the check's timestamp.
 pub const ENV_STATE_DIR: &str = "TILES_STATE_DIR";
 /// Usage of `tiles update`.
-pub const USAGE: &str = "tiles update [--check] [--allow-older] [vX.Y.Z]";
+pub const USAGE: &str = "tiles update [--check] [--allow-older] [<tag>]";
 /// The longest the daily check may take.
 pub const CHECK_DEADLINE: Duration = Duration::from_secs(2);
 /// Seconds between two checks.
@@ -275,11 +275,15 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         match a.as_str() {
             "--check" => out.check = true,
             "--allow-older" => out.allow_older = true,
+            flag if flag.starts_with('-') && flag != "-" => {
+                return Err(crate::help::unexpected("update", flag));
+            }
+            _ if out.tag.is_some() => return Err("update takes one release tag".into()),
             tag => {
                 let version = Version::parse(tag).filter(|_| tag.starts_with('v'));
-                let Some(version) = version.filter(|_| out.tag.is_none()) else {
+                let Some(version) = version else {
                     return Err(format!(
-                        "\"{}\" is not a release tag such as v0.1.4; usage: {USAGE}",
+                        "\"{}\" is not a release tag; use one such as v0.3.0",
                         sanitize::line(tag, 40)
                     ));
                 };
@@ -288,9 +292,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         }
     }
     if out.check && out.tag.is_some() {
-        return Err(format!(
-            "--check reports the latest release, so it takes no tag; usage: {USAGE}"
-        ));
+        return Err("--check reports the latest release, so it takes no tag".into());
     }
     Ok(out)
 }
@@ -1053,10 +1055,7 @@ pub fn from_package(
 pub fn main(args: &[String]) -> ExitCode {
     let args = match parse(args) {
         Ok(a) => a,
-        Err(e) => {
-            eprintln!("tiles: {}", sanitize::line(&e, 400));
-            return ExitCode::from(2);
-        }
+        Err(e) => return crate::help::Misuse::of("update", e).exit(),
     };
     let env = |k: &str| std::env::var(k).ok();
     let running = std::env::current_exe().ok();

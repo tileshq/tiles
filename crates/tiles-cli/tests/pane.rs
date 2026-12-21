@@ -875,15 +875,24 @@ fn a_refusal_that_echoes_hostile_text_is_one_clean_line() {
                 .output()
                 .unwrap();
             let err = String::from_utf8_lossy(&out.stderr);
-            assert_eq!(out.status.code(), Some(1), "{e:?} {arg:?}: {err:?}");
             assert_eq!(out.stdout, b"", "{e:?} {arg:?}");
-            assert!(err.starts_with("tiles pane: "), "{e:?} {arg:?}: {err:?}");
-            assert_eq!(err.matches('\n').count(), 1, "{e:?} {arg:?}: {err:?}");
-            assert!(err.ends_with('\n'), "{e:?} {arg:?}: {err:?}");
+            // A flag the pane has none of is a usage error: one reason line,
+            // then where the help is, exit 2. Anything else is a refusal of
+            // the call it names, one line, exit 1.
+            let reason = if arg == flag {
+                assert_eq!(out.status.code(), Some(2), "{e:?} {arg:?}: {err:?}");
+                assert!(err.starts_with("tiles: "), "{e:?} {arg:?}: {err:?}");
+                err.strip_suffix("\nSee tiles pane --help.\n")
+                    .unwrap_or_else(|| panic!("{e:?} {arg:?}: {err:?}"))
+            } else {
+                assert_eq!(out.status.code(), Some(1), "{e:?} {arg:?}: {err:?}");
+                assert!(err.starts_with("tiles pane: "), "{e:?} {arg:?}: {err:?}");
+                err.strip_suffix('\n')
+                    .unwrap_or_else(|| panic!("{e:?} {arg:?}: {err:?}"))
+            };
+            assert!(!reason.contains('\n'), "{e:?} {arg:?}: {err:?}");
             assert!(
-                !err.trim_end_matches('\n')
-                    .chars()
-                    .any(tiles_intent::forbidden),
+                !reason.chars().any(tiles_intent::forbidden),
                 "{e:?} {arg:?}: {err:?}"
             );
         }
