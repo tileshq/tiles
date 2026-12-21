@@ -1,0 +1,48 @@
+tiles session 18d2e6fef81ba000 on the kitty-precut route, 42 rows by 152 columns
+  42327.2 875f40 in the cache
+  42327.2 875f40 entrance of 8 frames queued
+  42485.4 875f40 entrance in the terminal
+  42878.4 875f40 entrance starts
+  42878.4 875f40 rows 1 to 2 placed frame 1 at screen row 11
+  42934.6 875f40 rows 1 to 2 placed frame 2 at screen row 11
+  42952.9 875f40 rows 3 to 3 placed frame 2 at screen row 13
+  42971.0 875f40 rows 4 to 4 placed frame 2 at screen row 14
+  43006.8 875f40 rows 1 to 5 placed frame 3 at screen row 11
+  43029.8 875f40 rows 1 to 5 placed frame 4 at screen row 11
+  43040.3 875f40 rows 6 to 6 placed frame 4 at screen row 16
+  43079.8 875f40 rows 1 to 7 placed frame 5 at screen row 11
+  43097.5 875f40 rows 8 to 8 placed frame 5 at screen row 18
+  43132.8 875f40 rows 1 to 9 placed frame 6 at screen row 11
+  43167.1 875f40 rows 10 to 10 placed frame 6 at screen row 20
+  43184.9 875f40 rows 1 to 11 placed frame 7 at screen row 11
+  43218.6 875f40 rows 12 to 14 placed frame 7 at screen row 22
+  43242.4 875f40 rows 1 to 14 placed frame 8 at screen row 11
+  43287.5 875f40 rows 1 to 14 placed settled at screen row 11
+  43287.5 875f40 entrance over
+  43304.8 875f40 rows 15 to 15 placed settled at screen row 25
+  43340.2 875f40 rows 16 to 16 placed settled at screen row 26
+  43357.8 875f40 rows 17 to 17 placed settled at screen row 27
+  43393.6 875f40 rows 18 to 18 placed settled at screen row 28
+  43431.4 875f40 rows 19 to 19 placed settled at screen row 29
+  43464.4 875f40 rows 20 to 20 placed settled at screen row 30
+  43499.9 875f40 rows 1 to 21 placed settled at screen row 10
+  43517.6 875f40 rows 1 to 22 placed settled at screen row 9
+  43551.3 875f40 rows 1 to 23 placed settled at screen row 8
+  43610.6 875f40 rows 1 to 26 placed settled at screen row 7
+  43621.6 row 31 written back from column 5 over 46 columns
+  43621.6 row 32 written back from column 5 over 46 columns
+  43621.6 row 32 written back from column 5 over 46 columns
+  43621.6 row 31 written back from column 5 over 46 columns
+  43621.6 row 32 written back from column 5 over 46 columns
+  43657.9 row 31 written back from column 5 over 46 columns
+  43657.9 row 32 written back from column 5 over 46 columns
+  43657.9 875f40 rows 1 to 27 placed settled at screen row 4
+  43709.0 875f40 rows 1 to 28 placed settled at screen row 3
+  43772.6 875f40 rows 1 to 30 placed settled at screen row 1
+  43794.9 row 29 written back from column 5 over 46 columns
+  43794.9 row 30 written back from column 5 over 46 columns
+  43794.9 row 29 written back from column 5 over 46 columns
+  43794.9 row 30 written back from column 5 over 46 columns
+  43812.7 875f40 whole: rows 3 to 32 from screen row 0
+  43812.7 row 30 written back from column 5 over 46 columns
+  43812.7 875f40 rows 3 to 32 placed settled at screen row 0

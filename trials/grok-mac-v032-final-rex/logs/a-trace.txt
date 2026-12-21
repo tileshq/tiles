@@ -1,0 +1,35 @@
+tiles session 18e67e9237833a18 on the kitty-precut route, 22 rows by 100 columns
+  49211.9 deb849 in the cache
+  49211.9 deb849 entrance of 8 frames queued
+  49434.7 deb849 entrance in the terminal
+  50690.4 deb849 entrance starts
+  50690.4 deb849 rows 1 to 7 placed frame 1 at screen row 8
+  50727.2 deb849 rows 1 to 8 placed frame 1 at screen row 7
+  50758.7 deb849 rows 1 to 8 placed frame 2 at screen row 7
+  50761.6 deb849 rows 1 to 9 placed frame 2 at screen row 6
+  50797.6 deb849 rows 1 to 10 placed frame 3 at screen row 5
+  50833.3 deb849 rows 1 to 12 placed frame 3 at screen row 3
+  50850.2 row 14 written back from column 5 over 43 columns
+  50850.2 row 14 written back from column 5 over 43 columns
+  50850.2 deb849 rows 1 to 12 placed frame 4 at screen row 2
+  50887.2 row 13 written back from column 5 over 43 columns
+  50887.2 row 13 written back from column 5 over 43 columns
+  50887.2 deb849 rows 1 to 12 placed frame 4 at screen row 1
+  50904.7 deb849 rows 1 to 12 placed frame 5 at screen row 1
+  50922.2 row 12 written back from column 5 over 43 columns
+  50922.2 row 12 written back from column 5 over 43 columns
+  50922.2 deb849 rows 1 to 12 placed frame 5 at screen row 0
+  50939.2 row 10 written back from column 5 over 43 columns
+  50939.2 row 11 written back from column 5 over 43 columns
+  50939.2 row 11 written back from column 5 over 16 columns
+  50939.2 row 11 written back from column 5 over 43 columns
+  50939.2 row 10 written back from column 5 over 43 columns
+  50939.2 row 11 written back from column 5 over 43 columns
+  50956.3 deb849 whole: rows 3 to 12 from screen row 0
+  50956.3 row 10 written back from column 5 over 43 columns
+  50956.3 row 11 written back from column 5 over 43 columns
+  50956.3 deb849 rows 3 to 12 placed frame 6 at screen row 0
+  51022.7 deb849 rows 3 to 12 placed frame 7 at screen row 0
+  51074.8 deb849 rows 3 to 12 placed frame 8 at screen row 0
+  51126.0 deb849 rows 3 to 12 placed settled at screen row 0
+  51126.0 deb849 entrance over

@@ -1,0 +1,5 @@
+Free limit reached
+Subscribe to OpenCode Go for reliable access to the best open-source models for $10/month.
+Status line also showed: retrying ... attempt #1
+Model: opencode/deepseek-v4.1-flash-free
+Seen on the size-B Rex run after size A completed on the same model. Did not subscribe.
