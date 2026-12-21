@@ -1,0 +1,12 @@
+=== STEP 09-test-package ===
+cwd: /Users/lume/agent/repos/tiles
+HOME: /Users/lume
+HEAD: 8362d419604de514e265fa05eed4fce12cbcbbda
+command: scripts/test_package.sh
+started: 2026-12-21T17:18:31Z
+=== OUTPUT ===
+bottle codename from Homebrew: big_sur
+package-macos.sh: one universal package, signed ad hoc, a tampered tarball refused; postinstall opens Terminal on tiles setup or prints the next step
+=== END OUTPUT ===
+finished: 2026-12-21T17:18:36Z
+exit_code: 0

@@ -1,0 +1,15 @@
+=== STEP 03-clippy-compose ===
+cwd: /Users/lume/agent/repos/tiles
+HOME: /Users/lume
+HEAD: 8362d419604de514e265fa05eed4fce12cbcbbda
+command: cargo clippy --workspace --all-targets --features tiles-cli/compose,tiles-engine/compose -- -D warnings
+started: 2026-12-21T17:01:29Z
+=== OUTPUT ===
+    Checking tiles-term v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-term)
+   Compiling tiles-engine v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-engine)
+    Checking tiles-mcp v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-mcp)
+    Checking tiles-cli v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.05s
+=== END OUTPUT ===
+finished: 2026-12-21T17:01:36Z
+exit_code: 0
