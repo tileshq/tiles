@@ -8148,9 +8148,8 @@ fn m22_combo_chart_on_80_and_100_column_terminals() {
     // Each series takes one precision: three figures, or two where three do
     // not fit all of its values. The widths are 8 px a column; a lone card
     // on a narrower cell is laid out at them too (ADR-159, amended 21
-    // December), which
-    // `a_bar_lines_floors_hold_in_columns_on_every_cell` in tiles-mcp holds
-    // on 7x17 and 8x17 px cells at scale 1 and 16x32 and 14x34 at scale 2.
+    // December), which `a_bar_lines_floors_hold_in_columns_on_every_cell`
+    // in tiles-mcp holds on every cell it lists.
     let e = engine();
     assert_eq!(
         combo_on_a_terminal(&e, 6, 576.0),
