@@ -122,7 +122,13 @@ fn piece(card: &Scene, bounds: Rect, scale: f32, items: Vec<Item>) -> Piece {
             boxed: false,
             plot: Rect::from_wh(width, height),
             y_axis: false,
-            items: items.into_iter().map(|i| shifted(i, -dx, -dy)).collect(),
+            items: items
+                .into_iter()
+                .map(|mut i| {
+                    i.shift(-dx, -dy);
+                    i
+                })
+                .collect(),
         },
     }
 }
@@ -1106,28 +1112,6 @@ fn rect(r: Rect, radius: f32, color: Rgba) -> Item {
         Emphasis::Ink,
         color,
     )
-}
-
-/// `item` moved by `dx`, `dy`; only rectangles and text occur here.
-fn shifted(mut item: Item, dx: f32, dy: f32) -> Item {
-    match &mut item.shape {
-        Shape::Rect { rect, .. } => *rect = rect.with_offset((dx, dy)),
-        Shape::Text { x, y, .. } => {
-            *x += dx;
-            *y += dy;
-        }
-        Shape::Circle { cx, cy, .. } => {
-            *cx += dx;
-            *cy += dy;
-        }
-        Shape::Line { points, .. } | Shape::Area { points, .. } => {
-            for p in points {
-                p.0 += dx;
-                p.1 += dy;
-            }
-        }
-    }
-    item
 }
 
 /// One legend entry a click can toggle: its swatch and label in device

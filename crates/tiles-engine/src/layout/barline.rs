@@ -1,37 +1,35 @@
-//! Columns side by side per category under a line of a second measure on
-//! its own scale.
+//! Columns side by side per category with a line of a second measure across
+//! the same plot on its own zero-anchored right-hand axis.
 
 use skia_safe::Rect;
 
 use super::{Cells, Ctx, MIDDLE, PAD, Swatch, Under, f, series_colors};
 use crate::color::Rgba;
 use crate::format::NumberFormat;
-use crate::scale::{Band, Linear, nice, ticks};
+use crate::scale::{Band, Linear, nice, tick_step, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
-/// The height the line's points span, as a share of the plot's height.
-const LINE_BAND: f32 = 0.24;
-/// Space between the line's lowest point and the values over the columns.
-const LINE_GAP: f32 = 10.0;
-/// Least space between two of the line's values set side by side.
+/// Least space between two values set side by side.
 const LINE_LABEL_GAP: f32 = 4.0;
-/// Least space between a line's value and the line under it.
+/// Least space between a value and a line, dot or value stacked beside it.
 const LINE_LABEL_CLEAR: f32 = 2.0;
-/// The share of each category's band its columns leave empty, between
-/// groups.
-const GROUP_PADDING: f32 = 0.2;
-/// The least share of each category's band left empty between groups where
-/// the plot narrows for the line's axis and its columns keep their width.
-const GROUP_PADDING_LEAST: f32 = 0.1;
-/// Least space between two of the line's ticks on the right, in lines of
-/// their type.
-const LINE_TICK_LINES: f32 = 1.5;
-/// Least space across between the ticks on the right and the values
-/// written over the line, so a tick and a value never read as one.
-const LINE_TICK_CLEAR: f32 = 16.0;
+/// Least space across between a written value and a left- or right-axis tick
+/// label, so a value never reads as part of an axis.
+const AXIS_CLEAR: f32 = 2.0 * LINE_LABEL_GAP;
+/// The share of each category's band left empty between groups.
+const GROUP_PADDING: f32 = 0.1;
+/// Space between adjacent columns inside one category group.
+const PAIR_GAP: f32 = 2.0;
 /// The most named and last values whose places are chosen together; past
 /// it each takes the first place clear of those before it.
 const KEEP_SEARCH: usize = 6;
+/// How far a line value's knockout patch reaches past its text box.
+const KNOCKOUT_PAD: (f32, f32) = (2.0, 1.0);
+/// Corner radius of a line value's knockout patch.
+const KNOCKOUT_RADIUS: f32 = 2.0;
+/// Most lines of value type a column value may lift to clear the line or a
+/// point sitting right at its bar's end.
+const MAX_COL_LIFT_LINES: f32 = 2.0;
 
 /// The categories in data order, the series that hold a column value in
 /// it, and each category's line value with the rows that give it.
@@ -88,11 +86,51 @@ pub(super) fn read(c: &Ctx) -> Rows {
     }
 }
 
-/// Grouped columns from zero with their values over them, and above them a
-/// line of the `line` measure on a scale of its own, each point's value
-/// written over it: a count and its base as columns, their rate as the
-/// line. The line runs in a band of its own above the columns, so it never
-/// crosses one, and is drawn light, so the columns lead.
+/// One placed column value: category index, series index, text, baseline
+/// and its bounding box.
+struct PlacedColValue {
+    xi: usize,
+    si: usize,
+    text: String,
+    baseline: f32,
+    rect: Rect,
+}
+
+/// One placed line value awaiting text emission after its knockout patch.
+struct LineLabel {
+    x: f32,
+    baseline: f32,
+    text: String,
+    color: (Emphasis, Rgba),
+}
+
+/// Horizontal bounds of the columns' plot, plus the x-positions of the
+/// left-axis edge and right-hand axis ticks.
+struct PlotX {
+    band: Band,
+    axis_start: f32,
+    right: f32,
+    tick_x: f32,
+    col_w: f32,
+    gap: f32,
+}
+
+/// Shared zero-anchored vertical scales for columns and line, and the
+/// right-hand ticks sitting on the columns' horizontal gridlines.
+struct Scales {
+    lo: f64,
+    hi: f64,
+    left_ticks: Vec<f64>,
+    rticks: Vec<f64>,
+    y: Linear,
+    ly: Linear,
+}
+
+/// Grouped columns from zero with their values over them (compact when full
+/// numbers do not fit, a series in two figures where three do not, or
+/// per-label with a left axis on a narrow card), and across the same plot a
+/// line of the `line` measure in a series colour of its own on a
+/// zero-anchored right-hand axis sharing the columns' gridlines.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -113,15 +151,25 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .map(|(v, _)| *v)
         .collect();
     let rates: Vec<f64> = line.iter().flatten().map(|(v, _)| *v).collect();
-    let nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
+    let full_nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
+    let compact_nf = NumberFormat::for_headline(&values).with_unit(c.intent.unit);
     let lf = NumberFormat::for_values(&rates).with_unit(c.intent.line_unit);
+
+    // Colours: columns keep their series (or single-series) colours, and the
+    // line takes the next series colour so all three marks read apart.
+    let mut names = series.clone();
+    names.push(c.column_name("line"));
+    let (all_colors, _) = series_colors(c, &names, true);
     let (colors, series_hl) = if grouped {
         series_colors(c, &series, true)
     } else {
         (vec![c.mark_color(false)], vec![false])
     };
     let x_hl_any = !series_hl.iter().any(|b| *b) && c.any_highlight();
-    let line_color = (Emphasis::Muted, c.pal.muted);
+    let line_color = all_colors
+        .last()
+        .copied()
+        .unwrap_or((Emphasis::Ink, c.pal.ink));
     let mut entries: Vec<(String, (Emphasis, Rgba), Swatch)> = series
         .iter()
         .cloned()
@@ -130,255 +178,270 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
         .collect();
     entries.push((c.column_name("line"), line_color, Swatch::Line));
     let legend = c.legend_swatches(&entries, c.top);
+    let plot_from = c.items.len();
 
-    let (lo, hi) = nice(
-        values.iter().copied().fold(0.0, f64::min),
-        values.iter().copied().fold(0.0, f64::max),
-        10.0,
-    );
     let vs = c.value_style();
     let off = c.t.marks.value_offset;
+    let dot_r = c.t.marks.point_radius_highlight;
+    let line_half = c.t.marks.line_width / 2.0;
     let h = c.t.marks.plot_height;
     let count = (h / c.t.marks.tick_spacing).ceil();
-    // Every column's value over it when each fits its column on the whole
-    // plot, as the grouped columns write them; else an axis on the left
-    // reads them. A plot narrowed for the line's axis keeps that choice and
-    // keeps its columns as wide, the gaps between groups giving the room
-    // down to GROUP_PADDING_LEAST; past that it cannot narrow.
     let n = series.len().max(1);
     let k = xs.len();
     let outer = c.t.marks.band_padding_outer;
-    let widest_value = values
-        .iter()
-        .map(|v| c.width_of(&nf.format(*v), vs))
-        .fold(0.0, f32::max);
-    let axis_w = c.tick_label_width(lo, hi, count) + c.t.marks.label_padding;
-    let full = c.left + c.width - PAD;
-    let fits =
-        widest_value <= Band::new(k, c.left + PAD, full, GROUP_PADDING, outer).width / f(n) + 2.0;
-    let start = if fits {
-        c.left + PAD
-    } else {
-        c.left + PAD + axis_w
-    };
-    let whole_band = Band::new(k, start, full, GROUP_PADDING, outer);
-    let lay = |right: f32| -> Option<Band> {
-        let band = Band::new(k, start, right, GROUP_PADDING, outer);
-        if !fits || band.width >= whole_band.width {
-            return Some(band);
-        }
-        let (l, w) = (right - start, whole_band.width);
-        let inner = (l - w * (f(k) + 2.0 * outer)) / (l - w);
-        (l > w && inner >= GROUP_PADDING_LEAST).then(|| Band::new(k, start, right, inner, outer))
-    };
 
-    // The line's band: its values over its points, its points within
-    // LINE_BAND of the plot, then the columns' values and the columns.
-    let label_room = vs.size + off;
-    let line_h = (h * LINE_BAND).round();
+    let label_room = (vs.size + off + dot_r).ceil();
     let top = c.top + PAD + legend;
-    let line_top = top + label_room;
-    let line_bottom = line_top + line_h;
-    let bars_h = (h - line_h - LINE_GAP - label_room).max(h / 2.0);
+    let bars_top = top + label_room;
+    let bars_bottom = bars_top + h;
+    let scales = build_scales(&values, &rates, count, bars_top, bars_bottom);
+    let zero = scales.y.map(0.0);
 
-    // The line on its own scale: d3's nice domain of its values, as a line
-    // chart's, so a small change does not fill the band.
-    let (lmin, lmax) = rates
+    // Right axis is always drawn in the line's colour, on the shared gridlines.
+    let tf = NumberFormat::for_ticks(&scales.rticks).with_unit(c.intent.line_unit);
+    let label_style = c.label_style();
+    let tick_w = scales
+        .rticks
         .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| {
-            (a.min(*v), b.max(*v))
-        });
-    let (l0, l1) = nice(lmin, lmax, 4.0);
-    let ly = Linear {
-        d0: l0,
-        d1: l1,
-        r0: line_bottom,
-        r1: line_top,
-    };
-    let points = |band: &Band| -> Vec<(usize, f32, f32)> {
-        line.iter()
-            .enumerate()
-            .filter_map(|(xi, cell)| {
-                cell.as_ref()
-                    .map(|(v, _)| (xi, band.center(xi), ly.map(*v)))
-            })
-            .collect()
-    };
-    let widths: Vec<f32> = line
+        .map(|v| c.width_of(&tf.format(*v), label_style))
+        .fold(0.0, f32::max);
+    let right_w = tick_w + c.t.marks.label_padding;
+    let line_widths: Vec<f32> = line
         .iter()
         .map(|cell| {
             cell.as_ref()
                 .map_or(0.0, |(v, _)| c.width_of(&lf.format(*v), vs))
         })
         .collect();
+    let first_line_w = line
+        .first()
+        .and_then(|cell| cell.as_ref())
+        .map_or(0.0, |_| line_widths[0]);
+    let last_line_w = line
+        .last()
+        .and_then(|cell| cell.as_ref())
+        .map_or(0.0, |_| line_widths[k - 1]);
+    let last_col_w = columns[k - 1]
+        .last()
+        .and_then(|cell| cell.as_ref())
+        .map_or(0.0, |(v, _)| c.width_of(&compact_nf.format(*v), vs));
+    let axis_w = c.tick_label_width(scales.lo, scales.hi, count) + c.t.marks.label_padding;
 
-    // The columns' scale under the line's band, and what stands under the
-    // line: each column's top and, where written, its value's.
-    let cell_w: Vec<Vec<f32>> = columns
-        .iter()
-        .map(|cells| {
-            cells
-                .iter()
-                .map(|cell| {
-                    cell.as_ref()
-                        .map_or(0.0, |(v, _)| c.width_of(&nf.format(*v), vs))
-                })
-                .collect()
-        })
-        .collect();
-    let bars = |c: &Ctx, band: &Band| {
-        let bars_top = line_bottom
-            + LINE_GAP
-            + if fits {
-                label_room
-            } else {
-                (c.label_style().size * 0.5).ceil()
-            };
-        let y = Linear {
-            d0: lo,
-            d1: hi,
-            r0: bars_top + bars_h,
-            r1: bars_top,
+    let layout_x = |axis_start: f32, with_left_axis: bool| -> PlotX {
+        let full_base = c.left + c.width - PAD - right_w;
+        let tick_x_base = full_base + c.t.marks.label_padding;
+        let left_bound = if with_left_axis {
+            axis_start - c.t.marks.label_padding + AXIS_CLEAR
+        } else {
+            c.left + PAD
         };
-        let zero = y.map(0.0);
-        let sub_w = band.width / f(n);
-        let mut under = Vec::new();
+        let mut start = axis_start;
+        let mut full = full_base;
+        let mut shifted_right = false;
+        // On a crowded card where the first or last line value (or rightmost
+        // column value) reaches into an axis' clearance, inset the bands so
+        // both axes stay clear and inside the card.
+        for _ in 0..4 {
+            let probe = Band::new(k, start, full, GROUP_PADDING, outer);
+            let gap = if n > 1 {
+                PAIR_GAP.min((probe.width - f(n)) / f(n - 1)).max(0.0)
+            } else {
+                0.0
+            };
+            let col_w = (probe.width - gap * f(n - 1)) / f(n);
+            let ld = if first_line_w > 0.0 {
+                (left_bound + first_line_w / 2.0 + 0.5 - probe.center(0)).max(0.0)
+            } else {
+                0.0
+            };
+            // How far the last line value or column value reaches into the
+            // clearance of a right-hand axis set at `tick`.
+            let reach = |tick: f32| {
+                let line_reach = if last_line_w > 0.0 {
+                    probe.center(k - 1) + last_line_w / 2.0 + AXIS_CLEAR + 0.5 - tick
+                } else {
+                    0.0
+                };
+                let col_reach = if last_col_w > 0.0 && last_col_w <= probe.step {
+                    let last_cx = probe.at(k - 1) + probe.width - col_w / 2.0;
+                    last_cx + last_col_w / 2.0 + LINE_LABEL_GAP + 0.5 - tick
+                } else {
+                    0.0
+                };
+                line_reach.max(col_reach).max(0.0)
+            };
+            let rd = reach(tick_x_base);
+            // The axis hugs the plot's right edge unless a value reaches into
+            // its clearance there; then it stands at the card's right instead,
+            // and the plot insets only by what is still needed.
+            if !shifted_right
+                && reach(probe.at(k - 1) + probe.width + c.t.marks.label_padding) > 0.0
+            {
+                shifted_right = true;
+            }
+            if ld <= 0.0 && rd <= 0.0 {
+                break;
+            }
+            let next_start = start + ld;
+            let next_full = full - rd;
+            if next_full < next_start + 20.0 {
+                break;
+            }
+            start = next_start;
+            full = next_full;
+        }
+        let band = Band::new(k, start, full, GROUP_PADDING, outer);
+        let right = band.at(k - 1) + band.width;
+        let tick_x = if shifted_right {
+            tick_x_base
+        } else {
+            right + c.t.marks.label_padding
+        };
+        let gap = if n > 1 {
+            PAIR_GAP.min((band.width - f(n)) / f(n - 1)).max(0.0)
+        } else {
+            0.0
+        };
+        let col_w = (band.width - gap * f(n - 1)) / f(n);
+        PlotX {
+            band,
+            axis_start,
+            right,
+            tick_x,
+            col_w,
+            gap,
+        }
+    };
+
+    let build_geometry = |px: &PlotX| {
+        let mut col_rects: Vec<(usize, usize, f64, Rect)> = Vec::new();
         for (xi, cells) in columns.iter().enumerate() {
             for (si, cell) in cells.iter().enumerate() {
                 let Some((v, _)) = cell else { continue };
-                let x0 = band.at(xi) + sub_w * f(si);
-                let yv = y.map(*v);
-                under.push((x0, x0 + sub_w, yv.min(zero)));
-                if fits {
-                    let w = cell_w[xi][si];
-                    let cy = if *v >= 0.0 { yv - off } else { yv + off };
-                    let baseline = cy + (MIDDLE * vs.size).round();
-                    let cx = x0 + sub_w / 2.0;
-                    under.push((cx - w / 2.0, cx + w / 2.0, baseline - 0.85 * vs.size));
-                }
+                let x0 = px.band.at(xi) + (px.col_w + px.gap) * f(si);
+                let yv = scales.y.map(*v);
+                let rect = if *v >= 0.0 {
+                    Rect::from_ltrb(x0, yv, x0 + px.col_w, zero)
+                } else {
+                    Rect::from_ltrb(x0, zero, x0 + px.col_w, yv)
+                };
+                col_rects.push((xi, si, *v, rect));
             }
         }
-        // The columns' axis labels, left of the first band: a line value
-        // keeps twice the gap between two of them from these, across or
-        // below, so it never reads as one more figure of the axis' top row.
-        let labels = (!fits).then(|| {
-            let top = bars_top - (0.75 - MIDDLE) * c.label_style().size;
-            (
-                band.start - c.t.marks.label_padding + 2.0 * LINE_LABEL_GAP,
-                top - 2.0 * LINE_LABEL_GAP,
-            )
-        });
-        let room = Room {
-            under,
-            least: line_bottom + LINE_GAP,
-            labels,
-        };
-        (y, room)
-    };
-
-    // The category labels a plot on `band` writes under it.
-    let labels_under = |c: &mut Ctx, band: &Band| -> Vec<String> {
-        let labels: Vec<(String, f32)> = xs
+        let pts: Vec<(usize, f32, f32)> = line
             .iter()
             .enumerate()
-            .map(|(i, l)| (l.clone(), band.center(i)))
-            .collect();
-        let at = c.items.len();
-        c.bottom_labels(&labels, 0.0, Under::Bands);
-        c.items
-            .drain(at..)
-            .filter_map(|item| match item.shape {
-                Shape::Text { text, .. } => Some(text),
-                _ => None,
+            .filter_map(|(xi, cell)| {
+                cell.as_ref()
+                    .map(|(v, _)| (xi, px.band.center(xi), scales.ly.map(*v)))
             })
-            .collect()
+            .collect();
+        let path: Vec<(f32, f32)> = pts.iter().map(|(_, x, y)| (*x, *y)).collect();
+        (col_rects, pts, path)
     };
 
-    // The line's values over or under its points where they can be told
-    // apart; where one is left out, the line takes an axis of its own on the
-    // right, in its colour, and the plot gives up the axis' room, keeping
-    // every value the whole plot writes. Where its columns cannot keep their
-    // width on the narrower plot, or it would write fewer category labels
-    // under it, it keeps the whole plot and takes no axis.
-    let mut band = whole_band;
-    let (mut y, mut room) = bars(c, &band);
-    let mut pts = points(&band);
-    let mut baselines = placed(c, &xs, &pts, &widths, &room, None);
-    let axis = if pts.iter().all(|(xi, _, _)| baselines[*xi].is_some()) {
-        Vec::new()
-    } else {
-        let ticks = line_ticks(c, (l0, l1), line_h, bars_h / count);
-        let tf = NumberFormat::for_ticks(&ticks).with_unit(c.intent.line_unit);
-        let style = c.label_style();
-        let marks: Vec<(f64, String, f32)> = ticks
-            .iter()
-            .map(|v| {
-                let text = tf.format(*v);
-                let w = c.width_of(&text, style);
-                (*v, text, w)
-            })
-            .collect();
-        let tick_w = marks.iter().map(|m| m.2).fold(0.0, f32::max);
-        let whole = baselines.clone();
-        let mut give = tick_w + c.t.marks.label_padding;
-        let mut kept = true;
-        for round in 0..8 {
-            if round == 7 {
-                // Room for the widest tick, clear of a value over a point
-                // near the right end that reaches past the plot.
-                give = tick_w + widths.iter().copied().fold(0.0, f32::max) / 2.0 + LINE_TICK_CLEAR;
-            }
-            let Some(narrow) = lay(full - give) else {
-                kept = false;
-                break;
-            };
-            band = narrow;
-            (y, room) = bars(c, &band);
-            pts = points(&band);
-            baselines = placed(c, &xs, &pts, &widths, &room, Some(&whole));
-            let right = band.at(xs.len() - 1) + band.width;
-            let over =
-                tick_x(&pts, &baselines, &widths, right + c.t.marks.label_padding) + tick_w - full;
-            if over <= 0.0 {
-                break;
-            }
-            give += over;
+    // Column values: try full numbers on the wide plot, then compact
+    // (`NumberFormat::for_headline`, each series in two figures where three
+    // do not fit all of its values), else draw a left axis and write each
+    // three-figure compact value that fits clear of other columns, other
+    // values and the line.
+    let wide_x = layout_x(c.left + PAD, false);
+    let (wide_rects, wide_pts, wide_path) = build_geometry(&wide_x);
+    let wide_fits = |nfs: &[NumberFormat]| -> Result<Vec<PlacedColValue>, Vec<usize>> {
+        let placed = place_column_values(
+            c,
+            &wide_rects,
+            &wide_pts,
+            &wide_path,
+            nfs,
+            wide_x.band.step,
+            top,
+            c.left + PAD,
+            wide_x.tick_x,
+        );
+        if placed.len() == wide_rects.len() {
+            return Ok(placed);
         }
-        // Where the narrower plot writes every value, the whole plot may
-        // too, given those values first; then it needs no axis. Where the
-        // plot could not narrow, the whole plot stands as first placed.
-        let all = |pts: &[(usize, f32, f32)], b: &[Option<f32>]| {
-            pts.iter().all(|(xi, _, _)| b[*xi].is_some())
-        };
-        let (y0, r0) = bars(c, &whole_band);
-        let p0 = points(&whole_band);
-        let again = if kept {
-            all(&pts, &baselines)
-                .then(|| placed(c, &xs, &p0, &widths, &r0, Some(&baselines)))
-                .filter(|b| all(&p0, b))
-        } else {
-            None
-        };
-        // Nor does it take the axis at the cost of a category label: the
-        // narrower plot must write every label the whole plot writes.
-        let again = again.or_else(|| {
-            (!kept || labels_under(c, &band) != labels_under(c, &whole_band)).then_some(whole)
-        });
-        if let Some(again) = again {
-            (band, y, pts, baselines) = (whole_band, y0, p0, again);
-            Vec::new()
-        } else {
-            marks
+        Err(wide_rects
+            .iter()
+            .filter(|r| !placed.iter().any(|p| (p.xi, p.si) == (r.0, r.1)))
+            .map(|r| r.1)
+            .collect())
+    };
+    let wide_compact = || {
+        let mut nfs = vec![compact_nf; n];
+        loop {
+            let short = match wide_fits(&nfs) {
+                Ok(placed) => return Some(placed),
+                Err(short) => short,
+            };
+            let longer: Vec<usize> = short
+                .into_iter()
+                .filter(|&si| nfs[si] == compact_nf)
+                .collect();
+            if longer.is_empty() {
+                return None;
+            }
+            for si in longer {
+                nfs[si] = compact_nf.shorter();
+            }
         }
     };
-    let right = band.at(xs.len() - 1) + band.width;
-    let sub_w = band.width / f(n);
-    let zero = y.map(0.0);
-    let axis_from = c.items.len();
-    if !fits {
-        c.y_axis(&y, Some(count), band.start, right);
+
+    let (plot_x, col_rects, pts, path, has_left_axis, col_values) =
+        if let Some(placed) = wide_fits(&vec![full_nf; n]).ok().or_else(wide_compact) {
+            (wide_x, wide_rects, wide_pts, wide_path, false, placed)
+        } else {
+            let narrow_x = layout_x(c.left + PAD + axis_w, true);
+            let (narrow_rects, narrow_pts, narrow_path) = build_geometry(&narrow_x);
+            let left_clear = narrow_x.axis_start - c.t.marks.label_padding + LINE_LABEL_GAP;
+            let placed = place_column_values(
+                c,
+                &narrow_rects,
+                &narrow_pts,
+                &narrow_path,
+                &vec![compact_nf; n],
+                narrow_x.band.step,
+                top,
+                left_clear,
+                narrow_x.tick_x,
+            );
+            (
+                narrow_x,
+                narrow_rects,
+                narrow_pts,
+                narrow_path,
+                true,
+                placed,
+            )
+        };
+
+    let band = plot_x.band;
+    let axis_start = plot_x.axis_start;
+    let right = plot_x.right;
+    let grid_right = (plot_x.tick_x - c.t.marks.label_padding).max(right);
+    let tick_x = plot_x.tick_x;
+
+    // Shared horizontal gridlines (and left-axis tick labels when any column
+    // value was left out). Gridlines are cut around written values once all
+    // values are laid out.
+    let grid_from = c.items.len();
+    let grid_line = |c: &Ctx, ty: f32, (a, b): (f32, f32)| {
+        let shape = Shape::Line {
+            points: vec![(a, ty), (b, ty)],
+            width: c.t.marks.grid_width,
+        };
+        Item::new(Part::Grid, shape, Emphasis::Grid, c.pal.grid)
+    };
+    if has_left_axis {
+        c.y_axis(&scales.y, Some(count), axis_start, grid_right);
+    } else {
+        for v in &scales.left_ticks {
+            let ty = scales.y.map(*v);
+            c.items.push(grid_line(c, ty, (axis_start, grid_right)));
+        }
     }
-    let axis_to = c.items.len();
+    let grid_to = c.items.len();
 
     let tip_bar = |c: &Ctx, xi: usize, si: usize, v: f64| {
         let mut lines = vec![format!("{}: {}", c.column_name("x"), xs[xi])];
@@ -386,99 +449,95 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             if grouped {
                 lines.push(format!("{}: {}", c.column_name("series"), series[si]));
             }
-            lines.push(format!("{}: {}", c.column_name("y"), nf.format(v)));
+            lines.push(format!("{}: {}", c.column_name("y"), full_nf.format(v)));
         } else {
-            lines.push(format!("{}: {}", series[si], nf.format(v)));
+            lines.push(format!("{}: {}", series[si], full_nf.format(v)));
         }
         if let Some((r, _)) = &line[xi] {
             lines.push(format!("{}: {}", c.column_name("line"), lf.format(*r)));
         }
         lines.join("\n")
     };
-    for (xi, label) in xs.iter().enumerate() {
-        for (si, cell) in columns[xi].iter().enumerate() {
-            let Some((v, rows)) = cell else { continue };
-            let x0 = band.at(xi) + sub_w * f(si);
-            let named_x = x_hl_any && c.is_highlight(label);
-            let hl = series_hl[si] || named_x;
-            let (e, col) = if !x_hl_any {
-                colors[si]
-            } else if !named_x {
-                (Emphasis::Grey, c.pal.grey)
-            } else if grouped {
-                colors[si]
-            } else {
-                c.named()
-            };
-            let yv = y.map(*v);
-            let (rect, corners) = if *v >= 0.0 {
-                (
-                    Rect::from_ltrb(x0 + 0.5, yv, x0 + sub_w - 0.5, zero),
-                    Corners::Top,
-                )
-            } else {
-                (
-                    Rect::from_ltrb(x0 + 0.5, zero, x0 + sub_w - 0.5, yv),
-                    Corners::Bottom,
-                )
-            };
-            let shape = Shape::Rect {
-                rect,
-                radius: c.t.marks.bar_radius,
-                corners,
-            };
-            let tip = tip_bar(c, xi, si, *v);
-            c.items.push(
-                Item::new(Part::Mark, shape, e, col)
-                    .datum(rows[0], tip)
-                    .highlighted(hl)
-                    .grow(Grow::FromY(zero)),
-            );
-            if fits {
-                let vc = if hl {
-                    (e, col)
-                } else {
-                    (Emphasis::Muted, c.pal.muted)
-                };
-                let cy = if *v >= 0.0 { yv - off } else { yv + off };
-                let at = c.items.len();
-                c.text(
-                    Part::Value,
-                    nf.format(*v),
-                    x0 + sub_w / 2.0,
-                    cy + (MIDDLE * vs.size).round(),
-                    vs,
-                    Anchor::Middle,
-                    vc,
-                );
-                c.items[at].grow = Grow::Fade;
-            }
-        }
+
+    // Columns.
+    let mut col_style: Vec<Vec<(bool, (Emphasis, Rgba))>> =
+        vec![vec![(false, (Emphasis::Muted, c.pal.muted)); n]; k];
+    for &(xi, si, v, rect) in &col_rects {
+        let Some((_, rows)) = &columns[xi][si] else {
+            continue;
+        };
+        let label = &xs[xi];
+        let named_x = x_hl_any && c.is_highlight(label);
+        let hl = series_hl[si] || named_x;
+        let (e, col) = if !x_hl_any {
+            colors[si]
+        } else if !named_x {
+            (Emphasis::Grey, c.pal.grey)
+        } else if grouped {
+            colors[si]
+        } else {
+            c.named()
+        };
+        col_style[xi][si] = (hl, (e, col));
+        let corners = if v >= 0.0 {
+            Corners::Top
+        } else {
+            Corners::Bottom
+        };
+        let shape = Shape::Rect {
+            rect,
+            radius: c.t.marks.bar_radius,
+            corners,
+        };
+        let tip = tip_bar(c, xi, si, v);
+        c.items.push(
+            Item::new(Part::Mark, shape, e, col)
+                .datum(rows[0], tip)
+                .highlighted(hl)
+                .grow(Grow::FromY(zero)),
+        );
     }
 
-    // The line's axis on the right where values are left unwritten, unless
-    // the narrower plot cannot keep its columns' width or category labels:
-    // gridlines across its band under the line, broken where a value is
-    // written over one, and ticks set as the left axis sets them, past the
-    // plot and clear of every value written by a point.
-    let tick_x = tick_x(&pts, &baselines, &widths, right + c.t.marks.label_padding);
-    let grid_at = c.items.len();
+    // Column values.
+    let mut value_boxes: Vec<Rect> = Vec::new();
+    let mut col_boxes: Vec<Rect> = Vec::new();
+    for pv in &col_values {
+        let (hl, (e, col)) = col_style[pv.xi][pv.si];
+        let vc = if hl {
+            (e, col)
+        } else {
+            (Emphasis::Muted, c.pal.muted)
+        };
+        let at = c.items.len();
+        c.text(
+            Part::Value,
+            pv.text.clone(),
+            pv.rect.center_x(),
+            pv.baseline,
+            vs,
+            Anchor::Middle,
+            vc,
+        );
+        c.items[at].grow = Grow::Fade;
+        let boxed = c.text_box(&c.items[at]).unwrap_or(pv.rect);
+        col_boxes.push(boxed);
+        value_boxes.push(boxed);
+    }
+
+    // The line across the same plot, and its points.
     let (le, lcol) = line_color;
     if pts.len() > 1 {
         let shape = Shape::Line {
-            points: pts.iter().map(|(_, x, y)| (*x, *y)).collect(),
-            width: c.t.marks.line_width_rest,
+            points: path,
+            width: c.t.marks.line_width,
         };
         let mut item = Item::new(Part::Mark, shape, le, lcol).grow(Grow::Wipe);
-        // The line draws its measure: its first row, without hover text,
-        // since each point carries the hover.
         item.datum = line
             .iter()
             .flatten()
             .find_map(|(_, rows)| rows.first().copied());
         c.items.push(item);
     }
-    let mut value_at = Vec::new();
     for &(xi, px, py) in &pts {
         let Some((v, rows)) = &line[xi] else { continue };
         let named_point = c.is_highlight(&xs[xi]);
@@ -489,65 +548,102 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             c.column_name("line"),
             lf.format(*v)
         );
-        let mut dots = vec![(c.t.marks.point_radius, line_color)];
-        if named_point {
-            dots.push((c.t.marks.point_radius_highlight, c.named()));
-        }
-        for (r, (pe, pc)) in dots {
-            let shape = Shape::Circle { cx: px, cy: py, r };
-            c.items.push(
-                Item::new(Part::Mark, shape, pe, pc)
-                    .datum(rows[0], tip.clone())
-                    .highlighted(named_point)
-                    .grow(Grow::Wipe),
-            );
-        }
-        if let Some(baseline) = baselines[xi] {
-            let color = if named_point { c.named() } else { line_color };
-            let at = c.items.len();
-            value_at.push(at);
-            c.text(
-                Part::Value,
-                lf.format(*v),
-                px,
-                baseline,
-                vs,
-                Anchor::Middle,
-                color,
-            );
-            c.items[at].grow = Grow::Fade;
+        let (pe, pc) = if named_point { c.named() } else { line_color };
+        let shape = Shape::Circle {
+            cx: px,
+            cy: py,
+            r: dot_r,
+        };
+        c.items.push(
+            Item::new(Part::Mark, shape, pe, pc)
+                .datum(rows[0], tip)
+                .highlighted(named_point)
+                .grow(Grow::Wipe),
+        );
+    }
+
+    // Line values, each on a knockout patch in the card colour, clear of column
+    // values, other line values, other points' dots, the line itself and both
+    // value axes.
+    let left_axis_boxes: Vec<Rect> = if has_left_axis {
+        c.items[grid_from..grid_to]
+            .iter()
+            .filter(|i| i.part == Part::AxisLabel)
+            .filter_map(|i| c.text_box(i))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let right_bound = tick_x - AXIS_CLEAR;
+    let room = LineRoom {
+        col_boxes: &col_boxes,
+        left_axis_boxes: &left_axis_boxes,
+        left: c.left + PAD,
+        right: right_bound,
+        top,
+        bottom: bars_bottom,
+        line_half,
+        dot_r,
+    };
+    let baselines = placed(c, &xs, &pts, &line_widths, &room);
+
+    // Every knockout goes down before any line value text, so no patch clips a
+    // neighbouring descender.
+    let mut line_value_entries: Vec<LineLabel> = Vec::new();
+    for &(xi, px, _) in &pts {
+        let Some(baseline) = baselines[xi] else {
+            continue;
+        };
+        let Some((v, _)) = &line[xi] else { continue };
+        let named_point = c.is_highlight(&xs[xi]);
+        let color = if named_point { c.named() } else { line_color };
+        let text = lf.format(*v);
+        let bx = label_rect(px, baseline, line_widths[xi], vs.size);
+        let patch = bx.with_outset(KNOCKOUT_PAD);
+        c.items.push(
+            Item::new(
+                Part::Knockout,
+                Shape::Rect {
+                    rect: patch,
+                    radius: KNOCKOUT_RADIUS,
+                    corners: Corners::All,
+                },
+                Emphasis::Card,
+                c.pal.card,
+            )
+            .grow(Grow::Fade),
+        );
+        line_value_entries.push(LineLabel {
+            x: px,
+            baseline,
+            text,
+            color,
+        });
+    }
+    for label in line_value_entries {
+        let at = c.items.len();
+        c.text(
+            Part::Value,
+            label.text,
+            label.x,
+            label.baseline,
+            vs,
+            Anchor::Middle,
+            label.color,
+        );
+        c.items[at].grow = Grow::Fade;
+        if let Some(bx) = c.text_box(&c.items[at]) {
+            value_boxes.push(bx);
         }
     }
-    let over: Vec<Rect> = value_at
-        .iter()
-        .filter_map(|i| c.text_box(&c.items[*i]))
-        .collect();
-    let grid_line = |c: &Ctx, ty: f32, (a, b): (f32, f32)| {
-        let shape = Shape::Line {
-            points: vec![(a, ty), (b, ty)],
-            width: c.t.marks.grid_width,
-        };
-        Item::new(Part::Grid, shape, Emphasis::Grid, c.pal.grid)
-    };
-    let grid: Vec<Item> = axis
-        .iter()
-        .flat_map(|(v, _, _)| {
-            let ty = ly.map(*v);
-            gaps(ty, (band.start, right), &over)
-                .into_iter()
-                .map(move |run| (ty, run))
-        })
-        .map(|(ty, run)| grid_line(c, ty, run))
-        .collect();
-    c.items.splice(grid_at..grid_at, grid);
-    // The columns' gridlines break too where a value under its point
-    // reaches down among them.
-    let cut: Vec<Item> = c.items[axis_from..axis_to]
+
+    // Break horizontal gridlines around every written value.
+    let cut: Vec<Item> = c.items[grid_from..grid_to]
         .iter()
         .flat_map(|item| match (&item.part, &item.shape) {
             (Part::Grid, Shape::Line { points, .. }) if points.len() == 2 => {
                 let ty = points[0].1;
-                gaps(ty, (points[0].0, points[1].0), &over)
+                gaps(ty, (points[0].0, points[1].0), &value_boxes)
                     .into_iter()
                     .map(|run| grid_line(c, ty, run))
                     .collect()
@@ -555,242 +651,627 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
             _ => vec![item.clone()],
         })
         .collect();
-    c.items.splice(axis_from..axis_to, cut);
-    let style = c.label_style();
-    for (v, text, _) in &axis {
+    c.items.splice(grid_from..grid_to, cut);
+
+    // Right-hand axis: the line's ticks on the shared gridlines, in the line's
+    // colour.
+    for v in &scales.rticks {
         c.text(
             Part::AxisLabel,
-            text.clone(),
+            tf.format(*v),
             tick_x,
-            ly.map(*v) + (MIDDLE * style.size).round(),
-            style,
+            scales.ly.map(*v) + (MIDDLE * label_style.size).round(),
+            label_style,
             Anchor::Start,
             line_color,
         );
     }
 
-    // A value under a column below zero keeps clear of the labels under
+    // A value under a negative column keeps clear of the category labels below
     // the plot.
-    let under = values
+    let bottom = col_boxes
         .iter()
-        .filter(|v| fits && **v < 0.0)
-        .map(|v| y.map(*v) + off + vs.size)
-        .fold(y.map(lo), f32::max);
-    let bottom = under;
-    c.plot = Rect::from_ltrb(band.start, top, right, bottom);
+        .map(|b| b.bottom)
+        .fold(bars_bottom, f32::max);
+
+    // The plot keeps over its bars only the room its values and ticks take,
+    // as a column card does, so a row's charts can stand on one line: what is
+    // drawn rises by the room nothing took.
+    let highest = c.items[plot_from..]
+        .iter()
+        .map(|i| c.text_box(i).unwrap_or_else(|| i.bounds()).top)
+        .fold(bars_top, f32::min);
+    let lift = (highest - top).floor().max(0.0);
+    for item in &mut c.items[plot_from..] {
+        item.shift(0.0, -lift);
+    }
+    let bottom = bottom - lift;
+    c.plot = Rect::from_ltrb(axis_start, top, right, bottom);
     let labels: Vec<(String, f32)> = xs
         .iter()
         .enumerate()
         .map(|(i, l)| (l.clone(), band.center(i)))
         .collect();
-    let below = c.bottom_labels(&labels, bottom, Under::Bands);
+    let below = c.bottom_labels(&labels, bottom, Under::YearOnce);
     bottom + below + PAD - c.top
 }
 
+/// Builds the columns' scale and the zero-anchored right-hand line scale whose
+/// ticks sit on the columns' horizontal gridlines.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn build_scales(
+    values: &[f64],
+    rates: &[f64],
+    count: f32,
+    bars_top: f32,
+    bars_bottom: f32,
+) -> Scales {
+    let (mut lo, mut hi) = nice(
+        values.iter().copied().fold(0.0, f64::min),
+        values.iter().copied().fold(0.0, f64::max),
+        10.0,
+    );
+    let lmin = rates.iter().copied().fold(0.0, f64::min);
+    let lmax = rates.iter().copied().fold(0.0, f64::max);
+    let mut left_ticks = ticks(lo, hi, f64::from(count));
+    let mut left_step = tick_step(lo, hi, f64::from(count));
+
+    // When the line crosses zero onto a side where the columns have no
+    // gridlines, extend the shared scale on that side so zero stays aligned
+    // and every line point remains inside the plot.
+    if lmin < 0.0 && left_ticks.iter().all(|v| *v >= 0.0) {
+        let neg_share = lmin.abs() / (lmin.abs() + lmax.max(0.0));
+        let total = left_ticks.len().saturating_sub(1).max(2);
+        let extra = ((total as f64 * neg_share).round() as usize).clamp(1, (total / 2).max(1));
+        lo = -(extra as f64) * left_step;
+        left_step = tick_step(lo, hi, f64::from(count));
+        lo = (lo / left_step).floor().min(-1.0) * left_step;
+        left_ticks = ticks(lo, hi, f64::from(count));
+    }
+    if lmax > 0.0 && left_ticks.iter().all(|v| *v <= 0.0) {
+        let pos_share = lmax / (lmax + lmin.abs());
+        let total = left_ticks.len().saturating_sub(1).max(2);
+        let extra = ((total as f64 * pos_share).round() as usize).clamp(1, (total / 2).max(1));
+        hi = (extra as f64) * left_step;
+        left_step = tick_step(lo, hi, f64::from(count));
+        hi = (hi / left_step).ceil().max(1.0) * left_step;
+        left_ticks = ticks(lo, hi, f64::from(count));
+    }
+
+    let pos_steps = left_ticks.iter().filter(|v| **v > 0.0).count();
+    let neg_steps = left_ticks.iter().filter(|v| **v < 0.0).count();
+    let need_pos = if pos_steps > 0 && lmax > 0.0 {
+        lmax / pos_steps as f64
+    } else {
+        0.0
+    };
+    let need_neg = if neg_steps > 0 && lmin < 0.0 {
+        lmin.abs() / neg_steps as f64
+    } else {
+        0.0
+    };
+    let raw = need_pos.max(need_neg);
+    let right_step = if raw > 0.0 && raw.is_finite() {
+        let mag = 10_f64.powf(raw.log10().floor());
+        [1.0, 2.0, 2.5, 5.0, 10.0]
+            .iter()
+            .map(|m| m * mag)
+            .find(|s| {
+                *s * pos_steps as f64 + 1e-12 * *s >= lmax
+                    && *s * neg_steps as f64 + 1e-12 * *s >= lmin.abs()
+            })
+            .unwrap_or(10.0 * mag)
+    } else {
+        1.0
+    };
+
+    let rticks: Vec<f64> = left_ticks
+        .iter()
+        .map(|v| {
+            let step_idx = (*v / left_step).round();
+            if step_idx == 0.0 {
+                0.0
+            } else {
+                step_idx * right_step
+            }
+        })
+        .collect();
+    let ratio = right_step / left_step;
+    let y = Linear {
+        d0: lo,
+        d1: hi,
+        r0: bars_bottom,
+        r1: bars_top,
+    };
+    let ly = Linear {
+        d0: lo * ratio,
+        d1: hi * ratio,
+        r0: bars_bottom,
+        r1: bars_top,
+    };
+    Scales {
+        lo,
+        hi,
+        left_ticks,
+        rticks,
+        y,
+        ly,
+    }
+}
+
+/// Bounding box for a centred text label of width `w` and size `size`.
+fn label_rect(cx: f32, baseline: f32, w: f32, size: f32) -> Rect {
+    Rect::from_ltrb(
+        cx - w / 2.0,
+        baseline - 0.85 * size,
+        cx + w / 2.0,
+        baseline + 0.15 * size,
+    )
+}
+
+/// Places column values tallest first, each in its series' format in `nfs`,
+/// keeping each value within its category's band step and clear of every
+/// other column, every already-placed column value, the line's path and
+/// points, the legend above and both value axes. A value never lifts to dodge
+/// another column or column value; only where the line or a point grazes its
+/// bar's end may it nudge outward up to [`MAX_COL_LIFT_LINES`] lines of its
+/// type.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn place_column_values(
+    c: &Ctx,
+    col_rects: &[(usize, usize, f64, Rect)],
+    pts: &[(usize, f32, f32)],
+    path: &[(f32, f32)],
+    nfs: &[NumberFormat],
+    band_step: f32,
+    top_bound: f32,
+    left_bound: f32,
+    tick_x: f32,
+) -> Vec<PlacedColValue> {
+    let vs = c.value_style();
+    let off = c.t.marks.value_offset;
+    let dot_r = c.t.marks.point_radius_highlight;
+    let line_half = c.t.marks.line_width / 2.0;
+    let max_lift = (MAX_COL_LIFT_LINES * vs.size).ceil() as u16;
+
+    // Tallest first so the taller series claims its space before a short
+    // neighbour beside it.
+    let mut order: Vec<usize> = (0..col_rects.len()).collect();
+    order.sort_by(|&a, &b| {
+        col_rects[b]
+            .2
+            .abs()
+            .total_cmp(&col_rects[a].2.abs())
+            .then_with(|| col_rects[a].0.cmp(&col_rects[b].0))
+            .then_with(|| col_rects[a].1.cmp(&col_rects[b].1))
+    });
+
+    let mut placed: Vec<PlacedColValue> = Vec::new();
+    let mut placed_boxes: Vec<Rect> = Vec::new();
+    for idx in order {
+        let (xi, si, v, rect) = col_rects[idx];
+        let cx = rect.center_x();
+        let base = if v >= 0.0 {
+            rect.top - off + (MIDDLE * vs.size).round()
+        } else {
+            rect.bottom + off + (0.85 * vs.size).round()
+        };
+
+        let clear_static = |bx: Rect| -> bool {
+            if bx.top < top_bound || bx.left < left_bound || bx.right + LINE_LABEL_GAP > tick_x {
+                return false;
+            }
+            let clear_cols = col_rects
+                .iter()
+                .filter(|&&(x2, s2, _, _)| !(x2 == xi && s2 == si))
+                .all(|&(_, _, _, r)| {
+                    bx.right <= r.left
+                        || bx.left >= r.right
+                        || bx.bottom <= r.top
+                        || bx.top >= r.bottom
+                });
+            if !clear_cols {
+                return false;
+            }
+            placed_boxes.iter().all(|o| {
+                bx.right + LINE_LABEL_CLEAR <= o.left
+                    || bx.left >= o.right + LINE_LABEL_CLEAR
+                    || bx.bottom + LINE_LABEL_CLEAR <= o.top
+                    || bx.top >= o.bottom + LINE_LABEL_CLEAR
+            })
+        };
+
+        let text = nfs[si].format(v);
+        let w = c.width_of(&text, vs);
+        // Must clear columns and other column values at its natural height
+        // so values never float into a staggered cloud over crowded bars.
+        let found = if w > band_step || !clear_static(label_rect(cx, base, w, vs.size)) {
+            None
+        } else {
+            (0..=max_lift).step_by(2).find_map(|lift| {
+                let delta = f32::from(lift);
+                let baseline = if v >= 0.0 { base - delta } else { base + delta };
+                let bx = label_rect(cx, baseline, w, vs.size);
+                (clear_static(bx) && clear_of_line_and_dots(bx, path, line_half, pts, dot_r, None))
+                    .then(|| (text.clone(), baseline, bx))
+            })
+        };
+
+        if let Some((text, baseline, bx)) = found {
+            placed_boxes.push(bx);
+            placed.push(PlacedColValue {
+                xi,
+                si,
+                text,
+                baseline,
+                rect: bx,
+            });
+        }
+    }
+    // Emit in category/series order for stable scene ordering.
+    placed.sort_by_key(|p| (p.xi, p.si));
+    placed
+}
+
+/// Whether `bx` keeps [`LINE_LABEL_CLEAR`] clear of every segment in `path`
+/// and every point circle in `pts` (excluding `skip_xi` when testing a point's
+/// own label).
+fn clear_of_line_and_dots(
+    bx: Rect,
+    path: &[(f32, f32)],
+    line_half: f32,
+    pts: &[(usize, f32, f32)],
+    dot_r: f32,
+    skip_xi: Option<usize>,
+) -> bool {
+    let dot_clear = dot_r + LINE_LABEL_CLEAR;
+    for &(oi, px, py) in pts {
+        if skip_xi == Some(oi) {
+            continue;
+        }
+        let dx = px - px.clamp(bx.left, bx.right);
+        let dy = py - py.clamp(bx.top, bx.bottom);
+        if dx.hypot(dy) < dot_clear {
+            return false;
+        }
+    }
+    let pad_y = line_half + LINE_LABEL_CLEAR;
+    let expanded = Rect::from_ltrb(
+        bx.left - LINE_LABEL_CLEAR,
+        bx.top - pad_y,
+        bx.right + LINE_LABEL_CLEAR,
+        bx.bottom + pad_y,
+    );
+    for pair in path.windows(2) {
+        if segment_hits_rect(pair[0], pair[1], expanded) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Analytic Liang-Barsky segment-versus-rectangle intersection test.
+fn segment_hits_rect(a: (f32, f32), b: (f32, f32), r: Rect) -> bool {
+    let dx = b.0 - a.0;
+    let dy = b.1 - a.1;
+    let mut t0 = 0.0_f32;
+    let mut t1 = 1.0_f32;
+    for (p, q) in [
+        (-dx, a.0 - r.left),
+        (dx, r.right - a.0),
+        (-dy, a.1 - r.top),
+        (dy, r.bottom - a.1),
+    ] {
+        if p.abs() < f32::EPSILON {
+            if q < 0.0 {
+                return false;
+            }
+        } else {
+            let t = q / p;
+            if p < 0.0 {
+                if t > t1 {
+                    return false;
+                }
+                t0 = t0.max(t);
+            } else {
+                if t < t0 {
+                    return false;
+                }
+                t1 = t1.min(t);
+            }
+        }
+    }
+    t0 <= t1
+}
+
+/// Bounds and obstacles for line values. Columns themselves are not obstacles:
+/// the line crosses them and each line value sits on a card-coloured knockout.
+struct LineRoom<'a> {
+    col_boxes: &'a [Rect],
+    left_axis_boxes: &'a [Rect],
+    left: f32,
+    right: f32,
+    top: f32,
+    bottom: f32,
+    line_half: f32,
+    dot_r: f32,
+}
+
 /// Where each of the line's values at points `pts` is written, by category:
-/// its baseline, or `None` where it is left out.
+/// its baseline, or `None` where no clear place exists.
 ///
-/// The named points' values and the last's come first, each over its point
-/// or under it, down to what stands in `room`, wherever it is nearer its own
-/// point than any other, chosen together so that as many as can be are
-/// written; a named value with no such place stays over its point, and a
-/// last value with none is left out. Where the plot has narrowed for the
-/// axis, the values the `whole` plot writes come next, over or under their
-/// points. Then from the right each value that fits beside those written,
-/// over its point or under it within the line's band, as ADR-143 places
-/// them; and last each value still left out, over or under its point where
-/// it touches no written value. No value but a named one is written nearer
-/// another point than its own.
-#[allow(clippy::too_many_lines)] // Its four passes read top to bottom, as the layouts do.
+/// Each point prefers over its point, or under it where both neighbours are
+/// higher. Named points and the last point are chosen first and together; then
+/// points with only one clear side; then remaining points fitting beside or
+/// clear of those already written. Every written value stays clear of column
+/// values, other line values, other points' dots, the line itself and both
+/// axes, and every non-named value sits nearer its own point than any other.
+#[allow(clippy::too_many_lines)] // Four placement passes read top to bottom.
 fn placed(
     c: &Ctx,
     xs: &[String],
     pts: &[(usize, f32, f32)],
     widths: &[f32],
-    room: &Room,
-    whole: Option<&[Option<f32>]>,
+    room: &LineRoom<'_>,
 ) -> Vec<Option<f32>> {
     let vs = c.value_style();
     let off = c.t.marks.value_offset;
     let path: Vec<(f32, f32)> = pts.iter().map(|(_, x, y)| (*x, *y)).collect();
-    let line_half = c.t.marks.line_width_rest / 2.0;
-    let radius = |xi: usize| {
-        if c.is_highlight(&xs[xi]) {
-            c.t.marks.point_radius_highlight
-        } else {
-            c.t.marks.point_radius
-        }
-    };
+
     let span = |xi: usize, px: f32, py: f32| {
         let half = widths[xi] / 2.0 + LINE_LABEL_CLEAR;
         extrema(&path, px - half, px + half).unwrap_or((py, py))
     };
-    let below_of = |xi: usize, px: f32, py: f32, wide: bool| -> Option<f32> {
-        let (_, over) = span(xi, px, py);
-        let top_below = (py + radius(xi) + LINE_LABEL_CLEAR)
-            .max(over + line_half + LINE_LABEL_CLEAR)
-            .ceil();
-        let below = top_below + (0.85 * vs.size).round();
-        let half = widths[xi] / 2.0 + LINE_LABEL_CLEAR;
-        let max_below_bottom = if wide {
-            room.bottom(px - half, px + half)
-        } else {
-            room.least(px - half)
-        } - LINE_LABEL_CLEAR;
-        (below + 0.15 * vs.size <= max_below_bottom
-            && belongs_to_point(&path, px, py, below, vs.size))
-        .then_some(below)
-    };
-    let over_of = |xi: usize, px: f32, py: f32| -> f32 {
-        let (under, _) = span(xi, px, py);
-        let clear = under - line_half - LINE_LABEL_CLEAR - 0.2 * vs.size;
-        (py - radius(xi) - off + (MIDDLE * vs.size).round()).min(clear.floor())
-    };
-    let place = |xi: usize, px: f32, py: f32, wide: bool| -> Option<f32> {
-        let above = over_of(xi, px, py);
-        if belongs_to_point(&path, px, py, above, vs.size) {
-            return Some(above);
-        }
-        below_of(xi, px, py, wide)
-    };
-    let label_box = |xi: usize, px: f32, baseline: f32| {
-        let w = widths[xi];
-        (
-            px - w / 2.0,
-            baseline - 0.85 * vs.size,
-            px + w / 2.0,
-            baseline + 0.15 * vs.size,
-        )
-    };
-    let mut baselines: Vec<Option<f32>> = vec![None; xs.len()];
-    let mut written: Vec<(f32, f32, f32, f32)> = Vec::new();
-    let beside = |written: &[(f32, f32, f32, f32)], (l, _, r, _): (f32, f32, f32, f32)| {
-        written
-            .iter()
-            .all(|&(a, _, b, _)| r + LINE_LABEL_GAP <= a || l >= b + LINE_LABEL_GAP)
-    };
-    let apart = |written: &[(f32, f32, f32, f32)], (l, t, r, b): (f32, f32, f32, f32)| {
-        written.iter().all(|&(l2, t2, r2, b2)| {
-            r + LINE_LABEL_GAP <= l2
-                || l >= r2 + LINE_LABEL_GAP
-                || b + LINE_LABEL_CLEAR <= t2
-                || t >= b2 + LINE_LABEL_CLEAR
+    let apart = |others: &[Rect], bx: Rect| {
+        others.iter().all(|o| {
+            bx.right + LINE_LABEL_GAP <= o.left
+                || bx.left >= o.right + LINE_LABEL_GAP
+                || bx.bottom + LINE_LABEL_CLEAR <= o.top
+                || bx.top >= o.bottom + LINE_LABEL_CLEAR
         })
     };
-    let write = |baselines: &mut Vec<Option<f32>>,
-                 written: &mut Vec<(f32, f32, f32, f32)>,
+    let valid_box = |xi: usize, px: f32, py: f32, baseline: f32, check_own: bool| -> bool {
+        let bx = label_rect(px, baseline, widths[xi], vs.size);
+        if bx.left < room.left
+            || bx.right > room.right
+            || bx.top < room.top
+            || bx.bottom > room.bottom
+        {
+            return false;
+        }
+        if check_own && !belongs_to_point(&path, px, py, baseline, vs.size) {
+            return false;
+        }
+        if !apart(room.col_boxes, bx) {
+            return false;
+        }
+        let clear_left_axis = room.left_axis_boxes.iter().all(|l| {
+            bx.left >= l.right + AXIS_CLEAR
+                || l.left >= bx.right + AXIS_CLEAR
+                || bx.bottom + AXIS_CLEAR <= l.top
+                || bx.top >= l.bottom + AXIS_CLEAR
+        });
+        if !clear_left_axis {
+            return false;
+        }
+        clear_of_line_and_dots(bx, &path, room.line_half, pts, room.dot_r, Some(xi))
+    };
+    let dot_span = |xi: usize, px: f32, py: f32| {
+        let reach = widths[xi] / 2.0 + room.dot_r + LINE_LABEL_CLEAR;
+        pts.iter()
+            .filter(|&&(oi, ox, _)| oi != xi && (ox - px).abs() <= reach)
+            .fold((py, py), |(lo, hi), &(_, _, oy)| (lo.min(oy), hi.max(oy)))
+    };
+    let over_at = |xi: usize, px: f32, py: f32| -> f32 {
+        let (under, _) = span(xi, px, py);
+        let (dot_top, _) = dot_span(xi, px, py);
+        let clear_line = under - room.line_half - LINE_LABEL_CLEAR - 0.2 * vs.size;
+        let clear_dots = dot_top - room.dot_r - LINE_LABEL_CLEAR - 0.15 * vs.size;
+        (py - room.dot_r - off + (MIDDLE * vs.size).round())
+            .min(clear_line.floor())
+            .min(clear_dots.floor())
+    };
+    let below_at = |xi: usize, px: f32, py: f32| -> f32 {
+        let (_, over) = span(xi, px, py);
+        let (_, dot_bot) = dot_span(xi, px, py);
+        let top_below = (py + room.dot_r + LINE_LABEL_CLEAR)
+            .max(over + room.line_half + LINE_LABEL_CLEAR)
+            .max(dot_bot + room.dot_r + LINE_LABEL_CLEAR);
+        (top_below + 0.85 * vs.size).ceil()
+    };
+
+    // Valid candidates per point index in `pts`, ordered by preference: under
+    // where both neighbours are higher (a trough), else over first.
+    let candidates: Vec<Vec<f32>> = pts
+        .iter()
+        .enumerate()
+        .map(|(i, &(xi, px, py))| {
+            let prev_higher = i > 0 && pts[i - 1].2 < py;
+            let next_higher = i + 1 < pts.len() && pts[i + 1].2 < py;
+            let trough = prev_higher && next_higher;
+            let (over, below) = (over_at(xi, px, py), below_at(xi, px, py));
+            let sides = |d: f32| {
+                if trough {
+                    [below + d, over - d]
+                } else {
+                    [over - d, below + d]
+                }
+            };
+            let mut at: Vec<f32> = sides(0.0)
+                .into_iter()
+                .filter(|&b| valid_box(xi, px, py, b, true))
+                .collect();
+            // A named point with no place nearer its own point than another's
+            // drops the nearest-point check and moves on away from its point,
+            // over or under, to the first place clear by every other rule.
+            let mut d = 0.0;
+            while at.is_empty()
+                && c.is_highlight(&xs[xi])
+                && (over - d - 0.85 * vs.size >= room.top
+                    || below + d + 0.15 * vs.size <= room.bottom)
+            {
+                at.extend(
+                    sides(d)
+                        .into_iter()
+                        .filter(|&b| valid_box(xi, px, py, b, false)),
+                );
+                d += 2.0;
+            }
+            at
+        })
+        .collect();
+
+    let beside = |written: &[Rect], bx: Rect| {
+        written
+            .iter()
+            .all(|o| bx.right + LINE_LABEL_GAP <= o.left || bx.left >= o.right + LINE_LABEL_GAP)
+    };
+    let write = |baselines: &mut [Option<f32>],
+                 written: &mut Vec<Rect>,
                  xi: usize,
                  px: f32,
                  b: Option<f32>| {
         if let Some(b) = b {
             baselines[xi] = Some(b);
-            written.push(label_box(xi, px, b));
+            written.push(label_rect(px, b, widths[xi], vs.size));
         }
-    };
-    // Over or under its point, where it reads as that point's and is clear
-    // of every value written so far.
-    let stacked = |written: &[(f32, f32, f32, f32)], xi: usize, px: f32, py: f32| {
-        let fits = |b: &f32| apart(written, label_box(xi, px, *b));
-        place(xi, px, py, true)
-            .filter(fits)
-            .or_else(|| below_of(xi, px, py, true).filter(fits))
     };
 
-    // The named points' values and the last's first, each over or under its
-    // point, chosen together so that as many as can be are written.
-    let mut keep: Vec<(usize, f32, f32)> = pts
+    // Pass 1: named points and the last point, chosen together so as many as
+    // can be are written. When several maximal choices tie, keep the one that
+    // lets the remaining passes write the most line values overall.
+    let mut keep_idx: Vec<usize> = pts
         .iter()
-        .copied()
-        .filter(|(xi, _, _)| c.is_highlight(&xs[*xi]))
+        .enumerate()
+        .filter(|(_, (xi, _, _))| c.is_highlight(&xs[*xi]))
+        .map(|(i, _)| i)
         .collect();
-    if let Some(&p) = pts.last().filter(|p| !keep.contains(p)) {
-        keep.push(p);
+    if let Some(last_i) = pts.len().checked_sub(1)
+        && !keep_idx.contains(&last_i)
+    {
+        keep_idx.push(last_i);
     }
-    let places: Vec<Vec<f32>> = keep
+    let keep_boxes: Vec<Vec<Rect>> = keep_idx
         .iter()
-        .map(|&(xi, px, py)| {
-            let mut at: Vec<f32> = Vec::new();
-            let over = over_of(xi, px, py);
-            let own = belongs_to_point(&path, px, py, over, vs.size);
-            if own {
-                at.push(over);
-            }
-            at.extend(below_of(xi, px, py, true));
-            // A named value with no place of its own stays over its point,
-            // in the accent its point alone shares; a last value is left
-            // out, read from the axis on the right where the card takes one.
-            if !own && c.is_highlight(&xs[xi]) {
-                at.push(over);
-            }
-            at
+        .map(|&i| {
+            let (xi, px, _) = pts[i];
+            candidates[i]
+                .iter()
+                .map(|&b| label_rect(px, b, widths[xi], vs.size))
+                .collect()
         })
         .collect();
-    let boxes: Vec<Vec<(f32, f32, f32, f32)>> = keep
-        .iter()
-        .zip(&places)
-        .map(|(&(xi, px, _), at)| at.iter().map(|b| label_box(xi, px, *b)).collect())
-        .collect();
-    let choice = if keep.len() <= KEEP_SEARCH {
-        best_choice(&boxes, &|a, b| apart(&[*a], *b))
+    let keep_choices: Vec<Vec<Option<usize>>> = if keep_idx.len() <= KEEP_SEARCH {
+        best_choices(&keep_boxes, &|a, b| apart(&[*a], *b), 8)
     } else {
-        let mut chosen: Vec<(f32, f32, f32, f32)> = Vec::new();
-        boxes
-            .iter()
-            .map(|at| {
-                let k = at.iter().position(|b| apart(&chosen, *b));
-                if let Some(k) = k {
-                    chosen.push(at[k]);
-                }
-                k
-            })
-            .collect()
+        let mut chosen: Vec<Rect> = Vec::new();
+        vec![
+            keep_boxes
+                .iter()
+                .map(|at| {
+                    let k = at.iter().position(|&b| apart(&chosen, b));
+                    if let Some(k) = k {
+                        chosen.push(at[k]);
+                    }
+                    k
+                })
+                .collect(),
+        ]
     };
-    for (n, &(xi, px, _)) in keep.iter().enumerate() {
-        write(
-            &mut baselines,
-            &mut written,
-            xi,
-            px,
-            choice[n].map(|k| places[n][k]),
-        );
-    }
-    // The values the whole plot writes, where the plot has narrowed for the
-    // axis, before any other.
-    if let Some(whole) = whole {
-        for &(xi, px, py) in pts.iter().rev() {
-            if baselines[xi].is_some() || whole[xi].is_none() {
+
+    let complete = |choice: &[Option<usize>]| -> (Vec<Option<f32>>, usize) {
+        let mut baselines: Vec<Option<f32>> = vec![None; xs.len()];
+        let mut written: Vec<Rect> = Vec::new();
+        for (n, &i) in keep_idx.iter().enumerate() {
+            let (xi, px, _) = pts[i];
+            write(
+                &mut baselines,
+                &mut written,
+                xi,
+                px,
+                choice[n].map(|k| candidates[i][k]),
+            );
+        }
+
+        // Pass 2a: points constrained from the start to a single clear side
+        // claim it before unconstrained neighbours cascade into them.
+        for (i, &(xi, px, _)) in pts.iter().enumerate().rev() {
+            if baselines[xi].is_some() || candidates[i].len() != 1 {
                 continue;
             }
-            let b = if beside(&written, label_box(xi, px, 0.0)) {
-                place(xi, px, py, true)
-            } else {
-                stacked(&written, xi, px, py)
-            };
-            write(&mut baselines, &mut written, xi, px, b);
+            let b = candidates[i][0];
+            if apart(&written, label_rect(px, b, widths[xi], vs.size)) {
+                write(&mut baselines, &mut written, xi, px, Some(b));
+            }
+        }
+
+        // Pass 2b: points with only one clear candidate left after Pass 2a.
+        for (i, &(xi, px, _)) in pts.iter().enumerate().rev() {
+            if baselines[xi].is_some() {
+                continue;
+            }
+            let open: Vec<f32> = candidates[i]
+                .iter()
+                .copied()
+                .filter(|&b| apart(&written, label_rect(px, b, widths[xi], vs.size)))
+                .collect();
+            if open.len() == 1 {
+                write(&mut baselines, &mut written, xi, px, Some(open[0]));
+            }
+        }
+
+        // Pass 3: remaining points that fit horizontally beside everything written.
+        for (i, &(xi, px, _)) in pts.iter().enumerate().rev() {
+            if baselines[xi].is_some()
+                || !beside(&written, label_rect(px, 0.0, widths[xi], vs.size))
+            {
+                continue;
+            }
+            let pick = candidates[i]
+                .iter()
+                .copied()
+                .find(|&b| apart(&written, label_rect(px, b, widths[xi], vs.size)));
+            write(&mut baselines, &mut written, xi, px, pick);
+        }
+
+        // Pass 4: any remaining points that fit over or under clear of everything
+        // written.
+        for (i, &(xi, px, _)) in pts.iter().enumerate().rev() {
+            if baselines[xi].is_some() {
+                continue;
+            }
+            let pick = candidates[i]
+                .iter()
+                .copied()
+                .find(|&b| apart(&written, label_rect(px, b, widths[xi], vs.size)));
+            write(&mut baselines, &mut written, xi, px, pick);
+        }
+
+        let count = baselines.iter().flatten().count();
+        (baselines, count)
+    };
+
+    let mut best_baselines: Vec<Option<f32>> = vec![None; xs.len()];
+    let mut best_count = 0;
+    for choice in &keep_choices {
+        let (baselines, count) = complete(choice);
+        if count > best_count || best_count == 0 {
+            best_baselines = baselines;
+            best_count = count;
+            if best_count == pts.len() {
+                break;
+            }
         }
     }
-    // Then from the right every value that fits beside those written.
-    for &(xi, px, py) in pts.iter().rev() {
-        if baselines[xi].is_some() || !beside(&written, label_box(xi, px, 0.0)) {
-            continue;
-        }
-        write(
-            &mut baselines,
-            &mut written,
-            xi,
-            px,
-            place(xi, px, py, false),
-        );
-    }
-    // Then each value still left out, over or under its point where that
-    // is clear of every written value.
-    for &(xi, px, py) in pts.iter().rev() {
-        if baselines[xi].is_none() {
-            let b = stacked(&written, xi, px, py);
-            write(&mut baselines, &mut written, xi, px, b);
-        }
-    }
-    baselines
+    best_baselines
 }
 
 /// The runs of a gridline at `y` from `a` to `b` across that keep
@@ -817,26 +1298,38 @@ fn gaps(y: f32, (a, b): (f32, f32), over: &[Rect]) -> Vec<(f32, f32)> {
     runs
 }
 
-/// Which of its places, by index into `boxes[n]`, each of a few labels
-/// takes so that as many as can be are written, every two `apart`: the
-/// first such choice in order, each label's earlier places first.
-fn best_choice<T>(boxes: &[Vec<T>], apart: &dyn Fn(&T, &T) -> bool) -> Vec<Option<usize>> {
+/// Up to `limit` maximal choices of places, by index into `boxes[n]`, for a
+/// few labels so that as many as can be are written, every two `apart`, in
+/// preference order.
+fn best_choices<T>(
+    boxes: &[Vec<T>],
+    apart: &dyn Fn(&T, &T) -> bool,
+    limit: usize,
+) -> Vec<Vec<Option<usize>>> {
     fn go<T>(
         boxes: &[Vec<T>],
         apart: &dyn Fn(&T, &T) -> bool,
+        limit: usize,
         at: usize,
         now: &mut Vec<Option<usize>>,
-        best: &mut (usize, Vec<Option<usize>>),
+        best: &mut (usize, Vec<Vec<Option<usize>>>),
     ) {
         if at == boxes.len() {
             let n = now.iter().flatten().count();
             if n > best.0 {
-                *best = (n, now.clone());
+                best.0 = n;
+                best.1.clear();
+                best.1.push(now.clone());
+            } else if n == best.0 && best.1.len() < limit {
+                best.1.push(now.clone());
             }
             return;
         }
         let left = boxes.len() - at;
-        if now.iter().flatten().count() + left <= best.0 {
+        if now.iter().flatten().count() + left < best.0 {
+            return;
+        }
+        if now.iter().flatten().count() + left == best.0 && best.1.len() >= limit {
             return;
         }
         for (k, b) in boxes[at].iter().enumerate() {
@@ -846,95 +1339,17 @@ fn best_choice<T>(boxes: &[Vec<T>], apart: &dyn Fn(&T, &T) -> bool) -> Vec<Optio
                 .all(|(m, c)| c.is_none_or(|c| apart(&boxes[m][c], b)));
             if clear {
                 now.push(Some(k));
-                go(boxes, apart, at + 1, now, best);
+                go(boxes, apart, limit, at + 1, now, best);
                 now.pop();
             }
         }
         now.push(None);
-        go(boxes, apart, at + 1, now, best);
+        go(boxes, apart, limit, at + 1, now, best);
         now.pop();
     }
-    let mut best = (0, vec![None; boxes.len()]);
-    go(boxes, apart, 0, &mut Vec::new(), &mut best);
+    let mut best = (0, vec![vec![None; boxes.len()]]);
+    go(boxes, apart, limit, 0, &mut Vec::new(), &mut best);
     best.1
-}
-
-/// What stands under the line, which a value written under its point keeps
-/// clear of.
-struct Room {
-    /// Each column's and each written column value's left, right and top.
-    under: Vec<(f32, f32, f32)>,
-    /// The lowest a value under its point may reach whatever stands under
-    /// it, but beside the axis labels: the gap under the line's band.
-    least: f32,
-    /// The right and the top of what a value keeps clear of beside the
-    /// columns' axis labels on the left, where they are drawn: no value
-    /// under its point reaches lower there, whatever the line's band gives.
-    labels: Option<(f32, f32)>,
-}
-
-impl Room {
-    /// The lowest a value from `l` to `r` across may reach under its point.
-    fn bottom(&self, l: f32, r: f32) -> f32 {
-        self.under
-            .iter()
-            .filter(|(a, b, _)| *a < r && l < *b)
-            .map(|u| u.2)
-            .fold(f32::INFINITY, f32::min)
-            .max(self.least)
-            .min(self.beside_labels(l))
-    }
-
-    /// The lowest a value from `l` across may reach under its point within
-    /// the line's band.
-    fn least(&self, l: f32) -> f32 {
-        self.least.min(self.beside_labels(l))
-    }
-
-    /// The lowest a value starting at `l` across may reach beside the
-    /// columns' axis labels.
-    fn beside_labels(&self, l: f32) -> f32 {
-        match self.labels {
-            Some((right, top)) if l < right => top,
-            _ => f32::INFINITY,
-        }
-    }
-}
-
-/// Where the ticks on the right start: `least` across, or further right to
-/// keep [`LINE_TICK_CLEAR`] from every value written at `baselines`.
-fn tick_x(pts: &[(usize, f32, f32)], baselines: &[Option<f32>], widths: &[f32], least: f32) -> f32 {
-    pts.iter()
-        .filter(|(xi, _, _)| baselines[*xi].is_some())
-        .map(|(xi, px, _)| px + widths[*xi] / 2.0 + LINE_TICK_CLEAR)
-        .fold(least, f32::max)
-}
-
-/// The line's ticks over its domain `l0` to `l1`, `band` high: about one
-/// each `spacing`, as the left axis spaces its own, and fewer where they
-/// would stand closer than [`LINE_TICK_LINES`] lines of their type, keeping
-/// two where the domain has two ends.
-fn line_ticks(c: &Ctx, (l0, l1): (f64, f64), band: f32, spacing: f32) -> Vec<f64> {
-    let least = LINE_TICK_LINES * c.label_style().size;
-    let mut count = (band / spacing).ceil().max(1.0);
-    loop {
-        let t = ticks(l0, l1, f64::from(count));
-        #[allow(clippy::cast_possible_truncation)] // Pixels from a share of the band.
-        let apart = if t.len() > 1 {
-            (f64::from(band) * (t[1] - t[0]) / (l1 - l0).abs()) as f32
-        } else {
-            0.0
-        };
-        if t.len() > 1 && apart >= least {
-            return t;
-        }
-        if count <= 1.0 {
-            let mut ends = vec![l0, l1];
-            ends.dedup();
-            return ends;
-        }
-        count -= 1.0;
-    }
 }
 
 /// Whether a label of size `size` centred across at `x` on `baseline` has its

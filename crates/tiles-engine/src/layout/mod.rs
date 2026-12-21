@@ -110,12 +110,19 @@ fn year_month(label: &str) -> Option<(u32, usize)> {
     (ok && (1..=12).contains(&m)).then_some((y, m))
 }
 
-/// Periods written `YYYY-MM`, as a time axis writes them: `Jan 26`. With
+/// Periods written `YYYY-MM`, as a time axis writes them: `Jan 26`, or
+/// with `year_once` where every period falls in one year that year only on
+/// the first label, `Jan 26`, `Feb`, `Mar`, so a bar-line's twelve months
+/// fit a narrow card (ADR-159). With
 /// `thin`, as on a point-based time axis, thinned to a calendar-aligned step
 /// of 1, 2, 3, 6 or 12 months so at most [`MAX_MONTH_TICKS`] show, as the
 /// gallery's month axes do; otherwise every period keeps its label, one per
 /// band. `None` when any label is not such a period.
-fn month_ticks(labels: &[(String, f32)], thin: bool) -> Option<Vec<(String, f32)>> {
+fn month_ticks(
+    labels: &[(String, f32)],
+    thin: bool,
+    year_once: bool,
+) -> Option<Vec<(String, f32)>> {
     const NAMES: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -134,10 +141,19 @@ fn month_ticks(labels: &[(String, f32)], thin: bool) -> Option<Vec<(String, f32)
     } else {
         1
     };
+    let one_year = year_once && parsed.iter().all(|p| p.0 == parsed[0].0);
     let mut out: Vec<(String, f32)> = parsed
         .iter()
         .filter(|p| (p.1 - 1) % step == 0)
-        .map(|(y, m, x)| (format!("{} {:02}", NAMES[m - 1], y % 100), *x))
+        .enumerate()
+        .map(|(i, (y, m, x))| {
+            let name = if one_year && i > 0 {
+                NAMES[m - 1].to_string()
+            } else {
+                format!("{} {:02}", NAMES[m - 1], y % 100)
+            };
+            (name, *x)
+        })
         .collect();
     if out.is_empty() {
         let (y, m, x) = parsed[0];
@@ -2100,7 +2116,7 @@ impl Ctx<'_> {
     /// steps wrapped or cut (ADR-139), for the axis `under` names. Returns the height they take below `plot_bottom`.
     fn bottom_labels(&mut self, labels: &[(String, f32)], plot_bottom: f32, under: Under) -> f32 {
         let style = self.label_style();
-        let months = month_ticks(labels, under == Under::Points);
+        let months = month_ticks(labels, under == Under::Points, under == Under::YearOnce);
         let labels = months.as_deref().unwrap_or(labels);
         let names: Vec<String> = labels.iter().map(|(l, _)| l.clone()).collect();
         // Each label's lines. A waterfall step's name is never left out: it
@@ -2601,6 +2617,9 @@ const LINE_SWATCH: f32 = 14.0;
 enum Under {
     /// One category per band.
     Bands,
+    /// One category per band, whose months of one year write that year on
+    /// the first label alone, as a bar-line's do (ADR-159).
+    YearOnce,
     /// One waterfall step per band, the last the total, each of which is
     /// named: a name wider than its band wraps or is cut, never left out
     /// (ADR-139), and the total's is drawn first and never thinned out
@@ -2683,7 +2702,10 @@ fn distinct_series_colours(
     pal: &Palette,
     tone: Tone,
 ) -> Result<(), IntentError> {
-    let scheme = series_scheme(named, filled);
+    let line = line_colours(form);
+    let mut marks = named.to_vec();
+    marks.resize(named.len() + line, false);
+    let scheme = series_scheme(&marks, filled);
     let drawn: Vec<Rgba> = scheme.iter().map(|s| s.resolve(pal, tone).1).collect();
     let rest: Vec<usize> = (0..scheme.len())
         .filter(|&i| matches!(scheme[i], SeriesColor::Rest(_)))
@@ -2713,30 +2735,37 @@ fn distinct_series_colours(
                 "fields.series",
                 format!(
                     "{} series outside the highlight, at most {} can be told apart",
-                    count(|s| matches!(s, SeriesColor::Neutral(_))),
-                    pal.neutrals.len()
+                    count(|s| matches!(s, SeriesColor::Neutral(_))) - line,
+                    pal.neutrals.len() - line
                 ),
                 format!(
                     "keep the top {} beside the highlight and group the rest as Other, or pick \
                      another form",
-                    pal.neutrals.len() - 1
+                    pal.neutrals.len() - 1 - line
                 ),
             ),
             SeriesColor::Series(_) | SeriesColor::Rest(_) => IntentError::new(
                 "fields.series",
                 format!(
                     "{} distinct values, at most {} can be told apart",
-                    scheme.len(),
-                    pal.series
+                    named.len(),
+                    pal.series - line
                 ),
                 format!(
                     "keep the top {} and group the rest as Other, or pick another form",
-                    pal.series - 1
+                    pal.series - 1 - line
                 ),
             ),
         });
     }
     Ok(())
+}
+
+/// The series colours a form's own line takes after its series': bar-line's
+/// line is drawn in the next one, so its columns tell one fewer apart
+/// (ADR-159).
+fn line_colours(form: &Form) -> usize {
+    usize::from(form.layout == Layout::BarLine)
 }
 
 /// The refusal of a wide card whose `fields.y` list names more measures than
@@ -2756,7 +2785,7 @@ fn too_many_measures(form: &Form, n: usize, named: &[bool], pal: &Palette) -> In
             format!("keep at most {most} measure columns in the list, or use multi-line"),
         )
     } else if named.contains(&true) {
-        let most = pal.neutrals.len() + 1;
+        let most = pal.neutrals.len() + 1 - line_colours(form);
         (
             format!(
                 "lists {n} measure columns, at most {most} can be told apart beside a highlight"
@@ -2767,7 +2796,7 @@ fn too_many_measures(form: &Form, n: usize, named: &[bool], pal: &Palette) -> In
             ),
         )
     } else {
-        let most = pal.series;
+        let most = pal.series - line_colours(form);
         (
             format!("lists {n} measure columns, at most {most} can be told apart"),
             format!("keep at most {most} measure columns in the list, or pick another form"),

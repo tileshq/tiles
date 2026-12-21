@@ -220,6 +220,39 @@ impl Item {
         }
     }
 
+    /// Moves the item by `dx`, `dy`.
+    pub fn shift(&mut self, dx: f32, dy: f32) {
+        match &mut self.shape {
+            Shape::Rect { rect, .. } => *rect = rect.with_offset((dx, dy)),
+            Shape::Text { x, y, .. } => {
+                *x += dx;
+                *y += dy;
+            }
+            Shape::Circle { cx, cy, .. } => {
+                *cx += dx;
+                *cy += dy;
+            }
+            Shape::Line { points, .. } => {
+                for p in points {
+                    p.0 += dx;
+                    p.1 += dy;
+                }
+            }
+            Shape::Area { points, base } => {
+                for p in points {
+                    p.0 += dx;
+                    p.1 += dy;
+                }
+                *base += dy;
+            }
+        }
+        match &mut self.grow {
+            Grow::FromY(base) => *base += dy,
+            Grow::FromX(base) => *base += dx,
+            _ => {}
+        }
+    }
+
     /// The item's box, without stroke width or text extent.
     #[must_use]
     pub fn bounds(&self) -> Rect {

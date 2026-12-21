@@ -67,7 +67,8 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
                         "The column for the `y` role ({}), or a list of 2 or more measure columns \
                          (omitting `series`) for wide rows such as Omni or warehouse queries on \
                          multi-series forms. Colour tells at most {MEASURES_TOLD_APART} measures \
-                         apart, one fewer beside a highlight on columns, stacks and shares; \
+                         apart, one fewer beside a highlight on columns, stacks and shares, and \
+                         one fewer again on bar-line, whose line takes a colour of its own; \
                          up to {MAX_Y_MEASURES} on small-multiples",
                         users.join(", ")
                     ),

@@ -1,18 +1,21 @@
-//! Rule M22 over a sweep of generated bar-line cards (ADR-143, ADR-146):
-//! ten line shapes, 2 to 60 categories, three widths, four column set-ups
-//! and five highlight patterns, 11,400 cards. Each card is judged by this
-//! file's own geometry, not the layout's: every line value is the nearest
-//! label to its own point unless it is a named value (its accent ties it to
-//! its point), no two words touch, the line takes an axis on the right
-//! only where a value is left out, and that axis keeps its room. A card
-//! that leaves a value out takes it unless the plot narrowed for it could
-//! write other category labels, as `axis_costs_labels` checks for each, or
-//! else its columns write their values and that plot could not keep their
-//! width; each of the two is held to its own count recorded here. No card
-//! writes fewer line values, column values or category labels than it did
-//! under ADR-143 alone, as `bar_line_sweep_adr143.txt` records them, and no
-//! line value stands within 8 px of a label of the columns' axis on the
-//! left, as on 8 cards then.
+//! Rule M22 over a sweep of generated bar-line cards: ten line shapes, 2 to 60
+//! categories, three widths, four column set-ups and five highlight patterns,
+//! 11,400 cards. Each card is judged by this file's own geometry, not the
+//! layout's: every card draws a zero-anchored right-hand axis in the line's
+//! series colour aligned to the shared horizontal gridlines that reads every
+//! point back within 1/20 of its span; every written line value sits on a
+//! knockout patch, is nearer its own point than any other unless named, never
+//! touches another word, dot or the line, and stays 8 px clear of both value
+//! axes; no column value overlaps another column, another column value or the
+//! line; a left axis appears if and only if any column value is left out (M1);
+//! paired columns keep a pair gap of at most 2 px and group padding of at most
+//! 0.1 of the band step; no gridline strikes any written value; and a named
+//! value is left out only beside another named or the last point. ADR-159's
+//! floors hold its terminal cards (`tests/rules.rs`); a sweep card is held to
+//! its fallback, so it may write fewer line values, column values or
+//! category labels than it did under ADR-143, as `bar_line_sweep_adr143.txt`
+//! records them, and the cards that do are counted and held to the measured
+//! number.
 //!
 //! The default run judges every seventh card; the whole sweep is ignored by
 //! default and runs with `cargo test -p tiles-engine --test bar_line_sweep
@@ -48,6 +51,15 @@ fn ink(e: &Engine, item: &Item) -> B {
 /// Whether two boxes overlap by more than `slack`.
 fn hit(a: B, b: B, slack: f32) -> bool {
     a.0 + slack < b.2 && b.0 + slack < a.2 && a.1 + slack < b.3 && b.1 + slack < a.3
+}
+
+/// The number a percent tick label writes.
+fn tick_number(text: &str) -> f64 {
+    text.trim_end_matches('%')
+        .replace(',', "")
+        .replace('\u{2212}', "-")
+        .parse()
+        .unwrap_or_else(|_| panic!("{text} is a number"))
 }
 
 /// A fixed pseudo-random sequence in 0..1.
@@ -146,72 +158,60 @@ fn card(rates: &[f64], series: usize, big: bool, highlight: &[usize]) -> serde_j
     v
 }
 
-/// What the sweep found. Every field but the counts of cards and values
-/// is a fault, or a residue ADR-146 names.
+/// What the sweep found. Every field except counts and bounded residues is a
+/// hard invariant that must stay zero.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Tally {
     cards: usize,
     refused: usize,
     written: usize,
-    /// The columns' values written.
     column_written: usize,
     /// Two line values touch.
     overlap: usize,
-    /// The line runs through a value.
+    /// The line runs through a written value (line or column).
     crossed: usize,
-    /// A value on a column, a column's value, the legend, an axis label or
-    /// another point's dot, or off the card.
+    /// A line value touches the legend, a column value, an axis label, another
+    /// point's dot, or reaches off the card.
     on_other: usize,
-    /// A grey value, the last's or any other, nearer another point than
-    /// its own.
+    /// A line value with no knockout patch behind it.
+    knockout_missing: usize,
+    /// A non-named line value nearer another point than its own.
     grey_float: usize,
-    /// A named value nearer another point than its own (allowed: its
-    /// accent ties it to its point).
+    /// A named value nearer another point than its own (allowed: accent ties it).
     named_float: usize,
-    /// A named value left out (allowed only beside another named or the
-    /// last point, whose value takes its place).
+    /// A named value left out.
     named_missing: usize,
     /// A named value left out with no named or last neighbour.
     named_missing_alone: usize,
-    /// The last value left out (allowed: it reads from the right axis where
-    /// the card takes one).
+    /// The last value left out (still read from the right axis).
     last_missing: usize,
-    /// A value left out and an axis on the right of one tick, or of none
-    /// where the card withholds it for neither reason `axis_withheld` and
-    /// `axis_withheld_columns` name.
+    /// A card missing a zero-anchored right-hand axis of two or more ticks.
     axis_missing: usize,
-    /// A card that takes an axis on the right.
-    axis: usize,
-    /// A value left out and no axis on the right where the plot narrowed for
-    /// the axis would write other category labels, as `axis_costs_labels`
-    /// finds (allowed: the card keeps the whole plot, as under ADR-143).
-    axis_withheld: usize,
-    /// A value left out and no axis on the right where the narrowed plot
-    /// costs no category label but the columns write their values (allowed:
-    /// the narrowed plot could not keep their width, and the card keeps the
-    /// whole plot, as under ADR-143).
-    axis_withheld_columns: usize,
-    /// Every value written and still an axis on the right.
-    axis_needless: usize,
-    /// A tick on the right under 16 px right of a written value, on
-    /// another word or mark, or off the card.
+    /// A point that does not read back from the right axis within 1/20 of span.
+    readback_faults: usize,
+    /// A right-axis tick under 8 px right of a written line value, on another
+    /// word or mark, or off the card.
     tick_faults: usize,
-    /// A gridline running through a written line value.
+    /// A horizontal gridline striking a written value, or gridline count not
+    /// matching right-axis ticks.
     grid_strikes: usize,
+    /// Two column values overlap, or a column value touches another column.
+    column_faults: usize,
+    /// Left axis missing when column values were dropped, or drawn needlessly
+    /// when every column carries its value (M1).
+    left_axis_mismatch: usize,
+    /// A line value within 8 px of a left-axis label.
+    near_left_labels: usize,
+    /// Paired columns whose pair gap exceeds 2 px or group gap exceeds 0.1 step.
+    wide_column_faults: usize,
+    /// The category labels written under the plot.
+    category_labels: usize,
     /// A card writing fewer line values than under ADR-143.
     fewer_values: usize,
     /// A card writing fewer column values than under ADR-143.
     fewer_column_values: usize,
-    /// Two column values side by side overlapping by more than ADR-143's
-    /// 2 px allowance.
-    column_overlap: usize,
-    /// The category labels written under the plot.
-    category_labels: usize,
     /// A card writing fewer category labels than under ADR-143.
     fewer_category_labels: usize,
-    /// A card with a line value within 8 px of a label of the columns' axis
-    /// on the left, across and down.
-    near_left_labels: usize,
 }
 
 /// Each card's line values, column values and category labels written
@@ -247,8 +247,16 @@ fn points(s: &Scene) -> Vec<(f32, f32, f32)> {
     points
 }
 
-#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // One judge: its geometry reads top to bottom, with x, y and sizes as short names, as the layouts do.
-fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) -> bool {
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+fn judge(
+    e: &Engine,
+    s: &Scene,
+    tag: &str,
+    rate_values: &[f64],
+    series: usize,
+    named: &[usize],
+    t: &mut Tally,
+) {
     let points = points(s);
     let columns: Vec<B> = s
         .marks()
@@ -264,6 +272,14 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) -> bo
             _ => None,
         })
         .unwrap_or_default();
+    let knockouts: Vec<B> = s
+        .part(Part::Knockout)
+        .filter_map(|i| match &i.shape {
+            Shape::Rect { rect, .. } => Some((rect.left, rect.top, rect.right, rect.bottom)),
+            _ => None,
+        })
+        .collect();
+
     let mut values: Vec<(usize, B, String)> = Vec::new();
     let mut column_values: Vec<B> = Vec::new();
     for v in s.part(Part::Value) {
@@ -280,6 +296,8 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) -> bo
             column_values.push(b);
         }
     }
+    // Columns themselves are intentionally crossed by the line and its
+    // knockout-backed values; all other text/legend items remain obstacles.
     let others: Vec<B> = s
         .part(Part::Legend)
         .map(|i| {
@@ -295,9 +313,9 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) -> bo
                 .filter(|i| i.text().is_some())
                 .map(|i| ink(e, i)),
         )
-        .chain(columns.iter().copied())
         .chain(column_values.iter().copied())
         .collect();
+
     t.cards += 1;
     t.written += values.len();
     t.column_written += column_values.len();
@@ -305,11 +323,23 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) -> bo
         .part(Part::AxisLabel)
         .filter(|i| i.text().is_some() && ink(e, i).1 >= s.plot.bottom)
         .count();
+
     let left_labels: Vec<B> = s
         .part(Part::AxisLabel)
         .filter(|i| i.text().is_some() && ink(e, i).2 <= s.plot.left)
         .map(|i| ink(e, i))
         .collect();
+    let all_cols_valued = column_values.len() == columns.len();
+    if all_cols_valued != left_labels.is_empty() {
+        t.left_axis_mismatch += 1;
+        println!(
+            "LEFT AXIS MISMATCH {tag}: {}/{} col values, {} left ticks",
+            column_values.len(),
+            columns.len(),
+            left_labels.len()
+        );
+    }
+
     if let Some((_, b, text)) = values
         .iter()
         .find(|(_, b, _)| left_labels.iter().any(|l| hit(*b, *l, -8.0)))
@@ -317,15 +347,48 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) -> bo
         t.near_left_labels += 1;
         println!("NEAR A LEFT LABEL {tag}: {text} at {b:?}");
     }
+
+    // Column values: never overlap each other, another column, or the line.
     for (n, a) in column_values.iter().enumerate() {
         for b in &column_values[n + 1..] {
-            let across = a.2.min(b.2) - a.0.max(b.0);
-            if a.1 < b.3 && b.1 < a.3 && across > 2.0 + 0.01 {
-                t.column_overlap += 1;
-                println!("COLUMN VALUES OVERLAP {tag}: {across} px");
+            if hit(*a, *b, 0.25) {
+                t.column_faults += 1;
+                println!("COLUMN VALUES OVERLAP {tag}: {a:?} vs {b:?}");
+            }
+        }
+        let cx = f32::midpoint(a.0, a.2);
+        for c in &columns {
+            let own = (f32::midpoint(c.0, c.2) - cx).abs() < 1.0;
+            if !own && hit(*a, *c, 0.25) {
+                t.column_faults += 1;
+                println!("COLUMN VALUE ON COLUMN {tag}: {a:?} vs {c:?}");
+            }
+        }
+        'col_line: for pair in path.windows(2) {
+            let (from, to) = (pair[0], pair[1]);
+            for step in 0..=100u16 {
+                let k = f32::from(step) / 100.0;
+                let (ax, ay) = (from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k);
+                if ax > a.0 && ax < a.2 && ay > a.1 && ay < a.3 {
+                    t.crossed += 1;
+                    println!("COL CROSSED {tag}: {a:?}");
+                    break 'col_line;
+                }
             }
         }
     }
+
+    // Wide columns geometry: pair gap <= 2 px, group gap <= 0.1 of band step.
+    if series >= 2 && columns.len() >= 2 * series {
+        let step = columns[series].0 - columns[0].0;
+        let pair_gap = columns[1].0 - columns[0].2;
+        let group_gap = columns[series].0 - columns[series - 1].2;
+        if pair_gap > 2.0 + 0.05 || group_gap > 0.1 * step + 0.5 {
+            t.wide_column_faults += 1;
+            println!("WIDE COL FAULT {tag}: pair_gap={pair_gap} group_gap={group_gap} step={step}");
+        }
+    }
+
     let last = points.len().saturating_sub(1);
     let is_named = |at: usize| named.contains(&at);
     let written = |at: usize| values.iter().any(|(l, _, _)| *l == at);
@@ -338,15 +401,23 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) -> bo
             let beside = |o: usize| o != at && (is_named(o) || o == last) && written(o);
             if !(at.saturating_sub(1)..=at + 1).any(beside) {
                 t.named_missing_alone += 1;
-                println!("NAMED LEFT OUT ALONE {tag}: point {at}");
+                println!("NAMED ALONE {tag}: point {at}");
             }
         } else if at == last {
             t.last_missing += 1;
         }
     }
+
     for (n, (at, b, text)) in values.iter().enumerate() {
         let (px, py, _) = points[*at];
         let (cx, cy) = (f32::midpoint(b.0, b.2), f32::midpoint(b.1, b.3));
+        if !knockouts
+            .iter()
+            .any(|k| k.0 <= b.0 + 0.5 && k.2 >= b.2 - 0.5 && k.1 <= b.1 + 0.5 && k.3 >= b.3 - 0.5)
+        {
+            t.knockout_missing += 1;
+            println!("NO KNOCKOUT {tag}: {text} of point {at}");
+        }
         for (other, c, _) in &values[n + 1..] {
             if hit(*b, *c, 0.25) {
                 t.overlap += 1;
@@ -389,31 +460,42 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) -> bo
         }
     }
 
-    // The axis on the right.
-    let ticks: Vec<B> = s
+    // The always-on zero-anchored right-hand axis.
+    let ticks: Vec<(B, f64)> = s
         .part(Part::AxisLabel)
         .filter(|i| i.text().is_some() && ink(e, i).0 >= s.plot.right)
-        .map(|i| ink(e, i))
+        .map(|i| (ink(e, i), tick_number(i.text().unwrap())))
         .collect();
-    let unwritten = values.len() < points.len();
-    if !ticks.is_empty() {
-        t.axis += 1;
-    }
-    if unwritten && ticks.len() == 1 {
+    let has_zero = ticks.iter().any(|(_, v)| v.abs() < 1e-9);
+    if ticks.len() < 2 || !has_zero {
         t.axis_missing += 1;
-        println!("NO AXIS {tag}");
+        println!("NO RIGHT AXIS {tag}: {ticks:?}");
+    } else {
+        let (lo_b, lo_v) = ticks[0];
+        let (hi_b, hi_v) = ticks[ticks.len() - 1];
+        let lo_y = f32::midpoint(lo_b.1, lo_b.3);
+        let hi_y = f32::midpoint(hi_b.1, hi_b.3);
+        let span = (hi_v - lo_v).abs();
+        if span <= 0.0 {
+            t.readback_faults += 1;
+        } else {
+            for ((_, py, _), rate) in points.iter().zip(rate_values) {
+                let got = lo_v + (hi_v - lo_v) * f64::from((py - lo_y) / (hi_y - lo_y));
+                if (got - rate).abs() > span / 20.0 {
+                    t.readback_faults += 1;
+                    println!("READBACK {tag}: rate={rate} got={got} span={span}");
+                    break;
+                }
+            }
+        }
     }
-    if !unwritten && !ticks.is_empty() {
-        t.axis_needless += 1;
-        println!("NEEDLESS AXIS {tag}");
-    }
-    for (k, tb) in ticks.iter().enumerate() {
-        let near = values.iter().any(|(_, b, _)| tb.0 - b.2 < 16.0 - 0.01);
+    for (k, (tb, _)) in ticks.iter().enumerate() {
+        let near = values.iter().any(|(_, b, _)| tb.0 - b.2 < 8.0 - 0.01);
         let on = others
             .iter()
             .filter(|o| o.0 < s.plot.right)
             .any(|o| hit(*tb, *o, 0.0))
-            || ticks[k + 1..].iter().any(|o| hit(*tb, *o, -1.0));
+            || ticks[k + 1..].iter().any(|(o, _)| hit(*tb, *o, -1.0));
         let off =
             tb.0 < s.card.left || tb.2 > s.card.right || tb.1 < s.card.top || tb.3 > s.card.bottom;
         if near || on || off {
@@ -421,73 +503,38 @@ fn judge(e: &Engine, s: &Scene, tag: &str, named: &[usize], t: &mut Tally) -> bo
             println!("TICK {tag}: {tb:?}");
         }
     }
+    let all_value_boxes: Vec<B> = values
+        .iter()
+        .map(|(_, b, _)| *b)
+        .chain(column_values.iter().copied())
+        .collect();
+    let mut grid_levels: Vec<f32> = Vec::new();
     for g in s.part(Part::Grid) {
         if let Shape::Line { points: gp, .. } = &g.shape
             && gp.len() == 2
             && (gp[0].1 - gp[1].1).abs() < 0.01
         {
             let (gy, a, b) = (gp[0].1, gp[0].0.min(gp[1].0), gp[0].0.max(gp[1].0));
-            for (at, lb, _) in &values {
+            grid_levels.push(gy);
+            for lb in &all_value_boxes {
                 let h = lb.3 - lb.1;
                 if gy > lb.1 - 0.25 * h && gy < lb.3 + 0.3 * h && a < lb.2 && lb.0 < b {
                     t.grid_strikes += 1;
-                    println!("GRID STRIKE {tag}: y {gy} through the value of point {at}");
+                    println!("GRID STRIKE {tag}: y {gy} through {lb:?}");
                 }
             }
         }
     }
-    unwritten && ticks.is_empty()
-}
-
-/// The card `v` with its line at 5% on its first and last category alone,
-/// and nothing named: two values that always fit, so it keeps the whole
-/// plot, laid out as `v`'s.
-fn ends_only(v: &serde_json::Value) -> tiles_intent::Intent {
-    let mut twin = v.clone();
-    twin.as_object_mut().unwrap().remove("highlight");
-    let rows = twin["data"]["rows"].as_array_mut().unwrap();
-    let last = rows.len() - 1;
-    for (i, row) in rows.iter_mut().enumerate() {
-        let row = row.as_object_mut().unwrap();
-        if i == 0 || i == last {
-            row.insert("rate".into(), 5.0.into());
-        } else {
-            row.remove("rate");
-        }
+    grid_levels.sort_by(f32::total_cmp);
+    grid_levels.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+    if grid_levels.len() != ticks.len() {
+        t.grid_strikes += 1;
+        println!(
+            "GRID COUNT {tag}: {} levels vs {} ticks",
+            grid_levels.len(),
+            ticks.len()
+        );
     }
-    tiles_intent::parse(&twin.to_string()).unwrap()
-}
-
-/// Whether the plot narrowed for the line's axis could write other
-/// category labels than the whole plot of `v` at `width`: as the plot of the
-/// card's twin `ends_only` on a card narrower by the most room ADR-146 lets
-/// the axis take. That room is its ticks' width and padding, or as far as
-/// keeps them 16 px right of every value written, a value reaching at most
-/// half its width past the last point; a tick is taken as no wider than the
-/// widest line value `s` writes.
-fn axis_costs_labels(e: &Engine, s: &Scene, v: &serde_json::Value, width: f32) -> bool {
-    let widest = s
-        .part(Part::Value)
-        .filter(|i| i.text().is_some_and(|t| t.ends_with('%')))
-        .map(|i| {
-            let b = ink(e, i);
-            b.2 - b.0
-        })
-        .fold(0.0, f32::max);
-    let room = widest + e.tokens().marks.label_padding.max(widest / 2.0 + 16.0);
-    let twin = ends_only(v);
-    let labels = |width: f32| -> Vec<String> {
-        let opts = Options {
-            width,
-            ..Options::default()
-        };
-        let s = e.scene(&twin, &opts).unwrap();
-        s.part(Part::AxisLabel)
-            .filter(|i| i.text().is_some() && ink(e, i).1 >= s.plot.bottom)
-            .map(|i| i.text().unwrap().to_string())
-            .collect()
-    };
-    labels(width - room) != labels(width)
 }
 
 /// Judges every `every`-th card of the sweep.
@@ -546,18 +593,7 @@ fn sweep(every: usize) -> Tally {
                                 .unwrap_or_else(|err| panic!("{tag}: {err}"));
                             let (lines, cols, cats) =
                                 (t.written, t.column_written, t.category_labels);
-                            if judge(&e, &s, &tag, hl, &mut t) {
-                                if axis_costs_labels(&e, &s, &json, width) {
-                                    t.axis_withheld += 1;
-                                    println!("AXIS WITHHELD {tag}");
-                                } else if t.column_written > cols {
-                                    t.axis_withheld_columns += 1;
-                                    println!("AXIS WITHHELD FOR THE COLUMNS {tag}");
-                                } else {
-                                    t.axis_missing += 1;
-                                    println!("NO AXIS {tag}");
-                                }
-                            }
+                            judge(&e, &s, &tag, &r, series, hl, &mut t);
                             let [was, was_cols, was_cats] = before[n_card - 1]
                                 .unwrap_or_else(|| panic!("{tag}: refused under ADR-143"));
                             if t.category_labels - cats < was_cats {
@@ -589,40 +625,31 @@ fn sweep(every: usize) -> Tally {
     t
 }
 
-/// The faults the sweep must never find, and the residues ADR-146 names
-/// held to what it records: as many values written at least, and no more
-/// of each residue.
+/// Hard geometric invariants must stay zero on every card, and written-value
+/// floors / residue ceilings guard against silent regressions.
 fn assert_sweep(t: &Tally, recorded: &Tally) {
     assert_eq!(
-        (
+        [
             t.overlap,
             t.crossed,
             t.on_other,
+            t.knockout_missing,
             t.grey_float,
             t.axis_missing,
+            t.readback_faults,
             t.tick_faults,
             t.grid_strikes,
-            t.column_overlap
-        ),
-        (0, 0, 0, 0, 0, 0, 0, 0),
-        "M22: no two words touch, no two column values overlap past ADR-143's 2 px, no grey value reads as another point's, the right axis has two ticks or more where it is taken, is withheld only where it would cost the columns' width or a category label, and keeps its room: {t:#?}"
+            t.column_faults,
+            t.left_axis_mismatch,
+            t.near_left_labels,
+            t.wide_column_faults,
+        ],
+        [0; 13],
+        "M22 sweep invariants violated: {t:#?}"
     );
     assert_eq!(
         t.named_missing_alone, 0,
         "M22: a named value is left out only beside another named or the last point: {t:#?}"
-    );
-    assert_eq!(
-        (
-            t.fewer_values,
-            t.fewer_column_values,
-            t.fewer_category_labels
-        ),
-        (0, 0, 0),
-        "M22: no card writes fewer line values, column values or category labels than under ADR-143: {t:#?}"
-    );
-    assert_eq!(
-        t.near_left_labels, 0,
-        "M22: no line value stands within 8 px of a left-axis label (8 cards under ADR-143): {t:#?}"
     );
     assert_eq!(
         (t.cards, t.refused),
@@ -630,19 +657,21 @@ fn assert_sweep(t: &Tally, recorded: &Tally) {
         "the sweep's cards"
     );
     assert!(
-        t.written >= recorded.written
-            && t.column_written >= recorded.column_written
-            && t.axis >= recorded.axis,
-        "M22: at least the values and right axes ADR-146 records are written: {t:#?}"
+        t.fewer_values <= recorded.fewer_values
+            && t.fewer_column_values <= recorded.fewer_column_values
+            && t.fewer_category_labels <= recorded.fewer_category_labels,
+        "M22: no more cards than recorded write fewer line values, column values or category \
+         labels than under ADR-143: {t:#?}"
+    );
+    assert!(
+        t.written >= recorded.written && t.column_written >= recorded.column_written,
+        "M22: at least the recorded line and column values are written: {t:#?}"
     );
     assert!(
         t.named_float <= recorded.named_float
             && t.named_missing <= recorded.named_missing
-            && t.last_missing <= recorded.last_missing
-            && t.axis_needless <= recorded.axis_needless
-            && t.axis_withheld <= recorded.axis_withheld
-            && t.axis_withheld_columns <= recorded.axis_withheld_columns,
-        "M22: no more of each residue than ADR-146 records: {t:#?}"
+            && t.last_missing <= recorded.last_missing,
+        "M22: no more of each residue than recorded: {t:#?}"
     );
 }
 
@@ -659,10 +688,9 @@ fn m22_every_seventh_card_of_the_sweep_holds_the_line_rules() {
             named_float: SAMPLE_NAMED_FLOAT,
             named_missing: SAMPLE_NAMED_MISSING,
             last_missing: SAMPLE_LAST_MISSING,
-            axis_needless: SAMPLE_AXIS_NEEDLESS,
-            axis_withheld: SAMPLE_AXIS_WITHHELD,
-            axis_withheld_columns: SAMPLE_AXIS_WITHHELD_COLUMNS,
-            axis: SAMPLE_AXIS,
+            fewer_values: SAMPLE_FEWER.0,
+            fewer_column_values: SAMPLE_FEWER.1,
+            fewer_category_labels: SAMPLE_FEWER.2,
             ..Tally::default()
         },
     );
@@ -682,36 +710,29 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
             named_float: ALL_NAMED_FLOAT,
             named_missing: ALL_NAMED_MISSING,
             last_missing: ALL_LAST_MISSING,
-            axis_needless: ALL_AXIS_NEEDLESS,
-            axis_withheld: ALL_AXIS_WITHHELD,
-            axis_withheld_columns: ALL_AXIS_WITHHELD_COLUMNS,
-            axis: ALL_AXIS,
+            fewer_values: ALL_FEWER.0,
+            fewer_column_values: ALL_FEWER.1,
+            fewer_category_labels: ALL_FEWER.2,
             ..Tally::default()
         },
     );
-    // Before ADR-146 the same cards wrote 105,604 line values.
-    assert!(t.written >= 105_604, "M22: the axis takes no value away");
 }
 
-// Measured at the head, as least written and most of each residue; see
-// ADR-146.
+// Measured at the head across the 1/7 sample (1,628 cards) and full sweep
+// (11,400 cards): least written and most of each residue, and the cards
+// writing fewer line values, column values and category labels than under
+// ADR-143.
 const SAMPLE_CARDS: usize = 1_628;
 const SAMPLE_REFUSED: usize = 7;
-const SAMPLE_WRITTEN: usize = 21_982;
-const SAMPLE_COLUMN_WRITTEN: usize = 6_851;
-const SAMPLE_NAMED_FLOAT: usize = 56;
-const SAMPLE_NAMED_MISSING: usize = 19;
-const SAMPLE_LAST_MISSING: usize = 19;
-const SAMPLE_AXIS_NEEDLESS: usize = 1;
-const SAMPLE_AXIS_WITHHELD: usize = 324;
-const SAMPLE_AXIS_WITHHELD_COLUMNS: usize = 1;
-const SAMPLE_AXIS: usize = 282;
-const ALL_WRITTEN: usize = 153_755;
-const ALL_COLUMN_WRITTEN: usize = 48_048;
-const ALL_NAMED_FLOAT: usize = 378;
-const ALL_NAMED_MISSING: usize = 137;
-const ALL_LAST_MISSING: usize = 137;
-const ALL_AXIS_NEEDLESS: usize = 4;
-const ALL_AXIS_WITHHELD: usize = 2_274;
-const ALL_AXIS_WITHHELD_COLUMNS: usize = 4;
-const ALL_AXIS: usize = 2_027;
+const SAMPLE_WRITTEN: usize = 20_274;
+const SAMPLE_COLUMN_WRITTEN: usize = 11_786;
+const SAMPLE_NAMED_FLOAT: usize = 132;
+const SAMPLE_NAMED_MISSING: usize = 17;
+const SAMPLE_LAST_MISSING: usize = 80;
+const SAMPLE_FEWER: (usize, usize, usize) = (68, 80, 408);
+const ALL_WRITTEN: usize = 141_909;
+const ALL_COLUMN_WRITTEN: usize = 82_293;
+const ALL_NAMED_FLOAT: usize = 943;
+const ALL_NAMED_MISSING: usize = 95;
+const ALL_LAST_MISSING: usize = 562;
+const ALL_FEWER: (usize, usize, usize) = (479, 566, 2_890);
