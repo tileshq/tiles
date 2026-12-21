@@ -164,6 +164,66 @@ fn the_paths_agree_on_a_session_with_a_card() {
     }
 }
 
+/// `writes` on a screen of 12 rows with the card `a1b2c3` of three rows,
+/// each half a second after the one before.
+fn session_of(writes: &[&[u8]]) -> Session {
+    let mut bytes = Vec::new();
+    {
+        let mut w = log::Writer::new(&mut bytes).unwrap();
+        w.write(0, &Rec::Facts(FACTS)).unwrap();
+        w.write(0, &Rec::Resize { rows: 12, cols: 50 }).unwrap();
+        let id = card_id("a1b2c3").unwrap();
+        w.write(
+            1_000,
+            &Rec::Card {
+                id,
+                cols: 20,
+                rows: 3,
+            },
+        )
+        .unwrap();
+        for (n, out) in (0u64..).zip(writes) {
+            w.write(10_000 + n * 500_000, &Rec::Out(out)).unwrap();
+        }
+    }
+    Session::new("synthetic", bytes)
+}
+
+/// `OpenCode` writes only the cells that changed in its own model: a token
+/// row over "Said." skips the "i" that "[tile" has in the same cell, and
+/// skips it again when "Said." comes back, since in its model the "i"
+/// never left. Every path keeps the line whole, whether the block goes or
+/// moves up two rows (fixed on main by pull request 117; the recorded
+/// sessions that showed it hold local paths, so these are their writes).
+#[test]
+fn the_paths_agree_on_a_line_a_block_scrolled_over() {
+    let said = format!("\x1b[5;1HSa\x1b[5;4Hd.{:14}", "");
+    let gone = format!("\x1b[4;1H{0:19}{said}\x1b[6;1H{0:19}", "");
+    let up = format!(
+        "\x1b[2;1H[tile:a1b2c3 01/03]\x1b[3;1H[tile:a1b2c3 02/03]\x1b[4;1H[tile:a1b2c3 03/03]{said}\x1b[6;1H{:19}",
+        ""
+    );
+    for (how, away) in [("scrolled away", &gone), ("scrolled up two rows", &up)] {
+        let session = session_of(&[
+            b"\x1b[2J\x1b[Hthe question\x1b[5;1HSaid.",
+            b"\x1b[4;1H[tile:a1b2c3 01/03]\x1b[5;1H[t\x1b[5;4Hle:a1b2c3 02/03]\x1b[6;1H[tile:a1b2c3 03/03]",
+            away.as_bytes(),
+            b"\x1b[8;1H> ",
+        ]);
+        let (_, compared) = replay(&session, Keep::default()).unwrap();
+        for ((a, b), c) in AGREE.iter().zip(&compared) {
+            assert!(
+                c.difference.is_none(),
+                "{how}: {} and {}: {}",
+                a.name(),
+                b.name(),
+                c.difference.as_ref().unwrap()
+            );
+            assert!(c.points >= 3, "{how}: {} and {}: {c:?}", a.name(), b.name());
+        }
+    }
+}
+
 /// A session with one word typed otherwise, through one path, against the
 /// session through another, is found at the quiet point after that word,
 /// on its row alone.
