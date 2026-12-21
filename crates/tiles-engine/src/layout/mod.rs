@@ -1367,9 +1367,10 @@ fn period(label: &str) -> Option<(u32, Option<usize>, usize)> {
 /// Whether `title` names the date period `label` by its month's name, full
 /// or three-letter, or its quarter (`July`, `Jul`, `Q3` for `2026-07-01`),
 /// where `label` is the only one of the card's `labels` in that month or
-/// quarter, so "Daily signups in July" names no single day; and where the
-/// title holds the year of one of the card's periods, only a period of that
-/// year, so a count such as 1500 is no year.
+/// quarter, so "Daily signups in July" names no single day. A year of one
+/// of the card's periods right beside the word, "July 2026" or "2026 Q3",
+/// keeps it to that year's period; a year elsewhere in the title, as in
+/// "July topped 2025's record", or a count such as 1500, does not.
 fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
     const MONTHS: [&str; 12] = [
         "January",
@@ -1389,23 +1390,36 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
         return false;
     };
     let periods: Vec<_> = labels.iter().filter_map(|l| period(l)).collect();
-    let years: Vec<u32> = title
+    let words: Vec<String> = title
         .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| w.len() == 4 && w.bytes().all(|b| b.is_ascii_digit()))
-        .filter_map(|w| w.parse().ok())
-        .filter(|w| periods.iter().any(|p| p.0 == *w))
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
         .collect();
-    if !years.is_empty() && !years.contains(&y) {
-        return false;
-    }
+    let card_year = |w: &str| {
+        w.len() == 4
+            && w.bytes().all(|b| b.is_ascii_digit())
+            && w.parse()
+                .is_ok_and(|n: u32| periods.iter().any(|p| p.0 == n))
+    };
+    let names = |word: &str| {
+        (0..words.len()).any(|i| {
+            let beside: Vec<&String> = [i.checked_sub(1), Some(i + 1)]
+                .into_iter()
+                .flatten()
+                .filter_map(|j| words.get(j))
+                .filter(|w| card_year(w))
+                .collect();
+            words[i] == word && (beside.is_empty() || beside.iter().any(|w| **w == y.to_string()))
+        })
+    };
     let alone = |same: &dyn Fn(&(u32, Option<usize>, usize)) -> bool| {
         periods.iter().filter(|p| p.0 == y && same(p)).count() == 1
     };
     let month = m.is_some_and(|m| {
-        let name = MONTHS[m - 1];
-        alone(&|p| p.1 == Some(m)) && (title_names(title, name) || title_names(title, &name[..3]))
+        let name = MONTHS[m - 1].to_lowercase();
+        alone(&|p| p.1 == Some(m)) && (names(&name) || names(&name[..3]))
     });
-    month || (alone(&|p| p.2 == q) && title_names(title, &format!("Q{q}")))
+    month || (alone(&|p| p.2 == q) && names(&format!("q{q}")))
 }
 
 /// Whether `title` names `label`: the label as written, ignoring case, as

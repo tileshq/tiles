@@ -5911,6 +5911,27 @@ fn k1_a_month_or_quarter_of_several_periods_names_none_of_them() {
         let kept = periods_kept(&months, title, &["2026-07"]);
         assert_eq!(kept, ["2026-07"], "K1 {title:?}");
     }
+    // A card year away from the month or quarter word is the comparison,
+    // not the period the title names.
+    let trailing: Vec<String> = (0..13)
+        .map(|n| format!("{}-{:02}", 2025 + (6 + n) / 12, (6 + n) % 12 + 1))
+        .collect();
+    let trailing: Vec<&str> = trailing.iter().map(String::as_str).collect();
+    assert_eq!((trailing[0], trailing[12]), ("2025-07", "2026-07"));
+    assert_eq!(
+        periods_kept(&trailing, "July topped 2025's record", &["2026-07"]),
+        ["2026-07"],
+        "K1"
+    );
+    let quarters = [
+        "2025-Q1", "2025-Q2", "2025-Q3", "2025-Q4", "2026-Q1", "2026-Q2", "2026-Q3",
+    ];
+    assert_eq!(
+        periods_kept(&quarters, "Q3 beat 2025", &["2026-Q3"]),
+        ["2026-Q3"],
+        "K1"
+    );
+    assert!(periods_kept(&quarters, "2026 Q3 beat Q2", &["2025-Q3"]).is_empty());
 }
 
 /// K1: a label the title holds only part of, or holds only inside a longer
