@@ -168,19 +168,7 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
             command: None,
             why: format!("{first} takes no arguments"),
         }),
-        "--help" | "-h" | "help" => match rest
-            .iter()
-            .find(|a| !matches!(a.as_str(), "--help" | "-h" | "help"))
-        {
-            None => Ok(Command::Help),
-            Some(name) if help::is_command(name) || sources.contains(&name.as_str()) => {
-                Err(Misuse::of(name, format!("{first} takes no arguments")))
-            }
-            Some(name) => Err(Misuse {
-                command: None,
-                why: format!("unknown command \"{}\"", one_line(name)),
-            }),
-        },
+        "--help" | "-h" | "help" => parse_help(first, rest, sources),
         "forms" => bare("forms", Command::Forms),
         "doctor" => bare("doctor", Command::Doctor),
         "mcp" => bare("mcp", Command::Mcp),
@@ -250,6 +238,25 @@ fn parse(args: &[String], sources: &[&str]) -> Result<Command, Misuse> {
                 why: format!("unknown command \"{}\"", one_line(other)),
             })
         }
+    }
+}
+
+/// `tiles help` (or `--help`, `-h`): the overview, also when only more help
+/// words follow. A command name after it is a misuse that points at that
+/// command's help.
+fn parse_help(first: &str, rest: &[String], sources: &[&str]) -> Result<Command, Misuse> {
+    match rest
+        .iter()
+        .find(|a| !matches!(a.as_str(), "--help" | "-h" | "help"))
+    {
+        None => Ok(Command::Help),
+        Some(name) if help::is_command(name) || sources.contains(&name.as_str()) => {
+            Err(Misuse::of(name, format!("{first} takes no arguments")))
+        }
+        Some(name) => Err(Misuse {
+            command: None,
+            why: format!("unknown command \"{}\"", one_line(name)),
+        }),
     }
 }
 
