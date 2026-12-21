@@ -1,9 +1,16 @@
 #!/bin/sh
 # Model-checks the composed screen's frame model with TLC (ADR-026,
 # ADR-100). Needs a Java 11 or newer runtime; fetches the pinned
-# tla2tools.jar. `sh check.sh mutants` also breaks the model the way a code
-# bug would, one variant at a time, and checks that TLC names the property
-# each one breaks.
+# tla2tools.jar.
+#
+#   sh check.sh          the CI bounds (CI_*.cfg, about 20 minutes), which
+#                        CI's proofs job runs, then the one broken variant
+#                        CI_two.cfg must catch (room-keeps-old)
+#   sh check.sh full     the full bounds (Pipe, Two, Early, Liveness): hours,
+#                        run as a longer job; README.md has what each gave
+#   sh check.sh mutants  breaks the model the way a code bug would, one
+#                        variant at a time, and checks that TLC names the
+#                        property each one breaks
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../../.." && pwd)"
@@ -17,14 +24,22 @@ tlc() {
 }
 # Every config runs, and the script fails at the end if one did.
 failed=0
-for cfg in Pipe.cfg Two.cfg Early.cfg Liveness.cfg; do
+case "${1:-}" in
+  "") configs="CI_hold.cfg CI_wheel.cfg CI_two.cfg CI_ends.cfg CI_resize.cfg CI_early.cfg"
+      only="room-keeps-old" ;;
+  full) configs="Pipe.cfg Two.cfg Early.cfg Liveness.cfg" ;;
+  mutants) configs="" only="" ;;
+  *) echo "usage: sh check.sh [full|mutants]" >&2; exit 2 ;;
+esac
+for cfg in $configs; do
   echo "== $cfg"
   tlc "${cfg%.cfg}" "$cfg" || failed=1
 done
-[ "${1:-}" = mutants ] || exit "$failed"
+[ "${1:-}" != full ] || exit "$failed"
 # Each line: the broken variant, the config whose bounds it runs in, and the
 # property it must break; that property alone is checked.
 while read -r bug base kind prop; do
+  [ -z "$only" ] || [ "$bug" = "$only" ] || continue
   cfg="$states/$bug.cfg"
   sed -n '/^CONSTANTS/,/^SPECIFICATION/p' "$base" \
     | sed "s/Bug = \"none\"/Bug = \"$bug\"/" >"$cfg"
@@ -50,6 +65,7 @@ no-reveal-snapshot Two.cfg invariant RevealShowsCard
 stale-snapshot Two.cfg invariant CardStays
 up-shows-typed Pipe.cfg invariant CardStays
 up-shows-held Two.cfg invariant CardStays
+room-keeps-old CI_two.cfg invariant CardStays
 enter-twice Early.cfg action EntersOnce
 no-uploads-of Pipe.cfg invariant PlacedPicturesExist
 leave-keeps-kept Pipe.cfg invariant PlacedPicturesExist

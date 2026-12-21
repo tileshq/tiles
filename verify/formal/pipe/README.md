@@ -1,6 +1,6 @@
 # Composed screen's frame model (TLA+, TLC)
 
-Rerun: `sh verify/formal/pipe/check.sh` (Java 11 or newer; the script fetches the pinned `tla2tools.jar` 1.7.4). `sh verify/formal/pipe/check.sh mutants` also runs each broken variant below and checks that TLC names the property it breaks.
+Rerun: `sh verify/formal/pipe/check.sh` runs the CI bounds and checks that they catch one broken variant (Java 11 or newer; the script fetches the pinned `tla2tools.jar` 1.7.4). `sh verify/formal/pipe/check.sh full` runs the full bounds, which take hours, and `sh verify/formal/pipe/check.sh mutants` runs each broken variant below and checks that TLC names the property it breaks. What each gave is under [What TLC gave](#what-tlc-gave).
 
 `Pipe.tla` models the composed screen (ADR-100) from the harness's bytes to the terminal: the wrapper's loop in `crates/tiles-cli/src/wrap/compose/mod.rs` (`run`, `typed`, `pass`, `in_slices`, `Screen::stop`), the pipe in `crates/tiles-term/src/compose/pipe.rs` (`Pipe::frame` with `Body::read`, `due`, `sending`, `upload`, `resize`, `scroll`, `typed`, `touched`, `holding`, `withholds`, `suspend` with `Reveal::Owes`, `resume`, `leave`, `hand_over`), and the scene in `crates/tiles-term/src/compose/scene.rs` (`Scene::arrange` with `torn`, `growing`, `settling`, `reveal`, `hold_tail`, `show_ahead`, `first_ahead`, `hold`, `begin`, `hold_over`, `hold_space`, `interrupt`, `resized`, `show_moved`). Each operator names the function it models.
 
@@ -21,7 +21,43 @@ Rerun: `sh verify/formal/pipe/check.sh` (Java 11 or newer; the script fetches th
 | `LinesShow` | Every line the harness writes is shown in the end. | The agent's text is lost. | `settle-without-end`: `settling` without its clock |
 | `KeysGo` | Whatever the person sends is taken in the end. | The person's keys never reach the harness. | `keys-wait-holding`: the loop's keys wait whenever `Pipe::holding` is true, which stays so after a tail's reveal until the next frame |
 
-The model is new: TLC's first full run of it is in CI's proofs job, and its state counts, times and the broken variants' results are recorded here once they are in.
+## What TLC gave
+
+Every count below is from TLC (`tla2tools.jar` 1.7.4, `-workers auto`) on a 4-core machine. GitHub's runner checks states at about the same rate: on the same config it found 238,000 distinct states a minute against 252,000.
+
+### The CI bounds
+
+`sh check.sh` checks the model as it stands, with one narrowing: a state constraint in each `CI_*.cfg` limits what the person sends (`NoWheel`, `NoEsc` or `OnlyKeys` in `Pipe.tla`). The constraint leaves every action as it is and checks fewer behaviours than the full configs. Each config has two-row blocks, no resize unless named, the alternate screen and no end unless named. Every property is checked in each, the end's two only where the session ends.
+
+| Config | Bounds | Distinct states | Time |
+|---|---|---|---|
+| `CI_hold.cfg` | one block with a line under it; keys and Esc | 296,471 | 1 min 03 s |
+| `CI_wheel.cfg` | one block with a line under it; keys and Tiles' wheel | 2,564,388 | 7 min 04 s |
+| `CI_two.cfg` | two blocks, no line under them; keys | 2,640,904 | 7 min 56 s |
+| `CI_ends.cfg` | one block, no line; every end, the main screen; keys | 176,512 | 38 s |
+| `CI_resize.cfg` | one block, no line; one resize; keys | 143,212 | 30 s |
+| `CI_early.cfg` | one block, no line, its card shown ahead; keys and Esc | 288,917 | 2 min 32 s |
+| `room-keeps-old` in `CI_two.cfg`'s bounds | must break `CardStays` | 23,644 | 7 s, broken |
+
+No property is broken in any of them. Together they take about 20 minutes. The person's wheel costs the most: one block with a line under it is 296,471 states with keys and Esc, and 2,564,388 with keys and the wheel.
+
+### Wider runs
+
+Run once, outside CI, on this model:
+
+- One block with a line under it, the person sending everything, no end, no resize: no property broken, 7,149,621 distinct states, depth 41, 19 min 01 s.
+- One block with no line, on the main screen, the person sending everything, no end, no resize: no property broken, 2,956,085 distinct states, depth 40, 8 min 05 s.
+- Cut at 25 minutes with nothing broken so far, the person sending everything: two blocks with a line under each, no resize (5,835,310 distinct states, depth 17); two blocks with no line (6,056,414, depth 18); one block with a line under it and every end (8,104,083, depth 20); the same with one resize and no end (5,718,535, depth 20); one block with no line, every end and the main screen (9,072,606, depth 25); one block with no line, its card shown ahead (2,411,402, depth 20).
+
+### The full bounds
+
+`sh check.sh full` does not finish in the time a CI job has. On the model before the kept-room correction (finding F4's fourth trace, ADR-026), `Pipe.cfg` was cut at 59 minutes with 14,944,353 distinct states, depth 19, and nothing broken; CI's proofs job cut it at 40 minutes with 9,481,653 distinct states. `Early.cfg` without its resize was cut at 55 minutes with 4,400,839 distinct states and nothing broken. `Two.cfg` without its resize broke `CardStays`: that trace is the fourth of finding F4, a fault in the model and not in the code, and it is corrected now. `Two.cfg` and `Pipe.cfg` have not yet been run to a verdict on the corrected model.
+
+`Liveness.cfg` gives no verdict: it showed no progress past its first states in 55 minutes, and a config with one liveness property and one block found about 600 distinct states in 25 minutes. TLC checks every fairness condition on every step, and this model's frame step is too large for that. The four liveness properties and their four broken variants have never been judged. They state what the code must do, and nothing has checked it.
+
+### The broken variants
+
+On this model, `room-keeps-old` breaks `CardStays` in `CI_two.cfg`'s bounds (above). The others were last run on earlier versions of the model (14 December), each in its config's full bounds. These broke the property named for them: `keys-past-held` and `keys-mid-reveal` break `KeysSeeHeldLines` (traces of 11 states); `no-torn` breaks `HoldOnWholeScreens` (8); `no-reveal-snapshot` breaks `RevealShowsCard` (9); `stale-snapshot` (9), `up-shows-typed` (10) and `up-shows-held` (12) break `CardStays`; `enter-twice` breaks `EntersOnce` (10); `no-uploads-of` (4) and `leave-keeps-kept` (13) break `PlacedPicturesExist`; `handover-keeps-pictures` breaks `GaveUpCleanly` (7); `suspend-keeps-pictures` breaks `TerminalGivenBack` (8). `stop-drops-reveal` was cut at 25 minutes in `Pipe.cfg` with no verdict. The four liveness variants have no verdict, as above.
 
 ## What one step stands for
 
@@ -29,7 +65,7 @@ One action is one step of the loop run to its end, or one thing outside it. `Fra
 
 ## Bounds and assumptions
 
-- Blocks: `Pipe.cfg` has one block of two rows with one line under it, and every way the session ends; `Two.cfg` two such blocks, so that one is revealed while the next is typed and a hold stands over a card already shown; `Early.cfg` one block with the card shown ahead of its last row (`TILES_COMPOSE_EARLY`); `Liveness.cfg` one block, the card ahead allowed, no end. The harness types its blocks in order, each whole with its lines before the next, inside or outside its updates, and may stop typing or hold its update at any point.
+- Blocks, in the full configs: `Pipe.cfg` has one block of two rows with one line under it, and every way the session ends; `Two.cfg` two such blocks, so that one is revealed while the next is typed and a hold stands over a card already shown; `Early.cfg` one block with the card shown ahead of its last row (`TILES_COMPOSE_EARLY`); `Liveness.cfg` one block, the card ahead allowed, no end. The CI configs are smaller still, and limit what the person sends (above). The harness types its blocks in order, each whole with its lines before the next, inside or outside its updates, and may stop typing or hold its update at any point.
 - One resize, between two sizes. A frame is small (it lands at once), large (written in 8 KB slices, the person's keys taken between two), or heavy (kept back while a replaced picture waits, as `HEAVY` with `BandSink::holds`).
 - The geometry the code reads from the screen is chosen every way in each frame: a dialog or the person's wheel over the held rows, a block that fills the view, a screen laid out anew in a settle or a tail, room that opens over a card to come, and whether a card shown ahead has a plan. This allows more than the code does, never less.
 - An entrance starts for every block revealed whole that was not let go as typed; the code starts one only for a reply's block, a held block or a lone new block, which is fewer.

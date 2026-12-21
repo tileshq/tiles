@@ -821,6 +821,13 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
+\* Narrower bounds for CI's configs (a CONSTRAINT in CI_*.cfg): what the
+\* person may send. Each leaves the model as it is and checks fewer of its
+\* behaviours; the full configs send everything.
+NoWheel == key \notin {"up", "down"}
+NoEsc == key # "esc"
+OnlyKeys == key \in {"none", "key", "waits"}
+
 \* The loop keeps going and time passes; what the person sent is taken
 \* whenever it may be. The harness may stop typing, or hold its update, for
 \* good.
