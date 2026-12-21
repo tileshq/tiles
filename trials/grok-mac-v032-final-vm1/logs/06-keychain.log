@@ -1,0 +1,42 @@
+=== STEP 06-keychain ===
+cwd: /Users/lume/agent/repos/tiles
+HOME: /Users/lume
+HEAD: da325a47adc7f8e7a4b8098e700043957025aa1f
+command: bash -c 
+  export TILES_KEYCHAIN_TEST=on-a-throwaway-runner
+  export CI=true
+  export GITHUB_ACTIONS=true
+  export RUNNER_ENVIRONMENT=github-hosted
+  set -o pipefail
+  cargo test --workspace --locked --test keychain -- --ignored --nocapture | tee /tmp/grok-mac-v032-final-vm1/keychain.txt
+  cargo_status=${PIPESTATUS[0]}
+  grep -q "test result: ok. 1 passed" /tmp/grok-mac-v032-final-vm1/keychain.txt
+  grep_status=$?
+  echo "keychain cargo exit: ${cargo_status}"
+  echo "keychain grep exit: ${grep_status}"
+  if [ "$cargo_status" -ne 0 ]; then
+    exit "$cargo_status"
+  fi
+  exit "$grep_status"
+
+started: 2026-12-21T20:12:15Z
+=== OUTPUT ===
+   Compiling tiles-engine v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-engine)
+   Compiling tiles-mcp v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-mcp)
+   Compiling tiles-cli v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.17s
+     Running tests/keychain.rs (target/debug/deps/keychain-874b2e1e2b859c64)
+
+running 1 test
+locked, no item: not found
+locked, a key with no URL: ["tiles: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none\n", "tiles: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none\n"]
+another program's item: status -25293
+test a_login_the_keychain_refuses_installs_to_ask ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 15.05s
+
+keychain cargo exit: 0
+keychain grep exit: 0
+=== END OUTPUT ===
+finished: 2026-12-21T20:12:45Z
+exit_code: 0

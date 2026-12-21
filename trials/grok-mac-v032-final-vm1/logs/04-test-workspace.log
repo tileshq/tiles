@@ -1,0 +1,1840 @@
+=== STEP 04-test-workspace ===
+cwd: /Users/lume/agent/repos/tiles
+HOME: /Users/lume
+HEAD: da325a47adc7f8e7a4b8098e700043957025aa1f
+command: cargo test --workspace
+started: 2026-12-21T19:53:49Z
+=== OUTPUT ===
+   Compiling tiles-engine v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-engine)
+   Compiling tiles-term v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-term)
+   Compiling tiles-mcp v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-mcp)
+   Compiling tiles-cli v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 28s
+     Running unittests src/lib.rs (target/debug/deps/tiles_cli-85d7fc2241bf10f6)
+
+running 580 tests
+test addons::tests::a_planted_symlink_is_replaced_not_followed ... ok
+test addons::tests::the_pi_tool_carries_the_generated_schema_and_instruction ... ok
+test check::motion_tests::check_names_the_entrance_the_route_plays ... ok
+test addons::tests::every_add_on_is_written_owner_only ... ok
+test check::snapshot_tests::a_cell_size_reply_is_named_in_plain_words ... ok
+test check::snapshot_tests::a_coding_tool_that_is_not_installed_gets_no_line ... ok
+test check::snapshot_tests::an_inline_terminal_passes_with_tiles_run_drawing_for_every_coding_tool ... ok
+test check::snapshot_tests::terminal_app_on_macos_passes_and_says_cards_show_in_the_window_beside_it ... ok
+test check::snapshot_tests::terminal_app_on_macos_passes_when_no_terminal_could_be_asked ... ok
+test check::snapshot_tests::terminal_app_with_no_window_fails_and_says_why ... ok
+test check::tests::a_commented_opencode_config_keeps_the_opencode_install_line ... ok
+test addons::tests::the_add_on_instructions_name_the_companion_window_only_when_it_is_on ... ok
+test check::tests::a_saved_board_names_every_claim_with_bad_news_first ... ok
+test check::tests::a_sixel_terminal_gets_no_rows_and_keeps_its_window_as_pixels ... ok
+test check::tests::a_saved_card_shows_its_theme_and_tone_and_never_a_row_value ... ok
+test check::tests::another_tag_fails_the_version_check_and_a_source_build_passes ... ok
+test check::tests::check_names_rex_and_its_route_with_no_replies ... ok
+test check::tests::a_saved_card_reads_each_claim_as_the_card_drew_it ... ok
+test check::tests::an_unparseable_opencode_config_that_names_tiles_fails_with_the_file_and_error ... ok
+test check::tests::kitty_keeps_its_reply_and_needs_no_rows ... ok
+test check::tests::the_opencode_lines_name_its_server_and_an_install_beside_it ... ok
+test check::tests::the_text_route_scrolls_no_card_and_needs_no_rows ... ok
+test check::tests::each_harness_version_gets_a_line_after_its_harness ... ok
+test check::tests::warp_reads_its_window_as_points_and_tiles_run_draws_for_every_harness ... ok
+test check::tests::with_no_terminal_to_ask_the_graphics_line_names_dev_tty ... ok
+test companion::tests::a_card_dated_before_the_session_shows ... ok
+test companion::tests::a_card_drawn_again_within_one_step_of_its_first_write_shows_again ... ok
+test companion::tests::a_card_under_an_unchanged_folder_time_still_shows_once ... ok
+test companion::tests::a_card_written_late_is_picked_up_once_readable ... ok
+test check::tests::the_trace_check_reads_the_last_session_only ... ok
+test companion::tests::a_file_that_is_no_geometry_is_read_once ... ok
+test companion::tests::a_settled_folder_is_not_listed_until_its_time_changes ... ok
+test companion::tests::only_this_sessions_cards_show_oldest_first_and_each_once ... ok
+test companion::tests::the_geometry_gives_the_session_title_and_theme ... ok
+test companion::tests::the_text_route_says_cards_will_not_draw_inline_and_where_they_open ... ok
+test companion::tests::the_window_file_is_three_lines_and_the_title_cannot_break_them ... ok
+test companion::tests::the_window_is_kept_on_the_text_route_on_macos_unless_turned_off ... ok
+test companion::tests::a_fifo_is_never_opened ... ok
+test check::tests::hostile_environment_values_are_printed_plain ... ok
+test addons::tests::the_mcp_clients_keep_the_schema_that_asks_for_every_key ... ok
+test addons::tests::the_schemas_offer_total_exactly_as_the_parser_takes_it ... ok
+test addons::tests::pi_takes_every_call_the_server_takes ... ok
+test copies::tests::a_version_is_the_word_after_tiles_and_fit_for_a_file_name ... ok
+test copies::tests::a_copy_of_another_user_is_named_with_sudo_and_never_offered ... ok
+test copies::tests::a_file_that_cannot_run_is_no_copy_and_the_one_a_terminal_runs_comes_first ... ok
+test doctor::tests::a_harness_on_path_without_tiles_set_up_is_offered_tiles_setup ... ok
+test doctor::tests::an_install_that_still_runs_tiles_tools_unasked_is_flagged_once_omni_is_set ... ok
+test doctor::tests::an_unasked_install_is_flagged_while_the_login_cannot_be_read ... ok
+test doctor::tests::doctor_checks_jsonc_opencode_config_and_warns_on_broken_file ... ok
+test doctor::tests::doctor_names_rex_and_gives_no_pictures_line ... ok
+test doctor::tests::hostile_environment_values_are_printed_plain ... ok
+test doctor::tests::no_secret_appears_whether_the_key_comes_from_env_or_keychain ... ok
+test doctor::tests::on_the_text_route_a_line_says_cards_will_not_draw_inline ... ok
+test doctor::tests::opencode_is_reported_with_its_version_and_server ... ok
+test doctor::tests::the_report_names_terminal_route_harnesses_and_omni ... ok
+test doctor::tests::the_report_names_the_motion_setting_and_its_source ... ok
+test doctor::tests::the_report_names_the_scale_and_what_proved_it ... ok
+test doctor::tests::the_rows_name_each_version_and_the_update_check_has_a_line ... ok
+test harness::tests::a_restored_pi_session_loads_the_extension_once_from_a_path_that_outlives_the_run ... ok
+test harness::tests::a_users_own_settings_are_merged_and_passed_once ... ok
+test harness::tests::claude_code_and_opencode_keep_the_model_out_of_the_cache ... ok
+test harness::tests::claude_gets_its_own_launch_options ... ok
+test harness::tests::codex_forwards_the_omni_cli_names ... ok
+test harness::tests::codex_gets_toml_overrides ... ok
+test harness::tests::omni_tools_and_omni_charts_are_pre_approved_only_on_request ... ok
+test harness::tests::opencode_gets_inline_config ... ok
+test harness::tests::opencodes_sidebar_takes_42_columns_above_120 ... ok
+test harness::tests::pi_loads_the_extension_and_draws_itself_on_the_placeholder_route ... ok
+test harness::tests::the_opencode_launcher_gets_a_private_server ... ok
+test harness::tests::the_server_alone_hears_which_harness_it_serves ... ok
+test harness::tests::the_server_draws_an_entrance_only_where_the_wrapper_plays_it ... ok
+test harness::tests::the_server_hears_of_the_companion_window_only_from_tiles_run ... ok
+test harness::tests::the_session_instruction_names_the_companion_window_only_when_it_is_on ... ok
+test harness::tests::the_wrapper_draws_for_every_harness_in_rex_and_plays_the_entrance ... ok
+test harness::tests::toml_inline_is_what_toml_reads_back ... ok
+test harness::tests::toml_strings_escape_quotes_and_controls ... ok
+test harness::tests::warehouse_tools_and_charts_are_pre_approved_only_on_request ... ok
+test harness::tests::who_draws_follows_adr_004 ... ok
+test install::opencode_clean::tests::old_install_file_alone_is_moved_aside_without_overwriting_existing_backups ... ok
+test install::opencode_clean::tests::provably_tiles_matches_only_earlier_install_shapes ... ok
+test copies::tests::with_this_one_off_path_nothing_is_offered_and_odd_paths_are_quoted ... ok
+test install::opencode_clean::tests::surgical_removal_handles_every_position_and_strict_json ... ok
+test install::opencode_clean::tests::unparseable_non_tiles_and_duplicate_key_configs_are_left_alone ... ok
+test install::opencode_clean::tests::user_settings_and_comments_are_kept_byte_for_byte_with_backup ... ok
+test install::tests::a_codex_approval_setting_of_the_users_is_never_touched ... ok
+test install::tests::a_codex_that_forwards_the_login_unasked_is_named ... ok
+test install::tests::a_configured_warehouse_makes_codex_prompt_and_opencode_ask ... ok
+test install::tests::a_jsonc_opencode_config_is_checked_normally_without_changing_write_refusal ... ok
+test install::tests::a_refused_config_that_runs_tools_unasked_gets_the_by_hand_warning ... ok
+test install::tests::an_empty_directory_variable_is_unset ... ok
+test install::tests::an_install_over_an_older_tiles_config_keys_the_tools_by_their_new_names ... ok
+test install::tests::an_install_refuses_settings_tiles_never_writes ... ok
+test install::tests::an_opencode_config_json_of_the_users_is_never_overwritten ... ok
+test install::tests::an_unparseable_opencode_config_gets_a_warning_naming_the_file_and_error ... ok
+test install::tests::an_unparseable_opencode_config_that_names_no_tiles_server_stays_silent ... ok
+test install::tests::apply_writes_files_and_runs_commands_in_order ... ok
+test install::tests::asking_over_an_older_tiles_config_moves_each_value_to_the_new_name ... ok
+test copies::tests::a_copy_ahead_the_same_or_newer_is_named_so_and_never_offered ... ok
+test install::tests::codex_with_omni_is_set_to_ask_before_each_call ... ok
+test install::tests::claude_and_codex_use_their_own_mcp_add ... ok
+test install::tests::jsonc_parser_handles_comments_trailing_commas_and_rejects_broken_input ... ok
+test install::tests::opencode_install_reads_jsonc_configs ... ok
+test install::tests::codex_with_the_omni_cli_login_forwards_its_names_and_asks ... ok
+test install::tests::opencodes_schema_key_does_not_make_the_users_permissions_ours ... ok
+test install::tests::opencodes_schema_key_leaves_the_config_tiles_own ... ok
+test install::tests::opencodes_schema_key_still_gets_the_warning_and_the_ask_entries ... ok
+test install::tests::pi_and_opencode_get_their_add_on_files ... ok
+test install::tests::reapplying_approvals_keeps_the_users_own_values_and_files ... ok
+test install::tests::the_codex_env_vars_line_names_the_omni_cli_variables_and_nothing_else_changes ... ok
+test install::tests::the_codex_prompt_line_is_added_and_nothing_else_changes ... ok
+test install::tests::the_codex_prompt_step_edits_the_file_a_symlink_points_to ... ok
+test install::tests::set_key_after_an_install_without_omni_makes_every_tiles_tool_ask ... ok
+test install::tests::the_codex_timeout_line_is_added_or_lengthened_and_nothing_else_changes ... ok
+test login::tests::a_config_that_cannot_be_read_is_not_silence ... ok
+test login::tests::a_failed_step_still_leaves_the_install_asking ... ok
+test login::tests::a_half_set_omni_cli_pair_counts_for_codex_alone ... ok
+test login::tests::a_harness_that_is_not_installed_says_only_that ... ok
+test login::tests::a_login_in_claude_codes_settings_is_said_to_be_there ... ok
+test login::tests::a_codex_reinstall_takes_the_forwarded_names_out ... ok
+test login::tests::a_login_stored_at_setups_question_leaves_the_installs_asking ... ok
+test login::tests::a_session_counts_a_login_that_cannot_be_read ... ok
+test login::tests::a_session_says_why_its_tools_ask ... ok
+test login::tests::a_login_stored_during_an_install_leaves_it_asking ... ok
+test login::tests::an_install_that_cannot_be_set_to_ask_fails ... ok
+test login::tests::an_opencode_file_that_cannot_be_set_to_ask_fails ... ok
+test login::tests::an_absent_login_installs_as_with_no_omni ... ok
+test login::tests::install_codex_asks_while_the_login_cannot_be_read ... ok
+test login::tests::an_unreadable_login_is_approved_and_not_described ... ok
+test login::tests::install_opencode_asks_while_the_login_cannot_be_read ... ok
+test login::tests::setup_offers_no_reinstall_that_stops_asking ... ok
+test login::tests::setups_row_for_an_unreadable_login_says_what_finishes_it ... ok
+test login::tests::setups_row_says_the_fix_once ... ok
+test login::tests::the_note_is_said_only_of_an_install_that_ran ... ok
+test login::tests::the_note_says_what_each_harness_does ... ok
+test login::tests::the_note_says_why_and_names_no_host_and_no_secret ... ok
+test login::tests::the_second_look_is_only_at_an_install_that_does_not_ask ... ok
+test motion::tests::one_card_enters_in_10_frames_or_fades_in_4 ... ok
+test motion::tests::tiles_motion_wins_over_the_system_and_unknown_values_are_ignored ... ok
+test omni::tests::a_bad_intent_is_refused_before_connecting ... ok
+test omni::tests::a_set_key_that_fails_leaves_the_installs_asking ... ok
+test omni::tests::a_set_key_that_stores_nothing_names_the_way_back ... ok
+test copies::tests::an_older_copy_ahead_is_offered_and_a_newer_one_behind_is_only_named ... ok
+test login::tests::setup_sets_up_to_ask_while_the_login_cannot_be_read ... ok
+test omni::tests::missing_omni_url_names_tiles_omni_set_key ... ok
+test omni::tests::misuse_says_what_was_wrong_and_exits_2 ... ok
+test omni::tests::hostile_labels_from_omni_reach_the_terminal_plain ... ok
+test omni::tests::fields_groups_dimensions_and_measures ... ok
+test omni::tests::rows_prints_the_shape_but_no_values ... ok
+test omni::tests::set_key_names_a_config_it_cannot_edit_once ... ok
+test omni::tests::set_key_names_a_config_it_cannot_read ... ok
+test omni::tests::set_key_names_an_install_it_leaves_unasked ... ok
+test omni::tests::rows_reads_an_intent_file ... ok
+test omni::tests::set_key_stores_the_key_under_its_host_and_never_prints_it ... ok
+test omni::tests::set_key_sets_an_install_made_meanwhile_to_ask ... ok
+test omni::tests::set_key_with_nowhere_to_store_changes_no_install ... ok
+test omni::tests::set_key_says_what_it_set_and_what_it_left ... ok
+test opencode::tests::a_planted_name_is_never_opened ... ok
+test omni::tests::topics_prints_one_line_per_topic ... ok
+test omni::tests::the_planted_key_reaches_no_command_output ... ok
+test opencode::tests::the_check_line_says_how_a_session_loads_tiles_in_plain_words ... ok
+test opencode::tests::the_launcher_is_told_by_its_standalone_flag ... ok
+test opencode::tests::the_line_names_the_server_and_the_proved_version ... ok
+test opencode::tests::the_version_is_read_from_either_answer ... ok
+test pane::board::tests::a_click_on_a_focused_card_reads_the_row_it_drew ... ok
+test pane::board::tests::a_click_selects_by_the_column_other_cards_share ... ok
+test pane::board::tests::a_pixel_finds_its_legend_entry ... ok
+test pane::board::tests::a_pixel_finds_its_slot_and_the_place_inside_it ... ok
+test pane::board::tests::a_selection_focuses_its_value_on_every_card_that_holds_it ... ok
+test pane::board::tests::a_stacked_card_clicked_by_its_shared_x_draws_unhighlighted ... ok
+test pane::board::tests::the_clicked_card_highlights_only_through_the_selected_column ... ok
+test pane::board::tests::the_smallest_target_under_the_pointer_wins ... ok
+test pane::state::tests::a_cut_legend_label_finds_the_one_series_it_begins ... ok
+test pane::state::tests::a_drill_asks_omni_for_the_next_timeframe_beside_the_drilled_one ... ok
+test pane::state::tests::a_drill_leaves_out_a_highlight_read_from_text ... ok
+test pane::state::tests::a_drilled_card_keeps_only_the_rows_inside_its_period ... ok
+test pane::state::tests::a_hidden_column_series_keeps_the_line_it_carried ... ok
+test opencode::tests::an_answer_is_read_and_a_missing_program_gives_none ... ok
+test pane::state::tests::a_refused_card_keeps_its_hidden_series_and_sort_and_the_others_change ... ok
+test pane::state::tests::a_refused_legend_click_leaves_the_state_as_it_was ... ok
+test pane::state::tests::a_selection_outlives_a_drill_only_on_another_card ... ok
+test pane::state::tests::a_sort_orders_categories_by_their_total_and_keeps_series_together ... ok
+test pane::state::tests::a_state_left_with_an_empty_drill_list_fails_its_check - should panic ... ok
+test pane::state::tests::a_state_naming_a_card_the_call_lacks_fails_its_check - should panic ... ok
+test pane::state::tests::a_timeframe_steps_one_finer ... ok
+test pane::state::tests::a_legend_entry_hides_its_series_and_never_the_last ... ok
+test pane::state::tests::only_an_omni_date_field_drills ... ok
+test pane::state::tests::hiding_focusing_and_sorting_compose ... ok
+test pane::state::tests::the_focused_value_is_focused_on_whichever_card_it_is_clicked ... ok
+test pane::state::tests::s_steps_through_largest_smallest_and_the_cards_own_order ... ok
+test pane::state::tests::wide_bar_line_pane_toggle_and_omni_drill_preserve_measures_and_line ... ok
+test pane::tests::a_drill_after_a_click_draws_the_drilled_period_and_a_refusal_keeps_the_level ... ok
+test pane::tests::a_drill_asks_omni_for_the_next_timeframe_and_keeps_only_its_month ... ok
+test pane::tests::a_height_covers_whole_cells ... ok
+test pane::tests::the_fixture_and_a_trace_file_are_read ... ok
+test pane::tests::the_pane_draws_a_closing_row_sent_without_total_once ... ok
+test pane::tests::the_usage_text_names_the_pane ... ok
+test pane::trace::tests::a_trace_writes_time_event_and_fields ... ok
+test pane::trace::tests::proc_files_read_as_kb_and_milliseconds ... ok
+test pane::trace::tests::ps_lines_read_as_kb_and_milliseconds ... ok
+test proved::tests::check_fails_another_minor_and_only_says_an_unread_version ... ok
+test proved::tests::check_names_a_tested_patch_exactly_and_a_near_one_beside_the_newest ... ok
+test proved::tests::doctor_prints_the_version_beside_the_proved_one ... ok
+test pane::tests::a_card_with_rows_of_its_own_does_not_drill ... ok
+test proved::tests::opencode_keeps_its_major_version_rule ... ok
+test proved::tests::pi_claude_and_codex_compare_major_and_minor ... ok
+test proved::tests::run_names_the_proved_version_only_when_it_differs ... ok
+test proved::tests::the_table_holds_each_harness_once_and_opencodes_two_lines ... ok
+test opencode::tests::a_program_still_open_for_writing_is_asked_once_it_closes ... ok
+test copies::tests::a_newer_copy_later_on_path_is_told_to_the_older_one_a_terminal_runs ... ok
+test run::tests::a_missing_or_unknown_harness_is_refused ... ok
+test run::tests::allow_takes_each_registered_source_and_nothing_else ... ok
+test run::tests::iterm2_s_cell_in_points_reaches_the_server_in_device_pixels ... ok
+test run::tests::only_the_precut_route_gets_the_rows ... ok
+test run::tests::tiles_options_come_before_the_harness_and_the_rest_passes_through ... ok
+test install::opencode_clean::tests::removal_cuts_only_tiles_member_one_comma_and_whitespace ... ok
+test serve::tests::a_session_keeps_the_refusal_it_started_with ... ok
+test serve::tests::a_session_refusal_names_no_host ... ok
+test serve::tests::an_unreadable_login_offers_omni_only_where_the_tools_ask ... ok
+test proved::tests::each_harness_answer_is_read_through_the_opencode_reader ... ok
+test setup::tests::a_config_of_the_users_is_refused_never_planned ... ok
+test setup::tests::a_codex_install_with_a_warehouse_waits_out_its_query_and_a_second_run_changes_nothing ... ok
+test setup::tests::a_failed_line_gets_the_fix_unless_it_already_ends_with_one ... ok
+test setup::tests::a_failed_remove_adds_nothing_and_says_what_to_run ... ok
+test setup::tests::a_finished_machine_reads_already_set_up_with_paths_only_under_verbose ... ok
+test setup::tests::a_harness_left_for_the_user_is_never_called_set_up ... ok
+test setup::tests::a_copy_of_an_unknown_version_ahead_is_not_called_older ... ok
+test copies::tests::a_broken_copy_is_named_without_a_version_and_moved_to_an_unknown_name ... ok
+test setup::tests::a_launcher_reads_nothing_to_install_and_is_set_up ... ok
+test setup::tests::a_launcher_cleanup_asks_once_and_counts_as_set_up ... ok
+test setup::tests::a_keychain_login_with_a_model_limit_plans_no_codex_reinstall ... ok
+test run::tests::warp_s_card_on_a_1x_display_is_as_tall_though_it_proves_no_scale ... ok
+test setup::tests::a_move_that_fails_keeps_its_copy_ahead ... ok
+test setup::tests::a_newer_copy_later_on_path_is_left_to_the_user_and_verbose_agrees_after_a_move ... ok
+test setup::tests::a_newer_tiles_first_on_path_is_named_newer_and_never_offered ... ok
+test setup::tests::a_replacement_is_named_before_the_one_question_with_its_steps_under_verbose ... ok
+test setup::tests::a_second_run_and_a_machine_with_no_harness_ask_nothing ... ok
+test setup::tests::a_shell_found_after_another_was_wired_is_the_one_setup_names ... ok
+test setup::tests::a_stale_claude_server_is_replaced_and_a_current_one_is_untouched ... ok
+test setup::tests::a_terminal_gets_marks_and_the_same_words_as_a_pipe ... ok
+test setup::tests::a_move_says_to_run_this_one_only_when_no_copy_stays_ahead ... ok
+test setup::tests::a_tiles_off_path_is_put_on_path_by_the_shell_wiring_only_on_yes ... ok
+test setup::tests::a_user_scope_claude_server_for_another_tiles_is_replaced_and_any_other_is_left ... ok
+test setup::tests::a_newer_tiles_later_on_path_is_named_newer_and_never_offered ... ok
+test setup::tests::a_wired_shell_is_left_as_it_is_and_listed_with_its_files_under_verbose ... ok
+test setup::tests::a_tiles_later_on_path_says_a_terminal_runs_this_one_only_when_none_stays_ahead ... ok
+test setup::tests::an_older_tiles_first_on_path_is_moved_aside_only_after_a_yes ... ok
+test run::tests::a_card_on_a_1x_display_is_as_tall_on_the_screen_as_on_a_retina_one ... ok
+test setup::tests::claude_codes_own_config_is_read_for_its_tiles_server_alone ... ok
+test setup::tests::a_moved_link_names_the_file_it_led_to_when_that_stays_ahead ... ok
+test setup::tests::declined_the_path_hint_names_the_bash_login_file_that_exists ... ok
+test setup::tests::an_unblocked_setup_with_only_shell_wiring_says_tiles_is_installed ... ok
+test setup::tests::an_older_tiles_later_on_path_is_only_named_and_blocks_nothing ... ok
+test setup::tests::dry_run_prints_the_plan_and_changes_nothing ... ok
+test setup::tests::an_opencode_launcher_gets_no_config_file_and_an_old_one_is_named ... ok
+test setup::tests::it_lists_every_step_asks_once_and_no_answer_or_no_changes_nothing ... ok
+test setup::tests::it_takes_yes_dry_run_and_verbose_only ... ok
+test setup::tests::omni_is_found_from_its_url_and_the_key_is_never_read ... ok
+test setup::tests::each_row_says_why_a_reply_other_than_yes_changed_nothing ... ok
+test setup::tests::on_the_text_route_setup_says_cards_will_not_draw_inline_and_how_they_open ... ok
+test setup::tests::step_lines_are_one_plain_line_each ... ok
+test setup::tests::declining_the_install_says_no_harness_changed_and_still_asks_the_move ... ok
+test setup::tests::the_omni_cli_variables_are_found_last_and_no_key_is_read ... ok
+test setup::tests::the_question_names_the_harnesses_in_the_readme_order_then_the_shell ... ok
+test setup::tests::the_shell_edits_are_listed_under_verbose_before_the_question ... ok
+test setup::tests::codex_is_out_of_date_until_it_forwards_the_omni_cli_login ... ok
+test setup::tests::the_shell_step_names_none_one_or_several_harnesses_in_the_readme_order ... ok
+test setup::tests::the_shell_is_wired_only_after_the_one_question ... ok
+test setup::tests::the_closing_line_names_each_harness_set_up_and_the_shell_starts ... ok
+test setup::tests::with_no_harness_yet_the_next_setup_is_in_a_new_terminal_tab ... ok
+test setup::tests::every_harness_on_path_is_planned_and_an_install_that_matches_is_current ... ok
+test setup::tests::yes_installs_each_harness_and_reports_a_failure_without_stopping ... ok
+test shell::tests::a_bash_profile_setup_created_is_deleted_by_undo ... ok
+test shell::tests::a_dry_run_undo_changes_nothing ... ok
+test shell::tests::a_linked_startup_file_stays_a_link ... ok
+test shell::tests::a_pi_is_wired_unless_it_answers_as_another_program ... ok
+test shell::tests::a_refresh_leaves_a_script_for_another_tiles_and_a_file_tiles_did_not_write ... ok
+test shell::tests::an_interactive_session_goes_through_tiles ... ok
+test shell::tests::a_wired_shell_reads_as_wired_while_another_waits_for_its_lines ... ok
+test shell::tests::an_update_leaves_a_file_tiles_did_not_write_where_its_scripts_go ... ok
+test shell::tests::an_update_points_the_scripts_at_the_new_tiles ... ok
+test shell::tests::bash_gets_its_bashrc_and_the_login_file_a_login_bash_reads ... ok
+test shell::tests::changed_tiles_lines_are_left_by_setup_and_by_undo ... ok
+test shell::tests::each_path_file_puts_the_folder_of_its_tiles_on_path_once_and_quoted ... ok
+test shell::tests::each_script_records_its_tiles_however_the_path_is_quoted ... ok
+test shell::tests::fish_gets_a_file_of_tiles_own_and_no_startup_file_changes ... ok
+test shell::tests::no_shell_found_means_no_plan ... ok
+test shell::tests::one_shot_scripted_and_management_uses_start_the_harness_untouched ... ok
+test shell::tests::places_follow_the_tiles_config_dir_and_zdotdir ... ok
+test shell::tests::profile_gets_a_block_only_bash_reads_and_undo_gives_every_file_back ... ok
+test shell::tests::shell_off_keeps_the_path_line_a_refreshed_v0_3_0_script_held ... ok
+test shell::tests::shell_off_names_tiles_setup_by_name_unless_tiles_leaves_path ... ok
+test shell::tests::the_block_reads_the_script_only_when_it_is_there_and_quotes_its_path ... ok
+test shell::tests::the_plan_names_the_folder_only_when_path_does_not ... ok
+test shell::tests::the_recorded_tiles_is_the_one_path_names_not_the_file_it_links_to ... ok
+test setup::tests::the_closing_line_sends_no_one_to_a_tiles_that_will_not_start_this_one ... ok
+test shell::tests::the_scripts_follow_the_harnesses_on_path ... ok
+test setup::tests::with_a_harness_left_the_move_is_the_one_change_setup_names ... ok
+test shell::tests::the_status_line_says_what_is_wired_and_what_is_not ... ok
+test shell::tests::zsh_as_the_login_shell_gets_its_zshrc_and_the_script ... ok
+test tests::a_long_refusal_is_printed_whole_wrapped_and_clean ... ok
+test tests::a_path_in_backticks_never_splits_even_with_spaces ... ok
+test tests::a_refusal_about_the_whole_chart_names_the_file ... ok
+test tests::a_registered_source_gets_its_command_usage_and_doctor_lines ... ok
+test shell::tests::undo_keeps_lines_the_user_added_after_the_block ... ok
+test tests::a_source_never_takes_a_built_in_command ... ok
+test tests::a_sources_text_reaches_the_terminal_plain ... ok
+test setup::tests::without_a_terminal_or_with_yes_or_a_dry_run_setup_prints_the_move_and_asks_nothing ... ok
+test tests::a_usage_error_is_one_line_and_a_pointer_to_help ... ok
+test tests::an_unmatched_backtick_wraps_as_plain_words ... ok
+test tests::help_before_a_sources_name_points_at_its_own_help ... ok
+test tests::install_takes_dry_run_on_either_side_of_the_tool ... ok
+test tests::licence_prints_the_code_design_and_font_licences ... ok
+test tests::licence_takes_either_spelling ... ok
+test tests::every_command_answers_help_and_dash_h ... ok
+test tests::a_source_its_command_configures_makes_every_install_ask ... ok
+test tests::render_parses_its_options ... ok
+test tests::pi_lists_a_sources_tools_only_while_it_is_configured ... ok
+test tests::setup_help_reads_as_pinned ... ok
+test tests::the_list_of_commands_names_each_once_in_a_new_users_order ... ok
+test tests::the_list_of_commands_reads_as_pinned ... ok
+test tests::theme_and_open_parse ... ok
+test tests::update_takes_its_own_arguments ... ok
+test tests::usage_errors_are_one_line_and_clean ... ok
+test tests::version_line_names_the_schema ... ok
+test tests::render_fetches_a_warehouse_query_only_through_a_configured_source ... ok
+test tests::writes_replace_the_target_and_leave_no_temporary_file ... ok
+test shell::tests::undo_restores_a_startup_file_byte_for_byte ... ok
+test shell::tests::an_update_rewrites_a_script_an_older_tiles_wrote_so_a_new_tab_finds_tiles ... ok
+test update::tests::a_failed_check_counts_and_is_silent ... ok
+test run::tests::a_card_on_a_2x_display_is_the_card_of_before ... ok
+test tests::render_writes_the_card_and_each_entrance_frame ... ok
+test update::tests::a_named_tag_is_downloaded_without_asking_for_the_latest ... ok
+test update::tests::a_tiles_the_package_installed_is_updated_by_the_next_package ... ok
+test update::tests::a_gh_that_cannot_be_started_is_named_with_its_error_not_called_signed_out ... ok
+test update::tests::a_download_by_hand_is_checked_unquarantined_and_installed ... ok
+test update::tests::a_binary_that_does_not_say_its_version_is_not_installed ... ok
+test update::tests::a_tiles_off_path_or_run_from_elsewhere_is_named ... ok
+test update::tests::doctor_names_the_setting_and_the_last_run ... ok
+test update::tests::another_releases_location_is_read_from_the_override ... ok
+test update::tests::hostile_text_never_reaches_the_notice_or_the_doctor_line ... ok
+test update::tests::an_older_release_needs_allow_older_and_the_same_one_is_left ... ok
+test update::tests::sums_are_read_by_name_and_a_conflict_is_refused ... ok
+test update::tests::the_check_runs_at_most_once_a_day_and_never_when_off ... ok
+test update::tests::the_metadata_tag_is_read_and_nothing_else_trusted ... ok
+test update::tests::check_only_reports ... ok
+test update::tests::the_quarantine_flag_is_removed_and_a_file_without_one_is_left ... ok
+test update::tests::the_release_key_is_the_one_install_sh_pins ... ok
+test update::tests::the_releases_location_is_one_constant_with_an_override ... ok
+test update::tests::the_state_lives_outside_the_cache ... ok
+test update::tests::versions_tags_and_archive_names_parse_strictly ... ok
+test update::tests::a_tampered_sum_or_archive_is_refused_and_nothing_is_replaced ... ok
+test update::tests::gh_downloads_the_latest_release_and_it_replaces_tiles_in_one_rename ... ok
+test window::tests::the_card_is_sized_for_the_screen_that_gets_the_window ... ok
+test window::tests::a_wider_card_shifts_the_window_back_inside_the_screen ... ok
+test window::tests::the_companion_window_takes_its_mode_file_and_terminal_as_arguments ... ok
+test window::tests::the_path_and_title_go_as_arguments_after_the_script ... ok
+test window::tests::the_window_is_off_when_asked_inside_a_session_and_off_macos ... ok
+test wrap::entrance_tests::mains_moments_are_adr_030_on_mains_curves ... ok
+test update::tests::without_gh_signed_in_the_steps_for_a_download_by_hand_are_printed ... ok
+test update::tests::an_update_refreshes_the_shell_script_for_the_harnesses_it_wired ... ok
+test update::tests::the_path_hint_names_the_startup_file_of_the_login_shell ... ok
+test wrap::escape::tests::a_cancel_ends_any_sequence ... ok
+test wrap::escape::tests::a_character_ending_in_0x9c_does_not_end_an_osc_string ... ok
+test wrap::escape::tests::a_cursor_put_on_a_row_by_number_is_noted_once ... ok
+test wrap::escape::tests::a_cursor_saved_and_not_restored_is_followed ... ok
+test wrap::escape::tests::a_lone_c1_byte_does_not_stall_the_tracker ... ok
+test wrap::escape::tests::a_split_utf8_character_is_not_ground ... ok
+test wrap::escape::tests::an_escape_in_a_sequence_begins_another ... ok
+test wrap::escape::tests::complete_sequences_end_at_ground ... ok
+test wrap::escape::tests::only_a_string_cut_short_is_cut ... ok
+test wrap::escape::tests::only_the_bytes_of_an_escape_leave_it_open ... ok
+test wrap::escape::tests::split_sequences_are_not_ground ... ok
+test wrap::escape::tests::the_harness_sync_mode_is_followed ... ok
+test wrap::job::tests::a_child_that_stops_is_told_each_time_and_its_end_once ... ok
+test wrap::job::tests::exit_codes_are_mains ... ok
+test wrap::job::tests::the_agent_starts_once_its_group_has_the_terminal_or_there_is_none ... ok
+test wrap::paint::tests::a_blanked_cell_the_harness_does_not_rewrite_gets_its_text_back ... ok
+test wrap::paint::tests::a_block_seen_only_in_part_is_never_whole_but_shows_its_visible_rows ... ok
+test wrap::paint::tests::a_block_taller_than_the_harness_viewport_draws_its_visible_band ... ok
+test wrap::paint::tests::a_block_typed_before_its_entrance_arrives_shows_the_crisp_card_settled ... ok
+test wrap::paint::tests::a_block_whose_read_ends_mid_sequence_is_painted_in_that_read ... ok
+test wrap::paint::tests::a_block_with_no_fence_leaves_the_rows_around_it_alone ... ok
+test wrap::paint::tests::a_broken_painter_deletes_its_pictures_only_at_ground ... ok
+test wrap::paint::tests::a_broken_painter_ends_a_cancelled_string_before_its_deletes ... ok
+test wrap::paint::tests::a_broken_painter_removes_an_entrance_placed_early ... ok
+test wrap::paint::tests::a_broken_painter_removes_its_pictures_and_draws_nothing_more ... ok
+test wrap::entrance_tests::the_painters_frames_are_mains_entrance_frame_for_frame ... ok
+test wrap::paint::tests::a_card_drawn_again_is_swapped_in_place_under_its_image_id ... ok
+test wrap::paint::tests::a_card_drawn_again_mid_entrance_is_swapped_once_it_settles ... ok
+test wrap::paint::tests::a_card_scrolled_onto_a_moved_cards_old_rows_stays_drawn ... ok
+test wrap::paint::tests::a_card_stays_on_its_block_when_a_read_ends_inside_a_character_above_it ... ok
+test wrap::paint::tests::a_card_stops_at_the_harness_side_panel ... ok
+test wrap::paint::tests::a_card_stops_short_of_text_the_harness_writes_beside_its_block ... ok
+test wrap::paint::tests::a_card_that_takes_a_gone_cards_rows_in_one_paint_stays_drawn ... ok
+test wrap::paint::tests::a_card_without_frames_still_shows_early_and_hands_over_when_whole ... ok
+test update::tests::only_a_release_the_release_key_signed_runs_or_is_installed ... ok
+test wrap::paint::tests::a_card_arrives_in_a_terminal_that_reads_a_cancelled_string_on ... ok
+test wrap::paint::tests::a_cjk_character_at_the_new_edge_after_a_resize_does_not_panic ... ok
+test wrap::paint::tests::a_copy_with_more_rows_than_its_card_is_not_drawn ... ok
+test wrap::paint::tests::a_cut_picture_blanks_only_the_columns_it_covers ... ok
+test wrap::paint::tests::a_fence_or_text_not_right_beside_a_block_stays ... ok
+test wrap::paint::tests::a_fence_right_above_and_below_a_block_is_blanked ... ok
+test wrap::paint::tests::a_fence_row_from_the_hostile_corpus_adds_no_sequence_of_its_own ... ok
+test wrap::paint::tests::a_fence_the_block_left_gets_its_text_back ... ok
+test wrap::paint::tests::a_folded_copy_is_not_placed_early ... ok
+test wrap::paint::tests::a_half_typed_block_draws_from_its_first_row_and_hides_partial_tokens ... ok
+test wrap::paint::tests::a_half_typed_token_on_a_gone_cards_rows_stays_blank ... ok
+test wrap::paint::tests::a_harness_line_under_a_card_from_the_hostile_corpus_adds_no_sequence_of_its_own ... ok
+test wrap::paint::tests::a_held_synchronized_update_is_painted_after_a_second ... ok
+test wrap::paint::tests::a_late_tick_skips_to_the_frame_for_the_time_passed ... ok
+test wrap::paint::tests::a_letter_beside_a_token_stays_when_a_read_ends_inside_a_character ... ok
+test wrap::paint::tests::a_letter_stays_when_the_character_cut_follows_a_cancelled_string ... ok
+test wrap::paint::tests::a_letter_stays_when_the_tracker_and_the_model_read_a_sequence_apart ... ok
+test wrap::paint::tests::a_line_a_block_scrolled_over_gets_back_the_letter_the_harness_skips ... ok
+test wrap::paint::tests::a_moved_card_drawn_first_keeps_the_rows_it_scrolled_onto ... ok
+test wrap::paint::tests::a_narrower_card_on_a_gone_cards_rows_leaves_none_of_its_cells ... ok
+test wrap::paint::tests::a_new_card_is_sent_settled_then_its_entrance_follows ... ok
+test wrap::paint::tests::a_one_row_screen_that_wraps_does_not_panic ... ok
+test wrap::paint::tests::a_precut_tick_that_deletes_and_paints_ends_a_cancelled_string_once_before_both ... ok
+test wrap::paint::tests::a_read_that_begins_mid_sequence_paints_its_rows_in_the_update ... ok
+test wrap::paint::tests::a_resize_ends_a_cancelled_string_before_its_deletes ... ok
+test wrap::paint::tests::a_resize_inside_a_held_update_deletes_the_early_card_at_the_next_tick ... ok
+test wrap::paint::tests::a_resize_inside_a_held_update_deletes_the_early_card_before_the_paint ... ok
+test wrap::paint::tests::a_resize_inside_a_sequence_deletes_the_early_card_in_the_paint_after_the_text ... ok
+test wrap::paint::tests::a_resize_inside_a_sequence_deletes_the_early_card_only_at_ground ... ok
+test wrap::paint::tests::a_row_written_back_keeps_its_letters_when_a_read_ended_inside_a_character ... ok
+test wrap::paint::tests::a_row_written_back_reads_as_the_harness_wrote_it ... ok
+test wrap::paint::tests::a_character_cut_in_an_update_draws_the_same_bytes_as_a_whole_one ... ok
+test wrap::paint::tests::a_tick_ends_a_cancelled_string_before_what_it_sends ... ok
+test wrap::paint::tests::a_token_row_the_harness_writes_again_unchanged_is_blanked_again ... ok
+test wrap::paint::tests::a_typed_row_never_shows_on_the_default_background_in_a_dark_conversation ... ok
+test wrap::paint::tests::a_whole_card_with_a_fold_under_its_only_visible_row_is_not_drawn ... ok
+test wrap::paint::tests::a_whole_card_with_one_visible_row_at_the_viewport_edge_stays_drawn ... ok
+test wrap::paint::tests::a_wide_character_at_the_new_edge_after_a_resize_does_not_panic ... ok
+test wrap::paint::tests::an_early_card_follows_its_block_when_its_top_scrolls_off ... ok
+test wrap::paint::tests::an_early_card_whose_block_leaves_the_screen_is_removed ... ok
+test wrap::paint::tests::an_entrance_over_while_the_card_is_still_placed_early_keeps_its_frames_until_handed_over ... ok
+test wrap::paint::tests::an_unknown_card_is_left_as_text ... ok
+test wrap::paint::tests::blanks_and_card_rows_sit_on_the_background_beside_the_block ... ok
+test wrap::paint::tests::cells_a_moved_block_left_get_the_harness_text_back ... ok
+test wrap::paint::tests::claude_codes_default_background_stays_the_default ... ok
+test wrap::paint::tests::deletes_owed_by_a_resize_survive_a_panic_after_they_went_out ... ok
+test wrap::paint::tests::deletes_owed_by_a_resize_survive_a_panic_in_the_read_that_ends_the_sequence ... ok
+test wrap::paint::tests::each_update_in_a_read_of_two_ends_painted ... ok
+test wrap::paint::tests::grow::sixel_a_card_after_a_shorter_resize_and_a_taller_one_back_lands_on_its_block ... ok
+test wrap::paint::tests::grow::sixel_a_card_after_a_shorter_resize_lands_on_its_block ... ok
+test wrap::paint::tests::grow::sixel_a_card_after_a_taller_resize_lands_on_its_block_wherever_the_terminal_pulled_rows ... ok
+test wrap::paint::tests::grow::sixel_a_card_after_a_taller_resize_under_the_alternate_screen_stays_on_its_block_where_text_keeps_its_rows ... ok
+test wrap::paint::tests::grow::sixel_a_card_lands_on_its_block_when_the_terminal_pulls_more_rows_than_it_gained ... ok
+test wrap::paint::tests::grow::sixel_a_card_typed_after_a_taller_resize_lands_on_its_block_as_the_terminal_scrolls ... ok
+test wrap::paint::tests::grow::sixel_a_screen_drawn_again_after_a_taller_resize_is_painted_by_its_rows ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_a_card_on_the_alternate_screen_is_drawn_at_its_row ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_a_cursor_placed_on_the_alternate_screen_keeps_the_rows_pulled ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_a_cursor_placed_right_before_entering_the_alternate_screen_ends_the_drift ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_a_cursor_placed_right_before_leaving_the_alternate_screen_keeps_the_rows_pulled ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_a_cursor_the_harness_saved_is_never_overwritten ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_cells_written_back_keep_their_own_attributes ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_no_picture_reaches_the_cursors_row ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_rows_not_written_since_the_harness_placed_its_cursor_are_left ... ok
+test wrap::paint::tests::grow::sixel_only_a_resize_of_the_main_screen_paints_from_the_cursor ... ok
+test wrap::paint::tests::growing_typed_does_not_draw_a_folded_preview ... ok
+test wrap::paint::tests::in_kitty_the_whole_card_shows_on_its_first_row_and_plays_its_entrance ... ok
+test wrap::paint::tests::no_painter_image_id_is_a_cards_image_id ... ok
+test wrap::paint::tests::nothing_is_painted_inside_an_escape_sequence ... ok
+test wrap::paint::tests::only_one_copy_of_a_card_is_drawn ... ok
+test wrap::paint::tests::a_terminal_that_ends_a_cancelled_string_sees_the_same_screen_and_idle_terminators_only ... ok
+test wrap::paint::tests::a_character_cut_outside_an_update_draws_the_same_screen_as_a_whole_one ... ok
+test wrap::paint::tests::placeholders_upload_once_and_draw_every_row ... ok
+test wrap::paint::tests::placeholders_without_motion_follow_a_tall_block_scrolled_off_the_top ... ok
+test wrap::paint::tests::placeholders_without_motion_keep_growing_after_resize_while_scrolled ... ok
+test wrap::paint::tests::placeholders_without_motion_never_shows_a_blank_hole_over_300ms ... ok
+test wrap::paint::tests::precut_a_block_at_the_foot_shows_its_typed_rows_from_row_one ... ok
+test wrap::paint::tests::precut_a_block_at_the_foot_shows_no_title_and_places_its_card ... ok
+test wrap::paint::tests::precut_a_card_at_the_foot_enters_from_row_one_and_keeps_going_when_room_opens ... ok
+test wrap::paint::tests::precut_a_card_moved_mid_entrance_keeps_its_frame_and_never_restarts ... ok
+test wrap::paint::tests::precut_a_card_scrolled_away_gives_its_rows_back ... ok
+test wrap::paint::tests::precut_a_card_scrolled_off_the_foot_says_so_in_the_trace ... ok
+test wrap::paint::tests::precut_a_card_scrolled_off_the_top_says_so_in_the_trace ... ok
+test wrap::paint::tests::precut_a_card_shown_before_its_entrance_arrives_stays_settled ... ok
+test wrap::paint::tests::precut_a_card_typed_into_a_short_screen_is_placed_again_as_one_strip ... ok
+test wrap::paint::tests::precut_a_dashboard_and_the_card_after_it_each_show_whole_at_once ... ok
+test wrap::paint::tests::precut_a_dashboard_at_the_foot_shows_immediately_without_waiting_for_room ... ok
+test wrap::paint::tests::precut_a_dashboard_moved_mid_entrance_goes_on_to_its_next_frame ... ok
+test wrap::paint::tests::precut_a_dashboard_moved_on_its_last_frame_names_the_frame_it_could_not_send ... ok
+test wrap::paint::tests::precut_a_late_tick_skips_to_the_frame_for_the_time_passed ... ok
+test wrap::paint::tests::precut_a_replaced_picture_goes_at_the_first_paint_a_tick_on ... ok
+test wrap::paint::tests::precut_a_resize_keeps_the_card_until_it_is_placed_again ... ok
+test wrap::paint::tests::precut_a_resize_places_the_card_again_where_its_block_stands ... ok
+test wrap::paint::tests::precut_a_tall_card_shows_whole_from_its_first_row_and_typing_changes_nothing ... ok
+test wrap::paint::tests::precut_a_ticking_line_under_the_block_never_cuts_its_card ... ok
+test wrap::paint::tests::precut_a_typed_card_that_scrolls_each_row_is_placed_again_once_a_tick ... ok
+test wrap::paint::tests::precut_a_waiting_block_keeps_the_text_right_of_its_card ... ok
+test wrap::paint::tests::precut_a_whole_card_in_two_strips_goes_up_as_one ... ok
+test wrap::paint::tests::precut_an_interrupted_block_gives_the_harness_lines_under_it_back ... ok
+test wrap::paint::tests::precut_an_opencode_block_drawn_again_as_links_is_no_block ... ok
+test wrap::paint::tests::precut_an_opencode_fenced_block_keeps_its_card_when_the_reply_ends ... ok
+test wrap::paint::tests::precut_block_one_row_short_of_screen_keeps_ascii_input_box ... ok
+test wrap::paint::tests::precut_cards_enter_on_their_own_clocks_a_tick_apart ... ok
+test wrap::paint::tests::precut_claude_input_rule_is_pinned_on_a_full_screen_and_covered_while_floating ... ok
+test wrap::paint::tests::precut_every_id_a_session_can_take_is_one_konsole_draws ... ok
+test wrap::paint::tests::precut_first_row_width_guard_keeps_panel_border_without_cutting_titles_or_other_routes ... ok
+test wrap::paint::tests::precut_foot_of_screen_trace_never_shows_a_blank_hole_over_300ms ... ok
+test wrap::paint::tests::precut_frames_sent_each_tick_and_too_large_ones_drop_the_entrance ... ok
+test wrap::paint::tests::precut_middle_of_screen_never_cuts_the_input_rule ... ok
+test wrap::paint::tests::precut_no_update_deletes_a_picture_it_replaces ... ok
+test wrap::paint::tests::precut_pi_floating_editor_at_top_still_shows_whole_card_from_row_one ... ok
+test wrap::paint::tests::precut_pi_streamed_closing_fence_is_blanked_left_of_a_growing_card ... ok
+test wrap::paint::tests::precut_places_a_frame_per_tick_then_the_crisp_card ... ok
+test wrap::paint::tests::precut_places_the_whole_card_then_a_cut_under_a_new_id ... ok
+test wrap::paint::tests::precut_rows_a_moved_card_left_get_the_harness_text_back_letter_for_letter ... ok
+test wrap::paint::tests::precut_rows_not_typed_yet_are_blanked_and_given_back ... ok
+test wrap::paint::tests::precut_sends_the_entrance_ahead_as_an_image_per_frame ... ok
+test wrap::paint::tests::precut_sessions_number_their_pictures_apart ... ok
+test wrap::paint::tests::precut_the_entrance_plays_on_the_whole_card_from_its_first_typed_row ... ok
+test wrap::paint::tests::precut_whole_card_above_floating_footer_stays_whole_when_footer_reaches_foot ... ok
+test wrap::paint::tests::random_output_and_resizes_never_panic_and_always_pass_through ... ok
+test wrap::entrance_tests::the_judge_fails_an_entrance_out_of_order ... ok
+test wrap::paint::tests::sixel_at_the_foot_with_no_footer_never_reaches_the_last_row ... ok
+test wrap::paint::tests::sixel_draws_a_picture_and_never_reaches_the_last_row ... ok
+test wrap::paint::tests::sixel_foot_of_screen_never_shows_a_blank_hole_over_300ms ... ok
+test wrap::paint::tests::the_alternate_screen_drops_placements ... ok
+test wrap::paint::tests::the_backing_takes_the_colour_beside_the_block ... ok
+test wrap::paint::tests::the_cursor_goes_back_where_it_was_when_a_read_ended_inside_a_character ... ok
+test wrap::paint::tests::the_early_card_stops_at_the_harness_footer ... ok
+test wrap::paint::tests::the_entrance_shows_the_frame_for_the_time_passed_then_stops ... ok
+test wrap::paint::tests::the_harness_sync_frame_is_not_split ... ok
+test wrap::paint::tests::the_hostile_corpus_adds_no_sequence_of_its_own_with_motion_on ... ok
+test wrap::paint::tests::the_hostile_corpus_in_harness_output_adds_no_sequence_of_its_own ... ok
+test wrap::paint::tests::the_model_reads_a_character_cut_after_a_cancelled_string_as_a_byte_at_a_time_would ... ok
+test wrap::paint::tests::the_model_reads_a_cut_character_as_a_byte_at_a_time_would ... ok
+test wrap::paint::tests::the_model_reads_broken_streams_as_a_byte_at_a_time_would ... ok
+test wrap::paint::tests::the_model_reads_every_two_byte_character_cut_in_an_update ... ok
+test wrap::paint::tests::the_paint_writes_only_its_own_sequences ... ok
+test wrap::paint::tests::the_run_waits_for_the_harness_to_end_its_synchronized_update ... ok
+test wrap::paint::tests::two_cancelled_strings_in_a_read_are_each_ended_before_the_paint_after_them ... ok
+test wrap::paint::tests::two_cards_whose_ids_differ_in_a_low_bit_get_pictures_of_their_own ... ok
+test wrap::paint::tests::two_sessions_send_one_card_id_under_pictures_of_their_own ... ok
+test wrap::paint::tests::writing_back_blanked_cells_adds_no_sequence_from_the_hostile_corpus ... ok
+test wrap::paint::tests::writing_back_cells_a_block_left_adds_no_sequence_from_the_hostile_corpus ... ok
+test wrap::pictures::tests::a_card_dated_before_the_session_is_listed_and_swapped ... ok
+test wrap::pictures::tests::a_card_drawn_again_under_an_unchanged_folder_time_is_swapped ... ok
+test wrap::pictures::tests::a_card_drawn_again_within_one_step_of_its_first_write_is_swapped ... ok
+test wrap::pictures::tests::a_card_from_before_the_session_is_new_once_the_session_writes_it ... ok
+test wrap::pictures::tests::a_card_renamed_in_under_an_unchanged_folder_time_is_listed ... ok
+test wrap::pictures::tests::a_change_costs_two_more_listings_and_an_idle_screen_none ... ok
+test wrap::pictures::tests::a_change_on_whole_seconds_costs_a_listing_a_tick_for_two_seconds ... ok
+test wrap::pictures::tests::a_fifo_is_never_opened ... ok
+test wrap::pictures::tests::a_file_that_is_no_geometry_is_read_once ... ok
+test wrap::pictures::tests::a_folder_time_is_listed_under_until_100_ms_after_it_was_first_read ... ok
+test wrap::pictures::tests::a_geometry_that_cannot_be_opened_yet_is_read_at_the_next_listing ... ok
+test wrap::pictures::tests::a_png_claiming_a_huge_size_is_refused_before_allocating ... ok
+test wrap::pictures::tests::a_settled_folder_is_not_listed_until_its_time_changes ... ok
+test wrap::pictures::tests::a_small_png_decodes ... ok
+test wrap::pictures::tests::a_whole_second_folder_time_is_listed_under_for_over_two_seconds ... ok
+test wrap::pictures::tests::another_sessions_card_under_an_unchanged_folder_time_stays_out ... ok
+test wrap::pictures::tests::new_cards_are_listed_once_with_their_frames ... ok
+test wrap::pictures::tests::no_phase_or_clock_step_leaves_the_last_change_unlisted ... ok
+test wrap::pictures::tests::only_this_sessions_cards_are_drawn ... ok
+test wrap::tests::a_late_device_attributes_reply_before_this_rounds_answers_is_passed_over ... ok
+test wrap::entrance_tests::the_judge_fails_an_entrance_wrong_inside_the_card_or_across ... ok
+test wrap::tests::a_probe_with_no_terminal_names_dev_tty_and_why ... ok
+test wrap::entrance_tests::the_judge_fails_marks_that_arrive_another_way ... ok
+test wrap::tests::a_silent_terminal_times_out ... ok
+test wrap::tests::a_terminal_that_answers_device_attributes_alone_ends_its_answers_after_the_grace ... ok
+test wrap::tests::a_terminal_that_is_gone_ends_the_keys_after_a_few_reads ... ok
+test wrap::tests::an_interrupted_read_is_read_again ... ok
+test wrap::tests::answers_later_than_600_ms_are_read_and_used ... ok
+test wrap::tests::dev_tty_is_asked_only_beside_a_terminal ... ok
+test wrap::tests::keys_nobody_takes_end_the_reading ... ok
+test wrap::tests::keys_reach_the_agent_after_a_read_that_ctrl_z_failed ... ok
+test wrap::tests::keys_reach_the_agent_after_reads_failed_while_the_shell_had_the_terminal ... ok
+test wrap::tests::keys_sent_with_the_reply_stay_for_the_next_reader ... ok
+test wrap::tests::keys_typed_after_the_query_reach_the_next_reader ... ok
+test wrap::paint::tests::opencode_card_lands_above_its_input_box_from_its_first_frame ... ok
+test wrap::paint::tests::opencode_card_never_leaves_a_typed_row_blank_once_it_shows ... ok
+test wrap::tests::what_the_terminal_sent_before_the_questions_is_read_first ... ok
+test wrap::tests::a_named_terminal_and_one_its_xtversion_names_are_waited_for_past_3_s ... ok
+test wrap::tests::keys_typed_during_the_wait_are_kept_in_order ... ok
+test wrap::tests::a_terminal_poll_cannot_watch_is_waited_for_no_longer_than_one_it_can ... ok
+test wrap::paint::tests::recorded_opencode_sessions_never_show_a_token_or_lose_a_letter ... ok
+
+test result: ok. 580 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.14s
+
+     Running unittests src/main.rs (target/debug/deps/tiles-49302f45fc6f4783)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cache.rs (target/debug/deps/cache-2cb873a4ce566546)
+
+running 3 tests
+test anything_but_clear_points_to_the_help_and_hostile_text_stays_out ... ok
+test clear_removes_the_cards_and_says_how_many ... ok
+test cards_made_beside_a_loop_of_clears_are_saved_and_counted_once ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.64s
+
+     Running tests/compose_drag.rs (target/debug/deps/compose_drag-adb95b9f5ad2b807)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_foot.rs (target/debug/deps/compose_foot-127784f87e84b0de)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_late.rs (target/debug/deps/compose_late-36481c391dabbdc4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_late_scale.rs (target/debug/deps/compose_late_scale-c124519034253341)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_life.rs (target/debug/deps/compose_life-fb007261d1a6ce92)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_points.rs (target/debug/deps/compose_points-b9c2dbcfe1e73c48)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_pty.rs (target/debug/deps/compose_pty-aaa23997a6c59e06)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_replay.rs (target/debug/deps/compose_replay-ff93ab93ee133271)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_start.rs (target/debug/deps/compose_start-735f44b02cc32ced)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/help.rs (target/debug/deps/help-9e657e36475adf15)
+
+running 2 tests
+test a_command_or_unknown_word_after_help_stays_a_usage_error ... ok
+test help_words_after_a_help_word_print_the_overview ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/keychain.rs (target/debug/deps/keychain-5810aced6eb1f1de)
+
+running 2 tests
+test a_login_the_keychain_refuses_installs_to_ask ... ignored, CI's macOS job alone runs it, on a runner that is thrown away after
+test it_runs_only_on_a_hosted_runner_in_its_own_step ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/late_answers.rs (target/debug/deps/late_answers-b50258d645fe9cd9)
+
+running 5 tests
+test keys_typed_while_tiles_waits_reach_the_agent_in_order ... ok
+test late_answers_never_reach_the_screen_or_the_harness_on_any_way_out ... ok
+test late_answers_are_read_and_prove_the_scale ... ok
+test a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows ... ok
+test every_way_that_starts_no_harness_says_the_keys_typed_during_its_wait_were_not_kept ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.86s
+
+     Running tests/mcp_life.rs (target/debug/deps/mcp_life-45338b56dc045522)
+
+running 2 tests
+test no_tiles_mcp_outlives_its_agent_however_the_agent_ends ... ok
+test no_tiles_mcp_outlives_a_session_tiles_was_told_to_end ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.07s
+
+     Running tests/open.rs (target/debug/deps/open-da56e3a23a0aa615)
+
+running 10 tests
+test a_cache_that_cannot_be_made_is_named_to_the_person_and_never_to_the_model ... ok
+test an_omni_card_leaves_no_row_on_disk_and_opens_as_drawn_after_its_session ... ok
+test open_in_a_session_keeps_the_file_on_every_route ... ok
+test open_in_a_shell_names_the_redrawn_card_and_its_file ... ok
+test codex_is_given_no_file_where_the_picture_shows ... ok
+test claude_code_keeps_the_file_on_every_route ... ok
+test opencode_is_given_no_file_where_the_picture_shows ... ok
+test theme_tells_the_person_the_settings_file_and_the_model_only_that_it_was_saved ... ok
+test pi_is_given_no_file_where_the_picture_shows ... ok
+test an_unknown_client_keeps_the_file_on_every_route ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.57s
+
+     Running tests/pane.rs (target/debug/deps/pane-88e3ad49ef4a1469)
+
+running 16 tests
+test a_card_id_opens_the_call_its_card_was_drawn_from ... ok
+test a_missing_card_id_is_refused_in_one_line ... ok
+test a_legend_click_hides_its_series_and_r_brings_it_back ... ok
+test a_refusal_that_echoes_hostile_text_is_one_clean_line ... ok
+test a_click_on_a_cards_only_series_is_refused_and_the_pane_goes_on ... ok
+test a_click_keeps_the_tooltip_on_the_mark_still_under_the_pointer ... ok
+test a_hover_sends_only_the_overlay_and_a_click_sends_only_the_cards_it_focuses ... ok
+test a_click_on_the_focused_value_on_another_card_clears_the_focus ... ok
+test a_panic_gives_the_screen_back_before_its_message ... ok
+test a_resize_lays_every_card_out_again_and_draws_it_from_nothing ... ok
+test without_a_terminal_the_pane_refuses_and_writes_nothing ... ok
+test d_on_a_card_with_rows_of_its_own_says_what_a_drill_needs ... ok
+test s_sorts_the_card_under_the_pointer_and_a_ranked_card_says_it_keeps_its_order ... ok
+test sigint_gives_the_screen_back ... ok
+test the_stress_grid_redraws_one_picture_per_scroll_step ... ok
+test the_status_line_says_when_the_pane_read_a_closing_total ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.02s
+
+     Running tests/pty.rs (target/debug/deps/pty-a9b73c77cdc204d5)
+
+running 21 tests
+test doctor_and_check_say_the_graphics_question_was_not_asked ... ok
+test doctor_and_check_ask_and_name_the_terminal_the_route_is_for ... ok
+test every_harness_starts_on_a_plain_terminal_with_its_arguments ... ok
+test a_terminal_without_images_runs_the_harness_unwrapped ... ok
+test every_route_starts_by_asking_the_terminal ... ok
+test a_plain_terminal_is_never_shown_the_kitty_graphics_question ... ok
+test foot_draws_sixel ... ok
+test kitty_card_cells_take_the_conversation_background ... ok
+test kitty_cuts_a_card_at_a_side_panel_beside_its_block ... ok
+test kitty_draws_through_placeholder_cells ... ok
+test a_fence_around_the_block_is_blanked_on_every_route ... ok
+test kitty_places_the_card_on_its_first_row_and_plays_its_entrance ... ok
+test kitty_swaps_a_card_in_place_when_the_theme_changes ... ok
+test the_terminal_flag_says_whether_the_question_is_asked ... ok
+test narrowing_the_pane_past_a_wide_character_keeps_the_harness_alive ... ok
+test rex_blanks_a_block_drawn_again_unchanged_after_a_resize ... ok
+test every_other_terminal_is_asked_as_before_byte_for_byte ... ok
+test rex_draws_a_placed_picture_without_placeholders ... ok
+test warp_draws_a_placed_picture_without_placeholders ... ok
+test warp_sends_the_entrance_ahead_and_ends_on_the_crisp_card ... ok
+test another_sessions_card_is_not_drawn has been running for over 60 seconds
+test another_sessions_card_is_not_drawn ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 66.70s
+
+     Running tests/relay.rs (target/debug/deps/relay-eb540d3249f99c59)
+
+running 4 tests
+test with_no_key_typed_the_harness_has_the_terminal_itself ... ok
+test keys_typed_while_tiles_waits_reach_a_harness_it_launches_directly ... ok
+test with_a_key_kept_ctrl_c_and_ctrl_z_typed_as_the_harness_starts_reach_it_as_keys ... ok
+test a_harness_that_stops_itself_on_ctrl_z_stops_the_job_and_fg_brings_it_back ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.18s
+
+     Running tests/render.rs (target/debug/deps/render-55dc71d5afd03ad9)
+
+running 2 tests
+test render_prints_each_correction_to_stderr ... ok
+test render_says_it_drew_a_last_row_as_the_closing_total ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/run.rs (target/debug/deps/run-c73b7dcc978be97b)
+
+running 17 tests
+test a_long_settings_file_is_shown_whole ... ok
+test a_session_whose_login_cannot_be_read_asks_and_says_why ... ok
+test a_users_settings_file_or_json_is_merged_and_passed_once ... ok
+test a_dry_run_names_an_unproved_harness_version_and_nothing_else ... ok
+test an_opencode_install_does_not_count_the_omni_cli_login ... ok
+test a_model_limit_with_another_login_leaves_a_codex_install_up_to_date ... ok
+test a_codex_install_keeps_the_users_own_env_vars ... ok
+test codex_forwards_the_omni_cli_login_by_name ... ok
+test an_installed_codex_session_says_what_its_login_lacks_and_keeps_the_limit ... ok
+test omni_cli_environment_variables_enable_omni_approvals_without_leaking_the_token ... ok
+test doctor_names_a_codex_that_forwards_the_login_unasked ... ok
+test claude_settings_that_set_the_omni_login_leave_every_tool_to_ask ... ok
+test the_version_line_shows_again_after_the_harness_exits ... ok
+test no_plan_and_no_file_tiles_run_writes_holds_the_token ... ok
+test a_codex_install_forwards_the_omni_cli_login_by_name ... ok
+test pi_uses_the_omni_cli_login_only_in_a_tiles_run_session ... ok
+test a_server_whose_session_was_pre_approved_without_omni_refuses_omni ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.24s
+
+     Running tests/setup.rs (target/debug/deps/setup-d74e4c6ee7a8b94f)
+
+running 20 tests
+test a_url_that_is_not_text_installs_to_ask ... ok
+test a_fresh_setup_on_the_opencode_launcher_passes_its_own_check ... ok
+test a_harness_that_prints_pages_of_stderr_leaves_the_fix_on_its_line ... ok
+test a_project_scope_claude_server_is_named_and_left ... ok
+test a_failed_remove_leaves_claude_code_as_it_was ... ok
+test a_user_scope_claude_server_for_another_tiles_is_replaced_after_the_question ... ok
+test a_users_config_with_opencodes_schema_key_is_refused ... ok
+test a_half_set_omni_login_installs_to_ask ... ok
+test an_empty_directory_variable_installs_under_home ... ok
+test check_reads_commented_opencode_config_json ... ok
+test doctor_reads_claude_codes_config_and_starts_no_server ... ok
+test opencode_launcher_setup_leaves_unparseable_or_custom_config_alone ... ok
+test opencode_launcher_setup_moves_aside_an_old_install_config_and_check_passes ... ok
+test an_approval_value_of_the_users_is_refused ... ok
+test opencode_launcher_setup_removes_only_tiles_entry_keeping_user_settings_byte_for_byte ... ok
+test no_answer_or_no_changes_nothing ... ok
+test an_older_tiles_ahead_on_path_is_named_and_without_a_terminal_left_with_its_mv ... ok
+test yes_sets_up_every_harness_and_a_second_run_changes_nothing ... ok
+test yes_answers_for_a_script ... ok
+test opencodes_schema_key_reads_as_already_set_up ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.40s
+
+     Running tests/shell.rs (target/debug/deps/shell-1168b2798d3c6623)
+
+running 15 tests
+test a_one_shot_use_from_the_shell_reaches_the_harness_untouched ... ok
+test a_harness_typed_in_a_terminal_starts_plain_inside_tiles_run_or_once_its_tiles_is_gone ... ok
+test a_restored_pi_session_from_the_shell_loads_the_extension_once_from_a_path_that_outlives_the_run ... ok
+test a_tiles_that_fails_before_the_harness_starts_it_plain ... ok
+test a_new_terminal_tab_after_setup_finds_tiles_installed_off_path ... ok
+test an_interactive_session_from_the_shell_starts_with_tiles_loaded ... ok
+test after_an_update_from_v0_3_0_a_harness_or_doctor_brings_the_script_up_to_date ... ok
+test setup_wires_zsh_once_and_shell_off_gives_the_zshrc_back ... ok
+test shell_off_and_setup_again_after_an_update_from_v0_3_0_keep_tiles_on_path ... ok
+test the_exit_status_and_a_missing_harness_read_as_the_shell_would ... ok
+test the_script_runs_the_harness_plain_when_its_input_is_not_a_terminal ... ok
+test a_pi_that_is_another_program_gets_no_function_and_keeps_its_name ... ok
+test a_harness_missing_at_setup_gets_its_function_once_setup_runs_again ... ok
+test a_pi_whose_version_answer_never_comes_is_wired_anyway ... ok
+test a_harness_typed_in_a_terminal_starts_through_the_tiles_that_ran_setup ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 41.00s
+
+     Running tests/stale_answers.rs (target/debug/deps/stale_answers-5d5f88b3a075edf4)
+
+running 9 tests
+test a_late_reply_sent_after_the_next_command_asked_never_ends_its_answers ... ok
+test a_cut_late_reply_on_dev_tty_is_not_taken_for_keys ... ok
+test a_device_attributes_reply_queued_before_the_questions_never_ends_the_answers ... ok
+test a_cut_late_reply_before_the_questions_is_not_handed_to_the_agent ... ok
+test a_reply_after_the_wait_never_reaches_the_next_command ... ok
+test a_whole_round_answered_after_its_wait_never_reaches_the_next_command ... ok
+test keys_typed_around_a_late_reply_after_the_questions_reach_the_agent ... ok
+test back_to_back_commands_each_read_their_own_answers ... ok
+test keys_queued_with_a_stale_reply_reach_the_agent_and_no_answer_does ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.04s
+
+     Running tests/update.rs (target/debug/deps/update-d9c1a540058a32a4)
+
+running 2 tests
+test without_gh_tiles_update_prints_the_steps_by_hand ... ok
+test tiles_update_refuses_a_release_the_release_key_did_not_sign ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
+     Running unittests src/lib.rs (target/debug/deps/tiles_engine-01a719ca1bd3afc2)
+
+running 52 tests
+test color::tests::opacity_scales_alpha ... ok
+test color::tests::contrast_runs_from_one_to_twenty_one ... ok
+test color::tests::parses_hex ... ok
+test format::tests::decimals_are_shared_across_the_chart ... ok
+test format::tests::a_value_far_below_the_step_takes_its_own ... ok
+test format::tests::millions_and_billions_are_compact ... ok
+test format::tests::a_shorter_headline_drops_a_decimal_but_no_whole_figure ... ok
+test format::tests::a_headline_steps_thousands_but_axes_do_not ... ok
+test format::tests::a_headline_has_three_significant_figures_and_no_trailing_zeros ... ok
+test format::tests::negatives_use_a_true_minus_and_signed_adds_plus ... ok
+test format::tests::units_wrap_the_number_and_its_sign ... ok
+test format::tests::whole_numbers_get_separators_and_no_decimals ... ok
+test format::tests::whole_thousand_ticks_are_compact ... ok
+test layout::boxes::tests::quantiles_interpolate_between_ranks_as_d3_does ... ok
+test forms::tests::a_form_width_out_of_order_is_refused ... ok
+test forms::tests::a_form_missing_a_layout_role_is_refused ... ok
+test layout::funnel::tests::a_share_that_only_rounds_to_an_end_says_so ... ok
+test layout::heatmap::tests::a_larger_value_is_never_a_lighter_shade ... ok
+test forms::tests::a_form_with_an_unknown_key_or_role_is_refused ... ok
+test motion::tests::frames_are_counted_by_the_50_ms_steps_an_entrance_takes ... ok
+test motion::tests::curves_start_at_zero_and_end_at_one ... ok
+test motion::tests::reduce_motion_is_4_frames_over_150_ms_that_only_fade ... ok
+test motion::tests::the_entrance_has_10_frames_50_ms_apart_over_450_ms_and_ends_settled ... ok
+test motion::tests::the_strong_ease_out_lands_most_of_a_fade_in_its_first_frame ... ok
+test pack::tests::a_pack_reads_back_and_opens ... ok
+test pack::tests::fill_seals_the_tree_forms_under_the_packs_own_seed ... ok
+test pack::tests::only_the_token_file_and_form_files_are_asset_paths ... ok
+test pack::tests::a_malformed_or_foreign_pack_is_refused ... ok
+test scale::tests::bands_fill_the_range ... ok
+test pack::tests::a_pack_whose_hash_is_not_pinned_is_refused ... ok
+test scale::tests::nice_matches_d3 ... ok
+test scale::tests::points_are_padded_half_a_step ... ok
+test seal::tests::the_block_function_matches_the_rfc_vector ... ok
+test seal::tests::sealing_twice_gives_back_the_text_and_nonces_differ_per_path ... ok
+test pack::tests::sealing_the_same_files_twice_gives_the_same_pack_and_new_files_a_new_seed ... ok
+test seal::tests::the_embedded_tokens_are_sealed_and_open_to_json ... ok
+test forms::tests::every_embedded_form_loads_and_is_named_after_its_file ... ok
+test sha256::tests::the_digest_matches_the_published_vectors ... ok
+test text::tests::a_separator_never_starts_a_line ... ok
+test text::tests::a_broken_word_keeps_its_characters_whole ... ok
+test text::tests::a_cluster_wider_than_its_line_narrows_nothing_else ... ok
+test text::tests::balanced_wrap_evens_the_lines ... ok
+test text::tests::a_words_advances_add_up_to_its_width ... ok
+test text::tests::heavier_weights_draw_semibold ... ok
+test text::tests::breaking_a_long_word_shapes_few_texts ... ok
+test text::tests::outlines_are_non_empty_and_start_near_zero ... ok
+test text::tests::tabular_figures_have_equal_widths ... ok
+test text::tests::a_word_wider_than_its_line_breaks_between_characters ... ok
+test forms::tests::a_card_is_as_wide_as_its_content_within_the_form_range ... ok
+test text::tests::a_line_is_measured_as_it_is_drawn ... ok
+test seal::tests::a_build_from_source_embeds_what_sealing_the_tree_again_gives ... ok
+test text::tests::kerning_past_a_lines_end_costs_no_line ... ok
+
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+     Running tests/bar_line_sweep.rs (target/debug/deps/bar_line_sweep-3209e28085ad4e59)
+
+running 2 tests
+test m22_every_card_of_the_sweep_holds_the_line_rules ... ignored, the whole 11,400-card sweep; the default run takes every seventh card
+test m22_every_seventh_card_of_the_sweep_holds_the_line_rules ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.05s
+
+     Running tests/crisp.rs (target/debug/deps/crisp-48a248bbc27b54ea)
+
+running 8 tests
+test board_starts_are_whole_ticks_within_200_ms ... ok
+test a_heading_stands_on_the_cards_surface ... ok
+test reduce_motion_fades_a_board_in_place ... ok
+test m6_gridlines_draw_as_one_solid_row_at_every_scale ... ok
+test a_least_headings_text_is_drawn_at_three_fifths_its_size_at_least ... ok
+test m6_dumbbell_connectors_draw_as_solid_rows_at_every_scale ... ok
+test a_heading_reads_on_any_terminal_background ... ok
+test a_board_draws_each_card_as_it_draws_alone ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+
+     Running tests/golden.rs (target/debug/deps/golden-5dc0dc62744fb6c2)
+
+running 10 tests
+test a_difference_in_a_folder_is_named_with_its_images ... ok
+test blank_card_matches_its_baseline ... ok
+test every_worst_case_with_no_rows_is_refused ... ok
+test every_heading_matches_its_baselines_in_every_theme ... ok
+test worst_cases_beyond_inter_match_their_macos_baselines ... ok
+test bar_line_combo_matches_its_baselines_in_every_theme ... ok
+test rendering_is_deterministic ... ok
+test column_at_scale_two_matches_its_baseline ... ok
+test every_worst_case_matches_its_baseline_or_its_refusal ... ok
+test every_form_matches_its_baselines_in_every_theme ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.59s
+
+     Running tests/property.rs (target/debug/deps/property-28e359f112edc81b)
+
+running 1 test
+test mutated_intents_draw_or_are_refused_and_never_panic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s
+
+     Running tests/rules.rs (target/debug/deps/rules-3cd88a5cc1159dcd)
+
+running 145 tests
+test a_big_number_counts_months_ago_from_its_first_to_its_last_period ... ok
+test a_big_number_with_a_target_fills_a_bar_by_its_share_of_it ... ok
+test a_closing_total_must_name_a_waterfalls_last_row ... ok
+test a_crowded_waterfall_thins_its_steps_but_names_its_total ... ok
+test a_dumbbell_legend_keys_the_second_period_in_the_accent_its_dots_take ... ok
+test a_cut_label_keeps_the_end_it_starts_reading_from ... ok
+test a_drawn_point_over_an_undrawn_one_takes_the_wash ... ok
+test a_dev_assets_directory_loads_like_the_embedded_set ... ok
+test a_filler_in_the_panes_chip_is_never_drawn ... ok
+test a_dumbbell_names_its_periods_only_where_they_stay_on_the_card ... ok
+test a_closing_total_the_steps_miss_is_noted ... ok
+test a_big_number_tooltip_leaves_the_hover_ring_clear ... ok
+test a_filler_in_a_columns_name_is_never_drawn ... ok
+test a_highlight_text_holding_a_list_highlights_on_the_first_call ... ok
+test a_highlight_text_that_names_a_category_highlights_that_category ... ok
+test a_heading_keeps_its_text_inside_its_bar ... ok
+test a_hovered_dot_takes_a_circle_ring_and_its_own_colour ... ok
+test a_highlight_the_form_cannot_colour_is_refused_but_a_big_number_ignores_it ... ok
+test a_hovered_box_lightens_and_keeps_its_median ... ok
+test a_line_unit_is_refused_or_left_out_where_no_line_has_its_own_scale ... ok
+test a_lollipop_keeps_an_average_past_its_rows_on_the_scale ... ok
+test a_monthly_big_number_names_its_start_as_months_ago ... ok
+test a_lollipop_marks_the_average_with_a_dashed_rule ... ok
+test a_numeric_total_names_a_numeric_closing_row ... ok
+test a_pane_heading_keeps_its_title_whole_and_a_focus_adds_no_reflow ... ok
+test a_dumbbell_writes_no_period_with_nothing_to_see_in_its_name ... ok
+test a_ring_rounds_only_the_corners_its_bar_rounds ... ok
+test a_last_row_the_rows_before_miss_stays_a_step ... ok
+test a_last_row_the_rows_before_add_up_to_is_drawn_as_the_closing_total ... ok
+test a_spotlit_line_answers_hover_on_every_point_it_does_not_draw ... ok
+test a_waterfall_closing_on_one_long_word_still_names_every_step ... ok
+test a_row_drawn_as_several_marks_gets_one_ring_round_them_all ... ok
+test a_waterfall_whose_names_cut_alike_still_names_every_step ... ok
+test a_waterfalls_closing_total_row_is_its_total_not_another_step ... ok
+test an_axis_title_sits_under_the_value_axis_of_a_form_that_draws_one ... ok
+test c5_the_tile_snaps_to_whole_cells ... ok
+test a_waterfalls_closing_name_is_never_thinned_out ... ok
+test dumbbell_reads_first_to_second_with_the_accent_on_the_second ... ok
+test every_form_file_is_embedded_with_its_fixture_goldens_and_feature_file ... ok
+test a_waterfall_names_every_step_at_every_width ... ok
+test a_value_axis_on_a_narrow_card_keeps_an_even_step ... ok
+test forms_refuse_when_no_complete_row_or_pair_remains ... ok
+test k1_a_spotlight_on_one_line_draws_the_rest_in_ordered_context_greys_at_any_count ... ok
+test intent_rules_refuse_with_one_line_naming_the_fix ... ok
+test k2_bad_tone_colours_the_highlight_red_and_good_tone_does_not ... ok
+test k3_single_series_without_highlight_is_all_accent ... ok
+test k1_accent_only_on_highlighted_marks ... ok
+test k4_value_labels_take_their_marks_emphasis ... ok
+test k6_series_follow_the_fixed_categorical_order ... ok
+test k6_unnamed_series_take_distinct_ordered_neutrals_matching_the_legend ... ok
+test long_labels_are_cut_short_and_legends_wrap_inside_the_card ... ok
+test m10_a_dumbbell_leads_with_the_row_its_title_names ... ok
+test m11_a_bullet_grades_its_target_in_three_bands_under_a_dark_bar ... ok
+test m12_a_share_that_only_rounds_to_an_end_reads_under_1_or_over_99 ... ok
+test m12_shares_stack_to_the_plot_width_with_their_shares_inside ... ok
+test different_categories_never_print_the_same_label ... ok
+test m13_a_lollipop_value_clears_an_average_above_its_rows ... ok
+test m13_a_one_row_lollipop_draws_no_average ... ok
+test m13_a_lollipop_value_stays_clear_of_the_average_rule ... ok
+test m13_a_one_row_lollipop_draws_the_average_the_intent_sends ... ok
+test m14_a_histogram_counts_every_value_in_touching_bins_split_at_its_threshold ... ok
+test m14_a_histogram_refuses_what_would_draw_a_wrong_count ... ok
+test k5_gridlines_are_horizontal_and_there_are_no_axis_lines ... ok
+test m15_a_box_plot_draws_quartiles_whiskers_and_the_values_past_them ... ok
+test m14_a_histogram_share_is_exact_wherever_its_threshold_falls ... ok
+test m17_a_funnel_keeps_its_steps_in_order_against_the_step_before ... ok
+test m18_a_bump_chart_names_the_lines_still_ranked_at_the_right_edge ... ok
+test m18_a_bump_chart_leaves_a_dropped_out_highlight_unnamed ... ok
+test m19_diverging_bars_meet_at_a_zero_rule_and_carry_signed_values ... ok
+test m16_range_bands_nest_the_middle_band_and_dot_inside_the_outer_band ... ok
+test m18_a_bump_chart_ranks_each_period_largest_first ... ok
+test m20_a_heatmap_shades_each_cell_by_value_and_writes_the_named_cells ... ok
+test m21_small_multiples_share_one_scale_with_a_panel_per_series ... ok
+test m1_bars_carry_their_values_and_have_no_y_axis ... ok
+test m22_a_last_value_beside_a_named_dip_written_below_keeps_its_place_over_its_point ... ok
+test m22_a_dense_smooth_or_flat_line_writes_its_named_last_and_spaced_values ... ok
+test m22_a_named_trough_takes_its_value_under_its_point_into_free_space ... ok
+test m22_a_line_value_keeps_clear_of_the_left_axis_labels ... ok
+test m22_a_named_value_beside_the_last_moves_the_later_one_below_its_point ... ok
+test m22_bar_line_refuses_what_grouped_columns_refuse ... ok
+test m22_bar_line_writes_its_columns_and_a_line_on_a_scale_of_its_own ... ok
+test m22_a_crowded_line_reads_from_an_axis_on_the_right ... ok
+test m22_combo_chart_highlight_accents_named_month_and_keeps_line_series_colour ... ok
+test m22_a_raised_line_value_never_reads_as_a_neighbouring_point ... ok
+test m22_combo_chart_on_a_120_column_terminal ... ok
+test m22_combo_chart_on_80_and_100_column_terminals ... ok
+test m22_combo_chart_writes_wide_columns_values_and_rate_line_across_the_plot ... ok
+test m22_negative_line_rates_mirror_zero_anchored_right_axis ... ok
+test m22_crowded_values_take_an_axis_and_the_line_keeps_its_last_value ... ok
+test m22_one_column_per_category_takes_the_highlight_as_a_column_chart ... ok
+test m22_every_column_grows_from_its_drawn_base ... ok
+test m22_the_line_never_runs_through_its_own_values ... ok
+test m22_the_line_and_the_columns_keep_their_own_scales ... ok
+test m22_too_many_listed_measures_are_refused_under_fields_y_as_sent ... ok
+test m22_the_right_axis_never_costs_the_columns_their_values ... ok
+test m22_the_line_takes_one_value_per_category_from_any_of_its_rows ... ok
+test m22_wide_fields_y_hover_names_each_measure_on_every_multi_series_form ... ok
+test m22_wide_fields_y_refusals_name_the_measure_column_and_row_as_sent ... ok
+test m22_wide_fields_y_works_on_grouped_bar_and_refuses_single_series ... ok
+test m22_wide_fields_y_matches_long_format_and_draws_multi_measure_forms ... ok
+test m2_bars_start_at_zero_with_softened_ends ... ok
+test m4_lines_are_firm_with_points_and_areas_are_light_from_zero ... ok
+test m4_m8_a_named_slope_line_leads_by_weight_as_a_named_multi_line_does ... ok
+test m7_a_long_run_of_columns_gets_an_axis_and_writes_only_named_values ... ok
+test m9_a_dot_plot_note_sits_by_its_dot ... ok
+test m8_several_lines_are_named_at_their_ends_without_a_legend ... ok
+test m9_a_callout_reads_as_its_own_marks ... ok
+test m9_a_free_note_is_a_muted_label_and_only_a_stand_in_takes_value_type ... ok
+test m9_a_note_never_moves_the_chart ... ok
+test mend_corrects_what_draws_no_wrong_number ... ok
+test more_series_than_the_palette_can_tell_apart_are_refused_in_every_theme ... ok
+test marks_of_a_row_that_sit_apart_keep_a_ring_each ... ok
+test n1_the_entrance_fades_floats_and_ends_on_the_settled_card ... ok
+test negative_ranked_values_stay_on_the_card ... ok
+test one_long_category_name_hides_only_its_neighbours ... ok
+test m9_a_note_sits_beside_its_mark_on_the_card_and_clear_of_other_text ... ok
+test ranked_forms_sort_largest_first_and_others_keep_data_order ... ok
+test only_the_rest_group_ever_shares_a_series_colour ... ok
+test repeated_categories_draw_one_row_each_with_their_values_summed ... ok
+test scatter_labels_stay_inside_the_plot_and_points_off_its_edge ... ok
+test several_named_series_cannot_share_the_accent ... ok
+test right_to_left_names_that_cut_alike_keep_each_ellipsis_at_its_cut ... ok
+test small_multiples_panel_names_sharing_a_long_start_print_apart ... ok
+test t10_the_drawn_heading_has_inter_mediums_measure ... ok
+test t10_the_heading_is_type_a ... ok
+test t10_card_titles_and_values_are_type_a ... ok
+test t2_t3_title_and_subtitle_are_set_as_the_playbook_says ... ok
+test t4_labels_are_small_and_quiet_and_values_small_and_firm ... ok
+test t1_t6_text_uses_bundled_weights_and_values_use_tabular_figures_with_separators ... ok
+test t8_monthly_periods_read_as_a_thinned_time_axis ... ok
+test t7_numbers_carry_the_measures_unit ... ok
+test text_numbers_meet_the_percent_and_prescaled_guards ... ok
+test the_hit_map_finds_each_bar_and_its_values ... ok
+test the_pane_ring_is_one_accent_pixel_and_leaves_the_value_label_whole ... ok
+test the_panes_chip_keeps_to_the_titles_lines ... ok
+test the_panes_chip_on_its_own_line_is_centred_in_the_room_left_for_it ... ok
+test themes_change_colours_but_not_geometry ... ok
+test unnamed_stacks_and_groups_beside_a_highlight_stay_apart_or_are_refused ... ok
+test the_row_a_list_row_refusal_shows_draws_in_every_form ... ok
+test value_labels_never_collide_with_axis_labels ... ok
+test worst_case_text_stays_on_the_card_and_axis_labels_apart ... ok
+test odd_data_draws_or_refuses_without_panicking ... ok
+test every_pane_tooltip_leaves_the_title_and_value_labels_clear ... ok
+test a_heading_gives_its_bar_back_and_keeps_its_text ... ok
+test a_waterfall_names_every_step_wherever_its_columns_hold_a_letter ... ok
+
+test result: ok. 145 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.39s
+
+     Running tests/themes.rs (target/debug/deps/themes-184bf40daf8feded)
+
+running 14 tests
+test a_build_from_source_carries_plain_dark_and_light_with_dark_the_default ... ok
+test each_replaced_category_stays_apart_from_its_neighbours_with_tritanopia ... ok
+test every_theme_passes_the_contrast_checks ... ok
+test a_light_with_a_grey_under_three_to_one_fails ... ok
+test a_context_grey_under_three_to_one_fails ... ok
+test every_themes_categories_stay_apart_for_colour_blind_readers ... ok
+test every_themes_context_greys_stay_apart_and_carry_no_colour ... ok
+test every_theme_is_listed_once_and_the_default_is_one_of_them ... ok
+test the_colour_maths_matches_published_values ... ok
+test the_plain_theme_shares_no_colour_with_the_house_tokens ... ok
+test no_category_is_red_orange_or_magenta ... ok
+test no_series_colour_is_a_text_or_axis_colour ... ok
+test no_category_reads_as_a_context_grey ... ok
+test tokens_refuse_a_list_of_colours_under_three_to_one ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running unittests src/lib.rs (target/debug/deps/tiles_intent-72940b7e7521a720)
+
+running 112 tests
+test schema::tests::forms_list_marks_optional_roles ... ok
+test schema::tests::schema_names_exactly_the_keys_the_parser_reads ... ok
+test schema::tests::fields_y_schema_allows_a_single_column_or_a_bounded_list ... ok
+test schema::tests::schema_keys_are_the_parser_keys_at_every_level ... ok
+test schema::tests::every_listed_unit_parses ... ok
+test schema::tests::schema_requires_exactly_what_the_parser_requires ... ok
+test schema::tests::the_omni_branch_parses_as_a_request ... ok
+test schema::tests::stated_text_limits_are_the_enforced_limits ... ok
+test schema::tests::the_taken_schema_leaves_free_what_the_parser_reads_leniently ... ok
+test schema::tests::the_taken_schema_requires_exactly_what_the_parser_requires ... ok
+test source::tests::a_plain_source_validates_with_the_default_limit ... ok
+test schema::tests::every_listed_claim_and_tone_parses ... ok
+test source::tests::a_refused_name_is_never_echoed ... ok
+test source::tests::a_table_refuses_hostile_and_huge_text ... ok
+test source::tests::a_table_refuses_mixed_kinds_without_echoing_values ... ok
+test source::tests::a_table_refuses_nested_values_missing_and_extra_keys ... ok
+test source::tests::a_table_types_each_column ... ok
+test source::tests::an_empty_result_is_a_table_with_typed_empty_columns ... ok
+test source::tests::data_parses_as_exactly_one_source ... ok
+test source::tests::hostile_field_names_are_refused ... ok
+test source::tests::a_table_refuses_hostile_column_names_and_too_many_rows ... ok
+test source::tests::hostile_topic_names_are_refused ... ok
+test source::tests::limits_and_field_counts_are_bounded ... ok
+test source::tests::omni_source_refuses_unknown_keys ... ok
+test source::tests::parsing_lowercases_timeframes_only ... ok
+test source::tests::sorts_must_name_fetched_fields_once ... ok
+test tests::a_bad_omni_source_is_refused_before_any_query ... ok
+test tests::a_field_naming_a_missing_column_lists_the_columns ... ok
+test tests::a_count_given_the_percent_unit_draws_as_a_count ... ok
+test tests::a_field_that_is_no_column_name_says_what_fields_take ... ok
+test tests::a_highlight_not_in_the_data_is_refused ... ok
+test tests::a_highlight_changed_after_reading_stays_as_changed ... ok
+test tests::a_highlight_text_holding_a_list_is_read_as_that_list ... ok
+test tests::a_dumbbell_given_percent_fractions_is_refused ... ok
+test tests::a_list_row_is_refused_the_same_way_whatever_it_holds ... ok
+test tests::a_listed_highlight_value_with_a_control_character_is_refused ... ok
+test tests::a_line_unit_is_read_as_the_unit_is_and_checked_on_the_line ... ok
+test tests::a_missing_title_is_a_measure_named_with_an_emoji_sequence ... ok
+test tests::a_highlight_text_that_names_no_category_is_read_as_its_list ... ok
+test tests::a_highlight_text_that_names_a_category_is_that_category ... ok
+test tests::a_missing_or_unknown_claim_takes_the_default ... ok
+test tests::a_numeric_total_names_the_row_its_number_labels ... ok
+test tests::a_note_goes_with_highlight_values_that_are_all_left_out ... ok
+test tests::a_placeholder_tiles_cannot_read_is_refused_without_quoting_it ... ok
+test tests::a_query_without_models_takes_no_target_and_the_default_limit ... ok
+test tests::a_percent_measure_given_as_fractions_is_refused ... ok
+test tests::a_refusal_names_the_keys_tiles_left_out ... ok
+test tests::a_refused_value_of_a_highlight_text_names_the_keys_left_out ... ok
+test tests::a_refused_row_names_the_keys_left_out_and_leaves_two_sources_to_their_refusal ... ok
+test tests::a_text_of_fillers_is_none_wherever_a_call_can_leave_it_out ... ok
+test tests::a_query_reading_models_needs_a_known_target ... ok
+test tests::a_warehouse_query_reads_its_model_references ... ok
+test tests::a_title_of_fillers_is_no_title_and_takes_the_measures_name ... ok
+test tests::an_empty_unit_means_none ... ok
+test tests::an_omni_intent_needs_its_rows_fetched ... ok
+test tests::an_unpivoted_cell_names_the_row_and_measure_it_was_sent_as ... ok
+test tests::an_unpivoted_series_takes_the_next_free_name ... ok
+test tests::a_row_that_is_no_object_is_refused_naming_it_and_showing_one ... ok
+test tests::any_version_reads_as_1 ... ok
+test tests::control_characters_are_refused_everywhere ... ok
+test tests::deep_nesting_is_refused_without_overflowing_the_stack ... ok
+test tests::error_text_never_echoes_control_characters ... ok
+test tests::empty_rows_are_refused_and_a_missing_title_is_the_measure ... ok
+test tests::axis_is_optional_trimmed_cut_and_checked ... ok
+test tests::every_dbt_spelling_of_a_reference_is_read ... ok
+test tests::fetched_omni_rows_complete_the_intent ... ok
+test tests::fetched_text_loses_invisible_characters_and_keeps_emoji_whole ... ok
+test tests::fetched_rows_missing_a_charted_field_or_empty_are_refused ... ok
+test tests::fetched_warehouse_rows_complete_the_intent_or_name_the_query ... ok
+test tests::fields_y_lists_several_measure_columns_across_inline_omni_and_warehouse ... ok
+test tests::fields_y_list_edge_cases_and_guardrails ... ok
+test tests::highlight_values_past_the_limit_are_noted ... ok
+test tests::invisible_tag_characters_are_refused_in_rows ... ok
+test tests::line_and_paragraph_separators_are_refused ... ok
+test tests::missing_cells_become_null ... ok
+test tests::non_finite_and_nested_values_are_refused ... ok
+test tests::numbers_too_large_to_draw_are_refused_with_their_column ... ok
+test tests::numeric_highlights_match_whole_number_categories ... ok
+test tests::other_lone_highlights_are_a_list_of_one ... ok
+test schema::tests::the_warehouse_branch_parses_as_a_request_within_its_limits ... ok
+test tests::parses_the_adr_example ... ok
+test tests::rows_scaled_down_from_the_title_are_refused ... ok
+test tests::the_hostile_corpus_is_refused_but_for_an_emoji_sequence ... ok
+test tests::the_pi_extensions_unnest_cases_lift_here ... ok
+test tests::truncated_and_garbage_input_never_panics ... ok
+test tests::unit_and_note_are_optional_and_checked ... ok
+test tests::unknown_keys_are_left_out_and_noted ... ok
+test tests::unnest_lifts_only_a_lone_intent_object ... ok
+test tests::fields_y_takes_a_list_at_its_limits ... ok
+test tests::warehouse_sql_must_be_plain_text_of_bounded_size ... ok
+test text::tests::an_intent_takes_a_joiner_only_between_two_emoji ... ok
+test text::tests::bidi_controls_are_unsafe ... ok
+test text::tests::every_format_character_is_unsafe ... ok
+test text::tests::fillers_draw_as_spaces_and_text_with_nothing_to_see_as_none ... ok
+test text::tests::first_unsafe_counts_characters_not_bytes ... ok
+test text::tests::line_separators_are_unsafe_but_not_format_characters ... ok
+test text::tests::marks_stay_on_a_letter_and_go_without_one ... ok
+test text::tests::old_hangul_keeps_the_fillers_that_shape_a_syllable ... ok
+test text::tests::ordinary_text_is_safe ... ok
+test text::tests::sanitize_removes_osc_52_and_osc_8 ... ok
+test text::tests::sanitize_turns_line_breaks_into_spaces ... ok
+test text::tests::stripping_drops_format_characters_but_joins_emoji ... ok
+test text::tests::tag_characters_are_unsafe_and_stripped ... ok
+test text::tests::terminal_escapes_are_unsafe ... ok
+test tests::zero_width_and_format_characters_are_refused_as_invisible ... ok
+test text::tests::the_sentence_says_what_became_of_the_blanks ... ok
+test text::tests::truncation_counts_characters_and_marks_the_cut ... ok
+test text::tests::the_add_ons_blank_characters_are_blank_here ... ok
+test tests::oversized_and_overlong_input_is_refused ... ok
+test tests::fields_y_list_checks_unpivot_limits_units_and_row_refusals ... ok
+test schema::tests::stated_row_and_highlight_limits_are_the_enforced_limits ... ok
+test tests::a_refused_row_lists_the_calls_columns_bounded_and_safe_to_print ... ok
+
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+
+     Running tests/property.rs (target/debug/deps/property-3ab75617a2bf73e1)
+
+running 3 tests
+test the_seed_intents_parse ... ok
+test random_pieces_never_panic ... ok
+test mutated_intents_never_panic_and_refusals_print_safely ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+
+     Running unittests src/lib.rs (target/debug/deps/tiles_mcp-cceb6e3e098398ab)
+
+running 149 tests
+test board::tests::cards_land_left_to_right_then_row_under_row ... ok
+test board::tests::at_120_columns_the_dashboard_keeps_its_rows ... ok
+test board::tests::at_200_columns_the_line_chart_stretches_under_the_three_scorecards ... ok
+test board::tests::at_80_columns_three_scorecards_split_two_and_one ... ok
+test board::tests::a_tight_row_narrows_its_widest_cards_first ... ok
+test board::tests::mixed_rows_line_up_on_the_widest_line ... ok
+test board::tests::a_wide_combo_card_uses_the_room_alone_and_splits_a_tight_row_as_before ... ok
+test board::tests::one_card_never_splits ... ok
+test board::tests::on_the_pane_every_line_spans_the_room ... ok
+test board::tests::scorecards_leave_a_row_they_share_with_a_chart_for_the_top_row ... ok
+test cache::tests::a_clear_at_each_step_of_a_write_leaves_its_file_to_it ... ok
+test cache::tests::a_clear_removes_what_a_dead_writer_left_whatever_its_name_says ... ok
+test cache::tests::a_file_that_cannot_be_put_in_place_or_removed_is_told ... ok
+test cache::tests::a_clear_between_a_picture_and_its_other_files_counts_the_card_once ... ok
+test cache::tests::a_symlinked_cache_is_refused ... ok
+test cache::tests::a_planted_symlink_at_the_card_path_is_replaced_not_followed ... ok
+test cache::tests::clear_leaves_a_hidden_file_that_is_not_a_cards_write ... ok
+test cache::tests::a_new_card_never_takes_an_existing_id ... ok
+test cache::tests::default_dir_follows_the_override_then_home ... ok
+test cache::tests::clear_removes_every_card_file_and_nothing_else ... ok
+test cache::tests::a_temporary_file_removed_all_the_same_is_written_again ... ok
+test cache::tests::six_savers_beside_clears_lose_no_card_and_each_is_counted_once ... ok
+test cache::tests::the_cache_is_owner_only_and_cards_are_private ... ok
+test cache::tests::a_card_saved_while_clears_run_is_saved_and_counted_once ... ok
+test card::tests::a_bar_line_on_a_cell_under_4_px_is_drawn_at_the_least_scale ... ok
+test card::tests::a_bar_lines_floors_hold_in_columns_on_every_cell ... ok
+test card::tests::a_big_number_ignores_a_highlight_and_says_so ... ok
+test card::tests::a_card_fits_the_rows_a_cropping_route_shows ... ok
+test card::tests::a_chart_among_other_cards_has_no_default_subtitle ... ok
+test card::tests::a_closing_row_sent_without_total_is_drawn_once_and_said ... ok
+test card::tests::a_dashboard_drawn_without_its_heading_keeps_its_build_on_its_cards ... ok
+test card::tests::a_dashboard_fitted_to_exactly_99_rows_keeps_its_bar_whole ... ok
+test card::tests::a_dashboard_fitted_to_the_rows_stays_within_the_room ... ok
+test card::tests::a_dashboard_fitted_to_the_windows_rows_keeps_its_heading ... ok
+test cache::tests::old_cards_are_pruned ... ok
+test cache::tests::frames_sit_beside_their_card_and_go_with_it ... ok
+test card::tests::a_dashboard_heading_takes_a_joiner_only_between_two_emoji ... ok
+test cache::tests::two_clears_at_once_both_succeed_and_leave_nothing ... ok
+test card::tests::a_dashboard_its_build_takes_over_99_without_its_heading_is_refused ... ok
+test card::tests::a_dashboard_its_least_heading_takes_over_99_is_drawn_without_it ... ok
+test card::tests::a_dashboard_its_own_note_drops_with_its_heading_gives_no_card_a_build ... ok
+test card::tests::a_dashboard_heading_of_fillers_is_no_heading ... ok
+test card::tests::a_fetched_build_labels_a_lone_card_or_a_dashboard_that_has_none ... ok
+test card::tests::a_dashboard_refused_without_the_rows_fits_with_the_sessions ... ok
+test card::tests::a_headings_bar_ends_where_the_cards_end ... ok
+test card::tests::a_fitted_dashboards_heading_gives_back_the_rows_over_at_its_cells ... ok
+test card::tests::a_dashboard_packs_to_the_terminal_and_plays_card_by_card ... ok
+test card::tests::a_lone_card_is_never_refused_as_too_tall ... ok
+test card::tests::a_row_refusal_names_the_card ... ok
+test card::tests::a_row_too_wide_for_the_terminal_stacks_and_says_so ... ok
+test card::tests::a_row_with_one_omni_card_keeps_only_that_cards_values_here ... ok
+test card::tests::a_server_that_is_told_nothing_draws_several_charts_as_main_does ... ok
+test card::tests::a_spotlit_multi_line_card_lists_its_values ... ok
+test card::tests::a_headings_bar_never_takes_a_dashboard_over_the_rows_it_may_cover ... ok
+test card::tests::a_title_of_fillers_draws_the_measures_name ... ok
+test card::tests::a_value_cannot_pass_for_the_path_left_out ... ok
+test card::tests::a_value_highlight_returns_its_note_without_an_omni_label ... ok
+test card::tests::an_empty_or_null_row_draws_the_lone_card ... ok
+test card::tests::an_omni_card_keeps_its_values_on_this_machine ... ok
+test card::tests::card_ids_are_six_hex_and_differ ... ok
+test card::tests::card_width_follows_the_content_within_the_terminal ... ok
+test card::tests::claude_shows_only_lines_for_the_person_at_a_results_head ... ok
+test card::tests::codex_shows_only_lines_for_the_person_under_a_result ... ok
+test card::tests::on_the_plain_text_route_a_dashboard_asks_for_every_cards_number ... ok
+test card::tests::only_the_plain_text_route_asks_the_reply_for_the_cards_numbers ... ok
+test card::tests::the_block_text_carries_every_row_token ... ok
+test card::tests::the_cards_of_a_row_line_up_part_for_part ... ok
+test card::tests::the_claude_code_mod_reads_the_results_the_server_writes ... ok
+test card::tests::the_entrance_is_saved_beside_a_row_when_the_wrapper_plays_it ... ok
+test card::tests::the_image_text_and_the_plain_text_keep_the_path_as_it_was ... ok
+test card::tests::the_image_text_has_no_block ... ok
+test card::tests::the_live_dashboards_slips_draw_with_a_note ... ok
+test card::tests::the_owners_bar_line_in_iterm2_writes_every_value_at_100_columns ... ok
+test card::tests::the_path_is_told_by_reader_and_route ... ok
+test card::tests::the_release_runs_bar_lines_write_every_value_at_100_columns ... ok
+test card::tests::a_dashboard_its_build_has_no_card_to_go_on_is_refused_without_its_heading ... ok
+test card::tests::the_text_route_names_the_companion_window_only_when_it_is_on ... ok
+test card::tests::the_scorecards_of_a_one_row_ask_go_on_top_and_keep_their_height ... ok
+test card::tests::two_big_numbers_sit_side_by_side_in_80_columns ... ok
+test card::tests::two_big_numbers_in_a_row_are_compact_and_alike ... ok
+test failure::tests::only_the_persons_telling_names_the_file ... ok
+test instructions::tests::a_configured_source_adds_its_own_sentences ... ok
+test instructions::tests::omni_is_mentioned_only_when_configured ... ok
+test instructions::tests::the_block_instruction_asks_for_the_block ... ok
+test instructions::tests::the_companion_instruction_names_the_path_to_claude_code_alone ... ok
+test instructions::tests::the_text_route_names_the_companion_window_only_when_it_is_on ... ok
+test server::call_line_tests::claude_shows_each_tool_by_a_title_of_its_own ... ok
+test server::call_line_tests::codex_shows_the_chart_as_tiles_chart ... ok
+test server::call_line_tests::each_agents_rule_gives_back_its_recorded_line ... ok
+test server::call_line_tests::no_agent_shows_the_product_twice_in_a_tool_name ... ok
+test server::call_line_tests::opencode_shows_the_chart_as_tiles_chart_with_the_title_first ... ok
+test server::call_line_tests::the_chart_schema_asks_for_the_title_first_and_no_version ... ok
+test server::call_line_tests::the_wire_writes_title_and_form_first_and_is_otherwise_serde_jsons ... ok
+test server::tests::a_cache_that_cannot_be_opened_is_named_in_the_log ... ok
+test server::tests::a_call_nested_under_intent_draws_the_flat_card_with_a_note ... ok
+test card::tests::wide_fields_y_draws_across_inline_omni_warehouse_and_keeps_compare_measures ... ok
+test server::tests::a_card_nested_under_intent_in_a_row_meets_the_row_guard ... ok
+test server::tests::a_card_that_cannot_be_saved_is_named_to_the_person ... ok
+test server::tests::a_card_for_a_window_is_its_own_picture_unless_the_theme_changed ... ok
+test server::tests::a_chart_that_cannot_be_saved_never_names_a_path ... ok
+test server::tests::a_chart_call_returns_text_and_the_card_id_but_no_picture ... ok
+test server::tests::a_dashboard_call_returns_one_block_under_its_title ... ok
+test server::tests::a_dropped_key_is_named_in_the_note_and_in_a_refusal ... ok
+test server::tests::a_percent_measure_in_fractions_is_a_tool_error_naming_no_value ... ok
+test server::tests::a_refused_intent_is_a_tool_error_naming_the_key ... ok
+test server::tests::a_reply_without_a_method_is_ignored ... ok
+test server::tests::a_row_call_returns_one_block_for_both_cards ... ok
+test server::tests::a_server_that_is_told_nothing_describes_its_chart_tool_as_main_does ... ok
+test server::tests::a_theme_change_leaves_cards_alone_where_the_wrapper_cannot_swap_them ... ok
+test server::tests::a_mixed_dashboard_redraws_its_omni_card_from_memory ... ok
+test server::tests::a_warehouse_card_keeps_its_values_and_rows_on_this_machine ... ok
+test server::tests::an_intent_key_beside_row_is_a_key_tiles_does_not_take ... ok
+test server::tests::a_theme_change_redraws_this_sessions_cards_under_their_ids ... ok
+test server::tests::an_omni_intent_is_fetched_through_the_injected_source ... ok
+test server::tests::hostile_text_never_reaches_a_result_raw ... ok
+test server::tests::initialize_negotiates_the_version_and_carries_the_instruction ... ok
+test server::tests::no_model_facing_text_calls_the_arguments_an_intent ... ok
+test server::tests::omni_tools_exist_only_when_omni_is_configured ... ok
+test card::tests::a_headings_bar_refuses_no_dashboard_its_cards_fit ... ok
+test server::tests::settings_that_cannot_be_saved_are_named_in_the_log ... ok
+test server::tests::rows_sent_as_lists_are_refused_naming_data_rows_and_showing_one ... ok
+test server::tests::stdout_carries_only_protocol_messages ... ok
+test server::tests::an_omni_card_switches_theme_from_the_servers_memory_only ... ok
+test server::tests::the_hostile_corpus_never_reaches_a_result_raw ... ok
+test server::tests::the_list_names_the_new_tools_and_an_old_name_still_runs_its_tool ... ok
+test server::tests::the_reply_note_comes_just_before_the_two_lines_for_the_person ... ok
+test server::tests::the_text_route_instruction_names_the_companion_window_only_when_it_is_on ... ok
+test server::tests::the_theme_prompt_asks_for_the_tool ... ok
+test server::tests::the_theme_tool_lists_then_sets_and_the_next_card_follows ... ok
+test server::tests::the_theme_tool_names_no_path_where_no_settings_can_be_kept ... ok
+test server::tests::the_hostile_corpus_in_a_saved_omni_card_reaches_tiles_open_plain ... ok
+test server::tests::the_tool_asks_for_object_rows_with_one_example_that_draws ... ok
+test server::tests::tools_list_offers_a_row_of_more_intents_without_repeating_descriptions ... ok
+test server::tests::tools_list_publishes_the_generated_schema ... ok
+test server::tests::warehouse_tools_exist_only_when_the_warehouse_is_configured_and_all_ask ... ok
+test settings::tests::a_planted_symlink_is_replaced_not_followed ... ok
+test settings::tests::other_keys_survive_and_a_bad_file_is_ignored ... ok
+test settings::tests::the_default_until_a_theme_is_saved_and_the_session_variable_wins ... ok
+test settings::tests::the_file_follows_the_override_then_xdg_then_home ... ok
+test tests::look_reads_valid_settings_and_ignores_the_rest ... ok
+test tests::only_a_session_that_plays_entrances_swaps_cards_in_place ... ok
+test tests::only_tiles_run_turns_the_companion_wording_on ... ok
+test tests::reduce_motion_draws_the_reduced_entrance ... ok
+test tests::tool_accepts_the_current_schema ... ok
+test server::tests::the_theme_tool_never_names_a_path ... ok
+test cache::tests::a_clear_goes_on_past_a_file_that_stays_and_one_that_went ... ok
+test server::tests::the_hostile_corpus_never_reaches_a_warehouse_result_raw ... ok
+test cache::tests::a_clear_counts_none_one_many_and_very_many ... ok
+test card::tests::a_tall_window_takes_no_dashboard_its_heading_fits_over_99 ... ok
+
+test result: ok. 149 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.90s
+
+     Running unittests src/lib.rs (target/debug/deps/tiles_net-e5452fa94ba25cf3)
+
+running 4 tests
+test tests::backoff_doubles ... ok
+test tests::redirects_are_judged_by_host ... ok
+test tests::the_authority_is_the_host_and_port_of_the_url ... ok
+test tests::a_get_sends_the_host_user_agent_and_accept_only ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.94s
+
+     Running unittests src/lib.rs (target/debug/deps/tiles_omni-9bf6c977ca2b8c38)
+
+running 26 tests
+test client::tests::cursors_are_percent_encoded ... ok
+test api::tests::a_missing_field_is_named ... ok
+test api::tests::hostile_paths_are_made_plain ... ok
+test api::tests::a_wrong_type_names_the_path_but_not_the_value ... ok
+test api::tests::broken_json_trailing_data_and_deep_nesting_are_errors_not_panics ... ok
+test client::tests::timeframes_of_date_dimensions_are_offered ... ok
+test api::tests::the_wait_footer_reads_string_and_boolean_flags ... ok
+test config::tests::a_rewritten_keychain_url_finds_no_key_for_its_host ... ok
+test config::tests::a_variable_that_is_not_text_is_set ... ok
+test config::tests::an_environment_url_never_takes_the_keychain_key ... ok
+test config::tests::a_keychain_key_with_no_url_is_never_absent ... ok
+test config::tests::base_urls_normalise_to_the_api_root ... ok
+test config::tests::config_debug_redacts_the_key ... ok
+test config::tests::a_login_that_cannot_be_read_is_never_absent ... ok
+test config::tests::missing_and_malformed_settings_name_the_fix_without_the_key ... ok
+test config::tests::omni_cli_environment_variables_work_when_tiles_and_keychain_are_absent ... ok
+test config::tests::omni_cli_variables_never_mix_across_sources_or_leak_the_token ... ok
+test config::tests::stored_settings_resolve_to_the_same_host_and_key ... ok
+test config::tests::precedence_is_tiles_env_then_keychain_then_omni_cli_env ... ok
+test config::tests::the_environment_wins_over_the_keychain ... ok
+test config::tests::the_keychain_supplies_both_when_the_environment_has_neither ... ok
+test secret::tests::debug_never_prints_the_key ... ok
+test config::tests::unsafe_base_urls_are_refused ... ok
+test secret::tests::header_injection_and_junk_are_refused ... ok
+test secret::tests::keys_are_trimmed ... ok
+test secret::tests::redact_removes_every_copy ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/replay.rs (target/debug/deps/replay-8f2b9a1cf5791b97)
+
+running 30 tests
+test a_hostile_topic_name_never_reaches_a_url ... ok
+test a_query_returns_typed_rows_in_field_order ... ok
+test a_query_by_week_uses_the_timeframe_field ... ok
+test a_failed_slow_query_reports_omnis_error_type ... ok
+test a_408_is_a_slow_query_only_on_query_run ... ok
+test a_wrong_key_names_the_fix ... ok
+test an_uppercase_timeframe_queries_and_reads_the_lowercase_field ... ok
+test a_slow_query_waits_for_its_jobs_then_reads_the_result ... ok
+test a_query_still_running_after_its_rerun_is_not_a_deadline ... ok
+test a_query_still_running_after_every_wait_is_not_a_deadline ... ok
+test fields_lists_dimensions_then_measures_with_timeframes ... ok
+test bidi_overrides_in_row_text_are_stripped ... ok
+test hostile_job_ids_are_never_sent ... ok
+test hostile_row_values_are_refused_without_echoing_them ... ok
+test hostile_topic_and_field_names_from_omni_are_skipped ... ok
+test line_breaks_in_row_text_become_spaces ... ok
+test omni_error_details_are_plain_short_and_redacted ... ok
+test more_rows_than_the_limit_are_refused ... ok
+test redirects_are_never_followed ... ok
+test oversized_responses_are_cut_off ... ok
+test malformed_rows_are_refused ... ok
+test the_replay_server_refuses_unrecorded_calls ... ok
+test topics_lists_visible_topics_of_shared_models ... ok
+test unknown_topics_and_fields_are_refused_before_any_query ... ok
+test wrong_types_are_schema_errors_naming_the_path ... ok
+test the_planted_key_appears_in_no_output ... ok
+test gateway_errors_are_retried_a_bounded_number_of_times ... ok
+test the_https_path_refuses_a_server_without_tls ... ok
+test an_untrusted_certificate_is_a_tls_error ... ok
+test a_call_stops_at_its_time_budget ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.63s
+
+     Running unittests src/lib.rs (target/debug/deps/tiles_term-4bdee320eb1585cd)
+
+running 83 tests
+test b64::tests::rfc_4648_test_vectors ... ok
+test block::tests::find_reads_tokens_anywhere_on_a_row ... ok
+test block::tests::malformed_tokens_are_not_found ... ok
+test block::tests::partial_tokens_at_the_end_of_a_row ... ok
+test block::tests::a_hostile_title_reaches_the_block_as_plain_text ... ok
+test b64::tests::every_byte_value_uses_only_the_alphabet ... ok
+test detect::tests::a_cell_size_comes_from_the_reply_then_the_window_read_as_points_in_warp ... ok
+test block::tests::lines_number_every_row_and_title_the_first ... ok
+test detect::tests::a_bad_override_is_refused_without_echoing_escapes ... ok
+test detect::tests::a_device_attributes_reply_before_any_other_answer_leads ... ok
+test detect::tests::a_reply_in_device_pixels_stands_whatever_the_window_says ... ok
+test detect::tests::a_short_or_split_background_reply_is_no_background ... ok
+test detect::tests::a_rex_lookalike_is_not_rex ... ok
+test detect::tests::a_terminal_is_named_by_its_environment_or_its_xtversion ... ok
+test detect::tests::background_reads_two_and_four_digit_channels ... ok
+test detect::tests::an_xtversion_reply_names_rex_where_the_environment_does_not ... ok
+test detect::tests::a_terminal_that_proves_no_scale_leaves_the_server_s ... ok
+test detect::tests::each_plain_terminal_is_named_before_it_is_asked ... ok
+test detect::tests::a_terminal_not_named_plain_is_asked_everything ... ok
+test detect::tests::herdr_hiding_the_outer_terminal_still_draws ... ok
+test detect::tests::each_terminal_takes_its_adr_004_route ... ok
+test detect::tests::herdr_inside_rex_stays_on_precut ... ok
+test detect::tests::iterm2_answers_its_cell_in_points_and_its_window_in_device_pixels ... ok
+test detect::tests::herdr_inside_warp_is_precut_and_inside_kitty_too ... ok
+test detect::tests::kitty_s_answers_are_read_from_hex ... ok
+test detect::tests::overrides_win_and_are_reported ... ok
+test detect::tests::replies_carry_cell_size_and_background ... ok
+test block::tests::a_screen_builds_a_string_only_where_a_bracket_stands ... ok
+test detect::tests::replies_identify_an_unknown_terminal ... ok
+test detect::tests::replies_ignore_noise_and_errors ... ok
+test detect::tests::rex_is_named_by_either_variable_and_takes_the_precut_route ... ok
+test detect::tests::rex_variables_alone_name_no_terminal ... ok
+test detect::tests::rex_wins_over_a_stray_variable_of_another_terminal ... ok
+test detect::tests::the_first_round_asks_what_proves_the_display_s_scale_before_da1 ... ok
+test detect::tests::the_innermost_multiplexer_wins ... ok
+test detect::tests::the_keys_typed_among_the_answers_are_kept_in_order ... ok
+test detect::tests::the_questions_without_graphics_are_the_rest_of_all_of_them ... ok
+test detect::tests::tmux_and_screen_fall_back_to_text ... ok
+test detect::tests::tmux_inside_rex_stays_on_text ... ok
+test detect::tests::what_came_before_the_questions_keeps_its_keys_and_drops_its_answers ... ok
+test detect::tests::the_scale_is_what_the_terminal_proves ... ok
+test fallback::tests::summary_caps_values_and_names_the_png ... ok
+test fallback::tests::summary_is_plain_text ... ok
+test image::tests::new_refuses_a_buffer_of_the_wrong_size ... ok
+test image::tests::rows_cuts_whole_rows_and_clamps ... ok
+test image::tests::the_size_comes_from_the_header ... ok
+test input::tests::an_overlong_sequence_is_read_to_its_end_and_dropped ... ok
+test input::tests::control_c_ends_any_sequence ... ok
+test input::tests::a_report_cut_anywhere_reads_the_same ... ok
+test input::tests::keys_are_read_and_other_bytes_dropped ... ok
+test input::tests::malformed_reports_are_dropped ... ok
+test input::tests::probe_replies_are_read ... ok
+test input::tests::sgr_reports_name_the_button_and_a_zero_based_place ... ok
+test kitty::tests::a_crop_names_its_rectangle ... ok
+test kitty::tests::a_picture_over_another_names_its_order ... ok
+test kitty::tests::a_placement_names_its_id_order_and_crop ... ok
+test kitty::tests::a_session_names_each_card_apart_and_the_same_card_alike ... ok
+test kitty::tests::a_small_png_is_one_command_with_its_keys ... ok
+test kitty::tests::an_animation_is_a_picture_its_frames_and_the_frame_shown ... ok
+test kitty::tests::delete_frees_the_data ... ok
+test kitty::tests::image_ids_are_never_zero_and_fit_24_bits ... ok
+test kitty::tests::max_cells_is_the_number_of_marks ... ok
+test kitty::tests::placeholder_cells_carry_the_id_and_both_marks ... ok
+test kitty::tests::a_large_png_is_chunked_with_keys_only_on_the_first ... ok
+test kitty::tests::raw_pixels_name_their_size_compression_and_place ... ok
+test pane::tests::leaving_turns_off_every_mode_entering_turned_on ... ok
+test pane::tests::the_coloured_status_line_puts_its_keys_at_the_right ... ok
+test pane::tests::the_coloured_status_line_strips_escapes_from_its_text ... ok
+test pane::tests::the_cursor_moves_one_based ... ok
+test pane::tests::the_status_line_is_plain_and_cut ... ok
+test sanitize::tests::line_strips_escapes_and_cuts ... ok
+test sanitize::tests::lines_keeps_line_breaks_only ... ok
+test sanitize::tests::run_keeps_its_spaces_and_cuts ... ok
+test sixel::tests::a_solid_block_is_one_register_run_length_encoded ... ok
+test sixel::tests::greys_use_the_ramp_and_colours_the_cube ... ok
+test input::tests::strings_are_skipped_and_an_endless_one_gives_up ... ok
+test sixel::tests::partial_bands_and_transparency ... ok
+test sixel::tests::output_is_only_sixel_syntax ... ok
+test style::tests::a_terminal_gets_a_coloured_mark_and_anywhere_else_the_same_words ... ok
+test kitty::tests::neighbouring_sessions_runs_of_ids_never_meet ... ok
+test kitty::tests::placeholder_sizes_are_clamped_to_the_marks_available ... ok
+test detect::tests::a_plain_terminal_is_detected_the_same_without_the_question ... ok
+test kitty::tests::card_images_are_every_id_image_id_can_make_and_only_those ... ok
+
+test result: ok. 83 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+
+     Running tests/compose_bullet.rs (target/debug/deps/compose_bullet-9abc481178792f7c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_card_stays.rs (target/debug/deps/compose_card_stays-f1535a38c992dd12)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_claude_wheel.rs (target/debug/deps/compose_claude_wheel-98ab01b58e80c44a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_dragged.rs (target/debug/deps/compose_dragged-cb4b51e3cba8f83a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_entrance.rs (target/debug/deps/compose_entrance-3ec72cab657ab8db)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_first_row.rs (target/debug/deps/compose_first_row-05ca334b2ae89e6c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_foot_cut.rs (target/debug/deps/compose_foot_cut-2634677b398eb4ae)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_gate.rs (target/debug/deps/compose_gate-8d162d69808f024b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_hidden.rs (target/debug/deps/compose_hidden-56de1e29d9088e46)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_hostile.rs (target/debug/deps/compose_hostile-4b514d27c378e280)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_kept.rs (target/debug/deps/compose_kept-357e040ad9221b05)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_moved.rs (target/debug/deps/compose_moved-a9b746db732da41c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_opencode_wheel.rs (target/debug/deps/compose_opencode_wheel-6aaf8780c3937be0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_pi_tall.rs (target/debug/deps/compose_pi_tall-c657df7d1f119663)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_pi_wheel.rs (target/debug/deps/compose_pi_wheel-f0c714713988e0d9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_refit.rs (target/debug/deps/compose_refit-4d4ff58cba9e3edc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_resize_place.rs (target/debug/deps/compose_resize_place-6c78d080da04e64c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_second.rs (target/debug/deps/compose_second-85c0d69bdb638132)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_sixel.rs (target/debug/deps/compose_sixel-c6ef71b2ea0f49c2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_stopped.rs (target/debug/deps/compose_stopped-0b8ceb0ac385125d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_stream.rs (target/debug/deps/compose_stream-ea97239daa5ae5ce)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_sync_resize.rs (target/debug/deps/compose_sync_resize-f513e1704a557687)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_tall_cut.rs (target/debug/deps/compose_tall_cut-c478962ab535846b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_text.rs (target/debug/deps/compose_text-3ed08acb7bc58806)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_typing.rs (target/debug/deps/compose_typing-fca9d9effcf94c1f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_unknown.rs (target/debug/deps/compose_unknown-8794125c2a2832ae)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_warp_wheel.rs (target/debug/deps/compose_warp_wheel-552ec25d120a2ed9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_wheeled.rs (target/debug/deps/compose_wheeled-7a2ee0f41a92902a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hostile.rs (target/debug/deps/hostile-6539a4e6c3c08805)
+
+running 7 tests
+test the_pane_status_line_holds_only_its_own_moves ... ok
+test sanitized_text_is_plain ... ok
+test the_corpus_holds_every_kind_of_escape ... ok
+test a_step_line_holds_only_its_own_mark_sequences ... ok
+test the_placeholder_block_and_the_summary_are_plain ... ok
+test a_hostile_override_is_refused_in_plain_words ... ok
+test the_coloured_pane_status_line_holds_only_its_own_sequences ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/property.rs (target/debug/deps/property-a339a9df737668eb)
+
+running 6 tests
+test random_input_never_panics_the_pane_parser_and_reads_the_same_in_any_split ... ok
+test random_replies_never_panic_the_reply_parser ... ok
+test random_screens_never_panic_the_block_parser ... ok
+test random_text_through_every_path_comes_out_plain ... ok
+test the_block_parser_finds_what_it_found_by_building_every_string ... ok
+test every_whole_token_is_found_once_and_nothing_else_is ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.67s
+
+   Doc-tests tiles_cli
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tiles_engine
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tiles_intent
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tiles_mcp
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tiles_net
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tiles_omni
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tiles_term
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+=== END OUTPUT ===
+finished: 2026-12-21T20:00:54Z
+exit_code: 0
