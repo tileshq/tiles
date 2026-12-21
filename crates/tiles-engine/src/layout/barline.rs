@@ -127,10 +127,10 @@ struct Scales {
 }
 
 /// Grouped columns from zero with their values over them (compact when full
-/// numbers do not fit, a figure shorter where three do not, or per-label with
-/// a left axis on a narrow card), and
-/// across the same plot a line of the `line` measure in a series colour of
-/// its own on a zero-anchored right-hand axis sharing the columns' gridlines.
+/// numbers do not fit, a figure or two shorter where three do not, or
+/// per-label with a left axis on a narrow card), and across the same plot a
+/// line of the `line` measure in a series colour of its own on a
+/// zero-anchored right-hand axis sharing the columns' gridlines.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -340,7 +340,8 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     };
 
     // Column values: try full numbers on the wide plot, then compact
-    // (`NumberFormat::for_headline`, a figure shorter where three do not fit),
+    // (`NumberFormat::for_headline`, a figure or two shorter where three do
+    // not fit),
     // else draw a left axis and write each three-figure compact value that
     // fits clear of other columns, other values and the line.
     let wide_x = layout_x(c.left + PAD, false);
@@ -363,7 +364,11 @@ pub(super) fn barline(c: &mut Ctx) -> f32 {
     let (plot_x, col_rects, pts, path, has_left_axis, col_values) =
         if let Some(placed) = wide_fits(&[full_nf]) {
             (wide_x, wide_rects, wide_pts, wide_path, false, placed)
-        } else if let Some(placed) = wide_fits(&[compact_nf, compact_nf.shorter()]) {
+        } else if let Some(placed) = wide_fits(&[
+            compact_nf,
+            compact_nf.shorter(),
+            compact_nf.shorter().shorter(),
+        ]) {
             (wide_x, wide_rects, wide_pts, wide_path, false, placed)
         } else {
             let narrow_x = layout_x(c.left + PAD + axis_w, true);

@@ -7891,8 +7891,9 @@ fn m22_a_crowded_line_reads_from_an_axis_on_the_right() {
     }
 }
 
-/// Twenty-four months of two single-digit counts as columns under a line
-/// of `rate`.
+/// Twenty-four months of two single-digit counts as columns, whose values
+/// just fit over them from 400 to 416 px and fit at 448, under a line of
+/// `rate`.
 fn single_digit_months(rate: &dyn Fn(i32) -> f64) -> tiles_intent::Intent {
     let rows: Vec<serde_json::Value> = (0..24)
         .flat_map(|i| {
@@ -7911,23 +7912,31 @@ fn single_digit_months(rate: &dyn Fn(i32) -> f64) -> tiles_intent::Intent {
     tiles_intent::parse(&v.to_string()).unwrap()
 }
 
+/// The crowded card's rising rate, month `i`.
+fn rising_rate(i: i32) -> f64 {
+    ((6.0 + f64::from(i % 7) * 0.31 + f64::from(i) * 0.04) * 10.0).round() / 10.0
+}
+
 #[test]
 fn m22_the_right_axis_never_costs_the_columns_their_values() {
     // Oracle: ADR-146's rule, kept by ADR-159, that the line's axis on the
-    // right costs no column its value. A flat line at 7% and one along the
-    // top gridline at 10% run clear of the values over these 48 single-digit
-    // columns, so only the axis' room could cost one; from 640 px, where the
-    // plot left of the axis keeps two values side by side 2 px apart, every
-    // column writes its value and no axis is drawn on the left. (Under 640 px
-    // it costs them: ADR-159 records it.)
+    // right costs no column its value. Whether the columns' values fit over
+    // them is the columns' own question: ADR-143's whole plot writes all 48
+    // from 400 px, so under a flat, a zigzag or a rising line, each taking
+    // the axis on the right, every column writes its value too and no axis
+    // is drawn on the left.
     let e = engine();
-    for width in [640.0, 768.0, 896.0] {
+    let flat = single_digit_months(&|_| 7.0);
+    let zigzag = single_digit_months(&|i| if i % 2 == 0 { 6.6 } else { 7.7 });
+    let rising = single_digit_months(&rising_rate);
+    let mut short = Vec::new();
+    for width in [400.0, 408.0, 416.0, 448.0, 512.0, 640.0] {
         let opts = Options {
             width,
             ..Options::default()
         };
-        for rate in [7.0, 10.0] {
-            let s = e.scene(&single_digit_months(&|_| rate), &opts).unwrap();
+        for (name, line) in [("flat", &flat), ("zigzag", &zigzag), ("rising", &rising)] {
+            let s = e.scene(line, &opts).unwrap();
             let columns = s
                 .part(Part::Value)
                 .filter(|t| !t.text().unwrap().ends_with('%'))
@@ -7938,15 +7947,19 @@ fn m22_the_right_axis_never_costs_the_columns_their_values() {
                 .count();
             assert!(
                 right_axis(&e, &s).len() >= 2,
-                "{rate}% at {width}: the line's axis is drawn"
+                "{name} at {width}: the line's axis is drawn"
             );
-            assert_eq!(
-                (columns, left_axis),
-                (48, 0),
-                "{rate}% at {width}: the line's axis costs no column its value"
-            );
+            if (columns, left_axis) != (48, 0) {
+                short.push(format!(
+                    "{name} at {width}: {columns} of 48, {left_axis} left ticks"
+                ));
+            }
         }
     }
+    assert!(
+        short.is_empty(),
+        "M22: the line's axis costs no column its value: {short:#?}"
+    );
 }
 
 #[test]
@@ -8171,10 +8184,11 @@ fn m22_combo_chart_on_80_and_100_column_terminals() {
     assert_reads_from_right_axis(&e, &rticks, &line_points(&s), &rates, at);
     assert_right_axis_room_and_gridlines(&e, &s, &rticks, at);
 
-    // 12 months at an 80-column terminal (576 px): a column is 17 px, and a
-    // numerator's shorter value (5.1K, 25 px) is wider than the 23 px between
-    // the denominators beside it, so the numerators read from a left axis
-    // while every denominator carries its compact value, the last included.
+    // 12 months at an 80-column terminal (576 px): a column is 17 px, too
+    // narrow for a numerator's value in two figures (5.1K, 25 px) between the
+    // denominators beside it, so the numerators take one (5K, 15 px): every
+    // column carries its value with no left axis, every point its value, and
+    // every month its label.
     let s = e
         .scene(
             &full_year,
@@ -8193,23 +8207,28 @@ fn m22_combo_chart_on_80_and_100_column_terminals() {
     assert_eq!(
         col_vals,
         [
-            "104K", "98.6K", "112K", "109K", "110K", "108K", "114K", "118K", "110K", "112K",
-            "131K", "143K"
+            "5K", "104K", "5K", "98.6K", "5K", "112K", "5K", "109K", "5K", "110K", "5K", "108K",
+            "5K", "114K", "5K", "118K", "5K", "110K", "4K", "112K", "6K", "131K", "6K", "143K"
         ],
-        "{at}: all 12 denominator values written, in month order"
+        "{at}: all 24 column values written, in month order"
     );
     let left_ticks = s
         .part(Part::AxisLabel)
         .filter(|t| text_box(&e, t).right <= s.plot.left)
         .count();
-    assert!(
-        left_ticks >= 2,
-        "{at}: left axis drawn when numerator values are left out (M1)"
-    );
+    let line_vals = s
+        .part(Part::Value)
+        .filter(|t| t.text().unwrap().ends_with('%'))
+        .count();
     let rticks = right_axis(&e, &s);
     assert_set_as_the_line(&e, &s, &rticks, at);
     assert_reads_from_right_axis(&e, &rticks, &line_points(&s), &rates, at);
     assert_right_axis_room_and_gridlines(&e, &s, &rticks, at);
+    assert_eq!(
+        (left_ticks, line_vals, labels_under(&e, &s).len()),
+        (0, 12, 12),
+        "{at}: no left axis, every point's value and every month"
+    );
 }
 
 #[test]

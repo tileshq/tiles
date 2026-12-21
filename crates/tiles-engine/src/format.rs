@@ -78,12 +78,16 @@ impl NumberFormat {
         Self { unit, ..self }
     }
 
-    /// The headline format a figure shorter, for a mark's value with no
-    /// room for three: 5120 reads 5.1K and 98600 99K, while 104200 keeps
-    /// 104K, as no figure left of the point is dropped.
+    /// The headline format a figure shorter (to one at least), for a mark's
+    /// value with no room for its figures: 5120 reads 5.1K and then 5K,
+    /// 98600 99K, while 104200 keeps 104K, as no figure left of the point is
+    /// dropped.
     #[must_use]
     pub fn shorter(self) -> Self {
-        Self { figures: 2, ..self }
+        Self {
+            figures: (self.figures - 1).max(1),
+            ..self
+        }
     }
 
     /// For axis ticks: thousands written `3k` when every tick is a whole
@@ -310,6 +314,12 @@ mod tests {
         assert_eq!(short.format(98_600.0), "99K");
         assert_eq!(short.format(104_200.0), "104K");
         assert_eq!(short.format(5_000.0), "5K");
+        let shortest = short.shorter();
+        assert_eq!(shortest.format(5_120.0), "5K");
+        assert_eq!(shortest.format(4_410.0), "4K");
+        assert_eq!(shortest.format(98_600.0), "99K");
+        assert_eq!(shortest.format(104_200.0), "104K");
+        assert_eq!(shortest.shorter(), shortest);
         let usd = NumberFormat::for_headline(&[1_032_000.0])
             .shorter()
             .with_unit(Some(tiles_intent::Unit::Usd));
