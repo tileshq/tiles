@@ -1,0 +1,12 @@
+label=ghostty
+date=Mon Dec 21 09:09:40 PST 2026
+TERM_PROGRAM=ghostty
+TERM=xterm-ghostty
+HOME=/tmp/tiles-gate-vm2/homes/ghostty.fEpw2y
+scratch=/tmp/tiles-gate-vm2/homes/ghostty.fEpw2y
+tty=/dev/ttys003
+stty=36 100
+cols=80
+rows=24
+tiles=/Users/lume/agent/repos/tiles/target/release/tiles
+opencode=/Users/lume/.opencode/bin/opencode opencode v2.6.6

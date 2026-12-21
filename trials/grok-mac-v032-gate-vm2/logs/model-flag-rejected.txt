@@ -1,0 +1,6 @@
+OpenCode 2.6.6 rejects --model on the TUI root command.
+Command: tiles run opencode --model opencode/deepseek-v4.1-flash-free --auto
+ERROR
+  Unrecognized flag: --model in command opencode
+exit=1
+Workaround: pin model in scratch HOME ~/.config/opencode/opencode.json and run tiles run opencode --auto

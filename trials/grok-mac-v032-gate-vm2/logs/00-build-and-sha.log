@@ -1,0 +1,26 @@
+date: Mon Dec 21 09:09:05 PST 2026
+HEAD=8362d419604de514e265fa05eed4fce12cbcbbda
+HOME=/Users/lume
+tiles --version: tiles 0.0.0 (intent schema 1)
+sha256: c157081b7951d1a62074128dd18a827f58eae1de622c9f9fb070be9ea8cb78e1  /Users/lume/agent/repos/tiles/target/release/tiles
+--- cargo build --release log tail ---
+   Compiling unicode-width v0.2.2
+   Compiling skia-safe v0.153.3
+   Compiling vt100 v0.16.2
+   Compiling pty-process v0.5.3
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling ureq v3.4.2
+   Compiling tiles-net v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-net)
+   Compiling tiles-omni v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-omni)
+   Compiling tiles-mcp v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-mcp)
+   Compiling tiles-cli v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-cli)
+warning: function `own_login` is never used
+   --> crates/tiles-cli/src/serve.rs:206:15
+    |
+206 | pub(crate) fn own_login() -> Result<OmniConfig, String> {
+    |               ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `tiles-cli` (lib) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 47.51s

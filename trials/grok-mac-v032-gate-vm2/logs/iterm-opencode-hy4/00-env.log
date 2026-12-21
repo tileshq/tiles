@@ -1,0 +1,9 @@
+label=iterm-opencode-hy4
+date=Mon Dec 21 09:17:42 PST 2026
+TERM_PROGRAM=iTerm.app
+TERM=xterm-256color
+HOME=/tmp/tiles-gate-vm2/homes/iterm-opencode-hy4.Siakfx
+scratch=/tmp/tiles-gate-vm2/homes/iterm-opencode-hy4.Siakfx
+model=opencode/hy4-flash-free
+stty=36 100
+tty=/dev/ttys002

@@ -1,0 +1,12 @@
+label=iterm
+date=Mon Dec 21 09:11:12 PST 2026
+TERM_PROGRAM=iTerm.app
+TERM=xterm-256color
+HOME=/tmp/tiles-gate-vm2/homes/iterm.NjTQSX
+scratch=/tmp/tiles-gate-vm2/homes/iterm.NjTQSX
+tty=/dev/ttys001
+stty=38 107
+cols=80
+rows=24
+tiles=/Users/lume/agent/repos/tiles/target/release/tiles
+opencode=/Users/lume/.opencode/bin/opencode opencode v2.6.6

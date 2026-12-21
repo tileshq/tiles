@@ -1,0 +1,10 @@
+Tiles 0.0.0 setup
+  Tiles on PATH  (installed)
+  Terminal       (iterm2: nothing to set up)
+  Claude Code    (skipped: not on PATH)
+  Codex          (skipped: not on PATH)
+  OpenCode       (nothing to install: a launcher with a background service, so tiles run opencode gives each session a private server with Tiles)
+  Pi             (skipped: not on PATH)
+  Shell          (would add Tiles to zsh: opencode, typed in a new terminal tab, starts with Tiles)
+  Omni           (not connected; optional, see tiles omni --help)
+Dry run: nothing changed.

@@ -1,0 +1,3 @@
+ghostty hy4 session TILES_COLS from tiles mcp env: 100
+iterm hy4 session stty at launch: 36 100
+iterm hy4 session TILES_COLS from tiles mcp env: 100
