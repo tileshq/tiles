@@ -1,0 +1,11 @@
+STEP: i
+COMMAND: sh scripts/test_package.sh
+START_UTC: 2026-12-21T11:10:48Z
+CWD: /Users/lume/agent/repos/tiles
+----- output -----
+bottle codename from Homebrew: big_sur
+package-macos.sh: one universal package, signed ad hoc, a tampered tarball refused; postinstall opens Terminal on tiles setup or prints the next step
+----- end output -----
+END_UTC: 2026-12-21T11:10:51Z
+WALL_SECONDS: 3.207
+EXIT_CODE: 0

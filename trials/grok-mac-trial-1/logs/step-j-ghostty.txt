@@ -1,0 +1,18 @@
+terminal=ghostty
+TERM=xterm-ghostty
+TERM_PROGRAM=ghostty
+start_utc=2026-12-21T11:11:40Z
+----- tiles check -----
+fail version: tiles 0.0.0, a build that carries no release tag
+pass terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+pass graphics: kitty yes, sixel no, for the kitty-placeholders route
+pass cell size: TILES_CELL_PX=8x17, from the terminal's CSI 16 t reply; CSI 16 t reply 8x17; window size 8x17 per cell, read as points 16x34
+pass scale: 2 device px a CSS px, as the terminal proves none
+pass rows: the kitty-placeholders route scrolls a whole card except Pi's own, which Pi draws within the window, so it needs no TILES_ROWS
+pass motion: no entrance on the kitty-placeholders route
+fail harnesses: none of pi, opencode, claude or codex on PATH
+pass theme: dark for every harness, from the default
+pass cards: /Users/lume/Library/Caches/tiles/cards, 0 saved
+----- end tiles check -----
+exit_code=1
+end_utc=2026-12-21T11:11:40Z

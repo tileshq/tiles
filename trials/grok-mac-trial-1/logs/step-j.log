@@ -1,0 +1,57 @@
+STEP: j
+COMMAND: tiles check in Terminal.app and Ghostty
+START_UTC: 2026-12-21T11:11:12Z
+CWD: /Users/lume/agent/repos/tiles
+binary: /Users/lume/agent/repos/tiles/target/debug/tiles
+Ghostty: installed via Homebrew cask ghostty 1.4.0
+display: Finder desktop bounds 0,0,1280,800; fullscreen screencapture 1280x800
+----- Terminal.app -----
+open: osascript tell Terminal to do script run-check.sh terminal
+terminal=terminal
+TERM=xterm-256color
+TERM_PROGRAM=Apple_Terminal
+start_utc=2026-12-21T11:11:30Z
+----- tiles check -----
+fail version: tiles 0.0.0, a build that carries no release tag
+fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+fail graphics: kitty not asked, sixel no, for the text route
+pass cell size: TILES_CELL_PX=14x30, from the window size, read as points; CSI 16 t reply none; window size 7x15 per cell, read as points 14x30
+pass scale: 2 device px a CSS px, as the terminal proves none
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+fail harnesses: none of pi, opencode, claude or codex on PATH
+pass theme: dark for every harness, from the default
+pass cards: /Users/lume/Library/Caches/tiles/cards, 0 saved
+----- end tiles check -----
+exit_code=1
+end_utc=2026-12-21T11:11:31Z
+----- Ghostty -----
+open: open -na /Applications/Ghostty.app --args -e /tmp/grok-mac-trial-1/run-check.sh ghostty
+terminal=ghostty
+TERM=xterm-ghostty
+TERM_PROGRAM=ghostty
+start_utc=2026-12-21T11:11:40Z
+----- tiles check -----
+fail version: tiles 0.0.0, a build that carries no release tag
+pass terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+pass graphics: kitty yes, sixel no, for the kitty-placeholders route
+pass cell size: TILES_CELL_PX=8x17, from the terminal's CSI 16 t reply; CSI 16 t reply 8x17; window size 8x17 per cell, read as points 16x34
+pass scale: 2 device px a CSS px, as the terminal proves none
+pass rows: the kitty-placeholders route scrolls a whole card except Pi's own, which Pi draws within the window, so it needs no TILES_ROWS
+pass motion: no entrance on the kitty-placeholders route
+fail harnesses: none of pi, opencode, claude or codex on PATH
+pass theme: dark for every harness, from the default
+pass cards: /Users/lume/Library/Caches/tiles/cards, 0 saved
+----- end tiles check -----
+exit_code=1
+end_utc=2026-12-21T11:11:40Z
+----- stills -----
+-rw-r--r--@ 1 lume  wheel  429077 Dec 21 03:11 /tmp/grok-mac-trial-1/stills/ghostty-tiles-check-fullscreen.png
+-rw-r--r--@ 1 lume  wheel  160222 Dec 21 03:12 /tmp/grok-mac-trial-1/stills/ghostty-tiles-check.png
+-rw-r--r--@ 1 lume  wheel  423329 Dec 21 03:11 /tmp/grok-mac-trial-1/stills/terminal-tiles-check-fullscreen.png
+-rw-r--r--@ 1 lume  wheel  180232 Dec 21 03:11 /tmp/grok-mac-trial-1/stills/terminal-tiles-check.png
+----- end output -----
+END_UTC: 2026-12-21T11:12:50Z
+WALL_SECONDS: 98.0
+EXIT_CODE: 1
+NOTE: tiles check exited 1 in Terminal.app and Ghostty. Fail lines on this VM: version 0.0.0 (no release tag), no harnesses on PATH; Terminal.app also fails terminal/graphics because it is the text route. Ghostty passed terminal, graphics, cell size, scale, rows, motion, theme, cards.

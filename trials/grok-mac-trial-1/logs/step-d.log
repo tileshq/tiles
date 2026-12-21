@@ -1,0 +1,14 @@
+STEP: d
+COMMAND: cargo clippy -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-cli/compose,tiles-engine/compose --all-targets --locked -- -D warnings
+START_UTC: 2026-12-21T10:54:32Z
+CWD: /Users/lume/agent/repos/tiles
+----- output -----
+[1m[92m    Checking[0m tiles-term v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-term)
+[1m[92m   Compiling[0m tiles-engine v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-engine)
+[1m[92m    Checking[0m tiles-mcp v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-mcp)
+[1m[92m    Checking[0m tiles-cli v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-cli)
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 4.63s
+----- end output -----
+END_UTC: 2026-12-21T10:54:37Z
+WALL_SECONDS: 4.714
+EXIT_CODE: 0

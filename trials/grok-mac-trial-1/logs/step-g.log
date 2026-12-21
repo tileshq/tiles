@@ -1,0 +1,20 @@
+STEP: g
+COMMAND: env CI=true GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted TILES_KEYCHAIN_TEST=on-a-throwaway-runner cargo test --workspace --locked --test keychain -- --ignored --nocapture
+START_UTC: 2026-12-21T11:10:22Z
+CWD: /Users/lume/agent/repos/tiles
+----- output -----
+[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+[1m[92m     Running[0m tests/keychain.rs (target/debug/deps/keychain-874b2e1e2b859c64)
+
+running 1 test
+locked, no item: not found
+locked, a key with no URL: ["tiles: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key. Tiles' tools in opencode ask before each call; run tiles install opencode again once tiles doctor shows the login you want, or none\n", "tiles: there is an Omni login, but it cannot be used: the Keychain holds an Omni API key but no Omni URL; run tiles omni set-key. Tiles' tools in codex ask before each call; run tiles install codex again once tiles doctor shows the login you want, or none\n"]
+another program's item: status -25293
+test a_login_the_keychain_refuses_installs_to_ask ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 21.43s
+
+----- end output -----
+END_UTC: 2026-12-21T11:10:43Z
+WALL_SECONDS: 21.568
+EXIT_CODE: 0
