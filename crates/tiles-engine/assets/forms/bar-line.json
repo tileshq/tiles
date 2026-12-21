@@ -1,8 +1,8 @@
 {
   "name": "bar-line",
-  "summary": "Columns side by side for each category, one per series, under a line of a second measure on its own scale: such as a count and its base as columns with their rate as the line. The line writes its values over or under its points where there is room; on a crowded card, named and last first and as many more as fit, and where the plot keeps its columns' width and its category labels an axis on the right reads the rest. The line's values take line_unit.",
+  "summary": "Wide columns side by side for each category, one per series, carrying their values over them (in compact form when full numbers do not fit, or per-label with a left axis on a narrow card), with a line of a second measure drawn across the same plot in a series colour of its own on a zero-anchored right-hand axis sharing the columns' gridlines, each point labelled on a knockout patch: such as a count and its base as columns with their rate as the line. The line's values take line_unit.",
   "layout": "barline",
-  "width": { "min": 52, "max": 88, "per_point": 6 },
+  "width": { "min": 52, "max": 120, "per_column": 3, "wide_single": true },
   "roles": [
     {
       "name": "x",
@@ -26,7 +26,7 @@
       "name": "line",
       "kind": "number",
       "required": true,
-      "doc": "the line's value for the category, such as a rate, on its own scale; one value per category, on any of its rows"
+      "doc": "the line's value for the category, such as a rate, on its own right-hand axis; one value per category, on any of its rows"
     }
   ]
 }

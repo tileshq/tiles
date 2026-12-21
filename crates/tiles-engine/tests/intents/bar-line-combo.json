@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "form": "bar-line",
+  "title": "Contact rate fell from 4.9% to 4.3% in 2026 while orders grew 37%",
+  "subtitle": "Contacts and orders as columns, contact rate as the line, Jan to Dec 2026",
+  "claim": {
+    "kind": "trend",
+    "tone": "good"
+  },
+  "fields": {
+    "x": "month",
+    "y": ["contacts", "orders"],
+    "line": "contact rate"
+  },
+  "line_unit": "percent",
+  "data": {
+    "rows": [
+      { "month": "2026-01", "contacts": 5120, "orders": 104200, "contact rate": 4.91 },
+      { "month": "2026-02", "contacts": 4870, "orders": 98600, "contact rate": 4.94 },
+      { "month": "2026-03", "contacts": 5310, "orders": 112400, "contact rate": 4.72 },
+      { "month": "2026-04", "contacts": 4960, "orders": 108900, "contact rate": 4.55 },
+      { "month": "2026-05", "contacts": 4720, "orders": 110300, "contact rate": 4.28 },
+      { "month": "2026-06", "contacts": 4580, "orders": 107800, "contact rate": 4.25 },
+      { "month": "2026-07", "contacts": 4890, "orders": 113500, "contact rate": 4.31 },
+      { "month": "2026-08", "contacts": 5240, "orders": 118200, "contact rate": 4.43 },
+      { "month": "2026-09", "contacts": 4650, "orders": 109700, "contact rate": 4.24 },
+      { "month": "2026-10", "contacts": 4410, "orders": 111900, "contact rate": 3.94 },
+      { "month": "2026-11", "contacts": 5630, "orders": 131400, "contact rate": 4.28 },
+      { "month": "2026-12", "contacts": 6080, "orders": 142600, "contact rate": 4.26 }
+    ]
+  }
+}

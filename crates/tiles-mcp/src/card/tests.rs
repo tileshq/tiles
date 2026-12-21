@@ -38,6 +38,7 @@ impl Painter for FakePainter {
                 min: 36,
                 ideal: 40,
                 max: 72,
+                wide: false,
             })
         } else {
             Err(IntentError::new("form", "unknown", "use column"))
@@ -2140,6 +2141,7 @@ fn card_width_follows_the_content_within_the_terminal() {
         min: 48,
         ideal: 66,
         max: 72,
+        wide: false,
     };
     assert_eq!(look(20).card_cols(line), 35, "the engine's narrowest tile");
     assert_eq!(look(60).card_cols(line), 52, "the terminal less a margin");
@@ -2148,8 +2150,19 @@ fn card_width_follows_the_content_within_the_terminal() {
         min: 60,
         ideal: 90,
         max: 90,
+        wide: false,
     };
     assert_eq!(look(300).card_cols(wide), 72);
+    let combo = Fit {
+        min: 52,
+        ideal: 120,
+        max: 120,
+        wide: true,
+    };
+    assert_eq!(look(80).card_cols(combo), 72, "bounded by 80-col room");
+    assert_eq!(look(120).card_cols(combo), 112, "bounded by 120-col room");
+    assert_eq!(look(160).card_cols(combo), 120, "bar-line asks up to 120");
+    assert_eq!(look(300).card_cols(combo), 120, "capped at bar-line max");
     assert!((look(60).width_css(52) - 416.0).abs() < 0.01);
 }
 
