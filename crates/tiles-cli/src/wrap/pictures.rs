@@ -724,6 +724,52 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Asking for a cut reads, decodes and encodes nothing: the work does,
+    /// on the cutter's thread. A frame's file written again between the ask
+    /// and the work is cut as written then, and the card's pixels are
+    /// decoded only once its work runs.
+    #[test]
+    fn a_cut_is_read_decoded_and_encoded_only_by_its_work() {
+        let (dir, mut pictures) = folder("cut-later");
+        let cards = dir.join("cards");
+        let whole = pictures.flat_png(64, 32, (10, 20, 30)).unwrap();
+        std::fs::write(cards.join("a1b2c3.png"), &whole).unwrap();
+        let before = pictures.flat_png(64, 32, (40, 50, 60)).unwrap();
+        std::fs::write(cards.join("a1b2c3-anim-00.png"), &before).unwrap();
+        std::fs::write(
+            cards.join("a1b2c3.json"),
+            r#"{"cols": 4, "rows": 2, "frames": 2, "session": "0000000000000007"}"#,
+        )
+        .unwrap();
+        let away = |work: CutWork| std::thread::spawn(work).join().unwrap();
+        let cut = |frame| Cut {
+            id: "a1b2c3".into(),
+            frame,
+            first: 1,
+            count: 1,
+        };
+        let cut_before = pictures.frame_band_png("a1b2c3", 0, 1, 1).unwrap();
+        let part = pictures.cut_work(&cut(Some(0))).unwrap();
+        let after = pictures.flat_png(64, 32, (70, 80, 90)).unwrap();
+        std::fs::write(cards.join("a1b2c3-anim-00.png"), &after).unwrap();
+        let cut_after = pictures.frame_band_png("a1b2c3", 0, 1, 1).unwrap();
+        assert_ne!(cut_before, cut_after, "the two frames differ");
+        assert_eq!(
+            away(part),
+            Some(vec![cut_after]),
+            "the file as written then"
+        );
+        let band = pictures.cut_work(&cut(None)).unwrap();
+        assert!(pictures.pixels.get("a1b2c3").is_none(), "not decoded yet");
+        let made = away(band);
+        assert!(
+            pictures.pixels.get("a1b2c3").is_some(),
+            "decoded by the work"
+        );
+        assert_eq!(made, Some(vec![pictures.band_png("a1b2c3", 1, 1).unwrap()]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Only what can be cut is asked: no frame past the card's, no frame
     /// file not there, no rows past the card's; a frame that is no picture
     /// gives nothing where it is cut.
