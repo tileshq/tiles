@@ -18,7 +18,11 @@
 //!   from its first row, a picture of them sent again as each row arrives,
 //!   and no picture reaches the screen's last row, so a token there stays
 //!   blanked until it scrolls up; the cells its picture leaves get the
-//!   harness's text back, as on pre-cut;
+//!   harness's text back, as on pre-cut; after a resize of the main screen,
+//!   which may push rows into the terminal's scrollback or pull them back,
+//!   it paints from the harness's cursor until the harness puts it on a row
+//!   by number, while the alternate screen, with no scrollback, paints by
+//!   row number as before;
 //! - a whole card whose block shows only its first or last row (the rest
 //!   off the screen or the harness's viewport) still draws that row;
 //! - pre-cut: the card shows from its block's first row, never waiting for
@@ -90,6 +94,20 @@
 //! - while the harness holds a synchronized update, the paint waits for the
 //!   update's end and goes in just before it, so it never reads a frame the
 //!   harness has half drawn; otherwise it is wrapped in synchronized output;
+//! - sixel: after a taller resize of the main screen the terminal may pull
+//!   rows back from its scrollback (foot and `XTerm` do, as many as the rows
+//!   gained, foot more when blank rows stand under the cursor), moving its
+//!   text and cursor down together while the model adds rows at the foot,
+//!   and after a shorter one it pushes rows off its top (foot every row
+//!   lost, `XTerm` enough to keep the cursor), which the model pushes too,
+//!   every row lost up to its cursor's row; so after any resize, until the
+//!   harness puts its cursor on a row of the main screen by number, every
+//!   paint of the main screen moves from the harness's cursor, saved and
+//!   restored around it, writes no row under the lowest that cursor has
+//!   stood on, and paints nothing while the harness holds a cursor saved;
+//!   once it does, the model forgets the rows written before, which the
+//!   terminal keeps as it shows them; the alternate screen, with no
+//!   scrollback, neither ends this nor paints under it;
 //! - a panic inside the screen model (`vt100` has some on narrowing resizes
 //!   and one-row screens) never reaches the harness: the painter stops
 //!   drawing and passes every later byte through unchanged, adding only the
@@ -498,6 +516,24 @@ pub struct Painter<P: Pictures> {
     resized: HashSet<String>,
     /// Where the painter's own image ids wrap back to.
     first_image: u32,
+    /// Sixel: the model's rows may stand above the terminal's, by a count
+    /// the model cannot know: after a taller resize of the main screen the
+    /// terminal may pull rows back from its scrollback, as many as it holds
+    /// up to the rows gained, and foot more when blank rows stand under the
+    /// cursor, moving its text and its cursor down together, while the model
+    /// adds its rows at the foot; after a shorter one the model pushes at
+    /// least as many rows off its top as the terminal
+    /// ([`Painter::push_lost_rows`]). After any resize of the main screen,
+    /// until the harness puts its cursor on a row of the main screen by
+    /// number, a paint of the main screen moves from the harness's cursor,
+    /// which stands as far from every row of text in both
+    /// ([`Painter::goto`]), and writes no row under the lowest the cursor
+    /// has stood on the main screen since the last resize, kept here: the
+    /// terminal's cursor is on screen, so that row is too. The alternate
+    /// screen has no scrollback to pull from: what happens there leaves this
+    /// as it is, and a paint there moves by row number as before
+    /// ([`Painter::drifting`]).
+    drift: Option<u16>,
 }
 
 /// First image id the painter's own pictures use (pre-cut and sixel
@@ -812,6 +848,7 @@ impl<P: Pictures> Painter<P> {
             typing: HashMap::new(),
             resized: HashSet::new(),
             first_image: FIRST_IMAGE,
+            drift: None,
         }
     }
 
@@ -1055,13 +1092,30 @@ impl<P: Pictures> Painter<P> {
     /// resize can come while the harness's last read ended inside a
     /// sequence, and a delete inside it lost the colour it set and showed
     /// the rest of it as text.
+    ///
+    /// Sixel: a resize of the main screen starts [`Painter::drift`], or
+    /// during one starts its lowest row again from the cursor's, once a
+    /// shorter one has pushed the rows lost off the model's top.
     pub fn resize(&mut self, rows: u16, cols: u16) -> Vec<u8> {
         if self.broken {
             return self.pass(&[]);
         }
         let cut = self.tracker.take_cut();
         let out = contained(|| {
+            let screen = self.parser.screen();
+            let main = !screen.alternate_screen();
+            let sixel = self.route == Route::Sixel && main;
+            if sixel {
+                self.push_lost_rows(rows);
+            }
             self.parser.screen_mut().set_size(rows, cols);
+            if sixel {
+                let y = self.parser.screen().cursor_position().0;
+                self.drift = Some(y);
+                self.note(|| {
+                    format!("resized to {rows} by {cols}; painting from the cursor, rows to {y}")
+                });
+            }
             self.painted.clear();
             if self.route != Route::KittyPrecut {
                 let mut owed = self.forget_placements();
@@ -1077,6 +1131,29 @@ impl<P: Pictures> Painter<P> {
             Vec::new()
         });
         self.after_cut(cut, out)
+    }
+
+    /// Sixel, before a resize of the main screen to `rows`: a shorter
+    /// terminal pushes rows off its top into its scrollback, foot every row
+    /// lost and `XTerm` just enough to keep the cursor on the screen, the
+    /// text and the cursor moving up together. The model, whose screen drops
+    /// rows at its foot and pulls its cursor up onto the last row, scrolls
+    /// as many rows off its top first, every row lost up to the cursor's
+    /// row, and moves its cursor up with them, so the cursor stands as far
+    /// from every row of text as in the terminal ([`Painter::goto`]). It
+    /// pushes at least as many rows as either terminal, so a row it keeps
+    /// is still on the terminal's screen.
+    fn push_lost_rows(&mut self, rows: u16) {
+        let screen = self.parser.screen();
+        let lost = screen.size().0.saturating_sub(rows);
+        let pushed = lost.min(screen.cursor_position().0);
+        if pushed == 0 {
+            return;
+        }
+        let mut bytes = Vec::new();
+        let _ = write!(Sink(&mut bytes), "\x1b[{pushed}S\x1b[{pushed}A");
+        self.parser.process(&bytes);
+        self.note(|| format!("{pushed} rows pushed off the top before the resize"));
     }
 
     /// The screen model panicked, so its picture of the screen is no longer
@@ -1229,7 +1306,9 @@ impl<P: Pictures> Painter<P> {
     /// differ on some broken sequences.
     ///
     /// Each run of text goes in a call of its own too, so the rows it was
-    /// written on are known ([`Painter::written`]).
+    /// written on are known ([`Painter::written`]), and a run of sequences
+    /// ends with one that puts the cursor on a row by number, so the screen
+    /// it was put on is known.
     fn follow(&mut self, bytes: &[u8]) {
         let rest = bytes.iter().position(|b| !(0x80..0xc0).contains(b));
         let (half, rest) = bytes.split_at(rest.unwrap_or(bytes.len()));
@@ -1244,25 +1323,95 @@ impl<P: Pictures> Painter<P> {
         while at < rest.len() {
             let is_text = text(&self.reader, rest[at]);
             let start = at;
-            while at < rest.len() && text(&self.reader, rest[at]) == is_text {
+            let mut placed = false;
+            while !placed && at < rest.len() && text(&self.reader, rest[at]) == is_text {
                 self.reader.feed(&rest[at..=at]);
                 at += 1;
+                placed = !is_text && self.reader.take_placed();
             }
             let from = self.parser.screen().cursor_position().0;
             self.parser.process(&rest[start..at]);
             if is_text {
                 let to = self.parser.screen().cursor_position().0;
                 self.written.extend(from.min(to)..=from.max(to));
+            } else if placed && !self.parser.screen().alternate_screen() {
+                self.placed_by_harness();
             }
         }
+    }
+
+    /// The harness put its cursor on a row of the main screen by number (the
+    /// alternate screen has no scrollback to pull from, so a placement there
+    /// does not end the main screen's drift): the model's cursor is the
+    /// terminal's again, so [`Painter::drift`] ends, but the rows written
+    /// before may still stand where the terminal pulled them. The model
+    /// forgets them, cleared, so their cards are neither drawn nor blanked
+    /// until the harness writes them again; the terminal keeps what it shows
+    /// there. It runs once the harness's move is read and before anything
+    /// after it, so the rows the harness writes next are kept.
+    fn placed_by_harness(&mut self) {
+        if self.drift.take().is_none() {
+            return;
+        }
+        let attributes = self.parser.screen().attributes_formatted();
+        self.parser.process(b"\x1b[0m\x1b[2J");
+        self.parser.process(&attributes);
+        let mut owed = self.forget_placements();
+        self.pending.append(&mut owed);
+        self.note(|| {
+            "the harness placed its cursor; rows written before are forgotten".to_string()
+        });
+    }
+
+    /// [`Painter::drift`] while the model is on the main screen: the
+    /// alternate screen has no scrollback to pull from, so its rows are the
+    /// terminal's.
+    fn drifting(&self) -> Option<u16> {
+        self.drift
+            .filter(|_| !self.parser.screen().alternate_screen())
+    }
+
+    /// Moves to row `y`, column `x` of the model: by its number, or while the
+    /// rows drift ([`Painter::drifting`]) from the harness's cursor, which
+    /// [`Painter::paint_now`] saved: back to it, then up or down as many rows
+    /// as the model has between them, then to the column.
+    fn goto(&self, out: &mut Vec<u8>, y: u16, x: u16) {
+        if self.drifting().is_none() {
+            cup(out, y, x);
+            return;
+        }
+        let cy = self.parser.screen().cursor_position().0;
+        out.extend_from_slice(b"\x1b8");
+        let _ = match y.cmp(&cy) {
+            std::cmp::Ordering::Less => write!(Sink(out), "\x1b[{}A", cy - y),
+            std::cmp::Ordering::Greater => write!(Sink(out), "\x1b[{}B", y - cy),
+            std::cmp::Ordering::Equal => Ok(()),
+        };
+        let _ = write!(Sink(out), "\x1b[{}G", x + 1);
+    }
+
+    /// The last row a paint may write: while the rows drift
+    /// ([`Painter::drifting`]), the lowest the cursor has stood on.
+    fn reach(&self) -> u16 {
+        self.drifting().unwrap_or(u16::MAX)
     }
 
     /// The paint for the screen as it stands, with the harness's cursor and
     /// drawing attributes put back, in a synchronized update of its own
     /// unless the harness holds one, after `before`, the harness's bytes
     /// that update holds too.
+    ///
+    /// While the rows drift ([`Painter::drifting`]) the paint saves the
+    /// harness's cursor first and restores it last, and paints nothing while
+    /// the harness holds a cursor saved, which that save would overwrite.
     fn paint_now(&mut self, before: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
+        let drift = self.drifting().is_some();
+        if drift && self.tracker.saved {
+            self.note(|| "not painted: the harness has a cursor saved".to_string());
+            out.extend_from_slice(before);
+            return out;
+        }
         let mut paint = self.paint();
         if self.motion {
             self.step(&mut paint);
@@ -1279,11 +1428,19 @@ impl<P: Pictures> Painter<P> {
         if self.tracker.take_cut() {
             out.extend_from_slice(ST);
         }
+        if drift {
+            out.extend_from_slice(b"\x1b7");
+        }
         out.extend_from_slice(&paint);
         let screen = self.parser.screen();
+        if drift {
+            out.extend_from_slice(b"\x1b8");
+        }
         out.extend_from_slice(&screen.attributes_formatted());
-        let (y, x) = screen.cursor_position();
-        cup(&mut out, y, x.min(screen.size().1.saturating_sub(1)));
+        if !drift {
+            let (y, x) = screen.cursor_position();
+            cup(&mut out, y, x.min(screen.size().1.saturating_sub(1)));
+        }
         if sync {
             out.extend_from_slice(b"\x1b[?2026l");
         }
@@ -1385,6 +1542,21 @@ impl<P: Pictures> Painter<P> {
         scan
     }
 
+    /// [`Painter::scan`] of the screen as it stands, its tokens and half-typed
+    /// tokens only on the rows a paint may write ([`Painter::reach`]), once
+    /// the lowest row the cursor has stood on the main screen is brought up
+    /// to date.
+    fn scan_reach(&mut self, rows: u16, cols: u16) -> Scan {
+        if let Some(lowest) = self.drifting() {
+            self.drift = Some(lowest.max(self.parser.screen().cursor_position().0));
+        }
+        let mut scan = Self::scan(self.parser.screen(), rows, cols);
+        let reach = self.reach();
+        scan.found.retain(|(y, _)| *y <= reach);
+        scan.partials.retain(|(y, _)| *y <= reach);
+        scan
+    }
+
     fn paint(&mut self) -> Vec<u8> {
         // The deletes a resize inside a sequence owed go first, in the
         // paint's update after the harness's bytes at ground: before them
@@ -1411,7 +1583,7 @@ impl<P: Pictures> Painter<P> {
             sigs,
             found,
             partials,
-        } = Self::scan(self.parser.screen(), rows, cols);
+        } = self.scan_reach(rows, cols);
         if (!found.is_empty() || !partials.is_empty())
             && let Some(bg) = screen_background(self.parser.screen())
         {
@@ -1474,7 +1646,7 @@ impl<P: Pictures> Painter<P> {
             let growing = self.growing_typed(&copies, &totals, &cells, rows);
             best.extend(growing);
         }
-        self.above_last_row(&mut best, rows);
+        self.above_last_row(&mut best, rows.min(self.reach().saturating_add(1)));
         self.give_back_left(&mut out, &best);
         self.give_back_placed(&mut out, &best);
         self.blank_tokens(&mut out, &best, (&cells, &sigs), &found, &partials);
@@ -1497,7 +1669,9 @@ impl<P: Pictures> Painter<P> {
 
     /// Sixel: cuts each copy in `best` short of the screen's last row, since
     /// a sixel reaching it would scroll the screen, and drops a copy that
-    /// starts there, so its token stays blanked.
+    /// starts there, so its token stays blanked. While the rows drift
+    /// ([`Painter::drifting`]), `rows` ends at the lowest row the cursor has
+    /// stood on, which is as far as the terminal's last row may be.
     fn above_last_row(&self, best: &mut HashMap<String, Copy>, rows: u16) {
         if self.route != Route::Sixel {
             return;
@@ -1582,6 +1756,8 @@ impl<P: Pictures> Painter<P> {
                 }
             }
         }
+        let reach = self.reach();
+        blanks.retain(|(y, _, _)| *y <= reach);
         // A row a card covers is drawn over this paint: writing its old
         // text back first would only be blanked again.
         let text = self.route == Route::Text;
@@ -1604,7 +1780,7 @@ impl<P: Pictures> Painter<P> {
                 continue;
             }
             let x = u16::try_from(x).unwrap_or(0);
-            cup(out, y, x);
+            self.goto(out, y, x);
             out.extend(self.surround(y, x, len));
             out.extend(std::iter::repeat_n(b' ', len));
             self.painted.insert(y, sigs[usize::from(y)]);
@@ -1901,10 +2077,11 @@ impl<P: Pictures> Painter<P> {
         let Some(row) = screen.rows_formatted(x, len).nth(usize::from(y)) else {
             return;
         };
-        cup(out, y, x);
+        self.goto(out, y, x);
         out.extend_from_slice(b"\x1b[0m");
         out.extend(std::iter::repeat_n(b' ', usize::from(len)));
-        cup(out, y, x);
+        self.goto(out, y, x);
+        out.extend_from_slice(b"\x1b[0m");
         out.extend_from_slice(&row);
         self.painted.remove(&y);
         self.note(|| format!("row {y} written back from column {x} over {len} columns"));
@@ -2802,7 +2979,7 @@ impl<P: Pictures> Painter<P> {
         sigs: &[u64],
     ) {
         for y in ys {
-            cup(out, y, col);
+            self.goto(out, y, col);
             out.extend(self.surround(y, col, usize::from(cols)));
             out.extend(std::iter::repeat_n(b' ', usize::from(width)));
             self.painted.insert(y, sigs[usize::from(y)]);
@@ -3015,7 +3192,7 @@ impl<P: Pictures> Painter<P> {
                 let Some((image, bytes)) = self.picture(id, card, copy, width) else {
                     return;
                 };
-                cup(out, copy.y, copy.col);
+                self.goto(out, copy.y, copy.col);
                 out.extend(bytes);
                 self.placed.insert(id.to_string(), (copy, image));
             }
