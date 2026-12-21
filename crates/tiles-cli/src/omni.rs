@@ -1003,6 +1003,16 @@ mod tests {
             "{}",
             help.out
         );
+        // Setup's Omni line sends a new user here to connect.
+        assert!(
+            help.out
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .contains("tiles omni connects Tiles to your Omni account"),
+            "{}",
+            help.out
+        );
     }
 
     #[test]
