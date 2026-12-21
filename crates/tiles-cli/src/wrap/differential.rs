@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tiles_term::block;
@@ -573,7 +574,7 @@ impl Pictures for Painted {
         Some(CardInfo {
             cols: c.cols,
             rows: c.rows,
-            png: Rc::new(format!("card {id}").into_bytes()),
+            png: Arc::new(format!("card {id}").into_bytes()),
             size_px: (
                 u32::from(c.cols) * u32::from(w),
                 u32::from(c.rows) * u32::from(h),
