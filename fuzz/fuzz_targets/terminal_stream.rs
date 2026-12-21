@@ -22,6 +22,7 @@ use tiles_term::image::Rgba;
 #[allow(dead_code, unused_imports, unexpected_cfgs)]
 #[path = "../../crates/tiles-cli/src/wrap"]
 mod wrap {
+    pub mod cutter;
     pub mod escape;
     pub mod paint;
 }
