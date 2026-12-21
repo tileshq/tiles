@@ -70,11 +70,11 @@ jobs:
         run: python3 scripts/ci-main-gate.py
 
   # Decides which jobs this run may skip (ADR-064): a change to docs text
-  # alone skips the build, fuzz, tear and formal jobs, a change to docs text
-  # and add-ons alone skips fuzz, tear and formal, and an outside pull
-  # request without the full-ci label runs only policy and secrets. Only an
-  # output of `true` skips a job, so a crash, which leaves no output, runs
-  # everything.
+  # alone skips the build, fuzz, tear, formal and frame-model jobs, a change
+  # to docs text and add-ons alone skips fuzz, tear, formal and frame-model,
+  # and an outside pull request without the full-ci label runs only policy
+  # and secrets. Only an output of `true` skips a job, so a crash, which
+  # leaves no output, runs everything.
   plan:
     name: plan
     if: github.event_name != 'schedule' || vars.PUBLIC == 'true'
@@ -418,10 +418,10 @@ jobs:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: tear test --host "$TEAR_HOST" --runs 1000000 --time 20m --seed "$GITHUB_RUN_ID"
 
-  # The formal proofs (ADR-026): the painter's and the composed screen's TLA+
-  # models under TLC, which fail the job on a counterexample, and the Kani
-  # proofs of the kitty payload encoder, whose install and run may fail
-  # without blocking a PR until two green runs show their runtime.
+  # The formal proofs (ADR-026): the painter's TLA+ model under TLC, which
+  # fails the job on a counterexample, and the Kani proofs of the kitty
+  # payload encoder, whose install and run may fail without blocking a PR
+  # until two green runs show their runtime.
   formal:
     name: proofs
     needs: [main-gate, plan]
@@ -468,11 +468,26 @@ jobs:
           key: kani-${{ env.KANI_VERSION }}-${{ runner.os }}
       - name: Model-check the painter (TLC)
         run: sh verify/formal/painter/check.sh
-      - name: Model-check the composed screen's frames (TLC)
-        run: sh verify/formal/pipe/check.sh
       - name: Prove the kitty payload encoder (Kani)
         continue-on-error: true
         run: sh verify/formal/kitty/check.sh
+
+  # The composed screen's TLA+ model under TLC (ADR-026, ADR-100), which fails
+  # the job on a counterexample or when its CI bounds miss the broken variant
+  # they must catch. Its bounds take about 20 minutes, so it runs apart from
+  # the proofs job and its Kani install. It uses the runner's own Java.
+  frame-model:
+    name: frame model
+    needs: [main-gate, plan]
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-deep != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Model-check the composed screen's frames (TLC)
+        run: sh verify/formal/pipe/check.sh
 
   # No secret in the tree or in any commit, by gitleaks' default rules and
   # the allowances in .gitleaks.toml (ADR-024).
@@ -531,7 +546,7 @@ jobs:
   # plan job's output: a plan that fails cannot open it.
   checks-passed:
     name: checks passed
-    needs: [plan, pull-request-text, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, tear, formal, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -556,7 +571,7 @@ jobs:
   # warning marks a job that has grown and should be split or sped up.
   budget:
     name: time budget
-    needs: [plan, pull-request-text, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, tear, formal, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

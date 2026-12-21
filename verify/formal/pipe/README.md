@@ -1,6 +1,6 @@
 # Composed screen's frame model (TLA+, TLC)
 
-Rerun: `sh verify/formal/pipe/check.sh` runs the CI bounds and checks that they catch one broken variant (Java 11 or newer; the script fetches the pinned `tla2tools.jar` 1.7.4). `sh verify/formal/pipe/check.sh full` runs the full bounds, which take hours, and `sh verify/formal/pipe/check.sh mutants` runs each broken variant below and checks that TLC names the property it breaks. What each gave is under [What TLC gave](#what-tlc-gave).
+Rerun: `sh verify/formal/pipe/check.sh` runs the CI bounds and checks that they catch one broken variant (Java 11 or newer; the script fetches the pinned `tla2tools.jar` 1.7.4). `sh verify/formal/pipe/check.sh full` runs the full bounds, which take hours, and `sh verify/formal/pipe/check.sh mutants` runs each safety variant below, for 10 minutes at most, and checks that TLC names the property it breaks; it lists the four liveness variants as unjudged, and fails on a safety variant that breaks nothing or gets no verdict in its time. The mutants and the CI bounds need coreutils' `timeout`. What each gave is under [What TLC gave](#what-tlc-gave).
 
 `Pipe.tla` models the composed screen (ADR-100) from the harness's bytes to the terminal: the wrapper's loop in `crates/tiles-cli/src/wrap/compose/mod.rs` (`run`, `typed`, `pass`, `in_slices`, `Screen::stop`), the pipe in `crates/tiles-term/src/compose/pipe.rs` (`Pipe::frame` with `Body::read`, `due`, `sending`, `upload`, `resize`, `scroll`, `typed`, `touched`, `holding`, `withholds`, `suspend` with `Reveal::Owes`, `resume`, `leave`, `hand_over`), and the scene in `crates/tiles-term/src/compose/scene.rs` (`Scene::arrange` with `torn`, `growing`, `settling`, `reveal`, `hold_tail`, `show_ahead`, `first_ahead`, `hold`, `begin`, `hold_over`, `hold_space`, `interrupt`, `resized`, `show_moved`). Each operator names the function it models.
 
@@ -22,6 +22,8 @@ Rerun: `sh verify/formal/pipe/check.sh` runs the CI bounds and checks that they 
 | `KeysGo` | Whatever the person sends is taken in the end. | The person's keys never reach the harness. | `keys-wait-holding`: the loop's keys wait whenever `Pipe::holding` is true, which stays so after a tail's reveal until the next frame |
 
 ## What TLC gave
+
+ADR-100's gate item 2, a frame model of the pipe beside the painter's, is not met yet. Safety is checked at the CI bounds only. `Pipe.cfg` and `Two.cfg`, the full bounds, have no verdict on the corrected model yet. Liveness is unjudged: `HoldEnds`, `EntranceEnds`, `LinesShow` and `KeysGo`, so nothing yet shows that the keys the loop withholds (`Pipe::withholds`, `Input::wait`) always go in the end.
 
 Every count below is from TLC (`tla2tools.jar` 1.7.4, `-workers auto`) on a 4-core machine. GitHub's runner checks states at about the same rate: on the same config it found 238,000 distinct states a minute against 252,000.
 
@@ -57,7 +59,7 @@ Run once, outside CI, on this model:
 
 ### The broken variants
 
-Every safety variant breaks the property named for it on this model, in the bounds `check.sh mutants` gives it, each cut at 10 minutes:
+Every safety variant breaks the property named for it on this model, in the bounds `check.sh mutants` gives it. Each variant was run once, outside CI, with a 10-minute limit, on a 4-core machine:
 
 | Variant | Config | Breaks | Trace | Distinct states | Time |
 |---|---|---|---|---|---|
@@ -76,7 +78,7 @@ Every safety variant breaks the property named for it on this model, in the boun
 | `handover-keeps-pictures` | `Pipe.cfg` | `GaveUpCleanly` | 7 | 2,132 | 1 s |
 | `suspend-keeps-pictures` | `Pipe.cfg` | `TerminalGivenBack` | 8 | 9,255 | 2 s |
 
-`stop-drops-reveal` also breaks it in `CI_ends.cfg`'s bounds, in 20 s. The four liveness variants have no verdict, as above.
+`stop-drops-reveal` also breaks it in `CI_ends.cfg`'s bounds, in 20 s. The four liveness variants have no verdict, as above; `check.sh mutants` lists them as unjudged and runs none of them.
 
 ## What one step stands for
 
@@ -99,6 +101,6 @@ What a frame shows inside a row: the cells, marker text and its blanking (`frame
 
 ## When to look again
 
-A change to any function named at the top, to `Input::take`, `Input::wait` or `Input::waited` in `crates/tiles-cli/src/wrap/compose/input.rs`, to where `run` calls `typed`, or to the constants they use. Change the operator that models the function in the same commit, then run the check, and `check.sh mutants` when a property or a broken variant changes. To trust a change to the model, add the bug as a `Bug` value and see TLC name the property.
+A change to any function named at the top, to `Input::take`, `Input::wait` or `Input::waited` in `crates/tiles-cli/src/wrap/compose/input.rs`, to where `run` calls `typed`, or to the constants they use. Change the operator that models the function in the same commit, then run the check, and `check.sh mutants` when a property or a broken variant changes: it checks the safety variants and lists the liveness ones as unjudged. To trust a change to the model, add the bug as a `Bug` value and see TLC name the property.
 
 TLC prints a failure as a numbered trace of states. Replay the trace in a unit test beside the code it names, as `a_key_waits_for_the_kept_frame_that_shows_the_held_lines` in `crates/tiles-cli/src/wrap/compose/mod.rs` does. If that test fails, the code has a bug. If it passes, the model allows a step the code cannot take: correct the operator, never the property.

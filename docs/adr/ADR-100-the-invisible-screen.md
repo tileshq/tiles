@@ -64,6 +64,8 @@ It is turned on for one harness in one terminal at a time. Each needs all of the
 7. Every fault in [invisible-screen.md](../invisible-screen.md#what-does-not-work-yet) marked **before default** is mended.
 8. `TILES_COMPOSE=0` turns it off again. Today an unset variable means off; the switch must be read before the default changes.
 
+Item 2 is not met yet. The pipe's frame model (`verify/formal/pipe/`) is checked in CI at narrowed bounds only: its full bounds have no verdict on the corrected model, and its liveness properties have not been judged. The switch stays off until both are in.
+
 The card that shows at a block's first row (`TILES_COMPOSE_EARLY`) has a gate of its own: 0 predictions that differ at the last row over that harness's recordings, and a live run.
 
 ## Consequences
