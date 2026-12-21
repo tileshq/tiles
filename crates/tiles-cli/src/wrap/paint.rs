@@ -319,6 +319,31 @@ struct Early {
 /// keyed by card id, first screen row and column.
 type Copies = HashMap<(String, i32, usize), Vec<(u16, u16)>>;
 
+/// A kitty command waiting in the outbox: its bytes, or how to make them
+/// once it is next to go, so a queued entrance is encoded a command at a
+/// time, as the tick's budget sends it, never all in the tick that queues
+/// it.
+enum Queued {
+    Made(Vec<u8>),
+    Later(Box<dyn FnOnce() -> Vec<u8>>),
+}
+
+impl Queued {
+    /// The command's bytes, made now if not yet.
+    fn bytes(&mut self) -> &mut Vec<u8> {
+        if let Self::Later(_) = self {
+            let Self::Later(make) = std::mem::replace(self, Self::Made(Vec::new())) else {
+                unreachable!()
+            };
+            *self = Self::Made(make());
+        }
+        match self {
+            Self::Made(bytes) => bytes,
+            Self::Later(_) => unreachable!(),
+        }
+    }
+}
+
 /// Pre-cut: a cut the cutter made, with its PNGs.
 type Made = (Cut, Rc<Vec<Vec<u8>>>);
 
@@ -525,7 +550,7 @@ pub struct Painter<P: Pictures> {
     /// The harness's side panel ([`crate::harness::Harness::side_panel`]).
     panel: Option<(u16, u16)>,
     /// Entrance frames waiting to go to the terminal, a kitty command each.
-    outbox: std::collections::VecDeque<(String, Vec<u8>)>,
+    outbox: std::collections::VecDeque<(String, Queued)>,
     /// Entrances whose frames are still in the outbox.
     sending: HashMap<String, Entrance>,
     /// Cards shown before their entrance reached the terminal: they stay
@@ -2485,14 +2510,15 @@ impl<P: Pictures> Painter<P> {
         // (prototype, open/render/motion.py).
         let gap = u32::from(card.frame_ms).saturating_sub(10).max(1);
         let image = self.take_image_id();
+        let made = |bytes| (id.to_string(), Queued::Made(bytes));
         self.outbox
-            .push_back((id.to_string(), kitty::transmit_png(image, settled)));
+            .push_back(made(kitty::transmit_png(image, settled)));
         for frame in entrance {
             self.outbox
-                .push_back((id.to_string(), kitty::frame_png(image, frame, gap)));
+                .push_back(made(kitty::frame_png(image, frame, gap)));
         }
         self.outbox
-            .push_back((id.to_string(), kitty::frame_png(image, settled, gap)));
+            .push_back(made(kitty::frame_png(image, settled, gap)));
         let last = u32::try_from(entrance.len()).unwrap_or(u32::MAX - 2) + 2;
         self.sending.insert(
             id.to_string(),
@@ -2541,11 +2567,13 @@ impl<P: Pictures> Painter<P> {
     /// out can play.
     fn flush(&mut self, out: &mut Vec<u8>) {
         let mut budget = SEND_BUDGET.saturating_sub(std::mem::take(&mut self.spent));
-        while let Some((_, bytes)) = self.outbox.front() {
+        while let Some((_, queued)) = self.outbox.front_mut() {
+            let bytes = queued.bytes();
             if budget < SEND_BUDGET && bytes.len() > budget {
                 break;
             }
-            let Some((id, bytes)) = self.outbox.pop_front() else {
+            let bytes = std::mem::take(bytes);
+            let Some((id, _)) = self.outbox.pop_front() else {
                 break;
             };
             budget = budget.saturating_sub(bytes.len());
@@ -3093,9 +3121,12 @@ impl<P: Pictures> Painter<P> {
             if frames.len() != usize::from(card.frames) {
                 return;
             }
-            for (image, png) in images.iter().zip(&frames[1..=n]) {
+            // Encoded as the tick's budget sends each, not all now: a
+            // dashboard's frames are megabytes.
+            for (image, png) in images.iter().copied().zip(frames.into_iter().skip(1)) {
+                let make = move || kitty::transmit_png(image, &png);
                 self.outbox
-                    .push_back((id.to_string(), kitty::transmit_png(*image, png)));
+                    .push_back((id.to_string(), Queued::Later(Box::new(make))));
             }
             0
         } else {

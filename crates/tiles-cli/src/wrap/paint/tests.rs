@@ -28,6 +28,9 @@ struct Fake {
     huge: bool,
     /// Entrance frames the card has.
     frames: u16,
+    /// Bytes in each entrance frame's file, for frames as large as a
+    /// dashboard's; a few when 0.
+    frame_size: usize,
     /// Rows the card covers; 3 when 0.
     rows: u16,
     /// Columns the card covers; 20 when 0.
@@ -124,6 +127,8 @@ impl Pictures for Fake {
             .map(|n| {
                 if n + 1 == self.frames {
                     half(rows)
+                } else if self.frame_size > 0 {
+                    vec![u8::try_from(n).unwrap_or(0); self.frame_size]
                 } else {
                     format!("frame {n}").into_bytes()
                 }
@@ -3231,6 +3236,41 @@ fn precut_sends_the_entrance_ahead_as_an_image_per_frame() {
         "no placement, not frame 0, and not the half-resolution settled card"
     );
     assert!(p.tick(Duration::from_millis(100)).is_empty(), "sent once");
+}
+
+/// A dashboard's frames are megabytes: the tick that queues them encodes
+/// only those its budget sends and the one next, the rest as later ticks
+/// send them.
+#[test]
+fn precut_encodes_an_entrance_sent_ahead_a_frame_at_a_time() {
+    let mut p = Painter::new(
+        10,
+        40,
+        Route::KittyPrecut,
+        Fake {
+            frames: 12,
+            frame_size: 40 * 1024,
+            ..Fake::default()
+        },
+    )
+    .with_motion(None);
+    p.pictures.fresh = vec!["a1b2c3".into()];
+    let later = |p: &Painter<Fake>| {
+        p.outbox
+            .iter()
+            .filter(|(_, q)| matches!(q, super::Queued::Later(_)))
+            .count()
+    };
+    let sent = p.tick(Duration::from_millis(50));
+    assert!(contains(&sent, b"a=t"), "{} bytes", sent.len());
+    assert_eq!(p.outbox.len(), 9, "one of ten frames fits a tick");
+    assert_eq!(later(&p), 8, "only the next frame is encoded");
+    let sent = p.tick(Duration::from_millis(100));
+    assert_eq!(
+        sent,
+        kitty::transmit_png(frame_image(2), &vec![2; 40 * 1024])
+    );
+    assert_eq!((p.outbox.len(), later(&p)), (8, 7));
 }
 
 #[test]
