@@ -1,0 +1,193 @@
+tiles session 18040b92004d8088 on the kitty-precut route, 41 rows by 56 columns
+    409.0 resized to 41 by 60; 0 cards kept until placed again
+   3159.6 resized to 41 by 56; 0 cards kept until placed again
+  47932.4 e8b861 in the cache
+  47932.4 e8b861 entrance of 8 frames queued
+  48046.3 e8b861 entrance in the terminal
+  48372.2 89501f in the cache
+  48372.2 89501f entrance of 8 frames queued
+  48530.2 89501f entrance in the terminal
+  51361.0 e8b861 entrance starts
+  51361.0 e8b861 rows 1 to 2 placed frame 1 at screen row 20
+  51424.1 e8b861 rows 1 to 2 placed frame 2 at screen row 20
+  51470.4 e8b861 rows 1 to 3 placed frame 3 at screen row 20
+  51514.2 e8b861 rows 1 to 3 placed frame 4 at screen row 20
+  51585.9 e8b861 rows 1 to 3 placed frame 5 at screen row 20
+  51590.3 e8b861 rows 4 to 4 placed frame 5 at screen row 23
+  51607.2 e8b861 rows 5 to 6 placed frame 5 at screen row 24
+  51640.2 e8b861 rows 1 to 6 placed frame 6 at screen row 20
+  51677.4 e8b861 rows 1 to 6 placed frame 7 at screen row 20
+  51712.2 row 26 written back from column 5 over 7 columns
+  51712.2 e8b861 rows 1 to 6 placed frame 8 at screen row 20
+  51730.6 e8b861 rows 7 to 10 placed frame 8 at screen row 26
+  51765.1 e8b861 rows 1 to 10 placed settled at screen row 20
+  51765.1 e8b861 entrance over
+  51850.9 row 30 written back from column 5 over 2 columns
+  51867.8 row 30 written back from column 5 over 12 columns
+  51867.8 e8b861 rows 1 to 13 placed settled at screen row 17
+  51975.2 row 30 written back from column 5 over 8 columns
+  51992.5 row 30 written back from column 5 over 18 columns
+  51992.5 e8b861 rows 1 to 16 placed settled at screen row 14
+  52125.5 row 30 written back from column 5 over 12 columns
+  52125.5 e8b861 rows 1 to 17 placed settled at screen row 13
+  52161.4 row 30 written back from column 5 over 5 columns
+  52161.4 e8b861 rows 1 to 19 placed settled at screen row 11
+  52242.7 row 28 written back from column 5 over 47 columns
+  52242.7 row 29 written back from column 5 over 47 columns
+  52242.7 row 30 written back from column 5 over 18 columns
+  52242.7 e8b861 rows 1 to 20 placed settled at screen row 8
+  52260.1 e8b861 whole: rows 1 to 22 from screen row 7
+  52260.1 e8b861 rows 1 to 22 placed settled at screen row 7
+  52376.9 89501f entrance starts
+  52376.9 89501f rows 1 to 2 placed frame 1 at screen row 30
+  52395.2 row 26 written back from column 5 over 47 columns
+  52395.2 row 30 written back from column 5 over 48 columns
+  52395.2 row 31 written back from column 5 over 48 columns
+  52395.2 row 31 written back from column 5 over 48 columns
+  52395.2 89501f rows 1 to 3 placed frame 1 at screen row 27
+  52395.2 e8b861 rows 1 to 22 placed settled at screen row 4
+  52453.0 89501f rows 1 to 3 placed frame 2 at screen row 27
+  52493.4 89501f rows 1 to 3 placed frame 3 at screen row 27
+  52547.0 row 23 written back from column 5 over 47 columns
+  52547.0 row 30 written back from column 5 over 11 columns
+  52547.0 89501f rows 1 to 6 placed frame 4 at screen row 24
+  52547.0 e8b861 rows 1 to 22 placed settled at screen row 1
+  52582.6 89501f rows 1 to 6 placed frame 5 at screen row 24
+  52654.8 row 22 written back from column 5 over 47 columns
+  52654.8 row 30 written back from column 5 over 15 columns
+  52654.8 89501f rows 1 to 7 placed frame 6 at screen row 23
+  52654.8 e8b861 rows 1 to 22 placed settled at screen row 0
+  52676.3 row 20 written back from column 5 over 47 columns
+  52676.3 89501f rows 1 to 11 placed frame 6 at screen row 21
+  52676.3 e8b861 rows 3 to 22 placed settled at screen row 0
+  52711.1 89501f rows 1 to 11 placed frame 7 at screen row 21
+  52739.0 89501f rows 1 to 11 placed frame 8 at screen row 21
+  52779.9 row 19 written back from column 5 over 47 columns
+  52779.9 row 30 written back from column 5 over 48 columns
+  52779.9 row 31 written back from column 5 over 48 columns
+  52779.9 row 31 written back from column 5 over 48 columns
+  52779.9 89501f rows 1 to 10 placed settled at screen row 20
+  52779.9 89501f entrance over
+  52779.9 e8b861 rows 4 to 22 placed settled at screen row 0
+  52800.8 row 16 written back from column 5 over 47 columns
+  52800.8 row 30 written back from column 5 over 12 columns
+  52800.8 89501f rows 1 to 13 placed settled at screen row 17
+  52800.8 e8b861 rows 7 to 22 placed settled at screen row 0
+  52938.9 row 30 written back from column 5 over 6 columns
+  52958.1 row 13 written back from column 5 over 47 columns
+  52958.1 row 30 written back from column 5 over 16 columns
+  52958.1 89501f rows 1 to 16 placed settled at screen row 14
+  52958.1 e8b861 rows 10 to 22 placed settled at screen row 0
+  53057.0 row 12 written back from column 5 over 47 columns
+  53057.0 row 30 written back from column 5 over 12 columns
+  53057.0 89501f rows 1 to 17 placed settled at screen row 13
+  53057.0 e8b861 rows 11 to 22 placed settled at screen row 0
+  53074.6 row 10 written back from column 5 over 47 columns
+  53074.6 row 30 written back from column 5 over 2 columns
+  53074.6 e8b861 rows 13 to 22 placed settled at screen row 0
+  53108.7 89501f rows 1 to 19 placed settled at screen row 11
+  53180.9 row 9 written back from column 5 over 47 columns
+  53180.9 row 30 written back from column 5 over 16 columns
+  53180.9 89501f rows 1 to 20 placed settled at screen row 10
+  53180.9 e8b861 rows 14 to 22 placed settled at screen row 0
+  53197.4 89501f whole: rows 1 to 23 from screen row 8
+  53197.4 row 7 written back from column 5 over 47 columns
+  53197.4 89501f rows 1 to 23 placed settled at screen row 8
+  53197.4 e8b861 rows 16 to 22 placed settled at screen row 0
+  53297.3 row 5 written back from column 5 over 47 columns
+  53297.3 row 29 written back from column 5 over 48 columns
+  53297.3 row 30 written back from column 5 over 48 columns
+  53297.3 89501f rows 1 to 23 placed settled at screen row 6
+  53297.3 e8b861 rows 18 to 22 placed settled at screen row 0
+  53332.7 row 4 written back from column 5 over 47 columns
+  53332.7 row 28 written back from column 5 over 48 columns
+  53332.7 89501f rows 1 to 23 placed settled at screen row 5
+  53332.7 e8b861 rows 19 to 22 placed settled at screen row 0
+  53377.8 row 3 written back from column 5 over 47 columns
+  53377.8 row 27 written back from column 5 over 48 columns
+  53377.8 89501f rows 1 to 23 placed settled at screen row 4
+  53377.8 e8b861 rows 20 to 22 placed settled at screen row 0
+  86154.7 row 19 written back from column 5 over 48 columns
+  86154.7 89501f rows 1 to 13 placed settled at screen row 20
+  86154.7 e8b861 rows 4 to 22 placed settled at screen row 0
+  86694.5 wrote 66232 bytes to the terminal in 63.1 ms
+  86766.7 row 0 written back from column 5 over 47 columns
+  86766.7 row 1 written back from column 5 over 47 columns
+  86766.7 row 2 written back from column 5 over 47 columns
+  86766.7 row 3 written back from column 5 over 47 columns
+  86766.7 row 4 written back from column 5 over 47 columns
+  86766.7 row 5 written back from column 5 over 47 columns
+  86766.7 row 6 written back from column 5 over 47 columns
+  86766.7 row 7 written back from column 5 over 47 columns
+  86766.7 row 8 written back from column 5 over 47 columns
+  86766.7 row 9 written back from column 5 over 47 columns
+  86766.7 row 10 written back from column 5 over 47 columns
+  86766.7 row 11 written back from column 5 over 47 columns
+  86766.7 row 12 written back from column 5 over 47 columns
+  86766.7 row 13 written back from column 5 over 47 columns
+  86766.7 row 14 written back from column 5 over 47 columns
+  86766.7 row 15 written back from column 5 over 47 columns
+  86766.7 row 16 written back from column 5 over 47 columns
+  86766.7 row 17 written back from column 5 over 47 columns
+  86766.7 row 18 written back from column 5 over 47 columns
+  86766.7 e8b861 rows 1 to 13 placed settled at screen row 20
+  86766.7 89501f scrolled away; pictures deleted
+  86804.6 wrote 35791 bytes to the terminal in 106.2 ms
+  87745.6 row 25 written back from column 5 over 47 columns
+  87745.6 89501f rows 1 to 7 placed settled at screen row 26
+  87745.6 e8b861 rows 1 to 22 placed settled at screen row 3
+  87762.0 wrote 71550 bytes to the terminal in 27.2 ms
+  87869.2 row 8 written back from column 5 over 47 columns
+  87869.2 row 32 written back from column 5 over 48 columns
+  87869.2 89501f rows 1 to 23 placed settled at screen row 9
+  87869.2 e8b861 rows 15 to 22 placed settled at screen row 0
+  87981.5 row 3 written back from column 5 over 47 columns
+  87981.5 row 27 written back from column 5 over 48 columns
+  87981.5 row 28 written back from column 5 over 48 columns
+  87981.5 row 29 written back from column 5 over 48 columns
+  87981.5 row 30 written back from column 5 over 48 columns
+  87981.5 row 31 written back from column 5 over 48 columns
+  87981.5 89501f rows 1 to 23 placed settled at screen row 4
+  87981.5 e8b861 rows 20 to 22 placed settled at screen row 0
+  87984.7 wrote 67328 bytes to the terminal in 38.8 ms
+  89952.3 row 19 written back from column 5 over 48 columns
+  89952.3 89501f rows 1 to 13 placed settled at screen row 20
+  89952.3 e8b861 rows 4 to 22 placed settled at screen row 0
+  90400.4 row 0 written back from column 5 over 47 columns
+  90400.4 row 1 written back from column 5 over 47 columns
+  90400.4 row 2 written back from column 5 over 47 columns
+  90400.4 row 3 written back from column 5 over 47 columns
+  90400.4 row 4 written back from column 5 over 47 columns
+  90400.4 row 5 written back from column 5 over 47 columns
+  90400.4 row 6 written back from column 5 over 47 columns
+  90400.4 row 7 written back from column 5 over 47 columns
+  90400.4 row 8 written back from column 5 over 47 columns
+  90400.4 row 9 written back from column 5 over 47 columns
+  90400.4 row 10 written back from column 5 over 47 columns
+  90400.4 row 11 written back from column 5 over 47 columns
+  90400.4 row 12 written back from column 5 over 47 columns
+  90400.4 e8b861 rows 1 to 20 placed settled at screen row 13
+  90400.4 89501f scrolled away; pictures deleted
+  90791.4 row 13 written back from column 5 over 47 columns
+  90791.4 row 14 written back from column 5 over 47 columns
+  90791.4 row 15 written back from column 5 over 47 columns
+  90791.4 row 16 written back from column 5 over 47 columns
+  90791.4 row 17 written back from column 5 over 47 columns
+  90791.4 row 18 written back from column 5 over 47 columns
+  90791.4 row 19 written back from column 5 over 47 columns
+  90791.4 e8b861 rows 1 to 13 placed settled at screen row 20
+  94160.6 row 25 written back from column 5 over 47 columns
+  94160.6 89501f rows 1 to 7 placed settled at screen row 26
+  94160.6 e8b861 rows 1 to 22 placed settled at screen row 3
+  94558.5 row 8 written back from column 5 over 47 columns
+  94558.5 row 32 written back from column 5 over 48 columns
+  94558.5 89501f rows 1 to 23 placed settled at screen row 9
+  94558.5 e8b861 rows 15 to 22 placed settled at screen row 0
+  94948.2 row 3 written back from column 5 over 47 columns
+  94948.2 row 27 written back from column 5 over 48 columns
+  94948.2 row 28 written back from column 5 over 48 columns
+  94948.2 row 29 written back from column 5 over 48 columns
+  94948.2 row 30 written back from column 5 over 48 columns
+  94948.2 row 31 written back from column 5 over 48 columns
+  94948.2 89501f rows 1 to 23 placed settled at screen row 4
+  94948.2 e8b861 rows 20 to 22 placed settled at screen row 0

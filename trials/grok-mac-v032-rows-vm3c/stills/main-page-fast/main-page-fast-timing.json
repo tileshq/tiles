@@ -1,0 +1,62 @@
+{
+  "speed": "fast",
+  "gap_s": 0.04,
+  "x": "520",
+  "y": "280",
+  "stills": [
+    {
+      "i": 0,
+      "path": "/tmp/tiles-vm3c/stills/main-page-fast/main-page-fast-000.png",
+      "t": "2026-12-21T09:59:07.704-08:00",
+      "capture_ms": 135.1
+    },
+    {
+      "i": 1,
+      "path": "/tmp/tiles-vm3c/stills/main-page-fast/main-page-fast-001.png",
+      "t": "2026-12-21T09:59:07.887-08:00",
+      "capture_ms": 182.2
+    },
+    {
+      "i": 2,
+      "path": "/tmp/tiles-vm3c/stills/main-page-fast/main-page-fast-002.png",
+      "t": "2026-12-21T09:59:08.065-08:00",
+      "capture_ms": 178.8
+    },
+    {
+      "i": 3,
+      "path": "/tmp/tiles-vm3c/stills/main-page-fast/main-page-fast-003.png",
+      "t": "2026-12-21T09:59:08.423-08:00",
+      "capture_ms": 357.2
+    },
+    {
+      "i": 4,
+      "path": "/tmp/tiles-vm3c/stills/main-page-fast/main-page-fast-004.png",
+      "t": "2026-12-21T09:59:08.602-08:00",
+      "capture_ms": 179.2
+    },
+    {
+      "i": 5,
+      "path": "/tmp/tiles-vm3c/stills/main-page-fast/main-page-fast-005.png",
+      "t": "2026-12-21T09:59:09.075-08:00",
+      "capture_ms": 473.6
+    },
+    {
+      "i": 6,
+      "path": "/tmp/tiles-vm3c/stills/main-page-fast/main-page-fast-006.png",
+      "t": "2026-12-21T09:59:10.495-08:00",
+      "capture_ms": 1418.9
+    },
+    {
+      "i": 7,
+      "path": "/tmp/tiles-vm3c/stills/main-page-fast/main-page-fast-007.png",
+      "t": "2026-12-21T09:59:10.695-08:00",
+      "capture_ms": 200.4
+    },
+    {
+      "i": 8,
+      "path": "/tmp/tiles-vm3c/stills/main-page-fast/main-page-fast-008.png",
+      "t": "2026-12-21T09:59:10.880-08:00",
+      "capture_ms": 185.1
+    }
+  ]
+}

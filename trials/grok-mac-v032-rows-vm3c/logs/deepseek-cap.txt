@@ -1,0 +1,4 @@
+Free usage exceeded, subscribe to Go [retrying in ... attempt #1]
+Dialog: Free limit reached. Subscribe to OpenCode Go for reliable access to the best open-source models for $10/month. https://opencode.ai/go
+Model: opencode/deepseek-v4.1-flash-free
+Seen on the 90196558 Warp run after v0.3.1 completed on the same model. Did not subscribe.

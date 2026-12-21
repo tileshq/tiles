@@ -1,0 +1,146 @@
+{
+  "speed": "fast",
+  "gap_s": 0.04,
+  "x": "520",
+  "y": "280",
+  "stills": [
+    {
+      "i": 0,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-000.png",
+      "t": "2026-12-21T09:58:55.786-08:00",
+      "capture_ms": 60.9
+    },
+    {
+      "i": 1,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-001.png",
+      "t": "2026-12-21T09:58:55.885-08:00",
+      "capture_ms": 54.4
+    },
+    {
+      "i": 2,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-002.png",
+      "t": "2026-12-21T09:58:55.983-08:00",
+      "capture_ms": 54.5
+    },
+    {
+      "i": 3,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-003.png",
+      "t": "2026-12-21T09:58:56.086-08:00",
+      "capture_ms": 56.1
+    },
+    {
+      "i": 4,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-004.png",
+      "t": "2026-12-21T09:58:56.181-08:00",
+      "capture_ms": 51.9
+    },
+    {
+      "i": 5,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-005.png",
+      "t": "2026-12-21T09:58:56.286-08:00",
+      "capture_ms": 55.4
+    },
+    {
+      "i": 6,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-006.png",
+      "t": "2026-12-21T09:58:56.453-08:00",
+      "capture_ms": 123.0
+    },
+    {
+      "i": 7,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-007.png",
+      "t": "2026-12-21T09:58:56.504-08:00",
+      "capture_ms": 50.8
+    },
+    {
+      "i": 8,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-008.png",
+      "t": "2026-12-21T09:58:56.606-08:00",
+      "capture_ms": 51.6
+    },
+    {
+      "i": 9,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-009.png",
+      "t": "2026-12-21T09:58:56.704-08:00",
+      "capture_ms": 47.7
+    },
+    {
+      "i": 10,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-010.png",
+      "t": "2026-12-21T09:58:56.804-08:00",
+      "capture_ms": 49.7
+    },
+    {
+      "i": 11,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-011.png",
+      "t": "2026-12-21T09:58:56.909-08:00",
+      "capture_ms": 50.8
+    },
+    {
+      "i": 12,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-012.png",
+      "t": "2026-12-21T09:58:57.009-08:00",
+      "capture_ms": 51.7
+    },
+    {
+      "i": 13,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-013.png",
+      "t": "2026-12-21T09:58:57.113-08:00",
+      "capture_ms": 54.6
+    },
+    {
+      "i": 14,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-014.png",
+      "t": "2026-12-21T09:58:57.208-08:00",
+      "capture_ms": 49.2
+    },
+    {
+      "i": 15,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-015.png",
+      "t": "2026-12-21T09:58:57.307-08:00",
+      "capture_ms": 48.9
+    },
+    {
+      "i": 16,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-016.png",
+      "t": "2026-12-21T09:58:57.439-08:00",
+      "capture_ms": 80.9
+    },
+    {
+      "i": 17,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-017.png",
+      "t": "2026-12-21T09:58:57.504-08:00",
+      "capture_ms": 50.7
+    },
+    {
+      "i": 18,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-018.png",
+      "t": "2026-12-21T09:58:57.611-08:00",
+      "capture_ms": 52.1
+    },
+    {
+      "i": 19,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-019.png",
+      "t": "2026-12-21T09:58:57.708-08:00",
+      "capture_ms": 51.6
+    },
+    {
+      "i": 20,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-020.png",
+      "t": "2026-12-21T09:58:57.804-08:00",
+      "capture_ms": 50.2
+    },
+    {
+      "i": 21,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-021.png",
+      "t": "2026-12-21T09:58:57.909-08:00",
+      "capture_ms": 49.9
+    },
+    {
+      "i": 22,
+      "path": "/tmp/tiles-vm3c/stills/main-wheel-fast/main-wheel-fast-022.png",
+      "t": "2026-12-21T09:58:58.006-08:00",
+      "capture_ms": 50.6
+    }
+  ]
+}
