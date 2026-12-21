@@ -4,7 +4,6 @@ Live check of [tileshq/tiles](https://github.com/tileshq/tiles) at main SHA `001
 
 - SHA tested: `00126bb009f297ed59c68fbef5e5876f22bb2e4c`
 - Branch: `scratch/grok-mac-v032-rows-vm4`
-- Pushed commit: `5981d37c5939e618ee3e064254dec1616f28e630`
 - kitty: skipped
 - Sign-in / paid API keys / secrets: none used
 - Screen recording: none (stills only)
