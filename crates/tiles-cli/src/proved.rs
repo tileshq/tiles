@@ -367,8 +367,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::too_many_lines)] // One line per version, harness by harness.
-    fn check_fails_another_minor_and_only_says_an_unread_version() {
+    fn check_passes_claude_releases_on_the_proved_minor() {
         assert_eq!(
             check_line(Harness::Claude, Some("2.1.348")),
             Some((
@@ -397,6 +396,10 @@ mod tests {
                 "claude version: Claude Code 2.1.337; Tiles is tested with 2.1.348".into()
             ))
         );
+    }
+
+    #[test]
+    fn check_fails_another_minor_and_only_says_an_unread_version() {
         assert_eq!(
             check_line(Harness::Codex, Some("0.174.0")),
             Some((
