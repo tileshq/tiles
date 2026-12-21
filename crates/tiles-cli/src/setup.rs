@@ -944,9 +944,7 @@ fn cleaning(label: &str, what: &str, steps: &[Step], change: Change<'_>) -> Row 
             };
             Row::new(Mark::Pending, label, format!("{what}; {action}"))
         }
-        Change::Declined(why) => {
-            Row::new(Mark::Attention, label, format!("{}; {what}", why.why()))
-        }
+        Change::Declined(why) => Row::new(Mark::Attention, label, format!("{}; {what}", why.why())),
         Change::Done(cleaned) => {
             let file = clean.map(|(p, _)| p.display());
             let did = match (file, cleaned) {
