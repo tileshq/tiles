@@ -1058,10 +1058,12 @@ fn takes_axis(layout: Layout) -> bool {
     )
 }
 
-/// What `form` reads from `intent`'s rows rather than from what it says,
-/// one sentence each, for a route that draws an intent unmended (`tiles
-/// render`): a waterfall's last row drawn as its closing total because the
-/// rows before it add up to it (ADR-135). [`mend`] notes the same.
+/// What `form` reads from `intent`'s rows or title rather than from what it
+/// says, one sentence each, for a route that draws an intent unmended
+/// (`tiles render`): a waterfall's last row drawn as its closing total
+/// because the rows before it add up to it (ADR-135), and the highlight a
+/// title names when none is sent ([`title_highlight`], ADR-156). [`mend`]
+/// notes the same.
 pub(crate) fn read_notes(form: &Form, intent: &Intent, pal: &Palette) -> Vec<String> {
     let mut notes: Vec<String> = if form.layout == Layout::Waterfall {
         waterfall::read_note(intent)

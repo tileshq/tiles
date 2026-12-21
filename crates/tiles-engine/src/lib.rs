@@ -386,8 +386,8 @@ impl Engine {
         }
     }
 
-    /// What the card reads from `intent`'s rows rather than from what it
-    /// says, one sentence each: a route that draws an intent without
+    /// What the card reads from `intent`'s rows or title rather than from
+    /// what it says, one sentence each: a route that draws an intent without
     /// [`Engine::mend`] (`tiles render`) prints them, as it prints the
     /// parser's notes. An unknown form reads nothing.
     #[must_use]
