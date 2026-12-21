@@ -716,7 +716,7 @@ impl Install<'_> {
         }
         let mut note = login::note(&before, harness, self.dry_run);
         if !self.dry_run {
-            let applied = install::apply(&steps, run);
+            let applied = install::apply(&steps, run).map(|_| ());
             let again = login::look_again(&before, login, dirs, harness, applied.is_ok());
             if let Some(changed) = again {
                 let asked = changed.asked.map(|line| {

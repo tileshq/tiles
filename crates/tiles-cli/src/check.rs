@@ -325,13 +325,22 @@ fn opencode(i: &Inputs<'_>) -> Vec<String> {
                 file.display()
             ),
         )),
-        (Some(OpencodeInstall::Installed(file)), _) => out.push(line(
-            false,
-            &format!(
-                "opencode install: {} holds a tiles server too, and Tiles has not proved which of the two this OpenCode keeps; move the file aside, or run a tiles run opencode session with TILES_TRACE set and check its trace line",
-                file.display()
-            ),
-        )),
+        (Some(OpencodeInstall::Installed(file)), cli) => {
+            let fix = if cli == Some(Cli::Launcher)
+                && read(file).is_some_and(|b| crate::install::plan_opencode_cleanup(&b).is_some())
+            {
+                "run tiles setup to remove it"
+            } else {
+                "move the file aside, or run a tiles run opencode session with TILES_TRACE set and check its trace line"
+            };
+            out.push(line(
+                false,
+                &format!(
+                    "opencode install: {} holds a tiles server too, and Tiles has not proved which of the two this OpenCode keeps; {fix}",
+                    file.display()
+                ),
+            ));
+        }
         (Some(OpencodeInstall::Unparseable { file, error }), _) => out.push(line(
             false,
             &format!(
@@ -1096,6 +1105,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)] // One file, read by each OpenCode kind in turn.
     fn a_commented_opencode_config_keeps_the_opencode_install_line() {
         use crate::install::Dirs;
         use crate::opencode::{Cli, Found};
@@ -1149,12 +1159,39 @@ mod tests {
         };
         let out = run_check(&launcher);
         assert!(
-            out.iter().any(|l| l.starts_with(&format!(
-                "fail opencode install: {} holds a tiles server too, and Tiles has not proved",
-                file.display()
-            ))),
+            has(
+                &out,
+                &format!(
+                    "fail opencode install: {} holds a tiles server too, and Tiles has not proved which of the two this OpenCode keeps; run tiles setup to remove it",
+                    file.display()
+                )
+            ),
             "{out:#?}"
         );
+
+        let not_provably_tiles = br#"{
+  "theme": "dark",
+  "mcp": {
+    "tiles": {
+      "type": "local",
+      "command": ["/opt/tiles", "mcp", "--verbose"],
+    },
+  },
+}
+"#;
+        crate::addons::write_file(&file, not_provably_tiles).unwrap();
+        let out = run_check(&launcher);
+        assert!(
+            has(
+                &out,
+                &format!(
+                    "fail opencode install: {} holds a tiles server too, and Tiles has not proved which of the two this OpenCode keeps; move the file aside, or run a tiles run opencode session with TILES_TRACE set and check its trace line",
+                    file.display()
+                )
+            ),
+            "{out:#?}"
+        );
+        crate::addons::write_file(&file, commented).unwrap();
 
         let public = Found {
             cli: Some(Cli::Public),

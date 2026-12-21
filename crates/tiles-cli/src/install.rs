@@ -28,6 +28,9 @@ use crate::addons::{self, OPENCODE_PERMISSION_PREFIX, Spec};
 use crate::harness::{self, Harness};
 use crate::login::{self, Counted};
 
+mod opencode_clean;
+pub use opencode_clean::{CleanedOpencode, OpencodeCleanup, plan_opencode_cleanup};
+
 /// Where the harnesses Tiles installs into keep their config.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dirs {
@@ -1038,6 +1041,16 @@ pub enum Step {
     /// before the steps ran, with [`harness::FORWARD_ENV`] when true and
     /// without the Omni CLI's login names when not ([`codex_forward`]).
     CodexForward(PathBuf, bool),
+    /// Remove an earlier `tiles install`'s `mcp.tiles` server from `OpenCode`'s
+    /// `config.json` (backed up beside the file first, or moved aside when the
+    /// file holds nothing else).
+    CleanOpencode {
+        /// The `OpenCode` `config.json` to clean up.
+        path: PathBuf,
+        /// Whether the file holds only an old Tiles install and will be moved
+        /// aside.
+        move_aside: bool,
+    },
 }
 
 impl Step {
@@ -1063,6 +1076,17 @@ impl Step {
             Step::CodexForward(path, false) => format!(
                 "keep your {CODEX_ENV_VARS} but {} under [mcp_servers.tiles] in {}",
                 harness::CLI_ENV.join(" and "),
+                path.display()
+            ),
+            Step::CleanOpencode {
+                path,
+                move_aside: true,
+            } => format!("move {} aside", path.display()),
+            Step::CleanOpencode {
+                path,
+                move_aside: false,
+            } => format!(
+                "remove tiles server from {} (backed up beside it)",
                 path.display()
             ),
         }
@@ -1272,16 +1296,18 @@ pub fn run_quiet(program: &str, args: &[String]) -> Result<(), String> {
 
 /// Carries out the steps, running commands through `run`. Codex's
 /// `env_vars` are read first, since `codex mcp add` writes the server's table
-/// afresh.
+/// afresh. Returns the [`CleanedOpencode`] outcome when a step cleaned up
+/// `OpenCode`'s `config.json`.
 ///
 /// # Errors
 ///
 /// The first step that failed.
-pub fn apply(steps: &[Step], run: &RunCommand<'_>) -> Result<(), String> {
+pub fn apply(steps: &[Step], run: &RunCommand<'_>) -> Result<Option<CleanedOpencode>, String> {
     let before = steps.iter().find_map(|step| match step {
         Step::CodexForward(path, _) => fs::read_to_string(path).ok(),
         _ => None,
     });
+    let mut cleaned = None;
     for step in steps {
         match step {
             Step::Write(path, bytes) => addons::write_file(path, bytes)?,
@@ -1291,9 +1317,12 @@ pub fn apply(steps: &[Step], run: &RunCommand<'_>) -> Result<(), String> {
             Step::CodexForward(path, forward) => {
                 edit_codex(path, &|c| codex_forward(c, before.as_deref(), *forward))?;
             }
+            Step::CleanOpencode { path, .. } => {
+                cleaned = Some(opencode_clean::clean_opencode_file(path)?);
+            }
         }
     }
-    Ok(())
+    Ok(cleaned)
 }
 
 #[cfg(test)]
