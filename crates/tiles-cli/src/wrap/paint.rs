@@ -1409,6 +1409,11 @@ impl<P: Pictures> Painter<P> {
             self.reflows += 1;
             if self.route != Route::KittyPrecut {
                 self.forget |= lost;
+                if lost {
+                    self.note(|| {
+                        format!("resized to {rows} by {cols}; rows lost, painted rows forgotten")
+                    });
+                }
                 self.forget_screen();
                 let mut owed = self.forget_placements();
                 self.pending.append(&mut owed);
