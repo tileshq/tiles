@@ -2591,7 +2591,7 @@ impl Ctx<'_> {
         &self,
         labels: &[(String, f32)],
         under: Under,
-    ) -> Option<Vec<(String, f32)>> {
+    ) -> Option<Vec<periods::Tick>> {
         let style = self.label_style();
         let points = under == Under::Points;
         let span = match (labels.first(), labels.last()) {
@@ -2618,16 +2618,26 @@ impl Ctx<'_> {
         // A count of ticks across a card.
         let ticks = (span / POINT_TICK_GAP).floor() as usize + 1;
         let read = month_ticks(labels, points, under == Under::YearOnce)
+            .map(|m| m.into_iter().map(|(l, x)| (l, x, None)).collect())
             .or_else(|| periods::readable(labels, points, fits, ticks));
         if !points {
             return read;
         }
-        let shown = read.as_deref().unwrap_or(labels);
-        let names: Vec<String> = shown.iter().map(|(l, _)| l.clone()).collect();
+        let names: Vec<String> = match &read {
+            Some(r) => r.iter().map(|(l, _, _)| l.clone()).collect(),
+            None => labels.iter().map(|(l, _)| l.clone()).collect(),
+        };
         let room = fits(&names);
-        if shown.len() > 4 * room {
-            let every = shown.len().div_ceil(room);
-            return Some(shown.iter().step_by(every).cloned().collect());
+        if names.len() > 4 * room {
+            let every = names.len().div_ceil(room);
+            return Some(match read {
+                Some(r) => r.into_iter().step_by(every).collect(),
+                None => labels
+                    .iter()
+                    .step_by(every)
+                    .map(|(l, x)| (l.clone(), *x, None))
+                    .collect(),
+            });
         }
         read
     }
@@ -2637,6 +2647,10 @@ impl Ctx<'_> {
     fn bottom_labels(&mut self, labels: &[(String, f32)], plot_bottom: f32, under: Under) -> f32 {
         let style = self.label_style();
         let read = self.readable_labels(labels, under);
+        // Each label's day and date, for a time on a run over several days.
+        let days: Vec<Option<(i64, String)>> = read.iter().flatten().map(|t| t.2.clone()).collect();
+        let read: Option<Vec<(String, f32)>> =
+            read.map(|r| r.into_iter().map(|(l, x, _)| (l, x)).collect());
         let labels = read.as_deref().unwrap_or(labels);
         let names: Vec<String> = labels.iter().map(|(l, _)| l.clone()).collect();
         // Each label's lines. A waterfall step's name is never left out: it
@@ -2707,7 +2721,18 @@ impl Ctx<'_> {
         let mut drawn_to = f32::NEG_INFINITY;
         let mut most = 1;
         let count = labels.len();
+        // A time is written as its date where it is the first drawn on its
+        // day, so each day drawn shows its date once.
+        let mut day_drawn = None;
         for (i, ((lines, x), &half)) in labels.iter().zip(&halves).enumerate().step_by(every) {
+            let day = days.get(i).and_then(Option::as_ref);
+            let date = day
+                .filter(|(d, _)| day_drawn != Some(*d))
+                .map(|(_, date)| vec![date.clone()]);
+            let half = date
+                .as_ref()
+                .map_or(half, |d| self.width_of(&d[0], style) / 2.0);
+            let lines = date.as_ref().unwrap_or(lines);
             let x = x.min(self.left + self.width - half).max(self.left + half);
             let kept = steps && i + 1 == count;
             if !kept
@@ -2715,6 +2740,9 @@ impl Ctx<'_> {
                     || x + half + LABEL_GAP > closing + slack)
             {
                 continue;
+            }
+            if let Some((d, _)) = day {
+                day_drawn = Some(*d);
             }
             drawn_to = x + half;
             most = most.max(lines.len());

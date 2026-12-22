@@ -10,6 +10,11 @@ const MONTHS: [&str; 12] = [
 /// Seconds in a day.
 const DAY: i64 = 86_400;
 
+/// A label under the plot at its x, with, for a time on a run over several
+/// days, its day and that day's date: the label is written as the date
+/// where it is the first drawn on its day.
+pub(super) type Tick = (String, f32, Option<(i64, String)>);
+
 /// One ISO 8601 date or date and time, as written: its offset is not
 /// applied, so the card shows the clock time the data gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,8 +159,8 @@ enum Shown {
     Dates { year: bool },
     /// Clock times alone: every stamp falls on one day.
     Times { seconds: bool },
-    /// Times over several days: a time, and a date for the first of each
-    /// day.
+    /// Times over several days: a time, and a date for the first drawn on
+    /// each day.
     DayTimes { seconds: bool },
 }
 
@@ -179,12 +184,10 @@ impl Shown {
         }
     }
 
-    /// The label of `s`, when the kept ticks fall `step` seconds apart and
-    /// `new_day` says no tick before it falls on its day.
-    fn write(self, s: Stamp, step: i64, new_day: bool) -> String {
+    /// The label of `s`, when the kept ticks fall `step` seconds apart.
+    fn write(self, s: Stamp, step: i64) -> String {
         match self {
             Shown::Dates { year } => s.date(year),
-            Shown::DayTimes { .. } if new_day => s.date(false),
             Shown::Times { seconds } | Shown::DayTimes { seconds } => {
                 s.time(seconds && step % 60 != 0)
             }
@@ -245,9 +248,9 @@ impl Step {
     }
 
     /// The label of `s` on this step: a month as `Jan 26`.
-    fn write(self, shown: Shown, s: Stamp, new_day: bool) -> String {
+    fn write(self, shown: Shown, s: Stamp) -> String {
         match self {
-            Step::Seconds(n) => shown.write(s, n, new_day),
+            Step::Seconds(n) => shown.write(s, n),
             Step::Months(_) => format!("{} {:02}", MONTHS[s.month - 1], s.year.rem_euclid(100)),
         }
     }
@@ -281,7 +284,7 @@ pub(super) fn readable(
     thin: bool,
     fits: impl Fn(&[String]) -> usize,
     ticks: usize,
-) -> Option<Vec<(String, f32)>> {
+) -> Option<Vec<Tick>> {
     if labels.is_empty() {
         return None;
     }
@@ -320,7 +323,7 @@ pub(super) fn readable(
     Some(
         keep(labels, &on, room)
             .into_iter()
-            .map(|i| labels[i].clone())
+            .map(|i| (labels[i].0.clone(), labels[i].1, None))
             .collect(),
     )
 }
@@ -365,7 +368,7 @@ fn times(
     thin: bool,
     fits: impl Fn(&[String]) -> usize,
     ticks: usize,
-) -> Vec<(String, f32)> {
+) -> Vec<Tick> {
     let shown = Shown::of(stamps);
     // A run written as dates keeps its ticks by day, whatever their clock.
     let stamps: Vec<Stamp> = stamps
@@ -375,12 +378,13 @@ fn times(
             _ => *s,
         })
         .collect();
-    let text = |kept: &[usize], step: Step| -> Vec<(String, f32)> {
+    let text = |kept: &[usize], step: Step| -> Vec<Tick> {
         kept.iter()
-            .enumerate()
-            .map(|(k, &i)| {
-                let new_day = k == 0 || stamps[kept[k - 1]].days() != stamps[i].days();
-                (step.write(shown, stamps[i], new_day), labels[i].1)
+            .map(|&i| {
+                let s = stamps[i];
+                let day = matches!((shown, step), (Shown::DayTimes { .. }, Step::Seconds(_)))
+                    .then(|| (s.days(), s.date(false)));
+                (step.write(shown, s), labels[i].1, day)
             })
             .collect()
     };
@@ -388,7 +392,11 @@ fn times(
     if !thin {
         return every;
     }
-    let all: Vec<String> = every.iter().map(|(l, _)| l.clone()).collect();
+    let all: Vec<String> = every
+        .iter()
+        .flat_map(|(l, _, day)| std::iter::once(l).chain(day.as_ref().map(|d| &d.1)))
+        .cloned()
+        .collect();
     let room = fits(&all);
     if labels.len() <= room {
         return every;
@@ -409,7 +417,7 @@ fn times(
 
 #[cfg(test)]
 mod tests {
-    use super::{Stamp, readable, stamp};
+    use super::{Stamp, Tick, readable, stamp};
 
     fn at(labels: &[&str]) -> Vec<(String, f32)> {
         labels
@@ -419,8 +427,19 @@ mod tests {
             .collect()
     }
 
-    fn texts(out: &[(String, f32)]) -> Vec<&str> {
-        out.iter().map(|(l, _)| l.as_str()).collect()
+    /// The labels as drawn where every one is: a time is written as its
+    /// date where it is the first on its day.
+    fn texts(out: &[Tick]) -> Vec<String> {
+        let mut day_drawn = None;
+        out.iter()
+            .map(|(l, _, day)| match day {
+                Some((d, date)) if day_drawn != Some(*d) => {
+                    day_drawn = Some(*d);
+                    date.clone()
+                }
+                _ => l.clone(),
+            })
+            .collect()
     }
 
     #[test]
