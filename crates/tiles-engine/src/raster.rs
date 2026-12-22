@@ -3,13 +3,13 @@
 
 use skia_safe::{
     AlphaType, BlurStyle, ClipOp, Color, ColorType, EncodedImageFormat, ImageInfo, MaskFilter,
-    Matrix, Paint, PaintCap, PaintJoin, PaintStyle, Path, PathBuilder, RRect, Rect, Vector,
-    surfaces,
+    Matrix, Paint, PaintCap, PaintJoin, PaintStyle, Path, PathBuilder, PathEffect, RRect, Rect,
+    Vector, surfaces,
 };
 
 use crate::color::Rgba;
 use crate::motion::Moment;
-use crate::scene::{Anchor, Board, Corners, Grow, Item, Part, Scene, Shape};
+use crate::scene::{Anchor, Board, Corners, Grow, Item, Part, PathOp, Scene, Shape};
 use crate::text::{Fonts, Shaped};
 use crate::tokens::Tokens;
 
@@ -249,6 +249,28 @@ impl<'a> Prepared<'a> {
                     canvas.draw_path(&polyline(&points, None), &p);
                 }
             }
+            Shape::Dashed {
+                points,
+                width,
+                dash,
+                gap,
+            } => {
+                if points.len() > 1 && *dash > 0.0 && *gap >= 0.0 {
+                    let (points, width) = match snap {
+                        Some(s) => s.stroke(points, *width, true),
+                        None => (points.clone(), *width),
+                    };
+                    p.set_style(PaintStyle::Stroke);
+                    p.set_stroke_width(width);
+                    p.set_stroke_join(PaintJoin::Round);
+                    p.set_stroke_cap(PaintCap::Butt);
+                    p.set_path_effect(PathEffect::dash(&[*dash, *gap], 0.0));
+                    canvas.draw_path(&polyline(&points, None), &p);
+                }
+            }
+            Shape::Path { ops } => {
+                canvas.draw_path(&outline(ops), &p);
+            }
             Shape::Area { points, base } => {
                 if points.len() > 1 {
                     let base = snap.map_or(*base, |s| s.y(*base));
@@ -453,6 +475,48 @@ impl Snap {
             .collect();
         (out, width)
     }
+}
+
+/// A [`Shape::Path`]'s outline as a Skia path, filled by the nonzero rule.
+fn outline(ops: &[PathOp]) -> Path {
+    let mut b = PathBuilder::new();
+    for op in ops {
+        match *op {
+            PathOp::Move(x, y) => {
+                b.move_to((x, y));
+            }
+            PathOp::Line(x, y) => {
+                b.line_to((x, y));
+            }
+            PathOp::Cubic(c1, c2, to) => {
+                b.cubic_to(c1, c2, to);
+            }
+            PathOp::Arc {
+                cx,
+                cy,
+                r,
+                start,
+                sweep,
+            } => {
+                // Skia reads a sweep modulo a whole turn, so a full ring
+                // is drawn in halves, as is any arc past a half turn.
+                let oval = Rect::from_ltrb(cx - r, cy - r, cx + r, cy + r);
+                let pieces = (sweep.abs() / 180.0).ceil().max(1.0);
+                let step = sweep / pieces;
+                let mut at = start;
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                // A few half turns.
+                for _ in 0..(pieces as u32).min(8) {
+                    b.arc_to(oval, at, step, false);
+                    at += step;
+                }
+            }
+            PathOp::Close => {
+                b.close();
+            }
+        }
+    }
+    b.detach()
 }
 
 fn polyline(points: &[(f32, f32)], base: Option<f32>) -> Path {

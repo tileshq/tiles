@@ -1,5 +1,5 @@
 use super::{
-    Cell, ClaimKind, IntentError, MAX_PAYLOAD_BYTES, MAX_ROWS, Tone, Total, Unit, parse,
+    Cell, ClaimKind, IntentError, MAX_PAYLOAD_BYTES, MAX_ROWS, Scale, Tone, Total, Unit, parse,
     parse_request,
 };
 
@@ -1059,6 +1059,81 @@ fn a_dumbbell_given_percent_fractions_is_refused() {
             &[(0.2, 0.7), (0.1, 0.6)]
         ))
         .is_ok()
+    );
+}
+
+#[test]
+fn times_and_sizes_are_units_read_from_their_words() {
+    let card = |unit: &str| {
+        format!(
+            r#"{{"v":1,"form":"bar","title":"Checkout is the slowest step","claim":{{"kind":"rank","tone":"bad"}},
+            "fields":{{"x":"step","y":"p95"}},"unit":"{unit}",
+            "data":{{"rows":[{{"step":"cart","p95":120}},{{"step":"checkout","p95":480}}]}}}}"#
+        )
+    };
+    for (sent, unit) in [("ms", Unit::Ms), ("s", Unit::S), ("bytes", Unit::Bytes)] {
+        let i = parse(&card(sent)).unwrap();
+        assert_eq!((i.unit, i.notes.len()), (Some(unit), 0), "{sent}");
+    }
+    for (sent, unit) in [
+        ("milliseconds", Unit::Ms),
+        ("MS", Unit::Ms),
+        ("msec", Unit::Ms),
+        ("sec", Unit::S),
+        ("Seconds", Unit::S),
+        ("byte", Unit::Bytes),
+    ] {
+        let i = parse(&card(sent)).unwrap();
+        assert_eq!(i.unit, Some(unit), "{sent}");
+        assert_eq!(
+            i.notes,
+            [format!("Tiles read unit \"{sent}\" as {}.", unit.name())]
+        );
+    }
+    // A size already on a step is no unit Tiles writes: reading MB as bytes
+    // would draw 1.8 MB as 1.8 B. Nor is B, which may mean billions.
+    for sent in ["MB", "KB", "min", "B", "b"] {
+        let i = parse(&card(sent)).unwrap();
+        assert_eq!(i.unit, None, "{sent}");
+        assert_eq!(
+            i.notes,
+            [format!(
+                "Tiles drew the values without a unit, since \"{sent}\" is not one it writes \
+                 (percent, eur, usd, gbp, ms, s, bytes)."
+            )]
+        );
+    }
+}
+
+#[test]
+fn a_log_scale_is_read_from_its_words() {
+    let card = |scale: &str| {
+        format!(
+            r#"{{"v":1,"form":"line","title":"Loss fell a hundredfold","claim":{{"kind":"trend","tone":"good"}},
+            "fields":{{"x":"epoch","y":"loss"}},"scale":{scale},
+            "data":{{"rows":[{{"epoch":1,"loss":2.3}},{{"epoch":2,"loss":0.02}}]}}}}"#
+        )
+    };
+    let i = parse(&card("\"log\"")).unwrap();
+    assert_eq!((i.scale, i.notes.len()), (Some(Scale::Log), 0));
+    assert_eq!(parse(&card("null")).unwrap().scale, None);
+    let i = parse(&card("\"Logarithmic\"")).unwrap();
+    assert_eq!(i.scale, Some(Scale::Log));
+    assert_eq!(i.notes, ["Tiles read scale \"Logarithmic\" as log."]);
+    let i = parse(&card("\"linear\"")).unwrap();
+    assert_eq!(i.scale, None);
+    assert_eq!(i.notes, ["Tiles read scale \"linear\" as an even scale."]);
+    let i = parse(&card("\"sqrt\"")).unwrap();
+    assert_eq!(i.scale, None);
+    assert_eq!(
+        i.notes,
+        ["Tiles drew an even scale, since \"sqrt\" is not one it draws (log)."]
+    );
+    let i = parse(&card("10")).unwrap();
+    assert_eq!(i.scale, None);
+    assert_eq!(
+        i.notes,
+        ["Tiles drew an even scale, since scale was not text."]
     );
 }
 

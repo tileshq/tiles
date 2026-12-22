@@ -2483,6 +2483,52 @@ mod second_reading {
     }
 
     #[test]
+    fn a_log_scale_shares_with_log_scales_alone() {
+        let mut cards = cards(&[
+            ("Run a", &[0.01, 10.0]),
+            ("Run b", &[0.1, 10.0]),
+            ("Run c", &[0.5, 2.0]),
+        ]);
+        for c in &mut cards {
+            c.form = "line".into();
+        }
+        cards[0].scale = Some(tiles_intent::Scale::Log);
+        cards[1].scale = Some(tiles_intent::Scale::Log);
+        let row: Vec<Tile<'_>> = cards
+            .iter()
+            .map(|intent| Tile {
+                intent,
+                cols: 40,
+                key: "",
+            })
+            .collect();
+        assert_eq!(reach(&row), [Some((0.01, 10.0)), Some((0.01, 10.0)), None]);
+        // A log card beside an even one of the same measure shares nothing.
+        assert_eq!(reach(&[row[0], row[2]]), [None, None]);
+        // Run b draws the powers run a reaches, so a height reads alike.
+        let faces = super::super::EnginePainter::new()
+            .unwrap()
+            .row_faces(&row, &super::asked(), true)
+            .unwrap();
+        let ticks = |n: usize| -> Vec<String> {
+            faces[n]
+                .0
+                .part(tiles_engine::scene::Part::AxisLabel)
+                .filter_map(|i| i.text().map(String::from))
+                .collect()
+        };
+        for n in [0, 1] {
+            let ticks = ticks(n);
+            assert!(
+                ["0.01", "0.1", "1", "10"]
+                    .iter()
+                    .all(|p| ticks.contains(&(*p).to_string())),
+                "{n}: {ticks:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_before_and_an_after_share_a_scale_over_two_lines_too() {
         let cards = cards(&[("Before", &[10.0, 20.0]), ("After", &[40.0, 80.0])]);
         let lines: Vec<Vec<Tile<'_>>> = cards
@@ -4034,6 +4080,44 @@ fn compare_uses_wide_y_measures_instead_of_synthesized_value() {
         "same listed measures share a scale"
     );
     assert_eq!(same[0][0].reach, same[0][1].reach);
+}
+
+/// Cloud spend by five services in a stacked bar, one named: the model's
+/// route draws it with the tail summed as Other and says so in the result,
+/// naming no service it grouped (ADR-171).
+#[test]
+fn five_services_in_a_stacked_bar_draw_with_the_tail_as_other_and_said() {
+    let note = "Form stacked-bar tells at most 4 series apart, so Tiles kept the named series \
+                and the 2 largest besides and summed the other 2 as one series, \"Other\".";
+    let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
+        .iter()
+        .flat_map(|m| {
+            [
+                ("Compute", 40),
+                ("Database", 25),
+                ("Storage", 18),
+                ("Network", 6),
+                ("Support", 2),
+            ]
+            .map(|(s, k)| serde_json::json!({ "month": m, "service": s, "k": k }))
+        })
+        .collect();
+    let json = serde_json::json!({
+        "v": 1, "form": "stacked-bar", "title": "Compute drove cloud spend up in December",
+        "claim": { "kind": "change", "tone": "bad" }, "highlight": ["Compute"],
+        "fields": { "x": "month", "y": "k", "series": "service" },
+        "data": { "rows": rows }
+    })
+    .to_string();
+    let painter = EnginePainter::new().unwrap();
+    let card = make(&json, &painter, &no_omni, &cache(), &Look::default()).unwrap();
+    assert_eq!(card.faces[0].notes, [note]);
+    let text = text_result(&card, Draw::Block, false, &[]);
+    assert!(text.contains(note), "{text}");
+    assert!(
+        !text.contains("Network") && !text.contains("Support"),
+        "{text}"
+    );
 }
 
 /// A bill's bridge as a model sends it, its closing row last and no

@@ -36,10 +36,10 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 |---|---|---|
 | K1 | The accent goes only on what the title names; every other mark is grey, and the lines beside a named line take ordered greys so each can be told apart; a grouped-bar or bar-line card sent with no highlight takes the line its title names, else the one series its title names (ADR-156). A highlight the title does not name is dropped, and the card draws as an overview (ADR-003, amended 2026-12-21) | test `crates/tiles-engine/tests/rules.rs` |
 | K2 | A bad finding colours its highlighted mark red instead of the accent, chosen by the intent's tone, and red means nothing else | test `crates/tiles-engine/tests/rules.rs` |
-| K3 | A single-series chart with no highlight uses the accent on every mark | test `crates/tiles-engine/tests/rules.rs` |
+| K3 | A single-series chart with no highlight uses the accent on every mark; a waterfall's falls take a lighter tint of it that can still be seen on the card, and its first row before a closing total is written unsigned in the total's muted colour (ADR-175) | test `crates/tiles-engine/tests/rules.rs` |
 | K4 | Value labels take their mark's emphasis | test `crates/tiles-engine/tests/rules.rs` |
 | K5 | Gridlines are faint and horizontal only; no axis lines, no ticks | test `crates/tiles-engine/tests/rules.rs` |
-| K6 | Categories follow one fixed order | test `crates/tiles-engine/tests/rules.rs` |
+| K6 | Categories follow one fixed order; on the model's route, more series than a form tells apart keep every series named by the highlight or the title and the largest of the rest, refused where the named alone do not fit, stacked bars summing the rest as Other, drawn last, a series named Other or Others in any case joining it, and grouped bars and lines leaving the rest out, never reordering the periods, with a note (ADR-171) | test `crates/tiles-engine/tests/rules.rs` |
 
 ## Marks
 

@@ -58,9 +58,11 @@ fn scene_of(v: &serde_json::Value) -> Result<Scene, RenderError> {
     Ok(first)
 }
 
-/// The colours a role may take in a palette.
-fn role_colours(p: &Palette, role: Emphasis) -> Vec<Rgba> {
+/// The colours a role may take in a palette. `fall_bar` admits the accent's
+/// lighter tint, which only a waterfall's fall bars take (ADR-175).
+fn role_colours(p: &Palette, role: Emphasis, fall_bar: bool) -> Vec<Rgba> {
     match role {
+        Emphasis::Accent if fall_bar => vec![p.accent, p.accent_tint()],
         Emphasis::Accent => vec![p.accent],
         Emphasis::Bad => vec![p.bad, p.bad_soft],
         Emphasis::Grey => vec![p.grey],
@@ -94,9 +96,13 @@ fn assert_same_but_colours(e: &Engine, a: &Scene, b: &Scene) {
         let opaque = |c: Rgba| Rgba { a: 255, ..c };
         assert!(
             y.color.a == x.color.a
-                && role_colours(palette, y.emphasis)
-                    .into_iter()
-                    .any(|c| opaque(c) == opaque(y.color)),
+                && role_colours(
+                    palette,
+                    y.emphasis,
+                    b.form == "waterfall" && y.part == Part::Mark
+                )
+                .into_iter()
+                .any(|c| opaque(c) == opaque(y.color)),
             "{theme}: {y:?} takes its role's colour"
         );
     }
@@ -216,6 +222,29 @@ fn k3_single_series_without_highlight_is_all_accent() {
             s.marks().all(|m| m.emphasis == Emphasis::Accent),
             "K3 {form}"
         );
+        // The accent itself in every theme: the lighter tint is a waterfall
+        // fall's alone (ADR-175), so no other form may draw it.
+        let mut v = fixture(form);
+        v.as_object_mut().unwrap().remove("highlight");
+        v["title"] = "The finding names no mark".into();
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let e = engine();
+        for &theme in Theme::all() {
+            let opts = Options {
+                theme,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            let accent = e.tokens().palette(theme).accent;
+            for m in s.marks() {
+                assert_eq!(
+                    (m.color.r, m.color.g, m.color.b),
+                    (accent.r, accent.g, accent.b),
+                    "K3 {form}, {}: {m:?} is the accent, not its tint",
+                    theme.name()
+                );
+            }
+        }
     }
 }
 
@@ -3278,6 +3307,636 @@ fn more_series_than_the_palette_can_tell_apart_are_refused_in_every_theme() {
     }
 }
 
+/// The intent after the MCP route's corrections, its notes and its scene.
+fn mended_scene(v: &serde_json::Value) -> (tiles_intent::Intent, Result<Scene, RenderError>) {
+    let e = engine();
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    let s = e.scene(&intent, &Options::default());
+    (intent, s)
+}
+
+/// The series of `intent` in the order it draws them, each with its values
+/// summed.
+fn series_sums(intent: &tiles_intent::Intent) -> Vec<(String, f64)> {
+    let sc = intent.column("series").unwrap();
+    let yc = intent.column("y").unwrap();
+    let mut out: Vec<(String, f64)> = Vec::new();
+    for row in &intent.table.rows {
+        let l = row[sc].label();
+        let v = row[yc].number().unwrap_or(0.0);
+        match out.iter_mut().find(|(k, _)| *k == l) {
+            Some((_, sum)) => *sum += v,
+            None => out.push((l, v)),
+        }
+    }
+    out
+}
+
+/// Cloud spend by service over three months: five services, Compute named.
+fn cloud_spend() -> serde_json::Value {
+    let services = [
+        ("Support", 2.0),
+        ("Compute", 40.0),
+        ("Network", 6.0),
+        ("Storage", 18.0),
+        ("Database", 25.0),
+    ];
+    let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
+        .iter()
+        .enumerate()
+        .flat_map(|(m, month)| {
+            services.map(|(s, k)| {
+                serde_json::json!({"month": month, "service": s, "k": k + f64::from(u8::try_from(m).unwrap())})
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "v": 1, "form": "stacked-bar", "title": "Compute drove cloud spend up in December",
+        "claim": {"kind": "change", "tone": "bad"}, "highlight": ["Compute"],
+        "fields": {"x": "month", "y": "k", "series": "service"}, "data": {"rows": rows}
+    })
+}
+
+/// More series than a form tells apart draw: the MCP route keeps the named
+/// series and the largest of the rest; on stacked bars it sums the others
+/// into one series, `Other`, drawn last, and on grouped bars and lines it
+/// leaves them out, saying so in a note that names no series (ADR-171). The render route, which
+/// corrects nothing, still refuses.
+#[test]
+fn more_series_than_a_form_tells_apart_group_their_tail_as_other() {
+    // The plan's cloud spend: five services in a stacked bar, one named.
+    let v = cloud_spend();
+    assert!(scene_of(&v).is_err(), "unmended, five services are refused");
+    let (mended, s) = mended_scene(&v);
+    let s = s.unwrap_or_else(|e| panic!("cloud spend: {e}"));
+    let sums = series_sums(&mended);
+    let names: Vec<&str> = sums.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["Compute", "Storage", "Database", "Other"]);
+    assert_eq!(
+        sums[3].1,
+        (2.0 + 3.0 + 4.0) + (6.0 + 7.0 + 8.0),
+        "Other is Support and Network summed"
+    );
+    let total: f64 = series_sums(&tiles_intent::parse(&v.to_string()).unwrap())
+        .iter()
+        .map(|(_, v)| v)
+        .sum();
+    let kept: f64 = sums.iter().map(|(_, v)| v).sum();
+    assert!((total - kept).abs() < 1e-9, "no value is lost");
+    assert_eq!(
+        mended.notes,
+        [
+            "Form stacked-bar tells at most 4 series apart, so Tiles kept the named series \
+             and the 2 largest besides and summed the other 2 as one series, \"Other\"."
+        ]
+    );
+    for n in ["Support", "Network"] {
+        assert!(!mended.notes[0].contains(n), "the note names no series");
+    }
+    let compute: Vec<_> = s.marks().filter(|m| m.highlighted).collect();
+    assert!(
+        !compute.is_empty() && compute.iter().all(|m| m.emphasis == Emphasis::Bad),
+        "Compute keeps its red, the bad claim's highlight"
+    );
+    // Series that fit are left alone.
+    let (mended, _) = mended_scene(&{
+        let mut v = cloud_spend();
+        let four: Vec<serde_json::Value> = v["data"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["service"] != "Support")
+            .cloned()
+            .collect();
+        v["data"]["rows"] = four.into();
+        v
+    });
+    assert!(mended.notes.is_empty(), "{:?}", mended.notes);
+}
+
+/// Six lines with nothing named keep the five largest and leave the
+/// smallest out, summing nothing, since lines may be rates; six grouped bars
+/// leave their tail out the same way and keep the one series their title
+/// names, which takes the accent (ADR-171).
+#[test]
+fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
+    let pal = engine().tokens().palette(Theme::default()).clone();
+    // Six lines with nothing named: the five largest, the smallest left
+    // out and nothing summed, since lines may be rates.
+    let rows: Vec<serde_json::Value> = (0..6)
+        .flat_map(|i| {
+            ["W1", "W2", "W3"]
+                .map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}))
+        })
+        .collect();
+    let mut v = intent(
+        "multi-line",
+        &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+        &rows,
+    );
+    v["title"] = "Six build jobs by week".into();
+    assert!(scene_of(&v).is_err(), "unmended, six lines are refused");
+    let (mended, s) = mended_scene(&v);
+    s.unwrap_or_else(|e| panic!("six lines: {e}"));
+    let limit = pal.series;
+    let sums = series_sums(&mended);
+    let names: Vec<&str> = sums.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names.len(),
+        limit,
+        "as many lines as the palette tells apart"
+    );
+    assert_eq!(names, ["job1", "job2", "job3", "job4", "job5"]);
+    assert!(
+        sums.iter().all(|(n, v)| {
+            let i: f64 = n[3..].parse().unwrap();
+            (*v - 3.0 * 10.0 * (i + 1.0)).abs() < 1e-9
+        }),
+        "every kept line keeps its own values: {sums:?}"
+    );
+    assert_eq!(
+        mended.notes,
+        [format!(
+            "Form multi-line tells at most {limit} lines apart, so Tiles kept the {limit} \
+             largest and left out 1 line; lines are not summed, since they may be rates or \
+             averages."
+        )]
+    );
+    // A line already named Other is a line like any other.
+    let mut v2 = v.clone();
+    v2["data"]["rows"][0]["s"] = "Other".into();
+    v2["data"]["rows"][1]["s"] = "Other".into();
+    v2["data"]["rows"][2]["s"] = "Other".into();
+    let (mended, _) = mended_scene(&v2);
+    assert!(
+        series_sums(&mended).iter().all(|(n, _)| n != "Other"),
+        "the smallest, Other, is left out"
+    );
+    // Grouped bars may be rates too: the tail is left out, not summed, and
+    // a title that names a small series keeps it, to take the accent, even
+    // where the title also says "other".
+    let mut v = intent(
+        "grouped-bar",
+        &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+        &rows,
+    );
+    v["title"] = "job0 cost less than every other build job".into();
+    let (mended, s) = mended_scene(&v);
+    let s = s.unwrap_or_else(|e| panic!("six grouped bars: {e}"));
+    let sums = series_sums(&mended);
+    let names: Vec<&str> = sums.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names[0], "job0", "the titled series is kept: {names:?}");
+    let k = 1 + pal.neutrals.len();
+    assert_eq!(
+        names.len(),
+        k,
+        "the accent and the theme's neutrals: {names:?}"
+    );
+    assert!(!names.contains(&"Other"), "{names:?}");
+    assert!(
+        sums.iter().all(|(n, v)| {
+            let i: f64 = n[3..].parse().unwrap();
+            (*v - 3.0 * 10.0 * (i + 1.0)).abs() < 1e-9
+        }),
+        "every kept bar keeps its own values: {sums:?}"
+    );
+    let largest: Vec<String> = (7 - names.len()..6).map(|i| format!("job{i}")).collect();
+    assert_eq!(names[1..], largest, "the rest are the largest");
+    let tail = 6 - k;
+    assert_eq!(
+        mended.notes,
+        [
+            format!(
+                "Form grouped-bar tells at most {k} series apart, so Tiles kept the named \
+                 series and the {} largest besides and left out {tail} series; grouped bars \
+                 are not summed, since they may be rates or averages.",
+                k - 1
+            ),
+            "The title names \"job0\", so Tiles highlighted it.".into()
+        ]
+    );
+    assert_eq!(mended.highlight, ["job0"]);
+    assert!(s.marks().any(|m| m.highlighted), "job0 takes the accent");
+}
+
+/// A title's subject is kept however small, so a crowded card never drops
+/// what its title is about: six lines titled for the smallest keep it, and
+/// a stacked bar titled for its smallest service keeps that service as its
+/// own series, not inside Other. Neither takes the accent, which the title
+/// gives only on grouped and bar-line charts (ADR-171, ADR-156).
+#[test]
+fn crowded_series_keep_the_one_the_title_names() {
+    let rows: Vec<serde_json::Value> = (0..6)
+        .flat_map(|i| {
+            ["W1", "W2", "W3"]
+                .map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}))
+        })
+        .collect();
+    let mut v = intent(
+        "multi-line",
+        &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+        &rows,
+    );
+    v["title"] = "job0 failed twice as often in W3".into();
+    let (mended, s) = mended_scene(&v);
+    let s = s.unwrap_or_else(|e| panic!("six lines: {e}"));
+    let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(
+        names,
+        ["job0", "job2", "job3", "job4", "job5"],
+        "job0, the smallest, is kept and job1 left out"
+    );
+    assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
+    assert!(
+        !s.marks().any(|m| m.highlighted),
+        "lines take no accent from the title"
+    );
+    let services = [
+        ("Support", 1),
+        ("Compute", 40),
+        ("Network", 6),
+        ("Storage", 18),
+        ("Database", 25),
+        ("Backup", 4),
+        ("Logging", 9),
+    ];
+    let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
+        .iter()
+        .flat_map(|m| services.map(|(s, k)| serde_json::json!({"month": m, "service": s, "k": k})))
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "stacked-bar", "title": "Support costs tripled",
+        "claim": {"kind": "change", "tone": "bad"},
+        "fields": {"x": "month", "y": "k", "series": "service"}, "data": {"rows": rows}
+    });
+    assert!(
+        scene_of(&v).is_err(),
+        "unmended, seven services are refused"
+    );
+    let (mended, s) = mended_scene(&v);
+    s.unwrap_or_else(|e| panic!("seven services: {e}"));
+    let sums = series_sums(&mended);
+    let limit = engine().tokens().palette(Theme::default()).series;
+    assert_eq!(
+        sums.len(),
+        limit,
+        "one colour per series, Other's among them: {sums:?}"
+    );
+    assert_eq!(
+        sums,
+        [
+            ("Support".to_string(), 3.0),
+            ("Compute".into(), 120.0),
+            ("Storage".into(), 54.0),
+            ("Database".into(), 75.0),
+            ("Other".into(), 3.0 * f64::from(9 + 6 + 4)),
+        ],
+        "Support keeps its own three months and Other holds only Logging, Network and Backup"
+    );
+    assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
+}
+
+/// A stacked bar of seven services' monthly spend titled `title`, with
+/// `highlight`: Support the smallest, Compute the largest.
+fn seven_services(title: &str, highlight: &[&str]) -> serde_json::Value {
+    let services = [
+        ("Support", 1),
+        ("Compute", 40),
+        ("Network", 6),
+        ("Storage", 18),
+        ("Database", 25),
+        ("Backup", 4),
+        ("Logging", 9),
+    ];
+    let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
+        .iter()
+        .flat_map(|m| services.map(|(s, k)| serde_json::json!({"month": m, "service": s, "k": k})))
+        .collect();
+    serde_json::json!({
+        "v": 1, "form": "stacked-bar", "title": title,
+        "claim": {"kind": "change", "tone": "bad"}, "highlight": highlight,
+        "fields": {"x": "month", "y": "k", "series": "service"}, "data": {"rows": rows}
+    })
+}
+
+/// Text left in a crowded card's number column is refused naming the row
+/// the model sent, so the rows are neither regrouped nor moved first
+/// (ADR-171).
+#[test]
+fn a_crowded_card_with_text_for_a_number_names_the_row_as_sent() {
+    let mut v = seven_services("Cloud spend by service", &[]);
+    // Row 7 is November's first, Support.
+    v["data"]["rows"][7]["k"] = "1 est".into();
+    let (mended, s) = mended_scene(&v);
+    let err = s.unwrap_err().to_string();
+    assert!(err.contains("holds text in row 7"), "{err}");
+    assert!(mended.notes.is_empty(), "{:?}", mended.notes);
+    let sc = mended.column("series").unwrap();
+    let sent: Vec<String> = v["data"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["service"].as_str().unwrap().to_string())
+        .collect();
+    let drawn: Vec<String> = mended.table.rows.iter().map(|r| r[sc].label()).collect();
+    assert_eq!(drawn, sent, "the rows stay as sent");
+}
+
+/// A series the data already names `Others` joins the tail on a crowded
+/// stacked bar, so the card draws one Other, never `Others` beside it
+/// (ADR-171).
+#[test]
+fn a_crowded_stacked_bar_folds_its_own_others_into_other() {
+    let mut v = seven_services("Cloud spend by service", &[]);
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        if row["service"] == "Database" {
+            row["service"] = "Others".into();
+        }
+    }
+    let (mended, s) = mended_scene(&v);
+    s.unwrap_or_else(|e| panic!("seven services with Others: {e}"));
+    let sums = series_sums(&mended);
+    assert_eq!(
+        sums.len(),
+        engine().tokens().palette(Theme::default()).series,
+        "{sums:?}"
+    );
+    assert_eq!(
+        sums,
+        [
+            ("Compute".to_string(), 120.0),
+            ("Network".into(), 18.0),
+            ("Storage".into(), 54.0),
+            ("Logging".into(), 27.0),
+            ("Other".into(), 3.0 * f64::from(25 + 1 + 4)),
+        ],
+        "Others joins Support and Backup in Other"
+    );
+}
+
+/// The series of scene `s`'s marks drawn in the accent, read from
+/// `mended`'s rows, in drawing order.
+fn accented(mended: &tiles_intent::Intent, s: &Scene) -> Vec<String> {
+    let sc = mended.column("series").unwrap();
+    let mut out: Vec<String> = s
+        .marks()
+        .filter(|m| m.highlighted)
+        .filter_map(|m| Some(mended.table.rows[m.datum?][sc].label()))
+        .collect();
+    out.dedup();
+    out
+}
+
+/// Every series a crowded card's title names is kept, however small: a
+/// stacked bar and six lines whose titles name two series keep both, and a
+/// highlighted service keeps the accent beside a second service its title
+/// names, which is kept in its own colour. A title naming more series than
+/// the form tells apart is refused rather than drawn without one (ADR-171).
+#[test]
+fn crowded_series_keep_every_series_the_title_names() {
+    let pal = engine().tokens().palette(Theme::default()).clone();
+    let stacked = seven_services;
+    // Two services named, no highlight: both kept, Other one colour of
+    // the palette's, and neither takes the accent.
+    let (mended, s) = mended_scene(&stacked("Support overtook Backup", &[]));
+    let s = s.unwrap_or_else(|e| panic!("Support and Backup: {e}"));
+    let sums = series_sums(&mended);
+    assert_eq!(sums.len(), pal.series, "{sums:?}");
+    assert_eq!(
+        sums,
+        [
+            ("Support".to_string(), 3.0),
+            ("Compute".into(), 120.0),
+            ("Database".into(), 75.0),
+            ("Backup".into(), 12.0),
+            ("Other".into(), 3.0 * f64::from(6 + 18 + 9)),
+        ]
+    );
+    assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
+    assert_eq!(accented(&mended, &s), Vec::<String>::new());
+    // A highlighted service beside a second its title names: Compute
+    // takes the accent, Support is kept in its own colour, and the accent
+    // and the neutrals tell apart the two, the largest besides and Other.
+    let (mended, s) = mended_scene(&stacked("Compute overtook Support", &["Compute"]));
+    let s = s.unwrap_or_else(|e| panic!("Compute and Support: {e}"));
+    let sums = series_sums(&mended);
+    assert_eq!(sums.len(), 1 + pal.neutrals.len(), "{sums:?}");
+    assert_eq!(
+        sums,
+        [
+            ("Support".to_string(), 3.0),
+            ("Compute".into(), 120.0),
+            ("Database".into(), 75.0),
+            ("Other".into(), 3.0 * f64::from(6 + 18 + 4 + 9)),
+        ]
+    );
+    assert_eq!(mended.highlight, ["Compute"]);
+    assert_eq!(accented(&mended, &s), ["Compute"]);
+    // Six lines whose title names two: job0, the smallest, and job3 are
+    // both kept, and job1 left out in job0's place.
+    let rows: Vec<serde_json::Value> = (0..6)
+        .flat_map(|i| {
+            ["W1", "W2", "W3"]
+                .map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}))
+        })
+        .collect();
+    let mut v = intent(
+        "multi-line",
+        &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+        &rows,
+    );
+    v["title"] = "job0 and job3 failed most".into();
+    let (mended, s) = mended_scene(&v);
+    let s = s.unwrap_or_else(|e| panic!("job0 and job3: {e}"));
+    let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(names.len(), pal.series);
+    assert_eq!(names, ["job0", "job2", "job3", "job4", "job5"]);
+    assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
+    assert_eq!(accented(&mended, &s), Vec::<String>::new());
+    // Four services named, as many as a stacked bar keeps beside Other:
+    // the four alone, Other the three largest, and the note says only the
+    // named were kept.
+    let (mended, s) = mended_scene(&stacked("Support, Backup, Network and Logging rose", &[]));
+    s.unwrap_or_else(|e| panic!("four named: {e}"));
+    assert_eq!(
+        series_sums(&mended),
+        [
+            ("Support".to_string(), 3.0),
+            ("Network".into(), 18.0),
+            ("Backup".into(), 12.0),
+            ("Logging".into(), 27.0),
+            ("Other".into(), 3.0 * f64::from(40 + 18 + 25)),
+        ]
+    );
+    assert_eq!(
+        mended.notes,
+        [format!(
+            "Form stacked-bar tells at most {} series apart, so Tiles kept the named series and \
+             summed the other 3 as one series, \"Other\".",
+            pal.series
+        )]
+    );
+    // Five services named, more than a stacked bar keeps beside Other:
+    // refused, nothing grouped and nothing noted.
+    let (mended, s) = mended_scene(&stacked(
+        "Support, Backup, Network, Logging and Storage all rose",
+        &[],
+    ));
+    assert!(s.is_err(), "the named services cannot all be told apart");
+    assert!(mended.notes.is_empty(), "{:?}", mended.notes);
+    assert!(series_sums(&mended).iter().all(|(n, _)| n != "Other"));
+}
+
+/// A highlight naming a period, which the title names, still keeps the
+/// series the title is about, however small: it is kept in its own colour,
+/// the period keeping the accent, on lines and grouped bars alike
+/// (ADR-171).
+#[test]
+fn a_highlighted_period_keeps_the_series_the_title_names() {
+    let limit = engine().tokens().palette(Theme::default()).series;
+    let rows: Vec<serde_json::Value> = (0..6)
+        .flat_map(|i| {
+            ["W1", "W2", "W3"]
+                .map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}))
+        })
+        .collect();
+    for form in ["multi-line", "grouped-bar"] {
+        let mut v = intent(
+            form,
+            &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+            &rows,
+        );
+        v["title"] = "job0 failed twice as often in W3".into();
+        v["highlight"] = serde_json::json!(["W3"]);
+        let (mended, s) = mended_scene(&v);
+        let s = s.unwrap_or_else(|e| panic!("{form}: {e}"));
+        let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names.len(), limit, "{form}: {names:?}");
+        assert_eq!(
+            names,
+            ["job0", "job2", "job3", "job4", "job5"],
+            "{form}: job0, the smallest, is kept and job1 left out"
+        );
+        assert_eq!(mended.highlight, ["W3"], "{form}");
+        assert!(
+            s.marks().any(|m| m.highlighted),
+            "{form}: W3 keeps the accent"
+        );
+    }
+}
+
+/// Two highlighted series where one can take the accent are cut to the
+/// first however many series come before the second, so the same request
+/// draws the same card whatever the rows' order (ADR-171).
+#[test]
+fn two_highlighted_crowded_series_draw_alike_in_any_row_order() {
+    let services = [
+        ("Support", 1),
+        ("Compute", 40),
+        ("Network", 6),
+        ("Backup", 4),
+        ("Logging", 9),
+        ("Storage", 18),
+        ("Database", 25),
+    ];
+    let card = |order: &[usize]| {
+        let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
+            .iter()
+            .flat_map(|m| {
+                order.iter().map(move |&i| {
+                    let (s, k) = services[i];
+                    serde_json::json!({"month": m, "service": s, "k": k})
+                })
+            })
+            .collect();
+        let v = serde_json::json!({
+            "v": 1, "form": "stacked-bar", "title": "Compute and Storage drove cloud spend up",
+            "claim": {"kind": "change", "tone": "bad"}, "highlight": ["Compute", "Storage"],
+            "fields": {"x": "month", "y": "k", "series": "service"}, "data": {"rows": rows}
+        });
+        let (mended, s) = mended_scene(&v);
+        let s = s.unwrap_or_else(|e| panic!("order {order:?}: {e}"));
+        assert!(
+            s.marks().any(|m| m.highlighted),
+            "order {order:?}: Compute takes the accent"
+        );
+        let mut sums = series_sums(&mended);
+        sums.sort_by(|a, b| a.0.cmp(&b.0));
+        (mended.highlight, sums, mended.notes)
+    };
+    let late = card(&[0, 1, 2, 3, 4, 5, 6]);
+    let early = card(&[0, 1, 5, 2, 3, 4, 6]);
+    assert_eq!(late, early);
+    assert_eq!(late.0, ["Compute"]);
+    let names: Vec<&str> = late.1.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["Compute", "Database", "Other", "Storage"]);
+    assert_eq!(
+        late.1[2].1,
+        3.0 * f64::from(1 + 6 + 4 + 9),
+        "Other is Support, Network, Backup and Logging"
+    );
+}
+
+/// Rows sorted by series, as `ORDER BY service, month` returns them, with
+/// the smallest series first and a kept series missing the first period:
+/// moving Other's rows last would open the axis on Nov. A stacked bar keeps
+/// them in place, so the months stay as sent; lines, which would draw the
+/// kept rows from W2, stay refused (ADR-171, K6).
+#[test]
+fn crowded_series_never_reorder_the_periods() {
+    let months = ["Oct", "Nov", "Dec"];
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    for (s, k, from) in [
+        ("Analytics", 1, 0),
+        ("Compute", 40, 1),
+        ("Database", 25, 0),
+        ("Network", 2, 0),
+        ("Storage", 18, 0),
+    ] {
+        for m in &months[from..] {
+            rows.push(serde_json::json!({"month": m, "service": s, "k": k}));
+        }
+    }
+    let v = serde_json::json!({
+        "v": 1, "form": "stacked-bar", "title": "Compute drove cloud spend up in December",
+        "claim": {"kind": "change", "tone": "bad"}, "highlight": ["Compute"],
+        "fields": {"x": "month", "y": "k", "series": "service"}, "data": {"rows": rows}
+    });
+    let (mended, s) = mended_scene(&v);
+    let s = s.unwrap_or_else(|e| panic!("sorted by service: {e}"));
+    let drawn: Vec<String> = texts(&s, Part::AxisLabel)
+        .into_iter()
+        .filter(|t| months.contains(&t.as_str()))
+        .collect();
+    assert_eq!(drawn, months, "the months in the order sent");
+    let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
+    assert!(names.contains(&"Other".to_string()), "{names:?}");
+    assert!(!names.iter().any(|n| n == "Analytics" || n == "Network"));
+    // Six lines whose first, the smallest, alone opens on W1 before the
+    // next starts at W2.
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    for i in 0..6 {
+        let weeks: &[&str] = if i == 1 {
+            &["W2", "W3"]
+        } else {
+            &["W1", "W2", "W3"]
+        };
+        for w in weeks {
+            rows.push(serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}));
+        }
+    }
+    let mut v = intent(
+        "multi-line",
+        &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+        &rows,
+    );
+    v["title"] = "Six build jobs by week".into();
+    let (mended, s) = mended_scene(&v);
+    assert!(s.is_err(), "the kept lines would open on W2");
+    assert!(mended.notes.is_empty(), "{:?}", mended.notes);
+}
+
 #[test]
 fn k1_a_spotlight_on_one_line_draws_the_rest_in_ordered_context_greys_at_any_count() {
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
@@ -5878,7 +6537,7 @@ fn a_last_row_the_rows_before_add_up_to_is_drawn_as_the_closing_total() {
     assert_eq!(
         values,
         [
-            "+$120,000",
+            "$120,000",
             "+$41,000",
             "+$9,000",
             "−$12,000",
@@ -5895,20 +6554,27 @@ fn a_last_row_the_rows_before_add_up_to_is_drawn_as_the_closing_total() {
         (Emphasis::Muted, Some(5)),
         "the row's own mark, drawn as the total"
     );
+    assert_eq!(
+        s.marks().next().map(|m| m.emphasis),
+        Some(Emphasis::Muted),
+        "a total read from the values draws the first row as the total is (ADR-175)"
+    );
     assert_eq!(mended(&v), [READ_NOTE]);
-    // Named, it is the same card, without the note.
+    // Named, it is the same card, without the note (ADR-175).
     let mut named = v.clone();
     named["total"] = "This month".into();
-    assert_eq!(texts(&scene_of(&named).unwrap(), Part::Value), values);
+    let s = scene_of(&named).unwrap();
+    assert_eq!(texts(&s, Part::Value), values);
+    assert_eq!(s.marks().next().map(|m| m.emphasis), Some(Emphasis::Muted));
     assert_eq!(mended(&named), Vec::<String>::new());
     // Steps that add up by chance, 1 + 2 = 3, read the same way: the card
-    // ends on 3, not 6, and the note tells the model how to say otherwise.
+    // ends on 3, not 6, its first row unsigned and muted (ADR-175), and
+    // the note tells the model how to say otherwise.
     let quarters = rows(&[("Q1", 1.0), ("Q2", 2.0), ("Q3", 3.0)]);
     let mut v = intent("waterfall", &fields, &quarters);
-    assert_eq!(
-        texts(&scene_of(&v).unwrap(), Part::Value),
-        ["+1", "+2", "3"]
-    );
+    let s = scene_of(&v).unwrap();
+    assert_eq!(texts(&s, Part::Value), ["1", "+2", "3"]);
+    assert_eq!(s.marks().next().map(|m| m.emphasis), Some(Emphasis::Muted));
     assert_eq!(mended(&v), [READ_NOTE]);
     v["total"] = false.into();
     let s = scene_of(&v).unwrap();
@@ -6063,6 +6729,287 @@ fn a_waterfalls_closing_name_is_never_thinned_out() {
     }
 }
 
+/// The bundle-size bridge: v2.3, four changes, v2.4.
+fn bundle_bridge(tone: &str) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = [
+        ("v2.3", 1840),
+        ("chart lib", 212),
+        ("icons", 38),
+        ("tree-shaking", -96),
+        ("lodash removed", -71),
+        ("v2.4", 1923),
+    ]
+    .iter()
+    .map(|(s, v)| serde_json::json!({"step": s, "kb": v}))
+    .collect();
+    serde_json::json!({
+        "v": 1, "form": "waterfall", "title": "The bundle grew 83 KB from v2.3 to v2.4",
+        "claim": {"kind": "change", "tone": tone},
+        "fields": {"x": "step", "y": "kb"}, "data": {"rows": rows}
+    })
+}
+
+/// A waterfall drawn to a closing total, named in `total` or read from the
+/// values, draws its first row as the total is drawn: its figure unsigned
+/// in ink, its bar in the total's muted colour. With no closing row the
+/// first row is a signed step. Falls take a lighter tint of the accent
+/// beside the rises' accent, and red only when the claim is bad (ADR-175,
+/// K2).
+#[test]
+#[allow(clippy::too_many_lines)] // Bridge, movements and steps: every bar and figure of each.
+fn a_waterfall_reads_its_opening_value_plainly_and_tints_its_falls() {
+    let e = engine();
+    let figures = ["1,840", "+212", "+38", "\u{2212}96", "\u{2212}71", "1,923"];
+    for tone in ["good", "neutral", "bad"] {
+        let mut named = bundle_bridge(tone);
+        named["total"] = "v2.4".into();
+        for (v, how) in [(named, "named"), (bundle_bridge(tone), "read")] {
+            let s = scene_of(&v).unwrap();
+            let pal = e.tokens().palette(s.theme);
+            assert_eq!(
+                texts(&s, Part::Value),
+                figures,
+                "{tone}, {how}: the first figure carries no sign"
+            );
+            let fall = if tone == "bad" {
+                (Emphasis::Bad, pal.bad)
+            } else {
+                (Emphasis::Accent, pal.accent_tint())
+            };
+            let rise = (Emphasis::Accent, pal.accent);
+            let muted = (Emphasis::Muted, pal.muted);
+            let marks: Vec<(Emphasis, Rgba)> = s.marks().map(|m| (m.emphasis, m.color)).collect();
+            assert_eq!(
+                marks,
+                [muted, rise, rise, fall, fall, muted],
+                "{tone}, {how}: the first muted as the total, rises in the accent, falls tinted or red"
+            );
+            assert_ne!(
+                pal.accent_tint(),
+                pal.accent,
+                "the tint is told from the accent"
+            );
+            let figures: Vec<(Emphasis, Rgba)> =
+                s.part(Part::Value).map(|t| (t.emphasis, t.color)).collect();
+            assert_eq!(
+                (figures[0], figures[5]),
+                ((Emphasis::Ink, pal.ink), (Emphasis::Ink, pal.ink)),
+                "{tone}, {how}: the first figure in ink, as the total's"
+            );
+            // A fall's figure is written in the accent itself, not the tint,
+            // which may sit under text contrast on the card; red on a bad claim.
+            let fall_figure = if tone == "bad" {
+                (Emphasis::Bad, pal.bad)
+            } else {
+                (Emphasis::Accent, pal.accent)
+            };
+            assert_eq!(
+                (figures[3], figures[4]),
+                (fall_figure, fall_figure),
+                "{tone}, {how}: the falls' figures in the accent, or red"
+            );
+        }
+    }
+    // Movements to a closing row, named or read from the values: the first,
+    // New, is drawn as the total is, unsigned and muted.
+    let mut read = fixture("waterfall");
+    read["data"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"movement": "Net new", "arr": 417}));
+    let mut named = read.clone();
+    named["total"] = "Net new".into();
+    for (v, how) in [(named, "named"), (read, "read")] {
+        let s = scene_of(&v).unwrap();
+        let pal = e.tokens().palette(s.theme);
+        assert_eq!(
+            texts(&s, Part::Value),
+            ["412", "+286", "\u{2212}94", "\u{2212}187", "417"],
+            "{how}"
+        );
+        let first = s.marks().next().unwrap();
+        assert_eq!(
+            (first.emphasis, first.color),
+            (Emphasis::Muted, pal.muted),
+            "{how}: New is muted as the total"
+        );
+        let figure = s.part(Part::Value).next().unwrap();
+        assert_eq!(
+            (figure.emphasis, figure.color),
+            (Emphasis::Ink, pal.ink),
+            "{how}"
+        );
+    }
+    // Steps with no closing row start from zero as changes: the first keeps
+    // its sign and the rise's accent.
+    let s = scene("waterfall");
+    let pal = e.tokens().palette(s.theme);
+    assert_eq!(texts(&s, Part::Value)[0], "+412");
+    let first = s.marks().next().unwrap();
+    assert_eq!(
+        (first.emphasis, first.color),
+        (Emphasis::Accent, pal.accent)
+    );
+    let figure = s.part(Part::Value).next().unwrap();
+    assert_eq!(
+        (figure.emphasis, figure.color),
+        (Emphasis::Accent, pal.accent)
+    );
+    let falls: Vec<Rgba> = s.marks().skip(2).take(2).map(|m| m.color).collect();
+    assert_eq!(
+        falls,
+        [pal.accent_tint(); 2],
+        "a good quarter's falls are no red"
+    );
+    let fall_figures: Vec<(Emphasis, Rgba)> = s
+        .part(Part::Value)
+        .skip(2)
+        .take(2)
+        .map(|t| (t.emphasis, t.color))
+        .collect();
+    assert_eq!(
+        fall_figures,
+        [(Emphasis::Accent, pal.accent); 2],
+        "Contraction and Churn are written in the accent, not the tint"
+    );
+}
+
+/// A closing total named in `total` with one row before it still opens
+/// with that row drawn as the total is: unsigned, in ink, on a muted bar
+/// (ADR-175).
+#[test]
+fn a_waterfall_with_one_row_before_its_named_total_opens_with_it() {
+    let e = engine();
+    let one = serde_json::json!({
+        "v": 1, "form": "waterfall", "title": "The bundle held at 1,840 KB from v2.3 to v2.4",
+        "claim": {"kind": "change", "tone": "neutral"},
+        "fields": {"x": "step", "y": "kb"}, "total": "v2.4",
+        "data": {"rows": [{"step": "v2.3", "kb": 1840}, {"step": "v2.4", "kb": 1840}]}
+    });
+    let s = scene_of(&one).unwrap();
+    let pal = e.tokens().palette(s.theme);
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["1,840", "1,840"],
+        "one row before a named total"
+    );
+    let marks: Vec<(Emphasis, Rgba)> = s.marks().map(|m| (m.emphasis, m.color)).collect();
+    let muted = (Emphasis::Muted, pal.muted);
+    assert_eq!(
+        marks,
+        [muted, muted],
+        "one row before a named total: both muted"
+    );
+    let first = s.part(Part::Value).next().unwrap();
+    assert_eq!((first.emphasis, first.color), (Emphasis::Ink, pal.ink));
+}
+
+/// A waterfall's named step takes the accent, or red on a bad claim,
+/// whichever way it moves; the other steps are grey, and the first row is
+/// muted as the closing total is. The title names the step as written, so the
+/// highlight holds on the model's route (K1, K2, ADR-175).
+#[test]
+fn a_waterfalls_named_step_alone_takes_the_accent() {
+    let e = engine();
+    for (tone, hl, row, title) in [
+        (
+            "good",
+            "lodash removed",
+            4,
+            "With lodash removed the bundle still grew 83 KB from v2.3 to v2.4",
+        ),
+        (
+            "bad",
+            "chart lib",
+            1,
+            "The chart lib grew the bundle 212 KB from v2.3 to v2.4",
+        ),
+    ] {
+        for named_total in [true, false] {
+            let mut v = bundle_bridge(tone);
+            v["title"] = title.into();
+            v["highlight"] = serde_json::json!([hl]);
+            if named_total {
+                v["total"] = "v2.4".into();
+            }
+            let s = scene_of(&v).unwrap();
+            let pal = e.tokens().palette(s.theme);
+            let named = if tone == "bad" {
+                (Emphasis::Bad, pal.bad)
+            } else {
+                (Emphasis::Accent, pal.accent)
+            };
+            for (i, m) in s.marks().enumerate() {
+                let want = if m.highlighted {
+                    named
+                } else if i == 0 || i == 5 {
+                    (Emphasis::Muted, pal.muted)
+                } else {
+                    (Emphasis::Grey, pal.grey)
+                };
+                assert_eq!(
+                    (m.emphasis, m.color),
+                    want,
+                    "{tone}, {hl}, total named {named_total}: {m:?}"
+                );
+            }
+            assert_eq!(s.marks().filter(|m| m.highlighted).count(), 1, "{hl}");
+            let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+            e.mend(&mut intent);
+            assert_eq!(intent.highlight, [hl], "the title names {hl}");
+            for theme in [light(), dark()] {
+                let opts = Options {
+                    theme,
+                    ..Options::default()
+                };
+                let s = e.scene(&intent, &opts).unwrap();
+                let pal = e.tokens().palette(theme);
+                let named = if tone == "bad" {
+                    (Emphasis::Bad, pal.bad)
+                } else {
+                    (Emphasis::Accent, pal.accent)
+                };
+                let lit: Vec<(Option<usize>, Emphasis, Rgba)> = s
+                    .marks()
+                    .filter(|m| m.highlighted)
+                    .map(|m| (m.datum, m.emphasis, m.color))
+                    .collect();
+                assert_eq!(
+                    lit,
+                    [(Some(row), named.0, named.1)],
+                    "{theme:?}, {hl}, total named {named_total}: the named step alone"
+                );
+            }
+        }
+    }
+}
+
+/// The tint a waterfall's falls take keeps 3:1 against the card in every
+/// theme the build carries, so a fall stays a mark that can be seen
+/// (WCAG 1.4.11), and recedes from the accent toward the card (ADR-175).
+#[test]
+fn a_waterfalls_fall_tint_keeps_three_to_one_on_the_card_in_every_theme() {
+    let e = engine();
+    for &theme in Theme::all() {
+        let pal = e.tokens().palette(theme);
+        let tint = pal.accent_tint();
+        let ratio = tint.contrast(pal.card);
+        assert!(
+            ratio >= 3.0,
+            "{theme:?}: the fall tint is {ratio:.2}:1 on the card"
+        );
+        assert_ne!(
+            tint, pal.accent,
+            "{theme:?}: the tint is told from the accent"
+        );
+        let accent = pal.accent.contrast(pal.card);
+        assert!(
+            ratio < accent,
+            "{theme:?}: the fall tint, {ratio:.2}:1, recedes toward the card from the accent's {accent:.2}:1"
+        );
+    }
+}
+
 /// A closing total row whose x value is a number is named by that number.
 #[test]
 fn a_numeric_total_names_a_numeric_closing_row() {
@@ -6080,7 +7027,16 @@ fn a_numeric_total_names_a_numeric_closing_row() {
         labels.contains(&"2024".to_string()) && !labels.contains(&"Total".to_string()),
         "{labels:?}"
     );
-    assert_eq!(texts(&s, Part::Value), ["+100", "+20", "120"]);
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["100", "+20", "120"],
+        "the first figure is unsigned (ADR-175)"
+    );
+    assert_eq!(
+        s.marks().next().map(|m| m.emphasis),
+        Some(Emphasis::Muted),
+        "and muted, as the total is"
+    );
 }
 
 /// A total naming a row that is not last, or no row, is refused: the steps
@@ -6613,6 +7569,8 @@ fn k1_a_title_names_a_day_by_its_month_and_day_number() {
         "Signups spiked on 4 July",
         "Jul 4 set a record",
         "July 4, 2026 set a record",
+        "Signups spiked on July 4th",
+        "Signups spiked on 4th July",
         "Signups spiked on 2026-07-04",
     ] {
         let kept = periods_kept(&july, title, &["2026-07-04"]);
@@ -6620,6 +7578,28 @@ fn k1_a_title_names_a_day_by_its_month_and_day_number() {
     }
     for title in ["Signups spiked on July 5", "Signups spiked in July"] {
         let kept = periods_kept(&july, title, &["2026-07-04"]);
+        assert!(kept.is_empty(), "K1 {title:?}: {kept:?}");
+    }
+    // An ordinal names its day only with the ending that fits the number.
+    for (title, day) in [
+        ("Signups spiked on July 1st", "2026-07-01"),
+        ("Signups spiked on July 2nd", "2026-07-02"),
+        ("Signups spiked on July 3rd", "2026-07-03"),
+        ("Signups spiked on July 11th", "2026-07-11"),
+        ("Signups spiked on July 21st", "2026-07-21"),
+        ("Signups spiked on July 22nd", "2026-07-22"),
+        ("Signups spiked on July 23rd", "2026-07-23"),
+        ("Signups spiked on July 31st", "2026-07-31"),
+    ] {
+        assert_eq!(periods_kept(&july, title, &[day]), [day], "K1 {title:?}");
+    }
+    for (title, day) in [
+        ("Signups spiked on July 4st", "2026-07-04"),
+        ("Signups spiked on July 1th", "2026-07-01"),
+        ("Signups spiked on July 11st", "2026-07-11"),
+        ("Signups spiked on July 22th", "2026-07-22"),
+    ] {
+        let kept = periods_kept(&july, title, &[day]);
         assert!(kept.is_empty(), "K1 {title:?}: {kept:?}");
     }
     let two_julys = ["2025-07-04", "2026-07-04"];
@@ -6632,9 +7612,10 @@ fn k1_a_title_names_a_day_by_its_month_and_day_number() {
 
 /// K1 (owner, 22 Dec 2026): a short label that is also a common word is not
 /// named by that word on an overview title, nor is a month that is one,
-/// "may", written in lower case or as the title's first word without a year
-/// or day beside it; a longer label in capitals is named in any case, and a
-/// capitalized month word inside the title names its month.
+/// "may", written in lower case; a longer label in capitals is named in any
+/// case, and a capitalized month word names its month, as the title's first
+/// word too unless the word after it shows the common word: "May we",
+/// "March forward".
 #[test]
 fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
     let bars = |labels: &[&str], title: &str, highlight: &str| {
@@ -6667,8 +7648,11 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
         ["2026-05"],
         "K1"
     );
-    let kept = periods_kept(&months, "May was the busiest month of 2026", &["2026-05"]);
-    assert!(kept.is_empty(), "K1: {kept:?}");
+    assert_eq!(
+        periods_kept(&months, "May was the busiest month of 2026", &["2026-05"]),
+        ["2026-05"],
+        "K1"
+    );
     assert_eq!(
         periods_kept(&months, "Signups peaked in May", &["2026-05"]),
         ["2026-05"],
@@ -6685,6 +7669,91 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
         ["ENTERPRISE"],
         "K1"
     );
+}
+
+/// K1: a month word that opens the title names its month unless the word
+/// after it shows the modal "may" or the verb "march" or "mar", on a card
+/// of months alone and on one whose series are `EU` and `US`; and a period
+/// that is both an x label and a series, a cohort, is still the card's only
+/// one in its month.
+#[test]
+fn k1_a_first_word_month_names_its_month_unless_the_next_word_is_common() {
+    let by_series = |form: &str, xs: &[&str], series: [&str; 2], title: &str, highlight: &str| {
+        let rows: Vec<serde_json::Value> = xs
+            .iter()
+            .enumerate()
+            .flat_map(|(n, x)| {
+                series.map(|s| serde_json::json!({"month": x, "region": s, "v": 10 + n}))
+            })
+            .collect();
+        let fields = serde_json::json!({"x": "month", "y": "v", "series": "region"});
+        let mut v = intent(form, &fields, &rows);
+        v["title"] = title.into();
+        v["highlight"] = serde_json::json!([highlight]);
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        i.highlight
+    };
+    let half = [
+        "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
+    ];
+    let month_of = |title: &str| {
+        if title.starts_with("May") {
+            "2026-05"
+        } else {
+            "2026-03"
+        }
+    };
+    let named = [
+        "May was the busiest month",
+        "March set a record",
+        "Mar signups peaked",
+        "May: the busiest month",
+        "March, the record month",
+        "May all-time high in signups",
+        "March on-time deliveries peaked",
+        "March ahead of forecast",
+        "March on track for record signups",
+        "March on pace to beat February",
+    ];
+    let common = [
+        "May we suggest a look at 2026",
+        "May the best plan win",
+        "March forward: monthly revenue",
+        "Mar the record? Monthly revenue",
+    ];
+    for title in named {
+        let month = month_of(title);
+        assert_eq!(
+            periods_kept(&half, title, &[month]),
+            [month],
+            "K1 {title:?}"
+        );
+        for form in ["multi-line", "grouped-bar"] {
+            let kept = by_series(form, &half, ["EU", "US"], title, month);
+            assert_eq!(kept, [month], "K1 {form} {title:?}");
+        }
+    }
+    for title in common {
+        let month = month_of(title);
+        let kept = periods_kept(&half, title, &[month]);
+        assert!(kept.is_empty(), "K1 {title:?}: {kept:?}");
+        for form in ["multi-line", "grouped-bar"] {
+            let kept = by_series(form, &half, ["EU", "US"], title, month);
+            assert!(kept.is_empty(), "K1 {form} {title:?}: {kept:?}");
+        }
+    }
+    // A period that is both an x label and a series, a cohort, is still the
+    // card's only one in its month.
+    let cohorts = ["2026-04", "2026-05"];
+    let kept = by_series(
+        "multi-line",
+        &half,
+        cohorts,
+        "Signups peaked in May",
+        "2026-05",
+    );
+    assert_eq!(kept, ["2026-05"], "K1");
 }
 
 /// K1: on bar-line, a highlight naming the line keeps the line alone only

@@ -199,7 +199,39 @@ impl Palette {
     pub fn raised_line(&self) -> Rgba {
         self.card.mix(self.ink, 0.13)
     }
+
+    /// A lighter tint of the accent: the accent moved part of the way to
+    /// the card, as `bad_soft` is red's, for a waterfall's falls beside its
+    /// rises in the accent (ADR-175). It moves [`ACCENT_TINT`] of the way,
+    /// or less where that would leave it under [`TINT_CONTRAST`] against the
+    /// card, so a fall stays a mark that can be seen.
+    #[must_use]
+    pub fn accent_tint(&self) -> Rgba {
+        let at = |t: f32| self.accent.mix(self.card, t);
+        if at(ACCENT_TINT).contrast(self.card) >= TINT_CONTRAST {
+            return at(ACCENT_TINT);
+        }
+        // Contrast falls as the tint nears the card: find the furthest move
+        // that keeps the floor.
+        let (mut lo, mut hi) = (0.0_f32, ACCENT_TINT);
+        for _ in 0..24 {
+            let mid = f32::midpoint(lo, hi);
+            if at(mid).contrast(self.card) >= TINT_CONTRAST {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        at(lo)
+    }
 }
+
+/// How far [`Palette::accent_tint`] moves the accent to the card.
+pub const ACCENT_TINT: f32 = 0.45;
+
+/// The least contrast [`Palette::accent_tint`] keeps against the card, the
+/// floor for a mark that must be seen (WCAG 1.4.11).
+pub const TINT_CONTRAST: f32 = 3.0;
 
 /// One shadow layer under the card.
 #[derive(Debug, Clone, Copy, Deserialize)]

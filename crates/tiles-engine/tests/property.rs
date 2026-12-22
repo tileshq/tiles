@@ -70,12 +70,18 @@ const LABELS: &[&str] = &[
     "a·b·c",
     "-",
     "0",
+    "10",
+    "2026-12-21",
+    "2026-12-21T09:30:00Z",
+    "2026-12-21T09:30:00.5+01:00",
 ];
 
+/// Every form's fixture, and the developer data cases (ADR-164).
 fn fixtures() -> Vec<(String, Value)> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/intents");
-    let mut out: Vec<(String, Value)> = std::fs::read_dir(dir)
+    let mut out: Vec<(String, Value)> = std::fs::read_dir(&dir)
         .unwrap()
+        .chain(std::fs::read_dir(dir.join("developer")).unwrap())
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "json"))

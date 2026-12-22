@@ -48,3 +48,7 @@ Chart forms, one per file:
 - [donut](./donut.md): "EC2 is two thirds of the December AWS bill".
 - [matrix](./matrix.md): "The Oct cohort keeps 58% at month 2, the best this half".
 
+Across forms:
+
+- [Developer data](./developer-data.md): a log scale, times and sizes as units, ISO dates and times written short, and a 10,000-point line (ADR-164).
+

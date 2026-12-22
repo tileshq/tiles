@@ -1,6 +1,6 @@
 # ADR-156: The mark the title names takes the accent, read from the title when no highlight is sent
 
-- Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md)'s `highlight` key, [ADR-143](ADR-143-bar-line-draws-columns-and-a-line-on-scales-of-their-own.md)'s bar-line highlight, and [ADR-159](ADR-159-a-bar-line-draws-its-line-over-its-columns-on-a-right-hand-axis-from-zero.md)'s line in a series colour of its own where the highlight names the line
+- Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md)'s `highlight` key, [ADR-143](ADR-143-bar-line-draws-columns-and-a-line-on-scales-of-their-own.md)'s bar-line highlight, and [ADR-159](ADR-159-a-bar-line-draws-its-line-over-its-columns-on-a-right-hand-axis-from-zero.md)'s line in a series colour of its own where the highlight names the line; amended by [ADR-171](ADR-171-crowded-series-keep-the-largest-and-group-or-leave-out-the-rest.md), under which more series than a stacked, grouped or multi-line card tells apart keep every series the title names, though only a grouped-bar's one titled series takes the accent
 - Date: 2026-12-14
 - Decision: A grouped-bar or bar-line card sent with no highlight highlights the line its title names, or else the one series its title names, and says so; a title naming several series infers nothing; a bar-line highlight may name the line, which then takes the accent beside grey columns; a dumbbell's faded rows keep a faded accent on their second dot
 

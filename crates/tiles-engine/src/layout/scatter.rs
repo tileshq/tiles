@@ -1,13 +1,15 @@
 //! The scatter plot.
 
 use skia_safe::Rect;
+use tiles_intent::Scale;
 
 use super::{Ctx, MIDDLE, PAD, Under, symbol_radius};
 use crate::format::NumberFormat;
-use crate::scale::{Linear, nice, ticks};
+use crate::scale::{Linear, log_domain, nice, ticks};
 use crate::scene::{Anchor, Grow, Item, Part, Shape};
 
-/// Points on two measures; highlighted items are labelled.
+/// Points on two measures, the y measure on an even or a log scale;
+/// highlighted items are labelled.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -49,10 +51,21 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
         nice(if lo >= 0.0 { plo.max(0.0) } else { plo }, phi, 10.0)
     };
     let (xlo, xhi) = padded(x0, x1);
-    let (ylo, yhi) = padded(y0, y1);
+    // A log scale holds each value between powers of ten, so it needs no
+    // padding: the rules keep every value above zero (ADR-164).
+    let log = c.intent.scale == Some(Scale::Log);
+    let (ylo, yhi) = if log {
+        log_domain(y0, y1)
+    } else {
+        padded(y0, y1)
+    };
     let h = c.t.marks.plot_height;
     let count = (h / c.t.marks.tick_spacing).ceil();
-    let tick_w = c.tick_label_width(ylo, yhi, count);
+    let tick_w = if log {
+        c.log_tick_label_width(ylo, yhi, h)
+    } else {
+        c.tick_label_width(ylo, yhi, count)
+    };
     let ls = c.label_style();
     let left = c.left + PAD + tick_w + c.t.marks.label_padding;
     // Room for the last x tick label, written as the ticks will be.
@@ -71,7 +84,11 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
         r0: left,
         r1: right,
     };
-    c.y_axis(&y, None, left, right);
+    if log {
+        c.log_y_axis(&y, left, right);
+    } else {
+        c.y_axis(&y, None, left, right);
+    }
     let xcount = ((right - left) / 80.0).ceil();
     let xt = ticks(xlo, xhi, f64::from(xcount));
     let xf = c.tick_format(&xt, false);
@@ -85,13 +102,15 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
         let (e, col) = c.mark_color(hl);
         let alpha = if c.any_highlight() && !hl { 1.0 } else { 0.85 };
         let tip = c.tip_with(&[*row], |role| {
-            if role == "y" {
+            if role == "y" && log {
+                both.with_unit(c.intent.unit).in_figures()
+            } else if role == "y" {
                 both.with_unit(c.intent.unit)
             } else {
                 both
             }
         });
-        let (cx, cy) = (x.map(*a), y.map(*b));
+        let (cx, cy) = (x.map(*a), y.map(if log { b.log10() } else { *b }));
         let shape = Shape::Circle { cx, cy, r };
         c.items.push(
             Item::new(Part::Mark, shape, e, col.with_opacity(alpha))
@@ -125,6 +144,9 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
     }
     let bottom = top + h;
     c.plot = Rect::from_ltrb(left, top, right, bottom);
-    let below = c.bottom_labels(&labels, bottom, Under::Values);
+    let mut below = c.bottom_labels(&labels, bottom, Under::Values);
+    if log {
+        below += c.log_title((left, right), bottom + below, true);
+    }
     bottom + below + PAD - c.top
 }
