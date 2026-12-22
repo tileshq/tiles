@@ -36,12 +36,12 @@ fn percent(v: u8) -> u32 {
 
 /// A pixel's colour at sixel's precision, as one number.
 fn colour(p: [u8; 4]) -> u32 {
-    percent(p[0]) << 16 | percent(p[1]) << 8 | percent(p[2])
+    (percent(p[0]) << 16) | (percent(p[1]) << 8) | percent(p[2])
 }
 
 /// A colour's red, green and blue percents.
 fn channels(c: u32) -> [u32; 3] {
-    [c >> 16, c >> 8 & 0xff, c & 0xff]
+    [c >> 16, (c >> 8) & 0xff, c & 0xff]
 }
 
 /// The register of the colour in `palette` nearest `c` among those within
