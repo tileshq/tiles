@@ -296,13 +296,12 @@ fn a_dotdot_after_a_symlink_steps_back_from_where_it_led() {
 #[test]
 fn beneath_judges_the_path_by_its_text() {
     let root = Path::new("/work/project");
-    let given = Path::new("/link/project");
-    let inside = |p: &str| beneath(given, root, Path::new(p)).map(Path::to_path_buf);
+    let inside = |p: &str| beneath(root, Path::new(p)).map(Path::to_path_buf);
     assert_eq!(inside("out/rows.csv"), Some("out/rows.csv".into()));
     assert_eq!(inside("out/../rows.csv"), Some("out/../rows.csv".into()));
     assert_eq!(inside("/work/project/rows.csv"), Some("rows.csv".into()));
-    assert_eq!(inside("/link/project/rows.csv"), Some("rows.csv".into()));
     for outside in [
+        "/link/project/rows.csv",
         "../rows.csv",
         "out/../../rows.csv",
         "./../project/rows.csv",
@@ -312,6 +311,29 @@ fn beneath_judges_the_path_by_its_text() {
     ] {
         assert_eq!(inside(outside), None, "{outside}");
     }
+}
+
+/// The working folder is the one the system resolves, so an absolute path
+/// written through a symlinked parent folder names a place outside it, and
+/// the refusal says to name the file relative to the working folder, which
+/// reads it.
+#[test]
+fn an_absolute_path_through_a_symlinked_parent_is_outside_and_the_fix_reads_it() {
+    let dir = Scratch::new("parent-link");
+    std::fs::create_dir_all(dir.0.join("real/project")).unwrap();
+    std::fs::write(dir.0.join("real/project/rows.csv"), ROWS).unwrap();
+    symlink(dir.0.join("real"), dir.0.join("link")).unwrap();
+    let work = dir.0.join("real/project");
+    let through = dir.0.join("link/project/rows.csv");
+    let e = refused(&work, through.to_str().unwrap());
+    assert!(e.contains("is outside the working folder"), "{e}");
+    assert!(
+        e.contains("name the file by its path relative to the working folder"),
+        "{e}"
+    );
+    assert!(!e.contains(&*dir.0.to_string_lossy()), "{e}");
+    let table = read_in(&work, &source("rows.csv")).expect("relative");
+    assert_eq!(table.rows().len(), 2);
 }
 
 /// Hidden parts are refused before they are looked at, a dotted folder too.

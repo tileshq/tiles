@@ -90,7 +90,7 @@ fn unreadable_folder() -> DataError {
 fn outside() -> DataError {
     refusal(
         "is outside the working folder, or a symlink leads out of it",
-        "copy the file into the working folder and name it there",
+        "name the file by its path relative to the working folder, or copy it into the working folder first",
     )
 }
 
@@ -159,10 +159,10 @@ pub fn read_in(root: &Path, source: &FileSource) -> Result<Table, DataError> {
 }
 
 /// [`read_in`] with the home folder given, so a test can name one; `None`
-/// is a `HOME` unset or empty.
-fn read_from(given: &Path, home: Option<&Path>, source: &FileSource) -> Result<Table, DataError> {
+/// is a `HOME` unset, empty or naming no folder.
+fn read_from(folder: &Path, home: Option<&Path>, source: &FileSource) -> Result<Table, DataError> {
     let format = source.validate()?;
-    let root = std::fs::canonicalize(given).map_err(|_| unreadable_folder())?;
+    let root = std::fs::canonicalize(folder).map_err(|_| unreadable_folder())?;
     // With no home folder to compare, the working folder might be or hold
     // it, so nothing is read.
     let home = home
@@ -173,8 +173,8 @@ fn read_from(given: &Path, home: Option<&Path>, source: &FileSource) -> Result<T
     }
     // The outside case is decided by the path's text before anything is
     // looked at.
-    let rest = beneath(given, &root, Path::new(&source.path)).ok_or_else(outside)?;
-    let leaf = walk(given, &root, rest)?;
+    let rest = beneath(&root, Path::new(&source.path)).ok_or_else(outside)?;
+    let leaf = walk(&root, rest)?;
     if leaf.name.to_str().and_then(FileFormat::of) != Some(format) {
         return Err(refusal(
             "is a symlink to a file whose extension says another format or none",
@@ -185,16 +185,13 @@ fn read_from(given: &Path, home: Option<&Path>, source: &FileSource) -> Result<T
     read_rows(&bytes, format)
 }
 
-/// The part of `named` beneath folder `root` (resolved; `given` is the same
-/// folder as named), by its text alone: nothing is looked at. `None` when it
-/// is outside: an absolute path that does not start with the folder, or a
-/// `..` that climbs above it.
-fn beneath<'a>(given: &Path, root: &Path, named: &'a Path) -> Option<&'a Path> {
+/// The part of `named` beneath the resolved folder `root`, by its text
+/// alone: nothing is looked at. `None` when it is outside: an absolute path
+/// that does not start with the resolved folder, or a `..` that climbs
+/// above it.
+fn beneath<'a>(root: &Path, named: &'a Path) -> Option<&'a Path> {
     let rest = if named.is_absolute() {
-        named
-            .strip_prefix(root)
-            .or_else(|_| named.strip_prefix(given))
-            .ok()?
+        named.strip_prefix(root).ok()?
     } else {
         named
     };
@@ -229,13 +226,13 @@ struct Leaf {
     seen: Stat,
 }
 
-/// Walks `rest` from folder `root` (`given` is the same folder as named),
-/// as the kernel would resolve it but never leaving the folder: each folder
-/// on the way is opened with no symlink followed, a symlink is read and its
-/// target walked in its place, a `..` steps back to the folder the walk came
-/// from, and both a `..` above the folder and a symlink to an absolute path
-/// elsewhere are refused as outside before anything there is looked at.
-fn walk(given: &Path, root: &Path, rest: &Path) -> Result<Leaf, DataError> {
+/// Walks `rest` from the resolved folder `root`, as the kernel would
+/// resolve it but never leaving the folder: each folder on the way is
+/// opened with no symlink followed, a symlink is read and its target walked
+/// in its place, a `..` steps back to the folder the walk came from, and
+/// both a `..` above the folder and a symlink to an absolute path elsewhere
+/// are refused as outside before anything there is looked at.
+fn walk(root: &Path, rest: &Path) -> Result<Leaf, DataError> {
     let first = rustix::fs::open(root, FOLDER, Mode::empty()).map_err(|_| unreadable_folder())?;
     // The folders the walk has entered, the working folder first.
     let mut folders = vec![first];
@@ -270,10 +267,7 @@ fn walk(given: &Path, root: &Path, rest: &Path) -> Result<Leaf, DataError> {
                 let target = Path::new(OsStr::from_bytes(target.as_bytes()));
                 let next = if target.is_absolute() {
                     folders.truncate(1);
-                    target
-                        .strip_prefix(root)
-                        .or_else(|_| target.strip_prefix(given))
-                        .map_err(|_| outside())?
+                    target.strip_prefix(root).map_err(|_| outside())?
                 } else {
                     target
                 };
@@ -420,7 +414,7 @@ impl Scratch {
             std::env::temp_dir().join(format!("tiles-file-rows-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
+        Self(std::fs::canonicalize(dir).unwrap())
     }
 }
 
