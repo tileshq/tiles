@@ -91,7 +91,7 @@ next_time() {
 # or sit beside it, is moved aside: renamed, never deleted, only a file of
 # the user's that prints a tiles version no newer than Homebrew's, and only
 # while Homebrew's bin is on PATH. A newer one stays: Homebrew's tap is
-# behind the release, and setup runs with the newer one.
+# behind the release, and setup runs with the tiles a terminal runs.
 brew=
 if [ -z "${TILES_ARCHIVE:-}" ] && [ -z "${TILES_BIN_DIR:-}" ] && [ -z "$tag" ]; then
   for b in "$(command -v brew 2>/dev/null || true)" /opt/homebrew/bin/brew /usr/local/bin/brew; do
@@ -146,6 +146,9 @@ if [ -n "$brew" ]; then
   runs="$(command -v tiles 2>/dev/null || true)"
   if [ -n "$lag" ] && [ "$runs" = "$dest/tiles" ]; then
     step "$done_mark" PATH "a terminal runs $dest/tiles, tiles $old"
+  elif [ -n "$lag" ]; then
+    [ -z "$runs" ] || setup_with="$runs"
+    step "$note_mark" PATH "a terminal runs ${runs:-no tiles}, not $dest/tiles, tiles $old; Homebrew's tiles, $version, is behind it; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has $old"
   elif [ -z "$brew_on_path" ]; then
     step "$note_mark" PATH "Homebrew's $brew_bin is not on PATH, so a terminal does not run $brewed; add it to PATH"
   elif [ "$runs" = "$brewed" ]; then

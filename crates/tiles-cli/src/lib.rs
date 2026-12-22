@@ -649,7 +649,8 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
         setup,
         copies: {
             let here = copies::here();
-            here.doctor(&update::left_by_update(&here, &serve::env))
+            let (left, behind) = update::left_by_update(&here, &serve::env);
+            here.doctor(&left, behind.as_deref())
         },
     });
     lines.extend(source_lines(sources));
@@ -680,7 +681,8 @@ fn check_main(tag: Option<&str>) -> ExitCode {
         macos: cfg!(target_os = "macos"),
         copies: {
             let here = copies::here();
-            here.check(&update::left_by_update(&here, &serve::env))
+            let (left, behind) = update::left_by_update(&here, &serve::env);
+            here.check(&left, behind.as_deref())
         },
     });
     for l in &lines {

@@ -144,20 +144,6 @@ fn moves(found: &Copies, version: &str, o: &Other, own: &[PathBuf]) -> bool {
     found.on_path && ours(o, own) && !ahead(o, own, &found.this, version)
 }
 
-/// Whether a copy of Tiles' own on `path` is [`ahead`] of `kept`, so
-/// [`settle`] leaves both.
-#[must_use]
-pub(super) fn lags(
-    kept: &Path,
-    path: &OsStr,
-    own: &[PathBuf],
-    uid: u32,
-    ask: &dyn Fn(&Path) -> Option<String>,
-) -> bool {
-    let (version, found) = beside(kept, path, uid, ask);
-    found.others.iter().any(|o| ahead(o, own, kept, &version))
-}
-
 /// The `tiles` a terminal keeps running when the kept one, `found.this`,
 /// is not on `PATH`: the first on `PATH`, which nothing should move.
 fn stays(found: &Copies) -> Option<&Path> {
@@ -169,7 +155,9 @@ fn stays(found: &Copies) -> Option<&Path> {
 
 /// The other copies on `path` that [`settle`] would leave beside `kept`,
 /// each to be moved by hand: never the one a terminal runs while `kept`
-/// is not on `PATH`, so moving them all leaves one.
+/// is not on `PATH`, nor one [`ahead`] of it, so moving them all leaves
+/// one once `kept` is level. With `kept`, Homebrew's, when a copy is
+/// [`ahead`] of it: Homebrew's tap is behind the release.
 #[must_use]
 pub(super) fn left(
     kept: &Path,
@@ -177,15 +165,25 @@ pub(super) fn left(
     own: &[PathBuf],
     uid: u32,
     ask: &dyn Fn(&Path) -> Option<String>,
-) -> Vec<Other> {
+) -> (Vec<Other>, Option<PathBuf>) {
     let (version, found) = beside(kept, path, uid, ask);
     let stays = stays(&found);
-    found
+    let behind = found
         .others
         .iter()
-        .filter(|o| !moves(&found, &version, o, own) && Some(o.path.as_path()) != stays)
+        .any(|o| ahead(o, own, kept, &version))
+        .then(|| kept.to_path_buf());
+    let left = found
+        .others
+        .iter()
+        .filter(|o| {
+            !moves(&found, &version, o, own)
+                && !ahead(o, own, kept, &version)
+                && Some(o.path.as_path()) != stays
+        })
         .cloned()
-        .collect()
+        .collect();
+    (left, behind)
 }
 
 /// Leaves `kept`, a `tiles` on `PATH` as `PATH` names it, the one on
@@ -209,10 +207,6 @@ pub(super) fn settle(
     let stays = stays(&found);
     let mut left: Vec<&Other> = Vec::new();
     for o in &found.others {
-        if Some(o.path.as_path()) == stays {
-            left.push(o);
-            continue;
-        }
         let what = format!(
             "{}, {}",
             shown(&o.path),
@@ -221,7 +215,14 @@ pub(super) fn settle(
                 |v| format!("version {v}")
             )
         );
-        if moves(&found, &version, o, own) {
+        if ahead(o, own, kept, &version) {
+            out.behind = true;
+            out.lines.push(format!(
+                "the other tiles, {what}, is left: Homebrew's tiles, {}, version {version}, is behind it; {BREW_UPGRADE} brings it level once Homebrew's tap has that release",
+                shown(kept)
+            ));
+        } else if Some(o.path.as_path()) == stays {
+        } else if moves(&found, &version, o, own) {
             match o.move_aside() {
                 Ok(to) => {
                     out.lines.push(format!(
@@ -238,12 +239,6 @@ pub(super) fn settle(
                         .map_or_else(|| "move or remove it".into(), |mv| format!("run: {mv}"))
                 )),
             }
-        } else if ahead(o, own, kept, &version) {
-            out.behind = true;
-            out.lines.push(format!(
-                "the other tiles, {what}, is left: Homebrew's tiles, {}, version {version}, is behind it; {BREW_UPGRADE} brings it level once Homebrew's tap has that release",
-                shown(kept)
-            ));
         } else if brewed(&o.path) {
             out.lines.push(format!(
                 "another tiles is on PATH, {what}, from Homebrew; brew uninstall tileshq/tap/tiles removes it"

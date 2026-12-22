@@ -1292,12 +1292,13 @@ fn kept_after<'a>(
 }
 
 /// The other `tiles` on `PATH` that `tiles update`, run by `copies.this`,
-/// would leave beside the one it keeps ([`left_in`] on this machine).
+/// would leave beside the one it keeps, and Homebrew's when its tap is
+/// behind ([`left_in`] on this machine).
 #[must_use]
 pub(crate) fn left_by_update(
     copies: &crate::copies::Copies,
     env: &dyn Fn(&str) -> Option<String>,
-) -> Vec<crate::copies::Other> {
+) -> (Vec<crate::copies::Other>, Option<PathBuf>) {
     left_in(
         copies,
         env,
@@ -1308,20 +1309,20 @@ pub(crate) fn left_by_update(
 
 /// The other `tiles` on `path` that `tiles update`, run by `copies.this`,
 /// would leave beside the one it keeps ([`one::left`]), each to be moved
-/// by hand. It keeps Homebrew's, unless a copy of Tiles' own is newer
-/// ([`one::lags`]), else the one it updates in place when that is this one
-/// or reads a newer version than this one, else this one, as `main` keeps
-/// this one when the update is a no-op; off `PATH`, this one moves none
-/// and the first on `PATH` is never named, as `main` then settles nothing.
-/// When this is
-/// the macOS package's, which `tiles update` leaves as it is, it keeps
-/// this one and moves none. Each copy's version is the one `copies` read.
+/// by hand, and Homebrew's when a newer copy of Tiles' own stays beside
+/// it. It keeps Homebrew's, else the one it updates in place when that is
+/// this one or reads a newer version than this one, else this one, as
+/// `main` keeps this one when the update is a no-op; off `PATH`, this one
+/// moves none and the first on `PATH` is never named, as `main` then
+/// settles nothing. When this is the macOS package's, which `tiles
+/// update` leaves as it is, it keeps this one and moves none. Each copy's
+/// version is the one `copies` read.
 fn left_in(
     copies: &crate::copies::Copies,
     env: &dyn Fn(&str) -> Option<String>,
     path: &std::ffi::OsStr,
     uid: u32,
-) -> Vec<crate::copies::Other> {
+) -> (Vec<crate::copies::Other>, Option<PathBuf>) {
     let installed = installed(bin_dir_set(env), Some(&copies.this), Path::new(PACKAGE_BIN));
     let running = crate::shell::installed(path, &copies.this);
     let ask = |p: &Path| {
@@ -1348,7 +1349,6 @@ fn left_in(
     }
     let own = one::own_places(env);
     let kept = one::homebrews(installed, bin_dir_set(env), &running, copies)
-        .filter(|b| !one::lags(b, path, &own, uid, &ask))
         .or_else(|| {
             dest(env).filter(|d| {
                 (file_id(d).is_some() && file_id(d) == file_id(&copies.this)) || newer(d)

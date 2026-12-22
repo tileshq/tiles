@@ -332,6 +332,15 @@ for row in \
   grep -qF "$row" "$work/hblag.txt" || { cat "$work/hblag.txt"; echo "FAIL: no step line: $row"; exit 1; }
 done
 [ "$(tail -n 1 "$work/hblag.txt")" = "Next time: tiles update" ] || { cat "$work/hblag.txt"; echo "FAIL: the run with Homebrew's tap behind does not end with the command for next time"; exit 1; }
+# The same with Homebrew's bin first on PATH: nothing is moved, and the
+# PATH line says Homebrew's tiles is behind, never that a shell forgets an
+# old one.
+: > "$work/brew.log"
+PATH="$work/fakebin:$hb/bin:$work/hbhome/.local/bin:$PATH" HOME="$work/hbhome" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS sh "$installer" > "$work/hblag2.txt" 2>&1 < /dev/null || { cat "$work/hblag2.txt"; echo "FAIL: install.sh with Homebrew's tap behind and its bin first failed"; exit 1; }
+[ -x "$work/hbhome/.local/bin/tiles" ] && [ ! -e "$work/hbhome/.local/bin/tiles-10.0.0-old" ] || { ls -la "$work/hbhome/.local/bin"; echo "FAIL: the newer copy was moved aside with Homebrew's bin first"; exit 1; }
+grep -qF "  PATH       (a terminal runs $hb/bin/tiles, not $work/hbhome/.local/bin/tiles, tiles 10.0.0; Homebrew's tiles, 9.9.9, is behind it; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has 10.0.0)" "$work/hblag2.txt" || { cat "$work/hblag2.txt"; echo "FAIL: no tap-lag PATH line with Homebrew's bin first"; exit 1; }
+! grep -q "forgets the old one" "$work/hblag2.txt" || { cat "$work/hblag2.txt"; echo "FAIL: a shell is told to forget an old one though nothing moved"; exit 1; }
+[ "$(tail -n 1 "$work/hblag2.txt")" = "Next time: tiles update" ] || { cat "$work/hblag2.txt"; echo "FAIL: the run with Homebrew's bin first does not end with the command for next time"; exit 1; }
 # TILES_BIN_DIR names a folder of the user's own: brew is left alone.
 : > "$work/brew.log"
 old_copy

@@ -1784,15 +1784,15 @@ fn check_and_doctor_keep_the_running_tiles_when_it_is_newer_than_the_one_updated
     let home = root.join("home").display().to_string();
     let env = |k: &str| (k == "HOME").then(|| home.clone());
     let copies = crate::copies::find(&path, &bin, "0.3.3", uid, &ask);
-    let left = left_in(&copies, &env, &path, uid);
-    assert!(left.is_empty(), "{left:?}");
-    let check = copies.check(&left).unwrap();
+    let (left, behind) = left_in(&copies, &env, &path, uid);
+    assert!(left.is_empty() && behind.is_none(), "{left:?}");
+    let check = copies.check(&left, None).unwrap();
     assert!(
         check.ends_with("; run tiles update to leave one"),
         "{check}"
     );
     assert!(!check.contains("mv -n"), "{check}");
-    let doctor = copies.doctor(&left);
+    let doctor = copies.doctor(&left, None);
     assert!(
         doctor[0].ends_with("; tiles update leaves one tiles on PATH"),
         "{doctor:?}"
@@ -1801,7 +1801,7 @@ fn check_and_doctor_keep_the_running_tiles_when_it_is_newer_than_the_one_updated
     // the running one is named with its mv.
     script(&local, "echo 'tiles 0.3.4 (intent schema 1)'");
     let copies = crate::copies::find(&path, &bin, "0.3.3", uid, &ask);
-    let left = left_in(&copies, &env, &path, uid);
+    let (left, _) = left_in(&copies, &env, &path, uid);
     assert_eq!(
         left.iter().map(|o| o.path.clone()).collect::<Vec<_>>(),
         [bin]

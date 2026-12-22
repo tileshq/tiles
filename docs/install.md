@@ -81,7 +81,7 @@ Or pipe it from the latest release, which skips checking the script itself; it s
 curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh
 ```
 
-Run again, the same line updates Tiles: it replaces `~/.local/bin/tiles` in place and its `Tiles` line says from which version, as in `Tiles (updated /Users/<you>/.local/bin/tiles from 0.3.1, tiles 0.3.2 ...)`. When Homebrew has Tiles (`brew install tileshq/tap/tiles`), it installs nothing beside it: it runs `brew upgrade tileshq/tap/tiles`, moves an older `~/.local/bin/tiles` of yours aside when Homebrew's `bin` is on your `PATH`, renamed `tiles-<version>-old` and never deleted (otherwise it names the `mv` that does), leaves one newer than Homebrew's, whose tap is then behind the release, and says `brew upgrade tileshq/tap/tiles` brings Homebrew's level once the tap has it, and names the `tiles` a terminal now runs, so one `tiles` is left on your `PATH` ([ADR-178](adr/ADR-178-one-command-updates-tiles-however-it-was-installed.md)). It never needs `gh` or a GitHub account. Every run ends with the one command for next time, `Next time: tiles update`.
+Run again, the same line updates Tiles: it replaces `~/.local/bin/tiles` in place and its `Tiles` line says from which version, as in `Tiles (updated /Users/<you>/.local/bin/tiles from 0.3.1, tiles 0.3.2 ...)`. When Homebrew has Tiles (`brew install tileshq/tap/tiles`), it installs nothing beside it: it runs `brew upgrade tileshq/tap/tiles`, moves an older `~/.local/bin/tiles` of yours aside when Homebrew's `bin` is on your `PATH`, renamed `tiles-<version>-old` and never deleted (otherwise it names the `mv` that does), and names the `tiles` a terminal now runs, so one `tiles` is left on your `PATH`. One newer than Homebrew's means Homebrew's tap is behind the release: it stays, so two are left until the tap has that release, the line says so and that `brew upgrade tileshq/tap/tiles` then brings Homebrew's level, and `tiles setup` runs with the `tiles` a terminal runs ([ADR-178](adr/ADR-178-one-command-updates-tiles-however-it-was-installed.md)). It never needs `gh` or a GitHub account. Every run ends with the one command for next time, `Next time: tiles update`.
 
 Pass a tag to pin one: `sh install.sh v0.1.0`; a tag, `TILES_BIN_DIR` or `TILES_ARCHIVE` installs that `tiles` in place even when Homebrew has Tiles. `TILES_RELEASES_REPO=<owner>/<repo>` reads another GitHub repository's releases. To install from files you downloaded, download `tiles-<tag>-aarch64-apple-darwin.tar.gz` (Apple Silicon) or `tiles-<tag>-x86_64-apple-darwin.tar.gz` (Intel), `SHA256SUMS`, `SHA256SUMS.sig` and `install.sh` from the release page in a browser, then:
 
@@ -126,7 +126,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 `install.sh` runs before anything has checked it, so check it first. The `install.sh` this page describes has this SHA-256, which `shasum -a 256 install.sh` prints:
 
 ```text
-0653b22276ee726a1de90beb2f89a83f7c4abf4e8421b3e4479c1f3fda86c583
+f44d953b334b5eeb010a9ad2c072f0139237274b8ea3db825671131b3219ea5c
 ```
 
 The signed `SHA256SUMS` lists it as well, so the commands above check it the same way for any release.
@@ -168,7 +168,7 @@ a terminal runs /opt/homebrew/bin/tiles, version 0.3.3
 open a new terminal tab, or run hash -r, so the shell forgets the old one
 ```
 
-When Homebrew's tap is behind the release, so `brew upgrade` leaves Homebrew's `tiles` older than the copy at `~/.local/bin/tiles`, that copy stays and keeps running, the line says Homebrew's is behind it and that `brew upgrade tileshq/tap/tiles` brings it level once the tap has that release, and nothing is pointed at the older one. When `tiles update` installs nothing and runs from a folder off your `PATH`, beside another `~/.local/bin/tiles`, it leaves the copies and Tiles' shell scripts as they are.
+When Homebrew's tap is behind the release, so `brew upgrade` leaves Homebrew's `tiles` older than the copy at `~/.local/bin/tiles`, that copy stays and keeps running, the line says Homebrew's is behind it and that `brew upgrade tileshq/tap/tiles` brings it level once the tap has that release, and nothing is pointed at the older one. Until then `tiles check` and `tiles doctor` say the same, never `brew uninstall`: once the tap has that release, `brew upgrade tileshq/tap/tiles`, or `tiles update`, which runs it, brings Homebrew's level, and `tiles update` then leaves one. When `tiles update` installs nothing and runs from a folder off your `PATH`, beside another `~/.local/bin/tiles`, it leaves the copies and Tiles' shell scripts as they are.
 
 When the `tiles` that runs changed and a coding tool is still set up with the old one, it runs the new one's `tiles setup` in a terminal, which asks once, and otherwise says to run it. `tiles check` fails a `tiles on PATH:` line while another `tiles` is on your `PATH`, naming the one a terminal runs and, for a copy `tiles update` would leave, the command that moves it; `tiles doctor` names each other copy.
 

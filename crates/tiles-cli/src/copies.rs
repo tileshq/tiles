@@ -271,6 +271,16 @@ impl Other {
     }
 }
 
+/// That `brewed`, Homebrew's `tiles`, is behind a newer copy, its tap
+/// behind the release, and what brings it level.
+fn level(brewed: &Path) -> String {
+    format!(
+        "Homebrew's tiles, {}, is behind a newer copy; {} brings it level once Homebrew's tap has that release",
+        word(brewed),
+        crate::update::BREW_UPGRADE
+    )
+}
+
 impl Copies {
     /// The words after a newer copy's `later on PATH`: that a terminal runs
     /// the running one while no copy is ahead of it, and the newer one's own
@@ -372,10 +382,11 @@ impl Copies {
     /// one: the one a terminal runs, then the others, each with its
     /// version, then how to leave one: `tiles update`, and the command
     /// that moves each of `left`, the copies `tiles update` would leave
-    /// ([`crate::update::left_by_update`]). `None` when this is the only
+    /// ([`crate::update::left_by_update`]), after [`level`] for `behind`,
+    /// Homebrew's when its tap is behind. `None` when this is the only
     /// one.
     #[must_use]
-    pub fn check(&self, left: &[Other]) -> Option<String> {
+    pub fn check(&self, left: &[Other], behind: Option<&Path>) -> Option<String> {
         let runs = self.runs()?;
         if self.others.is_empty() || (!self.on_path && self.others.len() == 1) {
             return None;
@@ -405,7 +416,17 @@ impl Copies {
             })
             .collect();
         let on_path = self.others.len() + usize::from(self.on_path);
-        let how = if by_hand.is_empty() {
+        let how = if let Some(b) = behind {
+            if by_hand.is_empty() {
+                format!("{}, then tiles update leaves one", level(b))
+            } else {
+                format!(
+                    "{}, then run tiles update, then, to leave one: {}",
+                    level(b),
+                    by_hand.join("; ")
+                )
+            }
+        } else if by_hand.is_empty() {
             "run tiles update to leave one".to_string()
         } else if on_path > left.len() + 1 {
             format!(
@@ -435,15 +456,21 @@ impl Copies {
     /// newer copy behind it, and one per other copy behind it. A stale copy
     /// ahead and each other copy behind are named as `tiles update` settles
     /// them, unless one is of `left` ([`Copies::check`]), named with the
-    /// command that takes it off `PATH` ([`Other::by_hand`]).
+    /// command that takes it off `PATH` ([`Other::by_hand`]). With
+    /// `behind`, Homebrew's when its tap is behind, each copy not of `left`
+    /// gets [`level`].
     #[must_use]
-    pub fn doctor(&self, left: &[Other]) -> Vec<String> {
+    pub fn doctor(&self, left: &[Other], behind: Option<&Path>) -> Vec<String> {
         self.others
             .iter()
             .zip(self.found())
             .filter(|(o, _)| o.place != Place::Only)
             .map(|(o, line)| {
-                let how = if left.iter().any(|l| l.path == o.path) {
+                let listed = left.iter().any(|l| l.path == o.path);
+                if let Some(b) = behind.filter(|_| !listed) {
+                    return sanitize::line(&format!("{line}; {}", level(b)), LONGEST);
+                }
+                let how = if listed {
                     o.by_hand().map_or_else(
                         || "move or remove it".into(),
                         |cmd| format!("to leave one, run: {cmd}"),
@@ -555,7 +582,7 @@ mod tests {
         assert_eq!(found.moves(), [ahead]);
         assert_eq!(found.runs(), Some((old.as_path(), Some("0.1.2"))));
         assert_eq!(
-            found.check(&[]).unwrap(),
+            found.check(&[], None).unwrap(),
             format!(
                 "tiles on PATH: a terminal runs {} (version 0.1.2); also on PATH: {} (version 0.1.9), {} (version 0.2.0); run tiles update to leave one",
                 old.display(),
@@ -582,7 +609,7 @@ mod tests {
             )
         );
         // tiles update moves it, or, left by it, its mv is named.
-        let doctor = found.doctor(&[]);
+        let doctor = found.doctor(&[], None);
         assert_eq!(doctor.len(), 2, "{doctor:?}");
         assert_eq!(doctor[1], lines[1]);
         assert_eq!(
@@ -593,7 +620,7 @@ mod tests {
             )
         );
         assert_eq!(
-            found.doctor(std::slice::from_ref(ahead))[0],
+            found.doctor(std::slice::from_ref(ahead), None)[0],
             format!(
                 "{}; to leave one, run: mv -n {} {}; then open a new terminal tab",
                 lines[0],
@@ -632,7 +659,7 @@ mod tests {
         let found = find(&path(&root, &bins), &this, "0.1.9", me(&this), &ask);
         assert_eq!(found.others.len(), 4);
         assert_eq!(found.moves(), Vec::<&super::Other>::new());
-        let doctor = found.doctor(&[]);
+        let doctor = found.doctor(&[], None);
         assert_eq!(
             doctor[0],
             format!(
@@ -653,7 +680,7 @@ mod tests {
             );
         }
         assert_eq!(
-            found.check(&[]).unwrap(),
+            found.check(&[], None).unwrap(),
             format!(
                 "tiles on PATH: a terminal runs {} (version 0.1.9); also on PATH: {} (version 0.2.0), {} (version 0.1.9), {} (version 0.1.2), {} (no version); run tiles update to leave one",
                 this.display(),
@@ -667,16 +694,16 @@ mod tests {
         tiles(&root, "top", "tiles 9.9.9\n");
         let above = path(&root, &["top", "usr", "brew here"]);
         let found = find(&above, &this, "0.1.9", me(&this), &ask);
-        assert!(found.doctor(&[])[1].ends_with(" but later on PATH"));
+        assert!(found.doctor(&[], None)[1].ends_with(" but later on PATH"));
         // A development build compares with no release, so no copy behind
         // it is newer; each is named as one tiles update settles.
         let dev = find(&path(&root, &bins), &this, "0.0.0", me(&this), &ask);
         assert!(
-            dev.doctor(&[])
+            dev.doctor(&[], None)
                 .iter()
                 .all(|l| l.ends_with("; tiles update leaves one tiles on PATH")),
             "{:?}",
-            dev.doctor(&[])
+            dev.doctor(&[], None)
         );
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -734,7 +761,7 @@ mod tests {
             found.found()
         );
         assert_eq!(
-            found.doctor(&[]),
+            found.doctor(&[], None),
             [format!(
                 "{}; then open a new terminal tab",
                 found.found()[0]
@@ -794,9 +821,9 @@ mod tests {
             &ask,
         );
         assert_eq!(found.others[0].place, Place::Only);
-        assert!(found.moves().is_empty() && found.doctor(&[]).is_empty());
+        assert!(found.moves().is_empty() && found.doctor(&[], None).is_empty());
         // One tiles on PATH, though not this one, is no second copy.
-        assert_eq!(found.check(&[]), None);
+        assert_eq!(found.check(&[], None), None);
         assert_eq!(
             found.others[0].mv().unwrap(),
             format!(
@@ -844,7 +871,7 @@ mod tests {
                     ),
                 ]
             );
-            assert_eq!(found.doctor(&[]), lines);
+            assert_eq!(found.doctor(&[], None), lines);
         }
         // A development build compares with no release, so an older-looking
         // copy ahead of it is offered as one whose version cannot be read.

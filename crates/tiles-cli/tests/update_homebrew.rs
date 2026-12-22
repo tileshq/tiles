@@ -248,6 +248,68 @@ a terminal runs {l}, version 0.3.3
 }
 
 #[test]
+fn with_homebrews_bin_off_path_and_its_tap_behind_nothing_is_rewired_to_it() {
+    // Homebrew's tiles run by its full path, its bin off PATH; brew
+    // upgrade leaves it at 0.3.2, behind install.sh's 0.3.3 in
+    // ~/.local/bin, the one on PATH, which Tiles' shell scripts run.
+    let root = machine("tap-lag-off", None, 0);
+    let keg = root.join("prefix/Cellar/tiles/9.9.8/bin/tiles");
+    script(
+        &root.join("prefix/bin/brew"),
+        &format!(
+            "echo \"$*\" >> '{log}'\nrm -f '{k}'\nprintf '#!/bin/sh\\necho \"tiles 0.3.2 (intent schema 1)\"\\n' > '{k}'\nchmod 755 '{k}'",
+            log = root.join("brew.log").display(),
+            k = keg.display()
+        ),
+    );
+    let brewed = root.join("prefix/bin/tiles");
+    let local = root.join("home/.local/bin/tiles");
+    script(&local, "echo 'tiles 0.3.3 (intent schema 1)'");
+    let config = root.join("home/.config/tiles");
+    std::fs::create_dir_all(&config).unwrap();
+    let shell = config.join("shell.sh");
+    let path_sh = config.join("path.sh");
+    let shell_text = format!(
+        "# Added by tiles setup: each harness below\nlocal tiles='{}'\n",
+        local.display()
+    );
+    let path_text = format!(
+        "# Added by tiles setup to put tiles on PATH; tiles shell off keeps it.\nPATH=\"{}:$PATH\"\n",
+        local.parent().unwrap().display()
+    );
+    std::fs::write(&shell, &shell_text).unwrap();
+    std::fs::write(&path_sh, &path_text).unwrap();
+    let out = update(&root, &brewed, &["home/.local/bin"], &[]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(log(&root, "brew.log"), "upgrade tileshq/tap/tiles\n");
+    let lines: Vec<&str> = said.lines().collect();
+    assert!(
+        lines.iter().any(|l| l.starts_with(&format!(
+            "the other tiles, {}, version 0.3.3, is left: Homebrew's tiles, "
+        , local.display())) && l.ends_with(", version 0.3.2, is behind it; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has that release")),
+        "{said}"
+    );
+    assert_eq!(
+        lines.last().copied(),
+        Some(format!("a terminal runs {}, version 0.3.3", local.display()).as_str()),
+        "{said}"
+    );
+    assert!(
+        !said.contains("setup") && !said.contains("pointed"),
+        "{said}"
+    );
+    assert!(local.exists());
+    assert_eq!(std::fs::read_to_string(&shell).unwrap(), shell_text);
+    assert_eq!(std::fs::read_to_string(&path_sh).unwrap(), path_text);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_failed_brew_or_a_named_release_changes_nothing() {
     let root = machine("brew-fails", None, 1);
     let brewed = root.join("prefix/bin/tiles");

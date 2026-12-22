@@ -265,9 +265,9 @@ fn with_the_kept_tiles_off_path_the_one_a_terminal_runs_is_left_where_it_is() {
     assert!(local.exists() && hand.exists());
     // check and doctor, run by ~/.local/bin/tiles, name only the hand
     // copy's mv; following them leaves the one a terminal runs.
-    let left = left(&kept, &on, &own, uid, &ask);
+    let (left, _) = left(&kept, &on, &own, uid, &ask);
     let found = find(&on, &local, "0.3.1", uid, &ask);
-    let check = found.check(&left).unwrap();
+    let check = found.check(&left, None).unwrap();
     assert_eq!(
         check,
         format!(
@@ -277,7 +277,7 @@ fn with_the_kept_tiles_off_path_the_one_a_terminal_runs_is_left_where_it_is() {
         )
     );
     assert_eq!(
-        found.doctor(&left),
+        found.doctor(&left, None),
         [format!(
             "tiles: {}, version 0.3.0, is later on PATH than this one; to leave one, run: {hand_mv}",
             hand.display()
@@ -308,15 +308,15 @@ fn a_homebrew_copy_update_leaves_is_named_with_brew_uninstall_never_mv() {
         settled.lines[0].ends_with("from Homebrew; brew uninstall tileshq/tap/tiles removes it"),
         "{settled:?}"
     );
-    let left = left(&kept, &on, &own, uid, &ask);
+    let (left, _) = left(&kept, &on, &own, uid, &ask);
     let found = find(&on, &kept, "0.3.3", uid, &ask);
-    let check = found.check(&left).unwrap();
+    let check = found.check(&left, None).unwrap();
     assert!(
         check.ends_with("; to leave one, run: brew uninstall tileshq/tap/tiles"),
         "{check}"
     );
     assert!(!check.contains("mv -n"), "{check}");
-    let doctor = found.doctor(&left);
+    let doctor = found.doctor(&left, None);
     assert!(
         doctor[0].ends_with("; to leave one, run: brew uninstall tileshq/tap/tiles"),
         "{doctor:?}"
@@ -349,28 +349,28 @@ fn check_and_doctor_send_to_tiles_update_only_the_copies_it_moves() {
 
     let on = path(&[root.join("opt/homebrew/bin"), root.join("home/.local/bin")]);
     let found = find(&on, &kept, "0.3.2", uid, &ask);
-    let none = left(&kept, &on, &own, uid, &ask);
+    let (none, _) = left(&kept, &on, &own, uid, &ask);
     assert!(none.is_empty(), "{none:?}");
     assert!(
         found
-            .check(&none)
+            .check(&none, None)
             .unwrap()
             .ends_with("; run tiles update to leave one")
     );
-    assert!(found.doctor(&none)[0].ends_with("; tiles update leaves one tiles on PATH"));
+    assert!(found.doctor(&none, None)[0].ends_with("; tiles update leaves one tiles on PATH"));
 
     let on = path(&[root.join("opt/homebrew/bin"), root.join("home/bin")]);
     let found = find(&on, &kept, "0.3.2", uid, &ask);
-    let hand_left = left(&kept, &on, &own, uid, &ask);
+    let (hand_left, _) = left(&kept, &on, &own, uid, &ask);
     assert_eq!(
-        found.check(&hand_left).unwrap(),
+        found.check(&hand_left, None).unwrap(),
         format!(
             "tiles on PATH: a terminal runs {} (version 0.3.2); also on PATH: {} (version 0.3.0); to leave one, run: {hand_mv}",
             kept.display(),
             hand.display()
         )
     );
-    let doctor = found.doctor(&hand_left);
+    let doctor = found.doctor(&hand_left, None);
     assert!(
         doctor[0].ends_with(&format!(
             ", is later on PATH than this one; to leave one, run: {hand_mv}"
@@ -384,15 +384,15 @@ fn check_and_doctor_send_to_tiles_update_only_the_copies_it_moves() {
         root.join("home/bin"),
     ]);
     let found = find(&on, &kept, "0.3.2", uid, &ask);
-    let both = left(&kept, &on, &own, uid, &ask);
+    let (both, _) = left(&kept, &on, &own, uid, &ask);
     assert!(
-        found.check(&both).unwrap().ends_with(&format!(
+        found.check(&both, None).unwrap().ends_with(&format!(
             "; run tiles update, then, to leave one: {hand_mv}"
         )),
         "{:?}",
-        found.check(&both)
+        found.check(&both, None)
     );
-    let doctor = found.doctor(&both);
+    let doctor = found.doctor(&both, None);
     assert!(
         doctor[0].ends_with("; tiles update leaves one tiles on PATH"),
         "{doctor:?}"
@@ -438,36 +438,33 @@ fn with_homebrews_tap_behind_a_newer_copy_of_tiles_own_stays_and_nothing_names_b
         ]
     );
     assert!(local.exists());
-    // check and doctor keep the newer one and name Homebrew's with brew
-    // uninstall, never its mv.
-    let left = crate::update::left_in(&found, &env, &on, uid);
-    assert_eq!(
-        left.iter().map(|o| o.path.clone()).collect::<Vec<_>>(),
-        [brew]
+    // check and doctor say the same: Homebrew's is behind and brew upgrade
+    // brings it level; never brew uninstall, nor an mv of either.
+    let (left, behind) = crate::update::left_in(&found, &env, &on, uid);
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(behind.as_deref(), Some(brew.as_path()));
+    let level = format!(
+        "Homebrew's tiles, {}, is behind a newer copy; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has that release",
+        brew.display()
     );
+    let check = found.check(&left, behind.as_deref()).unwrap();
     assert!(
-        found
-            .check(&left)
-            .unwrap()
-            .ends_with("; to leave one, run: brew uninstall tileshq/tap/tiles"),
-        "{:?}",
-        found.check(&left)
+        check.ends_with(&format!("; {level}, then tiles update leaves one")),
+        "{check}"
     );
-    let doctor = found.doctor(&left);
-    assert!(
-        doctor[0].ends_with(
-            "; to leave one, run: brew uninstall tileshq/tap/tiles; then open a new terminal tab"
-        ),
-        "{doctor:?}"
-    );
-    for line in found
-        .check(&left)
-        .iter()
+    let doctor = found.doctor(&left, behind.as_deref());
+    assert_eq!(doctor.len(), 1, "{doctor:?}");
+    assert!(doctor[0].ends_with(&format!("; {level}")), "{doctor:?}");
+    let local_mv = format!("mv -n {}", local.display());
+    for line in std::iter::once(&check)
         .chain(&doctor)
         .chain(&found.found())
         .chain(&settled.lines)
     {
-        assert!(!line.contains(&brew_mv), "{line}");
+        assert!(
+            !line.contains(&brew_mv) && !line.contains(&local_mv) && !line.contains("uninstall"),
+            "{line}"
+        );
     }
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -482,7 +479,31 @@ fn with_homebrews_tap_behind_the_newer_copy_first_on_path_keeps_running() {
     let on = path(&[root.join("home/.local/bin"), root.join("opt/homebrew/bin")]);
     let uid = me(&local);
     let home = root.join("home").display().to_string();
-    let own = own_places(&|k: &str| (k == "HOME").then(|| home.clone()));
+    let env = |k: &str| (k == "HOME").then(|| home.clone());
+    let own = own_places(&env);
+    // tiles check and tiles doctor, run by the 0.3.3, say brew upgrade.
+    let found = find(&on, &local, "0.3.3", uid, &ask);
+    let (left, behind) = crate::update::left_in(&found, &env, &on, uid);
+    assert!(left.is_empty(), "{left:?}");
+    let level = format!(
+        "Homebrew's tiles, {}, is behind a newer copy; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has that release",
+        brew.display()
+    );
+    assert_eq!(
+        found.check(&left, behind.as_deref()).unwrap(),
+        format!(
+            "tiles on PATH: a terminal runs {} (version 0.3.3); also on PATH: {} (version 0.3.2); {level}, then tiles update leaves one",
+            local.display(),
+            brew.display()
+        )
+    );
+    assert_eq!(
+        found.doctor(&left, behind.as_deref()),
+        [format!(
+            "tiles: {}, version 0.3.2, is later on PATH than this one; {level}",
+            brew.display()
+        )]
+    );
     let settled = settle(&brew, &on, &own, uid, &ask);
     assert_eq!(
         settled,
@@ -507,5 +528,57 @@ fn with_homebrews_tap_behind_the_newer_copy_first_on_path_keeps_running() {
         "{settled:?}"
     );
     assert!(!local.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn with_homebrews_tap_behind_check_and_doctor_follow_tiles_update_for_three_copies() {
+    // The running ~/bin/tiles 0.3.4 first, install.sh's 0.3.3, then
+    // Homebrew's 0.3.2: tiles update upgrades Homebrew's, leaves the 0.3.3
+    // as Homebrew's tap is behind, and names ~/bin/tiles with its mv, which
+    // Tiles did not put there. check and doctor say the same.
+    let root = scratch("tap-lag-three");
+    let brew = brewed(&root.join("opt/homebrew"), "0.3.2");
+    let local = tiles(&root.join("home/.local/bin/tiles"), "0.3.3");
+    let bin = tiles(&root.join("home/bin/tiles"), "0.3.4");
+    let on = path(&[
+        root.join("home/bin"),
+        root.join("home/.local/bin"),
+        root.join("opt/homebrew/bin"),
+    ]);
+    let uid = me(&bin);
+    let home = root.join("home").display().to_string();
+    let env = |k: &str| (k == "HOME").then(|| home.clone());
+    let found = find(&on, &bin, "0.3.4", uid, &ask);
+    let (left, behind) = crate::update::left_in(&found, &env, &on, uid);
+    assert_eq!(
+        left.iter().map(|o| o.path.as_path()).collect::<Vec<_>>(),
+        [bin.as_path()]
+    );
+    assert_eq!(behind.as_deref(), Some(brew.as_path()));
+    let level = format!(
+        "Homebrew's tiles, {}, is behind a newer copy; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has that release",
+        brew.display()
+    );
+    let bin_mv = left[0].mv().unwrap();
+    assert_eq!(
+        found.check(&left, behind.as_deref()).unwrap(),
+        format!(
+            "tiles on PATH: a terminal runs {} (version 0.3.4); also on PATH: {} (version 0.3.3), {} (version 0.3.2); {level}, then run tiles update, then, to leave one: {bin_mv}",
+            bin.display(),
+            local.display(),
+            brew.display()
+        )
+    );
+    for line in found.doctor(&left, behind.as_deref()) {
+        assert!(line.ends_with(&format!("; {level}")), "{line}");
+    }
+    let settled = settle(&brew, &on, &own_places(&env), uid, &ask);
+    assert!(settled.behind && settled.moved.is_empty(), "{settled:?}");
+    assert!(
+        settled.lines[0].ends_with(&format!("so it is left: {bin_mv}")),
+        "{settled:?}"
+    );
+    assert!(local.exists() && bin.exists());
     let _ = std::fs::remove_dir_all(&root);
 }

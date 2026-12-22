@@ -786,7 +786,7 @@ mod tests {
             others: vec![other("/Users/me/.local/bin/tiles", "0.3.1", Place::Ahead)],
             on_path: true,
         };
-        let lines = run_copies(&[], &dir, None, &[], copies.check(&[]));
+        let lines = run_copies(&[], &dir, None, &[], copies.check(&[], None));
         assert_eq!(
             lines[1],
             "fail tiles on PATH: a terminal runs /Users/me/.local/bin/tiles (version 0.3.1); also on PATH: /opt/homebrew/bin/tiles (version 0.3.2); run tiles update to leave one"
@@ -796,13 +796,13 @@ mod tests {
         let mut theirs = other("/Users/me/.local/bin/tiles", "0.3.1", Place::Ahead);
         theirs.yours = false;
         theirs.aside = Some(PathBuf::from("/Users/me/.local/bin/tiles-0.3.1-old"));
-        let lines = run_copies(&[], &dir, None, &[], copies.check(&[theirs]));
+        let lines = run_copies(&[], &dir, None, &[], copies.check(&[theirs], None));
         assert_eq!(
             lines[1],
             "fail tiles on PATH: a terminal runs /Users/me/.local/bin/tiles (version 0.3.1); also on PATH: /opt/homebrew/bin/tiles (version 0.3.2); to leave one, run: sudo mv -n /Users/me/.local/bin/tiles /Users/me/.local/bin/tiles-0.3.1-old"
         );
         // One tiles on PATH: no line.
-        let alone = run_copies(&[], &dir, None, &[], Copies::default().check(&[]));
+        let alone = run_copies(&[], &dir, None, &[], Copies::default().check(&[], None));
         assert!(
             !alone.iter().any(|l| l.contains("tiles on PATH")),
             "{alone:?}"
