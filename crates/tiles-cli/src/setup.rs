@@ -26,7 +26,7 @@
 //!
 //! `tiles setup --scale <1|2|3|4|auto> [--dry-run]` saves the display scale
 //! cards are drawn at where neither the terminal nor the Mac's displays
-//! prove one, or forgets it, and sets up nothing else (ADR-178).
+//! prove one, or forgets it, and sets up nothing else (ADR-179).
 
 use std::cmp::Ordering;
 use std::fs;
@@ -73,7 +73,7 @@ pub struct Args {
     pub scale: Option<Scale>,
 }
 
-/// What `tiles setup --scale` saves (ADR-178): the display scale cards are
+/// What `tiles setup --scale` saves (ADR-179): the display scale cards are
 /// drawn at where neither the terminal nor the Mac's displays prove one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scale {

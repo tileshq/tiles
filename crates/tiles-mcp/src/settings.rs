@@ -1,6 +1,6 @@
 //! Tiles' local settings file (ADR-021): the theme the user picked with
 //! `tiles theme <name>` or the `theme` tool, the display scale saved with
-//! `tiles setup --scale` (ADR-178), and a data source's own settings under
+//! `tiles setup --scale` (ADR-179), and a data source's own settings under
 //! its key (`warehouse`, ADR-033), kept in one small JSON file on this
 //! machine. Nothing in it leaves the machine.
 //!
@@ -70,7 +70,7 @@ pub fn saved_theme(env: &dyn Fn(&str) -> Option<String>) -> Option<Theme> {
 /// The display scale saved with `tiles setup --scale`, device pixels a CSS
 /// pixel, a whole number from 1 to 4; `None` when none is saved or the file
 /// cannot be read. `tiles run` draws at it only where neither the terminal
-/// nor the Mac's displays prove a scale (ADR-178).
+/// nor the Mac's displays prove a scale (ADR-179).
 #[must_use]
 pub fn saved_scale(env: &dyn Fn(&str) -> Option<String>) -> Option<f32> {
     let settings = read(&path(env)?)?;

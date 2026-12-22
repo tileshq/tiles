@@ -300,11 +300,13 @@ fn scale(i: &Inputs<'_>, terminal: Terminal) -> String {
     ) {
         Some((s, from)) => format!("scale: {s} device px per CSS px, from {from}"),
         None if i.replies.is_none() => format!(
-            "scale: 2 device px per CSS px, the default; the terminal was not asked; {}",
+            "scale: 2 device px per CSS px, the default; the terminal was not asked{}; {}",
+            crate::run::displays_none(i.screen.displays),
             crate::run::SCALE_HOW
         ),
         None => format!(
-            "scale: 2 device px per CSS px, the default; the terminal reported no scale; {}",
+            "scale: 2 device px per CSS px, the default; the terminal reported no scale{}; {}",
+            crate::run::displays_none(i.screen.displays),
             crate::run::SCALE_HOW
         ),
     };
@@ -758,6 +760,17 @@ mod tests {
         window: Option<(u16, u16)>,
         versions: &[(Harness, Option<String>)],
     ) -> Vec<String> {
+        run_on(vars, cache, window, versions, crate::displays::none)
+    }
+
+    /// [`run_with`] on a machine whose displays answer `displays`.
+    fn run_on(
+        vars: &[(&str, &str)],
+        cache: &Path,
+        window: Option<(u16, u16)>,
+        versions: &[(Harness, Option<String>)],
+        displays: fn() -> crate::displays::Displays,
+    ) -> Vec<String> {
         let map: HashMap<String, String> = vars
             .iter()
             .map(|(k, v)| ((*k).into(), (*v).into()))
@@ -772,7 +785,7 @@ mod tests {
             screen: crate::run::Screen {
                 size: (50, 154),
                 window,
-                displays: crate::displays::none,
+                displays,
             },
             which: &which,
             cache: Ok(cache.to_path_buf()),
@@ -847,6 +860,23 @@ mod tests {
                 &lines,
                 "pass scale: 2 device px per CSS px, the default; the terminal reported no scale; \
                  on a 1x display, set it to 1 with tiles setup --scale 1"
+            ),
+            "{lines:#?}"
+        );
+        // Displays asked that gave no one scale say so.
+        let lines = run_on(
+            &[("TERM_PROGRAM", "WarpTerminal")],
+            &dir,
+            Some((8, 16)),
+            &[],
+            || crate::displays::Displays::NoScale,
+        );
+        assert!(
+            has(
+                &lines,
+                "pass scale: 2 device px per CSS px, the default; the terminal reported no scale \
+                 and the displays gave none (mixed scales, or no answer); on a 1x display, set it \
+                 to 1 with tiles setup --scale 1"
             ),
             "{lines:#?}"
         );

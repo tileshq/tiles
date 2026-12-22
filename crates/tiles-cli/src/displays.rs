@@ -1,4 +1,4 @@
-//! The Mac's own word on its display scale (ADR-178): every active
+//! The Mac's own word on its display scale (ADR-179): every active
 //! display's backing scale, read from `NSScreen` through the system's
 //! `osascript`, so nothing is compiled or linked for it. When every display
 //! has the same scale, a card on any of them is drawn at it, whatever the
@@ -24,32 +24,81 @@ out.join("\n");"#;
 /// The longest the answer may take.
 const PATIENCE: Duration = Duration::from_secs(2);
 
-/// The scale every display of this Mac shares, device pixels a point,
-/// asked once a process; `None` off macOS, over SSH, with displays of mixed
-/// scales, or when the answer cannot be read.
-#[must_use]
-pub fn scale() -> Option<f32> {
-    static ASKED: OnceLock<Option<f32>> = OnceLock::new();
-    *ASKED.get_or_init(|| {
-        let env = |k: &str| std::env::var(k).ok();
-        if !cfg!(target_os = "macos") || over_ssh(&env) || !on(&env) {
-            return None;
-        }
-        crate::opencode::ask_with(
-            Path::new(OSASCRIPT),
-            &["-l", "JavaScript", "-e", SCRIPT],
-            PATIENCE,
-        )
-        .as_deref()
-        .and_then(shared)
-    })
+/// What the Mac's displays said of their scale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Displays {
+    /// Not asked: off macOS, over SSH, or with `TILES_DISPLAYS=off`.
+    Unasked,
+    /// Asked, and they gave no one scale: displays of mixed scales, none,
+    /// or no answer that reads as a scale.
+    NoScale,
+    /// Every display has this scale, device pixels a point.
+    Scale(f32),
 }
 
-/// No display at all, for a test that must not ask this machine's.
+impl Displays {
+    /// The scale every display shares, if they gave one.
+    #[must_use]
+    pub fn scale(self) -> Option<f32> {
+        match self {
+            Self::Scale(s) => Some(s),
+            Self::Unasked | Self::NoScale => None,
+        }
+    }
+}
+
+/// This process's one question.
+static ASKED: OnceLock<Displays> = OnceLock::new();
+
+/// What every display of this Mac said, asked once a process: the answer
+/// [`start`] began, waited for here, or asked now if nothing began it.
+#[must_use]
+pub fn scale() -> Displays {
+    answer(&ASKED, ask)
+}
+
+/// Starts the question on a thread of its own, so that `tiles run` asks the
+/// displays while it asks the terminal, and [`scale`] later only waits for
+/// what is left of the answer.
+pub fn start() {
+    start_on(&ASKED, ask);
+}
+
+/// The answer `cell` holds, waiting while another thread asks, or `ask`'s,
+/// asked now on this thread.
+fn answer(cell: &'static OnceLock<Displays>, ask: fn() -> Displays) -> Displays {
+    *cell.get_or_init(ask)
+}
+
+/// Asks `ask` into `cell` on a thread of its own.
+fn start_on(cell: &'static OnceLock<Displays>, ask: fn() -> Displays) {
+    if cell.get().is_none() {
+        std::thread::spawn(move || answer(cell, ask));
+    }
+}
+
+/// The question itself: nothing off macOS, over SSH or with
+/// `TILES_DISPLAYS=off`, else the system's answer.
+fn ask() -> Displays {
+    let env = |k: &str| std::env::var(k).ok();
+    if !cfg!(target_os = "macos") || over_ssh(&env) || !on(&env) {
+        return Displays::Unasked;
+    }
+    crate::opencode::ask_with(
+        Path::new(OSASCRIPT),
+        &["-l", "JavaScript", "-e", SCRIPT],
+        PATIENCE,
+    )
+    .as_deref()
+    .and_then(shared)
+    .map_or(Displays::NoScale, Displays::Scale)
+}
+
+/// No display asked, for a test that must not ask this machine's.
 #[cfg(test)]
 #[must_use]
-pub fn none() -> Option<f32> {
-    None
+pub fn none() -> Displays {
+    Displays::Unasked
 }
 
 /// The environment variable that, set to exactly `off`, leaves the displays
@@ -95,7 +144,10 @@ fn shared(answer: &str) -> Option<f32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{on, over_ssh, shared};
+    use super::{Displays, answer, on, over_ssh, shared, start_on};
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
 
     #[test]
     fn displays_of_one_scale_prove_it_and_mixed_ones_prove_none() {
@@ -132,5 +184,32 @@ mod tests {
             );
         }
         assert!(on(&|_| None));
+    }
+
+    #[test]
+    fn the_displays_are_asked_once_on_a_thread_of_their_own_while_the_terminal_is() {
+        static CELL: OnceLock<Displays> = OnceLock::new();
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        fn slow() -> Displays {
+            ASKED.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(400));
+            Displays::Scale(1.0)
+        }
+        let t = Instant::now();
+        start_on(&CELL, slow);
+        assert!(
+            t.elapsed() < Duration::from_millis(200),
+            "starting waits for no answer: {:?}",
+            t.elapsed()
+        );
+        // The terminal is asked meanwhile; the answer is then waited for,
+        // not asked again.
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(answer(&CELL, slow), Displays::Scale(1.0));
+        start_on(&CELL, slow);
+        assert_eq!(answer(&CELL, slow), Displays::Scale(1.0));
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1, "asked once a process");
+        assert_eq!(Displays::NoScale.scale(), None);
+        assert_eq!(Displays::Unasked.scale(), None);
     }
 }

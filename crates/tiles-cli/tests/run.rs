@@ -1261,7 +1261,7 @@ fn a_server_whose_session_was_pre_approved_without_omni_refuses_omni() {
 
 /// `tiles setup --scale 1` saves the scale cards are drawn at where the
 /// terminal proves none, a dry run hands it to the server, and `--scale
-/// auto` forgets it (ADR-178). Warp proves none, and no display is asked.
+/// auto` forgets it (ADR-179). Warp proves none, and no display is asked.
 #[test]
 fn a_scale_saved_by_setup_reaches_the_server_and_auto_forgets_it() {
     let dir = std::env::temp_dir().join(format!("tiles-run-saved-scale-{}", std::process::id()));

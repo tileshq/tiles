@@ -38,7 +38,7 @@ pub struct Inputs<'a> {
     /// One cell in pixels from the window size, when the terminal sets it.
     pub window: Option<(u16, u16)>,
     /// The scale every display shares ([`crate::displays::scale`]).
-    pub displays: fn() -> Option<f32>,
+    pub displays: fn() -> crate::displays::Displays,
     /// Where a program is on `PATH`.
     pub which: &'a dyn Fn(&str) -> Option<PathBuf>,
     /// The Keychain, or a fake.
@@ -173,9 +173,10 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     );
     out.push(format!(
         "  {}",
-        crate::run::scale_fact(crate::run::scale(
-            i.replies, i.env, terminal, i.window, i.displays
-        ))
+        crate::run::scale_fact(
+            crate::run::scale(i.replies, i.env, terminal, i.window, i.displays),
+            i.displays
+        )
     ));
     out.extend(cards.map(|c| format!("  {c}")));
     out
@@ -426,7 +427,7 @@ mod tests {
         dirs: Option<Dirs>,
         answers: &[u8],
         window: (u16, u16),
-        displays: fn() -> Option<f32>,
+        displays: fn() -> crate::displays::Displays,
     ) -> String {
         let map: HashMap<String, String> = vars
             .iter()
@@ -648,7 +649,7 @@ mod tests {
             "{text}"
         );
         // Ghostty on a Retina Mac proves none: the server's 2, as before,
-        // with the setting that says otherwise named (ADR-178).
+        // with the setting that says otherwise named (ADR-179).
         let ghostty = b"\x1b[6;29;13t\x1b[?62;22c";
         let text = run_answered(
             &[("TERM_PROGRAM", "ghostty")],
@@ -671,11 +672,28 @@ mod tests {
             None,
             ghostty,
             (13, 29),
-            || Some(2.0),
+            || crate::displays::Displays::Scale(2.0),
         );
         assert!(
             text.contains(
                 "\n  scale: 2 device px a CSS px, from the Mac's displays, all of one scale\n"
+            ),
+            "{text}"
+        );
+        // Displays of mixed scales, or no answer, prove none, and say so.
+        let text = run_on(
+            &[("TERM_PROGRAM", "ghostty")],
+            &Store(None),
+            None,
+            ghostty,
+            (13, 29),
+            || crate::displays::Displays::NoScale,
+        );
+        assert!(
+            text.contains(
+                "\n  scale: 2 device px a CSS px, as the terminal proves none and the displays \
+                 gave none (mixed scales, or no answer); on a 1x display, set it to 1 with tiles \
+                 setup --scale 1\n"
             ),
             "{text}"
         );
@@ -1232,7 +1250,7 @@ mod tests {
             Plan::Current(PathBuf::from("/bin/opencode")),
         )]);
         // No offer to run setup; the scale line's own `tiles setup --scale 1`
-        // is a setting, not that offer (ADR-178).
+        // is a setting, not that offer (ADR-179).
         assert!(!current.iter().any(|l| l.contains("run tiles setup")));
         assert!(!current.iter().any(|l| l.trim_start().starts_with("setup:")));
     }

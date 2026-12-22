@@ -122,36 +122,53 @@ pub const FROM_SAVED: &str = "the saved setting (tiles setup --scale)";
 /// terminal's answers and window prove ([`detect::scale`]), else the scale
 /// every one of the Mac's displays has (`displays`,
 /// [`crate::displays::scale`]), else the one saved with `tiles setup
-/// --scale` (ADR-178). `None` leaves the MCP server's 2.
+/// --scale` (ADR-179). `None` leaves the MCP server's 2.
 #[must_use]
 pub fn scale(
     replies: Option<&Replies>,
     env: &dyn Fn(&str) -> Option<String>,
     terminal: detect::Terminal,
     window: Option<(u16, u16)>,
-    displays: fn() -> Option<f32>,
+    displays: fn() -> crate::displays::Displays,
 ) -> Option<(f32, &'static str)> {
     if env("TILES_SCALE").is_some() {
         return Some((tiles_mcp::look_from_env(env).scale, "TILES_SCALE"));
     }
     detect::scale(terminal, replies, window)
         .map(|(s, source)| (s, source.name()))
-        .or_else(|| displays().map(|s| (s, FROM_DISPLAYS)))
+        .or_else(|| displays().scale().map(|s| (s, FROM_DISPLAYS)))
         .or_else(|| tiles_mcp::settings::saved_scale(env).map(|s| (s, FROM_SAVED)))
 }
 
-/// The `scale:` line of `tiles doctor` and `tiles check`: the scale and
-/// where it came from, or, where nothing proves one, the 2 cards are drawn
-/// at and how to say otherwise (ADR-178).
+/// The `scale:` line of `tiles doctor`: the scale and where it came from,
+/// or, where nothing proves one, the 2 cards are drawn at, whether the
+/// displays were asked, and how to say otherwise (ADR-179).
 #[must_use]
-pub fn scale_fact(found: Option<(f32, &str)>) -> String {
+pub fn scale_fact(
+    found: Option<(f32, &str)>,
+    displays: fn() -> crate::displays::Displays,
+) -> String {
     match found {
         Some((s, from)) => format!("scale: {s} device px a CSS px, from {from}"),
-        None => format!("scale: 2 device px a CSS px, as the terminal proves none; {SCALE_HOW}"),
+        None => format!(
+            "scale: 2 device px a CSS px, as the terminal proves none{}; {SCALE_HOW}",
+            displays_none(displays)
+        ),
     }
 }
 
-/// How to set the scale where nothing proves one (ADR-178).
+/// What `tiles doctor` and `tiles check` add to a `scale:` line with no
+/// scale when the Mac's displays were asked and gave none (ADR-179).
+#[must_use]
+pub fn displays_none(displays: fn() -> crate::displays::Displays) -> &'static str {
+    if displays() == crate::displays::Displays::NoScale {
+        " and the displays gave none (mixed scales, or no answer)"
+    } else {
+        ""
+    }
+}
+
+/// How to set the scale where nothing proves one (ADR-179).
 pub const SCALE_HOW: &str = "on a 1x display, set it to 1 with tiles setup --scale 1";
 
 /// Where [`cell`] found no cell, but a scale other than the server's 2 is
@@ -162,7 +179,7 @@ pub const FROM_DEFAULT_CELL: &str = "no cell reported: the default 8x16 CSS px a
 /// from: the variable when set, else [`detect::cell_px`] over the terminal's
 /// reply and window size at the session's [`scale`]. With neither, a scale
 /// the terminal, the displays or the setting gave makes it the server's
-/// default cell, 8 by 16 CSS px, at that scale (ADR-178): the server's own
+/// default cell, 8 by 16 CSS px, at that scale (ADR-179): the server's own
 /// 16 by 32 device px is that cell at 2.
 #[must_use]
 pub fn cell(
@@ -170,7 +187,7 @@ pub fn cell(
     env: &dyn Fn(&str) -> Option<String>,
     terminal: detect::Terminal,
     window: Option<(u16, u16)>,
-    displays: fn() -> Option<f32>,
+    displays: fn() -> crate::displays::Displays,
 ) -> Option<(String, &'static str)> {
     if let Some(v) = env("TILES_CELL_PX") {
         return Some((v, "TILES_CELL_PX"));
@@ -196,7 +213,7 @@ pub struct Screen {
     pub window: Option<(u16, u16)>,
     /// The scale every display shares, asked only when the terminal proves
     /// none ([`crate::displays::scale`]).
-    pub displays: fn() -> Option<f32>,
+    pub displays: fn() -> crate::displays::Displays,
 }
 
 impl Screen {
@@ -701,6 +718,8 @@ fn run_composed(
 // Splitting the rest would change the code a release is compared by.
 #[allow(clippy::too_many_lines)]
 fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<ExitCode, Early> {
+    // Asked while the terminal is, and waited for at `look_env` (ADR-179).
+    crate::displays::start();
     let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
     let (args, settings) = arguments(args, &names).map_err(Early::Refused)?;
     let mut asked = Asked::start(args.harness, args.dry_run);
@@ -1034,7 +1053,7 @@ mod tests {
     /// `displays` returns, with the settings file of `config`, when given.
     fn server_env_on(
         r: &Recorded,
-        displays: fn() -> Option<f32>,
+        displays: fn() -> crate::displays::Displays,
         config: Option<&Path>,
     ) -> Vec<(String, String)> {
         let replies = tiles_term::detect::Replies::parse(r.answers);
@@ -1243,7 +1262,7 @@ mod tests {
         for (how, vars) in [
             (
                 "every display of the Mac at 1x",
-                server_env_on(r, || Some(1.0), None),
+                server_env_on(r, || crate::displays::Displays::Scale(1.0), None),
             ),
             (
                 "displays of mixed scales, with 1 saved",
@@ -1272,14 +1291,22 @@ mod tests {
         // kitty states 96 dpi: a Mac at 2 and a saved 2 change nothing.
         let kitty = &ON_1X[1];
         assert_eq!(
-            given(&server_env_on(kitty, || Some(2.0), Some(&two))),
+            given(&server_env_on(
+                kitty,
+                || crate::displays::Displays::Scale(2.0),
+                Some(&two)
+            )),
             Some("1")
         );
         // Ghostty on Retina proves none: the displays' 2 stands over a saved
         // 1, and draws the card of before.
         let one = saved("order-1", 1);
         let ghostty = &ON_2X[4];
-        let vars = server_env_on(ghostty, || Some(2.0), Some(&one));
+        let vars = server_env_on(
+            ghostty,
+            || crate::displays::Displays::Scale(2.0),
+            Some(&one),
+        );
         assert_eq!(given(&vars), Some("2"));
         let before = first_card(&server_env(ghostty), ghostty.name);
         let now = first_card(&vars, ghostty.name);
@@ -1290,7 +1317,8 @@ mod tests {
             let d = dir.display().to_string();
             move |k: &str| (k == "TILES_CONFIG_DIR").then(|| d.clone())
         };
-        let from = |env: &dyn Fn(&str) -> Option<String>, displays: fn() -> Option<f32>| {
+        let from = |env: &dyn Fn(&str) -> Option<String>,
+                    displays: fn() -> crate::displays::Displays| {
             super::scale(
                 Some(&replies),
                 env,
@@ -1300,7 +1328,7 @@ mod tests {
             )
         };
         assert_eq!(
-            from(&at(&one), || Some(1.0)),
+            from(&at(&one), || crate::displays::Displays::Scale(1.0)),
             Some((1.0, super::FROM_DISPLAYS))
         );
         assert_eq!(
@@ -1308,7 +1336,10 @@ mod tests {
             Some((2.0, super::FROM_SAVED))
         );
         let set = |k: &str| (k == "TILES_SCALE").then(|| "3".to_string());
-        assert_eq!(from(&set, || Some(1.0)), Some((3.0, "TILES_SCALE")));
+        assert_eq!(
+            from(&set, || crate::displays::Displays::Scale(1.0)),
+            Some((3.0, "TILES_SCALE"))
+        );
         assert_eq!(from(&|_| None, crate::displays::none), None);
         let _ = std::fs::remove_dir_all(&one);
         let _ = std::fs::remove_dir_all(&two);
@@ -1319,17 +1350,31 @@ mod tests {
         // As VS Code may answer: device attributes alone, no window pixels.
         let replies = tiles_term::detect::Replies::parse(b"\x1b[?62;22c");
         let none = |_: &str| None;
-        let cell = |displays: fn() -> Option<f32>| {
+        let cell = |displays: fn() -> crate::displays::Displays| {
             super::cell(Some(&replies), &none, Terminal::Vscode, None, displays)
         };
         assert_eq!(
-            cell(|| Some(1.0)),
+            cell(|| crate::displays::Displays::Scale(1.0)),
             Some(("8x16".to_string(), super::FROM_DEFAULT_CELL))
         );
-        assert_eq!(cell(|| Some(2.0)), None, "the server's own 16x32");
+        assert_eq!(
+            cell(|| crate::displays::Displays::Scale(2.0)),
+            None,
+            "the server's own 16x32"
+        );
         assert_eq!(cell(crate::displays::none), None);
+        // A scale the person set with TILES_SCALE passes no default cell:
+        // the cell stays the server's own 16x32 device px, as before.
+        let set = |k: &str| (k == "TILES_SCALE").then(|| "1".to_string());
+        assert_eq!(
+            super::cell(Some(&replies), &set, Terminal::Vscode, None, || {
+                crate::displays::Displays::Scale(2.0)
+            }),
+            None,
+            "TILES_SCALE=1 with no cell"
+        );
         // So its first card is as tall on a 1x display as on a Retina one.
-        let vars = |displays: fn() -> Option<f32>| {
+        let vars = |displays: fn() -> crate::displays::Displays| {
             let detected = Detected {
                 terminal: Terminal::Vscode,
                 multiplexer: None,
@@ -1350,8 +1395,14 @@ mod tests {
                 screen,
             )
         };
-        let at_1x = first_card(&vars(|| Some(1.0)), "no-cell-1x");
-        let at_2x = first_card(&vars(|| Some(2.0)), "no-cell-2x");
+        let at_1x = first_card(
+            &vars(|| crate::displays::Displays::Scale(1.0)),
+            "no-cell-1x",
+        );
+        let at_2x = first_card(
+            &vars(|| crate::displays::Displays::Scale(2.0)),
+            "no-cell-2x",
+        );
         assert_eq!(
             points_tall(&at_1x, (8, 16), 1),
             points_tall(&at_2x, (16, 32), 2)
