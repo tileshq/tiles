@@ -380,12 +380,6 @@ fn every_worst_case_matches_its_baseline_or_its_refusal() {
 #[test]
 fn worst_cases_beyond_inter_match_their_macos_baselines() {
     let engine = Engine::new().expect("the embedded assets should load");
-    if engine.system_fonts().is_empty() {
-        eprintln!(
-            "no macOS system fonts here: worst cases beyond Inter are checked with Inter alone"
-        );
-        return;
-    }
     let fonts = engine
         .system_fonts()
         .iter()
@@ -394,21 +388,20 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
             out
         });
     let record = golden_dir().join("worst-case-macos/fonts.txt");
-    if std::env::var("TILES_BLESS").is_ok_and(|v| v == "1") {
+    if !fonts.is_empty() && std::env::var("TILES_BLESS").is_ok_and(|v| v == "1") {
         std::fs::create_dir_all(record.parent().expect("a record has a directory"))
             .expect("the baseline directory should be writable");
         std::fs::write(&record, &fonts).expect("the font record should be writable");
-    } else if let Some(note) = fonts_differ(
-        &std::fs::read_to_string(&record).unwrap_or_default(),
+    }
+    let checks = checks_macos_baselines(
         &fonts,
-    ) {
-        say_skipped(
-            &note,
-            std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
-            &mut std::io::stderr(),
-            summary_file().as_deref(),
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
+        &std::fs::read_to_string(&record).unwrap_or_default(),
+        std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
+        &mut std::io::stderr(),
+        summary_file().as_deref(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    if !checks {
         return;
     }
     let opts = Options::default();
@@ -432,6 +425,32 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
         drawn += 1;
     }
     assert!(drawn > 0, "no worst case holds a character beyond Inter");
+}
+
+/// Whether this machine checks the macOS baselines: only when its system
+/// fonts, `fonts` (one line each, empty on a machine with none), equal
+/// `record`, the text of `worst-case-macos/fonts.txt`. A machine with no
+/// system fonts, Linux among them, expects to check nothing, so it says so
+/// only where the harness hides it and passes, whatever the `event`. One
+/// whose fonts differ says so where a run shows it, which fails CI's daily
+/// run ([`say_skipped`]).
+fn checks_macos_baselines(
+    fonts: &str,
+    record: &str,
+    event: Option<&str>,
+    out: &mut dyn std::io::Write,
+    summary: Option<&Path>,
+) -> Result<bool, String> {
+    if fonts.is_empty() {
+        eprintln!(
+            "no macOS system fonts here: worst cases beyond Inter are checked with Inter alone"
+        );
+        return Ok(false);
+    }
+    match fonts_differ(record, fonts) {
+        None => Ok(true),
+        Some(note) => say_skipped(&note, event, out, summary).map(|()| false),
+    }
 }
 
 /// What a machine whose fonts differ from `worst-case-macos/fonts.txt`
@@ -566,6 +585,49 @@ fn macos_baselines_skipped_for_differing_fonts_fail_the_daily_run() {
         written.contains("SKIPPED") && written.contains("Geeza Pro 400 cc"),
         "the job summary says nothing:\n{written}"
     );
+}
+
+/// A machine with no system fonts, Linux CI among them, checks no macOS
+/// baseline and, even on CI's daily run, passes without a `SKIPPED` line or
+/// a job summary block: ADR-050 never checks them there, so nothing was
+/// skipped. A machine whose fonts match the record checks them, quietly.
+#[test]
+fn macos_baselines_go_quietly_unchecked_where_there_are_no_system_fonts() {
+    let summary = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("no-system-fonts-summary.md");
+    let _ = std::fs::remove_file(&summary);
+    let mut out = Vec::new();
+    assert_eq!(
+        checks_macos_baselines(
+            "",
+            "PingFang SC 400 aa\n",
+            Some("schedule"),
+            &mut out,
+            Some(&summary)
+        ),
+        Ok(false)
+    );
+    assert!(
+        out.is_empty(),
+        "a machine with no system fonts says: {}",
+        String::from_utf8_lossy(&out)
+    );
+    assert!(
+        !summary.exists(),
+        "a machine with no system fonts writes to the job summary"
+    );
+
+    let mut out = Vec::new();
+    assert_eq!(
+        checks_macos_baselines(
+            "PingFang SC 400 aa\n",
+            "PingFang SC 400 aa\n",
+            Some("schedule"),
+            &mut out,
+            Some(&summary)
+        ),
+        Ok(true)
+    );
+    assert!(out.is_empty() && !summary.exists());
 }
 
 /// Every form refuses a worst case sent with no rows.
