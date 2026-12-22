@@ -1,0 +1,455 @@
+tiles session 180a56439f6b1e68 on the kitty-precut route, 35 rows by 85 columns
+  38453.7 69d266 in the cache
+  38453.7 69d266 rows 1..=25 of None asked of the cutter
+  38453.7 69d266 rows 1..=25 of Some(1) asked of the cutter
+  38453.7 69d266 rows 1..=25 of Some(2) asked of the cutter
+  38453.7 69d266 rows 1..=25 of Some(3) asked of the cutter
+  38453.7 69d266 rows 1..=25 of Some(4) asked of the cutter
+  38453.7 69d266 rows 1..=25 of Some(5) asked of the cutter
+  38453.7 69d266 rows 1..=25 of Some(6) asked of the cutter
+  38453.7 69d266 rows 1..=25 of Some(7) asked of the cutter
+  38453.7 69d266 rows 1..=25 of Some(8) asked of the cutter
+  38486.8 69d266 rows 1..=25 of None cut
+  38486.8 69d266 rows 1..=25 of Some(1) cut
+  38486.8 69d266 rows 1..=25 of Some(2) cut
+  38486.8 69d266 rows 1..=25 of Some(3) cut
+  38486.8 69d266 rows 1..=25 of Some(4) cut
+  38486.8 69d266 rows 1..=25 of Some(5) cut
+  38486.8 69d266 rows 1..=25 of Some(6) cut
+  38509.1 69d266 rows 1..=25 of Some(7) cut
+  38509.1 69d266 rows 1..=25 of Some(8) cut
+  38509.1 69d266 entrance of 8 frames queued
+  38672.2 69d266 entrance in the terminal
+  39758.1 69d266 entrance starts
+  39758.1 69d266 rows 1 to 1 placed frame 1 at screen row 12
+  39836.5 69d266 rows 1 to 1 placed frame 2 at screen row 12
+  39854.3 69d266 rows 2 to 16 placed frame 2 at screen row 13
+  39882.7 69d266 rows 1 to 16 placed frame 3 at screen row 12
+  39922.7 69d266 rows 1 to 16 placed frame 4 at screen row 12
+  39956.1 row 14 written back from column 5 over 38 columns
+  39956.1 row 15 written back from column 5 over 38 columns
+  39956.1 row 16 written back from column 5 over 38 columns
+  39956.1 row 17 written back from column 5 over 38 columns
+  39956.1 row 18 written back from column 5 over 38 columns
+  39956.1 row 19 written back from column 5 over 38 columns
+  39956.1 row 20 written back from column 5 over 38 columns
+  39956.1 row 21 written back from column 5 over 38 columns
+  39956.1 row 22 written back from column 5 over 38 columns
+  39956.1 row 23 written back from column 5 over 38 columns
+  39956.1 row 24 written back from column 5 over 38 columns
+  39956.1 row 25 written back from column 5 over 38 columns
+  39956.1 row 26 written back from column 5 over 38 columns
+  39956.1 row 27 written back from column 5 over 38 columns
+  39956.1 row 14 written back from column 5 over 38 columns
+  39956.1 row 15 written back from column 5 over 38 columns
+  39956.1 row 16 written back from column 5 over 38 columns
+  39956.1 row 17 written back from column 5 over 38 columns
+  39956.1 row 18 written back from column 5 over 38 columns
+  39956.1 row 19 written back from column 5 over 38 columns
+  39956.1 row 20 written back from column 5 over 38 columns
+  39956.1 row 21 written back from column 5 over 38 columns
+  39956.1 row 22 written back from column 5 over 38 columns
+  39956.1 row 23 written back from column 5 over 38 columns
+  39956.1 row 24 written back from column 5 over 38 columns
+  39956.1 row 25 written back from column 5 over 38 columns
+  39956.1 row 26 written back from column 5 over 38 columns
+  39956.1 row 27 written back from column 5 over 38 columns
+  39956.1 69d266 rows 1 to 2 placed frame 4 at screen row 12
+  39973.6 69d266 rows 1 to 2 placed frame 5 at screen row 12
+  40039.2 69d266 rows 1 to 2 placed frame 6 at screen row 12
+  40056.8 69d266 rows 3 to 3 placed frame 6 at screen row 14
+  40074.7 69d266 rows 1 to 3 placed frame 7 at screen row 12
+  40111.1 69d266 rows 1 to 3 placed frame 8 at screen row 12
+  40164.2 69d266 rows 1 to 3 placed settled at screen row 12
+  40164.2 69d266 entrance over
+  40398.4 row 15 written back from column 5 over 5 columns
+  40490.5 69d266 rows 4 to 6 placed settled at screen row 15
+  40598.1 69d266 rows 7 to 16 placed settled at screen row 18
+  40695.6 row 19 written back from column 5 over 38 columns
+  40695.6 row 20 written back from column 5 over 38 columns
+  40695.6 row 21 written back from column 5 over 38 columns
+  40695.6 row 22 written back from column 5 over 38 columns
+  40695.6 row 23 written back from column 5 over 38 columns
+  40695.6 row 24 written back from column 5 over 38 columns
+  40695.6 row 25 written back from column 5 over 38 columns
+  40695.6 row 26 written back from column 5 over 38 columns
+  40695.6 row 27 written back from column 5 over 38 columns
+  40695.6 row 19 written back from column 5 over 38 columns
+  40695.6 row 20 written back from column 5 over 38 columns
+  40695.6 row 21 written back from column 5 over 38 columns
+  40695.6 row 22 written back from column 5 over 38 columns
+  40695.6 row 23 written back from column 5 over 38 columns
+  40695.6 row 24 written back from column 5 over 38 columns
+  40695.6 row 25 written back from column 5 over 38 columns
+  40695.6 row 26 written back from column 5 over 38 columns
+  40695.6 row 27 written back from column 5 over 38 columns
+  40695.6 69d266 rows 1 to 7 placed settled at screen row 12
+  40799.8 69d266 rows 8 to 8 placed settled at screen row 19
+  40895.6 69d266 rows 9 to 9 placed settled at screen row 20
+  41004.1 69d266 rows 10 to 16 placed settled at screen row 21
+  41105.1 row 22 written back from column 5 over 38 columns
+  41105.1 row 23 written back from column 5 over 38 columns
+  41105.1 row 24 written back from column 5 over 38 columns
+  41105.1 row 25 written back from column 5 over 38 columns
+  41105.1 row 26 written back from column 5 over 38 columns
+  41105.1 row 27 written back from column 5 over 38 columns
+  41105.1 row 22 written back from column 5 over 38 columns
+  41105.1 row 23 written back from column 5 over 38 columns
+  41105.1 row 24 written back from column 5 over 38 columns
+  41105.1 row 25 written back from column 5 over 38 columns
+  41105.1 row 26 written back from column 5 over 38 columns
+  41105.1 row 27 written back from column 5 over 38 columns
+  41105.1 69d266 rows 1 to 10 placed settled at screen row 12
+  41205.3 69d266 rows 11 to 11 placed settled at screen row 22
+  41312.5 69d266 rows 12 to 12 placed settled at screen row 23
+  41406.3 69d266 rows 13 to 16 placed settled at screen row 24
+  41520.6 row 25 written back from column 5 over 38 columns
+  41520.6 row 26 written back from column 5 over 38 columns
+  41520.6 row 27 written back from column 5 over 38 columns
+  41520.6 row 25 written back from column 5 over 38 columns
+  41520.6 row 26 written back from column 5 over 38 columns
+  41520.6 row 27 written back from column 5 over 38 columns
+  41520.6 69d266 rows 1 to 13 placed settled at screen row 12
+  41606.5 69d266 rows 14 to 14 placed settled at screen row 25
+  41714.7 row 26 written back from column 5 over 9 columns
+  41714.7 69d266 rows 1 to 15 placed settled at screen row 11
+  41809.1 row 26 written back from column 5 over 5 columns
+  41919.5 row 26 written back from column 5 over 18 columns
+  41919.5 69d266 rows 1 to 16 placed settled at screen row 10
+  42009.8 row 26 written back from column 5 over 15 columns
+  42009.8 69d266 rows 1 to 17 placed settled at screen row 9
+  42114.8 row 26 written back from column 5 over 9 columns
+  42114.8 69d266 rows 1 to 18 placed settled at screen row 8
+  42216.2 row 26 written back from column 5 over 5 columns
+  42319.5 row 26 written back from column 5 over 15 columns
+  42319.5 69d266 rows 1 to 19 placed settled at screen row 7
+  42418.5 row 26 written back from column 5 over 12 columns
+  42418.5 69d266 rows 1 to 20 placed settled at screen row 6
+  42517.9 row 26 written back from column 5 over 9 columns
+  42517.9 69d266 rows 1 to 21 placed settled at screen row 5
+  42619.4 69d266 rows 22 to 23 placed settled at screen row 26
+  42720.6 row 26 written back from column 5 over 38 columns
+  42720.6 row 27 written back from column 5 over 38 columns
+  42720.6 row 27 written back from column 5 over 38 columns
+  42720.6 69d266 rows 1 to 22 placed settled at screen row 4
+  42821.7 row 26 written back from column 5 over 16 columns
+  42821.7 69d266 rows 1 to 23 placed settled at screen row 3
+  42923.7 69d266 rows 1 to 24 placed settled at screen row 2
+  43021.4 row 24 written back from column 5 over 38 columns
+  43021.4 row 25 written back from column 5 over 38 columns
+  43021.4 row 26 written back from column 5 over 9 columns
+  43021.4 69d266 rows 2 to 24 placed settled at screen row 1
+  43038.0 69d266 whole: rows 2 to 25 from screen row 1
+  43038.0 69d266 rows 2 to 25 placed settled at screen row 1
+  43730.7 row 22 written back from column 5 over 38 columns
+  43730.7 row 23 written back from column 5 over 38 columns
+  43730.7 row 24 written back from column 5 over 38 columns
+  43730.7 69d266 rows 5 to 25 placed settled at screen row 1
+  47354.6 69d266 rows 2 to 25 placed settled at screen row 1
+  47389.5 row 1 written back from column 5 over 38 columns
+  47389.5 row 2 written back from column 5 over 38 columns
+  47389.5 69d266 rows 1 to 24 placed settled at screen row 3
+  47406.9 row 3 written back from column 5 over 38 columns
+  47406.9 row 4 written back from column 5 over 38 columns
+  47406.9 row 5 written back from column 5 over 38 columns
+  47406.9 69d266 rows 1 to 21 placed settled at screen row 6
+  47504.4 69d266 rows 1 to 24 placed settled at screen row 3
+  47522.4 row 25 written back from column 5 over 38 columns
+  47522.4 row 26 written back from column 5 over 38 columns
+  47522.4 69d266 rows 2 to 25 placed settled at screen row 1
+  47554.9 row 22 written back from column 5 over 38 columns
+  47554.9 row 23 written back from column 5 over 38 columns
+  47554.9 row 24 written back from column 5 over 38 columns
+  47554.9 69d266 rows 5 to 25 placed settled at screen row 1
+  47656.1 69d266 rows 2 to 25 placed settled at screen row 1
+  47673.1 row 1 written back from column 5 over 38 columns
+  47673.1 row 2 written back from column 5 over 38 columns
+  47673.1 69d266 rows 1 to 24 placed settled at screen row 3
+  47689.3 row 3 written back from column 5 over 38 columns
+  47689.3 row 4 written back from column 5 over 38 columns
+  47689.3 row 5 written back from column 5 over 38 columns
+  47689.3 69d266 rows 1 to 21 placed settled at screen row 6
+  47804.2 69d266 rows 1 to 24 placed settled at screen row 3
+  47822.0 row 25 written back from column 5 over 38 columns
+  47822.0 row 26 written back from column 5 over 38 columns
+  47822.0 69d266 rows 2 to 25 placed settled at screen row 1
+  47839.0 row 22 written back from column 5 over 38 columns
+  47839.0 row 23 written back from column 5 over 38 columns
+  47839.0 row 24 written back from column 5 over 38 columns
+  47839.0 69d266 rows 5 to 25 placed settled at screen row 1
+  47971.2 69d266 rows 2 to 25 placed settled at screen row 1
+  47987.7 row 1 written back from column 5 over 38 columns
+  47987.7 row 2 written back from column 5 over 38 columns
+  47987.7 69d266 rows 1 to 24 placed settled at screen row 3
+  48022.6 row 3 written back from column 5 over 38 columns
+  48022.6 row 4 written back from column 5 over 38 columns
+  48022.6 row 5 written back from column 5 over 38 columns
+  48022.6 69d266 rows 1 to 21 placed settled at screen row 6
+  48104.3 69d266 rows 1 to 24 placed settled at screen row 3
+  48137.3 row 25 written back from column 5 over 38 columns
+  48137.3 row 26 written back from column 5 over 38 columns
+  48137.3 69d266 rows 2 to 25 placed settled at screen row 1
+  48171.3 row 22 written back from column 5 over 38 columns
+  48171.3 row 23 written back from column 5 over 38 columns
+  48171.3 row 24 written back from column 5 over 38 columns
+  48171.3 69d266 rows 5 to 25 placed settled at screen row 1
+  48271.0 69d266 rows 2 to 25 placed settled at screen row 1
+  48287.6 row 1 written back from column 5 over 38 columns
+  48287.6 row 2 written back from column 5 over 38 columns
+  48287.6 69d266 rows 1 to 24 placed settled at screen row 3
+  48321.0 row 3 written back from column 5 over 38 columns
+  48321.0 row 4 written back from column 5 over 38 columns
+  48321.0 row 5 written back from column 5 over 38 columns
+  48321.0 69d266 rows 1 to 21 placed settled at screen row 6
+  48404.9 69d266 rows 1 to 24 placed settled at screen row 3
+  48437.4 row 25 written back from column 5 over 38 columns
+  48437.4 row 26 written back from column 5 over 38 columns
+  48437.4 69d266 rows 2 to 25 placed settled at screen row 1
+  48455.8 row 22 written back from column 5 over 38 columns
+  48455.8 row 23 written back from column 5 over 38 columns
+  48455.8 row 24 written back from column 5 over 38 columns
+  48455.8 69d266 rows 5 to 25 placed settled at screen row 1
+  48555.5 69d266 rows 2 to 25 placed settled at screen row 1
+  48589.3 row 1 written back from column 5 over 38 columns
+  48589.3 row 2 written back from column 5 over 38 columns
+  48589.3 69d266 rows 1 to 24 placed settled at screen row 3
+  48606.2 row 3 written back from column 5 over 38 columns
+  48606.2 row 4 written back from column 5 over 38 columns
+  48606.2 row 5 written back from column 5 over 38 columns
+  48606.2 69d266 rows 1 to 21 placed settled at screen row 6
+  48706.9 69d266 rows 1 to 24 placed settled at screen row 3
+  48723.2 row 25 written back from column 5 over 38 columns
+  48723.2 row 26 written back from column 5 over 38 columns
+  48723.2 69d266 rows 2 to 25 placed settled at screen row 1
+  48756.9 row 22 written back from column 5 over 38 columns
+  48756.9 row 23 written back from column 5 over 38 columns
+  48756.9 row 24 written back from column 5 over 38 columns
+  48756.9 69d266 rows 5 to 25 placed settled at screen row 1
+  48837.7 69d266 rows 2 to 25 placed settled at screen row 1
+  48874.2 row 1 written back from column 5 over 38 columns
+  48874.2 row 2 written back from column 5 over 38 columns
+  48874.2 69d266 rows 1 to 24 placed settled at screen row 3
+  48890.9 row 3 written back from column 5 over 38 columns
+  48890.9 row 4 written back from column 5 over 38 columns
+  48890.9 row 5 written back from column 5 over 38 columns
+  48890.9 69d266 rows 1 to 21 placed settled at screen row 6
+  48988.0 69d266 rows 1 to 24 placed settled at screen row 3
+  49239.4 row 25 written back from column 5 over 38 columns
+  49239.4 row 26 written back from column 5 over 38 columns
+  49239.4 69d266 rows 2 to 25 placed settled at screen row 1
+  49494.3 row 22 written back from column 5 over 38 columns
+  49494.3 row 23 written back from column 5 over 38 columns
+  49494.3 row 24 written back from column 5 over 38 columns
+  49494.3 69d266 rows 5 to 25 placed settled at screen row 1
+  49856.0 69d266 rows 2 to 25 placed settled at screen row 1
+  50096.8 row 1 written back from column 5 over 38 columns
+  50096.8 row 2 written back from column 5 over 38 columns
+  50096.8 69d266 rows 1 to 24 placed settled at screen row 3
+  50356.6 row 3 written back from column 5 over 38 columns
+  50356.6 row 4 written back from column 5 over 38 columns
+  50356.6 row 5 written back from column 5 over 38 columns
+  50356.6 69d266 rows 1 to 21 placed settled at screen row 6
+  50721.8 69d266 rows 1 to 24 placed settled at screen row 3
+  50962.4 row 25 written back from column 5 over 38 columns
+  50962.4 row 26 written back from column 5 over 38 columns
+  50962.4 69d266 rows 2 to 25 placed settled at screen row 1
+  51217.4 row 22 written back from column 5 over 38 columns
+  51217.4 row 23 written back from column 5 over 38 columns
+  51217.4 row 24 written back from column 5 over 38 columns
+  51217.4 69d266 rows 5 to 25 placed settled at screen row 1
+  51571.2 69d266 rows 2 to 25 placed settled at screen row 1
+  51814.3 row 1 written back from column 5 over 38 columns
+  51814.3 row 2 written back from column 5 over 38 columns
+  51814.3 69d266 rows 1 to 24 placed settled at screen row 3
+  52066.1 row 3 written back from column 5 over 38 columns
+  52066.1 row 4 written back from column 5 over 38 columns
+  52066.1 row 5 written back from column 5 over 38 columns
+  52066.1 69d266 rows 1 to 21 placed settled at screen row 6
+  52404.1 69d266 rows 1 to 24 placed settled at screen row 3
+  52656.0 row 25 written back from column 5 over 38 columns
+  52656.0 row 26 written back from column 5 over 38 columns
+  52656.0 69d266 rows 2 to 25 placed settled at screen row 1
+  52909.1 row 22 written back from column 5 over 38 columns
+  52909.1 row 23 written back from column 5 over 38 columns
+  52909.1 row 24 written back from column 5 over 38 columns
+  52909.1 69d266 rows 5 to 25 placed settled at screen row 1
+  53256.8 69d266 rows 2 to 25 placed settled at screen row 1
+  53493.4 row 1 written back from column 5 over 38 columns
+  53493.4 row 2 written back from column 5 over 38 columns
+  53493.4 69d266 rows 1 to 24 placed settled at screen row 3
+  53753.3 row 3 written back from column 5 over 38 columns
+  53753.3 row 4 written back from column 5 over 38 columns
+  53753.3 row 5 written back from column 5 over 38 columns
+  53753.3 69d266 rows 1 to 21 placed settled at screen row 6
+  54105.0 69d266 rows 1 to 24 placed settled at screen row 3
+  54356.4 row 25 written back from column 5 over 38 columns
+  54356.4 row 26 written back from column 5 over 38 columns
+  54356.4 69d266 rows 2 to 25 placed settled at screen row 1
+  54609.7 row 22 written back from column 5 over 38 columns
+  54609.7 row 23 written back from column 5 over 38 columns
+  54609.7 row 24 written back from column 5 over 38 columns
+  54609.7 69d266 rows 5 to 25 placed settled at screen row 1
+  54971.5 69d266 rows 2 to 25 placed settled at screen row 1
+  55224.4 row 1 written back from column 5 over 38 columns
+  55224.4 row 2 written back from column 5 over 38 columns
+  55224.4 69d266 rows 1 to 24 placed settled at screen row 3
+  55477.5 row 3 written back from column 5 over 38 columns
+  55477.5 row 4 written back from column 5 over 38 columns
+  55477.5 row 5 written back from column 5 over 38 columns
+  55477.5 69d266 rows 1 to 21 placed settled at screen row 6
+  55821.9 69d266 rows 1 to 24 placed settled at screen row 3
+  56069.0 row 25 written back from column 5 over 38 columns
+  56069.0 row 26 written back from column 5 over 38 columns
+  56069.0 69d266 rows 2 to 25 placed settled at screen row 1
+  56324.7 row 22 written back from column 5 over 38 columns
+  56324.7 row 23 written back from column 5 over 38 columns
+  56324.7 row 24 written back from column 5 over 38 columns
+  56324.7 69d266 rows 5 to 25 placed settled at screen row 1
+  56654.8 69d266 rows 2 to 25 placed settled at screen row 1
+  56907.3 row 1 written back from column 5 over 38 columns
+  56907.3 row 2 written back from column 5 over 38 columns
+  56907.3 69d266 rows 1 to 24 placed settled at screen row 3
+  57161.4 row 3 written back from column 5 over 38 columns
+  57161.4 row 4 written back from column 5 over 38 columns
+  57161.4 row 5 written back from column 5 over 38 columns
+  57161.4 69d266 rows 1 to 21 placed settled at screen row 6
+  57503.7 69d266 rows 1 to 24 placed settled at screen row 3
+  57756.4 row 25 written back from column 5 over 38 columns
+  57756.4 row 26 written back from column 5 over 38 columns
+  57756.4 69d266 rows 2 to 25 placed settled at screen row 1
+  58014.6 row 22 written back from column 5 over 38 columns
+  58014.6 row 23 written back from column 5 over 38 columns
+  58014.6 row 24 written back from column 5 over 38 columns
+  58014.6 69d266 rows 5 to 25 placed settled at screen row 1
+  58354.4 69d266 rows 2 to 25 placed settled at screen row 1
+  58606.4 row 1 written back from column 5 over 38 columns
+  58606.4 row 2 written back from column 5 over 38 columns
+  58606.4 69d266 rows 1 to 24 placed settled at screen row 3
+  58858.9 row 3 written back from column 5 over 38 columns
+  58858.9 row 4 written back from column 5 over 38 columns
+  58858.9 row 5 written back from column 5 over 38 columns
+  58858.9 69d266 rows 1 to 21 placed settled at screen row 6
+  87201.0 row 18 written back from column 5 over 38 columns
+  87201.0 row 19 written back from column 5 over 38 columns
+  87201.0 row 20 written back from column 5 over 38 columns
+  87201.0 row 21 written back from column 5 over 38 columns
+  87201.0 row 22 written back from column 5 over 38 columns
+  87201.0 row 23 written back from column 5 over 38 columns
+  87201.0 row 24 written back from column 5 over 38 columns
+  87201.0 row 25 written back from column 5 over 38 columns
+  87201.0 row 26 written back from column 5 over 38 columns
+  87201.0 69d266 rows 9 to 25 placed settled at screen row 1
+  91519.4 row 16 written back from column 5 over 38 columns
+  91519.4 row 17 written back from column 5 over 38 columns
+  91519.4 69d266 rows 11 to 25 placed settled at screen row 1
+  93643.7 row 14 written back from column 5 over 38 columns
+  93643.7 row 15 written back from column 5 over 38 columns
+  93643.7 69d266 rows 13 to 25 placed settled at screen row 1
+  93871.3 row 12 written back from column 5 over 38 columns
+  93871.3 row 13 written back from column 5 over 38 columns
+  93871.3 69d266 rows 15 to 25 placed settled at screen row 1
+ 126640.3 row 11 written back from column 5 over 38 columns
+ 126640.3 69d266 rows 16 to 25 placed settled at screen row 1
+ 126656.0 row 7 written back from column 5 over 38 columns
+ 126656.0 row 8 written back from column 5 over 38 columns
+ 126656.0 row 9 written back from column 5 over 38 columns
+ 126656.0 row 10 written back from column 5 over 38 columns
+ 126656.0 69d266 rows 20 to 25 placed settled at screen row 1
+ 127125.4 row 5 written back from column 5 over 38 columns
+ 127125.4 row 6 written back from column 5 over 38 columns
+ 127125.4 69d266 rows 22 to 25 placed settled at screen row 1
+ 206150.8 4df860 in the cache
+ 206150.8 4df860 rows 1..=25 of None asked of the cutter
+ 206150.8 4df860 rows 1..=25 of Some(1) asked of the cutter
+ 206150.8 4df860 rows 1..=25 of Some(2) asked of the cutter
+ 206150.8 4df860 rows 1..=25 of Some(3) asked of the cutter
+ 206150.8 4df860 rows 1..=25 of Some(4) asked of the cutter
+ 206150.8 4df860 rows 1..=25 of Some(5) asked of the cutter
+ 206150.8 4df860 rows 1..=25 of Some(6) asked of the cutter
+ 206150.8 4df860 rows 1..=25 of Some(7) asked of the cutter
+ 206150.8 4df860 rows 1..=25 of Some(8) asked of the cutter
+ 206204.5 4df860 rows 1..=25 of None cut
+ 206204.5 4df860 rows 1..=25 of Some(1) cut
+ 206204.5 4df860 rows 1..=25 of Some(2) cut
+ 206204.5 4df860 rows 1..=25 of Some(3) cut
+ 206204.5 4df860 rows 1..=25 of Some(4) cut
+ 206204.5 4df860 rows 1..=25 of Some(5) cut
+ 206204.5 4df860 rows 1..=25 of Some(6) cut
+ 206204.5 4df860 rows 1..=25 of Some(7) cut
+ 206204.5 4df860 rows 1..=25 of Some(8) cut
+ 206205.8 4df860 entrance of 8 frames queued
+ 206368.0 4df860 entrance in the terminal
+ 206912.2 row 4 written back from column 5 over 38 columns
+ 206912.2 69d266 rows 23 to 25 placed settled at screen row 1
+ 207112.5 row 3 written back from column 5 over 38 columns
+ 207112.5 69d266 rows 24 to 25 placed settled at screen row 1
+ 207238.1 row 2 written back from column 5 over 38 columns
+ 207238.1 row 26 written back from column 5 over 12 columns
+ 207238.1 4df860 entrance starts
+ 207238.1 4df860 rows 1 to 1 placed frame 1 at screen row 25
+ 207238.1 69d266 rows 25 to 25 placed settled at screen row 1
+ 207292.3 4df860 rows 1 to 1 placed frame 2 at screen row 25
+ 207333.7 4df860 rows 2 to 3 placed frame 2 at screen row 26
+ 207348.4 4df860 rows 1 to 3 placed frame 3 at screen row 25
+ 207403.7 4df860 rows 1 to 3 placed frame 4 at screen row 25
+ 207438.5 row 1 written back from column 5 over 38 columns
+ 207438.5 row 26 written back from column 5 over 38 columns
+ 207438.5 row 27 written back from column 5 over 38 columns
+ 207438.5 row 27 written back from column 5 over 38 columns
+ 207438.5 4df860 rows 1 to 2 placed frame 5 at screen row 24
+ 207438.5 69d266 scrolled away; pictures deleted
+ 207504.7 4df860 rows 1 to 2 placed frame 6 at screen row 24
+ 207536.9 row 26 written back from column 5 over 16 columns
+ 207536.9 4df860 rows 1 to 3 placed frame 6 at screen row 23
+ 207555.6 4df860 rows 1 to 3 placed frame 7 at screen row 23
+ 207602.8 4df860 rows 1 to 3 placed frame 8 at screen row 23
+ 207636.2 row 26 written back from column 5 over 15 columns
+ 207666.3 4df860 rows 1 to 3 placed settled at screen row 23
+ 207666.3 4df860 entrance over
+ 208122.1 4df860 rows 4 to 5 placed settled at screen row 26
+ 208207.4 row 26 written back from column 5 over 38 columns
+ 208207.4 row 27 written back from column 5 over 38 columns
+ 208207.4 row 27 written back from column 5 over 38 columns
+ 208207.4 4df860 rows 1 to 8 placed settled at screen row 18
+ 211079.1 row 26 written back from column 5 over 6 columns
+ 211180.1 row 26 written back from column 5 over 7 columns
+ 211282.6 row 26 written back from column 5 over 18 columns
+ 211282.6 4df860 rows 1 to 9 placed settled at screen row 17
+ 211397.7 row 26 written back from column 5 over 12 columns
+ 211397.7 4df860 rows 1 to 10 placed settled at screen row 16
+ 211488.9 4df860 rows 11 to 12 placed settled at screen row 26
+ 211612.4 row 26 written back from column 5 over 38 columns
+ 211612.4 row 27 written back from column 5 over 38 columns
+ 211612.4 row 27 written back from column 5 over 38 columns
+ 211612.4 4df860 rows 1 to 11 placed settled at screen row 15
+ 211723.0 row 26 written back from column 5 over 2 columns
+ 211723.0 4df860 rows 1 to 12 placed settled at screen row 14
+ 211815.7 row 26 written back from column 5 over 15 columns
+ 211815.7 4df860 rows 1 to 13 placed settled at screen row 13
+ 211919.7 row 26 written back from column 5 over 9 columns
+ 211919.7 4df860 rows 1 to 14 placed settled at screen row 12
+ 212016.3 row 26 written back from column 5 over 5 columns
+ 212119.4 row 26 written back from column 5 over 18 columns
+ 212119.4 4df860 rows 1 to 15 placed settled at screen row 11
+ 212218.4 row 26 written back from column 5 over 15 columns
+ 212218.4 4df860 rows 1 to 16 placed settled at screen row 10
+ 212807.4 row 26 written back from column 5 over 5 columns
+ 212917.3 row 26 written back from column 5 over 6 columns
+ 212917.3 4df860 rows 1 to 19 placed settled at screen row 7
+ 213012.0 row 26 written back from column 5 over 15 columns
+ 213012.0 4df860 rows 1 to 20 placed settled at screen row 6
+ 213328.8 row 26 written back from column 5 over 12 columns
+ 213328.8 4df860 rows 1 to 22 placed settled at screen row 4
+ 213439.4 row 26 written back from column 5 over 9 columns
+ 213439.4 4df860 rows 1 to 23 placed settled at screen row 3
+ 213530.2 row 26 written back from column 5 over 2 columns
+ 214016.2 row 26 written back from column 5 over 15 columns
+ 214102.2 row 24 written back from column 5 over 38 columns
+ 214102.2 row 25 written back from column 5 over 38 columns
+ 214102.2 row 26 written back from column 5 over 16 columns
+ 214102.2 4df860 rows 1 to 23 placed settled at screen row 1
+ 214119.9 4df860 whole: rows 2 to 25 from screen row 1
+ 214119.9 4df860 rows 2 to 25 placed settled at screen row 1
+ 214238.5 row 23 written back from column 5 over 38 columns
+ 214238.5 row 24 written back from column 5 over 38 columns
+ 214238.5 4df860 rows 4 to 25 placed settled at screen row 1

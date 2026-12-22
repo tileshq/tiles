@@ -1,0 +1,93 @@
+lib commit 2024e4c98f666bec6e2a7869cb01cb1ccee32b8c file sha256 bfdbb5580a91cef7da65ac033c86c9db33bfe0740807642471a7e4f149886b91
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 18:16:44 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+brightness helper exit 0
+opencode v2.6.7
+app registered: Rex (com.superlogical.rex, 1.0.1)
+window bounds helper exit 0
+== pr174 at 8e3841d28d6d6b5ee29269efb35fcb74e4c110e4
+pr174 build exit 0
+== main at a7f6e645a85533edbcc3667b9c3490e1033e03dc
+main build exit 0
+RESULTS built pr174 8e3841d2
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Rex: no window of an earlier row left
+app running: Rex pid 63879 (started by this job)
+typed exit 0
+still rex-ready-4701 (window 499)
+rex onboarding passed: a shell in Rex ran the marker
+typed exit 0
+window Rex L174r3-pr174
+typed exit 0
+prompt landed L174r3-pr174 try 1
+card first in the trace 6 s after the prompt (18:18:47Z)
+still L174r3-pr174-card (window 499)
+card ok L174r3-pr174
+row L174r3-pr174 model opencode/flint-v1.1-free standalone 1
+inline check L174r3-pr174: trace window lines 0, window processes 0
+card in trace L174r3-pr174 after 1s
+still L174r3-pr174-card (window 499)
+still L174r3-pr174-probe (window 499)
+wheel landed: L174r3-pr174-probe differs from L174r3-pr174-card
+scroll method wheel
+still L174r3-pr174-20000-up-1 (window 499)
+still L174r3-pr174-20000-dn-1 (window 499)
+still L174r3-pr174-20000-up-2 (window 499)
+still L174r3-pr174-20000-dn-2 (window 499)
+still L174r3-pr174-20000-up-3 (window 499)
+still L174r3-pr174-20000-dn-3 (window 499)
+still L174r3-pr174-20000-up-4 (window 499)
+still L174r3-pr174-20000-dn-4 (window 499)
+still L174r3-pr174-20000-up-5 (window 499)
+still L174r3-pr174-20000-dn-5 (window 499)
+still L174r3-pr174-20000-up-6 (window 499)
+still L174r3-pr174-20000-dn-6 (window 499)
+still L174r3-pr174-250000-up-1 (window 499)
+still L174r3-pr174-250000-dn-1 (window 499)
+still L174r3-pr174-250000-up-2 (window 499)
+still L174r3-pr174-250000-dn-2 (window 499)
+still L174r3-pr174-250000-up-3 (window 499)
+still L174r3-pr174-250000-dn-3 (window 499)
+still L174r3-pr174-250000-up-4 (window 499)
+still L174r3-pr174-250000-dn-4 (window 499)
+still L174r3-pr174-250000-up-5 (window 499)
+still L174r3-pr174-250000-dn-5 (window 499)
+still L174r3-pr174-250000-up-6 (window 499)
+still L174r3-pr174-250000-dn-6 (window 499)
+tiles session 180a56439f6b1e68 on the kitty-precut route, 35 rows by 85 columns
+  38509.1 69d266 entrance of 8 frames queued
+  38672.2 69d266 entrance in the terminal
+  39758.1 69d266 entrance starts
+  40164.2 69d266 entrance over
+  43038.0 69d266 whole: rows 2 to 25 from screen row 1
+quit Rex: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Rex: no window of an earlier row left
+app running: Rex pid 64386 (started by this job)
+typed exit 0
+still rex-ready-28314 (window 512)
+rex onboarding passed: a shell in Rex ran the marker
+typed exit 0
+window Rex L174r3-main
+typed exit 0
+prompt landed L174r3-main try 1
+VOID row: privacy dialog on screen at still L174r3-main-card (UserNotificationCenter:  )
+still L174r3-main-card (window none)
+FAIL card missing L174r3-main (trace /Users/lume/agent/repos/tiles/grok-out/L174r3/L174r3-main-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/L174r3/L174r3-main-card.png)
+row L174r3-main model opencode/flint-v1.1-free standalone 1
+inline check L174r3-main: trace window lines 0, window processes 0
+VOID row L174r3-main: no card in the trace after 300 s
+VOID row: privacy dialog on screen at still L174r3-main-nocard (UserNotificationCenter:  )
+still L174r3-main-nocard (window none)
+quit Rex: closed
+ALL DONE
+card ok L174r3-pr174
+FAIL card still L174r3-main has no tiles trace
+job failed: no rendered card or OpenCode did not run
