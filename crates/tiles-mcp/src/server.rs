@@ -54,7 +54,7 @@ pub trait Browse {
 pub struct Server<'a> {
     /// The engine.
     pub painter: &'a dyn Painter,
-    /// The rows source for Omni topics and warehouse queries.
+    /// The rows source for Omni topics, warehouse queries and files.
     pub fetch: &'a Fetch<'a>,
     /// Omni browsing, when Omni is configured.
     pub browse: Option<&'a dyn Browse>,
@@ -71,8 +71,9 @@ pub struct Server<'a> {
     /// ([`crate::companion_from_env`]).
     pub companion: bool,
     /// The origins whose rows' values go to the model in a chart result:
-    /// `Omni` with `TILES_OMNI_VALUES_TO_MODEL=1`, a source's origin with
-    /// its own opt-in ([`Source::values_to_model`]).
+    /// `Omni` with `TILES_OMNI_VALUES_TO_MODEL=1`, a file's with
+    /// `TILES_FILE_VALUES_TO_MODEL=1` (ADR-170), a source's origin with its
+    /// own opt-in ([`Source::values_to_model`]).
     pub shared: Vec<String>,
     /// The environment, for the settings file and `TILES_THEME`.
     pub env: &'a dyn Fn(&str) -> Option<String>,
@@ -260,7 +261,9 @@ pub fn chart_tool(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> V
          month or quarter (\"July\" for 2026-07-01) when the card holds one period in that \
          month or quarter, or a day by its month and day (\"July 4\" for 2026-07-04); Tiles drops a highlight value the title does not name. Each row under \
          data.rows is an object keyed by column name, such as {{\"week\": \"W1\", \"signups\": 412}}, \
-         never a list. Tiles decides \
+         never a list. Rows already in a CSV, JSON or JSON lines file inside the working \
+         folder go as data.file {{path}} instead, so they are not typed into the call; Tiles \
+         reads the file itself and runs no command. Tiles decides \
          sorting, colours, labels and axes. When the user asks for several metrics at once (a \
          dashboard, KPIs, an overview), make one call that draws them all as a dashboard: the \
          first card's keys at the top level, up to 3 more cards beside it under row, further rows under rows, and \

@@ -148,6 +148,7 @@ const SINGLE_EMPHASIS: &[&str] = &[
     "diverging-bar",
     "bump",
     "small-multiples",
+    "donut",
 ];
 
 #[test]
@@ -5761,6 +5762,80 @@ fn a_closing_total_the_steps_miss_is_noted() {
     );
 }
 
+/// A closing total counts its own rounding at its own decimals, so one written
+/// more coarsely than its steps draws without a note where it is those steps'
+/// end correctly rounded; only a miss past the steps' and the total's rounding
+/// is noted.
+#[test]
+fn a_closing_total_written_coarser_than_its_steps_is_not_noted() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |rows: &[serde_json::Value], total: &str| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = total.into();
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        assert!(scene_of(&v).is_ok(), "the card still draws");
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
+    // A closing total written to a tenth after steps written to a hundredth:
+    // 8.24 + 1.13 + 0.62 - 0.24 - 0.51 is 9.24, which rounds to the 9.2 written.
+    let notes = mended(
+        &rows(&[
+            ("Opening", 8.24),
+            ("New", 1.13),
+            ("Expansion", 0.62),
+            ("Contraction", -0.24),
+            ("Churn", -0.51),
+            ("Closing", 9.2),
+        ]),
+        "Closing",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    // A whole closing total after steps written to a hundredth: the steps end
+    // at 152.70, which rounds to the 153 written.
+    let notes = mended(
+        &rows(&[
+            ("Opening", 120.04),
+            ("New", 25.55),
+            ("Expansion", 7.43),
+            ("Contraction", -0.21),
+            ("Churn", -0.11),
+            ("Closing", 153.0),
+        ]),
+        "Closing",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    // Four whole steps may each be off by 0.5 and the total by 0.05: steps
+    // ending at 118 may close at 119.5 or 120.0 without a note, not at 120.5.
+    let whole = |closing: f64| {
+        mended(
+            &rows(&[
+                ("Opening", 100.0),
+                ("New", 20.0),
+                ("Churn", -5.0),
+                ("Other", 3.0),
+                ("Closing", closing),
+            ]),
+            "Closing",
+        )
+    };
+    for closing in [119.5, 120.0] {
+        let notes = whole(closing);
+        assert!(notes.is_empty(), "{closing}: {notes:?}");
+    }
+    let notes = whole(120.5);
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+}
+
 /// The note a waterfall's result carries when its last row is drawn as the
 /// closing total because the rows before it add up to it.
 const READ_NOTE: &str = "Tiles drew the last row as the closing total, since the rows before it \
@@ -7874,8 +7949,11 @@ fn the_row_a_list_row_refusal_shows_draws_in_every_form() {
             "fields": fields, "data": data,
         });
         if let Err(e) = scene_of(&v) {
+            // A form over time needs a second period, a donut a second part.
+            let e = e.to_string();
             assert!(
-                e.to_string().contains("add rows for a second period"),
+                e.contains("add rows for a second period")
+                    || e.contains("add a row for each other part"),
                 "{e}"
             );
             let mut second = row.clone();
@@ -10411,5 +10489,371 @@ fn m22_every_column_grows_from_its_drawn_base() {
             bases.iter().all(|b| (b - bases[0]).abs() < 0.01),
             "{name} at {width}: every column grows from one zero line: {bases:?}"
         );
+    }
+}
+
+/// A donut's parts: each ring mark with its angle span along the outer
+/// edge, measured from the ring's centre, clockwise from twelve o'clock.
+fn donut_arcs(s: &Scene) -> Vec<(&Item, f32, f32)> {
+    let c = s.plot;
+    let (cx, cy, outer) = (c.center_x(), c.center_y(), c.width() / 2.0);
+    s.marks()
+        .map(|m| {
+            let Shape::Area { points, .. } = &m.shape else {
+                panic!("M28: a donut part is not a filled outline: {m:?}")
+            };
+            let angles: Vec<f32> = points
+                .iter()
+                .filter(|(x, y)| ((x - cx).hypot(y - cy) - outer).abs() < 0.01)
+                .map(|(x, y)| {
+                    let a = (y - cy).atan2(x - cx) + std::f32::consts::FRAC_PI_2;
+                    a.rem_euclid(std::f32::consts::TAU)
+                })
+                .collect();
+            // The outline closes on its first point, so the span is the
+            // furthest any point reaches clockwise from it.
+            let from = angles[0];
+            let reach = angles
+                .iter()
+                .map(|a| (a - from).rem_euclid(std::f32::consts::TAU))
+                .fold(0.0, f32::max);
+            (m, from, from + reach)
+        })
+        .collect()
+}
+
+/// A donut's list beside the ring: its swatches, names and values, row by
+/// row.
+fn donut_list(s: &Scene) -> (Vec<Rgba>, Vec<String>, Vec<String>) {
+    let swatches = s
+        .part(Part::Legend)
+        .filter(|i| matches!(i.shape, Shape::Rect { .. }))
+        .map(|i| i.color)
+        .collect();
+    let names = s
+        .part(Part::Legend)
+        .filter_map(|i| i.text().map(String::from))
+        .filter(|t| t != "Total")
+        .collect();
+    (swatches, names, texts(s, Part::Value))
+}
+
+#[test]
+fn m28_a_donut_draws_its_parts_largest_first_round_one_ring_with_the_total_inside() {
+    let e = engine();
+    let s = scene("donut");
+    let pal = e.tokens().palette(s.theme);
+    let arcs = donut_arcs(&s);
+    // EC2 6,900, RDS 1,950, S3 800, CloudFront 350, Lambda 160: sent out
+    // of order, drawn largest first.
+    let shares = [6900.0, 1950.0, 800.0, 350.0, 160.0].map(|v| v / 10_160.0);
+    assert_eq!(arcs.len(), 5, "M28: one arc per part");
+    let seam = 1.5 / (s.plot.width() / 2.0);
+    let mut at = 0.0;
+    for ((m, from, to), share) in arcs.iter().zip(shares) {
+        let span = to - from + seam;
+        assert!(
+            (span - share * std::f32::consts::TAU).abs() < 0.01,
+            "M28: {:?} spans {span} rad for a share of {share}",
+            m.datum
+        );
+        assert!(
+            (from - seam / 2.0 - at).abs() < 0.01,
+            "M28: each part starts where the one before ends, from twelve o'clock"
+        );
+        at = to + seam / 2.0;
+    }
+    assert!(
+        (at - std::f32::consts::TAU).abs() < 0.01,
+        "M28: one whole turn"
+    );
+    // The named part takes the accent, the rest the ordered context greys.
+    let colours: Vec<(Emphasis, Rgba)> = arcs.iter().map(|(m, ..)| (m.emphasis, m.color)).collect();
+    assert_eq!(
+        colours[0],
+        (Emphasis::Accent, pal.accent),
+        "M28: EC2 is named"
+    );
+    for (k, c) in colours[1..].iter().enumerate() {
+        assert_eq!(
+            *c,
+            (Emphasis::Context(k), pal.context[k]),
+            "M28: the rest in ordered greys"
+        );
+    }
+    // The list: one row per part in the ring's order, its swatch the arc's
+    // colour, its amount and its share.
+    let (swatches, names, values) = donut_list(&s);
+    assert_eq!(names, ["EC2", "RDS", "S3", "CloudFront", "Lambda"], "M28");
+    assert_eq!(
+        swatches,
+        colours.iter().map(|c| c.1).collect::<Vec<_>>(),
+        "M28: each swatch is its part's colour"
+    );
+    assert_eq!(
+        values,
+        [
+            "$10,160", "$6,900", "68%", "$1,950", "19%", "$800", "8%", "$350", "3%", "$160", "2%"
+        ],
+        "M28: the total, then each part's amount and share"
+    );
+    // The total sits inside the hole, and the list clear of the ring.
+    let total = s.part(Part::Value).next().unwrap();
+    let b = text_box(&e, total);
+    let hole = s.plot.width() / 2.0 * 0.64;
+    for (x, y) in [
+        (b.left, b.top),
+        (b.right, b.top),
+        (b.left, b.bottom),
+        (b.right, b.bottom),
+    ] {
+        assert!(
+            (x - s.plot.center_x()).hypot(y - s.plot.center_y()) < hole,
+            "M28: the total fits in the hole"
+        );
+    }
+    for i in s.part(Part::Legend).skip(1) {
+        let r = i.bounds();
+        assert!(
+            r.left > s.plot.right || i.text() == Some("Total"),
+            "M28: the list sits beside the ring"
+        );
+    }
+}
+
+#[test]
+fn m28_a_donut_names_one_part_or_none_and_red_only_for_a_bad_finding() {
+    let e = engine();
+    let mut v = fixture("donut");
+    v["claim"]["tone"] = "bad".into();
+    let s = scene_of(&v).unwrap();
+    let pal = e.tokens().palette(s.theme);
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert_eq!(named.len(), 1, "M28");
+    assert_eq!(
+        (named[0].emphasis, named[0].color),
+        (Emphasis::Bad, pal.bad),
+        "K2"
+    );
+    let s = without_highlight("donut");
+    let colours: Vec<Emphasis> = s.marks().map(|m| m.emphasis).collect();
+    assert_eq!(
+        colours,
+        (0..5).map(Emphasis::Series).collect::<Vec<_>>(),
+        "M28: with nothing named, the parts take the categorical order (K6)"
+    );
+    let mut v = fixture("donut");
+    v["highlight"] = serde_json::json!(["EC2", "RDS"]);
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        "highlight: 2 parts named on donut, only 1 can take the accent; name one part, or \
+         drop highlight to give each part its own colour"
+    );
+    // The correction pass keeps the first part named and says so.
+    v["title"] = "EC2 and RDS are most of the December AWS bill".into();
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    assert_eq!(intent.highlight, ["EC2"], "M28");
+    assert!(
+        intent
+            .notes
+            .contains(&"Only one part can take the accent, so Tiles highlighted EC2 alone.".into()),
+        "{:?}",
+        intent.notes
+    );
+}
+
+#[test]
+fn m28_the_correction_pass_keeps_the_part_the_title_names() {
+    let e = engine();
+    let mut intent = tiles_intent::parse(&fixture("donut").to_string()).unwrap();
+    e.mend(&mut intent);
+    assert_eq!(
+        intent.highlight,
+        ["EC2"],
+        "M28: the title names EC2 as written"
+    );
+    let s = e.scene(&intent, &Options::default()).unwrap();
+    let pal = e.tokens().palette(s.theme);
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert_eq!(named.len(), 1, "M28: one ring mark named after mending");
+    assert_eq!(
+        (named[0].emphasis, named[0].color),
+        (Emphasis::Accent, pal.accent),
+        "M28"
+    );
+}
+
+#[test]
+fn m28_each_part_answers_hover_on_its_list_row() {
+    let e = engine();
+    let s = scene("donut");
+    let hits = hit_map(&s, 1.0);
+    let shares = ["68%", "19%", "8%", "3%", "2%"];
+    assert_eq!(hits.len(), shares.len(), "M28: one hover target per part");
+    let swatches: Vec<skia_safe::Rect> = s
+        .part(Part::Legend)
+        .filter(|i| matches!(i.shape, Shape::Rect { .. }))
+        .map(Item::bounds)
+        .collect();
+    let share_right = s
+        .part(Part::Value)
+        .filter(|i| i.text().is_some_and(|t| t.ends_with('%')))
+        .map(|i| text_box(&e, i).right)
+        .fold(0.0, f32::max);
+    for (k, share) in shares.iter().enumerate() {
+        let want = format!("share: {share}");
+        assert!(
+            hits[k].tip.ends_with(&want),
+            "M28: part {k}'s tip ends with its share: {:?}",
+            hits[k].tip
+        );
+        let swatch = swatches[k];
+        #[allow(clippy::cast_possible_truncation)]
+        let (x, y) = (
+            f32::midpoint(swatch.left, share_right).round() as i32,
+            swatch.center_y().round() as i32,
+        );
+        let hit = hit_at(&hits, x, y).expect("M28: the row's centre answers hover");
+        assert!(
+            hit.tip.ends_with(&want),
+            "M28: row {k} answers with its own part: {:?}",
+            hit.tip
+        );
+    }
+}
+
+#[test]
+fn m28_a_sixth_part_is_refused_with_the_fix_to_group_the_rest_as_other() {
+    let mut v = fixture("donut");
+    v["data"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"service": "Route 53", "spend": 40}));
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        "data.rows: 6 parts is more than donut draws (5); keep the 4 largest and group the \
+         rest as Other"
+    );
+    // Rows that repeat a part add up to one part, so five parts still draw.
+    v["data"]["rows"][5]["service"] = "S3".into();
+    let s = scene_of(&v).unwrap();
+    assert_eq!(s.marks().count(), 5, "M28: a repeated part is summed");
+    // One part, a negative amount and a whole of zero are refused too.
+    let mut one = fixture("donut");
+    one["data"]["rows"] = serde_json::json!([{"service": "EC2", "spend": 6900}]);
+    assert!(
+        scene_of(&one)
+            .unwrap_err()
+            .to_string()
+            .contains("big-number for one value")
+    );
+    let mut negative = fixture("donut");
+    negative["data"]["rows"][2]["spend"] = (-800).into();
+    assert!(
+        scene_of(&negative)
+            .unwrap_err()
+            .to_string()
+            .contains("amounts of zero or more")
+    );
+    let mut zero = fixture("donut");
+    for row in zero["data"]["rows"].as_array_mut().unwrap() {
+        row["spend"] = 0.into();
+    }
+    assert!(
+        scene_of(&zero)
+            .unwrap_err()
+            .to_string()
+            .contains("add up to zero")
+    );
+}
+
+#[test]
+fn m28_a_tiny_share_reads_under_1_and_keeps_a_sliver_and_a_zero_part_only_its_row() {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/intents/worst-case/donut-worst.json");
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let s = scene_of(&v).unwrap();
+    let arcs = donut_arcs(&s);
+    assert_eq!(arcs.len(), 4, "M28: a part of zero draws no arc");
+    let (_, from, to) = arcs[3];
+    assert!(to > from, "M28: a part under 1% still shows as a sliver");
+    let (_, names, values) = donut_list(&s);
+    assert_eq!(names.len(), 5, "M28: every part has its row, zero included");
+    assert_eq!(
+        &values[values.len() - 4..],
+        ["1,284", "<1%", "0", "0%"],
+        "M28"
+    );
+}
+
+#[test]
+fn m28_a_donut_keeps_its_text_on_the_card_and_apart_at_every_width() {
+    let e = engine();
+    let worst =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/intents/worst-case/donut-worst.json");
+    let worst: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(worst).unwrap()).unwrap();
+    let mut wide = fixture("donut");
+    wide["data"]["rows"][0]["spend"] = 123_456.78.into();
+    for v in [fixture("donut"), worst, wide] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let parts = v["data"]["rows"].as_array().unwrap().len();
+        for width in [
+            tiles_engine::MIN_WIDTH,
+            300.0,
+            320.0,
+            345.0,
+            380.0,
+            460.0,
+            540.0,
+            640.0,
+            900.0,
+        ] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let boxes: Vec<skia_safe::Rect> = s
+                .items
+                .iter()
+                .filter(|i| i.text().is_some() && !matches!(i.part, Part::Title | Part::Subtitle))
+                .map(|i| text_box(&e, i))
+                .collect();
+            for b in &boxes {
+                assert!(
+                    b.left >= s.card.left && b.right <= s.card.right,
+                    "M28: text runs off a {width} px card"
+                );
+            }
+            for (i, a) in boxes.iter().enumerate() {
+                for b in &boxes[i + 1..] {
+                    assert!(!overlaps(a, b), "M28: two texts touch on a {width} px card");
+                }
+            }
+            let (_, names, values) = donut_list(&s);
+            assert_eq!(names.len(), parts, "M28: a row per part at {width} px");
+            assert_eq!(values.len(), 1 + 2 * parts, "M28: {width} px");
+            assert!(
+                names.iter().all(|t| t.chars().any(|ch| ch != '…')),
+                "M28: every name keeps some of itself on a {width} px card: {names:?}"
+            );
+            let hole = s.plot.width() / 2.0 * 0.64;
+            let ring = s.marks().map(Item::bounds).collect::<Vec<_>>();
+            for b in boxes.iter().filter(|b| {
+                (b.center_x() - s.plot.center_x()).hypot(b.center_y() - s.plot.center_y()) > hole
+            }) {
+                assert!(
+                    ring.iter().all(|r| !overlaps(b, r)),
+                    "M28: the list stays clear of the ring on a {width} px card"
+                );
+            }
+        }
     }
 }

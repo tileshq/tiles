@@ -4,7 +4,8 @@
 //! the limits. [`parse_request`] turns untrusted JSON into a validated
 //! [`Request`] or a one-line [`IntentError`] that names the key, the problem
 //! and the fix; it never panics, whatever the input. A request's `data` is
-//! inline rows, an Omni topic (ADR-008) or a warehouse query (ADR-031):
+//! inline rows, an Omni topic (ADR-008), a warehouse query (ADR-031) or a
+//! file inside the working folder (ADR-170):
 //! [`Request::into_intent`] finishes an inline one, [`Request::with_table`]
 //! one whose rows were fetched, and [`parse`] does both steps for inline
 //! rows. [`source`] holds the `data` key and the typed [`source::Table`] the
@@ -586,7 +587,9 @@ impl Request {
     pub fn omni(&self) -> Option<&source::OmniSource> {
         match &self.data {
             source::DataSource::Omni(omni) => Some(omni),
-            source::DataSource::Rows(_) | source::DataSource::Warehouse(_) => None,
+            source::DataSource::Rows(_)
+            | source::DataSource::Warehouse(_)
+            | source::DataSource::File(_) => None,
         }
     }
 
@@ -595,7 +598,20 @@ impl Request {
     pub fn warehouse(&self) -> Option<&source::WarehouseSource> {
         match &self.data {
             source::DataSource::Warehouse(warehouse) => Some(warehouse),
-            source::DataSource::Rows(_) | source::DataSource::Omni(_) => None,
+            source::DataSource::Rows(_)
+            | source::DataSource::Omni(_)
+            | source::DataSource::File(_) => None,
+        }
+    }
+
+    /// The file the rows are read from, when they are not inline.
+    #[must_use]
+    pub fn file(&self) -> Option<&source::FileSource> {
+        match &self.data {
+            source::DataSource::File(file) => Some(file),
+            source::DataSource::Rows(_)
+            | source::DataSource::Omni(_)
+            | source::DataSource::Warehouse(_) => None,
         }
     }
 
@@ -604,8 +620,8 @@ impl Request {
     /// # Errors
     ///
     /// When a row breaks a rule, a field names a missing column, or the rows
-    /// live in Omni or a warehouse (use [`Request::with_table`] once they
-    /// are fetched).
+    /// live in Omni, a warehouse or a file (use [`Request::with_table`] once
+    /// they are fetched or read).
     pub fn into_intent(mut self) -> Result<Intent, IntentError> {
         let rows = match &mut self.data {
             source::DataSource::Rows(rows) => std::mem::take(rows),
@@ -621,6 +637,13 @@ impl Request {
                     "data.warehouse",
                     "needs its rows fetched from the warehouse first",
                     "configure the warehouse (see tiles doctor) or send the rows inline as data.rows",
+                ));
+            }
+            source::DataSource::File(_) => {
+                return Err(IntentError::new(
+                    "data.file",
+                    "needs its rows read from the file first",
+                    "draw it through the chart tool, tiles card or tiles render, or send the rows inline as data.rows",
                 ));
             }
         };
@@ -642,8 +665,8 @@ impl Request {
         self.finish(table, "the rows")
     }
 
-    /// The intent drawn from rows fetched for its Omni or warehouse query.
-    /// Booleans become the labels `true` and `false`.
+    /// The intent drawn from rows fetched for its Omni or warehouse query,
+    /// or read from its file. Booleans become the labels `true` and `false`.
     ///
     /// # Errors
     ///
@@ -655,6 +678,11 @@ impl Request {
                 "data.warehouse",
                 "check the query's filters and joins, or chart another table",
                 "the query's columns",
+            ),
+            source::DataSource::File(_) => (
+                "data.file",
+                "write the rows to the file, under a header line for CSV",
+                "the file's columns",
             ),
             _ => (
                 "data.omni",
@@ -764,6 +792,7 @@ impl Request {
                 let key = match self.data {
                     source::DataSource::Omni(_) => "data.omni",
                     source::DataSource::Warehouse(_) => "data.warehouse",
+                    source::DataSource::File(_) => "data.file",
                     source::DataSource::Rows(_) => "data.rows",
                 };
                 return Err(IntentError::new(
@@ -785,6 +814,7 @@ impl Request {
         let fetched = match self.data {
             source::DataSource::Omni(_) => Some("data.omni"),
             source::DataSource::Warehouse(_) => Some("data.warehouse"),
+            source::DataSource::File(_) => Some("data.file"),
             source::DataSource::Rows(_) => None,
         };
         magnitudes(&table, fetched)?;
@@ -1661,6 +1691,7 @@ fn validate(
     let checked = match &raw.data {
         source::DataSource::Omni(omni) => omni.validate(),
         source::DataSource::Warehouse(warehouse) => warehouse.validate(),
+        source::DataSource::File(file) => file.validate().map(|_| ()),
         source::DataSource::Rows(_) => Ok(()),
     };
     checked.map_err(|e| IntentError::new(e.key(), e.problem(), e.fix()))?;

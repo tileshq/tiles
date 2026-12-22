@@ -259,7 +259,7 @@ pub(super) fn requests(json: &str) -> Result<Asked, IntentError> {
 
 /// The intents asked for, in order, with their refusal keys and the rows
 /// fetched for each (`None` when the model sent them): each request's rows
-/// fetched when it names an Omni topic or a warehouse query, all within one
+/// fetched when it names an Omni topic, a warehouse query or a file, all within one
 /// time budget from `started`, then corrected by [`Painter::mend`].
 #[allow(clippy::type_complexity)] // Three lists, one entry per card, read together.
 pub(super) fn load(
@@ -276,6 +276,8 @@ pub(super) fn load(
             Some(fetch(Query::Omni(source), started).map_err(Refusal::Omni)?)
         } else if let Some(source) = request.warehouse() {
             Some(fetch(Query::Warehouse(source), started).map_err(Refusal::Warehouse)?)
+        } else if let Some(source) = request.file() {
+            Some(fetch(Query::File(source), started).map_err(Refusal::File)?)
         } else {
             None
         };

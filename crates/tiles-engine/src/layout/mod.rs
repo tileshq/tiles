@@ -13,6 +13,7 @@ mod bullet;
 mod bump;
 mod columns;
 mod diverging;
+mod donut;
 mod dumbbell;
 mod funnel;
 mod grouped;
@@ -50,6 +51,7 @@ use bullet::bullet;
 use bump::bump;
 use columns::columns;
 use diverging::diverging;
+use donut::donut;
 use dumbbell::dumbbell;
 use funnel::funnel;
 use grouped::grouped;
@@ -342,6 +344,7 @@ pub(crate) fn scene(
         Layout::Multiples => multiples(&mut ctx),
         Layout::Heatmap => heatmap(&mut ctx),
         Layout::BarLine => barline(&mut ctx),
+        Layout::Donut => donut(&mut ctx),
     };
     if ctx.note_unplaced {
         return Err(IntentError::new(
@@ -865,6 +868,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Histogram => histogram::check(intent)?,
         Layout::BarLine => line_rows(intent)?,
         Layout::Waterfall => waterfall::check(intent)?,
+        Layout::Donut => donut::check(form, intent, pal)?,
         _ => {}
     }
     if intent.note.is_some() && !takes_note(form.layout) {
@@ -1441,6 +1445,9 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
                 "Only one series can take the accent, so Tiles highlighted {which} alone."
             ));
         }
+    }
+    if form.layout == Layout::Donut {
+        donut::mend(intent, &asked);
     }
     read_title(form, intent, pal, &unnamed);
 }

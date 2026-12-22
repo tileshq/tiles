@@ -4698,3 +4698,20 @@ fn the_release_runs_bar_lines_write_every_value_at_100_columns() {
         );
     }
 }
+
+/// A card drawn from a file in another process reads "rows from a local
+/// file", and an Omni card's line is unchanged (ADR-027, ADR-170).
+#[test]
+fn the_needs_its_session_line_names_a_file_as_where_the_rows_came_from() {
+    let theme = super::Theme::default();
+    let file = super::needs_its_session_note("abc123", "a local file", theme);
+    assert!(
+        file.starts_with("Card abc123 was drawn from rows from a local file, which Tiles keeps"),
+        "{file}"
+    );
+    let omni = super::needs_its_session_note("abc123", "Omni", theme);
+    assert!(
+        omni.starts_with("Card abc123 was drawn from Omni rows, which Tiles keeps"),
+        "{omni}"
+    );
+}

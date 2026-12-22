@@ -626,7 +626,9 @@ fn sweep(every: usize) -> Tally {
 }
 
 /// Hard geometric invariants must stay zero on every card, and written-value
-/// floors / residue ceilings guard against silent regressions.
+/// floors / residue ceilings guard against silent regressions. The floors and
+/// ceilings were measured on the plain tokens, so only a build from source is
+/// held to them; a design pack build is held to the invariants (ADR-174).
 fn assert_sweep(t: &Tally, recorded: &Tally) {
     assert_eq!(
         [
@@ -656,6 +658,14 @@ fn assert_sweep(t: &Tally, recorded: &Tally) {
         (recorded.cards, recorded.refused),
         "the sweep's cards"
     );
+    if tiles_engine::SEAL_SOURCE != "assets" {
+        println!(
+            "M22: the written floors and residue ceilings are a plain-tokens record, \
+             not checked on a build from {} (ADR-174)",
+            tiles_engine::SEAL_SOURCE
+        );
+        return;
+    }
     assert!(
         t.fewer_values <= recorded.fewer_values
             && t.fewer_column_values <= recorded.fewer_column_values
@@ -721,7 +731,8 @@ fn m22_every_card_of_the_sweep_holds_the_line_rules() {
 // Measured at the head across the 1/7 sample (1,628 cards) and full sweep
 // (11,400 cards): least written and most of each residue, and the cards
 // writing fewer line values, column values and category labels than under
-// ADR-143.
+// ADR-143. Measured on the plain tokens: a build from a design pack is not
+// held to them (ADR-174).
 const SAMPLE_CARDS: usize = 1_628;
 const SAMPLE_REFUSED: usize = 7;
 const SAMPLE_WRITTEN: usize = 20_273;
