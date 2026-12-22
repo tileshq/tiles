@@ -46,6 +46,6 @@ Tiles draws 27 chart forms. These cards are in the plain theme, which a build fr
 <tr>
 <td width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="../crates/tiles-engine/tests/golden-plain/stacked-bar-dark.png"><img src="../crates/tiles-engine/tests/golden-plain/stacked-bar-light.png" alt="Enterprise accounts nearly doubled over the year: a stacked bar chart card in the plain theme"></picture><br>stacked bar</td>
 <td width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="../crates/tiles-engine/tests/golden-plain/waterfall-dark.png"><img src="../crates/tiles-engine/tests/golden-plain/waterfall-light.png" alt="Expansion more than covered churn this quarter: a waterfall chart card in the plain theme"></picture><br>waterfall</td>
-<td width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="../crates/tiles-engine/tests/golden-plain/matrix-dark.png"><img src="../crates/tiles-engine/tests/golden-plain/matrix-light.png" alt="The October cohort keeps 58% at month 2, the best this half: a matrix chart card in the plain theme"></picture><br>matrix</td>
+<td width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="../crates/tiles-engine/tests/golden-plain/matrix-dark.png"><img src="../crates/tiles-engine/tests/golden-plain/matrix-light.png" alt="The Oct cohort keeps 58% at month 2, the best this half: a matrix chart card in the plain theme"></picture><br>matrix</td>
 </tr>
 </table>

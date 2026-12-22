@@ -1077,6 +1077,9 @@ pub(crate) fn read_notes(form: &Form, intent: &Intent, pal: &Palette) -> Vec<Str
         Vec::new()
     };
     notes.extend(title_highlight(form, intent, pal).map(|h| title_note(&h)));
+    if form.options.matrix {
+        notes.extend(heatmap::empty_named_note(intent));
+    }
     notes
 }
 
@@ -1205,6 +1208,11 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         waterfall::mend(intent);
     }
     mend_highlight(form, intent, pal);
+    if form.options.matrix
+        && let Some(n) = heatmap::empty_named_note(intent)
+    {
+        intent.notes.push(n);
+    }
     if intent.note.is_some() && intent.highlight.is_empty() {
         intent.note = None;
         intent
