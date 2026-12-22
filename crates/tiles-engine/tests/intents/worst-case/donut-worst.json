@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "form": "donut",
+  "title": "Senior Product Design Engineer, Platform Infrastructure, takes most of the 2026 budget",
+  "claim": {
+    "kind": "share",
+    "tone": "bad"
+  },
+  "fields": {
+    "x": "name",
+    "y": "value"
+  },
+  "highlight": [
+    "Senior Product Design Engineer, Platform Infrastructure"
+  ],
+  "data": {
+    "rows": [
+      {
+        "name": "Benachrichtigungseinstellungen",
+        "value": 1284000.5
+      },
+      {
+        "name": "Senior Product Design Engineer, Platform Infrastructure",
+        "value": 12345678.9
+      },
+      {
+        "name": "王秀英",
+        "value": 1000000
+      },
+      {
+        "name": "Aleksandra Wiśniewska-Kowalczyk",
+        "value": 1284
+      },
+      {
+        "name": "🦊 Fox",
+        "value": 0
+      }
+    ]
+  }
+}
