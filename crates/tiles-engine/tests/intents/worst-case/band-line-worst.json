@@ -1,0 +1,77 @@
+{
+  "v": 1,
+  "form": "band-line",
+  "title": "Senior Product Design Engineer, Platform Infrastructure, leads every team on hires in Q1 2026",
+  "claim": {
+    "kind": "trend",
+    "tone": "bad"
+  },
+  "fields": {
+    "x": "name",
+    "lo": "Lowest acceptable Benachrichtigungseinstellungen",
+    "hi": "Highest acceptable Benachrichtigungseinstellungen",
+    "y": "Median of every Benachrichtigungseinstellungen",
+    "inner_lo": "Lower quartile",
+    "inner_hi": "Upper quartile"
+  },
+  "unit": "usd",
+  "highlight": [
+    "Q1"
+  ],
+  "target": {
+    "value": 10000000,
+    "label": "Budget limit 2026"
+  },
+  "data": {
+    "rows": [
+      {
+        "name": "Benachrichtigungseinstellungen",
+        "Lowest acceptable Benachrichtigungseinstellungen": -1284,
+        "Lower quartile": -42.5,
+        "Median of every Benachrichtigungseinstellungen": -42.5,
+        "Upper quartile": -32.5,
+        "Highest acceptable Benachrichtigungseinstellungen": -22.5
+      },
+      {
+        "name": "Aleksandra Wiśniewska-Kowalczyk",
+        "Lowest acceptable Benachrichtigungseinstellungen": -1284,
+        "Lower quartile": 0.8,
+        "Median of every Benachrichtigungseinstellungen": 1,
+        "Upper quartile": 1.2,
+        "Highest acceptable Benachrichtigungseinstellungen": 21
+      },
+      {
+        "name": "Senior Product Design Engineer",
+        "Lowest acceptable Benachrichtigungseinstellungen": -1284,
+        "Lower quartile": 1027.2,
+        "Median of every Benachrichtigungseinstellungen": 1284,
+        "Upper quartile": 1540.8,
+        "Highest acceptable Benachrichtigungseinstellungen": 1926.0
+      },
+      {
+        "name": "Q1",
+        "Lowest acceptable Benachrichtigungseinstellungen": -1284,
+        "Lower quartile": 800000.0,
+        "Median of every Benachrichtigungseinstellungen": 1000000,
+        "Upper quartile": 1200000.0,
+        "Highest acceptable Benachrichtigungseinstellungen": 1500000.0
+      },
+      {
+        "name": "Q2 2026 (forecast)",
+        "Lowest acceptable Benachrichtigungseinstellungen": -1284,
+        "Lower quartile": 4938271.5600000005,
+        "Median of every Benachrichtigungseinstellungen": 6172839.45,
+        "Upper quartile": 7407407.34,
+        "Highest acceptable Benachrichtigungseinstellungen": 12345678.9
+      },
+      {
+        "name": "Platform Infrastructure",
+        "Lowest acceptable Benachrichtigungseinstellungen": -1284,
+        "Lower quartile": 513600.2,
+        "Median of every Benachrichtigungseinstellungen": 642000.25,
+        "Upper quartile": 770400.2999999999,
+        "Highest acceptable Benachrichtigungseinstellungen": 963000.375
+      }
+    ]
+  }
+}

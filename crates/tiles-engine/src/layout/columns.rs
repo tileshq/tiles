@@ -24,9 +24,11 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     let pts = c.categories("y");
     let values: Vec<f64> = pts.iter().map(|p| p.value).collect();
     let nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
+    // A target's rule stays on the plot (ADR-165).
+    let target = c.intent.target.as_ref().map(|t| t.value);
     let (lo, hi) = nice(
-        values.iter().copied().fold(0.0, f64::min),
-        values.iter().copied().fold(0.0, f64::max),
+        values.iter().copied().chain(target).fold(0.0, f64::min),
+        values.iter().copied().chain(target).fold(0.0, f64::max),
         10.0,
     );
     #[cfg(feature = "compose")]
@@ -52,10 +54,11 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
     } else {
         c.left + PAD
     };
+    let target_text = c.target_text(&nf);
     let band = Band::new(
         pts.len(),
         left,
-        c.left + c.width - PAD,
+        c.left + c.width - PAD - c.target_room(&nf),
         c.t.marks.band_padding_inner,
         c.t.marks.band_padding_outer,
     );
@@ -144,6 +147,16 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         }
     }
     let bottom = y.map(lo);
+    if let (Some(text), Some(t)) = (target_text, target) {
+        let ty = y.map(t);
+        let ls = c.label_style();
+        c.target_rule(
+            text,
+            ty,
+            (band.start, right),
+            ty + (MIDDLE * ls.size).round(),
+        );
+    }
     c.plot = Rect::from_ltrb(band.start, top, right, bottom);
     if let (Some(note), Some(bar)) = (c.intent.note.clone(), named) {
         column_note(c, &note, bar, &tops, c.plot);

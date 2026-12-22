@@ -67,6 +67,9 @@ pub const MAX_NOTE_CHARS: usize = 48;
 /// Longest axis title, in characters: a few words under a value axis, such
 /// as `Minutes` or `€ thousand`.
 pub const MAX_AXIS_CHARS: usize = 40;
+/// Longest target label, in characters: a few letters before the value,
+/// such as `SLO` in `SLO 300 ms`.
+pub const MAX_TARGET_LABEL_CHARS: usize = 16;
 /// Largest magnitude a number cell may hold. Sums of up to 60 categories of
 /// 5 series stay exact enough to draw and short enough to print; 1.7e308
 /// stacked twice overflowed to infinity and drew a silently wrong chart.
@@ -376,11 +379,28 @@ pub struct Intent {
     /// columns: a number, or text the engine reads as an ISO date or time.
     /// The engine draws a dashed rule there.
     pub today: Option<Cell>,
+    /// A value to draw as a dashed rule with a short label, such as a
+    /// 300 ms service level objective (ADR-165).
+    pub target: Option<Target>,
+    /// Whether a line holds each value until the next one, drawn as steps
+    /// rather than slopes (ADR-165).
+    pub step: bool,
     /// The rows.
     pub table: Table,
     /// What Tiles corrected or left out of the intent rather than refusing
     /// it, one sentence each, for the result text (ADR-020).
     pub notes: Vec<String>,
+}
+
+/// A value drawn as a dashed rule across the plot, with a short label
+/// before the value, such as `SLO 300 ms` (ADR-165).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Target {
+    /// Where the rule sits, in the measure's own terms.
+    pub value: f64,
+    /// The few words written before the value, such as `SLO`; `Target`
+    /// when the intent sends none.
+    pub label: Option<String>,
 }
 
 /// What an intent says of a waterfall's last row (ADR-135).
@@ -512,6 +532,9 @@ struct RawIntent {
     total: Option<Value>,
     #[serde(default)]
     today: Option<Value>,
+    target: Option<Value>,
+    #[serde(default)]
+    step: Option<Value>,
     data: source::DataSource,
 }
 
@@ -559,6 +582,10 @@ pub struct Request {
     pub total: Option<Total>,
     /// Where today falls on a timeline.
     pub today: Option<Cell>,
+    /// A value drawn as a dashed rule with a short label (ADR-165).
+    pub target: Option<Target>,
+    /// Whether a line is drawn as steps (ADR-165).
+    pub step: bool,
     /// Where the rows come from.
     pub data: source::DataSource,
     /// What Tiles corrected or left out so far, one sentence each.
@@ -908,6 +935,8 @@ impl Request {
             axis: self.axis,
             total: self.total,
             today: self.today,
+            target: self.target,
+            step: self.step,
             table,
             notes: self.notes,
         })
@@ -1196,7 +1225,7 @@ pub fn parse_request(json: &str) -> Result<Request, IntentError> {
             format!("not a valid chart: {e}"),
             "send v, form, title, claim, fields and data as keys of this object itself, \
              not nested under another key, and optionally subtitle, highlight, unit, line_unit, \
-             scale, note, axis, total and today",
+             scale, note, axis, total, today, target and step",
         )
     };
     let mut value: Value = serde_json::from_str(json).map_err(invalid)?;
@@ -1252,7 +1281,7 @@ pub fn unnest(value: &mut Value) -> bool {
 }
 
 /// The keys an intent takes.
-const KEYS: [&str; 15] = [
+const KEYS: [&str; 17] = [
     "v",
     "form",
     "title",
@@ -1267,6 +1296,8 @@ const KEYS: [&str; 15] = [
     "axis",
     "total",
     "today",
+    "target",
+    "step",
     "data",
 ];
 
@@ -1772,6 +1803,88 @@ fn today(raw: Option<&Value>) -> Result<Option<Cell>, IntentError> {
     }
 }
 
+/// What `target` asks for: a number is the rule's value, and an object
+/// gives the value and a short label; text holding only a number is read
+/// as that number, with a note (ADR-165).
+fn target(raw: Option<&Value>, notes: &mut Vec<String>) -> Result<Option<Target>, IntentError> {
+    let fix = "send a number, such as 300, or {\"value\": 300, \"label\": \"SLO\"}, or drop target";
+    let number = |key: &str, v: &Value, notes: &mut Vec<String>| -> Result<f64, IntentError> {
+        let n = match v {
+            Value::Number(n) => n.as_f64(),
+            Value::String(t) => {
+                let read = t.trim().parse::<f64>().ok();
+                if read.is_some() {
+                    notes.push(format!("Tiles read {key} \"{}\" as a number.", clip(t)));
+                }
+                read
+            }
+            _ => None,
+        };
+        match n.filter(|n| n.is_finite()) {
+            Some(n) if n.abs() <= MAX_MAGNITUDE => Ok(n),
+            Some(_) => Err(IntentError::new(
+                key,
+                format!("is beyond {MAX_MAGNITUDE:e} in size"),
+                "send the target in the measure's own terms",
+            )),
+            None => Err(IntentError::new(key, "is not a number", fix)),
+        }
+    };
+    let (value, label) = match raw {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(o)) => {
+            if let Some(extra) = o.keys().find(|k| *k != "value" && *k != "label") {
+                return Err(IntentError::new(
+                    "target",
+                    format!("has a key {} Tiles does not take", clip(extra)),
+                    fix,
+                ));
+            }
+            let Some(v) = o.get("value") else {
+                return Err(IntentError::new("target.value", "is missing", fix));
+            };
+            let value = number("target.value", v, notes)?;
+            let label = match o.get("label") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(l)) => Some(mend_text(
+                    "target.label",
+                    l.trim(),
+                    MAX_TARGET_LABEL_CHARS,
+                    notes,
+                )?),
+                Some(_) => {
+                    return Err(IntentError::new(
+                        "target.label",
+                        "is not text",
+                        "send a few words, such as \"SLO\", or drop the label",
+                    ));
+                }
+            };
+            (value, label.filter(|l| !l.is_empty()))
+        }
+        Some(v) => (number("target", v, notes)?, None),
+    };
+    Ok(Some(Target { value, label }))
+}
+
+/// Whether `step` asks for steps: true or false, with text holding either
+/// read as it, with a note (ADR-165).
+fn step(raw: Option<&Value>, notes: &mut Vec<String>) -> Result<bool, IntentError> {
+    match raw {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(Value::String(t)) if matches!(t.trim(), "true" | "false") => {
+            notes.push(format!("Tiles read step \"{}\" as {}.", clip(t), t.trim()));
+            Ok(t.trim() == "true")
+        }
+        Some(_) => Err(IntentError::new(
+            "step",
+            "is neither true nor false",
+            "send true to hold each value until the next, or drop step",
+        )),
+    }
+}
+
 /// `listed` is the lone highlight text [`loosen`] read as a list, if it
 /// read one: its note is kept, and a value of it Tiles refuses is held,
 /// until the rows show whether the text names a category.
@@ -1820,6 +1933,8 @@ fn validate(
     .filter(|a| !a.is_empty());
     let total = total(raw.total.as_ref())?;
     let today = today(raw.today.as_ref())?;
+    let target = target(raw.target.as_ref(), &mut notes)?;
+    let step = step(raw.step.as_ref(), &mut notes)?;
     let (fields, y_columns, lists) = parse_fields(raw.fields)?;
     let checked = match &raw.data {
         source::DataSource::Omni(omni) => omni.validate(),
@@ -1866,6 +1981,8 @@ fn validate(
         axis,
         total,
         today,
+        target,
+        step,
         data: raw.data,
         notes,
         listed,

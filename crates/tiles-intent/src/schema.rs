@@ -16,8 +16,8 @@ use crate::source::{
 };
 use crate::{
     ClaimKind, LIST_ROLES, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS,
-    MAX_SUBTITLE_CHARS, MAX_TEXT_CHARS, MAX_TITLE_CHARS, MAX_Y_MEASURES, MEASURES_TOLD_APART,
-    SCHEMA_VERSION, Scale, Tone, Unit,
+    MAX_SUBTITLE_CHARS, MAX_TARGET_LABEL_CHARS, MAX_TEXT_CHARS, MAX_TITLE_CHARS, MAX_Y_MEASURES,
+    MEASURES_TOLD_APART, SCHEMA_VERSION, Scale, Tone, Unit,
 };
 
 /// One role a form declares, as the schema describes it.
@@ -270,6 +270,25 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
         ],
         "description": "Timeline only: where today falls, on the same scale as start and end: a number, or an ISO date or time such as \"2026-12-22\" when they are dates. Tiles draws a dashed rule there, named today",
     });
+    schema["properties"]["target"] = json!({
+        "oneOf": [
+            { "type": "number" },
+            {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["value"],
+                "properties": {
+                    "value": { "type": "number" },
+                    "label": { "type": "string", "maxLength": MAX_TARGET_LABEL_CHARS },
+                },
+            },
+        ],
+        "description": "Optional, for line, area, multi-line, column and band-line: a value drawn as a dashed rule across the plot with a short label, such as {\"value\": 300, \"label\": \"SLO\"} written \"SLO 300 ms\". On band-line the stretch of the outer band past it takes red when the claim is bad",
+    });
+    schema["properties"]["step"] = json!({
+        "type": "boolean",
+        "description": "Optional, for line, area and multi-line: true when each value holds until the next, such as replicas running or a price, drawn as steps rather than slopes",
+    });
     schema
 }
 
@@ -316,6 +335,25 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
             branches.push(json!({ "type": "null" }));
         }
     }
+    if let Some(branches) = props["target"]["oneOf"].as_array_mut() {
+        if let Some(label) = branches
+            .get_mut(1)
+            .and_then(|b| b["properties"]["label"].as_object_mut())
+        {
+            label.remove("maxLength");
+            label.insert("type".into(), json!(["string", "null"]));
+        }
+        branches.push(json!({ "type": ["string", "null"] }));
+    }
+    props["target"]["description"] = format!(
+        "{}. A label past {MAX_TARGET_LABEL_CHARS} characters is cut; text holding a number is read as it",
+        said(&props["target"])
+    )
+    .into();
+    props["step"] = json!({
+        "type": ["boolean", "string", "null"],
+        "description": format!("{}. Tiles reads the text true or false as it", said(&props["step"])),
+    });
     let names = |list: Vec<&str>| list.join(", ");
     let kinds = names(ClaimKind::ALL.iter().map(|k| k.name()).collect());
     let tones = names(Tone::ALL.iter().map(|t| t.name()).collect());
@@ -468,6 +506,7 @@ mod tests {
             "fields": { "x": "week", "y": "signups" },
             "highlight": ["W3"], "unit": "percent", "line_unit": "percent", "scale": "log",
             "note": "Checkout bug", "axis": "Signups", "total": "W3", "today": 3,
+            "target": { "value": 300, "label": "Goal" }, "step": true,
             "data": { "rows": [{ "week": "W3", "signups": 298 }] }
         })
     }

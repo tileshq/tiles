@@ -111,8 +111,18 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     let log = c.intent.scale == Some(Scale::Log);
     let nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
     let nf = if log { nf.in_figures() } else { nf };
-    let min = values.iter().copied().fold(f64::INFINITY, f64::min);
-    let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    // A target's rule stays on the plot (ADR-165).
+    let target = c.intent.target.as_ref().map(|t| t.value);
+    let min = values
+        .iter()
+        .copied()
+        .chain(target)
+        .fold(f64::INFINITY, f64::min);
+    let max = values
+        .iter()
+        .copied()
+        .chain(target)
+        .fold(f64::NEG_INFINITY, f64::max);
     #[cfg(feature = "compose")]
     let (min, max) = c
         .reach
@@ -146,7 +156,9 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     } else {
         0.0
     };
-    let right = c.left + c.width - PAD - name_room;
+    let target_text = c.target_text(&nf);
+    let right = c.left + c.width - PAD - name_room.max(c.target_room(&nf));
+    let step = c.intent.step;
 
     let (colors, series_hl) = if scol.is_some() {
         series_colors(c, &series, false)
@@ -190,6 +202,9 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
             .iter()
             .filter_map(|&xi| grid[si][xi].as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
             .collect();
+        // A step line holds each value until the next, and the last to the
+        // plot's end (ADR-165).
+        let pts = if step { stairs(&pts, right) } else { pts };
         let (e, col) = colors[si];
         if area {
             let shape = Shape::Area {
@@ -239,7 +254,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
             let point_hl = c.is_highlight(&xs[xi]) || series_hl[si];
             let named_point = c.is_highlight(&xs[xi]);
             let tip = c.tip(rows, &nf);
-            if (many || spotlight) && !named_point {
+            if (many || spotlight || step) && !named_point {
                 let shape = Shape::Circle {
                     cx: xpos[xi],
                     cy: ymap(*v),
@@ -302,9 +317,24 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
             ends.push((si, ymap(*v)));
         }
     }
-    if direct {
+    // The target's text sits at its rule among the lines' names, pushed
+    // apart with them (ADR-165).
+    let rule = target.map(ymap);
+    if let Some(ty) = rule {
+        ends.push((usize::MAX, ty));
+    }
+    if direct || rule.is_some() {
+        if !direct {
+            ends.retain(|e| e.0 == usize::MAX);
+        }
         spread(&mut ends, ls.size + 2.0, (top, top + h));
         for &(si, yy) in &ends {
+            if si == usize::MAX {
+                if let (Some(text), Some(ty)) = (target_text.clone(), rule) {
+                    c.target_rule(text, ty, (left, right), yy + (MIDDLE * ls.size).round());
+                }
+                continue;
+            }
             let named = series_hl[si];
             let (style, color) = if named {
                 (ls.with_weight(600), colors[si])
@@ -351,9 +381,11 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
                 .iter()
                 .zip(&drawn)
                 .map(|(cells, kept)| {
-                    kept.iter()
+                    let pts: Vec<(f32, f32)> = kept
+                        .iter()
                         .filter_map(|&xi| cells[xi].as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
-                        .collect()
+                        .collect();
+                    if step { stairs(&pts, right) } else { pts }
                 })
                 .collect();
             let mut marks: Vec<Rect> = c
@@ -402,4 +434,22 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
         below += c.log_title((left, right), bottom + below, true);
     }
     bottom + below + PAD - c.top
+}
+
+/// A line's points as steps: each value held level until the next
+/// period's, where the line rises or falls straight, and the last held to
+/// `end` (ADR-165).
+fn stairs(pts: &[(f32, f32)], end: f32) -> Vec<(f32, f32)> {
+    let mut out = Vec::with_capacity(pts.len() * 2);
+    for pair in pts.windows(2) {
+        out.push(pair[0]);
+        out.push((pair[1].0, pair[0].1));
+    }
+    if let Some(&(x, y)) = pts.last() {
+        out.push((x, y));
+        if end > x {
+            out.push((end, y));
+        }
+    }
+    out
 }
