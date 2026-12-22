@@ -3,7 +3,8 @@
 //! The working folder is this process's current directory, the folder the
 //! coding tool started Tiles in. A path names a file in it, relative or
 //! absolute. Tiles resolves the path, symlinks and all, and refuses one
-//! that ends outside the folder; then it opens the resolved path one
+//! that ends outside the folder or whose resolved name has another
+//! extension than the path named; then it opens the resolved path one
 //! component at a time from the folder, following no symlink, so a
 //! component swapped for a symlink after the check is refused, not
 //! followed. Before it opens the file it refuses anything but a regular
@@ -18,7 +19,9 @@ use std::os::fd::OwnedFd;
 use std::path::{Component, Path};
 
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, Stat};
-use tiles_intent::source::{DataError, FileSource, MAX_FILE_BYTES, Table, read_rows, too_big};
+use tiles_intent::source::{
+    DataError, FileFormat, FileSource, MAX_FILE_BYTES, Table, read_rows, too_big,
+};
 use tiles_mcp::card::Fetched;
 
 /// The name a chart result gives the rows' origin: "The rows came from a
@@ -102,6 +105,18 @@ pub fn read_in(root: &Path, source: &FileSource) -> Result<Table, DataError> {
         ),
     })?;
     let inside = resolved.strip_prefix(&root).map_err(|_| outside())?;
+    if resolved
+        .file_name()
+        .and_then(OsStr::to_str)
+        .and_then(FileFormat::of)
+        != Some(format)
+    {
+        return Err(DataError::new(
+            PATH_KEY,
+            "is a symlink to a file whose extension says another format or none",
+            "name the rows file itself, a .csv, .json or .jsonl file",
+        ));
+    }
     let parts = components(inside)?;
     let bytes = read_beneath(&root, &parts)?;
     read_rows(&bytes, format)

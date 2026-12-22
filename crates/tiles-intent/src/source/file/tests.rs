@@ -23,7 +23,7 @@ fn the_extension_picks_the_format() {
         ("out/p95.CSV", Some(FileFormat::Csv)),
         ("rows.json", Some(FileFormat::Json)),
         ("rows.jsonl", Some(FileFormat::JsonLines)),
-        ("rows.ndjson", Some(FileFormat::JsonLines)),
+        ("rows.ndjson", None),
         ("rows.tsv", None),
         (".env", None),
         (".csv", None),
@@ -109,8 +109,9 @@ fn only_a_plain_decimal_is_a_number() {
 
 #[test]
 fn a_huge_number_is_refused_not_read_as_infinity() {
-    let e = refusal(csv("a,b\nx,1e400\n"));
-    assert!(e.contains("too large"), "{e}");
+    let e = csv("a,b\nx,1e400\n").expect_err("too large");
+    assert_eq!(e.key(), "data.file line 2 column 2");
+    assert!(e.problem().contains("too large"), "{e}");
 }
 
 #[test]
@@ -129,8 +130,8 @@ fn a_broken_csv_names_its_line_and_the_fix() {
             "data.file line 2",
             "does not start with one",
         ),
-        ("a,,c\n1,2,3\n", "data.file column 1", "no name"),
-        ("a,b,a\n1,2,3\n", "data.file column 2", "repeats"),
+        ("a,,c\n1,2,3\n", "data.file column 2", "no name"),
+        ("a,b,a\n1,2,3\n", "data.file column 3", "repeats"),
         ("a,b\n", "data.file", "holds no rows"),
         ("", "data.file", "holds no rows"),
         ("\n\n", "data.file", "holds no rows"),

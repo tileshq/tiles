@@ -113,10 +113,32 @@ fn a_missing_file_and_a_bad_extension_say_what_to_do() {
     let dir = Scratch::new("missing");
     assert!(refused(&dir.0, "nowhere.csv").contains("write the rows to a file there first"));
     std::fs::write(dir.0.join("rows.txt"), ROWS).unwrap();
-    assert!(refused(&dir.0, "rows.txt").contains(".csv, .json, .jsonl or .ndjson"));
+    assert!(refused(&dir.0, "rows.txt").contains(".csv, .json or .jsonl"));
     std::fs::write(dir.0.join(".env"), "KEY=value\n").unwrap();
     let e = refused(&dir.0, ".env");
     assert!(!e.contains("KEY"), "{e}");
+}
+
+/// The extension of the file a symlink resolves to must give the format the
+/// named path gives, so a link named like rows never reads a `.env` or
+/// reads JSON as CSV.
+#[test]
+fn a_symlink_to_a_file_of_another_extension_is_refused() {
+    let dir = Scratch::new("ext-links");
+    std::fs::write(dir.0.join(".env"), "API_KEY=sk-secret\n").unwrap();
+    std::fs::write(dir.0.join("rows.json"), r#"[{"a": "x", "b": 1}]"#).unwrap();
+    std::fs::create_dir(dir.0.join("env")).unwrap();
+    std::fs::create_dir(dir.0.join("json")).unwrap();
+    symlink(dir.0.join(".env"), dir.0.join("env/rows.csv")).unwrap();
+    symlink(dir.0.join("rows.json"), dir.0.join("json/rows.csv")).unwrap();
+    for path in ["env/rows.csv", "json/rows.csv"] {
+        let e = refused(&dir.0, path);
+        assert!(e.starts_with("data.file.path "), "{e}");
+        assert!(e.contains("another format"), "{e}");
+        assert!(!e.contains("API_KEY") && !e.contains("secret"), "{e}");
+        assert!(!e.contains(".env") && !e.contains("rows.json"), "{e}");
+    }
+    assert!(read_in(&dir.0, &source("rows.json")).is_ok());
 }
 
 #[test]

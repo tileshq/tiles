@@ -360,7 +360,7 @@ fn file_branch() -> Value {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": MAX_PATH_CHARS,
-                        "description": format!("A file inside the working folder, relative to it: .csv with a header line, .json holding one array of row objects, or .jsonl with one row object a line; at most {MAX_ROWS} rows and {} MB. To chart a command's output, write it to such a file first; Tiles runs no command", MAX_FILE_BYTES / (1024 * 1024)),
+                        "description": format!("A file inside the working folder, relative to it or an absolute path inside it: .csv with a header line, .json holding one array of row objects, or .jsonl with one row object a line; at most {MAX_ROWS} rows and {} MB. To chart a command's output, write it to such a file first; Tiles runs no command", MAX_FILE_BYTES / (1024 * 1024)),
                     },
                 },
             },

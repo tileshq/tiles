@@ -29,9 +29,9 @@ const FILE_KEY: &str = "data.file";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FileSource {
-    /// The file, relative to the working folder or absolute within it. Its
-    /// extension says how it is read: `.csv`, `.json` (one array of row
-    /// objects), `.jsonl` or `.ndjson` (one row object a line).
+    /// The file, relative to the working folder, or an absolute path inside
+    /// it. Its extension says how it is read: `.csv`, `.json` (one array of
+    /// row objects) or `.jsonl` (one row object a line).
     pub path: String,
 }
 
@@ -58,7 +58,7 @@ impl FileFormat {
         match ext.to_ascii_lowercase().as_str() {
             "csv" => Some(Self::Csv),
             "json" => Some(Self::Json),
-            "jsonl" | "ndjson" => Some(Self::JsonLines),
+            "jsonl" => Some(Self::JsonLines),
             _ => None,
         }
     }
@@ -76,8 +76,8 @@ impl FileFormat {
 
 impl FileSource {
     /// Checks the path's text, without touching the file system: not empty,
-    /// within [`MAX_PATH_CHARS`], plain text, and a `.csv`, `.json`,
-    /// `.jsonl` or `.ndjson` file. No refusal echoes the path.
+    /// within [`MAX_PATH_CHARS`], plain text, and a `.csv`, `.json` or
+    /// `.jsonl` file. No refusal echoes the path.
     ///
     /// # Errors
     ///
@@ -108,7 +108,7 @@ impl FileSource {
         FileFormat::of(&self.path).ok_or_else(|| {
             DataError::new(
                 PATH_KEY,
-                "is not a .csv, .json, .jsonl or .ndjson file",
+                "is not a .csv, .json or .jsonl file",
                 "write the rows to a file with one of those extensions",
             )
         })
@@ -190,14 +190,14 @@ fn csv(text: &str) -> Result<Table, DataError> {
     for (i, name) in header.iter().enumerate() {
         if name.trim().is_empty() {
             return Err(DataError::new(
-                &format!("{FILE_KEY} column {i}"),
+                &format!("{FILE_KEY} column {}", i + 1),
                 "has no name in the header line",
                 "name every column in the first line",
             ));
         }
         if header[..i].contains(name) {
             return Err(DataError::new(
-                &format!("{FILE_KEY} column {i}"),
+                &format!("{FILE_KEY} column {}", i + 1),
                 "repeats an earlier column's name",
                 "name each column once in the first line",
             ));
@@ -236,7 +236,7 @@ fn csv_value(cell: String, line: usize, column: usize) -> Result<Value, DataErro
         let n: f64 = trimmed.parse().unwrap_or(f64::INFINITY);
         return Number::from_f64(n).map(Value::Number).ok_or_else(|| {
             DataError::new(
-                &format!("{FILE_KEY} line {line} column {column}"),
+                &format!("{FILE_KEY} line {line} column {}", column + 1),
                 "holds a number too large to read",
                 "write the values in a larger unit, such as millions",
             )
@@ -278,8 +278,10 @@ fn is_decimal(s: &str) -> bool {
 }
 
 /// The records of a CSV text, each with the line it starts on (from 1):
-/// cells split at commas, a quoted cell holding commas, line breaks and
-/// doubled quotes. Lines end in LF, CRLF or CR. Blank lines are skipped.
+/// cells split at commas, a quoted cell holding commas and doubled quotes.
+/// A line break inside a quoted cell is kept here, so the cell is refused
+/// like any control character when its row is checked. Lines end in LF,
+/// CRLF or CR. Blank lines are skipped.
 struct Records<'a> {
     chars: std::iter::Peekable<std::str::Chars<'a>>,
     line: usize,

@@ -2,7 +2,7 @@
 
 - Status: Accepted (the owner's plan for v0.4.0, 22 December 2026); adds a fourth source to [ADR-003](ADR-003-chart-intent.md)'s `data` beside [ADR-008](ADR-008-data-sources.md)'s Omni and [ADR-031](ADR-031-warehouse-sources.md)'s warehouse, and extends [ADR-013](ADR-013-data-stays-local.md)'s rule on fetched values to it
 - Date: 2026-12-22
-- Decision: `data.file {path}` names a `.csv`, `.json` or `.jsonl`/`.ndjson` file inside the folder Tiles was started in; Tiles reads it itself, refusing a path out of the folder, a symlink out of it, anything but a regular file and a file over 2 MB, holds its rows to the limits inline rows have, keeps its values out of the chart result unless `TILES_FILE_VALUES_TO_MODEL=1`, and runs no command
+- Decision: `data.file {path}` names a `.csv`, `.json` or `.jsonl` file inside the folder Tiles was started in; Tiles reads it itself, refusing a path out of the folder, a symlink out of it, anything but a regular file and a file over 2 MB, holds its rows to the limits inline rows have, keeps its values out of the chart result unless `TILES_FILE_VALUES_TO_MODEL=1`, and runs no command
 
 ## Context
 
@@ -12,7 +12,7 @@ A file path is a new input from the model, and a model can be steered by text it
 
 ## Decision
 
-- **The source.** `data` takes `{"file": {"path": "out/latency.csv"}}` beside `rows`, `omni` and `warehouse`, exactly one of them. The extension says the format, case ignored: `.csv` (RFC 4180 with a header line), `.json` (one array of row objects) or `.jsonl`/`.ndjson` (one row object a line). Any other extension is refused, so a `.env`, a key or a log is never read as rows.
+- **The source.** `data` takes `{"file": {"path": "out/latency.csv"}}` beside `rows`, `omni` and `warehouse`, exactly one of them. The extension says the format, case ignored: `.csv` (RFC 4180 with a header line), `.json` (one array of row objects) or `.jsonl` (one row object a line). Any other extension is refused, on the path named and on the file it resolves to, so a `.env`, a key or a log is never read as rows, even through a symlink named `rows.csv`.
 - **The working folder.** It is the current directory of the `tiles` process: the coding tool's project folder for `tiles mcp`, the shell's for `tiles render` and `tiles card`. A path is relative to it, or absolute within it.
 - **Inside the folder.** Tiles resolves the folder and the path with every symlink followed, and refuses a path that resolves outside the folder: `..`, an absolute path elsewhere, a symlink or a symlinked folder that leads out. A symlink that stays inside is followed.
 - **No race.** Tiles then opens the resolved path from the folder one component at a time (`openat` with `O_NOFOLLOW`), so a component swapped for a symlink after the check is refused ("changed while Tiles opened it"), never followed. It looks at the last component with `fstatat(AT_SYMLINK_NOFOLLOW)`, which opens nothing, and refuses a folder, a FIFO, a device, a socket or a symlink there before any open; it opens a regular file `O_NONBLOCK | O_NOCTTY` and checks with `fstat` that the file it opened is the regular file it looked at (same device and inode).

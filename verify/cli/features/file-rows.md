@@ -4,10 +4,10 @@ A chart may name a CSV, JSON or JSON lines file inside the working folder as `da
 
 ## Sub-features
 
-- `file-csv` reads a CSV with a header line: a plain decimal number is a number, an empty cell is null, any other cell is text; a quoted cell may hold commas, line breaks and doubled quotes; a UTF-8 byte order mark is dropped.
-- `file-json` reads a `.json` file holding one array of row objects, and `.jsonl` or `.ndjson` with one row object a line.
+- `file-csv` reads a CSV with a header line: a plain decimal number is a number, an empty cell is null, any other cell is text; a quoted cell may hold commas and doubled quotes, and a line break inside a cell is refused like any control character; a UTF-8 byte order mark is dropped.
+- `file-json` reads a `.json` file holding one array of row objects, and a `.jsonl` file with one row object a line.
 - `file-limits` refuses a file over 2,097,152 bytes, over 10,000 rows or 16 columns, a text cell over 1,000 characters, and bytes that are not UTF-8.
-- `file-refusals` refuses, in one line naming `data.file.path` and the fix and never the path or the folder: a path outside the working folder, a symlink that leads out of it, a folder, a named pipe, a device, a socket, a missing file and any extension but `.csv`, `.json`, `.jsonl` and `.ndjson`.
+- `file-refusals` refuses, in one line naming `data.file.path` and the fix and never the path or the folder: a path outside the working folder, a symlink that leads out of it, a folder, a named pipe, a device, a socket, a missing file and any extension but `.csv`, `.json` and `.jsonl`, on the path named or on the file a symlink in the folder leads to.
 - `file-hostile` refuses a control or escape character in a cell or a column name, drops a format character (a bidi override) from a cell as from any fetched row, and refuses one in a column name; no refusal carries a cell's value.
 - `file-values` leaves a file card's values out of the chart result unless `TILES_FILE_VALUES_TO_MODEL=1`.
 
