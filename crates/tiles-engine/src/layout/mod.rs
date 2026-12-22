@@ -1675,9 +1675,10 @@ fn day_of(w: &str) -> Option<u32> {
 /// Whether `title`, opening with the month word "may", "march" or "mar",
 /// uses it as the common word: the modal "May we suggest" or "May the best
 /// plan win", or the verb "March forward" or "Mar the record", by the
-/// subject, determiner or adverb after it with only space between. Any
-/// punctuation after the first word, as in "May: the busiest month" or
-/// "March, the record month", means the month. No other word is.
+/// subject, determiner or adverb after it as a whole word with only space
+/// between. Any punctuation after the first word, as in "May: the busiest
+/// month" or "March, the record month", or a compound such as "May all-time
+/// high" or "March on-time deliveries", means the month. No other word is.
 fn first_word_common(title: &str) -> bool {
     const AFTER_MAY: [&str; 17] = [
         "we", "you", "i", "they", "he", "she", "it", "this", "these", "those", "the", "our",
@@ -1691,7 +1692,12 @@ fn first_word_common(title: &str) -> bool {
     }
     let title = title.trim_start_matches(|c: char| !c.is_alphanumeric());
     let first = word(title);
-    let next = word(title[first.len()..].trim_start()).to_lowercase();
+    let next = title[first.len()..]
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
     let next = next.as_str();
     match first.to_lowercase().as_str() {
         "may" => AFTER_MAY.contains(&next),
