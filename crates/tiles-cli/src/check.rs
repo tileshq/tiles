@@ -523,39 +523,35 @@ fn claims(found: &[Tone]) -> String {
 }
 
 /// The newest saved cards: theme, claim tones and rows, each passing when
-/// it is no taller than its terminal allowed. A card in another theme was
-/// drawn before a theme change or by another build, so it passes as history,
-/// and a last line then names the command that removes old cards.
+/// it is no taller than its terminal allowed, whatever its theme. A card
+/// saved in another theme, or with none, says so, and a last line then names
+/// the command that removes every saved card.
 fn newest(cards: &Path, theme: Theme) -> Vec<String> {
-    let mut old = false;
+    let mut other = false;
     let mut out: Vec<String> = saved(cards)
         .into_iter()
         .take(NEWEST)
         .map(|id| {
             let meta = read_json(&cards.join(format!("{id}.json"))).unwrap_or_default();
             let call = read_json(&cards.join(format!("{id}.call.json"))).unwrap_or_default();
-            let word = |v: Option<&serde_json::Value>| {
-                v.and_then(serde_json::Value::as_str)
-                    .filter(|w| {
-                        (1..=24).contains(&w.len())
-                            && w.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
-                    })
-                    .map(str::to_string)
+            let form = call
+                .pointer("/call/form")
+                .and_then(serde_json::Value::as_str)
+                .filter(|f| {
+                    (1..=24).contains(&f.len())
+                        && f.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+                })
+                .unwrap_or("several cards");
+            let kept = meta.get("theme").and_then(serde_json::Value::as_str);
+            let drawn = if kept == Some(theme.name()) {
+                format!("{} theme", theme.name())
+            } else {
+                other = true;
+                match kept.filter(|t| tiles_engine::tokens::valid_name(t)) {
+                    Some(t) => format!("saved in the {t} theme, not {}", theme.name()),
+                    None => "no saved theme".to_string(),
+                }
             };
-            // The name as saved: another build's theme may be none of this one's.
-            let drawn = word(meta.get("theme")).unwrap_or_else(|| "unknown".to_string());
-            let form =
-                word(call.pointer("/call/form")).unwrap_or_else(|| "several cards".to_string());
-            if drawn != theme.name() {
-                old = true;
-                return line(
-                    true,
-                    &format!(
-                        "card {id}: {form}, {drawn} theme, drawn before the theme in use, {0}; new cards use {0}",
-                        theme.name()
-                    ),
-                );
-            }
             let mut found = Vec::new();
             tones(
                 call.get("call").unwrap_or(&serde_json::Value::Null),
@@ -580,16 +576,13 @@ fn newest(cards: &Path, theme: Theme) -> Vec<String> {
                 (Some(c), ..) => (true, format!("{c} rows")),
                 _ => (true, "rows unknown".to_string()),
             };
-            line(
-                fits,
-                &format!("card {id}: {form}, {drawn} theme, {tone}, {rows}"),
-            )
+            line(fits, &format!("card {id}: {form}, {drawn}, {tone}, {rows}"))
         })
         .collect();
-    if old {
+    if other {
         out.push(line(
             true,
-            "old cards: tiles cache clear removes them, with every other saved card",
+            "saved cards: tiles cache clear removes every saved card",
         ));
     }
     out
@@ -989,11 +982,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Cards another build or an earlier theme drew are history: they pass,
-    /// however tall, and one line names the command that removes them.
+    /// A card saved in another theme is checked like any other: it fails
+    /// only when taller than its terminal allowed, says which theme it was
+    /// saved in, and one line names the command that removes every card.
     #[test]
-    fn a_saved_card_in_another_theme_passes_and_names_the_clear_command() {
-        let dir = cache("old-theme");
+    fn a_saved_card_in_another_theme_keeps_its_row_check_and_names_its_theme() {
+        let dir = cache("other-theme");
         let now = Theme::default().name();
         let other = Theme::all()
             .iter()
@@ -1002,33 +996,68 @@ mod tests {
             .unwrap();
         card(&dir, "cc0001", other, "neutral", 25, "00000000000000aa");
         card(&dir, "cc0002", other, "neutral", 45, "00000000000000aa");
-        // A theme this build does not carry, and names no line may print.
-        card(&dir, "cc0003", "elsewhere", "bad", 25, "00000000000000aa");
-        card(&dir, "cc0004", ROW_VALUE, "bad", 25, "00000000000000aa");
-        card(&dir, "cc0005", now, "good", 25, "00000000000000aa");
+        card(&dir, "cc0003", "night2", "neutral", 25, "00000000000000aa");
+        card(&dir, "cc0004", now, "good", 25, "00000000000000aa");
         let lines = run(&[("TERM_PROGRAM", "WarpTerminal")], &dir, Some((8, 16)));
-        for (id, drawn) in [
-            ("cc0001", other),
-            ("cc0002", other),
-            ("cc0003", "elsewhere"),
-            ("cc0004", "unknown"),
+        for want in [
+            format!(
+                "pass card cc0001: column, saved in the {other} theme, not {now}, a neutral claim (highlighted in the accent), 25 rows of 50, at most 40"
+            ),
+            format!(
+                "fail card cc0002: column, saved in the {other} theme, not {now}, a neutral claim (highlighted in the accent), 45 rows of 50, at most 40"
+            ),
+            format!(
+                "pass card cc0003: column, saved in the night2 theme, not {now}, a neutral claim (highlighted in the accent), 25 rows of 50, at most 40"
+            ),
+            format!(
+                "pass card cc0004: column, {now} theme, a good-news claim (highlighted in the accent), 25 rows of 50, at most 40"
+            ),
         ] {
-            let want = format!(
-                "pass card {id}: column, {drawn} theme, drawn before the theme in use, {now}; new cards use {now}"
-            );
             assert!(has(&lines, &want), "{want}\n{lines:#?}");
         }
-        let current = format!(
-            "pass card cc0005: column, {now} theme, a good-news claim (highlighted in the accent), 25 rows of 50, at most 40"
-        );
-        assert!(has(&lines, &current), "{lines:#?}");
         let clear: Vec<_> = lines
             .iter()
             .filter(|l| l.contains("tiles cache clear"))
             .collect();
         assert_eq!(
             clear,
-            ["pass old cards: tiles cache clear removes them, with every other saved card"]
+            ["pass saved cards: tiles cache clear removes every saved card"]
+        );
+        assert!(lines.iter().all(|l| !l.contains(ROW_VALUE)), "{lines:#?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A card whose meta names no valid theme, or does not parse, passes
+    /// when it fits, as "no saved theme", and never prints what it held.
+    #[test]
+    fn a_saved_card_with_no_valid_theme_says_no_saved_theme() {
+        let dir = cache("no-theme");
+        let cards = dir.join("cards");
+        card(&dir, "cc0005", "unused", "neutral", 25, "00000000000000aa");
+        let meta = serde_json::json!({ "cols": 58, "rows": 25, "title": ROW_VALUE, "frames": 0 });
+        std::fs::write(cards.join("cc0005.json"), meta.to_string()).unwrap();
+        card(&dir, "cc0006", "unused", "neutral", 25, "00000000000000aa");
+        std::fs::write(
+            cards.join("cc0006.json"),
+            format!("{{\"theme\": \"{ROW_VALUE}"),
+        )
+        .unwrap();
+        card(&dir, "cc0007", ROW_VALUE, "neutral", 25, "00000000000000aa");
+        let lines = run(&[("TERM_PROGRAM", "WarpTerminal")], &dir, Some((8, 16)));
+        for want in [
+            "pass card cc0005: column, no saved theme, a neutral claim (highlighted in the accent), 25 rows of 50, at most 40",
+            "pass card cc0006: column, no saved theme, a neutral claim (highlighted in the accent), rows unknown",
+            "pass card cc0007: column, no saved theme, a neutral claim (highlighted in the accent), 25 rows of 50, at most 40",
+        ] {
+            assert!(has(&lines, want), "{want}\n{lines:#?}");
+        }
+        let clear: Vec<_> = lines
+            .iter()
+            .filter(|l| l.contains("tiles cache clear"))
+            .collect();
+        assert_eq!(
+            clear,
+            ["pass saved cards: tiles cache clear removes every saved card"]
         );
         assert!(lines.iter().all(|l| !l.contains(ROW_VALUE)), "{lines:#?}");
         let _ = std::fs::remove_dir_all(&dir);
