@@ -1,0 +1,27 @@
+lib commit 2024e4c98f666bec6e2a7869cb01cb1ccee32b8c file sha256 bfdbb5580a91cef7da65ac033c86c9db33bfe0740807642471a7e4f149886b91
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 18:12:47 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+brightness helper exit 0
+opencode v2.6.7
+app registered: Warp (dev.warp.Warp-Stable, 0.2026.12.16.08.18.00)
+window bounds helper exit 0
+== main at a7f6e645a85533edbcc3667b9c3490e1033e03dc
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Warp: no window of an earlier row left
+app running: Warp pid 61446 (started by this job)
+still warp-check-1 (window 464)
+warp: no first-run account screen (brightness 5); one shell check
+typed exit 0
+still warp-check-2 (window 464)
+VOID: Warp did not answer the one shell check (still warp-check-2); not a first-run setup this job may do
+quit Warp: closed
+FAIL live card job wrote no tiles session trace
+job failed: no rendered card or OpenCode did not run
