@@ -1,0 +1,102 @@
+/Users/lume/.opencode/bin/opencode
+lib commit 905852b482480312b86013a4ee0e4104c1c62fdb file sha256 7c7ff1144024bbf0d68da01fda5b7335175ca4845421e9bbb696184e2ded56e8
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 18:58:18 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+brightness helper exit 0
+opencode v2.6.7
+Ghostty update checks off: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0
+app registered: Ghostty (com.mitchellh.ghostty, 1.4.0)
+window bounds helper exit 0
+no Safari process
+== pr122 at 0fb21915c8200f76bb737a1567b1777892b2d45f
+pr122 build exit 0
+== main at 70f9047d4a6e617784fdf951c15cb05f274cb62f
+main build exit 0
+RESULTS built pr122 0fb21915 main 70f9047d
+alpha helper exit 0
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 77116 (started by this job)
+window ghostty L122e-pr122
+typed exit 0
+prompt landed L122e-pr122 try 1
+card first in the trace 14 s after the prompt (19:00:02Z)
+VOID row: privacy dialog on screen at still L122e-pr122-card (UserNotificationCenter:  )
+still L122e-pr122-card (window 658)
+card ok L122e-pr122
+row L122e-pr122 model opencode/flint-v1.1-free standalone 2
+inline check L122e-pr122: trace window lines 0, window processes 0
+card in trace L122e-pr122 after 1s
+VOID row: privacy dialog on screen at still L122e-pr122-card (UserNotificationCenter:  )
+still L122e-pr122-card (window 658)
+L122e-pr122 cached card: /Users/lume/Library/Caches/tiles/cards/470767.png
+-rw-------@  1 lume  staff  39258 Dec 22 10:37 e5a78e.png
+-rw-------@  1 lume  staff    757 Dec 22 08:32 fa95b0.call.json
+-rw-------@  1 lume  staff    128 Dec 22 08:32 fa95b0.json
+-rw-------@  1 lume  staff  54595 Dec 22 08:32 fa95b0.png
+size 560x731
+y 715: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 716: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 717: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 718: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 719: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 720: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 721: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 722: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 723: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 724: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 725: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 726: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 727: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 728: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 729: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 730: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+quit Ghostty: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 77342 (started by this job)
+window ghostty L122e-main
+typed exit 0
+prompt landed L122e-main try 1
+card first in the trace 79 s after the prompt (19:02:17Z)
+VOID row: privacy dialog on screen at still L122e-main-card (UserNotificationCenter:  )
+still L122e-main-card (window 669)
+card ok L122e-main
+row L122e-main model opencode/flint-v1.1-free standalone 2
+inline check L122e-main: trace window lines 0, window processes 0
+card in trace L122e-main after 1s
+VOID row: privacy dialog on screen at still L122e-main-card (UserNotificationCenter:  )
+still L122e-main-card (window 669)
+L122e-main cached card: /Users/lume/Library/Caches/tiles/cards/5ebb96.png
+-rw-------@  1 lume  staff  39258 Dec 22 10:37 e5a78e.png
+-rw-------@  1 lume  staff    757 Dec 22 08:32 fa95b0.call.json
+-rw-------@  1 lume  staff    128 Dec 22 08:32 fa95b0.json
+-rw-------@  1 lume  staff  54595 Dec 22 08:32 fa95b0.png
+size 560x731
+y 715: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 716: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 717: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 718: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 719: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 720: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 721: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 722: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 723: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 724: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 725: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 726: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 727: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 728: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 729: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+y 730: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+quit Ghostty: closed
+ALL DONE
+card ok L122e-main
+card ok L122e-pr122
