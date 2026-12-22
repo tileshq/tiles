@@ -1,4 +1,5 @@
 set -u; R=$PWD; O=$R/grok-out/$JOB; G=/tmp/gk; mkdir -p $O $G/ws; exec > >(tee -a $O/log.txt) 2>&1
+echo "lib commit ${LIB_SHA:-unknown} file sha256 $(shasum -a 256 "${BASH_SOURCE[0]}" | cut -d' ' -f1)"
 sw_vers; uname -m; date -u; M=opencode/deepseek-v4.1-flash-free; export TILES_UPDATE_CHECK=off
 P1="Chart weekly signups W1 120, W2 180, W3 150, W4 240, W5 310, W6 290, W7 360, W8 410 as a line chart, then write 30 short lines about it."
 printf 'import CoreGraphics;import Foundation\nlet a=CommandLine.arguments;let s=CGEventSource(stateID:.hidSystemState);let p=CGPoint(x:Double(a[2])!,y:Double(a[3])!)\nCGEvent(mouseEventSource:s,mouseType:.mouseMoved,mouseCursorPosition:p,mouseButton:.left)?.post(tap:.cghidEventTap)\nif a[1]=="w"{for _ in 0..<Int(a[4])!{CGEvent(scrollWheelEvent2Source:s,units:.line,wheelCount:1,wheel1:Int32(a[5])!,wheel2:0,wheel3:0)?.post(tap:.cghidEventTap);usleep(UInt32(a[6])!)}}\nif a[1]=="c"{for t in [CGEventType.leftMouseDown,CGEventType.leftMouseUp]{CGEvent(mouseEventSource:s,mouseType:t,mouseCursorPosition:p,mouseButton:.left)?.post(tap:.cghidEventTap)}}\n' >$G/m.swift; swiftc -O -o $G/m $G/m.swift; echo "mouse helper exit $?"
@@ -87,7 +88,8 @@ ty(){ osascript -e "tell application \"System Events\" to keystroke \"$1\"" -e '
 fit(){ osascript -e 'tell application "System Events" to tell (first process whose frontmost is true) to set {position, size} of front window to {{0, 30}, {1280, 800}}'; }
 win(){ cmd=$3
 case $cmd in *opencode*) prep_oc; cmd=$(printf '%s\n' "$cmd" | sed -E 's/ --model [^ ]+//g; s/ --auto//g'); LIVE=1;; *tiles-*) LIVE=1;; esac
-printf '#!/bin/zsh\ncd %s\nexport PATH="%s:$PATH"\nexport TILES_UPDATE_CHECK=off TILES_TRACE=%s/%s-trace.txt\n%s\n' $G/ws "$PATH" $O $2 "$cmd" >$G/$2.sh; chmod +x $G/$2.sh
+printf '#!/bin/zsh\nunset TMUX TMUX_PANE STY NO_COLOR\ncd %s\nexport PATH="%s:$PATH"\nexport TILES_UPDATE_CHECK=off TILES_TRACE=%s/%s-trace.txt\n%s\n' $G/ws "$PATH" $O $2 "$cmd" >$G/$2.sh; chmod +x $G/$2.sh
 case $1 in ghostty) open -na Ghostty --args -e $G/$2.sh;; iterm) osascript -e "tell application \"iTerm\" to create window with default profile command \"$G/$2.sh\"";; terminal) osascript -e "tell application \"Terminal\" to do script \"$G/$2.sh\"";; *) open -a $1; sleep 8; ty "$G/$2.sh";; esac; sleep 6; fit; echo "window $1 $2"; }
-oc(){ need opencode; win $1 $2 "$G/tiles-$3 run opencode"; sleep 25; ty "$4"; sleep 100; st $2-card; cardok $2; }
+oc(){ need opencode; win $1 $2 "$G/tiles-$3 run opencode"; sleep 25; ty "$4"; sleep 100; st $2-card; cardok $2; [ "$1" = terminal ] || inlinechk $2; }
+inlinechk(){ w=$(ps -axww -o command= | grep -c '[o]sascript -l JavaScript -e .* follow'); n=$(grep -c 'window: opened' $O/$1-trace.txt 2>/dev/null); echo "inline check $1: trace window lines ${n:-0}, window processes $w"; [ "${n:-0}" = 0 ] && [ "$w" = 0 ] || fail "card in the window, not inline: $1"; }
 quit(){ osascript -e "tell application \"$1\" to quit"; sleep 3; }
