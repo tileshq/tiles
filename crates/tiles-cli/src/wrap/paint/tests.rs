@@ -279,6 +279,15 @@ fn sends_rows(
     })
 }
 
+/// Pre-cut: whether `paint` sends the whole card, `rows` rows of `cols`
+/// columns, as one picture under image id `image` at stacking order `z`.
+fn sends_whole(paint: &[u8], image: u32, rows: u16, cols: u16, z: i32) -> bool {
+    contains(
+        paint,
+        &kitty::show_png_over(image, PNG, cols, rows, None, z),
+    )
+}
+
 /// [`sends_rows`] at any stacking order.
 fn sends_card(paint: &[u8], image: u32, rows: std::ops::RangeInclusive<u16>, cols: u16) -> bool {
     (1..500).any(|z| sends_rows(paint, image, rows.clone(), cols, z))
@@ -2279,21 +2288,50 @@ fn precut_a_dashboard_and_the_card_after_it_each_show_whole_at_once() {
 }
 
 /// A pre-cut painter on a four-row screen whose card's block was typed
-/// before its rows were cut ahead: they are asked of the cutter, which
-/// holds them at `gate`, and the card's rows stand blank.
+/// before its rows were cut ahead: it goes up whole, as one picture, and
+/// its rows are asked of the cutter, which holds them at `gate`.
 fn cut_held(gate: &Gate) -> Painter<Fake> {
     let mut p = Painter::new(4, 40, Route::KittyPrecut, Fake::default());
     p.pictures.gate = Some(gate.clone());
     let chunk = [b"\r\n".as_slice(), BLOCK].concat();
     let paint = added(&chunk, &p.feed(&chunk));
-    assert!(!contains(&paint, b"\x1b_Ga=T"), "{paint:?}");
     p.pictures.gate = None;
+    if !sends_whole(&paint, FIRST_IMAGE, 3, 20, 1) {
+        gate.open();
+        panic!("{paint:?}");
+    }
     assert_eq!(p.pictures.bands, each_row(1..=3));
     p
 }
 
+/// A card typed as soon as it reached the cache, before its rows were
+/// cut, as `OpenCode` types one within a millisecond in two recordings:
+/// it goes up whole in the write that types it, as on main, not blank for
+/// a tick; once its rows are made it goes up again where it stands, a
+/// picture a row, and the whole picture goes a tick later, under them.
 #[test]
-fn precut_a_card_gone_while_its_part_is_cut_is_never_placed() {
+fn precut_a_card_typed_before_its_rows_are_cut_goes_up_whole_at_once() {
+    let gate = Gate::default();
+    let mut p = cut_held(&gate);
+    assert_eq!(p.strips["a1b2c3"].len(), 1);
+    assert!(p.strips["a1b2c3"][0].whole);
+    gate.open();
+    let paint = cut_by(&mut p, 50);
+    assert!(
+        sends_rows(&paint, FIRST_IMAGE + 2, 1..=3, 20, 2),
+        "{paint:?}"
+    );
+    assert!(
+        !contains(&paint, &kitty::delete(FIRST_IMAGE)),
+        "covered a tick"
+    );
+    assert!(!p.strips["a1b2c3"].iter().any(|s| s.whole));
+    let paint = p.tick(Duration::from_millis(100));
+    assert!(contains(&paint, &kitty::delete(FIRST_IMAGE)), "{paint:?}");
+}
+
+#[test]
+fn precut_a_card_gone_while_its_rows_are_cut_never_places_them() {
     let gate = Gate::default();
     let mut p = cut_held(&gate);
     // The screen is cleared while the cutter is on the card's rows.
@@ -2329,9 +2367,12 @@ fn precut_a_line_a_block_left_while_its_part_is_cut_gets_its_text_back() {
         let block =
             b"\x1b[4;1H[tile:a1b2c3 01/03]\x1b[5;1H[t\x1b[5;4Hle:a1b2c3 02/03]\x1b[6;1H[tile:a1b2c3 03/03]";
         let paint = p.feed(block);
-        assert!(!contains(&paint, b"\x1b_Ga=T"), "{how}: {paint:?}");
-        term.process(&paint);
         p.pictures.gate = None;
+        if !sends_whole(&paint, FIRST_IMAGE, 3, 20, 1) {
+            gate.open();
+            panic!("{how}: {paint:?}");
+        }
+        term.process(&paint);
         p.set_now(Duration::from_millis(1_000));
         term.process(&p.feed(away.as_bytes()));
         gate.open();
@@ -2375,8 +2416,11 @@ fn precut_a_card_drawn_again_while_its_part_is_cut_shows_only_its_new_picture() 
     );
 }
 
+/// A card typed while its entrance's frames are still being cut ahead
+/// shows settled, as on main, where one shown before its entrance was in
+/// the terminal did: none of its frames is ever placed (ADR-161).
 #[test]
-fn precut_an_entrance_waits_for_its_frames_part_and_loses_no_frame() {
+fn precut_a_card_typed_while_its_frames_are_cut_ahead_stays_settled() {
     let gate = Gate::default();
     let fake = Fake {
         frames: 10,
@@ -2390,40 +2434,19 @@ fn precut_an_entrance_waits_for_its_frames_part_and_loses_no_frame() {
     p.pictures.fresh = vec!["a1b2c3".into()];
     let _ = p.tick(Duration::from_millis(50));
     let _ = p.feed(&b"\r\n".repeat(29));
-    // Row 1 typed at the foot: the frames still being cut, frame 1 is owed,
-    // and the cutter holds it for 200 ms of ticks.
     p.set_now(Duration::from_millis(60));
     let _ = p.feed(b"[tile:a1b2c3 01/23]\r\n");
-    for ms in [100, 150, 200, 250] {
-        let paint = p.tick(Duration::from_millis(ms));
-        assert!(!contains(&paint, b"\x1b_Ga=T"), "{ms} ms: {paint:?}");
-    }
-    assert!(
-        p.reels["a1b2c3"].held.is_some(),
-        "the entrance's clock stands"
-    );
     gate.open();
-    let mut shown = Vec::new();
-    for ms in (300..=700).step_by(50) {
+    let entrance = !p.reels.is_empty();
+    let mut frames = Vec::new();
+    for ms in (100..=700).step_by(50) {
         let _ = cut_by(&mut p, ms);
-        let frame = p.strips["a1b2c3"].last().unwrap().frame;
-        shown.push(frame);
+        frames.extend(p.strips.values().flatten().map(|s| s.frame));
     }
-    assert_eq!(
-        shown,
-        [
-            Some(1),
-            Some(2),
-            Some(3),
-            Some(4),
-            Some(5),
-            Some(6),
-            Some(7),
-            Some(8),
-            None
-        ],
-        "every frame its 50 ms from the first's showing, then the crisp card"
-    );
+    assert!(!entrance, "no entrance queued");
+    assert!(p.reels.is_empty());
+    assert!(!frames.is_empty(), "the card shows");
+    assert!(frames.iter().all(Option::is_none), "{frames:?}");
 }
 
 /// A card shown in part mid-entrance, its frames cut as each is placed,
@@ -3870,10 +3893,15 @@ fn precut_a_card_shown_before_its_entrance_arrives_stays_settled() {
         },
     )
     .with_motion(None);
+    // Typed before its rows are cut: it goes up whole at once, then a
+    // picture a row where it stands once they are made.
     let paint = added(BLOCK, &p.feed(BLOCK));
-    assert!(!contains(&paint, b"\x1b_Ga=T"), "its rows are being cut");
+    assert!(sends_whole(&paint, FIRST_IMAGE, 3, 20, 1), "{paint:?}");
     let paint = cut_by(&mut p, 20);
-    assert!(sends_rows(&paint, FIRST_IMAGE, 1..=3, 20, 1));
+    assert!(
+        sends_rows(&paint, FIRST_IMAGE + 2, 1..=3, 20, 2),
+        "{paint:?}"
+    );
     p.pictures.fresh = vec!["a1b2c3".into()];
     assert!(p.tick(Duration::from_millis(50)).is_empty(), "never sent");
     p.settle_cuts();
@@ -6678,10 +6706,15 @@ mod composed {
     const BARE: &[u8] = b"[tile:a1b2c3 01/03]\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\n";
 
     /// Main's painter on `route`: the card sent ahead at 50 ms, its block
-    /// typed whole at once, a tick every millisecond for a second.
+    /// typed whole at once, a tick every millisecond for a second. On the
+    /// pre-cut route the card's frames are cut ahead before the block is
+    /// typed, as a card in the cache a while before its block is; one
+    /// typed sooner shows settled (ADR-161).
     fn mains(route: Route, frames: u16, block: &[u8]) -> Vec<(u64, u16)> {
         let mut p = Painter::new(ROWS, COLS, route, fake(frames)).with_motion(Some(GREY));
         let mut reader = Reader::new();
+        reader.read(&p.tick(Duration::from_millis(50)));
+        p.settle_cuts();
         reader.read(&p.tick(Duration::from_millis(50)));
         reader.read(&p.feed(block));
         let (mut seen, mut last) = (Vec::new(), None);

@@ -270,6 +270,8 @@ struct Found {
 /// Feeds `steps` (a write of the harness, at a time in ms) through a
 /// pre-cut painter with a `card`-row card into a terminal that decodes a
 /// picture in `decode_ms`, ticking every [`TICK`], and judges every point.
+/// The cutter makes what it was asked within a tick, as a release build
+/// does, so the points do not hang on the test machine's load.
 fn run(
     mut p: Painter<Fake>,
     rows: u16,
@@ -294,6 +296,7 @@ fn run(
         term.ms = t;
         let mut writes = Vec::new();
         if t % 50 == 0 {
+            p.settle_cuts();
             writes.push((p.tick(now), vec![block_top(harness.screen(), "a1b2c3")]));
         }
         loop {

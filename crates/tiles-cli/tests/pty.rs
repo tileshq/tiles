@@ -283,7 +283,14 @@ fn warp_draws_a_placed_picture_without_placeholders() {
         .filter_map(|(keys, _)| keys.split_once(",c=42,r="))
         .filter_map(|(_, rows)| rows.split(',').next()?.parse().ok())
         .collect();
-    assert_eq!(strips, [1; 23], "the card's 23 rows, once, a picture a row");
+    // The fake harness types the block as it makes the card: the card goes
+    // up whole if its rows are not cut yet, then a picture a row where it
+    // stands once they are (ADR-161).
+    let rows = strips.strip_prefix(&[23]).unwrap_or(&strips);
+    assert_eq!(
+        rows, [1; 23],
+        "the card's 23 rows, once, a picture a row: {strips:?}"
+    );
     assert!(
         !has(&out, "\u{10EEEE}".as_bytes()),
         "no placeholders on Warp"
