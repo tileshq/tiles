@@ -30,7 +30,7 @@ pub const TOOLS_LISTED: &str = "claude, codex, opencode or pi";
 /// them, each as typed: `cache`, `shell` and `omni` take a second word.
 const GROUPS: [(&str, &[&str]); 4] = [
     ("Start here", &["setup", "run", "check", "doctor", "update"]),
-    ("Cards", &["theme", "open", "cache clear"]),
+    ("Cards", &["theme", "open", "copy", "save", "cache clear"]),
     ("Set up by hand", &["install", "shell off", "omni set-key"]),
     (
         "For scripts and add-ons",
@@ -186,6 +186,34 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     the path of its PNG."
                 .into(),
             usage: one("tiles open <card id>"),
+            options: vec![opt(
+                "<card id>",
+                "the six-character id printed with the card, such as a1b2c3",
+            )],
+        },
+        "copy" => Help {
+            summary: "put a card's picture on the clipboard",
+            about: "tiles copy puts a saved card's picture on the clipboard as a PNG, as \
+                    the terminal drew it, for pasting into a chat, a document or an image \
+                    app. Where cards take a click, the copy button on the card does the \
+                    same. Inside a tiles run session it does nothing; run it in a terminal \
+                    tab of your own."
+                .into(),
+            usage: one("tiles copy <card id>"),
+            options: vec![opt(
+                "<card id>",
+                "the six-character id printed with the card, such as a1b2c3",
+            )],
+        },
+        "save" => Help {
+            summary: "save a card's picture to Downloads",
+            about: "tiles save writes a saved card's picture, as the terminal drew it, to \
+                    your Downloads folder as <title>-<card id>.png, never over a file \
+                    already there, and prints its path. Where cards take a click, the save \
+                    button on the card does the same. Inside a tiles run session it does \
+                    nothing; run it in a terminal tab of your own."
+                .into(),
+            usage: one("tiles save <card id>"),
             options: vec![opt(
                 "<card id>",
                 "the six-character id printed with the card, such as a1b2c3",

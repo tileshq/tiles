@@ -1,5 +1,6 @@
 use super::{
-    Command, Render, harness, help, install_args, named, parse, parse_args, read_input, refusal,
+    Command, Render, harness, help, install_args, named, parse, parse_args, picture, read_input,
+    refusal,
     render, source_command, source_lines, version_line, write_atomic,
 };
 use tiles_engine::{Options, Theme};
@@ -62,7 +63,37 @@ fn theme_and_open_parse() {
     );
     assert!(parse_args(&args("theme dark light")).is_err());
     assert!(parse_args(&args("open")).is_err());
-    for (command, flag) in [("theme", "--bogus"), ("open", "--bogus"), ("theme", "-x")] {
+    assert_eq!(
+        parse_args(&args("copy a1b2c3")),
+        Ok(Command::Picture(picture::Action::Copy, "a1b2c3".into()))
+    );
+    assert_eq!(
+        parse_args(&args("save a1b2c3")),
+        Ok(Command::Picture(picture::Action::Save, "a1b2c3".into()))
+    );
+    for command in ["copy", "save"] {
+        assert_eq!(
+            parse_args(&args(command)),
+            Err(help::Misuse::of(
+                command,
+                format!("{command} needs a card id, such as a1b2c3")
+            ))
+        );
+        assert_eq!(
+            parse_args(&args(&format!("{command} a1b2c3 d4e5f6"))),
+            Err(help::Misuse::of(
+                command,
+                format!("{command} takes one card id")
+            ))
+        );
+    }
+    for (command, flag) in [
+        ("theme", "--bogus"),
+        ("open", "--bogus"),
+        ("theme", "-x"),
+        ("copy", "--png"),
+        ("save", "-o"),
+    ] {
         assert_eq!(
             parse_args(&args(&format!("{command} {flag}"))),
             Err(help::Misuse::of(
@@ -581,8 +612,8 @@ fn licence_prints_the_code_design_and_font_licences() {
 /// Every command this build has, as `tiles --help` and the parser know them.
 fn every_command() -> Vec<&'static str> {
     let mut names = vec![
-        "setup", "run", "check", "doctor", "update", "theme", "open", "cache", "install", "shell",
-        "omni", "render", "forms", "card", "mcp", "replay",
+        "setup", "run", "check", "doctor", "update", "theme", "open", "copy", "save", "cache",
+        "install", "shell", "omni", "render", "forms", "card", "mcp", "replay",
     ];
     if cfg!(debug_assertions) {
         names.push("pane");
@@ -769,6 +800,8 @@ Start here
 Cards
   tiles theme         list the themes, or switch to one
   tiles open          show a card again and print its file
+  tiles copy          put a card's picture on the clipboard
+  tiles save          save a card's picture to Downloads
   tiles cache clear   delete every saved card
 
 Set up by hand
