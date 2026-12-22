@@ -12313,6 +12313,26 @@ fn a_timeline_refuses_rows_it_cannot_draw_and_other_forms_refuse_today() {
     );
 }
 
+/// A start or end spelt as text that reads as a number is held to the
+/// bound a number cell is (ADR-003: no silent wrong chart).
+#[test]
+fn a_timeline_holds_a_number_spelt_as_text_to_the_bound_of_a_number() {
+    let refusal = |v: serde_json::Value| scene_of(&v).unwrap_err().to_string();
+    let large = "data.rows[0].from: from holds a number larger than 1e15 in row 0; chart the \
+                 values in a larger unit, such as millions";
+    let numbers = timeline_of(&[("a", 0.0, 62.0, None)], &serde_json::json!({}));
+    let mut sent = numbers.clone();
+    sent["data"]["rows"][0]["from"] = 1e16.into();
+    assert_eq!(refusal(sent), large, "a number cell past 1e15 is refused");
+    let mut spelt = numbers.clone();
+    spelt["data"]["rows"][0]["from"] = "1e16".into();
+    assert_eq!(refusal(spelt), large, "so is the same number spelt as text");
+    let mut wide = numbers;
+    wide["data"]["rows"][0]["from"] = "-1e308".into();
+    wide["data"]["rows"][0]["to"] = "1e308".into();
+    assert!(scene_of(&wide).is_err(), "no card with an infinite length");
+}
+
 /// M27: a timeline places each ISO time at its instant, its `Z` or offset
 /// applied, so a run across a change of summer time and rows from two
 /// zones read their real lengths and order.

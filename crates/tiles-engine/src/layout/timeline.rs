@@ -1,7 +1,7 @@
 //! The timeline: one bar per row from its start to its end (ADR-167).
 
 use skia_safe::Rect;
-use tiles_intent::{Cell, Intent, IntentError};
+use tiles_intent::{Cell, Intent, IntentError, MAX_MAGNITUDE, too_large};
 
 use super::periods::{instant, time_ticks, written};
 use super::{Ctx, LABEL_GAP, LABEL_SHARE, MIDDLE, PAD, Under, f};
@@ -47,20 +47,31 @@ struct Read {
     today: Option<f64>,
 }
 
+/// Why a start, end or today cell has no place on the axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refused {
+    /// Text that is neither a number nor an ISO date.
+    Neither,
+    /// Text that spells a number larger than [`MAX_MAGNITUDE`].
+    Large,
+}
+
 /// A start, end or today cell as a place on the axis: a number, or text
-/// that spells one, or an ISO date or time as seconds since 1970 written
+/// that spells one within [`MAX_MAGNITUDE`], or an ISO date or time as seconds since 1970 written
 /// at `zone`, the offset from UTC in seconds the card writes its times at,
 /// and whether it gives a clock time. A time with an offset of its own is
-/// moved to `zone`; one without is read as written. `Err` for text that is
-/// neither.
-fn place(cell: &Cell, zone: i64) -> Result<Option<(f64, Option<bool>)>, ()> {
+/// moved to `zone`; one without is read as written.
+fn place(cell: &Cell, zone: i64) -> Result<Option<(f64, Option<bool>)>, Refused> {
     if let Some(n) = cell.plain_number() {
+        if n.abs() > MAX_MAGNITUDE {
+            return Err(Refused::Large);
+        }
         return Ok(Some((n, None)));
     }
     let Cell::Text(t) = cell else {
         return Ok(None);
     };
-    let (s, clock, offset) = instant(t).ok_or(())?;
+    let (s, clock, offset) = instant(t).ok_or(Refused::Neither)?;
     let s = s - offset.map_or(0, |o| o - zone);
     #[allow(clippy::cast_precision_loss)] // Seconds since 1970 fit an f64 exactly.
     Ok(Some((s as f64, Some(clock))))
@@ -108,12 +119,13 @@ fn read(intent: &Intent, s: usize, e: usize) -> Result<Read, IntentError> {
     for (r, row) in intent.table.rows.iter().enumerate() {
         let mut ends = [None, None];
         for (k, (c, role)) in [(s, "start"), (e, "end")].into_iter().enumerate() {
-            let at = place(&row[c], zone).map_err(|()| {
-                IntentError::new(
+            let at = place(&row[c], zone).map_err(|why| match why {
+                Refused::Large => too_large(&intent.table.columns[c], r, None),
+                Refused::Neither => IntentError::new(
                     format!("data.rows[{r}]"),
                     format!("{role} is neither a number nor an ISO date"),
                     "send start and end as numbers, or as ISO dates such as 2026-12-22",
-                )
+                ),
             })?;
             if let Some((v, dated)) = at {
                 agree(format!("data.rows[{r}]"), dated)?;

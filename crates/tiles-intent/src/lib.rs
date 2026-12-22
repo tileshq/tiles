@@ -1900,16 +1900,24 @@ fn magnitudes(table: &Table, fetched: Option<&str>) -> Result<(), IntentError> {
             if n.abs() <= MAX_MAGNITUDE {
                 continue;
             }
-            let column = clip(&table.columns[c]);
-            let key = fetched.map_or_else(|| format!("data.rows[{r}].{column}"), str::to_string);
-            return Err(IntentError::new(
-                key,
-                format!("{column} holds a number larger than 1e15 in row {r}"),
-                "chart the values in a larger unit, such as millions",
-            ));
+            return Err(too_large(&table.columns[c], r, fetched));
         }
     }
     Ok(())
+}
+
+/// The refusal for a number larger than [`MAX_MAGNITUDE`] in `column` of
+/// row `r`, named by the row and column, or by `fetched`, the key of the
+/// source fetched rows came from.
+#[must_use]
+pub fn too_large(column: &str, r: usize, fetched: Option<&str>) -> IntentError {
+    let column = clip(column);
+    let key = fetched.map_or_else(|| format!("data.rows[{r}].{column}"), str::to_string);
+    IntentError::new(
+        key,
+        format!("{column} holds a number larger than 1e15 in row {r}"),
+        "chart the values in a larger unit, such as millions",
+    )
 }
 
 /// Refuses text that is too long or carries control, bidi or invisible
