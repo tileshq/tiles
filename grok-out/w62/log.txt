@@ -1,0 +1,60 @@
+lib commit b7d81712f4c5e99c1a64ed9edc8f465178f6ab1a file sha256 7f6159c5ad25758f1a968525aba8434b4c6fd20d2a79b54a8cd1467208bed729
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 10:48:57 UTC 2026
+mouse helper exit 0
+opencode v2.6.7
+== pr62 at 57074464ae19f68e4aa5d88b1208a4a0b0e45aa1
+pr62 build exit 0
+opencode models exit 0
+OpenCode model opencode/deepseek-v4.1-flash-free
+wrote /Users/lume/.config/opencode/opencode.json model opencode/deepseek-v4.1-flash-free
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp w62-Warp
+typed exit 0
+w62-Warp card event +42s
+still w62-Warp-in-1
+still w62-Warp-in-2
+still w62-Warp-in-3
+still w62-Warp-in-4
+still w62-Warp-in-5
+still w62-Warp-in-6
+still w62-Warp-in-7
+still w62-Warp-in-8
+still w62-Warp-in-9
+still w62-Warp-in-10
+still w62-Warp-in-11
+still w62-Warp-in-12
+still w62-Warp-crisp
+card ok w62-Warp
+inline check w62-Warp: trace window lines 0, window processes 0
+typed exit 0
+still w62-Warp-2
+27:31: execution error: Warp got an error: User canceled. (-128)
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty w62-ghostty
+typed exit 0
+w62-ghostty card event +49s
+still w62-ghostty-in-1
+still w62-ghostty-in-2
+still w62-ghostty-in-3
+still w62-ghostty-in-4
+still w62-ghostty-in-5
+still w62-ghostty-in-6
+still w62-ghostty-in-7
+still w62-ghostty-in-8
+still w62-ghostty-in-9
+still w62-ghostty-in-10
+still w62-ghostty-in-11
+still w62-ghostty-in-12
+still w62-ghostty-crisp
+card ok w62-ghostty
+inline check w62-ghostty: trace window lines 0, window processes 0
+typed exit 0
+still w62-ghostty-2
+ALL DONE
+card ok w62-ghostty
+card ok w62-Warp

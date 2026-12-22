@@ -1,0 +1,142 @@
+tiles session 18eb12ce67a755d8 on the kitty-precut route, 41 rows by 124 columns
+    409.9 resized to 41 by 128; 0 cards kept until placed again
+  34333.1 15b764 in the cache
+  34333.1 15b764 entrance of 8 frames queued
+  34656.9 15b764 entrance in the terminal
+  71561.9 15b764 entrance starts
+  71561.9 15b764 rows 1 to 23 placed frame 1 at screen row 9
+  71632.0 15b764 rows 1 to 23 placed frame 2 at screen row 9
+  71677.7 15b764 rows 1 to 23 placed frame 3 at screen row 9
+  71724.1 15b764 rows 1 to 23 placed frame 4 at screen row 9
+  71761.9 15b764 rows 1 to 23 placed frame 5 at screen row 9
+  71845.9 15b764 rows 1 to 23 placed frame 6 at screen row 9
+  71863.5 15b764 rows 1 to 23 placed frame 7 at screen row 9
+  71925.4 15b764 rows 1 to 23 placed frame 8 at screen row 9
+  71962.2 15b764 rows 1 to 23 placed settled at screen row 9
+  71962.2 15b764 entrance over
+  73164.1 15b764 whole: rows 1 to 23 from screen row 9
+  73245.4 row 30 written back from column 5 over 64 columns
+  73245.4 row 31 written back from column 5 over 64 columns
+  73245.4 15b764 rows 1 to 23 placed settled at screen row 7
+  73347.0 row 29 written back from column 5 over 64 columns
+  73347.0 15b764 rows 1 to 23 placed settled at screen row 6
+  73462.0 row 27 written back from column 5 over 64 columns
+  73462.0 row 28 written back from column 5 over 64 columns
+  73462.0 15b764 rows 1 to 23 placed settled at screen row 4
+  73661.0 row 26 written back from column 5 over 64 columns
+  73661.0 15b764 rows 1 to 23 placed settled at screen row 3
+  73758.7 row 25 written back from column 5 over 64 columns
+  73758.7 15b764 rows 1 to 23 placed settled at screen row 2
+  73861.1 row 24 written back from column 5 over 64 columns
+  73861.1 15b764 rows 1 to 23 placed settled at screen row 1
+  73960.8 row 23 written back from column 5 over 64 columns
+  73960.8 15b764 rows 2 to 23 placed settled at screen row 1
+  74063.4 row 22 written back from column 5 over 64 columns
+  74063.4 15b764 rows 3 to 23 placed settled at screen row 1
+  74163.9 row 21 written back from column 5 over 64 columns
+  74163.9 15b764 rows 4 to 23 placed settled at screen row 1
+  74267.8 row 20 written back from column 5 over 64 columns
+  74267.8 15b764 rows 5 to 23 placed settled at screen row 1
+  74382.6 row 19 written back from column 5 over 64 columns
+  74382.6 15b764 rows 6 to 23 placed settled at screen row 1
+  74581.0 row 18 written back from column 5 over 64 columns
+  74581.0 15b764 rows 7 to 23 placed settled at screen row 1
+  74680.3 row 17 written back from column 5 over 64 columns
+  74680.3 15b764 rows 8 to 23 placed settled at screen row 1
+  74781.1 row 16 written back from column 5 over 64 columns
+  74781.1 15b764 rows 9 to 23 placed settled at screen row 1
+  74879.0 row 15 written back from column 5 over 64 columns
+  74879.0 15b764 rows 10 to 23 placed settled at screen row 1
+  74982.5 row 13 written back from column 5 over 64 columns
+  74982.5 row 14 written back from column 5 over 64 columns
+  74982.5 15b764 rows 12 to 23 placed settled at screen row 1
+  75184.4 row 12 written back from column 5 over 64 columns
+  75184.4 15b764 rows 13 to 23 placed settled at screen row 1
+  75285.7 row 11 written back from column 5 over 64 columns
+  75285.7 15b764 rows 14 to 23 placed settled at screen row 1
+  75389.0 row 10 written back from column 5 over 64 columns
+  75389.0 15b764 rows 15 to 23 placed settled at screen row 1
+  75501.0 row 9 written back from column 5 over 64 columns
+  75501.0 15b764 rows 16 to 23 placed settled at screen row 1
+  75595.2 row 8 written back from column 5 over 64 columns
+  75595.2 15b764 rows 17 to 23 placed settled at screen row 1
+  75700.7 row 7 written back from column 5 over 64 columns
+  75700.7 15b764 rows 18 to 23 placed settled at screen row 1
+  75797.4 row 6 written back from column 5 over 64 columns
+  75797.4 15b764 rows 19 to 23 placed settled at screen row 1
+  75902.7 row 5 written back from column 5 over 64 columns
+  75902.7 15b764 rows 20 to 23 placed settled at screen row 1
+  76001.6 row 4 written back from column 5 over 64 columns
+  76001.6 15b764 rows 21 to 23 placed settled at screen row 1
+  76102.9 row 3 written back from column 5 over 64 columns
+  76102.9 15b764 rows 22 to 23 placed settled at screen row 1
+  76226.6 row 1 written back from column 5 over 64 columns
+  76226.6 row 2 written back from column 5 over 64 columns
+  76226.6 15b764 scrolled away; pictures deleted
+  76320.1 row 1 written back from column 5 over 19 columns
+  83629.6 6ff89d in the cache
+  83629.6 6ff89d entrance of 8 frames queued
+  83798.2 6ff89d entrance in the terminal
+  94744.4 6ff89d waiting for room: needs 24 rows, has 9
+  94846.0 row 32 written back from column 5 over 32 columns
+  94944.0 row 31 written back from column 5 over 54 columns
+  95046.5 row 30 written back from column 5 over 54 columns
+  95147.0 row 29 written back from column 5 over 54 columns
+  95248.0 row 28 written back from column 5 over 54 columns
+  95363.4 row 26 written back from column 5 over 54 columns
+  95450.6 row 25 written back from column 5 over 54 columns
+  95560.4 row 24 written back from column 5 over 54 columns
+  95657.4 row 23 written back from column 5 over 54 columns
+  95762.1 row 22 written back from column 5 over 54 columns
+  95864.4 row 20 written back from column 5 over 54 columns
+  95963.1 row 19 written back from column 5 over 54 columns
+  96063.9 6ff89d has room at screen row 16; held until its card stops moving
+  96063.9 row 18 written back from column 5 over 54 columns
+  96167.4 row 16 written back from column 5 over 54 columns
+  96278.7 row 15 written back from column 5 over 54 columns
+  96368.2 row 14 written back from column 5 over 54 columns
+  96479.5 row 12 written back from column 5 over 54 columns
+  96576.6 row 11 written back from column 5 over 54 columns
+  96680.5 6ff89d whole: rows 1 to 24 from screen row 9
+  96680.5 6ff89d entrance starts
+  96680.5 6ff89d rows 1 to 24 placed frame 1 at screen row 9
+  96761.2 row 30 written back from column 5 over 54 columns
+  96761.2 row 31 written back from column 5 over 54 columns
+  96761.2 row 32 written back from column 5 over 54 columns
+  96761.2 6ff89d rows 1 to 24 placed frame 2 at screen row 6
+  96783.2 6ff89d rows 1 to 24 placed frame 3 at screen row 6
+  96833.8 6ff89d rows 1 to 24 placed frame 4 at screen row 6
+  96862.9 row 29 written back from column 5 over 54 columns
+  96862.9 6ff89d rows 1 to 24 placed frame 4 at screen row 5
+  96888.8 6ff89d rows 1 to 24 placed frame 5 at screen row 5
+  96943.1 6ff89d rows 1 to 24 placed frame 6 at screen row 5
+  96962.8 row 28 written back from column 5 over 54 columns
+  96962.8 6ff89d rows 1 to 24 placed frame 6 at screen row 4
+  96994.3 6ff89d rows 1 to 24 placed frame 7 at screen row 4
+  97045.2 6ff89d rows 1 to 24 placed frame 8 at screen row 4
+  97063.5 row 27 written back from column 5 over 54 columns
+  97063.5 6ff89d rows 1 to 24 placed frame 8 at screen row 3
+  97099.8 6ff89d rows 1 to 24 placed settled at screen row 3
+  97099.8 6ff89d entrance over
+  97166.1 row 25 written back from column 5 over 54 columns
+  97166.1 row 26 written back from column 5 over 54 columns
+  97166.1 6ff89d rows 1 to 24 placed settled at screen row 1
+  97266.6 row 24 written back from column 5 over 54 columns
+  97266.6 6ff89d rows 2 to 24 placed settled at screen row 1
+  97471.8 row 23 written back from column 5 over 54 columns
+  97471.8 6ff89d rows 3 to 24 placed settled at screen row 1
+  97581.7 row 22 written back from column 5 over 54 columns
+  97581.7 6ff89d rows 4 to 24 placed settled at screen row 1
+  97677.4 row 21 written back from column 5 over 54 columns
+  97677.4 6ff89d rows 5 to 24 placed settled at screen row 1
+  97878.9 row 20 written back from column 5 over 54 columns
+  97878.9 6ff89d rows 6 to 24 placed settled at screen row 1
+  97981.0 row 19 written back from column 5 over 54 columns
+  97981.0 6ff89d rows 7 to 24 placed settled at screen row 1
+  98081.0 row 18 written back from column 5 over 54 columns
+  98081.0 6ff89d rows 8 to 24 placed settled at screen row 1
+  98283.5 row 17 written back from column 5 over 54 columns
+  98283.5 6ff89d rows 9 to 24 placed settled at screen row 1
+  98364.3 row 15 written back from column 5 over 54 columns
+  98364.3 row 16 written back from column 5 over 54 columns
+  98364.3 6ff89d rows 11 to 24 placed settled at screen row 1
