@@ -16,8 +16,8 @@ use crate::source::{
 };
 use crate::{
     ClaimKind, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS, MAX_SUBTITLE_CHARS,
-    MAX_TEXT_CHARS, MAX_TITLE_CHARS, MAX_Y_MEASURES, MEASURES_TOLD_APART, SCHEMA_VERSION, Tone,
-    Unit,
+    MAX_TEXT_CHARS, MAX_TITLE_CHARS, MAX_Y_MEASURES, MEASURES_TOLD_APART, SCHEMA_VERSION, Scale,
+    Tone, Unit,
 };
 
 /// One role a form declares, as the schema describes it.
@@ -212,12 +212,17 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
     schema["properties"]["unit"] = json!({
         "type": "string",
         "enum": Unit::ALL.iter().map(|u| u.name()).collect::<Vec<_>>(),
-        "description": "Optional: the currency or percent sign written on every value, tick and tooltip of the y measure (31%, $262K, €8.2M). Leave it out for counts such as users or orders. Give values in full units, not thousands or millions; percent values are given in points (4.1 for 4.1%, not 0.041)",
+        "description": "Optional: the currency, percent sign, time or size written on every value, tick and tooltip of the y measure (31%, $262K, €8.2M, 250 ms, 1.5 s, 1.84 MB). Leave it out for counts such as users or orders. Give values in full units, not thousands or millions; percent values are given in points (4.1 for 4.1%, not 0.041), ms values in milliseconds, s values in seconds and bytes values in bytes; Tiles writes 1500 ms as 1.5 s and 1840000 bytes as 1.84 MB",
     });
     schema["properties"]["line_unit"] = json!({
         "type": "string",
         "enum": Unit::ALL.iter().map(|u| u.name()).collect::<Vec<_>>(),
         "description": "Optional, for a form with a line role drawn on its own scale beside bars: the sign written on every value of the line measure, as unit is for y (a count as bars with its rate as a percent line). Percent values are given in points",
+    });
+    schema["properties"]["scale"] = json!({
+        "type": "string",
+        "enum": Scale::ALL.iter().map(|s| s.name()).collect::<Vec<_>>(),
+        "description": "Optional, for line, multi-line and scatter: log draws the y axis with powers of ten evenly apart, for values that span several of them, such as a loss falling from 2 to 0.02. Every value must be above zero",
     });
     schema["properties"]["note"] = text(
         MAX_NOTE_CHARS,
@@ -291,6 +296,12 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
         },
     });
     let units = names(Unit::ALL.iter().map(|u| u.name()).collect());
+    props["scale"] = json!({
+        "description": format!(
+            "{}. Tiles reads a word for a log scale as log and draws an even scale for any other",
+            said(&props["scale"])
+        ),
+    });
     for key in ["unit", "line_unit"] {
         props[key] = json!({
             "description": format!(
@@ -423,7 +434,7 @@ mod tests {
             "v": 1, "form": "column", "title": "Signups dipped in W3", "subtitle": "Weekly",
             "claim": { "kind": "change", "tone": "bad" },
             "fields": { "x": "week", "y": "signups" },
-            "highlight": ["W3"], "unit": "percent", "line_unit": "percent",
+            "highlight": ["W3"], "unit": "percent", "line_unit": "percent", "scale": "log",
             "note": "Checkout bug", "axis": "Signups", "total": "W3",
             "data": { "rows": [{ "week": "W3", "signups": 298 }] }
         })
