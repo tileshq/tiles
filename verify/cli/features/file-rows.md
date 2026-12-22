@@ -7,7 +7,7 @@ A chart may name a CSV, JSON or JSON lines file inside the working folder as `da
 - `file-csv` reads a CSV with a header line: a plain decimal number is a number, an empty cell is null, any other cell is text; a quoted cell may hold commas and doubled quotes, and a line break inside a cell is refused like any control character; a UTF-8 byte order mark is dropped.
 - `file-json` reads a `.json` file holding one array of row objects, and a `.jsonl` file with one row object a line.
 - `file-limits` refuses a file over 2,097,152 bytes, over 10,000 rows or 16 columns, a text cell over 1,000 characters, and bytes that are not UTF-8.
-- `file-refusals` refuses, in one line naming `data.file.path` and the fix and never the path or the folder: a path outside the working folder, a symlink that leads out of it, a folder, a named pipe, a device, a socket, a missing file and any extension but `.csv`, `.json` and `.jsonl`, on the path named or on the file a symlink in the folder leads to.
+- `file-refusals` refuses, in one line naming `data.file.path` and the fix and never the path or the folder: a path outside the working folder, a symlink that leads out of it, a part whose name starts with a dot, any path while the working folder is the home folder or `/`, a folder, a named pipe, a device, a socket, a missing file and any extension but `.csv`, `.json` and `.jsonl`, on the path named or on the file a symlink in the folder leads to.
 - `file-hostile` refuses a control or escape character in a cell or a column name, drops a format character (a bidi override) from a cell as from any fetched row, and refuses one in a column name; no refusal carries a cell's value.
 - `file-values` leaves a file card's values out of the chart result unless `TILES_FILE_VALUES_TO_MODEL=1`.
 
@@ -25,10 +25,13 @@ Preconditions:
 - **CSV draws.** Write 24 five-minute windows as `out/latency.csv` with the header `window,p50,p95,p99`, and a chart `{"v":1,"form":"multi-line","title":"p95 latency spiked at 10:40","claim":{"kind":"change","tone":"bad"},"fields":{"x":"window","y":["p50","p95","p99"]},"highlight":["p95"],"data":{"file":{"path":"out/latency.csv"}}}`. `tiles render chart.json -o card.png` exits 0 and the card draws three lines, p95 in the accent.
 - **JSON lines draws.** Write `{"service":"api","requests":8231}` and four more services one a line as `requests.jsonl`, and a `bar` chart naming it. It exits 0 and the card draws five bars, `api` in the accent.
 - **Values stay here.** `tiles card` on the bar chart prints a `text` holding `The rows came from a local file, so the values on the card stay on this machine` and no request count; with `TILES_FILE_VALUES_TO_MODEL=1` it lists the values.
-- **Out of the folder.** From a subfolder, name `../latency.csv`. Exit 1 and one line, `tiles: data.file.path is outside the working folder, or a symlink leads out of it; copy the file into the working folder and name it there`; no PNG is written. `../nope.csv`, which does not exist, gives the same line.
+- **Out of the folder.** From a subfolder, name `../latency.csv`. Exit 1 and one line, `tiles: data.file.path: is outside the working folder, or a symlink leads out of it; copy the file into the working folder and name it there`; no PNG is written. `../nope.csv`, which does not exist, gives the same line.
 - **Symlink out.** `ln -s /etc/hosts hosts.csv` and name `hosts.csv`: the same line as out of the folder.
-- **Named pipe.** `mkfifo rows.csv` and name it: the command returns at once with `data.file.path is a named pipe (FIFO), not a regular file`.
-- **Too big.** A CSV of 2,097,153 bytes: `data.file is 2097153 bytes, over the 2097152 byte limit`.
+- **Dangling link out.** `ln -s <a folder outside> b`, then `ln -s 'b/../x.csv' a.csv`, and name `a.csv`: the same line as out of the folder, whether or not `x.csv` exists beside that outside folder.
+- **Hidden.** Copy the CSV to `.cache/rows.csv` and name it: `data.file.path: has a part whose name starts with a dot`.
+- **Home folder.** From your home folder, name any file: `data.file.path: is not read while the working folder is the home folder or the file system's root`.
+- **Named pipe.** `mkfifo rows.csv` and name it: the command returns at once with `data.file.path: is a named pipe (FIFO), not a regular file`.
+- **Too big.** A CSV of 2,097,153 bytes: `data.file: is 2097153 bytes, over the 2097152 byte limit`.
 
 ## What can mislead you
 

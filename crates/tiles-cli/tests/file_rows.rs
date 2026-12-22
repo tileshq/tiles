@@ -125,7 +125,7 @@ fn render_refuses_a_path_out_of_the_folder_in_one_line() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(stderr.lines().count(), 1, "{stderr}");
     assert!(
-        stderr.contains("data.file.path is outside the working folder"),
+        stderr.contains("data.file.path: is outside the working folder"),
         "{stderr}"
     );
     assert!(!stderr.contains(&*dir.0.to_string_lossy()), "{stderr}");

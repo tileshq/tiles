@@ -1,26 +1,33 @@
 //! Rows from a file inside the working folder (ADR-170): `data.file`.
 //!
 //! The working folder is this process's current directory, the folder the
-//! coding tool started Tiles in. A path names a file in it, relative or
-//! absolute. Tiles first refuses, by the path's text alone, one that names a
-//! place outside the folder, so whether a file exists out there never
-//! shows. Then it resolves the path, symlinks and all, and refuses one
-//! that ends outside the folder or whose resolved name has another
-//! extension than the path named; then it opens the resolved path one
-//! component at a time from the folder, following no symlink, so a
-//! component swapped for a symlink after the check is refused, not
-//! followed. Before it opens the file it refuses anything but a regular
-//! file (a folder, a FIFO, a device, a socket) by a look that opens
-//! nothing, and after it checks the file it opened is the one it looked
-//! at. It reads at most [`MAX_FILE_BYTES`] and runs no command. A refusal
-//! names the key and the fix, never the path, the folder or a value.
+//! coding tool started Tiles in; Tiles reads no file when that folder is
+//! the home folder or `/`. A path names a file in it, relative or absolute.
+//! Tiles first refuses, by the path's text alone, one that names a place
+//! outside the folder. Then it walks the path from the folder one component
+//! at a time, as the kernel would, but itself: each folder is opened with no
+//! symlink followed, and a symlink is read and its target walked in its
+//! place. The walk never leaves the folder: a `..` that would climb above
+//! it, or a symlink whose target is an absolute path elsewhere, is refused
+//! as outside before anything there is looked at, so nothing outside is
+//! stat'ed, read or opened, and whether a file out there exists never
+//! shows. A component whose name starts with a dot (`.env`, `.ssh`) is
+//! refused. The file the walk ends on must carry the extension the path
+//! named. Before it opens the file Tiles refuses anything but a regular file
+//! (a folder, a FIFO, a device, a socket) by a look that opens nothing, and
+//! after it checks the file it opened is the one it looked at. It reads at
+//! most [`MAX_FILE_BYTES`] and runs no command. A refusal names the key and
+//! the fix, never the path, the folder or a value.
 
-use std::ffi::OsStr;
-use std::io::Read as _;
+use std::collections::VecDeque;
+use std::ffi::{OsStr, OsString};
+use std::io::Read;
 use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Component, Path, PathBuf};
 
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, Stat};
+use tiles_intent::IntentError;
 use tiles_intent::source::{
     DataError, FileFormat, FileSource, MAX_FILE_BYTES, Table, read_rows, too_big,
 };
@@ -33,14 +40,32 @@ pub const ORIGIN: &str = "a local file";
 /// The key a refusal of the path names.
 const PATH_KEY: &str = "data.file.path";
 
+/// The most symlinks one path may pass through, the kernel's own limit.
+const MAX_LINKS: usize = 40;
+
+/// How a folder on the way is opened: following no symlink, and on Linux
+/// only as a place to look from (`O_PATH`), which needs no read permission.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const FOLDER: OFlags = OFlags::PATH
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC);
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+const FOLDER: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC);
+
 /// The rows `source` names, read from the working folder.
 ///
 /// # Errors
 ///
-/// The refusal, one line naming the key and the fix.
+/// The refusal, one line naming the key and the fix, in the shape every
+/// other refusal of a chart call has (`key: problem; fix`).
 pub fn fetch(source: &FileSource) -> Result<Fetched, String> {
-    let root = std::env::current_dir().map_err(|_| unreadable_folder().to_string())?;
-    let table = read_in(&root, source).map_err(|e| e.to_string())?;
+    let shaped = |e: DataError| IntentError::new(e.key(), e.problem(), e.fix()).to_string();
+    let root = std::env::current_dir().map_err(|_| shaped(unreadable_folder()))?;
+    let table = read_in(&root, source).map_err(shaped)?;
     Ok(Fetched {
         table,
         origin: ORIGIN.to_string(),
@@ -49,27 +74,63 @@ pub fn fetch(source: &FileSource) -> Result<Fetched, String> {
     })
 }
 
+fn refusal(problem: &str, fix: &str) -> DataError {
+    DataError::new(PATH_KEY, problem, fix)
+}
+
 fn unreadable_folder() -> DataError {
-    DataError::new(
-        PATH_KEY,
+    refusal(
         "cannot be read because the working folder cannot be read",
         "start the coding tool in a folder you can read",
     )
 }
 
 fn outside() -> DataError {
-    DataError::new(
-        PATH_KEY,
+    refusal(
         "is outside the working folder, or a symlink leads out of it",
         "copy the file into the working folder and name it there",
     )
 }
 
 fn changed() -> DataError {
-    DataError::new(
-        PATH_KEY,
+    refusal(
         "changed while Tiles opened it",
         "leave the file in place, then ask for the chart again",
+    )
+}
+
+fn no_file() -> DataError {
+    refusal(
+        "names no file in the working folder",
+        "write the rows to a file there first, then name it relative to the working folder",
+    )
+}
+
+fn denied() -> DataError {
+    refusal(
+        "cannot be read: permission denied",
+        "name a file you can read",
+    )
+}
+
+fn cannot_resolve() -> DataError {
+    refusal(
+        "cannot be resolved to a file",
+        "name a regular file inside the working folder",
+    )
+}
+
+fn hidden() -> DataError {
+    refusal(
+        "has a part whose name starts with a dot, and hidden files and folders are not read",
+        "write the rows to a file whose path has no part starting with a dot",
+    )
+}
+
+fn too_wide() -> DataError {
+    refusal(
+        "is not read while the working folder is the home folder or the file system's root",
+        "start the coding tool in the project's folder",
     )
 }
 
@@ -77,41 +138,45 @@ fn changed() -> DataError {
 ///
 /// # Errors
 ///
-/// The refusal: the path's text, a file outside `root`, not a regular
-/// file, over the size limit, changed while opened, or rows that break a
-/// rule.
+/// The refusal: the path's text, the folder is home or `/`, a file outside
+/// `root`, a hidden part, not a regular file, over the size limit, changed
+/// while opened, or rows that break a rule.
 pub fn read_in(root: &Path, source: &FileSource) -> Result<Table, DataError> {
+    let home = std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from);
+    read_from(root, home.as_deref(), source)
+}
+
+/// [`read_in`] with the home folder given, so a test can name one.
+fn read_from(given: &Path, home: Option<&Path>, source: &FileSource) -> Result<Table, DataError> {
     let format = source.validate()?;
-    let given = root;
-    let root = std::fs::canonicalize(root).map_err(|_| unreadable_folder())?;
+    let root = std::fs::canonicalize(given).map_err(|_| unreadable_folder())?;
+    let at_home = home
+        .and_then(|home| std::fs::canonicalize(home).ok())
+        .is_some_and(|home| home == root);
+    if at_home || root.parent().is_none() {
+        return Err(too_wide());
+    }
     // The outside case is decided by the path's text before anything is
-    // looked at, so a refusal never tells whether a file outside exists.
-    let wanted = beneath(given, &root, Path::new(&source.path)).ok_or_else(outside)?;
-    let resolved =
-        std::fs::canonicalize(&wanted).map_err(|_| unresolved(given, &root, &wanted, 0))?;
-    let inside = resolved.strip_prefix(&root).map_err(|_| outside())?;
-    if resolved
-        .file_name()
-        .and_then(OsStr::to_str)
-        .and_then(FileFormat::of)
-        != Some(format)
-    {
-        return Err(DataError::new(
-            PATH_KEY,
+    // looked at.
+    let rest = beneath(given, &root, Path::new(&source.path)).ok_or_else(outside)?;
+    let leaf = walk(given, &root, rest)?;
+    if leaf.name.to_str().and_then(FileFormat::of) != Some(format) {
+        return Err(refusal(
             "is a symlink to a file whose extension says another format or none",
             "name the rows file itself, a .csv, .json or .jsonl file",
         ));
     }
-    let parts = components(inside)?;
-    let bytes = read_beneath(&root, &parts)?;
+    let bytes = read_leaf(&leaf)?;
     read_rows(&bytes, format)
 }
 
-/// `named` as a path beneath folder `root` (resolved; `given` is the same
+/// The part of `named` beneath folder `root` (resolved; `given` is the same
 /// folder as named), by its text alone: nothing is looked at. `None` when it
 /// is outside: an absolute path that does not start with the folder, or a
 /// `..` that climbs above it.
-fn beneath(given: &Path, root: &Path, named: &Path) -> Option<PathBuf> {
+fn beneath<'a>(given: &Path, root: &Path, named: &'a Path) -> Option<&'a Path> {
     let rest = if named.is_absolute() {
         named
             .strip_prefix(root)
@@ -120,89 +185,117 @@ fn beneath(given: &Path, root: &Path, named: &Path) -> Option<PathBuf> {
     } else {
         named
     };
-    let mut parts = Vec::new();
+    let mut depth = 0_usize;
     for part in rest.components() {
         match part {
             Component::CurDir => {}
-            Component::ParentDir => {
-                parts.pop()?;
-            }
-            Component::Normal(name) => parts.push(name),
+            Component::ParentDir => depth = depth.checked_sub(1)?,
+            Component::Normal(_) => depth += 1,
             Component::RootDir | Component::Prefix(_) => return None,
         }
     }
-    Some(
-        parts
-            .iter()
-            .fold(root.to_path_buf(), |path, name| path.join(name)),
-    )
+    Some(rest)
 }
 
-/// Why `wanted`, beneath folder `root`, does not resolve. Its components are
-/// resolved one at a time from the folder: a symlink on the way that leads
-/// out of it, even to nothing, is refused as outside, so a missing file out
-/// there is refused as an existing one is.
-fn unresolved(given: &Path, root: &Path, wanted: &Path, depth: u8) -> DataError {
-    let Ok(rest) = wanted.strip_prefix(root) else {
-        return outside();
-    };
-    let mut at = root.to_path_buf();
-    for part in rest.components() {
-        at.push(part);
-        match std::fs::canonicalize(&at) {
-            Ok(real) if real.starts_with(root) => at = real,
-            Ok(_) => return outside(),
-            Err(e) => {
-                if let Ok(target) = std::fs::read_link(&at) {
-                    // A symlink to nothing: where it points decides.
-                    let base = at.parent().unwrap_or(root);
-                    return match beneath(given, root, &base.join(target)) {
-                        None => outside(),
-                        Some(next) if depth < 40 => unresolved(given, root, &next, depth + 1),
-                        Some(_) => cannot_resolve(),
-                    };
-                }
-                return match e.kind() {
-                    std::io::ErrorKind::NotFound => DataError::new(
-                        PATH_KEY,
-                        "names no file in the working folder",
-                        "write the rows to a file there first, then name it relative to the working folder",
-                    ),
-                    std::io::ErrorKind::PermissionDenied => DataError::new(
-                        PATH_KEY,
-                        "cannot be read: permission denied",
-                        "name a file you can read",
-                    ),
-                    _ => cannot_resolve(),
-                };
+/// The names `path` is made of, `..` kept as a name, `.` dropped.
+fn parts(path: &Path) -> Vec<OsString> {
+    path.components()
+        .filter_map(|part| match part {
+            Component::ParentDir => Some(OsString::from("..")),
+            Component::Normal(name) => Some(name.to_os_string()),
+            Component::CurDir | Component::RootDir | Component::Prefix(_) => None,
+        })
+        .collect()
+}
+
+/// Where a walk ended: the folder it ended in, the last name, and the look
+/// at that name, which opened nothing.
+struct Leaf {
+    folder: OwnedFd,
+    name: OsString,
+    seen: Stat,
+}
+
+/// Walks `rest` from folder `root` (`given` is the same folder as named),
+/// as the kernel would resolve it but never leaving the folder: each folder
+/// on the way is opened with no symlink followed, a symlink is read and its
+/// target walked in its place, a `..` steps back to the folder the walk came
+/// from, and both a `..` above the folder and a symlink to an absolute path
+/// elsewhere are refused as outside before anything there is looked at.
+fn walk(given: &Path, root: &Path, rest: &Path) -> Result<Leaf, DataError> {
+    let first = rustix::fs::open(root, FOLDER, Mode::empty()).map_err(|_| unreadable_folder())?;
+    // The folders the walk has entered, the working folder first.
+    let mut folders = vec![first];
+    let mut queue: VecDeque<OsString> = parts(rest).into();
+    let mut links = 0;
+    while let Some(name) = queue.pop_front() {
+        if name == ".." {
+            if folders.len() == 1 {
+                return Err(outside());
             }
+            folders.pop();
+            continue;
+        }
+        if name.as_bytes().first() == Some(&b'.') {
+            return Err(hidden());
+        }
+        let folder = folders.last().ok_or_else(changed)?;
+        let seen =
+            rustix::fs::statat(folder, &name, AtFlags::SYMLINK_NOFOLLOW).map_err(|e| match e {
+                rustix::io::Errno::NOENT | rustix::io::Errno::NOTDIR => no_file(),
+                rustix::io::Errno::ACCESS => denied(),
+                _ => cannot_resolve(),
+            })?;
+        match FileType::from_raw_mode(seen.st_mode) {
+            FileType::Symlink => {
+                links += 1;
+                if links > MAX_LINKS {
+                    return Err(cannot_resolve());
+                }
+                let target =
+                    rustix::fs::readlinkat(folder, &name, Vec::new()).map_err(|_| changed())?;
+                let target = Path::new(OsStr::from_bytes(target.as_bytes()));
+                let next = if target.is_absolute() {
+                    folders.truncate(1);
+                    target
+                        .strip_prefix(root)
+                        .or_else(|_| target.strip_prefix(given))
+                        .map_err(|_| outside())?
+                } else {
+                    target
+                };
+                for part in parts(next).into_iter().rev() {
+                    queue.push_front(part);
+                }
+            }
+            FileType::Directory if !queue.is_empty() => {
+                let next = open_folder(folder, &name, &seen)?;
+                folders.push(next);
+            }
+            _ if queue.is_empty() => {
+                let folder = folders.pop().ok_or_else(changed)?;
+                return Ok(Leaf { folder, name, seen });
+            }
+            // A file where the path goes on as if it were a folder.
+            _ => return Err(no_file()),
         }
     }
-    cannot_resolve()
+    // The path ended on a folder, such as `sub/..`.
+    Err(not_a_file(FileType::Directory))
 }
 
-fn cannot_resolve() -> DataError {
-    DataError::new(
-        PATH_KEY,
-        "cannot be resolved to a file",
-        "name a regular file inside the working folder",
-    )
-}
-
-/// The names `inside` is made of, each a plain name: a resolved path holds
-/// no `.` or `..`.
-fn components(inside: &Path) -> Result<Vec<&OsStr>, DataError> {
-    let parts: Vec<&OsStr> = inside
-        .components()
-        .map(|c| match c {
-            Component::Normal(name) => Ok(name),
-            _ => Err(outside()),
-        })
-        .collect::<Result<_, _>>()?;
-    if parts.is_empty() {
-        return Err(not_a_file(FileType::Directory));
+/// Folder `name` in `folder`, opened with no symlink followed, checked to be
+/// the folder `seen` looked at.
+fn open_folder(folder: &OwnedFd, name: &OsStr, seen: &Stat) -> Result<OwnedFd, DataError> {
+    let next = rustix::fs::openat(folder, name, FOLDER, Mode::empty()).map_err(|e| match e {
+        rustix::io::Errno::ACCESS => denied(),
+        _ => changed(),
+    })?;
+    let opened = rustix::fs::fstat(&next).map_err(|_| changed())?;
+    if !same_file(seen, &opened) {
+        return Err(changed());
     }
-    Ok(parts)
+    Ok(next)
 }
 
 /// The refusal of a path whose last component is of `kind`, `None` for a
@@ -229,7 +322,7 @@ fn kind_refusal(kind: FileType) -> Option<DataError> {
             "write the rows to a regular file and name it",
         ),
     };
-    Some(DataError::new(PATH_KEY, what, fix))
+    Some(refusal(what, fix))
 }
 
 fn not_a_file(kind: FileType) -> DataError {
@@ -241,59 +334,50 @@ fn same_file(a: &Stat, b: &Stat) -> bool {
     a.st_dev == b.st_dev && a.st_ino == b.st_ino
 }
 
-/// The bytes of the regular file at `parts` beneath folder `root`, opened
-/// one component at a time with no symlink followed.
-fn read_beneath(root: &Path, parts: &[&OsStr]) -> Result<Vec<u8>, DataError> {
-    let directory = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
-    let mut dir: OwnedFd =
-        rustix::fs::open(root, directory, Mode::empty()).map_err(|_| unreadable_folder())?;
-    let (name, folders) = parts.split_last().ok_or_else(changed)?;
-    for folder in folders {
-        dir = rustix::fs::openat(&dir, *folder, directory | OFlags::NOFOLLOW, Mode::empty())
-            .map_err(|e| match e {
-                rustix::io::Errno::ACCESS => DataError::new(
-                    PATH_KEY,
-                    "cannot be read: permission denied",
-                    "name a file you can read",
-                ),
-                _ => changed(),
-            })?;
+/// The bytes of the regular file the walk ended on: its kind and size are
+/// judged by the look that opened nothing, then it is opened with no
+/// symlink followed and read up to the limit.
+fn read_leaf(leaf: &Leaf) -> Result<Vec<u8>, DataError> {
+    // A FIFO or a device is refused before any open could block on it or
+    // wake it, and an oversized file before a byte of it is read.
+    if let Some(refused) = kind_refusal(FileType::from_raw_mode(leaf.seen.st_mode)) {
+        return Err(refused);
     }
-    // A look that opens nothing: a FIFO or a device is refused before any
-    // open could block on it or wake it.
-    let seen = rustix::fs::statat(&dir, *name, AtFlags::SYMLINK_NOFOLLOW).map_err(|_| changed())?;
-    if let Some(refusal) = kind_refusal(FileType::from_raw_mode(seen.st_mode)) {
-        return Err(refusal);
-    }
-    check_size(&seen)?;
+    check_size(&leaf.seen)?;
     let file = rustix::fs::openat(
-        &dir,
-        *name,
+        &leaf.folder,
+        &leaf.name,
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC,
         Mode::empty(),
     )
     .map_err(|e| match e {
-        rustix::io::Errno::ACCESS => DataError::new(
-            PATH_KEY,
-            "cannot be read: permission denied",
-            "name a file you can read",
-        ),
+        rustix::io::Errno::ACCESS => denied(),
         _ => changed(),
     })?;
     let opened = rustix::fs::fstat(&file).map_err(|_| changed())?;
+    // Defence in depth: the open follows no symlink from the folder the look
+    // came from, so only a rename within that folder between the two can
+    // put another file here; this keeps the file read the one whose kind and
+    // size were judged.
     if FileType::from_raw_mode(opened.st_mode) != FileType::RegularFile
-        || !same_file(&seen, &opened)
+        || !same_file(&leaf.seen, &opened)
     {
         return Err(changed());
     }
     check_size(&opened)?;
+    read_capped(std::fs::File::from(file))
+}
+
+/// Everything `reader` holds, refused once it passes [`MAX_FILE_BYTES`]: the
+/// read stops one byte past the limit, so a file that grows is never read
+/// whole.
+fn read_capped(reader: impl Read) -> Result<Vec<u8>, DataError> {
     let mut bytes = Vec::new();
-    std::fs::File::from(file)
+    reader
         .take(MAX_FILE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| {
-            DataError::new(
-                PATH_KEY,
+            refusal(
                 "could not be read to its end",
                 "check the file can be read, then ask for the chart again",
             )

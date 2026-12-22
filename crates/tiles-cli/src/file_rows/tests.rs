@@ -1,16 +1,21 @@
 //! Every refusal of a file source's path (ADR-170): outside the working
-//! folder, a symlink out of it, a folder, a FIFO, a socket, a device, a
-//! missing file, an oversized one, and a component swapped for a symlink
-//! after the check. None names the path or the folder.
+//! folder, a symlink out of it, a hidden part, the home folder or `/` as the
+//! working folder, a folder, a FIFO, a socket, a device, a missing file, an
+//! oversized one, and a component swapped after it was looked at. None
+//! names the path or the folder.
 
 use std::ffi::OsStr;
-use std::os::unix::fs::symlink;
+use std::io::Read as _;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::Path;
 
-use rustix::fs::FileType;
+use rustix::fs::{AtFlags, FileType, Mode};
 use tiles_intent::source::{FileSource, MAX_FILE_BYTES};
 
-use super::{Scratch, kind_refusal, read_beneath, read_in};
+use super::{
+    FOLDER, Leaf, Scratch, beneath, kind_refusal, open_folder, read_capped, read_from, read_in,
+    read_leaf,
+};
 
 const ROWS: &str = "week,signups\nW1,412\nW2,380\n";
 
@@ -120,24 +125,30 @@ fn a_missing_file_and_a_bad_extension_say_what_to_do() {
 }
 
 /// The extension of the file a symlink resolves to must give the format the
-/// named path gives, so a link named like rows never reads a `.env` or
-/// reads JSON as CSV.
+/// named path gives, so a link named like rows never reads notes or a key,
+/// or reads JSON as CSV; a link to a hidden file is refused as hidden.
 #[test]
 fn a_symlink_to_a_file_of_another_extension_is_refused() {
     let dir = Scratch::new("ext-links");
     std::fs::write(dir.0.join(".env"), "API_KEY=sk-secret\n").unwrap();
+    std::fs::write(dir.0.join("notes.txt"), "API_KEY=sk-secret\n").unwrap();
     std::fs::write(dir.0.join("rows.json"), r#"[{"a": "x", "b": 1}]"#).unwrap();
-    std::fs::create_dir(dir.0.join("env")).unwrap();
-    std::fs::create_dir(dir.0.join("json")).unwrap();
+    for folder in ["env", "txt", "json"] {
+        std::fs::create_dir(dir.0.join(folder)).unwrap();
+    }
     symlink(dir.0.join(".env"), dir.0.join("env/rows.csv")).unwrap();
-    symlink(dir.0.join("rows.json"), dir.0.join("json/rows.csv")).unwrap();
-    for path in ["env/rows.csv", "json/rows.csv"] {
+    symlink(dir.0.join("notes.txt"), dir.0.join("txt/rows.csv")).unwrap();
+    symlink("../rows.json", dir.0.join("json/rows.csv")).unwrap();
+    for path in ["txt/rows.csv", "json/rows.csv"] {
         let e = refused(&dir.0, path);
         assert!(e.starts_with("data.file.path "), "{e}");
         assert!(e.contains("another format"), "{e}");
         assert!(!e.contains("API_KEY") && !e.contains("secret"), "{e}");
-        assert!(!e.contains(".env") && !e.contains("rows.json"), "{e}");
+        assert!(!e.contains("notes.txt") && !e.contains("rows.json"), "{e}");
     }
+    let e = refused(&dir.0, "env/rows.csv");
+    assert!(e.contains("starts with a dot"), "{e}");
+    assert!(!e.contains("API_KEY") && !e.contains(".env"), "{e}");
     assert!(read_in(&dir.0, &source("rows.json")).is_ok());
 }
 
@@ -157,29 +168,50 @@ fn an_oversized_file_is_refused_before_it_is_read() {
     assert!(e.contains("over 10000 rows"), "{e}");
 }
 
-/// A component swapped for a symlink after the path was resolved: the walk
-/// follows no symlink, so it refuses where a resolved path would have led
-/// out.
+/// A look at `name` in folder `root`, as the walk takes it before it opens.
+fn look(root: &Path, name: &str) -> Leaf {
+    let folder = rustix::fs::open(root, FOLDER, Mode::empty()).unwrap();
+    let seen = rustix::fs::statat(&folder, name, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+    Leaf {
+        folder,
+        name: name.into(),
+        seen,
+    }
+}
+
+/// A component swapped after the walk looked at it, for a symlink out of the
+/// folder or for another file: the open follows no symlink and must find
+/// the file it looked at, so it refuses and never reads the other.
 #[test]
-fn a_component_swapped_for_a_symlink_is_refused_not_followed() {
+fn a_component_swapped_after_the_look_is_refused_not_followed() {
     let dir = Scratch::new("swap");
     let other = Scratch::new("swap-out");
-    std::fs::write(other.0.join("rows.csv"), ROWS).unwrap();
-    symlink(&other.0, dir.0.join("sub")).unwrap();
-    symlink(other.0.join("rows.csv"), dir.0.join("rows.csv")).unwrap();
-    let root = std::fs::canonicalize(&dir.0).unwrap();
-    for parts in [
-        vec![OsStr::new("sub"), OsStr::new("rows.csv")],
-        vec![OsStr::new("rows.csv")],
-    ] {
-        let e = read_beneath(&root, &parts)
-            .expect_err("followed a symlink")
-            .to_string();
-        assert!(e.contains("changed while Tiles opened it"), "{e}");
-    }
-    std::fs::remove_file(dir.0.join("rows.csv")).unwrap();
+    std::fs::write(other.0.join("rows.csv"), "secret,leak\nX,1\n").unwrap();
+    std::fs::create_dir(dir.0.join("sub")).unwrap();
     std::fs::write(dir.0.join("rows.csv"), ROWS).unwrap();
-    assert!(read_beneath(&root, &[OsStr::new("rows.csv")]).is_ok());
+    let file = look(&dir.0, "rows.csv");
+    let folder = look(&dir.0, "sub");
+    // Each swapped for a symlink leading out. The file looked at is kept
+    // under another name, so its inode is not reused by the file that
+    // replaces it below.
+    std::fs::rename(dir.0.join("rows.csv"), dir.0.join("kept.csv")).unwrap();
+    symlink(other.0.join("rows.csv"), dir.0.join("rows.csv")).unwrap();
+    std::fs::remove_dir(dir.0.join("sub")).unwrap();
+    symlink(&other.0, dir.0.join("sub")).unwrap();
+    let e = read_leaf(&file)
+        .expect_err("followed a symlink")
+        .to_string();
+    assert!(e.contains("changed while Tiles opened it"), "{e}");
+    let e = open_folder(&folder.folder, OsStr::new("sub"), &folder.seen)
+        .expect_err("followed a symlink")
+        .to_string();
+    assert!(e.contains("changed while Tiles opened it"), "{e}");
+    // The file swapped for another regular file: refused as changed.
+    std::fs::remove_file(dir.0.join("rows.csv")).unwrap();
+    std::fs::write(dir.0.join("rows.csv"), "secret,leak\nX,1\n").unwrap();
+    let e = read_leaf(&file).expect_err("read another file").to_string();
+    assert!(e.contains("changed while Tiles opened it"), "{e}");
+    assert!(read_leaf(&look(&dir.0, "rows.csv")).is_ok());
 }
 
 #[test]
@@ -220,4 +252,137 @@ fn a_path_outside_the_folder_is_refused_alike_whether_or_not_it_exists() {
     assert_eq!(refused(&sub, "gone.csv"), existing);
     // A missing file inside the folder still says to write it first.
     assert!(refused(&sub, "missing.csv").contains("write the rows to a file there first"));
+}
+
+/// The read-only security finding on 22 Dec: a dangling symlink whose target
+/// climbs through a folder link out of the working folder. Resolved by text,
+/// `b/../x.csv` lands back inside and gave "names no file" while the file
+/// outside was missing and "outside" once it existed. The walk follows `b`
+/// as the kernel does and refuses it as outside, never looking there.
+#[test]
+fn a_dangling_link_through_a_folder_link_out_tells_nothing_of_outside() {
+    let dir = Scratch::new("oracle");
+    let other = Scratch::new("oracle-out");
+    std::fs::create_dir_all(other.0.join("deep/dir")).unwrap();
+    symlink(other.0.join("deep/dir"), dir.0.join("b")).unwrap();
+    symlink("b/../x.csv", dir.0.join("a.csv")).unwrap();
+    let absent = refused(&dir.0, "a.csv");
+    assert!(absent.contains("outside the working folder"), "{absent}");
+    std::fs::write(other.0.join("deep/x.csv"), ROWS).unwrap();
+    assert_eq!(refused(&dir.0, "a.csv"), absent);
+    // A file of that name inside changes nothing either.
+    std::fs::write(dir.0.join("x.csv"), ROWS).unwrap();
+    assert_eq!(refused(&dir.0, "a.csv"), absent);
+}
+
+/// `..` after a symlink steps back from where the link led, as the kernel
+/// walks it, not from the link's own folder.
+#[test]
+fn a_dotdot_after_a_symlink_steps_back_from_where_it_led() {
+    let dir = Scratch::new("dotdot");
+    std::fs::create_dir_all(dir.0.join("deep/inner")).unwrap();
+    std::fs::write(dir.0.join("rows.csv"), ROWS).unwrap();
+    std::fs::write(dir.0.join("deep/rows.csv"), "deep,n\nA,1\n").unwrap();
+    symlink("deep/inner", dir.0.join("away")).unwrap();
+    let table = read_in(&dir.0, &source("away/../rows.csv")).expect("read");
+    assert_eq!(table.columns()[0].name, "deep");
+    // A relative link that climbs above the folder is outside.
+    symlink("../../elsewhere.csv", dir.0.join("deep/up.csv")).unwrap();
+    assert!(refused(&dir.0, "deep/up.csv").contains("outside"));
+}
+
+/// A path is judged outside by its text before anything is looked at.
+#[test]
+fn beneath_judges_the_path_by_its_text() {
+    let root = Path::new("/work/project");
+    let given = Path::new("/link/project");
+    let inside = |p: &str| beneath(given, root, Path::new(p)).map(Path::to_path_buf);
+    assert_eq!(inside("out/rows.csv"), Some("out/rows.csv".into()));
+    assert_eq!(inside("out/../rows.csv"), Some("out/../rows.csv".into()));
+    assert_eq!(inside("/work/project/rows.csv"), Some("rows.csv".into()));
+    assert_eq!(inside("/link/project/rows.csv"), Some("rows.csv".into()));
+    for outside in [
+        "../rows.csv",
+        "out/../../rows.csv",
+        "./../project/rows.csv",
+        "/work/other/rows.csv",
+        "/work/project/../other/rows.csv",
+        "/etc/passwd.csv",
+    ] {
+        assert_eq!(inside(outside), None, "{outside}");
+    }
+}
+
+/// Hidden parts are refused before they are looked at, a dotted folder too.
+#[test]
+fn a_hidden_file_or_folder_is_refused() {
+    let dir = Scratch::new("hidden");
+    std::fs::create_dir(dir.0.join(".config")).unwrap();
+    std::fs::write(dir.0.join(".config/rows.csv"), ROWS).unwrap();
+    std::fs::write(dir.0.join(".rows.csv"), ROWS).unwrap();
+    for path in [".config/rows.csv", ".rows.csv", "./.config/rows.csv"] {
+        assert!(
+            refused(&dir.0, path).contains("starts with a dot"),
+            "{path}"
+        );
+    }
+    assert!(refused(&dir.0, ".missing/rows.csv").contains("starts with a dot"));
+}
+
+/// The home folder or `/` as the working folder holds every file of the
+/// user's, so nothing is read there.
+#[test]
+fn the_home_folder_or_the_root_is_no_working_folder() {
+    let dir = Scratch::new("home");
+    std::fs::write(dir.0.join("rows.csv"), ROWS).unwrap();
+    let e = read_from(&dir.0, Some(&dir.0), &source("rows.csv"))
+        .expect_err("read at home")
+        .to_string();
+    assert!(e.contains("home folder"), "{e}");
+    let other = Scratch::new("home-other");
+    assert!(read_from(&dir.0, Some(&other.0), &source("rows.csv")).is_ok());
+    let e = read_from(Path::new("/"), None, &source("rows.csv"))
+        .expect_err("read at the root")
+        .to_string();
+    assert!(e.contains("root"), "{e}");
+}
+
+/// A reader without end that fails the test once it is read past one byte
+/// over the limit.
+struct Endless(usize);
+
+impl std::io::Read for Endless {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0 += buf.len();
+        assert!(self.0 <= MAX_FILE_BYTES + 1, "read past the limit");
+        buf.fill(b'a');
+        Ok(buf.len())
+    }
+}
+
+/// The read stops one byte past the limit, whatever the reader holds.
+#[test]
+fn the_read_stops_one_byte_past_the_limit() {
+    let e = read_capped(Endless(0))
+        .expect_err("read without end")
+        .to_string();
+    assert!(e.contains("byte limit"), "{e}");
+    let at_limit = read_capped(std::io::repeat(b'a').take(MAX_FILE_BYTES as u64)).unwrap();
+    assert_eq!(at_limit.len(), MAX_FILE_BYTES);
+}
+
+/// An oversized file is refused by its size from the look alone: one that
+/// cannot even be opened still gets the size refusal, not "permission
+/// denied".
+#[test]
+fn an_oversized_file_is_refused_by_its_size_without_an_open() {
+    let dir = Scratch::new("sparse");
+    let path = dir.0.join("huge.csv");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(10 * 1024 * 1024 * 1024)
+        .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let e = refused(&dir.0, "huge.csv");
+    assert!(e.contains("10737418240 bytes"), "{e}");
 }
