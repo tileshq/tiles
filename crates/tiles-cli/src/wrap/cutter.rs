@@ -28,11 +28,14 @@
 //!
 //! The thread starts at the first ask, so a session that never cuts has none.
 //!
-//! **Replays.** In a test build, `TILES_CUT_INLINE=1` cuts every job where it
-//! is asked, as when no thread can be started, so a recorded session replayed
-//! through the painter draws the same frames every time: with the thread, a
-//! job may or may not be taken before the painter supersedes it or meets the
-//! bound. CI's recorded-sessions job sets it. Other builds never read it.
+//! **Replays.** In a test build, `TILES_CUT_INLINE=1` has the painter's
+//! cutter ([`Cutter::for_painter`]) cut every job where it is asked, as when
+//! no thread can be started, so a recorded session replayed through the
+//! painter draws the same frames every time: with the thread, a job may or
+//! may not be taken before the painter supersedes it or meets the bound.
+//! CI's recorded-sessions job sets it. [`Cutter::new`] never reads it, so the
+//! thread's own tests run the thread whatever is set, and other builds never
+//! read it.
 
 use std::collections::VecDeque;
 use std::panic::{self, AssertUnwindSafe};
@@ -106,7 +109,7 @@ pub(crate) struct Cutter {
 }
 
 impl Cutter {
-    /// A cutter with no thread yet.
+    /// A cutter with no thread yet. It never reads the environment.
     pub(crate) fn new() -> Self {
         Self {
             shared: Arc::default(),
@@ -114,8 +117,16 @@ impl Cutter {
             thread: None,
             next: 0,
             inline: VecDeque::new(),
-            failed: cut_inline_asked(),
+            failed: false,
         }
+    }
+
+    /// The painter's cutter: [`Cutter::new`], or in a test build asked to
+    /// (`TILES_CUT_INLINE=1`) one that cuts every job where it is asked.
+    pub(crate) fn for_painter() -> Self {
+        let mut cutter = Self::new();
+        cutter.failed = cut_inline_asked();
+        cutter
     }
 
     /// A cutter that never starts a thread: every job is cut where it is
@@ -267,11 +278,22 @@ impl Drop for Cutter {
     }
 }
 
-/// A test build asked to cut every job where it is asked: `TILES_CUT_INLINE`
-/// is `1`.
+/// The variable that asks a test build's painter to cut every job where it
+/// is asked.
+#[cfg(test)]
+const CUT_INLINE: &str = "TILES_CUT_INLINE";
+
+/// A test build asked to cut every job where it is asked: [`CUT_INLINE`] is
+/// `1`.
 #[cfg(test)]
 fn cut_inline_asked() -> bool {
-    std::env::var_os("TILES_CUT_INLINE").is_some_and(|v| v == "1")
+    cut_inline_from(std::env::var_os(CUT_INLINE).as_deref())
+}
+
+/// Whether [`CUT_INLINE`] set to `value` asks to cut inline: only `1` does.
+#[cfg(test)]
+fn cut_inline_from(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|v| v == "1")
 }
 
 /// Never outside a test build.
@@ -317,11 +339,12 @@ fn run(shared: &Shared, done: &Sender<Done>) {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Barrier, mpsc};
     use std::time::{Duration, Instant};
 
-    use super::{Cutter, QUEUE};
+    use super::{Cutter, QUEUE, cut_inline_from};
     use crate::wrap::paint::{Cut, CutWork};
 
     /// Rows `first` to `first + count` of card `card`'s entrance frame
@@ -461,6 +484,17 @@ mod tests {
         let done: Vec<u64> = cutter.take().into_iter().map(|d| d.0).collect();
         assert_eq!(done, tickets);
         assert_eq!(cutter.take().len(), 0);
+    }
+
+    /// Only `1` asks to cut inline; unset, `0` or any other value keeps the
+    /// thread.
+    #[test]
+    fn only_a_one_asks_to_cut_inline() {
+        assert!(cut_inline_from(Some(OsStr::new("1"))));
+        assert!(!cut_inline_from(None));
+        for value in ["0", "", "true", "yes", " 1", "1 "] {
+            assert!(!cut_inline_from(Some(OsStr::new(value))), "{value:?}");
+        }
     }
 
     #[test]
