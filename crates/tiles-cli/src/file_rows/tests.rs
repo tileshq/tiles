@@ -1,6 +1,6 @@
 //! Every refusal of a file source's path (ADR-170): outside the working
-//! folder, a symlink out of it, a hidden part, the home folder or `/` as the
-//! working folder, a folder, a FIFO, a socket, a device, a missing file, an
+//! folder, a symlink out of it, a hidden part, the home folder, a folder
+//! holding it or `/` as the working folder, a folder, a FIFO, a socket, a device, a missing file, an
 //! oversized one, and a component swapped after it was looked at. None
 //! names the path or the folder.
 
@@ -329,8 +329,9 @@ fn a_hidden_file_or_folder_is_refused() {
     assert!(refused(&dir.0, ".missing/rows.csv").contains("starts with a dot"));
 }
 
-/// The home folder or `/` as the working folder holds every file of the
-/// user's, so nothing is read there.
+/// The home folder, a folder holding it, or `/` as the working folder holds
+/// every file of the user's, so nothing is read there; a project folder
+/// inside home is read.
 #[test]
 fn the_home_folder_or_the_root_is_no_working_folder() {
     let dir = Scratch::new("home");
@@ -339,6 +340,19 @@ fn the_home_folder_or_the_root_is_no_working_folder() {
         .expect_err("read at home")
         .to_string();
     assert!(e.contains("home folder"), "{e}");
+    let home = dir.0.join("a/home");
+    std::fs::create_dir_all(home.join("project")).unwrap();
+    std::fs::write(dir.0.join("a/rows.csv"), ROWS).unwrap();
+    let e = read_from(&dir.0.join("a"), Some(&home), &source("rows.csv"))
+        .expect_err("read above home")
+        .to_string();
+    assert!(e.contains("home folder"), "{e}");
+    let e = read_from(&dir.0, Some(&home), &source("rows.csv"))
+        .expect_err("read two above home")
+        .to_string();
+    assert!(e.contains("home folder"), "{e}");
+    std::fs::write(home.join("project/rows.csv"), ROWS).unwrap();
+    assert!(read_from(&home.join("project"), Some(&home), &source("rows.csv")).is_ok());
     let other = Scratch::new("home-other");
     assert!(read_from(&dir.0, Some(&other.0), &source("rows.csv")).is_ok());
     let e = read_from(Path::new("/"), None, &source("rows.csv"))

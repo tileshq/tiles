@@ -2,7 +2,7 @@
 //!
 //! The working folder is this process's current directory, the folder the
 //! coding tool started Tiles in; Tiles reads no file when that folder is
-//! the home folder or `/`. A path names a file in it, relative or absolute.
+//! the home folder, a folder that holds it, or `/`. A path names a file in it, relative or absolute.
 //! Tiles first refuses, by the path's text alone, one that names a place
 //! outside the folder. Then it walks the path from the folder one component
 //! at a time, as the kernel would, but itself: each folder is opened with no
@@ -129,7 +129,7 @@ fn hidden() -> DataError {
 
 fn too_wide() -> DataError {
     refusal(
-        "is not read while the working folder is the home folder or the file system's root",
+        "is not read while the working folder is the home folder, a folder that holds it, or the file system's root",
         "start the coding tool in the project's folder",
     )
 }
@@ -138,7 +138,7 @@ fn too_wide() -> DataError {
 ///
 /// # Errors
 ///
-/// The refusal: the path's text, the folder is home or `/`, a file outside
+/// The refusal: the path's text, the folder is or holds home, or is `/`, a file outside
 /// `root`, a hidden part, not a regular file, over the size limit, changed
 /// while opened, or rows that break a rule.
 pub fn read_in(root: &Path, source: &FileSource) -> Result<Table, DataError> {
@@ -152,10 +152,10 @@ pub fn read_in(root: &Path, source: &FileSource) -> Result<Table, DataError> {
 fn read_from(given: &Path, home: Option<&Path>, source: &FileSource) -> Result<Table, DataError> {
     let format = source.validate()?;
     let root = std::fs::canonicalize(given).map_err(|_| unreadable_folder())?;
-    let at_home = home
+    let holds_home = home
         .and_then(|home| std::fs::canonicalize(home).ok())
-        .is_some_and(|home| home == root);
-    if at_home || root.parent().is_none() {
+        .is_some_and(|home| home.starts_with(&root));
+    if holds_home || root.parent().is_none() {
         return Err(too_wide());
     }
     // The outside case is decided by the path's text before anything is
