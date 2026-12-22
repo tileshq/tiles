@@ -1445,11 +1445,10 @@ fn keep_line_alone(intent: &mut Intent, line: &str, kept: &mut Vec<(String, Vec<
 /// [`mend_highlight`] for the title: a highlight is a claim the title makes
 /// about the items it names (playbook K1), so of `kept`, each label with
 /// every text the call sent for it, one the title names by none of them,
-/// nor as a [`period_named`] among the labels of the card's `cols`, dated
-/// where its own column is all date periods, is left out, and with none
-/// named the card draws as an overview (one series every mark in the
-/// accent, several their category colours). A bar-line's line the title
-/// names keeps the accent alone ([`keep_line_alone`]). Of `valued`,
+/// nor as a [`period_named`] among the card's `labels`, is left out, and
+/// with none named the card draws as an overview (one series every mark in
+/// the accent, several their category colours). A bar-line's line the
+/// title names keeps the accent alone ([`keep_line_alone`]). Of `valued`,
 /// each row read from a value with the value sent, only a kept row's is
 /// noted. Returns the texts sent for what was left out, quoted, for the
 /// note [`mend_highlight`] writes once the card's highlight is known.
@@ -1460,20 +1459,16 @@ fn unnamed_highlight(
     valued: Vec<(String, String)>,
     cols: &[usize],
 ) -> Vec<String> {
-    let columns: Vec<BTreeSet<String>> = cols
+    let labels: BTreeSet<String> = intent
+        .table
+        .rows
         .iter()
-        .map(|&c| intent.table.rows.iter().map(|row| row[c].label()).collect())
+        .flat_map(|row| cols.iter().map(|&c| row[c].label()))
         .collect();
-    let labels: BTreeSet<String> = columns.iter().flatten().cloned().collect();
-    let dated = |label: &str| {
-        columns
-            .iter()
-            .any(|c| c.contains(label) && c.iter().all(|l| period(l).is_some()))
-    };
     let title = intent.title.clone();
     let named = |label: &str, sent: &[String]| {
         title_names(&title, label)
-            || period_named(&title, label, &labels, dated(label))
+            || period_named(&title, label, &labels)
             || sent.iter().any(|s| title_names(&title, s))
     };
     let line = intent
@@ -1556,10 +1551,11 @@ fn period(label: &str) -> Option<Period> {
 /// names a month only where it is capitalized, or beside a card year or a
 /// day number, so "Signups peaked in May" names `2026-05` and "Signups may
 /// recover" none. As the title's first word, which is capitalized anyway,
-/// it names its month only where `dated`, every label of the column holding
-/// `label` a date period, so "May was the busiest month" names `2026-05` on
-/// a line whose series are `EU` and `US`.
-fn period_named(title: &str, label: &str, labels: &BTreeSet<String>, dated: bool) -> bool {
+/// it names its month unless the word after it shows the common word
+/// ([`first_word_common`]), so "May was the busiest month" and "March set a
+/// record" name `2026-05` and `2026-03`, while "May we suggest a look" and
+/// "March forward" name none.
+fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
     const MONTHS: [&str; 12] = [
         "January",
         "February",
@@ -1585,23 +1581,15 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>, dated: bool
         .filter(|w| !w.is_empty())
         .collect();
     let words: Vec<String> = written.iter().map(|w| w.to_lowercase()).collect();
-    let capitalized = |i: usize| (i > 0 || dated) && written[i].starts_with(char::is_uppercase);
+    let capitalized = |i: usize| {
+        written[i].starts_with(char::is_uppercase)
+            && (i > 0 || !first_word_common(&words[0], words.get(1).map(String::as_str)))
+    };
     let card_year = |w: &str| {
         w.len() == 4
             && w.bytes().all(|b| b.is_ascii_digit())
             && w.parse()
                 .is_ok_and(|n: u32| periods.iter().any(|p| p.0 == n))
-    };
-    // A day number, also as an ordinal, "4" or "4th".
-    let day_of = |w: &str| {
-        let n = ["st", "nd", "rd", "th"]
-            .iter()
-            .find_map(|s| w.strip_suffix(s))
-            .unwrap_or(w);
-        (n.len() <= 2 && n.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| n.parse::<u32>().ok())
-            .flatten()
-            .filter(|d| (1..=31).contains(d))
     };
     let day_number = |w: &str| day_of(w).is_some();
     // The words right before and after words[from..=to].
@@ -1663,6 +1651,46 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>, dated: bool
             || day_named(&name[..3])
     });
     month || (alone(&|p| p.2 == q) && names(&format!("q{q}")))
+}
+
+/// The day of the month a title's lower-case word `w` writes, 1 to 31,
+/// also as an ordinal with the ending that fits it: "4" or "4th", "21st",
+/// but not "4st".
+fn day_of(w: &str) -> Option<u32> {
+    let digits = w.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let d = (!digits.is_empty() && digits.len() <= 2 && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| digits.parse::<u32>().ok())
+        .flatten()
+        .filter(|d| (1..=31).contains(d))?;
+    let ending = match d {
+        1 | 21 | 31 => "st",
+        2 | 22 => "nd",
+        3 | 23 => "rd",
+        _ => "th",
+    };
+    let rest = &w[digits.len()..];
+    (rest.is_empty() || rest == ending).then_some(d)
+}
+
+/// Whether a title opening with `first`, the month word "may", "march" or
+/// "mar" in lower case, followed by `next`, uses it as the common word: the
+/// modal "May we suggest" or "May the best plan win", or the verb "March
+/// forward" or "Mar the record", by the subject, determiner or adverb after
+/// it. No other word is.
+fn first_word_common(first: &str, next: Option<&str>) -> bool {
+    const AFTER_MAY: [&str; 17] = [
+        "we", "you", "i", "they", "he", "she", "it", "this", "these", "those", "the", "our",
+        "your", "all", "each", "every", "some",
+    ];
+    const AFTER_MARCH: [&str; 8] = [
+        "forward", "on", "ahead", "onward", "onwards", "the", "our", "your",
+    ];
+    let next = next.unwrap_or("");
+    match first {
+        "may" => AFTER_MAY.contains(&next),
+        "march" | "mar" => AFTER_MARCH.contains(&next),
+        _ => false,
+    }
 }
 
 /// Whether `title` names `label`, for the highlight a title keeps (K1) and
