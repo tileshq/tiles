@@ -2409,6 +2409,72 @@ fn worst_case_text_stays_on_the_card_and_axis_labels_apart() {
     }
 }
 
+/// Grouped columns whose values do not fit over their sub-bars take a y
+/// axis; every tick label on it stays fully on the card at 432 px, in both
+/// themes (C2, ADR-049).
+#[test]
+fn grouped_bar_worst_case_y_ticks_stay_on_the_card_at_432() {
+    let e = engine();
+    let v: serde_json::Value =
+        serde_json::from_str(include_str!("intents/worst-case/grouped-bar-worst.json")).unwrap();
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for &theme in &[light(), dark()] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width: 432.0,
+                    theme,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        assert!(
+            s.y_axis,
+            "{}: the worst-case grouped columns take their y axis",
+            theme.name()
+        );
+        let ticks: Vec<&Item> = s
+            .part(Part::AxisLabel)
+            .filter(|i| {
+                matches!(
+                    i.shape,
+                    Shape::Text {
+                        anchor: Anchor::End,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert!(
+            !ticks.is_empty(),
+            "{}: the y axis draws its tick labels",
+            theme.name()
+        );
+        for item in ticks {
+            let b = text_box(&e, item);
+            assert!(
+                b.left >= s.card.left && b.right <= s.card.right,
+                "{}: y tick {:?} runs off the card: {b:?} outside {:?}",
+                theme.name(),
+                item.text(),
+                s.card
+            );
+        }
+        for item in s.part(Part::Mark) {
+            let Shape::Rect { rect, .. } = item.shape else {
+                continue;
+            };
+            assert!(
+                rect.left >= s.plot.left - 0.01 && rect.right <= s.plot.right + 0.01,
+                "{}: column {rect:?} spills past the plot {:?}",
+                theme.name(),
+                s.plot
+            );
+        }
+    }
+}
+
 /// A label too long for its room keeps the end it starts reading from: a
 /// left-to-right name its left with the ellipsis after it, a right-to-left
 /// name its right with the ellipsis before it, where the cut lands.
