@@ -6200,8 +6200,8 @@ fn titled(title: &str, highlight: &[&str], series: bool) -> (tiles_intent::Inten
 
 /// K1 (owner, 21 Dec 2026): a highlight is a claim the title makes about
 /// the items it names. Highlighted labels the title names, as written,
-/// ignoring case unless short or in capitals, as whole words, keep the
-/// accent; one or several.
+/// ignoring case unless short, as whole words, keep the accent; one or
+/// several.
 #[test]
 fn k1_a_highlight_the_title_names_is_kept() {
     let (i, s) = titled("Signups dropped in W3", &["W3"], false);
@@ -6476,9 +6476,11 @@ fn k1_a_title_names_a_day_by_its_month_and_day_number() {
     );
 }
 
-/// K1: a short label, or one in capitals, that is also a common word is
-/// not named by that word on an overview title, nor is a month that is
-/// one, "may", without a year or day beside it.
+/// K1 (owner, 22 Dec 2026): a short label that is also a common word is not
+/// named by that word on an overview title, nor is a month that is one,
+/// "may", written in lower case or as the title's first word without a year
+/// or day beside it; a longer label in capitals is named in any case, and a
+/// capitalized month word inside the title names its month.
 #[test]
 fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
     let bars = |labels: &[&str], title: &str, highlight: &str| {
@@ -6512,6 +6514,90 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
     );
     let kept = periods_kept(&months, "May was the busiest month of 2026", &["2026-05"]);
     assert!(kept.is_empty(), "K1: {kept:?}");
+    assert_eq!(
+        periods_kept(&months, "Signups peaked in May", &["2026-05"]),
+        ["2026-05"],
+        "K1"
+    );
+    let spring = ["2026-02", "2026-03", "2026-04"];
+    for title in ["Revenue fell in March", "Revenue fell in Mar"] {
+        let kept = periods_kept(&spring, title, &["2026-03"]);
+        assert_eq!(kept, ["2026-03"], "K1 {title:?}");
+    }
+    let tiers = ["ENTERPRISE", "TEAM", "STARTER"];
+    assert_eq!(
+        bars(&tiers, "Enterprise leads", "ENTERPRISE"),
+        ["ENTERPRISE"],
+        "K1"
+    );
+}
+
+/// K1: on bar-line, a highlight naming the line keeps the line alone only
+/// where the title names the line; otherwise the line is left out and the
+/// month the title names keeps the accent.
+#[test]
+fn k1_a_bar_line_title_not_naming_its_line_keeps_the_month_it_names() {
+    let e = engine();
+    let mut v = fixture("bar-line");
+    v["title"] = "Trials peaked in Jun".into();
+    v["highlight"] = serde_json::json!(["trial rate", "Jun"]);
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    assert_eq!(intent.highlight, ["Jun"], "K1");
+    assert_eq!(
+        intent.notes,
+        ["The title does not name highlight \"trial rate\", so Tiles left it out."]
+    );
+    assert!(e.scene(&intent, &Options::default()).is_ok());
+}
+
+/// K1: a highlight the title does not name, left out on a grouped-bar card
+/// whose title names one series, gives way to that series, and the result
+/// says the left-out value went, not that the card has no highlight.
+#[test]
+fn k1_a_dropped_highlight_gives_way_to_the_series_the_title_names() {
+    let e = engine();
+    let mut v = fixture("grouped-bar");
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        if row["region"] == "North" {
+            row["region"] = "Berlin".into();
+        }
+    }
+    v["title"] = "Every region grew in 2026".into();
+    v["highlight"] = serde_json::json!(["Berlin"]);
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    assert_eq!(intent.highlight, ["2026"], "K1");
+    assert_eq!(
+        intent.notes,
+        [
+            "The title does not name highlight \"Berlin\", so Tiles left it out.",
+            "The title names \"2026\", so Tiles highlighted it.",
+        ]
+    );
+    assert!(e.scene(&intent, &Options::default()).is_ok());
+}
+
+/// K1: the highlight a grouped-bar title gives when none is sent and the
+/// one a title keeps are read by one rule, so a single-letter series the
+/// title's first word spells is named by neither.
+#[test]
+fn k1_a_title_names_a_series_by_one_rule_on_both_routes() {
+    assert_reads_nothing(grouped_as("A", "B"), "A look at plan revenue");
+    let e = engine();
+    let mut v = grouped_as("A", "B");
+    v["title"] = "A led every region".into();
+    v["highlight"] = serde_json::json!(["A"]);
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    assert!(intent.highlight.is_empty(), "K1: {:?}", intent.highlight);
+    assert_eq!(
+        intent.notes,
+        [
+            "The title names no highlighted value (\"A\"), so Tiles drew the card without a \
+             highlight; highlight only the items a title's claim names."
+        ]
+    );
 }
 
 /// K1: a label the title holds only part of, or holds only inside a longer
