@@ -651,7 +651,7 @@ pub fn load(dev_dir: Option<&std::path::Path>) -> Result<Vec<Form>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{EMBEDDED, Form, load};
+    use super::{EMBEDDED, Form, NEAREST, load, nearest};
 
     #[test]
     fn every_embedded_form_loads_and_is_named_after_its_file() {
@@ -660,6 +660,34 @@ mod tests {
         for (f, (file, _)) in forms.iter().zip(EMBEDDED) {
             assert_eq!(f.name, *file);
         }
+    }
+
+    /// Each nearest form is a form the build embeds and no listed kind is
+    /// itself a form, so a mistyped or stale entry fails here (ADR-176).
+    #[test]
+    fn every_nearest_form_is_embedded_and_no_listed_kind_is_a_form() {
+        let names: Vec<&str> = EMBEDDED.iter().map(|(n, _)| *n).collect();
+        for (kinds, to, why) in NEAREST {
+            assert!(names.contains(to), "{kinds:?}: {to} is not a form");
+            assert!(!why.is_empty(), "{to}: says what it draws");
+            for kind in *kinds {
+                assert!(!names.contains(kind), "{kind} is a form of its own");
+            }
+        }
+    }
+
+    /// A listed form missing from the forms loaded is not named: the kind
+    /// falls back to the list (ADR-176).
+    #[test]
+    fn a_nearest_form_missing_from_the_build_is_skipped() {
+        let forms = load(None).unwrap();
+        assert_eq!(
+            nearest("pie", &forms),
+            Some(("donut", Some("it splits a whole into two to five parts")))
+        );
+        let without: Vec<Form> = forms.into_iter().filter(|f| f.name != "donut").collect();
+        assert_eq!(nearest("pie", &without), None);
+        assert_eq!(nearest("bars", &without), Some(("bar", None)));
     }
 
     #[test]

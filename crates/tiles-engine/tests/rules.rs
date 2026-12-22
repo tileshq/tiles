@@ -2202,30 +2202,45 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
         v["form"] = form.into();
         scene_of(&v).unwrap_err().to_string()
     };
-    for (asked, nearest) in [
-        ("pie", "donut"),
-        ("doughnut", "donut"),
-        ("ring", "donut"),
-        ("heatmap", "calendar-heatmap"),
-        ("sankey", "funnel"),
-        ("gantt", "dumbbell"),
-        ("treemap", "bar"),
-        ("table", "bar"),
-        ("Pie chart", "donut"),
-        ("pie charts", "donut"),
-        ("gantt charts", "dumbbell"),
-        ("violin", "box-plot"),
+    // Every kind the nearest-form list holds, each with its whole line
+    // written out here, so a dropped kind, a mistyped target or a wrong
+    // "what it draws" fails.
+    let whole = "it splits a whole into two to five parts";
+    let shades = "it shades one value by row and column";
+    let steps = "it counts what is left at each step";
+    let span = "it draws each row from a start to an end";
+    let rows = "it lists one labelled value per row";
+    for (asked, nearest, draws) in [
+        ("pie", "donut", whole),
+        ("doughnut", "donut", whole),
+        ("ring", "donut", whole),
+        ("Pie chart", "donut", whole),
+        ("pie charts", "donut", whole),
+        ("heatmap", "calendar-heatmap", shades),
+        ("heat-map", "calendar-heatmap", shades),
+        ("matrix", "calendar-heatmap", shades),
+        ("cohort", "calendar-heatmap", shades),
+        ("sankey", "funnel", steps),
+        ("flow", "funnel", steps),
+        ("alluvial", "funnel", steps),
+        ("gantt", "dumbbell", span),
+        ("timeline", "dumbbell", span),
+        ("gantt charts", "dumbbell", span),
+        ("treemap", "bar", rows),
+        ("tree-map", "bar", rows),
+        ("table", "bar", rows),
+        ("violin", "box-plot", "it draws each group's spread"),
+        ("bubble", "scatter", "it plots one value against another"),
+        ("kpi", "big-number", "it shows one figure"),
+        ("number", "big-number", "it shows one figure"),
+        ("metric", "big-number", "it shows one figure"),
+        ("stat", "big-number", "it shows one figure"),
+        ("sparkline", "line", "it draws one value over time"),
     ] {
-        let err = refusal(asked);
-        let head = format!("form: \"{asked}\" is not a form; use {nearest}, the nearest form: ");
-        assert!(err.starts_with(&head), "{asked}: {err}");
-        assert!(
-            !err.contains("use one of"),
-            "{asked}: one form, not the list: {err}"
+        assert_eq!(
+            refusal(asked),
+            format!("form: \"{asked}\" is not a form; use {nearest}, the nearest form: {draws}"),
         );
-        assert!(!err.contains('\n'), "{asked}: one line: {err}");
-        let e = engine();
-        assert!(e.form(nearest).is_ok(), "{nearest} is a form");
     }
     for (asked, spelled) in [
         ("Stacked_Bar", "stacked-bar"),
