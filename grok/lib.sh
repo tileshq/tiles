@@ -53,7 +53,7 @@ cardseen(){
 }
 cardok(){
   tag=$1; shot=$O/$tag-card.png; [ -f "$shot" ] || shot=$O/$tag-crisp.png
-  if cardseen "$tag"; then echo "card ok $tag"; else echo "card missing $tag (trace $O/$tag-trace.txt, still $shot)"; fi
+  if cardseen "$tag"; then echo "card ok $tag"; else fail "card missing $tag (trace $O/$tag-trace.txt, still $shot)"; fi
 }
 jobdone(){
   e=$?
@@ -90,6 +90,12 @@ win(){ cmd=$3
 case $cmd in *opencode*) prep_oc; cmd=$(printf '%s\n' "$cmd" | sed -E 's/ --model [^ ]+//g; s/ --auto//g'); LIVE=1;; *tiles-*) LIVE=1;; esac
 printf '#!/bin/zsh\nunset TMUX TMUX_PANE STY NO_COLOR\ncd %s\nexport PATH="%s:$PATH"\nexport TILES_UPDATE_CHECK=off TILES_TRACE=%s/%s-trace.txt\n%s\n' $G/ws "$PATH" $O $2 "$cmd" >$G/$2.sh; chmod +x $G/$2.sh
 case $1 in ghostty) env -u TMUX -u TMUX_PANE -u STY open -na Ghostty --args -e $G/$2.sh;; iterm) osascript -e "tell application \"iTerm\" to create window with default profile command \"$G/$2.sh\"";; terminal) osascript -e "tell application \"Terminal\" to do script \"$G/$2.sh\"";; *) env -u TMUX -u TMUX_PANE -u STY open -a $1; sleep 8; ty "$G/$2.sh";; esac; sleep 6; fit; echo "window $1 $2"; }
-oc(){ need opencode; win $1 $2 "$G/tiles-$3 run opencode"; sleep 25; ty "$4"; t0=$(date +%s); for i in $(seq 60); do sleep 2; cardseen $2 && { echo "card first in the trace $(( $(date +%s)-t0 )) s after the prompt ($(date -u +%H:%M:%SZ))"; break; }; done; sleep 3; st $2-card; cardok $2; [ "$1" = terminal ] || inlinechk $2; }
+nb2(){ osascript -e 'tell application "System Events" to tell process "NotificationCenter" to repeat with e in (entire contents of window 1)' -e 'try' -e 'perform (first action of e whose name is "AXDismiss" or description is "Close")' -e 'end try' -e 'end repeat' >/dev/null 2>&1; echo "banners clear exit $?"; }
+landed(){ find $HOME/.local/share/opencode -newer $G/mark -type f 2>/dev/null | xargs grep -lF "$1" 2>/dev/null | grep -q .; }
+put(){ case $1 in ghostty) a=Ghostty;; iterm) a=iTerm;; terminal) a=Terminal;; *) a=$1;; esac; k=$(printf %s "$3" | cut -c1-25)
+  for n in 1 2; do touch $G/mark; sleep 1; nb2; osascript -e "tell application \"$a\" to activate"; sleep 1; ty "$3"; sleep 2; nb2
+    for i in $(seq 15); do sleep 1; landed "$k" && { echo "prompt landed $2 try $n"; return 0; }; done; echo "prompt not seen $2 try $n"; st $2-noprompt-$n; done
+  echo "HARNESS FAIL prompt never landed $2 (not a card failure)"; FAIL=1; return 1; }
+oc(){ need opencode; win $1 $2 "$G/tiles-$3 run opencode"; sleep 25; put "$1" $2 "$4" || return 1; t0=$(date +%s); for i in $(seq 60); do sleep 2; cardseen $2 && { echo "card first in the trace $(( $(date +%s)-t0 )) s after the prompt ($(date -u +%H:%M:%SZ))"; break; }; done; sleep 3; st $2-card; cardok $2; [ "$1" = terminal ] || inlinechk $2; }
 inlinechk(){ w=$(ps -axww -o command= | grep -c '[o]sascript -l JavaScript -e .* follow'); n=$(grep -c 'window: opened' $O/$1-trace.txt 2>/dev/null); echo "inline check $1: trace window lines ${n:-0}, window processes $w"; [ "${n:-0}" = 0 ] && [ "$w" = 0 ] || fail "card in the window, not inline: $1"; }
 quit(){ osascript -e "tell application \"$1\" to quit"; sleep 3; }
