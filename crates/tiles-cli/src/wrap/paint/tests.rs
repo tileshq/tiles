@@ -2687,7 +2687,10 @@ fn precut_an_entrance_scrolled_by_output_goes_on_a_frame_a_cut_after_the_output_
     let _ = p.feed(block.as_bytes());
     assert!(p.whole.contains("a1b2c3"), "typed whole at the top");
     // As in the card scrolled with no entrance: 26 lines 20 ms apart, the
-    // last 20 scrolling the card up to its rows 21 to 23.
+    // last 20 scrolling the card up to its rows 21 to 23. The painter's
+    // clock goes on 10 ms a step, never more, so a test thread that stalls
+    // catches up a tick at a time: the entrance's clock never jumps past
+    // frames whose parts it would stand and wait for.
     let started = Instant::now();
     let mut lines = 1..=26u16;
     let mut stopped = None;
@@ -2700,7 +2703,7 @@ fn precut_an_entrance_scrolled_by_output_goes_on_a_frame_a_cut_after_the_output_
         if let Some(wait) = at.checked_sub(started.elapsed()) {
             std::thread::sleep(wait);
         }
-        let now = Duration::from_millis(100) + started.elapsed();
+        let now = Duration::from_millis(100 + step * 10);
         if step.is_multiple_of(5) {
             let _ = p.tick(now);
         }
@@ -2780,6 +2783,8 @@ fn precut_a_dashboard_at_the_foot_shows_immediately_without_waiting_for_room() {
     for t in (100..=3600u64).step_by(10) {
         let now = Duration::from_millis(t);
         if t % 50 == 0 {
+            // The test's own clock: each part asked is made by the next tick.
+            p.settle_cuts();
             let _ = p.tick(now);
         }
         if t % 120 == 0
@@ -5187,6 +5192,7 @@ fn uncovered_precut_rows(
 /// row 49, scrolling up 19 times over 2,455 ms. No blank hole may last
 /// longer than 300 ms, and the input rule stays intact throughout.
 #[test]
+#[allow(clippy::too_many_lines)] // One replay, with every check at each step.
 fn precut_foot_of_screen_trace_never_shows_a_blank_hole_over_300ms() {
     let fake = Fake {
         cols: 51,
@@ -5228,10 +5234,11 @@ fn precut_foot_of_screen_trace_never_shows_a_blank_hole_over_300ms() {
     let mut current_typed = 0u16;
     let mut blank_since: Option<u64> = None;
     let mut longest_blank = 0u64;
-
+    // The test's own clock: each part asked is made by the next tick.
     for t in (base..=base + 3000).step_by(10) {
         let now = Duration::from_millis(t);
         if t % 50 == 0 {
+            p.settle_cuts();
             term.process(&p.tick(now));
         }
         if next_step < steps.len() && t >= base + steps[next_step].0 {
