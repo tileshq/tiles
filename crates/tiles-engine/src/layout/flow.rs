@@ -436,9 +436,20 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         }
     };
 
-    // Across: every stage's labels to the right of its bars, the last
-    // stage's in a gutter on the right and each other stage's in the whole
-    // gap before the next, short of a run of ribbon.
+    // The flows the title names: by their own label, or by both nodes.
+    let any = c.any_highlight();
+    let named_flow: Vec<bool> = g
+        .links
+        .iter()
+        .map(|l| {
+            any && (l.label.as_deref().is_some_and(|t| c.is_highlight(t))
+                || c.is_highlight(&g.nodes[l.from].label) && c.is_highlight(&g.nodes[l.to].label))
+        })
+        .collect();
+
+    // Across: the last stage's labels in a gutter on the right, the rest
+    // in the gaps between stages; the first stage's to the right of its
+    // bars and every middle stage's to the left of its own.
     let left = c.left + PAD;
     let right = c.left + c.width - PAD;
     let last = s_n - 1;
@@ -454,23 +465,49 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
     let bars = right - gutter;
     let gap = ((bars - left - f(s_n) * NODE_W) / f(last)).max(0.0);
     let xs: Vec<f32> = (0..s_n).map(|s| left + f(s) * (NODE_W + gap)).collect();
-    let room = |s: usize| -> f32 {
+    // A stage's labels take the gap on their side of its bars, or half of
+    // it where another stage's labels share it.
+    let room_in = |on_right: &[bool], s: usize| -> f32 {
         if s == last {
-            gutter - off
+            return gutter - off;
+        }
+        let gap_of = |t: usize| if on_right[t] { t } else { t - 1 };
+        if (0..last).filter(|&t| gap_of(t) == gap_of(s)).count() > 1 {
+            (gap / 2.0 - 1.5 * off).max(0.0)
         } else {
             (gap - 2.0 * off - MIN_RUN).max(0.0)
         }
     };
+    let fits_in = |on_right: &[bool], short: bool, with_share: bool, s: usize| {
+        stages[s]
+            .iter()
+            .all(|&n| c.width_of(&value_line(short, with_share, n), vs) <= room_in(on_right, s))
+    };
+    // Four stages leave the last gap free: a middle stage that sends no
+    // named flow writes to the right of its bars instead, into the gap
+    // before the next, where the first gap would cut a count or share or
+    // its labels would cover a named flow it receives.
+    let mut on_right: Vec<bool> = (0..s_n).map(|s| s == 0 || s == last).collect();
+    if s_n > 3 {
+        let cut = !(0..s_n).all(|s| fits_in(&on_right, false, true, s));
+        let named_at = |s: usize, end: fn(&Link) -> usize| {
+            g.links
+                .iter()
+                .zip(&named_flow)
+                .any(|(l, &named)| named && g.nodes[end(l)].stage == s)
+        };
+        for (s, side) in on_right.iter_mut().enumerate().take(last).skip(1) {
+            *side = !named_at(s, |l| l.from) && (cut || named_at(s, |l| l.to));
+        }
+    }
+    let room = |s: usize| room_in(&on_right, s);
     // Full counts where every count and share fits its room, else the
     // compact form a headline writes. A stage whose counts and shares
     // still miss their room writes its counts alone.
-    let fits = |short: bool, with_share: bool, s: usize| {
-        stages[s]
-            .iter()
-            .all(|&n| c.width_of(&value_line(short, with_share, n), vs) <= room(s))
-    };
-    let short = !(0..s_n).all(|s| fits(false, true, s));
-    let with_share: Vec<bool> = (0..s_n).map(|s| fits(short, true, s)).collect();
+    let short = !(0..s_n).all(|s| fits_in(&on_right, false, true, s));
+    let with_share: Vec<bool> = (0..s_n)
+        .map(|s| fits_in(&on_right, short, true, s))
+        .collect();
 
     // Down: one scale for every stage. Each node takes a slot at least as
     // tall as its label block less the gap beside it, so a stage of small
@@ -525,7 +562,6 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         enter[i] = in_at[l.to];
         in_at[l.to] += tall(l.value);
     }
-    let any = c.any_highlight();
     let mut named_links: Vec<(usize, Band)> = Vec::new();
     for &i in &order {
         let l = &g.links[i];
@@ -535,9 +571,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         if h <= 0.0 {
             continue;
         }
-        let named = any
-            && (l.label.as_deref().is_some_and(|t| c.is_highlight(t))
-                || c.is_highlight(&g.nodes[l.from].label) && c.is_highlight(&g.nodes[l.to].label));
+        let named = named_flow[i];
         let (e, col) = if named {
             c.named()
         } else {
@@ -623,7 +657,12 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
     // still misses its room left to the node's hover.
     let mut boxes: Vec<Rect> = Vec::new();
     for (s, st) in stages.iter().enumerate() {
-        let (x, space) = (xs[s] + NODE_W + off, room(s));
+        let (x, anchor) = if on_right[s] {
+            (xs[s] + NODE_W + off, Anchor::Start)
+        } else {
+            (xs[s] - off, Anchor::End)
+        };
+        let space = room(s);
         let names: Vec<String> = st.iter().map(|&n| g.nodes[n].label.clone()).collect();
         let share = if c.width > 0.0 { space / c.width } else { 0.0 };
         let shown = c.fit_all(&names, ls, share);
@@ -653,7 +692,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
                 if text.is_empty() || c.width_of(&text, style) > space {
                     continue;
                 }
-                let r = text_rect(c.width_of(&text, style), x, y, style, Anchor::Start);
+                let r = text_rect(c.width_of(&text, style), x, y, style, anchor);
                 if named_links.iter().any(|(_, b)| b.crosses(&r)) {
                     let patch = r.with_outset((KNOCKOUT_PAD, KNOCKOUT_PAD));
                     c.items.push(
@@ -669,17 +708,18 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
                         )
                         .grow(Grow::Fade),
                     );
+                    boxes.push(patch);
                 }
                 boxes.push(r);
                 let at = c.items.len();
-                c.text(part, text, x, y, style, Anchor::Start, color);
+                c.text(part, text, x, y, style, anchor, color);
                 c.items[at].grow = Grow::Fade;
             }
         }
     }
 
     // The named flow's count on its ribbon, where it fits clear of the
-    // node labels.
+    // node labels and their patches.
     for (i, band) in &named_links {
         let l = &g.links[*i];
         let text = match &l.label {

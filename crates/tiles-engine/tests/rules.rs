@@ -14696,12 +14696,18 @@ fn four_stage_flow() -> serde_json::Value {
 fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
     let e = engine();
     // At every width a card is drawn at, each node's lines stay on the
-    // card, clear of every other line and of every node bar.
+    // card, clear of every other line and of every node bar, and no count
+    // sits on a patch cut for another line.
     let worst: serde_json::Value =
         serde_json::from_str(include_str!("intents/worst-case/flow-worst.json")).unwrap();
     let one: serde_json::Value =
         serde_json::from_str(include_str!("intents/worst-case/flow-one-row.json")).unwrap();
-    for v in [fixture("flow"), worst, one, four_stage_flow()] {
+    // The first stage's labels cross a flow it sends when that flow is
+    // the one named, so its lines sit on patches.
+    let mut first = fixture("flow");
+    first["title"] = "310 of 1,240 CI runs failed first, a quarter of them".into();
+    first["highlight"] = serde_json::json!(["failed first"]);
+    for v in [fixture("flow"), worst, one, four_stage_flow(), first] {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
         for width in [
             tiles_engine::MIN_WIDTH,
@@ -14731,6 +14737,28 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
                 .filter(|i| i.text().is_some() && !matches!(i.part, Part::Title | Part::Subtitle))
                 .collect();
             let boxes: Vec<skia_safe::Rect> = lines.iter().map(|i| text_box(&e, i)).collect();
+            let patches: Vec<skia_safe::Rect> = s
+                .items
+                .iter()
+                .filter(|i| i.part == Part::Knockout)
+                .map(rect)
+                .collect();
+            for (line, b) in lines.iter().zip(&boxes) {
+                if line.part != Part::Value {
+                    continue;
+                }
+                for p in &patches {
+                    let owns = p.left <= b.left + 0.01
+                        && b.right <= p.right + 0.01
+                        && p.top <= b.top + 0.01
+                        && b.bottom <= p.bottom + 0.01;
+                    assert!(
+                        owns || !overlaps(b, p),
+                        "M25: {:?} sits on another line's patch on a {width} px card",
+                        line.text()
+                    );
+                }
+            }
             for (i, a) in boxes.iter().enumerate() {
                 assert!(
                     a.left >= s.card.left && a.right <= s.card.right,
@@ -14794,12 +14822,12 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
             );
         }
     }
-    // Each node's count sits level with it: the count lines just right of
+    // Each node's count sits level with it: the count lines just left of
     // the column, top to bottom, one a node.
     let mut counts: Vec<skia_safe::Rect> = lines
         .iter()
         .zip(&boxes)
-        .filter(|(i, b)| i.part == Part::Value && (b.left - column).abs() < 20.0)
+        .filter(|(i, b)| i.part == Part::Value && (b.right - column).abs() < 20.0)
         .map(|(_, b)| *b)
         .collect();
     counts.sort_by(|a, b| a.top.total_cmp(&b.top));
@@ -14867,6 +14895,70 @@ fn m25_a_flow_refuses_rows_it_cannot_draw_in_two_to_four_stages() {
 }
 
 #[test]
+fn m25_no_label_covers_the_named_flow() {
+    // A stage's labels sit on the side of its bars away from the flows it
+    // sends, so the named flow from a middle stage runs uncovered from
+    // bar to bar: no node line within its span and no patch cut into it.
+    let e = engine();
+    let mut four = four_stage_flow();
+    four["title"] = "3.46M who signed up for a trial activated a workspace".into();
+    four["highlight"] = serde_json::json!(["Signed up for a trial", "Activated a workspace"]);
+    for v in [fixture("flow"), four] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [
+            tiles_engine::MIN_WIDTH,
+            300.0,
+            320.0,
+            345.0,
+            380.0,
+            420.0,
+            460.0,
+            540.0,
+            640.0,
+            900.0,
+        ] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let (_, ribbons) = flow_parts(&s);
+            let named: Vec<_> = ribbons
+                .iter()
+                .filter(|r| ACCENT.contains(&r.3.emphasis))
+                .collect();
+            assert_eq!(named.len(), 1, "M25: one named flow on a {width} px card");
+            let ((x0, _), (x1, _), _, _) = named[0];
+            assert!(
+                !s.items.iter().any(|i| i.part == Part::Knockout),
+                "M25: no patch cut into the named flow on a {width} px card"
+            );
+            for i in s.items.iter().filter(|i| {
+                matches!(i.part, Part::AxisLabel | Part::Value)
+                    && !matches!(
+                        i.shape,
+                        Shape::Text {
+                            anchor: Anchor::Middle,
+                            ..
+                        }
+                    )
+            }) {
+                let b = text_box(&e, i);
+                assert!(
+                    b.right <= *x0 || b.left >= *x1,
+                    "M25: {:?} covers the named flow on a {width} px card",
+                    i.text()
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn m25_every_node_of_four_stages_keeps_its_count_and_share() {
     // 12,222,211 visitors: shares of the first stage, worked from the
     // rows, for each node from the first stage to the last.
@@ -14895,7 +14987,7 @@ fn m25_a_count_under_a_thousand_keeps_its_full_form_beside_compact_ones() {
     // title writes 212.
     let e = engine();
     let intent = tiles_intent::parse(&fixture("flow").to_string()).unwrap();
-    for width in [320.0, 345.0, 360.0, 380.0] {
+    for width in [420.0, 460.0, 480.0, 504.0] {
         let s = e
             .scene(
                 &intent,
