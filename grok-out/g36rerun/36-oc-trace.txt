@@ -1,0 +1,34 @@
+tiles session 18ca236ce5278420 on the kitty-placeholders route, 35 rows by 99 columns
+  82560.4 row 9 written back from column 5 over 12 columns
+  82759.8 row 10 written back from column 5 over 8 columns
+  82854.7 row 11 written back from column 5 over 15 columns
+  82959.8 row 12 written back from column 5 over 12 columns
+  83062.1 row 13 written back from column 5 over 12 columns
+  83284.6 row 16 written back from column 5 over 8 columns
+  83369.3 row 17 written back from column 5 over 7 columns
+  83479.3 row 18 written back from column 5 over 12 columns
+  83576.6 row 20 written back from column 5 over 2 columns
+  83784.0 row 22 written back from column 5 over 8 columns
+  83884.1 row 23 written back from column 5 over 15 columns
+  83984.5 row 25 written back from column 5 over 5 columns
+  84089.3 row 26 written back from column 5 over 2 columns
+  84184.5 row 26 written back from column 5 over 19 columns
+  84292.9 row 26 written back from column 5 over 8 columns
+  84405.8 row 26 written back from column 5 over 7 columns
+  84488.8 row 24 written back from column 5 over 19 columns
+  84488.8 row 25 written back from column 5 over 19 columns
+  84488.8 row 26 written back from column 5 over 12 columns
+  84505.2 7e4b78 whole: rows 1 to 22 from screen row 3
+  84505.2 7e4b78 drawn in its block at row 3
+  84505.2 7e4b78 sent settled, 35459 bytes
+  84702.3 rows 23 to 24 written back from column 5 over 64 columns
+  84790.4 rows 22 to 22 written back from column 5 over 64 columns
+  84901.8 rows 21 to 21 written back from column 5 over 64 columns
+  84992.3 rows 19 to 20 written back from column 5 over 64 columns
+  85100.4 rows 18 to 18 written back from column 5 over 64 columns
+  85195.0 rows 17 to 17 written back from column 5 over 64 columns
+  85400.4 rows 15 to 16 written back from column 5 over 64 columns
+  85501.9 rows 14 to 14 written back from column 5 over 64 columns
+  85600.2 rows 13 to 13 written back from column 5 over 64 columns
+  85700.6 rows 12 to 12 written back from column 5 over 64 columns
+  85803.1 rows 11 to 11 written back from column 5 over 64 columns
