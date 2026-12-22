@@ -21,6 +21,7 @@ mod properties;
 const FIRST_CARD: u32 = 0x01_0101;
 
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)] // One thing set each.
 struct Fake {
     bands: Vec<(u16, u16)>,
     /// Entrance frame bands cut: frame, first row, rows.
