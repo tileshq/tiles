@@ -6613,6 +6613,7 @@ fn k1_a_title_names_a_day_by_its_month_and_day_number() {
         "Signups spiked on 4 July",
         "Jul 4 set a record",
         "July 4, 2026 set a record",
+        "Signups spiked on July 4th",
         "Signups spiked on 2026-07-04",
     ] {
         let kept = periods_kept(&july, title, &["2026-07-04"]);
@@ -6632,9 +6633,9 @@ fn k1_a_title_names_a_day_by_its_month_and_day_number() {
 
 /// K1 (owner, 22 Dec 2026): a short label that is also a common word is not
 /// named by that word on an overview title, nor is a month that is one,
-/// "may", written in lower case or as the title's first word without a year
-/// or day beside it; a longer label in capitals is named in any case, and a
-/// capitalized month word inside the title names its month.
+/// "may", written in lower case; a longer label in capitals is named in any
+/// case, and a capitalized month word names its month, as the title's first
+/// word too where the card's labels are all date periods.
 #[test]
 fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
     let bars = |labels: &[&str], title: &str, highlight: &str| {
@@ -6667,7 +6668,17 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
         ["2026-05"],
         "K1"
     );
-    let kept = periods_kept(&months, "May was the busiest month of 2026", &["2026-05"]);
+    for title in [
+        "May was the busiest month",
+        "May was the busiest month of 2026",
+    ] {
+        let kept = periods_kept(&months, title, &["2026-05"]);
+        assert_eq!(kept, ["2026-05"], "K1 {title:?}");
+    }
+    // As the first word, "May" is the modal verb on a card that is not all
+    // date periods.
+    let mixed = ["2026-04", "2026-05", "Later"];
+    let kept = periods_kept(&mixed, "May we suggest a look at 2026", &["2026-05"]);
     assert!(kept.is_empty(), "K1: {kept:?}");
     assert_eq!(
         periods_kept(&months, "Signups peaked in May", &["2026-05"]),
@@ -6675,7 +6686,12 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
         "K1"
     );
     let spring = ["2026-02", "2026-03", "2026-04"];
-    for title in ["Revenue fell in March", "Revenue fell in Mar"] {
+    for title in [
+        "Revenue fell in March",
+        "Revenue fell in Mar",
+        "March set a record",
+        "Mar signups peaked",
+    ] {
         let kept = periods_kept(&spring, title, &["2026-03"]);
         assert_eq!(kept, ["2026-03"], "K1 {title:?}");
     }

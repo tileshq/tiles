@@ -1546,11 +1546,13 @@ fn period(label: &str) -> Option<Period> {
 /// keeps it to that year's period; a year elsewhere in the title, as in
 /// "July topped 2025's record", or a count such as 1500, does not. A day
 /// `YYYY-MM-DD` is also named by its month's name beside its day number,
-/// "July 4", "4 July" or "Jul 4", kept to its year the same way. A month
-/// word that is also a common word, "may", "march" or "mar", names a month
-/// only where it is capitalized and not the title's first word, or beside a
-/// card year or a day number, so "Signups peaked in May" names `2026-05`
-/// and "Signups may recover" none.
+/// "July 4", "4 July", "Jul 4" or "July 4th", kept to its year the same
+/// way. A month word that is also a common word, "may", "march" or "mar",
+/// names a month only where it is capitalized, or beside a card year or a
+/// day number, so "Signups peaked in May" names `2026-05` and "Signups may
+/// recover" none. As the title's first word, which is capitalized anyway,
+/// it names its month only on a card whose labels are all date periods, so
+/// "May was the busiest month" names `2026-05`.
 fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
     const MONTHS: [&str; 12] = [
         "January",
@@ -1577,18 +1579,26 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
         .filter(|w| !w.is_empty())
         .collect();
     let words: Vec<String> = written.iter().map(|w| w.to_lowercase()).collect();
-    let capitalized = |i: usize| i > 0 && written[i].starts_with(char::is_uppercase);
+    let dated = labels.iter().all(|l| period(l).is_some());
+    let capitalized = |i: usize| (i > 0 || dated) && written[i].starts_with(char::is_uppercase);
     let card_year = |w: &str| {
         w.len() == 4
             && w.bytes().all(|b| b.is_ascii_digit())
             && w.parse()
                 .is_ok_and(|n: u32| periods.iter().any(|p| p.0 == n))
     };
-    let day_number = |w: &str| {
-        w.len() <= 2
-            && w.bytes().all(|b| b.is_ascii_digit())
-            && matches!(w.parse::<u32>(), Ok(1..=31))
+    // A day number, also as an ordinal, "4" or "4th".
+    let day_of = |w: &str| {
+        let n = ["st", "nd", "rd", "th"]
+            .iter()
+            .find_map(|s| w.strip_suffix(s))
+            .unwrap_or(w);
+        (n.len() <= 2 && n.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| n.parse::<u32>().ok())
+            .flatten()
+            .filter(|d| (1..=31).contains(d))
     };
+    let day_number = |w: &str| day_of(w).is_some();
     // The words right before and after words[from..=to].
     let beside = |from: usize, to: usize| -> Vec<&String> {
         [from.checked_sub(1), Some(to + 1)]
@@ -1632,7 +1642,7 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
                         .flatten()
                         .any(|j| {
                             words.get(j).is_some_and(|w| {
-                                day_number(w) && w.parse() == Ok(d) && of_year(i.min(j), i.max(j))
+                                day_of(w) == Some(d) && of_year(i.min(j), i.max(j))
                             })
                         })
             })
