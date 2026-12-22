@@ -1,0 +1,71 @@
+lib commit be11f98f3d929777ebe8e29abcfdbd1e419ac08f file sha256 a3d6fe81f658c01557820b0f0487c0206fa20f65aa04c3f2f807af9f62dc1268
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 12:25:32 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+opencode v2.6.7
+== pr127 at adb9f6ce679079d169506f08929ff9f744c1a421
+pr127 build exit 0
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+window ghostty L127-pr127
+30:38: execution error: Ghostty got an error: AppleEvent timed out. (-1712)
+typed exit 0
+prompt not seen L127-pr127 try 1
+still L127-pr127-noprompt-1 (window 44)
+typed exit 0
+prompt landed L127-pr127 try 2
+card first in the trace 14 s after the prompt (12:30:28Z)
+still L127-pr127-card (window 44)
+card ok L127-pr127
+row L127-pr127 model opencode/flint-v1.1-free standalone 1
+inline check L127-pr127: trace window lines 0, window processes 0
+still L127-pr127-split-1 (window 44)
+still L127-pr127-split-2 (window 44)
+still L127-pr127-split-3 (window 44)
+still L127-pr127-split-4 (window 44)
+still L127-pr127-split-5 (window 44)
+still L127-pr127-split-6 (window 44)
+still L127-pr127-split-7 (window 44)
+still L127-pr127-split-8 (window 44)
+still L127-pr127-split-9 (window 44)
+still L127-pr127-split-10 (window 44)
+still L127-pr127-settled (window 44)
+tiles session 18e211431d20e1d0 on the kitty-placeholders route, 35 rows by 99 columns
+  35202.0 1afe91 drawn in its block at row 11
+  39516.7 1afe91 drawn in its block at row 2
+  43928.3 1afe91 whole: rows 36 to 43 from screen row 1
+30:34: execution error: Ghostty got an error: AppleEvent timed out. (-1712)
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+window ghostty L127-main
+typed exit 0
+prompt landed L127-main try 1
+card first in the trace 24 s after the prompt (12:33:45Z)
+still L127-main-card (window 62)
+card ok L127-main
+row L127-main model opencode/flint-v1.1-free standalone 1
+inline check L127-main: trace window lines 0, window processes 0
+still L127-main-split-1 (window 62)
+still L127-main-split-2 (window 62)
+still L127-main-split-3 (window 62)
+still L127-main-split-4 (window 62)
+still L127-main-split-5 (window 62)
+still L127-main-split-6 (window 62)
+still L127-main-split-7 (window 62)
+still L127-main-split-8 (window 62)
+still L127-main-split-9 (window 62)
+still L127-main-split-10 (window 62)
+still L127-main-settled (window 62)
+tiles session 18e0ed6b797b3fc0 on the kitty-placeholders route, 35 rows by 99 columns
+  58441.5 919256 drawn in its block at row 9
+  62981.7 919256 drawn in its block at row 1
+  63877.3 919256 whole: rows 36 to 43 from screen row 1
+30:34: execution error: Ghostty got an error: AppleEvent timed out. (-1712)
+ALL DONE
+card ok L127-main
+card ok L127-pr127
