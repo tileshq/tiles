@@ -1,0 +1,111 @@
+lib commit 7344fb61bc27b5136d2f7191e019025d49b2aeec file sha256 060f648bf9171a371c164610c5e650611884f828dcdf6567da4ca10c7af736e3
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 16:07:38 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+opencode v2.6.7
+cask ghostty exit 0
+app registered: Ghostty (com.mitchellh.ghostty, 1.4.0)
+== pr36 at 88a12195bc277d3acc9fbbb47a14f823a55633e3
+pr36 build exit 0
+== evidence before-1
+ls: /Users/lume/Library/Caches/tiles/cards: No such file or directory
+
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+app running: Ghostty pid 5382 (started by this job)
+window ghostty L36b-pr36-1
+typed exit 0
+prompt not seen L36b-pr36-1 try 1
+still L36b-pr36-1-noprompt-1 (window 47)
+typed exit 0
+prompt landed L36b-pr36-1 try 2
+card first in the trace 14 s after the prompt (16:11:02Z)
+still L36b-pr36-1-card (window 47)
+card ok L36b-pr36-1
+row L36b-pr36-1 model opencode/flint-v1.1-free standalone 1
+inline check L36b-pr36-1: trace window lines 0, window processes 0
+card in trace L36b-pr36-1 after 1s
+still L36b-pr36-1-cardtime (window 47)
+still L36b-pr36-1-end (window 47)
+== evidence after-opencode
+drwx------@ 5 lume  staff    160 Dec 22 08:10 .
+drwx------@ 5 lume  staff    160 Dec 22 08:10 ..
+-rw-------@ 1 lume  staff    491 Dec 22 08:10 e4be7c.call.json
+-rw-------@ 1 lume  staff    115 Dec 22 08:10 e4be7c.json
+-rw-------@ 1 lume  staff  21987 Dec 22 08:10 e4be7c.png
+account credential project account_state env_secret project_directory artifact event session_asset automation event_sequence session_inbox blob instruction_blob session_message blob_ref instruction_entry session_part blob_ref_v2 instruction_state session_v2 blob_v2 job space codemode_repl_blob kv workspace codemode_repl_blob_ref machine worktree codemode_repl_session migration control_account permission 
+tiles session 18e6554c8a3fa2c8 on the kitty-placeholders route, 35 rows by 99 columns
+  34801.0 e4be7c drawn in its block at row 9
+  34801.0 e4be7c sent settled, 29430 bytes
+  35203.5 row 13 written back from column 5 over 5 columns
+  35611.7 row 16 written back from column 5 over 2 columns
+  35938.3 row 16 written back from column 5 over 12 columns
+  36159.9 row 19 written back from column 5 over 8 columns
+  36562.7 row 22 written back from column 5 over 5 columns
+  36958.3 row 25 written back from column 5 over 2 columns
+  37164.8 row 26 written back from column 5 over 11 columns
+  37263.9 row 26 written back from column 5 over 5 columns
+  37479.7 row 26 written back from column 5 over 15 columns
+  37581.0 row 26 written back from column 5 over 16 columns
+  37841.0 row 26 written back from column 5 over 10 columns
+  37931.0 row 26 written back from column 5 over 11 columns
+  38080.2 row 26 written back from column 5 over 7 columns
+  38124.9 e4be7c whole: rows 1 to 22 from screen row 1
+  38124.9 rows 23 to 25 written back from column 5 over 64 columns
+  38124.9 row 26 written back from column 5 over 8 columns
+quit Ghostty: closed
+== evidence before-2
+drwx------@ 5 lume  staff    160 Dec 22 08:10 .
+drwx------@ 5 lume  staff    160 Dec 22 08:10 ..
+-rw-------@ 1 lume  staff    491 Dec 22 08:10 e4be7c.call.json
+-rw-------@ 1 lume  staff    115 Dec 22 08:10 e4be7c.json
+-rw-------@ 1 lume  staff  21987 Dec 22 08:10 e4be7c.png
+account credential project account_state env_secret project_directory artifact event session_asset automation event_sequence session_inbox blob instruction_blob session_message blob_ref instruction_entry session_part blob_ref_v2 instruction_state session_v2 blob_v2 job space codemode_repl_blob kv workspace codemode_repl_blob_ref machine worktree codemode_repl_session migration control_account permission 
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+app running: Ghostty pid 6060 (started by this job)
+window ghostty L36b-pr36-2
+typed exit 0
+prompt landed L36b-pr36-2 try 1
+card first in the trace 48 s after the prompt (16:12:54Z)
+still L36b-pr36-2-card (window 63)
+card ok L36b-pr36-2
+row L36b-pr36-2 model opencode/flint-v1.1-free standalone 1
+inline check L36b-pr36-2: trace window lines 0, window processes 0
+card in trace L36b-pr36-2 after 1s
+still L36b-pr36-2-cardtime (window 63)
+still L36b-pr36-2-end (window 63)
+== evidence after-opencode
+-rw-------@ 1 lume  staff    115 Dec 22 08:12 1a622b.json
+-rw-------@ 1 lume  staff  21987 Dec 22 08:12 1a622b.png
+-rw-------@ 1 lume  staff    491 Dec 22 08:10 e4be7c.call.json
+-rw-------@ 1 lume  staff    115 Dec 22 08:10 e4be7c.json
+-rw-------@ 1 lume  staff  21987 Dec 22 08:10 e4be7c.png
+account credential project account_state env_secret project_directory artifact event session_asset automation event_sequence session_inbox blob instruction_blob session_message blob_ref instruction_entry session_part blob_ref_v2 instruction_state session_v2 blob_v2 job space codemode_repl_blob kv workspace codemode_repl_blob_ref machine worktree codemode_repl_session migration control_account permission 
+tiles session 18e42a5b556d2728 on the kitty-placeholders route, 35 rows by 99 columns
+  83763.3 1a622b drawn in its block at row 9
+  83763.3 1a622b sent settled, 29430 bytes
+  84280.6 row 12 written back from column 5 over 12 columns
+  84877.3 row 16 written back from column 5 over 7 columns
+  85081.6 row 17 written back from column 5 over 6 columns
+  85385.9 row 19 written back from column 5 over 7 columns
+  85599.6 row 20 written back from column 5 over 15 columns
+  86321.4 row 24 written back from column 5 over 5 columns
+  86682.0 row 25 written back from column 5 over 6 columns
+  86880.4 row 26 written back from column 5 over 8 columns
+  86973.1 row 26 written back from column 5 over 5 columns
+  87125.1 row 26 written back from column 5 over 16 columns
+  87220.3 row 26 written back from column 5 over 18 columns
+  87324.7 row 26 written back from column 5 over 2 columns
+  87420.6 rows 24 to 25 written back from column 5 over 64 columns
+  87420.6 row 26 written back from column 5 over 12 columns
+  87436.7 1a622b whole: rows 1 to 22 from screen row 3
+  87568.9 rows 23 to 24 written back from column 5 over 64 columns
+quit Ghostty: closed
+ALL DONE
+card ok L36b-pr36-1
+card ok L36b-pr36-2
