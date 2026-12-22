@@ -1,0 +1,274 @@
+//! The hover readout over a card and its legend sent again (ADR-173),
+//! byte for byte, on the placeholder route.
+
+use std::time::Duration;
+
+use tiles_term::detect::Route;
+use tiles_term::kitty;
+
+use super::super::over::OVER_IMAGES;
+use super::super::{Painter, Piece, Standing};
+use super::{BLOCK, FIRST_CARD, Fake, GREY, contains};
+
+/// A card's cell in the fake's pictures: 40 by 18 pixels over 20 by 3
+/// cells.
+const CELL: (f64, f64) = (2.0, 6.0);
+
+/// The ring and the tooltip, in the picture's pixels: the ring on cell
+/// (2, 1) two pixels in, the tooltip from cell (5, 0) over two rows.
+fn pieces() -> [Piece<'static>; 2] {
+    [
+        Piece {
+            x: 5,
+            y: 8,
+            width: 3,
+            height: 3,
+            zlib: b"ring",
+        },
+        Piece {
+            x: 10,
+            y: 0,
+            width: 8,
+            height: 12,
+            zlib: b"tip",
+        },
+    ]
+}
+
+/// The bytes that place [`pieces`] as images `ids` over the card at the
+/// screen's top left, the cursor put back at (`y`, `x`).
+fn placed(ids: [u32; 2], (y, x): (u16, u16)) -> Vec<u8> {
+    let mut out = b"\x1b[?2026h".to_vec();
+    out.extend(b"\x1b[2;3H");
+    out.extend(kitty::show_rgba_zlib(
+        ids[0],
+        3,
+        3,
+        b"ring",
+        kitty::Placement {
+            placement: 1,
+            x_px: 1,
+            y_px: 2,
+            z: 2,
+        },
+    ));
+    out.extend(b"\x1b[1;6H");
+    out.extend(kitty::show_rgba_zlib(
+        ids[1],
+        8,
+        12,
+        b"tip",
+        kitty::Placement {
+            placement: 1,
+            x_px: 0,
+            y_px: 0,
+            z: 2,
+        },
+    ));
+    out.into_iter()
+        .chain(format!("\x1b[{};{}H\x1b[?2026l", y + 1, x + 1).into_bytes())
+        .collect()
+}
+
+fn deletes(ids: [u32; 2]) -> Vec<u8> {
+    [kitty::delete(ids[0]), kitty::delete(ids[1])].concat()
+}
+
+/// A painter on the placeholder route with the fake's card settled at the
+/// screen's top left, the harness's mouse on in the SGR encoding.
+fn settled() -> Painter<Fake> {
+    let mut p = Painter::new(10, 40, Route::KittyPlaceholders, Fake::default());
+    let _ = p.feed(b"\x1b[?1003h\x1b[?1006h");
+    let _ = p.feed(BLOCK);
+    p
+}
+
+#[test]
+fn a_settled_card_stands_where_its_block_is_and_answers_for_its_cells() {
+    let p = settled();
+    assert!(p.sgr_mouse());
+    let standing = p.standing();
+    let s = Standing {
+        row: 0,
+        col: 0,
+        first: 0,
+        rows: 3,
+        cols: 20,
+    };
+    assert_eq!(standing, vec![("a1b2c3".to_string(), s)]);
+    assert_eq!(s.cell(2, 19), Some((19, 2)));
+    assert_eq!(s.cell(3, 0), None);
+    assert_eq!(s.cell(0, 20), None);
+    // A harness with no mouse, or another encoding, gets none read.
+    let mut q = Painter::new(10, 40, Route::KittyPlaceholders, Fake::default());
+    assert!(!q.sgr_mouse());
+    let _ = q.feed(b"\x1b[?1003h");
+    assert!(!q.sgr_mouse(), "the default encoding is not read");
+    // Nothing stands on another route.
+    let mut r = Painter::new(10, 40, Route::Sixel, Fake::default());
+    let _ = r.feed(BLOCK);
+    assert_eq!(r.standing(), Vec::new());
+}
+
+#[test]
+fn the_readout_goes_over_the_card_and_the_next_replaces_it_once_placed() {
+    let mut p = settled();
+    let cursor = p.parser.screen().cursor_position();
+    let first = p.place_over("a1b2c3", &pieces(), CELL);
+    assert_eq!(
+        first,
+        placed(OVER_IMAGES[0], cursor),
+        "{}",
+        String::from_utf8_lossy(&first)
+    );
+    assert_eq!(p.over_card(), Some("a1b2c3"));
+    // The next readout under the other pair of ids, then the old one goes.
+    let second = p.place_over("a1b2c3", &pieces(), CELL);
+    let mut want = placed(OVER_IMAGES[1], cursor);
+    let end = want.len() - b"\x1b[1;1H\x1b[?2026l".len();
+    want.splice(end..end, deletes(OVER_IMAGES[0]));
+    assert_eq!(second, want, "{}", String::from_utf8_lossy(&second));
+    // Taken away when the pointer leaves the card.
+    let gone = p.clear_over();
+    assert_eq!(
+        gone,
+        [
+            b"\x1b[?2026h".to_vec(),
+            deletes(OVER_IMAGES[1]),
+            b"\x1b[4;1H\x1b[?2026l".to_vec()
+        ]
+        .concat()
+    );
+    assert_eq!(p.over_card(), None);
+    assert_eq!(p.clear_over(), b"", "nothing left to take away");
+}
+
+#[test]
+fn a_readout_that_would_leave_the_cards_cells_is_not_placed() {
+    let mut p = settled();
+    for (x, y) in [(-1, 0), (0, 10), (36, 0)] {
+        let piece = Piece {
+            x,
+            y,
+            width: 6,
+            height: 10,
+            zlib: b"tip",
+        };
+        assert_eq!(p.place_over("a1b2c3", &[piece], CELL), b"", "{x},{y}");
+        assert_eq!(p.over_card(), None);
+    }
+    // Nor over a card that does not stand on screen.
+    assert_eq!(p.place_over("d4e5f6", &pieces(), CELL), b"");
+}
+
+#[test]
+fn nothing_is_written_inside_the_harnesss_sequence() {
+    let mut p = settled();
+    let _ = p.feed(b"\x1b[3");
+    assert_eq!(p.place_over("a1b2c3", &pieces(), CELL), b"");
+    assert_eq!(p.resend("a1b2c3", b"png"), (Vec::new(), false));
+    let _ = p.feed(b"1m");
+    assert!(!p.place_over("a1b2c3", &pieces(), CELL).is_empty());
+    let _ = p.feed(b"\x1b[3");
+    assert_eq!(p.clear_over(), b"");
+}
+
+#[test]
+fn a_frame_that_writes_a_row_of_the_card_takes_the_readout_away() {
+    let mut p = settled();
+    let _ = p.place_over("a1b2c3", &pieces(), CELL);
+    // A row under the card: the readout stays.
+    let out = p.feed(b"\x1b[6;1Hstatus");
+    assert!(!contains(&out, &kitty::delete(OVER_IMAGES[0][0])));
+    assert_eq!(p.over_card(), Some("a1b2c3"));
+    // The card's second row written, even with the same text.
+    let out = p.feed(b"\x1b[2;1H[tile:a1b2c3 02/03]");
+    assert!(
+        contains(&out, &deletes(OVER_IMAGES[0])),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    assert_eq!(p.over_card(), None);
+}
+
+#[test]
+fn a_card_that_moves_takes_its_readout_with_it() {
+    let mut p = settled();
+    let _ = p.place_over("a1b2c3", &pieces(), CELL);
+    // The harness scrolls its view: the block now starts a row lower.
+    let out = p.feed(b"\x1b[1;1H\x1b[L");
+    assert!(contains(&out, &deletes(OVER_IMAGES[0])));
+    assert_eq!(p.over_card(), None);
+    let standing = p.standing();
+    assert_eq!(standing[0].1.row, 1);
+}
+
+#[test]
+fn a_resize_and_a_switch_of_screen_take_the_readout_away() {
+    let mut p = settled();
+    let _ = p.place_over("a1b2c3", &pieces(), CELL);
+    let out = p.resize(12, 40);
+    assert!(contains(&out, &deletes(OVER_IMAGES[0])));
+    assert_eq!(p.over_card(), None);
+    let _ = p.feed(BLOCK);
+    let _ = p.place_over("a1b2c3", &pieces(), CELL);
+    let out = p.feed(b"\x1b[?1049h");
+    assert!(contains(&out, &deletes(OVER_IMAGES[0])));
+    assert_eq!(p.over_card(), None);
+}
+
+#[test]
+fn a_card_drawn_again_in_a_theme_takes_its_readout_away_and_is_told() {
+    let mut p =
+        Painter::new(10, 40, Route::KittyPlaceholders, Fake::default()).with_motion(Some(GREY));
+    let _ = p.feed(BLOCK);
+    let _ = p.tick(Duration::from_millis(50));
+    let _ = p.place_over("a1b2c3", &pieces(), CELL);
+    assert_eq!(p.over_card(), Some("a1b2c3"));
+    p.pictures.png = Some(b"dark".to_vec());
+    p.pictures.redrawn = vec!["a1b2c3".into()];
+    let swap = p.tick(Duration::from_millis(100));
+    assert_eq!(
+        swap,
+        [
+            deletes(OVER_IMAGES[0]),
+            kitty::virtual_png(FIRST_CARD, b"dark", 20, 3)
+        ]
+        .concat()
+    );
+    assert_eq!(p.take_swapped(), vec!["a1b2c3".to_string()]);
+    assert_eq!(p.take_swapped(), Vec::<String>::new());
+}
+
+#[test]
+fn a_legend_click_sends_the_card_again_under_its_image_id() {
+    let mut p = settled();
+    let _ = p.place_over("a1b2c3", &pieces(), CELL);
+    let cursor = p.parser.screen().cursor_position();
+    let (out, sent) = p.resend("a1b2c3", b"hidden");
+    assert!(sent);
+    assert_eq!(
+        out,
+        [
+            b"\x1b[?2026h".to_vec(),
+            deletes(OVER_IMAGES[0]),
+            kitty::virtual_png(FIRST_CARD, b"hidden", 20, 3),
+            format!("\x1b[{};{}H\x1b[?2026l", cursor.0 + 1, cursor.1 + 1).into_bytes(),
+        ]
+        .concat(),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    assert_eq!(p.over_card(), None);
+    // Not for a card that does not stand on screen.
+    assert_eq!(p.resend("d4e5f6", b"hidden"), (Vec::new(), false));
+}
+
+#[test]
+fn inside_the_harnesss_own_update_the_readout_goes_in_it() {
+    let mut p = settled();
+    let _ = p.feed(b"\x1b[?2026h");
+    let out = p.place_over("a1b2c3", &pieces(), CELL);
+    assert!(!out.starts_with(b"\x1b[?2026h") && !out.ends_with(b"\x1b[?2026l"));
+    assert!(contains(&out, b"i=5242624,p=1"));
+}

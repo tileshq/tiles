@@ -721,6 +721,13 @@ pub struct Painter<P: Pictures> {
     /// Pre-cut: image ids of rows deleted while on screen in this write,
     /// free from the next ([`Painter::delete_row`]).
     freed_images: Vec<u32>,
+    /// The hover readout over a card, on the placeholder route (ADR-173).
+    over: Option<over::Over>,
+    /// Placeholder route: each card the last paint drew, with its copy and
+    /// the columns drawn.
+    visible: HashMap<String, (Copy, u16)>,
+    /// Cards sent again under their id since [`Painter::take_swapped`].
+    swapped: Vec<String>,
 }
 
 /// First image id the painter's own pictures use (pre-cut and sixel
@@ -1095,6 +1102,9 @@ impl<P: Pictures> Painter<P> {
             reflows: 0,
             free_images: Vec::new(),
             freed_images: Vec::new(),
+            over: None,
+            visible: HashMap::new(),
+            swapped: Vec::new(),
         }
     }
 
@@ -1449,6 +1459,10 @@ impl<P: Pictures> Painter<P> {
             }
         }
         self.placed.clear();
+        self.visible.clear();
+        let mut owed = Vec::new();
+        self.drop_over(&mut owed);
+        self.pending.append(&mut owed);
         self.pass(chunk)
     }
 
@@ -1938,6 +1952,8 @@ impl<P: Pictures> Painter<P> {
             self.unplace_early(&mut out, &id);
         }
         self.placed.clear();
+        self.visible.clear();
+        self.drop_over(&mut out);
         // Pictures of the alternate screen just left have no scrollback to
         // stand in; the main screen's may stand in the terminal's history.
         let left_alternate = !self.alternate;
@@ -2147,10 +2163,9 @@ impl<P: Pictures> Painter<P> {
         // removed a card placed again under the same ids.
         let mut out = std::mem::take(&mut self.pending);
         // A row the harness wrote shows what it wrote, whatever this paint
-        // last drew or blanked there.
-        for y in std::mem::take(&mut self.written) {
-            self.painted.remove(&y);
-        }
+        // last drew or blanked there; the hover readout over a card whose
+        // row it wrote goes.
+        let touched = self.take_written();
         if self.route == Route::KittyPrecut {
             self.bury(&mut out);
         }
@@ -2236,6 +2251,7 @@ impl<P: Pictures> Painter<P> {
         let mut ids: Vec<&String> = best.keys().collect();
         ids.sort();
         let ids: Vec<String> = ids.into_iter().cloned().collect();
+        self.visible.clear();
         for id in &ids {
             let copy = best[id];
             if let Some(card) = self.pictures.card(id) {
@@ -2247,6 +2263,7 @@ impl<P: Pictures> Painter<P> {
         }
         self.place_all_early(&mut out, &early, &totals);
         self.drop_gone(&mut out, &best);
+        self.check_over(&mut out, touched);
         out
     }
 
@@ -3019,6 +3036,10 @@ impl<P: Pictures> Painter<P> {
                 continue;
             }
             self.settle(out, &id);
+            if self.over_card() == Some(id.as_str()) {
+                self.drop_over(out);
+            }
+            self.swapped.push(id.clone());
             if let Some(card) = self.pictures.card(&id) {
                 out.extend(kitty::virtual_png(
                     self.cards.id(&id),
@@ -3567,6 +3588,7 @@ impl<P: Pictures> Painter<P> {
                 card_cols: card.cols,
             },
         );
+        self.visible.insert(id.to_string(), (copy, width));
     }
 
     /// Pre-cut, per tick: queues the entrances of new cards, sends queued
@@ -4227,6 +4249,9 @@ impl<P: Pictures> Painter<P> {
         }
     }
 }
+
+mod over;
+pub use over::{Piece, Standing};
 
 #[cfg(test)]
 mod tests;

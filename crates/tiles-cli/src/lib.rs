@@ -51,6 +51,7 @@ mod doctor;
 mod file_rows;
 mod harness;
 mod help;
+mod hover;
 mod install;
 mod login;
 mod motion;
