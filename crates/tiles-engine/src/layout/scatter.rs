@@ -196,7 +196,7 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
     // stay on top; the named points over them all.
     let mut order: Vec<usize> = (0..pts.len()).collect();
     order.sort_by(|&a, &b| {
-        let named = |i: usize| c.is_highlight(&pts[i].label);
+        let named = |i: usize| c.leads(&pts[i].label);
         named(a).cmp(&named(b)).then(if sized {
             pts[b].r.total_cmp(&pts[a].r)
         } else {
@@ -226,6 +226,7 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
             Item::new(Part::Mark, shape, e, col.with_opacity(alpha))
                 .datum(p.row, tip)
                 .highlighted(hl)
+                .lifted(c.lifts(hl))
                 .grow(Grow::Fade),
         );
         if hl {
@@ -266,6 +267,7 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
             let at = c.items.len();
             c.text(Part::Value, shown, lx, base, vs, anchor, (e, col));
             c.items[at].grow = Grow::Fade;
+            c.items[at].lifted = c.lifts(hl);
         }
     }
     // A quarter's name gives way to a named point, and to its label, that it

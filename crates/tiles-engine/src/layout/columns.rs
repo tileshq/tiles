@@ -80,12 +80,14 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
         r1: 0.0,
     };
     // Room above the plot for the tallest labelled bar's value, and for the
-    // top tick label when there is an axis.
-    let mut label_top = values
+    // top tick label when there is an axis. Only the call's named values take
+    // room, so a focus moves no column; a focused one's value stands in the
+    // gap under the header.
+    let mut label_top = pts
         .iter()
-        .zip(&labelled)
-        .filter(|(_, l)| **l)
-        .map(|(v, _)| probe.map(v.max(0.0)) - off - vs.size * 0.5)
+        .filter(|p| !axis || c.leads(&p.label))
+        .map(|p| p.value)
+        .map(|v| probe.map(v.max(0.0)) - off - vs.size * 0.5)
         .fold(0.0, f32::min);
     if axis {
         label_top = label_top.min(-c.label_style().size * 0.5);
@@ -117,7 +119,7 @@ pub(super) fn columns(c: &mut Ctx) -> f32 {
             (Rect::from_ltrb(x0, zero, x0 + w, yv), Corners::Bottom)
         };
         tops.push(rect);
-        let first = hl && named.is_none();
+        let first = c.leads(&p.label) && named.is_none();
         if first {
             named = Some((rect, rect));
         }

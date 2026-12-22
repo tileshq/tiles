@@ -119,8 +119,11 @@ impl<'a> Prepared<'a> {
         if self.scene.boxed {
             self.chrome(canvas);
         }
-        for (item, text) in self.scene.items.iter().zip(&self.text) {
-            self.item(canvas, item, text.as_ref(), m);
+        for lifted in [false, true] {
+            let items = self.scene.items.iter().zip(&self.text);
+            for (item, text) in items.filter(|(i, _)| i.lifted == lifted) {
+                self.item(canvas, item, text.as_ref(), m);
+            }
         }
         if let Some(n) = layer {
             canvas.restore_to_count(n);
