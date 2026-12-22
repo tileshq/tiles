@@ -531,6 +531,84 @@ impl Form {
     }
 }
 
+/// Chart kinds a model asks for by a name Tiles has no form for, each with
+/// the form nearest it and what that form draws, for the fix of an unknown
+/// form's refusal (ADR-176). A kind that later becomes a form of its own is
+/// found by its name before this list is read.
+const NEAREST: &[(&[&str], &str, &str)] = &[
+    (
+        &["pie", "donut", "doughnut", "ring"],
+        "stacked-100-bar",
+        "it splits a whole into shares",
+    ),
+    (
+        &["heatmap", "heat-map", "matrix", "cohort"],
+        "calendar-heatmap",
+        "it shades one value by row and column",
+    ),
+    (
+        &["sankey", "flow", "alluvial"],
+        "funnel",
+        "it counts what is left at each step",
+    ),
+    (
+        &["gantt", "timeline"],
+        "dumbbell",
+        "it draws each row from a start to an end",
+    ),
+    (
+        &["treemap", "tree-map", "table"],
+        "bar",
+        "it lists one labelled value per row",
+    ),
+    (&["violin"], "box-plot", "it draws each group's spread"),
+    (&["bubble"], "scatter", "it plots one value against another"),
+    (
+        &["kpi", "number", "metric", "stat"],
+        "big-number",
+        "it shows one figure",
+    ),
+    (&["sparkline"], "line", "it draws one value over time"),
+];
+
+/// The form nearest an unknown form name, and what it draws: the form the
+/// name spells once case, spaces, underscores, a trailing `chart`, `graph`
+/// or `plot` and a plural `s` are set aside, else the form [`NEAREST`]
+/// lists for it with what it draws. `None` when neither names a form in
+/// `forms`.
+#[must_use]
+pub fn nearest<'a>(name: &str, forms: &'a [Form]) -> Option<(&'a str, Option<&'static str>)> {
+    let spelled = name
+        .trim()
+        .to_lowercase()
+        .replace(['_', ' '], "-")
+        .trim_matches('-')
+        .to_string();
+    let bare = ["-chart", "-graph", "-plot", "chart"]
+        .iter()
+        .find_map(|s| spelled.strip_suffix(s))
+        .filter(|b| !b.is_empty())
+        .unwrap_or(&spelled)
+        .trim_end_matches('-')
+        .to_string();
+    let mut tries = vec![spelled.clone(), bare.clone()];
+    for t in [&spelled, &bare] {
+        if let Some(one) = t.strip_suffix('s') {
+            tries.push(one.to_string());
+        }
+    }
+    let form = |n: &str| forms.iter().find(|f| f.name == n).map(|f| f.name.as_str());
+    if let Some(f) = tries.iter().find_map(|t| form(t)) {
+        return Some((f, None));
+    }
+    tries.iter().find_map(|t| {
+        NEAREST
+            .iter()
+            .find(|(kinds, ..)| kinds.contains(&t.as_str()))
+            .and_then(|(_, to, why)| form(to).map(|f| (f, Some(*why))))
+    })
+}
+
 /// Loads the forms: from the dev directory's `forms/` in a debug build
 /// when it has one, else embedded.
 ///

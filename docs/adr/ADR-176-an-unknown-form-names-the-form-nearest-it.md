@@ -1,0 +1,21 @@
+# ADR-176: An unknown form is refused with the form nearest it
+
+- Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md)'s refusal of an unknown form
+- Date: 2026-12-22
+- Decision: A form name Tiles does not have is refused with the one form nearest it and what that form draws, or the form the name spells another way; a name near no form is refused with the list of forms, as before
+
+## Context
+
+The plan for the 1 January release asked for `pie`, `heatmap`, `sankey`, `gantt`, `treemap` and `table`, kinds a model reaches for. Each was refused with the list of all 26 forms and no word on which is closest, so the model guessed again. The owner's pick for the release (22 December): name the nearest form instead of the whole list.
+
+## Decision
+
+- **An unknown form names the form nearest it.** The refusal's fix names one form and what it draws: `form: "pie" is not a form; use stacked-100-bar, the nearest form: it splits a whole into shares`. The list: pie, donut, doughnut and ring to stacked-100-bar; heatmap, matrix and cohort to calendar-heatmap; sankey, flow and alluvial to funnel; gantt and timeline to dumbbell; treemap and table to bar; violin to box-plot; bubble to scatter; kpi, number, metric and stat to big-number; sparkline to line.
+- **A respelling is told the form it spells.** Case, spaces, underscores, a trailing `chart`, `graph` or `plot` and a plural `s` are set aside: `Stacked_Bar`, `line chart` and `bars` are told `use stacked-bar, the form that name spells`.
+- **A new form needs no change here.** A kind that becomes a form of its own is found by its name before the list is read, and a listed form missing from the build is skipped. A name in neither is refused with the list of forms, as before.
+
+## Consequences
+
+- `an_unknown_form_is_refused_with_the_nearest_form` in `crates/tiles-engine/tests/rules.rs` checks each name above and the respellings, one line each with no list; `intent_rules_refuse_with_one_line_naming_the_fix` checks a name near no form still gets the list.
+- The MCP and render verify pages expect the nearest form for `pie`.
+- Related: [ADR-003](ADR-003-chart-intent.md).

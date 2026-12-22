@@ -2192,14 +2192,59 @@ fn a_hovered_dot_takes_a_circle_ring_and_its_own_colour() {
     assert!(undrawn > 2, "the line chart targets undrawn points");
 }
 
+/// A model asking for a chart kind Tiles has no form for is told the one
+/// form nearest it, not handed the whole list (ADR-176), and a form name
+/// spelled another way is told the form it spells.
+#[test]
+fn an_unknown_form_is_refused_with_the_nearest_form() {
+    let refusal = |form: &str| {
+        let mut v = fixture("column");
+        v["form"] = form.into();
+        scene_of(&v).unwrap_err().to_string()
+    };
+    for (asked, nearest) in [
+        ("pie", "stacked-100-bar"),
+        ("donut", "stacked-100-bar"),
+        ("heatmap", "calendar-heatmap"),
+        ("sankey", "funnel"),
+        ("gantt", "dumbbell"),
+        ("treemap", "bar"),
+        ("table", "bar"),
+        ("Pie chart", "stacked-100-bar"),
+        ("violin", "box-plot"),
+    ] {
+        let err = refusal(asked);
+        let head = format!("form: \"{asked}\" is not a form; use {nearest}, the nearest form: ");
+        assert!(err.starts_with(&head), "{asked}: {err}");
+        assert!(
+            !err.contains("use one of"),
+            "{asked}: one form, not the list: {err}"
+        );
+        assert!(!err.contains('\n'), "{asked}: one line: {err}");
+        let e = engine();
+        assert!(e.form(nearest).is_ok(), "{nearest} is a form");
+    }
+    for (asked, spelled) in [
+        ("Stacked_Bar", "stacked-bar"),
+        ("line chart", "line"),
+        ("bars", "bar"),
+        ("box plot", "box-plot"),
+    ] {
+        assert_eq!(
+            refusal(asked),
+            format!("form: \"{asked}\" is not a form; use {spelled}, the form that name spells"),
+        );
+    }
+}
+
 #[test]
 fn intent_rules_refuse_with_one_line_naming_the_fix() {
     let e = engine();
     let mut v = fixture("column");
-    v["form"] = "pie".into();
+    v["form"] = "spiral".into();
     let err = scene_of(&v).unwrap_err().to_string();
     assert!(
-        err.starts_with("form: \"pie\" is not a form; use one of: column, bar"),
+        err.starts_with("form: \"spiral\" is not a form; use one of: column, bar"),
         "{err}"
     );
     let mut v = fixture("column");
