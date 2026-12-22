@@ -2,11 +2,78 @@ set -u; R=$PWD; O=$R/grok-out/$JOB; G=/tmp/gk; mkdir -p $O $G/ws; exec > >(tee -
 sw_vers; uname -m; date -u; M=opencode/deepseek-v4.1-flash-free; export TILES_UPDATE_CHECK=off
 P1="Chart weekly signups W1 120, W2 180, W3 150, W4 240, W5 310, W6 290, W7 360, W8 410 as a line chart, then write 30 short lines about it."
 printf 'import CoreGraphics;import Foundation\nlet a=CommandLine.arguments;let s=CGEventSource(stateID:.hidSystemState);let p=CGPoint(x:Double(a[2])!,y:Double(a[3])!)\nCGEvent(mouseEventSource:s,mouseType:.mouseMoved,mouseCursorPosition:p,mouseButton:.left)?.post(tap:.cghidEventTap)\nif a[1]=="w"{for _ in 0..<Int(a[4])!{CGEvent(scrollWheelEvent2Source:s,units:.line,wheelCount:1,wheel1:Int32(a[5])!,wheel2:0,wheel3:0)?.post(tap:.cghidEventTap);usleep(UInt32(a[6])!)}}\nif a[1]=="c"{for t in [CGEventType.leftMouseDown,CGEventType.leftMouseUp]{CGEvent(mouseEventSource:s,mouseType:t,mouseCursorPosition:p,mouseButton:.left)?.post(tap:.cghidEventTap)}}\n' >$G/m.swift; swiftc -O -o $G/m $G/m.swift; echo "mouse helper exit $?"
+FAIL=0; LIVE=0; OC_READY=0; date +%s >$O/.jobstart
+for d in "$HOME/.opencode/bin" "$HOME/.local/bin" /opt/homebrew/bin /usr/local/bin; do [ -x "$d/opencode" ] && PATH="$d:$PATH"; done; export PATH
+fail(){ echo "FAIL $*"; FAIL=1; }
+prep_oc(){
+  [ "$OC_READY" = 1 ] && return 0
+  command -v opencode >/dev/null 2>&1 || { fail "opencode not on PATH"; return 1; }
+  opencode models >$O/opencode-models.txt 2>$O/opencode-models.err; echo "opencode models exit $?"
+  M=$(python3 -c '
+import pathlib,sys
+lines=[ln.strip() for ln in pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines() if ln.strip()]
+ids=[ln.split()[0] for ln in lines if "/" in ln.split()[0]]
+pref=[m for m in ids if "deepseek" in m.lower() and "free" in m.lower()]
+free=[m for m in ids if "free" in m.lower()]
+pick=(pref or free or [""])[0]
+print(pick)
+' $O/opencode-models.txt)
+  [ -n "$M" ] || { fail "no free OpenCode model in opencode models"; return 1; }
+  echo "OpenCode model $M"
+  python3 -c '
+import json, pathlib, sys
+model=sys.argv[1]
+p=pathlib.Path.home()/".config/opencode/opencode.json"
+p.parent.mkdir(parents=True, exist_ok=True)
+data={}
+if p.exists() and p.read_text().strip():
+    data=json.loads(p.read_text())
+    if not isinstance(data, dict):
+        raise SystemExit("opencode.json is not a JSON object")
+data["model"]=model
+p.write_text(json.dumps(data, indent=2)+"\n")
+print("wrote", p, "model", model)
+' "$M" || { fail "could not write OpenCode model config"; return 1; }
+  OC_READY=1
+}
+cardseen(){
+  tag=$1; tr=$O/$tag-trace.txt
+  [ -f "$tr" ] && grep -Eq ' whole:| drawn in its block| shown settled| entrance starts| sent settled' "$tr"
+}
+cardok(){
+  tag=$1; shot=$O/$tag-card.png; [ -f "$shot" ] || shot=$O/$tag-crisp.png
+  if cardseen "$tag"; then echo "card ok $tag"; else echo "card missing $tag (trace $O/$tag-trace.txt, still $shot)"; fi
+}
+jobdone(){
+  e=$?
+  if [ -f $O/log.txt ] && grep -q 'Unrecognized flag: --model' $O/log.txt; then fail "OpenCode rejected --model"; fi
+  if [ "$LIVE" = 1 ]; then
+    found=0
+    for tr in $O/*-trace.txt; do
+      [ -f "$tr" ] || continue
+      tag=$(basename "$tr" -trace.txt)
+      grep -q 'tiles session ' "$tr" || continue
+      found=1
+      if cardseen "$tag"; then echo "card ok $tag"; else fail "no rendered Tiles card for $tag"; fi
+    done
+    [ $found = 1 ] || fail "live card job wrote no tiles session trace"
+    for shot in $O/*-card.png; do
+      [ -f "$shot" ] || continue
+      tag=$(basename "$shot" -card.png)
+      [ -f $O/$tag-trace.txt ] || fail "card still $tag has no tiles trace"
+    done
+  fi
+  if [ "$FAIL" != 0 ]; then echo "job failed: no rendered card or OpenCode did not run"; exit 1; fi
+  exit $e
+}
+trap jobdone EXIT
 co(){ git fetch -q origin $2 && git checkout -q --detach $2 && echo "== $1 at $(git rev-parse HEAD)" && cargo build --release -p tiles-cli --locked >$O/build-$1.txt 2>&1; echo "$1 build exit $?"; cp target/release/tiles $G/tiles-$1; }
 st(){ screencapture -x $O/$1.png; echo "still $1"; }
 ty(){ osascript -e "tell application \"System Events\" to keystroke \"$1\"" -e 'tell application "System Events" to key code 36'; echo "typed exit $?"; }
 fit(){ osascript -e 'tell application "System Events" to tell (first process whose frontmost is true) to set {position, size} of front window to {{0, 30}, {1280, 800}}'; }
-win(){ printf '#!/bin/zsh\ncd %s\nexport TILES_UPDATE_CHECK=off TILES_TRACE=%s/%s-trace.txt\n%s\n' $G/ws $O $2 "$3" >$G/$2.sh; chmod +x $G/$2.sh
+win(){ cmd=$3
+case $cmd in *opencode*) prep_oc; cmd=$(printf '%s\n' "$cmd" | sed -E 's/ --model [^ ]+//g; s/ --auto//g'); LIVE=1;; *tiles-*) LIVE=1;; esac
+printf '#!/bin/zsh\ncd %s\nexport PATH="%s:$PATH"\nexport TILES_UPDATE_CHECK=off TILES_TRACE=%s/%s-trace.txt\n%s\n' $G/ws "$PATH" $O $2 "$cmd" >$G/$2.sh; chmod +x $G/$2.sh
 case $1 in ghostty) open -na Ghostty --args -e $G/$2.sh;; iterm) osascript -e "tell application \"iTerm\" to create window with default profile command \"$G/$2.sh\"";; terminal) osascript -e "tell application \"Terminal\" to do script \"$G/$2.sh\"";; *) open -a $1; sleep 8; ty "$G/$2.sh";; esac; sleep 6; fit; echo "window $1 $2"; }
-oc(){ win $1 $2 "$G/tiles-$3 run opencode --model $M --auto"; sleep 25; ty "$4"; sleep 100; st $2-card; }
+oc(){ win $1 $2 "$G/tiles-$3 run opencode"; sleep 25; ty "$4"; sleep 100; st $2-card; cardok $2; }
 quit(){ osascript -e "tell application \"$1\" to quit"; sleep 3; }
