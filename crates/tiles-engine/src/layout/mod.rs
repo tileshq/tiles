@@ -1437,9 +1437,10 @@ const OTHER: &str = "Other";
 /// tells apart (ADR-171): Tiles keeps every series the highlight or the
 /// title names ([`title_series`]), and the largest of the rest, by the sum
 /// of their values' sizes, as many as the form can then tell apart, or, where
-/// the named do not fit, leaves the card for [`validate`] to refuse. On stacked bars, whose parts add up to a measured
-/// whole, the others are summed into one series, `Other`, drawn last; a
-/// series already named `Other` joins it. Grouped bars and lines are often
+/// the named do not fit, leaves the card for [`validate`] to refuse. On
+/// stacked bars, whose parts add up to a measured whole, the others are
+/// summed into one series, `Other`, drawn last; a series already named
+/// `Other` joins it. Grouped bars and lines are often
 /// rates or averages, which do not add up, so they leave the others out.
 /// The one series a title names takes the accent on a grouped bar sent
 /// with no highlight, as [`title_highlight`] gives it; every other series
