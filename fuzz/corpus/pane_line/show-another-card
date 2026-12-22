@@ -1,0 +1,8 @@
+ {"ask":"show","n":8,"card":"d4e5f6"}
+{"ask":"show","n":8,"card":"d4e5f6"}
+{"ask":"show","n":9,"card":"../../x"}
+{"say":"taken","n":8}
+{"say":"before","n":9,"card":"a1b2c3","report":{"title":"Orders","cards":1,"picks":[]}}
+{"say":"state","n":9,"card":"d4e5f6","report":{"title":"Orders","cards":1,"picks":[]}}
+{"say":"shown","n":8}
+{"say":"kept","n":8,"why":"no card","elsewhere":false}

@@ -484,6 +484,19 @@ fn claude_omni_names(files: &[PathBuf]) -> Vec<&'static str> {
         .collect()
 }
 
+/// The variables the pane's openers read (ADR-073), in a build that has the
+/// pane.
+#[cfg(debug_assertions)]
+fn opener_env(env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    crate::pane::open::server_env(env)
+}
+
+/// The variables the pane's openers read: none without the pane (ADR-070).
+#[cfg(not(debug_assertions))]
+fn opener_env(_: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    Vec::new()
+}
+
 /// What the session can fetch from: [`serve::reach`], for Claude Code with
 /// the variables its settings name ([`claude_omni_names`]), which
 /// reach the MCP server Claude Code starts and not this process (ADR-071).
@@ -786,6 +799,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
         allow: args.allow.clone(),
         settings,
         look_env,
+        opener_env: opener_env(&env),
         force_wrapper: args.force_wrapper,
         session: session_token(),
         opencode: asked.opencode(),

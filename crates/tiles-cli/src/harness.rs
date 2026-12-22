@@ -129,7 +129,12 @@ pub fn animates(detected: &Detected) -> bool {
 /// `--allow-<name>` for every source the session reaches (`allowed`, such as
 /// `omni` and `warehouse`): a model steered by text it read cannot pull
 /// company data without a prompt. `theme` only writes the local
-/// settings file and goes with `chart`.
+/// settings file and goes with `chart`. The pane's tools
+/// ([`tiles_mcp::PANE_TOOLS`]) are in no list here, so Claude Code and
+/// `OpenCode` ask before each. Codex has no such list: it asks before every
+/// tool where this is empty, and otherwise goes by a tool's hints, running
+/// `pane_state` unasked, and `pane_open` too from a server that holds no
+/// login; a server that holds a login asks (codex-cli 0.172.0, ADR-073).
 #[must_use]
 pub fn pre_approved(reach: &Reach, allowed: &[String]) -> Vec<&'static str> {
     if !reach.fetches() {
@@ -185,6 +190,9 @@ pub struct Setup {
     pub settings: Option<serde_json::Value>,
     /// The geometry and cache variables the MCP server reads.
     pub look_env: Vec<(String, String)>,
+    /// The terminal's own variables the pane's openers read, for the MCP
+    /// server alone (ADR-073); empty in a build without the pane.
+    pub opener_env: Vec<(String, String)>,
     /// Use the wrapper even where the harness draws.
     pub force_wrapper: bool,
     /// Tiles draws the whole screen: every harness writes blocks, and each
@@ -656,6 +664,7 @@ pub fn plan(harness: Harness, setup: &Setup, user_args: &[String]) -> Result<Pla
         tiles_mcp::HARNESS_ENV.to_string(),
         harness.name().to_string(),
     ));
+    env.extend(setup.opener_env.iter().cloned());
     // Tells an installed add-on that `tiles run` already loaded Tiles.
     launch.env.push(("TILES_RUN".into(), "1".into()));
     match harness {
@@ -817,6 +826,7 @@ mod tests {
             allow: Vec::new(),
             settings: None,
             look_env: vec![("TILES_COLS".into(), "100".into())],
+            opener_env: Vec::new(),
             force_wrapper: false,
             #[cfg(feature = "compose")]
             composed: false,
@@ -954,6 +964,27 @@ mod tests {
         assert!(a[9].starts_with("developer_instructions=\"This terminal session runs with Tiles"));
         assert_eq!(a[a.len() - 2..], ["--model".to_string(), "o4".into()]);
         assert!(p.wrap);
+    }
+
+    /// ADR-073: Codex starts a server with few variables of its own, so the
+    /// openers' reach the MCP server alone.
+    #[test]
+    fn the_mcp_server_gets_the_openers_variables() {
+        let mut s = setup(warp());
+        s.opener_env = vec![("HERDR_PANE_ID".into(), "w1:p42".into())];
+        for h in [Harness::Claude, Harness::Codex, Harness::OpenCode] {
+            let launch = plan(h, &s, &[]).launch;
+            let (own, server): (Vec<_>, Vec<_>) = launch
+                .env
+                .iter()
+                .partition(|(k, _)| k != "OPENCODE_CONFIG_CONTENT");
+            assert!(own.iter().all(|(k, _)| k != "HERDR_PANE_ID"), "{h:?}");
+            let server = format!("{:?} {server:?}", launch.args);
+            assert!(
+                server.contains("HERDR_PANE_ID") && server.contains("w1:p42"),
+                "{h:?}: {server}"
+            );
+        }
     }
 
     /// ADR-072: the session's `env_vars` carry the Omni CLI's names and no

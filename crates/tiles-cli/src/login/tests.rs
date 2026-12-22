@@ -250,16 +250,16 @@ fn permission(dirs: &Dirs) -> serde_json::Value {
 }
 
 fn asks() -> serde_json::Value {
-    serde_json::json!({
+    crate::install::with_pane(serde_json::json!({
         "tiles_chart": "ask",
         "tiles_theme": "ask",
         "tiles_omni_topics": "ask",
         "tiles_omni_fields": "ask",
-    })
+    }))
 }
 
 fn allows() -> serde_json::Value {
-    serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" })
+    crate::install::with_pane(serde_json::json!({ "tiles_chart": "allow", "tiles_theme": "allow" }))
 }
 
 fn codex(dirs: &Dirs) -> String {

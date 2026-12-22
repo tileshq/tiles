@@ -1,5 +1,5 @@
 # Light checks on every push to a branch other than main (ADR-064): rustfmt,
-# clippy and the add-ons' node tests, on Linux, so a branch learns about a
+# clippy and the node tests, on Linux, so a branch learns about a
 # lint failure before its pull request runs the merge gates in ci.yml. None
 # of these checks is required.
 name: Branch
@@ -63,4 +63,4 @@ jobs:
         with:
           node-version: 22.22.0
       - name: Harness add-on tests
-        run: node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts
+        run: node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts crates/tiles-cli/src/pane/open/ghostty.spec.ts

@@ -11,6 +11,10 @@ use crate::sanitize;
 /// Takes the screen: the alternate screen, cleared, the cursor hidden.
 pub const ENTER: &str = "\x1b[?1049h\x1b[?25l\x1b[2J";
 
+/// Turns on focus reports (mode 1004): the terminal says when the pane gets
+/// the keyboard and when it loses it.
+pub const FOCUS: &str = "\x1b[?1004h";
+
 /// Turns on mouse reports: every pointer motion (1003), in SGR form (1006).
 pub const MOUSE: &str = "\x1b[?1003h\x1b[?1006h";
 
@@ -26,10 +30,10 @@ pub const CELL_SIZE: &str = "\x1b[16t";
 pub const PIXEL_MOUSE: &str = "\x1b[?1016h";
 
 /// Gives the screen back: ends any update in progress, turns every mouse
-/// mode off, deletes every picture on the pane's screen with its data,
-/// shows the cursor and leaves the alternate screen. Safe to send twice.
-pub const LEAVE: &str =
-    "\x1b[?2026l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?25h\x1b[?1049l";
+/// mode and focus reports off, deletes every picture on the pane's screen
+/// with its data, shows the cursor and leaves the alternate screen. Safe to
+/// send twice.
+pub const LEAVE: &str = "\x1b[?2026l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1004l\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?25h\x1b[?1049l";
 
 /// Starts an update the terminal shows only when [`END_UPDATE`] arrives
 /// (synchronized output, mode 2026), so a picture replaced by another never
@@ -42,6 +46,16 @@ pub const END_UPDATE: &str = "\x1b[?2026l";
 /// Clears the screen and deletes every picture on it with its data, for a
 /// redraw from nothing after a resize.
 pub const CLEAR: &str = "\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J";
+
+/// Asks for the device attributes, which every terminal answers: what it sent
+/// before the answer was sent before it drew what was written before this.
+pub const FENCE: &str = "\x1b[c";
+
+/// The whole screen in one colour, with no picture on it.
+#[must_use]
+pub fn blank([r, g, b]: [u8; 3]) -> String {
+    format!("\x1b[48;2;{r};{g};{b}m\x1b[2J\x1b[0m")
+}
 
 /// Moves the cursor to 0-based `row` and `col`.
 #[must_use]
@@ -143,12 +157,17 @@ pub fn status_spans(row: u16, cols: u16, left: &[Span<'_>], right: &[Span<'_>]) 
 
 #[cfg(test)]
 mod tests {
-    use super::{LEAVE, Span, move_to, status, status_spans};
+    use super::{LEAVE, Span, blank, move_to, status, status_spans};
 
     #[test]
     fn the_cursor_moves_one_based() {
         assert_eq!(move_to(0, 0), "\x1b[1;1H");
         assert_eq!(move_to(u16::MAX, 4), "\x1b[65536;5H");
+    }
+
+    #[test]
+    fn a_blank_screen_leaves_no_colour_set() {
+        assert_eq!(blank([1, 22, 255]), "\x1b[48;2;1;22;255m\x1b[2J\x1b[0m");
     }
 
     #[test]
@@ -197,7 +216,7 @@ mod tests {
 
     #[test]
     fn leaving_turns_off_every_mode_entering_turned_on() {
-        for mode in ["1003", "1006", "1016", "2026", "1049"] {
+        for mode in ["1003", "1004", "1006", "1016", "2026", "1049"] {
             assert!(LEAVE.contains(&format!("\x1b[?{mode}l")), "{mode}");
         }
         assert!(LEAVE.contains("\x1b[?25h"));

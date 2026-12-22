@@ -335,10 +335,38 @@ pub struct Call {
     /// Each card's request as asked, before its rows were fetched, so the
     /// pane can ask its source again for a drill.
     pub requests: Vec<Request>,
+    /// Where each card's rows came from (`Omni`, `BigQuery`) when Tiles
+    /// fetched them; `None` when the call holds them.
+    pub origins: Vec<Option<String>>,
     /// The dashboard heading, when the call asks for one.
     pub heading: Option<Heading>,
     keys: Vec<String>,
     shape: Vec<usize>,
+}
+
+/// Which data sources a call's cards ask for rows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Asks {
+    /// A card names an Omni topic.
+    pub omni: bool,
+    /// A card names a warehouse query.
+    pub warehouse: bool,
+}
+
+/// The data sources the cards of call `json` ask, read as the chart tool
+/// reads it and asking none of them.
+///
+/// # Errors
+///
+/// The call breaks a rule.
+pub fn call_asks(json: &str) -> Result<Asks, IntentError> {
+    let asked = request::requests(json)?;
+    let mut asks = Asks::default();
+    for (_, r) in asked.rows.iter().flatten() {
+        asks.omni |= r.omni().is_some();
+        asks.warehouse |= r.warehouse().is_some();
+    }
+    Ok(asks)
 }
 
 impl Call {
@@ -356,9 +384,14 @@ impl Call {
         let (keys, intents, tables) = request::load(rows, painter, fetch)?;
         let mut intents = intents;
         request::label(&mut intents, asked.heading.as_mut(), &tables);
+        let origins = tables
+            .iter()
+            .map(|t| t.as_ref().map(|f| f.origin.clone()))
+            .collect();
         Ok(Self {
             intents,
             requests,
+            origins,
             heading: asked.heading,
             keys,
             shape,

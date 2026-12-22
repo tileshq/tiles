@@ -115,6 +115,11 @@ pub fn pick(shown: &[Intent], card: usize, row: usize, forms: &[Form]) -> Option
 /// value its form cannot colour, such as the month column a drilled card
 /// of weeks still holds, or a stacked bar's x, highlights nothing: the
 /// engine would refuse the card.
+///
+/// The call's note says something of the mark it stands beside, the first
+/// its highlight names, so it stays only where that names `value` alone.
+/// The tone is neutral, which draws a highlight in the accent and says
+/// neither good nor bad of a value the user picked.
 #[must_use]
 pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -> Intent {
     let mut out = intent.clone();
@@ -127,8 +132,11 @@ pub fn highlighted(intent: &Intent, forms: &[Form], column: &str, value: &str) -
                 .any(|r| r.get(c).is_some_and(|v| v.label() == value))
     });
     if takes {
+        if out.highlight.is_empty() || out.highlight.iter().any(|h| h != value) {
+            out.note = None;
+        }
         out.highlight = vec![value.to_string()];
-        out.claim.tone = Tone::Good;
+        out.claim.tone = Tone::Neutral;
     }
     out
 }
@@ -283,7 +291,7 @@ mod tests {
         // the card's own claim is about Germany.
         assert_eq!(out[1].table.rows, base[1].table.rows);
         assert_eq!(out[1].highlight, ["France"]);
-        assert_eq!(out[1].claim.tone, tiles_intent::Tone::Good);
+        assert_eq!(out[1].claim.tone, tiles_intent::Tone::Neutral);
         assert_eq!(out[2], base[2]);
         assert_eq!(focused(&out, "France"), 2);
         assert_eq!(apply(&base, None, &forms), base);
@@ -419,5 +427,214 @@ mod tests {
         let legend = [entry(0, "Espresso"), entry(50, "Filter")];
         assert_eq!(legend_index(&legend, 60, 10), Some(1));
         assert_eq!(legend_index(&legend, 45, 10), None, "between entries");
+    }
+
+    /// `form` with the rows W1 to W5, the values `named` highlighted, and
+    /// the note "Outage" on it.
+    fn noted(form: &str, named: &[&str], tone: &str) -> Intent {
+        let rows: Vec<serde_json::Value> = [("W1", 9), ("W2", 6), ("W3", 2), ("W4", 7), ("W5", 8)]
+            .into_iter()
+            .map(|(w, n)| {
+                if form == "dumbbell" {
+                    serde_json::json!({ "week": w, "before": n, "after": n + 5 })
+                } else {
+                    serde_json::json!({ "week": w, "orders": n })
+                }
+            })
+            .collect();
+        let fields = if form == "dumbbell" {
+            serde_json::json!({ "x": "week", "lo": "before", "hi": "after" })
+        } else {
+            serde_json::json!({ "x": "week", "y": "orders" })
+        };
+        intent(
+            &serde_json::json!({
+                "v": 1, "form": form, "title": "Orders fell in W3",
+                "claim": { "kind": "compare", "tone": tone }, "fields": fields,
+                "highlight": named, "note": "Outage", "data": { "rows": rows },
+            })
+            .to_string(),
+        )
+    }
+
+    /// Two lines over three months, the `named` value highlighted, and the
+    /// note "Outage" on it.
+    fn noted_lines(named: &str) -> Intent {
+        let rows: Vec<serde_json::Value> = ["Jan", "Feb", "Mar"]
+            .into_iter()
+            .zip(1..)
+            .flat_map(|(m, n)| {
+                [("Germany", n), ("France", 9 - n)]
+                    .map(|(r, v)| serde_json::json!({ "month": m, "region": r, "revenue": v }))
+            })
+            .collect();
+        intent(
+            &serde_json::json!({
+                "v": 1, "form": "multi-line", "title": "Germany had an outage",
+                "claim": { "kind": "compare", "tone": "bad" },
+                "fields": { "x": "month", "y": "revenue", "series": "region" },
+                "highlight": [named], "note": "Outage", "data": { "rows": rows },
+            })
+            .to_string(),
+        )
+    }
+
+    /// What the engine draws of `intent`.
+    fn drawn(intent: &Intent) -> tiles_engine::Scene {
+        let engine = tiles_engine::Engine::new().unwrap();
+        engine
+            .scene(intent, &tiles_engine::Options::default())
+            .unwrap()
+    }
+
+    /// Whether the card drawn from `intent` holds the note.
+    fn says_outage(intent: &Intent) -> bool {
+        drawn(intent).items.iter().any(
+            |i| matches!(&i.shape, tiles_engine::scene::Shape::Text { text, .. } if text.contains("Outage")),
+        )
+    }
+
+    /// Every way a focus meets the note of `form`, a card of weeks: it stays
+    /// on the mark the call put it on, and is nowhere while another is
+    /// focused.
+    fn a_note_stays_with_its_mark(form: &str) {
+        use super::highlighted;
+        let forms = forms();
+        let card = noted(form, &["W3"], "bad");
+        let before = card.clone();
+        assert!(says_outage(&card), "{form}: as the call drew it");
+        for other in ["W1", "W2", "W4", "W5"] {
+            let focus = highlighted(&card, &forms, "week", other);
+            assert_eq!(focus.highlight, [other], "{form}");
+            assert!(!says_outage(&focus), "{form}: the note beside {other}");
+        }
+        // The very mark the call named.
+        assert!(says_outage(&highlighted(&card, &forms, "week", "W3")));
+        // A value the card holds in no highlighted column changes nothing.
+        assert_eq!(highlighted(&card, &forms, "orders", "2"), card);
+        assert_eq!(highlighted(&card, &forms, "week", "W9"), card);
+        // Of several named, which one carries the note is the form's choice,
+        // so one of them alone takes none.
+        let both = noted(form, &["W3", "W5"], "bad");
+        for one in ["W3", "W5"] {
+            let focus = highlighted(&both, &forms, "week", one);
+            assert!(!says_outage(&focus), "{form}: {one} of two");
+        }
+        // Named twice is named once.
+        let twice = noted(form, &["W3", "W3"], "bad");
+        let focus = highlighted(&twice, &forms, "week", "W3");
+        assert_eq!(focus.highlight, ["W3"], "{form}");
+        assert!(says_outage(&focus), "{form}");
+        // The call's own card is what it was, and is drawn again as it was.
+        assert_eq!(card, before, "{form}");
+        assert_eq!(apply(std::slice::from_ref(&card), None, &forms), [before]);
+    }
+
+    #[test]
+    fn a_columns_note_stays_with_its_mark() {
+        a_note_stays_with_its_mark("column");
+    }
+
+    #[test]
+    fn a_ranked_rows_note_stays_with_its_mark() {
+        for form in ["bar", "lollipop", "dot-plot"] {
+            a_note_stays_with_its_mark(form);
+        }
+    }
+
+    #[test]
+    fn a_lines_note_stays_with_its_point_or_series() {
+        use super::highlighted;
+        for form in ["line", "area", "area-labelled"] {
+            a_note_stays_with_its_mark(form);
+        }
+        let forms = forms();
+        for (named, own, others) in [
+            (
+                "Germany",
+                "region",
+                [("region", "France"), ("month", "Feb"), ("month", "Mar")],
+            ),
+            (
+                "Feb",
+                "month",
+                [
+                    ("region", "France"),
+                    ("region", "Germany"),
+                    ("month", "Mar"),
+                ],
+            ),
+        ] {
+            let card = noted_lines(named);
+            assert!(says_outage(&highlighted(&card, &forms, own, named)));
+            for (column, value) in others {
+                let focus = highlighted(&card, &forms, column, value);
+                assert_eq!(focus.highlight, [value]);
+                assert!(!says_outage(&focus), "{named}'s note beside {value}");
+            }
+        }
+        // A card whose named series is hidden names nothing, and its note
+        // does not go to the series clicked next.
+        let mut state = super::super::state::State::default();
+        let call = [noted_lines("Germany")];
+        state.toggle(&call, 0, "Germany").unwrap();
+        state.focus = Some(Selection {
+            card: 0,
+            column: "region".into(),
+            value: "France".into(),
+        });
+        let shown = state.apply(&call, &forms);
+        assert_eq!(shown[0].highlight, ["France"]);
+        assert!(!says_outage(&shown[0]), "a hidden series' note");
+    }
+
+    #[test]
+    fn a_dumbbells_note_stays_with_its_row() {
+        a_note_stays_with_its_mark("dumbbell");
+    }
+
+    // Focusing a value is the user's pick, so it takes no side: never the
+    // call's bad red on a mark the call did not call bad, and never good.
+    #[test]
+    fn a_focus_claims_neither_good_nor_bad() {
+        use super::highlighted;
+        use tiles_engine::scene::{Emphasis, Part};
+        use tiles_intent::Tone;
+        let forms = forms();
+        let mut tried = 0;
+        for form in &forms {
+            let example = match form.name.as_str() {
+                "multi-line" => noted_lines("Germany"),
+                "column" | "bar" | "lollipop" | "dot-plot" | "line" | "area" | "area-labelled"
+                | "dumbbell" => noted(&form.name, &["W3"], "bad"),
+                _ => continue,
+            };
+            tried += 1;
+            let (column, value) = if form.name == "multi-line" {
+                ("region", "France")
+            } else {
+                ("week", "W5")
+            };
+            let focus = highlighted(&example, &forms, column, value);
+            assert_eq!(focus.claim.tone, Tone::Neutral, "{}", form.name);
+            assert_eq!(focus.claim.kind, example.claim.kind);
+            let scene = drawn(&focus);
+            let marks: Vec<_> = scene
+                .items
+                .iter()
+                .filter(|i| i.part == Part::Mark)
+                .collect();
+            assert!(marks.iter().any(|i| i.highlighted), "{}", form.name);
+            assert!(
+                scene.items.iter().all(|i| i.emphasis != Emphasis::Bad),
+                "{}: red",
+                form.name
+            );
+            // Drawn in the accent, as ADR-070 has it: what a good tone draws.
+            let mut good = focus.clone();
+            good.claim.tone = Tone::Good;
+            assert_eq!(drawn(&good).items, scene.items, "{}", form.name);
+        }
+        assert_eq!(tried, 9);
     }
 }

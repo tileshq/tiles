@@ -31,7 +31,7 @@ The ruleset on `main` requires nine checks by name: `rust (ubuntu-24.04)`, `rust
 ### Parallel jobs, under the same required names
 
 - The `rust` gate runs as `rust lint (<system>)` (rustfmt and clippy) and `rust test (<system>)` (`cargo test`, and on macOS the installer and package tests) on Ubuntu and macOS at once. Each system runs the same steps it ran before. `rust (<system>)` is a final job that runs whatever its jobs did and fails when either failed or was cancelled. It reads the matrix's combined result, so a failure on one system fails both systems' checks; the `rust lint` and `rust test` checks name the system that failed.
-- The fuzz gate runs `fuzz (<target>)` for each target at once, six since `pane_input` joined, each still 60 seconds under AddressSanitizer from its seed corpus, keeping a crashing input as `fuzz-crashes-<target>`. `fuzz` is the final job. `CiWorkflow` in `scripts/test_policy_scripts.py` fails when the matrix's list differs from `fuzz/fuzz_targets/`.
+- The fuzz gate runs `fuzz (<target>)` for each target at once, nine since `pane_line` joined, each still 60 seconds under AddressSanitizer from its seed corpus, keeping a crashing input as `fuzz-crashes-<target>`. `fuzz` is the final job. `CiWorkflow` in `scripts/test_policy_scripts.py` fails when the matrix's list differs from `fuzz/fuzz_targets/`.
 - The tests were not split further. A `cargo nextest` partition, or a split by crate, would build every test binary again in each part, 31 to 37 s, to save part of a 34 to 43 s run whose longest binary is 13 to 18 s.
 
 ### A cache pull requests can restore
@@ -54,7 +54,7 @@ A pull request is outside when it comes from a fork and its author's association
 
 ### Light checks on a branch push and a time budget
 
-- `.github/workflows/branch.yml` runs rustfmt, clippy and the add-ons' node tests on Linux on every push to a branch other than main, unless the push changes only docs text. None of its checks is required. It restores main's `clippy` cache and saves none. `claude plugin test` stays in `ci.yml`, whose `adapters` job pins the one Claude Code version `scripts/check-docs.py` checks.
+- `.github/workflows/branch.yml` runs rustfmt, clippy and the node tests on Linux on every push to a branch other than main, unless the push changes only docs text. None of its checks is required. It restores main's `clippy` cache and saves none. `claude plugin test` stays in `ci.yml`, whose `adapters` job pins the one Claude Code version `scripts/check-docs.py` checks.
 - A `time budget` job runs after the others, writes every job's run time to the run's summary and prints a warning for each job over 180 seconds. It never fails. 180 seconds is above every job measured before this record but `fuzz` (the slowest, `rust (macos-15)`, peaked at 171), so a warning marks a job that has grown and should be split or sped up.
 
 ## Consequences

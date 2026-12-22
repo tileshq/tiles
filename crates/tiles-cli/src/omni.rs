@@ -777,12 +777,12 @@ mod tests {
             serde_json::from_slice(&std::fs::read(dirs.opencode_file()).unwrap()).unwrap();
         assert_eq!(
             config["permission"],
-            serde_json::json!({
+            crate::install::with_pane(serde_json::json!({
                 "tiles_chart": "ask",
                 "tiles_theme": "ask",
                 "tiles_omni_topics": "ask",
                 "tiles_omni_fields": "ask",
-            })
+            }))
         );
         assert!(!said.contains("by hand"), "{said}");
         let _ = std::fs::remove_dir_all(&root);

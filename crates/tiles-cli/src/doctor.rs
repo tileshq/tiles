@@ -1128,6 +1128,8 @@ mod tests {
     "tiles_theme": "ask",
     "tiles_omni_topics": "ask",
     "tiles_omni_fields": "ask",
+    "tiles_pane_open": "ask",
+    "tiles_pane_state": "ask",
   },
 }
 "#;
