@@ -179,7 +179,9 @@ impl Tone {
 }
 
 /// What the measure counts, so every number on the card carries it
-/// (ADR-012). Percent values are given in points: 31 reads 31%.
+/// (ADR-012). Percent values are given in points: 31 reads 31%. Times and
+/// sizes are given in the unit named, and written on the step that reads
+/// best (ADR-164): 1500 ms reads 1.5 s, 1840000 bytes 1.84 MB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Unit {
@@ -191,11 +193,25 @@ pub enum Unit {
     Usd,
     /// Pounds sterling, written £8.2M.
     Gbp,
+    /// Milliseconds, written 250 ms, or 1.5 s from a second up.
+    Ms,
+    /// Seconds, written 42 s.
+    S,
+    /// Bytes, written 840 B, 1.84 MB: steps of 1,000.
+    Bytes,
 }
 
 impl Unit {
     /// Every unit, in the order the schema lists them.
-    pub const ALL: [Unit; 4] = [Unit::Percent, Unit::Eur, Unit::Usd, Unit::Gbp];
+    pub const ALL: [Unit; 7] = [
+        Unit::Percent,
+        Unit::Eur,
+        Unit::Usd,
+        Unit::Gbp,
+        Unit::Ms,
+        Unit::S,
+        Unit::Bytes,
+    ];
 
     /// The unit as an intent spells it.
     #[must_use]
@@ -205,6 +221,31 @@ impl Unit {
             Unit::Eur => "eur",
             Unit::Usd => "usd",
             Unit::Gbp => "gbp",
+            Unit::Ms => "ms",
+            Unit::S => "s",
+            Unit::Bytes => "bytes",
+        }
+    }
+}
+
+/// How the value axis runs, when not evenly (ADR-164).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scale {
+    /// Powers of ten evenly apart, for values that span several of them,
+    /// such as a loss falling from 2 to 0.02.
+    Log,
+}
+
+impl Scale {
+    /// Every scale, in the order the schema lists them.
+    pub const ALL: [Scale; 1] = [Scale::Log];
+
+    /// The scale as an intent spells it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Scale::Log => "log",
         }
     }
 }
@@ -311,6 +352,8 @@ pub struct Intent {
     /// What the `line` measure counts, on a form that draws a line on its
     /// own scale beside its bars.
     pub line_unit: Option<Unit>,
+    /// How the value axis runs, when not evenly: a log scale (ADR-164).
+    pub scale: Option<Scale>,
     /// A short callout drawn beside the first highlighted mark (ADR-012).
     pub note: Option<String>,
     /// The value axis's title, such as `Minutes`, written under the axis of
@@ -440,6 +483,8 @@ struct RawIntent {
     #[serde(default, deserialize_with = "blank_unit")]
     line_unit: Option<Unit>,
     #[serde(default)]
+    scale: Option<Scale>,
+    #[serde(default)]
     note: Option<String>,
     #[serde(default)]
     axis: Option<String>,
@@ -480,6 +525,8 @@ pub struct Request {
     pub unit: Option<Unit>,
     /// What the `line` measure counts.
     pub line_unit: Option<Unit>,
+    /// How the value axis runs, when not evenly.
+    pub scale: Option<Scale>,
     /// A short callout beside the first highlighted mark (ADR-012).
     pub note: Option<String>,
     /// The value axis's title.
@@ -849,6 +896,7 @@ impl Request {
             highlight: self.highlight,
             unit: self.unit,
             line_unit: self.line_unit,
+            scale: self.scale,
             note: self.note,
             axis: self.axis,
             total: self.total,
@@ -1140,7 +1188,7 @@ pub fn parse_request(json: &str) -> Result<Request, IntentError> {
             format!("not a valid chart: {e}"),
             "send v, form, title, claim, fields and data as keys of this object itself, \
              not nested under another key, and optionally subtitle, highlight, unit, line_unit, \
-             note, axis and total",
+             scale, note, axis and total",
         )
     };
     let mut value: Value = serde_json::from_str(json).map_err(invalid)?;
@@ -1196,7 +1244,7 @@ pub fn unnest(value: &mut Value) -> bool {
 }
 
 /// The keys an intent takes.
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 14] = [
     "v",
     "form",
     "title",
@@ -1206,6 +1254,7 @@ const KEYS: [&str; 13] = [
     "highlight",
     "unit",
     "line_unit",
+    "scale",
     "note",
     "axis",
     "total",
@@ -1287,6 +1336,7 @@ fn loosen(value: &mut Value, notes: &mut Vec<String>, read: &mut Option<String>)
     o.insert("claim".into(), Value::Object(claim));
     loosen_unit(o, "unit", notes);
     loosen_unit(o, "line_unit", notes);
+    loosen_scale(o, notes);
     match o.get("highlight").cloned() {
         Some(Value::Null) => {
             o.remove("highlight");
@@ -1334,10 +1384,15 @@ fn loosen_unit(o: &mut serde_json::Map<String, Value>, key: &str, notes: &mut Ve
                 "$" | "usd" | "dollar" | "dollars" | "us$" => Some("usd"),
                 "€" | "eur" | "euro" | "euros" => Some("eur"),
                 "£" | "gbp" | "pound" | "pounds" => Some("gbp"),
+                "ms" | "msec" | "millisecond" | "milliseconds" => Some("ms"),
+                "s" | "sec" | "secs" | "second" | "seconds" => Some("s"),
+                "byte" | "bytes" => Some("bytes"),
                 _ => {
+                    let names: Vec<&str> = Unit::ALL.iter().map(|u| u.name()).collect();
                     notes.push(format!(
                         "Tiles drew the {line}values without a unit, since \"{shown}\" is not \
-                         one it writes (percent, eur, usd, gbp)."
+                         one it writes ({}).",
+                        names.join(", ")
                     ));
                     None
                 }
@@ -1355,6 +1410,42 @@ fn loosen_unit(o: &mut serde_json::Map<String, Value>, key: &str, notes: &mut Ve
             notes.push(format!(
                 "Tiles drew the {line}values without a unit, since {key} was not text."
             ));
+        }
+    }
+}
+
+/// [`loosen`] for `scale`: a word for a log scale is one, a word for an
+/// even scale is none, and any other value is left out, each noted.
+fn loosen_scale(o: &mut serde_json::Map<String, Value>, notes: &mut Vec<String>) {
+    match o.get("scale").cloned() {
+        None | Some(Value::Null) => {}
+        Some(Value::String(sent)) => {
+            let shown = clip(&one_line(&sent));
+            let read = match sent.trim().to_lowercase().as_str() {
+                "log" => Some("log"),
+                "log10" | "logarithmic" | "log scale" | "logscale" => {
+                    notes.push(format!("Tiles read scale \"{shown}\" as log."));
+                    Some("log")
+                }
+                "" | "linear" | "lin" | "none" => {
+                    notes.push(format!("Tiles read scale \"{shown}\" as an even scale."));
+                    None
+                }
+                _ => {
+                    notes.push(format!(
+                        "Tiles drew an even scale, since \"{shown}\" is not one it draws (log)."
+                    ));
+                    None
+                }
+            };
+            match read {
+                Some(name) => o.insert("scale".into(), name.into()),
+                None => o.remove("scale"),
+            };
+        }
+        Some(_) => {
+            o.remove("scale");
+            notes.push("Tiles drew an even scale, since scale was not text.".into());
         }
     }
 }
@@ -1636,6 +1727,7 @@ fn validate(
         highlight,
         unit: raw.unit,
         line_unit: raw.line_unit,
+        scale: raw.scale,
         note,
         axis,
         total,

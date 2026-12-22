@@ -2483,6 +2483,52 @@ mod second_reading {
     }
 
     #[test]
+    fn a_log_scale_shares_with_log_scales_alone() {
+        let mut cards = cards(&[
+            ("Run a", &[0.01, 10.0]),
+            ("Run b", &[0.1, 10.0]),
+            ("Run c", &[0.5, 2.0]),
+        ]);
+        for c in &mut cards {
+            c.form = "line".into();
+        }
+        cards[0].scale = Some(tiles_intent::Scale::Log);
+        cards[1].scale = Some(tiles_intent::Scale::Log);
+        let row: Vec<Tile<'_>> = cards
+            .iter()
+            .map(|intent| Tile {
+                intent,
+                cols: 40,
+                key: "",
+            })
+            .collect();
+        assert_eq!(reach(&row), [Some((0.01, 10.0)), Some((0.01, 10.0)), None]);
+        // A log card beside an even one of the same measure shares nothing.
+        assert_eq!(reach(&[row[0], row[2]]), [None, None]);
+        // Run b draws the powers run a reaches, so a height reads alike.
+        let faces = super::super::EnginePainter::new()
+            .unwrap()
+            .row_faces(&row, &super::asked(), true)
+            .unwrap();
+        let ticks = |n: usize| -> Vec<String> {
+            faces[n]
+                .0
+                .part(tiles_engine::scene::Part::AxisLabel)
+                .filter_map(|i| i.text().map(String::from))
+                .collect()
+        };
+        for n in [0, 1] {
+            let ticks = ticks(n);
+            assert!(
+                ["0.01", "0.1", "1", "10"]
+                    .iter()
+                    .all(|p| ticks.contains(&(*p).to_string())),
+                "{n}: {ticks:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_before_and_an_after_share_a_scale_over_two_lines_too() {
         let cards = cards(&[("Before", &[10.0, 20.0]), ("After", &[40.0, 80.0])]);
         let lines: Vec<Vec<Tile<'_>>> = cards

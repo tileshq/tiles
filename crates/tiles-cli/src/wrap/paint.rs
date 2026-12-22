@@ -59,21 +59,21 @@
 //!   a late tick missed, and stops on the last frame once the entrance's
 //!   time is up (ADR-030);
 //! - pre-cut: the entrance's frames from the first visible one go to the
-//!   terminal ahead as images of their own; from the card's first showing
-//!   each paint places the frame for the time passed over the one before,
-//!   then the crisp card takes over. A card placed again, moved or cut,
-//!   shows its current frame or the settled card, never the entrance from
+//!   terminal ahead as an image a card row each; from the card's first
+//!   showing each paint places the frame for the time passed over the one
+//!   before, then the crisp card takes over. A card placed again, moved or
+//!   cut, shows its current frame or the settled card, never the entrance from
 //!   the start; a moved card whose current frame is too large to send
 //!   again in a tick shows the next frame sent ahead, ahead of its turn;
-//! - pre-cut: no paint cuts a picture. A part of a card or of an entrance
-//!   frame, cut out at the screen's edge, a harness's footer or viewport, is
-//!   decoded, cut and encoded on the cutter's thread ([`super::cutter`]) and
-//!   placed at the first paint or tick once it is made, about a tick later;
-//!   its rows stand blanked meanwhile, and an entrance's clock stands while
-//!   its frame's part is cut. A card's new part takes the place of its
-//!   parts still waiting, so a moved card never waits behind cuts of places
-//!   it has left. A part of a card gone or drawn again since it was asked
-//!   for is never placed (ADR-162);
+//! - pre-cut: no paint cuts a picture. A card's rows, and each entrance
+//!   frame's, are decoded, cut a PNG a row and encoded once on the cutter's
+//!   thread ([`super::cutter`]), asked for as soon as the card is in the
+//!   cache; a moved, scrolled or cut card places a run of the rows made. A
+//!   card typed before its rows are made is placed at the first paint or
+//!   tick once they are, about a tick later; its rows stand blanked
+//!   meanwhile, and an entrance's clock stands while its frame is cut. Rows
+//!   of a card gone or drawn again since they were asked for are never
+//!   placed (ADR-162, ADR-161);
 //! - token text that is not drawn over, or is half typed, is blanked, and
 //!   so is a code fence line (```` ```tiles ````, ```` ``` ````) on the row
 //!   right above a block's first row or right below its last; any other
@@ -89,12 +89,15 @@
 //! - the harness's bytes written outside an update of its own go in the
 //!   paint's synchronized update, so a typed token never shows before its
 //!   blank;
-//! - pre-cut: a partly visible card is sent as a new picture of its visible
-//!   rows, and a moved card is placed under a new image id, above the old
-//!   one, since Warp ignores crop rectangles and keeps old copies; a picture
-//!   replaced is deleted in the first paint or tick a tick later, never in
-//!   the update that places its replacement, since Warp then showed no card
-//!   until it had decoded the new one (ADR-126); the cells a card's pictures
+//! - pre-cut: a card goes up one picture a card row, a partly visible card
+//!   as new pictures of its visible rows, and a moved card is placed under
+//!   new image ids, above the old ones, since Warp ignores crop rectangles
+//!   and keeps old copies; a replaced row a body row of the card's new
+//!   picture overlaps is deleted in the first paint or tick a tick later,
+//!   never in the update that places its cover, since Warp then showed no
+//!   card until it had decoded the new one (ADR-126), and every other
+//!   replaced row, which would show over the harness's text, in that update
+//!   (ADR-161); the cells a card's pictures
 //!   leave get the harness's text back, since `OpenCode` leaves a cell it
 //!   thinks unchanged as the blank it got; a whole card in several strips
 //!   goes up again as one; each
@@ -164,7 +167,8 @@ pub struct CardInfo {
 
 /// Pre-cut: a part of a card's picture to cut out on the cutter's thread
 /// ([`super::cutter`]): rows `first` (from 0) to `first + count` of card
-/// `id`, of its crisp picture or of its entrance frame `frame`, as one PNG.
+/// `id`, of its crisp picture or of its entrance frame `frame`, as one PNG
+/// a row.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Cut {
     pub id: String,
@@ -173,8 +177,8 @@ pub struct Cut {
     pub count: u16,
 }
 
-/// The work of a [`Cut`], for the cutter's thread: its PNG, `None` when the
-/// picture cannot be had.
+/// The work of a [`Cut`], for the cutter's thread: its PNGs, one a row,
+/// `None` when the picture cannot be had.
 pub type CutWork = Box<dyn FnOnce() -> Option<Vec<Vec<u8>>> + Send>;
 
 /// Where the painter gets cards.
@@ -213,11 +217,13 @@ pub trait Pictures {
     /// to the work. Here all had now, through [`Pictures::band_png`] and
     /// [`Pictures::frame_band_png`].
     fn cut_work(&mut self, cut: &Cut) -> Option<CutWork> {
-        let png = match cut.frame {
-            Some(n) => self.frame_band_png(&cut.id, n, cut.first, cut.count),
-            None => self.band_png(&cut.id, cut.first, cut.count),
-        };
-        Some(Box::new(move || Some(vec![png?])))
+        let pngs = (cut.first..cut.first.saturating_add(cut.count))
+            .map(|row| match cut.frame {
+                Some(n) => self.frame_band_png(&cut.id, n, row, 1),
+                None => self.band_png(&cut.id, row, 1),
+            })
+            .collect::<Option<Vec<_>>>();
+        Some(Box::new(move || pngs))
     }
     /// A flat picture `w` by `h` pixels in one colour, as PNG.
     fn flat_png(&mut self, w: u32, h: u32, rgb: (u8, u8, u8)) -> Option<Vec<u8>>;
@@ -315,11 +321,40 @@ struct Early {
 /// keyed by card id, first screen row and column.
 type Copies = HashMap<(String, i32, usize), Vec<(u16, u16)>>;
 
+/// Pre-cut: an entrance frame placed: the frame it shows, from 1, its
+/// image ids, a row each, and its bytes.
+type Placed = (u16, Vec<u32>, Vec<u8>);
+
+/// A kitty command waiting in the outbox: its bytes, or how to make them
+/// once it is next to go, so a queued entrance is encoded a command at a
+/// time, as the tick's budget sends it, never all in the tick that queues
+/// it.
+enum Queued {
+    Made(Vec<u8>),
+    Later(Box<dyn FnOnce() -> Vec<u8>>),
+}
+
+impl Queued {
+    /// The command's bytes, made now if not yet.
+    fn bytes(&mut self) -> &mut Vec<u8> {
+        if let Self::Later(_) = self {
+            let Self::Later(make) = std::mem::replace(self, Self::Made(Vec::new())) else {
+                unreachable!()
+            };
+            *self = Self::Made(make());
+        }
+        match self {
+            Self::Made(bytes) => bytes,
+            Self::Later(_) => unreachable!(),
+        }
+    }
+}
+
 /// Pre-cut: a cut the cutter made, with its PNGs.
 type Made = (Cut, Rc<Vec<Vec<u8>>>);
 
 /// Pre-cut: most cuts kept for one card, the newest.
-const MADE_PER_CARD: usize = 8;
+const MADE_PER_CARD: usize = 64;
 /// Pre-cut: most cards whose cuts are kept; past it those of cards not on
 /// screen go.
 const MADE_CARDS: usize = 16;
@@ -389,29 +424,38 @@ struct Typing {
     unpinned: bool,
 }
 
-/// A picture on the pre-cut route: card rows `lo` to `hi`, the first at
-/// screen row `y`, `width` columns from `col`, under an image id of its
-/// own. A card on screen is one strip, or several stacked in order down
-/// the card while its block is typed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Pictures on the pre-cut route placed in one draw: card rows `lo` to
+/// `hi`, the first at screen row `y`, `width` columns from `col`, one
+/// picture a card row, each under an image id of its own, so that a row
+/// can go while the others stay (ADR-161). A card on screen is one strip,
+/// or several stacked in order down the card while its block is typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Strip {
     y: u16,
     col: u16,
     lo: u16,
     hi: u16,
     width: u16,
-    image: u32,
+    /// The image id of each of its rows, from `lo` down; with `whole`, the
+    /// one id of the picture of all of them.
+    images: Vec<u32>,
+    /// Where the screen's lines stood when it went up.
+    stamp: Stamp,
     /// The entrance frame it shows; `None` for the crisp card.
     frame: Option<u16>,
+    /// One picture of the whole card, placed before its rows were made
+    /// ([`Painter::whole_picture`]).
+    whole: bool,
 }
 
-/// Pre-cut: a card's entrance, each frame an image of its own, sent ahead.
+/// Pre-cut: a card's entrance, each frame a picture a card row, sent ahead.
 #[derive(Debug, Clone)]
 struct Reel {
-    /// Each entrance frame's image id from frame 1, the first visible one,
-    /// in order; frame 0, the card at no opacity, is never sent, and the
-    /// crisp card follows the last.
-    images: Vec<u32>,
+    /// Each entrance frame's image ids, one a card row from its first, from
+    /// frame 1, the first visible one, in order; frame 0, the card at no
+    /// opacity, is never sent, and the crisp card follows the last. Empty
+    /// for a frame not sent ahead.
+    images: Vec<Vec<u32>>,
     /// Frames in the terminal, from the first.
     sent: usize,
     /// Frames placed once: none is placed twice, since Warp keeps the old
@@ -451,22 +495,79 @@ impl Reel {
     }
 }
 
+/// What a byte of the harness's did to the screen's lines
+/// ([`Painter::scroll_from`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scroll {
+    /// A line feed, an index or a next line: a scroll up a line where the
+    /// cursor stands on the bottom margin.
+    Feed,
+    /// A reverse index: a scroll down where the cursor stands on the top
+    /// margin.
+    Reverse,
+    /// `CSI n S`.
+    Up(u16),
+    /// `CSI T`, `CSI L` or `CSI M`: lines moved down, inserted or deleted.
+    Other,
+    /// `CSI t ; b r`, the margins, from 1; none for the screen's edge.
+    Margins(Option<u16>, Option<u16>),
+    /// `ESC c`.
+    Reset,
+}
+
+/// Pre-cut: where the screen's lines stood when a picture went up: the
+/// lines the whole screen had scrolled up by, which take every picture up
+/// with their text, and how many other moves of lines there had been,
+/// after which where a picture stands is not known ([`Painter::scrolled`]).
+type Stamp = (i64, u64);
+
+/// Pre-cut: a picture replaced on screen, deleted once its time comes: its
+/// image id, when, and for a row of a card's picture, where it went up, so
+/// that a later move can take it away sooner where nothing of its card
+/// covers it any more (ADR-161).
+#[derive(Debug, Clone)]
+struct Doomed {
+    image: u32,
+    due: Duration,
+    row: Option<DoomedRow>,
+}
+
+/// Pre-cut: where a row of a card's replaced picture went up
+/// ([`Doomed`]).
+#[derive(Debug, Clone)]
+struct DoomedRow {
+    card: String,
+    /// The card row it shows, from 1.
+    row: u16,
+    y: u16,
+    col: u16,
+    width: u16,
+    stamp: Stamp,
+}
+
 impl Strip {
     /// The screen row of the card's first row, above the screen when
     /// negative.
     fn top(&self) -> i32 {
         i32::from(self.y) - i32::from(self.lo) + 1
     }
-}
 
-/// Pre-cut: a picture ready to go up over card rows from the piece's first
-/// to `hi`: the entrance frame it shows (`None` for the crisp card), its
-/// image id and its bytes.
-struct Shot {
-    hi: u16,
-    frame: Option<u16>,
-    image: u32,
-    bytes: Vec<u8>,
+    /// Each of its pictures: the screen row of its first row, its rows,
+    /// and its image id.
+    fn pictures(&self) -> Vec<(u16, u16, u32)> {
+        if self.whole {
+            let rows = self.hi - self.lo + 1;
+            return self
+                .images
+                .iter()
+                .map(|&image| (self.y, rows, image))
+                .collect();
+        }
+        (self.y..)
+            .zip(self.images.iter().map(|&image| (1, image)))
+            .map(|(y, (n, image))| (y, n, image))
+            .collect()
+    }
 }
 
 /// One screen read: each row's characters and signature, the tokens on it,
@@ -521,7 +622,7 @@ pub struct Painter<P: Pictures> {
     /// The harness's side panel ([`crate::harness::Harness::side_panel`]).
     panel: Option<(u16, u16)>,
     /// Entrance frames waiting to go to the terminal, a kitty command each.
-    outbox: std::collections::VecDeque<(String, Vec<u8>)>,
+    outbox: std::collections::VecDeque<(String, Queued)>,
     /// Entrances whose frames are still in the outbox.
     sending: HashMap<String, Entrance>,
     /// Cards shown before their entrance reached the terminal: they stay
@@ -534,8 +635,8 @@ pub struct Painter<P: Pictures> {
     /// in a colour of its own ([`screen_background`]): a blank with no
     /// painted cell beside it takes it, never the terminal's default.
     conversation: Option<vt100::Color>,
-    /// Pre-cut: each card's pictures on screen, a band of rows each, in
-    /// order down the card.
+    /// Pre-cut: each card's strips on screen, a run of its rows each, a
+    /// picture a row (ADR-161), in order down the card.
     strips: HashMap<String, Vec<Strip>>,
     /// Pre-cut: plays entrances ([`Painter::with_motion`]).
     precut: bool,
@@ -564,7 +665,7 @@ pub struct Painter<P: Pictures> {
     /// comes, a tick after its replacement went up: Warp shows nothing in
     /// place of a picture deleted in the update that places the new one
     /// until it has decoded the new one, 33 to 100 ms in a recording.
-    doomed: Vec<(u32, Duration)>,
+    doomed: Vec<Doomed>,
     /// Pre-cut: the stacking order of the next picture placed, so each
     /// draws over the one it replaces.
     next_z: i32,
@@ -597,6 +698,18 @@ pub struct Painter<P: Pictures> {
     /// as it is, and a paint there moves by row number as before
     /// ([`Painter::drifting`]).
     drift: Option<u16>,
+    /// The harness's top and bottom margins, from 0, when not the screen's.
+    margins: Option<(u16, u16)>,
+    /// Lines the whole screen has scrolled up by ([`Painter::scrolled`]).
+    scroll_lines: i64,
+    /// Other moves of the screen's lines that may have moved a picture.
+    reflows: u64,
+    /// Pre-cut: image ids of rows deleted while on screen in an earlier
+    /// write, taken again before any new id ([`Painter::take_image_id`]).
+    free_images: Vec<u32>,
+    /// Pre-cut: image ids of rows deleted while on screen in this write,
+    /// free from the next ([`Painter::delete_row`]).
+    freed_images: Vec<u32>,
 }
 
 /// First image id the painter's own pictures use (pre-cut and sixel
@@ -617,7 +730,10 @@ const LAST_SESSION_IMAGE: u32 = 0x7fff_fffe;
 /// by its id across sessions in one tab, and sending an id again repaints
 /// every placement of it, an earlier session's card in scrollback included;
 /// so each session starts at a point of its own, drawn from its token, in
-/// a range of a billion ids it uses a few thousand of.
+/// a range of a billion ids. A card goes up a picture a row (ADR-161), and
+/// a row deleted on screen gives its id back to be taken again
+/// ([`Painter::delete_row`]), so a session spends about the rows its cards
+/// have, a few thousand, however often they move.
 fn session_first_image(session: u64) -> u32 {
     // splitmix64's finaliser: neighbouring tokens land far apart.
     let mut z = session.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -838,6 +954,50 @@ fn whole_px(v: f64) -> u64 {
     }
 }
 
+/// The columns text `bytes` takes at most, as the screen model writes it:
+/// each character's own width, a wide one 2, and 1 for a byte that is no
+/// part of one.
+fn columns(bytes: &[u8]) -> usize {
+    String::from_utf8_lossy(bytes)
+        .chars()
+        .map(|c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(1))
+        .sum()
+}
+
+/// The pixel rows card rows `first` (from 0) to `first + count` take of a
+/// picture `height` pixels high of a card of `rows` rows: the first and how
+/// many. Card row `k` starts at `round(k * height / rows)`, so every pixel
+/// row is in exactly one card row and the last ends at `height`.
+pub(crate) fn row_span(height: u32, rows: u16, first: u16, count: u16) -> (u32, u32) {
+    let rows = u64::from(rows.max(1));
+    let at = |k: u16| {
+        let k = u64::from(k).min(rows);
+        u32::try_from((2 * k * u64::from(height) + rows) / (2 * rows)).unwrap_or(height)
+    };
+    let top = at(first);
+    (top, at(first.saturating_add(count)) - top)
+}
+
+/// Pre-cut: the part of card row `row` (from 1) of `card` a picture
+/// `width` columns wide shows, for a card cut at a column; `None` for the
+/// whole row.
+fn row_crop(card: &CardInfo, width: u16, row: u16) -> Option<kitty::Crop> {
+    let (_, h) = row_span(card.size_px.1, card.rows, row - 1, 1);
+    left_crop(card, width, h)
+}
+
+/// Pre-cut: the left `width` columns of a picture of `card` `h` pixels
+/// tall, for a card cut at a column; `None` for its whole width.
+fn left_crop(card: &CardInfo, width: u16, h: u32) -> Option<kitty::Crop> {
+    let px_w = card.size_px.0;
+    let w = u32::try_from(whole_px(
+        f64::from(width) * f64::from(px_w) / f64::from(card.cols.max(1)),
+    ))
+    .unwrap_or(px_w)
+    .min(px_w);
+    (width < card.cols).then_some(kitty::Crop { x: 0, y: 0, w, h })
+}
+
 /// The left `cols` of a band `of` columns wide, for a card cut at a
 /// harness's panel.
 fn left_part(band: Rgba, cols: u16, of: u16) -> Rgba {
@@ -908,7 +1068,7 @@ impl<P: Pictures> Painter<P> {
             ahead: true,
             reels: HashMap::new(),
             made: HashMap::new(),
-            cutter: Cutter::new(),
+            cutter: Cutter::for_painter(),
             asked: HashMap::new(),
             replaced: HashMap::new(),
             deferred: false,
@@ -919,6 +1079,11 @@ impl<P: Pictures> Painter<P> {
             resized: HashSet::new(),
             first_image: FIRST_IMAGE,
             drift: None,
+            margins: None,
+            scroll_lines: 0,
+            reflows: 0,
+            free_images: Vec::new(),
+            freed_images: Vec::new(),
         }
     }
 
@@ -1073,11 +1238,13 @@ impl<P: Pictures> Painter<P> {
     /// Writes only at ground state.
     pub fn tick(&mut self, now: Duration) -> Vec<u8> {
         self.set_now(now);
+        self.free_freed();
         if self.route == Route::KittyPrecut && !self.broken {
             self.take_cuts();
         }
         let due = self.deferred || !self.doomed.is_empty() || self.stalled();
-        if self.broken || !(self.motion || self.precut || due) {
+        let precut = self.route == Route::KittyPrecut;
+        if self.broken || !(self.motion || precut || due) {
             return self.pass(&[]);
         }
         let cut = self.tracker.take_cut();
@@ -1089,6 +1256,18 @@ impl<P: Pictures> Painter<P> {
                 self.note(|| format!("{id} in the cache"));
             }
             self.preload.extend(fresh);
+            if precut && !self.precut {
+                // No entrance plays: each new card's rows are only cut
+                // ahead, so its first row shows it (ADR-161).
+                for id in std::mem::take(&mut self.preload) {
+                    if let Some(card) = self.pictures.card(&id) {
+                        let _ = self.made_rows(&id, &card, None, false);
+                    }
+                }
+                if !due {
+                    return out;
+                }
+            }
             if !self.tracker.ground() {
                 return out;
             }
@@ -1136,6 +1315,7 @@ impl<P: Pictures> Painter<P> {
 
     /// The harness's bytes, then whatever paint they call for.
     pub fn feed(&mut self, chunk: &[u8]) -> Vec<u8> {
+        self.free_freed();
         if self.broken {
             self.tracker.feed(chunk);
             return self.pass(chunk);
@@ -1190,6 +1370,8 @@ impl<P: Pictures> Painter<P> {
                 });
             }
             self.painted.clear();
+            self.margins = None;
+            self.reflows += 1;
             if self.route != Route::KittyPrecut {
                 let mut owed = self.forget_placements();
                 self.pending.append(&mut owed);
@@ -1242,13 +1424,15 @@ impl<P: Pictures> Painter<P> {
         }
         self.pending.append(&mut owed);
         for strip in self.strips.drain().flat_map(|(_, s)| s) {
-            self.pending.extend_from_slice(&kitty::delete(strip.image));
+            for image in strip.images {
+                self.pending.extend_from_slice(&kitty::delete(image));
+            }
         }
-        for (image, _) in std::mem::take(&mut self.doomed) {
+        for Doomed { image, .. } in std::mem::take(&mut self.doomed) {
             self.pending.extend_from_slice(&kitty::delete(image));
         }
         for reel in std::mem::take(&mut self.reels).into_values() {
-            for image in &reel.images[..reel.sent] {
+            for image in reel.images[..reel.sent].iter().flatten() {
                 self.pending.extend_from_slice(&kitty::delete(*image));
             }
         }
@@ -1385,30 +1569,142 @@ impl<P: Pictures> Painter<P> {
     fn follow(&mut self, bytes: &[u8]) {
         let rest = bytes.iter().position(|b| !(0x80..0xc0).contains(b));
         let (half, rest) = bytes.split_at(rest.unwrap_or(bytes.len()));
+        self.reader.feed(half);
         if !half.is_empty() {
             self.written
                 .insert(self.parser.screen().cursor_position().0);
+            // It ends a character begun before, at most 2 columns wide.
+            self.write_text(half, columns(half).max(2));
         }
-        self.reader.feed(half);
-        self.parser.process(half);
         let text = |reader: &Tracker, b: u8| reader.in_text() && b >= 0x20 && b != 0x7f;
         let mut at = 0;
         while at < rest.len() {
             let is_text = text(&self.reader, rest[at]);
             let start = at;
-            let mut placed = false;
-            while !placed && at < rest.len() && text(&self.reader, rest[at]) == is_text {
+            if !is_text {
+                // A control or a sequence: the screen model reads up to it
+                // first, so a scroll it makes is seen from where the
+                // cursor stood. The run ends with one that puts the cursor
+                // on a row by number.
+                let mut placed = false;
+                while !placed && at < rest.len() && !text(&self.reader, rest[at]) {
+                    let scroll = self.scroll_from(rest[at]);
+                    self.reader.feed(&rest[at..=at]);
+                    if let Some(scroll) = scroll {
+                        self.scrolled(scroll);
+                    }
+                    self.parser.process(&rest[at..=at]);
+                    at += 1;
+                    placed = self.reader.take_placed();
+                }
+                if placed && !self.parser.screen().alternate_screen() {
+                    self.placed_by_harness();
+                }
+                continue;
+            }
+            while at < rest.len() && text(&self.reader, rest[at]) {
                 self.reader.feed(&rest[at..=at]);
                 at += 1;
-                placed = !is_text && self.reader.take_placed();
             }
             let from = self.parser.screen().cursor_position().0;
-            self.parser.process(&rest[start..at]);
-            if is_text {
-                let to = self.parser.screen().cursor_position().0;
-                self.written.extend(from.min(to)..=from.max(to));
-            } else if placed && !self.parser.screen().alternate_screen() {
-                self.placed_by_harness();
+            self.write_text(&rest[start..at], columns(&rest[start..at]));
+            let to = self.parser.screen().cursor_position().0;
+            self.written.extend(from.min(to)..=from.max(to));
+        }
+    }
+
+    /// Feeds the screen model text at most `width` columns wide. Text that
+    /// may wrap past the last column and ends on the bottom margin may have
+    /// scrolled lines no sequence counts, so where each picture stands is
+    /// no longer known ([`Painter::scrolled`]).
+    fn write_text(&mut self, bytes: &[u8], width: usize) {
+        let screen = self.parser.screen();
+        let (rows, cols) = screen.size();
+        let col = screen.cursor_position().1;
+        self.parser.process(bytes);
+        let bottom = self.margins.map_or(rows.saturating_sub(1), |(_, b)| b);
+        if usize::from(col) + width > usize::from(cols)
+            && self.parser.screen().cursor_position().0 >= bottom
+        {
+            self.reflows += 1;
+        }
+    }
+
+    /// The scroll byte `b` makes, read next at the reader's state, if any:
+    /// a line feed, an index or a next line, a reverse index, the scroll,
+    /// insert and delete line sequences, margins set, a reset.
+    fn scroll_from(&self, b: u8) -> Option<Scroll> {
+        if self.reader.in_text() {
+            return matches!(b, 0x0a..=0x0c).then_some(Scroll::Feed);
+        }
+        if self.reader.in_escape() {
+            return match b {
+                b'D' | b'E' => Some(Scroll::Feed),
+                b'M' => Some(Scroll::Reverse),
+                b'c' => Some(Scroll::Reset),
+                _ => None,
+            };
+        }
+        let csi = self.reader.csi()?;
+        if !(0x40..=0x7e).contains(&b) || csi.first().is_some_and(|c| (b'<'..=b'?').contains(c)) {
+            return None;
+        }
+        let count = || {
+            std::str::from_utf8(csi)
+                .ok()
+                .and_then(|n| n.parse::<u16>().ok())
+                .unwrap_or(1)
+                .max(1)
+        };
+        match b {
+            b'S' => Some(Scroll::Up(count())),
+            b'T' | b'L' | b'M' => Some(Scroll::Other),
+            b'r' => {
+                let mut n = std::str::from_utf8(csi).unwrap_or("").split(';');
+                let mut at = || {
+                    n.next()
+                        .and_then(|v| v.parse::<u16>().ok())
+                        .filter(|v| *v > 0)
+                };
+                Some(Scroll::Margins(at(), at()))
+            }
+            _ => None,
+        }
+    }
+
+    /// Follows `scroll`, at the cursor where the screen model stands: the
+    /// lines the whole screen has scrolled up by, which move every picture
+    /// with its text, and anything else that may have moved a picture.
+    fn scrolled(&mut self, scroll: Scroll) {
+        let screen = self.parser.screen();
+        let rows = screen.size().0;
+        let y = screen.cursor_position().0;
+        let (top, bottom) = self.margins.unwrap_or((0, rows.saturating_sub(1)));
+        let whole = top == 0 && bottom + 1 >= rows;
+        match scroll {
+            Scroll::Feed if y == bottom && whole => self.scroll_lines += 1,
+            Scroll::Up(n) if whole => self.scroll_lines += i64::from(n),
+            Scroll::Feed => {
+                if y == bottom {
+                    self.reflows += 1;
+                }
+            }
+            Scroll::Reverse => {
+                if y == top {
+                    self.reflows += 1;
+                }
+            }
+            Scroll::Up(_) | Scroll::Other => self.reflows += 1,
+            Scroll::Margins(t, b) => {
+                let t = t.map_or(0, |t| t - 1);
+                let b = b.map_or(rows.saturating_sub(1), |b| {
+                    (b - 1).min(rows.saturating_sub(1))
+                });
+                self.margins = (t < b && !(t == 0 && b + 1 >= rows)).then_some((t, b));
+            }
+            Scroll::Reset => {
+                self.margins = None;
+                self.reflows += 1;
             }
         }
     }
@@ -1529,11 +1825,20 @@ impl<P: Pictures> Painter<P> {
             self.unplace_early(&mut out, &id);
         }
         self.placed.clear();
-        for strip in self.strips.drain().flat_map(|(_, s)| s) {
-            out.extend_from_slice(&kitty::delete(strip.image));
+        // Pictures of the alternate screen just left have no scrollback to
+        // stand in; the main screen's may stand in the terminal's history.
+        let left_alternate = !self.alternate;
+        // In card order, not the map's, so a replay deletes them the same
+        // way every run.
+        let mut strips: Vec<_> = std::mem::take(&mut self.strips).into_iter().collect();
+        strips.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        for strip in strips.into_iter().flat_map(|(_, strips)| strips) {
+            self.delete_strip(&mut out, &strip, left_alternate);
         }
-        for (image, _) in std::mem::take(&mut self.doomed) {
-            out.extend_from_slice(&kitty::delete(image));
+        for Doomed { image, row, .. } in std::mem::take(&mut self.doomed) {
+            let at = row.and_then(|r| self.now_at(r.y, r.stamp));
+            let free = left_alternate && self.on_screen(at);
+            self.delete_row(&mut out, image, free);
         }
         self.resized.clear();
         self.painted.clear();
@@ -1541,7 +1846,13 @@ impl<P: Pictures> Painter<P> {
         out
     }
 
+    /// The next image id for a picture of the painter's own: one a row
+    /// deleted in an earlier write gave back ([`Painter::delete_row`]),
+    /// else the next of the session's run.
     fn take_image_id(&mut self) -> u32 {
+        if let Some(id) = self.free_images.pop() {
+            return id;
+        }
         let id = self.next_image;
         let last = if self.first_image == SESSION_IMAGES {
             LAST_SESSION_IMAGE
@@ -1563,20 +1874,103 @@ impl<P: Pictures> Painter<P> {
     /// Pre-cut: deletes `image` a tick from now, once the picture that
     /// replaces it has had time to show.
     fn retire(&mut self, image: u32) {
-        self.doomed.push((image, self.now + TICK));
+        self.doomed.push(Doomed {
+            image,
+            due: self.now + TICK,
+            row: None,
+        });
+    }
+
+    /// Pre-cut: [`Painter::retire`] for `image`, a row of a card's picture.
+    fn retire_row(&mut self, image: u32, row: DoomedRow) {
+        self.doomed.push(Doomed {
+            image,
+            due: self.now + TICK,
+            row: Some(row),
+        });
+    }
+
+    /// Pre-cut: the screen row a picture's row at `y` when it went up, with
+    /// the screen's lines at `stamp`, stands at now, above the screen when
+    /// negative; `None` when it may have moved in a way not followed.
+    fn now_at(&self, y: u16, (lines, reflows): Stamp) -> Option<i64> {
+        (reflows == self.reflows).then(|| i64::from(y) - (self.scroll_lines - lines))
+    }
+
+    /// Pre-cut: deletes `image`, a row of a picture, giving its id back
+    /// for the next write to take ([`Painter::take_image_id`]) when `free`:
+    /// when no placement of it may be left anywhere, as for a row known to
+    /// stand on screen ([`Painter::on_screen`]) or a frame never placed. So
+    /// a session's ids are bounded by the rows on screen at once, not by
+    /// its moves (ADR-044); a row that may stand in the scrollback keeps
+    /// its id spent, since Warp repaints every placement of an id sent
+    /// again there.
+    fn delete_row(&mut self, out: &mut Vec<u8>, image: u32, free: bool) {
+        out.extend_from_slice(&kitty::delete(image));
+        if free {
+            self.freed_images.push(image);
+        }
+    }
+
+    /// Pre-cut: deletes every picture of `strip`, giving back, when `free`
+    /// allows, the ids of those whose every row stands on screen.
+    fn delete_strip(&mut self, out: &mut Vec<u8>, strip: &Strip, free: bool) {
+        for (y, rows, image) in strip.pictures() {
+            let ends = [y, y + (rows - 1)];
+            let on = ends
+                .iter()
+                .all(|&y| self.on_screen(self.now_at(y, strip.stamp)));
+            self.delete_row(out, image, free && on);
+        }
+    }
+
+    /// Pre-cut: whether screen row `at` (`None` when not known) is on
+    /// screen.
+    fn on_screen(&self, at: Option<i64>) -> bool {
+        let rows = i64::from(self.parser.screen().size().0);
+        at.is_some_and(|y| (0..rows).contains(&y))
+    }
+
+    /// Pre-cut: the ids [`Painter::delete_row`] gave back in the last
+    /// write, whose deletes have gone out, free to take from this one, the
+    /// lowest first: the ids a write takes then follow from the ids given
+    /// back, not from the order a hash map deleted their rows in, so a
+    /// recorded session replays the same ids every run.
+    fn free_freed(&mut self) {
+        self.freed_images.sort_unstable_by(|a, b| b.cmp(a));
+        self.free_images.append(&mut self.freed_images);
+    }
+
+    /// Pre-cut: deletes now the rows of card `id`'s pictures waiting for
+    /// their tick that `keep` (the row, where it stands now) no longer
+    /// keeps; one whose place is not known waits.
+    fn bury_rows(&mut self, out: &mut Vec<u8>, id: &str, keep: impl Fn(&DoomedRow, i64) -> bool) {
+        let doomed = std::mem::take(&mut self.doomed);
+        for d in doomed {
+            if let Some(row) = &d.row
+                && row.card == id
+                && let Some(y) = self.now_at(row.y, row.stamp)
+                && !keep(row, y)
+            {
+                let free = self.on_screen(Some(y));
+                self.delete_row(out, d.image, free);
+                continue;
+            }
+            self.doomed.push(d);
+        }
     }
 
     /// Pre-cut: deletes the replaced pictures whose time has come.
     fn bury(&mut self, out: &mut Vec<u8>) {
         let now = self.now;
-        self.doomed.retain(|(image, due)| {
-            if *due <= now {
-                out.extend_from_slice(&kitty::delete(*image));
-                false
-            } else {
-                true
-            }
-        });
+        let (due, wait) = std::mem::take(&mut self.doomed)
+            .into_iter()
+            .partition::<Vec<_>, _>(|d| d.due <= now);
+        self.doomed = wait;
+        for Doomed { image, row, .. } in due {
+            let free = self.on_screen(row.and_then(|r| self.now_at(r.y, r.stamp)));
+            self.delete_row(out, image, free);
+        }
     }
 
     fn row_cells(screen: &vt100::Screen, y: u16, cols: u16) -> Vec<char> {
@@ -2304,17 +2698,22 @@ impl<P: Pictures> Painter<P> {
     /// Forgets the cards that left the screen, deleting their pre-cut
     /// pictures, with a trace line for each.
     fn drop_gone(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
-        let gone: Vec<String> = self
+        let mut gone: Vec<String> = self
             .strips
             .keys()
             .filter(|k| !best.contains_key(*k))
             .cloned()
             .collect();
+        // In card order, not the map's, as in `forget_placements`.
+        gone.sort_unstable();
         for id in gone {
             let strips = self.strips.remove(&id).unwrap_or_default();
-            for strip in &strips {
-                out.extend_from_slice(&kitty::delete(strip.image));
+            for s in &strips {
+                self.delete_strip(out, s, true);
             }
+            // Its replaced rows still waiting have nothing left to stand
+            // in for.
+            self.bury_rows(out, &id, |_, _| false);
             // A card whose first rows had already left the conversation's
             // top, or a whole one whose last rows had left its foot, scrolled
             // away; one that had all of them lost its block's tokens on
@@ -2331,13 +2730,14 @@ impl<P: Pictures> Painter<P> {
             }
         }
         // A cut still being made of a card gone is never placed; one made
-        // is kept, should the card come back.
+        // is kept, should the card come back. A card not shown yet keeps
+        // the cuts asked ahead for it (ADR-161).
         let gone: HashSet<String> = self
             .asked
             .values()
             .map(|c| &c.id)
             .chain(self.reels.keys())
-            .filter(|id| !best.contains_key(*id))
+            .filter(|id| !best.contains_key(*id) && self.shown.contains(*id))
             .cloned()
             .collect();
         for id in gone {
@@ -2467,14 +2867,15 @@ impl<P: Pictures> Painter<P> {
         // (prototype, open/render/motion.py).
         let gap = u32::from(card.frame_ms).saturating_sub(10).max(1);
         let image = self.take_image_id();
+        let made = |bytes| (id.to_string(), Queued::Made(bytes));
         self.outbox
-            .push_back((id.to_string(), kitty::transmit_png(image, settled)));
+            .push_back(made(kitty::transmit_png(image, settled)));
         for frame in entrance {
             self.outbox
-                .push_back((id.to_string(), kitty::frame_png(image, frame, gap)));
+                .push_back(made(kitty::frame_png(image, frame, gap)));
         }
         self.outbox
-            .push_back((id.to_string(), kitty::frame_png(image, settled, gap)));
+            .push_back(made(kitty::frame_png(image, settled, gap)));
         let last = u32::try_from(entrance.len()).unwrap_or(u32::MAX - 2) + 2;
         self.sending.insert(
             id.to_string(),
@@ -2523,11 +2924,13 @@ impl<P: Pictures> Painter<P> {
     /// out can play.
     fn flush(&mut self, out: &mut Vec<u8>) {
         let mut budget = SEND_BUDGET.saturating_sub(std::mem::take(&mut self.spent));
-        while let Some((_, bytes)) = self.outbox.front() {
+        while let Some((_, queued)) = self.outbox.front_mut() {
+            let bytes = queued.bytes();
             if budget < SEND_BUDGET && bytes.len() > budget {
                 break;
             }
-            let Some((id, bytes)) = self.outbox.pop_front() else {
+            let bytes = std::mem::take(bytes);
+            let Some((id, _)) = self.outbox.pop_front() else {
                 break;
             };
             budget = budget.saturating_sub(bytes.len());
@@ -2795,55 +3198,6 @@ impl<P: Pictures> Painter<P> {
         Some((image, bytes))
     }
 
-    /// Pre-cut: the crisp card's rows `piece.lo` to `piece.hi`, its left
-    /// `width` columns, as a picture under an image id of its own. The whole
-    /// card is its own picture. A part of it is cut on the cutter's thread
-    /// and goes up once made ([`Painter::made_band`]); until then `None`, as
-    /// for a picture that cannot be had. A part is cut once for its rows and
-    /// sent again as it is while the card only moves.
-    fn precut_picture(
-        &mut self,
-        id: &str,
-        card: &CardInfo,
-        piece: Copy,
-        width: u16,
-    ) -> Option<Shot> {
-        let made;
-        let (png, hi): (&[u8], u16) = if piece.lo == 1 && piece.hi == card.rows {
-            (&card.png, piece.hi)
-        } else {
-            let (hi, pngs) = self.made_band(id, None, piece.lo, piece.hi)?;
-            made = pngs;
-            (made.first()?, hi)
-        };
-        let count = hi - piece.lo + 1;
-        let (px_w, px_h) = card.size_px;
-        let cut_w = u32::try_from(whole_px(
-            f64::from(width) * f64::from(px_w) / f64::from(card.cols.max(1)),
-        ))
-        .unwrap_or(px_w)
-        .min(px_w);
-        let band_h = u32::try_from(whole_px(
-            f64::from(count) * f64::from(px_h) / f64::from(card.rows.max(1)),
-        ))
-        .unwrap_or(px_h);
-        let cut = (width < card.cols).then_some(kitty::Crop {
-            x: 0,
-            y: 0,
-            w: cut_w,
-            h: band_h,
-        });
-        let image = self.take_image_id();
-        let z = self.take_z();
-        let bytes = kitty::show_png_over(image, png, width, count, cut, z);
-        Some(Shot {
-            hi,
-            frame: None,
-            image,
-            bytes,
-        })
-    }
-
     /// Pre-cut: the cut `cut` as made, if it is; else asks the cutter for
     /// it, once, before the cuts ahead when `owed`, in place of the card's
     /// owed cuts still waiting and its cuts ahead still waiting for other
@@ -2885,49 +3239,6 @@ impl<P: Pictures> Painter<P> {
             self.note(|| format!("{} rows {rows:?} of {frame:?} asked of the cutter", cut.id));
         }
         None
-    }
-
-    /// Pre-cut: card `id`'s rows `lo` to `hi` (from 1) of frame `frame` as
-    /// one PNG, with the last row it shows: the cut of those rows once made,
-    /// asked for if not; until it is, the newest made from the same first
-    /// row that ends higher, so a card typed at the foot of a full screen,
-    /// whose rows grow each tick, shows those made so far and gets the rest
-    /// as a strip under them. `None` while nothing of it is made; no PNG
-    /// once made for a picture that cannot be had.
-    fn made_band(
-        &mut self,
-        id: &str,
-        frame: Option<u16>,
-        lo: u16,
-        hi: u16,
-    ) -> Option<(u16, Rc<Vec<Vec<u8>>>)> {
-        let cut = Cut {
-            id: id.to_string(),
-            frame,
-            first: lo - 1,
-            count: hi - lo + 1,
-        };
-        if let Some(pngs) = self.cut(&cut, true) {
-            return Some((hi, pngs));
-        }
-        self.made
-            .get(id)?
-            .iter()
-            .rev()
-            .find(|(c, pngs)| {
-                c.frame == frame && c.first == lo - 1 && c.count < cut.count && !pngs.is_empty()
-            })
-            .map(|(c, pngs)| (lo + c.count - 1, Rc::clone(pngs)))
-    }
-
-    /// Pre-cut: whether card `id`'s rows `lo` to `hi` of frame `frame` are
-    /// made as one PNG.
-    fn has_made(&self, id: &str, frame: Option<u16>, lo: u16, hi: u16) -> bool {
-        self.made.get(id).is_some_and(|m| {
-            m.iter().any(|(c, pngs)| {
-                c.frame == frame && c.first + 1 == lo && c.first + c.count == hi && !pngs.is_empty()
-            })
-        })
     }
 
     /// Pre-cut: keeps `pngs`, cut `cut` as made, the card's oldest made
@@ -2988,6 +3299,112 @@ impl<P: Pictures> Painter<P> {
         self.asked.retain(|_, c| c.id != id);
     }
 
+    /// Pre-cut: every row of card `id`'s picture, or of its entrance frame
+    /// `frame`, a PNG a row, cut once on the cutter's thread; `None` until
+    /// made or when it cannot be had.
+    fn made_rows(
+        &mut self,
+        id: &str,
+        card: &CardInfo,
+        frame: Option<u16>,
+        owed: bool,
+    ) -> Option<Rc<Vec<Vec<u8>>>> {
+        self.rows_cut(id, card, frame, owed).ok().flatten()
+    }
+
+    /// As [`Painter::made_rows`], with `Err` when the rows cannot be had:
+    /// the card's files are gone or are not the card's size.
+    fn rows_cut(
+        &mut self,
+        id: &str,
+        card: &CardInfo,
+        frame: Option<u16>,
+        owed: bool,
+    ) -> Result<Option<Rc<Vec<Vec<u8>>>>, ()> {
+        let cut = Cut {
+            id: id.to_string(),
+            frame,
+            first: 0,
+            count: card.rows,
+        };
+        match self.cut(&cut, owed) {
+            Some(rows) if rows.len() == usize::from(card.rows) => Ok(Some(rows)),
+            Some(_) => Err(()),
+            None => Ok(None),
+        }
+    }
+
+    /// Pre-cut: card `id`'s rows `piece.lo` to `piece.hi`, its left `width`
+    /// columns, as one picture a row, each under an image id of its own,
+    /// placed from screen row `piece.y` down, all at one stacking order
+    /// above every picture placed before: the image ids, from `piece.lo`
+    /// down, and the bytes, which move the cursor to each row. A row is
+    /// encoded once and sent again as it is while the card moves or is cut.
+    fn rows_picture(
+        &mut self,
+        id: &str,
+        card: &CardInfo,
+        piece: Copy,
+        width: u16,
+    ) -> Option<(Vec<u32>, Vec<u8>)> {
+        let all = self.made_rows(id, card, None, true)?;
+        let z = self.take_z();
+        let mut images = Vec::new();
+        let mut out = Vec::new();
+        for (y, row) in (piece.y..).zip(piece.lo..=piece.hi) {
+            let png = all.get(usize::from(row - 1))?;
+            let image = self.take_image_id();
+            self.goto(&mut out, y, piece.col);
+            let cut = row_crop(card, width, row);
+            out.extend(kitty::show_png_over(image, png, width, 1, cut, z));
+            images.push(image);
+        }
+        Some((images, out))
+    }
+
+    /// Pre-cut: the crisp card's rows `piece.lo` to `piece.hi`, a picture a
+    /// row ([`Painter::rows_picture`]), or, before they are made, the
+    /// whole card as one ([`Painter::whole_picture`]): their image ids, the
+    /// bytes, and whether it is the one picture of the whole card.
+    fn settled_picture(
+        &mut self,
+        id: &str,
+        card: &CardInfo,
+        piece: Copy,
+        width: u16,
+    ) -> Option<(Vec<u32>, Vec<u8>, bool)> {
+        match self.rows_picture(id, card, piece, width) {
+            Some((images, bytes)) => Some((images, bytes, false)),
+            None => self.whole_picture(card, piece, width),
+        }
+    }
+
+    /// Pre-cut: the whole card as one picture, `width` columns of it, at
+    /// screen row `piece.y`, when `piece` is every row of the card and its
+    /// rows are not made yet, as for a card typed as soon as it reached the
+    /// cache: so it shows at once, as before ADR-161, and goes up a picture
+    /// a row from its next placement. Its image id, as the one of a strip
+    /// `whole`, and the bytes; `None` for any other piece.
+    fn whole_picture(
+        &mut self,
+        card: &CardInfo,
+        piece: Copy,
+        width: u16,
+    ) -> Option<(Vec<u32>, Vec<u8>, bool)> {
+        if piece.lo != 1 || piece.hi != card.rows {
+            return None;
+        }
+        let cut = left_crop(card, width, card.size_px.1);
+        let image = self.take_image_id();
+        let z = self.take_z();
+        let mut out = Vec::new();
+        self.goto(&mut out, piece.y, piece.col);
+        out.extend(kitty::show_png_over(
+            image, &card.png, width, card.rows, cut, z,
+        ));
+        Some((vec![image], out, true))
+    }
+
     /// [`Painter::draw`] on the placeholder route: the card's placeholder
     /// cells over the copy's rows, `width` columns of them.
     #[allow(clippy::too_many_arguments)] // The draw's own state, passed on whole.
@@ -3039,6 +3456,7 @@ impl<P: Pictures> Painter<P> {
     /// goes up.
     fn tick_precut(&mut self, out: &mut Vec<u8>) {
         self.bury(out);
+        self.split_whole();
         for id in std::mem::take(&mut self.preload) {
             if let Some(card) = self.pictures.card(&id) {
                 self.send_reel(&id, &card);
@@ -3067,25 +3485,90 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
+    /// Pre-cut: a card placed whole ([`Painter::whole_picture`]) whose rows
+    /// are now made goes up again where it stands, a picture a row, at the
+    /// tick's paint, and the whole picture a tick later under them: so a
+    /// move from then on leaves no edge (ADR-161).
+    fn split_whole(&mut self) {
+        let whole: Vec<String> = self
+            .strips
+            .iter()
+            .filter(|(_, s)| s.iter().any(|s| s.whole))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in whole {
+            if let Some(card) = self.pictures.card(&id)
+                && self.made_rows(&id, &card, None, true).is_some()
+            {
+                self.resized.insert(id);
+                self.deferred = true;
+            }
+        }
+    }
+
     /// Pre-cut: gives card `id`'s entrance frames from the first visible
     /// one image ids of their own and queues them for [`Painter::flush`],
     /// once, unless the card has already shown settled. Sending each frame
     /// as it is placed, they count as in the terminal now and none is
     /// placed from ahead.
     fn send_reel(&mut self, id: &str, card: &CardInfo) {
-        if card.frames < 3 || self.shown.contains(id) || self.reels.contains_key(id) {
+        if self.shown.contains(id) || self.reels.contains_key(id) {
+            return;
+        }
+        // The crisp card's rows, cut ahead (ADR-161): a card in the cache
+        // before its block is typed goes up at its first row, and one shown
+        // before its entrance is in the terminal at once.
+        let _ = self.made_rows(id, card, None, false);
+        if card.frames < 3 {
             return;
         }
         let n = usize::from(card.frames) - 2;
-        let images: Vec<u32> = (0..n).map(|_| self.take_image_id()).collect();
-        let sent = if self.ahead {
-            let frames = self.pictures.frames(id);
-            if frames.len() != usize::from(card.frames) {
+        // Each frame's rows, cut ahead on the cutter's thread; the entrance
+        // is queued once all are made.
+        let mut frames = Vec::with_capacity(n);
+        if self.ahead {
+            let mut ready = true;
+            for f in 1..=n {
+                let Ok(f) = u16::try_from(f) else { return };
+                match self.rows_cut(id, card, Some(f), false) {
+                    Ok(Some(rows)) => frames.push(rows),
+                    Ok(None) => ready = false,
+                    // A frame that cannot be had: the card shows settled.
+                    Err(()) => return,
+                }
+            }
+            if !ready {
+                self.preload.push(id.to_string());
                 return;
             }
-            for (image, png) in images.iter().zip(&frames[1..=n]) {
+        }
+        self.queue_reel(id, card, self.ahead.then_some(frames));
+    }
+
+    /// Pre-cut: gives card `id`'s entrance frames image ids of their own,
+    /// with `frames`, each frame's rows made, queued for
+    /// [`Painter::flush`]; with none, each frame is cut and placed at its
+    /// tick under ids taken then ([`Painter::frame_picture`]), so none is
+    /// taken here.
+    fn queue_reel(&mut self, id: &str, card: &CardInfo, frames: Option<Vec<Rc<Vec<Vec<u8>>>>>) {
+        let n = usize::from(card.frames).saturating_sub(2);
+        let rows = if frames.is_some() { card.rows } else { 0 };
+        let images: Vec<Vec<u32>> = (0..n)
+            .map(|_| (0..rows).map(|_| self.take_image_id()).collect())
+            .collect();
+        let ahead = frames.is_some();
+        let sent = if let Some(frames) = frames {
+            // Encoded as the tick's budget sends each, not all now.
+            for (frame, rows) in images.iter().cloned().zip(frames) {
+                let make = move || {
+                    frame
+                        .iter()
+                        .zip(rows.iter())
+                        .flat_map(|(image, png)| kitty::transmit_png(*image, png))
+                        .collect()
+                };
                 self.outbox
-                    .push_back((id.to_string(), kitty::transmit_png(*image, png)));
+                    .push_back((id.to_string(), Queued::Later(Box::new(make))));
             }
             0
         } else {
@@ -3096,7 +3579,7 @@ impl<P: Pictures> Painter<P> {
             Reel {
                 images,
                 sent,
-                used: vec![!self.ahead; n],
+                used: vec![!ahead; n],
                 reached: 0,
                 frame_ms: u32::from(card.frame_ms.max(1)),
                 since: None,
@@ -3110,8 +3593,17 @@ impl<P: Pictures> Painter<P> {
     /// crisp card. The card's first showing starts its entrance's clock,
     /// or, when its frames have not all reached the terminal, drops the
     /// entrance; a card with no entrance then never gets one.
-    fn reel_frame(&mut self, id: &str) -> Option<u16> {
+    fn reel_frame(&mut self, out: &mut Vec<u8>, id: &str) -> Option<u16> {
         let now = self.now;
+        if !self.shown.contains(id)
+            && !self.reels.contains_key(id)
+            && let Some(at) = self.preload.iter().position(|p| p == id)
+        {
+            // Shown before its entrance is in the terminal: it stays
+            // settled, and its frames are never placed.
+            self.preload.remove(at);
+            self.note(|| format!("{id} shown settled before its entrance was cut"));
+        }
         self.shown.insert(id.to_string());
         let r = self.reels.get_mut(id)?;
         if let Some(since) = r.since {
@@ -3119,7 +3611,7 @@ impl<P: Pictures> Painter<P> {
         }
         if r.sent < r.images.len() {
             let why = format!("{} of {} frames in the terminal", r.sent, r.images.len());
-            self.drop_reel(id, &why);
+            self.drop_reel(out, id, &why);
             return None;
         }
         let since = one_frame_in(now, r.frame_ms);
@@ -3155,16 +3647,25 @@ impl<P: Pictures> Painter<P> {
     }
 
     /// Pre-cut: drops card `id`'s entrance, for the reason `why` the trace
-    /// gives: its unsent frames, and those in the terminal, a tick from
-    /// now, since one may be on screen until the crisp card replaces it.
-    fn drop_reel(&mut self, id: &str, why: &str) {
+    /// gives: its unsent frames, and those in the terminal never placed,
+    /// whose ids go back ([`Painter::delete_row`]); one placed goes with
+    /// its strip, as the crisp card replaces it ([`Painter::replace`]).
+    fn drop_reel(&mut self, out: &mut Vec<u8>, id: &str, why: &str) {
         let queued = self.outbox.len();
         self.outbox.retain(|(i, _)| i != id);
         let unsent = queued - self.outbox.len();
         if let Some(r) = self.reels.remove(id) {
-            for image in &r.images[..r.sent] {
-                self.retire(*image);
+            for (frame, used) in r.images[..r.sent].iter().zip(&r.used) {
+                if !used {
+                    for image in frame {
+                        self.delete_row(out, *image, true);
+                    }
+                }
             }
+            // Frames taken off the queue never reached the terminal: their
+            // ids go straight back.
+            self.free_images
+                .extend(r.images[r.sent..].iter().flatten().copied());
         }
         self.note(|| {
             format!("{id} shown settled; entrance dropped: {why}, {unsent} frames unsent")
@@ -3172,13 +3673,16 @@ impl<P: Pictures> Painter<P> {
     }
 
     /// Pre-cut: forgets card `id`'s entrance once it is over, deleting
-    /// every frame in the terminal; those placed went with their strips.
+    /// every frame in the terminal never placed, whose ids go back
+    /// ([`Painter::delete_row`]); those placed went with their strips.
     fn retire_reel(&mut self, out: &mut Vec<u8>, id: &str) {
         if let Some(r) = self.reels.remove(id) {
             if self.ahead {
-                for (image, used) in r.images[..r.sent].iter().zip(&r.used) {
+                for (frame, used) in r.images[..r.sent].iter().zip(&r.used) {
                     if !used {
-                        out.extend(kitty::delete(*image));
+                        for image in frame {
+                            self.delete_row(out, *image, true);
+                        }
                     }
                 }
             }
@@ -3186,16 +3690,15 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
-    /// Pre-cut: the picture of card rows `piece.lo` to `piece.hi` showing
-    /// entrance frame `frame`, `width` columns. The frame sent ahead is
-    /// placed when it is the whole card and has not been placed before; else
-    /// a whole frame's own file is sent now, and a part of a frame is cut on
-    /// the cutter's thread and sent once made ([`Painter::made_band`]):
-    /// `Ok(None)` until then, with the next frame's same rows asked for
-    /// ahead, and for the first frame the crisp card's. A whole card's frame already placed whose rows are too large
-    /// to send in a tick, as a moved dashboard's are, gives way to the next
-    /// frame sent ahead and never placed, ahead of its turn, so the entrance
-    /// goes on. Else why the frame cannot be shown.
+    /// Pre-cut: the pictures of card rows `piece.lo` to `piece.hi` showing
+    /// entrance frame `frame`, `width` columns, one a row from screen row
+    /// `piece.y` down: the frame they show, their image ids and their
+    /// bytes. The frame sent ahead is placed when it is
+    /// the whole card and has not been placed before; else the frame's rows
+    /// are sent now. A whole card's frame already placed whose rows are too
+    /// large to send in a tick, as a moved dashboard's are, gives way to
+    /// the next frame sent ahead and never placed, ahead of its turn, so
+    /// the entrance goes on. Else why the frame cannot be shown.
     fn frame_picture(
         &mut self,
         id: &str,
@@ -3203,8 +3706,7 @@ impl<P: Pictures> Painter<P> {
         piece: Copy,
         width: u16,
         frame: u16,
-    ) -> Result<Option<Shot>, String> {
-        let count = piece.hi - piece.lo + 1;
+    ) -> Result<Option<Placed>, String> {
         let whole = piece.lo == 1 && piece.hi == card.rows;
         let missing = || format!("frame {frame} cannot be had");
         let i = usize::from(frame).checked_sub(1).ok_or_else(missing)?;
@@ -3212,82 +3714,63 @@ impl<P: Pictures> Painter<P> {
         let free = |r: &Reel, from: usize| (from..r.sent.min(r.used.len())).find(|j| !r.used[*j]);
         if whole && self.reels.get(id).and_then(|r| free(r, i)) == Some(i) {
             return self
-                .place_frame(id, i, width, count)
+                .place_frame(id, i, piece, width)
                 .map(Some)
                 .ok_or_else(missing);
         }
-        let made;
-        let (png, hi): (&[u8], u16) = if whole {
-            made = Rc::new(vec![
-                self.pictures
-                    .frame_band_png(id, frame, 0, count)
-                    .ok_or_else(missing)?,
-            ]);
-            (&made[0], piece.hi)
-        } else {
-            let made_now = self.made_band(id, Some(frame), piece.lo, piece.hi);
-            // The next frame's same rows ahead; while the first waits, the
-            // crisp card's too, which shows at once should the entrance be
-            // dropped, its part too large to send.
-            let next = (frame.saturating_add(2) < card.frames).then_some(frame + 1);
-            let crisp = made_now.is_none() && frame == 1;
-            for frame in [next.map(Some), crisp.then_some(None)]
-                .into_iter()
-                .flatten()
-            {
-                let cut = Cut {
-                    id: id.to_string(),
-                    frame,
-                    first: piece.lo - 1,
-                    count,
-                };
-                let _ = self.cut(&cut, false);
-            }
-            let Some((hi, pngs)) = made_now else {
-                return Ok(None);
-            };
-            made = pngs;
-            (made.first().ok_or_else(missing)?, hi)
-        };
-        if png.len() <= SEND_BUDGET {
-            let image = self.take_image_id();
-            let z = self.take_z();
-            let rows = hi - piece.lo + 1;
-            return Ok(Some(Shot {
-                hi,
-                frame: Some(frame),
-                image,
-                bytes: kitty::show_png_over(image, png, width, rows, None, z),
-            }));
+        // Every row of the frame, cut on the cutter's thread a PNG a row;
+        // the next frame's ahead.
+        if let Some(next) = (frame.saturating_add(2) < card.frames).then_some(frame + 1) {
+            let _ = self.made_rows(id, card, Some(next), false);
         }
-        let size = png.len();
+        let Some(all) = self
+            .rows_cut(id, card, Some(frame), true)
+            .map_err(|()| missing())?
+        else {
+            return Ok(None);
+        };
+        let rows = &all[usize::from(piece.lo - 1)..usize::from(piece.hi)];
+        let size: usize = rows.iter().map(Vec::len).sum();
+        if size <= SEND_BUDGET {
+            let z = self.take_z();
+            let mut images = Vec::with_capacity(rows.len());
+            let mut out = Vec::new();
+            for (y, png) in (piece.y..).zip(rows) {
+                let image = self.take_image_id();
+                self.goto(&mut out, y, piece.col);
+                out.extend(kitty::show_png_over(image, png, width, 1, None, z));
+                images.push(image);
+            }
+            return Ok(Some((frame, images, out)));
+        }
         let next = self
             .reels
             .get(id)
             .filter(|_| whole)
             .and_then(|r| free(r, i + 1));
-        match next.and_then(|j| self.place_frame(id, j, width, count)) {
+        match next.and_then(|j| self.place_frame(id, j, piece, width)) {
             Some(placed) => Ok(Some(placed)),
             None => Err(format!("frame {frame} is {size} bytes")),
         }
     }
 
     /// Pre-cut: places card `id`'s entrance frame `i` (from 0), sent ahead,
-    /// over the whole card's `count` rows of `width` columns, and records it
-    /// placed: the frame it shows, from 1, its image id and its bytes.
-    fn place_frame(&mut self, id: &str, i: usize, width: u16, count: u16) -> Option<Shot> {
+    /// a row a picture from screen row `piece.y` down, `width` columns, and
+    /// records it placed: the frame it shows, from 1, its image ids and its
+    /// bytes.
+    fn place_frame(&mut self, id: &str, i: usize, piece: Copy, width: u16) -> Option<Placed> {
         let frame = u16::try_from(i + 1).ok()?;
         let z = self.take_z();
         let r = self.reels.get_mut(id)?;
-        let image = *r.images.get(i)?;
+        let images = r.images.get(i)?.clone();
         r.used[i] = true;
         r.reached = r.reached.max(frame);
-        Some(Shot {
-            hi: count,
-            frame: Some(frame),
-            image,
-            bytes: kitty::place(image, 1, width, count, z, None),
-        })
+        let mut out = Vec::new();
+        for (y, image) in (piece.y..).zip(&images) {
+            self.goto(&mut out, y, piece.col);
+            out.extend(kitty::place(*image, 1, width, 1, z, None));
+        }
+        Some((frame, images, out))
     }
 
     /// Blanks screen rows `ys` from column `col`, `width` columns, on the
@@ -3309,6 +3792,24 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
+    /// Pre-cut: notes screen rows `ys`, blanked from column `col` over
+    /// `width` columns where no strip of their card stands, as while its
+    /// rows are cut or its move waits for the tick, among the cells the
+    /// paint blanked, so they are given back as soon as no copy covers
+    /// them ([`Painter::unblank`]): a card that leaves before it goes up
+    /// has no strip to give them back by ([`Painter::give_back_left`]).
+    fn blanked_bare(&mut self, ys: std::ops::Range<u16>, col: u16, width: u16) {
+        self.blanked.extend(ys.map(|y| (y, col, width)));
+    }
+
+    /// Pre-cut: card `id`, moved again in a tick it was placed in, waits
+    /// for the tick's paint, which places it; its rows of frame `frame` are
+    /// asked for now, so that they are made by then.
+    fn defer(&mut self, id: &str, card: &CardInfo, frame: Option<u16>) {
+        self.deferred = true;
+        let _ = self.made_rows(id, card, frame, true);
+    }
+
     /// [`Painter::draw`] on the pre-cut route: the copy's rows as strips.
     /// A block still being typed reaches the rows it will take on screen
     /// ([`Painter::growing`]), so its first row places the whole card and
@@ -3316,9 +3817,11 @@ impl<P: Pictures> Painter<P> {
     /// than the strips in place gets one more under them. When the card
     /// moved, lost rows off the top, changed width, moved on to its
     /// entrance's next frame, or the terminal changed size, one strip of
-    /// its visible rows goes up under a new image id over the old ones,
-    /// which go a tick later, since Warp keeps old copies of a moved
-    /// picture and shows nothing until it has decoded a new one. A whole
+    /// its visible rows goes up, a picture a row under new image ids, over
+    /// the old ones, since Warp keeps old copies of a moved picture; an old
+    /// row a body row of the new strip overlaps goes a tick later, since Warp
+    /// shows nothing until it has decoded a new picture, and any other old
+    /// row goes at once ([`Painter::replace`], ADR-161). A whole
     /// card in several strips goes up again as one. A card still being
     /// typed is placed again for a move at most once a [`TICK`]: a second
     /// move within the tick blanks its new rows, keeps its strips where
@@ -3334,11 +3837,11 @@ impl<P: Pictures> Painter<P> {
         width: u16,
     ) {
         let mut frame = if self.precut && width == card.cols {
-            self.reel_frame(id)
+            self.reel_frame(out, id)
         } else {
             if self.reels.contains_key(id) {
                 let why = format!("cut to {width} of {} columns", card.cols);
-                self.drop_reel(id, &why);
+                self.drop_reel(out, id, &why);
             }
             self.shown.insert(id.to_string());
             None
@@ -3346,16 +3849,12 @@ impl<P: Pictures> Painter<P> {
         let top = i32::from(copy.y) - i32::from(copy.lo) + 1;
         let old = self.strips.remove(id).unwrap_or_default();
         // A whole card in several strips, or about to gain one, goes up
-        // again as one picture once its entrance is over: no seams, no
-        // band drawn on rows of another height.
+        // again as one strip once its entrance is over, at one stacking
+        // order and from one place on screen.
         let grows = old.last().is_some_and(|s| copy.hi > s.hi);
         let merge = (old.len() > 1 || grows) && frame.is_none() && self.whole.contains(id);
-        // Strips placed short of the copy while the rest was cut go up again
-        // as one once a cut of all its rows is made.
-        let fuller = grows && self.has_made(id, frame, copy.lo, copy.hi);
         let stays = !old.is_empty()
             && !merge
-            && !fuller
             && !self.resized.contains(id)
             && old.first().is_some_and(|s| s.lo == copy.lo)
             && old.iter().all(|s| {
@@ -3384,14 +3883,11 @@ impl<P: Pictures> Painter<P> {
             }
         }
         if from > copy.hi {
-            self.deferred |= waits;
-            if waits && !(copy.lo == 1 && copy.hi == card.rows) {
-                // The tick's paint places it: its cut is asked for now, so
-                // that it is made by then.
-                let _ = self.made_band(id, frame, copy.lo, copy.hi);
+            if waits {
+                self.defer(id, card, frame);
+                self.blanked_bare(typed, copy.col, width);
             }
-            self.keep_strips(id, old);
-            return;
+            return self.keep_strips(id, old);
         }
         let piece = Copy {
             y: copy.y + (from - copy.lo),
@@ -3399,12 +3895,13 @@ impl<P: Pictures> Painter<P> {
             ..copy
         };
         let rows = piece.y.max(typed.start)..(piece.y + (piece.hi - piece.lo + 1)).min(typed.end);
-        self.blank_rows(out, rows, copy.col, card.cols, width, sigs);
+        self.blank_rows(out, rows.clone(), copy.col, card.cols, width, sigs);
         let shot = if let Some(f) = frame {
             match self.frame_picture(id, card, piece, width, f) {
-                Ok(Some(shot)) => {
+                Ok(Some((shown, images, bytes))) => {
                     self.resume_reel(id);
-                    Some(shot)
+                    frame = Some(shown);
+                    Some((images, bytes, false))
                 }
                 Ok(None) => {
                     self.hold_reel(id);
@@ -3414,57 +3911,120 @@ impl<P: Pictures> Painter<P> {
                     // A frame that cannot be sent in a tick, with none
                     // free to take its place: the crisp card, and no
                     // entrance.
-                    self.drop_reel(id, &why);
+                    self.drop_reel(out, id, &why);
                     self.keep_strips(id, old);
                     return self.draw_precut(out, id, copy, card, sigs, width);
                 }
             }
         } else {
-            self.precut_picture(id, card, piece, width)
+            self.settled_picture(id, card, piece, width)
         };
-        // A part still being cut leaves its rows blanked and the strips in
-        // place as they are until a paint once it is made.
-        let Some(shot) = shot else {
-            self.keep_strips(id, old);
-            return;
+        let Some((images, bytes, whole)) = shot else {
+            self.blanked_bare(rows, copy.col, width);
+            return self.keep_strips(id, old);
         };
         if paced {
             // Placed again for this tick; one still being cut keeps the
             // tick's place for a paint once it is made.
             self.replaced.insert(id.to_string(), tick);
-            self.spent += shot.bytes.len();
+            self.spent += bytes.len();
         }
-        frame = shot.frame;
-        cup(out, piece.y, piece.col);
-        out.extend(shot.bytes);
+        out.extend(bytes);
         let strip = Strip {
             y: piece.y,
             col: piece.col,
             lo: piece.lo,
-            hi: shot.hi,
+            hi: piece.hi,
             width,
-            image: shot.image,
+            images,
+            stamp: (self.scroll_lines, self.reflows),
             frame,
+            whole,
         };
-        let kept = if stays { old } else { self.replace(old) };
-        self.resized.remove(id);
+        let kept = if stays {
+            old
+        } else {
+            self.replace(out, id, old, &strip, card.rows)
+        };
         self.put_strip(out, id, strip, kept);
     }
 
-    /// Pre-cut: retires `old`, the strips a new picture has just gone up
-    /// over, and keeps none of them: Warp showed no card for up to 100 ms
-    /// when the old ones were deleted in the update that placed the new
-    /// one, so they go a tick later ([`Painter::retire`]).
-    fn replace(&mut self, old: Vec<Strip>) -> Vec<Strip> {
+    /// Pre-cut: takes away `old`, the strips `new` has just gone up over,
+    /// and keeps none of them, a row at a time (ADR-161). A row of `old`
+    /// any of whose columns a row of `new` overlaps that shows a row of the
+    /// card's body, not its first or last row (`rows` in all), whose
+    /// margins its shadow and corners leave clear, goes a tick later
+    /// ([`Painter::retire`]), even where it stands past the new row's
+    /// edge, as when the card is placed again narrower: Warp
+    /// showed no card for up to 100 ms when a picture was deleted in the
+    /// update that placed what replaced it, since it shows a new picture
+    /// only once it has decoded it, and until then the old row stands in
+    /// for the new. Every other row of `old` goes in this update, after
+    /// `new`: it would show over the harness's text, or through the edge of
+    /// the card, and nothing new comes in its place there. A row whose
+    /// place is not known, as after a resize, goes a tick later
+    /// ([`Painter::now_at`]).
+    fn replace(
+        &mut self,
+        out: &mut Vec<u8>,
+        id: &str,
+        old: Vec<Strip>,
+        new: &Strip,
+        rows: u16,
+    ) -> Vec<Strip> {
+        let (top, last) = (i64::from(new.y), i64::from(new.y + (new.hi - new.lo)));
+        let (left, right) = (new.col, new.col + new.width);
+        let (lo, rows) = (i64::from(new.lo), i64::from(rows));
+        // Whether `new` keeps a row of an older picture, showing card row
+        // `row.row`, at screen row `y` now: it overlaps it with a row of the
+        // card's body, or with the same row, as when the screen scrolled
+        // both with the text.
+        let keeps = move |row: &DoomedRow, y: i64| {
+            let shown = lo + (y - top);
+            (top..=last).contains(&y)
+                && row.col < right
+                && left < row.col + row.width
+                && ((2..rows).contains(&shown) || shown == i64::from(row.row))
+        };
+        // Rows replaced by an earlier move and still waiting go now where
+        // this one leaves them bare.
+        self.bury_rows(out, id, keeps);
         for gone in old {
-            self.retire(gone.image);
+            if gone.whole {
+                // The card placed whole at its arrival goes a tick later,
+                // as every replaced picture did before ADR-161.
+                for image in gone.images {
+                    self.retire(image);
+                }
+                continue;
+            }
+            for ((y, row), image) in (gone.y..).zip(gone.lo..).zip(gone.images) {
+                let doomed = DoomedRow {
+                    card: id.to_string(),
+                    row,
+                    y,
+                    col: gone.col,
+                    width: gone.width,
+                    stamp: gone.stamp,
+                };
+                match self.now_at(y, gone.stamp) {
+                    None => self.retire(image),
+                    Some(at) if keeps(&doomed, at) => self.retire_row(image, doomed),
+                    at => {
+                        let free = self.on_screen(at);
+                        self.delete_row(out, image, free);
+                    }
+                }
+            }
         }
         Vec::new()
     }
 
     /// Pre-cut: records `strip`, just placed, under the strips `kept` for
-    /// card `id`, and forgets the card's entrance once it is over.
+    /// card `id`, now placed since any resize, and forgets the card's
+    /// entrance once it is over.
     fn put_strip(&mut self, out: &mut Vec<u8>, id: &str, strip: Strip, kept: Vec<Strip>) {
+        self.resized.remove(id);
         let frame = strip.frame;
         self.note(|| {
             let what = frame.map_or_else(|| "settled".to_string(), |f| format!("frame {f}"));

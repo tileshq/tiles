@@ -270,7 +270,8 @@ fn kitty_cuts_a_card_at_a_side_panel_beside_its_block() {
 /// Warp places each picture where the cursor is (`C=1`), no placeholder
 /// cells. The whole card goes up over the rows its block will take from
 /// the block's first row (ADR-044), so however the pty hands the fake
-/// harness's `cat` over, the card's 23 rows go up as one picture.
+/// harness's `cat` over, the card's 23 rows go up once, a picture a row
+/// (ADR-161).
 #[test]
 fn warp_draws_a_placed_picture_without_placeholders() {
     let lab = lab("warp");
@@ -283,7 +284,14 @@ fn warp_draws_a_placed_picture_without_placeholders() {
         .filter_map(|(keys, _)| keys.split_once(",c=42,r="))
         .filter_map(|(_, rows)| rows.split(',').next()?.parse().ok())
         .collect();
-    assert_eq!(strips, [23], "the card's 23 rows as one picture");
+    // The fake harness types the block as it makes the card: the card goes
+    // up whole if its rows are not cut yet, then a picture a row where it
+    // stands once they are (ADR-161).
+    let rows = strips.strip_prefix(&[23]).unwrap_or(&strips);
+    assert_eq!(
+        rows, [1; 23],
+        "the card's 23 rows, once, a picture a row: {strips:?}"
+    );
     assert!(
         !has(&out, "\u{10EEEE}".as_bytes()),
         "no placeholders on Warp"
@@ -653,20 +661,24 @@ fn warp_sends_the_entrance_ahead_and_ends_on_the_crisp_card() {
     let first_row = at(format!("[tile:{} 01/", card["card"].as_str().unwrap()).as_bytes());
     let last_row = at(format!("{rows:02}/{rows:02}]").as_bytes());
     assert!(sent < first_row, "the entrance goes ahead of the block");
-    // The whole card, every row, is placed before the last row is typed.
-    let whole = format!(",c={cols},r={rows},z=");
+    // The whole card, every row, a picture a row (ADR-161), is placed
+    // before the last row is typed.
+    let row = format!(",c={cols},r=1,z=");
     let early = out[first_row..last_row]
-        .windows(whole.len())
-        .any(|w| w == whole.as_bytes());
-    assert!(early, "the whole card shows from the block's first row");
+        .windows(row.len())
+        .filter(|w| *w == row.as_bytes())
+        .count();
+    assert!(
+        early >= usize::try_from(rows).unwrap(),
+        "the whole card shows from the block's first row: {early} rows placed"
+    );
     assert!(
         !has(&out, b"a=f,") && !has(&out, b"U=1"),
         "no kitty animation and no placeholders on Warp"
     );
     // From the first row, a placement per tick: more than a few between
     // the first row and the end.
-    let placement = |w: &[u8]| w == b"\x1b_Ga=T" || w == b"\x1b_Ga=p";
-    let placements = out[first_row..].windows(6).filter(|w| placement(w)).count();
+    let placements = placed_at(&out[first_row..]).len();
     assert!(placements >= 4, "{placements} placements");
     // The entrance ran its length on the painter's clock, and the last
     // placement is the crisp card, whole.
@@ -691,17 +703,33 @@ fn warp_sends_the_entrance_ahead_and_ends_on_the_crisp_card() {
     // The trace rounds to a tenth.
     let length = f64::from((num("frames") - 2) * num("frame_ms"));
     assert!(over - starts >= length - 0.2, "{starts} to {over}\n{trace}");
-    let crisp = format!(",c={cols},r={rows}");
-    let last = out.windows(6).rposition(placement).unwrap();
+    // The crisp card's rows are the last placements, each sent as it is
+    // placed.
+    let crisp = format!(",c={cols},r=1,");
+    let starts = placed_at(&out);
+    let last_rows = &starts[starts.len() - usize::try_from(rows).unwrap()..];
+    for at in last_rows {
+        let keys = String::from_utf8_lossy(&out[*at..(*at + 80).min(out.len())]).into_owned();
+        assert!(
+            keys.starts_with("\u{1b}_Ga=T,f=100") && keys.contains(&crisp),
+            "{keys}"
+        );
+    }
+    let last = last_rows[0];
     let keys = String::from_utf8_lossy(&out[last..(last + 80).min(out.len())]).into_owned();
-    assert!(
-        keys.starts_with("\u{1b}_Ga=T,f=100") && keys.contains(&crisp),
-        "{keys}"
-    );
     // It goes up after the last row, unless a held-up shell typed that row
     // once the entrance was already over.
     assert!(last > last_row || over <= typed, "{keys}\n{trace}");
     done(&lab);
+}
+
+/// Where in `out` each picture is placed, sent with it or ahead.
+fn placed_at(out: &[u8]) -> Vec<usize> {
+    out.windows(6)
+        .enumerate()
+        .filter(|(_, w)| *w == b"\x1b_Ga=T" || *w == b"\x1b_Ga=p")
+        .map(|(at, _)| at)
+        .collect()
 }
 
 /// ADR-021: switching theme inside a kitty session draws the session's

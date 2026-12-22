@@ -162,6 +162,12 @@ pub struct Palette {
     /// the first unnamed line takes the first, and every line past the
     /// list takes the last.
     pub context: Vec<Rgba>,
+    /// The categorical slots, counted from 1, that the design means to sit
+    /// within 8 in CIEDE2000 of a context grey, such as ADR-042's greys;
+    /// every other slot stands at least 8 from all of them (ADR-047). A
+    /// design that colours every slot lists none.
+    #[serde(default)]
+    pub near_context: Vec<usize>,
     pub shadows: Vec<Shadow>,
     /// Most series told apart by colour: the shortest categorical list of
     /// any theme, so a chart one theme draws every theme draws (ADR-021).

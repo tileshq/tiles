@@ -47,3 +47,7 @@ Chart forms, one per file:
 - [bar-line](./bar-line.md): "Trial rate passed 10% in June as trials grew faster than visits".
 - [donut](./donut.md): "EC2 is two thirds of the December AWS bill".
 
+Across forms:
+
+- [Developer data](./developer-data.md): a log scale, times and sizes as units, ISO dates and times written short, and a 10,000-point line (ADR-164).
+

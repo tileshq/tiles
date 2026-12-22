@@ -1,0 +1,804 @@
+//! Readable periods under a plot (ADR-164): ISO 8601 dates and times as
+//! short dates or times, and a long run of them, or of whole numbers such
+//! as epochs, thinned to round steps that fit the plot's width.
+
+/// The month names a short date writes.
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// Seconds in a day.
+const DAY: i64 = 86_400;
+
+/// A label under the plot at its x, with, for a time on a run over several
+/// days, its day and that day's date: the label is written as the date
+/// where it is the first drawn on its day.
+pub(super) type Tick = (String, f32, Option<(i64, String)>);
+
+/// One ISO 8601 date or date and time, as written: its offset is not
+/// applied, so the card shows the clock time the data gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    year: i64,
+    month: usize,
+    day: i64,
+    /// Seconds since midnight, `None` for a date alone.
+    clock: Option<i64>,
+}
+
+impl Stamp {
+    /// Days since 1970-01-01 (Howard Hinnant's days from civil).
+    fn days(self) -> i64 {
+        let m = i64::try_from(self.month).unwrap_or(1);
+        let y = if m <= 2 { self.year - 1 } else { self.year };
+        let era = y.div_euclid(400);
+        let yoe = y - era * 400;
+        let mp = (m + 9) % 12;
+        let doy = (153 * mp + 2) / 5 + self.day - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        era * 146_097 + doe - 719_468
+    }
+
+    /// Seconds since 1970-01-01 00:00 at the written clock time.
+    fn seconds(self) -> i64 {
+        self.days() * DAY + self.clock.unwrap_or(0)
+    }
+
+    /// `21 Dec`, or `21 Dec 26` with the year.
+    fn date(self, year: bool) -> String {
+        let name = MONTHS[self.month - 1];
+        if year {
+            format!("{} {name} {:02}", self.day, self.year.rem_euclid(100))
+        } else {
+            format!("{} {name}", self.day)
+        }
+    }
+
+    /// `09:30`, or `09:30:15` with seconds.
+    fn time(self, seconds: bool) -> String {
+        let c = self.clock.unwrap_or(0);
+        if seconds {
+            format!("{:02}:{:02}:{:02}", c / 3600, c / 60 % 60, c % 60)
+        } else {
+            format!("{:02}:{:02}", c / 3600, c / 60 % 60)
+        }
+    }
+}
+
+/// Reads `YYYY-MM-DD`, optionally followed by `T` or a space, `HH:MM`,
+/// `:SS`, a fraction, and `Z` or an offset such as `+01:00`.
+fn stamp(label: &str) -> Option<Stamp> {
+    let b = label.as_bytes();
+    let digits = |from: usize, n: usize| -> Option<i64> {
+        let part = b.get(from..from + n)?;
+        part.iter()
+            .all(u8::is_ascii_digit)
+            .then(|| part.iter().fold(0, |v, d| v * 10 + i64::from(d - b'0')))
+    };
+    if b.len() < 10 || b[4] != b'-' || b[7] != b'-' {
+        return None;
+    }
+    let (year, month, day) = (digits(0, 4)?, digits(5, 2)?, digits(8, 2)?);
+    let month = usize::try_from(month)
+        .ok()
+        .filter(|m| (1..=12).contains(m))?;
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    if !(1..=days_in[month - 1]).contains(&day) {
+        return None;
+    }
+    if b.len() == 10 {
+        return Some(Stamp {
+            year,
+            month,
+            day,
+            clock: None,
+        });
+    }
+    if !matches!(b[10], b'T' | b' ') || b.get(13) != Some(&b':') {
+        return None;
+    }
+    let (hour, minute) = (digits(11, 2)?, digits(14, 2)?);
+    let mut at = 16;
+    let mut second = 0;
+    if b.get(at) == Some(&b':') {
+        second = digits(at + 1, 2)?;
+        at += 3;
+        if b.get(at) == Some(&b'.') {
+            at += 1;
+            let start = at;
+            while b.get(at).is_some_and(u8::is_ascii_digit) {
+                at += 1;
+            }
+            if at == start {
+                return None;
+            }
+        }
+    }
+    let zone = &b[at..];
+    let offset = |z: &[u8]| {
+        matches!(z.first(), Some(b'+' | b'-'))
+            && matches!(z.len(), 3 | 5 | 6)
+            && z[1..]
+                .iter()
+                .enumerate()
+                .all(|(i, c)| c.is_ascii_digit() || (z.len() == 6 && i == 2 && *c == b':'))
+    };
+    if !(zone.is_empty() || zone == b"Z" || zone == b"z" || offset(zone)) {
+        return None;
+    }
+    if hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    Some(Stamp {
+        year,
+        month,
+        day,
+        clock: Some(hour * 3600 + minute * 60 + second),
+    })
+}
+
+/// How a run of stamps is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    /// Dates alone: every stamp is a date or falls at midnight, or each
+    /// falls on a day of its own.
+    Dates { year: bool },
+    /// Clock times alone: every stamp falls on one day.
+    Times { seconds: bool },
+    /// Times over several days: a time, and a date for the first drawn on
+    /// each day.
+    DayTimes { seconds: bool },
+}
+
+impl Shown {
+    fn of(stamps: &[Stamp]) -> Self {
+        let first = stamps[0];
+        let seconds = stamps.iter().any(|s| s.clock.unwrap_or(0) % 60 != 0);
+        let mut days: Vec<i64> = stamps.iter().map(|s| s.days()).collect();
+        days.sort_unstable();
+        days.dedup();
+        if stamps.iter().all(|s| s.clock.unwrap_or(0) == 0)
+            || (days.len() > 1 && days.len() == stamps.len())
+        {
+            Shown::Dates {
+                year: stamps.iter().any(|s| s.year != first.year),
+            }
+        } else if days.len() == 1 {
+            Shown::Times { seconds }
+        } else {
+            Shown::DayTimes { seconds }
+        }
+    }
+
+    /// The label of `s`, when the kept ticks fall `step` seconds apart. A
+    /// stamp off the step's whole minutes, such as a first or last label
+    /// kept beside the round ticks, keeps its own seconds.
+    fn write(self, s: Stamp, step: i64) -> String {
+        match self {
+            Shown::Dates { year } => s.date(year),
+            Shown::Times { seconds } | Shown::DayTimes { seconds } => {
+                s.time(seconds && (step % 60 != 0 || s.clock.unwrap_or(0) % 60 != 0))
+            }
+        }
+    }
+}
+
+/// The steps a tick may keep, in seconds: round clock steps, days, and
+/// weeks from a Monday; past these, months ([`MONTH_STEPS`]).
+const TIME_STEPS: [i64; 21] = [
+    1,
+    2,
+    5,
+    10,
+    15,
+    30,
+    60,
+    120,
+    300,
+    600,
+    900,
+    1800,
+    3600,
+    7200,
+    3 * 3600,
+    6 * 3600,
+    12 * 3600,
+    DAY,
+    2 * DAY,
+    7 * DAY,
+    14 * DAY,
+];
+
+/// The months a tick may keep, at the first stamp of each, past two weeks.
+const MONTH_STEPS: [i64; 5] = [1, 2, 3, 6, 12];
+
+/// A tick step: whole seconds, or whole months at the first stamp of each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Seconds(i64),
+    Months(i64),
+}
+
+impl Step {
+    /// Whether a tick at `s`, after `prev`, falls on the step: a week
+    /// from a Monday, a month at the run's first stamp in it (a run's first
+    /// stamp only at midnight on the 1st), every n-th month from January.
+    fn holds(self, s: Stamp, prev: Option<Stamp>) -> bool {
+        match self {
+            // 1970-01-01 was a Thursday: three days on is a Monday's offset.
+            Step::Seconds(n) if n % (7 * DAY) == 0 => (s.seconds() + 3 * DAY).rem_euclid(n) == 0,
+            Step::Seconds(n) => s.seconds().rem_euclid(n) == 0,
+            Step::Months(n) => {
+                let starts = prev.map_or(s.day == 1 && s.clock.unwrap_or(0) == 0, |p| {
+                    (p.year, p.month) != (s.year, s.month)
+                });
+                starts && (s.year * 12 + i64::try_from(s.month).unwrap_or(1) - 1).rem_euclid(n) == 0
+            }
+        }
+    }
+
+    /// The label of `s` on this step: a month as `Jan 26`.
+    fn write(self, shown: Shown, s: Stamp) -> String {
+        match self {
+            Step::Seconds(n) => shown.write(s, n),
+            Step::Months(_) => format!("{} {:02}", MONTHS[s.month - 1], s.year.rem_euclid(100)),
+        }
+    }
+}
+
+/// The round steps a run of whole numbers may keep, smallest first: 1, 2,
+/// 2.5 and 5 times a power of ten, 2.5 from 25 up.
+fn number_steps() -> impl Iterator<Item = i64> {
+    (0..16).flat_map(|p| {
+        let b = 10_i64.pow(p);
+        [
+            Some(b),
+            Some(2 * b),
+            (p > 0).then(|| 25 * b / 10),
+            Some(5 * b),
+        ]
+        .into_iter()
+        .flatten()
+    })
+}
+
+/// The periods under a plot as they are best read: ISO dates and times
+/// written short, and, `thin`, a run too long for the plot's width kept at
+/// a round step (a calendar step for times, 1, 2, 2.5 or 5 times a power
+/// of ten for whole numbers) of at most `ticks` labels. `fits` says how
+/// many labels as wide as the widest given fit across the plot; a run
+/// that fits keeps every label. `None` when the labels are neither dates
+/// nor whole numbers, are already read best as given, or are whole
+/// numbers no round step lands on two of.
+pub(super) fn readable(
+    labels: &[(String, f32)],
+    thin: bool,
+    fits: impl Fn(&[String]) -> usize,
+    ticks: usize,
+) -> Option<Vec<Tick>> {
+    if labels.is_empty() {
+        return None;
+    }
+    if let Some(stamps) = labels
+        .iter()
+        .map(|(l, _)| stamp(l))
+        .collect::<Option<Vec<_>>>()
+    {
+        return Some(times(labels, &stamps, thin, fits, ticks));
+    }
+    if !thin {
+        return None;
+    }
+    let numbers: Vec<i64> = labels
+        .iter()
+        .map(|(l, _)| {
+            let t = l.trim();
+            (!t.is_empty()
+                && t.len() <= 15
+                && t.trim_start_matches('-')
+                    .bytes()
+                    .all(|b| b.is_ascii_digit()))
+            .then(|| t.parse().ok())
+            .flatten()
+        })
+        .collect::<Option<_>>()?;
+    let all: Vec<String> = labels.iter().map(|(l, _)| l.clone()).collect();
+    let room = fits(&all);
+    if labels.len() <= room {
+        return None;
+    }
+    let room = room.min(ticks);
+    let on = number_steps()
+        .map(|step| on(numbers.len(), |i| numbers[i].rem_euclid(step) == 0))
+        .find(|on| (2..=room).contains(&on.len()))?;
+    Some(
+        keep(labels, &on, room)
+            .into_iter()
+            .map(|i| (labels[i].0.clone(), labels[i].1, None))
+            .collect(),
+    )
+}
+
+/// The indexes below `n` that `holds`.
+fn on(n: usize, holds: impl Fn(usize) -> bool) -> Vec<usize> {
+    (0..n).filter(|&i| holds(i)).collect()
+}
+
+/// The indexes at `on`, and the first and the last label's too where
+/// `room` holds one more and it sits at least half a step before the first
+/// of those, or after the last.
+fn keep(labels: &[(String, f32)], on: &[usize], room: usize) -> Vec<usize> {
+    let end = labels.len() - 1;
+    let apart = |a: usize, b: usize| (labels[b].1 - labels[a].1).abs();
+    let lead = on.len() < room
+        && match on {
+            [] => true,
+            [first] => *first > 0,
+            [first, second, ..] => {
+                *first > 0 && apart(0, *first) + 0.5 >= apart(*first, *second) / 2.0
+            }
+        };
+    let trail = on.len() + usize::from(lead) < room
+        && match on {
+            [] => end > 0,
+            [last] => *last < end,
+            [.., before, last] => {
+                *last < end && apart(*last, end) + 0.5 >= apart(*before, *last) / 2.0
+            }
+        };
+    let mut out = Vec::with_capacity(on.len() + 2);
+    if lead {
+        out.push(0);
+    }
+    out.extend_from_slice(on);
+    if trail {
+        out.push(end);
+    }
+    out
+}
+
+fn times(
+    labels: &[(String, f32)],
+    stamps: &[Stamp],
+    thin: bool,
+    fits: impl Fn(&[String]) -> usize,
+    ticks: usize,
+) -> Vec<Tick> {
+    let shown = Shown::of(stamps);
+    // A run written as dates keeps its ticks by day, whatever their clock.
+    let stamps: Vec<Stamp> = stamps
+        .iter()
+        .map(|s| match shown {
+            Shown::Dates { .. } => Stamp { clock: None, ..*s },
+            _ => *s,
+        })
+        .collect();
+    let text = |kept: &[usize], step: Step| -> Vec<Tick> {
+        kept.iter()
+            .map(|&i| {
+                let s = stamps[i];
+                let day = matches!((shown, step), (Shown::DayTimes { .. }, Step::Seconds(_)))
+                    .then(|| (s.days(), s.date(false)));
+                (step.write(shown, s), labels[i].1, day)
+            })
+            .collect()
+    };
+    let every = text(&(0..stamps.len()).collect::<Vec<_>>(), Step::Seconds(1));
+    if !thin {
+        return every;
+    }
+    let all: Vec<String> = every
+        .iter()
+        .flat_map(|(l, _, day)| std::iter::once(l).chain(day.as_ref().map(|d| &d.1)))
+        .cloned()
+        .collect();
+    let room = fits(&all);
+    if labels.len() <= room {
+        return every;
+    }
+    let room = room.min(ticks);
+    let steps = TIME_STEPS
+        .into_iter()
+        .map(Step::Seconds)
+        .chain(MONTH_STEPS.into_iter().map(Step::Months));
+    for step in steps {
+        let on = on(stamps.len(), |i| {
+            step.holds(stamps[i], i.checked_sub(1).map(|p| stamps[p]))
+        });
+        if (2..=room).contains(&on.len()) {
+            let mut kept = keep(labels, &on, room);
+            if let Step::Months(_) = step {
+                kept.dedup_by_key(|i| (stamps[*i].year, stamps[*i].month));
+            }
+            return text(&kept, step);
+        }
+    }
+    every
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Stamp, Tick, readable, stamp};
+
+    /// `labels` ten pixels apart.
+    fn at(labels: &[&str]) -> Vec<(String, f32)> {
+        labels
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                (
+                    (*l).to_string(),
+                    10.0 * f32::from(u16::try_from(i).unwrap()),
+                )
+            })
+            .collect()
+    }
+
+    /// The labels as drawn where every one is: a time is written as its
+    /// date where it is the first on its day.
+    fn texts(out: &[Tick]) -> Vec<String> {
+        let mut day_drawn = None;
+        out.iter()
+            .map(|(l, _, day)| match day {
+                Some((d, date)) if day_drawn != Some(*d) => {
+                    day_drawn = Some(*d);
+                    date.clone()
+                }
+                _ => l.clone(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn iso_dates_and_times_are_read_as_written() {
+        let s = |year, month, day, clock| Stamp {
+            year,
+            month,
+            day,
+            clock,
+        };
+        assert_eq!(stamp("2026-12-21"), Some(s(2026, 12, 21, None)));
+        assert_eq!(
+            stamp("2026-12-21T09:30:00Z"),
+            Some(s(2026, 12, 21, Some(9 * 3600 + 30 * 60)))
+        );
+        assert_eq!(
+            stamp("2026-12-21 09:30"),
+            Some(s(2026, 12, 21, Some(9 * 3600 + 30 * 60)))
+        );
+        assert_eq!(
+            stamp("2026-12-21T09:30:15.250+01:00"),
+            Some(s(2026, 12, 21, Some(9 * 3600 + 30 * 60 + 15)))
+        );
+        assert_eq!(stamp("2026-12-21T23:59:59-0500").map(|s| s.day), Some(21));
+        for bad in [
+            "2026-13-01",
+            "2026-12-32",
+            "2026-02-29",
+            "2100-02-29",
+            "2026-04-31",
+            "2026-12-21T24:00",
+            "2026-12-21T09:30:00 UTC",
+            "2026-12-21X",
+            "W3",
+            "2026-12",
+            "２０２６-12-21",
+            "2026-12-21T09:30:00.Z",
+        ] {
+            assert_eq!(stamp(bad), None, "{bad}");
+        }
+        assert!(stamp("2028-02-29").is_some() && stamp("2000-02-29").is_some());
+        assert_eq!(stamp("1970-01-01").unwrap().days(), 0);
+        assert_eq!(stamp("2000-03-01").unwrap().days(), 11_017);
+        assert_eq!(stamp("1969-12-31").unwrap().days(), -1);
+    }
+
+    #[test]
+    fn dates_read_as_day_and_month() {
+        let out = readable(
+            &at(&["2026-12-21", "2026-12-22T00:00:00Z"]),
+            false,
+            |_| 10,
+            usize::MAX,
+        );
+        assert_eq!(texts(&out.unwrap()), ["21 Dec", "22 Dec"]);
+        let out = readable(
+            &at(&["2025-12-31", "2026-01-01"]),
+            false,
+            |_| 10,
+            usize::MAX,
+        );
+        assert_eq!(texts(&out.unwrap()), ["31 Dec 25", "1 Jan 26"]);
+    }
+
+    #[test]
+    fn times_of_one_day_read_as_clock_times() {
+        let out = readable(
+            &at(&["2026-12-21T09:00:00Z", "2026-12-21T09:30:00Z"]),
+            false,
+            |_| 10,
+            usize::MAX,
+        );
+        assert_eq!(texts(&out.unwrap()), ["09:00", "09:30"]);
+        let out = readable(
+            &at(&["2026-12-21T09:00:05Z", "2026-12-21T09:00:10Z"]),
+            false,
+            |_| 10,
+            usize::MAX,
+        );
+        assert_eq!(texts(&out.unwrap()), ["09:00:05", "09:00:10"]);
+    }
+
+    #[test]
+    fn a_long_day_of_times_keeps_round_hours() {
+        // 288 five-minute windows from midnight, room for about eight labels.
+        let labels: Vec<String> = (0..288)
+            .map(|i| format!("2026-12-21T{:02}:{:02}:00Z", i * 5 / 60, i * 5 % 60))
+            .collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 8, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            [
+                "00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00"
+            ]
+        );
+    }
+
+    #[test]
+    fn times_over_days_mark_each_midnight_with_its_date() {
+        let labels: Vec<String> = (0..72)
+            .map(|h| format!("2026-12-{:02}T{:02}:00:00Z", 21 + h / 24, h % 24))
+            .collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 12, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            [
+                "21 Dec", "06:00", "12:00", "18:00", "22 Dec", "06:00", "12:00", "18:00", "23 Dec",
+                "06:00", "12:00", "18:00"
+            ]
+        );
+        let out = readable(&at(&refs), true, |_| 3, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["21 Dec", "22 Dec", "23 Dec"]);
+    }
+
+    #[test]
+    fn a_stamp_a_day_reads_as_its_date_whatever_its_clock() {
+        // Daily data exported in UTC from CET: each day's stamp at 23:00.
+        let week: Vec<String> = (14..=20)
+            .map(|d| format!("2026-12-{d:02}T23:00:00Z"))
+            .collect();
+        let refs: Vec<&str> = week.iter().map(String::as_str).collect();
+        let dates = [
+            "14 Dec", "15 Dec", "16 Dec", "17 Dec", "18 Dec", "19 Dec", "20 Dec",
+        ];
+        for thin in [true, false] {
+            let out = readable(&at(&refs), thin, |_| 10, usize::MAX).unwrap();
+            assert_eq!(texts(&out), dates, "thin {thin}");
+        }
+        // A month of nightly runs at 02:00 from Tuesday 1 December, thinned
+        // to its Mondays.
+        let month: Vec<String> = (1..=30)
+            .map(|d| format!("2026-12-{d:02}T02:00:00Z"))
+            .collect();
+        let refs: Vec<&str> = month.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["1 Dec", "7 Dec", "14 Dec", "21 Dec", "28 Dec"]
+        );
+    }
+
+    #[test]
+    fn times_over_days_that_miss_midnight_date_each_days_first() {
+        let labels: Vec<String> = (0..12)
+            .map(|i| {
+                let h = 3 + 6 * i;
+                format!("2026-12-{:02}T{:02}:00:00Z", 15 + h / 24, h % 24)
+            })
+            .collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 12, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            [
+                "15 Dec", "09:00", "15:00", "21:00", "16 Dec", "09:00", "15:00", "21:00", "17 Dec",
+                "09:00", "15:00", "21:00"
+            ]
+        );
+    }
+
+    #[test]
+    fn weeks_start_on_mondays_and_long_runs_on_months() {
+        let from = |first: &str, n: i64| -> Vec<String> {
+            let start = stamp(first).unwrap().days();
+            (0..n).map(|i| civil(start + i)).collect()
+        };
+        // Six weeks from Tuesday 10 November: Mondays.
+        let weeks = from("2026-11-10", 42);
+        let refs: Vec<&str> = weeks.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec"]
+        );
+        let year = from("2026-01-01", 365);
+        let refs: Vec<&str> = year.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["Jan 26", "Mar 26", "May 26", "Jul 26", "Sep 26", "Nov 26"]
+        );
+    }
+
+    #[test]
+    fn weekly_and_weekday_runs_keep_even_months() {
+        // Weekly Mondays over two years, 6 January 2025 to 28 December 2026:
+        // few of them fall on a month's 1st, yet every quarter is drawn.
+        let start = stamp("2025-01-06").unwrap().days();
+        let weeks: Vec<String> = (0..104).map(|w| civil(start + 7 * w)).collect();
+        let refs: Vec<&str> = weeks.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 8, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            [
+                "Jan 25", "Apr 25", "Jul 25", "Oct 25", "Jan 26", "Apr 26", "Jul 26", "Oct 26"
+            ]
+        );
+        let gaps: Vec<f32> = out.windows(2).map(|w| w[1].1 - w[0].1).collect();
+        assert!(gaps.iter().all(|g| (120.0..=140.0).contains(g)), "{gaps:?}");
+        // Weekdays through 2026: 1 November falls on a Sunday, 1 February,
+        // 1 March and 1 August on a weekend too, and no month is skipped.
+        let first = stamp("2026-01-01").unwrap().days();
+        let weekdays: Vec<String> = (first..first + 365)
+            .filter(|d| (d + 3).rem_euclid(7) < 5)
+            .map(civil)
+            .collect();
+        let refs: Vec<&str> = weekdays.iter().map(String::as_str).collect();
+        for room in [12, 13] {
+            let out = readable(&at(&refs), true, |_| room, usize::MAX).unwrap();
+            assert_eq!(
+                texts(&out),
+                [
+                    "Jan 26", "Feb 26", "Mar 26", "Apr 26", "May 26", "Jun 26", "Jul 26", "Aug 26",
+                    "Sep 26", "Oct 26", "Nov 26", "Dec 26"
+                ],
+                "room {room}"
+            );
+        }
+    }
+
+    /// The ISO date `days` after 1970-01-01.
+    fn civil(days: i64) -> String {
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let y = yoe + era * 400 + i64::from(m <= 2);
+        format!("{y:04}-{m:02}-{d:02}")
+    }
+
+    #[test]
+    fn a_long_run_of_whole_numbers_keeps_round_steps() {
+        let labels: Vec<String> = (1..=200).map(|i| i.to_string()).collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["1", "50", "100", "150", "200"]);
+        // A run that fits is read as given.
+        assert_eq!(readable(&at(&refs[..5]), true, |_| 6, usize::MAX), None);
+        // Words are not periods.
+        assert_eq!(readable(&at(&["W1", "W2"]), true, |_| 1, usize::MAX), None);
+        // Nor whole numbers on bars, each of which keeps its label.
+        assert_eq!(readable(&at(&refs), false, |_| 6, usize::MAX), None);
+    }
+
+    #[test]
+    fn a_run_that_fits_keeps_every_label_however_few_round_steps_fit() {
+        // Eleven years with room for thirteen labels, round steps for five.
+        let years: Vec<String> = (2015..=2025).map(|y| y.to_string()).collect();
+        let refs: Vec<&str> = years.iter().map(String::as_str).collect();
+        assert_eq!(readable(&at(&refs), true, |_| 13, 5), None);
+        // A week of dates the same way, each written short.
+        let days: Vec<String> = (1..=7).map(|d| format!("2026-12-{d:02}")).collect();
+        let refs: Vec<&str> = days.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 9, 3).unwrap();
+        assert_eq!(
+            texts(&out),
+            [
+                "1 Dec", "2 Dec", "3 Dec", "4 Dec", "5 Dec", "6 Dec", "7 Dec"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_thinned_run_keeps_its_first_and_last_labels_where_room_holds_them() {
+        let labels: Vec<String> = (1..=199).map(|i| i.to_string()).collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 20, 6).unwrap();
+        assert_eq!(texts(&out), ["1", "50", "100", "150", "199"]);
+        // With room for the steps alone, the steps alone.
+        let out = readable(&at(&refs), true, |_| 20, 3).unwrap();
+        assert_eq!(texts(&out), ["50", "100", "150"]);
+    }
+
+    #[test]
+    fn a_round_step_lands_on_at_least_two_whole_numbers() {
+        // Odd epochs: steps of 2, 10 and 20 land on none, 25 on four.
+        let odd: Vec<String> = (1..=199).step_by(2).map(|i| i.to_string()).collect();
+        let refs: Vec<&str> = odd.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 20, 6).unwrap();
+        assert_eq!(texts(&out), ["25", "75", "125", "175"]);
+        // Steps logged at 1, 11, 21: no round step lands on two of them,
+        // so the thinning under the plot takes over.
+        let tens: Vec<String> = (1..=991).step_by(10).map(|i| i.to_string()).collect();
+        let refs: Vec<&str> = tens.iter().map(String::as_str).collect();
+        assert_eq!(readable(&at(&refs), true, |_| 20, 6), None);
+        // Odd fives and 100: steps of 2, 10 and 20 land on 100 alone, so
+        // the step is 25, which lands on five.
+        let mut fives: Vec<i32> = (5..=195).step_by(10).collect();
+        fives.push(100);
+        fives.sort_unstable();
+        let fives: Vec<String> = fives.iter().map(ToString::to_string).collect();
+        let refs: Vec<&str> = fives.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 20, 5).unwrap();
+        assert_eq!(texts(&out), ["25", "75", "100", "125", "175"]);
+    }
+
+    #[test]
+    fn a_last_label_within_half_a_pixel_of_half_a_step_is_kept() {
+        // Steps of 10 land on 0, 10 and 20; 25 sits a hair under half a
+        // step past 20, which rounding at another width could tip.
+        let labels: Vec<String> = (0..=25).map(|i| i.to_string()).collect();
+        let mut placed: Vec<(String, f32)> = labels
+            .iter()
+            .enumerate()
+            .map(|(i, l)| (l.clone(), f32::from(u8::try_from(i).unwrap())))
+            .collect();
+        placed[25].1 = 24.9;
+        let out = readable(&placed, true, |_| 20, 4).unwrap();
+        assert_eq!(texts(&out), ["0", "10", "20", "25"]);
+    }
+
+    #[test]
+    fn a_last_time_off_the_minute_keeps_its_seconds() {
+        // A stamp a second from 09:00:00 to 09:02:59: the minutes and the
+        // last stamp, which must not read as the round 09:02 beside it.
+        let labels: Vec<String> = (0..180)
+            .map(|i| format!("2026-12-21T09:{:02}:{:02}Z", i / 60, i % 60))
+            .collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["09:00", "09:01", "09:02", "09:02:59"]);
+    }
+
+    #[test]
+    fn steps_that_name_no_period_fall_back_to_every_label() {
+        // Times seven seconds apart: no round step under a minute lands on
+        // more than a few, and the overlap check under the plot thins them.
+        let labels: Vec<String> = (0..40)
+            .map(|i| format!("2026-12-21T09:{:02}:{:02}Z", i * 7 / 60, i * 7 % 60 + 1))
+            .collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
+        assert!(out.len() <= 40 && !out.is_empty());
+    }
+}

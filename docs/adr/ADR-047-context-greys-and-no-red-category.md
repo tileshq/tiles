@@ -55,3 +55,7 @@ Categorical slot 4 was red, though K2 makes red mean a bad finding, so it goes: 
 - Plain light still measures 7.3 between `cat_1` and `cat_2` with tritanopia, as does Obsidian's teal and sky blue at 8.5; neither pair holds a replaced slot, so neither is checked.
 - Before and after cards for this decision, a five-line chart naming one line and a five-series grouped bar in light, dark and Obsidian, are kept outside the repository for review of the shades.
 - Related: [ADR-006](ADR-006-quality.md), [ADR-021](ADR-021-obsidian-default-and-theme-switch.md), [ADR-036](ADR-036-design-pack-seam-and-deterministic-seal.md), [ADR-037](ADR-037-plain-theme-for-builds-from-source.md), [ADR-042](ADR-042-house-greys-meet-three-to-one.md).
+
+## Amendment, 2026-12-22: each design lists its own near slots
+
+The slots allowed near a context grey were a fixed list in `tests/themes.rs`, written for pack 1's light and dark `cat_2`, `cat_3` and `cat_5`, so a design that colours every slot failed on all six. Each theme now lists them in its own tokens as `near_context` (slots counted from 1, empty when left out), and the test reads that list from whichever tokens file it checks. The rule is unchanged: a listed slot must sit within 8 of a context grey and every other slot at least 8 from all of them. The plain themes list none, and a test holds them to that.
