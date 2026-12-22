@@ -1430,6 +1430,14 @@ fn read_title(form: &Form, intent: &mut Intent, pal: &Palette, unnamed: &[String
 /// The series name the tail of a crowded stacked bar chart is grouped under.
 const OTHER: &str = "Other";
 
+/// Whether `label` names the group [`OTHER`] is, as data often names it:
+/// "other" or "others" in any letter case.
+fn is_other(label: &str) -> bool {
+    ["other", "others"]
+        .iter()
+        .any(|o| label.trim().eq_ignore_ascii_case(o))
+}
+
 /// [`mend`] for more series than a stacked, grouped or multi-line chart
 /// tells apart (ADR-171): Tiles keeps every series the highlight or the
 /// title names ([`title_series`]), and the largest of the rest, by the sum
@@ -1437,13 +1445,14 @@ const OTHER: &str = "Other";
 /// the named do not fit, leaves the card for [`validate`] to refuse. On
 /// stacked bars, whose parts add up to a measured whole, the others are
 /// summed into one series, `Other`, drawn last; a series already named
-/// `Other` joins it. Grouped bars and lines are often
+/// `Other` or `Others`, in any case ([`is_other`]), joins it. Grouped bars and lines are often
 /// rates or averages, which do not add up, so they leave the others out.
 /// The one series a title names takes the accent on a grouped bar sent
 /// with no highlight, as [`title_highlight`] gives it; every other series
 /// the title names is kept without it. The note names no series, so a
 /// card drawn from fetched rows keeps them on the machine (ADR-013). A list
-/// of measure columns, which are different measures, a highlight naming
+/// of measure columns, which are different measures, text left in a number
+/// column, so its refusal names the row as sent, a highlight naming
 /// `Other` on stacked bars, and grouped bars or lines whose kept rows would
 /// show the periods in another order, are left for [`validate`] to refuse;
 /// stacked bars whose `Other` rows would move a period keep them in place.
@@ -1453,9 +1462,22 @@ fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
         Layout::Grouped | Layout::Stacked | Layout::Shares
     );
     let sums = matches!(form.layout, Layout::Stacked | Layout::Shares);
+    let text_left = form
+        .roles
+        .iter()
+        .filter(|r| r.kind == RoleKind::Number)
+        .filter_map(|r| intent.column(&r.name))
+        .any(|c| {
+            intent
+                .table
+                .rows
+                .iter()
+                .any(|row| matches!(row[c], tiles_intent::Cell::Text(_)))
+        });
     if !(filled || form.layout == Layout::Line)
         || !intent.y_measures.is_empty()
-        || (sums && intent.highlight.iter().any(|h| h == OTHER))
+        || text_left
+        || (sums && intent.highlight.iter().any(|h| is_other(h)))
     {
         return;
     }
@@ -1479,7 +1501,7 @@ fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
     }
     let titled: Vec<usize> = title_series(intent, &series)
         .into_iter()
-        .filter(|&i| !(sums && series[i] == OTHER))
+        .filter(|&i| !(sums && is_other(&series[i])))
         .collect();
     let accented = match titled[..] {
         [i] if form.layout == Layout::Grouped && intent.highlight.is_empty() => Some(i),
@@ -1645,8 +1667,8 @@ fn title_series(intent: &Intent, series: &[String]) -> Vec<usize> {
 
 /// [`group_tail`]'s order of `series`: the ones it must keep first, then
 /// by the sum of their values' sizes in columns `(series, y)`, ties in
-/// data order. Where the tail `sums` into `Other`, a series named `Other`
-/// is left out of the order, so it is always grouped.
+/// data order. Where the tail `sums` into `Other`, a series [`is_other`]
+/// names is left out of the order, so it is always grouped.
 fn by_size(
     intent: &Intent,
     series: &[String],
@@ -1665,7 +1687,7 @@ fn by_size(
         size[i] += v.abs();
     }
     let mut rank: Vec<usize> = (0..series.len())
-        .filter(|&i| !sums || series[i] != OTHER)
+        .filter(|&i| !sums || !is_other(&series[i]))
         .collect();
     rank.sort_by(|&a, &b| {
         kept_first[b]

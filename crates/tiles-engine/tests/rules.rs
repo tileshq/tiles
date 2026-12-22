@@ -3591,6 +3591,61 @@ fn seven_services(title: &str, highlight: &[&str]) -> serde_json::Value {
     })
 }
 
+/// Text left in a crowded card's number column is refused naming the row
+/// the model sent, so the rows are neither regrouped nor moved first
+/// (ADR-171).
+#[test]
+fn a_crowded_card_with_text_for_a_number_names_the_row_as_sent() {
+    let mut v = seven_services("Cloud spend by service", &[]);
+    // Row 7 is November's first, Support.
+    v["data"]["rows"][7]["k"] = "1 est".into();
+    let (mended, s) = mended_scene(&v);
+    let err = s.unwrap_err().to_string();
+    assert!(err.contains("holds text in row 7"), "{err}");
+    assert!(mended.notes.is_empty(), "{:?}", mended.notes);
+    let sc = mended.column("series").unwrap();
+    let sent: Vec<String> = v["data"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["service"].as_str().unwrap().to_string())
+        .collect();
+    let drawn: Vec<String> = mended.table.rows.iter().map(|r| r[sc].label()).collect();
+    assert_eq!(drawn, sent, "the rows stay as sent");
+}
+
+/// A series the data already names `Others` joins the tail on a crowded
+/// stacked bar, so the card draws one Other, never `Others` beside it
+/// (ADR-171).
+#[test]
+fn a_crowded_stacked_bar_folds_its_own_others_into_other() {
+    let mut v = seven_services("Cloud spend by service", &[]);
+    for row in v["data"]["rows"].as_array_mut().unwrap() {
+        if row["service"] == "Database" {
+            row["service"] = "Others".into();
+        }
+    }
+    let (mended, s) = mended_scene(&v);
+    s.unwrap_or_else(|e| panic!("seven services with Others: {e}"));
+    let sums = series_sums(&mended);
+    assert_eq!(
+        sums.len(),
+        engine().tokens().palette(Theme::default()).series,
+        "{sums:?}"
+    );
+    assert_eq!(
+        sums,
+        [
+            ("Compute".to_string(), 120.0),
+            ("Network".into(), 18.0),
+            ("Storage".into(), 54.0),
+            ("Logging".into(), 27.0),
+            ("Other".into(), 3.0 * f64::from(25 + 1 + 4)),
+        ],
+        "Others joins Support and Backup in Other"
+    );
+}
+
 /// The series of scene `s`'s marks drawn in the accent, read from
 /// `mended`'s rows, in drawing order.
 fn accented(mended: &tiles_intent::Intent, s: &Scene) -> Vec<String> {
