@@ -1,0 +1,58 @@
+tiles session 18dcc8dfc69580b8 on the kitty-placeholders route, 35 rows by 99 columns
+  35884.1 c08727 drawn in its block at row 13
+  35884.1 c08727 sent settled, 65139 bytes
+  35898.3 c08727 answers the pointer
+  36224.0 rows 24 to 24 written back from column 5 over 70 columns
+  36282.9 row 24 written back from column 5 over 5 columns
+  36305.1 row 24 written back from column 5 over 10 columns
+  36340.3 row 24 written back from column 5 over 12 columns
+  36415.5 rows 24 to 24 written back from column 5 over 70 columns
+  36435.0 row 24 written back from column 5 over 5 columns
+  36470.6 row 24 written back from column 5 over 10 columns
+  36505.4 row 24 written back from column 5 over 12 columns
+  36579.4 rows 24 to 24 written back from column 5 over 70 columns
+  36599.2 row 24 written back from column 5 over 5 columns
+  36638.8 row 24 written back from column 5 over 10 columns
+  36674.1 row 24 written back from column 5 over 12 columns
+  36748.9 rows 24 to 24 written back from column 5 over 70 columns
+  36770.8 row 24 written back from column 5 over 5 columns
+  36829.1 row 24 written back from column 5 over 10 columns
+  36864.0 row 24 written back from column 5 over 12 columns
+  36937.6 rows 24 to 24 written back from column 5 over 70 columns
+  36977.4 row 24 written back from column 5 over 5 columns
+  37015.0 row 24 written back from column 5 over 10 columns
+  37050.9 row 24 written back from column 5 over 12 columns
+  37089.1 rows 23 to 24 written back from column 5 over 70 columns
+  37106.9 c08727 whole: rows 21 to 43 from screen row 0
+ 138013.4 c08727 hover readout placed, 16348 bytes
+ 138013.5 c08727 hover 16371 bytes 1.85 ms after the report
+ 138080.5 c08727 hover readout taken away
+ 141264.2 c08727 hover readout placed, 16365 bytes
+ 141264.3 c08727 hover 16388 bytes 1.53 ms after the report
+ 141333.3 c08727 hover readout taken away
+ 142825.6 c08727 hover readout placed, 15435 bytes
+ 142825.7 c08727 hover 15458 bytes 1.46 ms after the report
+ 142895.0 c08727 hover readout taken away
+ 144501.5 c08727 hover readout placed, 16010 bytes
+ 144501.6 c08727 hover 16033 bytes 1.36 ms after the report
+ 144576.0 c08727 hover readout placed, 16503 bytes
+ 144576.0 c08727 hover 16526 bytes 1.48 ms after the report
+ 144648.9 c08727 hover readout placed, 17098 bytes
+ 144649.0 c08727 hover 17121 bytes 1.43 ms after the report
+ 144723.5 c08727 hover readout taken away
+ 144938.0 c08727 hover readout placed, 16514 bytes
+ 144938.0 c08727 hover 16537 bytes 1.66 ms after the report
+ 145011.8 c08727 hover readout taken away
+ 153792.7 c08727 hover 0 bytes 1.80 ms after the report
+ 354187.4 rows 21 to 22 written back from column 5 over 70 columns
+ 354229.2 rows 15 to 22 written back from column 5 over 70 columns
+ 355454.8 rows 9 to 14 written back from column 5 over 70 columns
+ 497532.2 c08727 hover 0 bytes 1.20 ms after the report
+ 498068.7 c08727 hover readout placed, 15433 bytes
+ 498068.8 c08727 hover 15456 bytes 0.98 ms after the report
+ 499094.9 c08727 hover readout taken away
+ 502198.8 c08727 sent again for its legend, 59050 bytes
+ 502198.9 c08727 legend toggled, 59073 bytes 16.82 ms after the press
+ 509392.4 c08727 hover readout placed, 15436 bytes
+ 509392.5 c08727 hover 15459 bytes 1.25 ms after the report
+ 510422.6 c08727 hover readout taken away

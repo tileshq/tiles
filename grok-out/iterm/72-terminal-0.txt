@@ -1,0 +1,26 @@
+fail version: tiles 0.0.0, a build that carries no release tag
+fail terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+fail graphics: kitty no, sixel no, for the text route
+pass cell size: TILES_CELL_PX=14x30, from the window size, read as points; CSI 16 t reply none; window size 7x15 per cell, read as points 14x30
+pass scale: 2 device px a CSS px, as the terminal proves none
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+fail opencode: /opt/homebrew/bin/opencode, text only, no card
+pass opencode server: OpenCode 1.19.3, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6
+pass theme: dark for every harness, from the default
+pass cards: /Users/lume/Library/Caches/tiles/cards, 6 saved
+pass card 443be2: multi-line, dark theme, tone neutral, highlight in the accent, 22 rows
+pass card c08727: multi-line, dark theme, tone neutral, highlight in the accent, 43 rows
+pass card 743032: column, dark theme, tone neutral, highlight in the accent, 22 rows
+pass card e2af98: line, dark theme, tone neutral, highlight in the accent, 22 rows
+pass card 410865: column, dark theme, tone good, highlight in the accent, 22 rows
+terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)
+draw: text, wrapper: no
+program: opencode
+  env: TILES_DRAW=text
+  env: TILES_COLS=100
+  env: TILES_CACHE_DIR=/Users/lume/Library/Caches/tiles
+  env: TILES_SESSION=18c40e5e0ac91fa0
+  env: TILES_COMPANION=1
+  env: TILES_RUN=1
+  env: OPENCODE_CONFIG_CONTENT={"command":{"theme":{"description":"List Tiles' card themes, or switch to one (dark, light)","template":"Call the theme tool from the tiles MCP server. If \"$ARGUMENTS\" names a theme, pass it as name; if it is empty, call the tool with no arguments, show me the themes it lists, and ask which one I want, then call it again with my pick. Tell me what its result says."}},"instructions":["/Users/lume/Library/Caches/tiles/run/14215/opencode/instructions.md"],"mcp":{"tiles":{"command":["/tmp/gk/tiles-pr72","mcp"],"enabled":true,"environment":{"TILES_CACHE_DIR":"/Users/lume/Library/Caches/tiles","TILES_COLS":"100","TILES_COMPANION":"1","TILES_DRAW":"text","TILES_HARNESS":"opencode","TILES_RUN_OMNI":"0","TILES_SESSION":"18c40e5e0ac91fa0"},"type":"local"}},"permission":{"external_directory":{"/Users/lume/Library/Caches/tiles/*":"deny"},"tiles_chart":"allow","tiles_theme":"allow"}}

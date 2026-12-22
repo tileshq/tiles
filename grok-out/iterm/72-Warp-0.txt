@@ -1,0 +1,27 @@
+fail version: tiles 0.0.0, a build that carries no release tag
+pass terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+pass graphics: kitty yes, sixel no, for the kitty-precut route
+pass cell size: TILES_CELL_PX=16x32, from the window size, read as points; CSI 16 t reply none; window size 8x16 per cell, read as points 16x32
+pass scale: 2 device px a CSS px, as the terminal proves none
+pass rows: TILES_ROWS=41 on the kitty-precut route, so a card stands at most 31 rows
+pass motion: entrance on the kitty-precut route, 10 frames at 50 ms
+pass opencode: /opt/homebrew/bin/opencode, drawn by the wrapper
+pass opencode server: OpenCode 1.19.3, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6
+pass theme: dark for every harness, from the default
+pass cards: /Users/lume/Library/Caches/tiles/cards, 6 saved
+pass card 443be2: multi-line, dark theme, tone neutral, highlight in the accent, 22 rows
+pass card c08727: multi-line, dark theme, tone neutral, highlight in the accent, 43 rows
+pass card 743032: column, dark theme, tone neutral, highlight in the accent, 22 rows
+pass card e2af98: line, dark theme, tone neutral, highlight in the accent, 22 rows
+pass card 410865: column, dark theme, tone good, highlight in the accent, 22 rows
+terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+draw: block, wrapper: yes
+program: opencode
+  env: TILES_DRAW=block
+  env: TILES_COLS=100
+  env: TILES_CACHE_DIR=/Users/lume/Library/Caches/tiles
+  env: TILES_ROWS=24
+  env: TILES_SESSION=18ca22a9fa48fac8
+  env: TILES_FRAMES=10
+  env: TILES_RUN=1
+  env: OPENCODE_CONFIG_CONTENT={"command":{"theme":{"description":"List Tiles' card themes, or switch to one (dark, light)","template":"Call the theme tool from the tiles MCP server. If \"$ARGUMENTS\" names a theme, pass it as name; if it is empty, call the tool with no arguments, show me the themes it lists, and ask which one I want, then call it again with my pick. Tell me what its result says."}},"instructions":["/Users/lume/Library/Caches/tiles/run/14763/opencode/instructions.md"],"mcp":{"tiles":{"command":["/tmp/gk/tiles-pr72","mcp"],"enabled":true,"environment":{"TILES_CACHE_DIR":"/Users/lume/Library/Caches/tiles","TILES_COLS":"100","TILES_DRAW":"block","TILES_FRAMES":"10","TILES_HARNESS":"opencode","TILES_ROWS":"24","TILES_RUN_OMNI":"0","TILES_SESSION":"18ca22a9fa48fac8"},"type":"local"}},"permission":{"external_directory":{"/Users/lume/Library/Caches/tiles/*":"deny"},"tiles_chart":"allow","tiles_theme":"allow"}}

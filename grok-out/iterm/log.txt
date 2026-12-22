@@ -1,0 +1,97 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 09:10:40 UTC 2026
+mouse helper exit 0
+3.7.10
+== pr106 at 9c5d20e2f10cca34d549549efa83e609a3f26b7e
+pr106 build exit 0
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+window id 313
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window iterm 106-pr106
+typed exit 0
+still 106-pr106-card
+typed exit 0
+still 106-pr106-input
+window id 342
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window iterm 106-main
+typed exit 0
+still 106-main-card
+typed exit 0
+still 106-main-input
+== pr168 at a22c43adf510fcddd7a824119a29eca7b8d82a6a
+pr168 build exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 168-ghostty
+typed exit 0
+still 168-ghostty-card
+still 168-ghostty-hover
+still 168-ghostty-clicks
+  35898.3 c08727 answers the pointer
+ 138013.4 c08727 hover readout placed, 16348 bytes
+ 138013.5 c08727 hover 16371 bytes 1.85 ms after the report
+ 138080.5 c08727 hover readout taken away
+ 141264.2 c08727 hover readout placed, 16365 bytes
+ 141264.3 c08727 hover 16388 bytes 1.53 ms after the report
+ 141333.3 c08727 hover readout taken away
+ 142825.6 c08727 hover readout placed, 15435 bytes
+ 142825.7 c08727 hover 15458 bytes 1.46 ms after the report
+ 142895.0 c08727 hover readout taken away
+ 144501.5 c08727 hover readout placed, 16010 bytes
+ 144501.6 c08727 hover 16033 bytes 1.36 ms after the report
+ 144576.0 c08727 hover readout placed, 16503 bytes
+ 144576.0 c08727 hover 16526 bytes 1.48 ms after the report
+ 144648.9 c08727 hover readout placed, 17098 bytes
+ 144649.0 c08727 hover 17121 bytes 1.43 ms after the report
+ 144723.5 c08727 hover readout taken away
+ 144938.0 c08727 hover readout placed, 16514 bytes
+ 144938.0 c08727 hover 16537 bytes 1.66 ms after the report
+ 145011.8 c08727 hover readout taken away
+ 153792.7 c08727 hover 0 bytes 1.80 ms after the report
+30:34: execution error: Ghostty got an error: AppleEvent timed out. (-1712)
+window id 390
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window iterm 168-iterm
+typed exit 0
+still 168-iterm-card
+still 168-iterm-hover
+still 168-iterm-clicks
+== pr72 at ecab4c9388a7e6c3ad2368ad8687aeb8962c3fde
+pr72 build exit 0
+tab 1 of window id 431
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window terminal 72-terminal-0
+still 72-terminal-0
+tab 1 of window id 438
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window terminal 72-terminal-1
+still 72-terminal-1
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 72-ghostty-0
+still 72-ghostty-0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 72-ghostty-1
+still 72-ghostty-1
+30:34: execution error: Ghostty got an error: AppleEvent timed out. (-1712)
+window id 462
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window iterm 72-iterm-0
+still 72-iterm-0
+window id 470
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window iterm 72-iterm-1
+still 72-iterm-1
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp 72-Warp-0
+still 72-Warp-0
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp 72-Warp-1
+still 72-Warp-1
+27:31: execution error: Warp got an error: User canceled. (-128)
+ALL DONE
