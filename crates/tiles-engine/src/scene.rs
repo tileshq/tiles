@@ -87,6 +87,97 @@ pub enum Corners {
     All,
 }
 
+/// One step of a [`Shape::Path`] outline, in CSS pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PathOp {
+    /// Starts an outline at a point.
+    Move(f32, f32),
+    /// A straight edge to a point.
+    Line(f32, f32),
+    /// A cubic curve to the last point, pulled toward the first two.
+    Cubic((f32, f32), (f32, f32), (f32, f32)),
+    /// An arc of the circle about (`cx`, `cy`) with radius `r`, from
+    /// `start` degrees, turning `sweep` degrees: 0 points right and a
+    /// positive sweep turns clockwise on the card. A straight edge joins
+    /// it to the outline's current point, so a donut's part is an outer
+    /// arc, an inner arc swept back, and a close.
+    Arc {
+        /// Centre x.
+        cx: f32,
+        /// Centre y.
+        cy: f32,
+        /// Radius.
+        r: f32,
+        /// Start angle in degrees.
+        start: f32,
+        /// Turn in degrees, clockwise when positive.
+        sweep: f32,
+    },
+    /// Closes the outline with a straight edge to its start.
+    Close,
+}
+
+impl PathOp {
+    /// The step moved by `dx`, `dy`.
+    #[must_use]
+    pub fn shifted(self, dx: f32, dy: f32) -> Self {
+        let at = |(x, y): (f32, f32)| (x + dx, y + dy);
+        match self {
+            PathOp::Move(x, y) => PathOp::Move(x + dx, y + dy),
+            PathOp::Line(x, y) => PathOp::Line(x + dx, y + dy),
+            PathOp::Cubic(a, b, p) => PathOp::Cubic(at(a), at(b), at(p)),
+            PathOp::Arc {
+                cx,
+                cy,
+                r,
+                start,
+                sweep,
+            } => PathOp::Arc {
+                cx: cx + dx,
+                cy: cy + dy,
+                r,
+                start,
+                sweep,
+            },
+            PathOp::Close => PathOp::Close,
+        }
+    }
+
+    /// The points that bound the step: its end points and control points,
+    /// and for an arc its ends and every quarter turn it passes.
+    fn extent(self) -> Vec<(f32, f32)> {
+        match self {
+            PathOp::Move(x, y) | PathOp::Line(x, y) => vec![(x, y)],
+            PathOp::Cubic(a, b, p) => vec![a, b, p],
+            PathOp::Arc {
+                cx,
+                cy,
+                r,
+                start,
+                sweep,
+            } => {
+                let at = |deg: f32| {
+                    let rad = deg.to_radians();
+                    (cx + r * rad.cos(), cy + r * rad.sin())
+                };
+                let (lo, hi) = if sweep < 0.0 {
+                    (start + sweep, start)
+                } else {
+                    (start, start + sweep)
+                };
+                let mut out = vec![at(lo), at(hi)];
+                let mut quarter = (lo / 90.0).ceil() * 90.0;
+                while quarter < hi && out.len() < 8 {
+                    out.push(at(quarter));
+                    quarter += 90.0;
+                }
+                out
+            }
+            PathOp::Close => Vec::new(),
+        }
+    }
+}
+
 /// The geometry of an item.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shape {
@@ -114,6 +205,24 @@ pub enum Shape {
         points: Vec<(f32, f32)>,
         /// Stroke width.
         width: f32,
+    },
+    /// A stroked polyline in dashes `dash` long with `gap` between them,
+    /// butt-ended, such as a target or a today rule.
+    Dashed {
+        /// The points in order.
+        points: Vec<(f32, f32)>,
+        /// Stroke width.
+        width: f32,
+        /// Length of each dash.
+        dash: f32,
+        /// Length of each gap.
+        gap: f32,
+    },
+    /// A filled outline of straight edges, curves and arcs, such as a
+    /// flow's ribbon or a donut's part.
+    Path {
+        /// The outline's steps in order; it starts with a move.
+        ops: Vec<PathOp>,
     },
     /// A filled area from a polyline down to a baseline.
     Area {
@@ -232,10 +341,15 @@ impl Item {
                 *cx += dx;
                 *cy += dy;
             }
-            Shape::Line { points, .. } => {
+            Shape::Line { points, .. } | Shape::Dashed { points, .. } => {
                 for p in points {
                     p.0 += dx;
                     p.1 += dy;
+                }
+            }
+            Shape::Path { ops } => {
+                for op in ops {
+                    *op = op.shifted(dx, dy);
                 }
             }
             Shape::Area { points, base } => {
@@ -259,7 +373,19 @@ impl Item {
         match &self.shape {
             Shape::Rect { rect, .. } => *rect,
             Shape::Circle { cx, cy, r } => Rect::from_ltrb(cx - r, cy - r, cx + r, cy + r),
-            Shape::Line { points, .. } | Shape::Area { points, .. } => {
+            Shape::Path { ops } => {
+                let mut r = Rect::from_ltrb(f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+                for (x, y) in ops.iter().flat_map(|op| op.extent()) {
+                    r.left = r.left.min(x);
+                    r.right = r.right.max(x);
+                    r.top = r.top.min(y);
+                    r.bottom = r.bottom.max(y);
+                }
+                r
+            }
+            Shape::Line { points, .. }
+            | Shape::Dashed { points, .. }
+            | Shape::Area { points, .. } => {
                 let mut r = Rect::from_ltrb(f32::MAX, f32::MAX, f32::MIN, f32::MIN);
                 for (x, y) in points {
                     r.left = r.left.min(*x);
