@@ -5763,7 +5763,8 @@ fn a_closing_total_the_steps_miss_is_noted() {
 
 /// A closing total counts its own rounding at its own decimals, so one written
 /// more coarsely than its steps draws without a note where it is those steps'
-/// end correctly rounded, and whole steps do not widen the rounding.
+/// end correctly rounded; only a miss past the steps' and the total's rounding
+/// is noted.
 #[test]
 fn a_closing_total_written_coarser_than_its_steps_is_not_noted() {
     let fields = serde_json::json!({"x": "s", "y": "v"});
@@ -5809,18 +5810,25 @@ fn a_closing_total_written_coarser_than_its_steps_is_not_noted() {
         "Closing",
     );
     assert!(notes.is_empty(), "{notes:?}");
-    // Whole steps leave the rounding at the total's 0.1: 100.0 + 20.0 - 5.0 +
-    // 3.0 is 118, well short of 119.5.
-    let notes = mended(
-        &rows(&[
-            ("Opening", 100.0),
-            ("New", 20.0),
-            ("Churn", -5.0),
-            ("Other", 3.0),
-            ("Closing", 119.5),
-        ]),
-        "Closing",
-    );
+    // Four whole steps may each be off by 0.5 and the total by 0.05: steps
+    // ending at 118 may close at 119.5 or 120.0 without a note, not at 120.5.
+    let whole = |closing: f64| {
+        mended(
+            &rows(&[
+                ("Opening", 100.0),
+                ("New", 20.0),
+                ("Churn", -5.0),
+                ("Other", 3.0),
+                ("Closing", closing),
+            ]),
+            "Closing",
+        )
+    };
+    for closing in [119.5, 120.0] {
+        let notes = whole(closing);
+        assert!(notes.is_empty(), "{closing}: {notes:?}");
+    }
+    let notes = whole(120.5);
     assert_eq!(
         notes,
         ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
