@@ -746,7 +746,10 @@ fn collect_replies_by(
         }
     }
     drop(timed);
-    (Replies::parse(&seen), tiles_term::detect::typed(&seen))
+    (
+        Replies::parse(&seen),
+        tiles_term::detect::typed(&seen, tiles_term::detect::Wait::First),
+    )
 }
 
 /// Sends a tick every `period` until the loop stops listening.

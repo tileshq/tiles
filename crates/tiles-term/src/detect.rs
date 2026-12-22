@@ -459,158 +459,115 @@ impl Replies {
     }
 }
 
-/// What the shared typed filter takes from the start of a read.
-enum Taken {
-    /// This many bytes are keys: keep them and go on after them.
-    Keys(usize),
-    /// This many bytes are an answer: leave them out and go on after them.
-    Answer(usize),
-    /// The rest of the read is an answer cut by the end of the first wait.
+/// One of the terminal's answers to Tiles' questions, at the start of what
+/// was read ([`answer`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// An answer this many bytes long: Tiles', and no key.
+    Own(usize),
+    /// A status or light-or-dark report this many bytes long: the router's
+    /// where it waits for one, else the agent's, as a key is.
+    Status(usize),
+    /// What was read ends inside what may be an answer.
     Cut,
 }
 
-/// Which wait read `bytes`, picking the answers taken out and what happens
-/// to an answer cut by the end of that wait.
+/// The answer `bytes` starts with, if one does: the one definition of the
+/// terminal's answers that both waits ([`typed`]) and the live router go
+/// by. Answers are `CSI ? … u`, `c` or `y`, `CSI > … c`, `CSI 6 ; … t`, and
+/// an OSC, DCS or APC string ([`string_len`]); `CSI 0 n` and
+/// `CSI ? 997 ; … n` are status reports. A key's sequence (an arrow's
+/// `ESC [ A`, Alt and a letter) never is one.
+#[must_use]
+pub fn answer(bytes: &[u8]) -> Option<Answer> {
+    match bytes {
+        [0x1b] => Some(Answer::Cut),
+        [0x1b, b'[', rest @ ..] => {
+            let Some(end) = rest.iter().position(|b| !matches!(b, 0x20..=0x3f)) else {
+                let begun = matches!(rest.first(), Some(b'?' | b'>'))
+                    || b"6;".starts_with(rest)
+                    || rest.starts_with(b"6;");
+                return begun.then_some(Answer::Cut);
+            };
+            let n = end + 3;
+            match (&rest[..end], rest[end]) {
+                (b"0" | [b'?', b'9', b'9', b'7', b';', ..], b'n') => Some(Answer::Status(n)),
+                ([b'?', ..], b'u' | b'c' | b'y')
+                | ([b'>', ..], b'c')
+                | ([b'6', b';', ..], b't') => Some(Answer::Own(n)),
+                _ => None,
+            }
+        }
+        [0x1b, b']' | b'P' | b'_', body @ ..] => {
+            if let Some(n) = string_len(bytes) {
+                return Some(Answer::Own(n));
+            }
+            let stop = body.iter().position(|b| matches!(b, 0x07 | 0x1b));
+            stop.is_none_or(|at| at + 1 == body.len())
+                .then_some(Answer::Cut)
+        }
+        _ => None,
+    }
+}
+
+/// The length of the control string `bytes` starts with, an OSC, DCS, APC
+/// or PM, to its BEL or ST. `None` where `bytes` end first, or where an Esc
+/// that starts no ST comes first: an Esc ends a string, so it was Alt and a
+/// key, and what followed.
+#[must_use]
+pub fn string_len(bytes: &[u8]) -> Option<usize> {
+    let [0x1b, b']' | b'P' | b'_' | b'^', body @ ..] = bytes else {
+        return None;
+    };
+    let at = body.iter().position(|b| matches!(b, 0x07 | 0x1b))?;
+    match (body[at], body.get(at + 1)) {
+        (0x07, _) => Some(at + 3),
+        (_, Some(b'\\')) => Some(at + 4),
+        _ => None,
+    }
+}
+
+/// Which wait read `bytes`, which says what happens to an answer cut by its
+/// end ([`Answer::Cut`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wait {
-    /// The first wait's answers to [`QUERIES`]: an answer cut by the end of
-    /// the wait is dropped. Its rest arrives after Tiles lets go, and would
-    /// reach the agent as keys.
+    /// The first wait: a cut answer is dropped. Its rest arrives after Tiles
+    /// lets go, and would reach the agent as keys.
     First,
-    /// Late answers in the live stream: an answer cut by the end of the wait
-    /// stays with the keys, as its rest comes in the same stream as them.
+    /// The live stream: a cut answer stays with the keys, as its rest comes
+    /// in the same stream as them.
     Live,
 }
 
-/// The answer to one of [`QUERIES`] that `bytes` starts with, or the keys
-/// there. Only answers to Tiles' own questions count, so a key's sequence
-/// (an arrow's `ESC [ A`, Alt and a letter) never does.
-fn first_taken(bytes: &[u8]) -> Taken {
-    const STRINGS: [&[u8]; 6] = [
-        b"\x1b_G",
-        b"\x1bP>|",
-        b"\x1bP0+r",
-        b"\x1bP1+r",
-        b"\x1b]11;",
-        b"\x1b]1337;",
-    ];
-    let starts = |head: &[u8]| {
-        bytes.starts_with(head) || (bytes.len() < head.len() && head.starts_with(bytes))
-    };
-    if STRINGS.iter().any(|head| starts(head)) {
-        // A string ends at ST (ESC \\), or BEL for OSC.
-        let end = (2..bytes.len())
-            .find(|&i| bytes[i] == 0x07 || (bytes[i] == b'\\' && bytes[i - 1] == 0x1b));
-        return match end {
-            Some(i) => Taken::Answer(i + 1),
-            None => Taken::Cut,
-        };
-    }
-    // `CSI 6 ; h ; w t` and `CSI ? … c`.
-    for (head, last) in [(&b"\x1b[6;"[..], b't'), (&b"\x1b[?"[..], b'c')] {
-        if !starts(head) {
-            continue;
-        }
-        let params = bytes.len().min(head.len());
-        let mut i = params;
-        while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b';') {
-            i += 1;
-        }
-        return match bytes.get(i) {
-            Some(&b) if b == last => Taken::Answer(i + 1),
-            Some(_) => Taken::Keys(1),
-            None => Taken::Cut,
-        };
-    }
-    Taken::Keys(1)
-}
-
-/// The keys or late answer at the start of `bytes`: only complete terminal
-/// answers count, since an unfinished sequence is keys in the live stream.
-fn late_taken(bytes: &[u8]) -> Taken {
-    if bytes[0] != 0x1b {
-        return Taken::Keys(1);
-    }
-    let Some(&next) = bytes.get(1) else {
-        return Taken::Keys(1);
-    };
-    match next {
-        b'[' => late_csi(&bytes[2..]),
-        b']' | b'P' | b'_' | b'^' => {
-            let rest = &bytes[2..];
-            let bel = rest.iter().position(|b| *b == 0x07).map(|n| n + 1);
-            let st = rest.windows(2).position(|w| w == b"\x1b\\").map(|n| n + 2);
-            match bel.into_iter().chain(st).min() {
-                Some(n) if next == b'^' => Taken::Keys(n + 2),
-                Some(n) => Taken::Answer(n + 2),
-                None => Taken::Keys(2),
-            }
-        }
-        _ if next == 0x1b => Taken::Keys(1),
-        _ => Taken::Keys(2),
-    }
-}
-
-/// A late answer after `CSI`, or the keys there: the sequence's length to
-/// its final byte, or the rest of the read where no final byte came.
-fn late_csi(rest: &[u8]) -> Taken {
-    if rest.is_empty() {
-        return Taken::Keys(2);
-    }
-    let Some(end) = rest.iter().position(|b| !matches!(b, 0x20..=0x3f)) else {
-        return Taken::Keys(rest.len() + 2);
-    };
-    let (body, last) = (&rest[..end], rest[end]);
-    if !matches!(last, 0x40..=0x7e) {
-        return Taken::Keys(end + 2);
-    }
-    let filtered = matches!(
-        (body, last),
-        ([b'6', b';', ..], b't') | ([b'?', ..], b'u' | b'c' | b'y') | ([b'>', ..], b'c')
-    );
-    let total = end + 3;
-    if filtered {
-        Taken::Answer(total)
-    } else {
-        Taken::Keys(total)
-    }
-}
-
-/// The keys the person typed among `bytes`, the terminal's answers to
-/// Tiles' own questions taken out, in the order they were typed (ADR-109).
-///
-/// `wait` picks which answers count and whether an answer cut by the end of
-/// the wait is dropped or kept; see [`Wait`].
+/// The keys the person typed among `bytes`, the terminal's answers
+/// ([`answer`]) taken out, in the order they were typed: what Tiles read
+/// while it waited is passed on, never lost (ADR-109). `wait` says whether
+/// an answer cut by the end of `bytes` is dropped or kept ([`Wait`]).
 #[must_use]
-pub fn typed_with(bytes: &[u8], wait: Wait) -> Vec<u8> {
+pub fn typed(bytes: &[u8], wait: Wait) -> Vec<u8> {
     keys_and_cut(bytes, wait).0
 }
 
-/// [`typed_with`], and where an answer cut by the end of `bytes` starts, if
-/// one does: only [`Wait::First`] cuts one.
+/// [`typed`], and where an answer cut by the end of `bytes` starts, if one
+/// does: only [`Wait::First`] cuts one.
 fn keys_and_cut(bytes: &[u8], wait: Wait) -> (Vec<u8>, Option<usize>) {
     let mut keys = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        let rest = &bytes[i..];
-        let taken = match wait {
-            Wait::First => first_taken(rest),
-            Wait::Live => late_taken(rest),
-        };
-        match taken {
-            Taken::Keys(n) => {
-                keys.extend_from_slice(&rest[..n]);
-                i += n;
+        match answer(&bytes[i..]) {
+            Some(Answer::Own(n)) => i += n,
+            Some(Answer::Cut) if wait == Wait::First => return (keys, Some(i)),
+            _ => {
+                keys.push(bytes[i]);
+                i += 1;
             }
-            Taken::Answer(n) => i += n,
-            Taken::Cut => return (keys, Some(i)),
         }
     }
     (keys, None)
 }
 
 /// What the terminal sent before Tiles asked, split: the keys typed ahead,
-/// in order, with the whole answers to [`QUERIES`] among them taken out (an
+/// in order, with the whole answers among them taken out ([`answer`], an
 /// earlier command's, late), and what an answer cut by the end of `bytes`
 /// had sent so far. The cut piece is no key yet: the read of the answers
 /// starts with it, where its rest completes it or it stays a key, an Escape
@@ -621,48 +578,53 @@ pub fn typed_ahead(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
     (keys, cut.map_or_else(Vec::new, |at| bytes[at..].to_vec()))
 }
 
-/// Where the first whole answer to [`QUERIES`] in `bytes` is a device
-/// attributes (DA1) reply, its place: keys before it are passed over. Every
-/// terminal answers DA1 last, so a DA1 reply that comes before any other
-/// answer is the whole of a terminal's answers, or an earlier command's
-/// late reply (ADR-149).
-#[must_use]
-pub fn leading_device_attributes(bytes: &[u8]) -> Option<std::ops::Range<usize>> {
-    let mut i = 0;
+/// Whether `answer`, a whole one ([`answer`]), answers a question of
+/// [`QUERIES`]: this round's, where an earlier command's late answer to
+/// another question is not.
+fn asked(answer: &[u8]) -> bool {
+    const HEADS: [&[u8]; 7] = [
+        b"\x1b_G",
+        b"\x1bP>|",
+        b"\x1bP0+r",
+        b"\x1bP1+r",
+        b"\x1b]11;",
+        b"\x1b]1337;",
+        b"\x1b[6;",
+    ];
+    HEADS.iter().any(|head| answer.starts_with(head)) || device_attributes(answer)
+}
+
+/// Whether `answer`, a whole one, is a device attributes (DA1) reply.
+fn device_attributes(answer: &[u8]) -> bool {
+    answer.starts_with(b"\x1b[?") && answer.ends_with(b"c")
+}
+
+/// Where the first whole answer to [`QUERIES`] in `bytes` from `from` on is.
+fn first_asked(bytes: &[u8], from: usize) -> Option<std::ops::Range<usize>> {
+    let mut i = from;
     while i < bytes.len() {
-        match first_taken(&bytes[i..]) {
-            Taken::Answer(n) => {
-                return bytes[i..].starts_with(b"\x1b[?").then_some(i..i + n);
-            }
-            Taken::Cut => return None,
-            Taken::Keys(n) => i += n,
+        match answer(&bytes[i..]) {
+            Some(Answer::Own(n)) if asked(&bytes[i..i + n]) => return Some(i..i + n),
+            _ => i += 1,
         }
     }
     None
 }
 
+/// Where the first whole answer to [`QUERIES`] in `bytes` is a device
+/// attributes (DA1) reply, its place: keys, and late answers to other
+/// questions, before it are passed over. Every terminal answers DA1 last, so
+/// a DA1 reply that comes before any other answer is the whole of a
+/// terminal's answers, or an earlier command's late reply (ADR-149).
+#[must_use]
+pub fn leading_device_attributes(bytes: &[u8]) -> Option<std::ops::Range<usize>> {
+    first_asked(bytes, 0).filter(|at| device_attributes(&bytes[at.clone()]))
+}
+
 /// Whether a whole answer to [`QUERIES`] comes in `bytes` from `from` on.
 #[must_use]
 pub fn answered_from(bytes: &[u8], from: usize) -> bool {
-    let mut i = from;
-    while i < bytes.len() {
-        match first_taken(&bytes[i..]) {
-            Taken::Answer(_) => return true,
-            Taken::Cut => return false,
-            Taken::Keys(n) => i += n,
-        }
-    }
-    false
-}
-
-/// The keys the person typed among `bytes` during the first wait, the
-/// terminal's answers to [`QUERIES`] taken out, in the order they were
-/// typed: what Tiles read while it waited is passed on, never lost (ADR-109).
-///
-/// An answer cut by the end of the wait is dropped, as in [`Wait::First`].
-#[must_use]
-pub fn typed(bytes: &[u8]) -> Vec<u8> {
-    typed_with(bytes, Wait::First)
+    first_asked(bytes, from).is_some()
 }
 
 /// Whether the environment `env`, or the terminal's answers so far
@@ -1882,19 +1844,22 @@ mod tests {
         let answers = b"\x1b_Gi=31;OK\x1b\\\x1bP>|kitty(0.32.2)\x1b\\\x1b[6;36;18t\
             \x1b]11;rgb:1010/1414/1818\x1b\\\x1bP0+r6b69\x1b\\\
             \x1bP1+r6b69=3131\x1b\\\x1b]1337;ReportCellSize=17.0;8.0;2.0\x07\x1b[?62;c";
-        assert_eq!(super::typed(answers), b"");
+        assert_eq!(super::typed(answers, super::Wait::First), b"");
         let mut mixed = b"a".to_vec();
         mixed.extend_from_slice(&answers[..31]);
         mixed.extend_from_slice(b"\x1b[A");
         mixed.extend_from_slice(&answers[31..]);
         mixed.extend_from_slice(b"b\r\x1bb");
-        assert_eq!(super::typed(&mixed), b"a\x1b[Ab\r\x1bb");
+        assert_eq!(super::typed(&mixed, super::Wait::First), b"a\x1b[Ab\r\x1bb");
         // An answer cut where the wait ended is no key.
-        assert_eq!(super::typed(b"x\x1bP>|kit"), b"x");
-        assert_eq!(super::typed(b"x\x1b[6;36"), b"x");
-        assert_eq!(super::typed(b"x\x1b"), b"x");
+        assert_eq!(super::typed(b"x\x1bP>|kit", super::Wait::First), b"x");
+        assert_eq!(super::typed(b"x\x1b[6;36", super::Wait::First), b"x");
+        assert_eq!(super::typed(b"x\x1b", super::Wait::First), b"x");
         // Keys that only look like an answer's start are keys.
-        assert_eq!(super::typed(b"\x1b[6;5~\x1b[?"), b"\x1b[6;5~");
+        assert_eq!(
+            super::typed(b"\x1b[6;5~\x1b[?", super::Wait::First),
+            b"\x1b[6;5~"
+        );
     }
 
     #[test]
@@ -1945,19 +1910,88 @@ mod tests {
 
     #[test]
     fn an_answer_cut_by_the_first_waits_end_is_dropped() {
-        assert_eq!(super::typed(b"x\x1bP>|kit"), b"x");
-        assert_eq!(super::typed(b"x\x1b[6;36"), b"x");
-        assert_eq!(super::typed(b"x\x1b]11;rgb:0"), b"x");
-        assert_eq!(super::typed(b"x\x1b"), b"x");
+        assert_eq!(super::typed(b"x\x1bP>|kit", super::Wait::First), b"x");
+        assert_eq!(super::typed(b"x\x1b[6;36", super::Wait::First), b"x");
+        assert_eq!(super::typed(b"x\x1b]11;rgb:0", super::Wait::First), b"x");
+        assert_eq!(super::typed(b"x\x1b", super::Wait::First), b"x");
     }
 
     #[test]
     fn the_shared_filter_keeps_or_drops_a_cut_answer_by_wait() {
-        assert_eq!(super::typed_with(b"x\x1bP>|kit", super::Wait::First), b"x");
+        assert_eq!(super::typed(b"x\x1bP>|kit", super::Wait::First), b"x");
         assert_eq!(
-            super::typed_with(b"x\x1bP>|kit", super::Wait::Live),
+            super::typed(b"x\x1bP>|kit", super::Wait::Live),
             b"x\x1bP>|kit"
         );
+    }
+
+    #[test]
+    fn both_waits_take_out_the_same_answers() {
+        use super::Wait::{First, Live};
+        // Replies the first wait once kept as keys: kitty's keyboard flags
+        // (`CSI ? flags u`), DECRPM (`CSI ? Ps ; Pm $ y`), DA2
+        // (`CSI > Pp ; Pv ; Pc c`), an OSC 10 colour, and DECRQSS
+        // (`DCS 1 $ r … ST`).
+        for answer in [
+            &b"\x1b[?1u"[..],
+            b"\x1b[?2026;2$y",
+            b"\x1b[>1;4000;32c",
+            b"\x1b]10;rgb:ffff/ffff/ffff\x07",
+            b"\x1bP1$r0m\x1b\\",
+        ] {
+            let read = [&b"a"[..], answer, b"b"].concat();
+            for wait in [First, Live] {
+                assert_eq!(super::typed(&read, wait), b"ab", "{answer:?} {wait:?}");
+            }
+        }
+        // A status report is the agent's, as a key is, in both.
+        for status in [&b"\x1b[0n"[..], b"\x1b[?997;1n"] {
+            for wait in [First, Live] {
+                assert_eq!(super::typed(status, wait), status, "{wait:?}");
+            }
+        }
+        // Cut by the end, any of them is dropped by the first wait only.
+        for cut in [&b"\x1b[?2026;2$"[..], b"\x1b[>1;40", b"\x1b]10;rgb:ff"] {
+            let read = [&b"x"[..], cut].concat();
+            assert_eq!(super::typed(&read, First), b"x", "{cut:?}");
+            assert_eq!(super::typed(&read, Live), read, "{cut:?}");
+        }
+    }
+
+    #[test]
+    fn an_esc_that_starts_no_st_ends_a_string_so_the_keys_before_an_answer_stay() {
+        use super::Wait::{First, Live};
+        // Alt and `]`, `P` or `_` typed before an answer: a string's only
+        // Esc is its ST's (ECMA-48), so the answer's Esc shows the keys were
+        // no string.
+        for (read, keys) in [
+            (&b"\x1b]a\x1b_Gi=31;OK\x1b\\"[..], &b"\x1b]a"[..]),
+            (b"\x1bP\x1b[?62c", b"\x1bP"),
+            (b"\x1b_\x1b]11;rgb:0/0/0\x07z", b"\x1b_z"),
+            // An OSC 11 that another answer follows was no cut answer.
+            (b"x\x1b]11;rgb:12\x1b[6;36;18t", b"x\x1b]11;rgb:12"),
+        ] {
+            for wait in [First, Live] {
+                assert_eq!(super::typed(read, wait), keys, "{read:?} {wait:?}");
+            }
+        }
+        assert_eq!(super::string_len(b"\x1b]a\x1b_Gi=31;OK\x1b\\"), None);
+        assert_eq!(super::string_len(b"\x1b_Gi=31;OK\x1b\\"), Some(12));
+        assert_eq!(super::string_len(b"\x1b^x\x07"), Some(4));
+    }
+
+    #[test]
+    fn a_late_answer_to_another_question_does_not_stop_device_attributes_leading() {
+        // An earlier command's late kitty keyboard flags and DA1 replies:
+        // the flags answer none of this round's questions.
+        let stale = b"\x1b[?1u\x1b[?62c";
+        assert_eq!(super::leading_device_attributes(stale), Some(5..11));
+        assert!(!super::answered_from(stale, 11));
+        let mut read = stale.to_vec();
+        read.extend_from_slice(b"\x1b[?0u");
+        assert!(!super::answered_from(&read, 11));
+        read.extend_from_slice(b"\x1b[6;18;9t");
+        assert!(super::answered_from(&read, 11));
     }
 
     #[test]

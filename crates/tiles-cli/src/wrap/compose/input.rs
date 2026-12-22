@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use tiles_term::compose::pipe::Pipe;
+use tiles_term::detect::{Answer, answer};
 
 /// Rows one notch of the wheel scrolls.
 const NOTCH: i32 = 3;
@@ -203,7 +204,9 @@ impl Input {
                 // A theme report, or the colours the router asked after one.
                 Act::Answer(bytes) if pipe.router.hear(&bytes, now) => {}
                 // Nothing of Tiles' asked for it.
-                Act::Answer(bytes) if status(&bytes) => out.extend(bytes),
+                Act::Answer(bytes) if matches!(answer(&bytes), Some(Answer::Status(_))) => {
+                    out.extend(bytes);
+                }
                 Act::Answer(bytes) => {
                     pipe.router.facts.read(&bytes);
                     if let Some(cell) = cell_of(&bytes) {
@@ -256,7 +259,11 @@ impl Input {
                 What::Unread if matches!(view.mouse, Mouse::Off | Mouse::Own) => {}
                 // The agent's own questions never reach the terminal, so
                 // an answer is to Tiles'.
-                What::Quiet if answer(bytes) => acts.push(Act::Answer(bytes.to_vec())),
+                What::Quiet
+                    if matches!(answer(bytes), Some(Answer::Own(_) | Answer::Status(_))) =>
+                {
+                    acts.push(Act::Answer(bytes.to_vec()));
+                }
                 What::Quiet | What::Unread => agent(&mut acts, bytes),
                 What::Key | What::Interrupt | What::Paste => {
                     if std::mem::take(&mut self.scrolled) {
@@ -430,14 +437,10 @@ fn sequence(data: &[u8], full: bool, mouse: Mouse) -> Seq {
         }
         [0x1b, b'[', rest @ ..] => csi(rest),
         // An answer that came late, whole; else Alt with that letter.
-        [0x1b, b']' | b'P' | b'_' | b'^', rest @ ..] => {
-            let bel = rest.iter().position(|b| *b == 0x07).map(|n| n + 1);
-            let st = rest.windows(2).position(|w| w == b"\x1b\\").map(|n| n + 2);
-            match bel.into_iter().chain(st).min() {
-                Some(n) => Seq::Whole(n + 2, What::Quiet),
-                None => Seq::Whole(2, What::Key),
-            }
-        }
+        [0x1b, b']' | b'P' | b'_' | b'^', ..] => match tiles_term::detect::string_len(data) {
+            Some(n) => Seq::Whole(n, What::Quiet),
+            None => Seq::Whole(2, What::Key),
+        },
         [0x1b, _, ..] => Seq::Whole(2, What::Key),
         _ => {
             let n = data.iter().position(|b| matches!(b, 0x03 | 0x1b));
@@ -549,23 +552,6 @@ fn key(body: &[u8], last: u8) -> What {
     if stop { What::Interrupt } else { What::Key }
 }
 
-/// Whether a sequence that is no key answers a question of Tiles' own.
-fn answer(bytes: &[u8]) -> bool {
-    matches!(
-        bytes,
-        [0x1b, b'[', b'?', .., b'u' | b'c' | b'y']
-            | [0x1b, b'[', b'>', .., b'c']
-            | [0x1b, b'[', b'6', b';', .., b't']
-            | [0x1b, b']' | b'P' | b'_', ..]
-    ) || status(bytes)
-}
-
-/// A light or dark report, or a status answer: the router's where it is
-/// waited for, else the agent's as before.
-fn status(bytes: &[u8]) -> bool {
-    bytes == b"\x1b[0n" || bytes.starts_with(b"\x1b[?997;") && bytes.ends_with(b"n")
-}
-
 /// The cell's size, width first, in an answer to `CSI 16 t`.
 pub fn cell_of(bytes: &[u8]) -> Option<(u16, u16)> {
     tiles_term::detect::Replies::parse(bytes)
@@ -589,7 +575,7 @@ pub fn drawn_cell(cell: (u16, u16), window: Option<(u16, u16)>) -> (u16, u16) {
 /// answers. An answer cut by the end of the wait is left in, as its rest
 /// comes with the keys.
 pub fn typed(read: &[u8]) -> Vec<u8> {
-    tiles_term::detect::typed_with(read, tiles_term::detect::Wait::Live)
+    tiles_term::detect::typed(read, tiles_term::detect::Wait::Live)
 }
 
 #[cfg(test)]
@@ -1006,6 +992,20 @@ mod tests {
         assert_eq!(typed(b"a\x1b"), b"a\x1b");
         // A complete answer in the same live stream still comes out.
         assert_eq!(typed(b"a\x1b]11;rgb:12\x1b[6;36;18t"), b"a\x1b]11;rgb:12");
+    }
+
+    #[test]
+    fn alt_and_bracket_before_a_late_answer_is_a_key() {
+        // A string's only Esc is its ST's (ECMA-48): the answer's Esc shows
+        // that Alt and `]` was no string.
+        let own = view(Mouse::Own);
+        let answer = b"\x1b_Gi=31;OK\x1b\\";
+        let read = [&b"\x1b]a"[..], answer].concat();
+        assert_eq!(
+            Input::default().feed(&read, false, &own),
+            [Act::Agent(b"\x1b]a".to_vec()), Act::Answer(answer.to_vec())]
+        );
+        assert_eq!(typed(&read), b"\x1b]a");
     }
 
     #[test]
