@@ -14935,6 +14935,18 @@ fn m29_a_scatter_takes_a_size_and_only_a_scatter_takes_quadrants() {
         "fields.size: column \"requests a minute\" holds a size below zero in row 3; send \
          sizes of zero or more, since a size is drawn as an area, or drop fields.size"
     );
+    // Rows hold an x and a y, and a size, but never all three together.
+    let mut v = fixture("scatter-bubble");
+    v["data"]["rows"] = serde_json::json!([
+        {"service": "a", "p95 ms": 100, "error rate": 2, "requests a minute": null},
+        {"service": "b", "p95 ms": null, "error rate": null, "requests a minute": 5}
+    ]);
+    v.as_object_mut().unwrap().remove("highlight");
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        "data.rows: no row holds an x, a y and a size number; send at least one row with \
+         all three, or drop fields.size"
+    );
     let mut v = fixture("column");
     v["quadrants"] = serde_json::json!({"x": 1, "y": 2});
     assert_eq!(

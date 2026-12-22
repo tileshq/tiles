@@ -12,7 +12,7 @@
     "label": "service",
     "size": "requests a minute"
   },
-  "subtitle": "11 services against their SLOs, last 24 hours",
+  "subtitle": "11 services against their SLOs, last 24 hours · bubble size is requests a minute",
   "highlight": [
     "checkout-api"
   ],

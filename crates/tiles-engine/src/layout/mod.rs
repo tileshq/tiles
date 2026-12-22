@@ -971,23 +971,34 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             }
         }
     }
-    let both = |a: &str, b: &str| match (intent.column(a), intent.column(b)) {
-        (Some(a), Some(b)) => intent
+    let filled = |roles: &[&str]| match roles
+        .iter()
+        .map(|r| intent.column(r))
+        .collect::<Option<Vec<_>>>()
+    {
+        Some(cols) => intent
             .table
             .rows
             .iter()
-            .any(|r| r[a].number().is_some() && r[b].number().is_some()),
-        _ => true,
+            .any(|r| cols.iter().all(|&c| r[c].number().is_some())),
+        None => true,
     };
     match form.layout {
-        Layout::Scatter if !both("x", "y") => {
+        Layout::Scatter if !filled(&["x", "y"]) => {
             return Err(IntentError::new(
                 "data.rows",
                 "no row holds both an x and a y number",
                 "fill both columns in at least one row",
             ));
         }
-        Layout::Dumbbell if !both("lo", "hi") => {
+        Layout::Scatter if !filled(&["x", "y", "size"]) => {
+            return Err(IntentError::new(
+                "data.rows",
+                "no row holds an x, a y and a size number",
+                "send at least one row with all three, or drop fields.size",
+            ));
+        }
+        Layout::Dumbbell if !filled(&["lo", "hi"]) => {
             return Err(IntentError::new(
                 "data.rows",
                 "no row holds both a lo and a hi number",
