@@ -215,6 +215,20 @@ fn keys_pass_and_only_a_legend_press_with_its_drag_and_release_is_kept() {
         b"\x1b[<0;6".to_vec()
     );
     assert_eq!(keys.read(b";3M", &targets, at).0, b";3M".to_vec());
+    // A motion cut by a read, then a press on the entry and its release:
+    // the motion's tail passes, the press and release are kept.
+    let mut keys = Keys::default();
+    assert_eq!(
+        keys.read(b"\x1b[<35;5", &targets, at).0,
+        b"\x1b[<35;5".to_vec()
+    );
+    let (out, told) = keys.read(b";3M\x1b[<0;6;3M\x1b[<0;6;3m", &targets, at);
+    assert_eq!(out, b";3M".to_vec(), "{}", String::from_utf8_lossy(&out));
+    let presses: Vec<_> = told
+        .iter()
+        .filter(|p| matches!(p, Pointer::Legend { .. }))
+        .collect();
+    assert_eq!(presses, vec![&Pointer::Legend { row: 2, col: 5, at }]);
 }
 
 /// The screen of a harness with the mouse on: the reply, then card's
