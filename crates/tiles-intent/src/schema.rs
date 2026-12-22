@@ -257,9 +257,9 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
 /// description says what to send: only `form`, `fields` and `data` are
 /// required; any key is let through, since Tiles leaves out the ones it does
 /// not take; `v`, `claim` and `unit` take any value; the texts Tiles cuts
-/// state their limit in words, and those but the title may be null; and
-/// `highlight` takes null, one value or any number of them of any kind,
-/// Tiles keeping the first it can draw.
+/// state their limit in words, and those but the title may be null, as may
+/// `total` and `today`; and `highlight` takes null, one value or any number
+/// of them of any kind, Tiles keeping the first it can draw.
 #[must_use]
 pub fn taken_schema(forms: &[FormEntry]) -> Value {
     let mut schema = intent_schema(forms);
@@ -288,8 +288,10 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
         )
         .into();
     }
-    if let Some(branches) = props["total"]["oneOf"].as_array_mut() {
-        branches.push(json!({ "type": "null" }));
+    for key in ["total", "today"] {
+        if let Some(branches) = props[key]["oneOf"].as_array_mut() {
+            branches.push(json!({ "type": "null" }));
+        }
     }
     let names = |list: Vec<&str>| list.join(", ");
     let kinds = names(ClaimKind::ALL.iter().map(|k| k.name()).collect());
@@ -637,6 +639,16 @@ mod tests {
         intent["highlight"] = json!("W3");
         intent["subtitle"] = Value::Null;
         assert!(parse(&intent.to_string()).is_ok());
+        let mut timeline = full();
+        timeline["today"] = Value::Null;
+        assert!(parse(&timeline.to_string()).is_ok());
+        assert!(
+            p["today"]["oneOf"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({ "type": "null" })),
+            "today: the parser reads null as no today"
+        );
         // What the parser refuses stays refused.
         assert_eq!(p["form"], intent_schema(&forms())["properties"]["form"]);
         assert_eq!(p["fields"], intent_schema(&forms())["properties"]["fields"]);

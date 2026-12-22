@@ -12050,7 +12050,7 @@ fn m27_a_timeline_draws_each_row_from_its_start_to_its_end_with_its_length() {
             .parse()
             .unwrap_or(f64::NAN);
         assert!(
-            (read - len).abs() < 1e-9 || written.contains(char::is_alphabetic),
+            (read - len).abs() < 1e-9,
             "M27: {} writes its length {len}, not {written}",
             r["job"]
         );
@@ -12094,14 +12094,16 @@ fn m27_a_timeline_draws_each_row_from_its_start_to_its_end_with_its_length() {
 }
 
 /// M27: a progress share fills each bar from its start in its row's colour
-/// over a track for the rest, and `today` draws a dashed rule at its place
+/// over a track for the rest, a row sent no progress beside rows that are
+/// is all track, as nothing of it is known done, and `today` draws a dashed rule at its place
 /// on the axis, named over the rows and broken round any length it would
 /// cross.
 #[test]
 #[allow(
     clippy::cast_possible_truncation,
     clippy::many_single_char_names,
-    clippy::similar_names
+    clippy::similar_names,
+    clippy::too_many_lines
 )] // Positions on the card are f32; the rows' values are f64.
 fn m27_a_timeline_fills_progress_from_the_start_and_draws_today_clear_of_its_lengths() {
     let e = engine();
@@ -12140,7 +12142,13 @@ fn m27_a_timeline_fills_progress_from_the_start_and_draws_today_clear_of_its_len
             .filter(|m| m.datum.is_some_and(|d| d == k))
             .collect();
         let (x0, x1) = spans[k];
-        let share = p.unwrap_or(1.0);
+        let share = p.unwrap_or(0.0);
+        if p.is_none() {
+            assert!(
+                done.is_empty(),
+                "M27: {name}, sent no progress beside rows that are, has no fill in the mark colour"
+            );
+        }
         let filled: f32 = done.iter().map(|m| rect(m).width()).sum();
         assert!(
             (filled - (x1 - x0) * share as f32).abs() < 0.01,
@@ -12283,6 +12291,17 @@ fn a_timeline_refuses_rows_it_cannot_draw_and_other_forms_refuse_today() {
         "today: is not an ISO date; send today as start and end are sent, a number or an ISO \
          date such as 2026-12-22, or drop today"
     );
+    // A start or end sent as text that spells a number reads as that
+    // number, as today's does.
+    let numbers = timeline_of(&[("a", 0.0, 62.0, None), ("b", 62.0, 214.0, None)], &none);
+    let mut spelt = numbers.clone();
+    spelt["data"]["rows"][0]["to"] = "62".into();
+    spelt["data"]["rows"][1]["from"] = " 62 ".into();
+    assert_eq!(
+        timeline_spans(&scene_of(&spelt).unwrap()),
+        timeline_spans(&scene_of(&numbers).unwrap()),
+        "a start or end spelt as text draws as its number"
+    );
     // A row with a gap is left out, as on every form, and the rest draw.
     let mut v = timeline_of(&[("a", 0.0, 2.0, None), ("b", 1.0, 3.0, None)], &none);
     v["data"]["rows"][1]["from"] = serde_json::Value::Null;
@@ -12291,6 +12310,64 @@ fn a_timeline_refuses_rows_it_cannot_draw_and_other_forms_refuse_today() {
         timeline_spans(&s).len(),
         1,
         "a row missing its start is a gap"
+    );
+}
+
+/// M27: a timeline places each ISO time at its instant, its `Z` or offset
+/// applied, so a run across a change of summer time and rows from two
+/// zones read their real lengths and order.
+#[test]
+fn m27_a_timeline_places_each_time_at_its_instant_whatever_its_offset() {
+    let dated = |rows: &[(&str, &str, &str)]| {
+        let rows: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(n, a, b)| serde_json::json!({"task": n, "from": a, "to": b}))
+            .collect();
+        serde_json::json!({
+            "v": 1, "form": "timeline", "title": "The nightly run took four hours",
+            "claim": {"kind": "compare", "tone": "neutral"},
+            "fields": {"x": "task", "start": "from", "end": "to"},
+            "data": {"rows": rows}
+        })
+    };
+    // Europe moves to summer time at 02:00 CET on 29 March 2026: 22:00 CET
+    // to 03:00 CEST is 21:00 to 01:00 UTC, four hours.
+    let s = scene_of(&dated(&[(
+        "Nightly",
+        "2026-03-28T22:00:00+01:00",
+        "2026-03-29T03:00:00+02:00",
+    )]))
+    .unwrap();
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["4h 00m"],
+        "M27: a run across the change to summer time is four hours"
+    );
+    // 12:00 to 14:00 at +02:00 is 10:00 to 12:00 UTC, the London row's two
+    // hours; the last row starts an hour after both end.
+    let s = scene_of(&dated(&[
+        ("London", "2026-12-22T10:00:00Z", "2026-12-22T12:00:00Z"),
+        (
+            "Athens",
+            "2026-12-22T12:00:00+02:00",
+            "2026-12-22T14:00:00+02:00",
+        ),
+        ("Later", "2026-12-22T13:00:00Z", "2026-12-22T14:00:00Z"),
+    ]))
+    .unwrap();
+    let spans = timeline_spans(&s);
+    let hour = (spans[0].1 - spans[0].0) / 2.0;
+    let at = |h: f32| spans[0].0 + hour * h;
+    for (k, (from, to)) in [(0.0, 2.0), (0.0, 2.0), (3.0, 4.0)].into_iter().enumerate() {
+        assert!(
+            (spans[k].0 - at(from)).abs() < 0.01 && (spans[k].1 - at(to)).abs() < 0.01,
+            "M27: row {k} runs from {from} to {to} hours past 10:00 UTC: {spans:?}"
+        );
+    }
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["2h 00m", "2h 00m", "1h 00m"],
+        "M27: each length is its real length"
     );
 }
 

@@ -28,7 +28,8 @@ const LEAST_BAR: f32 = 2.0;
 const DAY: i64 = 86_400;
 
 /// What a timeline's start and end hold: numbers, such as seconds from a
-/// run's start, or ISO 8601 dates and times, read as seconds since 1970.
+/// run's start, or ISO 8601 dates and times, read as seconds since 1970 at
+/// their instants, each offset applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Axis {
     Numbers,
@@ -46,24 +47,45 @@ struct Read {
     today: Option<f64>,
 }
 
-/// A start, end or today cell as a place on the axis: a number, or an ISO
-/// date or time as seconds since 1970 and whether it gives a clock time.
-/// `Err` for text that is neither.
-fn place(cell: &Cell) -> Result<Option<(f64, Option<bool>)>, ()> {
-    match cell {
-        Cell::Number(n) => Ok(Some((*n, None))),
-        Cell::Text(t) => {
-            let (s, clock) = instant(t).ok_or(())?;
-            #[allow(clippy::cast_precision_loss)] // Seconds since 1970 fit an f64 exactly.
-            Ok(Some((s as f64, Some(clock))))
-        }
-        Cell::Null => Ok(None),
+/// A start, end or today cell as a place on the axis: a number, or text
+/// that spells one, or an ISO date or time as seconds since 1970 written
+/// at `zone`, the offset from UTC in seconds the card writes its times at,
+/// and whether it gives a clock time. A time with an offset of its own is
+/// moved to `zone`; one without is read as written. `Err` for text that is
+/// neither.
+fn place(cell: &Cell, zone: i64) -> Result<Option<(f64, Option<bool>)>, ()> {
+    if let Some(n) = cell.plain_number() {
+        return Ok(Some((n, None)));
     }
+    let Cell::Text(t) = cell else {
+        return Ok(None);
+    };
+    let (s, clock, offset) = instant(t).ok_or(())?;
+    let s = s - offset.map_or(0, |o| o - zone);
+    #[allow(clippy::cast_precision_loss)] // Seconds since 1970 fit an f64 exactly.
+    Ok(Some((s as f64, Some(clock))))
+}
+
+/// The offset from UTC the card writes its times at: the first a start,
+/// end or today gives, else none.
+fn zone(intent: &Intent, s: usize, e: usize) -> i64 {
+    intent
+        .table
+        .rows
+        .iter()
+        .flat_map(|row| [&row[s], &row[e]])
+        .chain(&intent.today)
+        .find_map(|cell| match cell {
+            Cell::Text(t) => instant(t).and_then(|(_, _, offset)| offset),
+            _ => None,
+        })
+        .unwrap_or(0)
 }
 
 /// Reads the start and end of every row and today, refusing text that is
 /// neither a number nor an ISO date, and numbers mixed with dates.
 fn read(intent: &Intent, s: usize, e: usize) -> Result<Read, IntentError> {
+    let zone = zone(intent, s, e);
     let mut kind: Option<bool> = None;
     let mut clock = false;
     let mut spans = Vec::with_capacity(intent.table.rows.len());
@@ -86,7 +108,7 @@ fn read(intent: &Intent, s: usize, e: usize) -> Result<Read, IntentError> {
     for (r, row) in intent.table.rows.iter().enumerate() {
         let mut ends = [None, None];
         for (k, (c, role)) in [(s, "start"), (e, "end")].into_iter().enumerate() {
-            let at = place(&row[c]).map_err(|()| {
+            let at = place(&row[c], zone).map_err(|()| {
                 IntentError::new(
                     format!("data.rows[{r}]"),
                     format!("{role} is neither a number nor an ISO date"),
@@ -101,7 +123,7 @@ fn read(intent: &Intent, s: usize, e: usize) -> Result<Read, IntentError> {
         spans.push(ends[0].zip(ends[1]));
     }
     let today = match &intent.today {
-        Some(cell) => match place(cell) {
+        Some(cell) => match place(cell, zone) {
             Ok(Some((v, dated))) => {
                 agree("today".into(), dated)?;
                 Some(v)
@@ -234,9 +256,10 @@ fn duration(seconds: f64) -> String {
 /// shared axis along the bottom, its length written past its end. The row
 /// the title names takes the accent, or red on a bad finding, and the rest
 /// are grey; with none named every bar takes the accent (K1 to K3). A
-/// progress share fills each bar from its start, the rest of it a track;
-/// `today` draws a dashed rule named over the rows. Dates and times run on
-/// a time axis from the first start to the last end, at round steps.
+/// progress share fills each bar from its start, the rest of it a track,
+/// and where any row has one a row without is all track; `today` draws a
+/// dashed rule named over the rows. Dates and times run on a time axis
+/// from the first start to the last end, at round steps.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -269,6 +292,7 @@ pub(super) fn timeline(c: &mut Ctx) -> f32 {
             })
         })
         .collect();
+    let tracked = rows.iter().any(|r| r.progress.is_some());
     let ls = c.label_style();
     let vs = c.row_value_style();
     let off = c.t.marks.row_value_offset;
@@ -385,7 +409,8 @@ pub(super) fn timeline(c: &mut Ctx) -> f32 {
         let tip = tip(c, r, &length, times);
         // The share done is the mark, from the start; what is left of the
         // bar is a track behind it.
-        let done = r.progress.map_or(x1, |p| {
+        let share = r.progress.or(tracked.then_some(0.0));
+        let done = share.map_or(x1, |p| {
             #[allow(clippy::cast_possible_truncation)] // A share, 0 to 1.
             let p = p as f32;
             x0 + (x1 - x0) * p
