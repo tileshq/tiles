@@ -4251,6 +4251,8 @@ impl<P: Pictures> Painter<P> {
 }
 
 mod over;
+#[cfg(test)]
+pub(crate) use over::OVER_IMAGES;
 pub use over::{Piece, Standing};
 
 #[cfg(test)]

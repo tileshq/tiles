@@ -390,6 +390,8 @@ pub struct Hover {
     /// The readout last drawn, kept to place again once a harness frame
     /// took it away while the pointer stayed on its mark.
     drawn: Option<(String, Target, Arc<[Piece; 2]>)>,
+    /// The card and its cell the latest readout was asked for.
+    cell: Option<(String, u16, u16)>,
     /// Lines for `TILES_TRACE`.
     trace: Vec<String>,
 }
@@ -414,6 +416,7 @@ impl Hover {
             seq: 0,
             shown: None,
             drawn: None,
+            cell: None,
             trace: Vec::new(),
         }
     }
@@ -472,11 +475,19 @@ impl Hover {
         match &self.drawn {
             Some((id, target, pieces)) if self.shown.is_none() && self.pointer.is_some() => {
                 let (id, target, pieces) = (id.clone(), *target, Arc::clone(pieces));
-                let on = self.pointer.and_then(|(r, c)| self.card_at(painter, r, c));
-                if on.is_some_and(|(at, _, _)| at == id) {
+                let Some((row, col)) = self.pointer else {
+                    return Vec::new();
+                };
+                // The same cell of the same card: the frame only wrote its
+                // rows again. A card that moved under the pointer has
+                // another cell there, so that cell is asked for again.
+                let on = self.card_at(painter, row, col);
+                if on.is_some() && on == self.cell && on.as_ref().is_some_and(|o| o.0 == id) {
                     return self.place(painter, &id, target, &pieces);
                 }
-                Vec::new()
+                // Asked once: the answer draws it again.
+                self.drawn = None;
+                self.pointer(painter, row, col, Instant::now())
             }
             _ => Vec::new(),
         }
@@ -530,6 +541,7 @@ impl Hover {
         };
         self.pointer = Some((row, col));
         self.seq += 1;
+        self.cell = Some((id.clone(), c, r));
         self.ask(Ask::Readout {
             id,
             col: c,

@@ -19,7 +19,7 @@ use super::{Copy, Painter, Pictures, cup};
 /// in two pairs used in turn so the new readout is placed before the old
 /// one goes. Even, so never a card's ([`kitty::CardImages`]), and below
 /// the painter's own ([`super::FIRST_IMAGE`]).
-pub(super) const OVER_IMAGES: [[u32; 2]; 2] = [[0x4f_ff00, 0x4f_ff02], [0x4f_ff04, 0x4f_ff06]];
+pub(crate) const OVER_IMAGES: [[u32; 2]; 2] = [[0x4f_ff00, 0x4f_ff02], [0x4f_ff04, 0x4f_ff06]];
 
 /// The stacking order of the readout: above the card's placeholder cells.
 const OVER_Z: i32 = 2;
