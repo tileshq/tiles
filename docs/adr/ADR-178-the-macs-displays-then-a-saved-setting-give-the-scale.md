@@ -1,4 +1,4 @@
-# ADR-134: Where the terminal proves no scale, the Mac's displays prove it when they all share one, else a saved setting gives it
+# ADR-178: Where the terminal proves no scale, the Mac's displays prove it when they all share one, else a saved setting gives it
 
 - Status: Accepted; amends [ADR-108](ADR-108-the-scale-is-what-the-terminal-proves.md)
 - Date: 2026-12-07

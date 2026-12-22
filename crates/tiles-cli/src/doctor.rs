@@ -648,7 +648,7 @@ mod tests {
             "{text}"
         );
         // Ghostty on a Retina Mac proves none: the server's 2, as before,
-        // with the setting that says otherwise named (ADR-134).
+        // with the setting that says otherwise named (ADR-178).
         let ghostty = b"\x1b[6;29;13t\x1b[?62;22c";
         let text = run_answered(
             &[("TERM_PROGRAM", "ghostty")],
@@ -1232,7 +1232,7 @@ mod tests {
             Plan::Current(PathBuf::from("/bin/opencode")),
         )]);
         // No offer to run setup; the scale line's own `tiles setup --scale 1`
-        // is a setting, not that offer (ADR-134).
+        // is a setting, not that offer (ADR-178).
         assert!(!current.iter().any(|l| l.contains("run tiles setup")));
         assert!(!current.iter().any(|l| l.trim_start().starts_with("setup:")));
     }
@@ -1350,6 +1350,7 @@ mod tests {
             replies: Some(&replies),
             not_asked: None,
             window: Some((8, 16)),
+            displays: crate::displays::none,
             which: &which,
             secrets: &Store(omni.then(|| KEY.to_string())),
             cache: Ok(root.join("cache")),
@@ -1375,7 +1376,7 @@ mod tests {
 terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
   answers: XTVERSION WarpTerminal, kitty graphics yes, sixel no
   cell size: 16x32 device px, from the window size, read as points
-  scale: 2 device px a CSS px, as the terminal proves none
+  scale: 2 device px a CSS px, as the terminal proves none; on a 1x display, set it to 1 with tiles setup --scale 1
   overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
 motion: on, from default (TILES_MOTION=on|reduce|off)
 ",
@@ -1489,6 +1490,7 @@ network: none",
             replies: None,
             not_asked: Some("not a terminal"),
             window: None,
+            displays: crate::displays::none,
             which: &|_| None,
             secrets: &Store(None),
             cache: Ok(dir.clone()),

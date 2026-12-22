@@ -777,10 +777,13 @@ tiles setup adds Tiles to every coding tool on your PATH, so cards draw when you
 start one in a new terminal tab. It lists what it will change and asks once.
 
 usage: tiles setup [--yes] [--dry-run] [--verbose]
+       tiles setup --scale <1|2|3|4|auto> [--dry-run]
 
 options:
-  --yes      change without asking
-  --dry-run  list what would change, and change nothing
-  --verbose  list each file a step changes"
+  --yes             change without asking
+  --dry-run         list what would change, and change nothing
+  --verbose         list each file a step changes
+  --scale <n|auto>  save the display scale cards are drawn at where the terminal
+                    proves none, and set up nothing else; auto forgets it"
     );
 }

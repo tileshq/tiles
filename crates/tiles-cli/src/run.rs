@@ -122,7 +122,7 @@ pub const FROM_SAVED: &str = "the saved setting (tiles setup --scale)";
 /// terminal's answers and window prove ([`detect::scale`]), else the scale
 /// every one of the Mac's displays has (`displays`,
 /// [`crate::displays::scale`]), else the one saved with `tiles setup
-/// --scale` (ADR-134). `None` leaves the MCP server's 2.
+/// --scale` (ADR-178). `None` leaves the MCP server's 2.
 #[must_use]
 pub fn scale(
     replies: Option<&Replies>,
@@ -142,16 +142,17 @@ pub fn scale(
 
 /// The `scale:` line of `tiles doctor` and `tiles check`: the scale and
 /// where it came from, or, where nothing proves one, the 2 cards are drawn
-/// at and how to say otherwise (ADR-134).
+/// at and how to say otherwise (ADR-178).
 #[must_use]
 pub fn scale_fact(found: Option<(f32, &str)>) -> String {
     match found {
         Some((s, from)) => format!("scale: {s} device px a CSS px, from {from}"),
-        None => "scale: 2 device px a CSS px, as the terminal proves none; on a 1x display, \
-                 set it to 1 with tiles setup --scale 1"
-            .to_string(),
+        None => format!("scale: 2 device px a CSS px, as the terminal proves none; {SCALE_HOW}"),
     }
 }
+
+/// How to set the scale where nothing proves one (ADR-178).
+pub const SCALE_HOW: &str = "on a 1x display, set it to 1 with tiles setup --scale 1";
 
 /// Where [`cell`] found no cell, but a scale other than the server's 2 is
 /// passed: the server's own default cell, 8 by 16 CSS px, at that scale.
@@ -161,7 +162,7 @@ pub const FROM_DEFAULT_CELL: &str = "no cell reported: the default 8x16 CSS px a
 /// from: the variable when set, else [`detect::cell_px`] over the terminal's
 /// reply and window size at the session's [`scale`]. With neither, a scale
 /// the terminal, the displays or the setting gave makes it the server's
-/// default cell, 8 by 16 CSS px, at that scale (ADR-134): the server's own
+/// default cell, 8 by 16 CSS px, at that scale (ADR-178): the server's own
 /// 16 by 32 device px is that cell at 2.
 #[must_use]
 pub fn cell(

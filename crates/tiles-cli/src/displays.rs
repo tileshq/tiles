@@ -1,4 +1,4 @@
-//! The Mac's own word on its display scale (ADR-134): every active
+//! The Mac's own word on its display scale (ADR-178): every active
 //! display's backing scale, read from `NSScreen` through the system's
 //! `osascript`, so nothing is compiled or linked for it. When every display
 //! has the same scale, a card on any of them is drawn at it, whatever the
