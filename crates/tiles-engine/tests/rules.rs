@@ -12213,6 +12213,45 @@ fn m27_a_timeline_fills_progress_from_the_start_and_draws_today_clear_of_its_len
     );
 }
 
+/// M27: every row a timeline draws answers hover with its own values, a
+/// row with nothing done (progress 0, or none beside rows that have some)
+/// as much as one in the mark colour, so its values reach the hover and
+/// the values the model reads.
+#[test]
+fn every_timeline_row_answers_hover_even_with_nothing_done() {
+    let rows = [
+        ("Palette", 0.0, 3.0, Some(1.0)),
+        ("New forms", 1.0, 6.0, Some(0.5)),
+        ("Freeze", 6.0, 8.0, Some(0.0)),
+        ("Release", 9.0, 10.0, None),
+    ];
+    let s = scene_of(&timeline_of(&rows, &serde_json::json!({}))).unwrap();
+    let spans = timeline_spans(&s);
+    assert_eq!(spans.len(), rows.len(), "M27: one bar per row");
+    let hits = hit_map(&s, 1.0);
+    for (k, (name, ..)) in rows.iter().enumerate() {
+        let (x0, x1) = spans[k];
+        let cy = s
+            .items
+            .iter()
+            .find(|i| i.part == Part::Guide && i.datum == Some(k))
+            .or_else(|| s.marks().find(|m| m.datum == Some(k)))
+            .map(|i| rect(i).center_y())
+            .unwrap();
+        #[allow(clippy::cast_possible_truncation)] // Test coordinates.
+        let (x, y) = (f32::midpoint(x0, x1) as i32, cy as i32);
+        let Some(hit) = hit_at(&hits, x, y) else {
+            panic!("M27: {name} answers hover");
+        };
+        assert_eq!(hit.row, Some(k), "M27: the hover over {name} is its own");
+        assert!(
+            hit.tip.starts_with(&format!("task: {name}\n")),
+            "M27: {name}'s hover names it: {:?}",
+            hit.tip
+        );
+    }
+}
+
 /// A timeline refuses rows it cannot draw right, each in one line naming
 /// the fix, and every other form refuses `today`.
 #[test]

@@ -461,6 +461,19 @@ pub(super) fn timeline(c: &mut Ctx) -> f32 {
                     .highlighted(hl)
                     .grow(Grow::FromX(x0)),
             );
+        } else {
+            // A row with nothing done draws only its track, so an undrawn
+            // target over the bar keeps its hover and its values line.
+            let hit = Shape::Rect {
+                rect: Rect::from_ltrb(x0, y0, x1, y1),
+                radius: 0.0,
+                corners: Corners::All,
+            };
+            c.items.push(
+                Item::new(Part::Hit, hit, e, col)
+                    .datum(r.sent, tip)
+                    .highlighted(hl),
+            );
         }
         let at = c.items.len();
         c.text(
