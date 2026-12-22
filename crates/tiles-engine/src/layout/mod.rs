@@ -1445,8 +1445,9 @@ fn is_other(label: &str) -> bool {
 /// the named do not fit, leaves the card for [`validate`] to refuse. On
 /// stacked bars, whose parts add up to a measured whole, the others are
 /// summed into one series, `Other`, drawn last; a series already named
-/// `Other` or `Others`, in any case ([`is_other`]), joins it. Grouped bars and lines are often
-/// rates or averages, which do not add up, so they leave the others out.
+/// `Other` or `Others`, in any case ([`is_other`]), joins it. Grouped bars
+/// and lines are often rates or averages, which do not add up, so they
+/// leave the others out.
 /// The one series a title names takes the accent on a grouped bar sent
 /// with no highlight, as [`title_highlight`] gives it; every other series
 /// the title names is kept without it. The note names no series, so a
