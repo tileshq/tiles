@@ -1,0 +1,102 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 09:29:32 UTC 2026
+mouse helper exit 0
+grok/ghostty2.sh: line 5: opencode: command not found
+free model: 
+{
+ "model": ""
+}== pr36 at 93400eeffae5ef1b9c9112ea048d8439419b5b2d
+pr36 build exit 0
+Unable to find application named 'Ghostty'
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 36-doctor
+still 36-doctor
+Unable to find application named 'Ghostty'
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 36-oc
+typed exit 0
+still 36-oc-card
+== pr62 at 57074464ae19f68e4aa5d88b1208a4a0b0e45aa1
+pr62 build exit 0
+Unable to find application named 'Ghostty'
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 62-oc
+typed exit 0
+still 62-oc-card
+typed exit 0
+still 62-oc-1
+typed exit 0
+still 62-oc-2
+typed exit 0
+still 62-oc-3
+== pr127 at adb9f6ce679079d169506f08929ff9f744c1a421
+pr127 build exit 0
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+Unable to find application named 'Ghostty'
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 127-pr127
+typed exit 0
+still 127-pr127-card
+still 127-pr127-split-1
+still 127-pr127-split-2
+still 127-pr127-split-3
+still 127-pr127-split-4
+still 127-pr127-split-5
+still 127-pr127-split-6
+still 127-pr127-split-7
+still 127-pr127-split-8
+still 127-pr127-split-9
+still 127-pr127-split-10
+still 127-pr127-settled
+Unable to find application named 'Ghostty'
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 127-main
+typed exit 0
+still 127-main-card
+still 127-main-split-1
+still 127-main-split-2
+still 127-main-split-3
+still 127-main-split-4
+still 127-main-split-5
+still 127-main-split-6
+still 127-main-split-7
+still 127-main-split-8
+still 127-main-split-9
+still 127-main-split-10
+still 127-main-settled
+== pr156 at 1cf90fd4d7b49e5c11c7170cfa5c8c1d49d4fd7b
+pr156 build exit 0
+Unable to find application named 'Ghostty'
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 156-oc
+typed exit 0
+still 156-oc-card
+== pr122 at 0fb21915c8200f76bb737a1567b1777892b2d45f
+pr122 build exit 0
+Unable to find application named 'Ghostty'
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 122-pr122
+typed exit 0
+still 122-pr122-card
+tab 1 of window id 60
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window terminal 122-term-pr122
+typed exit 0
+still 122-term-pr122-card
+still 122-term-pr122-window
+Unable to find application named 'Ghostty'
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 122-main
+typed exit 0
+still 122-main-card
+tab 1 of window id 76
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window terminal 122-term-main
+typed exit 0
+still 122-term-main-card
+still 122-term-main-window
+ALL DONE

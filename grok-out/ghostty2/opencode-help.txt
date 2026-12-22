@@ -1,0 +1,1 @@
+grok/ghostty2.sh: line 5: opencode: command not found
