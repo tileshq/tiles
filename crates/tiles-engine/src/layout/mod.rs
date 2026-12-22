@@ -1434,16 +1434,16 @@ fn read_title(form: &Form, intent: &mut Intent, pal: &Palette, unnamed: &[String
 const OTHER: &str = "Other";
 
 /// [`mend`] for more series than a stacked, grouped or multi-line chart
-/// tells apart (ADR-171): Tiles keeps the series the highlight names, or
-/// else the one the title names ([`title_series`]), and the largest of the
-/// rest, by the sum of their values' sizes, as many as the form can then
-/// tell apart. On stacked bars, whose parts add up to a measured
+/// tells apart (ADR-171): Tiles keeps every series the highlight or the
+/// title names ([`title_series`]), and the largest of the rest, by the sum
+/// of their values' sizes, as many as the form can then tell apart, or, where
+/// the named do not fit, leaves the card for [`validate`] to refuse. On stacked bars, whose parts add up to a measured
 /// whole, the others are summed into one series, `Other`, drawn last; a
 /// series already named `Other` joins it. Grouped bars and lines are often
 /// rates or averages, which do not add up, so they leave the others out.
-/// The series the title names takes the accent on a grouped bar sent with
-/// no highlight, as [`title_highlight`] gives it, and elsewhere is kept
-/// without it. The note names no series, so a
+/// The one series a title names takes the accent on a grouped bar sent
+/// with no highlight, as [`title_highlight`] gives it; every other series
+/// the title names is kept without it. The note names no series, so a
 /// card drawn from fetched rows keeps them on the machine (ADR-013). A list
 /// of measure columns, which are different measures, a highlight naming
 /// `Other` on stacked bars, and grouped bars or lines whose kept rows would
@@ -1479,13 +1479,21 @@ fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
     {
         return;
     }
-    let titled = title_series(intent, &series).filter(|&i| !(sums && series[i] == OTHER));
-    let accented = form.layout == Layout::Grouped && intent.highlight.is_empty();
+    let titled: Vec<usize> = title_series(intent, &series)
+        .into_iter()
+        .filter(|&i| !(sums && series[i] == OTHER))
+        .collect();
+    let accented = match titled[..] {
+        [i] if form.layout == Layout::Grouped && intent.highlight.is_empty() => Some(i),
+        _ => None,
+    };
     let mut kept_first = named.clone();
-    let mut accent = named;
-    if let Some(i) = titled {
+    for &i in &titled {
         kept_first[i] = true;
-        accent[i] = accented;
+    }
+    let mut accent = named;
+    if let Some(i) = accented {
+        accent[i] = true;
     }
     let rank = by_size(intent, &series, (sc, yc), &kept_first, sums);
     let must = kept_first.iter().filter(|k| **k).count();
@@ -1505,7 +1513,7 @@ fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
         return;
     };
     let keep: Vec<String> = rank[..k].iter().map(|&i| series[i].clone()).collect();
-    let titled = titled.filter(|_| accented).map(|i| series[i].clone());
+    let titled = accented.map(|i| series[i].clone());
     let rows = &mut intent.table.rows;
     let tail_row: Vec<bool> = rows
         .iter()
@@ -1608,23 +1616,17 @@ fn keeps_period_order(
     order(&mut kept.chain(tail).map(|(row, _)| row)) == order(&mut rows.iter())
 }
 
-/// The one of `series` an intent highlighting none of them has its title
-/// name, read as [`title_highlight`] reads it: none where a series is a
-/// single letter the title's first word spells ([`first_word_letter`]), or
-/// where the title names several.
-fn title_series(intent: &Intent, series: &[String]) -> Option<usize> {
+/// Every one of `series` an intent's title names, as [`title_names`] reads
+/// it: none where a series is a single letter the title's first word spells
+/// ([`first_word_letter`]), as [`title_highlight`] reads none.
+fn title_series(intent: &Intent, series: &[String]) -> Vec<usize> {
     let title = &intent.title;
-    if series
-        .iter()
-        .any(|s| intent.highlight.contains(s) || first_word_letter(title, s))
-    {
-        return None;
+    if series.iter().any(|s| first_word_letter(title, s)) {
+        return Vec::new();
     }
-    let mut named = (0..series.len()).filter(|&i| title_names(title, &series[i]));
-    match (named.next(), named.next()) {
-        (Some(i), None) => Some(i),
-        _ => None,
-    }
+    (0..series.len())
+        .filter(|&i| title_names(title, &series[i]))
+        .collect()
 }
 
 /// [`group_tail`]'s order of `series`: the ones it must keep first, then

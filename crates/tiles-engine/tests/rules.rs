@@ -3548,28 +3548,130 @@ fn crowded_series_keep_the_one_the_title_names() {
     let (mended, s) = mended_scene(&v);
     s.unwrap_or_else(|e| panic!("seven services: {e}"));
     let sums = series_sums(&mended);
-    let support = sums.iter().find(|(n, _)| n == "Support");
+    let limit = engine().tokens().palette(Theme::default()).series;
     assert_eq!(
-        support.map(|(_, v)| *v),
-        Some(3.0),
-        "Support keeps its own three months: {sums:?}"
+        sums.len(),
+        limit,
+        "one colour per series, Other's among them: {sums:?}"
     );
-    let other = sums.iter().find(|(n, _)| n == "Other").map(|(_, v)| *v);
-    let grouped: Vec<&str> = ["Backup", "Network", "Logging", "Storage", "Database"]
-        .into_iter()
-        .filter(|s| !sums.iter().any(|(n, _)| n == s))
-        .collect();
-    let expected: f64 = services
-        .iter()
-        .filter(|(s, _)| grouped.contains(s))
-        .map(|(_, k)| 3.0 * f64::from(*k))
-        .sum();
-    assert_eq!(other, Some(expected), "Other holds only the tail: {sums:?}");
-    assert!(
-        grouped.first() == Some(&"Backup"),
-        "the smallest besides Support is grouped: {sums:?}"
+    assert_eq!(
+        sums,
+        [
+            ("Support".to_string(), 3.0),
+            ("Compute".into(), 120.0),
+            ("Storage".into(), 54.0),
+            ("Database".into(), 75.0),
+            ("Other".into(), 3.0 * f64::from(9 + 6 + 4)),
+        ],
+        "Support keeps its own three months and Other holds only Logging, Network and Backup"
     );
     assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
+}
+
+/// Every series a crowded card's title names is kept, however small: a
+/// stacked bar and six lines whose titles name two series keep both, and a
+/// highlighted service keeps the accent beside a second service its title
+/// names, which is kept in its own colour. A title naming more series than
+/// the form tells apart is refused rather than drawn without one (ADR-171).
+#[test]
+fn crowded_series_keep_every_series_the_title_names() {
+    let pal = engine().tokens().palette(Theme::default()).clone();
+    let services = [
+        ("Support", 1),
+        ("Compute", 40),
+        ("Network", 6),
+        ("Storage", 18),
+        ("Database", 25),
+        ("Backup", 4),
+        ("Logging", 9),
+    ];
+    let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
+        .iter()
+        .flat_map(|m| services.map(|(s, k)| serde_json::json!({"month": m, "service": s, "k": k})))
+        .collect();
+    let stacked = |title: &str, highlight: &[&str]| {
+        serde_json::json!({
+            "v": 1, "form": "stacked-bar", "title": title,
+            "claim": {"kind": "change", "tone": "bad"}, "highlight": highlight,
+            "fields": {"x": "month", "y": "k", "series": "service"}, "data": {"rows": rows}
+        })
+    };
+    let accented = |mended: &tiles_intent::Intent, s: &Scene| {
+        let sc = mended.column("series").unwrap();
+        let mut out: Vec<String> = s
+            .marks()
+            .filter(|m| m.highlighted)
+            .filter_map(|m| Some(mended.table.rows[m.datum?][sc].label()))
+            .collect();
+        out.dedup();
+        out
+    };
+    // Two services named, no highlight: both kept, Other one colour of
+    // the palette's, and neither takes the accent.
+    let (mended, s) = mended_scene(&stacked("Support overtook Backup", &[]));
+    let s = s.unwrap_or_else(|e| panic!("Support and Backup: {e}"));
+    let sums = series_sums(&mended);
+    assert_eq!(sums.len(), pal.series, "{sums:?}");
+    assert_eq!(
+        sums,
+        [
+            ("Support".to_string(), 3.0),
+            ("Compute".into(), 120.0),
+            ("Database".into(), 75.0),
+            ("Backup".into(), 12.0),
+            ("Other".into(), 3.0 * f64::from(6 + 18 + 9)),
+        ]
+    );
+    assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
+    assert!(accented(&mended, &s).is_empty());
+    // A highlighted service beside a second its title names: Compute
+    // takes the accent, Support is kept in its own colour, and the accent
+    // and the neutrals tell apart the two, the largest besides and Other.
+    let (mended, s) = mended_scene(&stacked("Compute overtook Support", &["Compute"]));
+    let s = s.unwrap_or_else(|e| panic!("Compute and Support: {e}"));
+    let sums = series_sums(&mended);
+    assert_eq!(sums.len(), 1 + pal.neutrals.len(), "{sums:?}");
+    assert_eq!(
+        sums,
+        [
+            ("Support".to_string(), 3.0),
+            ("Compute".into(), 120.0),
+            ("Database".into(), 75.0),
+            ("Other".into(), 3.0 * f64::from(6 + 18 + 4 + 9)),
+        ]
+    );
+    assert_eq!(mended.highlight, ["Compute"]);
+    assert_eq!(accented(&mended, &s), ["Compute"]);
+    // Six lines whose title names two: job0, the smallest, and job3 are
+    // both kept, and job1 left out in job0's place.
+    let rows: Vec<serde_json::Value> = (0..6)
+        .flat_map(|i| {
+            ["W1", "W2", "W3"]
+                .map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}))
+        })
+        .collect();
+    let mut v = intent(
+        "multi-line",
+        &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+        &rows,
+    );
+    v["title"] = "job0 and job3 failed most".into();
+    let (mended, s) = mended_scene(&v);
+    let s = s.unwrap_or_else(|e| panic!("job0 and job3: {e}"));
+    let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(names.len(), pal.series);
+    assert_eq!(names, ["job0", "job2", "job3", "job4", "job5"]);
+    assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
+    assert!(accented(&mended, &s).is_empty());
+    // Five services named, more than a stacked bar keeps beside Other:
+    // refused, nothing grouped and nothing noted.
+    let (mended, s) = mended_scene(&stacked(
+        "Support, Backup, Network, Logging and Storage all rose",
+        &[],
+    ));
+    assert!(s.is_err(), "the named services cannot all be told apart");
+    assert!(mended.notes.is_empty(), "{:?}", mended.notes);
+    assert!(series_sums(&mended).iter().all(|(n, _)| n != "Other"));
 }
 
 /// A highlight naming a period, which the title names, still keeps the
@@ -3578,6 +3680,7 @@ fn crowded_series_keep_the_one_the_title_names() {
 /// (ADR-171).
 #[test]
 fn a_highlighted_period_keeps_the_series_the_title_names() {
+    let limit = engine().tokens().palette(Theme::default()).series;
     let rows: Vec<serde_json::Value> = (0..6)
         .flat_map(|i| {
             ["W1", "W2", "W3"]
@@ -3595,9 +3698,11 @@ fn a_highlighted_period_keeps_the_series_the_title_names() {
         let (mended, s) = mended_scene(&v);
         let s = s.unwrap_or_else(|e| panic!("{form}: {e}"));
         let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
-        assert!(
-            names.iter().any(|n| n == "job0") && !names.iter().any(|n| n == "job1"),
-            "{form}: job0, the smallest, is kept and job1 left out: {names:?}"
+        assert_eq!(names.len(), limit, "{form}: {names:?}");
+        assert_eq!(
+            names,
+            ["job0", "job2", "job3", "job4", "job5"],
+            "{form}: job0, the smallest, is kept and job1 left out"
         );
         assert_eq!(mended.highlight, ["W3"], "{form}");
         assert!(
