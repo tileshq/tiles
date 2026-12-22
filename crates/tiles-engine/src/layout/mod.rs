@@ -1563,10 +1563,10 @@ fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
 /// `must` named, and how many it grouped as `Other` on stacked bars or left
 /// out, `tail`, naming none.
 fn tail_note(form: &Form, k: usize, must: usize, tail: usize) -> String {
-    let which = if must > 0 {
-        format!("the named series and the {} largest besides", k - must)
-    } else {
-        format!("the {k} largest")
+    let which = match must {
+        0 => format!("the {k} largest"),
+        _ if must == k => "the named series".into(),
+        _ => format!("the named series and the {} largest besides", k - must),
     };
     match form.layout {
         Layout::Stacked | Layout::Shares => format!(

@@ -3663,6 +3663,29 @@ fn crowded_series_keep_every_series_the_title_names() {
     assert_eq!(names, ["job0", "job2", "job3", "job4", "job5"]);
     assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
     assert!(accented(&mended, &s).is_empty());
+    // Four services named, as many as a stacked bar keeps beside Other:
+    // the four alone, Other the three largest, and the note says only the
+    // named were kept.
+    let (mended, s) = mended_scene(&stacked("Support, Backup, Network and Logging rose", &[]));
+    s.unwrap_or_else(|e| panic!("four named: {e}"));
+    assert_eq!(
+        series_sums(&mended),
+        [
+            ("Support".to_string(), 3.0),
+            ("Network".into(), 18.0),
+            ("Backup".into(), 12.0),
+            ("Logging".into(), 27.0),
+            ("Other".into(), 3.0 * f64::from(40 + 18 + 25)),
+        ]
+    );
+    assert_eq!(
+        mended.notes,
+        [format!(
+            "Form stacked-bar tells at most {} series apart, so Tiles kept the named series and \
+             summed the other 3 as one series, \"Other\".",
+            pal.series
+        )]
+    );
     // Five services named, more than a stacked bar keeps beside Other:
     // refused, nothing grouped and nothing noted.
     let (mended, s) = mended_scene(&stacked(
