@@ -77,6 +77,7 @@ st(){ local id d; d=$($G/dlg 2>/dev/null | head -2 | tr "\n" " "); [ -n "$d" ] &
 ty(){ osascript -e "tell application \"System Events\" to keystroke \"$1\"" -e 'tell application "System Events" to key code 36'; echo "typed exit $?"; }
 fit(){ :; }  # no System Events window moves: no Accessibility grant on these VMs
 appready(){ local a=$1 c=$2 p=/Applications/$1.app i
+  [ "$a" = Ghostty ] && { defaults write com.mitchellh.ghostty SUEnableAutomaticChecks -bool false; defaults write com.mitchellh.ghostty SUAutomaticallyDownloadUpdates -bool false; defaults write com.mitchellh.ghostty SUHasLaunchedBefore -bool true; echo "Ghostty update checks off: SUEnableAutomaticChecks=$(defaults read com.mitchellh.ghostty SUEnableAutomaticChecks 2>&1) SUAutomaticallyDownloadUpdates=$(defaults read com.mitchellh.ghostty SUAutomaticallyDownloadUpdates 2>&1)"; }
   [ -d "$p" ] || { [ -n "$c" ] && brew install --cask "$c" >$O/cask-$c.txt 2>&1; echo "cask $c exit $?"; }
   [ -d "$p" ] || { echo "HARNESS FAIL app missing: $p"; exit 127; }
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$p"; for i in 1 2 3 4 5 6 7 8 9 10; do osascript -e "id of application \"$p\"" >/dev/null 2>&1 && { echo "app registered: $a ($(osascript -e "id of application \"$p\"" 2>/dev/null), $(defaults read "$p/Contents/Info" CFBundleShortVersionString 2>/dev/null))"; return 0; }; sleep 2; /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$p"; done
