@@ -14645,6 +14645,26 @@ fn m29_unnamed_points_are_grey_at_part_strength_under_the_named() {
             }
         }
     }
+    // Mended first, as the model's route is, the named point keeps its
+    // highlight, its red and its label: each title names it as written.
+    let e = engine();
+    for v in [
+        fixture("scatter-bubble"),
+        worst_case("scatter-bubble-worst"),
+    ] {
+        let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+        e.mend(&mut intent);
+        let name = v["highlight"][0].as_str().unwrap();
+        assert_eq!(intent.highlight, [name], "M29: mend keeps the highlight");
+        let s = e.scene(&intent, &Options::default()).unwrap();
+        let named: Vec<_> = s.marks().filter(|m| m.highlighted).collect();
+        assert_eq!(named.len(), 1, "M29: the mended card names one point");
+        assert_eq!(named[0].emphasis, Emphasis::Bad, "M29: mended, still red");
+        assert!(
+            s.part(Part::Value).any(|i| i.text() == Some(name)),
+            "M29: mended, the named point keeps its label"
+        );
+    }
     // With nothing named, every point is the accent at part strength (K3).
     let mut v = fixture("scatter-bubble");
     v.as_object_mut().unwrap().remove("highlight");
@@ -14858,6 +14878,34 @@ fn m29_long_quarter_names_are_cut_and_clear_of_the_named_label() {
             s.plot
         );
     }
+    // A named point at the x domain's low end, under the top-left quarter's
+    // name: its label stays right of it, inside the plot, and the name it
+    // crosses gives way.
+    let mut v = fixture("scatter-bubble");
+    v["fields"].as_object_mut().unwrap().remove("size");
+    v["data"]["rows"][0]["p95 ms"] = 0.into();
+    v["data"]["rows"][0]["error rate"] = 3.75.into();
+    let s = scene_of(&v).unwrap();
+    let label: Vec<_> = s.part(Part::Value).map(|i| text_box(&e, i)).collect();
+    assert_eq!(label.len(), 1, "M29: the named point is labelled");
+    assert!(
+        label[0].left >= s.plot.left && label[0].right <= s.plot.right,
+        "M29: the label {:?} stays inside the plot {:?}",
+        label[0],
+        s.plot
+    );
+    for name in ["failing", "slow and failing", "fast and healthy", "slow"] {
+        if let Some(n) = s.part(Part::AxisLabel).find(|i| i.text() == Some(name)) {
+            assert!(
+                !overlaps(&text_box(&e, n), &label[0]),
+                "M29: {name} crosses the named label"
+            );
+        }
+    }
+    assert!(
+        s.part(Part::AxisLabel).all(|i| i.text() != Some("failing")),
+        "M29: the crossed name gives way"
+    );
 }
 
 /// A scatter takes a size: the old refusal, "form scatter has no role

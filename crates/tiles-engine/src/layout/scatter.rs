@@ -220,7 +220,8 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
             let ly = cy.clamp(top + vs.size * 0.6, top + h - vs.size * 0.6);
             let base = ly + (MIDDLE * vs.size).round();
             // Labels sit right of the point unless that would leave the
-            // plot, or cross a quarter's name where the other side does not.
+            // plot, or cross a quarter's name where the other side does not
+            // and stays inside the plot.
             let room = right - cx - r - 5.0;
             let after = (cx + r + 5.0, Anchor::Start);
             let before = (cx - r - 5.0, Anchor::End);
@@ -228,7 +229,8 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
                 let b = text_rect(w, lx, base, vs, anchor);
                 !names.iter().any(|(_, n)| overlaps(&b, n))
             };
-            let (lx, anchor) = if w > room || (!clear(after) && clear(before)) {
+            let fits_before = before.0 - w >= left;
+            let (lx, anchor) = if w > room || (fits_before && !clear(after) && clear(before)) {
                 before
             } else {
                 after

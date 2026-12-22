@@ -350,6 +350,7 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
         )
         .into();
     }
+    props["quadrants"]["type"] = json!(["object", "null"]);
     for key in QUARTERS {
         let name = &mut props["quadrants"]["properties"][key];
         if let Some(o) = name.as_object_mut() {
@@ -744,6 +745,10 @@ mod tests {
                 .contains(&json!({ "type": "null" })),
             "today: the parser reads null as no today"
         );
+        // A null quadrants reads as none, so the schema lets it through.
+        assert_eq!(p["quadrants"]["type"], json!(["object", "null"]));
+        intent["quadrants"] = Value::Null;
+        assert_eq!(parse(&intent.to_string()).unwrap().quadrants, None);
         // What the parser refuses stays refused.
         assert_eq!(p["form"], intent_schema(&forms())["properties"]["form"]);
         assert_eq!(p["fields"], intent_schema(&forms())["properties"]["fields"]);
