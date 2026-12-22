@@ -1,0 +1,63 @@
+lib commit e911622f8c50f332645f9b6e72abb5b314403747 file sha256 58237adf37a4db0c45cd1fce646e3ac40297a581ce0aeac2e6634f83a1bfe841
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 17:12:27 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+opencode v2.6.7
+app registered: Warp (dev.warp.Warp-Stable, 0.2026.12.16.08.18.00)
+window bounds helper exit 0
+== pr174 at 8e3841d28d6d6b5ee29269efb35fcb74e4c110e4
+pr174 build exit 0
+== main at a7f6e645a85533edbcc3667b9c3490e1033e03dc
+main build exit 0
+RESULTS built pr174 8e3841d2
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Warp: no window of an earlier row left
+app running: Warp pid 27724 (started by this job)
+typed exit 0
+still warp-onboard-1 (window 238)
+typed exit 0
+still warp-onboard-2 (window 238)
+typed exit 0
+still warp-onboard-3 (window 192)
+typed exit 0
+still warp-onboard-4 (window 192)
+typed exit 0
+still warp-onboard-5 (window 192)
+typed exit 0
+still warp-onboard-6 (window 192)
+typed exit 0
+still warp-onboard-7 (window 192)
+typed exit 0
+still warp-onboard-8 (window 192)
+HARNESS FAIL warp onboarding: no shell after 8 steps (stills warp-onboard-*); VOID, not a card failure
+quit Warp: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Warp: no window of an earlier row left
+app running: Warp pid 27987 (started by this job)
+typed exit 0
+still warp-onboard-1 (window 264)
+typed exit 0
+still warp-onboard-2 (window 264)
+typed exit 0
+still warp-onboard-3 (window 192)
+typed exit 0
+still warp-onboard-4 (window 192)
+typed exit 0
+still warp-onboard-5 (window 192)
+typed exit 0
+still warp-onboard-6 (window 192)
+typed exit 0
+still warp-onboard-7 (window 192)
+typed exit 0
+still warp-onboard-8 (window 192)
+HARNESS FAIL warp onboarding: no shell after 8 steps (stills warp-onboard-*); VOID, not a card failure
+quit Warp: closed
+ALL DONE
+FAIL live card job wrote no tiles session trace
+job failed: no rendered card or OpenCode did not run
