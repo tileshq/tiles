@@ -1,0 +1,27 @@
+lib commit 93014d485e4bb5c2aa23033bcb78a4dea0e93109 file sha256 5253ee0ea822b1e238404d2d13a81334ed93e7b7e04b8d4499f91580ce614030
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 11:09:39 UTC 2026
+mouse helper exit 0
+opencode v2.6.7
+== pr62 at 57074464ae19f68e4aa5d88b1208a4a0b0e45aa1
+pr62 build exit 0
+opencode models exit 0
+OpenCode model opencode/deepseek-v4.1-flash-free
+wrote /Users/lume/.config/opencode/opencode.json model opencode/deepseek-v4.1-flash-free
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp v62
+banners clear exit 0
+typed exit 0
+banners clear exit 0
+prompt landed v62 try 1
+still v62-card
+FAIL card missing v62 (trace /Users/lume/agent/repos/tiles/grok-out/v62/v62-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/v62/v62-card.png)
+inline check v62: trace window lines 0, window processes 0
+27:31: execution error: Warp got an error: User canceled. (-128)
+ALL DONE
+FAIL no rendered Tiles card for v62
+job failed: no rendered card or OpenCode did not run
