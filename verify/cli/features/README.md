@@ -12,6 +12,7 @@ Surfaces:
 - [Themes and /theme](./cli-theme.md): the default, `tiles theme`, the `theme` tool and prompt, earlier cards switching in kitty, `tiles open`.
 - [Open in a window](./cli-open-window.md): `tiles open <id>` showing a card or dashboard in a macOS window, and the result line naming it.
 - [The MCP server](./mcp-server.md): initialize, the tool list, text-only results with the block or without, refusals.
+- [Rows from a file](./file-rows.md): `data.file` naming a CSV, JSON or JSON lines file in the working folder, its limits, every refusal, hostile text, and its values kept out of the result (ADR-170).
 - [tiles run, per harness](./run-harnesses.md): Claude Code, Codex, OpenCode and Pi launched with Tiles loaded, and the line naming a harness version Tiles was not proved on.
 - [Terminal routes](./terminal-routes.md): kitty placeholders, pre-cut, sixel, text, and detection.
 - [Install and doctor](./install-doctor.md): permanent installs, the report, `tiles check`, `tiles cache clear`, the installer, `tiles update`, the update check, `tiles --licence` and a build that takes a design pack.
@@ -44,5 +45,6 @@ Chart forms, one per file:
 - [small-multiples](./small-multiples.md): "Win rate held steady in every segment except mid-market".
 - [calendar-heatmap](./calendar-heatmap.md): "Monday 9 to 11am is the worst two hours of the support week".
 - [bar-line](./bar-line.md): "Trial rate passed 10% in June as trials grew faster than visits".
+- [donut](./donut.md): "EC2 is two thirds of the December AWS bill".
 - [matrix](./matrix.md): "The Oct cohort keeps 58% at month 2, the best this half".
 

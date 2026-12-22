@@ -460,7 +460,7 @@ fn an_omni_card_leaves_no_row_on_disk_and_opens_as_drawn_after_its_session() {
             .query(s)
             .map(card::Fetched::omni)
             .map_err(|e| e.to_string()),
-        card::Query::Warehouse(_) => Err("no warehouse".to_string()),
+        card::Query::Warehouse(_) | card::Query::File(_) => Err("no warehouse".to_string()),
     };
     let intent = serde_json::json!({
         "v": 1, "form": "bar", "title": "One region leads revenue",

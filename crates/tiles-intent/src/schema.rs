@@ -11,7 +11,8 @@
 use serde_json::{Value, json};
 
 use crate::source::{
-    DEFAULT_OMNI_LIMIT, MAX_COLUMNS as MAX_OMNI_FIELDS, MAX_NAME_CHARS, MAX_SQL_BYTES,
+    DEFAULT_OMNI_LIMIT, MAX_COLUMNS as MAX_OMNI_FIELDS, MAX_FILE_BYTES, MAX_NAME_CHARS,
+    MAX_PATH_CHARS, MAX_SQL_BYTES,
 };
 use crate::{
     ClaimKind, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS, MAX_SUBTITLE_CHARS,
@@ -137,7 +138,7 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
                 "description": "Only when the title makes a claim about items it names: the values the title names, exactly as they appear in the data, and only these marks get the accent. \"Signups dropped in W3\" highlights W3; a plain trend or overview such as \"Monthly signups\" sends no highlight, so one series draws every mark in the accent and several series keep their category colours. The title names a value as written, or a date period by its month or quarter (\"July\" names 2026-07-01) when the card holds one period in that month or quarter, or a day by its month and day (\"July 4\" names 2026-07-04); Tiles drops a value the title does not name. On bar-line, the line's column name highlights the line. Left out on grouped-bar or bar-line, Tiles highlights the line if the title names it, else the series if the title names exactly one",
             },
             "data": {
-                "description": "Exactly one source: inline rows, an Omni topic Tiles queries itself, or a warehouse SELECT Tiles checks and runs itself",
+                "description": "Exactly one source: inline rows, an Omni topic Tiles queries itself, a warehouse SELECT Tiles checks and runs itself, or a CSV or JSON file in the working folder Tiles reads itself",
                 "oneOf": [
                     {
                         "type": "object",
@@ -206,6 +207,7 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
     // macro's recursion limit.
     if let Some(sources) = schema["properties"]["data"]["oneOf"].as_array_mut() {
         sources.push(warehouse_branch());
+        sources.push(file_branch());
     }
     schema["properties"]["unit"] = json!({
         "type": "string",
@@ -335,6 +337,30 @@ fn warehouse_branch() -> Value {
                         "minimum": 1,
                         "maximum": MAX_ROWS,
                         "description": format!("Most rows to fetch, {DEFAULT_OMNI_LIMIT} when absent"),
+                    },
+                },
+            },
+        },
+    })
+}
+
+/// The `data.file` branch of the schema (ADR-170).
+fn file_branch() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file"],
+        "properties": {
+            "file": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path"],
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": MAX_PATH_CHARS,
+                        "description": format!("A file inside the working folder, relative to it or an absolute path inside it, with no part starting with a dot: .csv with a header line, .json holding one array of row objects, or .jsonl with one row object a line; at most {MAX_ROWS} rows and {} MB. To chart a command's output, write it to such a file first; Tiles runs no command", MAX_FILE_BYTES / (1024 * 1024)),
                     },
                 },
             },
@@ -480,13 +506,17 @@ mod tests {
             props(branch),
             parser_keys(&warehouse, &["data", "warehouse"])
         );
+        let file = json!({ "v": 1, "form": "column", "title": "t", "claim": { "kind": "rank", "tone": "good" },
+            "fields": {}, "data": { "file": { "path": "rows.csv" } } });
+        let branch = &schema["properties"]["data"]["oneOf"][3]["properties"]["file"];
+        assert_eq!(props(branch), parser_keys(&file, &["data", "file"]));
         let sources: Vec<String> = schema["properties"]["data"]["oneOf"]
             .as_array()
             .unwrap()
             .iter()
             .flat_map(props)
             .collect();
-        assert_eq!(sources, ["rows", "omni", "warehouse"]);
+        assert_eq!(sources, ["rows", "omni", "warehouse", "file"]);
     }
 
     #[test]
@@ -713,6 +743,31 @@ mod tests {
         assert_eq!(
             parse_request(&intent.to_string()).unwrap_err().key,
             "data.warehouse.limit"
+        );
+    }
+
+    #[test]
+    fn the_file_branch_parses_as_a_request_within_its_limits() {
+        let schema = intent_schema(&forms());
+        let file = &schema["properties"]["data"]["oneOf"][3]["properties"]["file"];
+        assert_eq!(file["required"], json!(["path"]));
+        let max =
+            usize::try_from(file["properties"]["path"]["maxLength"].as_u64().unwrap()).unwrap();
+        let mut intent = full();
+        intent["fields"] = json!({ "x": "month", "y": "amount" });
+        intent["data"] = json!({ "file": { "path": format!("{}.csv", "a".repeat(max - 4)) } });
+        let request = parse_request(&intent.to_string()).unwrap();
+        assert!(request.file().is_some());
+        intent["data"]["file"]["path"] = json!(format!("{}.csv", "a".repeat(max - 3)));
+        assert_eq!(
+            parse_request(&intent.to_string()).unwrap_err().key,
+            "data.file.path"
+        );
+        assert_eq!(file["properties"]["path"]["minLength"], json!(1));
+        intent["data"]["file"]["path"] = json!("");
+        assert_eq!(
+            parse_request(&intent.to_string()).unwrap_err().key,
+            "data.file.path"
         );
     }
 

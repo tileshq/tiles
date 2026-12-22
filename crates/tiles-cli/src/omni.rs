@@ -393,6 +393,10 @@ fn read_source(path: &str, stdin: &mut dyn Read) -> Result<OmniSource, String> {
             "data.warehouse is a warehouse query; `tiles omni rows` reads only data.omni, built from `tiles omni fields <topic>`"
                 .to_owned(),
         ),
+        Ok(DataSource::File(_)) => Err(
+            "data.file is a file Tiles reads itself; `tiles omni rows` reads only data.omni, built from `tiles omni fields <topic>`"
+                .to_owned(),
+        ),
         Err(error) => Err(format!(
             "data must be exactly one of {{\"rows\": [...]}} or {{\"omni\": {{\"topic\", \"fields\", \"sorts\", \"limit\"}}}} ({})",
             sanitize_truncated(&error.to_string(), 160)

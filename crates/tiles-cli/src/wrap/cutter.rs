@@ -318,7 +318,7 @@ fn run(shared: &Shared, done: &Sender<Done>) {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Barrier};
+    use std::sync::{Arc, Barrier, mpsc};
     use std::time::{Duration, Instant};
 
     use super::{Cutter, QUEUE};
@@ -354,15 +354,47 @@ mod tests {
         Box::new(move || Some(vec![bytes.to_vec()]))
     }
 
-    /// Work that waits at `gate` (twice: once to say it began, once to go
-    /// on) and gives `bytes`.
-    fn held(gate: &Arc<Barrier>, bytes: &'static [u8]) -> CutWork {
-        let gate = Arc::clone(gate);
-        Box::new(move || {
-            gate.wait();
-            gate.wait();
+    /// The longest a held job and its test wait for each other.
+    const HELD: Duration = Duration::from_secs(10);
+
+    /// A held job's gate ([`held`]): the test waits until the job began,
+    /// then lets it go on. Dropped, as when an assert fails while the job
+    /// waits, it lets the job go on too, so dropping the cutter, which joins
+    /// its thread, never waits for ever: the test fails instead of hanging.
+    struct Gate {
+        began: mpsc::Receiver<()>,
+        go: mpsc::Sender<()>,
+    }
+
+    impl Gate {
+        /// Waits until the job began, up to [`HELD`].
+        fn began(&self) {
+            self.began.recv_timeout(HELD).expect("the held job began");
+        }
+
+        /// Lets the job go on.
+        fn go(self) {
+            drop(self.go);
+        }
+    }
+
+    /// Work that says it began, waits at its gate until let go (or for
+    /// [`HELD`] at most), and gives `bytes`.
+    fn held(bytes: &'static [u8]) -> (Gate, CutWork) {
+        let (began, began_rx) = mpsc::channel();
+        let (go, go_rx) = mpsc::channel::<()>();
+        let work: CutWork = Box::new(move || {
+            let _ = began.send(());
+            let _ = go_rx.recv_timeout(HELD);
             Some(vec![bytes.to_vec()])
-        })
+        });
+        (
+            Gate {
+                began: began_rx,
+                go,
+            },
+            work,
+        )
     }
 
     /// Every job finished, by ticket, waiting up to a second.
@@ -434,29 +466,25 @@ mod tests {
     #[test]
     fn take_never_waits_for_a_job_being_cut() {
         let mut cutter = Cutter::new();
-        let gate = Arc::new(Barrier::new(2));
-        cutter
-            .ask(&part("a1b2c3"), true, held(&gate, b"slow"))
-            .unwrap();
-        gate.wait();
+        let (gate, work) = held(b"slow");
+        cutter.ask(&part("a1b2c3"), true, work).unwrap();
+        gate.began();
         let start = Instant::now();
         assert_eq!(cutter.take().len(), 0);
         assert!(start.elapsed() < Duration::from_millis(100));
-        gate.wait();
+        gate.go();
         assert_eq!(finished(&mut cutter, 1).len(), 1);
     }
 
     #[test]
     fn an_owed_job_goes_before_every_job_ahead() {
         let mut cutter = Cutter::new();
-        let gate = Arc::new(Barrier::new(2));
-        let first = cutter
-            .ask(&part("a1b2c3"), false, held(&gate, b"busy"))
-            .unwrap();
-        gate.wait();
+        let (gate, work) = held(b"busy");
+        let first = cutter.ask(&part("a1b2c3"), false, work).unwrap();
+        gate.began();
         let ahead = cutter.ask(&part("a1b2c3"), false, gives(b"ahead")).unwrap();
         let owed = cutter.ask(&part("b0b0b0"), true, gives(b"owed")).unwrap();
-        gate.wait();
+        gate.go();
         let order: Vec<u64> = finished(&mut cutter, 3).into_iter().map(|d| d.0).collect();
         assert_eq!(order, [first, owed, ahead]);
     }
@@ -464,11 +492,9 @@ mod tests {
     #[test]
     fn past_the_bound_an_ask_is_refused_and_taken_once_there_is_room() {
         let mut cutter = Cutter::new();
-        let gate = Arc::new(Barrier::new(2));
-        cutter
-            .ask(&part("a1b2c3"), true, held(&gate, b"busy"))
-            .unwrap();
-        gate.wait();
+        let (gate, work) = held(b"busy");
+        cutter.ask(&part("a1b2c3"), true, work).unwrap();
+        gate.began();
         for _ in 0..QUEUE {
             assert!(cutter.ask(&part("a1b2c3"), false, gives(b"x")).is_some());
         }
@@ -476,7 +502,7 @@ mod tests {
             cutter.ask(&part("a1b2c3"), true, gives(b"x")).is_none(),
             "full"
         );
-        gate.wait();
+        gate.go();
         assert_eq!(finished(&mut cutter, QUEUE + 1).len(), QUEUE + 1);
         assert!(cutter.ask(&part("a1b2c3"), true, gives(b"x")).is_some());
     }
@@ -484,11 +510,9 @@ mod tests {
     #[test]
     fn a_forgotten_cards_waiting_jobs_are_never_cut() {
         let mut cutter = Cutter::new();
-        let gate = Arc::new(Barrier::new(2));
-        let busy = cutter
-            .ask(&part("b0b0b0"), true, held(&gate, b"busy"))
-            .unwrap();
-        gate.wait();
+        let (gate, work) = held(b"busy");
+        let busy = cutter.ask(&part("b0b0b0"), true, work).unwrap();
+        gate.began();
         let cut = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&cut);
         let gone = cutter
@@ -503,7 +527,7 @@ mod tests {
             .unwrap();
         let other = cutter.ask(&part("b0b0b0"), false, gives(b"kept")).unwrap();
         assert_eq!(cutter.forget(Some("a1b2c3")), [gone]);
-        gate.wait();
+        gate.go();
         let done: Vec<u64> = finished(&mut cutter, 2).into_iter().map(|d| d.0).collect();
         assert_eq!(done, [busy, other]);
         assert!(!cut.load(Ordering::SeqCst));
@@ -513,11 +537,9 @@ mod tests {
     #[test]
     fn a_cards_owed_jobs_waiting_are_dropped_and_its_others_kept() {
         let mut cutter = Cutter::new();
-        let gate = Arc::new(Barrier::new(2));
-        let busy = cutter
-            .ask(&part("a1b2c3"), true, held(&gate, b"busy"))
-            .unwrap();
-        gate.wait();
+        let (gate, work) = held(b"busy");
+        let busy = cutter.ask(&part("a1b2c3"), true, work).unwrap();
+        gate.began();
         let cut = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&cut);
         let old = cutter
@@ -534,7 +556,7 @@ mod tests {
         let other = cutter.ask(&part("b0b0b0"), true, gives(b"other")).unwrap();
         assert_eq!(cutter.supersede(&part("a1b2c3"), None), [old]);
         let new = cutter.ask(&part("a1b2c3"), true, gives(b"new")).unwrap();
-        gate.wait();
+        gate.go();
         let done: Vec<u64> = finished(&mut cutter, 4).into_iter().map(|d| d.0).collect();
         assert_eq!(done, [busy, other, new, ahead]);
         assert!(!cut.load(Ordering::SeqCst), "the old owed job is never cut");
@@ -547,11 +569,9 @@ mod tests {
     #[test]
     fn a_job_ahead_a_card_now_waits_for_is_owed_and_its_other_rows_dropped() {
         let mut cutter = Cutter::new();
-        let gate = Arc::new(Barrier::new(2));
-        let busy = cutter
-            .ask(&part("b0b0b0"), true, held(&gate, b"busy"))
-            .unwrap();
-        gate.wait();
+        let (gate, work) = held(b"busy");
+        let busy = cutter.ask(&part("b0b0b0"), true, work).unwrap();
+        gate.began();
         let cut = Arc::new(AtomicBool::new(false));
         let left = rows("a1b2c3", Some(2), 5, 3);
         let old = cutter.ask(&left, true, noted(&cut)).unwrap();
@@ -569,7 +589,7 @@ mod tests {
         // Owed already, it stays where it is, and so does all else.
         let again = cutter.ask(&left, false, gives(b"again")).unwrap();
         assert_eq!(cutter.supersede(&here, Some(now)), Vec::<u64>::new());
-        gate.wait();
+        gate.go();
         let done: Vec<u64> = finished(&mut cutter, 6).into_iter().map(|d| d.0).collect();
         assert_eq!(done, [busy, owed, now, other, after, again]);
         assert!(!cut.load(Ordering::SeqCst), "the parts of the place left");

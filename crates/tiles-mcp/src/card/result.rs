@@ -98,9 +98,10 @@ fn list_values(
 /// The card's text result: what every host shows when it draws no image,
 /// and what the model reads. It never holds the picture. The values on the
 /// card are listed for rows the model sent (ADR-005); for rows Tiles
-/// fetched from Omni or a warehouse they stay on this machine unless the
-/// origin is in `shared` (`TILES_OMNI_VALUES_TO_MODEL=1` shares Omni's,
-/// `TILES_WAREHOUSE_VALUES_TO_MODEL=1` the warehouse's), so the model sees
+/// fetched from Omni or a warehouse, or read from a file, they stay on this
+/// machine unless the origin is in `shared` (`TILES_OMNI_VALUES_TO_MODEL=1`
+/// shares Omni's, `TILES_WAREHOUSE_VALUES_TO_MODEL=1` the warehouse's,
+/// `TILES_FILE_VALUES_TO_MODEL=1` a file's, ADR-170), so the model sees
 /// only the title it wrote, the form and the id. Under [`Draw::Block`] it
 /// asks the model to copy the placeholder block that `tiles run` draws over.
 /// Under [`Draw::Text`] with `companion`, where `tiles run`'s companion

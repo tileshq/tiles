@@ -60,6 +60,7 @@ pub const EMBEDDED: &[(&str, &[u8])] = &[
         crate::seal::sealed!("forms/calendar-heatmap.json"),
     ),
     ("bar-line", crate::seal::sealed!("forms/bar-line.json")),
+    ("donut", crate::seal::sealed!("forms/donut.json")),
     ("matrix", crate::seal::sealed!("forms/matrix.json")),
 ];
 
@@ -116,6 +117,9 @@ pub enum Layout {
     /// Columns side by side per category, one per series, under a line of
     /// a second measure on its own scale.
     BarLine,
+    /// A ring of two to five parts of a whole, the total in its centre and
+    /// each part's amount and share listed beside it.
+    Donut,
 }
 
 impl Layout {
@@ -131,7 +135,8 @@ impl Layout {
             | Layout::Waterfall
             | Layout::Boxes
             | Layout::Funnel
-            | Layout::Diverging => &[("x", Category, true), ("y", Number, true)],
+            | Layout::Diverging
+            | Layout::Donut => &[("x", Category, true), ("y", Number, true)],
             Layout::Histogram => &[
                 ("x", Number, true),
                 ("y", Number, false),
@@ -221,7 +226,8 @@ impl Layout {
             | Layout::Boxes
             | Layout::Bands
             | Layout::Funnel
-            | Layout::Diverging => &["x"],
+            | Layout::Diverging
+            | Layout::Donut => &["x"],
         }
     }
 }
