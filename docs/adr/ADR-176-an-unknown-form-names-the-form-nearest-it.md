@@ -6,7 +6,7 @@
 
 ## Context
 
-The plan for the 1 January release asked for `pie`, `heatmap`, `sankey`, `gantt`, `treemap` and `table`, kinds a model reaches for. Each was refused with the list of all 26 forms and no word on which is closest, so the model guessed again. The owner's pick for the release (22 December): name the nearest form instead of the whole list.
+The plan for the 1 January release asked for `pie`, `heatmap`, `sankey`, `gantt`, `treemap` and `table`, kinds a model reaches for. Each was refused with the list of all forms and no word on which is closest, so the model guessed again. The owner's pick for the release (22 December): name the nearest form instead of the whole list.
 
 ## Decision
 
