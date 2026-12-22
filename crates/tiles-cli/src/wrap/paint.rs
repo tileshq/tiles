@@ -1828,7 +1828,11 @@ impl<P: Pictures> Painter<P> {
         // Pictures of the alternate screen just left have no scrollback to
         // stand in; the main screen's may stand in the terminal's history.
         let left_alternate = !self.alternate;
-        for strip in std::mem::take(&mut self.strips).into_values().flatten() {
+        // In card order, not the map's, so a replay deletes them the same
+        // way every run.
+        let mut strips: Vec<_> = std::mem::take(&mut self.strips).into_iter().collect();
+        strips.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        for strip in strips.into_iter().flat_map(|(_, strips)| strips) {
             self.delete_strip(&mut out, &strip, left_alternate);
         }
         for Doomed { image, row, .. } in std::mem::take(&mut self.doomed) {
@@ -1928,8 +1932,12 @@ impl<P: Pictures> Painter<P> {
     }
 
     /// Pre-cut: the ids [`Painter::delete_row`] gave back in the last
-    /// write, whose deletes have gone out, free to take from this one.
+    /// write, whose deletes have gone out, free to take from this one, the
+    /// lowest first: the ids a write takes then follow from the ids given
+    /// back, not from the order a hash map deleted their rows in, so a
+    /// recorded session replays the same ids every run.
     fn free_freed(&mut self) {
+        self.freed_images.sort_unstable_by(|a, b| b.cmp(a));
         self.free_images.append(&mut self.freed_images);
     }
 
@@ -2690,12 +2698,14 @@ impl<P: Pictures> Painter<P> {
     /// Forgets the cards that left the screen, deleting their pre-cut
     /// pictures, with a trace line for each.
     fn drop_gone(&mut self, out: &mut Vec<u8>, best: &HashMap<String, Copy>) {
-        let gone: Vec<String> = self
+        let mut gone: Vec<String> = self
             .strips
             .keys()
             .filter(|k| !best.contains_key(*k))
             .cloned()
             .collect();
+        // In card order, not the map's, as in `forget_placements`.
+        gone.sort_unstable();
         for id in gone {
             let strips = self.strips.remove(&id).unwrap_or_default();
             for s in &strips {

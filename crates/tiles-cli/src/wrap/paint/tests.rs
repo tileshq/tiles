@@ -480,6 +480,40 @@ fn the_alternate_screen_drops_placements() {
     assert!(contains(&paint, &kitty::delete(FIRST_IMAGE)));
 }
 
+/// Pre-cut: leaving the alternate screen with two cards up deletes both,
+/// on screen, and gives their ids back; the next card takes the lowest of
+/// them first, the same in every painter whatever order its maps hold the
+/// cards in, so a recorded session replays the same ids every run and the
+/// `recorded sessions` check compares like with like (ADR-161).
+#[test]
+fn precut_ids_given_back_on_leaving_the_alternate_screen_are_taken_lowest_first() {
+    let mut second = String::new();
+    for n in 1..=3 {
+        write!(second, "[tile:{SECOND} {n:02}/03]\r\n").unwrap();
+    }
+    let taken: Vec<(Vec<u32>, Vec<u32>)> = (0..16)
+        .map(|_| {
+            let mut p = in_cache(
+                Painter::new(12, 40, Route::KittyPrecut, Fake::default()),
+                &["a1b2c3", SECOND],
+            );
+            let _ = p.feed(b"\x1b[?1049h\x1b[H");
+            let _ = p.feed(&[BLOCK, b"\r\n", second.as_bytes()].concat());
+            let mut up = [row_images(&p, "a1b2c3"), row_images(&p, SECOND)].concat();
+            up.sort_unstable();
+            let _ = p.feed(b"\x1b[?1049l");
+            let _ = p.feed(BLOCK);
+            (up, row_images(&p, "a1b2c3"))
+        })
+        .collect();
+    for (n, run) in taken.iter().enumerate() {
+        assert_eq!(run, &taken[0], "painter {n} took other ids");
+    }
+    let (up, first) = &taken[0];
+    assert_eq!(up.len(), 6, "both cards up, a picture a row: {up:?}");
+    assert_eq!(first, &up[..3], "the lowest ids given back, in order");
+}
+
 #[test]
 fn the_paint_writes_only_its_own_sequences() {
     let hostile = "[tile:a1b2c3 01/03] \x1b]52;c;ZXZpbA==\x07 \u{202e}evil\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\n";
@@ -2330,6 +2364,93 @@ fn precut_a_card_typed_before_its_rows_are_cut_goes_up_whole_at_once() {
     assert!(contains(&paint, &kitty::delete(FIRST_IMAGE)), "{paint:?}");
 }
 
+/// A card placed whole, before its rows are cut, and moved up a row by the
+/// harness while the cutter still holds them: it goes up whole again where
+/// it now stands, and the old whole picture, whose bottom row stands over
+/// the text the move uncovered, is gone at the next tick, as every replaced
+/// picture went on main; nothing is placed again at that tick while the rows
+/// are still not made (ADR-161).
+#[test]
+fn precut_a_whole_card_moved_before_its_rows_are_cut_leaves_its_edge_one_tick() {
+    let gate = Gate::default();
+    let mut p = Painter::new(6, 40, Route::KittyPrecut, Fake::default());
+    p.pictures.gate = Some(gate.clone());
+    let chunk = [b"\r\n".as_slice(), BLOCK].concat();
+    let typed = added(&chunk, &p.feed(&chunk));
+    let moved = added(b"\x1b[6;1H\r\n", &p.feed(b"\x1b[6;1H\r\n"));
+    let tick = p.tick(Duration::from_millis(50));
+    gate.open();
+    assert!(sends_whole(&typed, FIRST_IMAGE, 3, 20, 1), "{typed:?}");
+    assert!(
+        sends_whole(&moved, FIRST_IMAGE + 2, 3, 20, 2),
+        "whole again where it stands: {moved:?}"
+    );
+    assert!(
+        !contains(&moved, &kitty::delete(FIRST_IMAGE)),
+        "the old picture covers a tick: {moved:?}"
+    );
+    assert!(
+        contains(&tick, &kitty::delete(FIRST_IMAGE)),
+        "its edge is gone a tick on: {tick:?}"
+    );
+    assert!(
+        !contains(&tick, b"\x1b_Ga=T"),
+        "nothing placed again before the rows are made: {tick:?}"
+    );
+}
+
+/// A card cut at a harness's side panel, typed before its rows are cut,
+/// goes up whole with the panel's crop, its left 10 of 20 columns, as on
+/// main: not the whole card squeezed into the 10 columns left of the panel.
+#[test]
+fn precut_a_whole_card_at_a_panel_goes_up_cropped() {
+    let gate = Gate::default();
+    let mut p =
+        Painter::new(10, 140, Route::KittyPrecut, Fake::default()).with_panel(Some((120, 130)));
+    p.pictures.gate = Some(gate.clone());
+    let paint = added(BLOCK, &p.feed(BLOCK));
+    gate.open();
+    assert!(
+        contains(
+            &paint,
+            &kitty::show_png_over(FIRST_IMAGE, PNG, 10, 3, Some(half_crop(18)), 1)
+        ),
+        "{paint:?}"
+    );
+    assert!(
+        !contains(
+            &paint,
+            &kitty::show_png_over(FIRST_IMAGE, PNG, 10, 3, None, 1)
+        ),
+        "{paint:?}"
+    );
+}
+
+/// A whole card's one picture gives its id back only when every row of it
+/// stands on screen, as a row's does: deleted with its foot past the
+/// screen's last row, it may still stand where the terminal keeps it, so
+/// its id stays spent (ADR-044). No harness move the painter follows yet
+/// takes a whole card's foot past the screen, so the strip is moved here.
+#[test]
+fn precut_a_whole_card_with_rows_off_screen_keeps_its_id_spent() {
+    let gate = Gate::default();
+    let mut p = cut_held(&gate);
+    gate.open();
+    let strip = p.strips["a1b2c3"][0].clone();
+    assert!(strip.whole);
+    let rows = p.parser.screen().size().0;
+    let mut out = Vec::new();
+    let foot_off = super::Strip {
+        y: rows - 2,
+        ..strip.clone()
+    };
+    p.delete_strip(&mut out, &foot_off, true);
+    assert!(contains(&out, &kitty::delete(FIRST_IMAGE)));
+    assert!(p.freed_images.is_empty(), "{:?}", p.freed_images);
+    p.delete_strip(&mut out, &strip, true);
+    assert_eq!(p.freed_images, [FIRST_IMAGE], "all of it on screen");
+}
+
 #[test]
 fn precut_a_card_gone_while_its_rows_are_cut_never_places_them() {
     let gate = Gate::default();
@@ -3854,6 +3975,43 @@ fn precut_a_dashboard_moved_mid_entrance_goes_on_to_its_next_frame() {
         "{trace:#?}"
     );
     assert_eq!(p.strips["a1b2c3"][0].frame, None, "the crisp card ends it");
+}
+
+/// A card typed while its entrance is still going to the terminal, a
+/// frame a tick, shows settled: the frame not sent never reaches the
+/// terminal, so the ids taken for its rows go straight back, and the card's
+/// own rows take them, not new ones (ADR-044, ADR-161).
+#[test]
+fn precut_an_entrance_dropped_with_frames_unsent_gives_their_ids_back() {
+    let mut p = Painter::new(
+        10,
+        40,
+        Route::KittyPrecut,
+        Fake {
+            frames: 4,
+            huge: true,
+            ..Fake::default()
+        },
+    )
+    .with_motion(None)
+    .with_trace();
+    p.pictures.fresh = vec!["a1b2c3".into()];
+    let _ = p.tick(Duration::from_millis(50));
+    p.settle_cuts();
+    let _ = p.tick(Duration::from_millis(50));
+    assert_eq!(p.outbox.len(), 1, "frame 1 sent, frame 2 not yet");
+    let paint = added(BLOCK, &p.feed(BLOCK));
+    let trace = p.take_trace();
+    assert!(
+        trace
+            .iter()
+            .any(|l| l.contains("entrance dropped: 1 of 2 frames in the terminal, 1 frames unsent")),
+        "{trace:#?}"
+    );
+    let unsent = [FIRST_IMAGE + 6, FIRST_IMAGE + 8, FIRST_IMAGE + 10];
+    let mut rows = row_images(&p, "a1b2c3");
+    rows.sort_unstable();
+    assert_eq!(rows, unsent, "{paint:?}");
 }
 
 #[test]
