@@ -10,8 +10,8 @@ use std::process::{Command, Stdio};
 use super::{
     Args, CURL, Context, Installed, RELEASES_HOST, RELEASES_REPO, SSH_KEYGEN, State, Version,
     archive_version, doctor_line, due, elsewhere, expected_sum, installed, latest_from_metadata,
-    metadata_url, notice, parse, read_state, refresh, release_key, repo, sha256, state_path,
-    update,
+    left_in, metadata_url, notice, parse, read_state, refresh, release_key, repo, sha256,
+    state_path, update,
 };
 
 const TARGET: &str = "aarch64-apple-darwin";
@@ -1759,4 +1759,52 @@ fn homebrews_tiles_is_told_brew_upgrade_and_tiles_update_runs_it() {
         super::check_line(old, new, "acme/tiles", Installed::Homebrew),
         "Tiles v0.3.1 is available; run brew upgrade tileshq/tap/tiles"
     );
+}
+
+#[test]
+fn check_and_doctor_keep_the_running_tiles_when_it_is_newer_than_the_one_updated_in_place() {
+    // The latest tiles runs from ~/bin, first on PATH; an older
+    // ~/.local/bin/tiles, where tiles update writes with TILES_BIN_DIR unset,
+    // is later. tiles update has nothing to install, keeps the running one
+    // and moves the older one aside, so check and doctor say so and never
+    // name the running one's mv.
+    use std::os::unix::fs::MetadataExt as _;
+    let root = scratch("running-latest");
+    for d in ["home/bin", "home/.local/bin"] {
+        std::fs::create_dir_all(root.join(d)).unwrap();
+    }
+    let bin = root.join("home/bin/tiles");
+    let local = root.join("home/.local/bin/tiles");
+    script(&bin, "echo 'tiles 0.3.3 (intent schema 1)'");
+    script(&local, "echo 'tiles 0.3.1 (intent schema 1)'");
+    let path = std::env::join_paths([root.join("home/bin"), root.join("home/.local/bin")]).unwrap();
+    let uid = std::fs::metadata(&bin).unwrap().uid();
+    let ask =
+        |p: &Path| crate::opencode::ask_with(p, &["--version"], std::time::Duration::from_secs(30));
+    let home = root.join("home").display().to_string();
+    let env = |k: &str| (k == "HOME").then(|| home.clone());
+    let copies = crate::copies::find(&path, &bin, "0.3.3", uid, &ask);
+    let left = left_in(&copies, &env, &path, uid);
+    assert!(left.is_empty(), "{left:?}");
+    let check = copies.check(&left).unwrap();
+    assert!(
+        check.ends_with("; run tiles update to leave one"),
+        "{check}"
+    );
+    assert!(!check.contains("mv -n"), "{check}");
+    let doctor = copies.doctor(&left);
+    assert!(
+        doctor[0].ends_with("; tiles update leaves one tiles on PATH"),
+        "{doctor:?}"
+    );
+    // A newer tiles in ~/.local/bin is the one tiles update keeps there, so
+    // the running one is named with its mv.
+    script(&local, "echo 'tiles 0.3.4 (intent schema 1)'");
+    let copies = crate::copies::find(&path, &bin, "0.3.3", uid, &ask);
+    let left = left_in(&copies, &env, &path, uid);
+    assert_eq!(
+        left.iter().map(|o| o.path.clone()).collect::<Vec<_>>(),
+        [bin]
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }

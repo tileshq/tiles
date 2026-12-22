@@ -405,3 +405,51 @@ fn check_and_doctor_send_to_tiles_update_only_the_copies_it_moves() {
     assert!(hand.exists());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn doctor_names_a_stale_homebrew_copy_ahead_as_tiles_update_settles_it_never_by_mv() {
+    // Homebrew's 0.3.2 is first on PATH, the tap lagging the 0.3.3 run
+    // from ~/.local/bin by its full path.
+    let root = scratch("brew-ahead");
+    let brew = brewed(&root.join("opt/homebrew"), "0.3.2");
+    let local = tiles(&root.join("home/.local/bin/tiles"), "0.3.3");
+    let on = path(&[root.join("opt/homebrew/bin"), root.join("home/.local/bin")]);
+    let uid = me(&local);
+    let found = find(&on, &local, "0.3.3", uid, &ask);
+    assert!(found.others[0].stale(), "{found:?}");
+    let brew_mv = format!("mv -n {}", brew.display());
+    // tiles update keeps Homebrew's and moves ~/.local/bin/tiles aside.
+    let own = own_places(&|k: &str| (k == "HOME").then(|| root.join("home").display().to_string()));
+    let kept = left(&brew, &on, &own, uid, &ask);
+    assert!(kept.is_empty(), "{kept:?}");
+    assert!(
+        found
+            .check(&kept)
+            .unwrap()
+            .ends_with("; run tiles update to leave one")
+    );
+    let doctor = found.doctor(&kept);
+    assert!(
+        doctor[0]
+            .ends_with("; tiles update leaves one tiles on PATH; then open a new terminal tab"),
+        "{doctor:?}"
+    );
+    // Left by tiles update, it is named with brew uninstall.
+    let theirs = left(&local, &on, &[], uid, &ask);
+    let doctor = found.doctor(&theirs);
+    assert!(
+        doctor[0].ends_with(
+            "; to leave one, run: brew uninstall tileshq/tap/tiles; then open a new terminal tab"
+        ),
+        "{doctor:?}"
+    );
+    for line in found
+        .doctor(&kept)
+        .iter()
+        .chain(&doctor)
+        .chain(&found.found())
+    {
+        assert!(!line.contains(&brew_mv), "{line}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

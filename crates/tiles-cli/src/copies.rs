@@ -339,9 +339,9 @@ impl Copies {
                         format!("{what}, is on PATH, and this one ({this}) is not")
                     }
                 };
-                match o.mv() {
-                    Some(mv) if o.stale() && !o.yours => clean(&format!(
-                        "{line}; it is not yours, so Tiles leaves it: {mv}"
+                match o.by_hand() {
+                    Some(cmd) if o.stale() && !o.yours => clean(&format!(
+                        "{line}; it is not yours, so Tiles leaves it: {cmd}"
                     )),
                     _ => clean(&line),
                 }
@@ -431,38 +431,38 @@ impl Copies {
         self.others.iter().filter(|o| o.offered()).collect()
     }
 
-    /// `tiles doctor`'s lines: one per copy ahead of this one, a stale one
-    /// with the command that moves it aside, one per newer copy behind it,
-    /// and one per other copy behind it, which `tiles update` settles
-    /// unless it is one of `left` ([`Copies::check`]), named with the
-    /// command that moves it.
+    /// `tiles doctor`'s lines: one per copy ahead of this one, one per
+    /// newer copy behind it, and one per other copy behind it. A stale copy
+    /// ahead and each other copy behind are named as `tiles update` settles
+    /// them, unless one is of `left` ([`Copies::check`]), named with the
+    /// command that takes it off `PATH` ([`Other::by_hand`]).
     #[must_use]
     pub fn doctor(&self, left: &[Other]) -> Vec<String> {
         self.others
             .iter()
             .zip(self.found())
             .filter(|(o, _)| o.place != Place::Only)
-            .map(|(o, line)| match o.mv() {
-                _ if o.place == Place::Behind && !o.hidden() => {
-                    let how = if left.iter().any(|l| l.path == o.path) {
-                        o.by_hand().map_or_else(
-                            || "move or remove it".into(),
-                            |cmd| format!("to leave one, run: {cmd}"),
-                        )
-                    } else {
-                        "tiles update leaves one tiles on PATH".into()
-                    };
+            .map(|(o, line)| {
+                let how = if left.iter().any(|l| l.path == o.path) {
+                    o.by_hand().map_or_else(
+                        || "move or remove it".into(),
+                        |cmd| format!("to leave one, run: {cmd}"),
+                    )
+                } else {
+                    "tiles update leaves one tiles on PATH".into()
+                };
+                if o.place == Place::Behind && !o.hidden() {
                     sanitize::line(&format!("{line}; {how}"), LONGEST)
-                }
-                _ if !o.stale() => line,
-                Some(mv) if o.yours => sanitize::line(
-                    &format!("{line}; move it aside: {mv}; then open a new terminal tab"),
-                    LONGEST,
-                ),
-                Some(_) => {
+                } else if !o.stale() {
+                    line
+                } else if !o.yours && o.by_hand().is_some() {
                     sanitize::line(&format!("{line}; then open a new terminal tab"), LONGEST)
+                } else {
+                    sanitize::line(
+                        &format!("{line}; {how}; then open a new terminal tab"),
+                        LONGEST,
+                    )
                 }
-                None => format!("{line}; move or remove it"),
             })
             .collect()
     }
@@ -581,16 +581,25 @@ mod tests {
                 newer.display(),
             )
         );
+        // tiles update moves it, or, left by it, its mv is named.
         let doctor = found.doctor(&[]);
         assert_eq!(doctor.len(), 2, "{doctor:?}");
         assert_eq!(doctor[1], lines[1]);
-        assert!(
-            doctor[0].ends_with(&format!(
-                "; move it aside: mv -n {} {}; then open a new terminal tab",
+        assert_eq!(
+            doctor[0],
+            format!(
+                "{}; tiles update leaves one tiles on PATH; then open a new terminal tab",
+                lines[0]
+            )
+        );
+        assert_eq!(
+            found.doctor(std::slice::from_ref(ahead))[0],
+            format!(
+                "{}; to leave one, run: mv -n {} {}; then open a new terminal tab",
+                lines[0],
                 old.display(),
                 root.join("local/tiles-0.1.2-old").display()
-            )),
-            "{doctor:?}"
+            )
         );
         // Moving it renames it beside itself and keeps every byte.
         let before = std::fs::read(&old).unwrap();

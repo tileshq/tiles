@@ -222,3 +222,82 @@ fn without_gh_or_the_network_tiles_update_prints_the_steps_by_hand() {
     assert_eq!(installed(&root), "tiles 0.1.4 (intent schema 1)\n");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn with_nothing_to_install_tiles_update_keeps_the_running_tiles_and_moves_the_older_one() {
+    // The latest tiles runs from ~/bin, first on PATH, and an older
+    // ~/.local/bin/tiles is later, with TILES_BIN_DIR unset: nothing is
+    // installed, the running one is kept, never named with an mv, and the
+    // older one of Tiles' own is moved aside.
+    let root = machine("running-latest");
+    script(
+        &root.join("path/gh"),
+        &format!(
+            "echo \"$*\" >> '{}'\ncase \"$1 $2\" in\n  \"auth status\") exit 0 ;;\n  \"release view\") echo v0.0.0 ;;\nesac",
+            root.join("gh.log").display()
+        ),
+    );
+    let bin = root.join("home/bin/tiles");
+    std::fs::create_dir_all(root.join("home/bin")).unwrap();
+    std::fs::create_dir_all(root.join("home/.local/bin")).unwrap();
+    if std::fs::hard_link(TILES, &bin).is_err() {
+        std::fs::copy(TILES, &bin).unwrap();
+    }
+    let local = root.join("home/.local/bin/tiles");
+    script(&local, "echo 'tiles 0.3.1 (intent schema 1)'");
+    let out = Command::new(&bin)
+        .arg("update")
+        .env(
+            "PATH",
+            format!(
+                "{}:{}:{}:/usr/bin:/bin",
+                root.join("path").display(),
+                root.join("home/bin").display(),
+                root.join("home/.local/bin").display()
+            ),
+        )
+        .env("HOME", root.join("home"))
+        .env("TMPDIR", root.join("tmp"))
+        .env_remove("TILES_BIN_DIR")
+        .env_remove("TILES_ARCHIVE")
+        .env_remove("TILES_SUMS")
+        .env_remove("TILES_RELEASES_REPO")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("ZDOTDIR")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let aside = root.join("home/.local/bin/tiles-0.3.1-old");
+    assert!(
+        said.starts_with("tiles 0.0.0 is already release v0.0.0; nothing to update\n"),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "moved the other tiles, {}, version 0.3.1, aside to {}\n",
+            local.display(),
+            aside.display()
+        )),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "a terminal runs {}, version 0.0.0\n",
+            bin.display()
+        )),
+        "{said}"
+    );
+    assert!(
+        !said.contains(&format!("mv -n {}", bin.display())),
+        "{said}"
+    );
+    assert!(bin.exists() && !local.exists() && aside.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}

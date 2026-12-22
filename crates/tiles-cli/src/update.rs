@@ -1264,33 +1264,44 @@ fn dest(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
         .map(|d| d.join("tiles"))
 }
 
+/// The file `p` is, by device and inode.
+fn file_id(p: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt as _;
+    fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
+}
+
 /// The other `tiles` on `PATH` that `tiles update`, run by `copies.this`,
-/// would leave beside the one it keeps ([`one::left`]), each to be moved
-/// by hand. When this is the macOS package's, which `tiles update` leaves
-/// as it is, or no folder to update in is set, it keeps this one and
-/// moves none. Each copy's version is the one `copies` read.
+/// would leave beside the one it keeps ([`left_in`] on this machine).
 #[must_use]
 pub(crate) fn left_by_update(
     copies: &crate::copies::Copies,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<crate::copies::Other> {
+    left_in(
+        copies,
+        env,
+        &std::env::var_os("PATH").unwrap_or_default(),
+        rustix::process::geteuid().as_raw(),
+    )
+}
+
+/// The other `tiles` on `path` that `tiles update`, run by `copies.this`,
+/// would leave beside the one it keeps ([`one::left`]), each to be moved
+/// by hand. It keeps Homebrew's, else the one it updates in place when
+/// that is this one or reads a newer version than this one, else this
+/// one, as `main` keeps this one when the update is a no-op. When this is
+/// the macOS package's, which `tiles update` leaves as it is, it keeps
+/// this one and moves none. Each copy's version is the one `copies` read.
+fn left_in(
+    copies: &crate::copies::Copies,
+    env: &dyn Fn(&str) -> Option<String>,
+    path: &std::ffi::OsStr,
+    uid: u32,
+) -> Vec<crate::copies::Other> {
     let installed = installed(bin_dir_set(env), Some(&copies.this), Path::new(PACKAGE_BIN));
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let running = crate::shell::installed(&path, &copies.this);
-    let kept = match installed {
-        Installed::Package => None,
-        _ => one::homebrews(installed, bin_dir_set(env), &running, copies).or_else(|| dest(env)),
-    };
-    let (kept, own) = match kept {
-        Some(kept) => (kept, one::own_places(env)),
-        None => (running, Vec::new()),
-    };
-    let id = |p: &Path| {
-        use std::os::unix::fs::MetadataExt as _;
-        fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
-    };
+    let running = crate::shell::installed(path, &copies.this);
     let ask = |p: &Path| {
-        let version = if id(p).is_some() && id(p) == id(&copies.this) {
+        let version = if file_id(p).is_some() && file_id(p) == file_id(&copies.this) {
             Some(copies.current.as_str())
         } else {
             copies
@@ -1301,13 +1312,27 @@ pub(crate) fn left_by_update(
         };
         version.map(|v| format!("tiles {v}"))
     };
-    one::left(
-        &kept,
-        &path,
-        &own,
-        rustix::process::geteuid().as_raw(),
-        &ask,
-    )
+    let newer = |p: &Path| {
+        ask(p)
+            .as_deref()
+            .and_then(crate::copies::named)
+            .and_then(|v| Version::parse(&v))
+            > Version::parse(&copies.current)
+    };
+    let (kept, own) = match installed {
+        Installed::Package => (running, Vec::new()),
+        _ => (
+            one::homebrews(installed, bin_dir_set(env), &running, copies)
+                .or_else(|| {
+                    dest(env).filter(|d| {
+                        (file_id(d).is_some() && file_id(d) == file_id(&copies.this)) || newer(d)
+                    })
+                })
+                .unwrap_or_else(|| running.clone()),
+            one::own_places(env),
+        ),
+    };
+    one::left(&kept, path, &own, uid, &ask)
 }
 
 /// Runs `tiles update` with this machine's `PATH`, home and binary.
@@ -1360,9 +1385,15 @@ pub fn main(args: &[String]) -> ExitCode {
         curl: Path::new(CURL),
         host: RELEASES_HOST,
     };
+    let before = file_id(&cx.dest);
     let done = update(&args, &cx).map(|mut lines| {
         if !args.check {
-            lines.extend(one::after(&cx.dest, &running, &env));
+            let kept = if file_id(&cx.dest) == before {
+                &running
+            } else {
+                &cx.dest
+            };
+            lines.extend(one::after(kept, &running, &env));
         }
         lines
     });
