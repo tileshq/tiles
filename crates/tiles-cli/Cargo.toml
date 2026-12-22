@@ -35,12 +35,14 @@ tiles-net.workspace = true
 tiles-omni.workspace = true
 tiles-term.workspace = true
 toml = { version = "1.1.8", default-features = false, features = ["parse", "serde", "std"] }
+unicode-width = "0.2.2"
 vt100 = "0.16.2"
 
 
 [dev-dependencies]
 proptest.workspace = true
 tiles-omni = { workspace = true, features = ["replay"] }
+tiles-net = { workspace = true, features = ["loopback"] }
 
 [lints]
 workspace = true

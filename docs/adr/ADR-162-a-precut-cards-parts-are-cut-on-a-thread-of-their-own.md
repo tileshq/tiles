@@ -1,6 +1,6 @@
 # ADR-162: A pre-cut card's parts are cut on a thread of their own and go up a tick later
 
-- Status: Accepted; amends [ADR-044](ADR-044-precut-card-whole-from-its-first-row.md)'s partly visible card, sent as a new picture of its visible rows in the paint that shows it, and [ADR-030](ADR-030-entrance-by-the-clock-on-every-route.md)'s entrance by the clock on the pre-cut route, whose clock now stands while a frame's part is cut
+- Status: Accepted; amends [ADR-044](ADR-044-precut-card-whole-from-its-first-row.md)'s partly visible card, sent as a new picture of its visible rows in the paint that shows it, and [ADR-030](ADR-030-entrance-by-the-clock-on-every-route.md)'s entrance by the clock on the pre-cut route, whose clock now stands while a frame's part is cut; its part of a partly visible card's rows is amended by [ADR-161](ADR-161-a-precut-card-goes-up-a-picture-a-row.md): a card's rows are cut whole, a PNG a row, once, and asked for as soon as the card is in the cache; a whole card typed before they are made goes up whole at once; a card shown while its entrance's frames are cut ahead shows settled
 - Date: 2026-12-21
 - Decision: On the pre-cut route every part of a card's picture or of an entrance frame that has to be cut out (read, decoded, cut and encoded) is made on a thread of its own, the cutter; the paint asks for it and places it at the first paint or tick once it is made, about a tick later, and no feed or tick waits for it
 

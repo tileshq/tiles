@@ -97,7 +97,7 @@ fn differs(p: &Painter<Fake>, term: &vt100::Parser, alone: &vt100::Parser) -> Op
             "the cursor is at {at:?}, the harness left it at {want:?}"
         ));
     }
-    let strips: Vec<_> = p.strips.values().flatten().copied().collect();
+    let strips: Vec<_> = p.strips.values().flatten().cloned().collect();
     let (shown, own) = (screen_rows(term), screen_rows(alone));
     for (y, (a, b)) in shown.iter().zip(&own).enumerate() {
         if a == b || b.contains("[tile:") {

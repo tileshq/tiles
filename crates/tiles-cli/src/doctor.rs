@@ -317,7 +317,7 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     }));
     let current = tiles_intent::TILES_VERSION;
     out.extend(i.update.and_then(|state| {
-        crate::update::notice(current, state, crate::update::packaged_here(i.env))
+        crate::update::notice(current, state, crate::update::installed_here(i.env))
     }));
     out.extend(terminal_lines(i));
     out.push(format!(

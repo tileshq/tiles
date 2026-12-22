@@ -814,7 +814,7 @@ fn an_older_tiles_ahead_on_path_is_named_and_without_a_terminal_left_with_its_mv
         doctor.lines().nth(1).is_some_and(|l| l
             .starts_with(&format!("  tiles: {}, version 0.1.2", old.display()))
             && l.ends_with(&format!(
-                "; move it aside: {mv}; then open a new terminal tab"
+                "; to leave one, run: {mv}; then open a new terminal tab"
             ))),
         "{doctor}"
     );

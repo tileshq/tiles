@@ -47,6 +47,9 @@ pub struct Inputs<'a> {
     /// Whether this is macOS, where `tiles run` shows cards in a window
     /// beside a terminal that draws none ([`crate::companion::kept`]).
     pub macos: bool,
+    /// The line naming the other `tiles` on `PATH` beside this one
+    /// ([`crate::copies::Copies::check`]), `None` when this is the only one.
+    pub copies: Option<String>,
 }
 
 /// Saved cards described, newest first.
@@ -66,6 +69,8 @@ fn line(ok: bool, fact: &str) -> String {
 #[must_use]
 pub fn report(i: &Inputs<'_>) -> Vec<String> {
     let mut out = vec![version(i.tag)];
+    // Another tiles on PATH: which one a terminal runs (ADR-178).
+    out.extend(i.copies.as_deref().map(|fact| line(false, fact)));
     let detected = match detect::detect(i.env, i.replies) {
         Ok(d) => {
             let window = crate::companion::kept(i.macos, d.route, i.env);
@@ -523,23 +528,35 @@ fn claims(found: &[Tone]) -> String {
 }
 
 /// The newest saved cards: theme, claim tones and rows, each passing when
-/// it is in the theme in use and no taller than its terminal allowed.
+/// it is no taller than its terminal allowed, whatever its theme. A card
+/// saved in another theme, or with none, says so, and a last line then names
+/// the command that removes every saved card.
 fn newest(cards: &Path, theme: Theme) -> Vec<String> {
-    saved(cards)
+    let mut other = false;
+    let mut out: Vec<String> = saved(cards)
         .into_iter()
         .take(NEWEST)
         .map(|id| {
             let meta = read_json(&cards.join(format!("{id}.json"))).unwrap_or_default();
             let call = read_json(&cards.join(format!("{id}.call.json"))).unwrap_or_default();
-            let drawn = meta
-                .get("theme")
-                .and_then(serde_json::Value::as_str)
-                .and_then(Theme::from_name);
             let form = call
                 .pointer("/call/form")
                 .and_then(serde_json::Value::as_str)
-                .filter(|f| f.len() <= 24 && f.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+                .filter(|f| {
+                    (1..=24).contains(&f.len())
+                        && f.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+                })
                 .unwrap_or("several cards");
+            let kept = meta.get("theme").and_then(serde_json::Value::as_str);
+            let drawn = if kept == Some(theme.name()) {
+                format!("{} theme", theme.name())
+            } else {
+                other = true;
+                match kept.filter(|t| tiles_engine::tokens::valid_name(t)) {
+                    Some(t) => format!("saved in the {t} theme, not {}", theme.name()),
+                    None => "no saved theme".to_string(),
+                }
+            };
             let mut found = Vec::new();
             tones(
                 call.get("call").unwrap_or(&serde_json::Value::Null),
@@ -564,16 +581,16 @@ fn newest(cards: &Path, theme: Theme) -> Vec<String> {
                 (Some(c), ..) => (true, format!("{c} rows")),
                 _ => (true, "rows unknown".to_string()),
             };
-            let same = drawn == Some(theme);
-            line(
-                same && fits,
-                &format!(
-                    "card {id}: {form}, {} theme, {tone}, {rows}",
-                    drawn.map_or("unknown", Theme::name)
-                ),
-            )
+            line(fits, &format!("card {id}: {form}, {drawn}, {tone}, {rows}"))
         })
-        .collect()
+        .collect();
+    if other {
+        out.push(line(
+            true,
+            "saved cards: tiles cache clear removes every saved card",
+        ));
+    }
+    out
 }
 
 /// When `TILES_TRACE` names a file: whether the last session in it saw every
@@ -725,6 +742,16 @@ mod tests {
         window: Option<(u16, u16)>,
         versions: &[(Harness, Option<String>)],
     ) -> Vec<String> {
+        run_copies(vars, cache, window, versions, None)
+    }
+
+    fn run_copies(
+        vars: &[(&str, &str)],
+        cache: &Path,
+        window: Option<(u16, u16)>,
+        versions: &[(Harness, Option<String>)],
+        copies: Option<String>,
+    ) -> Vec<String> {
         let map: HashMap<String, String> = vars
             .iter()
             .map(|(k, v)| ((*k).into(), (*v).into()))
@@ -748,7 +775,51 @@ mod tests {
             reduce_motion: Some(false),
             versions,
             macos: false,
+            copies,
         })
+    }
+
+    #[test]
+    fn another_tiles_on_path_fails_a_line_that_names_the_one_a_terminal_runs() {
+        use crate::copies::{Copies, Other, Place};
+        let dir = cache("copies");
+        let other = |path: &str, version: &str, place| Other {
+            path: PathBuf::from(path),
+            version: Some(version.into()),
+            against: None,
+            place,
+            yours: true,
+            aside: None,
+            twins: Vec::new(),
+        };
+        let copies = Copies {
+            this: PathBuf::from("/opt/homebrew/bin/tiles"),
+            current: "0.3.2".into(),
+            others: vec![other("/Users/me/.local/bin/tiles", "0.3.1", Place::Ahead)],
+            on_path: true,
+        };
+        let lines = run_copies(&[], &dir, None, &[], copies.check(&[], None));
+        assert_eq!(
+            lines[1],
+            "fail tiles on PATH: a terminal runs /Users/me/.local/bin/tiles (version 0.3.1); also on PATH: /opt/homebrew/bin/tiles (version 0.3.2); run tiles update to leave one"
+        );
+        // A copy tiles update would leave is named with the command that
+        // moves it instead.
+        let mut theirs = other("/Users/me/.local/bin/tiles", "0.3.1", Place::Ahead);
+        theirs.yours = false;
+        theirs.aside = Some(PathBuf::from("/Users/me/.local/bin/tiles-0.3.1-old"));
+        let lines = run_copies(&[], &dir, None, &[], copies.check(&[theirs], None));
+        assert_eq!(
+            lines[1],
+            "fail tiles on PATH: a terminal runs /Users/me/.local/bin/tiles (version 0.3.1); also on PATH: /opt/homebrew/bin/tiles (version 0.3.2); to leave one, run: sudo mv -n /Users/me/.local/bin/tiles /Users/me/.local/bin/tiles-0.3.1-old"
+        );
+        // One tiles on PATH: no line.
+        let alone = run_copies(&[], &dir, None, &[], Copies::default().check(&[], None));
+        assert!(
+            !alone.iter().any(|l| l.contains("tiles on PATH")),
+            "{alone:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn has(lines: &[String], want: &str) -> bool {
@@ -942,7 +1013,7 @@ mod tests {
         let dir = cache("cards");
         let default = Theme::default().name();
         card(&dir, "f1099b", default, "bad", 25, "00000000000000aa");
-        card(&dir, "a1b2c3", "dark", "good", 45, "00000000000000aa");
+        card(&dir, "a1b2c3", default, "good", 45, "00000000000000aa");
         let lines = run(&[("TERM_PROGRAM", "WarpTerminal")], &dir, Some((8, 16)));
         assert!(
             has(
@@ -956,9 +1027,96 @@ mod tests {
         assert!(
             has(
                 &lines,
-                "fail card a1b2c3: column, dark theme, a good-news claim (highlighted in the accent), 45 rows of 50, at most 40"
+                &format!(
+                    "fail card a1b2c3: column, {default} theme, a good-news claim (highlighted in the accent), 45 rows of 50, at most 40"
+                )
             ),
             "{lines:#?}"
+        );
+        assert!(
+            lines.iter().all(|l| !l.contains("tiles cache clear")),
+            "{lines:#?}"
+        );
+        assert!(lines.iter().all(|l| !l.contains(ROW_VALUE)), "{lines:#?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A card saved in another theme is checked like any other: it fails
+    /// only when taller than its terminal allowed, says which theme it was
+    /// saved in, and one line names the command that removes every card.
+    #[test]
+    fn a_saved_card_in_another_theme_keeps_its_row_check_and_names_its_theme() {
+        let dir = cache("other-theme");
+        let now = Theme::default().name();
+        let other = Theme::all()
+            .iter()
+            .map(|t| t.name())
+            .find(|n| *n != now)
+            .unwrap();
+        card(&dir, "cc0001", other, "neutral", 25, "00000000000000aa");
+        card(&dir, "cc0002", other, "neutral", 45, "00000000000000aa");
+        card(&dir, "cc0003", "night2", "neutral", 25, "00000000000000aa");
+        card(&dir, "cc0004", now, "good", 25, "00000000000000aa");
+        let lines = run(&[("TERM_PROGRAM", "WarpTerminal")], &dir, Some((8, 16)));
+        for want in [
+            format!(
+                "pass card cc0001: column, saved in the {other} theme, not {now}, a neutral claim (highlighted in the accent), 25 rows of 50, at most 40"
+            ),
+            format!(
+                "fail card cc0002: column, saved in the {other} theme, not {now}, a neutral claim (highlighted in the accent), 45 rows of 50, at most 40"
+            ),
+            format!(
+                "pass card cc0003: column, saved in the night2 theme, not {now}, a neutral claim (highlighted in the accent), 25 rows of 50, at most 40"
+            ),
+            format!(
+                "pass card cc0004: column, {now} theme, a good-news claim (highlighted in the accent), 25 rows of 50, at most 40"
+            ),
+        ] {
+            assert!(has(&lines, &want), "{want}\n{lines:#?}");
+        }
+        let clear: Vec<_> = lines
+            .iter()
+            .filter(|l| l.contains("tiles cache clear"))
+            .collect();
+        assert_eq!(
+            clear,
+            ["pass saved cards: tiles cache clear removes every saved card"]
+        );
+        assert!(lines.iter().all(|l| !l.contains(ROW_VALUE)), "{lines:#?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A card whose meta names no valid theme, or does not parse, passes
+    /// when it fits, as "no saved theme", and never prints what it held.
+    #[test]
+    fn a_saved_card_with_no_valid_theme_says_no_saved_theme() {
+        let dir = cache("no-theme");
+        let cards = dir.join("cards");
+        card(&dir, "cc0005", "unused", "neutral", 25, "00000000000000aa");
+        let meta = serde_json::json!({ "cols": 58, "rows": 25, "title": ROW_VALUE, "frames": 0 });
+        std::fs::write(cards.join("cc0005.json"), meta.to_string()).unwrap();
+        card(&dir, "cc0006", "unused", "neutral", 25, "00000000000000aa");
+        std::fs::write(
+            cards.join("cc0006.json"),
+            format!("{{\"theme\": \"{ROW_VALUE}"),
+        )
+        .unwrap();
+        card(&dir, "cc0007", ROW_VALUE, "neutral", 25, "00000000000000aa");
+        let lines = run(&[("TERM_PROGRAM", "WarpTerminal")], &dir, Some((8, 16)));
+        for want in [
+            "pass card cc0005: column, no saved theme, a neutral claim (highlighted in the accent), 25 rows of 50, at most 40",
+            "pass card cc0006: column, no saved theme, a neutral claim (highlighted in the accent), rows unknown",
+            "pass card cc0007: column, no saved theme, a neutral claim (highlighted in the accent), 25 rows of 50, at most 40",
+        ] {
+            assert!(has(&lines, want), "{want}\n{lines:#?}");
+        }
+        let clear: Vec<_> = lines
+            .iter()
+            .filter(|l| l.contains("tiles cache clear"))
+            .collect();
+        assert_eq!(
+            clear,
+            ["pass saved cards: tiles cache clear removes every saved card"]
         );
         assert!(lines.iter().all(|l| !l.contains(ROW_VALUE)), "{lines:#?}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1252,6 +1410,7 @@ mod tests {
                 reduce_motion: None,
                 versions: &[],
                 macos: false,
+                copies: None,
             })
         };
         let launcher = Found {
@@ -1341,6 +1500,7 @@ mod tests {
                 reduce_motion: None,
                 versions: &[],
                 macos: false,
+                copies: None,
             })
         };
 
@@ -1446,6 +1606,7 @@ mod tests {
                 reduce_motion: None,
                 versions: &[],
                 macos: false,
+                copies: None,
             })
         };
         let launcher = Found {
@@ -1515,6 +1676,7 @@ mod tests {
             reduce_motion: None,
             versions: &[],
             macos: false,
+            copies: None,
         });
         assert!(
             has(&lines, &format!("fail graphics: not asked; {why}")),
@@ -1657,6 +1819,7 @@ mod tests {
                     reduce_motion: None,
                     versions: &[],
                     macos: false,
+                    copies: None,
                 });
                 assert!(
                     lines
@@ -1749,6 +1912,7 @@ mod snapshot_tests {
             reduce_motion: Some(false),
             versions: &versions,
             macos,
+            copies: None,
         })
     }
 
@@ -2042,6 +2206,7 @@ mod motion_tests {
             reduce_motion: system,
             versions: &[],
             macos: false,
+            copies: None,
         })
         .into_iter()
         .find(|l| l.contains(" motion: "))
