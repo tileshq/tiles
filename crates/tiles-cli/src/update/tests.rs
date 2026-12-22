@@ -1937,6 +1937,24 @@ fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A fake `cargo` in `m.root/tools` that logs what it is given to
+/// `cargo.log` and, as `cargo install` does, builds a `tiles` reporting
+/// the `TILES_VERSION` it was built with into `<root>/bin`, the `--root`
+/// named, else `home`, as cargo's home.
+fn fake_cargo(m: &Machine, home: &Path) -> PathBuf {
+    let cargo = m.root.join("tools/cargo");
+    std::fs::create_dir_all(m.root.join("tools")).unwrap();
+    script(
+        &cargo,
+        &format!(
+            "echo \"TILES_VERSION=$TILES_VERSION $*\" >> '{log}'\nroot='{home}'\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --root ]; then root=\"$2\"; fi\n  shift\ndone\nmkdir -p \"$root/bin\"\nprintf '#!/bin/sh\\necho \"tiles %s (intent schema 1)\"\\n' \"$TILES_VERSION\" > \"$root/bin/tiles.new\"\nchmod 755 \"$root/bin/tiles.new\"\nmv \"$root/bin/tiles.new\" \"$root/bin/tiles\"",
+            log = m.root.join("cargo.log").display(),
+            home = home.display(),
+        ),
+    );
+    cargo
+}
+
 #[test]
 fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
     // cargo's tiles, built by a cargo install without TILES_VERSION, so it
@@ -1951,22 +1969,16 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
     m.running = Some(cargos.clone());
     m.current = "0.0.0";
     let local = std::fs::read(m.dest()).unwrap();
-    // A cargo that logs what it is given and, as cargo install does, builds
-    // a tiles reporting the TILES_VERSION it was built with over cargo's.
     let log = m.root.join("cargo.log");
-    let cargo = m.root.join("tools/cargo");
-    std::fs::create_dir_all(m.root.join("tools")).unwrap();
-    script(
-        &cargo,
-        &format!(
-            "echo \"TILES_VERSION=$TILES_VERSION $*\" >> '{log}'\nprintf '#!/bin/sh\\necho \"tiles %s (intent schema 1)\"\\n' \"$TILES_VERSION\" > '{c}.new'\nchmod 755 '{c}.new'\nmv '{c}.new' '{c}'",
-            log = log.display(),
-            c = cargos.display()
-        ),
+    let cargo = fake_cargo(&m, &home);
+    let root = std::fs::canonicalize(&home).unwrap();
+    let install = format!(
+        "TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {} tiles-cli",
+        root.display()
     );
-    let install = "TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 tiles-cli";
     let switch = format!(
-        "nothing was changed. Run {install} to update it, or cargo uninstall tiles-cli, then tiles update, to switch to the release build"
+        "nothing was changed. Run {install} to update it, or cargo uninstall --root {} tiles-cli, then tiles update, to switch to the release build",
+        root.display()
     );
 
     // No cargo on PATH: nothing changes, and the line names the command.
@@ -2010,7 +2022,10 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
     );
     assert_eq!(
         std::fs::read_to_string(&log).unwrap(),
-        "TILES_VERSION=9.9.9 install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 tiles-cli\n"
+        format!(
+            "TILES_VERSION=9.9.9 install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {} tiles-cli\n",
+            root.display()
+        )
     );
     assert_eq!(
         std::fs::read(m.dest()).unwrap(),
@@ -2025,6 +2040,61 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
         ["tiles 9.9.9 is already release v9.9.9; nothing to update"]
     );
     assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
+fn tiles_update_builds_a_cargo_install_root_copy_in_its_own_root() {
+    // cargo install --root ~/tools: tiles-cli recorded in the root's
+    // .crates2.json, and cargo's home elsewhere, empty.
+    let mut m = Machine::new("cargo-root");
+    let tools = m.root.join("tools-root");
+    let rooted = tools.join("bin/tiles");
+    std::fs::create_dir_all(tools.join("bin")).unwrap();
+    script(&rooted, "echo 'tiles 0.3.1 (intent schema 1)'");
+    std::fs::write(
+        tools.join(".crates2.json"),
+        r#"{"installs":{"tiles-cli 0.0.0 (git+https://github.com/tileshq/tiles?tag=v0.3.1#0123abcd)":{"bins":["tiles"]}}}"#,
+    )
+    .unwrap();
+    let home = m.root.join("cargo-home");
+    std::fs::create_dir_all(&home).unwrap();
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(rooted.clone());
+    m.current = "0.3.1";
+    let local = std::fs::read(m.dest()).unwrap();
+    let root = std::fs::canonicalize(&tools).unwrap();
+
+    // A cargo that exits 0 but leaves the old build is no success.
+    let idle = m.root.join("tools/idle-cargo");
+    std::fs::create_dir_all(m.root.join("tools")).unwrap();
+    script(&idle, "exit 0");
+    m.cargo = Some(idle);
+    let before = std::fs::read(&rooted).unwrap();
+    assert_eq!(
+        m.run(&Args::default()).unwrap_err(),
+        format!(
+            "cargo install finished, but {} says version 0.3.1, not 9.9.9; nothing was changed. Run TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {r} tiles-cli to update it, or cargo uninstall --root {r} tiles-cli, then tiles update, to switch to the release build",
+            rooted.display(),
+            r = root.display()
+        )
+    );
+    assert_eq!(std::fs::read(&rooted).unwrap(), before);
+
+    // cargo, given that root, rebuilds the copy there and nowhere else.
+    m.cargo = Some(fake_cargo(&m, &home));
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        [format!("tiles at {} is version 9.9.9", rooted.display())]
+    );
+    assert!(
+        std::fs::read_to_string(m.root.join("cargo.log"))
+            .unwrap()
+            .contains(&format!(" --root {} tiles-cli", root.display()))
+    );
+    assert!(!home.join("bin").exists(), "cargo's home got a copy");
+    assert_eq!(std::fs::read(m.dest()).unwrap(), local);
     let _ = std::fs::remove_dir_all(&m.root);
 }
 

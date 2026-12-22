@@ -23,7 +23,7 @@ use std::process::Command;
 
 use tiles_term::sanitize;
 
-use super::{Args, BREW_UPGRADE, CARGO_UNINSTALL, Installed, Version, in_cellar};
+use super::{Args, BREW_UPGRADE, Installed, Version, in_cellar};
 use crate::copies::{self, Copies, Other, Place};
 
 /// `p` in a line, cleaned.
@@ -111,7 +111,7 @@ fn ours(o: &Other, own: &[PathBuf]) -> bool {
         && o.yours
         && o.version.is_some()
         && !brewed(&o.path)
-        && !super::cargos(&o.path)
+        && super::cargo_root(&o.path).is_none()
 }
 
 /// Whether `o`, [`ours`], reads a newer version than `kept`, Homebrew's,
@@ -247,9 +247,10 @@ pub(super) fn settle(
             out.lines.push(format!(
                 "another tiles is on PATH, {what}, from Homebrew; brew uninstall tileshq/tap/tiles removes it"
             ));
-        } else if super::cargos(&o.path) {
+        } else if let Some(root) = super::cargo_root(&o.path) {
             out.lines.push(format!(
-                "another tiles is on PATH, {what}, from cargo; {CARGO_UNINSTALL} removes it"
+                "another tiles is on PATH, {what}, from cargo; {} removes it",
+                super::cargo_uninstall(&root)
             ));
         } else {
             let why: String = if !o.yours {

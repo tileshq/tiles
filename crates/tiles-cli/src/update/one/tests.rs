@@ -604,6 +604,7 @@ fn a_cargo_copy_is_named_with_cargo_uninstall_never_mv() {
     cargo_record(&root.join("home/.cargo"));
     let cargo = tiles(&root.join("home/.cargo/bin/tiles"), "0.3.2");
     let kept = tiles(&root.join("home/.local/bin/tiles"), "0.3.3");
+    let cargo_root = std::fs::canonicalize(root.join("home/.cargo")).unwrap();
     let on = path(&[root.join("home/.cargo/bin"), root.join("home/.local/bin")]);
     let own = own_places(&|k: &str| (k == "HOME").then(|| root.join("home").display().to_string()));
     let uid = me(&kept);
@@ -613,8 +614,9 @@ fn a_cargo_copy_is_named_with_cargo_uninstall_never_mv() {
     assert_eq!(
         settled.lines[0],
         format!(
-            "another tiles is on PATH, {}, version 0.3.2, from cargo; cargo uninstall tiles-cli removes it",
-            cargo.display()
+            "another tiles is on PATH, {}, version 0.3.2, from cargo; cargo uninstall --root {} tiles-cli removes it",
+            cargo.display(),
+            cargo_root.display()
         )
     );
     assert!(
@@ -626,7 +628,10 @@ fn a_cargo_copy_is_named_with_cargo_uninstall_never_mv() {
     let found = find(&on, &kept, "0.3.3", uid, &ask);
     let check = found.check(&left, None).unwrap();
     assert!(
-        check.ends_with("; to leave one, run: cargo uninstall tiles-cli"),
+        check.ends_with(&format!(
+            "; to leave one, run: cargo uninstall --root {} tiles-cli",
+            cargo_root.display()
+        )),
         "{check}"
     );
     assert!(!check.contains("mv -n"), "{check}");

@@ -190,7 +190,7 @@ pub(crate) fn here() -> Copies {
 }
 
 /// `p` as one shell word.
-fn word(p: &Path) -> String {
+pub(crate) fn word(p: &Path) -> String {
     let s = p.display().to_string();
     let plain = !s.is_empty()
         && s.chars().all(|c| {
@@ -215,14 +215,15 @@ impl Other {
 
     /// The command that takes it off `PATH` by hand, as `tiles update` names
     /// it: `brew uninstall tileshq/tap/tiles` for Homebrew's, never an `mv`
-    /// of its link; `cargo uninstall tiles-cli` for cargo's, never an `mv`
-    /// of a file cargo keeps a record of; else [`Other::mv`].
+    /// of its link; `cargo uninstall --root <root> tiles-cli` for cargo's,
+    /// with the root cargo installed it in, never an `mv` of a file cargo
+    /// keeps a record of; else [`Other::mv`].
     #[must_use]
     pub fn by_hand(&self) -> Option<String> {
         if crate::update::brewed(&self.path) {
             Some("brew uninstall tileshq/tap/tiles".into())
-        } else if crate::update::cargos(&self.path) {
-            Some(crate::update::CARGO_UNINSTALL.into())
+        } else if let Some(root) = crate::update::cargo_root(&self.path) {
+            Some(crate::update::cargo_uninstall(&root))
         } else {
             self.mv()
         }

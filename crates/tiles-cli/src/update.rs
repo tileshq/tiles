@@ -1002,8 +1002,13 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
             "tiles {new} is already release v{new}; nothing to update"
         )]);
     }
-    if let (Installed::Cargo, Some(running)) = (installed, cx.running.as_deref()) {
-        return with_cargo(cx.cargo.as_deref(), running, new);
+    let cargos = cx
+        .running
+        .as_deref()
+        .filter(|_| installed == Installed::Cargo)
+        .and_then(|r| Some((r, cargo_root_in(r, cx.env)?)));
+    if let Some((running, root)) = cargos {
+        return with_cargo(cx.cargo.as_deref(), running, &root, new);
     }
     let work = WorkDir::new(&cx.work)?;
     let name = archive_name(new, cx.target);
@@ -1195,10 +1200,6 @@ const FORMULA: &str = "tiles";
 /// What updates a `tiles` Homebrew installed.
 pub const BREW_UPGRADE: &str = "brew upgrade tileshq/tap/tiles";
 
-/// What takes a `tiles` cargo installed off `PATH`, handing this machine
-/// back to `tiles update` (ADR-178).
-pub const CARGO_UNINSTALL: &str = "cargo uninstall tiles-cli";
-
 /// The repository and package cargo builds `tiles` from.
 const CARGO_GIT: &str = "https://github.com/tileshq/tiles";
 const CARGO_PACKAGE: &str = "tiles-cli";
@@ -1206,9 +1207,18 @@ const CARGO_PACKAGE: &str = "tiles-cli";
 /// The next step when the folder `tiles update` writes is not writable.
 const WRITABLE: &str = "set TILES_BIN_DIR to a folder you can write, then run tiles update again";
 
-/// What `cargo` is given to build release `v` over a `tiles` cargo
-/// installed.
-fn cargo_args(v: Version) -> [String; 8] {
+/// What takes the `tiles` cargo installed in `root` off `PATH`, handing
+/// this machine back to `tiles update` (ADR-178).
+pub(crate) fn cargo_uninstall(root: &Path) -> String {
+    format!(
+        "cargo uninstall --root {} {CARGO_PACKAGE}",
+        crate::copies::word(root)
+    )
+}
+
+/// What `cargo` is given to build release `v` over the `tiles` cargo
+/// installed in `root`.
+fn cargo_args(v: Version, root: &Path) -> [std::ffi::OsString; 10] {
     [
         "install".into(),
         "--locked".into(),
@@ -1216,16 +1226,22 @@ fn cargo_args(v: Version) -> [String; 8] {
         "--git".into(),
         CARGO_GIT.into(),
         "--tag".into(),
-        format!("v{v}"),
+        format!("v{v}").into(),
+        "--root".into(),
+        root.into(),
         CARGO_PACKAGE.into(),
     ]
 }
 
-/// The command that updates a `tiles` cargo installed to release `v`,
-/// with `TILES_VERSION` set so the build reports `v`, as the release
-/// job's does.
-fn cargo_install(v: Version) -> String {
-    format!("TILES_VERSION={v} cargo {}", cargo_args(v).join(" "))
+/// The command that updates the `tiles` cargo installed in `root` to
+/// release `v`, with `TILES_VERSION` set so the build reports `v`, as the
+/// release job's does.
+fn cargo_install(v: Version, root: &Path) -> String {
+    let words: Vec<String> = cargo_args(v, root)
+        .iter()
+        .map(|a| crate::copies::word(Path::new(a)))
+        .collect();
+    format!("TILES_VERSION={v} cargo {}", words.join(" "))
 }
 
 /// How the running `tiles` was installed, which says how it updates.
@@ -1281,24 +1297,21 @@ fn lists_tiles(json: &[u8]) -> bool {
         })
 }
 
-/// Whether `real`, a path with every link resolved, is a `tiles` cargo
-/// installed: `<cargo_home>/bin/tiles`, or the `tiles` in the `bin` of a
-/// root whose `.crates2.json` lists `tiles-cli`, as `cargo install --root`
-/// leaves it.
-fn by_cargo(real: &Path, cargo_home: Option<&Path>) -> bool {
-    let Some(bin) = real
+/// The root cargo installed `real`, a path with every link resolved, in,
+/// when it is a `tiles` cargo installed: `<cargo_home>/bin/tiles`, or the
+/// `tiles` in the `bin` of a root whose `.crates2.json` lists `tiles-cli`,
+/// as `cargo install --root` leaves it. The root is the folder that holds
+/// that `bin`.
+fn by_cargo(real: &Path, cargo_home: Option<&Path>) -> Option<PathBuf> {
+    let bin = real
         .parent()
-        .filter(|_| real.file_name() == Some(FORMULA.as_ref()))
-    else {
-        return false;
-    };
+        .filter(|_| real.file_name() == Some(FORMULA.as_ref()))?;
+    let root = bin.parent()?;
     let home_bin = cargo_home.and_then(|h| fs::canonicalize(h.join("bin")).ok());
-    home_bin.is_some_and(|b| b == bin)
+    (home_bin.is_some_and(|b| b == bin)
         || (bin.file_name() == Some("bin".as_ref())
-            && bin
-                .parent()
-                .and_then(|root| fs::read(root.join(".crates2.json")).ok())
-                .is_some_and(|json| lists_tiles(&json)))
+            && fs::read(root.join(".crates2.json")).is_ok_and(|json| lists_tiles(&json))))
+    .then(|| root.to_path_buf())
 }
 
 /// Cargo's home: `$CARGO_HOME`, else `~/.cargo`.
@@ -1313,11 +1326,16 @@ fn cargo_home(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
         })
 }
 
-/// Whether `p`, with every link resolved, is a `tiles` cargo installed on
-/// this machine ([`by_cargo`]).
-pub(crate) fn cargos(p: &Path) -> bool {
-    let env = |k: &str| std::env::var(k).ok();
-    fs::canonicalize(p).is_ok_and(|real| by_cargo(&real, cargo_home(&env).as_deref()))
+/// The root cargo installed `p` in, with every link resolved, when it is
+/// a `tiles` cargo installed ([`by_cargo`]) with cargo's home read from
+/// `env`.
+fn cargo_root_in(p: &Path, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    by_cargo(&fs::canonicalize(p).ok()?, cargo_home(env).as_deref())
+}
+
+/// [`cargo_root_in`] on this machine.
+pub(crate) fn cargo_root(p: &Path) -> Option<PathBuf> {
+    cargo_root_in(p, &|k: &str| std::env::var(k).ok())
 }
 
 /// How `running` was installed: by Homebrew when its real path is in a
@@ -1342,7 +1360,7 @@ pub fn installed(
     };
     if in_cellar(&real) {
         Installed::Homebrew
-    } else if by_cargo(&real, cargo_home) {
+    } else if by_cargo(&real, cargo_home).is_some() {
         Installed::Cargo
     } else if fs::canonicalize(package).is_ok_and(|p| p == real) {
         Installed::Package
@@ -1381,21 +1399,27 @@ pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
     }
 }
 
-/// `tiles update` for `running`, a `tiles` cargo installed: `cargo`, the
-/// one on `PATH`, builds release `new` over it in this terminal
-/// ([`cargo_install`]), and nothing else is written.
+/// `tiles update` for `running`, a `tiles` cargo installed in `root`:
+/// `cargo`, the one on `PATH`, builds release `new` over it in this
+/// terminal ([`cargo_install`]), and nothing else is written.
 ///
 /// # Errors
 ///
-/// When there is no `cargo`, it cannot start, or it fails: nothing else
-/// was changed, and the line names cargo's command and how to switch to
-/// the release build.
-fn with_cargo(cargo: Option<&Path>, running: &Path, new: Version) -> Result<Vec<String>, String> {
+/// When there is no `cargo`, it cannot start, it fails, or `running` does
+/// not then report `new`: nothing else was changed, and the line names
+/// cargo's command and how to switch to the release build.
+fn with_cargo(
+    cargo: Option<&Path>,
+    running: &Path,
+    root: &Path,
+    new: Version,
+) -> Result<Vec<String>, String> {
     let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
-    let install = cargo_install(new);
+    let install = cargo_install(new, root);
     let fails = |why: String| {
         format!(
-            "{why}; nothing was changed. Run {install} to update it, or {CARGO_UNINSTALL}, then tiles update, to switch to the release build"
+            "{why}; nothing was changed. Run {install} to update it, or {}, then tiles update, to switch to the release build",
+            cargo_uninstall(root)
         )
     };
     let Some(cargo) = cargo else {
@@ -1409,7 +1433,7 @@ fn with_cargo(cargo: Option<&Path>, running: &Path, new: Version) -> Result<Vec<
         shown(running)
     );
     let status = Command::new(cargo)
-        .args(cargo_args(new))
+        .args(cargo_args(new, root))
         .env("TILES_VERSION", new.to_string())
         .status()
         .map_err(|e| fails(format!("cannot run {}: {e}", shown(cargo))))?;
@@ -1421,14 +1445,20 @@ fn with_cargo(cargo: Option<&Path>, running: &Path, new: Version) -> Result<Vec<
                 .map_or_else(|| "it was stopped".into(), |c| format!("exit {c}"))
         )));
     }
-    let version = crate::opencode::ask_with(running, &["--version"], crate::copies::PATIENCE)
+    let said = crate::opencode::ask_with(running, &["--version"], crate::copies::PATIENCE)
         .as_deref()
-        .and_then(crate::copies::named)
-        .map_or_else(
-            || "a version it does not say".into(),
-            |v| format!("version {v}"),
-        );
-    Ok(vec![format!("tiles at {} is {version}", shown(running))])
+        .and_then(crate::copies::named);
+    if said.as_deref().and_then(Version::parse) != Some(new) {
+        return Err(fails(format!(
+            "cargo install finished, but {} says {}, not {new}",
+            shown(running),
+            said.map_or_else(|| "no version".into(), |v| format!("version {v}"))
+        )));
+    }
+    Ok(vec![format!(
+        "tiles at {} is version {new}",
+        shown(running)
+    )])
 }
 
 /// The `tiles` an update in place writes: `$TILES_BIN_DIR/tiles`, else
