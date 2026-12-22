@@ -6635,7 +6635,7 @@ fn k1_a_title_names_a_day_by_its_month_and_day_number() {
 /// named by that word on an overview title, nor is a month that is one,
 /// "may", written in lower case; a longer label in capitals is named in any
 /// case, and a capitalized month word names its month, as the title's first
-/// word too where the card's labels are all date periods.
+/// word too where every label of its own column is a date period.
 #[test]
 fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
     let bars = |labels: &[&str], title: &str, highlight: &str| {
@@ -6675,8 +6675,8 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
         let kept = periods_kept(&months, title, &["2026-05"]);
         assert_eq!(kept, ["2026-05"], "K1 {title:?}");
     }
-    // As the first word, "May" is the modal verb on a card that is not all
-    // date periods.
+    // As the first word, "May" is the modal verb where its column is not
+    // all date periods.
     let mixed = ["2026-04", "2026-05", "Later"];
     let kept = periods_kept(&mixed, "May we suggest a look at 2026", &["2026-05"]);
     assert!(kept.is_empty(), "K1: {kept:?}");
@@ -6694,6 +6694,39 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
     ] {
         let kept = periods_kept(&spring, title, &["2026-03"]);
         assert_eq!(kept, ["2026-03"], "K1 {title:?}");
+    }
+    // Series names in another column, `EU` and `US`, leave the months'
+    // column all date periods.
+    let by_region = |form: &str, xs: &[&str], title: &str, highlight: &str| {
+        let rows: Vec<serde_json::Value> = xs
+            .iter()
+            .enumerate()
+            .flat_map(|(n, x)| {
+                ["EU", "US"].map(|s| serde_json::json!({"month": x, "region": s, "v": 10 + n}))
+            })
+            .collect();
+        let fields = serde_json::json!({"x": "month", "y": "v", "series": "region"});
+        let mut v = intent(form, &fields, &rows);
+        v["title"] = title.into();
+        v["highlight"] = serde_json::json!([highlight]);
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        i.highlight
+    };
+    let half = [
+        "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
+    ];
+    for form in ["multi-line", "grouped-bar"] {
+        for (title, month) in [
+            ("May was the busiest month", "2026-05"),
+            ("March set a record", "2026-03"),
+        ] {
+            let kept = by_region(form, &half, title, month);
+            assert_eq!(kept, [month], "K1 {form} {title:?}");
+        }
+        let mixed = ["2026-04", "2026-05", "Later"];
+        let kept = by_region(form, &mixed, "May we suggest a look at 2026", "2026-05");
+        assert!(kept.is_empty(), "K1 {form}: {kept:?}");
     }
     let tiers = ["ENTERPRISE", "TEAM", "STARTER"];
     assert_eq!(

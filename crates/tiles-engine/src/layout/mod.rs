@@ -1445,9 +1445,9 @@ fn keep_line_alone(intent: &mut Intent, line: &str, kept: &mut Vec<(String, Vec<
 /// [`mend_highlight`] for the title: a highlight is a claim the title makes
 /// about the items it names (playbook K1), so of `kept`, each label with
 /// every text the call sent for it, one the title names by none of them,
-/// nor as a [`period_named`] among the card's `labels`, is left out, and
-/// with none named the card draws as an overview (one series every mark in
-/// the accent, several their category colours). A bar-line's line the
+/// nor as a [`period_named`] among the labels of the card's `cols`, is left
+/// out, and with none named the card draws as an overview (one series every
+/// mark in the accent, several their category colours). A bar-line's line the
 /// title names keeps the accent alone ([`keep_line_alone`]). Of `valued`,
 /// each row read from a value with the value sent, only a kept row's is
 /// noted. Returns the texts sent for what was left out, quoted, for the
@@ -1459,11 +1459,9 @@ fn unnamed_highlight(
     valued: Vec<(String, String)>,
     cols: &[usize],
 ) -> Vec<String> {
-    let labels: BTreeSet<String> = intent
-        .table
-        .rows
+    let labels: Vec<BTreeSet<String>> = cols
         .iter()
-        .flat_map(|row| cols.iter().map(|&c| row[c].label()))
+        .map(|&c| intent.table.rows.iter().map(|row| row[c].label()).collect())
         .collect();
     let title = intent.title.clone();
     let named = |label: &str, sent: &[String]| {
@@ -1538,6 +1536,11 @@ fn period(label: &str) -> Option<Period> {
     Some((y, Some(m), (m - 1) / 3 + 1))
 }
 
+/// Whether every one of `labels` is a date period, as [`period`] reads it.
+fn all_periods(labels: &BTreeSet<String>) -> bool {
+    labels.iter().all(|l| period(l).is_some())
+}
+
 /// Whether `title` names the date period `label` by its month's name, full
 /// or three-letter, or its quarter (`July`, `Jul`, `Q3` for `2026-07-01`),
 /// where `label` is the only one of the card's `labels` in that month or
@@ -1551,9 +1554,10 @@ fn period(label: &str) -> Option<Period> {
 /// names a month only where it is capitalized, or beside a card year or a
 /// day number, so "Signups peaked in May" names `2026-05` and "Signups may
 /// recover" none. As the title's first word, which is capitalized anyway,
-/// it names its month only on a card whose labels are all date periods, so
-/// "May was the busiest month" names `2026-05`.
-fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
+/// it names its month only where every label of a column of `labels`
+/// holding `label` is a date period, so "May was the busiest month" names
+/// `2026-05` on a line whose series are `EU` and `US`.
+fn period_named(title: &str, label: &str, labels: &[BTreeSet<String>]) -> bool {
     const MONTHS: [&str; 12] = [
         "January",
         "February",
@@ -1573,13 +1577,13 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
         return false;
     };
     let day = period_day(label);
-    let periods: Vec<_> = labels.iter().filter_map(|l| period(l)).collect();
+    let periods: Vec<_> = labels.iter().flatten().filter_map(|l| period(l)).collect();
     let written: Vec<&str> = title
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .collect();
     let words: Vec<String> = written.iter().map(|w| w.to_lowercase()).collect();
-    let dated = labels.iter().all(|l| period(l).is_some());
+    let dated = labels.iter().any(|c| c.contains(label) && all_periods(c));
     let capitalized = |i: usize| (i > 0 || dated) && written[i].starts_with(char::is_uppercase);
     let card_year = |w: &str| {
         w.len() == 4
