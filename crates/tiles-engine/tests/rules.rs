@@ -2236,6 +2236,9 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
         ("line graphs", "line"),
         ("scatterplot", "scatter"),
         ("linegraph", "line"),
+        ("boxplot", "box-plot"),
+        ("dotplot", "dot-plot"),
+        ("boxplots", "box-plot"),
     ] {
         assert_eq!(
             refusal(asked),

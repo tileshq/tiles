@@ -11,7 +11,7 @@ The plan for the 1 January release asked for `pie`, `heatmap`, `sankey`, `gantt`
 ## Decision
 
 - **An unknown form names the form nearest it.** The refusal's fix names one form and what it draws: `form: "pie" is not a form; use stacked-100-bar, the nearest form: it splits a whole into shares`. The list: pie, donut, doughnut and ring to stacked-100-bar; heatmap, matrix and cohort to calendar-heatmap; sankey, flow and alluvial to funnel; gantt and timeline to dumbbell; treemap and table to bar; violin to box-plot; bubble to scatter; kpi, number, metric and stat to big-number; sparkline to line.
-- **A respelling is told the form it spells.** Case, spaces, underscores, a trailing `chart`, `graph` or `plot` (with or without a hyphen, singular or plural) and a plural `s` are set aside: `Stacked_Bar`, `line chart`, `bars`, `Bar charts` and `scatterplot` are told the form they spell, as in `use stacked-bar, the form that name spells`. An exact form name such as `box-plot` is found first.
+- **A respelling is told the form it spells.** Case, spaces, underscores, a trailing `chart`, `graph` or `plot` (with or without a hyphen, singular or plural) and a plural `s` are set aside: `Stacked_Bar`, `line chart`, `bars`, `Bar charts` and `scatterplot` are told the form they spell, as in `use stacked-bar, the form that name spells`. A form whose own name ends in the word, such as `box-plot`, is found first, with the hyphen put back: `boxplot` is told `box-plot`.
 - **A new form needs no change here.** A kind that becomes a form of its own is found by its name before the list is read, and a listed form missing from the build is skipped. A name in neither is refused with the list of forms, as before.
 
 ## Consequences

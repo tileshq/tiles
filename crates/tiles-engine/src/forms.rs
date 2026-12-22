@@ -590,10 +590,10 @@ pub fn nearest<'a>(name: &str, forms: &'a [Form]) -> Option<(&'a str, Option<&'s
     for t in tries.clone() {
         let bare = ["chart", "graph", "plot"]
             .iter()
-            .find_map(|s| t.strip_suffix(s))
-            .map(|b| b.trim_end_matches('-'))
-            .filter(|b| !b.is_empty());
-        if let Some(b) = bare {
+            .find_map(|s| Some((t.strip_suffix(s)?.trim_end_matches('-'), s)))
+            .filter(|(b, _)| !b.is_empty());
+        if let Some((b, s)) = bare {
+            tries.push(format!("{b}-{s}"));
             tries.push(b.to_string());
             tries.extend(one(b));
         }
