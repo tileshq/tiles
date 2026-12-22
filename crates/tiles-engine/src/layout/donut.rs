@@ -452,7 +452,7 @@ pub(super) fn donut(c: &mut Ctx) -> f32 {
 mod tests {
     use std::f32::consts::TAU;
 
-    use super::sweeps;
+    use super::{check, sweeps};
 
     #[test]
     fn sweeps_are_shares_of_a_turn() {
@@ -466,5 +466,48 @@ mod tests {
         assert!((s[1] - 0.05).abs() < 1e-6, "{s:?}");
         assert!(s[2] == 0.0, "a part of zero draws nothing");
         assert!((s.iter().sum::<f32>() - TAU).abs() < 1e-4, "{s:?}");
+    }
+
+    /// The cap binds where the palette does not: in a theme with eight
+    /// categorical colours and seven context greys, as a design pack may
+    /// carry, a sixth part is still refused (ADR-172).
+    #[test]
+    fn five_parts_is_the_most_even_in_a_theme_with_more_colours() {
+        let tokens = crate::Tokens::from_json(&crate::embedded_tokens().unwrap()).unwrap();
+        let mut pal = tokens.themes.default_palette().clone();
+        let colour = pal.categorical[0];
+        pal.categorical.resize(8, colour);
+        pal.context.resize(7, pal.context[0]);
+        pal.series = 8;
+        let form = crate::forms::load(None)
+            .unwrap()
+            .into_iter()
+            .find(|f| f.name == "donut")
+            .unwrap();
+        let intent = |n: usize, named: bool| -> tiles_intent::Intent {
+            let rows: Vec<String> = (0..n)
+                .map(|i| format!(r#"{{"part":"P{i}","amount":{}}}"#, 10 + i))
+                .collect();
+            let highlight = if named { r#"["P0"]"# } else { "[]" };
+            tiles_intent::parse(&format!(
+                r#"{{"v":1,"form":"donut","title":"P0 is part of the whole","claim":{{"kind":"share","tone":"neutral"}},"fields":{{"x":"part","y":"amount"}},"highlight":{highlight},"data":{{"rows":[{}]}}}}"#,
+                rows.join(",")
+            ))
+            .unwrap()
+        };
+        for named in [false, true] {
+            assert!(
+                check(&form, &intent(5, named), &pal).is_ok(),
+                "five parts draw"
+            );
+            let err = check(&form, &intent(6, named), &pal)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("6 parts is more than donut draws (5)")
+                    && err.contains("keep the 4 largest and group the rest as Other"),
+                "named {named}: {err}"
+            );
+        }
     }
 }
