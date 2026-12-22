@@ -10795,9 +10795,22 @@ fn m28_a_donut_keeps_its_text_on_the_card_and_apart_at_every_width() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/intents/worst-case/donut-worst.json");
     let worst: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(worst).unwrap()).unwrap();
-    for v in [fixture("donut"), worst] {
+    let mut wide = fixture("donut");
+    wide["data"]["rows"][0]["spend"] = 123_456.78.into();
+    for v in [fixture("donut"), worst, wide] {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
-        for width in [380.0, 460.0, 540.0, 640.0, 900.0] {
+        let parts = v["data"]["rows"].as_array().unwrap().len();
+        for width in [
+            tiles_engine::MIN_WIDTH,
+            300.0,
+            320.0,
+            345.0,
+            380.0,
+            460.0,
+            540.0,
+            640.0,
+            900.0,
+        ] {
             let s = e
                 .scene(
                     &intent,
@@ -10824,13 +10837,20 @@ fn m28_a_donut_keeps_its_text_on_the_card_and_apart_at_every_width() {
                     assert!(!overlaps(a, b), "M28: two texts touch on a {width} px card");
                 }
             }
-            for m in s.marks() {
-                let r = m.bounds();
+            let (_, names, values) = donut_list(&s);
+            assert_eq!(names.len(), parts, "M28: a row per part at {width} px");
+            assert_eq!(values.len(), 1 + 2 * parts, "M28: {width} px");
+            assert!(
+                names.iter().all(|t| t.chars().any(|ch| ch != '…')),
+                "M28: every name keeps some of itself on a {width} px card: {names:?}"
+            );
+            let hole = s.plot.width() / 2.0 * 0.64;
+            let ring = s.marks().map(Item::bounds).collect::<Vec<_>>();
+            for b in boxes.iter().filter(|b| {
+                (b.center_x() - s.plot.center_x()).hypot(b.center_y() - s.plot.center_y()) > hole
+            }) {
                 assert!(
-                    boxes
-                        .iter()
-                        .filter(|b| b.left > s.plot.center_x())
-                        .all(|b| b.left > r.right),
+                    ring.iter().all(|r| !overlaps(b, r)),
                     "M28: the list stays clear of the ring on a {width} px card"
                 );
             }

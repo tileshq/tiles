@@ -36,6 +36,13 @@ const SLIVER: f32 = 2.0;
 /// The room between the ring and the list beside it.
 const GAP: f32 = 28.0;
 
+/// The least room a name keeps beside the ring; with less, the list moves
+/// under the ring, across the card's width.
+const NAME_LEAST: f32 = 80.0;
+
+/// The room between the ring and the list under it.
+const LIST_GAP: f32 = 16.0;
+
 /// One row of the list, and the room between its columns.
 const ROW_STEP: f32 = 30.0;
 const COLUMN_GAP: f32 = 16.0;
@@ -215,9 +222,9 @@ fn arc(
 /// A ring of parts from twelve o'clock, largest first and clockwise, the
 /// named part in the accent (red for a bad finding) and the rest in the
 /// ordered context greys, or every part in the categorical order when none
-/// is named; the total in the hole; and beside the ring a list of the
-/// parts in the same order, each with its swatch, name, amount and share of
-/// the whole (playbook M28).
+/// is named; the total in the hole; and beside the ring, or under it on a
+/// narrow card, a list of the parts in the same order, each with its
+/// swatch, name, amount and share of the whole (playbook M28).
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -277,14 +284,24 @@ pub(super) fn donut(c: &mut Ctx) -> f32 {
     if room(d) < name_w {
         d = (span - GAP - fixed - name_w).clamp(RING_MIN, d);
     }
-    let shown = c.fit_all(&names, named_ls, room(d).max(1.0) / c.width);
+    let below = room(d) < name_w.min(NAME_LEAST);
+    let name_room = if below { span - fixed } else { room(d) };
+    let shown = c.fit_all(&names, named_ls, name_room.max(1.0) / c.width);
 
     let outer = d / 2.0;
     let inner = outer * HOLE;
-    let h = d.max(f(n) * ROW_STEP);
+    let list_h = f(n) * ROW_STEP;
+    let h = if below {
+        d + LIST_GAP + list_h
+    } else {
+        d.max(list_h)
+    };
     let top = c.top + PAD;
-    let cx = c.left + PAD + outer;
-    let cy = top + h / 2.0;
+    let (cx, cy) = if below {
+        (c.left + c.width / 2.0, top + outer)
+    } else {
+        (c.left + PAD + outer, top + h / 2.0)
+    };
 
     // The ring.
     let drawn = values.iter().filter(|v| **v > 0.0).count();
@@ -346,10 +363,13 @@ pub(super) fn donut(c: &mut Ctx) -> f32 {
         (Emphasis::Muted, c.pal.muted),
     );
 
-    // The list beside the ring, in the ring's order.
-    let lx = cx + outer + GAP;
+    // The list beside the ring, or under it, in the ring's order.
+    let (lx, list_top) = if below {
+        (c.left + PAD, top + d + LIST_GAP)
+    } else {
+        (cx + outer + GAP, cy - list_h / 2.0)
+    };
     let right = c.left + c.width - PAD;
-    let list_top = cy - f(n) * ROW_STEP / 2.0;
     for (i, p) in pts.iter().enumerate() {
         let row = list_top + ROW_STEP * (f(i) + 0.5);
         let (e, col) = colors[i];
