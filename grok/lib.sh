@@ -5,9 +5,19 @@ printf 'import CoreGraphics;import Foundation\nlet a=CommandLine.arguments;let s
 FAIL=0; LIVE=0; OC_READY=0; date +%s >$O/.jobstart
 for d in "$HOME/.opencode/bin" "$HOME/.local/bin" /opt/homebrew/bin /usr/local/bin; do [ -x "$d/opencode" ] && PATH="$d:$PATH"; done; export PATH
 fail(){ echo "FAIL $*"; FAIL=1; }
+need(){
+  missing=
+  for t in "$@"; do
+    command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
+  done
+  if [ -n "$missing" ]; then
+    echo "need: missing on PATH:$missing"
+    exit 127
+  fi
+}
 prep_oc(){
   [ "$OC_READY" = 1 ] && return 0
-  command -v opencode >/dev/null 2>&1 || { fail "opencode not on PATH"; return 1; }
+  need opencode
   opencode models >$O/opencode-models.txt 2>$O/opencode-models.err; echo "opencode models exit $?"
   M=$(python3 -c '
 import pathlib,sys
@@ -63,8 +73,12 @@ jobdone(){
       [ -f $O/$tag-trace.txt ] || fail "card still $tag has no tiles trace"
     done
   fi
+  if [ "$e" != 0 ]; then
+    [ "$FAIL" != 0 ] && echo "job failed: no rendered card or OpenCode did not run"
+    exit $e
+  fi
   if [ "$FAIL" != 0 ]; then echo "job failed: no rendered card or OpenCode did not run"; exit 1; fi
-  exit $e
+  exit 0
 }
 trap jobdone EXIT
 co(){ git fetch -q origin $2 && git checkout -q --detach $2 && echo "== $1 at $(git rev-parse HEAD)" && cargo build --release -p tiles-cli --locked >$O/build-$1.txt 2>&1; echo "$1 build exit $?"; cp target/release/tiles $G/tiles-$1; }
@@ -75,5 +89,5 @@ win(){ cmd=$3
 case $cmd in *opencode*) prep_oc; cmd=$(printf '%s\n' "$cmd" | sed -E 's/ --model [^ ]+//g; s/ --auto//g'); LIVE=1;; *tiles-*) LIVE=1;; esac
 printf '#!/bin/zsh\ncd %s\nexport PATH="%s:$PATH"\nexport TILES_UPDATE_CHECK=off TILES_TRACE=%s/%s-trace.txt\n%s\n' $G/ws "$PATH" $O $2 "$cmd" >$G/$2.sh; chmod +x $G/$2.sh
 case $1 in ghostty) open -na Ghostty --args -e $G/$2.sh;; iterm) osascript -e "tell application \"iTerm\" to create window with default profile command \"$G/$2.sh\"";; terminal) osascript -e "tell application \"Terminal\" to do script \"$G/$2.sh\"";; *) open -a $1; sleep 8; ty "$G/$2.sh";; esac; sleep 6; fit; echo "window $1 $2"; }
-oc(){ win $1 $2 "$G/tiles-$3 run opencode"; sleep 25; ty "$4"; sleep 100; st $2-card; cardok $2; }
+oc(){ need opencode; win $1 $2 "$G/tiles-$3 run opencode"; sleep 25; ty "$4"; sleep 100; st $2-card; cardok $2; }
 quit(){ osascript -e "tell application \"$1\" to quit"; sleep 3; }
