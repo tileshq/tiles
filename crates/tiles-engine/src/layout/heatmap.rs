@@ -331,8 +331,7 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
     if col_names != xs {
         col_names = c.fit_all(&xs, ls, LABEL_SHARE);
         let every = c.every_nth(col_names.iter().map(String::as_str), ls, cell_w);
-        let (named_cols, rest): (Vec<usize>, Vec<usize>) =
-            (0..xs.len()).partition(|&i| col_hl[i]);
+        let (named_cols, rest): (Vec<usize>, Vec<usize>) = (0..xs.len()).partition(|&i| col_hl[i]);
         let rest = rest.into_iter().filter(|i| i % every == 0);
         let mut spans: Vec<(f32, f32)> = Vec::new();
         shown.clear();

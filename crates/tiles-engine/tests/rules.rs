@@ -7940,12 +7940,12 @@ fn m23_a_matrix_too_narrow_for_its_column_names_thins_them_and_keeps_the_named_o
         drawn.len() > 1 && drawn.len() < weeks.len(),
         "M23: the column names are thinned, {drawn:?}"
     );
-    let named: Vec<&&Item> = names
+    let inked: Vec<&&Item> = names
         .iter()
         .filter(|i| i.emphasis == Emphasis::Ink)
         .collect();
     assert_eq!(
-        named.iter().filter_map(|i| i.text()).collect::<Vec<_>>(),
+        inked.iter().filter_map(|i| i.text()).collect::<Vec<_>>(),
         ["W17"],
         "M23: the named column's name is drawn, in ink"
     );
