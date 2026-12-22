@@ -2591,8 +2591,9 @@ impl Ctx<'_> {
     /// The labels under a plot as they are best read, when that is not as
     /// given: months as `Jan 26`, ISO dates and times short, and on a time
     /// axis a long run kept at a round step ([`periods::readable`]); a run
-    /// still far past what fits then keeps every n-th before any is
-    /// measured, so a long series costs no more than a short one, and the
+    /// still far past what fits, with more labels than the span has pixel
+    /// columns, then keeps every n-th before any is measured, so a long
+    /// series costs no more than a short one, and the
     /// check under the plot thins what is left.
     fn readable_labels(
         &self,
