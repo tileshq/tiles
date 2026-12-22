@@ -1,0 +1,52 @@
+### pid 6374: /Users/lume/.opencode/bin/opencode serve --service
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=tmux
+TERM=tmux-256color
+### pid 7649: /Users/lume/.opencode/bin/opencode serve --stdio --port 0
+TERM=xterm-ghostty
+TERM_PROGRAM=ghostty
+TILES_CACHE_DIR=/Users/lume/Library/Caches/tiles
+TILES_CELL_PX=8x17
+TILES_COLS=99
+TILES_DRAW=block
+TILES_RUN=1
+TILES_SESSION=18ee5152cd8ca488
+TILES_TRACE=/Users/lume/agent/repos/tiles/grok-out/warproute2/wr2-ghostty-trace.txt
+TILES_UPDATE_CHECK=off
+### pid 7650: /tmp/gk/tiles-main mcp
+TERM=xterm-ghostty
+TERM_PROGRAM=ghostty
+TILES_CACHE_DIR=/Users/lume/Library/Caches/tiles
+TILES_CELL_PX=8x17
+TILES_COLS=99
+TILES_DRAW=block
+TILES_RUN=1
+TILES_SESSION=18ee5152cd8ca488
+TILES_TRACE=/Users/lume/agent/repos/tiles/grok-out/warproute2/wr2-ghostty-trace.txt
+TILES_UPDATE_CHECK=off
+TILES_HARNESS=opencode
+TILES_RUN_OMNI=0
+### pid 7644: /tmp/gk/tiles-main run opencode
+TILES_UPDATE_CHECK=off
+TERM=xterm-ghostty
+TERM_PROGRAM=ghostty
+TILES_TRACE=/Users/lume/agent/repos/tiles/grok-out/warproute2/wr2-ghostty-trace.txt
+tiles-mai 7644 lume    0u   CHR   16,1 0t2159099                 889 /dev/ttys001
+tiles-mai 7644 lume    1u   CHR   16,1 0t2159099                 889 /dev/ttys001
+tiles-mai 7644 lume    2u   CHR   16,1 0t2159099                 889 /dev/ttys001
+tiles-mai 7644 lume    7w   REG   1,16      2720             1423493 /Users/lume/agent/repos/tiles/grok-out/warproute2/wr2-ghostty-trace.txt
+### pid 7648: opencode --standalone
+TERM=xterm-ghostty
+TERM_PROGRAM=ghostty
+TILES_CACHE_DIR=/Users/lume/Library/Caches/tiles
+TILES_CELL_PX=8x17
+TILES_COLS=99
+TILES_DRAW=block
+TILES_RUN=1
+TILES_SESSION=18ee5152cd8ca488
+TILES_TRACE=/Users/lume/agent/repos/tiles/grok-out/warproute2/wr2-ghostty-trace.txt
+TILES_UPDATE_CHECK=off
+opencode 7648 lume    0u     CHR               16,2 0t1511469                 891 /dev/ttys002
+opencode 7648 lume    1u     CHR               16,2 0t1511469                 891 /dev/ttys002
+opencode 7648 lume    2u     CHR               16,2 0t1511469                 891 /dev/ttys002
+opencode 7648 lume    4u     CHR               16,2 0t1511469                 891 /dev/ttys002

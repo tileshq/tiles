@@ -1,0 +1,36 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 10:40:43 UTC 2026
+mouse helper exit 0
+opencode v2.6.7
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/deepseek-v4.1-flash-free
+wrote /Users/lume/.config/opencode/opencode.json model opencode/deepseek-v4.1-flash-free
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty wr2-ghostty
+typed exit 0
+still wr2-ghostty-card
+tiles session 18ee5152cd8ca488 on the kitty-placeholders route, 35 rows by 99 columns
+  95612.2 c5d4ec drawn in its block at row 9
+  95612.2 c5d4ec sent settled, 67972 bytes
+  96943.4 row 26 written back from column 5 over 7 columns
+  97041.3 row 26 written back from column 5 over 15 columns
+30:34: execution error: Ghostty got an error: AppleEvent timed out. (-1712)
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp wr2-Warp
+typed exit 0
+still wr2-Warp-card
+tiles session 18ec1591e5293810 on the kitty-precut route, 41 rows by 124 columns
+    410.0 resized to 41 by 128; 0 cards kept until placed again
+  64952.5 56f080 in the cache
+  64952.5 56f080 entrance of 8 frames queued
+  65276.0 56f080 entrance in the terminal
+27:31: execution error: Warp got an error: User canceled. (-128)
+ALL DONE
+card ok wr2-ghostty
+card ok wr2-Warp

@@ -1,0 +1,58 @@
+### pid 6374: /Users/lume/.opencode/bin/opencode serve --service
+TILES_UPDATE_CHECK=off
+TERM_PROGRAM=tmux
+TERM=tmux-256color
+### pid 8093: /Users/lume/.opencode/bin/opencode serve --stdio --port 0
+TERM=xterm-256color
+TERM_PROGRAM=WarpTerminal
+TILES_CACHE_DIR=/Users/lume/Library/Caches/tiles
+TILES_CELL_PX=16x32
+TILES_COLS=82
+TILES_DRAW=block
+TILES_FRAMES=10
+TILES_ROWS=41
+TILES_RUN=1
+TILES_SESSION=18ec1591e5293810
+TILES_TRACE=/Users/lume/agent/repos/tiles/grok-out/warproute2/wr2-Warp-trace.txt
+TILES_UPDATE_CHECK=off
+### pid 8094: /tmp/gk/tiles-main mcp
+TERM=xterm-256color
+TERM_PROGRAM=WarpTerminal
+TILES_CACHE_DIR=/Users/lume/Library/Caches/tiles
+TILES_CELL_PX=16x32
+TILES_COLS=82
+TILES_DRAW=block
+TILES_FRAMES=10
+TILES_ROWS=41
+TILES_RUN=1
+TILES_SESSION=18ec1591e5293810
+TILES_TRACE=/Users/lume/agent/repos/tiles/grok-out/warproute2/wr2-Warp-trace.txt
+TILES_UPDATE_CHECK=off
+TILES_HARNESS=opencode
+TILES_RUN_OMNI=0
+### pid 8088: /tmp/gk/tiles-main run opencode
+TERM=xterm-256color
+TERM_PROGRAM=WarpTerminal
+TILES_UPDATE_CHECK=off
+TILES_TRACE=/Users/lume/agent/repos/tiles/grok-out/warproute2/wr2-Warp-trace.txt
+tiles-mai 8088 lume    0u   CHR   16,1 0t3343186                 893 /dev/ttys001
+tiles-mai 8088 lume    1u   CHR   16,1 0t3343186                 893 /dev/ttys001
+tiles-mai 8088 lume    2u   CHR   16,1 0t3343186                 893 /dev/ttys001
+tiles-mai 8088 lume    7w   REG   1,16      9178             1423740 /Users/lume/agent/repos/tiles/grok-out/warproute2/wr2-Warp-trace.txt
+### pid 8092: opencode --standalone
+TERM=xterm-256color
+TERM_PROGRAM=WarpTerminal
+TILES_CACHE_DIR=/Users/lume/Library/Caches/tiles
+TILES_CELL_PX=16x32
+TILES_COLS=82
+TILES_DRAW=block
+TILES_FRAMES=10
+TILES_ROWS=41
+TILES_RUN=1
+TILES_SESSION=18ec1591e5293810
+TILES_TRACE=/Users/lume/agent/repos/tiles/grok-out/warproute2/wr2-Warp-trace.txt
+TILES_UPDATE_CHECK=off
+opencode 8092 lume    0u     CHR               16,2 0t1571864                 895 /dev/ttys002
+opencode 8092 lume    1u     CHR               16,2 0t1571864                 895 /dev/ttys002
+opencode 8092 lume    2u     CHR               16,2 0t1571864                 895 /dev/ttys002
+opencode 8092 lume    4u     CHR               16,2 0t1571864                 895 /dev/ttys002
