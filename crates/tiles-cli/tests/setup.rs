@@ -139,6 +139,15 @@ fn tiles_with(root: &Path, args: &[&str], stdin: Option<&str>, vars: &[(&str, &O
     child.wait_with_output().unwrap()
 }
 
+/// The `OpenCode` permission keys of the pane's tools, which an install sets
+/// to `ask` where the build has them (ADR-073).
+fn pane_keys() -> Vec<String> {
+    tiles_mcp::PANE_TOOLS
+        .iter()
+        .map(|tool| format!("tiles_{tool}"))
+        .collect()
+}
+
 fn text(out: &Output) -> String {
     format!(
         "{}{}",
@@ -281,12 +290,15 @@ fn a_half_set_omni_login_installs_to_ask() {
     let root = machine("half-set");
     let opencode = root.join("home/.config/opencode/config.json");
     let codex = root.join("home/.codex/config.toml");
-    let asks = serde_json::json!({
+    let mut asks = serde_json::json!({
         "tiles_chart": "ask",
         "tiles_theme": "ask",
         "tiles_omni_topics": "ask",
         "tiles_omni_fields": "ask",
     });
+    for key in pane_keys() {
+        asks[key] = "ask".into();
+    }
     let config = || -> serde_json::Value {
         serde_json::from_slice(&std::fs::read(&opencode).unwrap()).unwrap()
     };
@@ -431,7 +443,12 @@ fn no_login_or_a_blank_one_installs_as_before() {
             let config = root.join("home/.config/opencode/config.json");
             let config = std::fs::read_to_string(config).unwrap();
             let codex = std::fs::read_to_string(root.join("home/.codex/config.toml")).unwrap();
-            assert!(!config.contains("\"ask\""), "{config}");
+            let read: serde_json::Value = serde_json::from_str(&config).unwrap();
+            let panes = pane_keys();
+            for (key, value) in read["permission"].as_object().unwrap() {
+                let asks = panes.contains(key);
+                assert_eq!(value, if asks { "ask" } else { "allow" }, "{config}");
+            }
             assert!(!codex.contains("approval"), "{codex}");
         };
         let out = tiles_with(&root, &["setup", "--yes"], None, vars);

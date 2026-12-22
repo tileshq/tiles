@@ -199,6 +199,7 @@ pub fn opencode_config(
     let allowed = crate::harness::pre_approved(reach, allow);
     let mut tools = vec![tiles_mcp::TOOL_NAME, tiles_mcp::THEME_TOOL];
     tools.extend(reach.data_tools());
+    tools.extend(tiles_mcp::PANE_TOOLS);
     let permission = |t: &&str| json!(if allowed.contains(t) { "allow" } else { "ask" });
     json!({
         "mcp": { "tiles": {

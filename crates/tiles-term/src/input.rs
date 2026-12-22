@@ -1,6 +1,7 @@
 //! What the terminal sends `tiles pane` while the pane owns the screen
 //! (ADR-063): SGR mouse reports (modes 1003 and 1006, in pixels under mode
-//! 1016), a few keys, and the replies to the pane's start-up probe.
+//! 1016), focus reports (mode 1004), a few keys, and the replies to the pane's
+//! start-up probe.
 //!
 //! The parser is total: it reads any byte sequence one byte at a time,
 //! returns an [`Event`] for what it recognises and drops the rest, keeps at
@@ -33,6 +34,8 @@ pub enum Event {
         /// Height.
         height: u16,
     },
+    /// The pane got the keyboard, or lost it (mode 1004).
+    Focus(bool),
     /// The device attributes reply, which ends the start-up probe.
     DeviceAttributes,
 }
@@ -288,6 +291,8 @@ fn interpret(params: &[u8], last: u8) -> Option<Event> {
             let (height, width) = (u16::try_from(n[1]).ok()?, u16::try_from(n[2]).ok()?);
             (n[0] == 6 && height > 0 && width > 0).then_some(Event::CellSize { width, height })
         }
+        (None, b'I') => Some(Event::Focus(true)),
+        (None, b'O') => Some(Event::Focus(false)),
         (None, b'A') => Some(Event::Key(Key::Up)),
         (None, b'B') => Some(Event::Key(Key::Down)),
         (Some(_), b'~') => match numbers::<1>(params)? {
@@ -392,6 +397,16 @@ mod tests {
         );
         // Another mode's reply, a zero cell and a window size say nothing.
         assert_eq!(parse(b"\x1b[?2026;2$y\x1b[6;0;16t\x1b[4;900;1600t"), []);
+    }
+
+    #[test]
+    fn focus_reports_are_read_and_nothing_like_them() {
+        assert_eq!(
+            parse(b"\x1b[I\x1b[O"),
+            [Event::Focus(true), Event::Focus(false)]
+        );
+        // Tabs forward by a count, a function key and text are none.
+        assert_eq!(parse(b"\x1b[1I\x1b[?1004;1O\x1bOI"), []);
     }
 
     #[test]

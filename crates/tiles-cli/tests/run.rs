@@ -26,6 +26,14 @@ fn dry_run(dir: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+/// The tools every server lists, data source or none: the pane's only in a
+/// build that has it (ADR-073).
+fn own_tools() -> Vec<&'static str> {
+    let mut tools = vec!["chart", "theme"];
+    tools.extend(tiles_mcp::PANE_TOOLS);
+    tools
+}
+
 fn text_of(out: &Output) -> String {
     format!(
         "{}{}",
@@ -390,6 +398,24 @@ fn claude_plan(c: &mut Command) -> (Option<String>, serde_json::Map<String, serd
 }
 
 const DRY_RUN: [&str; 5] = ["run", "--dry-run", "--terminal", "warp", "claude"];
+
+// ADR-073: the openers read the terminal's own variables, and `--terminal`.
+#[cfg(debug_assertions)]
+#[test]
+fn the_mcp_server_gets_the_terminals_own_variables() {
+    let root = machine("opener-env");
+    let (_, env) = claude_plan(
+        tiles_in(&root)
+            .env("TERM_PROGRAM", "WezTerm")
+            .env("WEZTERM_PANE", "42")
+            .args(DRY_RUN),
+    );
+    assert_eq!(env["TERM_PROGRAM"], "WezTerm");
+    assert_eq!(env["WEZTERM_PANE"], "42");
+    assert_eq!(env["TILES_TERMINAL"], "warp");
+    assert!(!env.contains_key("HERDR_PANE_ID"));
+    let _ = std::fs::remove_dir_all(&root);
+}
 
 #[test]
 #[allow(clippy::too_many_lines)] // One machine, its settings rewritten case by case.
@@ -836,7 +862,7 @@ fn a_codex_install_forwards_the_omni_cli_login_by_name() {
     let plain = codex_installed(&root, false);
     assert!(!plain.contains_key("env_vars") && !plain.contains_key("default_tools_approval_mode"));
     let (tools, _) = served(&root, &server_env(&plain));
-    assert_eq!(tools, ["chart", "theme"]);
+    assert_eq!(tools, own_tools());
 
     let with = codex_installed(&root, true);
     assert_eq!(
@@ -864,7 +890,7 @@ fn an_installed_codex_session_says_what_its_login_lacks_and_keeps_the_limit() {
     let with = codex_installed(&root, true);
     // A Codex started without the two variables says how to get them there.
     let (tools, chart) = served_by(&mut tiles_in(&root), &server_env(&with));
-    assert_eq!(tools, ["chart", "theme"]);
+    assert_eq!(tools, own_tools());
     let said = chart["content"][0]["text"].as_str().unwrap();
     for fix in [
         "OMNI_BASE_URL",
@@ -1045,7 +1071,7 @@ fn an_opencode_install_does_not_count_the_omni_cli_login() {
     assert!(!said.contains("without asking"), "{said}");
     let env = config["mcp"]["tiles"]["environment"].as_object().unwrap();
     let (tools, chart) = served(&root, env);
-    assert_eq!(tools, ["chart", "theme"]);
+    assert_eq!(tools, own_tools());
     let said = chart["content"][0]["text"].as_str().unwrap();
     assert!(said.contains("Omni is not configured"), "{said}");
     let _ = std::fs::remove_dir_all(&root);
@@ -1219,7 +1245,7 @@ fn a_server_whose_session_was_pre_approved_without_omni_refuses_omni() {
     let (tools, env) = claude_plan(tiles_in(&root).args(DRY_RUN));
     assert!(tools.is_some(), "this session runs tiles_chart unasked");
     let (tools, chart) = served(&root, &env);
-    assert_eq!(tools, ["chart", "theme"]);
+    assert_eq!(tools, own_tools());
     assert_eq!(chart["isError"], true, "{chart}");
     let said = chart["content"][0]["text"].as_str().unwrap();
     assert!(
@@ -1242,7 +1268,7 @@ fn a_server_whose_session_was_pre_approved_without_omni_refuses_omni() {
     let mut unmarked = env;
     unmarked.remove("TILES_RUN_OMNI");
     let (tools, chart) = served(&root, &unmarked);
-    assert_eq!(tools, ["chart", "theme"]);
+    assert_eq!(tools, own_tools());
     let said = chart["content"][0]["text"].as_str().unwrap();
     assert!(said.contains("Omni is not configured"), "{said}");
     for (k, v) in [

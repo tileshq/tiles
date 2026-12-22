@@ -6,7 +6,9 @@
 //! and places several cards on one picture, [`cache`] keeps cards owner-only,
 //! [`instructions`] holds the session instruction every harness gets,
 //! [`settings`] keeps the theme the user picked and [`theme`] lists and sets
-//! it. [`source`] is the seam other data sources join through.
+//! it. [`source`] is the seam other data sources join through. `pane`, in
+//! the builds that have `tiles pane`, holds the tools that open it and read
+//! it (ADR-073).
 //! [`look_from_env`] reads the terminal geometry `tiles run` hands the
 //! server, and [`companion_from_env`] whether its companion window shows
 //! the cards.
@@ -16,6 +18,8 @@ pub mod cache;
 pub mod card;
 pub mod failure;
 pub mod instructions;
+#[cfg(debug_assertions)]
+pub mod pane;
 pub mod server;
 pub mod settings;
 pub mod source;
@@ -48,6 +52,16 @@ pub fn current_name<'a>(name: &'a str, listed: &[&str]) -> &'a str {
         _ => name,
     }
 }
+
+/// The tools that open the pane and read what the user picked on it
+/// (ADR-073), in the builds that have the pane; a release build has none
+/// until the pane launches (ADR-070).
+#[cfg(debug_assertions)]
+pub const PANE_TOOLS: &[&str] = &[pane::OPEN_TOOL, pane::STATE_TOOL];
+/// The tools that open the pane and read what the user picked on it
+/// (ADR-073): none in a build without the pane (ADR-070).
+#[cfg(not(debug_assertions))]
+pub const PANE_TOOLS: &[&str] = &[];
 
 /// The intent schema version the tool accepts.
 #[must_use]

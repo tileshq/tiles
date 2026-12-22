@@ -36,6 +36,7 @@ fn event() -> impl Strategy<Value = Event> {
         key.prop_map(Event::Key),
         any::<bool>().prop_map(Event::PixelMouse),
         (1u16.., 1u16..).prop_map(|(width, height)| Event::CellSize { width, height }),
+        any::<bool>().prop_map(Event::Focus),
         Just(Event::DeviceAttributes),
     ]
 }
@@ -67,6 +68,7 @@ fn sent(event: Event, alt: bool) -> Vec<u8> {
             format!("\x1b[?1016;{}$y", if known { 2 } else { 0 }).into_bytes()
         }
         Event::CellSize { width, height } => format!("\x1b[6;{height};{width}t").into_bytes(),
+        Event::Focus(on) => if on { b"\x1b[I" } else { b"\x1b[O" }.to_vec(),
         Event::DeviceAttributes => b"\x1b[?62;4;22c".to_vec(),
     }
 }

@@ -167,6 +167,7 @@ fn server_env(
         allow: Vec::new(),
         settings: None,
         look_env: look,
+        opener_env: Vec::new(),
         force_wrapper: false,
         composed: true,
         session: run.session,

@@ -17,8 +17,9 @@ the binary, which finds everything `strings` would, for:
             every asset key written as a JSON
             key ("key":), less the few the add-ons `tiles` embeds also use
             (crates/tiles-cli/src/addons.rs)
-    unreleased  the usage line of a command a release build leaves out
-            until it launches: `tiles pane` (ADR-070)
+    unreleased  what a release build leaves out until it launches: the usage
+            line of `tiles pane` (ADR-070), and the tools and openers that
+            go with it (ADR-073)
 
 The assets are the source tree's plain tokens (`assets/plain/tokens.json`,
 ADR-037) and forms, or, for a build that took a design pack
@@ -40,10 +41,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PATHS = (b"/Users/", b"/home/", b".cargo/registry", b"crates/tiles-")
-# Commands a release build leaves out until they launch (ADR-070), by their
-# usage line. Each needle must stay a prefix of that command's `USAGE`
-# constant.
-UNRELEASED = (b"tiles pane <chart.json",)
+# What a release build leaves out until it launches (ADR-070): `tiles pane` by
+# its usage line, and by name the tools that open and read it and the scripts
+# of its openers (ADR-073). The usage needle must stay a prefix of that
+# command's `USAGE` constant.
+UNRELEASED = (b"tiles pane <chart.json", b"pane_open", b"pane_state", b"Zenbu Labs")
 # Bytes x86 code holds anyway: `jmp` (0x23 operand) then 0x66 NOP prefixes.
 CODE_SPELLED = {"#ffffff"}
 # The deepest a bracket pair beside a decimal triple may nest.
