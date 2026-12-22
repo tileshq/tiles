@@ -58,9 +58,11 @@ fn scene_of(v: &serde_json::Value) -> Result<Scene, RenderError> {
     Ok(first)
 }
 
-/// The colours a role may take in a palette.
-fn role_colours(p: &Palette, role: Emphasis) -> Vec<Rgba> {
+/// The colours a role may take in a palette. `fall_bar` admits the accent's
+/// lighter tint, which only a waterfall's fall bars take (ADR-175).
+fn role_colours(p: &Palette, role: Emphasis, fall_bar: bool) -> Vec<Rgba> {
     match role {
+        Emphasis::Accent if fall_bar => vec![p.accent, p.accent_tint()],
         Emphasis::Accent => vec![p.accent],
         Emphasis::Bad => vec![p.bad, p.bad_soft],
         Emphasis::Grey => vec![p.grey],
@@ -94,9 +96,13 @@ fn assert_same_but_colours(e: &Engine, a: &Scene, b: &Scene) {
         let opaque = |c: Rgba| Rgba { a: 255, ..c };
         assert!(
             y.color.a == x.color.a
-                && role_colours(palette, y.emphasis)
-                    .into_iter()
-                    .any(|c| opaque(c) == opaque(y.color)),
+                && role_colours(
+                    palette,
+                    y.emphasis,
+                    b.form == "waterfall" && y.part == Part::Mark
+                )
+                .into_iter()
+                .any(|c| opaque(c) == opaque(y.color)),
             "{theme}: {y:?} takes its role's colour"
         );
     }
@@ -216,6 +222,29 @@ fn k3_single_series_without_highlight_is_all_accent() {
             s.marks().all(|m| m.emphasis == Emphasis::Accent),
             "K3 {form}"
         );
+        // The accent itself in every theme: the lighter tint is a waterfall
+        // fall's alone (ADR-175), so no other form may draw it.
+        let mut v = fixture(form);
+        v.as_object_mut().unwrap().remove("highlight");
+        v["title"] = "The finding names no mark".into();
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let e = engine();
+        for &theme in Theme::all() {
+            let opts = Options {
+                theme,
+                ..Options::default()
+            };
+            let s = e.scene(&intent, &opts).unwrap();
+            let accent = e.tokens().palette(theme).accent;
+            for m in s.marks() {
+                assert_eq!(
+                    (m.color.r, m.color.g, m.color.b),
+                    (accent.r, accent.g, accent.b),
+                    "K3 {form}, {}: {m:?} is the accent, not its tint",
+                    theme.name()
+                );
+            }
+        }
     }
 }
 
@@ -5878,7 +5907,7 @@ fn a_last_row_the_rows_before_add_up_to_is_drawn_as_the_closing_total() {
     assert_eq!(
         values,
         [
-            "+$120,000",
+            "$120,000",
             "+$41,000",
             "+$9,000",
             "−$12,000",
@@ -5895,20 +5924,27 @@ fn a_last_row_the_rows_before_add_up_to_is_drawn_as_the_closing_total() {
         (Emphasis::Muted, Some(5)),
         "the row's own mark, drawn as the total"
     );
+    assert_eq!(
+        s.marks().next().map(|m| m.emphasis),
+        Some(Emphasis::Muted),
+        "a total read from the values draws the first row as the total is (ADR-175)"
+    );
     assert_eq!(mended(&v), [READ_NOTE]);
-    // Named, it is the same card, without the note.
+    // Named, it is the same card, without the note (ADR-175).
     let mut named = v.clone();
     named["total"] = "This month".into();
-    assert_eq!(texts(&scene_of(&named).unwrap(), Part::Value), values);
+    let s = scene_of(&named).unwrap();
+    assert_eq!(texts(&s, Part::Value), values);
+    assert_eq!(s.marks().next().map(|m| m.emphasis), Some(Emphasis::Muted));
     assert_eq!(mended(&named), Vec::<String>::new());
     // Steps that add up by chance, 1 + 2 = 3, read the same way: the card
-    // ends on 3, not 6, and the note tells the model how to say otherwise.
+    // ends on 3, not 6, its first row unsigned and muted (ADR-175), and
+    // the note tells the model how to say otherwise.
     let quarters = rows(&[("Q1", 1.0), ("Q2", 2.0), ("Q3", 3.0)]);
     let mut v = intent("waterfall", &fields, &quarters);
-    assert_eq!(
-        texts(&scene_of(&v).unwrap(), Part::Value),
-        ["+1", "+2", "3"]
-    );
+    let s = scene_of(&v).unwrap();
+    assert_eq!(texts(&s, Part::Value), ["1", "+2", "3"]);
+    assert_eq!(s.marks().next().map(|m| m.emphasis), Some(Emphasis::Muted));
     assert_eq!(mended(&v), [READ_NOTE]);
     v["total"] = false.into();
     let s = scene_of(&v).unwrap();
@@ -6063,6 +6099,287 @@ fn a_waterfalls_closing_name_is_never_thinned_out() {
     }
 }
 
+/// The bundle-size bridge: v2.3, four changes, v2.4.
+fn bundle_bridge(tone: &str) -> serde_json::Value {
+    let rows: Vec<serde_json::Value> = [
+        ("v2.3", 1840),
+        ("chart lib", 212),
+        ("icons", 38),
+        ("tree-shaking", -96),
+        ("lodash removed", -71),
+        ("v2.4", 1923),
+    ]
+    .iter()
+    .map(|(s, v)| serde_json::json!({"step": s, "kb": v}))
+    .collect();
+    serde_json::json!({
+        "v": 1, "form": "waterfall", "title": "The bundle grew 83 KB from v2.3 to v2.4",
+        "claim": {"kind": "change", "tone": tone},
+        "fields": {"x": "step", "y": "kb"}, "data": {"rows": rows}
+    })
+}
+
+/// A waterfall drawn to a closing total, named in `total` or read from the
+/// values, draws its first row as the total is drawn: its figure unsigned
+/// in ink, its bar in the total's muted colour. With no closing row the
+/// first row is a signed step. Falls take a lighter tint of the accent
+/// beside the rises' accent, and red only when the claim is bad (ADR-175,
+/// K2).
+#[test]
+#[allow(clippy::too_many_lines)] // Bridge, movements and steps: every bar and figure of each.
+fn a_waterfall_reads_its_opening_value_plainly_and_tints_its_falls() {
+    let e = engine();
+    let figures = ["1,840", "+212", "+38", "\u{2212}96", "\u{2212}71", "1,923"];
+    for tone in ["good", "neutral", "bad"] {
+        let mut named = bundle_bridge(tone);
+        named["total"] = "v2.4".into();
+        for (v, how) in [(named, "named"), (bundle_bridge(tone), "read")] {
+            let s = scene_of(&v).unwrap();
+            let pal = e.tokens().palette(s.theme);
+            assert_eq!(
+                texts(&s, Part::Value),
+                figures,
+                "{tone}, {how}: the first figure carries no sign"
+            );
+            let fall = if tone == "bad" {
+                (Emphasis::Bad, pal.bad)
+            } else {
+                (Emphasis::Accent, pal.accent_tint())
+            };
+            let rise = (Emphasis::Accent, pal.accent);
+            let muted = (Emphasis::Muted, pal.muted);
+            let marks: Vec<(Emphasis, Rgba)> = s.marks().map(|m| (m.emphasis, m.color)).collect();
+            assert_eq!(
+                marks,
+                [muted, rise, rise, fall, fall, muted],
+                "{tone}, {how}: the first muted as the total, rises in the accent, falls tinted or red"
+            );
+            assert_ne!(
+                pal.accent_tint(),
+                pal.accent,
+                "the tint is told from the accent"
+            );
+            let figures: Vec<(Emphasis, Rgba)> =
+                s.part(Part::Value).map(|t| (t.emphasis, t.color)).collect();
+            assert_eq!(
+                (figures[0], figures[5]),
+                ((Emphasis::Ink, pal.ink), (Emphasis::Ink, pal.ink)),
+                "{tone}, {how}: the first figure in ink, as the total's"
+            );
+            // A fall's figure is written in the accent itself, not the tint,
+            // which may sit under text contrast on the card; red on a bad claim.
+            let fall_figure = if tone == "bad" {
+                (Emphasis::Bad, pal.bad)
+            } else {
+                (Emphasis::Accent, pal.accent)
+            };
+            assert_eq!(
+                (figures[3], figures[4]),
+                (fall_figure, fall_figure),
+                "{tone}, {how}: the falls' figures in the accent, or red"
+            );
+        }
+    }
+    // Movements to a closing row, named or read from the values: the first,
+    // New, is drawn as the total is, unsigned and muted.
+    let mut read = fixture("waterfall");
+    read["data"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"movement": "Net new", "arr": 417}));
+    let mut named = read.clone();
+    named["total"] = "Net new".into();
+    for (v, how) in [(named, "named"), (read, "read")] {
+        let s = scene_of(&v).unwrap();
+        let pal = e.tokens().palette(s.theme);
+        assert_eq!(
+            texts(&s, Part::Value),
+            ["412", "+286", "\u{2212}94", "\u{2212}187", "417"],
+            "{how}"
+        );
+        let first = s.marks().next().unwrap();
+        assert_eq!(
+            (first.emphasis, first.color),
+            (Emphasis::Muted, pal.muted),
+            "{how}: New is muted as the total"
+        );
+        let figure = s.part(Part::Value).next().unwrap();
+        assert_eq!(
+            (figure.emphasis, figure.color),
+            (Emphasis::Ink, pal.ink),
+            "{how}"
+        );
+    }
+    // Steps with no closing row start from zero as changes: the first keeps
+    // its sign and the rise's accent.
+    let s = scene("waterfall");
+    let pal = e.tokens().palette(s.theme);
+    assert_eq!(texts(&s, Part::Value)[0], "+412");
+    let first = s.marks().next().unwrap();
+    assert_eq!(
+        (first.emphasis, first.color),
+        (Emphasis::Accent, pal.accent)
+    );
+    let figure = s.part(Part::Value).next().unwrap();
+    assert_eq!(
+        (figure.emphasis, figure.color),
+        (Emphasis::Accent, pal.accent)
+    );
+    let falls: Vec<Rgba> = s.marks().skip(2).take(2).map(|m| m.color).collect();
+    assert_eq!(
+        falls,
+        [pal.accent_tint(); 2],
+        "a good quarter's falls are no red"
+    );
+    let fall_figures: Vec<(Emphasis, Rgba)> = s
+        .part(Part::Value)
+        .skip(2)
+        .take(2)
+        .map(|t| (t.emphasis, t.color))
+        .collect();
+    assert_eq!(
+        fall_figures,
+        [(Emphasis::Accent, pal.accent); 2],
+        "Contraction and Churn are written in the accent, not the tint"
+    );
+}
+
+/// A closing total named in `total` with one row before it still opens
+/// with that row drawn as the total is: unsigned, in ink, on a muted bar
+/// (ADR-175).
+#[test]
+fn a_waterfall_with_one_row_before_its_named_total_opens_with_it() {
+    let e = engine();
+    let one = serde_json::json!({
+        "v": 1, "form": "waterfall", "title": "The bundle held at 1,840 KB from v2.3 to v2.4",
+        "claim": {"kind": "change", "tone": "neutral"},
+        "fields": {"x": "step", "y": "kb"}, "total": "v2.4",
+        "data": {"rows": [{"step": "v2.3", "kb": 1840}, {"step": "v2.4", "kb": 1840}]}
+    });
+    let s = scene_of(&one).unwrap();
+    let pal = e.tokens().palette(s.theme);
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["1,840", "1,840"],
+        "one row before a named total"
+    );
+    let marks: Vec<(Emphasis, Rgba)> = s.marks().map(|m| (m.emphasis, m.color)).collect();
+    let muted = (Emphasis::Muted, pal.muted);
+    assert_eq!(
+        marks,
+        [muted, muted],
+        "one row before a named total: both muted"
+    );
+    let first = s.part(Part::Value).next().unwrap();
+    assert_eq!((first.emphasis, first.color), (Emphasis::Ink, pal.ink));
+}
+
+/// A waterfall's named step takes the accent, or red on a bad claim,
+/// whichever way it moves; the other steps are grey, and the first row is
+/// muted as the closing total is. The title names the step as written, so the
+/// highlight holds on the model's route (K1, K2, ADR-175).
+#[test]
+fn a_waterfalls_named_step_alone_takes_the_accent() {
+    let e = engine();
+    for (tone, hl, row, title) in [
+        (
+            "good",
+            "lodash removed",
+            4,
+            "With lodash removed the bundle still grew 83 KB from v2.3 to v2.4",
+        ),
+        (
+            "bad",
+            "chart lib",
+            1,
+            "The chart lib grew the bundle 212 KB from v2.3 to v2.4",
+        ),
+    ] {
+        for named_total in [true, false] {
+            let mut v = bundle_bridge(tone);
+            v["title"] = title.into();
+            v["highlight"] = serde_json::json!([hl]);
+            if named_total {
+                v["total"] = "v2.4".into();
+            }
+            let s = scene_of(&v).unwrap();
+            let pal = e.tokens().palette(s.theme);
+            let named = if tone == "bad" {
+                (Emphasis::Bad, pal.bad)
+            } else {
+                (Emphasis::Accent, pal.accent)
+            };
+            for (i, m) in s.marks().enumerate() {
+                let want = if m.highlighted {
+                    named
+                } else if i == 0 || i == 5 {
+                    (Emphasis::Muted, pal.muted)
+                } else {
+                    (Emphasis::Grey, pal.grey)
+                };
+                assert_eq!(
+                    (m.emphasis, m.color),
+                    want,
+                    "{tone}, {hl}, total named {named_total}: {m:?}"
+                );
+            }
+            assert_eq!(s.marks().filter(|m| m.highlighted).count(), 1, "{hl}");
+            let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+            e.mend(&mut intent);
+            assert_eq!(intent.highlight, [hl], "the title names {hl}");
+            for theme in [light(), dark()] {
+                let opts = Options {
+                    theme,
+                    ..Options::default()
+                };
+                let s = e.scene(&intent, &opts).unwrap();
+                let pal = e.tokens().palette(theme);
+                let named = if tone == "bad" {
+                    (Emphasis::Bad, pal.bad)
+                } else {
+                    (Emphasis::Accent, pal.accent)
+                };
+                let lit: Vec<(Option<usize>, Emphasis, Rgba)> = s
+                    .marks()
+                    .filter(|m| m.highlighted)
+                    .map(|m| (m.datum, m.emphasis, m.color))
+                    .collect();
+                assert_eq!(
+                    lit,
+                    [(Some(row), named.0, named.1)],
+                    "{theme:?}, {hl}, total named {named_total}: the named step alone"
+                );
+            }
+        }
+    }
+}
+
+/// The tint a waterfall's falls take keeps 3:1 against the card in every
+/// theme the build carries, so a fall stays a mark that can be seen
+/// (WCAG 1.4.11), and recedes from the accent toward the card (ADR-175).
+#[test]
+fn a_waterfalls_fall_tint_keeps_three_to_one_on_the_card_in_every_theme() {
+    let e = engine();
+    for &theme in Theme::all() {
+        let pal = e.tokens().palette(theme);
+        let tint = pal.accent_tint();
+        let ratio = tint.contrast(pal.card);
+        assert!(
+            ratio >= 3.0,
+            "{theme:?}: the fall tint is {ratio:.2}:1 on the card"
+        );
+        assert_ne!(
+            tint, pal.accent,
+            "{theme:?}: the tint is told from the accent"
+        );
+        let accent = pal.accent.contrast(pal.card);
+        assert!(
+            ratio < accent,
+            "{theme:?}: the fall tint, {ratio:.2}:1, recedes toward the card from the accent's {accent:.2}:1"
+        );
+    }
+}
+
 /// A closing total row whose x value is a number is named by that number.
 #[test]
 fn a_numeric_total_names_a_numeric_closing_row() {
@@ -6080,7 +6397,16 @@ fn a_numeric_total_names_a_numeric_closing_row() {
         labels.contains(&"2024".to_string()) && !labels.contains(&"Total".to_string()),
         "{labels:?}"
     );
-    assert_eq!(texts(&s, Part::Value), ["+100", "+20", "120"]);
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["100", "+20", "120"],
+        "the first figure is unsigned (ADR-175)"
+    );
+    assert_eq!(
+        s.marks().next().map(|m| m.emphasis),
+        Some(Emphasis::Muted),
+        "and muted, as the total is"
+    );
 }
 
 /// A total naming a row that is not last, or no row, is refused: the steps
