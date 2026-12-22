@@ -4,7 +4,7 @@
 use skia_safe::Rect;
 use tiles_intent::Scale;
 
-use super::{Ctx, MIDDLE, PAD, Under, overlaps, symbol_radius, text_rect};
+use super::{Ctx, MIDDLE, PAD, TOP, Under, overlaps, symbol_radius, text_rect};
 use crate::format::NumberFormat;
 use crate::scale::{Linear, log_domain, nice, ticks};
 use crate::scene::{Anchor, Emphasis, Grow, Item, Part, Shape};
@@ -27,6 +27,10 @@ const DASH: f32 = 3.0;
 
 /// The room between a quarter's name and its rules or the plot's edge.
 const QUARTER_GAP: f32 = 6.0;
+
+/// The room between the x tick labels and the size key, in the label's
+/// size.
+const KEY_GAP: f32 = 0.5;
 
 /// One point: its row, x, y, label and drawn radius.
 struct Point {
@@ -190,6 +194,7 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
         })
     });
     let mut label_boxes: Vec<Rect> = Vec::new();
+    let mut mark_boxes: Vec<Rect> = Vec::new();
     for i in order {
         let p = &pts[i];
         let hl = !p.label.is_empty() && c.is_highlight(&p.label);
@@ -214,37 +219,55 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
                 .grow(Grow::Fade),
         );
         if hl {
+            mark_boxes.push(Rect::from_ltrb(cx - r, cy - r, cx + r, cy + r));
             let vs = c.value_style();
-            let w = c.width_of(&p.label, vs);
             // Keep the label inside the plot, clear of the axis labels.
             let ly = cy.clamp(top + vs.size * 0.6, top + h - vs.size * 0.6);
             let base = ly + (MIDDLE * vs.size).round();
             // Labels sit right of the point unless that would leave the
             // plot, or cross a quarter's name where the other side does not
-            // and stays inside the plot.
-            let room = right - cx - r - 5.0;
+            // and stays inside the plot. Where neither side holds the whole
+            // label, it is cut to the wider side's room, so it never leaves
+            // the plot for the axis labels or the card's edge.
             let after = (cx + r + 5.0, Anchor::Start);
             let before = (cx - r - 5.0, Anchor::End);
+            let (room_after, room_before) = (right - after.0, before.0 - left);
+            let chars: Vec<char> = p.label.chars().collect();
+            let whole = c.width_of(&p.label, vs);
             let clear = |(lx, anchor): (f32, Anchor)| {
-                let b = text_rect(w, lx, base, vs, anchor);
+                let b = text_rect(whole, lx, base, vs, anchor);
                 !names.iter().any(|(_, n)| overlaps(&b, n))
             };
-            let fits_before = before.0 - w >= left;
-            let (lx, anchor) = if w > room || (fits_before && !clear(after) && clear(before)) {
-                before
+            let ((lx, anchor), shown) = if whole <= room_after {
+                if whole <= room_before && !clear(after) && clear(before) {
+                    (before, p.label.clone())
+                } else {
+                    (after, p.label.clone())
+                }
+            } else if whole <= room_before {
+                (before, p.label.clone())
+            } else if room_after >= room_before {
+                (after, c.fit_end(&chars, vs, room_after.max(0.0)))
             } else {
-                after
+                (before, c.fit_end(&chars, vs, room_before.max(0.0)))
             };
+            let w = c.width_of(&shown, vs);
             label_boxes.push(text_rect(w, lx, base, vs, anchor));
             let at = c.items.len();
-            c.text(Part::Value, p.label.clone(), lx, base, vs, anchor, (e, col));
+            c.text(Part::Value, shown, lx, base, vs, anchor, (e, col));
             c.items[at].grow = Grow::Fade;
         }
     }
-    // A quarter's name gives way to a named point's label it would cross.
+    // A quarter's name gives way to a named point, and to its label, that it
+    // would cross.
     let crossed: Vec<usize> = names
         .iter()
-        .filter(|(_, n)| label_boxes.iter().any(|b| overlaps(b, n)))
+        .filter(|(_, n)| {
+            label_boxes
+                .iter()
+                .chain(&mark_boxes)
+                .any(|b| overlaps(b, n))
+        })
         .map(|(at, _)| *at)
         .collect();
     for at in crossed.into_iter().rev() {
@@ -255,7 +278,68 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
     if log {
         below += c.log_title((left, right), bottom + below, true);
     }
-    bottom + below + PAD - c.top
+    let key = if sized {
+        size_key(c, largest, size_format, (left, right), bottom + below, ls)
+    } else {
+        0.0
+    };
+    bottom + below + key + PAD - c.top
+}
+
+/// The size key: one muted line under the x tick labels that names what a
+/// point's area counts and the largest size, cut to the plot's width
+/// (ADR-177). Returns the height it takes.
+fn size_key(
+    c: &mut Ctx,
+    largest: f64,
+    format: NumberFormat,
+    (left, right): (f32, f32),
+    under: f32,
+    ls: Style,
+) -> f32 {
+    let name = c
+        .intent
+        .fields
+        .get("size")
+        .map(|n| tiles_intent::text::drawable(n))
+        .unwrap_or_default();
+    let name = if name.is_empty() {
+        "the size".to_string()
+    } else {
+        name
+    };
+    let most = format.format(largest);
+    // The longest wording the plot's width holds, so a narrow card keeps the
+    // size's name before the largest size; the shortest is cut to fit.
+    let wordings = [
+        format!("Bubble area is {name}, largest {most}"),
+        format!("Area is {name}, largest {most}"),
+        format!("Bubble area is {name}"),
+        format!("Area is {name}"),
+    ];
+    let room = right - left;
+    let shown = wordings
+        .iter()
+        .find(|w| c.width_of(w, ls) <= room)
+        .cloned()
+        .unwrap_or_else(|| {
+            let chars: Vec<char> = wordings[3].chars().collect();
+            c.fit_end(&chars, ls, room)
+        });
+    let gap = (ls.size * KEY_GAP).round();
+    let base = under + gap + (TOP * ls.size).round();
+    let at = c.items.len();
+    c.text(
+        Part::AxisLabel,
+        shown,
+        left,
+        base,
+        ls,
+        Anchor::Start,
+        (Emphasis::Muted, c.pal.muted),
+    );
+    c.items[at].grow = Grow::Fade;
+    gap + ls.size
 }
 
 /// A dashed rule from `from` to `to`, level or upright, in the first

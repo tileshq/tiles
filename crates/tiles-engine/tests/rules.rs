@@ -14979,3 +14979,288 @@ fn m29_a_scatter_takes_a_size_and_only_a_scatter_takes_quadrants() {
         "M29: no size, one radius"
     );
 }
+
+/// The scene of `v` at `width`, alone or among other cards on a board, as
+/// the plain route or mended first as the model's route draws it.
+fn scatter_at(v: &serde_json::Value, width: f32, among: bool, mended: bool) -> Scene {
+    let e = engine();
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    if mended {
+        e.mend(&mut intent);
+    }
+    let opts = Options {
+        width,
+        ..Options::default()
+    };
+    let align = tiles_engine::Align {
+        among,
+        ..tiles_engine::Align::default()
+    };
+    e.scene_aligned(&intent, &opts, align)
+        .unwrap_or_else(|err| panic!("M29: {width} px: {err}"))
+}
+
+/// The size key of a scatter's scene, if it draws one.
+fn size_key(s: &Scene) -> Option<&Item> {
+    s.part(Part::AxisLabel).find(|i| {
+        i.text()
+            .is_some_and(|t| t.starts_with("Bubble area") || t.starts_with("Area is"))
+    })
+}
+
+/// M29: a sized scatter draws a one-line muted key under the x tick labels
+/// that names the size column and the largest size, whatever subtitle the
+/// model sends, alone and on a board, inside the plot's width and on the
+/// card at every width from the least.
+#[test]
+#[allow(clippy::many_single_char_names)] // Test geometry: e, s, v, b.
+fn m29_a_size_key_names_what_the_areas_count() {
+    let e = engine();
+    let v = fixture("scatter-bubble");
+    let s = scene_of(&v).unwrap();
+    let key = size_key(&s).expect("M29: a sized scatter draws a size key");
+    assert_eq!(
+        key.text(),
+        Some("Bubble area is requests a minute, largest 2,800"),
+        "M29: the key names the size column and the largest size"
+    );
+    assert_eq!(key.emphasis, Emphasis::Muted, "M29: the key is quiet");
+    let mut plain = fixture("scatter-bubble");
+    plain["fields"].as_object_mut().unwrap().remove("size");
+    assert!(
+        size_key(&scene_of(&plain).unwrap()).is_none(),
+        "M29: a scatter without a size draws no key"
+    );
+    for width in (280..=900).step_by(2).map(|w: u16| f32::from(w)) {
+        for (among, mended) in [(false, false), (true, false), (false, true), (true, true)] {
+            let s = scatter_at(&v, width, among, mended);
+            let item = size_key(&s)
+                .unwrap_or_else(|| panic!("M29: no size key at {width} px, among {among}"));
+            let text = item.text().unwrap();
+            assert!(
+                text.contains("requests a minute"),
+                "M29: the key names the size column at {width} px: {text:?}"
+            );
+            let b = text_box(&e, item);
+            assert!(
+                b.left >= s.plot.left - 0.5 && b.right <= s.plot.right + 0.5,
+                "M29: the key {b:?} keeps to the plot's width {:?} at {width} px",
+                s.plot
+            );
+            assert!(
+                b.left >= s.card.left && b.right <= s.card.right && b.bottom <= s.card.bottom,
+                "M29: the key {b:?} stays on the card {:?} at {width} px, among {among}",
+                s.card
+            );
+            for other in s.part(Part::AxisLabel).filter(|i| !std::ptr::eq(*i, item)) {
+                let o = text_box(&e, other);
+                assert!(
+                    !overlaps(&b, &o),
+                    "M29: the key crosses {:?} at {width} px",
+                    other.text()
+                );
+                if o.top >= s.plot.bottom {
+                    assert!(
+                        b.top >= o.bottom,
+                        "M29: the key sits under the x tick labels at {width} px"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// M29 at every width from the least: the named point's label stays inside
+/// the plot and the card, cut where neither side holds it, clear of every
+/// axis label and quarter name, and no quarter name lies under the named
+/// point.
+#[test]
+fn m29_the_named_label_stays_in_the_plot_at_every_width() {
+    let e = engine();
+    for v in [
+        worst_case("scatter-bubble-worst"),
+        fixture("scatter-bubble"),
+    ] {
+        let name = v["highlight"][0].as_str().unwrap().to_string();
+        for width in (280..=900).step_by(2).map(|w: u16| f32::from(w)) {
+            for mended in [false, true] {
+                let s = scatter_at(&v, width, false, mended);
+                let labels: Vec<&Item> = s.part(Part::Value).collect();
+                assert_eq!(labels.len(), 1, "M29: one named label at {width} px");
+                let text = labels[0].text().unwrap();
+                assert!(
+                    text == name || name.starts_with(text.trim_end_matches('…')),
+                    "M29: the label {text:?} is the name, or its start cut, at {width} px"
+                );
+                let b = text_box(&e, labels[0]);
+                assert!(
+                    b.left >= s.plot.left - 0.5 && b.right <= s.plot.right + 0.5,
+                    "M29: the label {b:?} stays inside the plot {:?} at {width} px",
+                    s.plot
+                );
+                for other in s.part(Part::AxisLabel) {
+                    assert!(
+                        !overlaps(&b, &text_box(&e, other)),
+                        "M29: the label crosses {:?} at {width} px",
+                        other.text()
+                    );
+                }
+                let named = s.marks().find(|m| m.highlighted).unwrap().bounds();
+                for other in s.part(Part::AxisLabel) {
+                    if other
+                        .text()
+                        .is_some_and(|t| size_key(&s).and_then(Item::text) != Some(t))
+                    {
+                        let o = text_box(&e, other);
+                        if o.bottom <= s.plot.bottom && o.left >= s.plot.left {
+                            assert!(
+                                !overlaps(&o, &named),
+                                "M29: {:?} lies under the named point at {width} px",
+                                other.text()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// M29: a quadrant outside the data widens the scales to reach it; a named
+/// label whose right side would cross a quarter's name moves to the point's
+/// other side and the name stays; a quarter too short for a line goes
+/// unnamed; a large named point covering a quarter's name takes its place.
+#[test]
+#[allow(clippy::float_cmp, clippy::many_single_char_names)] // A rule's dashes share one exact y; test geometry.
+fn m29_quadrants_reach_their_values_and_names_give_way() {
+    let e = engine();
+    // A quadrant far outside the data: both rules still stand inside the
+    // plot, so the scales reach them.
+    let mut v = fixture("scatter-bubble");
+    v["quadrants"] = serde_json::json!({"x": 5000, "y": 40, "top_left": "far"});
+    let s = scene_of(&v).unwrap();
+    let d = dashes(&s);
+    assert!(d.len() > 20, "M29: both rules draw");
+    for (a, b) in &d {
+        for (x, y) in [a, b] {
+            assert!(
+                *x >= s.plot.left - 0.5
+                    && *x <= s.plot.right + 0.5
+                    && *y >= s.plot.top - 0.5
+                    && *y <= s.plot.bottom + 0.5,
+                "M29: a dash at ({x}, {y}) leaves the plot {:?}",
+                s.plot
+            );
+        }
+    }
+    // The named point moves across the top right quarter under a long name:
+    // where its label would cross the name on the right and the left holds
+    // it, the label goes left and the name stays.
+    let mut flipped = 0;
+    for x in (320..=640).step_by(8) {
+        let mut v = fixture("scatter-bubble");
+        v["fields"].as_object_mut().unwrap().remove("size");
+        v["quadrants"]["top_right"] = "slow and failing every hour".into();
+        v["data"]["rows"][0]["p95 ms"] = x.into();
+        v["data"]["rows"][0]["error rate"] = 3.75.into();
+        let s = scene_of(&v).unwrap();
+        let label = s.part(Part::Value).next().unwrap();
+        let b = text_box(&e, label);
+        let name = s
+            .part(Part::AxisLabel)
+            .find(|i| i.text() == Some("slow and failing every hour"));
+        if let Some(n) = name {
+            assert!(
+                !overlaps(&b, &text_box(&e, n)),
+                "M29: the label crosses the name at x {x}"
+            );
+            let Shape::Text { anchor, .. } = label.shape else {
+                unreachable!()
+            };
+            let Shape::Circle { cx, r, .. } = s.marks().find(|m| m.highlighted).unwrap().shape
+            else {
+                unreachable!()
+            };
+            // Counted only where the right side would hold the label whole,
+            // so the move is for the name, not for room.
+            if anchor == Anchor::End && cx + r + 5.0 + b.width() <= s.plot.right {
+                flipped += 1;
+            }
+        }
+    }
+    assert!(
+        flipped > 0,
+        "M29: a label moves to the point's other side to keep a name"
+    );
+    // A quadrant at the data's top leaves the top quarters too short for a
+    // line: they go unnamed, and the bottom ones keep their names.
+    // Unsized, so the plot has no inset and the rule can reach its top.
+    let mut v = fixture("scatter-bubble");
+    v["fields"].as_object_mut().unwrap().remove("size");
+    v["quadrants"]["y"] = 3.75.into();
+    let s = scene_of(&v).unwrap();
+    let level: Vec<_> = dashes(&s).into_iter().filter(|(a, b)| a.1 == b.1).collect();
+    let ls = e.tokens().text.label_size;
+    assert!(
+        level[0].0.1 - s.plot.top < ls + 12.0,
+        "M29: the top quarters are shorter than a line: rule at {}, plot top {}, line {}",
+        level[0].0.1,
+        s.plot.top,
+        ls + 12.0
+    );
+    let shown = |name: &str| s.part(Part::AxisLabel).any(|i| i.text() == Some(name));
+    assert!(
+        !shown("failing") && !shown("slow and failing"),
+        "M29: a quarter too short for a line goes unnamed"
+    );
+    assert!(
+        shown("fast and healthy") && shown("slow"),
+        "M29: the bottom quarters keep their names"
+    );
+    // The named point at the top left corner, the largest size: its bubble
+    // covers where "failing" would stand, so the name gives way.
+    let mut v = fixture("scatter-bubble");
+    v["data"]["rows"][0]["p95 ms"] = 0.into();
+    v["data"]["rows"][0]["error rate"] = 3.75.into();
+    v["data"]["rows"][0]["requests a minute"] = 5000.into();
+    for width in (280..=900).step_by(20).map(|w: u16| f32::from(w)) {
+        let s = scatter_at(&v, width, false, false);
+        let named = s.marks().find(|m| m.highlighted).unwrap().bounds();
+        for n in s.part(Part::AxisLabel) {
+            let b = text_box(&e, n);
+            if b.bottom <= s.plot.bottom && b.left >= s.plot.left {
+                assert!(
+                    !overlaps(&b, &named),
+                    "M29: {:?} lies under the named point at {width} px",
+                    n.text()
+                );
+            }
+        }
+    }
+}
+
+/// M29: the named point is drawn stronger than the grey points around it,
+/// and its hover writes the size in a format of its own.
+#[test]
+fn m29_the_named_point_is_stronger_and_hover_writes_the_size() {
+    let v = fixture("scatter-bubble");
+    let s = scene_of(&v).unwrap();
+    let points = sized_points(&v, &s);
+    let named = points.iter().find(|p| p.3).unwrap();
+    let grey = points.iter().find(|p| !p.3).unwrap();
+    assert!(
+        named.5 > grey.5,
+        "M29: the named point ({}) is stronger than part strength ({})",
+        named.5,
+        grey.5
+    );
+    let cart = s
+        .marks()
+        .find(|m| m.tip.as_deref().is_some_and(|t| t.contains("cart")))
+        .unwrap();
+    let tip = cart.tip.as_deref().unwrap();
+    assert!(
+        tip.lines().any(|l| l == "requests a minute: 2,800"),
+        "M29: hover writes the size as a size: {tip:?}"
+    );
+}
