@@ -2,7 +2,7 @@
 
 Every card Tiles draws meets these rules, whatever theme it is drawn in. Each row gives the rule's id, the rule in one line and the test that enforces it. The sizes and colours that realise a rule are the design tokens' (`crates/tiles-engine/assets/plain/tokens.json` in a build from source, the design pack's in an official build; ADR-036, ADR-037), so this page carries no values.
 
-A rule test reads its values from the tokens and fails with the rule's id. `crates/tiles-engine/tests/themes.rs` checks every theme's colours: each categorical colour and each text colour meets a contrast floor on the card, every two categorical colours stay apart for readers with deuteranopia or protanopia, no category is red, orange or magenta, no category but the listed house greys sits near a context grey, and no series takes a text or axis colour. `scripts/check-docs.py` fails CI when a row names no test or a test that does not exist, when a row carries a value, and, while `docs/playbook.md` is present, when the two pages list different rule ids.
+A rule test reads its values from the tokens and fails with the rule's id. `crates/tiles-engine/tests/themes.rs` checks every theme's colours: each categorical colour and each text colour meets a contrast floor on the card, every two categorical colours stay apart for readers with deuteranopia or protanopia, no category is red, orange or magenta, no category but the slots a theme lists as `near_context` in its tokens sits near a context grey, and no series takes a text or axis colour. `scripts/check-docs.py` fails CI when a row names no test or a test that does not exist, when a row carries a value, and, while `docs/playbook.md` is present, when the two pages list different rule ids.
 
 ## Card
 
