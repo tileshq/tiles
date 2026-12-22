@@ -1684,9 +1684,7 @@ fn first_word_common(title: &str) -> bool {
         "we", "you", "i", "they", "he", "she", "it", "this", "these", "those", "the", "our",
         "your", "all", "each", "every", "some",
     ];
-    const AFTER_MARCH: [&str; 8] = [
-        "forward", "on", "ahead", "onward", "onwards", "the", "our", "your",
-    ];
+    const AFTER_MARCH: [&str; 6] = ["forward", "onward", "onwards", "the", "our", "your"];
     fn word(s: &str) -> &str {
         s.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("")
     }

@@ -6756,6 +6756,9 @@ fn k1_a_first_word_month_names_its_month_unless_the_next_word_is_common() {
         "March, the record month",
         "May all-time high in signups",
         "March on-time deliveries peaked",
+        "March ahead of forecast",
+        "March on track for record signups",
+        "March on pace to beat February",
     ];
     let common = [
         "May we suggest a look at 2026",
