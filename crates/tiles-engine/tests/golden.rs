@@ -409,6 +409,16 @@ const NO_ROWS: &str = "data.rows: is empty; send at least one row";
 /// The worst cases a form refuses today, with the refusal each gets.
 const WORST_REFUSED: &[(&str, &str)] = &[
     (
+        "donut-one-row",
+        "data.rows: donut needs at least two parts in x with a y number; add a row for each \
+         other part, or use big-number for one value",
+    ),
+    (
+        "donut-six-parts",
+        "data.rows: 6 parts is more than donut draws (5); keep the 4 largest and group the \
+         rest as Other",
+    ),
+    (
         "bump-one-row",
         "data.rows: bump needs at least two periods in x with a y number; add rows for a \
          second period, or use bar to compare one period",

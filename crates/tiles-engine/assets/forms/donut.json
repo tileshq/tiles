@@ -1,0 +1,21 @@
+{
+  "name": "donut",
+  "summary": "How a whole splits into two to five parts, such as a bill by service: a ring of parts, largest first from the top, the total in the centre and each part's amount and share listed beside it. Name one part in highlight to give it the accent; with six or more parts, keep the four largest and group the rest as Other.",
+  "layout": "donut",
+  "width": { "min": 52, "max": 72, "per_label_char": 0.6 },
+  "options": { "sort": "value_desc" },
+  "roles": [
+    {
+      "name": "x",
+      "kind": "category",
+      "required": true,
+      "doc": "the part, such as a service"
+    },
+    {
+      "name": "y",
+      "kind": "number",
+      "required": true,
+      "doc": "the part's amount, zero or more; shares are drawn of the parts' sum"
+    }
+  ]
+}

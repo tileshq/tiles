@@ -1,0 +1,45 @@
+{
+  "v": 1,
+  "form": "donut",
+  "title": "EC2 is two thirds of the December AWS bill",
+  "claim": {
+    "kind": "share",
+    "tone": "neutral"
+  },
+  "fields": {
+    "x": "service",
+    "y": "spend"
+  },
+  "unit": "usd",
+  "highlight": [
+    "EC2"
+  ],
+  "data": {
+    "rows": [
+      {
+        "service": "EC2",
+        "spend": 6900
+      },
+      {
+        "service": "RDS",
+        "spend": 1950
+      },
+      {
+        "service": "S3",
+        "spend": 800
+      },
+      {
+        "service": "CloudFront",
+        "spend": 350
+      },
+      {
+        "service": "Lambda",
+        "spend": 160
+      },
+      {
+        "service": "Route 53",
+        "spend": 40
+      }
+    ]
+  }
+}
