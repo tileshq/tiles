@@ -1,0 +1,124 @@
+lib commit b7d81712f4c5e99c1a64ed9edc8f465178f6ab1a file sha256 7f6159c5ad25758f1a968525aba8434b4c6fd20d2a79b54a8cd1467208bed729
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 10:49:05 UTC 2026
+mouse helper exit 0
+opencode v2.6.7
+== pr174 at af0ceee746c239ddb16c258aec0432f6988d3a05
+pr174 build exit 0
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/deepseek-v4.1-flash-free
+wrote /Users/lume/.config/opencode/opencode.json model opencode/deepseek-v4.1-flash-free
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp w174-pr174
+typed exit 0
+w174-pr174 card event +32s
+still w174-pr174-in-1
+still w174-pr174-in-2
+still w174-pr174-in-3
+still w174-pr174-in-4
+still w174-pr174-in-5
+still w174-pr174-in-6
+still w174-pr174-in-7
+still w174-pr174-in-8
+still w174-pr174-in-9
+still w174-pr174-in-10
+still w174-pr174-in-11
+still w174-pr174-in-12
+still w174-pr174-crisp
+card ok w174-pr174
+inline check w174-pr174: trace window lines 0, window processes 0
+still w174-pr174-fast-up-1
+still w174-pr174-fast-dn-1
+still w174-pr174-fast-up-2
+still w174-pr174-fast-dn-2
+still w174-pr174-fast-up-3
+still w174-pr174-fast-dn-3
+still w174-pr174-fast-up-4
+still w174-pr174-fast-dn-4
+still w174-pr174-fast-up-5
+still w174-pr174-fast-dn-5
+still w174-pr174-fast-up-6
+still w174-pr174-fast-dn-6
+still w174-pr174-fast-up-7
+still w174-pr174-fast-dn-7
+still w174-pr174-fast-up-8
+still w174-pr174-fast-dn-8
+still w174-pr174-slow-up-1
+still w174-pr174-slow-dn-1
+still w174-pr174-slow-up-2
+still w174-pr174-slow-dn-2
+still w174-pr174-slow-up-3
+still w174-pr174-slow-dn-3
+still w174-pr174-slow-up-4
+still w174-pr174-slow-dn-4
+still w174-pr174-slow-up-5
+still w174-pr174-slow-dn-5
+still w174-pr174-slow-up-6
+still w174-pr174-slow-dn-6
+still w174-pr174-slow-up-7
+still w174-pr174-slow-dn-7
+still w174-pr174-slow-up-8
+still w174-pr174-slow-dn-8
+27:31: execution error: Warp got an error: User canceled. (-128)
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp w174-main
+typed exit 0
+w174-main card event +56s
+still w174-main-in-1
+still w174-main-in-2
+still w174-main-in-3
+still w174-main-in-4
+still w174-main-in-5
+still w174-main-in-6
+still w174-main-in-7
+still w174-main-in-8
+still w174-main-in-9
+still w174-main-in-10
+still w174-main-in-11
+still w174-main-in-12
+still w174-main-crisp
+card ok w174-main
+inline check w174-main: trace window lines 0, window processes 0
+still w174-main-fast-up-1
+still w174-main-fast-dn-1
+still w174-main-fast-up-2
+still w174-main-fast-dn-2
+still w174-main-fast-up-3
+still w174-main-fast-dn-3
+still w174-main-fast-up-4
+still w174-main-fast-dn-4
+still w174-main-fast-up-5
+still w174-main-fast-dn-5
+still w174-main-fast-up-6
+still w174-main-fast-dn-6
+still w174-main-fast-up-7
+still w174-main-fast-dn-7
+still w174-main-fast-up-8
+still w174-main-fast-dn-8
+still w174-main-slow-up-1
+still w174-main-slow-dn-1
+still w174-main-slow-up-2
+still w174-main-slow-dn-2
+still w174-main-slow-up-3
+still w174-main-slow-dn-3
+still w174-main-slow-up-4
+still w174-main-slow-dn-4
+still w174-main-slow-up-5
+still w174-main-slow-dn-5
+still w174-main-slow-up-6
+still w174-main-slow-dn-6
+still w174-main-slow-up-7
+still w174-main-slow-dn-7
+still w174-main-slow-up-8
+still w174-main-slow-dn-8
+27:31: execution error: Warp got an error: User canceled. (-128)
+ALL DONE
+card ok w174-main
+card ok w174-pr174

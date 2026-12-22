@@ -1,0 +1,129 @@
+tiles session 18e80ce971db2eb0 on the kitty-precut route, 41 rows by 124 columns
+    204.9 resized to 41 by 128; 0 cards kept until placed again
+  45803.1 8d77e8 in the cache
+  45803.1 8d77e8 entrance of 8 frames queued
+  46139.5 8d77e8 entrance in the terminal
+  86218.6 8d77e8 entrance starts
+  86218.6 8d77e8 rows 1 to 23 placed frame 1 at screen row 9
+  86283.3 8d77e8 rows 1 to 23 placed frame 2 at screen row 9
+  86319.6 8d77e8 rows 1 to 23 placed frame 3 at screen row 9
+  86394.5 8d77e8 rows 1 to 23 placed frame 4 at screen row 9
+  86438.2 8d77e8 rows 1 to 23 placed frame 5 at screen row 9
+  86484.5 8d77e8 rows 1 to 23 placed frame 6 at screen row 9
+  86531.4 8d77e8 rows 1 to 23 placed frame 7 at screen row 9
+  86603.5 8d77e8 rows 1 to 23 placed frame 8 at screen row 9
+  86639.1 8d77e8 rows 1 to 23 placed settled at screen row 9
+  86639.1 8d77e8 entrance over
+  88160.1 8d77e8 whole: rows 1 to 23 from screen row 8
+  88160.1 row 31 written back from column 5 over 64 columns
+  88160.1 row 31 written back from column 5 over 64 columns
+  88160.1 8d77e8 rows 1 to 23 placed settled at screen row 8
+  88343.1 row 29 written back from column 5 over 64 columns
+  88343.1 row 30 written back from column 5 over 64 columns
+  88343.1 8d77e8 rows 1 to 23 placed settled at screen row 6
+  88446.4 row 28 written back from column 5 over 64 columns
+  88446.4 8d77e8 rows 1 to 23 placed settled at screen row 5
+  88663.2 row 27 written back from column 5 over 64 columns
+  88663.2 8d77e8 rows 1 to 23 placed settled at screen row 4
+  88748.3 row 26 written back from column 5 over 64 columns
+  88748.3 8d77e8 rows 1 to 23 placed settled at screen row 3
+  89065.0 row 25 written back from column 5 over 64 columns
+  89065.0 8d77e8 rows 1 to 23 placed settled at screen row 2
+  89264.1 row 24 written back from column 5 over 64 columns
+  89264.1 8d77e8 rows 1 to 23 placed settled at screen row 1
+  89463.5 row 23 written back from column 5 over 64 columns
+  89463.5 8d77e8 rows 2..=23 of None asked of the cutter
+  89463.5 row 23 written back from column 5 over 64 columns
+  89479.2 row 23 written back from column 5 over 64 columns
+  89479.2 row 23 written back from column 5 over 64 columns
+  89525.7 8d77e8 rows 2..=23 of None cut
+  89525.7 row 23 written back from column 5 over 64 columns
+  89525.7 8d77e8 rows 2 to 23 placed settled at screen row 1
+  89565.1 row 22 written back from column 5 over 64 columns
+  89565.1 8d77e8 rows 3..=23 of None asked of the cutter
+  89565.1 row 22 written back from column 5 over 64 columns
+  89582.5 row 22 written back from column 5 over 64 columns
+  89582.5 row 22 written back from column 5 over 64 columns
+  89602.6 8d77e8 rows 3..=23 of None cut
+  89602.6 row 22 written back from column 5 over 64 columns
+  89602.6 8d77e8 rows 3 to 23 placed settled at screen row 1
+  89781.2 row 21 written back from column 5 over 64 columns
+  89781.2 8d77e8 rows 4..=23 of None asked of the cutter
+  89781.2 row 21 written back from column 5 over 64 columns
+  89797.7 row 21 written back from column 5 over 64 columns
+  89797.7 row 21 written back from column 5 over 64 columns
+  89847.5 8d77e8 rows 4..=23 of None cut
+  89847.5 row 21 written back from column 5 over 64 columns
+  89847.5 8d77e8 rows 4 to 23 placed settled at screen row 1
+  89980.7 row 20 written back from column 5 over 64 columns
+  89980.7 8d77e8 rows 5..=23 of None asked of the cutter
+  89980.7 row 20 written back from column 5 over 64 columns
+  89997.1 row 20 written back from column 5 over 64 columns
+  89997.1 row 20 written back from column 5 over 64 columns
+  90014.1 8d77e8 rows 5..=23 of None cut
+  90014.1 row 20 written back from column 5 over 64 columns
+  90014.1 8d77e8 rows 5 to 23 placed settled at screen row 1
+  90179.1 row 19 written back from column 5 over 64 columns
+  90179.1 8d77e8 rows 6..=23 of None asked of the cutter
+  90179.1 row 19 written back from column 5 over 64 columns
+  90195.5 row 19 written back from column 5 over 64 columns
+  90195.5 row 19 written back from column 5 over 64 columns
+  90231.2 8d77e8 rows 6..=23 of None cut
+  90231.2 row 19 written back from column 5 over 64 columns
+  90231.2 8d77e8 rows 6 to 23 placed settled at screen row 1
+  90279.5 row 18 written back from column 5 over 64 columns
+  90279.5 8d77e8 rows 7..=23 of None asked of the cutter
+  90279.5 row 18 written back from column 5 over 64 columns
+  90295.6 row 18 written back from column 5 over 64 columns
+  90295.6 row 18 written back from column 5 over 64 columns
+  90322.2 8d77e8 rows 7..=23 of None cut
+  90322.2 row 18 written back from column 5 over 64 columns
+  90322.2 8d77e8 rows 7 to 23 placed settled at screen row 1
+  90478.5 row 17 written back from column 5 over 64 columns
+  90478.5 8d77e8 rows 8..=23 of None asked of the cutter
+  90478.5 row 17 written back from column 5 over 64 columns
+  90500.3 8d77e8 rows 8..=23 of None cut
+  90500.3 row 17 written back from column 5 over 64 columns
+  90500.3 8d77e8 rows 8 to 23 placed settled at screen row 1
+  90581.2 row 16 written back from column 5 over 64 columns
+  90581.2 8d77e8 rows 9..=23 of None asked of the cutter
+  90581.2 row 16 written back from column 5 over 64 columns
+  90597.7 8d77e8 rows 9..=23 of None cut
+  90597.7 row 16 written back from column 5 over 64 columns
+  90597.7 8d77e8 rows 9 to 23 placed settled at screen row 1
+  90783.1 row 15 written back from column 5 over 64 columns
+  90783.1 8d77e8 rows 10..=23 of None asked of the cutter
+  90783.1 row 15 written back from column 5 over 64 columns
+  90798.7 row 15 written back from column 5 over 64 columns
+  90798.7 row 15 written back from column 5 over 64 columns
+  90835.8 8d77e8 rows 10..=23 of None cut
+  90835.8 row 15 written back from column 5 over 64 columns
+  90835.8 8d77e8 rows 10 to 23 placed settled at screen row 1
+  90882.5 row 14 written back from column 5 over 64 columns
+  90882.5 8d77e8 rows 11..=23 of None asked of the cutter
+  90882.5 row 14 written back from column 5 over 64 columns
+  90926.7 8d77e8 rows 11..=23 of None cut
+  90926.7 row 14 written back from column 5 over 64 columns
+  90926.7 8d77e8 rows 11 to 23 placed settled at screen row 1
+  90986.1 row 13 written back from column 5 over 64 columns
+  90986.1 8d77e8 rows 12..=23 of None asked of the cutter
+  90986.1 row 13 written back from column 5 over 64 columns
+  91002.1 8d77e8 rows 12..=23 of None cut
+  91002.1 row 13 written back from column 5 over 64 columns
+  91002.1 8d77e8 rows 12 to 23 placed settled at screen row 1
+  91192.4 row 12 written back from column 5 over 64 columns
+  91192.4 8d77e8 rows 13..=23 of None asked of the cutter
+  91192.4 row 12 written back from column 5 over 64 columns
+  91226.2 8d77e8 rows 13..=23 of None cut
+  91226.2 row 12 written back from column 5 over 64 columns
+  91226.2 8d77e8 rows 13 to 23 placed settled at screen row 1
+  91479.2 8d77e8 rows 4..=23 of None asked of the cutter
+  91492.0 8d77e8 rows 4..=23 of None cut
+  91492.0 8d77e8 rows 4 to 23 placed settled at screen row 1
+  91513.7 row 1 written back from column 5 over 64 columns
+  91513.7 row 2 written back from column 5 over 64 columns
+  91513.7 row 3 written back from column 5 over 64 columns
+  91513.7 row 4 written back from column 5 over 64 columns
+  91513.7 row 5 written back from column 5 over 64 columns
+  91513.7 row 6 written back from column 5 over 64 columns
+  91513.7 8d77e8 rows 1 to 23 placed settled at screen row 7
