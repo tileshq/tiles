@@ -5168,26 +5168,61 @@ fn the_cursor_and_colours_stay_when_the_screen_lost_rows() {
 
 #[test]
 fn placeholders_draw_the_card_again_after_a_resize_that_keeps_every_row() {
-    // Wider, then taller: the terminal and the model keep every row where
-    // it was, so the paint at the harness's next write draws the card on
-    // its block, its rows not written again.
-    for (rows, cols) in [(10, 50), (12, 50)] {
-        let mut p = painter(Route::KittyPlaceholders);
-        let _ = p.feed(BLOCK);
-        let _ = p.resize(rows, cols);
-        let paint = added(b"\x1b[14t", &p.feed(b"\x1b[14t"));
-        for (y, row) in kitty::placeholder_rows(FIRST_CARD, 20, 3)
-            .iter()
-            .enumerate()
-        {
-            let at = [
-                format!("\x1b[{};1H\x1b[0m", y + 1).as_bytes(),
-                row.as_bytes(),
-            ]
-            .concat();
-            assert!(contains(&paint, &at), "{rows} by {cols}: card row {y}");
+    // Wider, then taller, on either screen: the terminal and the model keep
+    // every row where it was, so the paint at the harness's next write
+    // draws the card on its block, its rows not written again.
+    for (screen, start) in [
+        ("main", painter as fn(Route) -> Painter<Fake>),
+        ("alternate", on_alternate),
+    ] {
+        for (rows, cols) in [(10, 50), (12, 50)] {
+            let mut p = start(Route::KittyPlaceholders);
+            let _ = p.feed(BLOCK);
+            let _ = p.resize(rows, cols);
+            let paint = added(b"\x1b[14t", &p.feed(b"\x1b[14t"));
+            assert_card_rows_drawn(&paint, &format!("{screen} {rows} by {cols}"));
         }
     }
+}
+
+/// `paint` draws each of the first card's three rows on rows 1 to 3.
+fn assert_card_rows_drawn(paint: &[u8], case: &str) {
+    for (y, row) in kitty::placeholder_rows(FIRST_CARD, 20, 3)
+        .iter()
+        .enumerate()
+    {
+        let at = [
+            format!("\x1b[{};1H\x1b[0m", y + 1).as_bytes(),
+            row.as_bytes(),
+        ]
+        .concat();
+        assert!(contains(paint, &at), "{case}: card row {y}");
+    }
+}
+
+#[test]
+fn leaving_the_alternate_screen_before_ground_keeps_the_main_screen() {
+    // A child on the alternate screen (an editor an inline harness opened)
+    // holds its update and ends a read inside a colour when a split opens
+    // below; the next read ends the colour, leaves the alternate screen and
+    // ends the update, so the model reaches ground only back on the main
+    // screen. The forget owed to the alternate screen comes there, and the
+    // main screen keeps its rows: the card's block stays in the model and
+    // its card is drawn again.
+    let mut p = painter(Route::KittyPlaceholders);
+    let _ = p.feed(BLOCK);
+    let _ = p.feed(b"\x1b[?1049h\x1b[?2026h\x1b[Hchild\x1b[38;2;1");
+    let _ = p.resize(8, 40);
+    let back = p.feed(b"0;20;30m\x1b[?1049l\x1b[?2026l");
+    let rows = screen_rows(&p.parser);
+    for (y, n) in [(0, 1), (1, 2), (2, 3)] {
+        assert!(
+            rows[y].starts_with(&format!("[tile:a1b2c3 0{n}/03]")),
+            "row {y}: {rows:?}"
+        );
+    }
+    let paint = [back, p.feed(b"\x1b[14t")].concat();
+    assert_card_rows_drawn(&paint, "back on the main screen");
 }
 
 #[test]

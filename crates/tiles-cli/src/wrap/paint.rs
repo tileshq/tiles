@@ -1664,6 +1664,7 @@ impl<P: Pictures> Painter<P> {
             let to = self.parser.screen().cursor_position().0;
             self.written.extend(from.min(to)..=from.max(to));
         }
+        self.forget_screen();
     }
 
     /// Feeds the screen model text at most `width` columns wide. Text that
@@ -1760,7 +1761,6 @@ impl<P: Pictures> Painter<P> {
                 self.reflows += 1;
             }
         }
-        self.forget_screen();
     }
 
     /// The harness put its cursor on a row of the main screen by number (the
@@ -1830,13 +1830,18 @@ impl<P: Pictures> Painter<P> {
     /// It runs again at the end of [`Painter::follow`], so a paint at the
     /// end of the harness's update never reads the rows it lost. A row the
     /// harness wrote since the last paint stays: its tokens are on the
-    /// terminal unblanked, and the next paint blanks them.
+    /// terminal unblanked, and the next paint blanks them. A harness that
+    /// left the alternate screen before ground is back on the main screen,
+    /// which keeps its rows.
     fn forget_screen(&mut self) {
         if !self.forget || !self.reader.ground() {
             return;
         }
         self.forget = false;
         let screen = self.parser.screen();
+        if !screen.alternate_screen() {
+            return;
+        }
         let back = [
             screen.cursor_state_formatted(),
             screen.attributes_formatted(),
