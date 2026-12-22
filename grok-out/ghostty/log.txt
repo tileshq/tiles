@@ -1,0 +1,107 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 09:47:45 UTC 2026
+mouse helper exit 0
+== pr36 at 93400eeffae5ef1b9c9112ea048d8439419b5b2d
+pr36 build exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 36-doctor
+still 36-doctor
+opencode models exit 0
+OpenCode model opencode/deepseek-v4.1-flash-free
+wrote /Users/lume/.config/opencode/opencode.json model opencode/deepseek-v4.1-flash-free
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 36-oc
+typed exit 0
+still 36-oc-card
+card missing 36-oc (trace /Users/lume/agent/repos/tiles/grok-out/ghostty/36-oc-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/ghostty/36-oc-card.png)
+== pr62 at 57074464ae19f68e4aa5d88b1208a4a0b0e45aa1
+pr62 build exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 62-oc
+typed exit 0
+still 62-oc-card
+card missing 62-oc (trace /Users/lume/agent/repos/tiles/grok-out/ghostty/62-oc-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/ghostty/62-oc-card.png)
+typed exit 0
+still 62-oc-1
+typed exit 0
+still 62-oc-2
+typed exit 0
+still 62-oc-3
+== pr127 at adb9f6ce679079d169506f08929ff9f744c1a421
+pr127 build exit 0
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 127-pr127
+typed exit 0
+still 127-pr127-card
+card missing 127-pr127 (trace /Users/lume/agent/repos/tiles/grok-out/ghostty/127-pr127-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/ghostty/127-pr127-card.png)
+still 127-pr127-split-1
+still 127-pr127-split-2
+still 127-pr127-split-3
+still 127-pr127-split-4
+still 127-pr127-split-5
+still 127-pr127-split-6
+still 127-pr127-split-7
+still 127-pr127-split-8
+still 127-pr127-split-9
+still 127-pr127-split-10
+still 127-pr127-settled
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 127-main
+typed exit 0
+still 127-main-card
+card missing 127-main (trace /Users/lume/agent/repos/tiles/grok-out/ghostty/127-main-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/ghostty/127-main-card.png)
+still 127-main-split-1
+still 127-main-split-2
+still 127-main-split-3
+still 127-main-split-4
+still 127-main-split-5
+still 127-main-split-6
+still 127-main-split-7
+still 127-main-split-8
+still 127-main-split-9
+still 127-main-split-10
+still 127-main-settled
+== pr156 at 1cf90fd4d7b49e5c11c7170cfa5c8c1d49d4fd7b
+pr156 build exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 156-oc
+typed exit 0
+still 156-oc-card
+card missing 156-oc (trace /Users/lume/agent/repos/tiles/grok-out/ghostty/156-oc-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/ghostty/156-oc-card.png)
+== pr122 at 0fb21915c8200f76bb737a1567b1777892b2d45f
+pr122 build exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 122-pr122
+typed exit 0
+still 122-pr122-card
+card missing 122-pr122 (trace /Users/lume/agent/repos/tiles/grok-out/ghostty/122-pr122-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/ghostty/122-pr122-card.png)
+tab 1 of window id 495
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window terminal 122-term-pr122
+typed exit 0
+still 122-term-pr122-card
+card missing 122-term-pr122 (trace /Users/lume/agent/repos/tiles/grok-out/ghostty/122-term-pr122-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/ghostty/122-term-pr122-card.png)
+still 122-term-pr122-window
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 122-main
+typed exit 0
+still 122-main-card
+card missing 122-main (trace /Users/lume/agent/repos/tiles/grok-out/ghostty/122-main-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/ghostty/122-main-card.png)
+tab 1 of window id 519
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window terminal 122-term-main
+typed exit 0
+still 122-term-main-card
+card missing 122-term-main (trace /Users/lume/agent/repos/tiles/grok-out/ghostty/122-term-main-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/ghostty/122-term-main-card.png)
+still 122-term-main-window
+ALL DONE
+FAIL live card job wrote no tiles session trace
+FAIL card still 122-term-main has no tiles trace
+FAIL card still 122-term-pr122 has no tiles trace
+FAIL card still 127-main has no tiles trace
+job failed: no rendered card or OpenCode did not run
