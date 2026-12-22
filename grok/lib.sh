@@ -4,6 +4,7 @@ sw_vers; uname -m; date -u; M=opencode/deepseek-v4.1-flash-free; export TILES_UP
 P1="Chart weekly signups W1 120, W2 180, W3 150, W4 240, W5 310, W6 290, W7 360, W8 410 as a line chart, then write 30 short lines about it."
 printf 'import CoreGraphics;import Foundation\nlet a=CommandLine.arguments;let s=CGEventSource(stateID:.hidSystemState);let p=CGPoint(x:Double(a[2])!,y:Double(a[3])!)\nCGEvent(mouseEventSource:s,mouseType:.mouseMoved,mouseCursorPosition:p,mouseButton:.left)?.post(tap:.cghidEventTap)\nif a[1]=="w"{for _ in 0..<Int(a[4])!{CGEvent(scrollWheelEvent2Source:s,units:.line,wheelCount:1,wheel1:Int32(a[5])!,wheel2:0,wheel3:0)?.post(tap:.cghidEventTap);usleep(UInt32(a[6])!)}}\nif a[1]=="c"{for t in [CGEventType.leftMouseDown,CGEventType.leftMouseUp]{CGEvent(mouseEventSource:s,mouseType:t,mouseCursorPosition:p,mouseButton:.left)?.post(tap:.cghidEventTap)}}\n' >$G/m.swift; swiftc -O -o $G/m $G/m.swift; echo "mouse helper exit $?"
 printf 'import CoreGraphics;import AppKit\nlet f=NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0\nlet l=CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []\nfor w in l { if (w["kCGWindowOwnerPID"] as? Int32)==f && (w["kCGWindowLayer"] as? Int)==0 { print(w["kCGWindowNumber"] as? Int ?? 0); break } }\n' >$G/wid.swift; swiftc -O -o $G/wid $G/wid.swift; echo "window id helper exit $?"
+printf 'import CoreGraphics\nlet l=CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []\nlet o=["UserNotificationCenter","CoreServicesUIAgent","tccd","SecurityAgent","universalAccessAuthWarn","System Settings"]\nfor w in l { let n=w["kCGWindowOwnerName"] as? String ?? ""; let t=w["kCGWindowName"] as? String ?? ""; if o.contains(n) || t.lowercased().contains("would like to access") { print("\\(n): \\(t)") } }\n' >$G/dlg.swift; swiftc -O -o $G/dlg $G/dlg.swift; echo "dialog helper exit $?"
 FAIL=0; LIVE=0; OC_READY=0; date +%s >$O/.jobstart
 for d in "$HOME/.opencode/bin" "$HOME/.local/bin" /opt/homebrew/bin /usr/local/bin; do [ -x "$d/opencode" ] && PATH="$d:$PATH"; done; export PATH
 fail(){ echo "FAIL $*"; FAIL=1; }
@@ -71,7 +72,7 @@ jobdone(){
 }
 trap jobdone EXIT
 co(){ git fetch -q origin $2 && git checkout -q --detach $2 && echo "== $1 at $(git rev-parse HEAD)" && cargo build --release -p tiles-cli --locked >$O/build-$1.txt 2>&1; echo "$1 build exit $?"; cp target/release/tiles $G/tiles-$1; }
-st(){ local id; id=$($G/wid 2>/dev/null); if [ -n "$id" ] && [ "$id" != 0 ]; then screencapture -x -o -l "$id" $O/$1.png; else screencapture -x $O/$1.png; fi; echo "still $1 (window ${id:-none})"; }
+st(){ local id d; d=$($G/dlg 2>/dev/null | head -2 | tr "\n" " "); [ -n "$d" ] && { echo "VOID row: privacy dialog on screen at still $1 ($d)"; DLGSEEN=1; }; id=$($G/wid 2>/dev/null); if [ -n "$id" ] && [ "$id" != 0 ]; then screencapture -x -o -l "$id" $O/$1.png; else screencapture -x $O/$1.png; fi; echo "still $1 (window ${id:-none})"; }
 ty(){ osascript -e "tell application \"System Events\" to keystroke \"$1\"" -e 'tell application "System Events" to key code 36'; echo "typed exit $?"; }
 fit(){ :; }  # no System Events window moves: no Accessibility grant on these VMs
 appready(){ local a=$1 c=$2 p=/Applications/$1.app i
@@ -99,3 +100,6 @@ oc(){ need opencode; [ "$OC_READY" = 1 ] && { ocpick || return 1; }; win $1 $2 "
 inlinechk(){ local w n; w=$(ps -axww -o command= | grep -c '[o]sascript -l JavaScript -e .* follow'); n=$(grep -c 'window: opened' $O/$1-trace.txt 2>/dev/null); echo "inline check $1: trace window lines ${n:-0}, window processes $w"; [ "${n:-0}" = 0 ] && [ "$w" = 0 ] || fail "card in the window, not inline: $1"; }
 quit(){ local i; osascript -e "with timeout of 8 seconds" -e "tell application \"$1\" to quit" -e "end timeout" >/dev/null 2>&1; sleep 2; osascript -e 'tell application "System Events" to key code 36' >/dev/null 2>&1; sleep 2
   if [ -n "$APPPID" ] && kill -0 $APPPID 2>/dev/null; then kill $APPPID; for i in 1 2 3 4 5; do sleep 1; kill -0 $APPPID 2>/dev/null || break; done; kill -0 $APPPID 2>/dev/null && kill -9 $APPPID; echo "quit $1: stopped pid $APPPID (the one this job started)"; else echo "quit $1: closed"; fi; APPPID=; }
+
+cardwait(){ local i; for i in $(seq ${2:-120}); do grep -qE "whole:|drawn in its block" $O/$1-trace.txt 2>/dev/null && { echo "card in trace $1 after ${i}s"; return 0; }; sleep 1; done; echo "VOID row $1: no card in the trace after ${2:-120} s"; st $1-nocard; return 1; }
+wheelchk(){ if [ "$(shasum -a 256 < $O/$1.png)" = "$(shasum -a 256 < $O/$2.png)" ]; then echo "VOID row: wheel did not land ($1 identical to $2)"; return 1; fi; echo "wheel landed: $2 differs from $1"; }
