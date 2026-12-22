@@ -1,0 +1,81 @@
+tiles session 18e470cbc095c858 on the kitty-precut route, 41 rows by 124 columns
+    408.7 resized to 41 by 128; 0 cards kept until placed again
+  52841.0 151e02 in the cache
+  52841.0 151e02 entrance of 8 frames queued
+  53158.7 151e02 entrance in the terminal
+  66253.4 151e02 entrance starts
+  66253.4 151e02 rows 1 to 23 placed frame 1 at screen row 9
+  66325.1 151e02 rows 1 to 23 placed frame 2 at screen row 9
+  66360.7 151e02 rows 1 to 23 placed frame 3 at screen row 9
+  66403.5 151e02 rows 1 to 23 placed frame 4 at screen row 9
+  66457.6 151e02 rows 1 to 23 placed frame 5 at screen row 9
+  66517.6 151e02 rows 1 to 23 placed frame 6 at screen row 9
+  66560.0 151e02 rows 1 to 23 placed frame 7 at screen row 9
+  66607.2 151e02 rows 1 to 23 placed frame 8 at screen row 9
+  66667.4 151e02 rows 1 to 23 placed settled at screen row 9
+  66667.4 151e02 entrance over
+  67882.2 151e02 whole: rows 1 to 23 from screen row 9
+  67983.0 row 31 written back from column 5 over 64 columns
+  67983.0 151e02 rows 1 to 23 placed settled at screen row 8
+  68180.4 row 30 written back from column 5 over 64 columns
+  68180.4 151e02 rows 1 to 23 placed settled at screen row 7
+  68274.2 row 28 written back from column 5 over 64 columns
+  68274.2 row 29 written back from column 5 over 64 columns
+  68274.2 151e02 rows 1 to 23 placed settled at screen row 5
+  68380.2 row 27 written back from column 5 over 64 columns
+  68380.2 151e02 rows 1 to 23 placed settled at screen row 4
+  68476.9 row 26 written back from column 5 over 64 columns
+  68476.9 151e02 rows 1 to 23 placed settled at screen row 3
+  68679.4 row 25 written back from column 5 over 64 columns
+  68679.4 151e02 rows 1 to 23 placed settled at screen row 2
+  68782.2 row 24 written back from column 5 over 64 columns
+  68782.2 151e02 rows 1 to 23 placed settled at screen row 1
+  68885.6 row 23 written back from column 5 over 64 columns
+  68885.6 151e02 rows 2 to 23 placed settled at screen row 1
+  68984.8 row 22 written back from column 5 over 64 columns
+  68984.8 151e02 rows 3 to 23 placed settled at screen row 1
+  69101.6 row 21 written back from column 5 over 64 columns
+  69101.6 151e02 rows 4 to 23 placed settled at screen row 1
+  69300.7 row 20 written back from column 5 over 64 columns
+  69300.7 151e02 rows 5 to 23 placed settled at screen row 1
+  69393.4 row 19 written back from column 5 over 64 columns
+  69393.4 151e02 rows 6 to 23 placed settled at screen row 1
+  69604.0 row 18 written back from column 5 over 64 columns
+  69604.0 151e02 rows 7 to 23 placed settled at screen row 1
+  69702.2 row 17 written back from column 5 over 64 columns
+  69702.2 151e02 rows 8 to 23 placed settled at screen row 1
+  69903.8 row 16 written back from column 5 over 64 columns
+  69903.8 151e02 rows 9 to 23 placed settled at screen row 1
+  70003.6 row 15 written back from column 5 over 64 columns
+  70003.6 151e02 rows 10 to 23 placed settled at screen row 1
+  70105.2 row 14 written back from column 5 over 64 columns
+  70105.2 151e02 rows 11 to 23 placed settled at screen row 1
+  70312.9 row 13 written back from column 5 over 64 columns
+  70312.9 151e02 rows 12 to 23 placed settled at screen row 1
+  70516.9 row 12 written back from column 5 over 64 columns
+  70516.9 151e02 rows 13 to 23 placed settled at screen row 1
+  70723.0 row 11 written back from column 5 over 64 columns
+  70723.0 151e02 rows 14 to 23 placed settled at screen row 1
+  70826.1 row 10 written back from column 5 over 64 columns
+  70826.1 151e02 rows 15 to 23 placed settled at screen row 1
+  71031.7 row 9 written back from column 5 over 64 columns
+  71031.7 151e02 rows 16 to 23 placed settled at screen row 1
+  71127.1 row 8 written back from column 5 over 64 columns
+  71127.1 151e02 rows 17 to 23 placed settled at screen row 1
+  71345.0 row 7 written back from column 5 over 64 columns
+  71345.0 151e02 rows 18 to 23 placed settled at screen row 1
+  71434.7 row 6 written back from column 5 over 64 columns
+  71434.7 151e02 rows 19 to 23 placed settled at screen row 1
+  71542.0 row 5 written back from column 5 over 64 columns
+  71542.0 151e02 rows 20 to 23 placed settled at screen row 1
+  71646.5 row 4 written back from column 5 over 64 columns
+  71646.5 151e02 rows 21 to 23 placed settled at screen row 1
+  71848.9 row 3 written back from column 5 over 64 columns
+  71848.9 151e02 rows 22 to 23 placed settled at screen row 1
+  71952.0 row 2 written back from column 5 over 64 columns
+  71952.0 151e02 rows 23 to 23 placed settled at screen row 1
+  72061.6 row 1 written back from column 5 over 64 columns
+  72061.6 151e02 scrolled away; pictures deleted
+  72706.2 151e02 rows 19 to 23 placed settled at screen row 1
+  72723.5 151e02 rows 10 to 23 placed settled at screen row 1
+  72756.7 151e02 rows 1 to 23 placed settled at screen row 1
