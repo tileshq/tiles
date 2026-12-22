@@ -43,7 +43,7 @@ cardseen(){
 cardok(){
   local tag shot
   tag=$1; shot=$O/$tag-card.png; [ -f "$shot" ] || shot=$O/$tag-crisp.png
-  if cardseen "$tag"; then echo "card ok $tag"; else fail "card missing $tag (trace $O/$tag-trace.txt, still $shot)"; fi
+  if [ -f $O/void-rows.txt ] && grep -q "^$tag" $O/void-rows.txt; then fail "row $tag VOID"; elif cardseen "$tag"; then echo "card ok $tag"; else fail "card missing $tag (trace $O/$tag-trace.txt, still $shot)"; fi
 }
 jobdone(){
   e=$?
@@ -55,7 +55,7 @@ jobdone(){
       tag=$(basename "$tr" -trace.txt)
       grep -q 'tiles session ' "$tr" || continue
       found=1
-      if cardseen "$tag"; then echo "card ok $tag"; else fail "no rendered Tiles card for $tag"; fi
+      if [ -f $O/void-rows.txt ] && grep -q "^$tag" $O/void-rows.txt; then fail "row $tag VOID ($(grep "^$tag" $O/void-rows.txt | head -3 | tr "\n" " "))"; elif cardseen "$tag"; then echo "card ok $tag"; else fail "no rendered Tiles card for $tag"; fi
     done
     [ $found = 1 ] || fail "live card job wrote no tiles session trace"
     for shot in $O/*-card.png; do
@@ -73,7 +73,7 @@ jobdone(){
 }
 trap jobdone EXIT
 co(){ git fetch -q origin $2 && git checkout -q --detach $2 && echo "== $1 at $(git rev-parse HEAD)" && cargo build --release -p tiles-cli --locked >$O/build-$1.txt 2>&1; echo "$1 build exit $?"; cp target/release/tiles $G/tiles-$1; }
-st(){ local id d; d=$($G/dlg 2>/dev/null | head -2 | tr "\n" " "); [ -n "$d" ] && { echo "VOID row: privacy dialog on screen at still $1 ($d)"; DLGSEEN=1; }; id=$($G/wid 2>/dev/null); if [ -n "$id" ] && [ "$id" != 0 ]; then screencapture -x -o -l "$id" $O/$1.png; else screencapture -x $O/$1.png; fi; echo "still $1 (window ${id:-none})"; }
+st(){ local id d; d=$($G/dlg 2>/dev/null | head -2 | tr "\n" " "); [ -n "$d" ] && { echo "VOID row: privacy dialog on screen at still $1 ($d)"; echo "$1" >> $O/void-rows.txt; DLGSEEN=1; }; id=$($G/wid 2>/dev/null); if [ -n "$id" ] && [ "$id" != 0 ]; then screencapture -x -o -l "$id" $O/$1.png; else screencapture -x $O/$1.png; fi; echo "still $1 (window ${id:-none})"; }
 ty(){ osascript -e "tell application \"System Events\" to keystroke \"$1\"" -e 'tell application "System Events" to key code 36'; echo "typed exit $?"; }
 fit(){ :; }  # no System Events window moves: no Accessibility grant on these VMs
 appready(){ local a=$1 c=$2 p=/Applications/$1.app i
@@ -112,5 +112,5 @@ inlinechk(){ local w n; w=$(ps -axww -o command= | grep -c '[o]sascript -l JavaS
 quit(){ local i; [ "$1" = Warp ] && warpbrowser end; osascript -e "with timeout of 8 seconds" -e "tell application \"$1\" to quit" -e "end timeout" >/dev/null 2>&1; sleep 2; [ "$1" = Warp ] || osascript -e 'tell application "System Events" to key code 36' >/dev/null 2>&1; sleep 2
   if [ -n "${APPPID:-}" ] && kill -0 $APPPID 2>/dev/null; then kill $APPPID; for i in 1 2 3 4 5; do sleep 1; kill -0 $APPPID 2>/dev/null || break; done; kill -0 $APPPID 2>/dev/null && kill -9 $APPPID; echo "quit $1: stopped pid $APPPID (the one this job started)"; else echo "quit $1: closed"; fi; APPPID=; }
 
-cardwait(){ local i; for i in $(seq ${2:-300}); do grep -qE "whole:|drawn in its block" $O/$1-trace.txt 2>/dev/null && { echo "card in trace $1 after ${i}s"; return 0; }; sleep 1; done; echo "VOID row $1: no card in the trace after ${2:-300} s"; st $1-nocard; return 1; }
-wheelchk(){ if [ "$(shasum -a 256 < $O/$1.png)" = "$(shasum -a 256 < $O/$2.png)" ]; then echo "VOID row: wheel did not land ($1 identical to $2)"; return 1; fi; echo "wheel landed: $2 differs from $1"; }
+cardwait(){ local i; for i in $(seq ${2:-300}); do grep -qE "whole:|drawn in its block" $O/$1-trace.txt 2>/dev/null && { echo "card in trace $1 after ${i}s"; return 0; }; sleep 1; done; echo "$1" >> $O/void-rows.txt; echo "VOID row $1: no card in the trace after ${2:-300} s"; st $1-nocard; return 1; }
+wheelchk(){ if [ "$(shasum -a 256 < $O/$1.png)" = "$(shasum -a 256 < $O/$2.png)" ]; then echo "VOID row: wheel did not land ($1 identical to $2)"; echo "$1" >> $O/void-rows.txt; return 1; fi; echo "wheel landed: $2 differs from $1"; }
