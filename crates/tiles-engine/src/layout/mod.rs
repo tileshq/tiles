@@ -21,6 +21,7 @@ mod histogram;
 mod kpi;
 mod line;
 mod multiples;
+mod periods;
 mod scatter;
 mod shares;
 mod slope;
@@ -34,7 +35,7 @@ use crate::Options;
 use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::forms::{Form, Layout, RoleKind, Sort};
-use crate::scale::{Linear, ticks};
+use crate::scale::{Linear, log_ticks, ticks};
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Scene, Shape};
 use crate::text::{Fonts, Style};
 use crate::tokens::{Palette, Tokens};
@@ -96,6 +97,9 @@ const AXIS_TITLE_WEIGHT: u16 = 500;
 const LABEL_SHARE: f32 = 0.35;
 /// The least gap between two labels side by side under the plot (ADR-051).
 const LABEL_GAP: f32 = 8.0;
+/// The least room a round step of periods leaves between its ticks
+/// (ADR-164): about five across a card, as a value axis spaces its own.
+const POINT_TICK_GAP: f32 = 100.0;
 
 #[allow(clippy::cast_precision_loss)] // Counts drawn on a card are small.
 fn f(n: usize) -> f32 {
@@ -882,6 +886,9 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             "drop line_unit and give the measure's unit in unit, or use bar-line",
         ));
     }
+    if intent.scale.is_some() {
+        log_rows(form, intent)?;
+    }
     if intent.total.is_some() && form.layout != Layout::Waterfall {
         return Err(IntentError::new(
             "total",
@@ -1022,6 +1029,49 @@ fn takes_note(layout: Layout) -> bool {
 /// intent's `line_unit` is written on.
 fn takes_line_unit(form: &Form) -> bool {
     form.roles.iter().any(|r| r.name == "line")
+}
+
+/// Whether a form draws its y axis on a log scale when asked (ADR-164):
+/// a line, several lines or a scatter. An area fills from zero, which a
+/// log scale has no place for.
+fn takes_scale(form: &Form) -> bool {
+    form.layout == Layout::Scatter || (form.layout == Layout::Line && !form.options.area)
+}
+
+/// Refuses a log scale on a form that draws none, or over a value of zero
+/// or below, which it has no place for (ADR-164). The refusal names the
+/// row, never its value (ADR-013).
+fn log_rows(form: &Form, intent: &Intent) -> Result<(), IntentError> {
+    if !takes_scale(form) {
+        return Err(IntentError::new(
+            "scale",
+            format!("form {} draws no log scale", form.name),
+            "drop scale, or use line, multi-line or scatter",
+        ));
+    }
+    let Some(y) = intent.column("y") else {
+        return Ok(());
+    };
+    match intent
+        .table
+        .rows
+        .iter()
+        .position(|row| row[y].number().is_some_and(|v| v <= 0.0))
+    {
+        Some(r) => {
+            let (_, name) = intent.sent_column("y", r, y);
+            Err(IntentError::new(
+                "scale",
+                format!(
+                    "a log scale has no place for zero or below, which column \"{name}\" holds \
+                     in row {}",
+                    intent.sent_row(r)
+                ),
+                "drop scale to draw an even axis, or leave out the rows at zero or below",
+            ))
+        }
+        None => Ok(()),
+    }
 }
 
 /// The labels of series column `sc` in order of first appearance. A
@@ -1201,6 +1251,13 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         intent.line_unit = None;
         intent.notes.push(format!(
             "Form {} draws no line on a scale of its own, so Tiles left line_unit out.",
+            form.name
+        ));
+    }
+    if intent.scale.is_some() && !takes_scale(form) {
+        intent.scale = None;
+        intent.notes.push(format!(
+            "Form {} draws no log scale, so Tiles left scale out.",
             form.name
         ));
     }
@@ -2238,22 +2295,74 @@ impl Ctx<'_> {
         let Some(c) = self.col(role) else {
             return Vec::new();
         };
+        let mut seen = std::collections::HashSet::new();
         let mut out: Vec<String> = Vec::new();
         for row in &self.intent.table.rows {
             let l = row[c].label();
-            if !out.contains(&l) {
+            if seen.insert(l.clone()) {
                 out.push(l);
             }
         }
         out
     }
 
+    /// The labels under a plot as they are best read, when that is not as
+    /// given: months as `Jan 26`, ISO dates and times short, and on a time
+    /// axis a long run kept at a round step ([`periods::readable`]); a run
+    /// still far past what fits then keeps every n-th before any is
+    /// measured, so a long series costs no more than a short one, and the
+    /// check under the plot thins what is left.
+    fn readable_labels(
+        &self,
+        labels: &[(String, f32)],
+        under: Under,
+    ) -> Option<Vec<(String, f32)>> {
+        let style = self.label_style();
+        let points = under == Under::Points;
+        let span = match (labels.first(), labels.last()) {
+            (Some(a), Some(b)) => (b.1 - a.1).abs(),
+            _ => 0.0,
+        };
+        // How many labels as wide as the widest of `names` fit along the
+        // span, measuring only the longest few.
+        let fits = |names: &[String]| {
+            let mut longest: Vec<&String> = names.iter().collect();
+            longest.sort_by_key(|n| std::cmp::Reverse(n.chars().count()));
+            let widest = longest
+                .iter()
+                .take(8)
+                .map(|n| self.width_of(n, style))
+                .fold(1.0, f32::max);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            // A count of labels across a card.
+            let n = ((span + widest) / (widest + LABEL_GAP)).floor().max(1.0) as usize;
+            n
+        };
+        // A round step leaves room between its ticks, as a value axis does.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        // A count of ticks across a card.
+        let ticks = (span / POINT_TICK_GAP).floor() as usize + 1;
+        let read = month_ticks(labels, points, under == Under::YearOnce)
+            .or_else(|| periods::readable(labels, points, |names| fits(names).min(ticks)));
+        if !points {
+            return read;
+        }
+        let shown = read.as_deref().unwrap_or(labels);
+        let names: Vec<String> = shown.iter().map(|(l, _)| l.clone()).collect();
+        let room = fits(&names);
+        if shown.len() > 4 * room {
+            let every = shown.len().div_ceil(room);
+            return Some(shown.iter().step_by(every).cloned().collect());
+        }
+        read
+    }
+
     /// Labels under the plot, thinned so none overlap, or for a waterfall's
     /// steps wrapped or cut (ADR-139), for the axis `under` names. Returns the height they take below `plot_bottom`.
     fn bottom_labels(&mut self, labels: &[(String, f32)], plot_bottom: f32, under: Under) -> f32 {
         let style = self.label_style();
-        let months = month_ticks(labels, under == Under::Points, under == Under::YearOnce);
-        let labels = months.as_deref().unwrap_or(labels);
+        let read = self.readable_labels(labels, under);
+        let labels = read.as_deref().unwrap_or(labels);
         let names: Vec<String> = labels.iter().map(|(l, _)| l.clone()).collect();
         // Each label's lines. A waterfall step's name is never left out: it
         // keeps within its column, wrapped onto a second line or cut with an
@@ -2654,6 +2763,102 @@ impl Ctx<'_> {
             .iter()
             .map(|v| self.width_of(&nf.format(*v), style))
             .fold(0.0, f32::max)
+    }
+
+    /// A log scale's ticks over `lo` to `hi`, the exponents of its
+    /// domain, about one per `tick_spacing` of `height`: each power of
+    /// ten's exponent and its label, written on its own (ADR-164).
+    fn log_tick_labels(&self, lo: f64, hi: f64, height: f32) -> Vec<(f64, String)> {
+        let count = (height / self.t.marks.tick_spacing).ceil();
+        log_ticks(lo, hi, f64::from(count))
+            .into_iter()
+            .map(|e| {
+                let v = 10_f64.powf(e);
+                let label = NumberFormat::for_power(v)
+                    .with_unit(self.intent.unit)
+                    .format(v);
+                (e, label)
+            })
+            .collect()
+    }
+
+    /// The width of a log scale's widest tick label ([`Ctx::log_tick_labels`]).
+    fn log_tick_label_width(&self, lo: f64, hi: f64, height: f32) -> f32 {
+        let style = self.label_style();
+        self.log_tick_labels(lo, hi, height)
+            .iter()
+            .map(|(_, l)| self.width_of(l, style))
+            .fold(0.0, f32::max)
+    }
+
+    /// Gridlines and tick labels on the left at a log scale's powers of
+    /// ten; `scale` maps exponents to the plot's height.
+    fn log_y_axis(&mut self, scale: &Linear, left: f32, right: f32) {
+        let style = self.label_style();
+        let height = (scale.r0 - scale.r1).abs();
+        for (e, label) in self.log_tick_labels(scale.d0, scale.d1, height) {
+            let y = scale.map(e);
+            let grid = Shape::Line {
+                points: vec![(left, y), (right, y)],
+                width: self.t.marks.grid_width,
+            };
+            self.items
+                .push(Item::new(Part::Grid, grid, Emphasis::Grid, self.pal.grid));
+            let muted = (Emphasis::Muted, self.pal.muted);
+            self.text(
+                Part::AxisLabel,
+                label,
+                left - self.t.marks.label_padding,
+                y + (MIDDLE * style.size).round(),
+                style,
+                Anchor::End,
+                muted,
+            );
+        }
+        self.y_axis = true;
+    }
+
+    /// The line under a log scale's plot that says so, as the axis title
+    /// sits: the x axis's name where it has one, then the measure,
+    /// `Epoch · loss on a log scale` (ADR-164). Returns its height.
+    fn log_title(&mut self, (left, right): (f32, f32), top: f32, x_named: bool) -> f32 {
+        let y = if self.intent.y_measures.is_empty() {
+            shown_column(self.intent, "y").unwrap_or_default()
+        } else {
+            shown_measures(self.intent)
+        };
+        let measure = if y.is_empty() {
+            "log scale".to_string()
+        } else {
+            format!("{y} on a log scale")
+        };
+        let x = shown_column(self.intent, "x").filter(|x| x_named && !x.is_empty());
+        let words = match x {
+            Some(x) => format!("{x} \u{b7} {measure}"),
+            None => measure,
+        };
+        let mut chars: Vec<char> = words.chars().collect();
+        if let Some(first) = chars.first_mut() {
+            *first = first.to_uppercase().next().unwrap_or(*first);
+        }
+        let style = Style::new(self.t.text.label_size, AXIS_TITLE_WEIGHT);
+        let shown = self.fit_end(&chars, style, self.width);
+        let half = self.width_of(&shown, style) / 2.0;
+        let x = f32::midpoint(left, right)
+            .min(self.left + self.width - half)
+            .max(self.left + half);
+        let baseline = top + AXIS_TITLE_GAP + (TOP * style.size).round();
+        let muted = (Emphasis::Muted, self.pal.muted);
+        self.text(
+            Part::AxisLabel,
+            shown,
+            x,
+            baseline,
+            style,
+            Anchor::Middle,
+            muted,
+        );
+        AXIS_TITLE_GAP + style.size
     }
 
     /// Legend rows from `y` (their top), wrapped to the card's width.
