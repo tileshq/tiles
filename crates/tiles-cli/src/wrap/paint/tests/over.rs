@@ -172,16 +172,10 @@ fn nothing_is_written_inside_the_harnesss_sequence() {
     assert!(contains(&placed, b"a=T"), "placed once the sequence ends");
     let _ = p.feed(b"\x1b[3");
     assert_eq!(p.clear_over(), b"");
-    // The readout is gone from the painter's side, and its deletes go out
-    // once the sequence ends.
+    assert_eq!(p.over_card(), Some("a1b2c3"), "still standing");
+    let _ = p.feed(b"1m");
+    assert!(contains(&p.clear_over(), &deletes(OVER_IMAGES[0])));
     assert_eq!(p.over_card(), None);
-    let out = p.feed(b"1m");
-    assert!(
-        contains(&out, &deletes(OVER_IMAGES[0])),
-        "{}",
-        String::from_utf8_lossy(&out)
-    );
-    assert!(out.starts_with(b"1m"), "after the harness's bytes");
 }
 
 #[test]

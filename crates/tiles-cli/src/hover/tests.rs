@@ -463,7 +463,8 @@ fn a_readout_refused_inside_a_sequence_goes_once_the_sequence_ends() {
     let _ = painter.feed(b"\x1b[3");
     assert_eq!(hover.told(&mut painter, moved(0, 0)), b"");
     assert_eq!(hover.after(&mut painter), b"");
-    let out = painter.feed(b"1m");
+    let _ = painter.feed(b"1m");
+    let out = hover.after(&mut painter);
     let second = crate::wrap::paint::OVER_IMAGES[1];
     assert!(
         contains(&out, kitty::delete(second[0])),
@@ -545,4 +546,55 @@ fn no_trace_lines_are_kept_unless_asked() {
     let _ = hover.told(&mut painter, moved(1 + r, c));
     assert!(contains(&next(&rx, &mut hover, &mut painter), b"a=T"));
     assert_eq!(hover.take_trace(), Vec::<String>::new());
+}
+
+/// The pointer leaves a card while the harness's stream is inside a
+/// sequence of an update the harness holds, and comes back before the
+/// update ends: the readout placed last stays, no delete of the one taken
+/// away coming after it.
+#[test]
+fn a_readout_taken_away_inside_a_held_update_never_deletes_the_next() {
+    let (engine, cache, card, mut painter, mut hover, rx) = standing("held");
+    let _ = hover.after(&mut painter);
+    let _ = next(&rx, &mut hover, &mut painter);
+    let live = live(&engine, &cache, &card.id);
+    let (c, r) = cell_of(&live, &["W6", "482"]);
+    let _ = hover.told(&mut painter, moved(1 + r, c));
+    assert!(contains(&next(&rx, &mut hover, &mut painter), b"a=T"));
+    let _ = painter.feed(b"\x1b[?2026h\x1b[3");
+    assert_eq!(hover.told(&mut painter, moved(0, 0)), b"");
+    assert_eq!(hover.after(&mut painter), b"");
+    // At ground, the harness's update still held.
+    let mut written = painter.feed(b"1m");
+    written.extend(hover.after(&mut painter));
+    let first = crate::wrap::paint::OVER_IMAGES[0];
+    assert!(
+        contains(&written, kitty::delete(first[0])),
+        "taken away at ground"
+    );
+    let _ = hover.told(&mut painter, moved(1 + r, c));
+    let placed = next(&rx, &mut hover, &mut painter);
+    assert!(
+        contains(&placed, b"a=T"),
+        "{}",
+        String::from_utf8_lossy(&placed)
+    );
+    let images = crate::wrap::paint::OVER_IMAGES
+        .into_iter()
+        .find(|pair| contains(&placed, format!("i={},p=1", pair[0])))
+        .unwrap();
+    // The update ends; frames and ticks follow.
+    let mut after = painter.feed(b"\x1b[?2026l");
+    after.extend(hover.after(&mut painter));
+    after.extend(painter.tick(Duration::from_secs(1)));
+    after.extend(hover.after(&mut painter));
+    for image in images {
+        assert!(
+            !contains(&after, kitty::delete(image)),
+            "{}",
+            String::from_utf8_lossy(&after)
+        );
+    }
+    assert_eq!(painter.over_card(), Some(card.id.as_str()));
+    assert!(hover.shown.is_some());
 }

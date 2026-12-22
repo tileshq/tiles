@@ -487,8 +487,9 @@ impl Hover {
 
     /// After anything the painter did: lays out cards newly settled,
     /// forgets cards drawn again, sends toggled cards not yet sent, shares
-    /// the legend cells, and places the readout again where a harness frame
-    /// took it away while the pointer stayed on its mark.
+    /// the legend cells, takes away a readout nothing names any more, and
+    /// places the readout again where a harness frame took it away while
+    /// the pointer stayed on its mark.
     pub fn after<P: Pictures>(&mut self, painter: &mut Painter<P>) -> Vec<u8> {
         for id in painter.take_swapped() {
             self.unsent.remove(&id);
@@ -511,6 +512,9 @@ impl Hover {
         let mut out = self.send_unsent(painter);
         if painter.over_card().is_none() {
             self.shown = None;
+        }
+        if self.shown.is_none() && self.drawn.is_none() && painter.over_card().is_some() {
+            out.extend(painter.clear_over());
         }
         match &self.drawn {
             Some((id, target, pieces)) if self.shown.is_none() && self.pointer.is_some() => {
