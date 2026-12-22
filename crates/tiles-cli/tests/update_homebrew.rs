@@ -4,10 +4,11 @@
 //! from `~/.local/bin`, where `scripts/install.sh` puts it, with
 //! Homebrew's copy later on `PATH`. It runs the prefix's `brew upgrade
 //! tileshq/tap/tiles` (a fake that logs its arguments) in place of a
-//! download, moves the copy in `~/.local/bin` aside, and names the one a
-//! terminal runs. A signed-in fake `gh` first on `PATH` logs any call.
-//! Never the real Homebrew or the network. Nothing here needs a release
-//! build for this machine, so this runs on every platform.
+//! download, moves the copy in `~/.local/bin` aside unless it is newer
+//! than Homebrew's, and names the one a terminal runs. A signed-in fake
+//! `gh` first on `PATH` logs any call. Never the real Homebrew or the
+//! network. Nothing here needs a release build for this machine, so this
+//! runs on every platform.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -91,11 +92,25 @@ fn update(root: &Path, tiles: &Path, bins: &[&str], args: &[&str]) -> std::proce
         .env_remove("HOMEBREW_CELLAR")
         .env_remove("HOMEBREW_PREFIX")
         .env_remove("XDG_CONFIG_HOME")
+        .env_remove("TILES_CONFIG_DIR")
         .env_remove("ZDOTDIR")
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("CODEX_HOME")
         .output()
         .unwrap()
+}
+
+/// The machine's `brew upgrade` installs `version` in the Cellar and
+/// links it from `prefix/bin/tiles`.
+fn upgrades_to(root: &Path, version: &str) {
+    script(
+        &root.join("prefix/bin/brew"),
+        &format!(
+            "echo \"$*\" >> '{log}'\nmkdir -p '{p}/Cellar/tiles/{version}/bin'\nprintf '#!/bin/sh\\necho \"tiles {version} (intent schema 1)\"\\n' > '{p}/Cellar/tiles/{version}/bin/tiles'\nchmod 755 '{p}/Cellar/tiles/{version}/bin/tiles'\nrm -f '{p}/bin/tiles'\nln -s ../Cellar/tiles/{version}/bin/tiles '{p}/bin/tiles'",
+            log = root.join("brew.log").display(),
+            p = root.join("prefix").display()
+        ),
+    );
 }
 
 fn log(root: &Path, name: &str) -> String {
@@ -106,6 +121,7 @@ fn log(root: &Path, name: &str) -> String {
 fn tiles_update_from_homebrew_runs_brew_upgrade_and_moves_tiles_own_copy_aside() {
     let root = machine("brewed", None, 0);
     let brewed = root.join("prefix/bin/tiles");
+    upgrades_to(&root, "9.9.9");
     // install.sh's older copy in ~/.local/bin, later on PATH.
     let local = root.join("home/.local/bin/tiles");
     script(&local, "echo 'tiles 0.3.1 (intent schema 1)'");
@@ -123,9 +139,9 @@ fn tiles_update_from_homebrew_runs_brew_upgrade_and_moves_tiles_own_copy_aside()
         said,
         format!(
             "Homebrew keeps this machine's tiles, {b}; running brew upgrade tileshq/tap/tiles
-tiles at {b} is version 0.0.0
+tiles at {b} is version 9.9.9
 moved the other tiles, {l}, version 0.3.1, aside to {a}
-a terminal runs {b}, version 0.0.0
+a terminal runs {b}, version 9.9.9
 open a new terminal tab, or run hash -r, so the shell forgets the old one
 ",
             b = brewed.display(),
@@ -178,6 +194,56 @@ your coding tools are still set up with the old tiles; run {b} setup
         )
     );
     assert!(!local.exists() && aside.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn with_homebrews_tap_behind_the_newer_copy_stays_runs_and_nothing_is_rewired() {
+    // brew upgrade leaves Homebrew's tiles at 0.3.2, its tap behind
+    // install.sh's 0.3.3 in ~/.local/bin, first on PATH, which Tiles'
+    // shell scripts run.
+    let root = machine("tap-lag", None, 0);
+    upgrades_to(&root, "0.3.2");
+    let brewed = root.join("prefix/bin/tiles");
+    let local = root.join("home/.local/bin/tiles");
+    script(&local, "echo 'tiles 0.3.3 (intent schema 1)'");
+    let config = root.join("home/.config/tiles");
+    std::fs::create_dir_all(&config).unwrap();
+    let shell = config.join("shell.sh");
+    let path_sh = config.join("path.sh");
+    let shell_text = format!(
+        "# Added by tiles setup: each harness below\nlocal tiles='{}'\n",
+        local.display()
+    );
+    let path_text = format!(
+        "# Added by tiles setup to put tiles on PATH; tiles shell off keeps it.\nPATH=\"{}:$PATH\"\n",
+        local.parent().unwrap().display()
+    );
+    std::fs::write(&shell, &shell_text).unwrap();
+    std::fs::write(&path_sh, &path_text).unwrap();
+    let out = update(&root, &brewed, &["home/.local/bin", "prefix/bin"], &[]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(log(&root, "brew.log"), "upgrade tileshq/tap/tiles\n");
+    assert_eq!(
+        said,
+        format!(
+            "Homebrew keeps this machine's tiles, {b}; running brew upgrade tileshq/tap/tiles
+tiles at {b} is version 0.3.2
+the other tiles, {l}, version 0.3.3, is left: Homebrew's tiles, {b}, version 0.3.2, is behind it; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has that release
+a terminal runs {l}, version 0.3.3
+",
+            b = brewed.display(),
+            l = local.display()
+        )
+    );
+    assert!(local.exists());
+    assert_eq!(std::fs::read_to_string(&shell).unwrap(), shell_text);
+    assert_eq!(std::fs::read_to_string(&path_sh).unwrap(), path_text);
     let _ = std::fs::remove_dir_all(&root);
 }
 

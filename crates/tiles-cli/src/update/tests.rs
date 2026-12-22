@@ -9,9 +9,9 @@ use std::process::{Command, Stdio};
 
 use super::{
     Args, CURL, Context, Installed, RELEASES_HOST, RELEASES_REPO, SSH_KEYGEN, State, Version,
-    archive_version, doctor_line, due, elsewhere, expected_sum, installed, latest_from_metadata,
-    left_in, metadata_url, notice, parse, read_state, refresh, release_key, repo, sha256,
-    state_path, update,
+    archive_version, doctor_line, due, elsewhere, expected_sum, installed, kept_after,
+    latest_from_metadata, left_in, metadata_url, notice, parse, read_state, refresh, release_key,
+    repo, sha256, state_path, update,
 };
 
 const TARGET: &str = "aarch64-apple-darwin";
@@ -1805,6 +1805,44 @@ fn check_and_doctor_keep_the_running_tiles_when_it_is_newer_than_the_one_updated
     assert_eq!(
         left.iter().map(|o| o.path.clone()).collect::<Vec<_>>(),
         [bin]
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn after_a_no_op_update_a_tiles_off_path_beside_another_dest_is_never_kept() {
+    // The latest tiles runs by its full path from a folder off PATH, and
+    // ~/.local/bin/tiles, where tiles update writes, is another file: the
+    // update installs nothing, so nothing is settled and no shell script
+    // is pointed at the one off PATH.
+    let root = scratch("kept-after");
+    for d in ["off", "home/.local/bin", "on"] {
+        std::fs::create_dir_all(root.join(d)).unwrap();
+    }
+    let running = root.join("off/tiles");
+    let dest = root.join("home/.local/bin/tiles");
+    script(&running, "echo 'tiles 0.3.3 (intent schema 1)'");
+    script(&dest, "echo 'tiles 0.3.1 (intent schema 1)'");
+    let before = super::file_id(&dest);
+    let off = std::env::join_paths([root.join("home/.local/bin")]).unwrap();
+    assert_eq!(kept_after(&dest, before, &running, &off), None);
+    // On PATH, the running one is kept.
+    let on = std::env::join_paths([root.join("off"), root.join("home/.local/bin")]).unwrap();
+    assert_eq!(
+        kept_after(&dest, before, &running, &on),
+        Some(running.as_path())
+    );
+    // The same file as dest, off PATH, is kept.
+    let link = root.join("on/tiles");
+    std::fs::hard_link(&dest, &link).unwrap();
+    assert_eq!(kept_after(&dest, before, &link, &off), Some(link.as_path()));
+    // Replaced by the update, dest is kept.
+    let new = root.join("home/.local/bin/tiles.new");
+    script(&new, "echo 'tiles 0.3.3 (intent schema 1)'");
+    std::fs::rename(&new, &dest).unwrap();
+    assert_eq!(
+        kept_after(&dest, before, &running, &off),
+        Some(dest.as_path())
     );
     let _ = std::fs::remove_dir_all(&root);
 }

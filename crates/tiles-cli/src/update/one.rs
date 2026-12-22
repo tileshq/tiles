@@ -8,7 +8,8 @@
 //! `$TILES_BIN_DIR/tiles` or `~/.local/bin/tiles`, that is the user's file
 //! and answers `--version` as a `tiles`, is renamed `tiles-<version>-old`
 //! beside itself, once the kept one is on `PATH` to run in its place ([`crate::copies::Other::move_aside`]): never deleted,
-//! never Homebrew's link, never a file Tiles did not put there. Any other
+//! never Homebrew's link, never a file Tiles did not put there, never one
+//! newer than Homebrew's when Homebrew's tap is behind the release. Any other
 //! copy is named with the command that moves it. The last line says which
 //! `tiles` a terminal runs. When the `tiles` that runs changed, the shell
 //! scripts follow it, and a coding tool still set up with the old one is
@@ -22,7 +23,7 @@ use std::process::Command;
 
 use tiles_term::sanitize;
 
-use super::{Args, BREW_UPGRADE, Installed, in_cellar};
+use super::{Args, BREW_UPGRADE, Installed, Version, in_cellar};
 use crate::copies::{self, Copies, Other, Place};
 
 /// `p` in a line, cleaned.
@@ -97,6 +98,9 @@ pub(super) struct Settled {
     pub lines: Vec<String>,
     /// The copies moved aside, by the paths they had.
     pub moved: Vec<PathBuf>,
+    /// Whether the kept one, Homebrew's, is behind a copy of Tiles' own
+    /// that stays ([`ahead`]).
+    pub behind: bool,
 }
 
 /// Whether `o` is a copy `tiles update` moves aside once `kept` is
@@ -104,6 +108,16 @@ pub(super) struct Settled {
 /// `tiles`, and not Homebrew's.
 fn ours(o: &Other, own: &[PathBuf]) -> bool {
     own.contains(&o.path) && o.yours && o.version.is_some() && !brewed(&o.path)
+}
+
+/// Whether `o`, [`ours`], reads a newer version than `kept`, Homebrew's,
+/// at `version`, a release: Homebrew's tap is behind the release, so `o`
+/// stays.
+fn ahead(o: &Other, own: &[PathBuf], kept: &Path, version: &str) -> bool {
+    let release = Version::parse(version).filter(|v| !v.is_development());
+    ours(o, own)
+        && brewed(kept)
+        && release.is_some_and(|k| o.version.as_deref().and_then(Version::parse) > Some(k))
 }
 
 /// `kept`'s version, as `ask` reads it, and every `tiles` on `path`
@@ -122,11 +136,26 @@ fn beside(
     (version, found)
 }
 
-/// Whether [`settle`] moves `o`, another `tiles` in `found`: only when
-/// the kept one is on `PATH`, so a terminal runs it once `o` is gone, and
-/// `o` is [`ours`].
-fn moves(found: &Copies, o: &Other, own: &[PathBuf]) -> bool {
-    found.on_path && ours(o, own)
+/// Whether [`settle`] moves `o`, another `tiles` in `found`, beside the
+/// kept one at `version`: only when the kept one is on `PATH`, so a
+/// terminal runs it once `o` is gone, and `o` is [`ours`] and not
+/// [`ahead`] of it.
+fn moves(found: &Copies, version: &str, o: &Other, own: &[PathBuf]) -> bool {
+    found.on_path && ours(o, own) && !ahead(o, own, &found.this, version)
+}
+
+/// Whether a copy of Tiles' own on `path` is [`ahead`] of `kept`, so
+/// [`settle`] leaves both.
+#[must_use]
+pub(super) fn lags(
+    kept: &Path,
+    path: &OsStr,
+    own: &[PathBuf],
+    uid: u32,
+    ask: &dyn Fn(&Path) -> Option<String>,
+) -> bool {
+    let (version, found) = beside(kept, path, uid, ask);
+    found.others.iter().any(|o| ahead(o, own, kept, &version))
 }
 
 /// The `tiles` a terminal keeps running when the kept one, `found.this`,
@@ -149,12 +178,12 @@ pub(super) fn left(
     uid: u32,
     ask: &dyn Fn(&Path) -> Option<String>,
 ) -> Vec<Other> {
-    let (_, found) = beside(kept, path, uid, ask);
+    let (version, found) = beside(kept, path, uid, ask);
     let stays = stays(&found);
     found
         .others
         .iter()
-        .filter(|o| !moves(&found, o, own) && Some(o.path.as_path()) != stays)
+        .filter(|o| !moves(&found, &version, o, own) && Some(o.path.as_path()) != stays)
         .cloned()
         .collect()
 }
@@ -192,7 +221,7 @@ pub(super) fn settle(
                 |v| format!("version {v}")
             )
         );
-        if moves(&found, o, own) {
+        if moves(&found, &version, o, own) {
             match o.move_aside() {
                 Ok(to) => {
                     out.lines.push(format!(
@@ -209,6 +238,12 @@ pub(super) fn settle(
                         .map_or_else(|| "move or remove it".into(), |mv| format!("run: {mv}"))
                 )),
             }
+        } else if ahead(o, own, kept, &version) {
+            out.behind = true;
+            out.lines.push(format!(
+                "the other tiles, {what}, is left: Homebrew's tiles, {}, version {version}, is behind it; {BREW_UPGRADE} brings it level once Homebrew's tap has that release",
+                shown(kept)
+            ));
         } else if brewed(&o.path) {
             out.lines.push(format!(
                 "another tiles is on PATH, {what}, from Homebrew; brew uninstall tileshq/tap/tiles removes it"
@@ -234,6 +269,11 @@ pub(super) fn settle(
         .iter()
         .find(|o| matches!(o.place, Place::Ahead | Place::Only));
     out.lines.push(match first {
+        Some(o) if ahead(o, own, kept, &version) => format!(
+            "a terminal runs {}, version {}",
+            shown(&o.path),
+            o.version.as_deref().unwrap_or_default()
+        ),
         Some(o) if !found.on_path => format!(
             "a terminal runs {}, not {}, which is not on PATH",
             shown(&o.path),
@@ -338,7 +378,8 @@ fn rewire(
 
 /// [`settle`] and [`rewire`] on this machine once `kept` is current, where
 /// `running` is the `tiles` that ran `tiles update`, as `PATH` names it.
-/// Nothing when `kept` does not run.
+/// Nothing when `kept` does not run, and no [`rewire`] when `kept`,
+/// Homebrew's, is behind a copy of Tiles' own that stays.
 pub(super) fn after(
     kept: &Path,
     running: &Path,
@@ -355,6 +396,9 @@ pub(super) fn after(
         rustix::process::geteuid().as_raw(),
         &|p| crate::opencode::ask_with(p, &["--version"], copies::PATIENCE),
     );
+    if settled.behind {
+        return settled.lines;
+    }
     let mut old = settled.moved;
     // The tiles that ran, when it is another file than the one kept.
     let id = |p: &Path| {

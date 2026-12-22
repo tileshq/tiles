@@ -16,8 +16,10 @@
 # which version. When Homebrew has Tiles (brew install tileshq/tap/tiles),
 # it installs nothing beside it: it runs brew upgrade tileshq/tap/tiles and
 # moves the older copy in ~/.local/bin aside, renamed tiles-<version>-old,
-# so one tiles is left on PATH (ADR-178). With TILES_BIN_DIR, TILES_ARCHIVE
-# or a tag it installs that tiles in place, as before. It never needs gh.
+# so one tiles is left on PATH (ADR-178); a newer copy there, while
+# Homebrew's tap is behind the release, stays. With TILES_BIN_DIR,
+# TILES_ARCHIVE or a tag it installs that tiles in place, as before. It
+# never needs gh.
 #
 #   curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh
 #   sh install.sh            # latest release
@@ -75,6 +77,10 @@ tag="${1:-}"
 version_of() { # <tiles>
   "$1" --version 2>/dev/null < /dev/null | sed -n '1s/^tiles \([A-Za-z0-9.+_-]*\).*/\1/p'
 }
+# Whether version $1 is newer than version $2, each X.Y.Z.
+newer() { # <a> <b>
+  awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 1 }'
+}
 # Next time, one command updates Tiles, however it was installed.
 next_time() {
   echo "Next time: tiles update"
@@ -83,8 +89,9 @@ next_time() {
 # no folder, archive or tag says to install one of Tiles' own, it is
 # upgraded with brew, and Tiles' own copy in $dest, which would shadow it
 # or sit beside it, is moved aside: renamed, never deleted, only a file of
-# the user's that prints a tiles version, and only while Homebrew's bin is
-# on PATH.
+# the user's that prints a tiles version no newer than Homebrew's, and only
+# while Homebrew's bin is on PATH. A newer one stays: Homebrew's tap is
+# behind the release, and setup runs with the newer one.
 brew=
 if [ -z "${TILES_ARCHIVE:-}" ] && [ -z "${TILES_BIN_DIR:-}" ] && [ -z "$tag" ]; then
   for b in "$(command -v brew 2>/dev/null || true)" /opt/homebrew/bin/brew /usr/local/bin/brew; do
@@ -111,9 +118,15 @@ if [ -n "$brew" ]; then
     *":$brew_bin:"*) brew_on_path=yes ;;
     *) brew_on_path= ;;
   esac
+  setup_with="$brewed"
+  lag=
   if [ -f "$dest/tiles" ] && [ ! -L "$dest/tiles" ] && [ -O "$dest/tiles" ]; then
     old="$(version_of "$dest/tiles")"
-    if [ -n "$old" ]; then
+    if [ -n "$old" ] && newer "$old" "$version"; then
+      lag=yes
+      setup_with="$dest/tiles"
+      step "$note_mark" "Your copy" "$dest/tiles, tiles $old, is left: Homebrew's tiles, $version, is behind it; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has $old"
+    elif [ -n "$old" ]; then
       to="$dest/tiles-$old-old"
       n=2
       while [ -e "$to" ] || [ -L "$to" ]; do
@@ -131,7 +144,9 @@ if [ -n "$brew" ]; then
     fi
   fi
   runs="$(command -v tiles 2>/dev/null || true)"
-  if [ -z "$brew_on_path" ]; then
+  if [ -n "$lag" ] && [ "$runs" = "$dest/tiles" ]; then
+    step "$done_mark" PATH "a terminal runs $dest/tiles, tiles $old"
+  elif [ -z "$brew_on_path" ]; then
     step "$note_mark" PATH "Homebrew's $brew_bin is not on PATH, so a terminal does not run $brewed; add it to PATH"
   elif [ "$runs" = "$brewed" ]; then
     step "$done_mark" PATH "a terminal runs $brewed; open a new tab, or run hash -r, so a shell forgets the old one"
@@ -140,10 +155,10 @@ if [ -n "$brew" ]; then
   fi
   if [ -t 0 ] && [ -t 1 ]; then
     echo
-    "$brewed" setup
+    "$setup_with" setup
   elif [ -t 1 ] && (: < /dev/tty) 2>/dev/null; then
     echo
-    "$brewed" setup < /dev/tty
+    "$setup_with" setup < /dev/tty
   else
     echo "Next: run tiles setup, which sets Tiles up for every harness it finds after one question."
   fi

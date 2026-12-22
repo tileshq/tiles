@@ -1270,6 +1270,27 @@ fn file_id(p: &Path) -> Option<(u64, u64)> {
     fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
 }
 
+/// The `tiles` [`one::after`] keeps once an update in place is done:
+/// `dest` when the update replaced it (it was the file `before`), else
+/// `running` when it is a `tiles` on `path` or the file `dest` is. `None`
+/// for a `running` off `path` beside another `dest`: nothing is settled,
+/// and no shell script is pointed at it.
+fn kept_after<'a>(
+    dest: &'a Path,
+    before: Option<(u64, u64)>,
+    running: &'a Path,
+    path: &std::ffi::OsStr,
+) -> Option<&'a Path> {
+    if file_id(dest) != before {
+        return Some(dest);
+    }
+    let on_path = std::env::split_paths(path)
+        .filter(|d| d.is_absolute())
+        .any(|d| d.join("tiles") == running);
+    (on_path || (file_id(running).is_some() && file_id(running) == file_id(dest)))
+        .then_some(running)
+}
+
 /// The other `tiles` on `PATH` that `tiles update`, run by `copies.this`,
 /// would leave beside the one it keeps ([`left_in`] on this machine).
 #[must_use]
@@ -1287,9 +1308,12 @@ pub(crate) fn left_by_update(
 
 /// The other `tiles` on `path` that `tiles update`, run by `copies.this`,
 /// would leave beside the one it keeps ([`one::left`]), each to be moved
-/// by hand. It keeps Homebrew's, else the one it updates in place when
-/// that is this one or reads a newer version than this one, else this
-/// one, as `main` keeps this one when the update is a no-op. When this is
+/// by hand. It keeps Homebrew's, unless a copy of Tiles' own is newer
+/// ([`one::lags`]), else the one it updates in place when that is this one
+/// or reads a newer version than this one, else this one, as `main` keeps
+/// this one when the update is a no-op; off `PATH`, this one moves none
+/// and the first on `PATH` is never named, as `main` then settles nothing.
+/// When this is
 /// the macOS package's, which `tiles update` leaves as it is, it keeps
 /// this one and moves none. Each copy's version is the one `copies` read.
 fn left_in(
@@ -1319,19 +1343,18 @@ fn left_in(
             .and_then(|v| Version::parse(&v))
             > Version::parse(&copies.current)
     };
-    let (kept, own) = match installed {
-        Installed::Package => (running, Vec::new()),
-        _ => (
-            one::homebrews(installed, bin_dir_set(env), &running, copies)
-                .or_else(|| {
-                    dest(env).filter(|d| {
-                        (file_id(d).is_some() && file_id(d) == file_id(&copies.this)) || newer(d)
-                    })
-                })
-                .unwrap_or_else(|| running.clone()),
-            one::own_places(env),
-        ),
-    };
+    if installed == Installed::Package {
+        return one::left(&running, path, &[], uid, &ask);
+    }
+    let own = one::own_places(env);
+    let kept = one::homebrews(installed, bin_dir_set(env), &running, copies)
+        .filter(|b| !one::lags(b, path, &own, uid, &ask))
+        .or_else(|| {
+            dest(env).filter(|d| {
+                (file_id(d).is_some() && file_id(d) == file_id(&copies.this)) || newer(d)
+            })
+        })
+        .unwrap_or(running);
     one::left(&kept, path, &own, uid, &ask)
 }
 
@@ -1388,12 +1411,10 @@ pub fn main(args: &[String]) -> ExitCode {
     let before = file_id(&cx.dest);
     let done = update(&args, &cx).map(|mut lines| {
         if !args.check {
-            let kept = if file_id(&cx.dest) == before {
-                &running
-            } else {
-                &cx.dest
-            };
-            lines.extend(one::after(kept, &running, &env));
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            if let Some(kept) = kept_after(&cx.dest, before, &running, &path) {
+                lines.extend(one::after(kept, &running, &env));
+            }
         }
         lines
     });
