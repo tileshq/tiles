@@ -1,0 +1,51 @@
+lib commit 7ff5c28deb3650964993d0f57db98edcc74ecdc2 file sha256 57ea8da706d015b70bd025c0970119514fb4ceb231882f6a5590e4bb1f53b24c
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 16:51:13 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+opencode v2.6.7
+app registered: Ghostty (com.mitchellh.ghostty, 1.4.0)
+== pr122 at 0fb21915c8200f76bb737a1567b1777892b2d45f
+pr122 build exit 0
+== main at a7f6e645a85533edbcc3667b9c3490e1033e03dc
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 20117 (started by this job)
+window ghostty L122c-pr122
+typed exit 0
+prompt landed L122c-pr122 try 1
+card first in the trace 79 s after the prompt (16:54:03Z)
+still L122c-pr122-card (window 152)
+card ok L122c-pr122
+row L122c-pr122 model opencode/flint-v1.1-free standalone 1
+inline check L122c-pr122: trace window lines 0, window processes 0
+card in trace L122c-pr122 after 1s
+still L122c-pr122-cardtime (window 152)
+still L122c-pr122-settled (window 152)
+tiles session 18bd009306f18988 on the kitty-placeholders route, 35 rows by 99 columns
+ 112366.6 c1c219 drawn in its block at row 14
+ 119855.7 c1c219 whole: rows 20 to 43 from screen row 1
+quit Ghostty: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 20742 (started by this job)
+window ghostty L122c-main
+typed exit 0
+prompt landed L122c-main try 1
+still L122c-main-card (window 166)
+FAIL card missing L122c-main (trace /Users/lume/agent/repos/tiles/grok-out/L122c/L122c-main-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/L122c/L122c-main-card.png)
+row L122c-main model opencode/flint-v1.1-free standalone 1
+inline check L122c-main: trace window lines 0, window processes 0
+VOID row L122c-main: no card in the trace after 300 s
+still L122c-main-nocard (window 166)
+quit Ghostty: closed
+ALL DONE
+FAIL no rendered Tiles card for L122c-main
+card ok L122c-pr122
+job failed: no rendered card or OpenCode did not run

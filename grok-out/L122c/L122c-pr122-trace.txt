@@ -1,0 +1,60 @@
+tiles session 18bd009306f18988 on the kitty-placeholders route, 35 rows by 99 columns
+ 112280.9 row 14 written back from column 5 over 7 columns
+ 112366.6 c1c219 drawn in its block at row 14
+ 112366.6 c1c219 sent settled, 53757 bytes
+ 112566.2 row 15 written back from column 5 over 8 columns
+ 112773.1 row 16 written back from column 5 over 8 columns
+ 112972.1 row 17 written back from column 5 over 5 columns
+ 113176.1 row 18 written back from column 5 over 7 columns
+ 113381.0 row 19 written back from column 5 over 7 columns
+ 113582.4 row 20 written back from column 5 over 7 columns
+ 113796.7 row 21 written back from column 5 over 5 columns
+ 113997.7 row 22 written back from column 5 over 5 columns
+ 114400.4 row 24 written back from column 5 over 2 columns
+ 114599.1 row 25 written back from column 5 over 2 columns
+ 114702.6 row 25 written back from column 5 over 12 columns
+ 114901.7 row 26 written back from column 5 over 7 columns
+ 115004.9 row 26 written back from column 5 over 15 columns
+ 115102.1 row 26 written back from column 5 over 5 columns
+ 115206.3 row 26 written back from column 5 over 12 columns
+ 115314.9 row 26 written back from column 5 over 5 columns
+ 115406.5 row 26 written back from column 5 over 12 columns
+ 115513.4 row 26 written back from column 5 over 2 columns
+ 115611.5 row 26 written back from column 5 over 12 columns
+ 115723.7 row 26 written back from column 5 over 2 columns
+ 115814.3 row 26 written back from column 5 over 12 columns
+ 115919.0 row 26 written back from column 5 over 16 columns
+ 116120.5 rows 26 to 26 written back from column 5 over 70 columns
+ 116222.6 row 26 written back from column 5 over 12 columns
+ 116321.0 row 26 written back from column 5 over 5 columns
+ 116422.2 row 26 written back from column 5 over 16 columns
+ 116639.0 rows 26 to 26 written back from column 5 over 70 columns
+ 116724.3 row 26 written back from column 5 over 12 columns
+ 116838.3 row 26 written back from column 5 over 7 columns
+ 117122.2 row 26 written back from column 5 over 8 columns
+ 117237.9 row 26 written back from column 5 over 9 columns
+ 117324.2 row 26 written back from column 5 over 15 columns
+ 117527.1 rows 26 to 26 written back from column 5 over 70 columns
+ 117638.2 row 26 written back from column 5 over 5 columns
+ 117728.5 row 26 written back from column 5 over 2 columns
+ 117837.0 row 26 written back from column 5 over 12 columns
+ 117931.3 row 26 written back from column 5 over 2 columns
+ 118037.6 row 26 written back from column 5 over 18 columns
+ 118133.2 row 26 written back from column 5 over 12 columns
+ 118237.7 row 26 written back from column 5 over 5 columns
+ 118643.3 rows 26 to 26 written back from column 5 over 70 columns
+ 118757.2 row 26 written back from column 5 over 15 columns
+ 118844.8 row 26 written back from column 5 over 9 columns
+ 118957.4 row 26 written back from column 5 over 8 columns
+ 119048.6 row 26 written back from column 5 over 2 columns
+ 119158.1 row 26 written back from column 5 over 18 columns
+ 119249.9 row 26 written back from column 5 over 15 columns
+ 119357.3 row 26 written back from column 5 over 12 columns
+ 119452.3 row 26 written back from column 5 over 8 columns
+ 119556.3 row 26 written back from column 5 over 2 columns
+ 119653.3 row 26 written back from column 5 over 18 columns
+ 119756.4 row 26 written back from column 5 over 15 columns
+ 119838.6 row 26 written back from column 5 over 9 columns
+ 119838.6 rows 24 to 25 written back from column 5 over 70 columns
+ 119855.7 c1c219 whole: rows 20 to 43 from screen row 1
+ 120077.6 rows 23 to 24 written back from column 5 over 70 columns
