@@ -1,0 +1,33 @@
+TERM=xterm-256color
+TERM_PROGRAM=WarpTerminal
+TERM_PROGRAM_VERSION=v0.2026.12.16.08.18.stable_00
+WARP_CLIENT_VERSION=v0.2026.12.16.08.18.stable_00
+WARP_CLI_AGENT_PROTOCOL_VERSION=1
+WARP_FOCUS_URL=warp://session/f899dd7a0184418eb63dcb915f6ddd97
+WARP_IS_LOCAL_SHELL_SESSION=1
+WARP_PROMPT_NODE_VERSION_ENABLED=1
+WARP_SSH_REUSE_CONTROL_MASTER=0
+WARP_TERMINAL_SESSION_UUID=f899dd7a0184418eb63dcb915f6ddd97
+WARP_USE_SSH_WRAPPER=1
+tiles 0.0.0 (intent schema 1)
+terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+  answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
+  cell size: 16x32 device px, from the window size, read as points
+  scale: 2 device px a CSS px, as the terminal proves none
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+harnesses:
+  pi       not found on PATH
+  opencode /opt/homebrew/bin/opencode  2.5.1 (proved on 2.0.32)  not installed (tiles run opencode loads Tiles per session)
+           OpenCode 2.5.1, a launcher with a background service: tiles run passes --standalone for a private server, which loads the session's tiles server; proved on 2.0.32
+  claude   not found on PATH
+  codex    not found on PATH
+  shell: not wired for zsh: plain sessions get no inline card; run tiles setup
+cards: /Users/lume/Library/Caches/tiles (0 saved)
+omni: not configured: no Omni URL: set TILES_OMNI_URL, OMNI_BASE_URL, or the Keychain item tiles.omni/url (docs/omni.md)
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: none, except Omni queries to the host above (ADR-005) and the update check (ADR-032)
+terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+draw: block, wrapper: yes
+program: opencode
+  arg: --standalone
