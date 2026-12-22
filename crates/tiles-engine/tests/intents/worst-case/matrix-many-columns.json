@@ -1,0 +1,422 @@
+{
+  "v": 1,
+  "form": "matrix",
+  "title": "Team B peaks in W17",
+  "claim": {
+    "kind": "compare",
+    "tone": "good"
+  },
+  "fields": {
+    "x": "week",
+    "row": "team",
+    "y": "signups"
+  },
+  "highlight": [
+    "B",
+    "W17"
+  ],
+  "data": {
+    "rows": [
+      {
+        "week": "W01",
+        "team": "A",
+        "signups": 1340
+      },
+      {
+        "week": "W01",
+        "team": "B",
+        "signups": 1040
+      },
+      {
+        "week": "W02",
+        "team": "A",
+        "signups": 1250
+      },
+      {
+        "week": "W02",
+        "team": "B",
+        "signups": 950
+      },
+      {
+        "week": "W03",
+        "team": "A",
+        "signups": 1390
+      },
+      {
+        "week": "W03",
+        "team": "B",
+        "signups": 1090
+      },
+      {
+        "week": "W04",
+        "team": "A",
+        "signups": 1300
+      },
+      {
+        "week": "W04",
+        "team": "B",
+        "signups": 1000
+      },
+      {
+        "week": "W05",
+        "team": "A",
+        "signups": 1210
+      },
+      {
+        "week": "W05",
+        "team": "B",
+        "signups": 910
+      },
+      {
+        "week": "W06",
+        "team": "A",
+        "signups": 1350
+      },
+      {
+        "week": "W06",
+        "team": "B",
+        "signups": 1050
+      },
+      {
+        "week": "W07",
+        "team": "A",
+        "signups": 1260
+      },
+      {
+        "week": "W07",
+        "team": "B",
+        "signups": 960
+      },
+      {
+        "week": "W08",
+        "team": "A",
+        "signups": 1400
+      },
+      {
+        "week": "W08",
+        "team": "B",
+        "signups": 1100
+      },
+      {
+        "week": "W09",
+        "team": "A",
+        "signups": 1310
+      },
+      {
+        "week": "W09",
+        "team": "B",
+        "signups": 1010
+      },
+      {
+        "week": "W10",
+        "team": "A",
+        "signups": 1220
+      },
+      {
+        "week": "W10",
+        "team": "B",
+        "signups": 920
+      },
+      {
+        "week": "W11",
+        "team": "A",
+        "signups": 1360
+      },
+      {
+        "week": "W11",
+        "team": "B",
+        "signups": 1060
+      },
+      {
+        "week": "W12",
+        "team": "A",
+        "signups": 1270
+      },
+      {
+        "week": "W12",
+        "team": "B",
+        "signups": 970
+      },
+      {
+        "week": "W13",
+        "team": "A",
+        "signups": 1410
+      },
+      {
+        "week": "W13",
+        "team": "B",
+        "signups": 1110
+      },
+      {
+        "week": "W14",
+        "team": "A",
+        "signups": 1320
+      },
+      {
+        "week": "W14",
+        "team": "B",
+        "signups": 1020
+      },
+      {
+        "week": "W15",
+        "team": "A",
+        "signups": 1230
+      },
+      {
+        "week": "W15",
+        "team": "B",
+        "signups": 930
+      },
+      {
+        "week": "W16",
+        "team": "A",
+        "signups": 1370
+      },
+      {
+        "week": "W16",
+        "team": "B",
+        "signups": 1070
+      },
+      {
+        "week": "W17",
+        "team": "A",
+        "signups": 1280
+      },
+      {
+        "week": "W17",
+        "team": "B",
+        "signups": 1840
+      },
+      {
+        "week": "W18",
+        "team": "A",
+        "signups": 1420
+      },
+      {
+        "week": "W18",
+        "team": "B",
+        "signups": 1120
+      },
+      {
+        "week": "W19",
+        "team": "A",
+        "signups": 1330
+      },
+      {
+        "week": "W19",
+        "team": "B",
+        "signups": 1030
+      },
+      {
+        "week": "W20",
+        "team": "A",
+        "signups": 1240
+      },
+      {
+        "week": "W20",
+        "team": "B",
+        "signups": 940
+      },
+      {
+        "week": "W21",
+        "team": "A",
+        "signups": 1380
+      },
+      {
+        "week": "W21",
+        "team": "B",
+        "signups": 1080
+      },
+      {
+        "week": "W22",
+        "team": "A",
+        "signups": 1290
+      },
+      {
+        "week": "W22",
+        "team": "B",
+        "signups": 990
+      },
+      {
+        "week": "W23",
+        "team": "A",
+        "signups": 1200
+      },
+      {
+        "week": "W23",
+        "team": "B",
+        "signups": 900
+      },
+      {
+        "week": "W24",
+        "team": "A",
+        "signups": 1340
+      },
+      {
+        "week": "W24",
+        "team": "B",
+        "signups": 1040
+      },
+      {
+        "week": "W25",
+        "team": "A",
+        "signups": 1250
+      },
+      {
+        "week": "W25",
+        "team": "B",
+        "signups": 950
+      },
+      {
+        "week": "W26",
+        "team": "A",
+        "signups": 1390
+      },
+      {
+        "week": "W26",
+        "team": "B",
+        "signups": 1090
+      },
+      {
+        "week": "W27",
+        "team": "A",
+        "signups": 1300
+      },
+      {
+        "week": "W27",
+        "team": "B",
+        "signups": 1000
+      },
+      {
+        "week": "W28",
+        "team": "A",
+        "signups": 1210
+      },
+      {
+        "week": "W28",
+        "team": "B",
+        "signups": 910
+      },
+      {
+        "week": "W29",
+        "team": "A",
+        "signups": 1350
+      },
+      {
+        "week": "W29",
+        "team": "B",
+        "signups": 1050
+      },
+      {
+        "week": "W30",
+        "team": "A",
+        "signups": 1260
+      },
+      {
+        "week": "W30",
+        "team": "B",
+        "signups": 960
+      },
+      {
+        "week": "W31",
+        "team": "A",
+        "signups": 1400
+      },
+      {
+        "week": "W31",
+        "team": "B",
+        "signups": 1100
+      },
+      {
+        "week": "W32",
+        "team": "A",
+        "signups": 1310
+      },
+      {
+        "week": "W32",
+        "team": "B",
+        "signups": 1010
+      },
+      {
+        "week": "W33",
+        "team": "A",
+        "signups": 1220
+      },
+      {
+        "week": "W33",
+        "team": "B",
+        "signups": 920
+      },
+      {
+        "week": "W34",
+        "team": "A",
+        "signups": 1360
+      },
+      {
+        "week": "W34",
+        "team": "B",
+        "signups": 1060
+      },
+      {
+        "week": "W35",
+        "team": "A",
+        "signups": 1270
+      },
+      {
+        "week": "W35",
+        "team": "B",
+        "signups": 970
+      },
+      {
+        "week": "W36",
+        "team": "A",
+        "signups": 1410
+      },
+      {
+        "week": "W36",
+        "team": "B",
+        "signups": 1110
+      },
+      {
+        "week": "W37",
+        "team": "A",
+        "signups": 1320
+      },
+      {
+        "week": "W37",
+        "team": "B",
+        "signups": 1020
+      },
+      {
+        "week": "W38",
+        "team": "A",
+        "signups": 1230
+      },
+      {
+        "week": "W38",
+        "team": "B",
+        "signups": 930
+      },
+      {
+        "week": "W39",
+        "team": "A",
+        "signups": 1370
+      },
+      {
+        "week": "W39",
+        "team": "B",
+        "signups": 1070
+      },
+      {
+        "week": "W40",
+        "team": "A",
+        "signups": 1280
+      },
+      {
+        "week": "W40",
+        "team": "B",
+        "signups": 980
+      }
+    ]
+  }
+}

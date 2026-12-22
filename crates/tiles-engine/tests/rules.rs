@@ -7905,6 +7905,80 @@ fn m23_a_matrix_sums_a_pivot_and_writes_only_the_named_cells_where_not_all_fit()
 }
 
 #[test]
+fn m23_a_matrix_too_narrow_for_its_column_names_thins_them_and_keeps_the_named_one() {
+    // Forty weeks: no column is wide enough for its name.
+    let weeks: Vec<String> = (1..=40).map(|w| format!("W{w:02}")).collect();
+    let rows: Vec<serde_json::Value> = weeks
+        .iter()
+        .enumerate()
+        .flat_map(|(i, w)| {
+            ["A", "B"].map(|r| serde_json::json!({"week": w, "team": r, "n": 1_000 + i}))
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "week", "row": "team", "y": "n"}),
+        &rows,
+    );
+    v["title"] = "Team B peaks in W17".into();
+    v["highlight"] = serde_json::json!(["B", "W17"]);
+    let s = scene_of(&v).unwrap();
+    let e = engine();
+    let names: Vec<&Item> = s
+        .part(Part::AxisLabel)
+        .filter(|i| i.text().is_some_and(|t| !["A", "B"].contains(&t)))
+        .collect();
+    let drawn: Vec<String> = names
+        .iter()
+        .filter_map(|i| i.text().map(String::from))
+        .collect();
+    assert!(
+        drawn.iter().all(|t| !t.contains('…')),
+        "M23: no column name is cut, {drawn:?}"
+    );
+    assert!(
+        drawn.len() > 1 && drawn.len() < weeks.len(),
+        "M23: the column names are thinned, {drawn:?}"
+    );
+    let named: Vec<&&Item> = names
+        .iter()
+        .filter(|i| i.emphasis == Emphasis::Ink)
+        .collect();
+    assert_eq!(
+        named.iter().filter_map(|i| i.text()).collect::<Vec<_>>(),
+        ["W17"],
+        "M23: the named column's name is drawn, in ink"
+    );
+    // Every n-th column is named, from the first, except where one would
+    // touch the named column's name.
+    let at = |t: &str| weeks.iter().position(|w| w == t).unwrap();
+    let others: Vec<usize> = drawn
+        .iter()
+        .filter(|t| *t != "W17")
+        .map(|t| at(t))
+        .collect();
+    let step = others[1] - others[0];
+    assert!(
+        step > 1 && others[0] == 0 && others.iter().all(|i| i % step == 0),
+        "M23: evenly thinned, every {step}th, {drawn:?}"
+    );
+    let named_at = at("W17");
+    for k in (0..weeks.len()).step_by(step) {
+        assert!(
+            others.contains(&k) || k == named_at || k.abs_diff(named_at) < step,
+            "M23: {} is left out though it is clear of W17, {drawn:?}",
+            weeks[k]
+        );
+    }
+    let boxes: Vec<skia_safe::Rect> = names.iter().map(|i| text_box(&e, i)).collect();
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            assert!(!overlaps(a, b), "M23: two column names touch, {drawn:?}");
+        }
+    }
+}
+
+#[test]
 fn m21_small_multiples_share_one_scale_with_a_panel_per_series() {
     let s = scene("small-multiples");
     assert_eq!(

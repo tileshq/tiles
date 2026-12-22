@@ -4,7 +4,7 @@
 use skia_safe::Rect;
 use tiles_intent::{Intent, IntentError, Tone};
 
-use super::{Ctx, LABEL_SHARE, MIDDLE, NOTE_LEADING, PAD, TOP, Under, f};
+use super::{Ctx, LABEL_GAP, LABEL_SHARE, MIDDLE, NOTE_LEADING, PAD, TOP, Under, f};
 use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
@@ -320,19 +320,50 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
     );
     let muted = (Emphasis::Muted, c.pal.muted);
     let ink = (Emphasis::Ink, c.pal.ink);
-    // The column names, each within its column, above the grid.
+    // The column names above the grid, each within its column while every
+    // one fits it whole. Where one does not, they are evenly thinned, every
+    // n-th named as the calendar heatmap's are, n set by the widest; the
+    // named column's name is always drawn, and a neighbour that would touch
+    // it is left out instead.
     let top = c.top + PAD;
-    let col_names = c.fit_all(&xs, ls, ((inner.0 - LABEL_INSET) / c.width).max(0.0));
-    for (xi, name) in col_names.iter().enumerate() {
+    let mut col_names = c.fit_all(&xs, ls, ((inner.0 - LABEL_INSET) / c.width).max(0.0));
+    let mut shown: Vec<usize> = (0..xs.len()).collect();
+    if col_names != xs {
+        col_names = c.fit_all(&xs, ls, LABEL_SHARE);
+        let every = c.every_nth(col_names.iter().map(String::as_str), ls, cell_w);
+        let (named_cols, rest): (Vec<usize>, Vec<usize>) =
+            (0..xs.len()).partition(|&i| col_hl[i]);
+        let rest = rest.into_iter().filter(|i| i % every == 0);
+        let mut spans: Vec<(f32, f32)> = Vec::new();
+        shown.clear();
+        for xi in named_cols.into_iter().chain(rest) {
+            let half = c.width_of(&col_names[xi], bold(col_hl[xi])) / 2.0;
+            let x = left + cell_w * (f(xi) + 0.5);
+            let x = x.min(c.left + c.width - half).max(c.left + half);
+            let (l, r) = (x - half, x + half);
+            if spans
+                .iter()
+                .any(|&(dl, dr)| l < dr + LABEL_GAP && dl < r + LABEL_GAP)
+            {
+                continue;
+            }
+            spans.push((l, r));
+            shown.push(xi);
+        }
+        shown.sort_unstable();
+    }
+    for xi in shown {
         let (style, color) = if col_hl[xi] {
             (bold(true), ink)
         } else {
             (ls, muted)
         };
+        let half = c.width_of(&col_names[xi], style) / 2.0;
+        let x = left + cell_w * (f(xi) + 0.5);
         c.text(
             Part::AxisLabel,
-            name.clone(),
-            left + cell_w * (f(xi) + 0.5),
+            col_names[xi].clone(),
+            x.min(c.left + c.width - half).max(c.left + half),
             top + (TOP * style.size).round(),
             style,
             Anchor::Middle,

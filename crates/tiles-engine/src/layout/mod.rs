@@ -2555,18 +2555,14 @@ impl Ctx<'_> {
         // A value axis keeps every n-th tick, n set by the widest, so its
         // step stays even.
         let every = if under == Under::Values && labels.len() > 1 {
-            let widest = labels
-                .iter()
-                .flat_map(|(l, _)| l)
-                .map(|l| self.width_of(l, style))
-                .fold(0.0, f32::max);
-            (widest + LABEL_GAP) / (labels[1].1 - labels[0].1).abs().max(1.0)
+            self.every_nth(
+                labels.iter().flat_map(|(l, _)| l).map(String::as_str),
+                style,
+                labels[1].1 - labels[0].1,
+            )
         } else {
-            1.0
+            1
         };
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        // A small positive count.
-        let every = every.ceil().max(1.0) as usize;
         let baseline =
             plot_bottom + self.t.marks.label_padding + X_LABEL_NUDGE + (TOP * style.size).round();
         // Each label is drawn when it clears the one drawn before it by
@@ -2624,6 +2620,22 @@ impl Ctx<'_> {
             }
         }
         self.t.marks.label_padding + style.size + f(most - 1) * lead
+    }
+
+    /// The n for which every n-th of `labels`, set `step` apart, is drawn
+    /// with the widest clear of its neighbour, so the step stays even.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A small positive count.
+    fn every_nth<'a>(
+        &self,
+        labels: impl IntoIterator<Item = &'a str>,
+        style: Style,
+        step: f32,
+    ) -> usize {
+        let widest = labels
+            .into_iter()
+            .map(|l| self.width_of(l, style))
+            .fold(0.0, f32::max);
+        ((widest + LABEL_GAP) / step.abs().max(1.0)).ceil().max(1.0) as usize
     }
 
     /// Each waterfall step's name, and the total's, as lines that keep on
