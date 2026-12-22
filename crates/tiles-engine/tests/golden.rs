@@ -372,18 +372,17 @@ fn every_worst_case_matches_its_baseline_or_its_refusal() {
 /// `worst-case-macos/`. Those fonts change between macOS releases, so only a
 /// machine whose fonts match the ones the baselines were drawn with,
 /// recorded in `worst-case-macos/fonts.txt`, checks them. Any other machine,
-/// Linux CI and the macOS CI runner among them, checks nothing here and
-/// prints a `SKIPPED` line naming the fonts that differ, which shows even
-/// though the test passes, also in the CI job summary; the test above still
-/// checks the same cases drawn with Inter alone.
+/// Linux CI among them, says so and checks nothing here; the test above
+/// still checks the same cases drawn with Inter alone. A Mac whose fonts
+/// differ from the record, the macOS CI runner among them, prints a
+/// `SKIPPED` line naming the fonts that differ, which shows even though the
+/// test passes, also in the CI job summary, and fails CI's daily run.
 #[test]
 fn worst_cases_beyond_inter_match_their_macos_baselines() {
     let engine = Engine::new().expect("the embedded assets should load");
     if engine.system_fonts().is_empty() {
-        say_skipped(
-            "no macOS system fonts here: worst cases beyond Inter are checked with Inter alone",
-            &mut std::io::stderr(),
-            summary_file().as_deref(),
+        eprintln!(
+            "no macOS system fonts here: worst cases beyond Inter are checked with Inter alone"
         );
         return;
     }
@@ -403,7 +402,13 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
         &std::fs::read_to_string(&record).unwrap_or_default(),
         &fonts,
     ) {
-        say_skipped(&note, &mut std::io::stderr(), summary_file().as_deref());
+        say_skipped(
+            &note,
+            std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
+            &mut std::io::stderr(),
+            summary_file().as_deref(),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
         return;
     }
     let opts = Options::default();
@@ -459,8 +464,16 @@ fn summary_file() -> Option<PathBuf> {
 /// `ok` as a check of them: one `SKIPPED` line written to `out`, which the
 /// test passes as the process's stderr itself, since the harness hides what
 /// `eprintln!` prints in a passing test, and appended to `summary`, the CI
-/// job's summary file, so the job's page shows it too.
-fn say_skipped(note: &str, out: &mut dyn std::io::Write, summary: Option<&Path>) {
+/// job's summary file, so the job's page shows it too. On CI's daily run,
+/// whose workflow `event` (`GITHUB_EVENT_NAME`) is `schedule`, the skip is
+/// an error naming the fonts that differ: a red daily run sends a failure
+/// notice and blocks no merge. Pull requests, pushes and local runs pass.
+fn say_skipped(
+    note: &str,
+    event: Option<&str>,
+    out: &mut dyn std::io::Write,
+    summary: Option<&Path>,
+) -> Result<(), String> {
     let line = format!("SKIPPED worst_cases_beyond_inter_match_their_macos_baselines: {note}\n");
     out.write_all(line.as_bytes())
         .expect("the skip line should be writable");
@@ -473,18 +486,30 @@ fn say_skipped(note: &str, out: &mut dyn std::io::Write, summary: Option<&Path>)
         std::io::Write::write_all(&mut file, format!("```\n{line}```\n").as_bytes())
             .expect("the job summary should be writable");
     }
+    if event == Some("schedule") {
+        return Err(format!(
+            "the daily run must check the macOS font baselines, but none was compared: {note}"
+        ));
+    }
+    Ok(())
+}
+
+/// The note of a machine whose Geeza Pro differs from the record's.
+fn differing_fonts_note() -> String {
+    fonts_differ(
+        "PingFang SC 400 aa\nGeeza Pro 400 bb\n",
+        "PingFang SC 400 aa\nGeeza Pro 400 cc\n",
+    )
+    .expect("differing fonts should be noted")
 }
 
 /// A machine whose fonts differ from the record says, past the test
 /// harness's capture of a passing test's output and in the CI job summary,
-/// that the macOS baselines were skipped, naming the fonts that differ.
+/// that the macOS baselines were skipped, naming the fonts that differ, and
+/// a pull request's, a push's or a local run passes.
 #[test]
 fn macos_baselines_skipped_for_differing_fonts_say_so_where_a_run_shows_it() {
-    let note = fonts_differ(
-        "PingFang SC 400 aa\nGeeza Pro 400 bb\n",
-        "PingFang SC 400 aa\nGeeza Pro 400 cc\n",
-    )
-    .expect("differing fonts should be noted");
+    let note = differing_fonts_note();
     assert!(
         note.contains("only in fonts.txt: Geeza Pro 400 bb")
             && note.contains("only on this machine: Geeza Pro 400 cc")
@@ -496,13 +521,45 @@ fn macos_baselines_skipped_for_differing_fonts_say_so_where_a_run_shows_it() {
     let summary = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("macos-skipped-summary.md");
     let _ = std::fs::remove_file(&summary);
     let mut out = Vec::new();
-    say_skipped(&note, &mut out, Some(&summary));
+    assert_eq!(
+        say_skipped(&note, Some("pull_request"), &mut out, Some(&summary)),
+        Ok(())
+    );
     let out = String::from_utf8(out).expect("the line is text");
     assert!(
         out.starts_with(
             "SKIPPED worst_cases_beyond_inter_match_their_macos_baselines: this machine's"
         ) && out.contains("Geeza Pro 400 cc"),
         "the run shows no skip line:\n{out}"
+    );
+    let written = std::fs::read_to_string(&summary).unwrap_or_default();
+    assert!(
+        written.contains("SKIPPED") && written.contains("Geeza Pro 400 cc"),
+        "the job summary says nothing:\n{written}"
+    );
+    assert_eq!(
+        say_skipped(&note, Some("push"), &mut Vec::new(), None),
+        Ok(())
+    );
+    assert_eq!(say_skipped(&note, None, &mut Vec::new(), None), Ok(()));
+}
+
+/// CI's daily run fails when the macOS baselines are skipped, naming the
+/// fonts that differ, and still says so in the job summary.
+#[test]
+fn macos_baselines_skipped_for_differing_fonts_fail_the_daily_run() {
+    let summary = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("macos-skipped-daily.md");
+    let _ = std::fs::remove_file(&summary);
+    let failure = say_skipped(
+        &differing_fonts_note(),
+        Some("schedule"),
+        &mut Vec::new(),
+        Some(&summary),
+    )
+    .expect_err("the daily run should fail");
+    assert!(
+        failure.contains("Geeza Pro 400 bb") && failure.contains("Geeza Pro 400 cc"),
+        "the failure does not name the differing fonts:\n{failure}"
     );
     let written = std::fs::read_to_string(&summary).unwrap_or_default();
     assert!(
