@@ -1,0 +1,563 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 09:24:27 UTC 2026
+mouse helper exit 0
+opencode v2.5.1
+free model: opencode/deepseek-v4.1-flash-free
+{
+ "model": "opencode/deepseek-v4.1-flash-free"
+}== pr130 at 34d9b8ae09917c3e33dfabf15c17719a3d020f16
+pr130 build exit 0
+== pr174 at 887dcc6567c68fe8fecab8a59ef6cd572756653c
+pr174 build exit 0
+== pr62 at 57074464ae19f68e4aa5d88b1208a4a0b0e45aa1
+pr62 build exit 0
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp 130-pr130
+typed exit 0
+still 130-pr130-card
+still 130-pr130-fast-up-1
+still 130-pr130-fast-dn-1
+still 130-pr130-fast-up-2
+still 130-pr130-fast-dn-2
+still 130-pr130-fast-up-3
+still 130-pr130-fast-dn-3
+still 130-pr130-fast-up-4
+still 130-pr130-fast-dn-4
+still 130-pr130-fast-up-5
+still 130-pr130-fast-dn-5
+still 130-pr130-fast-up-6
+still 130-pr130-fast-dn-6
+still 130-pr130-fast-up-7
+still 130-pr130-fast-dn-7
+still 130-pr130-fast-up-8
+still 130-pr130-fast-dn-8
+still 130-pr130-fast-up-9
+still 130-pr130-fast-dn-9
+still 130-pr130-fast-up-10
+still 130-pr130-fast-dn-10
+still 130-pr130-slow-up-1
+still 130-pr130-slow-dn-1
+still 130-pr130-slow-up-2
+still 130-pr130-slow-dn-2
+still 130-pr130-slow-up-3
+still 130-pr130-slow-dn-3
+still 130-pr130-slow-up-4
+still 130-pr130-slow-dn-4
+still 130-pr130-slow-up-5
+still 130-pr130-slow-dn-5
+still 130-pr130-slow-up-6
+still 130-pr130-slow-dn-6
+still 130-pr130-slow-up-7
+still 130-pr130-slow-dn-7
+still 130-pr130-slow-up-8
+still 130-pr130-slow-dn-8
+still 130-pr130-slow-up-9
+still 130-pr130-slow-dn-9
+still 130-pr130-slow-up-10
+still 130-pr130-slow-dn-10
+27:31: execution error: Warp got an error: User canceled. (-128)
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp 130-main
+typed exit 0
+still 130-main-card
+still 130-main-fast-up-1
+still 130-main-fast-dn-1
+still 130-main-fast-up-2
+still 130-main-fast-dn-2
+still 130-main-fast-up-3
+still 130-main-fast-dn-3
+still 130-main-fast-up-4
+still 130-main-fast-dn-4
+still 130-main-fast-up-5
+still 130-main-fast-dn-5
+still 130-main-fast-up-6
+still 130-main-fast-dn-6
+still 130-main-fast-up-7
+still 130-main-fast-dn-7
+still 130-main-fast-up-8
+still 130-main-fast-dn-8
+still 130-main-fast-up-9
+still 130-main-fast-dn-9
+still 130-main-fast-up-10
+still 130-main-fast-dn-10
+still 130-main-slow-up-1
+still 130-main-slow-dn-1
+still 130-main-slow-up-2
+still 130-main-slow-dn-2
+still 130-main-slow-up-3
+still 130-main-slow-dn-3
+still 130-main-slow-up-4
+still 130-main-slow-dn-4
+still 130-main-slow-up-5
+still 130-main-slow-dn-5
+still 130-main-slow-up-6
+still 130-main-slow-dn-6
+still 130-main-slow-up-7
+still 130-main-slow-dn-7
+still 130-main-slow-up-8
+still 130-main-slow-dn-8
+still 130-main-slow-up-9
+still 130-main-slow-dn-9
+still 130-main-slow-up-10
+still 130-main-slow-dn-10
+27:31: execution error: Warp got an error: User canceled. (-128)
+Theme set to dark, saved in /Users/lume/.config/tiles/config.json. The next card is drawn in it. Cards already on screen keep their theme in this terminal; tiles open <id> shows an earlier card in dark.
+theme dark exit 0
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp 174-pr174-dark
+typed exit 0
+still 174-pr174-dark-in-1
+still 174-pr174-dark-in-2
+still 174-pr174-dark-in-3
+still 174-pr174-dark-in-4
+still 174-pr174-dark-in-5
+still 174-pr174-dark-in-6
+still 174-pr174-dark-in-7
+still 174-pr174-dark-in-8
+still 174-pr174-dark-in-9
+still 174-pr174-dark-in-10
+still 174-pr174-dark-in-11
+still 174-pr174-dark-in-12
+still 174-pr174-dark-in-13
+still 174-pr174-dark-in-14
+still 174-pr174-dark-in-15
+still 174-pr174-dark-in-16
+still 174-pr174-dark-in-17
+still 174-pr174-dark-in-18
+still 174-pr174-dark-in-19
+still 174-pr174-dark-in-20
+still 174-pr174-dark-in-21
+still 174-pr174-dark-in-22
+still 174-pr174-dark-in-23
+still 174-pr174-dark-in-24
+still 174-pr174-dark-in-25
+still 174-pr174-dark-in-26
+still 174-pr174-dark-in-27
+still 174-pr174-dark-in-28
+still 174-pr174-dark-in-29
+still 174-pr174-dark-in-30
+still 174-pr174-dark-in-31
+still 174-pr174-dark-in-32
+still 174-pr174-dark-in-33
+still 174-pr174-dark-in-34
+still 174-pr174-dark-in-35
+still 174-pr174-dark-in-36
+still 174-pr174-dark-in-37
+still 174-pr174-dark-in-38
+still 174-pr174-dark-in-39
+still 174-pr174-dark-in-40
+still 174-pr174-dark-crisp
+still 174-pr174-dark-fast-up-1
+still 174-pr174-dark-fast-dn-1
+still 174-pr174-dark-fast-up-2
+still 174-pr174-dark-fast-dn-2
+still 174-pr174-dark-fast-up-3
+still 174-pr174-dark-fast-dn-3
+still 174-pr174-dark-fast-up-4
+still 174-pr174-dark-fast-dn-4
+still 174-pr174-dark-fast-up-5
+still 174-pr174-dark-fast-dn-5
+still 174-pr174-dark-fast-up-6
+still 174-pr174-dark-fast-dn-6
+still 174-pr174-dark-fast-up-7
+still 174-pr174-dark-fast-dn-7
+still 174-pr174-dark-fast-up-8
+still 174-pr174-dark-fast-dn-8
+still 174-pr174-dark-fast-up-9
+still 174-pr174-dark-fast-dn-9
+still 174-pr174-dark-fast-up-10
+still 174-pr174-dark-fast-dn-10
+still 174-pr174-dark-slow-up-1
+still 174-pr174-dark-slow-dn-1
+still 174-pr174-dark-slow-up-2
+still 174-pr174-dark-slow-dn-2
+still 174-pr174-dark-slow-up-3
+still 174-pr174-dark-slow-dn-3
+still 174-pr174-dark-slow-up-4
+still 174-pr174-dark-slow-dn-4
+still 174-pr174-dark-slow-up-5
+still 174-pr174-dark-slow-dn-5
+still 174-pr174-dark-slow-up-6
+still 174-pr174-dark-slow-dn-6
+still 174-pr174-dark-slow-up-7
+still 174-pr174-dark-slow-dn-7
+still 174-pr174-dark-slow-up-8
+still 174-pr174-dark-slow-dn-8
+still 174-pr174-dark-slow-up-9
+still 174-pr174-dark-slow-dn-9
+still 174-pr174-dark-slow-up-10
+still 174-pr174-dark-slow-dn-10
+27:31: execution error: Warp got an error: User canceled. (-128)
+Theme set to light, saved in /Users/lume/.config/tiles/config.json. The next card is drawn in it. Cards already on screen keep their theme in this terminal; tiles open <id> shows an earlier card in light.
+theme light exit 0
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp 174-pr174-light
+typed exit 0
+still 174-pr174-light-in-1
+still 174-pr174-light-in-2
+still 174-pr174-light-in-3
+still 174-pr174-light-in-4
+still 174-pr174-light-in-5
+still 174-pr174-light-in-6
+still 174-pr174-light-in-7
+still 174-pr174-light-in-8
+still 174-pr174-light-in-9
+still 174-pr174-light-in-10
+still 174-pr174-light-in-11
+still 174-pr174-light-in-12
+still 174-pr174-light-in-13
+still 174-pr174-light-in-14
+still 174-pr174-light-in-15
+still 174-pr174-light-in-16
+still 174-pr174-light-in-17
+still 174-pr174-light-in-18
+still 174-pr174-light-in-19
+still 174-pr174-light-in-20
+still 174-pr174-light-in-21
+still 174-pr174-light-in-22
+still 174-pr174-light-in-23
+still 174-pr174-light-in-24
+still 174-pr174-light-in-25
+still 174-pr174-light-in-26
+still 174-pr174-light-in-27
+still 174-pr174-light-in-28
+still 174-pr174-light-in-29
+still 174-pr174-light-in-30
+still 174-pr174-light-in-31
+still 174-pr174-light-in-32
+still 174-pr174-light-in-33
+still 174-pr174-light-in-34
+still 174-pr174-light-in-35
+still 174-pr174-light-in-36
+still 174-pr174-light-in-37
+still 174-pr174-light-in-38
+still 174-pr174-light-in-39
+still 174-pr174-light-in-40
+still 174-pr174-light-crisp
+still 174-pr174-light-fast-up-1
+still 174-pr174-light-fast-dn-1
+still 174-pr174-light-fast-up-2
+still 174-pr174-light-fast-dn-2
+still 174-pr174-light-fast-up-3
+still 174-pr174-light-fast-dn-3
+still 174-pr174-light-fast-up-4
+still 174-pr174-light-fast-dn-4
+still 174-pr174-light-fast-up-5
+still 174-pr174-light-fast-dn-5
+still 174-pr174-light-fast-up-6
+still 174-pr174-light-fast-dn-6
+still 174-pr174-light-fast-up-7
+still 174-pr174-light-fast-dn-7
+still 174-pr174-light-fast-up-8
+still 174-pr174-light-fast-dn-8
+still 174-pr174-light-fast-up-9
+still 174-pr174-light-fast-dn-9
+still 174-pr174-light-fast-up-10
+still 174-pr174-light-fast-dn-10
+still 174-pr174-light-slow-up-1
+still 174-pr174-light-slow-dn-1
+still 174-pr174-light-slow-up-2
+still 174-pr174-light-slow-dn-2
+still 174-pr174-light-slow-up-3
+still 174-pr174-light-slow-dn-3
+still 174-pr174-light-slow-up-4
+still 174-pr174-light-slow-dn-4
+still 174-pr174-light-slow-up-5
+still 174-pr174-light-slow-dn-5
+still 174-pr174-light-slow-up-6
+still 174-pr174-light-slow-dn-6
+still 174-pr174-light-slow-up-7
+still 174-pr174-light-slow-dn-7
+still 174-pr174-light-slow-up-8
+still 174-pr174-light-slow-dn-8
+still 174-pr174-light-slow-up-9
+still 174-pr174-light-slow-dn-9
+still 174-pr174-light-slow-up-10
+still 174-pr174-light-slow-dn-10
+27:31: execution error: Warp got an error: User canceled. (-128)
+Theme set to dark, saved in /Users/lume/.config/tiles/config.json. The next card is drawn in it. Cards already on screen keep their theme in this terminal; tiles open <id> shows an earlier card in dark.
+theme dark exit 0
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp 174-main-dark
+typed exit 0
+still 174-main-dark-in-1
+still 174-main-dark-in-2
+still 174-main-dark-in-3
+still 174-main-dark-in-4
+still 174-main-dark-in-5
+still 174-main-dark-in-6
+still 174-main-dark-in-7
+still 174-main-dark-in-8
+still 174-main-dark-in-9
+still 174-main-dark-in-10
+still 174-main-dark-in-11
+still 174-main-dark-in-12
+still 174-main-dark-in-13
+still 174-main-dark-in-14
+still 174-main-dark-in-15
+still 174-main-dark-in-16
+still 174-main-dark-in-17
+still 174-main-dark-in-18
+still 174-main-dark-in-19
+still 174-main-dark-in-20
+still 174-main-dark-in-21
+still 174-main-dark-in-22
+still 174-main-dark-in-23
+still 174-main-dark-in-24
+still 174-main-dark-in-25
+still 174-main-dark-in-26
+still 174-main-dark-in-27
+still 174-main-dark-in-28
+still 174-main-dark-in-29
+still 174-main-dark-in-30
+still 174-main-dark-in-31
+still 174-main-dark-in-32
+still 174-main-dark-in-33
+still 174-main-dark-in-34
+still 174-main-dark-in-35
+still 174-main-dark-in-36
+still 174-main-dark-in-37
+still 174-main-dark-in-38
+still 174-main-dark-in-39
+still 174-main-dark-in-40
+still 174-main-dark-crisp
+still 174-main-dark-fast-up-1
+still 174-main-dark-fast-dn-1
+still 174-main-dark-fast-up-2
+still 174-main-dark-fast-dn-2
+still 174-main-dark-fast-up-3
+still 174-main-dark-fast-dn-3
+still 174-main-dark-fast-up-4
+still 174-main-dark-fast-dn-4
+still 174-main-dark-fast-up-5
+still 174-main-dark-fast-dn-5
+still 174-main-dark-fast-up-6
+still 174-main-dark-fast-dn-6
+still 174-main-dark-fast-up-7
+still 174-main-dark-fast-dn-7
+still 174-main-dark-fast-up-8
+still 174-main-dark-fast-dn-8
+still 174-main-dark-fast-up-9
+still 174-main-dark-fast-dn-9
+still 174-main-dark-fast-up-10
+still 174-main-dark-fast-dn-10
+still 174-main-dark-slow-up-1
+still 174-main-dark-slow-dn-1
+still 174-main-dark-slow-up-2
+still 174-main-dark-slow-dn-2
+still 174-main-dark-slow-up-3
+still 174-main-dark-slow-dn-3
+still 174-main-dark-slow-up-4
+still 174-main-dark-slow-dn-4
+still 174-main-dark-slow-up-5
+still 174-main-dark-slow-dn-5
+still 174-main-dark-slow-up-6
+still 174-main-dark-slow-dn-6
+still 174-main-dark-slow-up-7
+still 174-main-dark-slow-dn-7
+still 174-main-dark-slow-up-8
+still 174-main-dark-slow-dn-8
+still 174-main-dark-slow-up-9
+still 174-main-dark-slow-dn-9
+still 174-main-dark-slow-up-10
+still 174-main-dark-slow-dn-10
+27:31: execution error: Warp got an error: User canceled. (-128)
+Theme set to light, saved in /Users/lume/.config/tiles/config.json. The next card is drawn in it. Cards already on screen keep their theme in this terminal; tiles open <id> shows an earlier card in light.
+theme light exit 0
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp 174-main-light
+typed exit 0
+still 174-main-light-in-1
+still 174-main-light-in-2
+still 174-main-light-in-3
+still 174-main-light-in-4
+still 174-main-light-in-5
+still 174-main-light-in-6
+still 174-main-light-in-7
+still 174-main-light-in-8
+still 174-main-light-in-9
+still 174-main-light-in-10
+still 174-main-light-in-11
+still 174-main-light-in-12
+still 174-main-light-in-13
+still 174-main-light-in-14
+still 174-main-light-in-15
+still 174-main-light-in-16
+still 174-main-light-in-17
+still 174-main-light-in-18
+still 174-main-light-in-19
+still 174-main-light-in-20
+still 174-main-light-in-21
+still 174-main-light-in-22
+still 174-main-light-in-23
+still 174-main-light-in-24
+still 174-main-light-in-25
+still 174-main-light-in-26
+still 174-main-light-in-27
+still 174-main-light-in-28
+still 174-main-light-in-29
+still 174-main-light-in-30
+still 174-main-light-in-31
+still 174-main-light-in-32
+still 174-main-light-in-33
+still 174-main-light-in-34
+still 174-main-light-in-35
+still 174-main-light-in-36
+still 174-main-light-in-37
+still 174-main-light-in-38
+still 174-main-light-in-39
+still 174-main-light-in-40
+still 174-main-light-crisp
+still 174-main-light-fast-up-1
+still 174-main-light-fast-dn-1
+still 174-main-light-fast-up-2
+still 174-main-light-fast-dn-2
+still 174-main-light-fast-up-3
+still 174-main-light-fast-dn-3
+still 174-main-light-fast-up-4
+still 174-main-light-fast-dn-4
+still 174-main-light-fast-up-5
+still 174-main-light-fast-dn-5
+still 174-main-light-fast-up-6
+still 174-main-light-fast-dn-6
+still 174-main-light-fast-up-7
+still 174-main-light-fast-dn-7
+still 174-main-light-fast-up-8
+still 174-main-light-fast-dn-8
+still 174-main-light-fast-up-9
+still 174-main-light-fast-dn-9
+still 174-main-light-fast-up-10
+still 174-main-light-fast-dn-10
+still 174-main-light-slow-up-1
+still 174-main-light-slow-dn-1
+still 174-main-light-slow-up-2
+still 174-main-light-slow-dn-2
+still 174-main-light-slow-up-3
+still 174-main-light-slow-dn-3
+still 174-main-light-slow-up-4
+still 174-main-light-slow-dn-4
+still 174-main-light-slow-up-5
+still 174-main-light-slow-dn-5
+still 174-main-light-slow-up-6
+still 174-main-light-slow-dn-6
+still 174-main-light-slow-up-7
+still 174-main-light-slow-dn-7
+still 174-main-light-slow-up-8
+still 174-main-light-slow-dn-8
+still 174-main-light-slow-up-9
+still 174-main-light-slow-dn-9
+still 174-main-light-slow-up-10
+still 174-main-light-slow-dn-10
+Theme set to dark, saved in /Users/lume/.config/tiles/config.json. The next card is drawn in it. Cards already on screen keep their theme in this terminal; tiles open <id> shows an earlier card in dark.
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Rex 174-rex-pr174
+typed exit 0
+still 174-rex-pr174-card
+still 174-rex-pr174-fast-up-1
+still 174-rex-pr174-fast-dn-1
+still 174-rex-pr174-fast-up-2
+still 174-rex-pr174-fast-dn-2
+still 174-rex-pr174-fast-up-3
+still 174-rex-pr174-fast-dn-3
+still 174-rex-pr174-fast-up-4
+still 174-rex-pr174-fast-dn-4
+still 174-rex-pr174-fast-up-5
+still 174-rex-pr174-fast-dn-5
+still 174-rex-pr174-fast-up-6
+still 174-rex-pr174-fast-dn-6
+still 174-rex-pr174-fast-up-7
+still 174-rex-pr174-fast-dn-7
+still 174-rex-pr174-fast-up-8
+still 174-rex-pr174-fast-dn-8
+still 174-rex-pr174-fast-up-9
+still 174-rex-pr174-fast-dn-9
+still 174-rex-pr174-fast-up-10
+still 174-rex-pr174-fast-dn-10
+still 174-rex-pr174-slow-up-1
+still 174-rex-pr174-slow-dn-1
+still 174-rex-pr174-slow-up-2
+still 174-rex-pr174-slow-dn-2
+still 174-rex-pr174-slow-up-3
+still 174-rex-pr174-slow-dn-3
+still 174-rex-pr174-slow-up-4
+still 174-rex-pr174-slow-dn-4
+still 174-rex-pr174-slow-up-5
+still 174-rex-pr174-slow-dn-5
+still 174-rex-pr174-slow-up-6
+still 174-rex-pr174-slow-dn-6
+still 174-rex-pr174-slow-up-7
+still 174-rex-pr174-slow-dn-7
+still 174-rex-pr174-slow-up-8
+still 174-rex-pr174-slow-dn-8
+still 174-rex-pr174-slow-up-9
+still 174-rex-pr174-slow-dn-9
+still 174-rex-pr174-slow-up-10
+still 174-rex-pr174-slow-dn-10
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Rex 174-rex-main
+typed exit 0
+still 174-rex-main-card
+still 174-rex-main-fast-up-1
+still 174-rex-main-fast-dn-1
+still 174-rex-main-fast-up-2
+still 174-rex-main-fast-dn-2
+still 174-rex-main-fast-up-3
+still 174-rex-main-fast-dn-3
+still 174-rex-main-fast-up-4
+still 174-rex-main-fast-dn-4
+still 174-rex-main-fast-up-5
+still 174-rex-main-fast-dn-5
+still 174-rex-main-fast-up-6
+still 174-rex-main-fast-dn-6
+still 174-rex-main-fast-up-7
+still 174-rex-main-fast-dn-7
+still 174-rex-main-fast-up-8
+still 174-rex-main-fast-dn-8
+still 174-rex-main-fast-up-9
+still 174-rex-main-fast-dn-9
+still 174-rex-main-fast-up-10
+still 174-rex-main-fast-dn-10
+still 174-rex-main-slow-up-1
+still 174-rex-main-slow-dn-1
+still 174-rex-main-slow-up-2
+still 174-rex-main-slow-dn-2
+still 174-rex-main-slow-up-3
+still 174-rex-main-slow-dn-3
+still 174-rex-main-slow-up-4
+still 174-rex-main-slow-dn-4
+still 174-rex-main-slow-up-5
+still 174-rex-main-slow-dn-5
+still 174-rex-main-slow-up-6
+still 174-rex-main-slow-dn-6
+still 174-rex-main-slow-up-7
+still 174-rex-main-slow-dn-7
+still 174-rex-main-slow-up-8
+still 174-rex-main-slow-dn-8
+still 174-rex-main-slow-up-9
+still 174-rex-main-slow-dn-9
+still 174-rex-main-slow-up-10
+still 174-rex-main-slow-dn-10
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp 62-warp
+typed exit 0
+still 62-warp-card
+typed exit 0
+still 62-warp-1
+typed exit 0
+still 62-warp-2
+27:31: execution error: Warp got an error: User canceled. (-128)
+ALL DONE
