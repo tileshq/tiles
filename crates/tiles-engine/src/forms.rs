@@ -584,17 +584,18 @@ pub fn nearest<'a>(name: &str, forms: &'a [Form]) -> Option<(&'a str, Option<&'s
         .replace(['_', ' '], "-")
         .trim_matches('-')
         .to_string();
-    let bare = ["-chart", "-graph", "-plot", "chart"]
-        .iter()
-        .find_map(|s| spelled.strip_suffix(s))
-        .filter(|b| !b.is_empty())
-        .unwrap_or(&spelled)
-        .trim_end_matches('-')
-        .to_string();
-    let mut tries = vec![spelled.clone(), bare.clone()];
-    for t in [&spelled, &bare] {
-        if let Some(one) = t.strip_suffix('s') {
-            tries.push(one.to_string());
+    let one = |t: &str| t.strip_suffix('s').map(str::to_string);
+    let mut tries = vec![spelled.clone()];
+    tries.extend(one(&spelled));
+    for t in tries.clone() {
+        let bare = ["chart", "graph", "plot"]
+            .iter()
+            .find_map(|s| t.strip_suffix(s))
+            .map(|b| b.trim_end_matches('-'))
+            .filter(|b| !b.is_empty());
+        if let Some(b) = bare {
+            tries.push(b.to_string());
+            tries.extend(one(b));
         }
     }
     let form = |n: &str| forms.iter().find(|f| f.name == n).map(|f| f.name.as_str());

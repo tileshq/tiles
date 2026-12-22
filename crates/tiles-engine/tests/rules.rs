@@ -2211,6 +2211,8 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
         ("treemap", "bar"),
         ("table", "bar"),
         ("Pie chart", "stacked-100-bar"),
+        ("pie charts", "stacked-100-bar"),
+        ("gantt charts", "dumbbell"),
         ("violin", "box-plot"),
     ] {
         let err = refusal(asked);
@@ -2229,6 +2231,11 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
         ("line chart", "line"),
         ("bars", "bar"),
         ("box plot", "box-plot"),
+        ("Bar charts", "bar"),
+        ("scatter plots", "scatter"),
+        ("line graphs", "line"),
+        ("scatterplot", "scatter"),
+        ("linegraph", "line"),
     ] {
         assert_eq!(
             refusal(asked),
