@@ -8069,6 +8069,7 @@ fn m23_a_matrix_writes_the_named_value_where_it_does_not_fit_its_cell() {
     );
     v["title"] = "Store S05 sells most in aisle A07".into();
     v["highlight"] = serde_json::json!(["S05", "A07"]);
+    v["unit"] = "$".into();
     let s = scene_of(&v).unwrap();
     let values: Vec<&Item> = s.part(Part::Value).collect();
     assert_eq!(values.len(), 1, "M23: the named cell carries its value");
@@ -8087,12 +8088,73 @@ fn m23_a_matrix_writes_the_named_value_where_it_does_not_fit_its_cell() {
     let text = values[0].text().unwrap();
     let figures = text.chars().filter(char::is_ascii_digit).count();
     assert!(
-        figures <= 2 && text.ends_with('K'),
-        "M23: {text:?} takes the headline's two figures"
+        figures <= 2 && text.starts_with('$') && text.ends_with('K'),
+        "M23: {text:?} takes the headline's two figures, with its unit"
     );
     assert!(
         !texts(&s, Part::Legend).is_empty(),
         "M23: the key says what the unwritten values are"
+    );
+}
+
+#[test]
+fn m23_a_matrix_named_value_in_two_figures_may_fill_its_cell_without_the_pads() {
+    // The headline's two figures need not keep the 2 px pads the full
+    // values keep: at some width the short value is wider than its cell
+    // less the pads, and it is still written, inside its cell.
+    let rows: Vec<serde_json::Value> = (0..12)
+        .flat_map(|i| {
+            (0..12).map(move |j| {
+                let n = 1234.0 + f64::from(i * 12 + j) * 8.6 + 0.3;
+                serde_json::json!({"store": format!("S{i:02}"), "aisle": format!("A{j:02}"), "sales": n})
+            })
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "aisle", "row": "store", "y": "sales"}),
+        &rows,
+    );
+    v["title"] = "Store S05 sells most in aisle A07".into();
+    v["highlight"] = serde_json::json!(["S05", "A07"]);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let e = engine();
+    let mut padless = Vec::new();
+    let mut width = tiles_engine::MIN_WIDTH;
+    while width <= 900.0 {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let cell = rect(
+            s.marks()
+                .find(|m| m.highlighted)
+                .expect("M23: the named cell is drawn"),
+        );
+        let on_named = |i: &&Item| {
+            matches!(&i.shape, Shape::Text { x, y, .. }
+                if cell.left < *x && *x < cell.right && cell.top < *y && *y < cell.bottom)
+        };
+        for value in s.part(Part::Value).filter(on_named) {
+            let b = text_box(&e, value);
+            assert!(
+                b.left >= cell.left && b.right <= cell.right,
+                "M23: the named value stays inside its cell at {width} px"
+            );
+            if b.width() > cell.width() - 4.0 {
+                padless.push(width);
+            }
+        }
+        width += 1.0;
+    }
+    assert!(
+        !padless.is_empty(),
+        "M23: the two figures may use the cell's full width, without the pads"
     );
 }
 
@@ -8248,6 +8310,23 @@ fn m23_a_matrix_too_narrow_for_its_column_names_thins_them_and_keeps_the_named_o
     v["highlight"] = serde_json::json!(["B", "W17"]);
     let s = scene_of(&v).unwrap();
     let e = engine();
+    // Its cells are too small even for the headline's two figures: the
+    // named cell is ringed with no number, and the key reads its shade.
+    assert_eq!(
+        s.part(Part::Guide)
+            .filter(|i| matches!(i.shape, Shape::Line { .. }))
+            .count(),
+        1,
+        "M23: the named cell is ringed"
+    );
+    assert!(
+        texts(&s, Part::Value).is_empty(),
+        "M23: a named cell too small for two figures carries no number"
+    );
+    assert!(
+        !texts(&s, Part::Legend).is_empty(),
+        "M23: the key reads the named cell's shade"
+    );
     let names: Vec<&Item> = s
         .part(Part::AxisLabel)
         .filter(|i| i.text().is_some_and(|t| !["A", "B"].contains(&t)))

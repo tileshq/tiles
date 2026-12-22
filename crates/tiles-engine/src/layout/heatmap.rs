@@ -466,8 +466,9 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
             let style = if hl { vs.with_weight(600) } else { vs };
             let full = nf.format(*v);
             // A named value too long for its cell takes the headline's two
-            // figures, and may run into the gap beside it, so the number the
-            // title stands on is always written where it fits at all.
+            // figures, and may use its cell's full width, without the 2 px
+            // pads. A named cell too small for even those is ringed with no
+            // number, and the key reads its shade.
             let text = if fits(c, &full, style, inner) {
                 Some(full)
             } else if hl {

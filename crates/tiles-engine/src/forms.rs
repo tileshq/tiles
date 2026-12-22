@@ -283,8 +283,10 @@ pub struct Options {
     pub label_highlight: bool,
     /// The matrix variant of the heatmap: column names above the grid,
     /// every cell's value written when every one fits its cell (else the
-    /// named cells' values over a key), a missing cell left empty and a ring
-    /// round each named cell (ADR-166).
+    /// named cells' values over a key, in the headline's two figures where
+    /// the full value does not fit; a named cell too small for those is
+    /// ringed, and the key reads its shade), a missing cell left empty and a
+    /// ring round each named cell (ADR-166).
     #[serde(default)]
     pub matrix: bool,
 }

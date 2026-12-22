@@ -33,5 +33,5 @@ Preconditions:
 ## Gotchas
 
 - The golden images in `crates/tiles-engine/tests/golden-plain/` are scale 1; the CLI draws scale 2 by default, so compare against the description above, not against a golden by size.
-- With more columns than leave room for every value, the card writes only the named cells' values and draws a key of its shades under the grid instead; the worst case `crates/tiles-engine/tests/intents/worst-case/matrix-worst.json` writes every value at the card's default width.
+- With more columns than leave room for every value, the card writes only the named cells' values, in the headline's two figures where the full value does not fit, and draws a key of its shades under the grid instead; a named cell too small for those is ringed with no number, and the key reads its shade; the worst case `crates/tiles-engine/tests/intents/worst-case/matrix-worst.json` writes every value at the card's default width.
 - A changed fixture intent changes the expected end state; update this file in the same change.
