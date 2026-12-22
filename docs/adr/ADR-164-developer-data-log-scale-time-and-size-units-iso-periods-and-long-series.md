@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-22
 - Decision: An intent may ask for `"scale": "log"` on line, multi-line and scatter and for the units `ms`, `s` and `bytes`; ISO dates and times under the plot are written short at round steps, and a series with more points than the plot has pixel columns is thinned before layout; the scene gains a filled path and a dashed stroke for the forms that need them
+- Amends: [ADR-003](ADR-003-chart-intent.md) (an optional `scale` key), [ADR-012](ADR-012-prototype-parity.md) (the units `ms`, `s` and `bytes`)
 
 ## Context
 
