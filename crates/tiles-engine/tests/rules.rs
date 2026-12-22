@@ -7787,11 +7787,12 @@ fn m23_a_matrix_sums_a_pivot_and_writes_only_the_named_cells_where_not_all_fit()
     let s = scene_of(&intent("matrix", &fields, &rows)).unwrap();
     assert_eq!(texts(&s, Part::Value), ["7", "2"], "M23: a pivot's sums");
     // Too many columns for every value: the named cells' values over a key.
-    let rows: Vec<serde_json::Value> = (0..40)
+    let rows: Vec<serde_json::Value> = (0..16)
         .flat_map(|w| {
-            ["A", "B"].map(
-                |r| serde_json::json!({"week": format!("W{w}"), "team": r, "n": 1_000_000 + w}),
-            )
+            ["A", "B"].map(|r| {
+                let n = if (r, w) == ("B", 15) { 7 } else { 10_000 + w };
+                serde_json::json!({"week": format!("W{w}"), "team": r, "n": n})
+            })
         })
         .collect();
     let mut v = intent(
@@ -7799,13 +7800,34 @@ fn m23_a_matrix_sums_a_pivot_and_writes_only_the_named_cells_where_not_all_fit()
         &serde_json::json!({"x": "week", "row": "team", "y": "n"}),
         &rows,
     );
-    v["title"] = "Team B peaks in W39".into();
-    v["highlight"] = serde_json::json!(["B", "W39"]);
+    v["title"] = "Team B dips in W15".into();
+    v["highlight"] = serde_json::json!(["B", "W15"]);
     let s = scene_of(&v).unwrap();
-    assert!(
-        texts(&s, Part::Value).len() <= 1,
+    assert_eq!(
+        texts(&s, Part::Value),
+        ["7"],
         "M23: only the named cell's value where not all fit"
     );
+    for text in s.part(Part::Value) {
+        let Shape::Text { x, y, .. } = &text.shape else {
+            unreachable!()
+        };
+        let under = s
+            .marks()
+            .find(|m| {
+                matches!(&m.shape, Shape::Rect { rect, .. }
+                    if rect.left < *x && *x < rect.right && rect.top < *y && *y < rect.bottom)
+            })
+            .expect("M23: a value is written on its cell");
+        assert!(
+            under.highlighted
+                && under.tip.as_deref().is_some_and(|t| t
+                    .lines()
+                    .any(|l| l.ends_with(&format!(": {}", text.text().unwrap())))),
+            "M23: {:?} is written on a cell the highlight names, as its tip reads",
+            text.text()
+        );
+    }
     assert_eq!(
         texts(&s, Part::Legend).len(),
         2,
