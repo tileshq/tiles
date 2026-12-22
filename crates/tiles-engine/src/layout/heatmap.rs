@@ -5,6 +5,7 @@ use skia_safe::Rect;
 use tiles_intent::{Intent, IntentError, Tone};
 
 use super::{Ctx, LABEL_SHARE, MIDDLE, NOTE_LEADING, PAD, TOP, Under, f};
+use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 use crate::text::Style;
@@ -25,6 +26,10 @@ const MATRIX_CELL_HEIGHT: f32 = 28.0;
 /// Space between two matrix cells, and their corner radius.
 const MATRIX_GAP: f32 = 4.0;
 const MATRIX_RADIUS: f32 = 3.0;
+
+/// The least contrast ink keeps on the strongest matrix cell: the floor
+/// every text colour keeps on the card.
+const MATRIX_INK_CONTRAST: f32 = 4.5;
 
 /// The space a written value or a column name keeps from its cell's edges.
 const LABEL_INSET: f32 = 4.0;
@@ -233,7 +238,7 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
     let below = c.bottom_labels(&labels, bottom, Under::Values);
     // The key: the low end, the shades from light to full, the highest.
     let key_top = bottom + below + KEY_TOP;
-    key(c, &nf, (lo, max), left, key_top);
+    key(c, &nf, (lo, max), left, key_top, shade);
     c.plot = Rect::from_ltrb(left, top, right, bottom);
     key_top + KEY_SWATCH.1 + PAD - c.top
 }
@@ -261,9 +266,10 @@ fn grid_of(c: &Ctx) -> (Vec<String>, Vec<String>, super::Cells) {
     (xs, rs, grid)
 }
 
-/// The matrix (ADR-166): the heatmap's cells and shades as a table, the
-/// column names above it. Every cell writes its value when every value fits
-/// its cell; otherwise only the named cells do, over the heatmap's key. A
+/// The matrix (ADR-166): the heatmap's cells as a table, the column names
+/// above it, shaded so ink reads on every cell. Every cell writes its value
+/// in ink when every value fits
+/// its cell; otherwise only the named cells do, over a key of its shades. A
 /// cell no row fills stays empty, without even the track, so a cohort
 /// triangle reads as one; and a ring sets off each named cell, in ink, or
 /// red for a bad finding (K2).
@@ -337,6 +343,7 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
             if row_hl[ri] { ink } else { muted },
         );
     }
+    let ramp = matrix_ramp(c);
     // Every value is written only when every value fits: a table with some
     // numbers missing would read as missing data.
     let every = values
@@ -368,26 +375,15 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
                 Emphasis::Track,
                 c.pal.track,
             ));
-            let (a, lift) = shade(share(*v, lo, max));
+            let (a, _) = ramp(share(*v, lo, max));
             let hl = named(ri, xi);
             let tip = c.tip(rows, &nf);
             c.items.push(
-                Item::new(Part::Mark, shape.clone(), accent_e, accent.with_opacity(a))
+                Item::new(Part::Mark, shape, accent_e, accent.with_opacity(a))
                     .datum(rows[0], tip)
                     .highlighted(hl)
                     .grow(Grow::Fade),
             );
-            if lift > 0.0 {
-                c.items.push(
-                    Item::new(
-                        Part::Guide,
-                        shape,
-                        Emphasis::Ink,
-                        c.pal.ink.with_opacity(lift),
-                    )
-                    .grow(Grow::Fade),
-                );
-            }
             if hl {
                 // Square corners, so the ring reads as a frame round the
                 // rounded cell rather than its outline.
@@ -413,11 +409,6 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
             let style = if hl { vs.with_weight(600) } else { vs };
             let text = nf.format(*v);
             if (every || hl) && fits(c, &text, style, inner) {
-                let color = if a > DARK_CELL {
-                    (Emphasis::Card, c.pal.card)
-                } else {
-                    ink
-                };
                 let at = c.items.len();
                 c.text(
                     Part::Value,
@@ -426,7 +417,7 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
                     rect.center_y() + (MIDDLE * style.size).round(),
                     style,
                     Anchor::Middle,
-                    color,
+                    ink,
                 );
                 c.items[at].grow = Grow::Fade;
             }
@@ -438,8 +429,34 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
         return bottom + PAD - c.top;
     }
     let key_top = bottom + KEY_TOP;
-    key(c, &nf, (lo, max), left, key_top);
+    key(c, &nf, (lo, max), left, key_top, ramp);
     key_top + KEY_SWATCH.1 + PAD - c.top
+}
+
+/// The matrix's shades: the accent's opacity over the track from the
+/// heatmap's floor up to the most at which ink still reads on the cell at
+/// [`MATRIX_INK_CONTRAST`] in every theme the tokens carry, so every value
+/// is written in ink, as one table writes its numbers, and none is lost on
+/// a mid shade where neither ink nor the card's colour would read. Every
+/// theme takes the same opacities, so a card is laid out alike in each. No
+/// ink is laid over the top end.
+fn matrix_ramp(c: &Ctx) -> impl Fn(f32) -> (f32, f32) + use<> {
+    let readable = |top: f32| {
+        c.t.themes.all().all(|p| {
+            laid(laid(p.card, p.track, 1.0), p.accent, top).contrast(p.ink) >= MATRIX_INK_CONTRAST
+        })
+    };
+    let mut top = 1.0_f32;
+    while top > SHADE_FLOOR && !readable(top) {
+        top -= 0.01;
+    }
+    let floor = SHADE_FLOOR.min(top);
+    move |t: f32| (floor + (top - floor) * t.clamp(0.0, 1.0), 0.0)
+}
+
+/// `top` at `opacity` times its own alpha laid over the opaque `under`.
+fn laid(under: Rgba, top: Rgba, opacity: f32) -> Rgba {
+    under.mix(Rgba { a: 255, ..top }, f32::from(top.a) / 255.0 * opacity)
 }
 
 /// Whether `text` fits a matrix cell of size `inner`, clear of its edges.
@@ -447,9 +464,16 @@ fn fits(c: &Ctx, text: &str, style: Style, inner: (f32, f32)) -> bool {
     c.width_of(text, style) + LABEL_INSET <= inner.0 && style.size + 2.0 <= inner.1
 }
 
-/// The key at `key_top` from `start`: the low end, the shades from light to
-/// full, the highest.
-fn key(c: &mut Ctx, nf: &NumberFormat, (lo, max): (f64, f64), start: f32, key_top: f32) {
+/// The key at `key_top` from `start`: the low end, the shades `shade_of`
+/// gives from light to full, the highest.
+fn key(
+    c: &mut Ctx,
+    nf: &NumberFormat,
+    (lo, max): (f64, f64),
+    start: f32,
+    key_top: f32,
+    shade_of: impl Fn(f32) -> (f32, f32),
+) {
     let ls = c.label_style();
     let muted = (Emphasis::Muted, c.pal.muted);
     let (accent_e, accent) = (Emphasis::Accent, c.pal.accent);
@@ -468,7 +492,7 @@ fn key(c: &mut Ctx, nf: &NumberFormat, (lo, max): (f64, f64), start: f32, key_to
     );
     kx += c.width_of(&lo_text, ls) + KEY_GAP;
     for k in 0..KEY_STEPS {
-        let (a, lift) = shade(f(k) / f(KEY_STEPS - 1));
+        let (a, lift) = shade_of(f(k) / f(KEY_STEPS - 1));
         let rect = Rect::from_xywh(kx, key_top, KEY_SWATCH.0, KEY_SWATCH.1);
         let shape = Shape::Rect {
             rect,

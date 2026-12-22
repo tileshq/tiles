@@ -7731,6 +7731,36 @@ fn m23_a_matrix_writes_every_cell_leaves_missing_cells_empty_and_rings_the_named
         Emphasis::Ink,
         "M23: a good finding rings in ink"
     );
+    // Every value reads on its cell as drawn, in every theme.
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let e = engine();
+        let intent = tiles_intent::parse(&fixture("matrix").to_string()).unwrap();
+        let s = e.scene(&intent, &opts).unwrap();
+        let card = e.tokens().palette(theme).card;
+        for text in s.part(Part::Value) {
+            let Shape::Text { x, y, .. } = &text.shape else {
+                unreachable!()
+            };
+            let under = |i: &&Item| {
+                matches!(&i.shape, Shape::Rect { rect, .. }
+                    if rect.left < *x && *x < rect.right && rect.top < *y && *y < rect.bottom)
+            };
+            let drawn = s.items.iter().filter(under).fold(card, |below, i| {
+                below.mix(Rgba { a: 255, ..i.color }, f32::from(i.color.a) / 255.0)
+            });
+            let ratio = drawn.contrast(text.color);
+            assert!(
+                ratio >= 4.5,
+                "M23 {}: {:?} reads {ratio:.1}:1 on its cell",
+                theme.name(),
+                text.text()
+            );
+        }
+    }
     assert!(
         texts(&s, Part::Legend).is_empty(),
         "M23: every value is written, so no key"
