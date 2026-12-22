@@ -135,18 +135,12 @@ fn month_ticks(
     if parsed.len() < 2 {
         return None;
     }
-    let step = if thin {
-        [1, 2, 3, 6, 12]
-            .into_iter()
-            .find(|s| parsed.iter().filter(|p| (p.1 - 1) % s == 0).count() <= MAX_MONTH_TICKS)
-            .unwrap_or(12)
-    } else {
-        1
-    };
+    let months: Vec<usize> = parsed.iter().map(|p| p.1).collect();
+    let step = month_step(&months, thin);
     let one_year = year_once && parsed.iter().all(|p| p.0 == parsed[0].0);
     let mut out: Vec<(String, f32)> = parsed
         .iter()
-        .filter(|p| (p.1 - 1) % step == 0)
+        .filter(|p| on_step(p.1, step))
         .enumerate()
         .map(|(i, (y, m, x))| {
             let name = if one_year && i > 0 {
@@ -162,6 +156,25 @@ fn month_ticks(
         out.push((format!("{} {:02}", NAMES[m - 1], y % 100), x));
     }
     Some(out)
+}
+
+/// The step, in months, a time axis thins its labels to: with `thin` the
+/// least of 1, 2, 3, 6 or 12 that leaves at most [`MAX_MONTH_TICKS`] of
+/// `months` (1 for January) on it, else every month.
+fn month_step(months: &[usize], thin: bool) -> usize {
+    if !thin {
+        return 1;
+    }
+    [1, 2, 3, 6, 12]
+        .into_iter()
+        .find(|&s| months.iter().filter(|&&m| on_step(m, s)).count() <= MAX_MONTH_TICKS)
+        .unwrap_or(12)
+}
+
+/// Whether month `m` (1 for January) falls on a calendar-aligned step of
+/// `s` months, as a time axis counts them from the year's start.
+fn on_step(m: usize, s: usize) -> bool {
+    m.is_multiple_of(s)
 }
 
 /// Whether `text` holds a letter of a right-to-left script: Hebrew, Arabic,
