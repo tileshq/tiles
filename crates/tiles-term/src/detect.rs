@@ -526,16 +526,18 @@ pub enum Wait {
     /// A cut answer is dropped: its rest arrives after Tiles lets go, and
     /// would reach the agent as keys.
     First,
-    /// The live stream: every answer is taken out, and a PM string stays
-    /// whole, as the router reads them. A cut answer stays with the keys, as
-    /// its rest comes in the same stream as them.
+    /// The live stream: every answer but a status report
+    /// ([`Answer::Status`]) is taken out, and a PM string stays whole, as the
+    /// router reads them. A cut answer stays with the keys, as its rest comes
+    /// in the same stream as them.
     Live,
 }
 
-/// The keys the person typed among `bytes`, the terminal's answers
-/// ([`answer`]) taken out, in the order they were typed: what Tiles read
-/// while it waited is passed on, never lost (ADR-109). `wait` says whether
-/// an answer cut by the end of `bytes` is dropped or kept ([`Wait`]).
+/// The keys the person typed among `bytes`, the terminal's answers taken
+/// out, in the order they were typed: what Tiles read while it waited is
+/// passed on, never lost (ADR-109). `wait` says which answers ([`answer`])
+/// are taken out, only those to [`QUERIES`] for [`Wait::First`], and
+/// whether one cut by the end of `bytes` is dropped or kept ([`Wait`]).
 #[must_use]
 pub fn typed(bytes: &[u8], wait: Wait) -> Vec<u8> {
     keys_and_cut(bytes, wait).0
@@ -565,8 +567,9 @@ fn keys_and_cut(bytes: &[u8], wait: Wait) -> (Vec<u8>, Option<usize>) {
 }
 
 /// What the terminal sent before Tiles asked, split: the keys typed ahead,
-/// in order, with the whole answers among them taken out ([`answer`], an
-/// earlier command's, late), and what an answer cut by the end of `bytes`
+/// in order, with the whole answers to [`QUERIES`] among them taken out (an
+/// earlier command's, late), as [`Wait::First`] does, and what an answer to
+/// one of them cut by the end of `bytes`
 /// had sent so far. The cut piece is no key yet: the read of the answers
 /// starts with it, where its rest completes it or it stays a key, an Escape
 /// pressed alone (ADR-149).
