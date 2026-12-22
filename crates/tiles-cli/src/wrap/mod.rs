@@ -20,7 +20,7 @@ pub mod relay;
 
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use tiles_term::detect::{Replies, Route};
@@ -60,6 +60,10 @@ enum Event {
     Resize(u16, u16),
     Tick,
     Done,
+    /// A pointer report the paint loop acts on (ADR-173).
+    Pointer(crate::hover::Pointer),
+    /// What the hover drawing thread answered.
+    Hover(crate::hover::Done),
 }
 
 /// What the wrapper knows of the terminal beyond the route.
@@ -81,6 +85,9 @@ pub struct Motion {
     /// ([`tiles_term::detect::Detected::ignored`]): the trace's session line
     /// says so.
     pub ignored: Option<&'static str>,
+    /// Cards answer the pointer: a hover readout and a legend toggle
+    /// ([`crate::hover::wanted`], ADR-173).
+    pub hover: bool,
     /// Where the terminal's cursor stood as the harness started, row and
     /// column from 0 ([`Session::cursor`]): the screen model starts there.
     /// `None`, for a terminal that did not say, starts it at the top left.
@@ -986,6 +993,77 @@ fn painter<P: paint::Pictures>(
     painter
 }
 
+/// Writes the keys typed while Tiles asked the terminal, then every key
+/// read, to the harness. With `watched`, the pointer is watched (ADR-173):
+/// every byte goes on but a left press on a legend entry, its drag and its
+/// release, and motion is told to the paint loop through the sender.
+fn send_keys(
+    typed: &[u8],
+    to_child: &mut std::fs::File,
+    keys: mpsc::Receiver<Vec<u8>>,
+    watched: Option<(crate::hover::Shared, mpsc::Sender<Event>)>,
+) {
+    let Some((shared, tell)) = watched else {
+        answers::pass_keys(typed, &keys, to_child);
+        return;
+    };
+    if !typed.is_empty() && to_child.write_all(typed).is_err() {
+        return;
+    }
+    let mut watch = crate::hover::Keys::default();
+    for bytes in keys {
+        let at = Instant::now();
+        let targets = shared
+            .lock()
+            .map_or_else(|e| e.into_inner().clone(), |t| t.clone());
+        let (bytes, told) = watch.read(&bytes, &targets, at);
+        if !bytes.is_empty() && to_child.write_all(&bytes).is_err() {
+            break;
+        }
+        for pointer in told {
+            let _ = tell.send(Event::Pointer(pointer));
+        }
+    }
+}
+
+/// Reads the harness's output from `reader` into the paint loop, then
+/// says it is done.
+fn read_output(reader: std::os::fd::OwnedFd, out_tx: mpsc::Sender<Event>) {
+    std::thread::spawn(move || {
+        let mut from_child = std::fs::File::from(reader);
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            match from_child.read(&mut buf) {
+                Ok(0) | Err(_) => {
+                    let _ = out_tx.send(Event::Done);
+                    break;
+                }
+                Ok(n) => {
+                    if out_tx.send(Event::Output(buf[..n].to_vec())).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// The paint loop's side of cards that answer the pointer (ADR-173), its
+/// drawing thread answering through `tx`.
+fn start_hover(
+    cache_dir: &std::path::Path,
+    shared: crate::hover::Shared,
+    tx: mpsc::Sender<Event>,
+) -> crate::hover::Hover {
+    let answer = std::sync::Mutex::new(tx);
+    crate::hover::Hover::new(cache_dir, shared, winsize_cell_px(), move |done| {
+        let tx = answer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = tx.send(Event::Hover(done));
+    })
+}
+
 /// Runs the harness under the wrapper and returns its exit code.
 ///
 /// # Errors
@@ -1025,28 +1103,15 @@ pub fn run(
     // The keys typed while Tiles asked the terminal, then those it read
     // while it asked where the cursor is, then the rest.
     let ahead = [typed.as_slice(), unread.as_slice()].concat();
-    std::thread::spawn(move || answers::pass_keys(&ahead, &keys, &mut to_child));
     let (tx, rx) = mpsc::channel();
-    let reader = pty.as_fd().try_clone_to_owned()?;
-    let out_tx = tx.clone();
-    std::thread::spawn(move || {
-        let mut from_child = std::fs::File::from(reader);
-        let mut buf = vec![0u8; 64 * 1024];
-        loop {
-            match from_child.read(&mut buf) {
-                Ok(0) | Err(_) => {
-                    let _ = out_tx.send(Event::Done);
-                    break;
-                }
-                Ok(n) => {
-                    if out_tx.send(Event::Output(buf[..n].to_vec())).is_err() {
-                        break;
-                    }
-                }
-            }
-        }
-    });
+    let shared = crate::hover::Shared::default();
+    let watched = motion.hover.then(|| (Arc::clone(&shared), tx.clone()));
+    std::thread::spawn(move || send_keys(&ahead, &mut to_child, keys, watched));
+    read_output(pty.as_fd().try_clone_to_owned()?, tx.clone());
     tick_every(paint::TICK, tx.clone());
+    let mut hover = motion
+        .hover
+        .then(|| start_hover(cache_dir, shared, tx.clone()));
     watch_size(pty.as_fd().try_clone_to_owned()?, (rows, cols), tx);
     let mut painter = painter((rows, cols), route, pictures, &motion);
     note_size(cache_dir, motion.session, motion.panel, (rows, cols));
@@ -1058,15 +1123,26 @@ pub fn run(
     let mut stdout = io::stdout().lock();
     for event in rx {
         painter.set_now(started.elapsed());
-        let bytes = match event {
+        let mut bytes = match event {
             Event::Output(chunk) => painter.feed(&chunk),
             Event::Resize(r, c) => {
                 note_size(cache_dir, motion.session, motion.panel, (r, c));
                 painter.resize(r, c)
             }
             Event::Tick => painter.tick(started.elapsed()),
+            Event::Pointer(told) => hover
+                .as_mut()
+                .map(|h| h.told(&mut painter, told))
+                .unwrap_or_default(),
+            Event::Hover(done) => hover
+                .as_mut()
+                .map(|h| h.done(&mut painter, done))
+                .unwrap_or_default(),
             Event::Done => break,
         };
+        if let Some(h) = &mut hover {
+            bytes.extend(h.after(&mut painter));
+        }
         let at = started.elapsed();
         if stdout
             .write_all(&bytes)
@@ -1077,6 +1153,13 @@ pub fn run(
         }
         if let Some(file) = &mut trace {
             write_trace(file, &mut painter, at, started.elapsed(), bytes.len());
+            for line in hover
+                .as_mut()
+                .map(crate::hover::Hover::take_trace)
+                .unwrap_or_default()
+            {
+                let _ = writeln!(file, "{:9.1} {line}", at.as_secs_f64() * 1000.0);
+            }
         }
     }
     let status = child.wait()?;

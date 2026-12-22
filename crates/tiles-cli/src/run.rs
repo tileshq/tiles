@@ -703,6 +703,7 @@ fn run_composed(
             session: setup.session,
             panel: harness.side_panel(),
             ignored: setup.detected.ignored,
+            hover: false,
             cursor: None,
             pull: wrap::pulls_back(&setup.detected),
         },
@@ -870,6 +871,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
                 session: setup.session,
                 panel: args.harness.side_panel(),
                 ignored: detected.ignored,
+                hover: crate::hover::wanted(args.harness, &detected, &env),
                 cursor,
                 pull: wrap::pulls_back(&detected),
             };

@@ -10,6 +10,7 @@
 #[cfg(feature = "compose")]
 mod compare;
 mod draw;
+mod live;
 mod painter;
 mod redraw;
 mod request;
@@ -31,6 +32,7 @@ use crate::failure::Failure;
 
 pub use tiles_engine::Theme;
 
+pub use live::{Live, LiveCard, live};
 pub use painter::{EnginePainter, Laid, LaidCard};
 #[cfg(feature = "compose")]
 pub use redraw::refit;
