@@ -1,0 +1,56 @@
+lib commit b7d81712f4c5e99c1a64ed9edc8f465178f6ab1a file sha256 7f6159c5ad25758f1a968525aba8434b4c6fd20d2a79b54a8cd1467208bed729
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 10:38:23 UTC 2026
+mouse helper exit 0
+opencode v2.6.7
+== pr154 at 2a8dcd4b31134b151ee0cc09051dd87b789a6446
+pr154 build exit 0
+npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
+
+added 121 packages in 8s
+npm warn install-scripts 1 package has install scripts not yet covered by allowScripts:
+npm warn install-scripts   protobufjs@7.6.6 (postinstall: node scripts/postinstall)
+npm warn install-scripts
+npm warn install-scripts Run `npm install -g --allow-scripts=protobufjs` to allow these scripts once, or `npm config set allow-scripts=protobufjs --location=user` to allow them for all global installs.
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+-- tiles setup --yes
+Tiles 0.0.0 setup
+  Tiles on PATH  (installed)
+  Terminal       (nothing to set up; tiles check tests how cards draw here)
+  Claude Code    (skipped: not on PATH)
+  Codex          (skipped: not on PATH)
+  OpenCode       (nothing to install: a launcher with a background service, so tiles run opencode gives each session a private server with Tiles)
+  Pi             (configured)
+  Shell          (added Tiles to zsh; open a new terminal tab to use it)
+  Omni           (not connected; optional, see tiles omni --help)
+Tiles is installed.
+exit 0
+-- zsh -i -c whence -v pi; type pi; functions pi | head -5
+pi is a shell function from /tmp/pih.pJGX/.config/tiles/shell.sh
+pi is a shell function from /tmp/pih.pJGX/.config/tiles/shell.sh
+pi () {
+	__tiles_start pi "$@"
+}
+exit 0
+-- zsh -i -c pi --version
+1.11.0
+exit 0
+-- zsh -i -c pi list
+No packages installed.
+exit 0
+-- tiles shell off
+removed the Tiles lines from /tmp/pih.pJGX/.zshrc
+deleted /tmp/pih.pJGX/.config/tiles/shell.sh
+Open a new terminal tab: claude, codex, opencode and pi start plain there. tiles setup wires them again.
+exit 0
+-- zsh -i -c whence -v pi
+pi is /opt/homebrew/bin/pi
+exit 0
+ALL DONE
