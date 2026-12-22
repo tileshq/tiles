@@ -7776,6 +7776,61 @@ fn m23_a_matrix_writes_every_cell_leaves_missing_cells_empty_and_rings_the_named
 }
 
 #[test]
+fn m23_a_matrix_reads_a_row_then_a_column_as_the_one_cell_where_they_meet() {
+    let regions = ["North", "South", "East"];
+    let rows: Vec<serde_json::Value> = regions
+        .iter()
+        .flat_map(|from| {
+            regions
+                .iter()
+                .map(move |to| serde_json::json!({"from": from, "to": to, "moves": 10}))
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "to", "row": "from", "y": "moves"}),
+        &rows,
+    );
+    v["title"] = "North sends the most to South".into();
+    v["highlight"] = serde_json::json!(["North", "South"]);
+    let s = scene_of(&v).unwrap();
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert_eq!(named.len(), 1, "M23: one cell, not every pairing");
+    let tip = named[0].tip.as_deref().unwrap();
+    assert!(
+        tip.lines().any(|l| l == "from: North") && tip.lines().any(|l| l == "to: South"),
+        "M23: the cell at row North, column South, {tip}"
+    );
+    let rings = s
+        .part(Part::Guide)
+        .filter(|i| matches!(i.shape, Shape::Line { .. }))
+        .count();
+    assert_eq!(rings, 1, "M23: one ring");
+    let bold: Vec<String> = s
+        .part(Part::AxisLabel)
+        .filter(|i| i.emphasis == Emphasis::Ink)
+        .filter_map(|i| i.text().map(String::from))
+        .collect();
+    assert_eq!(
+        bold,
+        ["South", "North"],
+        "M23: only the column South and the row North are named"
+    );
+    // A column then a row whose labels sit on one axis each still names
+    // the cell where they meet.
+    let mut v = fixture("matrix");
+    v["highlight"] = serde_json::json!(["Month 2", "Oct"]);
+    let s = scene_of(&v).unwrap();
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert_eq!(named.len(), 1, "M23: one named cell");
+    let tip = named[0].tip.as_deref().unwrap();
+    assert!(
+        tip.contains("Oct") && tip.contains("Month 2"),
+        "M23: the cell at Oct and Month 2, {tip}"
+    );
+}
+
+#[test]
 fn m23_a_matrix_sums_a_pivot_and_writes_only_the_named_cells_where_not_all_fit() {
     // A pivot sums the rows that fall in one cell.
     let pivot = [("North", "Q1", 3), ("North", "Q1", 4), ("South", "Q1", 2)];

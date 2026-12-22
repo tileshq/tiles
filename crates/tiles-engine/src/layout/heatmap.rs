@@ -272,7 +272,9 @@ fn grid_of(c: &Ctx) -> (Vec<String>, Vec<String>, super::Cells) {
 /// its cell; otherwise only the named cells do, over a key of its shades. A
 /// cell no row fills stays empty, without even the track, so a cohort
 /// triangle reads as one; and a ring sets off each named cell, in ink, or
-/// red for a bad finding (K2).
+/// red for a bad finding (K2). A highlight of a row then a column names the
+/// one cell where they meet, even where a label is on both axes; any other
+/// highlight names rows and columns as on the calendar heatmap.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -288,8 +290,16 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
     let ls = c.label_style();
     let vs = c.value_style();
     let row_names = c.fit_all(&rs, ls, LABEL_SHARE);
-    let row_hl: Vec<bool> = rs.iter().map(|r| c.is_highlight(r)).collect();
-    let col_hl: Vec<bool> = xs.iter().map(|x| c.is_highlight(x)).collect();
+    let (row_hl, col_hl): (Vec<bool>, Vec<bool>) = match c.intent.highlight.as_slice() {
+        [r, x] if rs.contains(r) && xs.contains(x) => (
+            rs.iter().map(|l| l == r).collect(),
+            xs.iter().map(|l| l == x).collect(),
+        ),
+        _ => (
+            rs.iter().map(|r| c.is_highlight(r)).collect(),
+            xs.iter().map(|x| c.is_highlight(x)).collect(),
+        ),
+    };
     let (any_row, any_col) = (row_hl.iter().any(|h| *h), col_hl.iter().any(|h| *h));
     let named = |ri: usize, xi: usize| {
         (any_row || any_col) && (!any_row || row_hl[ri]) && (!any_col || col_hl[xi])

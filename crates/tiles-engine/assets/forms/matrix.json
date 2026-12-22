@@ -1,6 +1,6 @@
 {
   "name": "matrix",
-  "summary": "When each value sits where two categories meet and every number matters, such as a cohort's share still active by month since signup, or a pivot of counts: a table of cells, each writing its value and shaded from light to the accent by it. A missing cell stays empty. Name a row and a column in highlight to ring the cell where they meet.",
+  "summary": "When each value sits where two categories meet and every number matters, such as a cohort's share still active by month since signup, or a pivot of counts: a table of cells, each writing its value and shaded from light to the accent by it. A missing cell stays empty. Name a row then a column in highlight, in that order, to ring the one cell where they meet.",
   "layout": "heatmap",
   "width": { "min": 52, "max": 88, "per_point": 6 },
   "options": { "matrix": true },
