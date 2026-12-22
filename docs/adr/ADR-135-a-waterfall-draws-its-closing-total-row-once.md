@@ -1,6 +1,6 @@
 # ADR-135: A waterfall draws its closing total row once
 
-- Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md) with an optional `total` key; amended by [ADR-139](ADR-139-every-waterfall-step-is-named-wrapped-or-cut-never-left-out.md): a closing name wider than its share wraps onto two lines before it is cut; amended by [ADR-175](ADR-175-a-waterfall-opens-plainly-and-tints-its-falls.md): the first row before a closing total is written unsigned
+- Status: Accepted; amends [ADR-003](ADR-003-chart-intent.md) with an optional `total` key; amended by [ADR-139](ADR-139-every-waterfall-step-is-named-wrapped-or-cut-never-left-out.md): a closing name wider than its share wraps onto two lines before it is cut; amended by [ADR-175](ADR-175-a-waterfall-opens-plainly-and-tints-its-falls.md): the first row before a closing total is written unsigned in the total's muted colour
 - Date: 2026-12-07; revised 2026-12-08
 - Decision: A waterfall's last row is drawn as its closing total, under its own name and with no `Total` added, when `total` names it, or when no `total` is written and the rows before it add up to it exactly; `"total": false` keeps every row a step, and every route says when the total was read from the values
 

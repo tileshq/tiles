@@ -11,9 +11,9 @@ use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
 /// Signed steps from zero to a total. A closing total row the person wrote
 /// last ([`Last`]) is drawn as the total under its own name rather than as
-/// one more step (ADR-135), and then the first row's figure is written
-/// unsigned but the row stays a step: a leading level and a first change
-/// from zero draw the same bar, and nothing tells them apart (ADR-175).
+/// one more step (ADR-135), and then the first row is drawn as the total
+/// is: its figure unsigned in ink, its bar in the total's muted colour
+/// (ADR-175).
 /// A rise takes the accent and a fall a lighter tint of it; red is for a
 /// bad claim alone (K2).
 #[allow(
@@ -63,16 +63,18 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     };
     let zero = y.map(0.0);
     let any = c.any_highlight();
-    // Steps to a closing total: the first row's figure is unsigned.
+    // Steps to a closing total: the first row is drawn as the total is.
     let opening = closing.is_some() && pts.len() >= 2;
     for (i, p) in pts.iter().enumerate() {
         let (a, b) = steps[i];
         let hl = c.is_highlight(&p.label);
         let rise = b >= a;
-        let plain = opening && i == 0;
-        let tint = !hl && !any && !rise && c.intent.claim.tone != Tone::Bad;
+        let level = opening && i == 0;
+        let tint = !hl && !any && !level && !rise && c.intent.claim.tone != Tone::Bad;
         let (e, col) = if hl {
             c.named()
+        } else if level {
+            (Emphasis::Muted, c.pal.muted)
         } else if any {
             (Emphasis::Grey, c.pal.grey)
         } else if tint {
@@ -101,7 +103,9 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
                 .highlighted(hl)
                 .grow(Grow::FromY(ya)),
         );
-        let vc = if any && !hl {
+        let vc = if level {
+            (Emphasis::Ink, c.pal.ink)
+        } else if any && !hl {
             (Emphasis::Muted, c.pal.muted)
         } else if tint {
             // A fall's figure in the accent itself, which reads on the card
@@ -114,7 +118,7 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
         let at = c.items.len();
         c.text(
             Part::Value,
-            if plain {
+            if level {
                 nf.format(p.value)
             } else {
                 nf.signed(p.value)
