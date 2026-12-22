@@ -1,0 +1,43 @@
+=== WALL === Tue Dec 22 12:05:05 UTC 2026
+succeeded 30
+failed 23
+=== last 15 sessions ===
+t=1797941104289 outcome=succeeded model={"id":"flint-v1.1-free","providerID":"opencode"} err=None status=None retryAfterMs=None
+t=1797941101129 outcome=succeeded model={"id":"mimo-v2.6-flash-free","providerID":"opencode"} err=None status=None retryAfterMs=None
+t=1797941099467 outcome=succeeded model={"id":"deepseek-v4.1-flash-free","providerID":"opencode"} err=None status=None retryAfterMs=None
+t=1797941098670 outcome=succeeded model={"id":"flint-v1.1-free","providerID":"opencode"} err=None status=None retryAfterMs=None
+t=1797941097653 outcome=failed model={"id":"mimo-v2.6-flash-free","providerID":"opencode"} err=provider.free-limit status=429 retryAfterMs=3892000
+t=1797941097237 outcome=failed model={"id":"deepseek-v4.1-flash-free","providerID":"opencode"} err=provider.free-limit status=429 retryAfterMs=4281000
+t=1797941095940 outcome=succeeded model={"id":"flint-v1.1-free","providerID":"opencode"} err=None status=None retryAfterMs=None
+t=1797941086290 outcome=succeeded model={"id":"mimo-v2.6-flash-free","providerID":"opencode"} err=None status=None retryAfterMs=None
+t=1797941083562 outcome=succeeded model={"id":"deepseek-v4.1-flash-free","providerID":"opencode"} err=None status=None retryAfterMs=None
+t=1797941082588 outcome=succeeded model={"id":"flint-v1.1-free","providerID":"opencode"} err=None status=None retryAfterMs=None
+t=1797941082156 outcome=failed model={"id":"mimo-v2.6-flash-free","providerID":"opencode"} err=provider.free-limit status=429 retryAfterMs=4344000
+t=1797941081656 outcome=failed model={"id":"deepseek-v4.1-flash-free","providerID":"opencode"} err=provider.free-limit status=429 retryAfterMs=4050000
+t=1797941079982 outcome=succeeded model={"id":"flint-v1.1-free","providerID":"opencode"} err=None status=None retryAfterMs=None
+t=1797941077402 outcome=succeeded model={"id":"mimo-v2.6-flash-free","providerID":"opencode"} err=None status=None retryAfterMs=None
+t=1797941074764 outcome=succeeded model={"id":"deepseek-v4.1-flash-free","providerID":"opencode"} err=None status=None retryAfterMs=None
+=== retryAfterMs values ===
+status=429 type=provider.free-limit retryAfterMs=3679000 retryAfter_s=3679.0 retryAfter_min=61.32
+status=429 type=provider.free-limit retryAfterMs=3725000 retryAfter_s=3725.0 retryAfter_min=62.08
+status=429 type=provider.free-limit retryAfterMs=3752000 retryAfter_s=3752.0 retryAfter_min=62.53
+status=429 type=provider.free-limit retryAfterMs=3844000 retryAfter_s=3844.0 retryAfter_min=64.07
+status=429 type=provider.free-limit retryAfterMs=3850000 retryAfter_s=3850.0 retryAfter_min=64.17
+status=429 type=provider.free-limit retryAfterMs=3857000 retryAfter_s=3857.0 retryAfter_min=64.28
+status=429 type=provider.free-limit retryAfterMs=3892000 retryAfter_s=3892.0 retryAfter_min=64.87
+status=429 type=provider.free-limit retryAfterMs=3935000 retryAfter_s=3935.0 retryAfter_min=65.58
+status=429 type=provider.free-limit retryAfterMs=3937000 retryAfter_s=3937.0 retryAfter_min=65.62
+status=429 type=provider.free-limit retryAfterMs=3946000 retryAfter_s=3946.0 retryAfter_min=65.77
+status=429 type=provider.free-limit retryAfterMs=3954000 retryAfter_s=3954.0 retryAfter_min=65.90
+status=429 type=provider.free-limit retryAfterMs=3955000 retryAfter_s=3955.0 retryAfter_min=65.92
+status=429 type=provider.free-limit retryAfterMs=4009000 retryAfter_s=4009.0 retryAfter_min=66.82
+status=429 type=provider.free-limit retryAfterMs=4050000 retryAfter_s=4050.0 retryAfter_min=67.50
+status=429 type=provider.free-limit retryAfterMs=4065000 retryAfter_s=4065.0 retryAfter_min=67.75
+status=429 type=provider.free-limit retryAfterMs=4068000 retryAfter_s=4068.0 retryAfter_min=67.80
+status=429 type=provider.free-limit retryAfterMs=4144000 retryAfter_s=4144.0 retryAfter_min=69.07
+status=429 type=provider.free-limit retryAfterMs=4281000 retryAfter_s=4281.0 retryAfter_min=71.35
+status=429 type=provider.free-limit retryAfterMs=4326000 retryAfter_s=4326.0 retryAfter_min=72.10
+status=429 type=provider.free-limit retryAfterMs=4344000 retryAfter_s=4344.0 retryAfter_min=72.40
+status=429 type=provider.free-limit retryAfterMs=4420000 retryAfter_s=4420.0 retryAfter_min=73.67
+status=429 type=provider.free-limit retryAfterMs=4471000 retryAfter_s=4471.0 retryAfter_min=74.52
+status=429 type=provider.free-limit retryAfterMs=4473000 retryAfter_s=4473.0 retryAfter_min=74.55

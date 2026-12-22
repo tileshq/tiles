@@ -1,0 +1,9 @@
+model=opencode/mimo-v2.6-flash-free
+start_utc=2026-12-22T12:02:07Z
+end_utc=2026-12-22T12:02:10Z
+latency_s=2.535
+exit=0
+egress_ip_before=3.41.214.76
+egress_ip_after=3.41.214.65
+result=answered
+detail=pong

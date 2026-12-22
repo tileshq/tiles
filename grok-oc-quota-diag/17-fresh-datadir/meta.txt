@@ -1,0 +1,16 @@
+=== WALL START ===
+Tue Dec 22 12:02:45 UTC 2026
+fresh_root=/tmp/oc-fresh-1PLmd2
+HOME=/tmp/oc-fresh-1PLmd2/home
+XDG_DATA_HOME=/tmp/oc-fresh-1PLmd2/data
+XDG_CONFIG_HOME=/tmp/oc-fresh-1PLmd2/config
+XDG_STATE_HOME=/tmp/oc-fresh-1PLmd2/state
+XDG_CACHE_HOME=/tmp/oc-fresh-1PLmd2/cache
+PATH keeps /Users/lume/.opencode/bin/opencode
+model=opencode/deepseek-v4.1-flash-free
+=== WALL END DEEPSEEK FRESH ===
+Tue Dec 22 12:02:48 UTC 2026
+start_utc=2026-12-22T12:02:45Z exit=0 latency_s=2.57 egress_ip=3.41.214.79
+=== MIMO FRESH CONTROL ===
+Tue Dec 22 12:02:51 UTC 2026
+exit=0 latency_s=2.51 egress_ip=3.41.214.66

@@ -1,0 +1,97 @@
+=== WALL ===
+Tue Dec 22 12:02:26 UTC 2026
+=== sqlite tables ===
+account                 credential              project               
+account_state           env_secret              project_directory     
+artifact                event                   session_asset         
+automation              event_sequence          session_inbox         
+blob                    instruction_blob        session_message       
+blob_ref                instruction_entry       session_part          
+blob_ref_v2             instruction_state       session_v2            
+blob_v2                 job                     space                 
+codemode_repl_blob      kv                      workspace             
+codemode_repl_blob_ref  machine                 worktree              
+codemode_repl_session   migration             
+control_account         permission            
+
+=== schema (names only) ===
+CREATE TABLE `account_state` (
+          `id` integer PRIMARY KEY,
+          `active_account_id` text,
+          `active_org_id` text,
+          CONSTRAINT `fk_account_state_active_account_id_account_id_fk` FOREIGN KEY (`active_account_id`) REFERENCES `account`(`id`) ON DELETE SET NULL
+        );
+CREATE TABLE `account` (
+          `id` text PRIMARY KEY,
+          `email` text NOT NULL,
+          `url` text NOT NULL,
+          `access_token` text NOT NULL,
+          `refresh_token` text NOT NULL,
+          `token_expiry` integer,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+CREATE TABLE `control_account` (
+          `email` text NOT NULL,
+          `url` text NOT NULL,
+          `access_token` text NOT NULL,
+          `refresh_token` text NOT NULL,
+          `token_expiry` integer,
+          `active` integer NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `control_account_pk` PRIMARY KEY(`email`, `url`)
+        );
+CREATE TABLE `artifact` (
+          `id` text PRIMARY KEY,
+          `project_id` text NOT NULL,
+          `session_id` text,
+          `directory` text NOT NULL,
+          `provider` text NOT NULL,
+          `title` text NOT NULL,
+          `entry` text NOT NULL,
+          `url` text NOT NULL,
+          `visibility` text,
+          `destination` text,
+          `manifest` text DEFAULT '{"spa":false,"bindings":[],"crons":[]}' NOT NULL,
+          `receipt` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+CREATE TABLE `automation` (
+          `id` text PRIMARY KEY,
+          `project_id` text NOT NULL,
+          `session_id` text,
+          `directory` text NOT NULL,
+          `name` text NOT NULL,
+          `trigger` text NOT NULL,
+          `tz` text NOT NULL,
+          `action` text NOT NULL,
+          `status` text DEFAULT 'active' NOT NULL,
+          `next_due_at` integer,
+          `expires_at` integer,
+          `run_count` integer DEFAULT 0 NOT NULL,
+          `failures` integer DEFAULT 0 NOT NULL,
+          `last_run_at` integer,
+          `last_message_id` text,
+          `last_outcome` text,
+          `last_output` text,
+          `timeout` text,
+          `retry_at` integer,
+          `state` text,
+          `event_position` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+CREATE TABLE `blob_v2` (
+          `id` text PRIMARY KEY,
+          `session_id` text,
+          `hash` text NOT NULL,
+          `mime` text NOT NULL,
+          `bytes` integer NOT NULL,
+          `name` text,
+          `width` integer,
+          `height` integer,
+          `duration_ms` integer,
+          `metadata` text,
+          `time_created` integer NOT NULL,

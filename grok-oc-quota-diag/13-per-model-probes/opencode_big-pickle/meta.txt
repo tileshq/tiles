@@ -1,0 +1,9 @@
+model=opencode/big-pickle
+start_utc=2026-12-22T12:02:01Z
+end_utc=2026-12-22T12:02:01Z
+latency_s=0.253
+exit=1
+egress_ip_before=3.41.214.77
+egress_ip_after=3.41.214.85
+result=rate-limited
+detail=Error: Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.

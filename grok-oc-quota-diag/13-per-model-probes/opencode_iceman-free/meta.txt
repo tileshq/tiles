@@ -1,0 +1,9 @@
+model=opencode/iceman-free
+start_utc=2026-12-22T12:02:05Z
+end_utc=2026-12-22T12:02:07Z
+latency_s=1.983
+exit=0
+egress_ip_before=3.41.214.90
+egress_ip_after=3.41.214.101
+result=answered
+detail=pong

@@ -1,0 +1,7 @@
+=== WALL START ===
+Tue Dec 22 12:01:15 UTC 2026
+command: opencode run "Reply with the word pong only"   # lib.sh prep_oc probe, no --model
+=== WALL END ===
+Tue Dec 22 12:01:15 UTC 2026
+exit=1
+latency_s=0.667

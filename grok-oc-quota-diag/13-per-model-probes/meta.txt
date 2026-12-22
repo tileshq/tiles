@@ -1,0 +1,6 @@
+=== WALL START PER-MODEL ===
+Tue Dec 22 12:02:00 UTC 2026
+timeout_s=30
+command template: opencode run --print-logs --model <m> "Reply with only: pong"
+=== WALL END PER-MODEL ===
+Tue Dec 22 12:02:19 UTC 2026

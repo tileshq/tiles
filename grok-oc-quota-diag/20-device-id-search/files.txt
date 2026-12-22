@@ -1,0 +1,27 @@
+=== WALL ===
+Tue Dec 22 12:04:08 UTC 2026
+=== filenames under opencode dirs ===
+/Users/lume/.config/opencode
+/Users/lume/.config/opencode/service.json
+/Users/lume/.local/share/opencode
+/Users/lume/.local/share/opencode/repos
+/Users/lume/.local/share/opencode/snapshot
+/Users/lume/.local/share/opencode/opencode.db-shm
+/Users/lume/.local/share/opencode/opencode.db-wal
+/Users/lume/.local/share/opencode/log
+/Users/lume/.local/share/opencode/log/opencode.log
+/Users/lume/.local/share/opencode/opencode.db
+/Users/lume/.local/state/opencode
+/Users/lume/.local/state/opencode/service.json
+/Users/lume/.cache/opencode
+/Users/lume/.cache/opencode/bin
+/Users/lume/.opencode
+/Users/lume/.opencode/bin
+/Users/lume/.opencode/bin/opencode2
+/Users/lume/.opencode/bin/opencode
+
+=== Library Application Support? ===
+ls: /Users/lume/Library/Application Support/opencode: No such file or directory
+
+=== defaults / prefs ===
+(snapshot object files omitted)

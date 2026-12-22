@@ -1,0 +1,27 @@
+=== WALL START EGRESS ===
+Tue Dec 22 11:59:10 UTC 2026
+
+=== curl ipinfo.io/json ===
+{
+  "ip": "3.41.214.101",
+  "hostname": "ec2-3-41-214-101.compute-1.amazonaws.com",
+  "city": "Ashburn",
+  "region": "Virginia",
+  "country": "US",
+  "loc": "39.0437,-77.4875",
+  "org": "AS14618 Amazon.com, Inc.",
+  "postal": "20147",
+  "timezone": "America/New_York",
+  "readme": "https://ipinfo.io/missingauth"
+}
+curl_exit=0
+
+=== curl ifconfig.me ===
+3.41.214.78
+
+=== curl ipinfo.io/org ===
+AS14618 Amazon.com, Inc.
+
+
+=== WALL END EGRESS ===
+Tue Dec 22 11:59:11 UTC 2026

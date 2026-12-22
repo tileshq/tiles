@@ -1,0 +1,44 @@
+=== filtered unique endpoint/limit strings ===
+count=42
+=== strings matching zen/inference/opencode.ai (unique, first 80) ===
+        return matchedFieldFlag = kFieldUnique, "retry-after";
+      if (field === "Retry-After" || field === "retry-after")
+    DNS[opencode.ai]
+  "retry-after",
+  Client -->|/inference/*| DNS --> Infer
+  HTTP2_HEADER_RETRY_AFTER: "retry-after",
+. If this happens on every start, this CPU may be too old for OpenCode: https://opencode.ai/docs/troubleshooting#illegal-instruction-at-startup
+.opencode.ai
+/zen/go/v1/usage
+## [API](https://opencode.ai/docs/build/api)
+^x-ratelimit-limit-(.+)$
+^x-ratelimit-remaining-(.+)$
+^x-ratelimit-reset-(.+)$2
+Failed to parse retry-after header
+Failed to parse x-amz-retry-after=
+FreeUsageLimitError
+https://api.fireworks.ai/inference/v1
+https://inference.baseten.co/v1
+https://inference.do-ai.run/v1
+https://models.opencode.ai
+https://models.opencode.ai/experimental/v2.0/api.json
+https://opencode.ai
+https://opencode.ai/
+https://opencode.ai/console
+https://opencode.ai/console/
+https://opencode.ai/docs
+https://opencode.ai/go
+https://opencode.ai/inference/anthropic/v1
+https://opencode.ai/inference/byteplus/api/v3
+https://opencode.ai/inference/google/v1beta
+https://opencode.ai/inference/minimax
+https://opencode.ai/inference/openai/v1
+https://opencode.ai/inference/systemone/v1
+https://opencode.ai/inference/xai/v1'
+https://opencode.ai/oauth/opencode/client.json
+https://opencode.ai/theme.json
+https://opencode.ai/update/api/
+https://opencode.ai/v2/cli.json
+https://opencode.ai/v2/install
+https://opencode.ai/web-app-manifest-512x512.png
+just appendedretry-after 

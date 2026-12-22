@@ -1,0 +1,11 @@
+ip_before=3.41.214.65
+start=2026-12-22T12:03:15Z
+exit=1
+latency_s=0.213
+ip_after=3.41.214.84
+end=2026-12-22T12:03:15Z
+stdout:
+stderr_stripped:
+
+> build · deepseek-v4.1-flash-free
+Error: Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.

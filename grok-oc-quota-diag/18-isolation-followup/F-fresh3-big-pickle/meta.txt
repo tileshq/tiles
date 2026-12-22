@@ -1,0 +1,17 @@
+ip_before=3.41.214.74
+start=2026-12-22T12:03:20Z
+exit=0
+latency_s=2.081
+ip_after=3.41.214.85
+end=2026-12-22T12:03:22Z
+stdout:
+pong
+stderr_stripped:
+timestamp=2026-12-22T12:03:22.345Z level=INFO run=5f186a62 message="watcher stopped" path=/Users type=entries http.span=1849 role=server
+timestamp=2026-12-22T12:03:22.345Z level=INFO run=5f186a62 message="watcher stopped" path=/Users/lume type=entries http.span=1849 role=server
+timestamp=2026-12-22T12:03:22.345Z level=INFO run=5f186a62 message="watcher stopped" path=/Users/lume/agent type=entries http.span=1849 role=server
+timestamp=2026-12-22T12:03:22.345Z level=INFO run=5f186a62 message="watcher stopped" path=/Users/lume/agent/repos type=entries http.span=1849 role=server
+timestamp=2026-12-22T12:03:22.345Z level=INFO run=5f186a62 message="watcher stopped" path=/Users/lume/agent/repos/tiles type=entries http.span=1849 role=server
+timestamp=2026-12-22T12:03:22.345Z level=INFO run=5f186a62 message="watcher stopped" path=/tmp/oc-fresh3-BThdZN/home type=entries http.span=1849 role=server
+timestamp=2026-12-22T12:03:22.346Z level=INFO run=5f186a62 message="watcher stopped" path=/tmp/oc-fresh3-BThdZN/config/opencode type=directory http.span=1850 role=server
+timestamp=2026-12-22T12:03:22.346Z level=INFO run=5f186a62 message="watcher stopped" path=/Users/lume/.opencode type=directory http.span=1850 role=server

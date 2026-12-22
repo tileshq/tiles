@@ -1,0 +1,7 @@
+=== WALL RESTART ===
+Tue Dec 22 12:03:47 UTC 2026
+stop exit=0
+http://127.0.0.1:49374
+start exit=0
+http://127.0.0.1:49374
+6226 /Users/lume/.opencode/bin/opencode serve --service

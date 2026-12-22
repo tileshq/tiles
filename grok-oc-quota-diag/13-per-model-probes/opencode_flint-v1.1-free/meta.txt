@@ -1,0 +1,9 @@
+model=opencode/flint-v1.1-free
+start_utc=2026-12-22T12:02:02Z
+end_utc=2026-12-22T12:02:04Z
+latency_s=1.635
+exit=0
+egress_ip_before=3.41.214.90
+egress_ip_after=3.41.214.66
+result=answered
+detail=pong

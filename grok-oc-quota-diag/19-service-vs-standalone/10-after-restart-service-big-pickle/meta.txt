@@ -1,0 +1,9 @@
+ip_before=3.41.214.85
+start=2026-12-22T12:03:51Z
+exit=1 latency_s=0.258 ip_after=3.41.214.66
+end=2026-12-22T12:03:51Z
+stdout:
+stderr_tail:
+
+> build · big-pickle
+Error: Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.

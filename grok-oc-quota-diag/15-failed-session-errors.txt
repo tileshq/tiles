@@ -1,0 +1,215 @@
+=== WALL === Tue Dec 22 12:02:32 UTC 2026
+=== account row count (no values) ===
+account 0
+credential 0
+control_account 0
+
+=== failed sessions ===
+('ses_d625f70b1ffeazTJGpIlSRgkwl', None, 'failed', 1797940875087, 1797940875643)
+('ses_d625ebca2ffeeMlos79vO0EP1n', '{"id":"big-pickle","providerID":"opencode"}', 'failed', 1797940921182, 1797940921344)
+('ses_d625eba12ffet48ROAa6sgUbLM', '{"id":"deepseek-v4.1-flash-free","providerID":"opencode"}', 'failed', 1797940921839, 1797940921987)
+('ses_d625eaf85ffeXv9tR6392ed3OB', '{"id":"hy4-flash-free","providerID":"opencode"}', 'failed', 1797940924540, 1797940924761)
+
+=== session_message for failed sessions ===
+
+## session ses_d625f70b1ffeazTJGpIlSRgkwl
+msg msg_29da08f5f001nQ5Yxxja1iUYTf type=assistant seq=5
+{
+  "time": {
+    "created": 1797940875104,
+    "completed": 1797940875643
+  },
+  "agent": "build",
+  "model": {
+    "id": "deepseek-v4.1-flash-free",
+    "providerID": "opencode"
+  },
+  "content": [],
+  "snapshot": {
+    "start": "3fdca3b2484a412e5f7288d22627f1b234989b9d",
+    "end": "75b8f1a373ee3355e5f51da32e70e52910186ee5",
+    "files": [
+      "grok-oc-quota-diag/09-lib-sh-style-run/stderr.txt"
+    ]
+  },
+  "finish": "error",
+  "error": {
+    "type": "provider.free-limit",
+    "message": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+    "status": 429,
+    "response": {
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit\"}}"
+    },
+    "retryAfterMs": 3850000
+  }
+}
+msg msg_29da0917e001DxVh5MKytpSCbR type=idle seq=7
+{
+  "time": {
+    "created": 1797940875646
+  },
+  "outcome": "failed",
+  "error": {
+    "type": "provider.free-limit",
+    "message": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+    "status": 429,
+    "response": {
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit\"}}"
+    },
+    "retryAfterMs": 3850000
+  }
+}
+
+## session ses_d625ebca2ffeeMlos79vO0EP1n
+msg msg_29da14375001iy9zc75IEhpCHa type=assistant seq=5
+{
+  "time": {
+    "created": 1797940921206,
+    "completed": 1797940921344
+  },
+  "agent": "build",
+  "model": {
+    "id": "big-pickle",
+    "providerID": "opencode",
+    "variant": "default"
+  },
+  "content": [],
+  "snapshot": {
+    "start": "a9a37ebdda7ea8aa47d8702087605f98a35729d3",
+    "end": "6c4fbf986ad44bdbd59945aae001a6269c8f37e0",
+    "files": [
+      "grok-oc-quota-diag/13-per-model-probes/opencode_big-pickle/stderr.txt"
+    ]
+  },
+  "finish": "error",
+  "error": {
+    "type": "provider.free-limit",
+    "message": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+    "status": 429,
+    "response": {
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit\"}}"
+    },
+    "retryAfterMs": 4144000
+  }
+}
+msg msg_29da144020017rCa6KAVMFZY0c type=idle seq=7
+{
+  "time": {
+    "created": 1797940921346
+  },
+  "outcome": "failed",
+  "error": {
+    "type": "provider.free-limit",
+    "message": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+    "status": 429,
+    "response": {
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit\"}}"
+    },
+    "retryAfterMs": 4144000
+  }
+}
+
+## session ses_d625eba12ffet48ROAa6sgUbLM
+msg msg_29da145fd001CkP7INrJZ60UxG type=assistant seq=5
+{
+  "time": {
+    "created": 1797940921854,
+    "completed": 1797940921987
+  },
+  "agent": "build",
+  "model": {
+    "id": "deepseek-v4.1-flash-free",
+    "providerID": "opencode",
+    "variant": "default"
+  },
+  "content": [],
+  "snapshot": {
+    "start": "da333e963205787e36540bbe8fd4f2a7f3314a72",
+    "end": "4664ec9558ac0d0d8c0c0672a79eacbbde4caf2a",
+    "files": [
+      "grok-oc-quota-diag/13-per-model-probes/opencode_deepseek-v4.1-flash-free/stderr.txt"
+    ]
+  },
+  "finish": "error",
+  "error": {
+    "type": "provider.free-limit",
+    "message": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+    "status": 429,
+    "response": {
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit\"}}"
+    },
+    "retryAfterMs": 3857000
+  }
+}
+msg msg_29da14684001KMy0Ar55IuQgty type=idle seq=7
+{
+  "time": {
+    "created": 1797940921988
+  },
+  "outcome": "failed",
+  "error": {
+    "type": "provider.free-limit",
+    "message": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+    "status": 429,
+    "response": {
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit\"}}"
+    },
+    "retryAfterMs": 3857000
+  }
+}
+
+## session ses_d625eaf85ffeXv9tR6392ed3OB
+msg msg_29da15086001793WRxnLFZhydT type=assistant seq=5
+{
+  "time": {
+    "created": 1797940924551,
+    "completed": 1797940924761
+  },
+  "agent": "build",
+  "model": {
+    "id": "hy4-flash-free",
+    "providerID": "opencode",
+    "variant": "default"
+  },
+  "content": [],
+  "snapshot": {
+    "start": "c6e5fe88c2827976cff92a0f236c242c03a6b3ce",
+    "end": "5ea7a04a613d5b263f4a41578034974b8490a7e0",
+    "files": [
+      "grok-oc-quota-diag/13-per-model-probes/opencode_hy4-flash-free/stderr.txt"
+    ]
+  },
+  "finish": "error",
+  "error": {
+    "type": "provider.free-limit",
+    "message": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+    "status": 429,
+    "response": {
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit\"}}"
+    },
+    "retryAfterMs": 4420000
+  }
+}
+msg msg_29da1515a001R3P5z9zsMgIOnu type=idle seq=7
+{
+  "time": {
+    "created": 1797940924762
+  },
+  "outcome": "failed",
+  "error": {
+    "type": "provider.free-limit",
+    "message": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+    "status": 429,
+    "response": {
+      "body": "{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit\"}}"
+    },
+    "retryAfterMs": 4420000
+  }
+}
+
+=== session_part errors ===
+session_part cols ['message_id', 'session_id', 'ordinal', 'type', 'call_id', 'time_created', 'time_updated', 'data']
+failed session_part rows 0
+
+=== event types mentioning free/limit ===
+event cols ['id', 'aggregate_id', 'seq', 'created', 'type', 'data']

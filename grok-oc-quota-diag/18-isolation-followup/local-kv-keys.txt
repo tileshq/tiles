@@ -1,0 +1,8 @@
+=== original HOME kv keys ===
+key=project.icon.discovery_version value_len=1
+key=models-dev:v10:catalog value_len=871570
+key=models-dev:v10:catalog:meta value_len=240
+=== original HOME machine rows (non-secret cols) ===
+cols ['id', 'key', 'time_created']
+=== account counts ===
+account 0

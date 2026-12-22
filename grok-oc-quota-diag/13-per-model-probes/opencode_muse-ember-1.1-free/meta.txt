@@ -1,0 +1,9 @@
+model=opencode/muse-ember-1.1-free
+start_utc=2026-12-22T12:02:10Z
+end_utc=2026-12-22T12:02:13Z
+latency_s=3.076
+exit=0
+egress_ip_before=3.41.214.92
+egress_ip_after=3.41.214.66
+result=answered
+detail=pong

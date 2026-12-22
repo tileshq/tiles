@@ -1,0 +1,7 @@
+=== fresh dirs before ===
+/tmp/oc-fresh-1PLmd2
+/tmp/oc-fresh-1PLmd2/home
+/tmp/oc-fresh-1PLmd2/cache
+/tmp/oc-fresh-1PLmd2/config
+/tmp/oc-fresh-1PLmd2/state
+/tmp/oc-fresh-1PLmd2/data

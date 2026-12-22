@@ -1,0 +1,7 @@
+=== WALL START ===
+Tue Dec 22 12:01:11 UTC 2026
+command: opencode run --print-logs --model opencode/deepseek-v4.1-flash-free "Reply with only: pong"
+=== WALL END ===
+Tue Dec 22 12:01:14 UTC 2026
+exit=0
+latency_s=3.464

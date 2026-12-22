@@ -1,0 +1,12 @@
+ip_before=3.41.214.99
+start=2026-12-22T12:03:51Z
+exit=1 latency_s=0.766 ip_after=3.41.214.77
+end=2026-12-22T12:03:52Z
+stdout:
+stderr_tail:
+timestamp=2026-12-22T12:03:52.483Z level=INFO run=fd1914ac message="watcher stopped" path=/Users/lume type=entries http.span=583 role=server
+timestamp=2026-12-22T12:03:52.483Z level=INFO run=fd1914ac message="watcher stopped" path=/Users/lume/agent type=entries http.span=583 role=server
+timestamp=2026-12-22T12:03:52.483Z level=INFO run=fd1914ac message="watcher stopped" path=/Users/lume/agent/repos type=entries http.span=583 role=server
+timestamp=2026-12-22T12:03:52.483Z level=INFO run=fd1914ac message="watcher stopped" path=/Users/lume/agent/repos/tiles type=entries http.span=583 role=server
+timestamp=2026-12-22T12:03:52.483Z level=INFO run=fd1914ac message="watcher stopped" path=/Users/lume/.config/opencode type=directory http.span=583 role=server
+timestamp=2026-12-22T12:03:52.483Z level=INFO run=fd1914ac message="watcher stopped" path=/Users/lume/.opencode type=directory http.span=583 role=server

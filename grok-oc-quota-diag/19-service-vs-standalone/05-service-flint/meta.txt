@@ -1,0 +1,9 @@
+ip_before=3.41.214.82
+start=2026-12-22T12:03:45Z
+exit=0 latency_s=0.753 ip_after=3.41.214.66
+end=2026-12-22T12:03:46Z
+stdout:
+pong
+stderr_tail:
+
+> build · flint-v1.1-free

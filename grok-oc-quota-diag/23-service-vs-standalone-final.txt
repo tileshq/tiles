@@ -1,0 +1,66 @@
+=== WALL ===
+Tue Dec 22 12:05:23 UTC 2026
+=== service deepseek again ===
+[0m
+> build · deepseek-v4.1-flash-free
+[91m[1mError: [0mFree usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.
+exit=1
+=== standalone deepseek again ===
+timestamp=2026-12-22T12:05:23.965Z level=INFO run=f5952106 message="cli starting" version=2.6.7 channel=latest local=false args="[\"serve\",\"--stdio\",\"--port\",\"0\"]" role=cli
+timestamp=2026-12-22T12:05:24.061Z level=INFO run=f5952106 message="watcher started" path="/Library/Application Support" type=entries backend=node ignores=0 http.span=31 role=server
+timestamp=2026-12-22T12:05:24.062Z level=INFO run=f5952106 message="watcher started" path=/ type=entries backend=node ignores=0 http.span=32 role=server
+timestamp=2026-12-22T12:05:24.062Z level=INFO run=f5952106 message="watcher started" path=/Users type=entries backend=node ignores=0 http.span=32 role=server
+timestamp=2026-12-22T12:05:24.063Z level=INFO run=f5952106 message="watcher started" path=/Users/lume type=entries backend=node ignores=0 http.span=33 role=server
+timestamp=2026-12-22T12:05:24.063Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/agent type=entries backend=node ignores=0 http.span=33 role=server
+timestamp=2026-12-22T12:05:24.063Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/agent/repos type=entries backend=node ignores=0 http.span=33 role=server
+timestamp=2026-12-22T12:05:24.063Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/agent/repos/tiles type=entries backend=node ignores=0 http.span=33 role=server
+timestamp=2026-12-22T12:05:24.067Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/.config/opencode type=directory backend=fs-events ignores=6 http.span=37 role=server
+timestamp=2026-12-22T12:05:24.067Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/.opencode type=directory backend=fs-events ignores=6 http.span=37 role=server
+timestamp=2026-12-22T12:05:24.073Z level=INFO run=f5952106 message="location services booted" directory=/Users/lume/agent/repos/tiles workspaceID=undefined durationMs=31 http.span=43 role=server
+timestamp=2026-12-22T12:05:24.220Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/.config/opencode/AGENTS.md type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.220Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/agent/repos/tiles/AGENTS.md type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.220Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/agent/repos/tiles/CLAUDE.md type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.220Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/agent/repos/AGENTS.md type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.220Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/agent/repos/CLAUDE.md type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.220Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/agent/AGENTS.md type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.221Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/agent/CLAUDE.md type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.221Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/AGENTS.md type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.221Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/CLAUDE.md type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.227Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/.config/opencode/skill type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.228Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/.config/opencode/skills type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.228Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/.opencode/skill type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.229Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/.opencode/skills type=file backend=node ignores=0 role=server
+timestamp=2026-12-22T12:05:24.235Z level=INFO run=f5952106 message=event event.id=evt_29da45c8b001rwm2PVM4GF3xE4 event.created=1797941124235 event.type=provider.updated event.location.directory=/Users/lume/agent/repos/tiles event.location.workspaceID=undefined event.data={} http.span=205 role=server
+timestamp=2026-12-22T12:05:24.240Z level=INFO run=f5952106 message=event event.id=evt_29da45c90001GCkyHSbFfLlZj9 event.created=1797941124240 event.type=model.updated event.location.directory=/Users/lume/agent/repos/tiles event.location.workspaceID=undefined event.data={} http.span=210 role=server
+timestamp=2026-12-22T12:05:24.251Z level=INFO run=f5952106 message=event event.id=evt_29da45c9b002b1Akgf5Em2z5Du event.created=1797941124251 event.type=agent.updated event.location.directory=/Users/lume/agent/repos/tiles event.location.workspaceID=undefined event.data={} http.span=221 role=server
+timestamp=2026-12-22T12:05:24.251Z level=INFO run=f5952106 message=event event.id=evt_29da45c9b003CPkSiUConZHB0e event.created=1797941124251 event.type=command.updated event.location.directory=/Users/lume/agent/repos/tiles event.location.workspaceID=undefined event.data={} http.span=221 role=server
+timestamp=2026-12-22T12:05:24.270Z level=INFO run=f5952106 message="watcher started" path=/Users/lume/agent/repos/tiles/.git/HEAD type=file backend=node ignores=0 http.span=240 role=server
+[0m
+> build · deepseek-v4.1-flash-free
+pong
+timestamp=2026-12-22T12:05:25.703Z level=INFO run=f5952106 message="Sent HTTP response" http.span=1620 role=server http.method=GET http.url=/api/event http.status=200
+timestamp=2026-12-22T12:05:25.707Z level=INFO run=f5952106 message="shutdown started" signal=SIGTERM role=cli
+timestamp=2026-12-22T12:05:25.707Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/agent/repos/tiles/.git/HEAD type=file http.span=1677 role=server
+timestamp=2026-12-22T12:05:25.709Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/.config/opencode/skill type=file role=server
+timestamp=2026-12-22T12:05:25.709Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/.config/opencode/skills type=file role=server
+timestamp=2026-12-22T12:05:25.709Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/.opencode/skill type=file role=server
+timestamp=2026-12-22T12:05:25.709Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/.opencode/skills type=file role=server
+timestamp=2026-12-22T12:05:25.710Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/CLAUDE.md type=file role=server
+timestamp=2026-12-22T12:05:25.710Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/AGENTS.md type=file role=server
+timestamp=2026-12-22T12:05:25.710Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/agent/CLAUDE.md type=file role=server
+timestamp=2026-12-22T12:05:25.710Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/agent/AGENTS.md type=file role=server
+timestamp=2026-12-22T12:05:25.710Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/agent/repos/CLAUDE.md type=file role=server
+timestamp=2026-12-22T12:05:25.710Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/agent/repos/AGENTS.md type=file role=server
+timestamp=2026-12-22T12:05:25.710Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/agent/repos/tiles/CLAUDE.md type=file role=server
+timestamp=2026-12-22T12:05:25.710Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/agent/repos/tiles/AGENTS.md type=file role=server
+timestamp=2026-12-22T12:05:25.710Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/.config/opencode/AGENTS.md type=file role=server
+timestamp=2026-12-22T12:05:25.716Z level=INFO run=f5952106 message="watcher stopped" path="/Library/Application Support" type=entries http.span=1686 role=server
+timestamp=2026-12-22T12:05:25.716Z level=INFO run=f5952106 message="watcher stopped" path=/ type=entries http.span=1686 role=server
+timestamp=2026-12-22T12:05:25.716Z level=INFO run=f5952106 message="watcher stopped" path=/Users type=entries http.span=1686 role=server
+timestamp=2026-12-22T12:05:25.716Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume type=entries http.span=1686 role=server
+timestamp=2026-12-22T12:05:25.716Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/agent type=entries http.span=1686 role=server
+timestamp=2026-12-22T12:05:25.716Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/agent/repos type=entries http.span=1686 role=server
+timestamp=2026-12-22T12:05:25.716Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/agent/repos/tiles type=entries http.span=1686 role=server
+timestamp=2026-12-22T12:05:25.716Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/.config/opencode type=directory http.span=1686 role=server
+timestamp=2026-12-22T12:05:25.716Z level=INFO run=f5952106 message="watcher stopped" path=/Users/lume/.opencode type=directory http.span=1686 role=server
+exit=0

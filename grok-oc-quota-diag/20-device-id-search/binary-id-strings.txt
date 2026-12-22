@@ -1,0 +1,5 @@
+=== filtered identity/limit strings ===
+_ma_device_id_equal
+- `Session.StructuredError`: `{ type: string; message: string; status?: number; response?: { body }; retryAfterMs?: number }`
+- Requests use the session's directory unless the `location[directory]` query or `x-opencode-directory` header sets one.
+--smol --user-agent=opencode/latest/2.6.7/cli --use-system-ca --no-warnings --

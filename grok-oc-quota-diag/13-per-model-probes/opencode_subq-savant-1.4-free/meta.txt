@@ -1,0 +1,9 @@
+model=opencode/subq-savant-1.4-free
+start_utc=2026-12-22T12:02:17Z
+end_utc=2026-12-22T12:02:19Z
+latency_s=2.156
+exit=0
+egress_ip_before=3.41.214.73
+egress_ip_after=3.41.214.92
+result=answered
+detail=pong

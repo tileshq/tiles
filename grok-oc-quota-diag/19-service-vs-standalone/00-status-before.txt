@@ -1,0 +1,6 @@
+=== WALL START ===
+Tue Dec 22 12:03:38 UTC 2026
+=== opencode service status ===
+http://127.0.0.1:49374
+=== pgrep opencode ===
+3576 /Users/lume/.opencode/bin/opencode serve --service

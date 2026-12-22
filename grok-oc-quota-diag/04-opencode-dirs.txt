@@ -1,0 +1,37 @@
+=== WALL START DIRS ===
+Tue Dec 22 11:59:11 UTC 2026
+
+=== /Users/lume/.config/opencode ===
+exists type=dir
+DIR ./
+  FILE service.json size=64 mode=0o600 mtime=2026-12-22T11:59:10Z keys=password
+
+=== /Users/lume/.local/share/opencode ===
+exists type=dir
+DIR ./
+  FILE opencode.db size=4096 mode=0o600 mtime=2026-12-22T11:59:10Z
+  FILE opencode.db-shm size=32768 mode=0o600 mtime=2026-12-22T11:59:10Z
+  FILE opencode.db-wal size=1437912 mode=0o600 mtime=2026-12-22T11:59:11Z
+DIR log/
+  FILE opencode.log size=6523 mode=0o644 mtime=2026-12-22T11:59:11Z
+DIR repos/
+
+=== /Users/lume/.local/state/opencode ===
+exists type=dir
+DIR ./
+  FILE service.json size=162 mode=0o600 mtime=2026-12-22T11:59:10Z keys=id,password,pid,url,version
+
+=== /Users/lume/.cache/opencode ===
+exists type=dir
+DIR ./
+DIR bin/
+
+=== /Users/lume/.opencode ===
+exists type=dir
+DIR ./
+DIR bin/
+  FILE opencode size=234697600 mode=0o755 mtime=2026-12-22T09:14:40Z
+  FILE opencode2 size=47 mode=0o755 mtime=2026-12-22T11:58:58Z
+
+=== WALL END DIRS ===
+Tue Dec 22 11:59:11 UTC 2026

@@ -1,0 +1,48 @@
+=== WALL ===
+Tue Dec 22 11:59:17 UTC 2026
+=== origin/scratch/grok-mac-lib ===
+6f064f304dba0d7ff258ba7510534ca08c6b9c40
+6f064f304dba0d7ff258ba7510534ca08c6b9c40 2026-12-22 03:51:30 -0800 lib: pong model pick, local variables, no System Events clicks or window fit, Rex onboarding by keyboard and mouse helper, oc stops when the window step fails
+=== grok/lib.sh sha256 ===
+284916b754c34089d0d1400948c77bcd3f50d6d73cb4f9f108057e6fb11585f0  -
+
+=== default M= ===
+3:sw_vers; uname -m; date -u; M=opencode/deepseek-v4.1-flash-free; export TILES_UPDATE_CHECK=off
+
+=== prep_oc model pick / rotation (excerpt) ===
+prep_oc(){
+  [ "$OC_READY" = 1 ] && return 0
+  need opencode
+  opencode models >$O/opencode-models.txt 2>$O/opencode-models.err; echo "opencode models exit $?"
+  M=$(python3 -c '
+import pathlib,sys
+lines=[ln.strip() for ln in pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines() if ln.strip()]
+ids=[ln.split()[0] for ln in lines if "/" in ln.split()[0]]
+pref=[m for m in ids if "deepseek" in m.lower() and "free" in m.lower()]
+free=[m for m in ids if "free" in m.lower()]
+pick=(pref or free or [""])[0]
+print(pick)
+' $O/opencode-models.txt)
+  [ -n "$M" ] || { fail "no free OpenCode model in opencode models"; return 1; }
+  echo "OpenCode model $M"
+  python3 -c '
+import json, pathlib, sys
+model=sys.argv[1]
+p=pathlib.Path.home()/".config/opencode/opencode.json"
+p.parent.mkdir(parents=True, exist_ok=True)
+data={}
+if p.exists() and p.read_text().strip():
+    data=json.loads(p.read_text())
+    if not isinstance(data, dict):
+        raise SystemExit("opencode.json is not a JSON object")
+data["model"]=model
+p.write_text(json.dumps(data, indent=2)+"\n")
+print("wrote", p, "model", model)
+' "$M" || { fail "could not write OpenCode model config"; return 1; }
+  for m in "$M" $(awk '{print $1}' $O/opencode-models.txt | grep -i free | grep -vxF "$M"); do
+    python3 -c 'import json,pathlib,sys;p=pathlib.Path.home()/".config/opencode/opencode.json";d=json.loads(p.read_text());d["model"]=sys.argv[1];p.write_text(json.dumps(d,indent=2)+"\n")' "$m"
+    if perl -e 'alarm 90; exec @ARGV' opencode run "Reply with the word pong only" 2>&1 | tail -3 | grep -qi pong; then M=$m; echo "OpenCode model $M answers pong"; break; fi; echo "OpenCode model $m did not answer pong"; M=
+  done
+  [ -n "$M" ] || { echo "HARNESS FAIL no free OpenCode model answers (quota); VOID, not a card failure"; FAIL=1; return 1; }
+  OC_READY=1
+}
