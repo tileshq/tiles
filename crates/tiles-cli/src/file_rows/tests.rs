@@ -1,8 +1,9 @@
 //! Every refusal of a file source's path (ADR-170): outside the working
 //! folder, a symlink out of it, a hidden part, the home folder, a folder
-//! holding it or `/` as the working folder, a folder, a FIFO, a socket, a
-//! device, a missing file, an oversized one, and a component swapped after
-//! it was looked at. None names the path or the folder.
+//! holding it or `/` as the working folder, no home folder known, a
+//! folder, a FIFO, a socket, a device, a missing file, an oversized one, a
+//! symlink loop or a chain past 40 links, and a component swapped after it
+//! was looked at. None names the path or the folder.
 
 use std::ffi::OsStr;
 use std::io::Read as _;
@@ -355,10 +356,97 @@ fn the_home_folder_or_the_root_is_no_working_folder() {
     assert!(read_from(&home.join("project"), Some(&home), &source("rows.csv")).is_ok());
     let other = Scratch::new("home-other");
     assert!(read_from(&dir.0, Some(&other.0), &source("rows.csv")).is_ok());
-    let e = read_from(Path::new("/"), None, &source("rows.csv"))
+    let e = read_from(Path::new("/"), Some(&home), &source("rows.csv"))
         .expect_err("read at the root")
         .to_string();
     assert!(e.contains("root"), "{e}");
+}
+
+/// A home folder reached through a symlink is judged by the folder it
+/// leads to, so a link to the working folder, or to a folder inside it, is
+/// the home folder there.
+#[test]
+fn a_symlinked_home_is_judged_by_where_it_leads() {
+    let dir = Scratch::new("home-link");
+    let links = Scratch::new("home-link-from");
+    std::fs::create_dir_all(dir.0.join("sub")).unwrap();
+    std::fs::write(dir.0.join("rows.csv"), ROWS).unwrap();
+    symlink(&dir.0, links.0.join("at")).unwrap();
+    symlink(dir.0.join("sub"), links.0.join("below")).unwrap();
+    for link in ["at", "below"] {
+        let e = read_from(&dir.0, Some(&links.0.join(link)), &source("rows.csv"))
+            .expect_err(link)
+            .to_string();
+        assert!(
+            e.contains("is the home folder, a folder that holds it"),
+            "{link}: {e}"
+        );
+    }
+    let elsewhere = Scratch::new("home-link-elsewhere");
+    symlink(&elsewhere.0, links.0.join("away")).unwrap();
+    assert!(read_from(&dir.0, Some(&links.0.join("away")), &source("rows.csv")).is_ok());
+}
+
+/// With `HOME` unset or empty (`None`), or naming no folder, Tiles cannot
+/// tell whether the working folder holds the home folder, so it reads
+/// nothing.
+#[test]
+fn no_home_folder_refuses_every_read() {
+    let dir = Scratch::new("no-home");
+    std::fs::write(dir.0.join("rows.csv"), ROWS).unwrap();
+    for home in [None, Some(dir.0.join("nowhere"))] {
+        let e = read_from(&dir.0, home.as_deref(), &source("rows.csv"))
+            .expect_err("read with no home")
+            .to_string();
+        assert!(
+            e.starts_with("data.file.path is not read while the home folder is unknown"),
+            "{home:?}: {e}"
+        );
+        assert!(!e.contains(&*dir.0.to_string_lossy()), "{e}");
+    }
+}
+
+/// A symlink loop, or a chain of more than 40 links, cannot be resolved,
+/// and the refusal comes at once; a chain of exactly 40 links to a file is
+/// read, as the kernel would.
+#[test]
+fn a_symlink_loop_or_a_chain_past_forty_links_cannot_be_resolved() {
+    let dir = Scratch::new("loops");
+    std::fs::write(dir.0.join("rows.csv"), ROWS).unwrap();
+    symlink("loop.csv", dir.0.join("loop.csv")).unwrap();
+    symlink("pong.csv", dir.0.join("ping.csv")).unwrap();
+    symlink("ping.csv", dir.0.join("pong.csv")).unwrap();
+    // `kN.csv` leads to `k{N+1}.csv`, and the last to the rows: a read of
+    // `k1.csv` passes through `count` links.
+    let chain = |prefix: &str, count: usize| {
+        for n in 1..=count {
+            let next = if n == count {
+                "rows.csv".to_string()
+            } else {
+                format!("{prefix}{}.csv", n + 1)
+            };
+            symlink(next, dir.0.join(format!("{prefix}{n}.csv"))).unwrap();
+        }
+    };
+    chain("forty", 40);
+    chain("over", 41);
+    // On a thread, so a walk that never ends fails the test instead of
+    // hanging it.
+    let root = dir.0.clone();
+    let (done, refusals) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for path in ["loop.csv", "ping.csv", "over1.csv"] {
+            let _ = done.send((path, refused(&root, path)));
+        }
+    });
+    for _ in 0..3 {
+        let (path, e) = refusals
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("a loop's refusal comes at once");
+        assert!(e.contains("cannot be resolved to a file"), "{path}: {e}");
+    }
+    let table = read_in(&dir.0, &source("forty1.csv")).expect("40 links");
+    assert_eq!(table.rows().len(), 2);
 }
 
 /// A reader without end that fails the test once it is read past one byte

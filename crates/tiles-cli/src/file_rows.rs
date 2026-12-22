@@ -2,7 +2,8 @@
 //!
 //! The working folder is this process's current directory, the folder the
 //! coding tool started Tiles in; Tiles reads no file when that folder is
-//! the home folder, a folder that holds it, or `/`. A path names a file in
+//! the home folder, a folder that holds it, or `/`, nor when `HOME` is unset,
+//! empty or names no folder, as then it cannot tell. A path names a file in
 //! it, relative or absolute. Tiles first refuses, by the path's text alone,
 //! one that names a place outside the folder. Then it walks the path from
 //! the folder one component at a time, as the kernel would, but itself:
@@ -128,6 +129,13 @@ fn hidden() -> DataError {
     )
 }
 
+fn no_home() -> DataError {
+    refusal(
+        "is not read while the home folder is unknown: HOME is unset, empty or names no folder",
+        "set HOME to your home folder, then start the coding tool in the project's folder",
+    )
+}
+
 fn too_wide() -> DataError {
     refusal(
         "is not read while the working folder is the home folder, a folder that holds it, or the file system's root",
@@ -139,9 +147,10 @@ fn too_wide() -> DataError {
 ///
 /// # Errors
 ///
-/// The refusal: the path's text, the folder is or holds home, or is `/`, a file outside
-/// `root`, a hidden part, not a regular file, over the size limit, changed
-/// while opened, or rows that break a rule.
+/// The refusal: the path's text, no home folder, the folder is or holds
+/// home, or is `/`, a file outside `root`, a hidden part, not a regular
+/// file, over the size limit, changed while opened, or rows that break a
+/// rule.
 pub fn read_in(root: &Path, source: &FileSource) -> Result<Table, DataError> {
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
@@ -149,14 +158,17 @@ pub fn read_in(root: &Path, source: &FileSource) -> Result<Table, DataError> {
     read_from(root, home.as_deref(), source)
 }
 
-/// [`read_in`] with the home folder given, so a test can name one.
+/// [`read_in`] with the home folder given, so a test can name one; `None`
+/// is a `HOME` unset or empty.
 fn read_from(given: &Path, home: Option<&Path>, source: &FileSource) -> Result<Table, DataError> {
     let format = source.validate()?;
     let root = std::fs::canonicalize(given).map_err(|_| unreadable_folder())?;
-    let holds_home = home
+    // With no home folder to compare, the working folder might be or hold
+    // it, so nothing is read.
+    let home = home
         .and_then(|home| std::fs::canonicalize(home).ok())
-        .is_some_and(|home| home.starts_with(&root));
-    if holds_home || root.parent().is_none() {
+        .ok_or_else(no_home)?;
+    if home.starts_with(&root) || root.parent().is_none() {
         return Err(too_wide());
     }
     // The outside case is decided by the path's text before anything is

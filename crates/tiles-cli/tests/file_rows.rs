@@ -1,8 +1,9 @@
 //! A chart that names a file in the working folder (ADR-170): `tiles
 //! render` draws one from a CSV and one from a JSON lines file, `tiles
 //! card`'s result keeps a file's values on this machine unless
-//! `TILES_FILE_VALUES_TO_MODEL=1`, and a path out of the folder is refused
-//! in one line that names neither.
+//! `TILES_FILE_VALUES_TO_MODEL=1`, a path out of the folder is refused
+//! in one line that names neither, and nothing is read with `HOME` unset or
+//! empty.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -133,6 +134,19 @@ fn render_refuses_a_path_out_of_the_folder_in_one_line() {
 }
 
 fn card(dir: &Path, chart: &serde_json::Value, share: bool) -> serde_json::Value {
+    card_with(dir, chart, |command| {
+        if share {
+            command.env("TILES_FILE_VALUES_TO_MODEL", "1");
+        }
+    })
+}
+
+/// `tiles card` on `chart` in `dir`, its command changed by `edit`.
+fn card_with(
+    dir: &Path,
+    chart: &serde_json::Value,
+    edit: impl FnOnce(&mut Command),
+) -> serde_json::Value {
     std::fs::write(dir.join("chart.json"), chart.to_string()).unwrap();
     let mut command = Command::new(TILES);
     command
@@ -143,9 +157,7 @@ fn card(dir: &Path, chart: &serde_json::Value, share: bool) -> serde_json::Value
         .env("TILES_DRAW", "text")
         .env_remove("TILES_SESSION")
         .env_remove("TILES_FILE_VALUES_TO_MODEL");
-    if share {
-        command.env("TILES_FILE_VALUES_TO_MODEL", "1");
-    }
+    edit(&mut command);
     let out = command.output().unwrap();
     serde_json::from_slice(&out.stdout).unwrap()
 }
@@ -184,4 +196,30 @@ fn card_refuses_a_fifo_without_hanging() {
     assert_eq!(refused["ok"], false, "{refused}");
     let error = refused["error"].as_str().unwrap();
     assert!(error.contains("named pipe"), "{error}");
+}
+
+#[test]
+fn card_reads_no_file_with_home_unset_or_empty() {
+    let dir = Folder::new("no-home");
+    std::fs::write(dir.0.join("requests.jsonl"), requests_jsonl()).unwrap();
+    let chart = requests_chart("requests.jsonl");
+    let unset = card_with(&dir.0, &chart, |command| {
+        command.env_remove("HOME");
+    });
+    let empty = card_with(&dir.0, &chart, |command| {
+        command.env("HOME", "");
+    });
+    for (case, refused) in [("unset", unset), ("empty", empty)] {
+        assert_eq!(refused["ok"], false, "{case}: {refused}");
+        let error = refused["error"].as_str().unwrap();
+        assert!(
+            error.contains("data.file.path: is not read while the home folder is unknown"),
+            "{case}: {error}"
+        );
+    }
+    let home = Folder::new("no-home-elsewhere");
+    let read = card_with(&dir.0, &chart, |command| {
+        command.env("HOME", &home.0);
+    });
+    assert_eq!(read["ok"], true, "{read}");
 }
