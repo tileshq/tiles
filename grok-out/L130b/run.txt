@@ -1,0 +1,48 @@
+/Users/lume/.opencode/bin/opencode
+lib commit 7ff5c28deb3650964993d0f57db98edcc74ecdc2 file sha256 57ea8da706d015b70bd025c0970119514fb4ceb231882f6a5590e4bb1f53b24c
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 16:44:53 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+opencode v2.6.7
+cask warp exit 0
+app registered: Warp (dev.warp.Warp-Stable, 0.2026.12.16.08.18.00)
+window bounds helper exit 0
+== pr130 at 34d9b8ae09917c3e33dfabf15c17719a3d020f16
+pr130 build exit 0
+== main at a7f6e645a85533edbcc3667b9c3490e1033e03dc
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Warp: no window of an earlier row left
+app running: Warp pid 17800 (started by this job)
+typed exit 0
+window Warp L130b-pr130
+typed exit 0
+prompt not seen L130b-pr130 try 1
+still L130b-pr130-noprompt-1 (window 123)
+typed exit 0
+prompt not seen L130b-pr130 try 2
+still L130b-pr130-noprompt-2 (window 123)
+HARNESS FAIL prompt never landed L130b-pr130 (not a card failure)
+quit Warp: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Warp: no window of an earlier row left
+app running: Warp pid 18236 (started by this job)
+typed exit 0
+window Warp L130b-main
+typed exit 0
+prompt not seen L130b-main try 1
+still L130b-main-noprompt-1 (window 135)
+typed exit 0
+prompt not seen L130b-main try 2
+still L130b-main-noprompt-2 (window 135)
+HARNESS FAIL prompt never landed L130b-main (not a card failure)
+quit Warp: closed
+ALL DONE
+FAIL live card job wrote no tiles session trace
+job failed: no rendered card or OpenCode did not run
