@@ -72,6 +72,8 @@ unquarantine() {
   fi
 }
 tag="${1:-}"
+# Whether a tag or an archive names the release, which may be older.
+named="$tag${TILES_ARCHIVE:-}"
 # The version a tiles prints, from `tiles 0.3.1 (intent schema 1)`; empty
 # for a file that is not a tiles. Its input is /dev/null, never the pipe
 # this script may be read from.
@@ -228,41 +230,49 @@ mkdir -p "$dest"
 # The new one is written beside it under a temporary name and must run and
 # print the release's version before one rename puts it over the old one, so
 # a binary that does not run, a full disk or an interrupted copy leaves the
-# old tiles as it was (ADR-178).
+# old tiles as it was (ADR-178). A tiles newer than the latest release is
+# kept as it is; an older release a tag or an archive names is installed,
+# and the step says it went back.
 before=
 if [ -f "$dest/tiles" ]; then before="$(version_of "$dest/tiles")"; fi
 want="${archive#tiles-v}"
 want="${want%-"$target".tar.gz}"
-new="$dest/.tiles.new.$$"
-kept() {
-  rm -f "$new"
-  if [ -e "$dest/tiles" ]; then echo "tiles: $dest/tiles is kept as it was" >&2; fi
-}
-install -m 0755 "$work/${archive%.tar.gz}/tiles" "$new" || { kept; echo "tiles: cannot write $new; free some space, or set TILES_BIN_DIR to a folder you can write, and run this script again" >&2; exit 1; }
-unquarantine "$new"
-# A binary macOS stops prints nothing: Gatekeeper kills an unsigned one, and
-# endpoint security software on a managed laptop may delete it.
-if ! version="$("$new" --version 2>/dev/null < /dev/null)" || [ -z "$version" ]; then
-  if [ -e "$new" ]; then
-    echo "tiles: the new tiles did not run and printed no version, so Tiles is not installed" >&2
-  else
-    echo "tiles: the new tiles was removed as soon as it was written, so Tiles is not installed" >&2
-  fi
-  kept
-  echo "tiles: macOS Gatekeeper or the laptop's endpoint security software most likely stopped it. Open System Settings > Privacy & Security; if it names tiles, choose Open Anyway and run this script again. On a managed laptop, ask IT to allow tiles." >&2
-  exit 1
-fi
-got="$(printf '%s\n' "$version" | sed -n '1s/^tiles \([A-Za-z0-9.+_-]*\).*/\1/p')"
-if [ "$got" != "$want" ]; then
-  kept
-  echo "tiles: the new tiles printed version ${got:-none}, not the release's $want, so Tiles is not installed" >&2
-  exit 1
-fi
-mv -f "$new" "$dest/tiles" || { kept; echo "tiles: cannot put the new tiles in $dest; set TILES_BIN_DIR to a folder you can write, and run this script again" >&2; exit 1; }
-if [ -n "$before" ]; then
-  step "$done_mark" Tiles "updated $dest/tiles from $before, $version"
+if [ -n "$before" ] && [ -z "$named" ] && newer "$before" "$want"; then
+  step "$done_mark" Tiles "kept $dest/tiles, tiles $before, newer than the latest release $want; nothing was replaced"
 else
-  step "$done_mark" Tiles "installed $dest/tiles, $version"
+  new="$dest/.tiles.new.$$"
+  kept() {
+    rm -f "$new"
+    if [ -e "$dest/tiles" ]; then echo "tiles: $dest/tiles is kept as it was" >&2; fi
+  }
+  install -m 0755 "$work/${archive%.tar.gz}/tiles" "$new" || { kept; echo "tiles: cannot write $new; free some space, or set TILES_BIN_DIR to a folder you can write, and run this script again" >&2; exit 1; }
+  unquarantine "$new"
+  # A binary macOS stops prints nothing: Gatekeeper kills an unsigned one, and
+  # endpoint security software on a managed laptop may delete it.
+  if ! version="$("$new" --version 2>/dev/null < /dev/null)" || [ -z "$version" ]; then
+    if [ -e "$new" ]; then
+      echo "tiles: the new tiles did not run and printed no version, so Tiles is not installed" >&2
+    else
+      echo "tiles: the new tiles was removed as soon as it was written, so Tiles is not installed" >&2
+    fi
+    kept
+    echo "tiles: macOS Gatekeeper or the laptop's endpoint security software most likely stopped it. Open System Settings > Privacy & Security; if it names tiles, choose Open Anyway and run this script again. On a managed laptop, ask IT to allow tiles." >&2
+    exit 1
+  fi
+  got="$(printf '%s\n' "$version" | sed -n '1s/^tiles \([A-Za-z0-9.+_-]*\).*/\1/p')"
+  if [ "$got" != "$want" ]; then
+    kept
+    echo "tiles: the new tiles printed version ${got:-none}, not the release's $want, so Tiles is not installed" >&2
+    exit 1
+  fi
+  mv -f "$new" "$dest/tiles" || { kept; echo "tiles: cannot put the new tiles in $dest; set TILES_BIN_DIR to a folder you can write, and run this script again" >&2; exit 1; }
+  if [ -n "$before" ] && newer "$before" "$got"; then
+    step "$done_mark" Tiles "downgraded $dest/tiles from $before to $got, the older release you named"
+  elif [ -n "$before" ]; then
+    step "$done_mark" Tiles "updated $dest/tiles from $before, $version"
+  else
+    step "$done_mark" Tiles "installed $dest/tiles, $version"
+  fi
 fi
 # Piped from curl, the script's stdin is the pipe, so tiles setup reads its
 # one question from the terminal at /dev/tty when stdout is a terminal and

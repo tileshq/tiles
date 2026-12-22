@@ -2044,6 +2044,42 @@ fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
 }
 
 #[test]
+fn a_cargo_home_whose_bin_links_elsewhere_is_the_root_cargo_is_given() {
+    // ~/.cargo/bin is a link to another folder, so the running tiles' real
+    // path is that folder's tiles; cargo still installs into its home.
+    let mut m = Machine::new("cargo-linked-bin");
+    let home = m.root.join("cargo");
+    let stuff = m.root.join("data/stuff");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&stuff).unwrap();
+    std::os::unix::fs::symlink(&stuff, home.join("bin")).unwrap();
+    let cargos = home.join("bin/tiles");
+    script(&stuff.join("tiles"), "echo 'tiles 0.3.1 (intent schema 1)'");
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.3.1";
+    m.cargo = Some(fake_cargo(&m, &home));
+    let root = std::fs::canonicalize(&home).unwrap();
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        [format!("tiles at {} is version 9.9.9", cargos.display())]
+    );
+    assert_eq!(
+        std::fs::read_to_string(m.root.join("cargo.log")).unwrap(),
+        format!(
+            "TILES_VERSION=9.9.9 install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {} tiles-cli\n",
+            root.display()
+        )
+    );
+    assert!(
+        !m.root.join("data/bin").exists(),
+        "cargo wrote beside the link's target"
+    );
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
 fn tiles_update_builds_a_cargo_install_root_copy_in_its_own_root() {
     // cargo install --root ~/tools: tiles-cli recorded in the root's
     // .crates2.json, and cargo's home elsewhere, empty.
@@ -2075,7 +2111,7 @@ fn tiles_update_builds_a_cargo_install_root_copy_in_its_own_root() {
     assert_eq!(
         m.run(&Args::default()).unwrap_err(),
         format!(
-            "cargo install finished, but {} says version 0.3.1, not 9.9.9; nothing was changed. Run TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {r} tiles-cli to update it, or cargo uninstall --root {r} tiles-cli, then tiles update, to switch to the release build",
+            "cargo install finished, but {} still says version 0.3.1, not 9.9.9. Run TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {r} tiles-cli to update it, or cargo uninstall --root {r} tiles-cli, then tiles update, to switch to the release build",
             rooted.display(),
             r = root.display()
         )

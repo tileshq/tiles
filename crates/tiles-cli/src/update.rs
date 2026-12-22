@@ -1300,17 +1300,21 @@ fn lists_tiles(json: &[u8]) -> bool {
 /// The root cargo installed `real`, a path with every link resolved, in,
 /// when it is a `tiles` cargo installed: `<cargo_home>/bin/tiles`, or the
 /// `tiles` in the `bin` of a root whose `.crates2.json` lists `tiles-cli`,
-/// as `cargo install --root` leaves it. The root is the folder that holds
-/// that `bin`.
+/// as `cargo install --root` leaves it. The root is cargo's home for the
+/// first, even when its `bin` is a link elsewhere, and the folder that
+/// holds that `bin` for the second.
 fn by_cargo(real: &Path, cargo_home: Option<&Path>) -> Option<PathBuf> {
     let bin = real
         .parent()
         .filter(|_| real.file_name() == Some(FORMULA.as_ref()))?;
+    if let Some(home) = cargo_home
+        && fs::canonicalize(home.join("bin")).is_ok_and(|b| b == bin)
+    {
+        return fs::canonicalize(home).ok();
+    }
     let root = bin.parent()?;
-    let home_bin = cargo_home.and_then(|h| fs::canonicalize(h.join("bin")).ok());
-    (home_bin.is_some_and(|b| b == bin)
-        || (bin.file_name() == Some("bin".as_ref())
-            && fs::read(root.join(".crates2.json")).is_ok_and(|json| lists_tiles(&json))))
+    (bin.file_name() == Some("bin".as_ref())
+        && fs::read(root.join(".crates2.json")).is_ok_and(|json| lists_tiles(&json)))
     .then(|| root.to_path_buf())
 }
 
@@ -1405,8 +1409,8 @@ pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
 ///
 /// # Errors
 ///
-/// When there is no `cargo`, it cannot start, it fails, or `running` does
-/// not then report `new`: nothing else was changed, and the line names
+/// When there is no `cargo`, it cannot start or it fails, so nothing else
+/// was changed, or `running` does not then report `new`; the line names
 /// cargo's command and how to switch to the release build.
 fn with_cargo(
     cargo: Option<&Path>,
@@ -1416,12 +1420,11 @@ fn with_cargo(
 ) -> Result<Vec<String>, String> {
     let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
     let install = cargo_install(new, root);
-    let fails = |why: String| {
-        format!(
-            "{why}; nothing was changed. Run {install} to update it, or {}, then tiles update, to switch to the release build",
-            cargo_uninstall(root)
-        )
-    };
+    let next = format!(
+        "Run {install} to update it, or {}, then tiles update, to switch to the release build",
+        cargo_uninstall(root)
+    );
+    let fails = |why: String| format!("{why}; nothing was changed. {next}");
     let Some(cargo) = cargo else {
         return Err(fails(format!(
             "cargo installed this tiles, {}, but cargo is not on PATH",
@@ -1449,11 +1452,11 @@ fn with_cargo(
         .as_deref()
         .and_then(crate::copies::named);
     if said.as_deref().and_then(Version::parse) != Some(new) {
-        return Err(fails(format!(
-            "cargo install finished, but {} says {}, not {new}",
+        return Err(format!(
+            "cargo install finished, but {} still says {}, not {new}. {next}",
             shown(running),
             said.map_or_else(|| "no version".into(), |v| format!("version {v}"))
-        )));
+        ));
     }
     Ok(vec![format!(
         "tiles at {} is version {new}",
