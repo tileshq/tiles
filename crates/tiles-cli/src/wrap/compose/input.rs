@@ -995,17 +995,16 @@ mod tests {
     }
 
     #[test]
-    fn alt_and_bracket_before_a_late_answer_is_a_key() {
-        // A string's only Esc is its ST's (ECMA-48): the answer's Esc shows
-        // that Alt and `]` was no string.
+    fn a_late_string_runs_to_its_first_bel_or_st() {
+        // Alt and `]`, `a` and kitty's answer in one read are one OSC string
+        // to the answer's ST, read as before.
         let own = view(Mouse::Own);
-        let answer = b"\x1b_Gi=31;OK\x1b\\";
-        let read = [&b"\x1b]a"[..], answer].concat();
+        let read = b"\x1b]a\x1b_Gi=31;OK\x1b\\";
         assert_eq!(
-            Input::default().feed(&read, false, &own),
-            [Act::Agent(b"\x1b]a".to_vec()), Act::Answer(answer.to_vec())]
+            Input::default().feed(read, false, &own),
+            [Act::Answer(read.to_vec())]
         );
-        assert_eq!(typed(&read), b"\x1b]a");
+        assert_eq!(typed(read), b"");
     }
 
     #[test]
