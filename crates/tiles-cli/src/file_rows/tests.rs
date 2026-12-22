@@ -1,8 +1,8 @@
 //! Every refusal of a file source's path (ADR-170): outside the working
 //! folder, a symlink out of it, a hidden part, the home folder, a folder
-//! holding it or `/` as the working folder, a folder, a FIFO, a socket, a device, a missing file, an
-//! oversized one, and a component swapped after it was looked at. None
-//! names the path or the folder.
+//! holding it or `/` as the working folder, a folder, a FIFO, a socket, a
+//! device, a missing file, an oversized one, and a component swapped after
+//! it was looked at. None names the path or the folder.
 
 use std::ffi::OsStr;
 use std::io::Read as _;

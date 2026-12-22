@@ -2,22 +2,23 @@
 //!
 //! The working folder is this process's current directory, the folder the
 //! coding tool started Tiles in; Tiles reads no file when that folder is
-//! the home folder, a folder that holds it, or `/`. A path names a file in it, relative or absolute.
-//! Tiles first refuses, by the path's text alone, one that names a place
-//! outside the folder. Then it walks the path from the folder one component
-//! at a time, as the kernel would, but itself: each folder is opened with no
-//! symlink followed, and a symlink is read and its target walked in its
-//! place. The walk never leaves the folder: a `..` that would climb above
-//! it, or a symlink whose target is an absolute path elsewhere, is refused
-//! as outside before anything there is looked at, so nothing outside is
-//! stat'ed, read or opened, and whether a file out there exists never
-//! shows. A component whose name starts with a dot (`.env`, `.ssh`) is
-//! refused. The file the walk ends on must carry the extension the path
-//! named. Before it opens the file Tiles refuses anything but a regular file
-//! (a folder, a FIFO, a device, a socket) by a look that opens nothing, and
-//! after it checks the file it opened is the one it looked at. It reads at
-//! most [`MAX_FILE_BYTES`] and runs no command. A refusal names the key and
-//! the fix, never the path, the folder or a value.
+//! the home folder, a folder that holds it, or `/`. A path names a file in
+//! it, relative or absolute. Tiles first refuses, by the path's text alone,
+//! one that names a place outside the folder. Then it walks the path from
+//! the folder one component at a time, as the kernel would, but itself:
+//! each folder is opened with no symlink followed, and a symlink is read
+//! and its target walked in its place. The walk never leaves the folder: a
+//! `..` that would climb above it, or a symlink whose target is an absolute
+//! path elsewhere, is refused as outside before anything there is looked
+//! at, so nothing outside is stat'ed, read or opened, and whether a file
+//! out there exists never shows. A component whose name starts with a dot
+//! (`.env`, `.ssh`) is refused. The file the walk ends on must carry the
+//! extension the path named. Before it opens the file Tiles refuses
+//! anything but a regular file (a folder, a FIFO, a device, a socket) by a
+//! look that opens nothing, and after it checks the file it opened is the
+//! one it looked at. It reads at most [`MAX_FILE_BYTES`] and runs no
+//! command. A refusal names the key and the fix, never the path, the folder
+//! or a value.
 
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
