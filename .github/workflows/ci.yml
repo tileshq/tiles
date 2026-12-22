@@ -207,13 +207,16 @@ jobs:
   # outside the cards' rows; then every frame this head draws against what
   # main draws, with this head's harness on both. A pull request that means
   # to draw otherwise is passed by a maintainer's draws-differently label,
-  # which keeps the report.
+  # which keeps the report. TILES_CUT_INLINE has the painter's cutter cut
+  # each part where it is asked, so both sides draw the same every run.
   differential:
     name: recorded sessions
     needs: [plan]
     if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      TILES_CUT_INLINE: "1"
     steps:
       # Two commits: the pull request's merge commit and main, its first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
