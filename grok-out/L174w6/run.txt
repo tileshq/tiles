@@ -1,0 +1,97 @@
+/Users/lume/.opencode/bin/opencode
+lib commit 37903213b2b6da238d856d1fd7c63e2ef1d92ec0 file sha256 366f1160bfc4712f9d34302a8c4a2df089328a674aad672cc696291f8fc38e24
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 19:33:33 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+brightness helper exit 0
+opencode v2.6.7
+app registered: Warp (dev.warp.Warp-Stable, 0.2026.12.16.08.18.00)
+window bounds helper exit 0
+no Safari process
+== pr174 at 8e3841d28d6d6b5ee29269efb35fcb74e4c110e4
+pr174 build exit 0
+== main at a7f6e645a85533edbcc3667b9c3490e1033e03dc
+main build exit 0
+RESULTS built pr174 8e3841d2
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Warp: no window of an earlier row left
+app running: Warp pid 91079 (started by this job)
+still warp-check-1 (window 807)
+warp: no first-run account screen (brightness 5); one shell check
+typed exit 0
+still warp-check-2 (window 807)
+warp ready: a shell answered, no browser
+typed exit 0
+window Warp L174w6-pr174
+typed exit 0
+prompt not seen L174w6-pr174 try 1
+still L174w6-pr174-noprompt-1 (window 807)
+typed exit 0
+prompt not seen L174w6-pr174 try 2
+still L174w6-pr174-noprompt-2 (window 807)
+HARNESS FAIL prompt never landed L174w6-pr174 (not a card failure)
+quit Warp: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Warp: no window of an earlier row left
+app running: Warp pid 91759 (started by this job)
+still warp-check-1 (window 821)
+warp: no first-run account screen (brightness 5); one shell check
+typed exit 0
+still warp-check-2 (window 821)
+warp ready: a shell answered, no browser
+typed exit 0
+window Warp L174w6-main
+typed exit 0
+prompt landed L174w6-main try 1
+card first in the trace 6 s after the prompt (19:36:59Z)
+still L174w6-main-card (window 821)
+card ok L174w6-main
+row L174w6-main model opencode/flint-v1.1-free standalone 2
+inline check L174w6-main: trace window lines 0, window processes 0
+card in trace L174w6-main after 1s
+still L174w6-main-card (window 821)
+still L174w6-main-probe (window 821)
+probe: wheel did not move the screen (L174w6-main-card identical to L174w6-main-probe); trying keys
+still L174w6-main-probe2 (window 821)
+wheel landed: L174w6-main-probe2 differs from L174w6-main-card
+scroll method keys
+still L174w6-main-20000-up-1 (window 821)
+still L174w6-main-20000-dn-1 (window 821)
+still L174w6-main-20000-up-2 (window 821)
+still L174w6-main-20000-dn-2 (window 821)
+still L174w6-main-20000-up-3 (window 821)
+still L174w6-main-20000-dn-3 (window 821)
+still L174w6-main-20000-up-4 (window 821)
+still L174w6-main-20000-dn-4 (window 821)
+still L174w6-main-20000-up-5 (window 821)
+still L174w6-main-20000-dn-5 (window 821)
+still L174w6-main-20000-up-6 (window 821)
+still L174w6-main-20000-dn-6 (window 821)
+still L174w6-main-250000-up-1 (window 821)
+still L174w6-main-250000-dn-1 (window 821)
+still L174w6-main-250000-up-2 (window 821)
+still L174w6-main-250000-dn-2 (window 821)
+still L174w6-main-250000-up-3 (window 821)
+still L174w6-main-250000-dn-3 (window 821)
+still L174w6-main-250000-up-4 (window 821)
+still L174w6-main-250000-dn-4 (window 821)
+still L174w6-main-250000-up-5 (window 821)
+still L174w6-main-250000-dn-5 (window 821)
+still L174w6-main-250000-up-6 (window 821)
+still L174w6-main-250000-dn-6 (window 821)
+tiles session 1994c488385a19d8 on the kitty-precut route, 41 rows by 124 columns
+  37877.3 52429e entrance of 8 frames queued
+  38146.8 52429e entrance in the terminal
+  39679.4 52429e entrance starts
+  40106.1 52429e entrance over
+  42552.6 52429e whole: rows 1 to 23 from screen row 8
+quit Warp: stopped pid 91759 (the one this job started)
+ALL DONE
+card ok L174w6-main
+job failed: no rendered card or OpenCode did not run

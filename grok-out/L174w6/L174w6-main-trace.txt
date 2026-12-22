@@ -1,0 +1,36 @@
+tiles session 1994c488385a19d8 on the kitty-precut route, 41 rows by 124 columns
+    408.3 resized to 41 by 128; 0 cards kept until placed again
+  37877.3 52429e in the cache
+  37877.3 52429e entrance of 8 frames queued
+  38146.8 52429e entrance in the terminal
+  39679.4 52429e entrance starts
+  39679.4 52429e rows 1 to 23 placed frame 1 at screen row 11
+  39730.7 52429e rows 1 to 23 placed frame 2 at screen row 11
+  39783.4 52429e rows 1 to 23 placed frame 3 at screen row 11
+  39835.1 52429e rows 1 to 23 placed frame 4 at screen row 11
+  39890.4 52429e rows 1 to 23 placed frame 5 at screen row 11
+  39943.9 52429e rows 1 to 23 placed frame 6 at screen row 11
+  39983.2 52429e rows 1 to 23 placed frame 7 at screen row 11
+  40043.1 52429e rows 1 to 23 placed frame 8 at screen row 11
+  40106.1 52429e rows 1 to 23 placed settled at screen row 11
+  40106.1 52429e entrance over
+  42409.2 row 33 written back from column 5 over 64 columns
+  42409.2 row 33 written back from column 5 over 64 columns
+  42409.2 52429e rows 1 to 23 placed settled at screen row 10
+  42552.6 52429e whole: rows 1 to 23 from screen row 8
+  42552.6 row 31 written back from column 5 over 64 columns
+  42552.6 row 32 written back from column 5 over 64 columns
+  42552.6 row 32 written back from column 5 over 64 columns
+  42552.6 52429e rows 1 to 23 placed settled at screen row 8
+  47485.9 row 8 written back from column 5 over 64 columns
+  47485.9 row 9 written back from column 5 over 64 columns
+  47485.9 row 10 written back from column 5 over 64 columns
+  47485.9 52429e rows 1..=22 of None asked of the cutter
+  47485.9 row 8 written back from column 5 over 64 columns
+  47485.9 row 9 written back from column 5 over 64 columns
+  47485.9 row 10 written back from column 5 over 64 columns
+  47506.3 52429e rows 1..=22 of None cut
+  47506.3 row 8 written back from column 5 over 64 columns
+  47506.3 row 9 written back from column 5 over 64 columns
+  47506.3 row 10 written back from column 5 over 64 columns
+  47506.3 52429e rows 1 to 22 placed settled at screen row 11
