@@ -128,12 +128,13 @@ impl Keys {
             return (bytes.to_vec(), Vec::new());
         }
         let mut told = Vec::new();
-        let mut keep = Vec::new();
+        let mut kept = Vec::new();
         for r in &reports {
-            keep.push(self.kept(r, targets, at, &mut told));
+            if self.kept(r, targets, at, &mut told) {
+                kept.push(r.end);
+            }
         }
-        let mut each = keep.into_iter();
-        let out = tiles_term::pointer::pass(bytes, &reports, |_| each.next().unwrap_or(false));
+        let out = tiles_term::pointer::pass(bytes, &reports, |r| kept.contains(&r.end));
         (out, told)
     }
 
