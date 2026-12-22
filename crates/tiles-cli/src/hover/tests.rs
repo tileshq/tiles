@@ -19,9 +19,14 @@ fn no_rows(_: Query<'_>, _: Instant) -> Result<Fetched, String> {
     Err("no source here".into())
 }
 
+/// The folder of test `name`'s cache.
+fn cache_dir(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("tiles-hover-{name}-{}", std::process::id()))
+}
+
 /// A cache of its own for test `name`.
 fn cache(name: &str) -> Cache {
-    let dir = std::env::temp_dir().join(format!("tiles-hover-{name}-{}", std::process::id()));
+    let dir = cache_dir(name);
     let _ = std::fs::remove_dir_all(&dir);
     Cache::open(&dir).unwrap()
 }
@@ -611,4 +616,64 @@ fn a_readout_taken_away_inside_a_held_update_never_deletes_the_next() {
     }
     assert_eq!(painter.over_card(), Some(card.id.as_str()));
     assert!(hover.shown.is_some());
+}
+
+/// A legend click still being drawn when the card is drawn again in
+/// another theme: the toggled picture, of the old theme, never goes over
+/// the new one.
+#[test]
+fn a_toggle_drawn_before_a_theme_switch_is_not_sent_over_the_new_theme() {
+    const SESSION: u64 = 7;
+    let engine = EnginePainter::new().unwrap();
+    let cache = cache("theme");
+    let dir = cache_dir("theme");
+    // The painter lists the cache from before the card is made, as a run's.
+    let pictures = CachePictures::new(&dir, SESSION);
+    let mut painter = Painter::new(40, 100, Route::KittyPlaceholders, pictures)
+        .with_session(SESSION)
+        .with_motion(None);
+    let look = Look {
+        session: Some(SESSION),
+        ..Look::default()
+    };
+    let card = make(&signups().to_string(), &engine, &no_rows, &cache, &look).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let tx = std::sync::Mutex::new(tx);
+    let mut hover = Hover::new(&dir, Shared::default(), Some((16, 32)), move |d| {
+        let _ = tx.lock().unwrap().send(d);
+    });
+    let mut now = Duration::from_millis(50);
+    let _ = painter.tick(now);
+    let _ = painter.feed(&screen(&card));
+    while painter.standing().is_empty() && now < Duration::from_secs(10) {
+        now += Duration::from_millis(50);
+        let _ = painter.tick(now);
+    }
+    let _ = hover.after(&mut painter);
+    let _ = next(&rx, &mut hover, &mut painter);
+    let legend = hover.shared.lock().unwrap().legend.clone();
+    let (rows, cols) = legend[0].clone();
+    let press = Pointer::Legend {
+        row: rows.start,
+        col: cols.start,
+        at: Instant::now(),
+    };
+    let _ = hover.told(&mut painter, press);
+    let other = ["light", "dark"]
+        .into_iter()
+        .filter_map(tiles_mcp::card::Theme::from_name)
+        .find(|t| *t != look.theme)
+        .unwrap();
+    tiles_mcp::card::redraw(&card.id, &engine, &cache, other).unwrap();
+    let resent = b"a=T,f=100,t=d,q=2,U=1,i=";
+    let mut swapped = Vec::new();
+    while !contains(&swapped, resent) && now < Duration::from_secs(20) {
+        now += Duration::from_millis(50);
+        swapped = painter.tick(now);
+    }
+    assert!(contains(&swapped, resent), "the card drawn again");
+    let _ = hover.after(&mut painter);
+    let mut out = next(&rx, &mut hover, &mut painter);
+    out.extend(hover.after(&mut painter));
+    assert!(!contains(&out, resent), "{}", String::from_utf8_lossy(&out));
 }

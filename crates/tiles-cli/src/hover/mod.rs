@@ -703,6 +703,10 @@ impl Hover {
                 out
             }
             Done::Toggled { id, png, at } => match png {
+                Ok(_) if !matches!(self.known.get(&id), Some(Known::Built(_))) => {
+                    self.note(|| format!("{id} legend toggle dropped: the card was drawn again"));
+                    Vec::new()
+                }
                 Ok(png) => {
                     self.unsent.insert(id, (png, at));
                     self.send_unsent(painter)
