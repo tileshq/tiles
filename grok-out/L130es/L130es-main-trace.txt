@@ -1,0 +1,27 @@
+tiles session 19bf3c891323e4c8 on the kitty-precut route, 41 rows by 124 columns
+    409.9 resized to 41 by 128; 0 cards kept until placed again
+  39403.1 c8d03a in the cache
+  39403.1 c8d03a entrance of 8 frames queued
+  39674.6 c8d03a entrance in the terminal
+  74731.7 c8d03a entrance starts
+  74731.7 c8d03a rows 1 to 23 placed frame 1 at screen row 9
+  74788.7 c8d03a rows 1 to 23 placed frame 2 at screen row 9
+  74836.9 c8d03a rows 1 to 23 placed frame 3 at screen row 9
+  74884.4 c8d03a rows 1 to 23 placed frame 4 at screen row 9
+  74937.0 c8d03a rows 1 to 23 placed frame 5 at screen row 9
+  75006.0 c8d03a rows 1 to 23 placed frame 6 at screen row 9
+  75039.6 c8d03a rows 1 to 23 placed frame 7 at screen row 9
+  75085.6 c8d03a rows 1 to 23 placed frame 8 at screen row 9
+  75142.3 c8d03a rows 1 to 23 placed settled at screen row 9
+  75142.3 c8d03a entrance over
+  77774.3 c8d03a whole: rows 1 to 23 from screen row 8
+  77774.3 row 31 written back from column 5 over 64 columns
+  77774.3 row 31 written back from column 5 over 64 columns
+  77774.3 c8d03a rows 1 to 23 placed settled at screen row 8
+  77905.1 row 29 written back from column 5 over 64 columns
+  77905.1 row 30 written back from column 5 over 64 columns
+  77905.1 c8d03a rows 1 to 23 placed settled at screen row 6
+  81723.0 row 6 written back from column 5 over 64 columns
+  81723.0 row 7 written back from column 5 over 64 columns
+  81723.0 row 8 written back from column 5 over 64 columns
+  81723.0 c8d03a rows 1 to 23 placed settled at screen row 9

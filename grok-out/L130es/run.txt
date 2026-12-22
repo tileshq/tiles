@@ -1,0 +1,126 @@
+/Users/lume/.opencode/bin/opencode
+lib commit 43a15c4ca3de52831227118a0f20299c6e8e44db file sha256 3f34199929ceddd06df08298694aac719fe526e5ddbd387967908a43327fa1d8
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 19:15:16 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+brightness helper exit 0
+opencode v2.6.7
+app registered: Warp (dev.warp.Warp-Stable, 0.2026.12.16.08.18.00)
+window bounds helper exit 0
+no Safari process
+== pr130 at 34d9b8ae09917c3e33dfabf15c17719a3d020f16
+pr130 build exit 0
+== main at a7f6e645a85533edbcc3667b9c3490e1033e03dc
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Warp: no window of an earlier row left
+app running: Warp pid 84144 (started by this job)
+still warp-check-1 (window 743)
+warp: no first-run account screen (brightness 5); one shell check
+typed exit 0
+still warp-check-2 (window 743)
+warp ready: a shell answered, no browser
+typed exit 0
+window Warp L130es-pr130
+typed exit 0
+prompt landed L130es-pr130 try 1
+card first in the trace 26 s after the prompt (19:17:28Z)
+still L130es-pr130-card (window 743)
+card ok L130es-pr130
+row L130es-pr130 model opencode/flint-v1.1-free standalone 2
+inline check L130es-pr130: trace window lines 0, window processes 0
+card in trace L130es-pr130 after 2s
+still L130es-pr130-card (window 743)
+still L130es-pr130-probe (window 743)
+VOID row: wheel did not land (L130es-pr130-card identical to L130es-pr130-probe)
+still L130es-pr130-probe2 (window 743)
+wheel landed: L130es-pr130-probe2 differs from L130es-pr130-card
+scroll method keys
+still L130es-pr130-20000-up-1 (window 743)
+still L130es-pr130-20000-dn-1 (window 743)
+still L130es-pr130-20000-up-2 (window 743)
+still L130es-pr130-20000-dn-2 (window 743)
+still L130es-pr130-20000-up-3 (window 743)
+still L130es-pr130-20000-dn-3 (window 743)
+still L130es-pr130-20000-up-4 (window 743)
+still L130es-pr130-20000-dn-4 (window 743)
+still L130es-pr130-20000-up-5 (window 743)
+still L130es-pr130-20000-dn-5 (window 743)
+still L130es-pr130-20000-up-6 (window 743)
+still L130es-pr130-20000-dn-6 (window 743)
+still L130es-pr130-250000-up-1 (window 743)
+still L130es-pr130-250000-dn-1 (window 743)
+still L130es-pr130-250000-up-2 (window 743)
+still L130es-pr130-250000-dn-2 (window 743)
+still L130es-pr130-250000-up-3 (window 743)
+still L130es-pr130-250000-dn-3 (window 743)
+still L130es-pr130-250000-up-4 (window 743)
+still L130es-pr130-250000-dn-4 (window 743)
+still L130es-pr130-250000-up-5 (window 743)
+still L130es-pr130-250000-dn-5 (window 743)
+still L130es-pr130-250000-up-6 (window 743)
+still L130es-pr130-250000-dn-6 (window 743)
+tiles session 19ba0672c4265038 on the kitty-precut route, 41 rows by 124 columns
+  65908.2 1a56d7 whole: rows 1 to 23 from screen row 6
+quit Warp: stopped pid 84144 (the one this job started)
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Warp: no window of an earlier row left
+app running: Warp pid 84895 (started by this job)
+still warp-check-1 (window 758)
+warp: no first-run account screen (brightness 5); one shell check
+typed exit 0
+still warp-check-2 (window 758)
+warp ready: a shell answered, no browser
+typed exit 0
+window Warp L130es-main
+typed exit 0
+prompt landed L130es-main try 1
+card first in the trace 40 s after the prompt (19:19:18Z)
+still L130es-main-card (window 758)
+card ok L130es-main
+row L130es-main model opencode/flint-v1.1-free standalone 2
+inline check L130es-main: trace window lines 0, window processes 0
+card in trace L130es-main after 1s
+still L130es-main-card (window 758)
+still L130es-main-probe (window 758)
+VOID row: wheel did not land (L130es-main-card identical to L130es-main-probe)
+still L130es-main-probe2 (window 758)
+wheel landed: L130es-main-probe2 differs from L130es-main-card
+scroll method keys
+still L130es-main-20000-up-1 (window 758)
+still L130es-main-20000-dn-1 (window 758)
+still L130es-main-20000-up-2 (window 758)
+still L130es-main-20000-dn-2 (window 758)
+still L130es-main-20000-up-3 (window 758)
+still L130es-main-20000-dn-3 (window 758)
+still L130es-main-20000-up-4 (window 758)
+still L130es-main-20000-dn-4 (window 758)
+still L130es-main-20000-up-5 (window 758)
+still L130es-main-20000-dn-5 (window 758)
+still L130es-main-20000-up-6 (window 758)
+still L130es-main-20000-dn-6 (window 758)
+still L130es-main-250000-up-1 (window 758)
+still L130es-main-250000-dn-1 (window 758)
+still L130es-main-250000-up-2 (window 758)
+still L130es-main-250000-dn-2 (window 758)
+still L130es-main-250000-up-3 (window 758)
+still L130es-main-250000-dn-3 (window 758)
+still L130es-main-250000-up-4 (window 758)
+still L130es-main-250000-dn-4 (window 758)
+still L130es-main-250000-up-5 (window 758)
+still L130es-main-250000-dn-5 (window 758)
+still L130es-main-250000-up-6 (window 758)
+still L130es-main-250000-dn-6 (window 758)
+tiles session 19bf3c891323e4c8 on the kitty-precut route, 41 rows by 124 columns
+  77774.3 c8d03a whole: rows 1 to 23 from screen row 8
+quit Warp: stopped pid 84895 (the one this job started)
+ALL DONE
+FAIL row L130es-main VOID (L130es-main-card )
+FAIL row L130es-pr130 VOID (L130es-pr130-card )
+job failed: no rendered card or OpenCode did not run
