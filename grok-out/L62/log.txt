@@ -1,0 +1,53 @@
+lib commit be11f98f3d929777ebe8e29abcfdbd1e419ac08f file sha256 a3d6fe81f658c01557820b0f0487c0206fa20f65aa04c3f2f807af9f62dc1268
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 12:27:05 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+opencode v2.6.7
+== pr62 at 57074464ae19f68e4aa5d88b1208a4a0b0e45aa1
+pr62 build exit 0
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+window ghostty L62-pr62
+30:38: execution error: Ghostty got an error: AppleEvent timed out. (-1712)
+typed exit 0
+prompt not seen L62-pr62 try 1
+still L62-pr62-noprompt-1 (window 44)
+typed exit 0
+prompt landed L62-pr62 try 2
+still L62-pr62-card (window 44)
+FAIL card missing L62-pr62 (trace /Users/lume/agent/repos/tiles/grok-out/L62/L62-pr62-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/L62/L62-pr62-card.png)
+row L62-pr62 model opencode/flint-v1.1-free standalone 1
+inline check L62-pr62: trace window lines 0, window processes 0
+still L62-pr62-at-1 (window 44)
+still L62-pr62-at-2 (window 44)
+still L62-pr62-at-3 (window 44)
+still L62-pr62-at-4 (window 44)
+still L62-pr62-at-5 (window 44)
+still L62-pr62-at-6 (window 44)
+still L62-pr62-end (window 44)
+30:34: execution error: Ghostty got an error: AppleEvent timed out. (-1712)
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+window ghostty L62-main
+typed exit 0
+prompt landed L62-main try 1
+still L62-main-card (window none)
+FAIL card missing L62-main (trace /Users/lume/agent/repos/tiles/grok-out/L62/L62-main-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/L62/L62-main-card.png)
+row L62-main model opencode/flint-v1.1-free standalone 1
+inline check L62-main: trace window lines 0, window processes 0
+still L62-main-at-1 (window none)
+still L62-main-at-2 (window none)
+still L62-main-at-3 (window none)
+still L62-main-at-4 (window none)
+still L62-main-at-5 (window none)
+still L62-main-at-6 (window none)
+still L62-main-end (window none)
+ALL DONE
+FAIL no rendered Tiles card for L62-pr62
+FAIL card still L62-main has no tiles trace
+job failed: no rendered card or OpenCode did not run

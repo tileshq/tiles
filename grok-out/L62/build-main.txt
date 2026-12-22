@@ -1,0 +1,33 @@
+    Updating crates.io index
+    Updating git repository `https://github.com/anomalyco/tear`
+ Downloading crates ...
+  Downloaded serde v1.0.230
+  Downloaded serde_core v1.0.230
+  Downloaded serde_derive v1.0.230
+   Compiling serde_core v1.0.230
+   Compiling serde v1.0.230
+   Compiling serde_derive v1.0.230
+   Compiling tiles-engine v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-engine)
+   Compiling tiles-net v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-net)
+   Compiling serde_json v1.0.157
+   Compiling toml_datetime v1.1.2+spec-1.1.0
+   Compiling serde_spanned v1.1.2
+   Compiling serde_path_to_error v0.1.20
+   Compiling toml v1.1.8+spec-1.1.0
+   Compiling tiles-intent v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-intent)
+   Compiling skia-bindings v0.153.3
+   Compiling tiles-term v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-term)
+   Compiling tiles-omni v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-omni)
+   Compiling skia-safe v0.153.3
+   Compiling tiles-mcp v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-mcp)
+   Compiling tiles-cli v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-cli)
+warning: function `own_login` is never used
+   --> crates/tiles-cli/src/serve.rs:206:15
+    |
+206 | pub(crate) fn own_login() -> Result<OmniConfig, String> {
+    |               ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `tiles-cli` (lib) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 28.23s
