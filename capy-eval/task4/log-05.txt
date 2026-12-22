@@ -1,0 +1,242 @@
+# tileshq/tiles run 50798689663 job 156767541400 "test (Linux)" sha b8ddf99e event pull_request
+Complete job name: test (Linux)
+HEAD is now at 76a3411 Merge b8ddf99ee31a9a1825b58c64220efb4a84629db3 into 0771379a849091b0fe0c3d12a447e53cfad46fa0
+##[group]Run cargo test -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-cli/compose,tiles-engine/compose --locked
+cargo test -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-cli/compose,tiles-engine/compose --locked
+shell: /usr/bin/bash -e {0}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CACHE_ON_FAILURE: false
+##[endgroup]
+[... 1200 earlier lines of this step omitted ...]
+test the_pane_ring_is_one_accent_pixel_and_leaves_the_value_label_whole ... ok
+test the_panes_chip_keeps_to_the_titles_lines ... ok
+test the_panes_chip_on_its_own_line_is_centred_in_the_room_left_for_it ... ok
+test the_row_a_list_row_refusal_shows_draws_in_every_form ... ok
+test themes_change_colours_but_not_geometry ... ok
+test unnamed_stacks_and_groups_beside_a_highlight_stay_apart_or_are_refused ... ok
+test value_labels_never_collide_with_axis_labels ... ok
+test odd_data_draws_or_refuses_without_panicking ... ok
+test worst_case_text_stays_on_the_card_and_axis_labels_apart ... ok
+test a_heading_gives_its_bar_back_and_keeps_its_text ... ok
+test a_waterfall_names_every_step_wherever_its_columns_hold_a_letter ... ok
+
+test result: ok. 144 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.40s
+
+     Running tests/themes.rs (target/debug/deps/themes-98aa557106a1ecfd)
+
+running 14 tests
+test a_build_from_source_carries_plain_dark_and_light_with_dark_the_default ... ok
+test each_replaced_category_stays_apart_from_its_neighbours_with_tritanopia ... ok
+test a_light_with_a_grey_under_three_to_one_fails ... ok
+test a_context_grey_under_three_to_one_fails ... ok
+test every_theme_is_listed_once_and_the_default_is_one_of_them ... ok
+test every_theme_passes_the_contrast_checks ... ok
+test no_category_reads_as_a_context_grey ... ok
+test no_series_colour_is_a_text_or_axis_colour ... ok
+test the_colour_maths_matches_published_values ... ok
+test the_plain_theme_shares_no_colour_with_the_house_tokens ... ok
+test no_category_is_red_orange_or_magenta ... ok
+test tokens_refuse_a_list_of_colours_under_three_to_one ... ok
+test every_themes_context_greys_stay_apart_and_carry_no_colour ... ok
+test every_themes_categories_stay_apart_for_colour_blind_readers ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/deps/tiles_mcp-867169e0514116dd)
+
+running 176 tests
+test board::tests::at_120_columns_the_dashboard_keeps_its_rows ... ok
+test board::tests::a_tight_row_narrows_its_widest_cards_first ... ok
+test board::tests::a_wide_combo_card_uses_the_room_alone_and_splits_a_tight_row_as_before ... ok
+test board::tests::cards_land_left_to_right_then_row_under_row ... ok
+test board::tests::at_200_columns_the_line_chart_stretches_under_the_three_scorecards ... ok
+test board::tests::at_80_columns_three_scorecards_split_two_and_one ... ok
+test board::tests::mixed_rows_line_up_on_the_widest_line ... ok
+test board::tests::on_the_pane_every_line_spans_the_room ... ok
+test board::tests::one_card_never_splits ... ok
+test board::tests::scorecards_leave_a_row_they_share_with_a_chart_for_the_top_row ... ok
+test board::tests::charts_stand_three_in_a_row_and_the_rest_beneath ... ok
+test board::tests::a_chart_alone_in_the_last_row_is_as_wide_as_the_one_over_it ... ok
+test cache::tests::a_clear_at_each_step_of_a_write_leaves_its_file_to_it ... ok
+test cache::tests::a_clear_between_a_picture_and_its_other_files_counts_the_card_once ... ok
+test cache::tests::a_clear_removes_what_a_dead_writer_left_whatever_its_name_says ... ok
+test cache::tests::a_file_that_cannot_be_put_in_place_or_removed_is_told ... ok
+test cache::tests::a_new_card_never_takes_an_existing_id ... ok
+test cache::tests::a_planted_symlink_at_the_card_path_is_replaced_not_followed ... ok
+test cache::tests::a_symlinked_cache_is_refused ... ok
+test cache::tests::a_temporary_file_removed_all_the_same_is_written_again ... ok
+test cache::tests::clear_removes_every_card_file_and_nothing_else ... ok
+test cache::tests::default_dir_follows_the_override_then_home ... ok
+test cache::tests::a_card_saved_while_clears_run_is_saved_and_counted_once ... ok
+test cache::tests::old_cards_are_pruned ... ok
+test cache::tests::frames_sit_beside_their_card_and_go_with_it ... ok
+test cache::tests::the_cache_is_owner_only_and_cards_are_private ... ok
+test cache::tests::six_savers_beside_clears_lose_no_card_and_each_is_counted_once ... ok
+test cache::tests::two_clears_at_once_both_succeed_and_leave_nothing ... ok
+test cache::tests::a_clear_goes_on_past_a_file_that_stays_and_one_that_went ... ok
+test card::tests::a_before_and_an_after_share_a_scale_and_a_baseline ... ok
+test card::tests::a_big_number_ignores_a_highlight_and_says_so ... ok
+test card::tests::a_chart_among_other_cards_has_no_default_subtitle ... ok
+test card::tests::a_closing_row_sent_without_total_is_drawn_once_and_said ... ok
+test card::tests::a_composed_sessions_block_holds_tokens_and_nothing_else ... ok
+test cache::tests::a_clear_counts_none_one_many_and_very_many ... ok
+test card::tests::a_card_fits_the_rows_a_cropping_route_shows ... ok
+test card::tests::a_dashboard_fitted_to_the_windows_rows_keeps_its_heading ... ok
+test card::tests::a_dashboard_drawn_without_its_heading_keeps_its_build_on_its_cards ... ok
+test card::tests::a_dashboard_fitted_to_the_rows_stays_within_the_room ... ok
+test card::tests::a_card_is_drawn_again_as_it_was_whoever_draws_it ... ok
+test card::tests::a_dashboard_heading_takes_a_joiner_only_between_two_emoji ... ok
+test card::tests::a_dashboard_its_build_takes_over_99_without_its_heading_is_refused ... ok
+test card::tests::a_dashboard_its_least_heading_takes_over_99_is_drawn_without_it ... ok
+test card::tests::a_dashboard_its_own_note_drops_with_its_heading_gives_no_card_a_build ... ok
+test card::tests::a_dashboard_heading_of_fillers_is_no_heading ... ok
+test card::tests::a_fetched_build_labels_a_lone_card_or_a_dashboard_that_has_none ... ok
+test card::tests::a_dashboard_refused_without_the_rows_fits_with_the_sessions ... ok
+test card::tests::a_headings_bar_ends_where_the_cards_end ... ok
+test card::tests::a_fitted_dashboards_heading_gives_back_the_rows_over_at_its_cells ... ok
+test card::tests::a_dashboard_packs_to_the_terminal_and_plays_card_by_card ... ok
+test card::tests::a_row_refusal_names_the_card ... ok
+test card::tests::a_row_too_wide_for_the_terminal_stacks_and_says_so ... ok
+test card::tests::a_row_with_one_omni_card_keeps_only_that_cards_values_here ... ok
+test card::tests::a_server_that_is_told_nothing_draws_several_charts_as_main_does ... ok
+test card::tests::a_spotlit_multi_line_card_lists_its_values ... ok
+test card::tests::a_headings_bar_never_takes_a_dashboard_over_the_rows_it_may_cover ... ok
+test card::tests::a_title_of_fillers_draws_the_measures_name ... ok
+test card::tests::a_value_cannot_pass_for_the_path_left_out ... ok
+test card::tests::a_value_highlight_returns_its_note_without_an_omni_label ... ok
+test card::tests::an_empty_or_null_row_draws_the_lone_card ... ok
+test card::tests::an_omni_card_keeps_its_values_on_this_machine ... ok
+test card::tests::card_ids_are_six_hex_and_differ ... ok
+test card::tests::card_width_follows_the_content_within_the_terminal ... ok
+test card::tests::claude_shows_only_lines_for_the_person_at_a_results_head ... ok
+test card::tests::codex_shows_only_lines_for_the_person_under_a_result ... ok
+test card::tests::compare_uses_wide_y_measures_instead_of_synthesized_value ... ok
+test card::tests::on_the_plain_text_route_a_dashboard_asks_for_every_cards_number ... ok
+test card::tests::only_a_composed_run_asks_for_the_bare_block_and_no_run_inherits_it ... ok
+test card::tests::only_the_plain_text_route_asks_the_reply_for_the_cards_numbers ... ok
+test card::tests::second_reading::a_bar_line_card_stands_on_the_line_of_a_column_card_beside_it ... FAILED
+test card::tests::second_reading::a_before_and_an_after_share_a_scale_over_two_lines_too ... ok
+test card::tests::second_reading::a_family_shares_whole ... ok
+test card::tests::second_reading::cards_that_share_a_scale_share_one ... ok
+test card::tests::second_reading::charts_of_a_row_stand_on_one_line_whatever_their_scales ... ok
+test card::tests::second_reading::one_measure_shares_however_far_apart_its_cards_are ... ok
+test card::tests::second_reading::titles_do_not_matter ... ok
+test card::tests::the_block_text_carries_every_row_token ... ok
+test card::tests::the_cards_of_a_row_line_up_part_for_part ... ok
+test card::tests::the_claude_code_mod_reads_the_results_the_server_writes ... ok
+test card::tests::the_entrance_at_60_fps_is_saved_three_frames_to_each_of_mains ... ok
+test card::tests::the_entrance_is_saved_beside_a_row_when_the_wrapper_plays_it ... ok
+test card::tests::the_image_text_and_the_plain_text_keep_the_path_as_it_was ... ok
+test card::tests::the_image_text_has_no_block ... ok
+test card::tests::the_live_dashboards_slips_draw_with_a_note ... ok
+test card::tests::the_path_is_told_by_reader_and_route ... ok
+test card::tests::the_scorecards_of_a_one_row_ask_go_on_top_and_keep_their_height ... ok
+test card::tests::the_short_block_is_written_only_where_it_is_asked_for ... ok
+test card::tests::the_text_route_names_the_companion_window_only_when_it_is_on ... ok
+test card::tests::third_reading::a_before_and_an_after_are_drawn_to_one_scale_in_every_form ... ok
+test card::tests::third_reading::a_before_and_an_after_however_they_are_sent ... ok
+test card::tests::third_reading::a_column_that_names_nothing_is_named_by_the_cards_title ... ok
+test card::tests::third_reading::a_family_is_one_scale_whatever_its_values ... ignored, a fourth reading
+test card::tests::third_reading::a_measure_is_its_columns_name_without_the_words_for_which ... ok
+test card::tests::third_reading::a_pair_said_in_other_words_far_apart ... ok
+test card::tests::third_reading::a_said_pair_whose_titles_say_more_shares ... ok
+test card::tests::third_reading::bars_of_one_family_are_equal_a_unit_to_the_pixel ... ok
+test card::tests::third_reading::different_units_and_measures_never_share_and_say_what_they_are ... ok
+test card::tests::third_reading::one_measure_in_a_form_with_no_shared_scale_stands_one_above_the_other ... ok
+test card::tests::third_reading::several_lines_a_card_share_one_scale ... ignored, a fourth reading
+test card::tests::third_reading::stills ... ignored, writes stills
+test card::tests::third_reading::two_measures_twice_are_two_families ... ok
+test card::tests::third_reading::what_shares_a_scale_is_drawn_to_it_for_one_to_six_charts ... ok
+test card::tests::third_reading::who_is_taken_for_one_measure ... ok
+test card::tests::two_big_numbers_in_a_row_are_compact_and_alike ... ok
+test card::tests::two_big_numbers_sit_side_by_side_in_80_columns ... ok
+test card::tests::wide_fields_y_draws_across_inline_omni_warehouse_and_keeps_compare_measures ... ok
+test failure::tests::only_the_persons_telling_names_the_file ... ok
+test instructions::tests::a_configured_source_adds_its_own_sentences ... ok
+test instructions::tests::omni_is_mentioned_only_when_configured ... ok
+test instructions::tests::the_block_instruction_asks_for_the_block ... ok
+test instructions::tests::the_companion_instruction_names_the_path_to_claude_code_alone ... ok
+test instructions::tests::the_text_route_names_the_companion_window_only_when_it_is_on ... ok
+test server::call_line_tests::claude_shows_each_tool_by_a_title_of_its_own ... ok
+test server::call_line_tests::codex_shows_the_chart_as_tiles_chart ... ok
+test server::call_line_tests::each_agents_rule_gives_back_its_recorded_line ... ok
+test server::call_line_tests::no_agent_shows_the_product_twice_in_a_tool_name ... ok
+test server::call_line_tests::opencode_shows_the_chart_as_tiles_chart_with_the_title_first ... ok
+test server::call_line_tests::the_chart_schema_asks_for_the_title_first_and_no_version ... ok
+test server::call_line_tests::the_wire_writes_title_and_form_first_and_is_otherwise_serde_jsons ... ok
+test server::tests::a_cache_that_cannot_be_opened_is_named_in_the_log ... ok
+test server::tests::a_call_nested_under_intent_draws_the_flat_card_with_a_note ... ok
+test server::tests::a_card_for_a_window_is_its_own_picture_unless_the_theme_changed ... ok
+test server::tests::a_card_nested_under_intent_in_a_row_meets_the_row_guard ... ok
+test server::tests::a_card_that_cannot_be_saved_is_named_to_the_person ... ok
+test server::tests::a_chart_call_returns_text_and_the_card_id_but_no_picture ... ok
+test server::tests::a_chart_that_cannot_be_saved_never_names_a_path ... ok
+test server::tests::a_dashboard_call_returns_one_block_under_its_title ... ok
+test server::tests::a_dropped_key_is_named_in_the_note_and_in_a_refusal ... ok
+test server::tests::a_mixed_dashboard_redraws_its_omni_card_from_memory ... ok
+test server::tests::a_percent_measure_in_fractions_is_a_tool_error_naming_no_value ... ok
+test server::tests::a_refused_intent_is_a_tool_error_naming_the_key ... ok
+test server::tests::a_reply_without_a_method_is_ignored ... ok
+test server::tests::a_row_call_returns_one_block_for_both_cards ... ok
+test server::tests::a_server_that_is_told_nothing_describes_its_chart_tool_as_main_does ... ok
+test server::tests::a_theme_change_leaves_cards_alone_where_the_wrapper_cannot_swap_them ... ok
+test server::tests::a_theme_change_redraws_this_sessions_cards_under_their_ids ... ok
+test server::tests::a_warehouse_card_keeps_its_values_and_rows_on_this_machine ... ok
+test server::tests::an_intent_key_beside_row_is_a_key_tiles_does_not_take ... ok
+test server::tests::an_omni_card_switches_theme_from_the_servers_memory_only ... ok
+test server::tests::an_omni_intent_is_fetched_through_the_injected_source ... ok
+test server::tests::hostile_text_never_reaches_a_result_raw ... ok
+test server::tests::initialize_negotiates_the_version_and_carries_the_instruction ... ok
+test server::tests::no_model_facing_text_calls_the_arguments_an_intent ... ok
+test server::tests::omni_tools_exist_only_when_omni_is_configured ... ok
+test server::tests::rows_sent_as_lists_are_refused_naming_data_rows_and_showing_one ... ok
+test server::tests::settings_that_cannot_be_saved_are_named_in_the_log ... ok
+test server::tests::stdout_carries_only_protocol_messages ... ok
+test server::tests::the_hostile_corpus_in_a_saved_omni_card_reaches_tiles_open_plain ... ok
+test server::tests::the_hostile_corpus_never_reaches_a_result_raw ... ok
+test server::tests::the_hostile_corpus_never_reaches_a_warehouse_result_raw ... ok
+test server::tests::the_list_names_the_new_tools_and_an_old_name_still_runs_its_tool ... ok
+test server::tests::the_reply_note_comes_just_before_the_two_lines_for_the_person ... ok
+test server::tests::the_text_route_instruction_names_the_companion_window_only_when_it_is_on ... ok
+test server::tests::the_theme_prompt_asks_for_the_tool ... ok
+test server::tests::the_theme_tool_lists_then_sets_and_the_next_card_follows ... ok
+test server::tests::the_theme_tool_names_no_path_where_no_settings_can_be_kept ... ok
+test server::tests::the_theme_tool_never_names_a_path ... ok
+test server::tests::the_tool_asks_for_object_rows_with_one_example_that_draws ... ok
+test server::tests::the_tool_says_when_several_charts_are_one_call ... ok
+test server::tests::tools_list_offers_a_row_of_more_intents_without_repeating_descriptions ... ok
+test server::tests::tools_list_publishes_the_generated_schema ... ok
+test server::tests::warehouse_tools_exist_only_when_the_warehouse_is_configured_and_all_ask ... ok
+test settings::tests::a_planted_symlink_is_replaced_not_followed ... ok
+test settings::tests::other_keys_survive_and_a_bad_file_is_ignored ... ok
+test settings::tests::the_default_until_a_theme_is_saved_and_the_session_variable_wins ... ok
+test settings::tests::the_file_follows_the_override_then_xdg_then_home ... ok
+test tests::look_reads_valid_settings_and_ignores_the_rest ... ok
+test tests::only_a_session_that_plays_entrances_swaps_cards_in_place ... ok
+test tests::only_tiles_run_turns_the_companion_wording_on ... ok
+test tests::reduce_motion_draws_the_reduced_entrance ... ok
+test tests::sixty_fps_draws_three_frames_to_each_of_mains ... ok
+test tests::the_whole_entrance_is_asked_for_by_the_invisible_screen_alone ... ok
+test tests::tool_accepts_the_current_schema ... ok
+test card::tests::a_dashboard_its_build_has_no_card_to_go_on_is_refused_without_its_heading ... ok
+test card::tests::a_tall_window_takes_no_dashboard_its_heading_fits_over_99 ... ok
+test card::tests::a_headings_bar_refuses_no_dashboard_its_cards_fit ... ok
+
+failures:
+
+---- card::tests::second_reading::a_bar_line_card_stands_on_the_line_of_a_column_card_beside_it stdout ----
+
+thread 'card::tests::second_reading::a_bar_line_card_stands_on_the_line_of_a_column_card_beside_it' (23847) panicked at crates/tiles-mcp/src/card/tests.rs:2465:9:
+[282.0, 324.0]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    card::tests::second_reading::a_bar_line_card_stands_on_the_line_of_a_column_card_beside_it
+
+test result: FAILED. 172 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out; finished in 18.90s
+
+error: test failed, to rerun pass `-p tiles-mcp --lib`
+##[error]Process completed with exit code 101.

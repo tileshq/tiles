@@ -1,0 +1,12 @@
+# tileshq/tiles run 50904453767 job 157133044523 "frame model" sha 6c652147 event pull_request
+Complete job name: frame model
+HEAD is now at 9f4f389 Merge 6c65214723bdc1b931973c53fa84e779be76ea24 into 3cdca1d75d2e41eaeb108634a783c7d6c1339617
+##[group]Run sh verify/formal/pipe/check.sh
+sh verify/formal/pipe/check.sh
+shell: /usr/bin/bash -e {0}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+##[endgroup]
+curl: (22) The requested URL returned error: 403
+##[error]Process completed with exit code 22.

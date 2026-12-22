@@ -1,0 +1,109 @@
+# tileshq/tiles run 48187358793 job 147905843721 "licences and advisories" sha 85976af0 event pull_request
+Complete job name: licences and advisories
+HEAD is now at c132a6c Merge 85976af0181900a3d9166a82ba62e9147ff2cf10 into 9aae26d97ecd87d8703c1e2e260df7524cebc15c
+##[group]Run cargo deny check
+cargo deny check
+shell: /usr/bin/bash -e {0}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+##[endgroup]
+error[yanked]: detected yanked crate (try `cargo update -p serde`)
+   ┌─ /home/runner/work/tiles/tiles/Cargo.lock:56:1
+   │
+56 │ serde 1.0.229 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+   │
+   ├ serde v1.0.229
+     ├── tiles-cli v0.0.0
+     ├── tiles-engine v0.0.0
+     │   ├── tiles-cli v0.0.0 (*)
+     │   └── tiles-mcp v0.0.0
+     │       └── tiles-cli v0.0.0 (*)
+     ├── tiles-intent v0.0.0
+     │   ├── tiles-cli v0.0.0 (*)
+     │   ├── tiles-engine v0.0.0 (*)
+     │   ├── tiles-mcp v0.0.0 (*)
+     │   ├── tiles-omni v0.0.0
+     │   │   ├── tiles-cli v0.0.0 (*)
+     │   │   └── (dev) tiles-omni v0.0.0 (*)
+     │   └── tiles-term v0.0.0
+     │       ├── tiles-cli v0.0.0 (*)
+     │       └── tiles-mcp v0.0.0 (*)
+     ├── tiles-omni v0.0.0 (*)
+     └── tiles-term v0.0.0 (*)
+
+error[yanked]: detected yanked crate (try `cargo update -p serde_core`)
+   ┌─ /home/runner/work/tiles/tiles/Cargo.lock:57:1
+   │
+57 │ serde_core 1.0.229 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+   │
+   ├ serde_core v1.0.229
+     ├── serde v1.0.229
+     │   ├── tiles-cli v0.0.0
+     │   ├── tiles-engine v0.0.0
+     │   │   ├── tiles-cli v0.0.0 (*)
+     │   │   └── tiles-mcp v0.0.0
+     │   │       └── tiles-cli v0.0.0 (*)
+     │   ├── tiles-intent v0.0.0
+     │   │   ├── tiles-cli v0.0.0 (*)
+     │   │   ├── tiles-engine v0.0.0 (*)
+     │   │   ├── tiles-mcp v0.0.0 (*)
+     │   │   ├── tiles-omni v0.0.0
+     │   │   │   ├── tiles-cli v0.0.0 (*)
+     │   │   │   └── (dev) tiles-omni v0.0.0 (*)
+     │   │   └── tiles-term v0.0.0
+     │   │       ├── tiles-cli v0.0.0 (*)
+     │   │       └── tiles-mcp v0.0.0 (*)
+     │   ├── tiles-omni v0.0.0 (*)
+     │   └── tiles-term v0.0.0 (*)
+     ├── serde_json v1.0.157
+     │   ├── (build) skia-bindings v0.153.3
+     │   │   └── skia-safe v0.153.3
+     │   │       ├── tiles-cli v0.0.0 (*)
+     │   │       └── tiles-engine v0.0.0 (*)
+     │   ├── tiles-cli v0.0.0 (*)
+     │   ├── tiles-engine v0.0.0 (*)
+     │   ├── tiles-intent v0.0.0 (*)
+     │   ├── tiles-mcp v0.0.0 (*)
+     │   ├── tiles-omni v0.0.0 (*)
+     │   └── (dev) tiles-term v0.0.0 (*)
+     ├── serde_path_to_error v0.1.20
+     │   └── tiles-omni v0.0.0 (*)
+     ├── serde_spanned v1.1.2
+     │   └── toml v1.1.8+spec-1.1.0
+     │       ├── (build) skia-bindings v0.153.3 (*)
+     │       └── tiles-cli v0.0.0 (*)
+     ├── toml v1.1.8+spec-1.1.0 (*)
+     └── toml_datetime v1.1.2+spec-1.1.0
+         └── toml v1.1.8+spec-1.1.0 (*)
+
+error[yanked]: detected yanked crate (try `cargo update -p serde_derive`)
+   ┌─ /home/runner/work/tiles/tiles/Cargo.lock:58:1
+   │
+58 │ serde_derive 1.0.229 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+   │
+   ├ serde_derive v1.0.229
+     └── serde v1.0.229
+         ├── tiles-cli v0.0.0
+         ├── tiles-engine v0.0.0
+         │   ├── tiles-cli v0.0.0 (*)
+         │   └── tiles-mcp v0.0.0
+         │       └── tiles-cli v0.0.0 (*)
+         ├── tiles-intent v0.0.0
+         │   ├── tiles-cli v0.0.0 (*)
+         │   ├── tiles-engine v0.0.0 (*)
+         │   ├── tiles-mcp v0.0.0 (*)
+         │   ├── tiles-omni v0.0.0
+         │   │   ├── tiles-cli v0.0.0 (*)
+         │   │   └── (dev) tiles-omni v0.0.0 (*)
+         │   └── tiles-term v0.0.0
+         │       ├── tiles-cli v0.0.0 (*)
+         │       └── tiles-mcp v0.0.0 (*)
+         ├── tiles-omni v0.0.0 (*)
+         └── tiles-term v0.0.0 (*)
+
+advisories FAILED, bans ok, licenses ok, sources ok
+##[error]Process completed with exit code 1.

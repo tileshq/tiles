@@ -1,0 +1,15 @@
+# tileshq/tiles run 47818052578 job 146625946095 "fuzz (terminal_stream)" sha 474a13e6 event pull_request
+Complete job name: fuzz (terminal_stream)
+HEAD is now at c2d6abf Merge 474a13e6434fe687af3f3317db4eaeb08b1d5f9d into 795c0b5b589364f1a227ea29a6c0dda5c8b25562
+##[group]Run rustup toolchain install && rustup toolchain install "$NIGHTLY" --profile minimal
+rustup toolchain install && rustup toolchain install "$NIGHTLY" --profile minimal
+shell: /usr/bin/bash -e {0}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  NIGHTLY: nightly-2026-10-01
+  TARGET: terminal_stream
+##[endgroup]
+info: syncing channel updates for 1.99.1-x86_64-unknown-linux-gnu
+error: could not download file from 'https://static.rust-lang.org/dist/channel-rust-1.99.1.toml' to '/home/runner/.rustup/tmp/efv8log4msh4k_6s_file.toml': error downloading file: error sending request for url (https://static.rust-lang.org/dist/channel-rust-1.99.1.toml): operation timed out
+##[error]Process completed with exit code 1.

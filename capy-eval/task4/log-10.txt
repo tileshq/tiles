@@ -1,0 +1,242 @@
+# tileshq/tiles run 50859966143 job 156978967428 "test (macOS)" sha a71eae1e event pull_request
+Complete job name: test (macOS)
+HEAD is now at d297777 Merge a71eae1e43d7eb4627832ece95353eda1b671215 into 8362d419604de514e265fa05eed4fce12cbcbbda
+##[group]Run cargo test --workspace --locked
+cargo test --workspace --locked
+shell: /bin/bash -e {0}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CACHE_ON_FAILURE: false
+##[endgroup]
+[... 458 earlier lines of this step omitted ...]
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_a_cursor_placed_on_the_alternate_screen_keeps_the_rows_pulled ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_a_cursor_placed_right_before_entering_the_alternate_screen_ends_the_drift ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_a_cursor_placed_right_before_leaving_the_alternate_screen_keeps_the_rows_pulled ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_a_cursor_the_harness_saved_is_never_overwritten ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_cells_written_back_keep_their_own_attributes ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_no_picture_reaches_the_cursors_row ... ok
+test wrap::paint::tests::grow::sixel_after_a_taller_resize_rows_not_written_since_the_harness_placed_its_cursor_are_left ... ok
+test wrap::paint::tests::grow::sixel_only_a_resize_of_the_main_screen_paints_from_the_cursor ... ok
+test wrap::paint::tests::growing_typed_does_not_draw_a_folded_preview ... ok
+test wrap::paint::tests::in_kitty_the_whole_card_shows_on_its_first_row_and_plays_its_entrance ... ok
+test wrap::paint::tests::no_painter_image_id_is_a_cards_image_id ... ok
+test wrap::paint::tests::nothing_is_painted_inside_an_escape_sequence ... ok
+test wrap::paint::tests::only_one_copy_of_a_card_is_drawn ... ok
+test wrap::paint::tests::a_character_cut_outside_an_update_draws_the_same_screen_as_a_whole_one ... ok
+test wrap::paint::tests::a_terminal_that_ends_a_cancelled_string_sees_the_same_screen_and_idle_terminators_only ... ok
+test wrap::paint::tests::placeholders_upload_once_and_draw_every_row ... ok
+test wrap::paint::tests::placeholders_without_motion_follow_a_tall_block_scrolled_off_the_top ... ok
+test wrap::paint::tests::placeholders_without_motion_keep_growing_after_resize_while_scrolled ... ok
+test wrap::paint::tests::placeholders_without_motion_never_shows_a_blank_hole_over_300ms ... ok
+test wrap::paint::tests::precut_a_block_at_the_foot_shows_its_typed_rows_from_row_one ... ok
+test wrap::paint::tests::precut_a_block_at_the_foot_shows_no_title_and_places_its_card ... ok
+test wrap::paint::tests::precut_a_card_at_the_foot_enters_from_row_one_and_keeps_going_when_room_opens ... ok
+test wrap::paint::tests::precut_a_card_moved_mid_entrance_keeps_its_frame_and_never_restarts ... ok
+test wrap::paint::tests::precut_a_card_scrolled_away_gives_its_rows_back ... ok
+test wrap::paint::tests::precut_a_card_scrolled_off_the_foot_says_so_in_the_trace ... ok
+test wrap::paint::tests::precut_a_card_scrolled_off_the_top_says_so_in_the_trace ... ok
+test wrap::paint::tests::precut_a_card_shown_before_its_entrance_arrives_stays_settled ... ok
+test wrap::paint::tests::precut_a_card_typed_into_a_short_screen_is_placed_again_as_one_strip ... ok
+test wrap::paint::tests::precut_a_dashboard_and_the_card_after_it_each_show_whole_at_once ... ok
+test wrap::paint::tests::precut_a_dashboard_at_the_foot_shows_immediately_without_waiting_for_room ... ok
+test wrap::paint::tests::precut_a_dashboard_moved_mid_entrance_goes_on_to_its_next_frame ... ok
+test wrap::paint::tests::precut_a_dashboard_moved_on_its_last_frame_names_the_frame_it_could_not_send ... ok
+test wrap::paint::tests::precut_a_late_tick_skips_to_the_frame_for_the_time_passed ... ok
+test wrap::paint::tests::precut_a_replaced_picture_goes_at_the_first_paint_a_tick_on ... ok
+test wrap::paint::tests::precut_a_resize_keeps_the_card_until_it_is_placed_again ... ok
+test wrap::paint::tests::precut_a_resize_places_the_card_again_where_its_block_stands ... ok
+test wrap::paint::tests::precut_a_tall_card_shows_whole_from_its_first_row_and_typing_changes_nothing ... ok
+test wrap::paint::tests::precut_a_ticking_line_under_the_block_never_cuts_its_card ... ok
+test wrap::paint::tests::precut_a_typed_card_that_scrolls_each_row_is_placed_again_once_a_tick ... ok
+test wrap::paint::tests::precut_a_waiting_block_keeps_the_text_right_of_its_card ... ok
+test wrap::paint::tests::precut_a_whole_card_in_two_strips_goes_up_as_one ... ok
+test wrap::paint::tests::precut_an_interrupted_block_gives_the_harness_lines_under_it_back ... ok
+test wrap::paint::tests::precut_an_opencode_block_drawn_again_as_links_is_no_block ... ok
+test wrap::paint::tests::precut_an_opencode_fenced_block_keeps_its_card_when_the_reply_ends ... ok
+test wrap::paint::tests::precut_block_one_row_short_of_screen_keeps_ascii_input_box ... ok
+test wrap::paint::tests::precut_cards_enter_on_their_own_clocks_a_tick_apart ... ok
+test wrap::paint::tests::precut_claude_input_rule_is_pinned_on_a_full_screen_and_covered_while_floating ... ok
+test wrap::paint::tests::precut_every_id_a_session_can_take_is_one_konsole_draws ... ok
+test wrap::paint::tests::precut_first_row_width_guard_keeps_panel_border_without_cutting_titles_or_other_routes ... ok
+test wrap::paint::tests::precut_foot_of_screen_trace_never_shows_a_blank_hole_over_300ms ... ok
+test wrap::paint::tests::precut_frames_sent_each_tick_and_too_large_ones_drop_the_entrance ... ok
+test wrap::paint::tests::precut_middle_of_screen_never_cuts_the_input_rule ... ok
+test wrap::paint::tests::precut_no_update_deletes_a_picture_it_replaces ... ok
+test wrap::paint::tests::precut_pi_floating_editor_at_top_still_shows_whole_card_from_row_one ... ok
+test wrap::paint::tests::precut_pi_streamed_closing_fence_is_blanked_left_of_a_growing_card ... ok
+test wrap::paint::tests::precut_places_a_frame_per_tick_then_the_crisp_card ... ok
+test wrap::paint::tests::precut_places_the_whole_card_then_a_cut_under_a_new_id ... ok
+test wrap::paint::tests::precut_rows_a_moved_card_left_get_the_harness_text_back_letter_for_letter ... ok
+test wrap::paint::tests::precut_rows_not_typed_yet_are_blanked_and_given_back ... ok
+test wrap::paint::tests::precut_sends_the_entrance_ahead_as_an_image_per_frame ... ok
+test wrap::paint::tests::precut_sessions_number_their_pictures_apart ... ok
+test wrap::paint::tests::precut_the_entrance_plays_on_the_whole_card_from_its_first_typed_row ... ok
+test wrap::paint::tests::precut_whole_card_above_floating_footer_stays_whole_when_footer_reaches_foot ... ok
+test wrap::paint::tests::random_output_and_resizes_never_panic_and_always_pass_through ... ok
+test wrap::paint::tests::opencode_card_lands_above_its_input_box_from_its_first_frame ... ok
+test wrap::paint::tests::sixel_at_the_foot_with_no_footer_never_reaches_the_last_row ... ok
+test wrap::paint::tests::sixel_draws_a_picture_and_never_reaches_the_last_row ... ok
+test wrap::paint::tests::sixel_foot_of_screen_never_shows_a_blank_hole_over_300ms ... ok
+test wrap::paint::tests::the_alternate_screen_drops_placements ... ok
+test wrap::paint::tests::the_backing_takes_the_colour_beside_the_block ... ok
+test wrap::paint::tests::opencode_card_never_leaves_a_typed_row_blank_once_it_shows ... ok
+test wrap::paint::tests::the_cursor_goes_back_where_it_was_when_a_read_ended_inside_a_character ... ok
+test wrap::paint::tests::the_early_card_stops_at_the_harness_footer ... ok
+test wrap::paint::tests::the_entrance_shows_the_frame_for_the_time_passed_then_stops ... ok
+test wrap::paint::tests::the_harness_sync_frame_is_not_split ... ok
+test wrap::paint::tests::the_hostile_corpus_in_harness_output_adds_no_sequence_of_its_own ... ok
+test wrap::paint::tests::the_hostile_corpus_adds_no_sequence_of_its_own_with_motion_on ... ok
+test wrap::paint::tests::the_model_reads_a_cut_character_as_a_byte_at_a_time_would ... ok
+test wrap::paint::tests::the_model_reads_a_character_cut_after_a_cancelled_string_as_a_byte_at_a_time_would ... ok
+test wrap::paint::tests::the_model_reads_every_two_byte_character_cut_in_an_update ... ok
+test wrap::paint::tests::the_paint_writes_only_its_own_sequences ... ok
+test wrap::paint::tests::the_run_waits_for_the_harness_to_end_its_synchronized_update ... ok
+test wrap::paint::tests::two_cancelled_strings_in_a_read_are_each_ended_before_the_paint_after_them ... ok
+test wrap::paint::tests::two_cards_whose_ids_differ_in_a_low_bit_get_pictures_of_their_own ... ok
+test wrap::paint::tests::two_sessions_send_one_card_id_under_pictures_of_their_own ... ok
+test wrap::paint::tests::writing_back_blanked_cells_adds_no_sequence_from_the_hostile_corpus ... ok
+test wrap::paint::tests::writing_back_cells_a_block_left_adds_no_sequence_from_the_hostile_corpus ... ok
+test wrap::pictures::tests::a_card_dated_before_the_session_is_listed_and_swapped ... ok
+test wrap::pictures::tests::a_card_drawn_again_under_an_unchanged_folder_time_is_swapped ... ok
+test wrap::pictures::tests::a_card_drawn_again_within_one_step_of_its_first_write_is_swapped ... ok
+test wrap::pictures::tests::a_card_from_before_the_session_is_new_once_the_session_writes_it ... ok
+test wrap::pictures::tests::a_card_renamed_in_under_an_unchanged_folder_time_is_listed ... ok
+test wrap::pictures::tests::a_change_costs_two_more_listings_and_an_idle_screen_none ... ok
+test wrap::pictures::tests::a_change_on_whole_seconds_costs_a_listing_a_tick_for_two_seconds ... ok
+test wrap::pictures::tests::a_fifo_is_never_opened ... ok
+test wrap::pictures::tests::a_file_that_is_no_geometry_is_read_once ... ok
+test wrap::pictures::tests::a_folder_time_is_listed_under_until_100_ms_after_it_was_first_read ... ok
+test wrap::pictures::tests::a_geometry_that_cannot_be_opened_yet_is_read_at_the_next_listing ... ok
+test wrap::pictures::tests::a_png_claiming_a_huge_size_is_refused_before_allocating ... ok
+test wrap::pictures::tests::a_settled_folder_is_not_listed_until_its_time_changes ... ok
+test wrap::pictures::tests::a_small_png_decodes ... ok
+test wrap::pictures::tests::a_whole_second_folder_time_is_listed_under_for_over_two_seconds ... ok
+test wrap::pictures::tests::another_sessions_card_under_an_unchanged_folder_time_stays_out ... ok
+test wrap::pictures::tests::new_cards_are_listed_once_with_their_frames ... ok
+test wrap::pictures::tests::no_phase_or_clock_step_leaves_the_last_change_unlisted ... ok
+test wrap::pictures::tests::only_this_sessions_cards_are_drawn ... ok
+test wrap::tests::a_late_device_attributes_reply_before_this_rounds_answers_is_passed_over ... ok
+test wrap::paint::tests::the_model_reads_broken_streams_as_a_byte_at_a_time_would ... ok
+test wrap::tests::a_probe_with_no_terminal_names_dev_tty_and_why ... ok
+test wrap::tests::a_silent_terminal_times_out ... ok
+test wrap::tests::a_named_terminal_and_one_its_xtversion_names_are_waited_for_past_3_s ... ok
+test wrap::tests::a_terminal_that_answers_device_attributes_alone_ends_its_answers_after_the_grace ... ok
+test wrap::tests::a_terminal_that_is_gone_ends_the_keys_after_a_few_reads ... ok
+test wrap::tests::an_interrupted_read_is_read_again ... ok
+test wrap::tests::answers_later_than_600_ms_are_read_and_used ... ok
+test wrap::tests::dev_tty_is_asked_only_beside_a_terminal ... ok
+test wrap::tests::keys_nobody_takes_end_the_reading ... ok
+test wrap::tests::keys_reach_the_agent_after_a_read_that_ctrl_z_failed ... ok
+test wrap::tests::keys_reach_the_agent_after_reads_failed_while_the_shell_had_the_terminal ... ok
+test wrap::tests::keys_sent_with_the_reply_stay_for_the_next_reader ... ok
+test wrap::tests::keys_typed_after_the_query_reach_the_next_reader ... ok
+test wrap::tests::keys_typed_during_the_wait_are_kept_in_order ... ok
+test wrap::tests::what_the_terminal_sent_before_the_questions_is_read_first ... ok
+test wrap::paint::tests::recorded_opencode_sessions_never_show_a_token_or_lose_a_letter ... ok
+test wrap::tests::a_terminal_poll_cannot_watch_is_waited_for_no_longer_than_one_it_can ... ok
+
+test result: ok. 571 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 61.18s
+
+     Running unittests src/main.rs (target/debug/deps/tiles-04c347424255fbf8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cache.rs (target/debug/deps/cache-fe86358617552a74)
+
+running 3 tests
+test anything_but_clear_prints_the_usage_line_and_hostile_text_stays_out ... ok
+test clear_removes_the_cards_and_says_how_many ... ok
+test cards_made_beside_a_loop_of_clears_are_saved_and_counted_once ... ok
+     Running tests/compose_drag.rs (target/debug/deps/compose_drag-b3d9dd16829c79c9)
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.77s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_foot.rs (target/debug/deps/compose_foot-4a69c6b23da09553)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_late.rs (target/debug/deps/compose_late-d0d40e7fcd63813c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_late_scale.rs (target/debug/deps/compose_late_scale-f4f80baf76263220)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_life.rs (target/debug/deps/compose_life-e3127a9322d5b11f)
+
+running 0 tests
+
+     Running tests/compose_points.rs (target/debug/deps/compose_points-e3c4d17751fe111c)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_pty.rs (target/debug/deps/compose_pty-47e9d540bd8b5c72)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_replay.rs (target/debug/deps/compose_replay-5017f7bc5b3ee0ef)
+
+running 0 tests
+
+     Running tests/compose_start.rs (target/debug/deps/compose_start-1a1b2e7116e4db24)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/keychain.rs (target/debug/deps/keychain-874b2e1e2b859c64)
+
+running 2 tests
+test a_login_the_keychain_refuses_installs_to_ask ... ignored, CI's macOS job alone runs it, on a runner that is thrown away after
+test it_runs_only_on_a_hosted_runner_in_its_own_step ... ok
+     Running tests/late_answers.rs (target/debug/deps/late_answers-4bd1bbdeb65827cd)
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test keys_typed_while_tiles_waits_reach_the_agent_in_order ... ok
+test a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows ... FAILED
+test every_way_that_starts_no_harness_says_the_keys_typed_during_its_wait_were_not_kept ... ok
+test late_answers_are_read_and_prove_the_scale ... ok
+error: test failed, to rerun pass `-p tiles-cli --test late_answers`
+test late_answers_never_reach_the_screen_or_the_harness_on_any_way_out ... ok
+
+failures:
+
+---- a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows stdout ----
+
+thread 'a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows' (16714) panicked at crates/tiles-cli/tests/late_answers.rs:389:9:
+a terminal Tiles cannot name that never answers was waited for 0.0 s, not 2.5 to 6
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.76s
+
+##[error]Process completed with exit code 101.

@@ -1,0 +1,242 @@
+# tileshq/tiles run 48167490124 job 147836320968 "test (macOS)" sha f802a0cd event pull_request
+Complete job name: test (macOS)
+HEAD is now at f20b7bb Merge f802a0cd87d8e6360d37c05f014ebd4b0f873cab into fe631e9e62637c733560e0bc98a40eaab68351f8
+##[group]Run cargo test --workspace --locked
+cargo test --workspace --locked
+shell: /bin/bash -e {0}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CACHE_ON_FAILURE: false
+##[endgroup]
+[... 444 earlier lines of this step omitted ...]
+test wrap::paint::tests::the_alternate_screen_drops_placements ... ok
+test wrap::paint::tests::the_backing_takes_the_colour_beside_the_block ... ok
+test wrap::paint::tests::the_cursor_goes_back_where_it_was_when_a_read_ended_inside_a_character ... ok
+test wrap::paint::tests::the_early_card_stops_at_the_harness_footer ... ok
+test wrap::paint::tests::the_entrance_shows_the_frame_for_the_time_passed_then_stops ... ok
+test wrap::paint::tests::the_harness_sync_frame_is_not_split ... ok
+test wrap::paint::tests::the_hostile_corpus_adds_no_sequence_of_its_own_with_motion_on ... ok
+test wrap::paint::tests::the_hostile_corpus_in_harness_output_adds_no_sequence_of_its_own ... ok
+test wrap::paint::tests::the_model_reads_a_character_cut_after_a_cancelled_string_as_a_byte_at_a_time_would ... ok
+test wrap::paint::tests::the_model_reads_a_cut_character_as_a_byte_at_a_time_would ... ok
+test wrap::paint::tests::random_output_and_resizes_never_panic_and_always_pass_through ... ok
+test wrap::paint::tests::the_model_reads_every_two_byte_character_cut_in_an_update ... ok
+test wrap::paint::tests::the_paint_writes_only_its_own_sequences ... ok
+test wrap::paint::tests::the_run_waits_for_the_harness_to_end_its_synchronized_update ... ok
+test wrap::paint::tests::two_cancelled_strings_in_a_read_are_each_ended_before_the_paint_after_them ... ok
+test wrap::paint::tests::two_cards_whose_ids_differ_in_a_low_bit_get_pictures_of_their_own ... ok
+test wrap::paint::tests::two_sessions_send_one_card_id_under_pictures_of_their_own ... ok
+test wrap::paint::tests::writing_back_blanked_cells_adds_no_sequence_from_the_hostile_corpus ... ok
+test wrap::paint::tests::writing_back_cells_a_block_left_adds_no_sequence_from_the_hostile_corpus ... ok
+test wrap::pictures::tests::a_card_dated_before_the_session_is_listed_and_swapped ... ok
+test wrap::pictures::tests::a_card_drawn_again_under_an_unchanged_folder_time_is_swapped ... ok
+test wrap::pictures::tests::a_card_drawn_again_within_one_step_of_its_first_write_is_swapped ... ok
+test wrap::pictures::tests::a_card_from_before_the_session_is_new_once_the_session_writes_it ... ok
+test wrap::pictures::tests::a_card_renamed_in_under_an_unchanged_folder_time_is_listed ... ok
+test wrap::pictures::tests::a_change_costs_two_more_listings_and_an_idle_screen_none ... ok
+test wrap::pictures::tests::a_change_on_whole_seconds_costs_a_listing_a_tick_for_two_seconds ... ok
+test wrap::pictures::tests::a_fifo_is_never_opened ... ok
+test wrap::pictures::tests::a_file_that_is_no_geometry_is_read_once ... ok
+test wrap::pictures::tests::a_folder_time_is_listed_under_until_100_ms_after_it_was_first_read ... ok
+test wrap::pictures::tests::a_geometry_that_cannot_be_opened_yet_is_read_at_the_next_listing ... ok
+test wrap::pictures::tests::a_png_claiming_a_huge_size_is_refused_before_allocating ... ok
+test wrap::pictures::tests::a_settled_folder_is_not_listed_until_its_time_changes ... ok
+test wrap::pictures::tests::a_small_png_decodes ... ok
+test wrap::pictures::tests::a_whole_second_folder_time_is_listed_under_for_over_two_seconds ... ok
+test wrap::pictures::tests::another_sessions_card_under_an_unchanged_folder_time_stays_out ... ok
+test wrap::pictures::tests::new_cards_are_listed_once_with_their_frames ... ok
+test wrap::pictures::tests::no_phase_or_clock_step_leaves_the_last_change_unlisted ... ok
+test wrap::pictures::tests::only_this_sessions_cards_are_drawn ... ok
+test wrap::paint::tests::the_model_reads_broken_streams_as_a_byte_at_a_time_would ... ok
+test wrap::tests::a_probe_with_no_terminal_names_dev_tty_and_why ... ok
+test wrap::tests::a_silent_terminal_times_out ... ok
+test wrap::tests::a_named_terminal_and_one_its_xtversion_names_are_waited_for_past_3_s ... ok
+test wrap::tests::a_terminal_that_is_gone_ends_the_keys_after_a_few_reads ... ok
+test wrap::tests::an_interrupted_read_is_read_again ... ok
+test wrap::tests::answers_later_than_600_ms_are_read_and_used ... ok
+test wrap::tests::dev_tty_is_asked_only_beside_a_terminal ... ok
+test wrap::tests::keys_nobody_takes_end_the_reading ... ok
+test wrap::tests::keys_reach_the_agent_after_a_read_that_ctrl_z_failed ... ok
+test wrap::tests::keys_reach_the_agent_after_reads_failed_while_the_shell_had_the_terminal ... ok
+test wrap::tests::keys_sent_with_the_reply_stay_for_the_next_reader ... ok
+test wrap::tests::keys_typed_after_the_query_reach_the_next_reader ... ok
+test wrap::tests::keys_typed_during_the_wait_are_kept_in_order ... ok
+test wrap::tests::a_terminal_poll_cannot_watch_is_waited_for_no_longer_than_one_it_can ... ok
+test wrap::paint::tests::recorded_opencode_sessions_never_show_a_token_or_lose_a_letter ... ok
+
+test result: ok. 486 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 63.85s
+
+     Running unittests src/main.rs (target/debug/deps/tiles-c39e80b39b099a3b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cache.rs (target/debug/deps/cache-3751f7d0ffb91af5)
+
+running 3 tests
+test anything_but_clear_prints_the_usage_line_and_hostile_text_stays_out ... ok
+test clear_removes_the_cards_and_says_how_many ... ok
+test cards_made_beside_a_loop_of_clears_are_saved_and_counted_once ... ok
+     Running tests/compose_drag.rs (target/debug/deps/compose_drag-702e84ac7e6ec5cb)
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.06s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_late.rs (target/debug/deps/compose_late-9e8ab14ff8c485fe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_late_scale.rs (target/debug/deps/compose_late_scale-ad3657cf48c66908)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_life.rs (target/debug/deps/compose_life-d781a16b20bd0080)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_points.rs (target/debug/deps/compose_points-012884a956573aa8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_pty.rs (target/debug/deps/compose_pty-08259ba019cf3da0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_replay.rs (target/debug/deps/compose_replay-e5ce7541436a568d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compose_start.rs (target/debug/deps/compose_start-c49b823437da3b46)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/keychain.rs (target/debug/deps/keychain-2e1c620a6efcaece)
+
+running 2 tests
+test a_login_the_keychain_refuses_installs_to_ask ... ignored, CI's macOS job alone runs it, on a runner that is thrown away after
+     Running tests/late_answers.rs (target/debug/deps/late_answers-81bd51664e781a23)
+test it_runs_only_on_a_hosted_runner_in_its_own_step ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test keys_typed_while_tiles_waits_reach_the_agent_in_order ... ok
+test a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows ... ok
+test every_way_that_starts_no_harness_says_the_keys_typed_during_its_wait_were_not_kept ... ok
+test late_answers_are_read_and_prove_the_scale ... ok
+test late_answers_never_reach_the_screen_or_the_harness_on_any_way_out ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.95s
+
+     Running tests/mcp_life.rs (target/debug/deps/mcp_life-3d2ba976bc235b2a)
+
+running 2 tests
+test no_tiles_mcp_outlives_a_session_tiles_was_told_to_end ... ok
+test no_tiles_mcp_outlives_its_agent_however_the_agent_ends ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.67s
+     Running tests/open.rs (target/debug/deps/open-66996ca0fa578b15)
+
+
+running 10 tests
+test a_cache_that_cannot_be_made_is_named_to_the_person_and_never_to_the_model ... ok
+test an_omni_card_leaves_no_row_on_disk_and_opens_as_drawn_after_its_session ... ok
+test claude_code_keeps_the_file_on_every_route ... ok
+test codex_is_given_no_file_where_the_picture_shows ... ok
+test open_in_a_shell_names_the_redrawn_card_and_its_file ... ok
+test open_in_a_session_keeps_the_file_on_every_route ... ok
+test pi_is_given_no_file_where_the_picture_shows ... ok
+test opencode_is_given_no_file_where_the_picture_shows ... ok
+test theme_tells_the_person_the_settings_file_and_the_model_only_that_it_was_saved ... ok
+test an_unknown_client_keeps_the_file_on_every_route ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.64s
+
+     Running tests/pane.rs (target/debug/deps/pane-59d6a7c19cc8e76e)
+
+running 15 tests
+test a_card_id_opens_the_call_its_card_was_drawn_from ... ok
+test a_click_keeps_the_tooltip_on_the_mark_still_under_the_pointer ... ok
+test a_click_on_the_focused_value_on_another_card_clears_the_focus ... ok
+test a_missing_card_id_is_refused_in_one_line ... ok
+test a_hover_sends_only_the_overlay_and_a_click_sends_only_the_cards_it_focuses ... ok
+test a_refusal_that_echoes_hostile_text_is_one_clean_line ... ok
+test a_legend_click_hides_its_series_and_r_brings_it_back ... ok
+test a_panic_gives_the_screen_back_before_its_message ... ok
+test a_resize_lays_every_card_out_again_and_draws_it_from_nothing ... ok
+test d_on_a_card_with_rows_of_its_own_says_what_a_drill_needs ... ok
+test s_sorts_the_card_under_the_pointer_and_a_ranked_card_says_it_keeps_its_order ... ok
+test sigint_gives_the_screen_back ... ok
+test without_a_terminal_the_pane_refuses_and_writes_nothing ... ok
+test the_stress_grid_redraws_one_picture_per_scroll_step ... ok
+test the_status_line_says_when_the_pane_read_a_closing_total ... ok
+     Running tests/pty.rs (target/debug/deps/pty-ca396742d617a8bb)
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 62.79s
+
+
+running 15 tests
+test a_terminal_without_images_runs_the_harness_unwrapped ... ok
+test every_route_starts_by_asking_the_terminal ... ok
+test foot_draws_sixel ... ok
+test a_fence_around_the_block_is_blanked_on_every_route ... ok
+test kitty_cuts_a_card_at_a_side_panel_beside_its_block ... ok
+test kitty_card_cells_take_the_conversation_background ... ok
+test kitty_draws_through_placeholder_cells ... ok
+test kitty_places_the_card_on_its_first_row_and_plays_its_entrance ... ok
+test another_sessions_card_is_not_drawn has been running for over 60 seconds
+test another_sessions_card_is_not_drawn ... ok
+test kitty_swaps_a_card_in_place_when_the_theme_changes ... ok
+test narrowing_the_pane_past_a_wide_character_keeps_the_harness_alive ... ok
+test rex_blanks_a_block_drawn_again_unchanged_after_a_resize ... ok
+test rex_draws_a_placed_picture_without_placeholders ... ok
+test warp_draws_a_placed_picture_without_placeholders ... ok
+test warp_sends_the_entrance_ahead_and_ends_on_the_crisp_card ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 94.37s
+
+     Running tests/relay.rs (target/debug/deps/relay-4b3c72d0373da123)
+
+running 4 tests
+test keys_typed_while_tiles_waits_reach_a_harness_it_launches_directly ... ok
+test with_a_key_kept_ctrl_c_and_ctrl_z_typed_as_the_harness_starts_reach_it_as_keys ... ok
+test with_no_key_typed_the_harness_has_the_terminal_itself ... ok
+test a_harness_that_stops_itself_on_ctrl_z_stops_the_job_and_fg_brings_it_back ... FAILED
+
+failures:
+
+---- a_harness_that_stops_itself_on_ctrl_z_stops_the_job_and_fg_brings_it_back stdout ----
+
+thread 'a_harness_that_stops_itself_on_ctrl_z_stops_the_job_and_fg_brings_it_back' (27016) panicked at crates/tiles-cli/tests/relay.rs:461:84:
+stop-none-sh: fg did not bring it back: "\u{1b}_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\u{1b}\\\u{1b}[>0q\u{1b}[16t\u{1b}]11;?\u{1b}\\\u{1b}P+q6b697474792d71756572792d6470695f78\u{1b}\\\u{1b}P+q6b697474792d71756572792d6f735f6e616d65\u{1b}\\\u{1b}P+q6b697474792d71756572792d666f6e745f73697a65\u{1b}\\\u{1b}]1337;ReportCellSize\u{1b}\\\u{1b}[c ready\r\n[1]+  Stopped(SIGTSTP)        \"$TILES\" run --terminal apple-terminal codex\r\nstopped 146\r\n\r\n\"$TILES\" run --terminal apple-terminal codex\r\nTraceback (most recent call last):\r\n  File \"/var/folders/9d/l02zfgrs7c16twd3wbpdmhkc0000gn/T/tiles-relay-stop-none-sh-8606/bin/codex\", line 18, in <module>\r\n    if signal.sigtimedwait([signal.SIGCONT], 15) is None:\r\nAttributeError: module 'signal' has no attribute 'sigtimedwait'\r\ndone 1\r\n"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_harness_that_stops_itself_on_ctrl_z_stops_the_job_and_fg_brings_it_back
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.69s
+
+error: test failed, to rerun pass `-p tiles-cli --test relay`
+##[error]Process completed with exit code 101.

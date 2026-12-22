@@ -1,0 +1,27 @@
+# tileshq/tiles run 50873347590 job 157025819814 "fuzz (terminal_stream)" sha c64cd892 event pull_request
+Complete job name: fuzz (terminal_stream)
+HEAD is now at 7006fcf Merge c64cd8929f93c921907d724cded1133ec0f833f8 into 9aaabbe0136aa754743edd92bfd44fea9fea661e
+##[group]Run cargo "+$NIGHTLY" fuzz run "$TARGET" "fuzz/corpus/$TARGET" -- -max_total_time=60
+cargo "+$NIGHTLY" fuzz run "$TARGET" "fuzz/corpus/$TARGET" -- -max_total_time=60
+shell: /usr/bin/bash -e {0}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  NIGHTLY: nightly-2026-10-01
+  TARGET: terminal_stream
+  CACHE_ON_FAILURE: false
+##[endgroup]
+    Updating crates.io index
+   Compiling tiles-intent v0.0.0 (/home/runner/work/tiles/tiles/crates/tiles-intent)
+   Compiling tiles-term v0.0.0 (/home/runner/work/tiles/tiles/crates/tiles-term)
+   Compiling tiles-fuzz v0.0.0 (/home/runner/work/tiles/tiles/fuzz)
+error[E0432]: unresolved import `super::cutter`
+   --> fuzz_targets/../../crates/tiles-cli/src/wrap/paint.rs:140:12
+    |
+140 | use super::cutter::Cutter;
+    |            ^^^^^^ could not find `cutter` in `super`
+
+For more information about this error, try `rustc --explain E0432`.
+error: could not compile `tiles-fuzz` (bin "terminal_stream") due to 1 previous error
+Error: failed to build fuzz script: ASAN_OPTIONS="detect_odr_violation=0" RUSTFLAGS=" -Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4 -Cllvm-args=-sanitizer-coverage-inline-8bit-counters -Cllvm-args=-sanitizer-coverage-pc-table -Cllvm-args=-sanitizer-coverage-trace-compares --cfg fuzzing -Cllvm-args=-simplifycfg-branch-fold-threshold=0 -Zsanitizer=address -Cllvm-args=-sanitizer-coverage-stack-depth -Cdebug-assertions -Ccodegen-units=1" "cargo" "build" "--manifest-path" "/home/runner/work/tiles/tiles/fuzz/Cargo.toml" "--target" "x86_64-unknown-linux-gnu" "--release" "--config" "profile.release.debug=\"line-tables-only\"" "--bin" "terminal_stream"
+##[error]Process completed with exit code 1.
