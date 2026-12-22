@@ -1,0 +1,57 @@
+/Users/lume/.opencode/bin/opencode
+lib commit 7ff5c28deb3650964993d0f57db98edcc74ecdc2 file sha256 57ea8da706d015b70bd025c0970119514fb4ceb231882f6a5590e4bb1f53b24c
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 16:30:14 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+opencode v2.6.7
+app registered: Ghostty (com.mitchellh.ghostty, 1.4.0)
+== pr168 at 6c587d244d33fad5968f2de33c03aa590cd64650
+pr168 build exit 0
+RESULTS built 6c587d244d33fad5968f2de33c03aa590cd64650
+window bounds helper exit 0
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 12088 (started by this job)
+window ghostty L168c-doctor
+doctor file after 1s
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 2 device px a CSS px, as the terminal proves none
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+quit Ghostty: stopped pid 12088 (the one this job started)
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 12224 (started by this job)
+window ghostty L168c
+typed exit 0
+prompt landed L168c try 1
+card first in the trace 213 s after the prompt (16:35:22Z)
+still L168c-card (window 85)
+card ok L168c
+row L168c model opencode/flint-v1.1-free standalone 1
+inline check L168c: trace window lines 0, window processes 0
+card in trace L168c after 1s
+window 0 96 800 632
+still L168c-hover (window 85)
+hover at 290 196
+still L168c-legend-before (window 85)
+legend click at 470 326
+still L168c-legend-after (window 85)
+ 256360.6 fa95b0 hover readout placed, 11275 bytes
+ 256418.8 fa95b0 hover readout taken away
+ 256418.8 fa95b0 hover readout placed, 11275 bytes
+ 256519.4 fa95b0 hover readout taken away
+ 256520.1 fa95b0 hover readout placed, 11275 bytes
+ 256623.5 fa95b0 hover readout taken away
+ 345385.6 fa95b0 sent again for its legend, 67036 bytes
+ 345385.6 fa95b0 legend toggled, 67059 bytes 8.90 ms after the press
+still L168c-end (window 85)
+quit Ghostty: closed
+ALL DONE
+card ok L168c
