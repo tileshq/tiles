@@ -5894,18 +5894,29 @@ fn reads_as_accepts_a_name_whole_or_cut_with_an_ellipsis() {
     }
 }
 
-/// A right-to-left name cut so its ellipsis draws at the logical start
-/// keeps the name's start and still reads as itself (ADR-010).
+/// A right-to-left name's ellipsis draws on the side of its cut (ADR-010):
+/// cut at its logical end, as `fit_end` draws it, the ellipsis comes first
+/// and the name's start follows; cut at its logical start, as `fit_around`
+/// draws a name kept from a word to its end, the name's end comes first and
+/// the ellipsis follows.
 #[test]
-fn reads_as_accepts_a_right_to_left_name_cut_at_its_logical_start() {
+fn reads_as_accepts_a_right_to_left_name_cut_on_either_side() {
     let name = "المبيعات";
     assert!(
         reads_as("…المبي", name),
-        "a right-to-left name keeps its start after the ellipsis"
+        "a right-to-left name cut at its logical end keeps its start after the ellipsis"
     );
     assert!(
         !reads_as("…عات", name),
-        "a right-to-left name cut at its logical start does not keep its end"
+        "a leading ellipsis on a right-to-left name does not keep its end"
+    );
+    assert!(
+        reads_as("عات…", name),
+        "a right-to-left name cut at its logical start keeps its end before the ellipsis"
+    );
+    assert!(
+        !reads_as("المبي…", name),
+        "a trailing ellipsis on a right-to-left name does not keep its start"
     );
 }
 
@@ -6117,7 +6128,24 @@ fn a_waterfall_step_before_a_total_moved_in_from_the_edge_stays_clear() {
         };
         let s = e.scene(&intent, &opts).unwrap();
         let at = format!("{} at 760 px, {theme:?}", names[1]);
-        names_under_columns(&e, &s, &names, &at);
+        let drawn = names_under_columns(&e, &s, &names, &at);
+        let cx = s.marks().map(rect).last().unwrap().center_x();
+        let total: Vec<skia_safe::Rect> = s
+            .part(Part::AxisLabel)
+            .map(|i| text_box(&e, i))
+            .filter(|b| b.left <= cx && cx <= b.right)
+            .collect();
+        assert!(
+            !total.is_empty() && total.iter().all(|b| b.center_x() < cx - 0.5),
+            "{at}: the total's name sits in from its column's centre, {:?}",
+            drawn[2].1
+        );
+        assert!(
+            drawn[1].1.contains('…') && drawn[1].1 != drawn[0].1 && drawn[1].1.contains("ini"),
+            "{at}: the step before the total is cut alike and shown apart, {:?} beside {:?}",
+            drawn[1].1,
+            drawn[0].1
+        );
     }
 }
 
