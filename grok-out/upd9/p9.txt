@@ -1,0 +1,19 @@
+### sandbox-exec -p (version 1)(allow default)(deny process-exec (regex #"/\.tiles\.new\.[0-9]+$") (regex #"^/Users/[^/]+/\.local/bin/tiles$")) sh scripts/install.sh
+ before:
+  which -a: /Users/lume/.local/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles 624c8ac7cc9d tiles 0.3.1 (intent schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.1 (intent schema 1)
+Tiles install
+  Download   (v0.3.2)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+tiles: the new tiles did not run and printed no version, so Tiles is not installed
+tiles: /Users/lume/.local/bin/tiles is kept as it was
+tiles: macOS Gatekeeper or the laptop's endpoint security software most likely stopped it. Open System Settings > Privacy & Security; if it names tiles, choose Open Anyway and run this script again. On a managed laptop, ask IT to allow tiles.
+ exit 1: sandbox-exec -p (version 1)(allow default)(deny process-exec (regex #"/\.tiles\.new\.[0-9]+$") (regex #"^/Users/[^/]+/\.local/bin/tiles$")) sh scripts/install.sh
+ after:
+  which -a: /Users/lume/.local/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles 624c8ac7cc9d tiles 0.3.1 (intent schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.1 (intent schema 1)

@@ -1,0 +1,120 @@
+lib commit 7344fb61bc27b5136d2f7191e019025d49b2aeec file sha256 060f648bf9171a371c164610c5e650611884f828dcdf6567da4ca10c7af736e3
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 18:07:47 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+no Safari process
+path 9 head b1a6a91d2e9bc7371a77d217cde6a9d9b606f8f3
+gh at /opt/homebrew/bin/gh: moved aside for this job
+gh at /exec-daemon/gh: moved aside for this job
+PROOF no gh: command -v gh failed; also not in: ls: /exec-daemon/gh: No such file or directory ls: /opt/homebrew/bin/gh: No such file or directory ls: /usr/local/bin/gh: No such file or directory 
+== head at b1a6a91d2e9bc7371a77d217cde6a9d9b606f8f3
+head build exit 0
+head as 0.3.3 build exit 0
+tiles 0.0.0 (chart schema 1)
+tiles 0.3.3 (chart schema 1)
+======== NO_COLOR=unset
+clean: 0 tiles on PATH
+### sh scripts/install.sh v0.3.1
+ before:
+  which -a: 
+  ~/.local/bin: 
+  tiles --version: grok/updkit.sh: line 15: tiles: command not found
+Tiles install
+  Download   (v0.3.1)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /Users/lume/.local/bin/tiles, tiles 0.3.1 (intent schema 1))
+Next: run tiles setup, which sets Tiles up for every harness it finds after one question.
+Next time: tiles update
+ exit 0: sh scripts/install.sh v0.3.1
+ after:
+  which -a: /Users/lume/.local/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles 624c8ac7cc9d tiles 0.3.1 (intent schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.1 (intent schema 1)
+deny exec of install.sh's new candidate (~/.local/bin/.tiles.new.PID) while the head install.sh runs; the old tiles may still run
+### sandbox-exec -p (version 1)(allow default)(deny process-exec (regex #"/\.tiles\.new\.[0-9]+$") (regex #"^/Users/[^/]+/\.local/bin/tiles$")) sh scripts/install.sh
+ before:
+  which -a: /Users/lume/.local/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles 624c8ac7cc9d tiles 0.3.1 (intent schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.1 (intent schema 1)
+Tiles install
+  Download   (v0.3.2)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+tiles: the new tiles did not run and printed no version, so Tiles is not installed
+tiles: /Users/lume/.local/bin/tiles is kept as it was
+tiles: macOS Gatekeeper or the laptop's endpoint security software most likely stopped it. Open System Settings > Privacy & Security; if it names tiles, choose Open Anyway and run this script again. On a managed laptop, ask IT to allow tiles.
+ exit 1: sandbox-exec -p (version 1)(allow default)(deny process-exec (regex #"/\.tiles\.new\.[0-9]+$") (regex #"^/Users/[^/]+/\.local/bin/tiles$")) sh scripts/install.sh
+ after:
+  which -a: /Users/lume/.local/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles 624c8ac7cc9d tiles 0.3.1 (intent schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.1 (intent schema 1)
+KEEP OK install.sh exit 1
+KEEP OK says the new tiles did not run
+KEEP OK working tiles unchanged (624c8ac7cc9da106)
+tiles 0.3.1 (intent schema 1)
+KEEP OK it still runs
+total 42256
+drwxr-xr-x  3 lume  staff        96 Dec 22 10:09 .
+drwxr-xr-x  5 lume  staff       160 Dec 22 09:36 ..
+-rwxr-xr-x  1 lume  staff  21633216 Dec 22 10:08 tiles
+======== NO_COLOR=1
+clean: 0 tiles on PATH
+### sh scripts/install.sh v0.3.1
+ before:
+  which -a: 
+  ~/.local/bin: 
+  tiles --version: grok/updkit.sh: line 15: tiles: command not found
+Tiles install
+  Download   (v0.3.1)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /Users/lume/.local/bin/tiles, tiles 0.3.1 (intent schema 1))
+Next: run tiles setup, which sets Tiles up for every harness it finds after one question.
+Next time: tiles update
+ exit 0: sh scripts/install.sh v0.3.1
+ after:
+  which -a: /Users/lume/.local/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles 624c8ac7cc9d tiles 0.3.1 (intent schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.1 (intent schema 1)
+deny exec of install.sh's new candidate (~/.local/bin/.tiles.new.PID) while the head install.sh runs; the old tiles may still run
+### sandbox-exec -p (version 1)(allow default)(deny process-exec (regex #"/\.tiles\.new\.[0-9]+$") (regex #"^/Users/[^/]+/\.local/bin/tiles$")) sh scripts/install.sh
+ before:
+  which -a: /Users/lume/.local/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles 624c8ac7cc9d tiles 0.3.1 (intent schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.1 (intent schema 1)
+Tiles install
+  Download   (v0.3.2)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+tiles: the new tiles did not run and printed no version, so Tiles is not installed
+tiles: /Users/lume/.local/bin/tiles is kept as it was
+tiles: macOS Gatekeeper or the laptop's endpoint security software most likely stopped it. Open System Settings > Privacy & Security; if it names tiles, choose Open Anyway and run this script again. On a managed laptop, ask IT to allow tiles.
+ exit 1: sandbox-exec -p (version 1)(allow default)(deny process-exec (regex #"/\.tiles\.new\.[0-9]+$") (regex #"^/Users/[^/]+/\.local/bin/tiles$")) sh scripts/install.sh
+ after:
+  which -a: /Users/lume/.local/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles 624c8ac7cc9d tiles 0.3.1 (intent schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.1 (intent schema 1)
+KEEP OK install.sh exit 1
+KEEP OK says the new tiles did not run
+KEEP OK working tiles unchanged (624c8ac7cc9da106)
+tiles 0.3.1 (intent schema 1)
+KEEP OK it still runs
+total 42256
+drwxr-xr-x  3 lume  staff        96 Dec 22 10:09 .
+drwxr-xr-x  5 lume  staff       160 Dec 22 09:36 ..
+-rwxr-xr-x  1 lume  staff  21633216 Dec 22 10:09 tiles
+clean: 0 tiles on PATH
+still still.png
+ALL DONE
