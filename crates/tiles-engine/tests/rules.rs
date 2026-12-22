@@ -6140,11 +6140,17 @@ fn a_waterfall_step_before_a_total_moved_in_from_the_edge_stays_clear() {
             "{at}: the total's name sits in from its column's centre, {:?}",
             drawn[2].1
         );
+        let word = "Donaudampfschifffahrtsgesellschaftswerkstatt";
         assert!(
-            drawn[1].1.contains('…') && drawn[1].1 != drawn[0].1 && drawn[1].1.contains("ini"),
-            "{at}: the step before the total is cut alike and shown apart, {:?} beside {:?}",
-            drawn[1].1,
-            drawn[0].1
+            !drawn[0].1.contains(word)
+                && !drawn[1].1.contains(word)
+                && drawn[1].0 == 1
+                && drawn[1].1.contains('…')
+                && drawn[1].1 != drawn[0].1
+                && drawn[1].1.contains("ini"),
+            "{at}: the step before the total is cut alike and shown apart on one line, {:?} beside {:?}",
+            drawn[1],
+            drawn[0]
         );
     }
 }
