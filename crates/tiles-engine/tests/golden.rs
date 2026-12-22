@@ -9,7 +9,7 @@
 //! it only for an intended visual change, and show the diff in the PR.
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tiles_engine::{Engine, Options, Theme};
 
@@ -372,14 +372,18 @@ fn every_worst_case_matches_its_baseline_or_its_refusal() {
 /// `worst-case-macos/`. Those fonts change between macOS releases, so only a
 /// machine whose fonts match the ones the baselines were drawn with,
 /// recorded in `worst-case-macos/fonts.txt`, checks them. Any other machine,
-/// Linux CI among them, says so and checks nothing here; the test above
-/// still checks the same cases drawn with Inter alone.
+/// Linux CI and the macOS CI runner among them, checks nothing here and
+/// prints a `SKIPPED` line naming the fonts that differ, which shows even
+/// though the test passes, also in the CI job summary; the test above still
+/// checks the same cases drawn with Inter alone.
 #[test]
 fn worst_cases_beyond_inter_match_their_macos_baselines() {
     let engine = Engine::new().expect("the embedded assets should load");
     if engine.system_fonts().is_empty() {
-        eprintln!(
-            "no macOS system fonts here: worst cases beyond Inter are checked with Inter alone"
+        say_skipped(
+            "no macOS system fonts here: worst cases beyond Inter are checked with Inter alone",
+            &mut std::io::stderr(),
+            summary_file().as_deref(),
         );
         return;
     }
@@ -395,12 +399,11 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
         std::fs::create_dir_all(record.parent().expect("a record has a directory"))
             .expect("the baseline directory should be writable");
         std::fs::write(&record, &fonts).expect("the font record should be writable");
-    } else if std::fs::read_to_string(&record).unwrap_or_default() != fonts {
-        eprintln!(
-            "this machine's system fonts differ from those in {}: worst cases beyond Inter \
-             are checked with Inter alone. This machine has:\n{fonts}",
-            record.display()
-        );
+    } else if let Some(note) = fonts_differ(
+        &std::fs::read_to_string(&record).unwrap_or_default(),
+        &fonts,
+    ) {
+        say_skipped(&note, &mut std::io::stderr(), summary_file().as_deref());
         return;
     }
     let opts = Options::default();
@@ -424,6 +427,88 @@ fn worst_cases_beyond_inter_match_their_macos_baselines() {
         drawn += 1;
     }
     assert!(drawn > 0, "no worst case holds a character beyond Inter");
+}
+
+/// What a machine whose fonts differ from `worst-case-macos/fonts.txt`
+/// (`record`) says, naming each font line only one side has, or `None` when
+/// they match.
+fn fonts_differ(record: &str, fonts: &str) -> Option<String> {
+    if record == fonts {
+        return None;
+    }
+    let mut note = String::from(
+        "this machine's system fonts differ from those in worst-case-macos/fonts.txt: \
+         worst cases beyond Inter are checked with Inter alone",
+    );
+    for line in record.lines().filter(|l| !fonts.lines().any(|f| f == *l)) {
+        let _ = write!(note, "\n  only in fonts.txt: {line}");
+    }
+    for line in fonts.lines().filter(|l| !record.lines().any(|r| r == *l)) {
+        let _ = write!(note, "\n  only on this machine: {line}");
+    }
+    Some(note)
+}
+
+/// The GitHub Actions job summary file (`GITHUB_STEP_SUMMARY`), when the
+/// test runs in a CI job.
+fn summary_file() -> Option<PathBuf> {
+    std::env::var_os("GITHUB_STEP_SUMMARY").map(PathBuf::from)
+}
+
+/// Says that the macOS baselines were skipped, so no run reads the test's
+/// `ok` as a check of them: one `SKIPPED` line written to `out`, which the
+/// test passes as the process's stderr itself, since the harness hides what
+/// `eprintln!` prints in a passing test, and appended to `summary`, the CI
+/// job's summary file, so the job's page shows it too.
+fn say_skipped(note: &str, out: &mut dyn std::io::Write, summary: Option<&Path>) {
+    let line = format!("SKIPPED worst_cases_beyond_inter_match_their_macos_baselines: {note}\n");
+    out.write_all(line.as_bytes())
+        .expect("the skip line should be writable");
+    if let Some(path) = summary {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .expect("the job summary should be writable");
+        std::io::Write::write_all(&mut file, format!("```\n{line}```\n").as_bytes())
+            .expect("the job summary should be writable");
+    }
+}
+
+/// A machine whose fonts differ from the record says, past the test
+/// harness's capture of a passing test's output and in the CI job summary,
+/// that the macOS baselines were skipped, naming the fonts that differ.
+#[test]
+fn macos_baselines_skipped_for_differing_fonts_say_so_where_a_run_shows_it() {
+    let note = fonts_differ(
+        "PingFang SC 400 aa\nGeeza Pro 400 bb\n",
+        "PingFang SC 400 aa\nGeeza Pro 400 cc\n",
+    )
+    .expect("differing fonts should be noted");
+    assert!(
+        note.contains("only in fonts.txt: Geeza Pro 400 bb")
+            && note.contains("only on this machine: Geeza Pro 400 cc")
+            && !note.contains("PingFang"),
+        "the note does not name just the differing fonts:\n{note}"
+    );
+    assert_eq!(fonts_differ("a 400 x\n", "a 400 x\n"), None);
+
+    let summary = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("macos-skipped-summary.md");
+    let _ = std::fs::remove_file(&summary);
+    let mut out = Vec::new();
+    say_skipped(&note, &mut out, Some(&summary));
+    let out = String::from_utf8(out).expect("the line is text");
+    assert!(
+        out.starts_with(
+            "SKIPPED worst_cases_beyond_inter_match_their_macos_baselines: this machine's"
+        ) && out.contains("Geeza Pro 400 cc"),
+        "the run shows no skip line:\n{out}"
+    );
+    let written = std::fs::read_to_string(&summary).unwrap_or_default();
+    assert!(
+        written.contains("SKIPPED") && written.contains("Geeza Pro 400 cc"),
+        "the job summary says nothing:\n{written}"
+    );
 }
 
 /// Every form refuses a worst case sent with no rows.
