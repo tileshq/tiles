@@ -1,0 +1,2 @@
+/Users/lume/.opencode/bin/opencode
+VOID: lib at e911622f8c50f332645f9b6e72abb5b314403747 is not lib14
