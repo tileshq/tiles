@@ -2266,9 +2266,47 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
-    /// Blanks every token that is not drawn over by a copy in `best`,
-    /// half-typed tokens and a fence line right above a block or below any of
-    /// its rows ([`fence`]), and gives cells blanked last time back.
+    /// The cells of each token in `found` that its copy in `best` is drawn
+    /// over but too narrow to cover: a card narrower than its 19-character
+    /// token covers only the token's first columns, and the rest, left as
+    /// they are, stand beside it as a column of each token's end (`5]`).
+    fn token_ends(
+        &mut self,
+        best: &HashMap<String, Copy>,
+        found: &[(u16, Token)],
+    ) -> Vec<(u16, usize, usize)> {
+        let mut ends = Vec::new();
+        let mut ids: Vec<&String> = best.keys().collect();
+        ids.sort();
+        for id in ids {
+            let copy = best[id];
+            let Some(card) = self.pictures.card(id).filter(|c| c.rows >= copy.hi) else {
+                continue;
+            };
+            let width = usize::from(self.drawn_width(copy, &card));
+            if width == 0 || width >= block::TOKEN_LEN {
+                continue;
+            }
+            let whole = self.whole.contains(id);
+            ends.extend(
+                found
+                    .iter()
+                    .filter(|(y, t)| {
+                        t.id == *id
+                            && usize::from(copy.col) == t.col
+                            && (copy.y..=copy.y + (copy.hi - copy.lo)).contains(y)
+                            && (whole || t.rows == card.rows)
+                    })
+                    .map(|(y, t)| (*y, t.col + width, block::TOKEN_LEN - width)),
+            );
+        }
+        ends
+    }
+
+    /// Blanks every token that is not drawn over by a copy in `best`, the
+    /// end of a token its card is too narrow to cover, half-typed tokens and
+    /// a fence line right above a block or below any of its rows
+    /// ([`fence`]), and gives cells blanked last time back.
     fn blank_tokens(
         &mut self,
         out: &mut Vec<u8>,
@@ -2322,6 +2360,9 @@ impl<P: Pictures> Painter<P> {
                 blanks.push((y, usize::from(copy.col), width));
             }
         }
+        // Left unmarked as painted: the card is drawn on those rows after.
+        let tails = self.token_ends(best, found);
+        blanks.extend(&tails);
         // Pi draws a closing fence under the last row typed so far while
         // the block streams, so the row under any token row may hold one;
         // otherwise that row holds the next token.
@@ -2366,7 +2407,9 @@ impl<P: Pictures> Painter<P> {
             self.goto(out, y, x);
             out.extend(self.surround(y, x, len));
             out.extend(std::iter::repeat_n(b' ', len));
-            self.painted.insert(y, sigs[usize::from(y)]);
+            if !tails.contains(&(y, usize::from(x), len)) {
+                self.painted.insert(y, sigs[usize::from(y)]);
+            }
         }
     }
 

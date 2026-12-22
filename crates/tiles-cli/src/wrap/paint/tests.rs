@@ -759,6 +759,65 @@ fn a_narrower_card_on_a_gone_cards_rows_leaves_none_of_its_cells() {
     }
 }
 
+/// Rex at 35x52, `OpenCode`: two cards 17 columns wide, narrower than
+/// their 19-character tokens, stacked in one reply. Every route covered a
+/// token with its card's columns only, so the last two characters of each
+/// token (`5]` of `[tile:a1b2c3 03/15]`) stood beside the card as a column
+/// of text.
+#[test]
+fn a_card_narrower_than_its_token_leaves_none_of_the_token_beside_it() {
+    let (rows, cols) = (35, 52);
+    let block = |id: &str| {
+        let mut lines = String::new();
+        for r in 1..=15 {
+            let _ = write!(lines, "[tile:{id} {r:02}/15]\r\n");
+        }
+        lines
+    };
+    let chunk = format!(
+        "Two charts:\r\n{}\r\n{}Under the cards.",
+        block("a1b2c3"),
+        block(SECOND)
+    );
+    for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
+        let mut p = Painter::new(
+            rows,
+            cols,
+            route,
+            Fake {
+                cols: 17,
+                rows: 15,
+                ..Fake::default()
+            },
+        );
+        let mut term = vt100::Parser::new(rows, cols, 0);
+        // The reply, then the harness drawing its screen again a row
+        // higher over the old rows, as `OpenCode` does when it scrolls.
+        let again = chunk
+            .split("\r\n")
+            .skip(1)
+            .map(|line| format!("{line}\x1b[K"))
+            .collect::<Vec<_>>()
+            .join("\r\n");
+        for (top, bytes) in [(1, chunk.clone()), (0, format!("\x1b[H{again}\x1b[J"))] {
+            term.process(&p.feed(bytes.as_bytes()));
+            if route == Route::KittyPrecut {
+                term.process(&cut_soon(&mut p));
+            }
+            for y in (top..top + 15).chain(top + 16..top + 31) {
+                let beside = term.screen().contents_between(y, 17, y, cols);
+                assert_eq!(
+                    beside.trim(),
+                    "",
+                    "{route:?}: row {y} shows the token's end beside its card"
+                );
+            }
+            let under = term.screen().contents_between(top + 31, 0, top + 31, cols);
+            assert_eq!(under.trim_end(), "Under the cards.", "{route:?}");
+        }
+    }
+}
+
 #[test]
 fn a_fence_row_from_the_hostile_corpus_adds_no_sequence_of_its_own() {
     let path = concat!(
