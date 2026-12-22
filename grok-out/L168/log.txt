@@ -1,0 +1,29 @@
+lib commit be11f98f3d929777ebe8e29abcfdbd1e419ac08f file sha256 a3d6fe81f658c01557820b0f0487c0206fa20f65aa04c3f2f807af9f62dc1268
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 12:26:31 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+opencode v2.6.7
+== pr168 at a22c43adf510fcddd7a824119a29eca7b8d82a6a
+pr168 build exit 0
+  answers: XTVERSION tmux 3.8a, kitty graphics not asked, sixel yes, cell 16x32 px
+  cell size: 16x32 device px, from the terminal's cell-size reply
+  scale: 2 device px a CSS px, as the terminal proves none
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+Unable to find application named 'Ghostty'
+window ghostty L168
+30:38: execution error: Can’t get application "Ghostty". (-1728)
+typed exit 0
+prompt not seen L168 try 1
+still L168-noprompt-1 (window none)
+30:38: execution error: Can’t get application "Ghostty". (-1728)
+typed exit 0
+prompt not seen L168 try 2
+still L168-noprompt-2 (window none)
+HARNESS FAIL prompt never landed L168 (not a card failure)
+FAIL live card job wrote no tiles session trace
+job failed: no rendered card or OpenCode did not run
