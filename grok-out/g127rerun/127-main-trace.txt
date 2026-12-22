@@ -1,0 +1,52 @@
+tiles session 18ed3560bb7309b8 on the kitty-placeholders route, 35 rows by 99 columns
+  59863.3 153777 drawn in its block at row 9
+  59863.3 153777 sent settled, 65366 bytes
+  60398.6 row 10 written back from column 5 over 9 columns
+  60702.8 row 11 written back from column 5 over 9 columns
+  60973.6 row 12 written back from column 5 over 9 columns
+  61210.5 row 13 written back from column 5 over 9 columns
+  61404.6 row 14 written back from column 5 over 9 columns
+  61712.7 row 16 written back from column 5 over 9 columns
+  61914.4 row 17 written back from column 5 over 9 columns
+  62121.6 row 18 written back from column 5 over 9 columns
+  63785.2 row 26 written back from column 5 over 17 columns
+  63887.2 row 26 written back from column 5 over 9 columns
+  64091.0 row 26 written back from column 5 over 17 columns
+  64210.2 row 26 written back from column 5 over 9 columns
+  64342.8 row 26 written back from column 5 over 17 columns
+  64458.0 row 26 written back from column 5 over 9 columns
+  64558.9 row 26 written back from column 5 over 17 columns
+  64684.4 row 26 written back from column 5 over 9 columns
+  64797.7 row 26 written back from column 5 over 17 columns
+  64999.8 row 26 written back from column 5 over 9 columns
+  65197.8 row 26 written back from column 5 over 17 columns
+  65298.3 row 26 written back from column 5 over 9 columns
+  65402.0 row 26 written back from column 5 over 17 columns
+  65517.8 row 26 written back from column 5 over 9 columns
+  65612.5 row 26 written back from column 5 over 17 columns
+  65760.5 row 26 written back from column 5 over 9 columns
+  65867.0 row 26 written back from column 5 over 17 columns
+  65965.7 row 26 written back from column 5 over 9 columns
+  66078.8 row 26 written back from column 5 over 17 columns
+  66198.1 row 26 written back from column 5 over 9 columns
+  66294.9 row 26 written back from column 5 over 17 columns
+  66362.6 153777 drawn in its block at row 1
+  66464.1 rows 8 to 15 written back from column 5 over 70 columns
+  66502.8 row 8 written back from column 5 over 17 columns
+  66604.8 row 8 written back from column 5 over 9 columns
+  66719.8 row 8 written back from column 5 over 17 columns
+  67330.5 row 8 written back from column 5 over 9 columns
+  68037.8 row 8 written back from column 5 over 17 columns
+  68219.2 row 8 written back from column 5 over 9 columns
+  68321.6 row 8 written back from column 5 over 17 columns
+  68422.9 row 8 written back from column 5 over 9 columns
+  68525.7 row 8 written back from column 5 over 17 columns
+  68655.9 row 8 written back from column 5 over 9 columns
+  68762.7 row 8 written back from column 5 over 17 columns
+  69198.2 rows 4 to 7 written back from column 5 over 70 columns
+  69198.2 row 8 written back from column 5 over 9 columns
+  69217.3 153777 whole: rows 43 to 46 from screen row 1
+  69622.4 rows 4 to 4 written back from column 5 over 70 columns
+  70157.1 rows 3 to 3 written back from column 5 over 70 columns
+  70469.5 rows 2 to 2 written back from column 5 over 70 columns
+  71086.5 rows 1 to 1 written back from column 5 over 70 columns

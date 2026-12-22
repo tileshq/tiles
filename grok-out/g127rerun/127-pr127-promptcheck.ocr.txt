@@ -1,0 +1,27 @@
+Ghostty
+File
+Edit
+View
+Window
+Help
+Q
+8
+Tue 22 Dec 2:59 AM
+OpenCode
+• Weekly signups
+• Weekly signups • Weekly signups
+New session
++ New session
+opencode
+Ask anything... "What is the tech stack of this project?"
+Build
+•MiMo-V2.6-Flash Free OpenCode
+/private/tmp/gk/ws
+shift+tab
+agents
+ctrl+p
+commands
+• 1 MCP /mcps
+2.6.7
+22
+etv

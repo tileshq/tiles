@@ -1,0 +1,42 @@
+{
+  "info": {
+    "id": "ses_d6297e9feffeXGCBvIsydLmri2",
+    "projectID": "efa19a5b6a8d9bf59c9ccc4260c1f6c1385646be",
+    "agent": "build",
+    "model": {
+      "id": "mimo-v2.6-flash-free",
+      "providerID": "opencode",
+      "variant": "default"
+    },
+    "cost": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "reasoning": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "time": {
+      "created": 1797937174024,
+      "updated": 1797937174051,
+      "busy": 1797937174053
+    },
+    "location": {
+      "directory": "/private/tmp/gk/ws"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_29d681603001aa4Ia4LSo9zvMG",
+      "time": {
+        "created": 1797937174060
+      },
+      "text": "Chart weekly signups W1 120, W2 180, W3 150, W4 240, W5 310, W6 290, W7 360, W8 410 as a line chart, then write 30 short lines about it.",
+      "files": [],
+      "agents": [],
+      "type": "user"
+    }
+  ]
+}

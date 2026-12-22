@@ -1,0 +1,26 @@
+Ghostty
+File
+Edit
+View
+Window
+Help
+Q
+8
+Tue 22 Dec 3:00AM
+OpenCode
+• Weekly signu • Weekly signu • Weekly signy
+New session
+Weekly signu + New session
+opencode
+Ask anything... "Fix broken tests"
+Build
+MiMo-V2.6-Flash Free OpenCode
+/private/tmp/gk/ws
+shift+tab
+agents
+ctrl+p
+commands
+• 1 MCP /mcps
+2.6.7
+22
+etv
