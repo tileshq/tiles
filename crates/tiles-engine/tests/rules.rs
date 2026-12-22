@@ -3568,14 +3568,9 @@ fn crowded_series_keep_the_one_the_title_names() {
     assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
 }
 
-/// Every series a crowded card's title names is kept, however small: a
-/// stacked bar and six lines whose titles name two series keep both, and a
-/// highlighted service keeps the accent beside a second service its title
-/// names, which is kept in its own colour. A title naming more series than
-/// the form tells apart is refused rather than drawn without one (ADR-171).
-#[test]
-fn crowded_series_keep_every_series_the_title_names() {
-    let pal = engine().tokens().palette(Theme::default()).clone();
+/// A stacked bar of seven services' monthly spend titled `title`, with
+/// `highlight`: Support the smallest, Compute the largest.
+fn seven_services(title: &str, highlight: &[&str]) -> serde_json::Value {
     let services = [
         ("Support", 1),
         ("Compute", 40),
@@ -3589,23 +3584,35 @@ fn crowded_series_keep_every_series_the_title_names() {
         .iter()
         .flat_map(|m| services.map(|(s, k)| serde_json::json!({"month": m, "service": s, "k": k})))
         .collect();
-    let stacked = |title: &str, highlight: &[&str]| {
-        serde_json::json!({
-            "v": 1, "form": "stacked-bar", "title": title,
-            "claim": {"kind": "change", "tone": "bad"}, "highlight": highlight,
-            "fields": {"x": "month", "y": "k", "series": "service"}, "data": {"rows": rows}
-        })
-    };
-    let accented = |mended: &tiles_intent::Intent, s: &Scene| {
-        let sc = mended.column("series").unwrap();
-        let mut out: Vec<String> = s
-            .marks()
-            .filter(|m| m.highlighted)
-            .filter_map(|m| Some(mended.table.rows[m.datum?][sc].label()))
-            .collect();
-        out.dedup();
-        out
-    };
+    serde_json::json!({
+        "v": 1, "form": "stacked-bar", "title": title,
+        "claim": {"kind": "change", "tone": "bad"}, "highlight": highlight,
+        "fields": {"x": "month", "y": "k", "series": "service"}, "data": {"rows": rows}
+    })
+}
+
+/// The series of scene `s`'s marks drawn in the accent, read from
+/// `mended`'s rows, in drawing order.
+fn accented(mended: &tiles_intent::Intent, s: &Scene) -> Vec<String> {
+    let sc = mended.column("series").unwrap();
+    let mut out: Vec<String> = s
+        .marks()
+        .filter(|m| m.highlighted)
+        .filter_map(|m| Some(mended.table.rows[m.datum?][sc].label()))
+        .collect();
+    out.dedup();
+    out
+}
+
+/// Every series a crowded card's title names is kept, however small: a
+/// stacked bar and six lines whose titles name two series keep both, and a
+/// highlighted service keeps the accent beside a second service its title
+/// names, which is kept in its own colour. A title naming more series than
+/// the form tells apart is refused rather than drawn without one (ADR-171).
+#[test]
+fn crowded_series_keep_every_series_the_title_names() {
+    let pal = engine().tokens().palette(Theme::default()).clone();
+    let stacked = seven_services;
     // Two services named, no highlight: both kept, Other one colour of
     // the palette's, and neither takes the accent.
     let (mended, s) = mended_scene(&stacked("Support overtook Backup", &[]));
@@ -3623,7 +3630,7 @@ fn crowded_series_keep_every_series_the_title_names() {
         ]
     );
     assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
-    assert!(accented(&mended, &s).is_empty());
+    assert_eq!(accented(&mended, &s), Vec::<String>::new());
     // A highlighted service beside a second its title names: Compute
     // takes the accent, Support is kept in its own colour, and the accent
     // and the neutrals tell apart the two, the largest besides and Other.
@@ -3662,7 +3669,7 @@ fn crowded_series_keep_every_series_the_title_names() {
     assert_eq!(names.len(), pal.series);
     assert_eq!(names, ["job0", "job2", "job3", "job4", "job5"]);
     assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
-    assert!(accented(&mended, &s).is_empty());
+    assert_eq!(accented(&mended, &s), Vec::<String>::new());
     // Four services named, as many as a stacked bar keeps beside Other:
     // the four alone, Other the three largest, and the note says only the
     // named were kept.

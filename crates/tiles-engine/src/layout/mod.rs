@@ -1514,14 +1514,36 @@ fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
     };
     let keep: Vec<String> = rank[..k].iter().map(|&i| series[i].clone()).collect();
     let titled = accented.map(|i| series[i].clone());
-    let rows = &mut intent.table.rows;
+    if !regroup_rows(&mut intent.table.rows, &keep, (sc, xc), sums) {
+        return;
+    }
+    intent
+        .notes
+        .push(tail_note(form, k, must, series.len() - k));
+    if let Some(h) = titled {
+        intent.notes.push(title_note(&h));
+        intent.highlight = vec![h];
+    }
+}
+
+/// [`group_tail`]'s rows: those of a series not in `keep`, in columns
+/// `(series, x)`, are renamed `Other` and moved last where the tail `sums`,
+/// unless that would change the periods' order, and left out otherwise.
+/// Returns false, changing nothing, where leaving them out would show the
+/// periods in another order.
+fn regroup_rows(
+    rows: &mut Vec<Vec<tiles_intent::Cell>>,
+    keep: &[String],
+    (sc, xc): (usize, usize),
+    sums: bool,
+) -> bool {
     let tail_row: Vec<bool> = rows
         .iter()
         .map(|row| !keep.contains(&row[sc].label()))
         .collect();
     let in_order = keeps_period_order(rows, &tail_row, sums, xc);
     if !sums && !in_order {
-        return;
+        return false;
     }
     if sums {
         for (row, t) in rows.iter_mut().zip(&tail_row) {
@@ -1550,13 +1572,7 @@ fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
             .collect();
         *rows = kept;
     }
-    intent
-        .notes
-        .push(tail_note(form, k, must, series.len() - k));
-    if let Some(h) = titled {
-        intent.notes.push(title_note(&h));
-        intent.highlight = vec![h];
-    }
+    true
 }
 
 /// [`group_tail`]'s note: how many series form `form` kept, `k`, of them
