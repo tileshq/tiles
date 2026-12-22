@@ -178,7 +178,9 @@ fn tiles_update_refuses_a_release_the_release_key_did_not_sign() {
 }
 
 #[test]
-fn without_gh_tiles_update_prints_the_steps_by_hand() {
+fn without_gh_or_the_network_tiles_update_prints_the_steps_by_hand() {
+    // Without gh, tiles update downloads the public release with curl; a
+    // proxy nothing listens on keeps that curl off the network here.
     let root = machine("steps");
     std::fs::remove_file(root.join("path/gh")).unwrap();
     let out = Command::new(TILES)
@@ -189,6 +191,11 @@ fn without_gh_tiles_update_prints_the_steps_by_hand() {
         )
         .env("HOME", root.join("home"))
         .env("TILES_BIN_DIR", root.join("bin"))
+        .env("https_proxy", "http://127.0.0.1:9")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("ALL_PROXY", "http://127.0.0.1:9")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
         .env_remove("TILES_ARCHIVE")
         .env_remove("TILES_SUMS")
         .env_remove("TILES_RELEASES_REPO")
@@ -198,8 +205,12 @@ fn without_gh_tiles_update_prints_the_steps_by_hand() {
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(
         said.starts_with(
-            "tiles: gh is not on PATH, so tiles update cannot download the release itself."
+            "tiles: cannot download https://github.com/tileshq/tiles/releases/latest: curl exited "
         ),
+        "{said}"
+    );
+    assert!(
+        said.contains(", so tiles update cannot download the release itself."),
         "{said}"
     );
     assert!(

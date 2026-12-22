@@ -1,10 +1,13 @@
 //! `tiles update [--check] [--allow-older] [vX.Y.Z]` and the launch notice
 //! (ADR-032).
 //!
-//! `tiles update` fetches a release from the releases location: with
-//! `gh release download` when `gh` is on `PATH` and signed in, else from an
+//! `tiles update` fetches a release from the releases location: from an
 //! archive downloaded by hand and named by `TILES_ARCHIVE` and `TILES_SUMS`,
-//! with `SHA256SUMS.sig` beside `SHA256SUMS`. It checks `SHA256SUMS.sig`
+//! with `SHA256SUMS.sig` beside `SHA256SUMS`; else with `gh release
+//! download` when `gh` is on `PATH` and signed in; else from the public
+//! release pages over HTTPS with macOS's own `/usr/bin/curl`, at the URLs
+//! `scripts/install.sh` downloads from, with no account (ADR-178). It checks
+//! `SHA256SUMS.sig`
 //! against the release key `scripts/install.sh` pins, with macOS's own
 //! `/usr/bin/ssh-keygen`, before it reads `SHA256SUMS`, and then the archive
 //! against `SHA256SUMS` (ADR-129). Only then does it remove macOS's
@@ -12,8 +15,11 @@
 //! write the binary beside the installed one, run its `--version`, and
 //! rename it over. A shell script `tiles setup` wrote that runs another
 //! `tiles`, or that an older Tiles wrote, is written again for the new one,
-//! for the same harnesses ([`crate::shell::follow`]). Nothing
-//! updates without the command.
+//! for the same harnesses ([`crate::shell::follow`]). A `tiles` Homebrew
+//! keeps, running or elsewhere on `PATH`, is upgraded by running
+//! `brew upgrade tileshq/tap/tiles` instead, and another copy on `PATH` in a
+//! place Tiles' own install writes is moved aside, so one `tiles` is left
+//! ([`one`], ADR-178). Nothing updates without the command.
 //!
 //! The notice: at most once a day, `tiles run` and `tiles doctor` send one
 //! anonymous `GET` of the releases location's latest-release metadata to
@@ -21,6 +27,8 @@
 //! newer release exists. `TILES_UPDATE_CHECK=off` turns it off. This file is
 //! the only shipped code that names a GitHub host
 //! (`scripts/check-network-owners.py`).
+
+mod one;
 
 use std::fmt;
 use std::fs;
@@ -74,6 +82,14 @@ const SIGNER: &str = "tiles-release";
 /// The `ssh-keygen` every Mac ships, by its path, so that no `ssh-keygen`
 /// earlier on `PATH` can stand in for it.
 pub const SSH_KEYGEN: &str = "/usr/bin/ssh-keygen";
+/// The `curl` every Mac ships, by its path, so that no `curl` earlier on
+/// `PATH` can stand in for it.
+pub const CURL: &str = "/usr/bin/curl";
+/// Where the releases location's pages and files are served, as
+/// `scripts/install.sh` downloads them.
+pub const RELEASES_HOST: &str = "https://github.com";
+/// The longest `curl` may take to connect, as [`tiles_net::CONNECT_TIMEOUT`].
+const CONNECT_SECS: &str = "10";
 /// `scripts/install.sh`, whose `signing_key` line is the one place the
 /// release key's public half is pinned (ADR-056, ADR-124): the release job,
 /// the Homebrew step and `tiles update` all read it there.
@@ -322,6 +338,12 @@ pub struct Context<'a> {
     pub release_key: &'a str,
     /// The `ssh-keygen` that checks it: [`SSH_KEYGEN`].
     pub ssh_keygen: &'a Path,
+    /// The `curl` that downloads a public release: [`CURL`].
+    pub curl: &'a Path,
+    /// Where release pages and files are served: [`RELEASES_HOST`]. Only a
+    /// test names another, a loopback `http://` server, so `curl` is held to
+    /// HTTPS whenever this is `https://`.
+    pub host: &'a str,
 }
 
 /// The three files of a release downloaded by hand.
@@ -601,8 +623,8 @@ enum Source<'a> {
     ByHand(ByHand),
     /// `gh`, signed in.
     Gh(&'a Path),
-    /// Neither, and why `gh` cannot be used.
-    Neither(String),
+    /// The public release pages, by `curl`, and why `gh` is not used.
+    Public(String),
 }
 
 impl<'a> Source<'a> {
@@ -611,14 +633,14 @@ impl<'a> Source<'a> {
             return Ok(Self::ByHand(hand));
         }
         let Some(gh) = cx.gh.as_deref() else {
-            return Ok(Self::Neither("gh is not on PATH".into()));
+            return Ok(Self::Public("gh is not on PATH".into()));
         };
         Ok(match gh_signed_in(gh) {
             Ok(true) => Self::Gh(gh),
-            Ok(false) => Self::Neither(format!(
+            Ok(false) => Self::Public(format!(
                 "gh is not signed in as an account that can read {repo}"
             )),
-            Err(why) => Self::Neither(why),
+            Err(why) => Self::Public(why),
         })
     }
 
@@ -628,7 +650,7 @@ impl<'a> Source<'a> {
         match self {
             Self::ByHand(hand) => version_of_archive(&hand.archive, cx.target),
             Self::Gh(gh) => latest_by_gh(gh, repo),
-            Self::Neither(why) => (cx.latest)(repo).map_err(|e| {
+            Self::Public(why) => (cx.latest)(repo).map_err(|e| {
                 format!("cannot read the latest release of {repo}: {e}; {why}, and GitHub answers an anonymous request only for a public repository")
             }),
         }
@@ -652,7 +674,10 @@ impl<'a> Source<'a> {
                 }
             }
             Self::Gh(gh) => tag.map_or_else(|| latest_by_gh(gh, repo), Ok),
-            Self::Neither(why) => Err(steps(repo, cx.target, tag, why)),
+            Self::Public(_) => tag.map_or_else(
+                || latest_by_page(cx, repo).map_err(|e| steps(repo, cx.target, tag, &e)),
+                Ok,
+            ),
         }
     }
 
@@ -661,6 +686,7 @@ impl<'a> Source<'a> {
     /// [`Self::unquarantine`].
     fn fetch(
         &self,
+        cx: &Context<'_>,
         work: &Path,
         repo: &str,
         version: Version,
@@ -679,11 +705,7 @@ impl<'a> Source<'a> {
                 (hand.archive.clone(), hand.sums.clone(), hand.sig.clone())
             }
             Self::Gh(gh) => {
-                let dir = work.join("download");
-                fs::DirBuilder::new()
-                    .mode(0o700)
-                    .create(&dir)
-                    .map_err(|e| format!("cannot make a directory to download into: {e}"))?;
+                let dir = download_dir(work)?;
                 let tag = format!("v{version}");
                 let into = dir.display().to_string();
                 gh_run(
@@ -712,7 +734,32 @@ impl<'a> Source<'a> {
                 }
                 (dir.join(name), dir.join("SHA256SUMS"), sig)
             }
-            Self::Neither(_) => return Err("no release to fetch".into()),
+            Self::Public(_) => {
+                let dir = download_dir(work)?;
+                let tag = format!("v{version}");
+                let base = format!("{}/{repo}/releases/download/{tag}", cx.host);
+                for file in [name, "SHA256SUMS"] {
+                    let url = format!("{base}/{file}");
+                    curl(cx, &url, Some(&dir.join(file)))
+                        .map_err(|e| steps(repo, cx.target, Some(version), &e.said(&url)))?;
+                }
+                let sig = dir.join(SIG);
+                match curl(cx, &format!("{base}/{SIG}"), Some(&sig)) {
+                    Ok(_) => {}
+                    Err(Curl::Missing) => {
+                        return Err(format!(
+                            "release {tag} of {repo} has no {SIG}, the signature of SHA256SUMS, so its checksums cannot be trusted; nothing was replaced"
+                        ));
+                    }
+                    Err(e) => {
+                        return Err(format!(
+                            "{}; nothing was replaced",
+                            e.said(&format!("{base}/{SIG}"))
+                        ));
+                    }
+                }
+                (dir.join(name), dir.join("SHA256SUMS"), sig)
+            }
         };
         Ok(Fetched {
             archive: read_capped(&archive, MAX_ARCHIVE_BYTES)?,
@@ -731,6 +778,102 @@ impl<'a> Source<'a> {
         }
         Ok(())
     }
+}
+
+/// An owner-only directory in `work` to download into.
+fn download_dir(work: &Path) -> Result<PathBuf, String> {
+    let dir = work.join("download");
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|e| format!("cannot make a directory to download into: {e}"))?;
+    Ok(dir)
+}
+
+/// Why `curl` got no file.
+#[derive(Debug, PartialEq, Eq)]
+enum Curl {
+    /// The server answered an HTTP error, such as `404` for a file the
+    /// release does not have.
+    Missing,
+    /// Anything else, in a few words.
+    Failed(String),
+}
+
+impl Curl {
+    /// The reason, naming `url`.
+    fn said(&self, url: &str) -> String {
+        let url = sanitize::line(url, 300);
+        match self {
+            Self::Missing => format!("{url} is not there"),
+            Self::Failed(why) => format!("cannot download {url}: {why}"),
+        }
+    }
+}
+
+/// Fetches `url` with [`Context::curl`]: into `to`, or, with `to` `None`,
+/// only to learn where its redirects end, which it returns. HTTPS only,
+/// redirects included, unless [`Context::host`] is a test's `http://`;
+/// failing on an HTTP error rather than saving its page, as
+/// `scripts/install.sh` does; no file larger than a release file.
+fn curl(cx: &Context<'_>, url: &str, to: Option<&Path>) -> Result<String, Curl> {
+    let mut cmd = Command::new(cx.curl);
+    cmd.args(["-fsSL", "--connect-timeout", CONNECT_SECS, "--max-filesize"])
+        .arg(MAX_ARCHIVE_BYTES.to_string());
+    if cx.host.starts_with("https://") {
+        cmd.args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2"]);
+    }
+    match to {
+        Some(file) => cmd.arg("-o").arg(file),
+        None => cmd.args(["-o", "/dev/null", "-w", "%{url_effective}"]),
+    };
+    let out = cmd.arg(url).stdin(Stdio::null()).output().map_err(|e| {
+        Curl::Failed(format!(
+            "cannot run {}: {e}",
+            sanitize::line(&cx.curl.display().to_string(), 200)
+        ))
+    })?;
+    match out.status.code() {
+        Some(0) => Ok(String::from_utf8_lossy(&out.stdout).into_owned()),
+        // curl's code for an HTTP error with --fail.
+        Some(22) => Err(Curl::Missing),
+        code => {
+            let said = String::from_utf8_lossy(&out.stderr);
+            let last = said
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("")
+                .trim_start_matches("curl: ");
+            // curl's own `(7) ` before its words repeats the exit code.
+            let last = last
+                .strip_prefix('(')
+                .and_then(|rest| rest.split_once(") "))
+                .filter(|(n, _)| n.bytes().all(|b| b.is_ascii_digit()))
+                .map_or(last, |(_, words)| words);
+            Err(Curl::Failed(format!(
+                "curl {} ({})",
+                code.map_or_else(|| "was stopped".to_string(), |c| format!("exited {c}")),
+                sanitize::line(last, 200)
+            )))
+        }
+    }
+}
+
+/// The latest release of `repo` by its public page, as `scripts/install.sh`
+/// reads it: `<releases>/latest` redirects to `<releases>/tag/<tag>`.
+fn latest_by_page(cx: &Context<'_>, repo: &str) -> Result<Version, String> {
+    let url = format!("{}/{repo}/releases/latest", cx.host);
+    let landed = curl(cx, &url, None).map_err(|e| e.said(&url))?;
+    let tag = landed.trim().rsplit('/').next().unwrap_or_default();
+    Version::parse(tag)
+        .filter(|_| tag.starts_with('v'))
+        .ok_or_else(|| {
+            format!(
+                "the latest release of {repo} has the tag \"{}\", not vX.Y.Z",
+                sanitize::line(tag, 40)
+            )
+        })
 }
 
 /// A release's files, read once: the bytes checked are the bytes used.
@@ -835,7 +978,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     }
     let work = WorkDir::new(&cx.work)?;
     let name = archive_name(new, cx.target);
-    let fetched = source.fetch(&work.0, &repo, new, &name)?;
+    let fetched = source.fetch(cx, &work.0, &repo, new, &name)?;
     // SHA256SUMS counts only once the release key's signature over it
     // checks out, as in scripts/install.sh.
     verify_sums(
@@ -1087,23 +1230,21 @@ pub fn installed_here(env: &dyn Fn(&str) -> Option<String>) -> Installed {
     )
 }
 
-/// Why `tiles update` leaves a `tiles` the macOS package or Homebrew
-/// installed, as `installed` says: it would write a second copy to
-/// `~/.local/bin` beside the one that updates another way, and replacing
-/// the package's own needs an administrator. `None` for `--check`, which
-/// names that way, or for a `tiles` installed in place.
+/// Why `tiles update` leaves a `tiles` the macOS package installed, as
+/// `installed` says: it would write a second copy to `~/.local/bin` beside
+/// the one that updates another way, and replacing the package's own needs
+/// an administrator. `None` for `--check`, which names that way, for a
+/// `tiles` installed in place, and for Homebrew's, which `tiles update`
+/// upgrades by running `brew` ([`one`]).
 #[must_use]
 pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
     if args.check {
         return None;
     }
     match installed {
-        Installed::InPlace => None,
+        Installed::InPlace | Installed::Homebrew => None,
         Installed::Package => Some(format!(
             "this tiles came from the Tiles package in {PACKAGE_BIN}; to update it, download tiles-<tag>-macos.pkg from the latest release and open it. tiles update --check says whether one is newer"
-        )),
-        Installed::Homebrew => Some(format!(
-            "this tiles came from Homebrew; to update it, run {BREW_UPGRADE}"
         )),
     }
 }
@@ -1115,9 +1256,18 @@ pub fn main(args: &[String]) -> ExitCode {
         Err(e) => return crate::help::Misuse::of("update", e).exit(),
     };
     let env = |k: &str| std::env::var(k).ok();
-    if let Some(why) = elsewhere(&args, installed_here(&env)) {
+    let installed = installed_here(&env);
+    if let Some(why) = elsewhere(&args, installed) {
         eprintln!("tiles: {why}");
         return ExitCode::FAILURE;
+    }
+    // The running tiles as PATH names it, such as Homebrew's link.
+    let running = crate::shell::this_tiles();
+    if !args.check {
+        let copies = crate::copies::here();
+        if let Some(brewed) = one::homebrews(installed, bin_dir_set(&env), &running, &copies) {
+            return print(one::by_brew(&args, &brewed, &running, &env));
+        }
     }
     let target = match target() {
         Ok(t) => t,
@@ -1147,11 +1297,25 @@ pub fn main(args: &[String]) -> ExitCode {
         dest: bin_dir.join("tiles"),
         running: std::env::current_exe().ok(),
         work: std::env::temp_dir(),
-        latest: &fetch_latest,
+        latest: &|repo| fetch_latest_within(repo, UPDATE_DEADLINE),
         release_key: release_key(),
         ssh_keygen: Path::new(SSH_KEYGEN),
+        curl: Path::new(CURL),
+        host: RELEASES_HOST,
     };
-    match update(&args, &cx) {
+    let done = update(&args, &cx).map(|mut lines| {
+        if !args.check {
+            lines.extend(one::after(&cx.dest, &running, &env));
+        }
+        lines
+    });
+    print(done)
+}
+
+/// Prints `tiles update`'s lines, or why it failed, and returns its exit
+/// code.
+fn print(done: Result<Vec<String>, String>) -> ExitCode {
+    match done {
         Ok(lines) => {
             for l in lines {
                 println!("{}", sanitize::line(&l, 600));
@@ -1280,6 +1444,15 @@ pub fn latest_from_metadata(body: &[u8]) -> Option<Version> {
 ///
 /// What failed, in a few words.
 pub fn fetch_latest(repo: &str) -> Result<Version, String> {
+    fetch_latest_within(repo, CHECK_DEADLINE)
+}
+
+/// The longest `tiles update --check` waits for the latest release, which
+/// a person asked for.
+const UPDATE_DEADLINE: Duration = Duration::from_secs(15);
+
+/// [`fetch_latest`] within `deadline`.
+fn fetch_latest_within(repo: &str, deadline: Duration) -> Result<Version, String> {
     let client = tiles_net::Client::new(&format!("tiles/{}", tiles_intent::TILES_VERSION), false);
     let url = metadata_url(repo);
     let reply = client
@@ -1292,7 +1465,7 @@ pub fn fetch_latest(repo: &str) -> Result<Version, String> {
                 cap: MAX_METADATA_BYTES,
                 poll_status: None,
             },
-            Instant::now() + CHECK_DEADLINE,
+            Instant::now() + deadline,
         )
         .map_err(|f| match f {
             tiles_net::Failure::Status { status, .. } => format!("GitHub answered {status}"),

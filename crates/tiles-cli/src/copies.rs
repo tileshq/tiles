@@ -75,7 +75,7 @@ pub struct Copies {
 /// The version in `answer`, a `tiles --version` output such as `tiles 0.1.2
 /// (intent schema 1)`: its second word, when the first is `tiles` and the
 /// second is fit for a file name.
-fn named(answer: &str) -> Option<String> {
+pub(crate) fn named(answer: &str) -> Option<String> {
     let line = answer.lines().find(|l| !l.trim().is_empty())?;
     let mut words = line.split_whitespace();
     if words.next()? != "tiles" {
@@ -337,6 +337,61 @@ impl Copies {
             .collect()
     }
 
+    /// The `tiles` a terminal runs, with its version: the first copy ahead
+    /// of this one, else this one when it is on `PATH`, else the first copy
+    /// on `PATH`.
+    #[must_use]
+    pub fn runs(&self) -> Option<(&Path, Option<&str>)> {
+        let other = |place| {
+            self.others
+                .iter()
+                .find(|o| o.place == place)
+                .map(|o| (o.path.as_path(), o.version.as_deref()))
+        };
+        other(Place::Ahead)
+            .or_else(|| {
+                self.on_path
+                    .then_some((self.this.as_path(), Some(self.current.as_str())))
+            })
+            .or_else(|| other(Place::Only))
+    }
+
+    /// `tiles check`'s line when another `tiles` is on `PATH` beside this
+    /// one: the one a terminal runs, then the others, each with its
+    /// version. `None` when this is the only one.
+    #[must_use]
+    pub fn check(&self) -> Option<String> {
+        let runs = self.runs()?;
+        if self.others.is_empty() || (!self.on_path && self.others.len() == 1) {
+            return None;
+        }
+        let said = |(p, v): (&Path, Option<&str>)| {
+            format!(
+                "{} ({})",
+                p.display(),
+                v.map_or_else(|| "no version".into(), |v| format!("version {v}"))
+            )
+        };
+        let mut also: Vec<String> = Vec::new();
+        if self.on_path && runs.0 != self.this {
+            also.push(said((self.this.as_path(), Some(self.current.as_str()))));
+        }
+        also.extend(
+            self.others
+                .iter()
+                .filter(|o| o.path != runs.0)
+                .map(|o| said((o.path.as_path(), o.version.as_deref()))),
+        );
+        Some(sanitize::line(
+            &format!(
+                "tiles on PATH: a terminal runs {}; also on PATH: {}; run tiles update to leave one",
+                said(runs),
+                also.join(", ")
+            ),
+            LONGEST,
+        ))
+    }
+
     /// The copies setup offers to move aside.
     #[must_use]
     pub fn moves(&self) -> Vec<&Other> {
@@ -344,14 +399,19 @@ impl Copies {
     }
 
     /// `tiles doctor`'s lines: one per copy ahead of this one, a stale one
-    /// with the command that moves it aside, and one per newer copy behind it.
+    /// with the command that moves it aside, one per newer copy behind it,
+    /// and one per other copy behind it, which `tiles update` settles.
     #[must_use]
     pub fn doctor(&self) -> Vec<String> {
         self.others
             .iter()
             .zip(self.found())
-            .filter(|(o, _)| o.place == Place::Ahead || o.hidden())
+            .filter(|(o, _)| o.place != Place::Only)
             .map(|(o, line)| match o.mv() {
+                _ if o.place == Place::Behind && !o.hidden() => sanitize::line(
+                    &format!("{line}; tiles update leaves one tiles on PATH"),
+                    LONGEST,
+                ),
                 _ if !o.stale() => line,
                 Some(mv) if o.yours => sanitize::line(
                     &format!("{line}; move it aside: {mv}; then open a new terminal tab"),
@@ -451,6 +511,16 @@ mod tests {
             (newer.as_path(), Place::Behind)
         );
         assert_eq!(found.moves(), [ahead]);
+        assert_eq!(found.runs(), Some((old.as_path(), Some("0.1.2"))));
+        assert_eq!(
+            found.check().unwrap(),
+            format!(
+                "tiles on PATH: a terminal runs {} (version 0.1.2); also on PATH: {} (version 0.1.9), {} (version 0.2.0); run tiles update to leave one",
+                old.display(),
+                this.display(),
+                newer.display()
+            )
+        );
         let lines = found.found();
         assert_eq!(
             lines[0],
@@ -511,26 +581,52 @@ mod tests {
         let found = find(&path(&root, &bins), &this, "0.1.9", me(&this), &ask);
         assert_eq!(found.others.len(), 4);
         assert_eq!(found.moves(), Vec::<&super::Other>::new());
+        let doctor = found.doctor();
         assert_eq!(
-            found.doctor(),
-            [format!(
+            doctor[0],
+            format!(
                 "tiles: {}, version 0.2.0, is newer than this one ({}, version 0.1.9) but later on PATH, so a terminal runs this older one; run: '{}' setup",
                 newer.display(),
                 this.display(),
                 newer.display(),
-            )]
+            )
         );
-        for line in &found.found()[1..] {
+        // The same, an older and a silent copy behind are named too, each
+        // with the command that leaves one.
+        assert_eq!(doctor.len(), 4, "{doctor:?}");
+        for (line, said) in found.found()[1..].iter().zip(&doctor[1..]) {
             assert!(line.ends_with(", is later on PATH than this one"), "{line}");
+            assert_eq!(
+                *said,
+                format!("{line}; tiles update leaves one tiles on PATH")
+            );
         }
+        assert_eq!(
+            found.check().unwrap(),
+            format!(
+                "tiles on PATH: a terminal runs {} (version 0.1.9); also on PATH: {} (version 0.2.0), {} (version 0.1.9), {} (version 0.1.2), {} (no version); run tiles update to leave one",
+                this.display(),
+                newer.display(),
+                root.join("same/tiles").display(),
+                root.join("older/tiles").display(),
+                root.join("silent/tiles").display(),
+            )
+        );
         // With a newer one still first, the one behind is no way out.
         tiles(&root, "top", "tiles 9.9.9\n");
         let above = path(&root, &["top", "usr", "brew here"]);
         let found = find(&above, &this, "0.1.9", me(&this), &ask);
         assert!(found.doctor()[1].ends_with(" but later on PATH"));
-        // A development build compares with no release.
+        // A development build compares with no release, so no copy behind
+        // it is newer; each is named as one tiles update settles.
         let dev = find(&path(&root, &bins), &this, "0.0.0", me(&this), &ask);
-        assert!(dev.doctor().is_empty(), "{:?}", dev.doctor());
+        assert!(
+            dev.doctor()
+                .iter()
+                .all(|l| l.ends_with("; tiles update leaves one tiles on PATH")),
+            "{:?}",
+            dev.doctor()
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -648,6 +744,8 @@ mod tests {
         );
         assert_eq!(found.others[0].place, Place::Only);
         assert!(found.moves().is_empty() && found.doctor().is_empty());
+        // One tiles on PATH, though not this one, is no second copy.
+        assert_eq!(found.check(), None);
         assert_eq!(
             found.others[0].mv().unwrap(),
             format!(

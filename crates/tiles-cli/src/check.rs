@@ -47,6 +47,8 @@ pub struct Inputs<'a> {
     /// Whether this is macOS, where `tiles run` shows cards in a window
     /// beside a terminal that draws none ([`crate::companion::kept`]).
     pub macos: bool,
+    /// This `tiles` and the others on `PATH` ([`crate::copies`]).
+    pub copies: &'a crate::copies::Copies,
 }
 
 /// Saved cards described, newest first.
@@ -66,6 +68,8 @@ fn line(ok: bool, fact: &str) -> String {
 #[must_use]
 pub fn report(i: &Inputs<'_>) -> Vec<String> {
     let mut out = vec![version(i.tag)];
+    // Another tiles on PATH: which one a terminal runs (ADR-178).
+    out.extend(i.copies.check().map(|fact| line(false, &fact)));
     let detected = match detect::detect(i.env, i.replies) {
         Ok(d) => {
             let window = crate::companion::kept(i.macos, d.route, i.env);
@@ -725,6 +729,22 @@ mod tests {
         window: Option<(u16, u16)>,
         versions: &[(Harness, Option<String>)],
     ) -> Vec<String> {
+        run_copies(
+            vars,
+            cache,
+            window,
+            versions,
+            &crate::copies::Copies::default(),
+        )
+    }
+
+    fn run_copies(
+        vars: &[(&str, &str)],
+        cache: &Path,
+        window: Option<(u16, u16)>,
+        versions: &[(Harness, Option<String>)],
+        copies: &crate::copies::Copies,
+    ) -> Vec<String> {
         let map: HashMap<String, String> = vars
             .iter()
             .map(|(k, v)| ((*k).into(), (*v).into()))
@@ -748,7 +768,41 @@ mod tests {
             reduce_motion: Some(false),
             versions,
             macos: false,
+            copies,
         })
+    }
+
+    #[test]
+    fn another_tiles_on_path_fails_a_line_that_names_the_one_a_terminal_runs() {
+        use crate::copies::{Copies, Other, Place};
+        let dir = cache("copies");
+        let other = |path: &str, version: &str, place| Other {
+            path: PathBuf::from(path),
+            version: Some(version.into()),
+            against: None,
+            place,
+            yours: true,
+            aside: None,
+            twins: Vec::new(),
+        };
+        let copies = Copies {
+            this: PathBuf::from("/opt/homebrew/bin/tiles"),
+            current: "0.3.2".into(),
+            others: vec![other("/Users/me/.local/bin/tiles", "0.3.1", Place::Ahead)],
+            on_path: true,
+        };
+        let lines = run_copies(&[], &dir, None, &[], &copies);
+        assert_eq!(
+            lines[1],
+            "fail tiles on PATH: a terminal runs /Users/me/.local/bin/tiles (version 0.3.1); also on PATH: /opt/homebrew/bin/tiles (version 0.3.2); run tiles update to leave one"
+        );
+        // One tiles on PATH: no line.
+        let alone = run_copies(&[], &dir, None, &[], &Copies::default());
+        assert!(
+            !alone.iter().any(|l| l.contains("tiles on PATH")),
+            "{alone:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn has(lines: &[String], want: &str) -> bool {
@@ -1252,6 +1306,7 @@ mod tests {
                 reduce_motion: None,
                 versions: &[],
                 macos: false,
+                copies: &crate::copies::Copies::default(),
             })
         };
         let launcher = Found {
@@ -1341,6 +1396,7 @@ mod tests {
                 reduce_motion: None,
                 versions: &[],
                 macos: false,
+                copies: &crate::copies::Copies::default(),
             })
         };
 
@@ -1446,6 +1502,7 @@ mod tests {
                 reduce_motion: None,
                 versions: &[],
                 macos: false,
+                copies: &crate::copies::Copies::default(),
             })
         };
         let launcher = Found {
@@ -1515,6 +1572,7 @@ mod tests {
             reduce_motion: None,
             versions: &[],
             macos: false,
+            copies: &crate::copies::Copies::default(),
         });
         assert!(
             has(&lines, &format!("fail graphics: not asked; {why}")),
@@ -1657,6 +1715,7 @@ mod tests {
                     reduce_motion: None,
                     versions: &[],
                     macos: false,
+                    copies: &crate::copies::Copies::default(),
                 });
                 assert!(
                     lines
@@ -1749,6 +1808,7 @@ mod snapshot_tests {
             reduce_motion: Some(false),
             versions: &versions,
             macos,
+            copies: &crate::copies::Copies::default(),
         })
     }
 
@@ -2042,6 +2102,7 @@ mod motion_tests {
             reduce_motion: system,
             versions: &[],
             macos: false,
+            copies: &crate::copies::Copies::default(),
         })
         .into_iter()
         .find(|l| l.contains(" motion: "))

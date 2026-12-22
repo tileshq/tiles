@@ -1,0 +1,380 @@
+//! The one `tiles` that `tiles update` leaves on `PATH` (ADR-178).
+//!
+//! Homebrew keeps the `tiles` it installed, so when Homebrew has Tiles,
+//! running or later on `PATH`, `tiles update` runs `brew upgrade
+//! tileshq/tap/tiles` in this terminal instead of writing a copy beside
+//! it. Otherwise it updates the `tiles` in its own folder in place. Then
+//! each other `tiles` on `PATH` at a place Tiles' own install writes,
+//! `$TILES_BIN_DIR/tiles` or `~/.local/bin/tiles`, that is the user's file
+//! and answers `--version` as a `tiles`, is renamed `tiles-<version>-old`
+//! beside itself ([`crate::copies::Other::move_aside`]): never deleted,
+//! never Homebrew's link, never a file Tiles did not put there. Any other
+//! copy is named with the command that moves it. The last line says which
+//! `tiles` a terminal runs. When the `tiles` that runs changed, the shell
+//! scripts follow it, and a coding tool still set up with the old one is
+//! handed to the kept one's own `tiles setup`.
+
+use std::ffi::OsStr;
+use std::fs;
+use std::io::IsTerminal as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use tiles_term::sanitize;
+
+use super::{Args, BREW_UPGRADE, Installed, in_cellar};
+use crate::copies::{self, Copies, Other, Place};
+
+/// `p` in a line, cleaned.
+fn shown(p: &Path) -> String {
+    sanitize::line(&p.display().to_string(), 300)
+}
+
+/// Whether `p`, with every link resolved, is a file in Homebrew's Cellar.
+pub(super) fn brewed(p: &Path) -> bool {
+    fs::canonicalize(p).is_ok_and(|real| in_cellar(&real))
+}
+
+/// The `tiles` Homebrew keeps, as `PATH` names it, which `tiles update`
+/// upgrades with `brew`: `running` when it is Homebrew's, else the first
+/// other copy on `PATH` that is. `None` with `TILES_BIN_DIR` set, which
+/// names where to update in place.
+#[must_use]
+pub(super) fn homebrews(
+    installed: Installed,
+    bin_dir_set: bool,
+    running: &Path,
+    copies: &Copies,
+) -> Option<PathBuf> {
+    if bin_dir_set {
+        return None;
+    }
+    if installed == Installed::Homebrew {
+        return Some(running.to_path_buf());
+    }
+    copies
+        .others
+        .iter()
+        .find(|o| brewed(&o.path))
+        .map(|o| o.path.clone())
+}
+
+/// Whether `p` is a file the user can run.
+fn runs(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// The `brew` that keeps `brewed`: the one in the prefix its Cellar is in
+/// (`<prefix>/Cellar/tiles/<version>/bin/tiles`), then
+/// `$HOMEBREW_PREFIX/bin/brew`, then `brew` on `PATH`.
+#[must_use]
+pub(super) fn brew_for(
+    brewed: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+    which: &dyn Fn(&str) -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    let real = fs::canonicalize(brewed).ok();
+    let prefix = real
+        .as_deref()
+        .and_then(|r| r.ancestors().nth(5))
+        .map(|p| p.join("bin/brew"));
+    let named = env("HOMEBREW_PREFIX")
+        .filter(|p| !p.is_empty())
+        .map(|p| PathBuf::from(p).join("bin/brew"));
+    prefix
+        .into_iter()
+        .chain(named)
+        .find(|b| runs(b))
+        .or_else(|| which("brew"))
+}
+
+/// The places Tiles' own install writes `tiles`: `$TILES_BIN_DIR/tiles`
+/// and `~/.local/bin/tiles`, as `scripts/install.sh` and `tiles update`
+/// name them.
+#[must_use]
+pub(super) fn own_places(env: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let set = |k: &str| env(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    set("TILES_BIN_DIR")
+        .map(|d| d.join("tiles"))
+        .into_iter()
+        .chain(set("HOME").map(|h| h.join(".local/bin/tiles")))
+        .collect()
+}
+
+/// What [`settle`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Settled {
+    /// One line per other copy, then the one a terminal runs.
+    pub lines: Vec<String>,
+    /// The copies moved aside, by the paths they had.
+    pub moved: Vec<PathBuf>,
+}
+
+/// Whether `o` is a copy `tiles update` moves aside once `kept` is
+/// current: at one of `own`, the user's, answering `--version` as a
+/// `tiles`, and not Homebrew's.
+fn ours(o: &Other, own: &[PathBuf]) -> bool {
+    own.contains(&o.path) && o.yours && o.version.is_some() && !brewed(&o.path)
+}
+
+/// Leaves `kept`, a `tiles` on `PATH` as `PATH` names it, the one on
+/// `path`: each other copy [`ours`] says is Tiles' own is moved aside, and
+/// each other is named with how to move it. `uid` is the user running
+/// this and `ask` asks a copy its `--version`. No line when `kept` is the
+/// only `tiles` on `path`.
+#[must_use]
+pub(super) fn settle(
+    kept: &Path,
+    path: &OsStr,
+    own: &[PathBuf],
+    uid: u32,
+    ask: &dyn Fn(&Path) -> Option<String>,
+) -> Settled {
+    let version = ask(kept)
+        .as_deref()
+        .and_then(copies::named)
+        .unwrap_or_else(|| "0.0.0".into());
+    let found = copies::find(path, kept, &version, uid, ask);
+    let mut out = Settled::default();
+    if found.others.is_empty() {
+        return out;
+    }
+    let mut left: Vec<&Other> = Vec::new();
+    for o in &found.others {
+        let what = format!(
+            "{}, {}",
+            shown(&o.path),
+            o.version.as_deref().map_or_else(
+                || "which printed no version".into(),
+                |v| format!("version {v}")
+            )
+        );
+        if ours(o, own) {
+            match o.move_aside() {
+                Ok(to) => {
+                    out.lines.push(format!(
+                        "moved the other tiles, {what}, aside to {}",
+                        shown(&to)
+                    ));
+                    out.moved.push(o.path.clone());
+                    continue;
+                }
+                Err(e) => out.lines.push(format!(
+                    "cannot move the other tiles, {what}, aside: {}; {}",
+                    sanitize::line(&e, 200),
+                    o.mv()
+                        .map_or_else(|| "move or remove it".into(), |mv| format!("run: {mv}"))
+                )),
+            }
+        } else if brewed(&o.path) {
+            out.lines.push(format!(
+                "another tiles is on PATH, {what}, from Homebrew; brew uninstall tileshq/tap/tiles removes it"
+            ));
+        } else {
+            let why = if !o.yours {
+                "it is not yours"
+            } else if !own.contains(&o.path) {
+                "Tiles did not put it there"
+            } else {
+                "it does not say it is a tiles"
+            };
+            out.lines.push(format!(
+                "another tiles is on PATH, {what}; {why}, so it is left: {}",
+                o.mv().unwrap_or_else(|| "move or remove it".into())
+            ));
+        }
+        left.push(o);
+    }
+    let first = left
+        .iter()
+        .find(|o| matches!(o.place, Place::Ahead | Place::Only));
+    out.lines.push(match first {
+        Some(o) => format!(
+            "a terminal runs {}, not {}, until that one is moved",
+            shown(&o.path),
+            shown(kept)
+        ),
+        None if found.on_path => {
+            format!("a terminal runs {}, version {version}", shown(kept))
+        }
+        None => format!("{} is not on PATH", shown(kept)),
+    });
+    if !out.moved.is_empty() {
+        out.lines.push(
+            "open a new terminal tab, or run hash -r, so the shell forgets the old one".into(),
+        );
+    }
+    out
+}
+
+/// The files Tiles' setup writes that name the `tiles` a coding tool or a
+/// new terminal starts: its shell scripts, Claude Code's `.claude.json`,
+/// Codex's `config.toml` and `OpenCode`'s `config.json`.
+fn wiring(dirs: &crate::install::Dirs, places: &crate::shell::Places) -> Vec<PathBuf> {
+    vec![
+        places.script.clone(),
+        places.fish.clone(),
+        crate::setup::claude_json(&dirs.home, crate::serve::env("CLAUDE_CONFIG_DIR")),
+        dirs.codex_file(),
+        dirs.opencode_file(),
+    ]
+}
+
+/// Whether one of `files` still names one of `old`, a `tiles` that no
+/// longer runs.
+fn names_any(files: &[PathBuf], old: &[PathBuf]) -> bool {
+    let old: Vec<String> = old.iter().map(|p| p.display().to_string()).collect();
+    files.iter().any(|f| {
+        fs::read_to_string(f).is_ok_and(|text| {
+            old.iter()
+                .any(|o| !o.is_empty() && text.contains(o.as_str()))
+        })
+    })
+}
+
+/// After `kept` is current and the other copies settled: Tiles' shell
+/// scripts follow `kept` ([`crate::shell::follow`]), and when a file
+/// [`wiring`] lists still names one of `old`, the `tiles` that no longer
+/// runs, `kept`'s own `tiles setup` brings it up to date: in a terminal it
+/// runs here and asks once; otherwise the line says to run it.
+fn rewire(
+    kept: &Path,
+    old: &[PathBuf],
+    env: &dyn Fn(&str) -> Option<String>,
+    path: &OsStr,
+) -> Vec<String> {
+    let Some(dirs) = crate::install::Dirs::from_env(env) else {
+        return Vec::new();
+    };
+    let places = crate::shell::Places::new(&dirs, env);
+    let mut out = Vec::new();
+    match crate::shell::follow(&places, kept, path) {
+        Ok(rewritten) => {
+            for (p, moved) in rewritten {
+                out.push(if moved {
+                    format!("pointed {} at {}", shown(&p), shown(kept))
+                } else {
+                    format!("updated {} so new terminals find tiles", shown(&p))
+                });
+            }
+        }
+        Err(e) => out.push(format!(
+            "{e}; run tiles setup to point the shell at the new tiles"
+        )),
+    }
+    if old.is_empty() || !names_any(&wiring(&dirs, &places), old) {
+        return out;
+    }
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        for l in out.drain(..) {
+            println!("{}", sanitize::line(&l, 600));
+        }
+        println!(
+            "your coding tools are still set up with the old tiles; running {} setup",
+            shown(kept)
+        );
+        match Command::new(kept).arg("setup").status() {
+            Ok(s) if s.success() => {}
+            _ => out.push(format!(
+                "{} setup did not finish; run it again to set your coding tools up with this tiles",
+                shown(kept)
+            )),
+        }
+    } else {
+        out.push(format!(
+            "your coding tools are still set up with the old tiles; run {} setup",
+            shown(kept)
+        ));
+    }
+    out
+}
+
+/// [`settle`] and [`rewire`] on this machine once `kept` is current, where
+/// `running` is the `tiles` that ran `tiles update`, as `PATH` names it.
+/// Nothing when `kept` does not run.
+pub(super) fn after(
+    kept: &Path,
+    running: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    if !runs(kept) {
+        return Vec::new();
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let settled = settle(
+        kept,
+        &path,
+        &own_places(env),
+        rustix::process::geteuid().as_raw(),
+        &|p| crate::opencode::ask_with(p, &["--version"], copies::PATIENCE),
+    );
+    let mut old = settled.moved;
+    // The tiles that ran, when it is another file than the one kept.
+    let id = |p: &Path| {
+        use std::os::unix::fs::MetadataExt as _;
+        fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
+    };
+    if running != kept && (id(running).is_none() || id(running) != id(kept)) {
+        old.push(running.to_path_buf());
+    }
+    let mut out = settled.lines;
+    out.extend(rewire(kept, &old, env, &path));
+    out
+}
+
+/// `tiles update` for a `tiles` Homebrew keeps, `brewed`: `brew upgrade
+/// tileshq/tap/tiles` in this terminal, then [`after`]. A named release
+/// is refused: Homebrew installs the latest one only.
+///
+/// # Errors
+///
+/// When a release is named, no `brew` is found, or `brew` fails.
+pub(super) fn by_brew(
+    args: &Args,
+    brewed: &Path,
+    running: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Vec<String>, String> {
+    if let Some(tag) = args.tag {
+        return Err(format!(
+            "Homebrew keeps this machine's tiles, {}, and installs only the latest release, so tiles update cannot install v{tag}; set TILES_BIN_DIR to a folder of your own to install it there",
+            shown(brewed)
+        ));
+    }
+    let brew = brew_for(brewed, env, &crate::which).ok_or_else(|| {
+        format!(
+            "Homebrew keeps this machine's tiles, {}, but brew is not on PATH; run {BREW_UPGRADE}",
+            shown(brewed)
+        )
+    })?;
+    println!(
+        "Homebrew keeps this machine's tiles, {}; running {BREW_UPGRADE}",
+        shown(brewed)
+    );
+    let status = Command::new(&brew)
+        .args(["upgrade", "tileshq/tap/tiles"])
+        .status()
+        .map_err(|e| format!("cannot run {}: {e}", shown(&brew)))?;
+    if !status.success() {
+        return Err(format!(
+            "{BREW_UPGRADE} failed ({}); nothing else was changed",
+            status
+                .code()
+                .map_or_else(|| "it was stopped".into(), |c| format!("exit {c}"))
+        ));
+    }
+    let version = crate::opencode::ask_with(brewed, &["--version"], copies::PATIENCE)
+        .as_deref()
+        .and_then(copies::named)
+        .map_or_else(
+            || "a version it does not say".into(),
+            |v| format!("version {v}"),
+        );
+    let mut out = vec![format!("tiles at {} is {version}", shown(brewed))];
+    out.extend(after(brewed, running, env));
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests;

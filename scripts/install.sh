@@ -9,7 +9,15 @@
 # installed `tiles --version` prints a version. Run in a terminal, piped from
 # curl included, it then runs `tiles setup`, which asks once before it
 # changes anything (ADR-035); with no terminal it prints that next step. It
-# prints one line per step, as tiles setup does (ADR-060).
+# prints one line per step, as tiles setup does (ADR-060), and ends with the
+# one command that updates Tiles next time, tiles update.
+#
+# Run again, it updates the tiles in ~/.local/bin in place, and says from
+# which version. When Homebrew has Tiles (brew install tileshq/tap/tiles),
+# it installs nothing beside it: it runs brew upgrade tileshq/tap/tiles and
+# moves the older copy in ~/.local/bin aside, renamed tiles-<version>-old,
+# so one tiles is left on PATH (ADR-178). With TILES_BIN_DIR, TILES_ARCHIVE
+# or a tag it installs that tiles in place, as before. It never needs gh.
 #
 #   curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh
 #   sh install.sh            # latest release
@@ -61,6 +69,75 @@ unquarantine() {
   fi
 }
 tag="${1:-}"
+# The version a tiles prints, from `tiles 0.3.1 (intent schema 1)`; empty
+# for a file that is not a tiles. Its input is /dev/null, never the pipe
+# this script may be read from.
+version_of() { # <tiles>
+  "$1" --version 2>/dev/null < /dev/null | sed -n '1s/^tiles \([A-Za-z0-9.+_-]*\).*/\1/p'
+}
+# Next time, one command updates Tiles, however it was installed.
+next_time() {
+  echo "Next time: tiles update"
+}
+# Homebrew keeps the tiles it installed (ADR-178). When it has Tiles, and
+# no folder, archive or tag says to install one of Tiles' own, it is
+# upgraded with brew, and Tiles' own copy in $dest, which would shadow it
+# or sit beside it, is moved aside: renamed, never deleted, only a file of
+# the user's that prints a tiles version.
+brew=
+if [ -z "${TILES_ARCHIVE:-}" ] && [ -z "${TILES_BIN_DIR:-}" ] && [ -z "$tag" ]; then
+  for b in "$(command -v brew 2>/dev/null || true)" /opt/homebrew/bin/brew /usr/local/bin/brew; do
+    [ -n "$b" ] && [ -x "$b" ] || continue
+    cellar="$("$b" --cellar 2>/dev/null < /dev/null)" || cellar=
+    if [ -n "$cellar" ] && [ -d "$cellar/tiles" ]; then brew="$b"; break; fi
+  done
+fi
+if [ -n "$brew" ]; then
+  brewed="$("$brew" --prefix 2>/dev/null < /dev/null)/bin/tiles"
+  echo "Tiles install"
+  step "$done_mark" Homebrew "has Tiles; running brew upgrade tileshq/tap/tiles"
+  "$brew" upgrade tileshq/tap/tiles < /dev/null || {
+    echo "tiles: brew upgrade tileshq/tap/tiles failed; nothing else was changed" >&2
+    exit 1
+  }
+  version="$(version_of "$brewed")"
+  [ -n "$version" ] || { echo "tiles: $brewed printed no version after brew upgrade tileshq/tap/tiles" >&2; exit 1; }
+  step "$done_mark" Tiles "Homebrew's $brewed, tiles $version"
+  if [ -f "$dest/tiles" ] && [ ! -L "$dest/tiles" ] && [ -O "$dest/tiles" ]; then
+    old="$(version_of "$dest/tiles")"
+    if [ -n "$old" ]; then
+      to="$dest/tiles-$old-old"
+      n=2
+      while [ -e "$to" ] || [ -L "$to" ]; do
+        if [ "$n" -gt 9 ]; then to=; break; fi
+        to="$dest/tiles-$old-old-$n"
+        n=$((n + 1))
+      done
+      if [ -n "$to" ] && mv -n "$dest/tiles" "$to" && [ ! -e "$dest/tiles" ]; then
+        step "$done_mark" "Old copy" "moved $dest/tiles, tiles $old, aside to $to"
+      else
+        step "$note_mark" "Old copy" "$dest/tiles, tiles $old, is still there; move it aside: mv -n $dest/tiles $dest/tiles-$old-old"
+      fi
+    fi
+  fi
+  runs="$(command -v tiles 2>/dev/null || true)"
+  if [ "$runs" = "$brewed" ]; then
+    step "$done_mark" PATH "a terminal runs $brewed; open a new tab, or run hash -r, so a shell forgets the old one"
+  elif [ -n "$runs" ]; then
+    step "$note_mark" PATH "a terminal runs $runs, not $brewed; tiles doctor says what to move"
+  fi
+  if [ -t 0 ] && [ -t 1 ]; then
+    echo
+    "$brewed" setup
+  elif [ -t 1 ] && (: < /dev/tty) 2>/dev/null; then
+    echo
+    "$brewed" setup < /dev/tty
+  else
+    echo "Next: run tiles setup, which sets Tiles up for every harness it finds after one question."
+  fi
+  next_time
+  exit 0
+fi
 if [ -n "${TILES_ARCHIVE:-}" ]; then
   [ -n "${TILES_SUMS:-}" ] || { echo "tiles: set TILES_SUMS to the release's SHA256SUMS file" >&2; exit 1; }
   sig="$TILES_SUMS.sig"
@@ -121,6 +198,9 @@ step "$done_mark" Checksum "matches SHA256SUMS"
 tar -xzf "$work/$archive" -C "$work"
 unquarantine "$work/${archive%.tar.gz}/tiles"
 mkdir -p "$dest"
+# A tiles already here is updated in place; the step says from which version.
+before=
+if [ -f "$dest/tiles" ]; then before="$(version_of "$dest/tiles")"; fi
 install -m 0755 "$work/${archive%.tar.gz}/tiles" "$dest/tiles"
 unquarantine "$dest/tiles"
 # A binary macOS stops prints nothing: Gatekeeper kills an unsigned one, and
@@ -134,7 +214,11 @@ if ! version="$("$dest/tiles" --version 2>/dev/null)" || [ -z "$version" ]; then
   echo "tiles: macOS Gatekeeper or the laptop's endpoint security software most likely stopped it. Open System Settings > Privacy & Security; if it names tiles, choose Open Anyway and run this script again. On a managed laptop, ask IT to allow tiles. Then check with: $dest/tiles --version" >&2
   exit 1
 fi
-step "$done_mark" Tiles "installed $dest/tiles, $version"
+if [ -n "$before" ]; then
+  step "$done_mark" Tiles "updated $dest/tiles from $before, $version"
+else
+  step "$done_mark" Tiles "installed $dest/tiles, $version"
+fi
 # Piped from curl, the script's stdin is the pipe, so tiles setup reads its
 # one question from the terminal at /dev/tty when stdout is a terminal and
 # /dev/tty opens (ADR-059).
@@ -187,3 +271,4 @@ elif [ "$setup" = tty ]; then
 else
   echo "Next: run tiles setup, which sets Tiles up for every harness it finds after one question."
 fi
+next_time

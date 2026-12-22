@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::{
-    Args, Context, Installed, RELEASES_REPO, SSH_KEYGEN, State, Version, archive_version,
-    doctor_line, due, elsewhere, expected_sum, installed, latest_from_metadata, metadata_url,
-    notice, parse, read_state, refresh, release_key, repo, sha256, state_path, update,
+    Args, CURL, Context, Installed, RELEASES_HOST, RELEASES_REPO, SSH_KEYGEN, State, Version,
+    archive_version, doctor_line, due, elsewhere, expected_sum, installed, latest_from_metadata,
+    metadata_url, notice, parse, read_state, refresh, release_key, repo, sha256, state_path,
+    update,
 };
 
 const TARGET: &str = "aarch64-apple-darwin";
@@ -169,6 +170,52 @@ fn gh_log(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("gh.log")).unwrap_or_default()
 }
 
+/// A loopback address nothing listens on: a download from it fails at
+/// once.
+const CLOSED: &str = "http://127.0.0.1:9";
+
+/// A loopback HTTP server for the files in `dir`, as GitHub serves a public
+/// release: `/<repo>/releases/latest` redirects to `.../tag/<latest>`, a
+/// release file redirects to `/assets/<file>`, which serves the file, and
+/// anything else is `404`. It logs each request's path and serves until the
+/// test process ends.
+struct Releases {
+    host: String,
+    server: tiles_net::loopback::Server,
+}
+
+impl Releases {
+    fn serve(dir: &Path, latest: &str) -> Self {
+        use tiles_net::loopback::{Answer, Server};
+        let (dir, latest) = (dir.to_path_buf(), latest.to_string());
+        let server = Server::start(move |path| {
+            let file = path.rsplit('/').next().unwrap_or("");
+            let here = dir.join(file);
+            if path.ends_with("/releases/latest") {
+                Answer::redirect(
+                    &path.replace("/releases/latest", &format!("/releases/tag/{latest}")),
+                )
+            } else if path.contains("/releases/tag/") {
+                Answer::new("200 OK", b"a release page")
+            } else if path.contains("/releases/download/") && here.is_file() {
+                Answer::redirect(&format!("/assets/{file}"))
+            } else if path.starts_with("/assets/") && here.is_file() {
+                Answer::new("200 OK", &std::fs::read(here).unwrap())
+            } else {
+                Answer::new("404 Not Found", b"Not Found")
+            }
+        });
+        Self {
+            host: server.base.clone(),
+            server,
+        }
+    }
+
+    fn requests(&self) -> Vec<String> {
+        self.server.requests()
+    }
+}
+
 struct Machine {
     root: PathBuf,
     vars: HashMap<String, String>,
@@ -177,6 +224,9 @@ struct Machine {
     /// The release key this `tiles` pins: the test key.
     key: String,
     ssh_keygen: PathBuf,
+    /// Where public release pages are served: by default a loopback port
+    /// nothing listens on, so a test never reaches the network.
+    host: String,
 }
 
 impl Machine {
@@ -202,6 +252,7 @@ impl Machine {
             current: "0.1.4",
             key: test_key(),
             ssh_keygen: PathBuf::from(SSH_KEYGEN),
+            host: CLOSED.to_string(),
         }
     }
 
@@ -224,6 +275,8 @@ impl Machine {
                 latest: &|_| Err("GitHub answered 404".into()),
                 release_key: &self.key,
                 ssh_keygen: &self.ssh_keygen,
+                curl: Path::new(CURL),
+                host: &self.host,
             },
         )
     }
@@ -633,22 +686,138 @@ fn check_only_reports() {
     m.assert_clean();
 }
 
+/// What curl says of [`CLOSED`], whose words differ by version.
+fn refused_by(e: &str, url: &str) -> bool {
+    e.starts_with(&format!("cannot download {url}: curl exited 7 ("))
+}
+
 #[test]
-fn without_gh_signed_in_the_steps_for_a_download_by_hand_are_printed() {
+fn without_gh_signed_in_the_public_release_is_downloaded_checked_and_installed() {
+    // No gh at all, then one that is signed out: both download the public
+    // release with curl, by the URLs scripts/install.sh uses.
+    for gh in [false, true] {
+        let mut m = Machine::new(if gh { "public-signed-out" } else { "public" });
+        let releases = Releases::serve(&m.root.join("releases"), "v9.9.9");
+        m.host.clone_from(&releases.host);
+        m.gh = gh.then(|| fake_gh(&m.root, &m.root.join("releases"), "v9.9.9", 1));
+        let lines = m.run(&Args::default()).unwrap();
+        assert_eq!(
+            lines[0],
+            format!(
+                "updated tiles from 0.1.4 to 9.9.9 at {}",
+                m.dest().display()
+            )
+        );
+        assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+        let name = format!("tiles-v9.9.9-{TARGET}.tar.gz");
+        assert_eq!(
+            releases.requests(),
+            [
+                "/tileshq/tiles/releases/latest".to_string(),
+                "/tileshq/tiles/releases/tag/v9.9.9".into(),
+                format!("/tileshq/tiles/releases/download/v9.9.9/{name}"),
+                format!("/assets/{name}"),
+                "/tileshq/tiles/releases/download/v9.9.9/SHA256SUMS".into(),
+                "/assets/SHA256SUMS".into(),
+                "/tileshq/tiles/releases/download/v9.9.9/SHA256SUMS.sig".into(),
+                "/assets/SHA256SUMS.sig".into(),
+            ]
+        );
+        assert_eq!(gh_log(&m.root), if gh { "auth status\n" } else { "" });
+        m.assert_clean();
+    }
+    // A named release is downloaded without asking for the latest.
+    let mut m = Machine::new("public-tag");
+    let releases = Releases::serve(&m.root.join("releases"), "v9.9.9");
+    m.host.clone_from(&releases.host);
+    m.gh = None;
+    m.run(&Args {
+        tag: Some(Version(9, 9, 9)),
+        ..Args::default()
+    })
+    .unwrap();
+    assert!(
+        !releases.requests().iter().any(|r| r.ends_with("/latest")),
+        "{:?}",
+        releases.requests()
+    );
+    assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+}
+
+#[test]
+fn a_public_release_that_is_tampered_or_not_signed_by_the_release_key_is_refused() {
+    let refused = |name: &str, spoil: &dyn Fn(&Path), why: &str| {
+        let mut m = Machine::new(name);
+        spoil(&m.root.join("releases"));
+        let releases = Releases::serve(&m.root.join("releases"), "v9.9.9");
+        m.host.clone_from(&releases.host);
+        m.gh = None;
+        let e = m.run(&Args::default()).unwrap_err();
+        assert_eq!(e, why, "{name}");
+        assert_eq!(
+            m.installed_says(),
+            "tiles 0.1.4 (intent schema 1)\n",
+            "{name}"
+        );
+        m.assert_clean();
+    };
+    let archive = format!("tiles-v9.9.9-{TARGET}.tar.gz");
+    refused(
+        "public-tampered",
+        &|dir| {
+            let mut bytes = std::fs::read(dir.join(&archive)).unwrap();
+            bytes.extend_from_slice(b"tampered");
+            std::fs::write(dir.join(&archive), bytes).unwrap();
+        },
+        &format!("{archive} does not match SHA256SUMS; nothing was replaced"),
+    );
+    refused(
+        "public-other-key",
+        &|dir| sign(&dir.join("SHA256SUMS"), "other", "tiles-release"),
+        "SHA256SUMS is not signed by the Tiles release key; nothing was replaced",
+    );
+    refused(
+        "public-rewritten-sums",
+        &|dir| {
+            // Another first digit of the sum, under the old signature.
+            let sums = std::fs::read_to_string(dir.join("SHA256SUMS")).unwrap();
+            let other = if sums.starts_with('0') { "1" } else { "0" };
+            std::fs::write(dir.join("SHA256SUMS"), format!("{other}{}", &sums[1..])).unwrap();
+        },
+        "SHA256SUMS is not signed by the Tiles release key; nothing was replaced",
+    );
+    refused(
+        "public-unsigned",
+        &|dir| std::fs::remove_file(dir.join("SHA256SUMS.sig")).unwrap(),
+        "release v9.9.9 of tileshq/tiles has no SHA256SUMS.sig, the signature of SHA256SUMS, so its checksums cannot be trusted; nothing was replaced",
+    );
+}
+
+#[test]
+fn offline_without_gh_the_steps_for_a_download_by_hand_are_printed() {
     let mut m = Machine::new("steps");
     m.gh = None;
     let e = m.run(&Args::default()).unwrap_err();
+    let url = format!("{CLOSED}/tileshq/tiles/releases/latest");
+    assert!(refused_by(&e, &url), "{e}");
+    let (first, rest) = e.split_once('\n').unwrap();
+    assert!(
+        first.ends_with(
+            "), so tiles update cannot download the release itself. Download it by hand:"
+        ),
+        "{first}"
+    );
     assert_eq!(
-        e,
+        rest,
         format!(
-            "gh is not on PATH, so tiles update cannot download the release itself. Download it by hand:
-  1. open https://github.com/tileshq/tiles/releases/latest in a browser signed in to GitHub as an account that can read tileshq/tiles
+            "  1. open https://github.com/tileshq/tiles/releases/latest in a browser signed in to GitHub as an account that can read tileshq/tiles
   2. download tiles-<tag>-{TARGET}.tar.gz, SHA256SUMS and SHA256SUMS.sig
   3. run TILES_ARCHIVE=~/Downloads/tiles-<tag>-{TARGET}.tar.gz TILES_SUMS=~/Downloads/SHA256SUMS tiles update
      with <tag> the release's tag, such as v0.1.5
 tiles update checks SHA256SUMS.sig against the Tiles release key and the archive against SHA256SUMS, then removes the quarantine flag the browser adds. Or install gh, run gh auth login, then tiles update"
         )
     );
+    // A named release that cannot be downloaded names its own page.
     let mut m = Machine::new("signed-out");
     m.gh = Some(fake_gh(&m.root, &m.root.join("releases"), "v9.9.9", 1));
     let e = m
@@ -657,10 +826,9 @@ tiles update checks SHA256SUMS.sig against the Tiles release key and the archive
             ..Args::default()
         })
         .unwrap_err();
-    assert!(
-        e.starts_with("gh is not signed in as an account that can read tileshq/tiles, so"),
-        "{e}"
-    );
+    let url =
+        format!("{CLOSED}/tileshq/tiles/releases/download/v9.9.9/tiles-v9.9.9-{TARGET}.tar.gz");
+    assert!(refused_by(&e, &url), "{e}");
     assert!(e.contains("releases/tag/v9.9.9 in a browser"), "{e}");
     assert!(e.contains(&format!(
         "TILES_ARCHIVE=~/Downloads/tiles-v9.9.9-{TARGET}.tar.gz "
@@ -669,14 +837,63 @@ tiles update checks SHA256SUMS.sig against the Tiles release key and the archive
     assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
 }
 
+#[test]
+fn the_public_release_is_fetched_over_https_only_from_the_releases_host() {
+    assert_eq!(RELEASES_HOST, "https://github.com");
+    assert_eq!(CURL, "/usr/bin/curl");
+    let mut m = Machine::new("https-only");
+    m.gh = None;
+    m.host = RELEASES_HOST.into();
+    let curl = m.root.join("curl");
+    script(
+        &curl,
+        &format!(
+            "echo \"$*\" >> \"{}\"\necho 'curl: (6) Could not resolve host: github.com' >&2\nexit 6",
+            m.root.join("curl.log").display()
+        ),
+    );
+    let env = |k: &str| m.vars.get(k).cloned();
+    let e = update(
+        &Args::default(),
+        &Context {
+            env: &env,
+            gh: None,
+            current: m.current,
+            target: TARGET,
+            dest: m.dest(),
+            running: Some(m.dest()),
+            work: m.root.join("work"),
+            latest: &|_| Err(String::new()),
+            release_key: &m.key,
+            ssh_keygen: &m.ssh_keygen,
+            curl: &curl,
+            host: &m.host,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        e.starts_with("cannot download https://github.com/tileshq/tiles/releases/latest: curl exited 6 (Could not resolve host: github.com), so tiles update"),
+        "{e}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(m.root.join("curl.log")).unwrap(),
+        "-fsSL --connect-timeout 10 --max-filesize 268435456 --proto =https --proto-redir =https --tlsv1.2 -o /dev/null -w %{url_effective} https://github.com/tileshq/tiles/releases/latest\n"
+    );
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    m.assert_clean();
+}
+
 /// `update` and `--check` on `m`, whose `gh` cannot be started, say `why`
 /// and no path of the machine's, and the steps by hand follow.
 fn assert_cannot_run_gh(m: &Machine, why: &str) {
+    // Without gh, the release comes from the public page, offline here.
     let e = m.run(&Args::default()).unwrap_err();
     assert!(
-        e.starts_with(&format!(
-            "cannot run gh: {why}, so tiles update cannot download the release itself. Download it by hand:\n  1. open https://github.com/tileshq/tiles/releases/latest in a browser"
-        )),
+        refused_by(&e, &format!("{CLOSED}/tileshq/tiles/releases/latest")),
+        "{e}"
+    );
+    assert!(
+        e.contains(", so tiles update cannot download the release itself. Download it by hand:\n  1. open https://github.com/tileshq/tiles/releases/latest in a browser"),
         "{e}"
     );
     assert!(
@@ -937,6 +1154,8 @@ fn a_tiles_off_path_or_run_from_elsewhere_is_named() {
             latest: &|_| Err(String::new()),
             release_key: &m.key,
             ssh_keygen: &m.ssh_keygen,
+            curl: Path::new(CURL),
+            host: &m.host,
         },
     )
     .unwrap();
@@ -1492,16 +1711,14 @@ fn a_tiles_in_homebrews_cellar_is_homebrews_under_any_prefix() {
 }
 
 #[test]
-fn homebrews_tiles_is_told_brew_upgrade_and_tiles_update_refuses() {
+fn homebrews_tiles_is_told_brew_upgrade_and_tiles_update_runs_it() {
     let update = Args::default();
     let check = Args {
         check: true,
         ..Args::default()
     };
-    assert_eq!(
-        elsewhere(&update, Installed::Homebrew).as_deref(),
-        Some("this tiles came from Homebrew; to update it, run brew upgrade tileshq/tap/tiles")
-    );
+    // tiles update runs brew itself (one::by_brew), so it refuses nothing.
+    assert_eq!(elsewhere(&update, Installed::Homebrew), None);
     assert_eq!(elsewhere(&check, Installed::Homebrew), None);
     let (old, new) = (Version::parse("0.3.0"), Version::parse("0.3.1").unwrap());
     assert_eq!(

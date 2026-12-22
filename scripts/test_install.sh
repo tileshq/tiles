@@ -244,4 +244,66 @@ mv "$work/release-SHA256SUMS.sig" "$work/release/SHA256SUMS.sig"
 [ "$(wc -l < "$work/out9.txt")" -eq 1 ] || { cat "$work/out9.txt"; echo "FAIL: an unsigned release: not one line"; exit 1; }
 grep -q "^tiles: cannot download https://github.com/tileshq/tiles/releases/download/v0.0.0/SHA256SUMS.sig, the signature of SHA256SUMS" "$work/out9.txt" || { cat "$work/out9.txt"; echo "FAIL: missing signature not named"; exit 1; }
 [ ! -e "$work/gh.log" ] || { cat "$work/gh.log"; echo "FAIL: install.sh called gh"; exit 1; }
-echo "install.sh: good archive installs, the PATH hint names the startup file of the shell in SHELL, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run is refused, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS and gh is never called, and a bad tag or a failed download installs nothing"
+# Run again, it updates the tiles in place and says from which version, and
+# every run ends with the one command for next time. The archive above was
+# tampered with, so these runs read the signed release's.
+TILES_ARCHIVE="$work/release/$name.tar.gz" TILES_SUMS="$work/release/SHA256SUMS" TILES_BIN_DIR="$work/bin3" sh "$installer" > "$work/again.txt"
+grep -qF "  Tiles      (updated $work/bin3/tiles from 0.0.0, tiles 0.0.0" "$work/again.txt" || { cat "$work/again.txt"; echo "FAIL: an update in place does not say from which version"; exit 1; }
+for f in out.txt again.txt outn.txt; do
+  [ "$(tail -n 1 "$work/$f")" = "Next time: tiles update" ] || { cat "$work/$f"; echo "FAIL: $f does not end with the command for next time"; exit 1; }
+done
+
+# Homebrew has Tiles (ADR-178): install.sh runs brew upgrade tileshq/tap/tiles
+# with its input away from the piped script, installs nothing beside it,
+# moves Tiles' own older copy in ~/.local/bin aside, names the tiles a
+# terminal runs, and never downloads or calls gh. A fake brew answers
+# --cellar and --prefix for a prefix in $work/hb and logs the rest.
+hb="$work/hb"
+mkdir -p "$hb/Cellar/tiles/9.9.9/bin" "$hb/bin" "$work/hbhome/.local/bin"
+printf '#!/bin/sh\necho "tiles 9.9.9 (intent schema 1)"\n' > "$hb/Cellar/tiles/9.9.9/bin/tiles"
+chmod +x "$hb/Cellar/tiles/9.9.9/bin/tiles"
+ln -s ../Cellar/tiles/9.9.9/bin/tiles "$hb/bin/tiles"
+cat > "$hb/bin/brew" <<BREW
+#!/bin/sh
+case "\$1" in
+  --cellar) echo "$hb/Cellar" ;;
+  --prefix) echo "$hb" ;;
+  *) echo "\$*" >> "$work/brew.log"
+     if read -r line; then echo "brew read the script: \$line" >> "$work/brew.log"; fi
+     exit \${BREW_EXIT:-0} ;;
+esac
+BREW
+chmod +x "$hb/bin/brew"
+old_copy() {
+  printf '#!/bin/sh\necho "tiles 0.3.1 (intent schema 1)"\n' > "$work/hbhome/.local/bin/tiles"
+  chmod +x "$work/hbhome/.local/bin/tiles"
+}
+old_copy
+: > "$work/curl.log"
+cat "$installer" | PATH="$work/fakebin:$work/hbhome/.local/bin:$hb/bin:$PATH" HOME="$work/hbhome" SHELL=/bin/zsh env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS sh > "$work/hb.txt" 2>&1 || { cat "$work/hb.txt"; echo "FAIL: install.sh with Homebrew's tiles failed"; exit 1; }
+[ "$(cat "$work/brew.log")" = "upgrade tileshq/tap/tiles" ] || { cat "$work/brew.log"; echo "FAIL: brew was not run once, apart from the piped script"; exit 1; }
+[ ! -e "$work/hbhome/.local/bin/tiles" ] && [ -x "$work/hbhome/.local/bin/tiles-0.3.1-old" ] || { ls -la "$work/hbhome/.local/bin"; echo "FAIL: the old copy was not moved aside"; exit 1; }
+for row in \
+  "  Homebrew   (has Tiles; running brew upgrade tileshq/tap/tiles)" \
+  "  Tiles      (Homebrew's $hb/bin/tiles, tiles 9.9.9)" \
+  "  Old copy   (moved $work/hbhome/.local/bin/tiles, tiles 0.3.1, aside to $work/hbhome/.local/bin/tiles-0.3.1-old)" \
+  "  PATH       (a terminal runs $hb/bin/tiles; open a new tab, or run hash -r, so a shell forgets the old one)"; do
+  grep -qF "$row" "$work/hb.txt" || { cat "$work/hb.txt"; echo "FAIL: no step line: $row"; exit 1; }
+done
+[ "$(tail -n 1 "$work/hb.txt")" = "Next time: tiles update" ] || { cat "$work/hb.txt"; echo "FAIL: the Homebrew run does not end with the command for next time"; exit 1; }
+[ ! -s "$work/curl.log" ] && [ ! -e "$work/gh.log" ] || { cat "$work/curl.log"; echo "FAIL: downloaded or called gh beside Homebrew"; exit 1; }
+# A failed brew upgrade stops there, the old copy kept.
+: > "$work/brew.log"
+old_copy
+if PATH="$work/fakebin:$work/hbhome/.local/bin:$hb/bin:$PATH" HOME="$work/hbhome" BREW_EXIT=1 env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS sh "$installer" > "$work/hbfail.txt" 2>&1; then
+  cat "$work/hbfail.txt"; echo "FAIL: a failed brew upgrade reported success"; exit 1
+fi
+grep -q "^tiles: brew upgrade tileshq/tap/tiles failed; nothing else was changed\$" "$work/hbfail.txt" || { cat "$work/hbfail.txt"; echo "FAIL: a failed brew upgrade not named"; exit 1; }
+[ -e "$work/hbhome/.local/bin/tiles" ] || { echo "FAIL: the old copy was moved after a failed brew upgrade"; exit 1; }
+# TILES_BIN_DIR names a folder of the user's own: brew is left alone.
+: > "$work/brew.log"
+PATH="$hb/bin:$PATH" HOME="$work/hbhome" TILES_ARCHIVE="$work/release/$name.tar.gz" TILES_SUMS="$work/release/SHA256SUMS" TILES_BIN_DIR="$work/hbhome/.local/bin" sh "$installer" > "$work/hbdir.txt"
+grep -qF "  Tiles      (updated $work/hbhome/.local/bin/tiles from 0.3.1, tiles 0.0.0" "$work/hbdir.txt" || { cat "$work/hbdir.txt"; echo "FAIL: TILES_BIN_DIR beside Homebrew did not update in place"; exit 1; }
+[ ! -s "$work/brew.log" ] || { cat "$work/brew.log"; echo "FAIL: brew ran with TILES_BIN_DIR set"; exit 1; }
+
+echo "install.sh: good archive installs, the PATH hint names the startup file of the shell in SHELL, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run is refused, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, and every run ends with tiles update for next time"

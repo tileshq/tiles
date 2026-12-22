@@ -675,6 +675,7 @@ fn check_main(tag: Option<&str>) -> ExitCode {
         reduce_motion: motion::system_reduce_motion(),
         versions: &versions,
         macos: cfg!(target_os = "macos"),
+        copies: &copies::here(),
     });
     for l in &lines {
         println!("{l}");
