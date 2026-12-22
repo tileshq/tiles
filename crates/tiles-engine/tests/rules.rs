@@ -5873,8 +5873,9 @@ fn reads_as(read: &str, name: &str) -> bool {
 }
 
 /// `reads_as` accepts a name whole or cut with an ellipsis around the part
-/// it keeps, and rejects an ellipsis with no readable part or parts out of
-/// the name's order (ADR-010, ADR-139).
+/// it keeps, and rejects an ellipsis with no readable part, a part the name
+/// does not hold, a start the name does not open with, and parts that
+/// overlap or run out of the name's order (ADR-010, ADR-139).
 #[test]
 fn reads_as_accepts_a_name_whole_or_cut_with_an_ellipsis() {
     for (read, name) in [
@@ -5889,6 +5890,9 @@ fn reads_as_accepts_a_name_whole_or_cut_with_an_ellipsis() {
         ("…", "Revenue"),
         ("……", "Revenue"),
         ("Revenue…again", "Revenue adjusted"),
+        ("Profit…", "Revenue"),
+        ("Revenue…venue", "Revenue"),
+        ("Revenue…enue…", "Revenue growth"),
     ] {
         assert!(!reads_as(read, name), "{read:?} does not read as {name:?}");
     }
@@ -5898,7 +5902,8 @@ fn reads_as_accepts_a_name_whole_or_cut_with_an_ellipsis() {
 /// cut at its logical end, as `fit_end` draws it, the ellipsis comes first
 /// and the name's start follows; cut at its logical start, as `fit_around`
 /// draws a name kept from a word to its end, the name's end comes first and
-/// the ellipsis follows.
+/// the ellipsis follows. Cut in the middle, it keeps its start, an ellipsis
+/// and its end.
 #[test]
 fn reads_as_accepts_a_right_to_left_name_cut_on_either_side() {
     let name = "المبيعات";
@@ -5917,6 +5922,10 @@ fn reads_as_accepts_a_right_to_left_name_cut_on_either_side() {
     assert!(
         !reads_as("المبي…", name),
         "a trailing ellipsis on a right-to-left name does not keep its start"
+    );
+    assert!(
+        reads_as("الم…ات", name),
+        "a right-to-left name cut in the middle keeps its start, an ellipsis and its end"
     );
 }
 
