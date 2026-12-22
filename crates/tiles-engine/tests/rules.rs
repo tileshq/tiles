@@ -7831,7 +7831,7 @@ fn m23_a_matrix_reads_a_row_then_a_column_as_the_one_cell_where_they_meet() {
 }
 
 #[test]
-fn m23_a_matrix_names_its_cell_on_the_route_a_model_takes_and_backs_it_with_a_number() {
+fn m23_a_matrix_names_its_cell_on_the_route_a_model_takes() {
     let e = engine();
     let rings = |s: &Scene| {
         s.part(Part::Guide)
@@ -7883,42 +7883,83 @@ fn m23_a_matrix_names_its_cell_on_the_route_a_model_takes_and_backs_it_with_a_nu
         named, ["North"; 4],
         "M23: one label on both axes names its row"
     );
-    // A named value too long for its narrow cell takes the headline's two
-    // figures rather than going unwritten.
-    let rows: Vec<serde_json::Value> = (0..14)
-        .flat_map(|w| {
-            ["A", "B"].map(
-                |r| serde_json::json!({"week": format!("W{w}"), "team": r, "n": 1_234_567 + w}),
-            )
-        })
-        .collect();
-    let mut v = intent(
-        "matrix",
-        &serde_json::json!({"x": "week", "row": "team", "y": "n"}),
-        &rows,
-    );
-    v["title"] = "Team B peaks in W9".into();
-    v["highlight"] = serde_json::json!(["B", "W9"]);
-    let s = scene_of(&v).unwrap();
-    assert_eq!(
-        texts(&s, Part::Value),
-        ["1.2M"],
-        "M23: the named value, shortened to fit"
-    );
-    // A row and a column whose cell no row fills: a note says nothing is
-    // ringed.
-    let mut v = fixture("matrix");
-    v["title"] = "The Dec cohort has no month 5 yet".into();
-    v["highlight"] = serde_json::json!(["Dec", "Month 5"]);
-    let mut empty = tiles_intent::parse(&v.to_string()).unwrap();
-    let said = e.read_notes(&empty);
-    e.mend(&mut empty);
-    for notes in [&said, &empty.notes] {
-        assert!(
-            notes.iter().any(|n| n.contains("a cell no row fills")),
-            "M23: the empty named cell is noted, {notes:?}"
+}
+
+#[test]
+fn m23_a_matrix_names_one_diagonal_cell_through_mend_as_without() {
+    let e = engine();
+    let regions = ["North", "South", "East", "West"];
+    let pivot = |skip: Option<(&str, &str)>| {
+        let rows: Vec<serde_json::Value> = regions
+            .iter()
+            .enumerate()
+            .flat_map(|(i, from)| {
+                regions
+                    .iter()
+                    .enumerate()
+                    .filter(move |(_, to)| skip != Some((*from, **to)))
+                    .map(move |(j, to)| {
+                        serde_json::json!({"from": from, "to": to, "units": 5 + 10 * i + j})
+                    })
+            })
+            .collect();
+        let mut v = intent(
+            "matrix",
+            &serde_json::json!({"x": "to", "row": "from", "y": "units"}),
+            &rows,
         );
-    }
+        v["title"] = "North keeps the least stock at home".into();
+        v["highlight"] = serde_json::json!(["North", "North"]);
+        v
+    };
+    let ringed = |s: &Scene| {
+        let named: Vec<(String, String)> = s
+            .marks()
+            .filter(|m| m.highlighted)
+            .map(|m| {
+                let tip = m.tip.as_deref().unwrap();
+                (
+                    tip_value(tip, "from").unwrap(),
+                    tip_value(tip, "to").unwrap(),
+                )
+            })
+            .collect();
+        let rings = s
+            .part(Part::Guide)
+            .filter(|i| matches!(i.shape, Shape::Line { .. }))
+            .count();
+        (named, rings)
+    };
+    // A from/to pivot naming `[row, column]` on the diagonal: the chart
+    // tool's route keeps both values through mend, and both routes ring
+    // the one cell where North meets North.
+    let v = pivot(None);
+    let mut mended = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut mended);
+    assert_eq!(
+        mended.highlight,
+        ["North", "North"],
+        "M23: mend keeps a [row, column] that names one label twice, {:?}",
+        mended.notes
+    );
+    let one = (vec![("North".to_string(), "North".to_string())], 1);
+    let after = e.scene(&mended, &Options::default()).unwrap();
+    assert_eq!(ringed(&after), one, "M23: one diagonal cell after mend");
+    let before = scene_of(&v).unwrap();
+    assert_eq!(ringed(&before), one, "M23: one diagonal cell unmended");
+    // The same pivot with no North-to-North row: the highlight stays two
+    // values, and the card rings no cell.
+    let v = pivot(Some(("North", "North")));
+    let mut mended = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut mended);
+    assert_eq!(
+        mended.highlight,
+        ["North", "North"],
+        "M23: mend keeps the empty diagonal's [row, column], {:?}",
+        mended.notes
+    );
+    let s = e.scene(&mended, &Options::default()).unwrap();
+    assert_eq!(ringed(&s), (vec![], 0), "M23: an empty cell rings nothing");
 }
 
 #[test]

@@ -1077,9 +1077,6 @@ pub(crate) fn read_notes(form: &Form, intent: &Intent, pal: &Palette) -> Vec<Str
         Vec::new()
     };
     notes.extend(title_highlight(form, intent, pal).map(|h| title_note(&h)));
-    if form.options.matrix {
-        notes.extend(heatmap::empty_named_note(intent));
-    }
     notes
 }
 
@@ -1208,11 +1205,6 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         waterfall::mend(intent);
     }
     mend_highlight(form, intent, pal);
-    if form.options.matrix
-        && let Some(n) = heatmap::empty_named_note(intent)
-    {
-        intent.notes.push(n);
-    }
     if intent.note.is_some() && intent.highlight.is_empty() {
         intent.note = None;
         intent
@@ -1286,10 +1278,11 @@ fn mend_numbers(form: &Form, intent: &mut Intent) {
 /// [`mend`] for the highlight: ignored on a form without categories, a
 /// measure's value read as its row's category, a value that names nothing
 /// left out, a bar-line's line kept alone where the highlight and the title
-/// name it, a label the title does not name left out, one series kept where
-/// only one can take the accent, and the line or one series the title names
-/// taken where none is left, with one note on what the title check left
-/// out written once that highlight is known.
+/// name it, a label the title does not name left out, a matrix's `[row,
+/// column]` naming one label twice kept as its diagonal cell, one series
+/// kept where only one can take the accent, and the line or one series the
+/// title names taken where none is left, with one note on what the title
+/// check left out written once that highlight is known.
 fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
     let asked = intent.highlight.clone();
     let mut unnamed: Vec<String> = Vec::new();
@@ -1360,6 +1353,9 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             }
         }
         unnamed = unnamed_highlight(form, intent, kept, valued, &cols);
+        if form.options.matrix {
+            heatmap::keep_diagonal(&asked, &mut intent.highlight);
+        }
     }
     // Small multiples colour every named panel; only lines that share one
     // plot keep one accent.

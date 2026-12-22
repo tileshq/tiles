@@ -56,25 +56,16 @@ const KEY_TOP: f32 = 10.0;
 /// card's colour rather than ink.
 const DARK_CELL: f32 = 0.55;
 
-/// The note for a matrix highlight that names a row then a column whose
-/// cell no row fills: the card can ring nothing there.
-pub(super) fn empty_named_note(intent: &Intent) -> Option<String> {
-    let [r, x] = intent.highlight.as_slice() else {
-        return None;
-    };
-    let (rc, xc, yc) = (
-        intent.column("row")?,
-        intent.column("x")?,
-        intent.column("y")?,
-    );
-    let rows = &intent.table.rows;
-    let has = |c: usize, l: &str| rows.iter().any(|row| row[c].label() == l);
-    let filled = rows
-        .iter()
-        .any(|row| row[rc].label() == *r && row[xc].label() == *x && row[yc].number().is_some());
-    (has(rc, r) && has(xc, x) && !filled).then(|| {
-        format!("The highlight names row \"{r}\" and column \"{x}\", a cell no row fills, so no cell is ringed.")
-    })
+/// A matrix's `[row, column]` highlight `asked` that names one label twice,
+/// which mend keeps as one value in `highlight`, kept as both, so it names
+/// the diagonal cell as it does unmended.
+pub(super) fn keep_diagonal(asked: &[String], highlight: &mut Vec<String>) {
+    if let [r, x] = asked
+        && r == x
+        && *highlight == [r.as_str()]
+    {
+        highlight.push(x.clone());
+    }
 }
 
 /// Refuses more rows than the grid draws, naming the form.
@@ -473,22 +464,8 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
                 );
             }
             let style = if hl { vs.with_weight(600) } else { vs };
-            let full = nf.format(*v);
-            // A named value too long for its cell takes the headline's two
-            // figures, and may run into the gap beside it, so the number the
-            // title stands on is always written where it fits at all.
-            let text = if fits(c, &full, style, inner) {
-                Some(full)
-            } else if hl {
-                let short = NumberFormat::for_headline(&values)
-                    .shorter()
-                    .with_unit(c.intent.unit)
-                    .format(*v);
-                fits(c, &short, style, (cell_w, inner.1)).then_some(short)
-            } else {
-                None
-            };
-            if let Some(text) = text.filter(|_| every || hl) {
+            let text = nf.format(*v);
+            if (every || hl) && fits(c, &text, style, inner) {
                 let at = c.items.len();
                 c.text(
                     Part::Value,
