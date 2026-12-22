@@ -90,6 +90,24 @@ fn card_file(name: &str) -> Option<CardFile> {
     }
 }
 
+/// How many cards are saved in the cards directory `cards`: each `<id>.png`,
+/// as [`Cache::clear`] counts them, not their entrance frames or any other
+/// file; 0 when it cannot be listed.
+#[must_use]
+pub fn saved_cards(cards: &Path) -> usize {
+    fs::read_dir(cards).map_or(0, |entries| {
+        entries
+            .filter_map(Result::ok)
+            .filter(|e| {
+                e.file_name()
+                    .to_str()
+                    .and_then(card_file)
+                    .is_some_and(|k| k == CardFile::Card)
+            })
+            .count()
+    })
+}
+
 /// Whether the temporary file at `path` is locked, as the process that
 /// writes it keeps it until it is in place. The kernel ends a lock with its
 /// process, so a file nobody will finish never is, whatever its name says.
@@ -639,6 +657,7 @@ mod tests {
         std::fs::write(cards.join("notes.txt"), b"mine").unwrap();
         std::fs::write(cards.join("0000zz.png"), b"not a card id").unwrap();
         std::fs::create_dir_all(dir.join("run/42")).unwrap();
+        assert_eq!(super::saved_cards(&cards), 2);
         assert_eq!(cache.clear().unwrap(), 2);
         let mut left: Vec<String> = std::fs::read_dir(&cards)
             .unwrap()

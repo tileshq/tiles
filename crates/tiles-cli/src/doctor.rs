@@ -1,13 +1,15 @@
 //! `tiles doctor`: the terminal, the image route and why, the cell size cards
-//! are drawn for and where it came from, each harness and its add-on, the card
+//! are drawn for and where it came from, each coding tool, the card
 //! cache, and the Omni configuration, with no secret in any line (ADR-008,
 //! ADR-009). The Omni key is reported as set or not; the URL
 //! only by its host. With Omni, or an Omni login that cannot be read
 //! (ADR-074), or a registered source configured, an install that still runs a
 //! Tiles tool without asking is flagged with the command that fixes it; each
-//! registered source adds its own lines after these. Each harness's row names
-//! its version and the newest one Tiles was proved on, and the update check's
-//! setting and last run have a line (ADR-032). After the harness rows, a
+//! registered source adds its own lines after these. Each coding tool's row
+//! names its version, the newest one Tiles was tested with, and whether Tiles
+//! is installed for it, in the same words for each; the update check's
+//! setting and last run have a line (ADR-032), and the `network:` line names
+//! only what Tiles reaches on this machine. After the harness rows, a
 //! `setup:` line names the harnesses `tiles setup` would set up (ADR-035),
 //! and a `shell:` line says whether a harness typed at a zsh, bash or fish
 //! prompt starts through `tiles run`, and through which files (ADR-069). On
@@ -16,7 +18,7 @@
 
 use std::path::PathBuf;
 
-use tiles_omni::{ConfigError, Login, OmniConfig, SecretStore};
+use tiles_omni::{Login, OmniConfig, SecretStore};
 use tiles_term::detect::{self, Replies};
 
 use crate::harness::Harness;
@@ -69,26 +71,32 @@ pub struct Inputs<'a> {
     pub copies: Vec<String>,
 }
 
-fn installed(h: Harness, dirs: Option<&Dirs>) -> &'static str {
-    let exists = |p: Option<PathBuf>| p.is_some_and(|p| p.exists());
-    match h {
-        Harness::Pi => {
-            if exists(dirs.map(|d| d.home.join(".pi/agent/extensions/tiles/index.ts"))) {
-                "add-on installed"
-            } else {
-                "add-on not installed (tiles run pi loads it per session)"
-            }
-        }
-        Harness::OpenCode => {
-            if exists(dirs.map(|d| d.config_home.join("opencode/tiles-instructions.md"))) {
-                "installed (config.json)"
-            } else {
-                "not installed (tiles run opencode loads Tiles per session)"
-            }
-        }
-        Harness::Claude | Harness::Codex => {
-            "MCP server per session through tiles run; tiles install adds it for good"
-        }
+/// Whether `tiles install` (or `tiles setup`) has set Tiles up for `h`, in
+/// the same words for every coding tool: Pi's extension, `OpenCode`'s
+/// instruction file, the `tiles` server in Claude Code's `.claude.json` (in
+/// the `CLAUDE_CONFIG_DIR` `env` gives, else in the home folder) or in
+/// Codex's `config.toml`. Without it, `tiles run` still loads Tiles for one
+/// session; the `setup:` line under the rows names the lasting fix.
+fn installed(h: Harness, dirs: Option<&Dirs>, env: &dyn Fn(&str) -> Option<String>) -> String {
+    let exists = |p: PathBuf| p.exists();
+    let yes = dirs.is_some_and(|d| match h {
+        Harness::Pi => exists(crate::install::pi_extension(&d.home).join("index.ts")),
+        Harness::OpenCode => exists(d.config_home.join("opencode/tiles-instructions.md")),
+        Harness::Claude => crate::setup::claude_has_tiles(&d.home, env("CLAUDE_CONFIG_DIR")),
+        Harness::Codex => crate::install::codex_has_tiles(&d.codex_home),
+    });
+    let tiles = if h == Harness::Pi {
+        "Tiles extension"
+    } else {
+        "Tiles"
+    };
+    if yes {
+        format!("{tiles} installed")
+    } else {
+        format!(
+            "{tiles} not installed; tiles run {} loads it per session",
+            h.name()
+        )
     }
 }
 
@@ -171,11 +179,11 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
     out
 }
 
-/// The `harnesses:` line and one row per harness, with its version and
-/// install state.
+/// The `coding tools:` line and one row per coding tool, with its version
+/// and install state.
 fn harness_lines(i: &Inputs<'_>) -> Vec<String> {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
-    let mut out = vec!["harnesses:".to_string()];
+    let mut out = vec!["coding tools:".to_string()];
     for h in Harness::ALL {
         match (i.which)(h.name()) {
             Some(path) => {
@@ -191,7 +199,7 @@ fn harness_lines(i: &Inputs<'_>) -> Vec<String> {
                     h.name(),
                     clean(&path.display().to_string()),
                     version.unwrap_or_default(),
-                    installed(h, i.dirs.as_ref())
+                    installed(h, i.dirs.as_ref(), i.env)
                 ));
                 if let (Harness::OpenCode, Some(found)) = (h, i.opencode) {
                     out.push(format!(
@@ -230,16 +238,17 @@ fn stale_lines(i: &Inputs<'_>, tools: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// The Omni line, and whether there is a login every installed server uses,
-/// readable or not (ADR-074); the Omni CLI's is not one.
-fn omni_line(i: &Inputs<'_>) -> (String, bool) {
+/// The Omni line; whether there is a login every installed server uses,
+/// readable or not (ADR-074), which the Omni CLI's is not; and the host
+/// Omni queries go to, when there is a login to send them with.
+fn omni_line(i: &Inputs<'_>) -> (String, bool, Option<String>) {
     let clean = |s: &str| tiles_term::sanitize::line(s, 200);
     match OmniConfig::read(i.env, i.set, i.secrets) {
         Login::Found(cfg) => {
             let cli = cfg.source == tiles_omni::Source::OmniCli;
+            let host = clean(cfg.base.authority());
             let line = format!(
-                "omni: configured for {}, API key set {}, {}{}",
-                clean(cfg.base.authority()),
+                "omni: connected to {host}, API key set {}, {}{}",
                 match cfg.source {
                     tiles_omni::Source::Environment => {
                         "in the environment (TILES_OMNI_URL and TILES_OMNI_API_KEY)"
@@ -257,12 +266,9 @@ fn omni_line(i: &Inputs<'_>) -> (String, bool) {
                     ""
                 }
             );
-            (line, !cli)
+            (line, !cli, Some(host))
         }
-        Login::Absent => {
-            let why = ConfigError::Missing("URL").to_string();
-            (format!("omni: not configured: {}", clean(&why)), false)
-        }
+        Login::Absent => (NOT_CONNECTED.to_string(), false, None),
         Login::Unreadable(source, e) => (
             format!(
                 "omni: {} a login, but it cannot be used: {}",
@@ -270,7 +276,31 @@ fn omni_line(i: &Inputs<'_>) -> (String, bool) {
                 clean(&e.to_string())
             ),
             source != tiles_omni::Source::OmniCli,
+            None,
         ),
+    }
+}
+
+/// The Omni line with no Omni URL anywhere Tiles reads one.
+const NOT_CONNECTED: &str = "omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)";
+
+/// What Tiles reaches over the network on its own: the daily update check
+/// while it runs (ADR-032), Omni queries to its host while there is a login
+/// (ADR-005), and each configured source's hosts, in words.
+fn network_line(update: bool, omni: Option<&str>, sources: &[String]) -> String {
+    let mut reached: Vec<String> = Vec::new();
+    if update {
+        reached.push("the daily update check (api.github.com)".into());
+    }
+    if let Some(host) = omni {
+        reached.push(format!("Omni queries to {host}"));
+    }
+    reached.extend(sources.iter().cloned());
+    let named: Vec<&str> = reached.iter().map(String::as_str).collect();
+    match named.as_slice() {
+        [] => "network: none".into(),
+        [one] => format!("network: only {one}"),
+        _ => format!("network: {}", crate::setup::listed(&named)),
     }
 }
 
@@ -305,20 +335,16 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
     out.extend(harness_lines(i));
     match &i.cache {
         Ok(dir) => {
-            let cards = std::fs::read_dir(dir.join("cards")).map_or(0, |d| {
-                d.filter_map(Result::ok)
-                    .filter(|e| e.path().extension().is_some_and(|x| x == "png"))
-                    .count()
-            });
+            let cards = tiles_mcp::cache::saved_cards(&dir.join("cards"));
             out.push(format!(
-                "cards: {} ({cards} saved)",
-                clean(&dir.display().to_string())
+                "cards: {}, {cards} saved",
+                clean(&dir.join("cards").display().to_string())
             ));
         }
         Err(e) => out.push(format!("cards: {}", clean(e))),
     }
     let mut data_tools = i.data_tools.clone();
-    let (line, installs_use_it) = omni_line(i);
+    let (line, installs_use_it, omni_host) = omni_line(i);
     if installs_use_it {
         data_tools.extend([tiles_mcp::OMNI_TOPICS_TOOL, tiles_mcp::OMNI_FIELDS_TOOL]);
     }
@@ -330,17 +356,12 @@ pub fn report(i: &Inputs<'_>) -> Vec<String> {
         i.update,
         crate::update::now(),
     )));
-    let mut network =
-        "network: none, except Omni queries to the host above (ADR-005), the update check (ADR-032)"
-            .to_string();
-    for hosts in &i.network {
-        network.push_str(", ");
-        network.push_str(&clean(hosts));
-    }
-    if let Some(at) = network.rfind(", ") {
-        network.replace_range(at..at + 2, " and ");
-    }
-    out.push(network);
+    let sources: Vec<String> = i.network.iter().map(|h| clean(h)).collect();
+    out.push(network_line(
+        i.update.is_some(),
+        omni_host.as_deref(),
+        &sources,
+    ));
     out
 }
 
@@ -456,7 +477,7 @@ mod tests {
         let said = text(Some("2.0.32"));
         assert!(
             said.contains(
-                "  opencode /u/.local/bin/opencode  not installed (tiles run opencode loads Tiles per session)\n           OpenCode 2.0.32, a launcher with a background service: tiles run passes --standalone"
+                "  opencode /u/.local/bin/opencode  Tiles not installed; tiles run opencode loads it per session\n           OpenCode 2.0.32, a launcher with a background service: tiles run passes --standalone"
             ),
             "{said}"
         );
@@ -474,9 +495,9 @@ mod tests {
         );
     }
 
-    /// ADR-032: each harness's row names its version and the one Tiles was
-    /// proved on; the update notice follows the version line and the
-    /// check's setting comes before the network line.
+    /// ADR-032: each coding tool's row names its version and the one Tiles
+    /// was tested with; the update notice follows the version line and the
+    /// check's setting comes before the network line, which names the check.
     #[test]
     fn the_rows_name_each_version_and_the_update_check_has_a_line() {
         use crate::harness::Harness;
@@ -515,13 +536,13 @@ mod tests {
         let joined = text.join("\n");
         assert!(
             joined.contains(
-                "\n  pi       /usr/local/bin/pi  1.7.0 (proved on 1.10.0)  add-on not installed"
+                "\n  pi       /usr/local/bin/pi  1.7.0 (tested with 1.10.0)  Tiles extension not installed; tiles run pi loads it per session\n"
             ),
             "{joined}"
         );
         assert!(
             joined.contains(
-                "\n  codex    /usr/local/bin/codex  version unknown (proved on 0.179.0)  MCP server"
+                "\n  codex    /usr/local/bin/codex  version unknown (tested with 0.179.0)  Tiles not installed; tiles run codex loads it per session\n"
             ),
             "{joined}"
         );
@@ -533,7 +554,7 @@ mod tests {
         assert!(text[network - 1].starts_with("update check: "), "{joined}");
         assert_eq!(
             text[network],
-            "network: none, except Omni queries to the host above (ADR-005) and the update check (ADR-032)"
+            "network: only the daily update check (api.github.com)"
         );
     }
 
@@ -651,13 +672,13 @@ mod tests {
         assert!(text.contains("  codex    not found on PATH"));
         assert!(
             text.contains(
-                "omni: configured for acme.omniapp.co, API key set in the environment (TILES_OMNI_URL and TILES_OMNI_API_KEY)"
+                "omni: connected to acme.omniapp.co, API key set in the environment (TILES_OMNI_URL and TILES_OMNI_API_KEY)"
             ),
             "{text}"
         );
         let text = run(&[], &Store(Some(KEY.into())));
         assert!(
-            text.contains("omni: configured for acme.omniapp.co, API key set in the Keychain"),
+            text.contains("omni: connected to acme.omniapp.co, API key set in the Keychain"),
             "{text}"
         );
         let text = run(
@@ -669,7 +690,7 @@ mod tests {
         );
         assert!(
             text.contains(
-                "omni: configured for cli.omniapp.co, API key set in the Omni CLI environment (OMNI_BASE_URL and OMNI_API_TOKEN, together), for sessions tiles run starts and Codex with Tiles installed only, every shared model; Codex gets TILES_OMNI_MODEL_ID with this login"
+                "omni: connected to cli.omniapp.co, API key set in the Omni CLI environment (OMNI_BASE_URL and OMNI_API_TOKEN, together), for sessions tiles run starts and Codex with Tiles installed only, every shared model; Codex gets TILES_OMNI_MODEL_ID with this login"
             ),
             "{text}"
         );
@@ -682,7 +703,7 @@ mod tests {
             &Store(Some(KEY.into())),
         );
         assert!(
-            text.contains("omni: configured for acme.omniapp.co, API key set in the Keychain"),
+            text.contains("omni: connected to acme.omniapp.co, API key set in the Keychain"),
             "{text}"
         );
         let text = run(
@@ -696,7 +717,7 @@ mod tests {
         );
         assert!(
             text.contains(
-                "omni: configured for tiles.omniapp.co, API key set in the environment (TILES_OMNI_URL and TILES_OMNI_API_KEY)"
+                "omni: connected to tiles.omniapp.co, API key set in the environment (TILES_OMNI_URL and TILES_OMNI_API_KEY)"
             ),
             "{text}"
         );
@@ -913,7 +934,9 @@ mod tests {
                 update: None,
                 data_tools: vec!["warehouse_models", "warehouse_columns"],
                 codex_timeout: Some(330),
-                network: vec!["warehouse calls to bigquery.googleapis.com and oauth2.googleapis.com (ADR-031)"],
+                network: vec![
+                    "warehouse calls to bigquery.googleapis.com and oauth2.googleapis.com",
+                ],
                 setup: Vec::new(),
                 copies: Vec::new(),
             })
@@ -933,7 +956,7 @@ mod tests {
         );
         assert!(
             said.ends_with(
-                "network: none, except Omni queries to the host above (ADR-005), the update check (ADR-032) and warehouse calls to bigquery.googleapis.com and oauth2.googleapis.com (ADR-031)"
+                "network: only warehouse calls to bigquery.googleapis.com and oauth2.googleapis.com"
             ),
             "{said}"
         );
@@ -1093,7 +1116,7 @@ mod tests {
                 );
             }
         }
-        assert!(run(&[], &Store(None)).contains("omni: not configured: no Omni URL"));
+        assert!(run(&[], &Store(None)).contains(&format!("\n{}\n", super::NOT_CONNECTED)));
     }
 
     #[test]
@@ -1151,5 +1174,298 @@ mod tests {
             Plan::Current(PathBuf::from("/bin/opencode")),
         )]);
         assert!(!current.iter().any(|l| l.contains("tiles setup")));
+    }
+
+    /// Installs Tiles under `dirs` for each coding tool in `set_up`, as
+    /// `tiles install` leaves it.
+    fn install_for(dirs: &Dirs, set_up: &[crate::harness::Harness]) {
+        use crate::harness::Harness;
+        let write = |path: PathBuf, text: &str| {
+            crate::addons::write_file(&path, text.as_bytes()).unwrap();
+        };
+        for h in set_up {
+            match h {
+                Harness::Pi => write(
+                    crate::install::pi_extension(&dirs.home).join("index.ts"),
+                    "",
+                ),
+                Harness::OpenCode => {
+                    let instructions = dirs.config_home.join("opencode/tiles-instructions.md");
+                    write(instructions.clone(), "");
+                    let config = crate::addons::opencode_config(
+                        "/opt/tiles",
+                        &[],
+                        &tiles_mcp::source::Reach::default(),
+                        &[],
+                        &instructions,
+                    );
+                    write(
+                        dirs.config_home.join("opencode/config.json"),
+                        &config.to_string(),
+                    );
+                }
+                Harness::Claude => write(
+                    dirs.home.join(".claude.json"),
+                    r#"{"mcpServers":{"tiles":{"command":"/opt/tiles","args":["mcp"]}}}"#,
+                ),
+                Harness::Codex => write(
+                    dirs.codex_home.join("config.toml"),
+                    "[mcp_servers.tiles]\ncommand = \"/opt/tiles\"\nargs = [\"mcp\"]\n",
+                ),
+            }
+        }
+    }
+
+    /// A machine for the whole-report snapshots: a home under `name` where
+    /// Tiles is installed for each coding tool in `set_up`, every install
+    /// asking before an Omni call, and the report `tiles doctor` prints there
+    /// in Warp with the coding tools in `on_path` at their tested versions.
+    fn snapshot(
+        name: &str,
+        on_path: &[crate::harness::Harness],
+        set_up: &[crate::harness::Harness],
+        omni: bool,
+    ) -> (PathBuf, String) {
+        use crate::harness::Harness;
+        let root = std::env::temp_dir().join(format!("tiles-doctor-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dirs = Dirs {
+            home: root.join("home"),
+            config_home: root.join("home/.config"),
+            codex_home: root.join("home/.codex"),
+        };
+        install_for(&dirs, set_up);
+        crate::install::reapply_approvals(
+            &dirs,
+            &[tiles_mcp::OMNI_TOPICS_TOOL, tiles_mcp::OMNI_FIELDS_TOOL],
+            None,
+        );
+        let env = |k: &str| match k {
+            "TERM_PROGRAM" => Some("WarpTerminal".to_string()),
+            "TILES_UPDATE_CHECK" => Some("off".to_string()),
+            _ => None,
+        };
+        let which = |p: &str| {
+            on_path
+                .iter()
+                .any(|h| h.name() == p)
+                .then(|| PathBuf::from(format!("/usr/local/bin/{p}")))
+        };
+        let versions: Vec<(Harness, Option<String>)> = [
+            (Harness::Pi, "1.10.0"),
+            (Harness::OpenCode, "1.19.6"),
+            (Harness::Claude, "2.1.354"),
+            (Harness::Codex, "0.179.0"),
+        ]
+        .into_iter()
+        .filter(|(h, _)| on_path.contains(h))
+        .map(|(h, v)| (h, Some(v.to_string())))
+        .collect();
+        let opencode = crate::opencode::Found {
+            cli: Some(crate::opencode::Cli::Public),
+            version: Some("1.19.6".into()),
+        };
+        // What tiles doctor passes from tiles setup's plans and the shell's
+        // status line, each pinned in its own tests.
+        let plans: Vec<(Harness, crate::setup::Plan)> = on_path
+            .iter()
+            .filter(|h| !set_up.contains(h))
+            .map(|h| {
+                (
+                    *h,
+                    crate::setup::Plan::Install(PathBuf::from(h.name()), Vec::new()),
+                )
+            })
+            .collect();
+        let mut setup = crate::setup::hints(&plans);
+        setup.push(format!(
+            "  shell: Tiles is in zsh ({}): pi, opencode, claude and codex typed in a new terminal tab start with Tiles",
+            dirs.home.join(".zshrc").display()
+        ));
+        let replies = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|WarpTerminal\x1b\\\x1b[?62c");
+        let text = report(&Inputs {
+            env: &env,
+            set: &|k| env(k).is_some(),
+            replies: Some(&replies),
+            not_asked: None,
+            window: Some((8, 16)),
+            which: &which,
+            secrets: &Store(omni.then(|| KEY.to_string())),
+            cache: Ok(root.join("cache")),
+            dirs: Some(dirs),
+            opencode: on_path.contains(&Harness::OpenCode).then_some(&opencode),
+            reduce_motion: None,
+            versions: &versions,
+            update: None,
+            data_tools: Vec::new(),
+            codex_timeout: None,
+            network: Vec::new(),
+            setup,
+            copies: Vec::new(),
+        })
+        .join("\n");
+        (root, text)
+    }
+
+    /// The first lines of every snapshot, through `motion:`.
+    fn snapshot_head() -> String {
+        format!(
+            "tiles {} (chart schema {})
+terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+  answers: XTVERSION WarpTerminal, kitty graphics yes, sixel no
+  cell size: 16x32 device px, from the window size, read as points
+  scale: 2 device px a CSS px, as the terminal proves none
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+",
+            tiles_intent::TILES_VERSION,
+            tiles_intent::SCHEMA_VERSION
+        )
+    }
+
+    #[test]
+    fn snapshot_of_a_healthy_setup() {
+        use crate::harness::Harness;
+        let (root, text) = snapshot("healthy", &Harness::ALL, &Harness::ALL, true);
+        assert_eq!(
+            text,
+            format!(
+                "{}coding tools:
+  pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles extension installed
+  opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
+           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
+  claude   /usr/local/bin/claude  2.1.354 (tested with 2.1.354)  Tiles installed
+  codex    /usr/local/bin/codex  0.179.0 (tested with 0.179.0)  Tiles installed
+  shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
+cards: {root}/cache/cards, 0 saved
+omni: connected to acme.omniapp.co, API key set in the Keychain, every shared model
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: only Omni queries to acme.omniapp.co",
+                snapshot_head(),
+                home = root.join("home").display(),
+                root = root.display(),
+            )
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn snapshot_with_a_coding_tool_missing_and_one_not_set_up() {
+        use crate::harness::Harness;
+        let (root, text) = snapshot(
+            "missing",
+            &[Harness::Pi, Harness::OpenCode, Harness::Claude],
+            &[Harness::Pi, Harness::OpenCode],
+            true,
+        );
+        assert_eq!(
+            text,
+            format!(
+                "{}coding tools:
+  pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles extension installed
+  opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
+           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
+  claude   /usr/local/bin/claude  2.1.354 (tested with 2.1.354)  Tiles not installed; tiles run claude loads it per session
+  codex    not found on PATH
+  setup: Tiles is not set up, or is out of date, for Claude Code; run tiles setup
+  shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
+cards: {root}/cache/cards, 0 saved
+omni: connected to acme.omniapp.co, API key set in the Keychain, every shared model
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: only Omni queries to acme.omniapp.co",
+                snapshot_head(),
+                home = root.join("home").display(),
+                root = root.display(),
+            )
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn snapshot_with_omni_not_connected() {
+        use crate::harness::Harness;
+        let (root, text) = snapshot("no-omni", &Harness::ALL, &Harness::ALL, false);
+        assert_eq!(
+            text,
+            format!(
+                "{}coding tools:
+  pi       /usr/local/bin/pi  1.10.0 (tested with 1.10.0)  Tiles extension installed
+  opencode /usr/local/bin/opencode  1.19.6 (tested with 1.19.6)  Tiles installed
+           OpenCode 1.19.6, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6
+  claude   /usr/local/bin/claude  2.1.354 (tested with 2.1.354)  Tiles installed
+  codex    /usr/local/bin/codex  0.179.0 (tested with 0.179.0)  Tiles installed
+  shell: Tiles is in zsh ({home}/.zshrc): pi, opencode, claude and codex typed in a new terminal tab start with Tiles
+cards: {root}/cache/cards, 0 saved
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: none",
+                snapshot_head(),
+                home = root.join("home").display(),
+                root = root.display(),
+            )
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A card drawn with motion on is saved with its entrance frames, its
+    /// geometry and its call; the `cards:` line counts its `<id>.png` once,
+    /// as `tiles cache clear` does.
+    #[test]
+    fn the_cards_line_counts_a_card_with_its_entrance_frames_once() {
+        let dir = std::env::temp_dir().join(format!("tiles-doctor-cards-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cache = tiles_mcp::cache::Cache::open(&dir).unwrap();
+        cache.write_card("00000a", b"png").unwrap();
+        cache
+            .write_frames("00000a", &vec![b"frame".to_vec(); 12])
+            .unwrap();
+        cache.write_meta("00000a", &serde_json::json!({})).unwrap();
+        cache.write_call("00000a", &serde_json::json!({})).unwrap();
+        let env = |_: &str| None;
+        let said = report(&Inputs {
+            env: &env,
+            set: &|_| false,
+            replies: None,
+            not_asked: Some("not a terminal"),
+            window: None,
+            which: &|_| None,
+            secrets: &Store(None),
+            cache: Ok(dir.clone()),
+            dirs: None,
+            opencode: None,
+            reduce_motion: None,
+            versions: &[],
+            update: None,
+            data_tools: Vec::new(),
+            codex_timeout: None,
+            network: Vec::new(),
+            setup: Vec::new(),
+            copies: Vec::new(),
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        let line = format!("cards: {}, 1 saved", dir.join("cards").display());
+        assert!(said.contains(&line), "{said:#?}");
+    }
+
+    #[test]
+    fn the_network_line_names_only_what_tiles_reaches() {
+        use super::network_line;
+        assert_eq!(network_line(false, None, &[]), "network: none");
+        assert_eq!(
+            network_line(true, None, &[]),
+            "network: only the daily update check (api.github.com)"
+        );
+        assert_eq!(
+            network_line(true, Some("acme.omniapp.co"), &[]),
+            "network: the daily update check (api.github.com) and Omni queries to acme.omniapp.co"
+        );
+        assert_eq!(
+            network_line(
+                true,
+                Some("acme.omniapp.co"),
+                &["warehouse calls to bigquery.googleapis.com".into()]
+            ),
+            "network: the daily update check (api.github.com), Omni queries to acme.omniapp.co and warehouse calls to bigquery.googleapis.com"
+        );
     }
 }

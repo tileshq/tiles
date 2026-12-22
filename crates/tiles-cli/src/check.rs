@@ -456,7 +456,7 @@ fn saved(cards: &Path) -> Vec<String> {
 }
 
 fn cache_line(cards: &Path) -> String {
-    let count = saved(cards).len();
+    let count = tiles_mcp::cache::saved_cards(cards);
     line(true, &format!("cards: {}, {count} saved", cards.display()))
 }
 

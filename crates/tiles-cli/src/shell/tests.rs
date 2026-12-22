@@ -261,7 +261,7 @@ fn round_trip(name: &str, before: Option<&[u8]>) -> Option<Vec<u8>> {
     );
     let again = plan_for(&places, "zsh").unwrap();
     assert!(again.edits.is_empty(), "{again:?}");
-    assert!(status_line(Some(&again)).starts_with("shell: wired for zsh through "));
+    assert!(status_line(Some(&again)).starts_with("shell: Tiles is in zsh ("));
     let done = undo(&places, false).unwrap();
     assert!(done.contains(&Undone::Deleted(places.script.clone())));
     assert!(!places.script.exists());
@@ -373,7 +373,7 @@ fn the_status_line_says_what_is_wired_and_what_is_not() {
     let p = plan(&places, &shell_is("zsh"), &tiles, &of(&Harness::ALL)).unwrap();
     assert_eq!(
         status_line(Some(&p)),
-        "shell: not wired for zsh: plain sessions get no inline card; run tiles setup"
+        "shell: Tiles is not in zsh yet, so a coding tool typed there starts without it; run tiles setup"
     );
     apply(&p.edits).unwrap();
     let p = plan(&places, &shell_is("zsh"), &tiles, &of(&Harness::ALL)).unwrap();
@@ -381,14 +381,14 @@ fn the_status_line_says_what_is_wired_and_what_is_not() {
     assert_eq!(
         status_line(Some(&p)),
         format!(
-            "shell: wired for zsh through {}: pi, opencode, claude and codex typed in a new terminal start through tiles run",
+            "shell: Tiles is in zsh ({}): pi, opencode, claude and codex typed in a new terminal tab start with Tiles",
             places.zshrc.display()
         )
     );
     let other = plan_for(&places, "zsh").unwrap();
     assert!(
         status_line(Some(&other)).ends_with(&format!(
-            "start through {}; tiles setup rewrites the script for this tiles",
+            "start with {}; tiles setup points them at this tiles",
             tiles.display()
         )),
         "{other:?}"
@@ -398,7 +398,7 @@ fn the_status_line_says_what_is_wired_and_what_is_not() {
     assert_eq!(
         status_line(Some(&gone)),
         format!(
-            "shell: wired for zsh through {}, but {} is missing, so pi, opencode, claude and codex typed in a new terminal start plain; run tiles setup",
+            "shell: Tiles is in zsh ({}), but {} is missing, so pi, opencode, claude and codex typed in a new terminal tab start without Tiles; run tiles setup",
             places.zshrc.display(),
             tiles.display()
         )
@@ -428,7 +428,7 @@ fn a_wired_shell_reads_as_wired_while_another_waits_for_its_lines() {
     assert_eq!(
         status_line(Some(&p)),
         format!(
-            "shell: wired for zsh through {}: pi, opencode, claude and codex typed in a new terminal start through tiles run; bash not wired yet: run tiles setup",
+            "shell: Tiles is in zsh ({}): pi, opencode, claude and codex typed in a new terminal tab start with Tiles; Tiles is not in bash yet: run tiles setup",
             places.zshrc.display()
         )
     );
@@ -436,7 +436,7 @@ fn a_wired_shell_reads_as_wired_while_another_waits_for_its_lines() {
     assert_eq!(
         status_line(Some(&zsh(&Harness::ALL))),
         format!(
-            "shell: wired for zsh through {}, but {} is missing, so pi, opencode, claude and codex typed in a new terminal start plain; run tiles setup; bash not wired yet: run tiles setup",
+            "shell: Tiles is in zsh ({}), but {} is missing, so pi, opencode, claude and codex typed in a new terminal tab start without Tiles; run tiles setup; Tiles is not in bash yet: run tiles setup",
             places.zshrc.display(),
             tiles.display()
         )
@@ -455,7 +455,7 @@ fn the_scripts_follow_the_harnesses_on_path() {
     assert_eq!(p.edits, Vec::<Edit>::new());
     assert_eq!(p.commands, [Harness::Pi]);
     assert!(
-        status_line(Some(&p)).ends_with(": pi typed in a new terminal starts through tiles run"),
+        status_line(Some(&p)).ends_with(": pi typed in a new terminal tab starts with Tiles"),
         "{p:?}"
     );
     let more = zsh(&[Harness::Pi, Harness::Claude]);
@@ -475,7 +475,7 @@ fn the_scripts_follow_the_harnesses_on_path() {
     assert_eq!(more.to_wire(), [Kind::Zsh, Kind::Fish]);
     assert!(
         status_line(Some(&more)).ends_with(
-            ": pi typed in a new terminal starts through tiles run; claude not wired yet: run tiles setup"
+            ": pi typed in a new terminal tab starts with Tiles; claude typed there does not start with Tiles yet: run tiles setup"
         ),
         "{more:?}"
     );
@@ -484,13 +484,13 @@ fn the_scripts_follow_the_harnesses_on_path() {
     assert_eq!(p.commands, [Harness::Pi, Harness::Claude]);
     assert!(
         status_line(Some(&p))
-            .ends_with(": pi and claude typed in a new terminal start through tiles run"),
+            .ends_with(": pi and claude typed in a new terminal tab start with Tiles"),
         "{p:?}"
     );
     let fewer = zsh(&[Harness::Claude]);
     assert!(
         status_line(Some(&fewer)).ends_with(
-            ": pi and claude typed in a new terminal start through tiles run; tiles setup removes the function for pi, no longer on PATH"
+            ": pi and claude typed in a new terminal tab start with Tiles; tiles setup removes the function for pi, no longer on PATH"
         ),
         "{fewer:?}"
     );
@@ -531,7 +531,7 @@ fn a_pi_is_wired_unless_it_answers_as_another_program() {
     assert_eq!(p.commands, [Harness::Claude]);
     assert!(
         status_line(Some(&p)).ends_with(
-            ": claude typed in a new terminal starts through tiles run; the pi on PATH answered --version as another program, so tiles setup does not wire pi"
+            ": claude typed in a new terminal tab starts with Tiles; the pi on PATH answered --version as another program, so tiles setup leaves pi as it is"
         ),
         "{p:?}"
     );
@@ -543,7 +543,7 @@ fn a_pi_is_wired_unless_it_answers_as_another_program() {
     assert_eq!(p.commands, [Harness::Pi, Harness::Claude]);
     assert!(
         status_line(Some(&p)).ends_with(
-            ": pi and claude typed in a new terminal start through tiles run; the pi on PATH gave no --version answer in time, so tiles setup wires pi anyway"
+            ": pi and claude typed in a new terminal tab start with Tiles; the pi on PATH gave no --version answer in time, so tiles setup sets up pi anyway"
         ),
         "{p:?}"
     );
