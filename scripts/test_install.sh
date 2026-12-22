@@ -300,10 +300,26 @@ if PATH="$work/fakebin:$work/hbhome/.local/bin:$hb/bin:$PATH" HOME="$work/hbhome
 fi
 grep -q "^tiles: brew upgrade tileshq/tap/tiles failed; nothing else was changed\$" "$work/hbfail.txt" || { cat "$work/hbfail.txt"; echo "FAIL: a failed brew upgrade not named"; exit 1; }
 [ -e "$work/hbhome/.local/bin/tiles" ] || { echo "FAIL: the old copy was moved after a failed brew upgrade"; exit 1; }
+# With Homebrew's bin off PATH (its brew found another way), moving the
+# old copy would leave no tiles a terminal runs: it is left, with its mv.
+: > "$work/brew.log"
+rm -f "$work/hbhome/.local/bin/tiles-0.3.1-old"
+old_copy
+mkdir -p "$work/brewonly"
+ln -sf "$hb/bin/brew" "$work/brewonly/brew"
+PATH="$work/fakebin:$work/hbhome/.local/bin:$work/brewonly:$PATH" HOME="$work/hbhome" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS sh "$installer" > "$work/hboff.txt" 2>&1 < /dev/null || { cat "$work/hboff.txt"; echo "FAIL: install.sh with Homebrew's bin off PATH failed"; exit 1; }
+[ "$(cat "$work/brew.log")" = "upgrade tileshq/tap/tiles" ] || { cat "$work/brew.log"; echo "FAIL: brew was not run with its bin off PATH"; exit 1; }
+[ -x "$work/hbhome/.local/bin/tiles" ] && [ ! -e "$work/hbhome/.local/bin/tiles-0.3.1-old" ] || { ls -la "$work/hbhome/.local/bin"; echo "FAIL: the only tiles on PATH was moved aside"; exit 1; }
+for row in \
+  "  Old copy   ($work/hbhome/.local/bin/tiles, tiles 0.3.1, is left, as Homebrew's $hb/bin is not on PATH; once it is, move it aside: mv -n $work/hbhome/.local/bin/tiles $work/hbhome/.local/bin/tiles-0.3.1-old)" \
+  "  PATH       (Homebrew's $hb/bin is not on PATH, so a terminal does not run $hb/bin/tiles; add it to PATH)"; do
+  grep -qF "$row" "$work/hboff.txt" || { cat "$work/hboff.txt"; echo "FAIL: no step line: $row"; exit 1; }
+done
+[ "$(tail -n 1 "$work/hboff.txt")" = "Next time: tiles update" ] || { cat "$work/hboff.txt"; echo "FAIL: the run with Homebrew's bin off PATH does not end with the command for next time"; exit 1; }
 # TILES_BIN_DIR names a folder of the user's own: brew is left alone.
 : > "$work/brew.log"
 PATH="$hb/bin:$PATH" HOME="$work/hbhome" TILES_ARCHIVE="$work/release/$name.tar.gz" TILES_SUMS="$work/release/SHA256SUMS" TILES_BIN_DIR="$work/hbhome/.local/bin" sh "$installer" > "$work/hbdir.txt"
 grep -qF "  Tiles      (updated $work/hbhome/.local/bin/tiles from 0.3.1, tiles 0.0.0" "$work/hbdir.txt" || { cat "$work/hbdir.txt"; echo "FAIL: TILES_BIN_DIR beside Homebrew did not update in place"; exit 1; }
 [ ! -s "$work/brew.log" ] || { cat "$work/brew.log"; echo "FAIL: brew ran with TILES_BIN_DIR set"; exit 1; }
 
-echo "install.sh: good archive installs, the PATH hint names the startup file of the shell in SHELL, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run is refused, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, and every run ends with tiles update for next time"
+echo "install.sh: good archive installs, the PATH hint names the startup file of the shell in SHELL, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run is refused, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or leaves it with its mv when Homebrew's bin is off PATH, and every run ends with tiles update for next time"

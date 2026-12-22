@@ -81,7 +81,7 @@ Or pipe it from the latest release, which skips checking the script itself; it s
 curl -fsSL https://github.com/tileshq/tiles/releases/latest/download/install.sh | sh
 ```
 
-Run again, the same line updates Tiles: it replaces `~/.local/bin/tiles` in place and its `Tiles` line says from which version, as in `Tiles (updated /Users/<you>/.local/bin/tiles from 0.3.1, tiles 0.3.2 ...)`. When Homebrew has Tiles (`brew install tileshq/tap/tiles`), it installs nothing beside it: it runs `brew upgrade tileshq/tap/tiles`, moves an older `~/.local/bin/tiles` of yours aside, renamed `tiles-<version>-old` and never deleted, and names the `tiles` a terminal now runs, so one `tiles` is left on your `PATH` ([ADR-178](adr/ADR-178-one-command-updates-tiles-however-it-was-installed.md)). It never needs `gh` or a GitHub account. Every run ends with the one command for next time, `Next time: tiles update`.
+Run again, the same line updates Tiles: it replaces `~/.local/bin/tiles` in place and its `Tiles` line says from which version, as in `Tiles (updated /Users/<you>/.local/bin/tiles from 0.3.1, tiles 0.3.2 ...)`. When Homebrew has Tiles (`brew install tileshq/tap/tiles`), it installs nothing beside it: it runs `brew upgrade tileshq/tap/tiles`, moves an older `~/.local/bin/tiles` of yours aside when Homebrew's `bin` is on your `PATH`, renamed `tiles-<version>-old` and never deleted (otherwise it names the `mv` that does), and names the `tiles` a terminal now runs, so one `tiles` is left on your `PATH` ([ADR-178](adr/ADR-178-one-command-updates-tiles-however-it-was-installed.md)). It never needs `gh` or a GitHub account. Every run ends with the one command for next time, `Next time: tiles update`.
 
 Pass a tag to pin one: `sh install.sh v0.1.0`; a tag, `TILES_BIN_DIR` or `TILES_ARCHIVE` installs that `tiles` in place even when Homebrew has Tiles. `TILES_RELEASES_REPO=<owner>/<repo>` reads another GitHub repository's releases. To install from files you downloaded, download `tiles-<tag>-aarch64-apple-darwin.tar.gz` (Apple Silicon) or `tiles-<tag>-x86_64-apple-darwin.tar.gz` (Intel), `SHA256SUMS`, `SHA256SUMS.sig` and `install.sh` from the release page in a browser, then:
 
@@ -126,7 +126,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 `install.sh` runs before anything has checked it, so check it first. The `install.sh` this page describes has this SHA-256, which `shasum -a 256 install.sh` prints:
 
 ```text
-c1efa9352dd1cdb765055c14cbe28ebf7cbdee41e19c60014b928e641e70834a
+70cfe63ec48798daebd00a9e034a74756b90ffdb78def88593036968bd232352
 ```
 
 The signed `SHA256SUMS` lists it as well, so the commands above check it the same way for any release.
@@ -157,7 +157,7 @@ One command updates Tiles, however it was installed: `tiles update` ([ADR-178](a
 
 When Homebrew has Tiles, running or later on your `PATH`, `tiles update` runs `brew upgrade tileshq/tap/tiles` in your terminal instead of writing a second copy to `~/.local/bin`, and says which version Homebrew's `tiles` is then. Tiles tells Homebrew's `tiles` by where it really is, in Homebrew's Cellar. `tiles update --check` and the daily notice name that command, as in `Tiles v0.1.5 is available; run brew upgrade tileshq/tap/tiles`. Homebrew installs the latest release only, so a tag is refused there; `TILES_BIN_DIR` names a folder of your own to update in place instead.
 
-Then it leaves one `tiles` on your `PATH`. Another copy at `~/.local/bin/tiles` (or `$TILES_BIN_DIR/tiles`), the place `install.sh` writes, that is your file and prints a `tiles` version, is moved aside, renamed `tiles-<version>-old` beside itself and never deleted. Any other copy, such as Homebrew's while you update in place, one in a folder Tiles never writes, or one owned by another user, is named with the command that moves it. The last line names the `tiles` a terminal runs:
+Then it leaves one `tiles` on your `PATH`. Another copy at `~/.local/bin/tiles` (or `$TILES_BIN_DIR/tiles`), the place `install.sh` writes, that is your file and prints a `tiles` version, is moved aside, renamed `tiles-<version>-old` beside itself and never deleted, once the `tiles` it keeps is on your `PATH`. Any other copy, such as Homebrew's while you update in place, one in a folder Tiles never writes, or one owned by another user, is named with the command that moves it. The last line names the `tiles` a terminal runs:
 
 ```text
 Homebrew keeps this machine's tiles, /opt/homebrew/bin/tiles; running brew upgrade tileshq/tap/tiles
@@ -168,7 +168,7 @@ a terminal runs /opt/homebrew/bin/tiles, version 0.3.3
 open a new terminal tab, or run hash -r, so the shell forgets the old one
 ```
 
-When the `tiles` that runs changed and a coding tool is still set up with the old one, it runs the new one's `tiles setup` in a terminal, which asks once, and otherwise says to run it. `tiles check` fails a `tiles on PATH:` line while another `tiles` is on your `PATH`, naming the one a terminal runs, and `tiles doctor` names each other copy.
+When the `tiles` that runs changed and a coding tool is still set up with the old one, it runs the new one's `tiles setup` in a terminal, which asks once, and otherwise says to run it. `tiles check` fails a `tiles on PATH:` line while another `tiles` is on your `PATH`, naming the one a terminal runs and, for a copy `tiles update` would leave, the command that moves it; `tiles doctor` names each other copy.
 
 A `tiles` the package installed updates by the next package: download `tiles-<tag>-macos.pkg` from the latest release and open it. `tiles update` run from `/usr/local/bin/tiles` says so instead of writing a second copy to `~/.local/bin`; `tiles update --check` and the daily notice name the package, as in `Tiles v0.1.5 is available; download tiles-v0.1.5-macos.pkg from its release and open it`.
 

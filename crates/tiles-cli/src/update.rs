@@ -793,8 +793,7 @@ fn download_dir(work: &Path) -> Result<PathBuf, String> {
 /// Why `curl` got no file.
 #[derive(Debug, PartialEq, Eq)]
 enum Curl {
-    /// The server answered an HTTP error, such as `404` for a file the
-    /// release does not have.
+    /// The server answered `404`, for a file the release does not have.
     Missing,
     /// Anything else, in a few words.
     Failed(String),
@@ -812,7 +811,7 @@ impl Curl {
 }
 
 /// Fetches `url` with [`Context::curl`]: into `to`, or, with `to` `None`,
-/// only to learn where its redirects end, which it returns. HTTPS only,
+/// only to learn where its redirects end. Returns where they end. HTTPS only,
 /// redirects included, unless [`Context::host`] is a test's `http://`;
 /// failing on an HTTP error rather than saving its page, as
 /// `scripts/install.sh` does; no file larger than a release file.
@@ -823,20 +822,24 @@ fn curl(cx: &Context<'_>, url: &str, to: Option<&Path>) -> Result<String, Curl> 
     if cx.host.starts_with("https://") {
         cmd.args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2"]);
     }
-    match to {
-        Some(file) => cmd.arg("-o").arg(file),
-        None => cmd.args(["-o", "/dev/null", "-w", "%{url_effective}"]),
-    };
+    cmd.args(["-w", "%{http_code} %{url_effective}", "-o"])
+        .arg(to.unwrap_or(Path::new("/dev/null")));
     let out = cmd.arg(url).stdin(Stdio::null()).output().map_err(|e| {
         Curl::Failed(format!(
             "cannot run {}: {e}",
             sanitize::line(&cx.curl.display().to_string(), 200)
         ))
     })?;
+    let written = String::from_utf8_lossy(&out.stdout);
+    let (status, landed) = written.split_once(' ').unwrap_or((&written, ""));
     match out.status.code() {
-        Some(0) => Ok(String::from_utf8_lossy(&out.stdout).into_owned()),
+        Some(0) => Ok(landed.to_string()),
         // curl's code for an HTTP error with --fail.
-        Some(22) => Err(Curl::Missing),
+        Some(22) if status == "404" => Err(Curl::Missing),
+        Some(22) => Err(Curl::Failed(format!(
+            "the server answered HTTP {}; try again later",
+            sanitize::line(status, 10)
+        ))),
         code => {
             let said = String::from_utf8_lossy(&out.stderr);
             let last = said
@@ -1249,6 +1252,61 @@ pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
     }
 }
 
+/// The `tiles` an update in place writes: `$TILES_BIN_DIR/tiles`, else
+/// `~/.local/bin/tiles`; `None` with neither set.
+fn dest(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    env("TILES_BIN_DIR")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".local/bin")))
+        .map(|d| d.join("tiles"))
+}
+
+/// The other `tiles` on `PATH` that `tiles update`, run by `copies.this`,
+/// would leave beside the one it keeps ([`one::left`]), each to be moved
+/// by hand: every other copy when this is the macOS package's, which
+/// `tiles update` leaves as it is. Each copy's version is the one
+/// `copies` read.
+#[must_use]
+pub(crate) fn left_by_update(
+    copies: &crate::copies::Copies,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<crate::copies::Other> {
+    let installed = installed(bin_dir_set(env), Some(&copies.this), Path::new(PACKAGE_BIN));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let running = crate::shell::installed(&path, &copies.this);
+    let kept = match installed {
+        Installed::Package => None,
+        _ => one::homebrews(installed, bin_dir_set(env), &running, copies).or_else(|| dest(env)),
+    };
+    let Some(kept) = kept else {
+        return copies.others.clone();
+    };
+    let id = |p: &Path| {
+        use std::os::unix::fs::MetadataExt as _;
+        fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
+    };
+    let ask = |p: &Path| {
+        let version = if id(p).is_some() && id(p) == id(&copies.this) {
+            Some(copies.current.as_str())
+        } else {
+            copies
+                .others
+                .iter()
+                .find(|o| o.path == p)
+                .and_then(|o| o.version.as_deref())
+        };
+        version.map(|v| format!("tiles {v}"))
+    };
+    one::left(
+        &kept,
+        &path,
+        &one::own_places(env),
+        rustix::process::geteuid().as_raw(),
+        &ask,
+    )
+}
+
 /// Runs `tiles update` with this machine's `PATH`, home and binary.
 pub fn main(args: &[String]) -> ExitCode {
     let args = match parse(args) {
@@ -1276,11 +1334,7 @@ pub fn main(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let bin_dir = env("TILES_BIN_DIR")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".local/bin")));
-    let Some(bin_dir) = bin_dir else {
+    let Some(dest) = dest(&env) else {
         eprintln!("tiles: HOME is not set; set TILES_BIN_DIR to the folder that holds tiles");
         return ExitCode::FAILURE;
     };
@@ -1294,7 +1348,7 @@ pub fn main(args: &[String]) -> ExitCode {
         gh,
         current: tiles_intent::TILES_VERSION,
         target,
-        dest: bin_dir.join("tiles"),
+        dest,
         running: std::env::current_exe().ok(),
         work: std::env::temp_dir(),
         latest: &|repo| fetch_latest_within(repo, UPDATE_DEADLINE),

@@ -83,7 +83,8 @@ next_time() {
 # no folder, archive or tag says to install one of Tiles' own, it is
 # upgraded with brew, and Tiles' own copy in $dest, which would shadow it
 # or sit beside it, is moved aside: renamed, never deleted, only a file of
-# the user's that prints a tiles version.
+# the user's that prints a tiles version, and only while Homebrew's bin is
+# on PATH.
 brew=
 if [ -z "${TILES_ARCHIVE:-}" ] && [ -z "${TILES_BIN_DIR:-}" ] && [ -z "$tag" ]; then
   for b in "$(command -v brew 2>/dev/null || true)" /opt/homebrew/bin/brew /usr/local/bin/brew; do
@@ -103,6 +104,13 @@ if [ -n "$brew" ]; then
   version="$(version_of "$brewed")"
   [ -n "$version" ] || { echo "tiles: $brewed printed no version after brew upgrade tileshq/tap/tiles" >&2; exit 1; }
   step "$done_mark" Tiles "Homebrew's $brewed, tiles $version"
+  # The old copy goes only when Homebrew's bin is on PATH, so a terminal
+  # runs Homebrew's tiles once it is gone.
+  brew_bin="${brewed%/tiles}"
+  case ":$PATH:" in
+    *":$brew_bin:"*) brew_on_path=yes ;;
+    *) brew_on_path= ;;
+  esac
   if [ -f "$dest/tiles" ] && [ ! -L "$dest/tiles" ] && [ -O "$dest/tiles" ]; then
     old="$(version_of "$dest/tiles")"
     if [ -n "$old" ]; then
@@ -113,7 +121,9 @@ if [ -n "$brew" ]; then
         to="$dest/tiles-$old-old-$n"
         n=$((n + 1))
       done
-      if [ -n "$to" ] && mv -n "$dest/tiles" "$to" && [ ! -e "$dest/tiles" ]; then
+      if [ -z "$brew_on_path" ]; then
+        step "$note_mark" "Old copy" "$dest/tiles, tiles $old, is left, as Homebrew's $brew_bin is not on PATH; once it is, move it aside: mv -n $dest/tiles ${to:-$dest/tiles-$old-old}"
+      elif [ -n "$to" ] && mv -n "$dest/tiles" "$to" && [ ! -e "$dest/tiles" ]; then
         step "$done_mark" "Old copy" "moved $dest/tiles, tiles $old, aside to $to"
       else
         step "$note_mark" "Old copy" "$dest/tiles, tiles $old, is still there; move it aside: mv -n $dest/tiles $dest/tiles-$old-old"
@@ -121,7 +131,9 @@ if [ -n "$brew" ]; then
     fi
   fi
   runs="$(command -v tiles 2>/dev/null || true)"
-  if [ "$runs" = "$brewed" ]; then
+  if [ -z "$brew_on_path" ]; then
+    step "$note_mark" PATH "Homebrew's $brew_bin is not on PATH, so a terminal does not run $brewed; add it to PATH"
+  elif [ "$runs" = "$brewed" ]; then
     step "$done_mark" PATH "a terminal runs $brewed; open a new tab, or run hash -r, so a shell forgets the old one"
   elif [ -n "$runs" ]; then
     step "$note_mark" PATH "a terminal runs $runs, not $brewed; tiles doctor says what to move"

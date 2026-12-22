@@ -7,7 +7,7 @@
 //! each other `tiles` on `PATH` at a place Tiles' own install writes,
 //! `$TILES_BIN_DIR/tiles` or `~/.local/bin/tiles`, that is the user's file
 //! and answers `--version` as a `tiles`, is renamed `tiles-<version>-old`
-//! beside itself ([`crate::copies::Other::move_aside`]): never deleted,
+//! beside itself, once the kept one is on `PATH` to run in its place ([`crate::copies::Other::move_aside`]): never deleted,
 //! never Homebrew's link, never a file Tiles did not put there. Any other
 //! copy is named with the command that moves it. The last line says which
 //! `tiles` a terminal runs. When the `tiles` that runs changed, the shell
@@ -66,27 +66,15 @@ fn runs(p: &Path) -> bool {
 }
 
 /// The `brew` that keeps `brewed`: the one in the prefix its Cellar is in
-/// (`<prefix>/Cellar/tiles/<version>/bin/tiles`), then
-/// `$HOMEBREW_PREFIX/bin/brew`, then `brew` on `PATH`.
+/// (`<prefix>/Cellar/tiles/<version>/bin/tiles`), never another Homebrew's.
 #[must_use]
-pub(super) fn brew_for(
-    brewed: &Path,
-    env: &dyn Fn(&str) -> Option<String>,
-    which: &dyn Fn(&str) -> Option<PathBuf>,
-) -> Option<PathBuf> {
-    let real = fs::canonicalize(brewed).ok();
-    let prefix = real
-        .as_deref()
-        .and_then(|r| r.ancestors().nth(5))
-        .map(|p| p.join("bin/brew"));
-    let named = env("HOMEBREW_PREFIX")
-        .filter(|p| !p.is_empty())
-        .map(|p| PathBuf::from(p).join("bin/brew"));
-    prefix
-        .into_iter()
-        .chain(named)
-        .find(|b| runs(b))
-        .or_else(|| which("brew"))
+pub(super) fn brew_for(brewed: &Path) -> Option<PathBuf> {
+    fs::canonicalize(brewed)
+        .ok()?
+        .ancestors()
+        .nth(5)
+        .map(|p| p.join("bin/brew"))
+        .filter(|b| runs(b))
 }
 
 /// The places Tiles' own install writes `tiles`: `$TILES_BIN_DIR/tiles`
@@ -118,9 +106,51 @@ fn ours(o: &Other, own: &[PathBuf]) -> bool {
     own.contains(&o.path) && o.yours && o.version.is_some() && !brewed(&o.path)
 }
 
+/// `kept`'s version, as `ask` reads it, and every `tiles` on `path`
+/// against it.
+fn beside(
+    kept: &Path,
+    path: &OsStr,
+    uid: u32,
+    ask: &dyn Fn(&Path) -> Option<String>,
+) -> (String, Copies) {
+    let version = ask(kept)
+        .as_deref()
+        .and_then(copies::named)
+        .unwrap_or_else(|| "0.0.0".into());
+    let found = copies::find(path, kept, &version, uid, ask);
+    (version, found)
+}
+
+/// Whether [`settle`] moves `o`, another `tiles` in `found`: only when
+/// the kept one is on `PATH`, so a terminal runs it once `o` is gone, and
+/// `o` is [`ours`].
+fn moves(found: &Copies, o: &Other, own: &[PathBuf]) -> bool {
+    found.on_path && ours(o, own)
+}
+
+/// The other copies on `path` that [`settle`] would leave beside `kept`,
+/// each to be moved by hand.
+#[must_use]
+pub(super) fn left(
+    kept: &Path,
+    path: &OsStr,
+    own: &[PathBuf],
+    uid: u32,
+    ask: &dyn Fn(&Path) -> Option<String>,
+) -> Vec<Other> {
+    let (_, found) = beside(kept, path, uid, ask);
+    found
+        .others
+        .iter()
+        .filter(|o| !moves(&found, o, own))
+        .cloned()
+        .collect()
+}
+
 /// Leaves `kept`, a `tiles` on `PATH` as `PATH` names it, the one on
-/// `path`: each other copy [`ours`] says is Tiles' own is moved aside, and
-/// each other is named with how to move it. `uid` is the user running
+/// `path`: each other copy [`moves`] says is Tiles' own is moved aside,
+/// and each other is named with how to move it. `uid` is the user running
 /// this and `ask` asks a copy its `--version`. No line when `kept` is the
 /// only `tiles` on `path`.
 #[must_use]
@@ -131,11 +161,7 @@ pub(super) fn settle(
     uid: u32,
     ask: &dyn Fn(&Path) -> Option<String>,
 ) -> Settled {
-    let version = ask(kept)
-        .as_deref()
-        .and_then(copies::named)
-        .unwrap_or_else(|| "0.0.0".into());
-    let found = copies::find(path, kept, &version, uid, ask);
+    let (version, found) = beside(kept, path, uid, ask);
     let mut out = Settled::default();
     if found.others.is_empty() {
         return out;
@@ -150,7 +176,7 @@ pub(super) fn settle(
                 |v| format!("version {v}")
             )
         );
-        if ours(o, own) {
+        if moves(&found, o, own) {
             match o.move_aside() {
                 Ok(to) => {
                     out.lines.push(format!(
@@ -172,12 +198,14 @@ pub(super) fn settle(
                 "another tiles is on PATH, {what}, from Homebrew; brew uninstall tileshq/tap/tiles removes it"
             ));
         } else {
-            let why = if !o.yours {
-                "it is not yours"
+            let why: String = if !o.yours {
+                "it is not yours".into()
             } else if !own.contains(&o.path) {
-                "Tiles did not put it there"
+                "Tiles did not put it there".into()
+            } else if o.version.is_none() {
+                "it does not say it is a tiles".into()
             } else {
-                "it does not say it is a tiles"
+                format!("{} is not on PATH", shown(kept))
             };
             out.lines.push(format!(
                 "another tiles is on PATH, {what}; {why}, so it is left: {}",
@@ -190,15 +218,17 @@ pub(super) fn settle(
         .iter()
         .find(|o| matches!(o.place, Place::Ahead | Place::Only));
     out.lines.push(match first {
+        Some(o) if !found.on_path => format!(
+            "a terminal runs {}, not {}, which is not on PATH",
+            shown(&o.path),
+            shown(kept)
+        ),
         Some(o) => format!(
             "a terminal runs {}, not {}, until that one is moved",
             shown(&o.path),
             shown(kept)
         ),
-        None if found.on_path => {
-            format!("a terminal runs {}, version {version}", shown(kept))
-        }
-        None => format!("{} is not on PATH", shown(kept)),
+        None => format!("a terminal runs {}, version {version}", shown(kept)),
     });
     if !out.moved.is_empty() {
         out.lines.push(
@@ -342,9 +372,9 @@ pub(super) fn by_brew(
             shown(brewed)
         ));
     }
-    let brew = brew_for(brewed, env, &crate::which).ok_or_else(|| {
+    let brew = brew_for(brewed).ok_or_else(|| {
         format!(
-            "Homebrew keeps this machine's tiles, {}, but brew is not on PATH; run {BREW_UPGRADE}",
+            "Homebrew keeps this machine's tiles, {}, but its prefix has no brew to run; run {BREW_UPGRADE}",
             shown(brewed)
         )
     })?;

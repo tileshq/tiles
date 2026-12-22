@@ -186,12 +186,21 @@ struct Releases {
 
 impl Releases {
     fn serve(dir: &Path, latest: &str) -> Self {
+        Self::failing(dir, latest, "", "")
+    }
+
+    /// [`Releases::serve`], but the release file `failed` is answered with
+    /// `status`, such as GitHub's `403` rate limit or a `503`.
+    fn failing(dir: &Path, latest: &str, failed: &str, status: &str) -> Self {
         use tiles_net::loopback::{Answer, Server};
         let (dir, latest) = (dir.to_path_buf(), latest.to_string());
+        let (failed, status) = (failed.to_string(), status.to_string());
         let server = Server::start(move |path| {
             let file = path.rsplit('/').next().unwrap_or("");
             let here = dir.join(file);
-            if path.ends_with("/releases/latest") {
+            if !failed.is_empty() && path.contains("/releases/download/") && file == failed {
+                Answer::new(&status, b"try again")
+            } else if path.ends_with("/releases/latest") {
                 Answer::redirect(
                     &path.replace("/releases/latest", &format!("/releases/tag/{latest}")),
                 )
@@ -794,6 +803,31 @@ fn a_public_release_that_is_tampered_or_not_signed_by_the_release_key_is_refused
 }
 
 #[test]
+fn a_server_error_is_named_with_its_status_never_as_a_missing_signature() {
+    // GitHub's rate limit or an outage answers the signature with an HTTP
+    // error that is not 404: the release is not called unsigned, and
+    // nothing is written.
+    for status in ["403 Forbidden", "503 Service Unavailable"] {
+        let code = &status[..3];
+        let mut m = Machine::new(&format!("public-{code}"));
+        let releases =
+            Releases::failing(&m.root.join("releases"), "v9.9.9", "SHA256SUMS.sig", status);
+        m.host.clone_from(&releases.host);
+        m.gh = None;
+        let e = m.run(&Args::default()).unwrap_err();
+        assert_eq!(
+            e,
+            format!(
+                "cannot download {}/tileshq/tiles/releases/download/v9.9.9/SHA256SUMS.sig: the server answered HTTP {code}; try again later; nothing was replaced",
+                releases.host
+            )
+        );
+        assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+        m.assert_clean();
+    }
+}
+
+#[test]
 fn offline_without_gh_the_steps_for_a_download_by_hand_are_printed() {
     let mut m = Machine::new("steps");
     m.gh = None;
@@ -877,7 +911,7 @@ fn the_public_release_is_fetched_over_https_only_from_the_releases_host() {
     );
     assert_eq!(
         std::fs::read_to_string(m.root.join("curl.log")).unwrap(),
-        "-fsSL --connect-timeout 10 --max-filesize 268435456 --proto =https --proto-redir =https --tlsv1.2 -o /dev/null -w %{url_effective} https://github.com/tileshq/tiles/releases/latest\n"
+        "-fsSL --connect-timeout 10 --max-filesize 268435456 --proto =https --proto-redir =https --tlsv1.2 -w %{http_code} %{url_effective} -o /dev/null https://github.com/tileshq/tiles/releases/latest\n"
     );
     assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
     m.assert_clean();
