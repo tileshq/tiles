@@ -149,11 +149,13 @@ fn stamp(label: &str) -> Option<Stamp> {
 /// How a run of stamps is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shown {
-    /// Dates alone: every stamp is a date or falls at midnight.
+    /// Dates alone: every stamp is a date or falls at midnight, or each
+    /// falls on a day of its own.
     Dates { year: bool },
     /// Clock times alone: every stamp falls on one day.
     Times { seconds: bool },
-    /// Times over several days: a time, and a date at each midnight.
+    /// Times over several days: a time, and a date for the first of each
+    /// day.
     DayTimes { seconds: bool },
 }
 
@@ -161,22 +163,28 @@ impl Shown {
     fn of(stamps: &[Stamp]) -> Self {
         let first = stamps[0];
         let seconds = stamps.iter().any(|s| s.clock.unwrap_or(0) % 60 != 0);
-        if stamps.iter().all(|s| s.clock.unwrap_or(0) == 0) {
+        let mut days: Vec<i64> = stamps.iter().map(|s| s.days()).collect();
+        days.sort_unstable();
+        days.dedup();
+        if stamps.iter().all(|s| s.clock.unwrap_or(0) == 0)
+            || (days.len() > 1 && days.len() == stamps.len())
+        {
             Shown::Dates {
                 year: stamps.iter().any(|s| s.year != first.year),
             }
-        } else if stamps.iter().all(|s| s.days() == first.days()) {
+        } else if days.len() == 1 {
             Shown::Times { seconds }
         } else {
             Shown::DayTimes { seconds }
         }
     }
 
-    /// The label of `s`, when the kept ticks fall `step` seconds apart.
-    fn write(self, s: Stamp, step: i64) -> String {
+    /// The label of `s`, when the kept ticks fall `step` seconds apart and
+    /// `new_day` says no tick before it falls on its day.
+    fn write(self, s: Stamp, step: i64, new_day: bool) -> String {
         match self {
             Shown::Dates { year } => s.date(year),
-            Shown::DayTimes { .. } if step % DAY == 0 || s.clock == Some(0) => s.date(false),
+            Shown::DayTimes { .. } if new_day => s.date(false),
             Shown::Times { seconds } | Shown::DayTimes { seconds } => {
                 s.time(seconds && step % 60 != 0)
             }
@@ -237,9 +245,9 @@ impl Step {
     }
 
     /// The label of `s` on this step: a month as `Jan 26`.
-    fn write(self, shown: Shown, s: Stamp) -> String {
+    fn write(self, shown: Shown, s: Stamp, new_day: bool) -> String {
         match self {
-            Step::Seconds(n) => shown.write(s, n),
+            Step::Seconds(n) => shown.write(s, n, new_day),
             Step::Months(_) => format!("{} {:02}", MONTHS[s.month - 1], s.year.rem_euclid(100)),
         }
     }
@@ -309,7 +317,12 @@ pub(super) fn readable(
     let on = number_steps()
         .map(|step| on(numbers.len(), |i| numbers[i].rem_euclid(step) == 0))
         .find(|on| on.len() <= room)?;
-    Some(keep(labels, &on, room, |i| labels[i].0.clone()))
+    Some(
+        keep(labels, &on, room)
+            .into_iter()
+            .map(|i| labels[i].clone())
+            .collect(),
+    )
 }
 
 /// The indexes below `n` that `holds`.
@@ -317,15 +330,10 @@ fn on(n: usize, holds: impl Fn(usize) -> bool) -> Vec<usize> {
     (0..n).filter(|&i| holds(i)).collect()
 }
 
-/// The labels at `on`, and the first and the last label too where `room`
-/// holds one more and it sits at least half a step before the first of
-/// those, or after the last.
-fn keep(
-    labels: &[(String, f32)],
-    on: &[usize],
-    room: usize,
-    text: impl Fn(usize) -> String,
-) -> Vec<(String, f32)> {
+/// The indexes at `on`, and the first and the last label's too where
+/// `room` holds one more and it sits at least half a step before the first
+/// of those, or after the last.
+fn keep(labels: &[(String, f32)], on: &[usize], room: usize) -> Vec<usize> {
     let end = labels.len() - 1;
     let apart = |a: usize, b: usize| (labels[b].1 - labels[a].1).abs();
     let lead = on.len() < room
@@ -342,11 +350,11 @@ fn keep(
         };
     let mut out = Vec::with_capacity(on.len() + 2);
     if lead {
-        out.push((text(0), labels[0].1));
+        out.push(0);
     }
-    out.extend(on.iter().map(|&i| (text(i), labels[i].1)));
+    out.extend_from_slice(on);
     if trail {
-        out.push((text(end), labels[end].1));
+        out.push(end);
     }
     out
 }
@@ -359,19 +367,31 @@ fn times(
     ticks: usize,
 ) -> Vec<(String, f32)> {
     let shown = Shown::of(stamps);
-    let all: Vec<String> = stamps.iter().map(|s| shown.write(*s, 1)).collect();
-    let every = || {
-        all.iter()
-            .cloned()
-            .zip(labels.iter().map(|(_, x)| *x))
+    // A run written as dates keeps its ticks by day, whatever their clock.
+    let stamps: Vec<Stamp> = stamps
+        .iter()
+        .map(|s| match shown {
+            Shown::Dates { .. } => Stamp { clock: None, ..*s },
+            _ => *s,
+        })
+        .collect();
+    let text = |kept: &[usize], step: Step| -> Vec<(String, f32)> {
+        kept.iter()
+            .enumerate()
+            .map(|(k, &i)| {
+                let new_day = k == 0 || stamps[kept[k - 1]].days() != stamps[i].days();
+                (step.write(shown, stamps[i], new_day), labels[i].1)
+            })
             .collect()
     };
+    let every = text(&(0..stamps.len()).collect::<Vec<_>>(), Step::Seconds(1));
     if !thin {
-        return every();
+        return every;
     }
+    let all: Vec<String> = every.iter().map(|(l, _)| l.clone()).collect();
     let room = fits(&all);
     if labels.len() <= room {
-        return every();
+        return every;
     }
     let room = room.min(ticks);
     let steps = TIME_STEPS
@@ -381,10 +401,10 @@ fn times(
     for step in steps {
         let on = on(stamps.len(), |i| step.holds(stamps[i]));
         if (1..=room).contains(&on.len()) {
-            return keep(labels, &on, room, |i| step.write(shown, stamps[i]));
+            return text(&keep(labels, &on, room), step);
         }
     }
-    every()
+    every
 }
 
 #[cfg(test)]
@@ -515,6 +535,52 @@ mod tests {
         );
         let out = readable(&at(&refs), true, |_| 3, usize::MAX).unwrap();
         assert_eq!(texts(&out), ["21 Dec", "22 Dec", "23 Dec"]);
+    }
+
+    #[test]
+    fn a_stamp_a_day_reads_as_its_date_whatever_its_clock() {
+        // Daily data exported in UTC from CET: each day's stamp at 23:00.
+        let week: Vec<String> = (14..=20)
+            .map(|d| format!("2026-12-{d:02}T23:00:00Z"))
+            .collect();
+        let refs: Vec<&str> = week.iter().map(String::as_str).collect();
+        let dates = [
+            "14 Dec", "15 Dec", "16 Dec", "17 Dec", "18 Dec", "19 Dec", "20 Dec",
+        ];
+        for thin in [true, false] {
+            let out = readable(&at(&refs), thin, |_| 10, usize::MAX).unwrap();
+            assert_eq!(texts(&out), dates, "thin {thin}");
+        }
+        // A month of nightly runs at 02:00 from Tuesday 1 December, thinned
+        // to its Mondays.
+        let month: Vec<String> = (1..=30)
+            .map(|d| format!("2026-12-{d:02}T02:00:00Z"))
+            .collect();
+        let refs: Vec<&str> = month.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            ["1 Dec", "7 Dec", "14 Dec", "21 Dec", "28 Dec"]
+        );
+    }
+
+    #[test]
+    fn times_over_days_that_miss_midnight_date_each_days_first() {
+        let labels: Vec<String> = (0..12)
+            .map(|i| {
+                let h = 3 + 6 * i;
+                format!("2026-12-{:02}T{:02}:00:00Z", 15 + h / 24, h % 24)
+            })
+            .collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 12, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            [
+                "15 Dec", "09:00", "15:00", "21:00", "16 Dec", "09:00", "15:00", "21:00", "17 Dec",
+                "09:00", "15:00", "21:00"
+            ]
+        );
     }
 
     #[test]

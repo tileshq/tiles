@@ -243,7 +243,8 @@ fn developer_data_matches_its_baselines_in_every_theme() {
     assert!(names.len() >= 7, "{names:?}");
     for name in &names {
         let json = std::fs::read_to_string(dir.join(format!("{name}.json"))).unwrap();
-        let intent = tiles_intent::parse(&json).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut intent = tiles_intent::parse(&json).unwrap_or_else(|e| panic!("{name}: {e}"));
+        engine.mend(&mut intent);
         assert!(intent.notes.is_empty(), "{name}: {:?}", intent.notes);
         for &theme in Theme::all() {
             let opts = Options {
