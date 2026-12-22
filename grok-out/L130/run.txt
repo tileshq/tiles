@@ -1,0 +1,58 @@
+/Users/lume/.opencode/bin/opencode
+lib commit be11f98f3d929777ebe8e29abcfdbd1e419ac08f file sha256 a3d6fe81f658c01557820b0f0487c0206fa20f65aa04c3f2f807af9f62dc1268
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 12:31:54 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+opencode v2.6.7
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+typed exit 0
+window Warp L130-main
+typed exit 0
+prompt landed L130-main try 1
+card first in the trace 10 s after the prompt (12:33:16Z)
+still L130-main-card (window 40)
+card ok L130-main
+row L130-main model opencode/flint-v1.1-free standalone 1
+inline check L130-main: trace window lines 0, window processes 0
+still L130-main-20000-up-1 (window 40)
+still L130-main-20000-dn-1 (window 40)
+still L130-main-20000-up-2 (window 40)
+still L130-main-20000-dn-2 (window 40)
+still L130-main-20000-up-3 (window 40)
+still L130-main-20000-dn-3 (window 40)
+still L130-main-20000-up-4 (window 40)
+still L130-main-20000-dn-4 (window 40)
+still L130-main-20000-up-5 (window 40)
+still L130-main-20000-dn-5 (window 40)
+still L130-main-20000-up-6 (window 40)
+still L130-main-20000-dn-6 (window 40)
+still L130-main-20000-up-7 (window 40)
+still L130-main-20000-dn-7 (window 40)
+still L130-main-20000-up-8 (window 40)
+still L130-main-20000-dn-8 (window 40)
+still L130-main-250000-up-1 (window 40)
+still L130-main-250000-dn-1 (window 40)
+still L130-main-250000-up-2 (window 40)
+still L130-main-250000-dn-2 (window 40)
+still L130-main-250000-up-3 (window 40)
+still L130-main-250000-dn-3 (window 40)
+still L130-main-250000-up-4 (window 40)
+still L130-main-250000-dn-4 (window 40)
+still L130-main-250000-up-5 (window 40)
+still L130-main-250000-dn-5 (window 40)
+still L130-main-250000-up-6 (window 40)
+still L130-main-250000-dn-6 (window 40)
+still L130-main-250000-up-7 (window 40)
+still L130-main-250000-dn-7 (window 40)
+still L130-main-250000-up-8 (window 40)
+still L130-main-250000-dn-8 (window 40)
+27:31: execution error: Warp got an error: User canceled. (-128)
+ALL DONE
+card ok L130-main
