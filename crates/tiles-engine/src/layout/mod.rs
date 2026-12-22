@@ -1377,7 +1377,8 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) -> Vec<String
             Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
         );
         let beside = names_line(form, intent);
-        let crowded = distinct_series_colours(form, &named, beside, filled, pal, intent.claim.tone)
+        let only: Vec<bool> = named.iter().copied().filter(|n| *n).collect();
+        let crowded = distinct_series_colours(form, &only, beside, filled, pal, intent.claim.tone)
             .is_err_and(|e| e.key == "highlight");
         if crowded && let Some(first) = series.iter().find(|s| intent.highlight.contains(s)) {
             let first = first.clone();
@@ -1440,8 +1441,9 @@ const OTHER: &str = "Other";
 /// whole, the others are summed into one series, `Other`, drawn last; a
 /// series already named `Other` joins it. Grouped bars and lines are often
 /// rates or averages, which do not add up, so they leave the others out.
-/// The series the title names takes the accent on a grouped bar, as
-/// [`title_highlight`] gives it, and elsewhere is kept without it. The note names no series, so a
+/// The series the title names takes the accent on a grouped bar sent with
+/// no highlight, as [`title_highlight`] gives it, and elsewhere is kept
+/// without it. The note names no series, so a
 /// card drawn from fetched rows keeps them on the machine (ADR-013). A list
 /// of measure columns, which are different measures, a highlight naming
 /// `Other` on stacked bars, and grouped bars or lines whose kept rows would
@@ -1478,7 +1480,7 @@ fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
         return;
     }
     let titled = title_series(intent, &series).filter(|&i| !(sums && series[i] == OTHER));
-    let accented = form.layout == Layout::Grouped;
+    let accented = form.layout == Layout::Grouped && intent.highlight.is_empty();
     let mut kept_first = named.clone();
     let mut accent = named;
     if let Some(i) = titled {
@@ -1606,13 +1608,16 @@ fn keeps_period_order(
     order(&mut kept.chain(tail).map(|(row, _)| row)) == order(&mut rows.iter())
 }
 
-/// The one of `series` an intent sending no highlight has its title name,
-/// read as [`title_highlight`] reads it: none where a series is a single
-/// letter the title's first word spells ([`first_word_letter`]), or where
-/// the title names several.
+/// The one of `series` an intent highlighting none of them has its title
+/// name, read as [`title_highlight`] reads it: none where a series is a
+/// single letter the title's first word spells ([`first_word_letter`]), or
+/// where the title names several.
 fn title_series(intent: &Intent, series: &[String]) -> Option<usize> {
     let title = &intent.title;
-    if !intent.highlight.is_empty() || series.iter().any(|s| first_word_letter(title, s)) {
+    if series
+        .iter()
+        .any(|s| intent.highlight.contains(s) || first_word_letter(title, s))
+    {
         return None;
     }
     let mut named = (0..series.len()).filter(|&i| title_names(title, &series[i]));

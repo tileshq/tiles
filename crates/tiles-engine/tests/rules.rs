@@ -3572,6 +3572,93 @@ fn crowded_series_keep_the_one_the_title_names() {
     assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
 }
 
+/// A highlight naming a period, which the title names, still keeps the
+/// series the title is about, however small: it is kept in its own colour,
+/// the period keeping the accent, on lines and grouped bars alike
+/// (ADR-171).
+#[test]
+fn a_highlighted_period_keeps_the_series_the_title_names() {
+    let rows: Vec<serde_json::Value> = (0..6)
+        .flat_map(|i| {
+            ["W1", "W2", "W3"]
+                .map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}))
+        })
+        .collect();
+    for form in ["multi-line", "grouped-bar"] {
+        let mut v = intent(
+            form,
+            &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+            &rows,
+        );
+        v["title"] = "job0 failed twice as often in W3".into();
+        v["highlight"] = serde_json::json!(["W3"]);
+        let (mended, s) = mended_scene(&v);
+        let s = s.unwrap_or_else(|e| panic!("{form}: {e}"));
+        let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
+        assert!(
+            names.iter().any(|n| n == "job0") && !names.iter().any(|n| n == "job1"),
+            "{form}: job0, the smallest, is kept and job1 left out: {names:?}"
+        );
+        assert_eq!(mended.highlight, ["W3"], "{form}");
+        assert!(
+            s.marks().any(|m| m.highlighted),
+            "{form}: W3 keeps the accent"
+        );
+    }
+}
+
+/// Two highlighted series where one can take the accent are cut to the
+/// first however many series come before the second, so the same request
+/// draws the same card whatever the rows' order (ADR-171).
+#[test]
+fn two_highlighted_crowded_series_draw_alike_in_any_row_order() {
+    let services = [
+        ("Support", 1),
+        ("Compute", 40),
+        ("Network", 6),
+        ("Backup", 4),
+        ("Logging", 9),
+        ("Storage", 18),
+        ("Database", 25),
+    ];
+    let card = |order: &[usize]| {
+        let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
+            .iter()
+            .flat_map(|m| {
+                order.iter().map(move |&i| {
+                    let (s, k) = services[i];
+                    serde_json::json!({"month": m, "service": s, "k": k})
+                })
+            })
+            .collect();
+        let v = serde_json::json!({
+            "v": 1, "form": "stacked-bar", "title": "Compute and Storage drove cloud spend up",
+            "claim": {"kind": "change", "tone": "bad"}, "highlight": ["Compute", "Storage"],
+            "fields": {"x": "month", "y": "k", "series": "service"}, "data": {"rows": rows}
+        });
+        let (mended, s) = mended_scene(&v);
+        let s = s.unwrap_or_else(|e| panic!("order {order:?}: {e}"));
+        assert!(
+            s.marks().any(|m| m.highlighted),
+            "order {order:?}: Compute takes the accent"
+        );
+        let mut sums = series_sums(&mended);
+        sums.sort_by(|a, b| a.0.cmp(&b.0));
+        (mended.highlight, sums, mended.notes)
+    };
+    let late = card(&[0, 1, 2, 3, 4, 5, 6]);
+    let early = card(&[0, 1, 5, 2, 3, 4, 6]);
+    assert_eq!(late, early);
+    assert_eq!(late.0, ["Compute"]);
+    let names: Vec<&str> = late.1.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["Compute", "Database", "Other", "Storage"]);
+    assert_eq!(
+        late.1[2].1,
+        3.0 * f64::from(1 + 6 + 4 + 9),
+        "Other is Support, Network, Backup and Logging"
+    );
+}
+
 /// Rows sorted by series, as `ORDER BY service, month` returns them, with
 /// the smallest series first and a kept series missing the first period:
 /// moving Other's rows last would open the axis on Nov. A stacked bar keeps
