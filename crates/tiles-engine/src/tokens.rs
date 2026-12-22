@@ -310,8 +310,7 @@ impl MotionTokens {
 impl Themes {
     /// A one-line reason when the list is empty or too long, a name is not a theme name
     /// or comes twice, the default is not in the list, or a theme has no
-    /// categorical, neutral or context colours, or lists a `near_context`
-    /// slot past its categorical colours.
+    /// categorical, neutral or context colours.
     fn check(&self) -> Result<(), String> {
         if !(1..=MAX_THEMES).contains(&self.list.len()) {
             return Err(format!(
@@ -331,14 +330,6 @@ impl Themes {
             if p.categorical.is_empty() || p.neutrals.is_empty() || p.context.is_empty() {
                 return Err(format!(
                     "tokens.json: theme {name} needs categorical, neutrals and context colours"
-                ));
-            }
-            if p.near_context
-                .iter()
-                .any(|s| !(1..=p.categorical.len()).contains(s))
-            {
-                return Err(format!(
-                    "tokens.json: theme {name} lists a near_context slot it has no category for"
                 ));
             }
         }

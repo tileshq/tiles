@@ -251,7 +251,17 @@ fn no_category_is_red_orange_or_magenta() {
 /// least that far from all of them. The list is the design's own, so the
 /// rule follows whichever tokens file is under test.
 fn near_context_failures(file: &str, p: &Palette) -> Vec<String> {
-    let mut failures = Vec::new();
+    let mut failures: Vec<String> = p
+        .near_context
+        .iter()
+        .filter(|s| !(1..=p.categorical.len()).contains(s))
+        .map(|s| {
+            format!(
+                "{file} {}: near_context lists slot {s}, which has no category",
+                p.name
+            )
+        })
+        .collect();
     for (i, c) in p.categorical.iter().enumerate() {
         let d = p
             .context
@@ -318,20 +328,24 @@ fn a_category_on_a_context_grey_or_a_listed_slot_apart_fails() {
     );
 }
 
-/// ADR-047: tokens refuse a near slot past the theme's categories.
+/// The check fails a listed slot that names no category: slot 0, or one
+/// past the theme's last category.
 #[test]
-fn tokens_refuse_a_near_context_slot_past_the_categories() {
-    let mut json: serde_json::Value =
-        serde_json::from_str(&tiles_engine::embedded_tokens().unwrap()).unwrap();
-    let n = json["themes"]["list"][0]["categorical"]
-        .as_array()
-        .unwrap()
-        .len();
-    json["themes"]["list"][0]["near_context"] = serde_json::json!([n + 1]);
-    let err = Tokens::from_json(&json.to_string()).unwrap_err();
-    assert!(err.contains("near_context"), "{err}");
-    json["themes"]["list"][0]["near_context"] = serde_json::json!([n]);
-    Tokens::from_json(&json.to_string()).unwrap();
+fn a_near_context_slot_past_the_categories_fails() {
+    let plain = themes_in("plain/tokens.json");
+    let mut p = plain.into_iter().find(|p| p.name == "light").unwrap();
+    let n = p.categorical.len();
+    p.near_context = vec![0, n + 1];
+    assert_eq!(
+        near_context_failures("t", &p),
+        [
+            "t light: near_context lists slot 0, which has no category".to_string(),
+            format!(
+                "t light: near_context lists slot {}, which has no category",
+                n + 1
+            ),
+        ]
+    );
 }
 
 /// ADR-047: a series never draws in its theme's text or axis colour, so a
