@@ -2420,13 +2420,15 @@ impl Scene {
     /// and after it until the block `g` changes, the agent may still be
     /// drawing its screen for the new size, with more of the block or with
     /// its old screen's more first: what is kept is made again from each of
-    /// its screens that has its box on another row than what is kept, and
-    /// the hold goes on from the last. A block that outgrows the blank rows
-    /// under it moves no box: the conversation it pushes down or off the
-    /// screen is the block's growth the hold keeps still, and so is a row that
-    /// turns by itself over the box. A width alone moves no box either: the
-    /// harness's new wrap shows, but lines it pushed off its screen stay at
-    /// the top until the hold ends. Rows the block pushed off the screen are
+    /// its screens that has its box pinned to the foot on another row than
+    /// what is kept, and the hold goes on from the last. A block that
+    /// outgrows the blank rows under it moves no pinned box: the conversation
+    /// it pushes down or off the screen is the block's growth the hold keeps
+    /// still, and so is a row that turns by itself over the box. A box that
+    /// follows the conversation moves with the block's growth, which the hold
+    /// keeps still as it would without a resize. A width alone moves no box
+    /// either: the harness's new wrap shows, but lines it pushed off its
+    /// screen stay at the top until the hold ends. Rows the block pushed off the screen are
     /// not in it to make again: a place that would open blank over half of
     /// the view or more is given up as typed ([`Scene::hold`]).
     fn redrawn(&mut self, grid: &Grid, g: &Growing, edge: usize, now: Duration) {
@@ -2441,8 +2443,10 @@ impl Scene {
             Drawing::As(..) => Drawing::Done,
         };
         let made = without(grid, g, edge, None);
+        let foot = grid.rows.checked_sub(1);
+        let pinned = foot.is_some_and(|y| !blank(&grid.row(y)[..edge]));
         let kept = self.before.as_ref().map(|b| boxed(b, g.from, edge));
-        if kept.is_none_or(|k| boxed(&made, g.from, edge) != k) {
+        if kept.is_none_or(|k| pinned && boxed(&made, g.from, edge) != k) {
             self.before = Some(made);
             self.keys = None;
         }
