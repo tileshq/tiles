@@ -6939,6 +6939,8 @@ fn k1_a_title_names_a_day_by_its_month_and_day_number() {
         "Signups spiked on 4 July",
         "Jul 4 set a record",
         "July 4, 2026 set a record",
+        "Signups spiked on July 4th",
+        "Signups spiked on 4th July",
         "Signups spiked on 2026-07-04",
     ] {
         let kept = periods_kept(&july, title, &["2026-07-04"]);
@@ -6946,6 +6948,28 @@ fn k1_a_title_names_a_day_by_its_month_and_day_number() {
     }
     for title in ["Signups spiked on July 5", "Signups spiked in July"] {
         let kept = periods_kept(&july, title, &["2026-07-04"]);
+        assert!(kept.is_empty(), "K1 {title:?}: {kept:?}");
+    }
+    // An ordinal names its day only with the ending that fits the number.
+    for (title, day) in [
+        ("Signups spiked on July 1st", "2026-07-01"),
+        ("Signups spiked on July 2nd", "2026-07-02"),
+        ("Signups spiked on July 3rd", "2026-07-03"),
+        ("Signups spiked on July 11th", "2026-07-11"),
+        ("Signups spiked on July 21st", "2026-07-21"),
+        ("Signups spiked on July 22nd", "2026-07-22"),
+        ("Signups spiked on July 23rd", "2026-07-23"),
+        ("Signups spiked on July 31st", "2026-07-31"),
+    ] {
+        assert_eq!(periods_kept(&july, title, &[day]), [day], "K1 {title:?}");
+    }
+    for (title, day) in [
+        ("Signups spiked on July 4st", "2026-07-04"),
+        ("Signups spiked on July 1th", "2026-07-01"),
+        ("Signups spiked on July 11st", "2026-07-11"),
+        ("Signups spiked on July 22th", "2026-07-22"),
+    ] {
+        let kept = periods_kept(&july, title, &[day]);
         assert!(kept.is_empty(), "K1 {title:?}: {kept:?}");
     }
     let two_julys = ["2025-07-04", "2026-07-04"];
@@ -6958,9 +6982,10 @@ fn k1_a_title_names_a_day_by_its_month_and_day_number() {
 
 /// K1 (owner, 22 Dec 2026): a short label that is also a common word is not
 /// named by that word on an overview title, nor is a month that is one,
-/// "may", written in lower case or as the title's first word without a year
-/// or day beside it; a longer label in capitals is named in any case, and a
-/// capitalized month word inside the title names its month.
+/// "may", written in lower case; a longer label in capitals is named in any
+/// case, and a capitalized month word names its month, as the title's first
+/// word too unless the word after it shows the common word: "May we",
+/// "March forward".
 #[test]
 fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
     let bars = |labels: &[&str], title: &str, highlight: &str| {
@@ -6993,8 +7018,11 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
         ["2026-05"],
         "K1"
     );
-    let kept = periods_kept(&months, "May was the busiest month of 2026", &["2026-05"]);
-    assert!(kept.is_empty(), "K1: {kept:?}");
+    assert_eq!(
+        periods_kept(&months, "May was the busiest month of 2026", &["2026-05"]),
+        ["2026-05"],
+        "K1"
+    );
     assert_eq!(
         periods_kept(&months, "Signups peaked in May", &["2026-05"]),
         ["2026-05"],
@@ -7011,6 +7039,91 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
         ["ENTERPRISE"],
         "K1"
     );
+}
+
+/// K1: a month word that opens the title names its month unless the word
+/// after it shows the modal "may" or the verb "march" or "mar", on a card
+/// of months alone and on one whose series are `EU` and `US`; and a period
+/// that is both an x label and a series, a cohort, is still the card's only
+/// one in its month.
+#[test]
+fn k1_a_first_word_month_names_its_month_unless_the_next_word_is_common() {
+    let by_series = |form: &str, xs: &[&str], series: [&str; 2], title: &str, highlight: &str| {
+        let rows: Vec<serde_json::Value> = xs
+            .iter()
+            .enumerate()
+            .flat_map(|(n, x)| {
+                series.map(|s| serde_json::json!({"month": x, "region": s, "v": 10 + n}))
+            })
+            .collect();
+        let fields = serde_json::json!({"x": "month", "y": "v", "series": "region"});
+        let mut v = intent(form, &fields, &rows);
+        v["title"] = title.into();
+        v["highlight"] = serde_json::json!([highlight]);
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        i.highlight
+    };
+    let half = [
+        "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
+    ];
+    let month_of = |title: &str| {
+        if title.starts_with("May") {
+            "2026-05"
+        } else {
+            "2026-03"
+        }
+    };
+    let named = [
+        "May was the busiest month",
+        "March set a record",
+        "Mar signups peaked",
+        "May: the busiest month",
+        "March, the record month",
+        "May all-time high in signups",
+        "March on-time deliveries peaked",
+        "March ahead of forecast",
+        "March on track for record signups",
+        "March on pace to beat February",
+    ];
+    let common = [
+        "May we suggest a look at 2026",
+        "May the best plan win",
+        "March forward: monthly revenue",
+        "Mar the record? Monthly revenue",
+    ];
+    for title in named {
+        let month = month_of(title);
+        assert_eq!(
+            periods_kept(&half, title, &[month]),
+            [month],
+            "K1 {title:?}"
+        );
+        for form in ["multi-line", "grouped-bar"] {
+            let kept = by_series(form, &half, ["EU", "US"], title, month);
+            assert_eq!(kept, [month], "K1 {form} {title:?}");
+        }
+    }
+    for title in common {
+        let month = month_of(title);
+        let kept = periods_kept(&half, title, &[month]);
+        assert!(kept.is_empty(), "K1 {title:?}: {kept:?}");
+        for form in ["multi-line", "grouped-bar"] {
+            let kept = by_series(form, &half, ["EU", "US"], title, month);
+            assert!(kept.is_empty(), "K1 {form} {title:?}: {kept:?}");
+        }
+    }
+    // A period that is both an x label and a series, a cohort, is still the
+    // card's only one in its month.
+    let cohorts = ["2026-04", "2026-05"];
+    let kept = by_series(
+        "multi-line",
+        &half,
+        cohorts,
+        "Signups peaked in May",
+        "2026-05",
+    );
+    assert_eq!(kept, ["2026-05"], "K1");
 }
 
 /// K1: on bar-line, a highlight naming the line keeps the line alone only

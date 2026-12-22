@@ -259,7 +259,7 @@ pub fn chart_tool(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> V
          and several series keep their category colours. Send each highlight value as it \
          appears in the data and name it in the title as written, or a date period by its \
          month or quarter (\"July\" for 2026-07-01) when the card holds one period in that \
-         month or quarter, or a day by its month and day (\"July 4\" for 2026-07-04); Tiles drops a highlight value the title does not name. Each row under \
+         month or quarter, or a day by its month and day (\"July 4\" or \"July 4th\" for 2026-07-04); Tiles drops a highlight value the title does not name. Each row under \
          data.rows is an object keyed by column name, such as {{\"week\": \"W1\", \"signups\": 412}}, \
          never a list. Rows already in a CSV, JSON or JSON lines file inside the working \
          folder go as data.file {{path}} instead, so they are not typed into the call; Tiles \
