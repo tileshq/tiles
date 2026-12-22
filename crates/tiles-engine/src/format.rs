@@ -56,6 +56,10 @@ fn unit_step(unit: Unit, max: f64) -> Option<(f64, &'static str)> {
     }
 }
 
+/// The most decimals a value is written with; a log tick's power of ten
+/// past them is written in exponent form, `1e-13`, never as zero.
+const MOST_DECIMALS: usize = 12;
+
 /// Which of [`NumberFormat::places`] a divisor's decimals sit in.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A power of ten from 1 to 1e12.
 fn step_index(divisor: f64) -> usize {
@@ -182,15 +186,16 @@ impl NumberFormat {
     }
 
     /// For one tick of a log scale, a power of ten written on its own:
-    /// below 1 with the decimals it needs (0.001), from 1 as an axis tick
+    /// below 1 with the decimals it needs (0.001), or past
+    /// [`MOST_DECIMALS`] in exponent form (1e-13), from 1 as an axis tick
     /// (1, 10, 1k, 1M).
     #[must_use]
     pub fn for_power(v: f64) -> Self {
         let tick = Self::for_ticks(&[v]);
         if v > 0.0 && v < 1.0 {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            // A tick's power of ten, a few places below 1.
-            let decimals = ((-v.log10()).round().max(0.0) as usize).min(12);
+            // A tick's power of ten below 1.
+            let decimals = (-v.log10()).round().max(0.0) as usize;
             Self {
                 decimals,
                 places: [decimals; 5],
@@ -229,7 +234,12 @@ impl NumberFormat {
         } else {
             self.decimals
         };
-        let mut text = format!("{:.*}", decimals, x.abs());
+        let exponent = !self.significant && decimals > MOST_DECIMALS;
+        let mut text = if exponent {
+            format!("{:.0e}", x.abs())
+        } else {
+            format!("{:.*}", decimals, x.abs())
+        };
         if self.significant && text.contains('.') {
             text = text.trim_end_matches('0').trim_end_matches('.').to_string();
         }
@@ -239,7 +249,7 @@ impl NumberFormat {
         };
         let mut grouped = String::new();
         for (i, c) in int.chars().enumerate() {
-            if i > 0 && (int.len() - i) % 3 == 0 {
+            if i > 0 && (int.len() - i) % 3 == 0 && !exponent {
                 grouped.push(',');
             }
             grouped.push(c);
@@ -508,6 +518,10 @@ mod tests {
                 .format(v)
         };
         assert_eq!(pct(0.01), "0.01%");
+        assert_eq!(w(1e-12), "0.000000000001");
+        assert_eq!(w(1e-13), "1e-13");
+        assert_eq!(w(10_f64.powf(-20.0)), "1e-20");
+        assert_eq!(ms(10_f64.powf(-15.0)), "1e-15 ms");
     }
 
     #[test]

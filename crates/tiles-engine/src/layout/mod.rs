@@ -2618,7 +2618,7 @@ impl Ctx<'_> {
         // A count of ticks across a card.
         let ticks = (span / POINT_TICK_GAP).floor() as usize + 1;
         let read = month_ticks(labels, points, under == Under::YearOnce)
-            .or_else(|| periods::readable(labels, points, |names| fits(names).min(ticks)));
+            .or_else(|| periods::readable(labels, points, fits, ticks));
         if !points {
             return read;
         }

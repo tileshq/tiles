@@ -110,7 +110,8 @@ impl Shared {
 }
 
 /// The families of a call's cards, each as the cards' places in it: charts of
-/// one form that show one measure in one unit. In doubt they are two.
+/// one form that show one measure in one unit on one scale. In doubt they
+/// are two.
 fn families(cards: &[&Intent]) -> Vec<Vec<usize>> {
     let mut alike: BTreeMap<(&str, Measure), Vec<usize>> = BTreeMap::new();
     let mut unnamed: BTreeMap<(&str, Vec<&str>), Vec<usize>> = BTreeMap::new();
@@ -152,6 +153,7 @@ fn families(cards: &[&Intent]) -> Vec<Vec<usize>> {
                 unit => Some(unit),
             })
         })
+        .flat_map(|family| apart(family, |i| Some(cards[i].scale)))
         .collect()
 }
 

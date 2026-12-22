@@ -115,7 +115,6 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     #[cfg(feature = "compose")]
     let (min, max) = c
         .reach
-        .filter(|_| !log)
         .map_or((min, max), |(low, high)| (min.min(low), max.max(high)));
     let (lo, hi) = if log {
         log_domain(min, max)

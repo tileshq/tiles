@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use tiles_engine::scene::{Part, Shape};
+use tiles_engine::scene::{Anchor, Part, Shape};
 use tiles_engine::{Engine, Options, Scene};
 
 fn engine() -> Engine {
@@ -209,7 +209,11 @@ fn iso_times_read_as_short_times_at_round_steps() {
     let scene = scene_of(&case("line-iso-times")).unwrap();
     let ticks = texts(&scene, Part::AxisLabel);
     let under: Vec<&String> = ticks.iter().filter(|t| t.contains(':')).collect();
-    assert_eq!(under, ["00:00", "06:00", "12:00", "18:00"], "{ticks:?}");
+    assert_eq!(
+        under,
+        ["00:00", "06:00", "12:00", "18:00", "23:55"],
+        "{ticks:?}"
+    );
     assert!(
         scene
             .items
@@ -228,6 +232,45 @@ fn iso_dates_read_as_day_and_month_on_mondays() {
     assert_eq!(
         under,
         ["16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec"]
+    );
+}
+
+/// A line card's labels under the plot, for `xs` along its x axis.
+fn labels_under(xs: &[String]) -> Vec<String> {
+    let rows: Vec<Value> = xs
+        .iter()
+        .enumerate()
+        .map(|(i, x)| json!({"at": x, "orders": 100 + i * 10}))
+        .collect();
+    let v = json!({"v":1,"form":"line","title":"Orders rose every period",
+        "claim":{"kind":"trend","tone":"good"},"fields":{"x":"at","y":"orders"},
+        "data":{"rows":rows}});
+    let scene = scene_of(&v).unwrap();
+    scene
+        .part(Part::AxisLabel)
+        .filter(|i| {
+            matches!(
+                i.shape,
+                Shape::Text {
+                    anchor: Anchor::Middle,
+                    ..
+                }
+            )
+        })
+        .filter_map(|i| i.text().map(String::from))
+        .collect()
+}
+
+#[test]
+fn a_run_that_fits_under_the_plot_keeps_every_label() {
+    let years: Vec<String> = (2015..=2025).map(|y| y.to_string()).collect();
+    assert_eq!(labels_under(&years), years);
+    let days: Vec<String> = (1..=7).map(|d| format!("2026-12-{d:02}")).collect();
+    assert_eq!(
+        labels_under(&days),
+        [
+            "1 Dec", "2 Dec", "3 Dec", "4 Dec", "5 Dec", "6 Dec", "7 Dec"
+        ]
     );
 }
 
@@ -283,8 +326,17 @@ fn a_long_series_is_thinned_to_its_pixels_and_keeps_its_shape() {
         panic!("the named request keeps its point")
     };
     assert!((top - cy).abs() < 0.01, "the peak is on the line");
-    let low = 100.0 - 20.0;
-    assert!(bottom > tick_y(&scene, "100 ms") && low < 100.0);
+    // The trough the rows hold is drawn where the ticks place it.
+    let low = long_line(10_000)["data"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["ms"].as_f64().unwrap())
+        .fold(f64::INFINITY, f64::min);
+    let (y100, y200) = (tick_y(&scene, "100 ms"), tick_y(&scene, "200 ms"));
+    #[allow(clippy::cast_possible_truncation)]
+    let trough = y100 + (y200 - y100) * ((low - 100.0) / 100.0) as f32;
+    assert!((bottom - trough).abs() < 1.0, "{bottom} {trough}");
     // Hover targets follow the points drawn, not every row.
     let hits = tiles_engine::hit::hit_map(&scene, 2.0);
     assert!(hits.len() < 4 * 700, "{} hover targets", hits.len());
