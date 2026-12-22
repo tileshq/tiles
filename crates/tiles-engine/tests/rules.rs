@@ -5755,6 +5755,32 @@ fn a_closing_total_the_steps_miss_is_noted() {
         notes,
         ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
     );
+    assert_eq!(
+        mended(&closing_bridge(), "This month"),
+        Vec::<String>::new()
+    );
+}
+
+/// A closing total counts its own rounding at its own decimals, so one written
+/// more coarsely than its steps draws without a note where it is those steps'
+/// end correctly rounded, and whole steps do not widen the rounding.
+#[test]
+fn a_closing_total_written_coarser_than_its_steps_is_not_noted() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |rows: &[serde_json::Value], total: &str| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = total.into();
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        assert!(scene_of(&v).is_ok(), "the card still draws");
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
     // A closing total written to a tenth after steps written to a hundredth:
     // 8.24 + 1.13 + 0.62 - 0.24 - 0.51 is 9.24, which rounds to the 9.2 written.
     let notes = mended(
@@ -5798,10 +5824,6 @@ fn a_closing_total_the_steps_miss_is_noted() {
     assert_eq!(
         notes,
         ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
-    );
-    assert_eq!(
-        mended(&closing_bridge(), "This month"),
-        Vec::<String>::new()
     );
 }
 
