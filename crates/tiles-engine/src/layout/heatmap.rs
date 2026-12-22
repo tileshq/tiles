@@ -464,8 +464,22 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
                 );
             }
             let style = if hl { vs.with_weight(600) } else { vs };
-            let text = nf.format(*v);
-            if (every || hl) && fits(c, &text, style, inner) {
+            let full = nf.format(*v);
+            // A named value too long for its cell takes the headline's two
+            // figures, and may run into the gap beside it, so the number the
+            // title stands on is always written where it fits at all.
+            let text = if fits(c, &full, style, inner) {
+                Some(full)
+            } else if hl {
+                let short = NumberFormat::for_headline(&values)
+                    .shorter()
+                    .with_unit(c.intent.unit)
+                    .format(*v);
+                fits(c, &short, style, (cell_w, inner.1)).then_some(short)
+            } else {
+                None
+            };
+            if let Some(text) = text.filter(|_| every || hl) {
                 let at = c.items.len();
                 c.text(
                     Part::Value,
@@ -486,8 +500,23 @@ pub(super) fn matrix(c: &mut Ctx) -> f32 {
         return bottom + PAD - c.top;
     }
     let key_top = bottom + KEY_TOP;
-    key(c, &nf, (lo, max), left, key_top, ramp);
+    // The key starts under the grid, or at the card's edge where a wide
+    // row-name column would push its high end off the card.
+    let start = if left + key_width(c, &nf, (lo, max)) <= right {
+        left
+    } else {
+        c.left + PAD
+    };
+    key(c, &nf, (lo, max), start, key_top, ramp);
     key_top + KEY_SWATCH.1 + PAD - c.top
+}
+
+/// How wide [`key`] draws for `nf` and `(lo, max)`.
+fn key_width(c: &Ctx, nf: &NumberFormat, (lo, max): (f64, f64)) -> f32 {
+    let ls = c.label_style();
+    c.width_of(&nf.format(lo), ls) + KEY_GAP + f(KEY_STEPS) * (KEY_SWATCH.0 + CELL_GAP) - CELL_GAP
+        + KEY_GAP
+        + c.width_of(&nf.format(max), ls)
 }
 
 /// The matrix's shades: the accent's opacity over the track from the

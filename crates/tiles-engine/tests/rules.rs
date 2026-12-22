@@ -8035,6 +8035,117 @@ fn m23_a_matrix_names_one_diagonal_cell_through_mend_as_without() {
     );
     let s = e.scene(&mended, &Options::default()).unwrap();
     assert_eq!(ringed(&s), (vec![], 0), "M23: an empty cell rings nothing");
+    // A `[row, column]` whose column the title does not name is not one
+    // label twice: mend drops the column, as for any form, and the card
+    // names the row its note leaves.
+    let mut v = fixture("matrix");
+    v["title"] = "The Oct cohort is the best this half".into();
+    let mut mended = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut mended);
+    assert_eq!(
+        mended.highlight,
+        ["Oct"],
+        "M23: mend keeps only a diagonal's two labels, {:?}",
+        mended.notes
+    );
+}
+
+#[test]
+fn m23_a_matrix_writes_the_named_value_where_it_does_not_fit_its_cell() {
+    // A 12 by 12 pivot at the default width: no value fits its cell, so
+    // the card writes only the named cell's, in the headline's two figures.
+    let rows: Vec<serde_json::Value> = (0..12)
+        .flat_map(|i| {
+            (0..12).map(move |j| {
+                let n = 1234.0 + f64::from(i * 12 + j) * 8.6 + 0.3;
+                serde_json::json!({"store": format!("S{i:02}"), "aisle": format!("A{j:02}"), "sales": n})
+            })
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "aisle", "row": "store", "y": "sales"}),
+        &rows,
+    );
+    v["title"] = "Store S05 sells most in aisle A07".into();
+    v["highlight"] = serde_json::json!(["S05", "A07"]);
+    let s = scene_of(&v).unwrap();
+    let values: Vec<&Item> = s.part(Part::Value).collect();
+    assert_eq!(values.len(), 1, "M23: the named cell carries its value");
+    let Shape::Text { x, y, .. } = &values[0].shape else {
+        unreachable!()
+    };
+    let named = s
+        .marks()
+        .find(|m| m.highlighted)
+        .expect("M23: the named cell is drawn");
+    let cell = rect(named);
+    assert!(
+        cell.left <= *x && *x <= cell.right && cell.top < *y && *y < cell.bottom,
+        "M23: the named value is centred on its cell"
+    );
+    let text = values[0].text().unwrap();
+    let figures = text.chars().filter(char::is_ascii_digit).count();
+    assert!(
+        figures <= 2 && text.ends_with('K'),
+        "M23: {text:?} takes the headline's two figures"
+    );
+    assert!(
+        !texts(&s, Part::Legend).is_empty(),
+        "M23: the key says what the unwritten values are"
+    );
+}
+
+#[test]
+fn m23_a_matrix_keeps_its_text_on_the_card_and_apart_at_every_width() {
+    let e = engine();
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/intents");
+    let read = |p: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(dir.join(p)).unwrap()).unwrap()
+    };
+    for v in [
+        fixture("matrix"),
+        read("worst-case/matrix-worst.json"),
+        read("worst-case/matrix-one-row.json"),
+        read("worst-case/matrix-many-columns.json"),
+    ] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let mut width = tiles_engine::MIN_WIDTH;
+        while width <= 900.0 {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let boxes: Vec<skia_safe::Rect> = s
+                .items
+                .iter()
+                .filter(|i| i.text().is_some() && !matches!(i.part, Part::Title | Part::Subtitle))
+                .map(|i| text_box(&e, i))
+                .collect();
+            for b in &boxes {
+                assert!(
+                    b.left >= s.card.left && b.right <= s.card.right,
+                    "M23: text runs off a {width} px card of {:?}",
+                    v["title"]
+                );
+            }
+            for (i, a) in boxes.iter().enumerate() {
+                for b in &boxes[i + 1..] {
+                    assert!(
+                        !overlaps(a, b),
+                        "M23: two texts touch on a {width} px card of {:?}",
+                        v["title"]
+                    );
+                }
+            }
+            width += 2.0;
+        }
+    }
 }
 
 #[test]

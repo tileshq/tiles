@@ -1279,6 +1279,20 @@ fn mend_numbers(form: &Form, intent: &mut Intent) {
     }
 }
 
+/// The first row with a number column holding the value `h` reads as.
+fn row_of_value<'a>(
+    rows: &'a [Vec<tiles_intent::Cell>],
+    numbers: &[usize],
+    h: &str,
+) -> Option<&'a Vec<tiles_intent::Cell>> {
+    let v = h.trim().replace(',', "").parse::<f64>().ok()?;
+    rows.iter().find(|row| {
+        numbers
+            .iter()
+            .any(|&n| row[n].number().is_some_and(|x| (x - v).abs() < 1e-9))
+    })
+}
+
 /// [`mend`] for the highlight: ignored on a form without categories, a
 /// measure's value read as its row's category, a value that names nothing
 /// left out, a bar-line's line kept alone where the highlight and the title
@@ -1338,15 +1352,9 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
                 keep(&mut kept, h.clone(), h);
                 continue;
             }
-            let value = h.trim().replace(',', "").parse::<f64>().ok();
-            let row = value.and_then(|v| {
-                rows.iter().find(|row| {
-                    numbers
-                        .iter()
-                        .any(|&n| row[n].number().is_some_and(|x| (x - v).abs() < 1e-9))
-                })
-            });
-            match row.and_then(|row| cols.first().map(|&c| row[c].label())) {
+            match row_of_value(rows, &numbers, &h)
+                .and_then(|row| cols.first().map(|&c| row[c].label()))
+            {
                 Some(label) => {
                     valued.push((label.clone(), h.clone()));
                     keep(&mut kept, label, h);
