@@ -1,0 +1,59 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 09:06:09 UTC 2026
+mouse helper exit 0
+== pr154 at 2a8dcd4b31134b151ee0cc09051dd87b789a6446
+pr154 build exit 0
+/opt/homebrew/bin/npm
+npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
+
+added 121 packages in 8s
+npm warn install-scripts 1 package has install scripts not yet covered by allowScripts:
+npm warn install-scripts   protobufjs@7.6.6 (postinstall: node scripts/postinstall)
+npm warn install-scripts
+npm warn install-scripts Run `npm install -g --allow-scripts=protobufjs` to allow these scripts once, or `npm config set allow-scripts=protobufjs --location=user` to allow them for all global installs.
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+pi install exit 0
+-- tiles setup --yes
+Tiles 0.0.0 setup
+  Tiles on PATH  (installed)
+  Terminal       (nothing to set up; tiles check tests how cards draw here)
+  Claude Code    (skipped: not on PATH)
+  Codex          (skipped: not on PATH)
+  OpenCode       (skipped: not on PATH)
+  Pi             (configured)
+  Shell          (added Tiles to zsh; open a new terminal tab to use it)
+  Omni           (not connected; optional, see tiles omni --help)
+Tiles is installed.
+exit 0
+pi --version exit 0
+-- zsh -i -c pi --version
+1.11.0
+exit 0
+pi list exit 0
+-- zsh -i -c pi list
+No packages installed.
+exit 0
+pi auth exit 0
+-- zsh -i -c pi auth
+Usage:
+  pi auth login <provider> [--api-key] [--no-browser]
+  pi auth logout <provider>
+  pi auth print-api-key [--provider <provider>] [--model <model>]
+-- plain pi --version
+1.11.0
+-- plain pi list
+No packages installed.
+-- tiles shell off
+removed the Tiles lines from /tmp/pih.PCAo/.zshrc
+deleted /tmp/pih.PCAo/.config/tiles/shell.sh
+Open a new terminal tab: claude, codex, opencode and pi start plain there. tiles setup wires them again.
+exit 0
+ZSHRC RESTORED BYTE FOR BYTE
+ALL DONE

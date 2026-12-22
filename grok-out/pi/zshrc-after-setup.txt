@@ -1,0 +1,5 @@
+# my zshrc
+export KEEP=1
+
+# Added by tiles setup: plain claude, codex, opencode and pi draw cards; tiles shell off removes it
+if [ -r '/tmp/pih.PCAo/.config/tiles/shell.sh' ]; then . '/tmp/pih.PCAo/.config/tiles/shell.sh'; fi

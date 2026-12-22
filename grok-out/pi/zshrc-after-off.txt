@@ -1,0 +1,2 @@
+# my zshrc
+export KEEP=1

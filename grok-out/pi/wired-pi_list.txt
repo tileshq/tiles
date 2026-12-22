@@ -1,0 +1,3 @@
+-- zsh -i -c pi list
+No packages installed.
+exit 0
