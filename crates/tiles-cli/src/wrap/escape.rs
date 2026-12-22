@@ -2,7 +2,8 @@
 //! there, so its own sequences never land inside one of the harness's
 //! (ADR-004, the prototype's first paint rule). It also follows the harness's
 //! synchronized-output mode (`CSI ? 2026 h` / `l`), whether it has a cursor
-//! saved and not restored, and when it puts its cursor on a row by number.
+//! saved and not restored, when it puts its cursor on a row by number, and
+//! whether text was the last thing to move its cursor.
 //!
 //! The terminal decodes UTF-8, so a byte from 0x80 to 0x9f is part of a
 //! character or an invalid byte, never an 8-bit control: a lone one in text
@@ -45,8 +46,9 @@ pub struct Tracker {
     placed: bool,
     /// Text was the last thing written that moves the cursor: since the last
     /// character only SGR, the synchronized-output and cursor-visibility
-    /// modes, OSC strings, BEL and NUL followed, none of which cancels a
-    /// terminal's pending wrap.
+    /// modes, OSC strings, escapes other than `ESC 6` to `9`, `D`, `E`, `M`
+    /// and `c` (a charset choice, say), BEL and NUL followed, none of which
+    /// cancels a terminal's pending wrap.
     pub after_text: bool,
 }
 
