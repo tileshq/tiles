@@ -1,0 +1,75 @@
+lib commit 7ff5c28deb3650964993d0f57db98edcc74ecdc2 file sha256 57ea8da706d015b70bd025c0970119514fb4ceb231882f6a5590e4bb1f53b24c
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 16:38:34 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+opencode v2.6.7
+app registered: Ghostty (com.mitchellh.ghostty, 1.4.0)
+== pr127 at 5b70a49b86bbcb31c0fa6174af225d448d704e17
+pr127 build exit 0
+== main at a7f6e645a85533edbcc3667b9c3490e1033e03dc
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 15251 (started by this job)
+window ghostty L127c-pr127
+typed exit 0
+prompt landed L127c-pr127 try 1
+card first in the trace 18 s after the prompt (16:40:34Z)
+still L127c-pr127-card (window 99)
+card ok L127c-pr127
+row L127c-pr127 model opencode/flint-v1.1-free standalone 1
+inline check L127c-pr127: trace window lines 0, window processes 0
+card in trace L127c-pr127 after 1s
+still L127c-pr127-split-1 (window 99)
+still L127c-pr127-split-2 (window 99)
+still L127c-pr127-split-3 (window 99)
+still L127c-pr127-split-4 (window 99)
+still L127c-pr127-split-5 (window 99)
+still L127c-pr127-split-6 (window 99)
+still L127c-pr127-split-7 (window 99)
+still L127c-pr127-split-8 (window 99)
+still L127c-pr127-split-9 (window 99)
+still L127c-pr127-split-10 (window 99)
+still L127c-pr127-settled (window 99)
+tiles session 18c801e4f6e53520 on the kitty-placeholders route, 35 rows by 99 columns
+  52103.7 88e24a drawn in its block at row 9
+  57143.7 resized to 17 by 99; rows lost, painted rows forgotten
+  57261.9 88e24a drawn in its block at row 1
+quit Ghostty: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 15665 (started by this job)
+window ghostty L127c-main
+typed exit 0
+prompt landed L127c-main try 1
+card first in the trace 36 s after the prompt (16:42:10Z)
+still L127c-main-card (window 114)
+card ok L127c-main
+row L127c-main model opencode/flint-v1.1-free standalone 1
+inline check L127c-main: trace window lines 0, window processes 0
+card in trace L127c-main after 1s
+still L127c-main-split-1 (window 114)
+still L127c-main-split-2 (window 114)
+still L127c-main-split-3 (window 114)
+still L127c-main-split-4 (window 114)
+still L127c-main-split-5 (window 114)
+still L127c-main-split-6 (window 114)
+still L127c-main-split-7 (window 114)
+still L127c-main-split-8 (window 114)
+still L127c-main-split-9 (window 114)
+still L127c-main-split-10 (window 114)
+still L127c-main-settled (window 114)
+tiles session 18ce9bf6ff9625c8 on the kitty-placeholders route, 35 rows by 99 columns
+  69488.4 05d99b drawn in its block at row 17
+  75085.1 05d99b drawn in its block at row 1
+  77037.0 05d99b whole: rows 36 to 43 from screen row 1
+quit Ghostty: closed
+ALL DONE
+card ok L127c-main
+card ok L127c-pr127

@@ -1,0 +1,47 @@
+tiles session 18ce9bf6ff9625c8 on the kitty-placeholders route, 35 rows by 99 columns
+  69488.4 05d99b drawn in its block at row 17
+  69488.4 05d99b sent settled, 53800 bytes
+  69596.6 row 18 written back from column 5 over 5 columns
+  69821.0 row 19 written back from column 5 over 2 columns
+  71411.7 row 21 written back from column 5 over 9 columns
+  71598.4 row 21 written back from column 5 over 11 columns
+  72517.4 row 26 written back from column 5 over 16 columns
+  72616.5 row 26 written back from column 5 over 18 columns
+  72821.7 rows 26 to 26 written back from column 5 over 70 columns
+  72926.2 row 26 written back from column 5 over 12 columns
+  73023.3 row 26 written back from column 5 over 2 columns
+  73126.1 row 26 written back from column 5 over 12 columns
+  73239.4 row 26 written back from column 5 over 2 columns
+  73438.3 rows 26 to 26 written back from column 5 over 70 columns
+  73534.9 row 26 written back from column 5 over 18 columns
+  73639.9 row 26 written back from column 5 over 11 columns
+  73737.8 row 26 written back from column 5 over 6 columns
+  73842.2 row 26 written back from column 5 over 16 columns
+  73939.0 row 26 written back from column 5 over 11 columns
+  74042.0 row 26 written back from column 5 over 5 columns
+  74141.8 row 26 written back from column 5 over 16 columns
+  74242.6 row 26 written back from column 5 over 9 columns
+  74447.4 rows 26 to 26 written back from column 5 over 70 columns
+  74729.8 row 26 written back from column 5 over 8 columns
+  74931.1 rows 26 to 26 written back from column 5 over 70 columns
+  75038.9 row 26 written back from column 5 over 12 columns
+  75085.1 05d99b drawn in its block at row 1
+  75168.1 rows 8 to 15 written back from column 5 over 70 columns
+  75237.5 row 8 written back from column 5 over 5 columns
+  75338.2 row 8 written back from column 5 over 16 columns
+  75439.1 row 8 written back from column 5 over 5 columns
+  75542.0 row 8 written back from column 5 over 18 columns
+  75640.4 row 8 written back from column 5 over 12 columns
+  75741.4 row 8 written back from column 5 over 8 columns
+  75841.8 row 8 written back from column 5 over 5 columns
+  75958.7 row 8 written back from column 5 over 18 columns
+  76242.0 row 8 written back from column 5 over 9 columns
+  76326.2 row 8 written back from column 5 over 11 columns
+  76439.0 row 8 written back from column 5 over 18 columns
+  76526.1 row 8 written back from column 5 over 12 columns
+  76640.0 row 8 written back from column 5 over 8 columns
+  76728.9 row 8 written back from column 5 over 2 columns
+  76840.3 row 8 written back from column 5 over 16 columns
+  76931.8 row 8 written back from column 5 over 12 columns
+  77037.0 05d99b whole: rows 36 to 43 from screen row 1
+  77124.5 rows 5 to 8 written back from column 5 over 70 columns
