@@ -47,7 +47,8 @@ case "$(uname -s)-$(uname -m)" in
   *) echo "tiles: no release build for $(uname -s) $(uname -m); Tiles ships for macOS on Apple Silicon and Intel" >&2; exit 1 ;;
 esac
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+new=
+trap 'rm -rf "$work"; if [ -n "$new" ]; then rm -f "$new"; fi' EXIT
 # A green check, yellow ! or dim dot in a terminal with NO_COLOR unset;
 # otherwise the same words with no mark.
 if [ -t 1 ] && [ -z "${NO_COLOR+set}" ]; then

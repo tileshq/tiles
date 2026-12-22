@@ -326,6 +326,8 @@ pub struct Context<'a> {
     pub env: &'a dyn Fn(&str) -> Option<String>,
     /// `gh` on `PATH`.
     pub gh: Option<PathBuf>,
+    /// `cargo` on `PATH`, which updates a `tiles` cargo installed.
+    pub cargo: Option<PathBuf>,
     /// This binary's version.
     pub current: &'a str,
     /// The release build for this Mac.
@@ -618,18 +620,16 @@ fn check_line(
 
 /// That `latest` is out, and how to install it: the next package for a
 /// `tiles` the package installed, `brew upgrade` for Homebrew's, else
-/// `tiles update`.
+/// `tiles update`, which runs cargo for cargo's.
 fn available(latest: Version, installed: Installed) -> String {
     match installed {
         Installed::Package => format!(
             "Tiles v{latest} is available; download tiles-v{latest}-macos.pkg from its release and open it"
         ),
         Installed::Homebrew => format!("Tiles v{latest} is available; run {BREW_UPGRADE}"),
-        Installed::Cargo => format!(
-            "Tiles v{latest} is available; run {}",
-            cargo_install(latest)
-        ),
-        Installed::InPlace => format!("Tiles v{latest} is available; run tiles update"),
+        Installed::InPlace | Installed::Cargo => {
+            format!("Tiles v{latest} is available; run tiles update")
+        }
     }
 }
 
@@ -996,20 +996,14 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
             installed,
         )]);
     }
-    let new = source.release(args.tag, cx, &repo);
-    if installed == Installed::Cargo {
-        return match new.ok() {
-            Some(n) if current == Some(n) => Ok(vec![format!(
-                "tiles {n} is already release v{n}; nothing to update"
-            )]),
-            n => Err(by_cargo_only(cx.running.as_deref(), n)),
-        };
-    }
-    let new = new?;
+    let new = source.release(args.tag, cx, &repo)?;
     if !worth_installing(current, new, args.allow_older)? {
         return Ok(vec![format!(
             "tiles {new} is already release v{new}; nothing to update"
         )]);
+    }
+    if let (Installed::Cargo, Some(running)) = (installed, cx.running.as_deref()) {
+        return with_cargo(cx.cargo.as_deref(), running, new);
     }
     let work = WorkDir::new(&cx.work)?;
     let name = archive_name(new, cx.target);
@@ -1212,9 +1206,26 @@ const CARGO_PACKAGE: &str = "tiles-cli";
 /// The next step when the folder `tiles update` writes is not writable.
 const WRITABLE: &str = "set TILES_BIN_DIR to a folder you can write, then run tiles update again";
 
-/// The command that updates a `tiles` cargo installed to release `v`.
+/// What `cargo` is given to build release `v` over a `tiles` cargo
+/// installed.
+fn cargo_args(v: Version) -> [String; 8] {
+    [
+        "install".into(),
+        "--locked".into(),
+        "--force".into(),
+        "--git".into(),
+        CARGO_GIT.into(),
+        "--tag".into(),
+        format!("v{v}"),
+        CARGO_PACKAGE.into(),
+    ]
+}
+
+/// The command that updates a `tiles` cargo installed to release `v`,
+/// with `TILES_VERSION` set so the build reports `v`, as the release
+/// job's does.
 fn cargo_install(v: Version) -> String {
-    format!("cargo install --locked --force --git {CARGO_GIT} --tag v{v} {CARGO_PACKAGE}")
+    format!("TILES_VERSION={v} cargo {}", cargo_args(v).join(" "))
 }
 
 /// How the running `tiles` was installed, which says how it updates.
@@ -1228,8 +1239,8 @@ pub enum Installed {
     Package,
     /// By Homebrew, in its Cellar: [`BREW_UPGRADE`] replaces it.
     Homebrew,
-    /// By `cargo install`, in cargo's `bin` ([`by_cargo`]): cargo replaces
-    /// it ([`cargo_install`]), and `tiles update` writes no second copy.
+    /// By `cargo install`, in cargo's `bin` ([`by_cargo`]): `tiles update`
+    /// runs cargo ([`cargo_install`]) and writes no second copy.
     Cargo,
 }
 
@@ -1370,20 +1381,54 @@ pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
     }
 }
 
-/// Why `tiles update` writes nothing for a `tiles` cargo installed, at
-/// `running`, and the one command that updates it to `new` (the release's
-/// tag when it could not be read), or hands it back to `tiles update`.
-fn by_cargo_only(running: Option<&Path>, new: Option<Version>) -> String {
-    let at = running.map_or_else(String::new, |r| {
-        format!(", {}", sanitize::line(&r.display().to_string(), 200))
-    });
-    let install = new.map_or_else(
-        || format!("cargo install --locked --force --git {CARGO_GIT} --tag <the latest release's tag> {CARGO_PACKAGE}"),
-        cargo_install,
+/// `tiles update` for `running`, a `tiles` cargo installed: `cargo`, the
+/// one on `PATH`, builds release `new` over it in this terminal
+/// ([`cargo_install`]), and nothing else is written.
+///
+/// # Errors
+///
+/// When there is no `cargo`, it cannot start, or it fails: nothing else
+/// was changed, and the line names cargo's command and how to switch to
+/// the release build.
+fn with_cargo(cargo: Option<&Path>, running: &Path, new: Version) -> Result<Vec<String>, String> {
+    let shown = |p: &Path| sanitize::line(&p.display().to_string(), 200);
+    let install = cargo_install(new);
+    let fails = |why: String| {
+        format!(
+            "{why}; nothing was changed. Run {install} to update it, or {CARGO_UNINSTALL}, then tiles update, to switch to the release build"
+        )
+    };
+    let Some(cargo) = cargo else {
+        return Err(fails(format!(
+            "cargo installed this tiles, {}, but cargo is not on PATH",
+            shown(running)
+        )));
+    };
+    println!(
+        "cargo installed this tiles, {}; running {install}",
+        shown(running)
     );
-    format!(
-        "cargo installed this tiles{at}, so tiles update writes no second copy beside it: run {install} to update it, or {CARGO_UNINSTALL}, then tiles update, to switch to the release build"
-    )
+    let status = Command::new(cargo)
+        .args(cargo_args(new))
+        .env("TILES_VERSION", new.to_string())
+        .status()
+        .map_err(|e| fails(format!("cannot run {}: {e}", shown(cargo))))?;
+    if !status.success() {
+        return Err(fails(format!(
+            "cargo install failed ({})",
+            status
+                .code()
+                .map_or_else(|| "it was stopped".into(), |c| format!("exit {c}"))
+        )));
+    }
+    let version = crate::opencode::ask_with(running, &["--version"], crate::copies::PATIENCE)
+        .as_deref()
+        .and_then(crate::copies::named)
+        .map_or_else(
+            || "a version it does not say".into(),
+            |v| format!("version {v}"),
+        );
+    Ok(vec![format!("tiles at {} is {version}", shown(running))])
 }
 
 /// The `tiles` an update in place writes: `$TILES_BIN_DIR/tiles`, else
@@ -1447,8 +1492,9 @@ pub(crate) fn left_by_update(
 /// `main` keeps this one when the update is a no-op; off `PATH`, this one
 /// moves none and the first on `PATH` is never named, as `main` then
 /// settles nothing. When this is the macOS package's, which `tiles
-/// update` leaves as it is, it keeps this one and moves none. Each copy's
-/// version is the one `copies` read.
+/// update` leaves as it is, it keeps this one and moves none; cargo's,
+/// which `tiles update` builds with cargo, it keeps. Each copy's version
+/// is the one `copies` read.
 fn left_in(
     copies: &crate::copies::Copies,
     env: &dyn Fn(&str) -> Option<String>,
@@ -1481,10 +1527,13 @@ fn left_in(
             .and_then(|v| Version::parse(&v))
             > Version::parse(&copies.current)
     };
-    if matches!(installed, Installed::Package | Installed::Cargo) {
+    if installed == Installed::Package {
         return one::left(&running, path, &[], uid, &ask);
     }
     let own = one::own_places(env);
+    if installed == Installed::Cargo {
+        return one::left(&running, path, &own, uid, &ask);
+    }
     let kept = one::homebrews(installed, bin_dir_set(env), &running, copies)
         .or_else(|| {
             dest(env).filter(|d| {
@@ -1526,14 +1575,17 @@ pub fn main(args: &[String]) -> ExitCode {
         eprintln!("tiles: HOME is not set; set TILES_BIN_DIR to the folder that holds tiles");
         return ExitCode::FAILURE;
     };
-    let gh = std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .map(|d| d.join("gh"))
-            .find(|p| p.is_file())
-    });
+    let on_path = |name: &str| {
+        std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths)
+                .map(|d| d.join(name))
+                .find(|p| p.is_file())
+        })
+    };
     let cx = Context {
         env: &env,
-        gh,
+        gh: on_path("gh"),
+        cargo: on_path("cargo"),
         current: tiles_intent::TILES_VERSION,
         target,
         dest,
@@ -1549,7 +1601,12 @@ pub fn main(args: &[String]) -> ExitCode {
     let done = update(&args, &cx).map(|mut lines| {
         if !args.check {
             let path = std::env::var_os("PATH").unwrap_or_default();
-            if let Some(kept) = kept_after(&cx.dest, before, &running, &path) {
+            let kept = if installed == Installed::Cargo {
+                Some(running.as_path())
+            } else {
+                kept_after(&cx.dest, before, &running, &path)
+            };
+            if let Some(kept) = kept {
                 lines.extend(one::after(kept, &running, &env));
             }
         }

@@ -236,6 +236,10 @@ struct Machine {
     /// Where public release pages are served: by default a loopback port
     /// nothing listens on, so a test never reaches the network.
     host: String,
+    /// The `tiles` running, when it is not [`Machine::dest`].
+    running: Option<PathBuf>,
+    /// `cargo` on `PATH`.
+    cargo: Option<PathBuf>,
 }
 
 impl Machine {
@@ -262,6 +266,8 @@ impl Machine {
             key: test_key(),
             ssh_keygen: PathBuf::from(SSH_KEYGEN),
             host: CLOSED.to_string(),
+            running: None,
+            cargo: None,
         }
     }
 
@@ -276,10 +282,11 @@ impl Machine {
             &Context {
                 env: &env,
                 gh: self.gh.clone(),
+                cargo: self.cargo.clone(),
                 current: self.current,
                 target: TARGET,
                 dest: self.dest(),
-                running: Some(self.dest()),
+                running: Some(self.running.clone().unwrap_or_else(|| self.dest())),
                 work: self.root.join("work"),
                 latest: &|_| Err("GitHub answered 404".into()),
                 release_key: &self.key,
@@ -892,6 +899,7 @@ fn the_public_release_is_fetched_over_https_only_from_the_releases_host() {
         &Context {
             env: &env,
             gh: None,
+            cargo: None,
             current: m.current,
             target: TARGET,
             dest: m.dest(),
@@ -1180,6 +1188,7 @@ fn a_tiles_off_path_or_run_from_elsewhere_is_named() {
         &Context {
             env: &env,
             gh: m.gh.clone(),
+            cargo: None,
             current: "10.0.0",
             target: TARGET,
             dest: m.dest(),
@@ -1929,40 +1938,93 @@ fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
 }
 
 #[test]
-fn tiles_update_writes_no_second_copy_beside_cargos_and_names_cargos_command() {
-    // The running tiles is cargo's: its home is the machine's bin's parent.
+fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
+    // cargo's tiles, built by a cargo install without TILES_VERSION, so it
+    // reports 0.0.0, and install.sh's copy where an update in place writes.
     let mut m = Machine::new("cargo");
+    let home = m.root.join("cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    script(&cargos, "echo 'tiles 0.0.0 (intent schema 1)'");
     m.vars
-        .insert("CARGO_HOME".into(), m.root.display().to_string());
-    let install = "cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 tiles-cli";
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.0.0";
+    let local = std::fs::read(m.dest()).unwrap();
+    // A cargo that logs what it is given and, as cargo install does, builds
+    // a tiles reporting the TILES_VERSION it was built with over cargo's.
+    let log = m.root.join("cargo.log");
+    let cargo = m.root.join("tools/cargo");
+    std::fs::create_dir_all(m.root.join("tools")).unwrap();
+    script(
+        &cargo,
+        &format!(
+            "echo \"TILES_VERSION=$TILES_VERSION $*\" >> '{log}'\nprintf '#!/bin/sh\\necho \"tiles %s (intent schema 1)\"\\n' \"$TILES_VERSION\" > '{c}.new'\nchmod 755 '{c}.new'\nmv '{c}.new' '{c}'",
+            log = log.display(),
+            c = cargos.display()
+        ),
+    );
+    let install = "TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 tiles-cli";
+    let switch = format!(
+        "nothing was changed. Run {install} to update it, or cargo uninstall tiles-cli, then tiles update, to switch to the release build"
+    );
+
+    // No cargo on PATH: nothing changes, and the line names the command.
+    let before = std::fs::read(&cargos).unwrap();
     assert_eq!(
         m.run(&Args::default()).unwrap_err(),
         format!(
-            "cargo installed this tiles, {}, so tiles update writes no second copy beside it: run {install} to update it, or cargo uninstall tiles-cli, then tiles update, to switch to the release build",
-            m.dest().display()
+            "cargo installed this tiles, {}, but cargo is not on PATH; {switch}",
+            cargos.display()
         )
     );
-    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
-    m.assert_clean();
+    // A cargo that fails: the old tiles stays byte for byte.
+    let failing = m.root.join("tools/failing-cargo");
+    script(&failing, "exit 101");
+    m.cargo = Some(failing);
+    assert_eq!(
+        m.run(&Args::default()).unwrap_err(),
+        format!("cargo install failed (exit 101); {switch}")
+    );
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+
+    // --check and the daily notice send it to tiles update, which runs cargo.
     let check = Args {
         check: true,
         ..Args::default()
     };
     assert_eq!(
         m.run(&check).unwrap(),
-        [format!("Tiles v9.9.9 is available; run {install}")]
+        ["Tiles v9.9.9 is available; run tiles update"]
     );
-    // At the latest release, there is nothing to update.
+    assert_eq!(
+        super::available(Version::parse("0.4.0").unwrap(), Installed::Cargo),
+        "Tiles v0.4.0 is available; run tiles update"
+    );
+
+    // cargo builds the release over cargo's copy, reporting its tag.
+    m.cargo = Some(cargo);
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        [format!("tiles at {} is version 9.9.9", cargos.display())]
+    );
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        "TILES_VERSION=9.9.9 install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 tiles-cli\n"
+    );
+    assert_eq!(
+        std::fs::read(m.dest()).unwrap(),
+        local,
+        "a second copy was written"
+    );
+    m.assert_clean();
+    // The build now reports the release, so tiles update runs cargo no more.
     m.current = "9.9.9";
     assert_eq!(
         m.run(&Args::default()).unwrap(),
         ["tiles 9.9.9 is already release v9.9.9; nothing to update"]
     );
-    // The daily notice names the same command.
-    assert_eq!(
-        super::available(Version::parse("0.4.0").unwrap(), Installed::Cargo),
-        "Tiles v0.4.0 is available; run cargo install --locked --force --git https://github.com/tileshq/tiles --tag v0.4.0 tiles-cli"
-    );
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
     let _ = std::fs::remove_dir_all(&m.root);
 }
 

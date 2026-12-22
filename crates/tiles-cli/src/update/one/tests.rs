@@ -636,6 +636,37 @@ fn a_cargo_copy_is_named_with_cargo_uninstall_never_mv() {
 }
 
 #[test]
+fn from_cargos_tiles_cargos_is_kept_and_tiles_own_copy_is_moved_aside() {
+    // cargo's tiles first on PATH runs tiles update, which runs cargo and
+    // keeps cargo's; install.sh's older copy in ~/.local/bin is moved aside,
+    // and check says tiles update leaves one.
+    let root = scratch("cargo-kept");
+    cargo_record(&root.join("home/.cargo"));
+    let cargo = tiles(&root.join("home/.cargo/bin/tiles"), "0.3.3");
+    let local = tiles(&root.join("home/.local/bin/tiles"), "0.3.1");
+    let on = path(&[root.join("home/.cargo/bin"), root.join("home/.local/bin")]);
+    let home = root.join("home").display().to_string();
+    let env = |k: &str| (k == "HOME").then(|| home.clone());
+    let uid = me(&cargo);
+    let found = find(&on, &cargo, "0.3.3", uid, &ask);
+    let (left, behind) = crate::update::left_in(&found, &env, &on, uid);
+    assert!(left.is_empty() && behind.is_none(), "{left:?}");
+    assert!(
+        found
+            .check(&left, None)
+            .unwrap()
+            .ends_with("; run tiles update to leave one"),
+        "{:?}",
+        found.check(&left, None)
+    );
+    let settled = settle(&cargo, &on, &own_places(&env), uid, &ask);
+    assert_eq!(settled.moved, std::slice::from_ref(&local));
+    assert!(!local.exists());
+    assert!(root.join("home/.local/bin/tiles-0.3.1-old").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_link_in_a_place_of_tiles_own_into_another_cellar_is_homebrews_and_stays() {
     // ~/.local/bin/tiles is a link into a second Homebrew's Cellar; the kept
     // one is the first Homebrew's. A link is Homebrew's by where it points,

@@ -126,7 +126,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 `install.sh` runs before anything has checked it, so check it first. The `install.sh` this page describes has this SHA-256, which `shasum -a 256 install.sh` prints:
 
 ```text
-b29bab9db76cb45c914c1e06b122675790af27d5ae89bacd0db3e3def11afa76
+b3fdabc6577b988a98a77a36079880b941337a52a0587bd1ed562f6010073f59
 ```
 
 The signed `SHA256SUMS` lists it as well, so the commands above check it the same way for any release.
@@ -172,7 +172,7 @@ When Homebrew's tap is behind the release, so `brew upgrade` leaves Homebrew's `
 
 When the `tiles` that runs changed and a coding tool is still set up with the old one, it runs the new one's `tiles setup` in a terminal, which asks once, and otherwise says to run it. `tiles check` fails a `tiles on PATH:` line while another `tiles` is on your `PATH`, naming the one a terminal runs and, for a copy `tiles update` would leave, the command that moves it; `tiles doctor` names each other copy.
 
-A `tiles` cargo installed, at `~/.cargo/bin/tiles` (or `$CARGO_HOME/bin/tiles`, or under a `cargo install --root`), updates with cargo. `tiles update` run from it writes nothing, so no second copy appears that a terminal would never run, and names the one command: `cargo install --locked --force --git https://github.com/tileshq/tiles --tag vX.Y.Z tiles-cli`, or `cargo uninstall tiles-cli`, then `tiles update`, to switch to the release build. `tiles update --check` and the daily notice name the same `cargo install`. When another `tiles` is cargo's, `tiles update`, `tiles check` and `tiles doctor` name `cargo uninstall tiles-cli` for it, never an `mv` of a file cargo keeps a record of.
+A `tiles` cargo installed, at `~/.cargo/bin/tiles` (or `$CARGO_HOME/bin/tiles`, or under a `cargo install --root`), updates with cargo. `tiles update` run from it finds the release (the tag you name, else the latest) and, unless this `tiles` already reports it, runs `TILES_VERSION=X.Y.Z cargo install --locked --force --git https://github.com/tileshq/tiles --tag vX.Y.Z tiles-cli` in your terminal with the `cargo` on your `PATH`, so the build reports that release, then prints `tiles at <path> is version X.Y.Z` and leaves one `tiles` on your `PATH` as above, keeping cargo's. It writes nothing to `~/.local/bin`, so no second copy appears. When `cargo` is not on your `PATH`, cannot start or fails, nothing else changes and it exits 1 with one line naming that command, or `cargo uninstall tiles-cli`, then `tiles update`, to switch to the release build. `tiles update --check` and the daily notice say `run tiles update`. When another `tiles` is cargo's, `tiles update`, `tiles check` and `tiles doctor` name `cargo uninstall tiles-cli` for it, never an `mv` of a file cargo keeps a record of.
 
 A `tiles` the package installed updates by the next package: download `tiles-<tag>-macos.pkg` from the latest release and open it. `tiles update` run from `/usr/local/bin/tiles` says so instead of writing a second copy to `~/.local/bin`; `tiles update --check` and the daily notice name the package, as in `Tiles v0.1.5 is available; download tiles-v0.1.5-macos.pkg from its release and open it`.
 
