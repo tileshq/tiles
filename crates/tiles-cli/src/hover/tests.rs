@@ -217,10 +217,23 @@ fn keys_pass_and_only_a_legend_press_with_its_drag_and_release_is_kept() {
     assert_eq!(keys.read(b";3M", &targets, at).0, b";3M".to_vec());
 }
 
-/// The signups card made for session 7, its block typed from screen row
-/// 2 of a harness with the mouse on, and the paint loop's hover beside the
-/// painter, its answers on the receiver.
-fn standing() -> (
+/// The screen of a harness with the mouse on: the reply, then card's
+/// block typed from screen row 2.
+fn screen(card: &tiles_mcp::card::Card) -> Vec<u8> {
+    let mut screen = b"\x1b[?1049h\x1b[?1003h\x1b[?1006h\x1b[2J\x1b[1;1Hthe reply\r\n".to_vec();
+    let (cols, rows) = card.cells;
+    for line in tiles_term::block::lines(&card.id, rows, &card.title, usize::from(cols)) {
+        screen.extend(format!("{line}\r\n").into_bytes());
+    }
+    screen
+}
+
+/// The signups card made for session 7 in a cache named `name`, on
+/// [`screen`], and the paint loop's hover beside the painter, its answers
+/// on the receiver.
+fn standing(
+    name: &str,
+) -> (
     EnginePainter,
     Cache,
     tiles_mcp::card::Card,
@@ -230,7 +243,7 @@ fn standing() -> (
 ) {
     const SESSION: u64 = 7;
     let engine = EnginePainter::new().unwrap();
-    let cache = cache("moves");
+    let cache = cache(name);
     let look = Look {
         session: Some(SESSION),
         ..Look::default()
@@ -246,13 +259,35 @@ fn standing() -> (
     let hover = Hover::new(dir, Shared::default(), Some((16, 32)), move |d| {
         let _ = tx.lock().unwrap().send(d);
     });
-    let mut screen = b"\x1b[?1049h\x1b[?1003h\x1b[?1006h\x1b[2J\x1b[1;1Hthe reply\r\n".to_vec();
-    let (cols, rows) = card.cells;
-    for line in tiles_term::block::lines(&card.id, rows, &card.title, usize::from(cols)) {
-        screen.extend(format!("{line}\r\n").into_bytes());
-    }
-    let _ = painter.feed(&screen);
+    let _ = painter.feed(&screen(&card));
     (engine, cache, card, painter, hover, rx)
+}
+
+/// The next answer of the drawing thread, given to `hover`.
+fn next(
+    rx: &mpsc::Receiver<Done>,
+    hover: &mut Hover,
+    painter: &mut Painter<CachePictures>,
+) -> Vec<u8> {
+    let done = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+    hover.done(painter, done)
+}
+
+/// The card `id` laid out again from the cache, as the drawing thread has
+/// it.
+fn live(engine: &EnginePainter, cache: &Cache, id: &str) -> Card {
+    Card::new(
+        engine.engine(),
+        tiles_mcp::card::live(id, engine, cache).unwrap(),
+    )
+}
+
+fn moved(row: u16, col: u16) -> Pointer {
+    Pointer::Moved {
+        row,
+        col,
+        at: Instant::now(),
+    }
 }
 
 /// The paint loop's side on a real card: a readout placed again at once
@@ -260,7 +295,8 @@ fn standing() -> (
 /// pointer's new cell when the card moves under a still pointer.
 #[test]
 fn a_readout_follows_the_cell_under_the_pointer_when_the_card_moves() {
-    let (engine, cache, card, mut painter, mut hover, rx) = standing();
+    let (engine, cache, card, mut painter, hover, rx) = standing("moves");
+    let mut hover = hover.with_trace();
     let id = card.id.clone();
     let next = |hover: &mut Hover, painter: &mut Painter<CachePictures>| -> Vec<u8> {
         let done: Done = rx.recv_timeout(Duration::from_secs(20)).unwrap();
@@ -366,4 +402,147 @@ fn only_codex_and_opencode_in_kitty_and_ghostty_answer_and_tiles_hover_off_stops
     }
     let on = |k: &str| (k == "TILES_HOVER").then(|| "on".to_string());
     assert!(wanted(Harness::OpenCode, &ghostty, &on));
+}
+
+/// The answer for the cell the pointer was over comes after the card moved
+/// under the still pointer: it is not placed, and the cell under the
+/// pointer now is asked for.
+#[test]
+fn an_answer_for_a_cell_the_pointer_left_is_asked_again() {
+    let (engine, cache, card, mut painter, mut hover, rx) = standing("race");
+    let _ = hover.after(&mut painter);
+    let _ = next(&rx, &mut hover, &mut painter);
+    let live = live(&engine, &cache, &card.id);
+    let (c, r) = cell_of(&live, &["W6", "482"]);
+    assert_eq!(hover.told(&mut painter, moved(1 + r, c)), b"");
+    // The harness scrolls its view a row before the answer comes.
+    let _ = painter.feed(b"\x1b[1;1H\x1b[L");
+    assert_eq!(hover.after(&mut painter), b"", "nothing shown yet");
+    let out = next(&rx, &mut hover, &mut painter);
+    assert!(!contains(&out, b"a=T"), "{}", String::from_utf8_lossy(&out));
+    assert_eq!(painter.over_card(), None);
+    assert_eq!(hover.shown, None);
+    // Asked again: the answer names the mark under the pointer now.
+    let _ = next(&rx, &mut hover, &mut painter);
+    let under = live.target(c, r - 1);
+    assert_eq!(hover.shown.as_ref().map(|s| s.1), under);
+    assert_eq!(painter.over_card().is_some(), under.is_some());
+}
+
+/// A readout placed, or taken away, while the harness's stream is inside a
+/// sequence is not written there, and is once the sequence ends.
+#[test]
+fn a_readout_refused_inside_a_sequence_goes_once_the_sequence_ends() {
+    let (engine, cache, card, mut painter, mut hover, rx) = standing("unplaced");
+    let _ = hover.after(&mut painter);
+    let _ = next(&rx, &mut hover, &mut painter);
+    let live = live(&engine, &cache, &card.id);
+    let (c, r) = cell_of(&live, &["W6", "482"]);
+    let _ = hover.told(&mut painter, moved(1 + r, c));
+    let out = next(&rx, &mut hover, &mut painter);
+    assert!(contains(&out, b"a=T"));
+    // The pointer moves to another mark; its answer comes while the
+    // harness's last read ended inside a sequence.
+    let (c2, r2) = cell_of(&live, &["W2", "220"]);
+    let other = live.target(c2, r2).unwrap();
+    assert_ne!(Some(other), live.target(c, r));
+    let _ = hover.told(&mut painter, moved(1 + r2, c2));
+    let _ = painter.feed(b"\x1b[3");
+    assert_eq!(next(&rx, &mut hover, &mut painter), b"");
+    assert_eq!(hover.after(&mut painter), b"");
+    assert_eq!(
+        hover.shown, None,
+        "the old readout does not name the new mark"
+    );
+    let _ = painter.feed(b"1m");
+    let out = hover.after(&mut painter);
+    assert!(contains(&out, b"a=T"), "placed once the sequence ends");
+    assert_eq!(hover.shown, Some((card.id, other)));
+    // The pointer leaves the card inside a sequence: the readout goes once
+    // it ends.
+    let _ = painter.feed(b"\x1b[3");
+    assert_eq!(hover.told(&mut painter, moved(0, 0)), b"");
+    assert_eq!(hover.after(&mut painter), b"");
+    let out = painter.feed(b"1m");
+    let second = crate::wrap::paint::OVER_IMAGES[1];
+    assert!(
+        contains(&out, kitty::delete(second[0])),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    assert_eq!(painter.over_card(), None);
+}
+
+/// A legend click answered while the harness's stream is inside a sequence
+/// sends the card again once the sequence ends, and only once.
+#[test]
+fn a_legend_toggle_refused_inside_a_sequence_is_sent_once_the_sequence_ends() {
+    let (_engine, _cache, _card, mut painter, mut hover, rx) = standing("unsent");
+    let _ = hover.after(&mut painter);
+    let _ = next(&rx, &mut hover, &mut painter);
+    let legend = hover.shared.lock().unwrap().legend.clone();
+    assert_eq!(legend.len(), 3, "{legend:?}");
+    let (rows, cols) = legend[0].clone();
+    let press = Pointer::Legend {
+        row: rows.start,
+        col: cols.start,
+        at: Instant::now(),
+    };
+    assert_eq!(hover.told(&mut painter, press), b"");
+    let _ = painter.feed(b"\x1b[3");
+    let resent = b"a=T,f=100,t=d,q=2,U=1,i=";
+    assert_eq!(next(&rx, &mut hover, &mut painter), b"");
+    assert_eq!(hover.after(&mut painter), b"");
+    let _ = painter.feed(b"1m");
+    let out = hover.after(&mut painter);
+    assert!(contains(&out, resent), "sent once the sequence ends");
+    assert!(
+        !contains(&hover.after(&mut painter), resent),
+        "and only once"
+    );
+}
+
+/// A font zoom changes the terminal's cell: a card drawn for the old cells
+/// stops answering, and answers again once its cells are the terminal's.
+#[test]
+fn a_card_drawn_for_other_cells_than_the_terminals_stays_still() {
+    let (engine, cache, card, mut painter, mut hover, rx) = standing("zoom");
+    let _ = hover.after(&mut painter);
+    let _ = next(&rx, &mut hover, &mut painter);
+    let live = live(&engine, &cache, &card.id);
+    let (c, r) = cell_of(&live, &["W6", "482"]);
+    let _ = hover.told(&mut painter, moved(1 + r, c));
+    assert!(contains(&next(&rx, &mut hover, &mut painter), b"a=T"));
+    // Zoomed in: the cells are 20 by 40 pixels now.
+    hover.resize(Some((20, 40)));
+    let _ = painter.resize(40, 100);
+    let _ = hover.after(&mut painter);
+    assert_eq!(painter.over_card(), None);
+    let _ = painter.feed(&screen(&card));
+    let _ = hover.after(&mut painter);
+    assert_eq!(hover.shared.lock().unwrap().legend.len(), 0);
+    assert_eq!(hover.told(&mut painter, moved(1 + r, c)), b"");
+    assert!(
+        rx.recv_timeout(Duration::from_millis(300)).is_err(),
+        "nothing asked"
+    );
+    // Zoomed back: the card answers again.
+    hover.resize(Some((16, 32)));
+    let _ = hover.after(&mut painter);
+    assert_eq!(hover.shared.lock().unwrap().legend.len(), 3);
+    let _ = hover.told(&mut painter, moved(1 + r, c));
+    assert!(contains(&next(&rx, &mut hover, &mut painter), b"a=T"));
+}
+
+/// With no `TILES_TRACE`, the paint loop's side keeps no lines.
+#[test]
+fn no_trace_lines_are_kept_unless_asked() {
+    let (engine, cache, card, mut painter, mut hover, rx) = standing("quiet");
+    let _ = hover.after(&mut painter);
+    let _ = next(&rx, &mut hover, &mut painter);
+    let live = live(&engine, &cache, &card.id);
+    let (c, r) = cell_of(&live, &["W6", "482"]);
+    let _ = hover.told(&mut painter, moved(1 + r, c));
+    assert!(contains(&next(&rx, &mut hover, &mut painter), b"a=T"));
+    assert_eq!(hover.take_trace(), Vec::<String>::new());
 }

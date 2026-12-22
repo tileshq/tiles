@@ -975,6 +975,7 @@ pub fn run(
     let mut trace = open_trace(motion.session, route, (rows, cols));
     if trace.is_some() {
         painter = painter.with_trace();
+        hover = hover.map(crate::hover::Hover::with_trace);
     }
     let started = Instant::now();
     let mut stdout = io::stdout().lock();
@@ -984,6 +985,9 @@ pub fn run(
             Event::Output(chunk) => painter.feed(&chunk),
             Event::Resize(r, c) => {
                 note_size(cache_dir, motion.session, motion.panel, (r, c));
+                if let Some(h) = &mut hover {
+                    h.resize(winsize_cell_px());
+                }
                 painter.resize(r, c)
             }
             Event::Tick => painter.tick(started.elapsed()),

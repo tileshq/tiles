@@ -166,9 +166,14 @@ impl<P: Pictures> Painter<P> {
         self.wrapped(body)
     }
 
-    /// Takes the hover readout away, if one is shown.
+    /// Takes the hover readout away, if one is shown. While the harness's
+    /// stream is inside a sequence its deletes are owed, and go out once it
+    /// is at ground.
     pub fn clear_over(&mut self) -> Vec<u8> {
         if !self.tracker.ground() {
+            let mut owed = Vec::new();
+            self.drop_over(&mut owed);
+            self.pending.append(&mut owed);
             return Vec::new();
         }
         let mut body = Vec::new();

@@ -368,9 +368,9 @@ impl Worker {
 enum Known {
     /// Being laid out.
     Asked,
-    /// Laid out.
+    /// Laid out: it answers while its cells are the terminal's.
     Built(Built),
-    /// A still picture: not laid out, or its cells are not the terminal's.
+    /// A still picture: not laid out.
     Still,
 }
 
@@ -392,6 +392,11 @@ pub struct Hover {
     drawn: Option<(String, Target, Arc<[Piece; 2]>)>,
     /// The card and its cell the latest readout was asked for.
     cell: Option<(String, u16, u16)>,
+    /// Each card's picture with a series hidden or shown again, not yet
+    /// sent, and when its press was read.
+    unsent: HashMap<String, (Vec<u8>, Instant)>,
+    /// Whether lines are kept for `TILES_TRACE`.
+    tracing: bool,
     /// Lines for `TILES_TRACE`.
     trace: Vec<String>,
 }
@@ -417,8 +422,41 @@ impl Hover {
             shown: None,
             drawn: None,
             cell: None,
+            unsent: HashMap::new(),
+            tracing: false,
             trace: Vec::new(),
         }
+    }
+
+    /// Keeps lines for `TILES_TRACE`.
+    #[must_use]
+    pub fn with_trace(mut self) -> Self {
+        self.tracing = true;
+        self
+    }
+
+    /// The terminal's cell is now `cell_px` in pixels, after a resize: a
+    /// card drawn for other cells stays still until they are the
+    /// terminal's again.
+    pub fn resize(&mut self, cell_px: Option<(u16, u16)>) {
+        self.cell_px = cell_px;
+    }
+
+    fn note(&mut self, line: impl FnOnce() -> String) {
+        if self.tracing {
+            self.trace.push(line());
+        }
+    }
+
+    /// Card `id`'s layout, while its cells are the terminal's.
+    fn laid(&self, id: &str) -> Option<&Built> {
+        let Some(Known::Built(b)) = self.known.get(id) else {
+            return None;
+        };
+        let fits = self.cell_px.is_none_or(|(w, h)| {
+            (b.cell_px.0 - f64::from(w)).abs() < 1.0 && (b.cell_px.1 - f64::from(h)).abs() < 1.0
+        });
+        fits.then_some(b)
     }
 
     /// The trace lines kept since the last call.
@@ -441,18 +479,19 @@ impl Hover {
         col: u16,
     ) -> Option<(String, u16, u16)> {
         painter.standing().into_iter().find_map(|(id, s)| {
-            matches!(self.known.get(&id), Some(Known::Built(_)))
-                .then(|| s.cell(row, col).map(|(c, r)| (id, c, r)))
-                .flatten()
+            self.laid(&id)
+                .and_then(|_| s.cell(row, col))
+                .map(|(c, r)| (id, c, r))
         })
     }
 
     /// After anything the painter did: lays out cards newly settled,
-    /// forgets cards drawn again, shares the legend cells, and places the
-    /// readout again where a harness frame took it away while the pointer
-    /// stayed on its mark.
+    /// forgets cards drawn again, sends toggled cards not yet sent, shares
+    /// the legend cells, and places the readout again where a harness frame
+    /// took it away while the pointer stayed on its mark.
     pub fn after<P: Pictures>(&mut self, painter: &mut Painter<P>) -> Vec<u8> {
         for id in painter.take_swapped() {
+            self.unsent.remove(&id);
             if self.known.remove(&id).is_some() {
                 self.ask(Ask::Forget(id.clone()));
             }
@@ -469,6 +508,7 @@ impl Hover {
             }
         }
         self.share(painter, &standing);
+        let mut out = self.send_unsent(painter);
         if painter.over_card().is_none() {
             self.shown = None;
         }
@@ -476,21 +516,55 @@ impl Hover {
             Some((id, target, pieces)) if self.shown.is_none() && self.pointer.is_some() => {
                 let (id, target, pieces) = (id.clone(), *target, Arc::clone(pieces));
                 let Some((row, col)) = self.pointer else {
-                    return Vec::new();
+                    return out;
                 };
                 // The same cell of the same card: the frame only wrote its
                 // rows again. A card that moved under the pointer has
                 // another cell there, so that cell is asked for again.
                 let on = self.card_at(painter, row, col);
                 if on.is_some() && on == self.cell && on.as_ref().is_some_and(|o| o.0 == id) {
-                    return self.place(painter, &id, target, &pieces);
+                    out.extend(self.place(painter, &id, target, &pieces));
+                    return out;
                 }
                 // Asked once: the answer draws it again.
                 self.drawn = None;
-                self.pointer(painter, row, col, Instant::now())
+                out.extend(self.pointer(painter, row, col, Instant::now()));
+                out
             }
-            _ => Vec::new(),
+            _ => out,
         }
+    }
+
+    /// Sends every toggled card not yet sent that can be now, each with the
+    /// readout asked again for the mark under the pointer.
+    fn send_unsent<P: Pictures>(&mut self, painter: &mut Painter<P>) -> Vec<u8> {
+        let mut out = Vec::new();
+        let ids: Vec<String> = self.unsent.keys().cloned().collect();
+        for id in ids {
+            let Some((png, at)) = self.unsent.get(&id) else {
+                continue;
+            };
+            let (bytes, sent) = painter.resend(&id, png);
+            if !sent {
+                continue;
+            }
+            let at = *at;
+            self.unsent.remove(&id);
+            let len = bytes.len();
+            out.extend(bytes);
+            self.shown = None;
+            self.drawn = None;
+            self.note(|| {
+                format!(
+                    "{id} legend toggled, {len} bytes {:.2} ms after the press",
+                    at.elapsed().as_secs_f64() * 1000.0
+                )
+            });
+            if let Some((row, col)) = self.pointer {
+                out.extend(self.pointer(painter, row, col, Instant::now()));
+            }
+        }
+        out
     }
 
     /// Shares whether the harness reads SGR reports and every legend
@@ -498,7 +572,7 @@ impl Hover {
     fn share<P: Pictures>(&self, painter: &Painter<P>, standing: &[(String, Standing)]) {
         let mut legend = Vec::new();
         for (id, s) in standing {
-            let Some(Known::Built(b)) = self.known.get(id) else {
+            let Some(b) = self.laid(id) else {
                 continue;
             };
             for (cols, rows) in &b.legend {
@@ -579,22 +653,16 @@ impl Hover {
     pub fn done<P: Pictures>(&mut self, painter: &mut Painter<P>, done: Done) -> Vec<u8> {
         match done {
             Done::Built { id, card } => {
-                let fits = |b: &Built| {
-                    self.cell_px.is_none_or(|(w, h)| {
-                        (b.cell_px.0 - f64::from(w)).abs() < 1.0
-                            && (b.cell_px.1 - f64::from(h)).abs() < 1.0
-                    })
-                };
-                let known = match card {
-                    Some(b) if fits(&b) => Known::Built(b),
-                    _ => Known::Still,
-                };
-                let line = match &known {
-                    Known::Built(_) => format!("{id} answers the pointer"),
-                    _ => format!("{id} stays a still picture"),
-                };
-                self.trace.push(line);
-                self.known.insert(id, known);
+                self.known
+                    .insert(id.clone(), card.map_or(Known::Still, Known::Built));
+                let answers = self.laid(&id).is_some();
+                self.note(|| {
+                    if answers {
+                        format!("{id} answers the pointer")
+                    } else {
+                        format!("{id} stays a still picture")
+                    }
+                });
                 let standing = painter.standing();
                 self.share(painter, &standing);
                 Vec::new()
@@ -602,6 +670,11 @@ impl Hover {
             Done::Readout { id, seq, shown, at } => {
                 if seq != self.seq {
                     return Vec::new();
+                }
+                if let Some((row, col)) = self.pointer
+                    && self.card_at(painter, row, col) != self.cell
+                {
+                    return self.pointer(painter, row, col, at);
                 }
                 let Some((target, pieces)) = shown else {
                     self.shown = None;
@@ -615,32 +688,22 @@ impl Hover {
                 }
                 self.drawn = Some((id.clone(), target, Arc::clone(&pieces)));
                 let out = self.place(painter, &id, target, &pieces);
-                self.trace.push(format!(
-                    "{id} hover {} bytes {:.2} ms after the report",
-                    out.len(),
-                    at.elapsed().as_secs_f64() * 1000.0
-                ));
+                let len = out.len();
+                self.note(|| {
+                    format!(
+                        "{id} hover {len} bytes {:.2} ms after the report",
+                        at.elapsed().as_secs_f64() * 1000.0
+                    )
+                });
                 out
             }
             Done::Toggled { id, png, at } => match png {
                 Ok(png) => {
-                    let (mut out, sent) = painter.resend(&id, &png);
-                    self.shown = None;
-                    self.drawn = None;
-                    self.trace.push(format!(
-                        "{id} legend toggled, {} bytes {:.2} ms after the press{}",
-                        out.len(),
-                        at.elapsed().as_secs_f64() * 1000.0,
-                        if sent { "" } else { "; not sent" }
-                    ));
-                    // The readout again, for the mark now under the pointer.
-                    if let Some((row, col)) = self.pointer {
-                        out.extend(self.pointer(painter, row, col, Instant::now()));
-                    }
-                    out
+                    self.unsent.insert(id, (png, at));
+                    self.send_unsent(painter)
                 }
                 Err(why) => {
-                    self.trace.push(format!("{id} legend not toggled: {why}"));
+                    self.note(|| format!("{id} legend not toggled: {why}"));
                     Vec::new()
                 }
             },
@@ -654,7 +717,7 @@ impl Hover {
         target: Target,
         pieces: &[Piece; 2],
     ) -> Vec<u8> {
-        let Some(Known::Built(b)) = self.known.get(id) else {
+        let Some(b) = self.laid(id) else {
             return Vec::new();
         };
         let cell_px = b.cell_px;
@@ -669,7 +732,8 @@ impl Hover {
             })
             .collect();
         let out = painter.place_over(id, &parts, cell_px);
-        self.shown = (painter.over_card() == Some(id)).then(|| (id.to_string(), target));
+        self.shown =
+            (!out.is_empty() && painter.over_card() == Some(id)).then(|| (id.to_string(), target));
         out
     }
 }
