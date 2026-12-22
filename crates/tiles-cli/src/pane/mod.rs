@@ -16,9 +16,12 @@
 //! hides its series, `s` sorts the card under the pointer, `d` drills into
 //! the period under it by asking Omni for the next finer timeframe, `u`
 //! goes back up and `r` clears it all; each sends only the cards whose
-//! scene changed. A resize lays everything out again. In a build with debug
-//! assertions a fixture holding `"stress": "table"` draws a grid of text
-//! that the wheel scrolls, to price a table before a table form exists.
+//! scene changed. A dashboard taller than the pane scrolls with the wheel,
+//! the arrows, the page keys, Home and End, the heading with it and the
+//! status line staying put; a resize lays everything out again. In a build
+//! with debug assertions a fixture holding `"stress": "table"` draws a grid
+//! of text that the wheel scrolls, to price a table before a table form
+//! exists.
 //!
 //! Every byte to the terminal comes from `tiles_term::pane` and
 //! `tiles_term::kitty`; input goes through `tiles_term::input`. The screen
@@ -27,6 +30,7 @@
 
 mod board;
 mod screen;
+mod scroll;
 mod state;
 #[cfg(test)]
 mod state_properties;
@@ -47,6 +51,7 @@ use tiles_term::input::{Event, Key, MouseKind, Parser};
 use tiles_term::{kitty, pane};
 
 use board::Slot;
+use scroll::{Moves, Page};
 use state::{Drilled, State};
 use trace::Trace;
 
@@ -75,6 +80,9 @@ const PAGE_ID: u32 = 6_999_980;
 const Z_PAGE: i32 = -1_073_741_825;
 const Z_CARD: i32 = 1;
 const Z_OVERLAY: i32 = 2;
+/// The placement id every card's picture is placed as, so placing it
+/// again moves it.
+const PLACEMENT: u32 = 1;
 /// The status line's hint before anything is picked, and its short form
 /// for a narrow pane.
 const HINT: &str = "   click a mark to focus it · click a legend entry to hide it";
@@ -155,11 +163,13 @@ fn read_call(input: &str) -> Result<(String, String), String> {
 /// What the pane shows.
 #[allow(clippy::large_enum_variant)] // One value per pane, made once.
 enum Content {
-    /// A chart call's cards, drawn from `state` as `shown`.
+    /// A chart call's cards, drawn from `state` as `shown`, the page
+    /// standing at `page`.
     Dashboard {
         call: Call,
         shown: Vec<Intent>,
         state: State,
+        page: Page,
     },
     /// The text grid, scrolled `offset` rows down its rows.
     Stress {
@@ -184,23 +194,44 @@ fn content(json: &str, painter: &EnginePainter, fetch: &Fetch<'_>) -> Result<Con
         shown: call.intents.clone(),
         call,
         state: State::default(),
+        page: Page::default(),
     })
 }
 
 /// What the cards `content` shows read from their rows rather than from
 /// what the call says, such as a last row drawn as a waterfall's closing
-/// total (ADR-135), as one note for the status line at the first frame.
+/// total (ADR-135), as one note for the status line at the first frame. A
+/// label from a card's rows reaches the screen only as pixels, so a note
+/// that quotes one, as the note on a series a title names does, says "a
+/// series" in its place.
 fn read_note(content: &Content, painter: &EnginePainter) -> Option<String> {
     let Content::Dashboard { shown, .. } = content else {
         return None;
     };
     let mut notes: Vec<String> = Vec::new();
-    for note in shown.iter().flat_map(|i| painter.engine().read_notes(i)) {
-        if !notes.contains(&note) {
-            notes.push(note);
+    for intent in shown {
+        for note in painter.engine().read_notes(intent) {
+            let note = unquoted(note, intent);
+            if !notes.contains(&note) {
+                notes.push(note);
+            }
         }
     }
     (!notes.is_empty()).then(|| notes.join(" "))
+}
+
+/// `note` with each label of `intent`'s rows it quotes said as "a series".
+fn unquoted(mut note: String, intent: &Intent) -> String {
+    for row in &intent.table.rows {
+        for cell in row {
+            if let tiles_intent::Cell::Text(t) = cell
+                && !t.is_empty()
+            {
+                note = note.replace(&format!("\"{t}\""), "a series");
+            }
+        }
+    }
+    note
 }
 
 fn stress(v: &serde_json::Value) -> Result<Content, String> {
@@ -253,6 +284,10 @@ struct App<'a> {
     size: (u16, u16),
     /// Whether mouse reports are in pixels (mode 1016).
     pixels: bool,
+    /// How a scroll shows a card moved, and each slot's picture's size in
+    /// pixels as sent.
+    moves: Moves,
+    sizes: Vec<(u32, u32)>,
     slots: Vec<Slot>,
     /// Each slot's image id on screen.
     ids: Vec<u32>,
@@ -354,7 +389,12 @@ impl App<'_> {
         self.ids = (0..self.slots.len())
             .map(|i| FIRST_ID + 2 * u32::try_from(i).unwrap_or(0))
             .collect();
+        self.sizes = vec![(0, 0); self.slots.len()];
         self.overlay = None;
+        let (rows, view) = (scroll::page_rows(&self.slots), self.card_rows());
+        if let Content::Dashboard { page, .. } = &mut self.content {
+            page.clamp(rows, view);
+        }
         if let Some(scene) = self.heading_scene() {
             self.slots[0].scene = scene;
         }
@@ -432,37 +472,99 @@ impl App<'_> {
             .map_err(|e| e.to_string())
     }
 
-    /// The bytes that place slot `i` as image `id`, cut to its own rows and
-    /// to the rows above the status line; empty when none of it shows.
-    fn card_bytes(&self, i: usize, id: u32) -> Result<Vec<u8>, String> {
+    /// How far down its page the dashboard stands; a stress grid stands
+    /// at its top.
+    fn page(&self) -> Page {
+        match &self.content {
+            Content::Dashboard { page, .. } => *page,
+            Content::Stress { .. } => Page::default(),
+        }
+    }
+
+    /// The rows of slot `i` in view above the status line.
+    fn shown(&self, i: usize) -> Option<scroll::Shown> {
         let slot = &self.slots[i];
-        let room = self.card_rows().saturating_sub(slot.at.1).min(slot.cells.1);
-        if room == 0 || slot.at.0 >= self.size.1 {
+        if slot.at.0 >= self.size.1 {
+            return None;
+        }
+        scroll::shown(
+            slot.at.1,
+            slot.cells.1,
+            self.page().offset,
+            self.card_rows(),
+        )
+    }
+
+    /// The bytes that send slot `i` as image `id` and show its rows in
+    /// view: its whole picture, placed in part, where a scroll places it
+    /// again ([`Moves::Place`]), else a picture of those rows alone, or
+    /// nothing when none of it shows.
+    fn card_bytes(&mut self, i: usize, id: u32) -> Result<Vec<u8>, String> {
+        let shown = self.shown(i);
+        let off_right = self.slots[i].at.0 >= self.size.1;
+        if off_right || (shown.is_none() && self.moves == Moves::Recut) {
             return Ok(Vec::new());
         }
         let frame = self
             .engine()
-            .frame_at(&slot.scene, self.look.scale, Moment::FINAL)
+            .frame_at(&self.slots[i].scene, self.look.scale, Moment::FINAL)
             .map_err(|e| e.to_string())?;
         let width = u32::try_from(frame.width).unwrap_or(0);
         let height = u32::try_from(frame.height).unwrap_or(0);
         let rgba = tiles_term::image::Rgba::new(width, height, frame.rgba)
-            .ok_or("the engine drew a frame of the wrong size")?
-            .rows(0, u32::from(room) * u32::from(self.cell.1));
-        let mut out = pane::move_to(slot.at.1, slot.at.0).into_bytes();
+            .ok_or("the engine drew a frame of the wrong size")?;
+        self.sizes[i] = (width, height);
+        if self.moves == Moves::Place {
+            let mut out = kitty::transmit_rgba_zlib(id, width, height, &zlib(&rgba.data));
+            out.extend(self.place_bytes(i, id));
+            return Ok(out);
+        }
+        let Some((row, crop)) = self.rect(i) else {
+            return Ok(Vec::new());
+        };
+        let rgba = rgba.rows(crop.y, crop.h);
+        let mut out = pane::move_to(row, self.slots[i].at.0).into_bytes();
         out.extend(kitty::show_rgba_zlib(
             id,
             rgba.width,
             rgba.height,
             &zlib(&rgba.data),
             kitty::Placement {
-                placement: 1,
+                placement: PLACEMENT,
                 x_px: 0,
                 y_px: 0,
                 z: Z_CARD,
             },
         ));
         Ok(out)
+    }
+
+    /// The view row and the part of slot `i`'s picture, as last drawn,
+    /// that show its rows in view.
+    fn rect(&self, i: usize) -> Option<(u16, kitty::Crop)> {
+        let shown = self.shown(i)?;
+        Some((shown.row, scroll::rect(shown, self.sizes[i], self.cell.1)?))
+    }
+
+    /// The bytes that place the rows in view of slot `i`'s picture, sent
+    /// whole as image `id`, with a source rectangle: no pixels; empty when
+    /// none of it shows.
+    fn place_bytes(&self, i: usize, id: u32) -> Vec<u8> {
+        let Some((row, crop)) = self.rect(i) else {
+            return Vec::new();
+        };
+        let mut out = pane::move_to(row, self.slots[i].at.0).into_bytes();
+        out.extend(kitty::place_rect(
+            id,
+            kitty::Placement {
+                placement: PLACEMENT,
+                x_px: 0,
+                y_px: 0,
+                z: Z_CARD,
+            },
+            crop,
+        ));
+        out
     }
 
     /// The status line (ADR-070): the pane and what it shows, what the
@@ -476,11 +578,12 @@ impl App<'_> {
         let mut texts: Vec<(String, [u8; 3])> = vec![(format!(" · {}", self.name), muted)];
         match &self.content {
             Content::Dashboard { state, shown, .. } if !state.is_empty() => {
+                // The value itself shows only as pixels, in the heading's
+                // chip: no label from a card's rows is terminal text.
                 if let Some(s) = &state.focus {
-                    texts.push((format!("   {} = {}", s.column, s.value), picked));
                     let n = board::focused(shown, &s.value);
                     let cards = if n == 1 { "card" } else { "cards" };
-                    texts.push((format!("  {n} {cards} focused"), muted));
+                    texts.push((format!("   1 value focused, {n} {cards}"), picked));
                 }
                 let levels: usize = state.drills.values().map(Vec::len).sum();
                 if levels > 0 {
@@ -569,7 +672,7 @@ impl App<'_> {
     }
 
     /// Every card from nothing: the first frame and after a resize.
-    fn draw_all(&self, kind: &str) -> Result<Update, String> {
+    fn draw_all(&mut self, kind: &str) -> Result<Update, String> {
         let update = self.update;
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         bytes.extend(pane::CLEAR.as_bytes());
@@ -609,8 +712,13 @@ impl App<'_> {
     /// The slot and the hover target under device pixel `x`, `y`, read from
     /// the hit maps of the scenes on screen.
     fn target(&self, x: u32, y: u32) -> Option<(usize, usize)> {
-        board::slot_at(&self.slots, self.cell, x, y)
-            .and_then(|(s, (dx, dy))| board::hit_index(&self.slots[s].hits, dx, dy).map(|h| (s, h)))
+        scroll::hit(&self.slots, self.cell, self.page(), self.card_rows(), x, y)
+    }
+
+    /// The slot under device pixel `x`, `y` on the page as it stands, and
+    /// the pixel inside it.
+    fn slot_at(&self, x: u32, y: u32) -> Option<(usize, (i32, i32))> {
+        scroll::slot_at(&self.slots, self.cell, self.page(), self.card_rows(), x, y)
     }
 
     /// Places the overlay for `target` as the other overlay id, or none,
@@ -702,7 +810,8 @@ impl App<'_> {
             .map_err(|e| e.to_string())?;
         let (cw, ch) = (i64::from(self.cell.0), i64::from(self.cell.1));
         let x = i64::from(slot.at.0) * cw + i64::from(piece.left);
-        let y = i64::from(slot.at.1) * ch + i64::from(piece.top);
+        let top = i64::from(slot.at.1) - i64::from(self.page().offset);
+        let y = top * ch + i64::from(piece.top);
         let (col, row) = (x.div_euclid(cw), y.div_euclid(ch));
         let (Ok(col), Ok(row)) = (u16::try_from(col), u16::try_from(row)) else {
             return Ok(None);
@@ -746,12 +855,12 @@ impl App<'_> {
 
     /// The card under device pixel `x`, `y`, as its intent's index.
     fn card_at(&self, x: u32, y: u32) -> Option<usize> {
-        board::slot_at(&self.slots, self.cell, x, y).and_then(|(s, _)| self.slots[s].intent)
+        self.slot_at(x, y).and_then(|(s, _)| self.slots[s].intent)
     }
 
     /// The card and the row of the mark under device pixel `x`, `y`.
     fn mark_at(&self, x: u32, y: u32) -> Option<(usize, usize)> {
-        board::slot_at(&self.slots, self.cell, x, y).and_then(|(s, (dx, dy))| {
+        self.slot_at(x, y).and_then(|(s, (dx, dy))| {
             let slot = &self.slots[s];
             let hit = board::hit_index(&slot.hits, dx, dy)?;
             Some((slot.intent?, slot.hits[hit].row?))
@@ -764,7 +873,7 @@ impl App<'_> {
         let Content::Dashboard { call, state, .. } = &self.content else {
             return None;
         };
-        let (s, (dx, dy)) = board::slot_at(&self.slots, self.cell, x, y)?;
+        let (s, (dx, dy)) = self.slot_at(x, y)?;
         let slot = &self.slots[s];
         let entry = board::legend_index(&slot.legend, dx, dy)?;
         let card = slot.intent?;
@@ -847,17 +956,13 @@ impl App<'_> {
             Ok(p) => p,
             Err(e) => return Ok(Some(self.say("drill", e))),
         };
-        let label = within.last().map(|w| w.1.clone()).unwrap_or_default();
-        let wait = self.say("drill", format!("{title}: asking Omni for {label}…"));
+        let (wait, note) = drill_words(&title, &request);
+        let wait = self.say("drill", wait);
         self.send("drill", &wait)?;
         let intent = match drilled(self.fetch, &self.painter, &request, &within) {
             Ok(i) => i,
             Err(e) => return Ok(Some(self.say("drill", e))),
         };
-        let frame = request.fields.get("x").map_or("", |x| {
-            x.rsplit('[').next().unwrap_or("").trim_end_matches(']')
-        });
-        let note = format!("{title}: {label} by {frame}");
         next.drills.entry(card).or_default().push(Drilled {
             request,
             within: within.pop().unwrap_or_default(),
@@ -1058,10 +1163,11 @@ impl App<'_> {
         Ok((intents, cards, refused))
     }
 
-    /// The stress grid moved `by` rows.
+    /// The stress grid, or a dashboard ([`App::scroll_page`]), moved `by`
+    /// rows.
     fn scroll(&mut self, by: isize) -> Result<Option<Update>, String> {
         let Content::Stress { rows, offset, .. } = &mut self.content else {
-            return Ok(None);
+            return self.scroll_page(by);
         };
         let n = rows.len();
         *offset = (*offset + n).saturating_add_signed(by % isize::try_from(n).unwrap_or(1)) % n;
@@ -1073,6 +1179,63 @@ impl App<'_> {
         bytes.extend(self.status_bytes());
         bytes.extend(pane::END_UPDATE.as_bytes());
         Ok(Some(Update { bytes, cards: 1 }))
+    }
+
+    /// The dashboard moved `by` rows down its page, stopping at both ends:
+    /// each card whose rows in view changed shown again where it now
+    /// stands, and the overlay moved to the mark under the pointer; `None`
+    /// when the page did not move.
+    fn scroll_page(&mut self, by: isize) -> Result<Option<Update>, String> {
+        let (rows, view) = (scroll::page_rows(&self.slots), self.card_rows());
+        let was: Vec<_> = (0..self.slots.len()).map(|i| self.shown(i)).collect();
+        let Content::Dashboard { page, .. } = &mut self.content else {
+            return Ok(None);
+        };
+        if !page.by(by, rows, view) {
+            return Ok(None);
+        }
+        self.begin("scroll");
+        let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
+        let mut cards = 0;
+        for (i, was) in was.into_iter().enumerate() {
+            let now = self.shown(i);
+            if now == was {
+                continue;
+            }
+            match (self.moves, now) {
+                (Moves::Place, Some(_)) => bytes.extend(self.place_bytes(i, self.ids[i])),
+                (Moves::Place, None) => {
+                    bytes.extend(kitty::delete_placement(self.ids[i], PLACEMENT));
+                }
+                (Moves::Recut, Some(_)) => {
+                    self.replace(i, "scroll", &mut bytes)?;
+                    cards += 1;
+                }
+                (Moves::Recut, None) => bytes.extend(kitty::delete(self.ids[i])),
+            }
+        }
+        let target = self.pointer.and_then(|(x, y)| self.target(x, y));
+        self.set_overlay(target, "scroll", &mut bytes)?;
+        bytes.extend(pane::END_UPDATE.as_bytes());
+        Ok(Some(Update { bytes, cards }))
+    }
+
+    /// The rows `event` scrolls what the pane shows: a stress grid a row
+    /// an arrow or a wheel step and 40 a page key, a dashboard as
+    /// [`scroll::rows_of`] has it.
+    fn step(&self, event: &Event) -> Option<isize> {
+        if let Content::Dashboard { .. } = self.content {
+            return scroll::rows_of(event, self.card_rows());
+        }
+        match *event {
+            Event::Mouse(m) if m.kind == MouseKind::ScrollDown => Some(1),
+            Event::Mouse(m) if m.kind == MouseKind::ScrollUp => Some(-1),
+            Event::Key(Key::Down) => Some(1),
+            Event::Key(Key::Up) => Some(-1),
+            Event::Key(Key::PageDown) => Some(40),
+            Event::Key(Key::PageUp) => Some(-40),
+            _ => None,
+        }
     }
 
     /// Writes an update and traces its end.
@@ -1114,24 +1277,20 @@ impl App<'_> {
         let mut moved = None;
         let mut scrolled = 0isize;
         for event in events {
-            let step = match *event {
-                Event::Mouse(m) => match m.kind {
-                    MouseKind::Move => {
-                        moved = Some((m.x, m.y));
-                        self.pointer = Some(self.pixel(m.x, m.y));
-                        continue;
-                    }
-                    MouseKind::ScrollDown => 1,
-                    MouseKind::ScrollUp => -1,
-                    _ => 0,
-                },
-                Event::Key(Key::Down) => 1,
-                Event::Key(Key::Up) => -1,
-                Event::Key(Key::PageDown) => 40,
-                Event::Key(Key::PageUp) => -40,
-                _ => 0,
-            };
-            if step != 0 {
+            if let Event::Mouse(m) = *event {
+                // A wheel step reports where the pointer is, too.
+                if matches!(
+                    m.kind,
+                    MouseKind::Move | MouseKind::ScrollUp | MouseKind::ScrollDown
+                ) {
+                    self.pointer = Some(self.pixel(m.x, m.y));
+                }
+                if m.kind == MouseKind::Move {
+                    moved = Some((m.x, m.y));
+                    continue;
+                }
+            }
+            if let Some(step) = self.step(event) {
                 scrolled = scrolled.saturating_add(step);
                 continue;
             }
@@ -1146,6 +1305,8 @@ impl App<'_> {
                 Event::Key(Key::Char('d')) => self.drill()?.map(|u| ("drill", u)),
                 Event::Key(Key::Char('u')) => self.undrill()?.map(|u| ("drill", u)),
                 Event::Key(Key::Char('r')) => self.reset()?.map(|u| ("reset", u)),
+                Event::Key(Key::Home) => self.scroll_page(isize::MIN)?.map(|u| ("scroll", u)),
+                Event::Key(Key::End) => self.scroll_page(isize::MAX)?.map(|u| ("scroll", u)),
                 Event::Key(Key::Char('q') | Key::Interrupt | Key::EndOfInput) => return Ok(false),
                 Event::CellSize { width, height } => {
                     let cell = cell_of(self.terminal, Some((width, height)), self.look.scale)
@@ -1209,8 +1370,7 @@ fn drilled(
         .map(|i| state::inside(&i, within))
         .map_err(|e| e.to_string())?;
     if intent.table.rows.is_empty() {
-        let label = within.last().map_or("", |w| w.1.as_str());
-        return Err(format!("Omni has no rows inside {label}"));
+        return Err("Omni has no rows inside that period".into());
     }
     intent.notes.extend(fetched.notes);
     painter.mend(&mut intent);
@@ -1239,6 +1399,20 @@ fn redrill(
             intent.title
         ))
     }
+}
+
+/// What the status line says while a drill of the card titled `title`
+/// asks for `request`'s rows, and once it draws them: the timeframe, never
+/// the period, a label from the card's rows, which its subtitle shows as
+/// pixels.
+fn drill_words(title: &str, request: &tiles_intent::Request) -> (String, String) {
+    let frame = request.fields.get("x").map_or("", |x| {
+        x.rsplit('[').next().unwrap_or("").trim_end_matches(']')
+    });
+    (
+        format!("{title}: asking Omni for the period by {frame}…"),
+        format!("{title}: the period by {frame}"),
+    )
 }
 
 /// A planned drill: the request, the periods, the card's title.
@@ -1349,6 +1523,8 @@ fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), Str
         cell,
         size,
         pixels: probed.pixels,
+        moves: Moves::of(terminal),
+        sizes: Vec::new(),
         slots: Vec::new(),
         ids: Vec::new(),
         overlay: None,
@@ -1517,6 +1693,14 @@ mod tests {
                 "2026-08-01".to_string()
             )]
         );
+        // The status line names the timeframe, never the month: a label
+        // from the card's rows, which its subtitle draws as pixels.
+        let (wait, note) = super::drill_words(&title, &request);
+        assert_eq!(
+            wait,
+            "July was the busiest month: asking Omni for the period by week…"
+        );
+        assert_eq!(note, "July was the busiest month: the period by week");
         let weeks = drilled(&fetch, &painter, &request, &within).unwrap();
         assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
         let w = weeks.column("x").unwrap();
@@ -1700,6 +1884,42 @@ mod tests {
             .collect();
         assert!(!values.iter().any(|v| v.contains("306,000")), "{values:?}");
         assert_eq!(values.last(), Some(&"$153,000"), "{values:?}");
+    }
+
+    /// The engine's note on a series a title names quotes the series, a
+    /// label from the card's rows: the pane says "a series" instead. The
+    /// pane's cards are mended on reading, which notes the same in the
+    /// card's own notes, and those never reach the status line.
+    #[test]
+    fn a_read_note_says_no_label_from_the_rows() {
+        use tiles_mcp::card::EnginePainter;
+        let painter = EnginePainter::new().unwrap();
+        let json = serde_json::json!({
+            "v": 1, "form": "grouped-bar", "title": "Tapzq leads in both regions",
+            "claim": {"kind": "rank", "tone": "good"},
+            "fields": {"x": "region", "y": "revenue", "series": "method"},
+            "data": {"rows": [
+                {"region": "Porto", "method": "Tapzq", "revenue": 3},
+                {"region": "Porto", "method": "Cash", "revenue": 2},
+                {"region": "Braga", "method": "Tapzq", "revenue": 2},
+                {"region": "Braga", "method": "Cash", "revenue": 1}
+            ]}
+        });
+        let unmended = tiles_intent::parse(&json.to_string()).unwrap();
+        let notes = painter.engine().read_notes(&unmended);
+        assert_eq!(
+            notes,
+            ["The title names \"Tapzq\", so Tiles highlighted it."]
+        );
+        assert_eq!(
+            super::unquoted(notes[0].clone(), &unmended),
+            "The title names a series, so Tiles highlighted it."
+        );
+        let refuse = |_: tiles_mcp::card::Query<'_>, _: std::time::Instant| -> Result<_, String> {
+            panic!("an inline card reaches no source")
+        };
+        let content = super::content(&json.to_string(), &painter, &refuse).unwrap();
+        assert_eq!(super::read_note(&content, &painter), None);
     }
 
     #[test]

@@ -122,6 +122,36 @@ pub fn show_rgba_zlib(id: u32, width: u32, height: u32, zlib: &[u8], at: Placeme
     )
 }
 
+/// Sends `width` by `height` pixels of RGBA, zlib-compressed, as image
+/// `id` without placing it (`a=t`): a picture [`place_rect`] shows part of,
+/// and places again where it moves, with no pixels sent again.
+#[must_use]
+pub fn transmit_rgba_zlib(id: u32, width: u32, height: u32, zlib: &[u8]) -> Vec<u8> {
+    command(
+        &format!("a=t,f=32,o=z,t=d,q=2,i={id},s={width},v={height}"),
+        zlib,
+    )
+}
+
+/// Places the part `crop` of image `id` at the cursor at its own pixel
+/// size, as [`show_rgba_zlib`] places a whole picture (`C=1` leaves the
+/// cursor where it was). Placing the same `id` and placement again moves
+/// it and shows the new part.
+#[must_use]
+pub fn place_rect(id: u32, at: Placement, crop: Crop) -> Vec<u8> {
+    let Placement {
+        placement,
+        x_px,
+        y_px,
+        z,
+    } = at;
+    let Crop { x, y, w, h } = crop;
+    format!(
+        "\x1b_Ga=p,q=2,C=1,i={id},p={placement},x={x},y={y},w={w},h={h},X={x_px},Y={y_px},z={z}\x1b\\"
+    )
+    .into_bytes()
+}
+
 /// Sends three by three pixels of `rgba` as image `id` and places the
 /// middle one (`x`, `y`, `w`, `h`) at the cursor stretched over `cols` by
 /// `rows` cells (`c`, `r`), at stacking order `z` (`C=1` leaves the cursor
@@ -441,6 +471,30 @@ mod tests {
         assert_eq!(
             commands(&super::show_rgba_zlib(7, 640, 384, b"x", at)),
             ["a=T,f=32,o=z,t=d,q=2,C=1,i=7,p=2,s=640,v=384,X=3,Y=5,z=4,m=0;eA=="]
+        );
+    }
+
+    #[test]
+    fn a_picture_sent_unplaced_shows_part_of_itself_where_it_is_placed() {
+        assert_eq!(
+            commands(&super::transmit_rgba_zlib(7, 640, 384, b"x")),
+            ["a=t,f=32,o=z,t=d,q=2,i=7,s=640,v=384,m=0;eA=="]
+        );
+        let at = super::Placement {
+            placement: 1,
+            x_px: 0,
+            y_px: 0,
+            z: 1,
+        };
+        let crop = Crop {
+            x: 0,
+            y: 64,
+            w: 640,
+            h: 96,
+        };
+        assert_eq!(
+            super::place_rect(7, at, crop),
+            b"\x1b_Ga=p,q=2,C=1,i=7,p=1,x=0,y=64,w=640,h=96,X=0,Y=0,z=1\x1b\\"
         );
     }
 

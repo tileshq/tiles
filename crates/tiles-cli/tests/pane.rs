@@ -42,6 +42,19 @@ struct Pane {
 
 impl Pane {
     fn start(name: &str, fixture: &Path, env: &[(&str, &str)]) -> Self {
+        Self::start_in(name, fixture, env, (ROWS, COLS), None)
+    }
+
+    /// [`Pane::start`] in a terminal `size` rows and columns, in folder
+    /// `cwd` when one is given.
+    fn start_in(
+        name: &str,
+        fixture: &Path,
+        env: &[(&str, &str)],
+        size: (u16, u16),
+        cwd: Option<&Path>,
+    ) -> Self {
+        let (rows, cols) = size;
         let turn = ONE_AT_A_TIME
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -51,10 +64,10 @@ impl Pane {
         let trace = dir.join("trace.txt");
         let (pty, pts) = pty_process::blocking::open().unwrap();
         pty.resize(pty_process::Size::new_with_pixel(
-            ROWS,
-            COLS,
-            COLS * CELL.0,
-            ROWS * CELL.1,
+            rows,
+            cols,
+            cols * CELL.0,
+            rows * CELL.1,
         ))
         .unwrap();
         let cache = env
@@ -72,6 +85,9 @@ impl Pane {
             .env_remove("TMUX");
         for (k, v) in env.iter().filter(|(k, _)| *k != "TILES_CACHE_DIR") {
             cmd = cmd.env(k, v);
+        }
+        if let Some(cwd) = cwd {
+            cmd = cmd.current_dir(cwd);
         }
         let child = cmd.spawn(pts).unwrap();
         let reader = std::os::fd::AsFd::as_fd(&pty).try_clone_to_owned().unwrap();
@@ -186,11 +202,16 @@ impl Dashboard {
 
     /// The call `json` laid out as the pane lays it out for this terminal.
     fn of(json: &str) -> Self {
-        let painter = tiles_mcp::card::EnginePainter::new().unwrap();
         let refuse = |_: tiles_mcp::card::Query<'_>, _: Instant| -> Result<_, String> {
             Err("the fixture holds its rows".into())
         };
-        let call = tiles_mcp::card::Call::read(json, &painter, &refuse).unwrap();
+        Self::fetched(json, &refuse)
+    }
+
+    /// [`Dashboard::of`] with the rows `fetch` gives.
+    fn fetched(json: &str, fetch: &tiles_mcp::card::Fetch<'_>) -> Self {
+        let painter = tiles_mcp::card::EnginePainter::new().unwrap();
+        let call = tiles_mcp::card::Call::read(json, &painter, fetch).unwrap();
         let look = tiles_mcp::card::Look {
             theme: tiles_engine::Theme::default(),
             term_cols: COLS,
@@ -337,8 +358,12 @@ fn a_hover_sends_only_the_overlay_and_a_click_sends_only_the_cards_it_focuses() 
         .unwrap();
     assert!(click.ends_with("cards=5"), "{click}");
     assert!(
-        has(&out, "region = Germany".as_bytes()),
-        "the status line names the selection"
+        has(&out, b"1 value focused, 4 cards"),
+        "the status line counts the selection"
+    );
+    assert!(
+        !has(&outside_pictures(&out), b"Germany"),
+        "and names no label from the rows: the heading's chip shows it"
     );
     for kind in [
         "rss kb=",
@@ -622,7 +647,7 @@ fn a_click_on_a_cards_only_series_is_refused_and_the_pane_goes_on() {
     let first = pane.first_frame();
     pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
     pane.wait_trace("kind=click bytes", 1);
-    pane.wait_from(first, b"Card is the last series on its card");
+    pane.wait_from(first, b"that series is the last on its card");
     // A second refusal, then a sort of the same card, both on the state
     // the refusal left.
     pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
@@ -898,4 +923,605 @@ fn a_refusal_that_echoes_hostile_text_is_one_clean_line() {
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `out` with every kitty graphics command taken out: the text the
+/// terminal shows, keeps and can be asked for.
+fn outside_pictures(out: &[u8]) -> Vec<u8> {
+    let mut rest = out;
+    let mut text = Vec::new();
+    while let Some(at) = rest.windows(3).position(|w| w == b"\x1b_G") {
+        text.extend_from_slice(&rest[..at]);
+        let command = &rest[at..];
+        rest = command
+            .windows(2)
+            .position(|w| w == b"\x1b\\")
+            .map_or(&[][..], |end| &command[end + 2..]);
+    }
+    text.extend_from_slice(rest);
+    text
+}
+
+/// A window shorter than the tall dashboard, and the rows of it the cards
+/// may cover, all but the status line.
+const SHORT: u16 = 40;
+const VIEW: u16 = SHORT - 1;
+/// A terminal that honours a placement's source rectangle, so a scroll
+/// places the pictures it holds again.
+const GHOSTTY: &[(&str, &str)] = &[("TERM_PROGRAM", "ghostty")];
+const DOWN: &[u8] = b"\x1b[B";
+const UP: &[u8] = b"\x1b[A";
+const PAGE_DOWN: &[u8] = b"\x1b[6~";
+const PAGE_UP: &[u8] = b"\x1b[5~";
+const HOME: &[u8] = b"\x1b[H";
+const END: &[u8] = b"\x1b[F";
+
+/// The tall dashboard fixture, eight cards a row each, as the pane lays it
+/// out, and the rows its page covers.
+fn tall() -> (Dashboard, u16) {
+    let board = Dashboard::of(&std::fs::read_to_string(fixture("tall-dashboard.json")).unwrap());
+    let rows = board
+        .laid
+        .cards
+        .iter()
+        .map(|c| c.at.1 + c.cells.1)
+        .max()
+        .unwrap();
+    assert_eq!(board.call.intents.len(), 8);
+    assert!(rows > 2 * VIEW, "the page is two screens and more: {rows}");
+    (board, rows)
+}
+
+/// The start of the command that places card `i` of `board`, picture
+/// `7000000 + 2i` as first sent, where the page `offset` rows down shows
+/// it, in a view `VIEW` rows tall: at its first row in view, from its first
+/// row there; `None` when no row of it is in view.
+fn placed(board: &Dashboard, i: usize, offset: u16) -> Option<Vec<u8>> {
+    let card = &board.laid.cards[i];
+    let (top, foot) = (card.at.1, card.at.1 + card.cells.1);
+    let (from, to) = (top.max(offset), foot.min(offset + VIEW));
+    (from < to).then(|| {
+        format!(
+            "\x1b[{};{}H\x1b_Ga=p,q=2,C=1,i={},p=1,x=0,y={},w=",
+            from - offset + 1,
+            card.at.0 + 1,
+            7_000_000 + 2 * i,
+            u32::from(from - top) * u32::from(CELL.1)
+        )
+        .into_bytes()
+    })
+}
+
+/// The card and the mark under page pixel `x`, `y` of `board`, from its
+/// layout alone.
+fn laid_hit(board: &Dashboard, x: u32, y: u32) -> Option<(usize, usize)> {
+    let (cw, ch) = (u32::from(CELL.0), u32::from(CELL.1));
+    board.laid.cards.iter().enumerate().find_map(|(i, c)| {
+        let (left, top) = (u32::from(c.at.0) * cw, u32::from(c.at.1) * ch);
+        let inside = (left..left + u32::from(c.cells.0) * cw).contains(&x)
+            && (top..top + u32::from(c.cells.1) * ch).contains(&y);
+        if !inside {
+            return None;
+        }
+        let hits = tiles_engine::hit::hit_map(&c.scene, board.look.scale);
+        let (dx, dy) = (
+            i32::try_from(x - left).unwrap(),
+            i32::try_from(y - top).unwrap(),
+        );
+        let found = tiles_engine::hit::hit_at(&hits, dx, dy)?;
+        Some((i, hits.iter().position(|h| std::ptr::eq(h, found))?))
+    })
+}
+
+/// The slot index of the card drawn as `form`.
+fn slot_of(board: &Dashboard, form: &str) -> usize {
+    let (_, card) = board.card(form);
+    board
+        .laid
+        .cards
+        .iter()
+        .position(|c| std::ptr::eq(c, card))
+        .unwrap()
+}
+
+/// Sends `bytes`, waits for scroll update number `n` and returns its bytes.
+fn scrolled(pane: &mut Pane, from: &mut usize, bytes: &[u8], n: usize) -> Vec<u8> {
+    pane.send(bytes);
+    pane.wait_trace("kind=scroll bytes", n);
+    let begin = pane.wait_from(*from, b"\x1b[?2026h") - b"\x1b[?2026h".len();
+    let end = pane.wait_from(begin, b"\x1b[?2026l");
+    *from = end;
+    pane.seen[begin..end].to_vec()
+}
+
+// A dashboard taller than the pane scrolls: a wheel step three rows, an
+// arrow one, a page key a view less one row, End to its foot and Home to
+// its top, each card in view placed again where the page now puts it,
+// cut from its top, the heading with it.
+#[test]
+fn a_tall_dashboard_scrolls_by_wheel_and_page_keys() {
+    let (board, rows) = tall();
+    let most = rows - VIEW;
+    let mut pane = Pane::start_in(
+        "tall-scroll",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (SHORT, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    // At the top the foot of the page is out of view: the last card is
+    // sent but not placed.
+    let last = board.laid.cards.len() - 1;
+    assert!(placed(&board, last, 0).is_none());
+    assert!(has(
+        &pane.seen[..from],
+        b"\x1b_Ga=t,f=32,o=z,t=d,q=2,i=7000016,"
+    ));
+    let screen = isize::try_from(VIEW - 1).unwrap();
+    let wheel_down = report(65, 1, 1, 'M');
+    let wheel_up = report(64, 1, 1, 'M');
+    let steps: [(&[u8], isize); 8] = [
+        (wheel_down.as_slice(), 3),
+        (PAGE_DOWN, screen),
+        (DOWN, 1),
+        (PAGE_UP, -screen),
+        (UP, -1),
+        (wheel_up.as_slice(), -3),
+        (END, isize::MAX),
+        (HOME, isize::MIN),
+    ];
+    let mut offset = 0u16;
+    for (n, (bytes, by)) in steps.into_iter().enumerate() {
+        let update = scrolled(&mut pane, &mut from, bytes, n + 1);
+        let before = offset;
+        let next = i64::from(offset).saturating_add(i64::try_from(by).unwrap());
+        offset = u16::try_from(next.clamp(0, i64::from(most))).unwrap();
+        assert_ne!(offset, before, "step {n} moves the page");
+        for i in 0..board.laid.cards.len() {
+            match placed(&board, i, offset) {
+                Some(p) => assert!(has(&update, &p), "step {n}: card {i} at offset {offset}"),
+                None if placed(&board, i, before).is_some() => assert!(
+                    has(
+                        &update,
+                        format!("\x1b_Ga=d,d=i,q=2,i={},p=1\x1b\\", 7_000_000 + 2 * i).as_bytes()
+                    ),
+                    "step {n}: card {i} leaves the view"
+                ),
+                None => {}
+            }
+        }
+    }
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    let scrolls = updates(&trace, "scroll");
+    assert_eq!(scrolls.len(), 8, "{trace}");
+    assert!(scrolls.iter().all(|l| l.ends_with("cards=0")), "{trace}");
+}
+
+// After a scroll a click lands on the mark drawn under the pointer, not on
+// the one the layout put at that place on the screen at the top.
+#[test]
+fn a_click_after_scrolling_hits_the_mark_under_the_pointer() {
+    let (board, rows) = tall();
+    let most = rows - VIEW;
+    let lollipop = slot_of(&board, "lollipop");
+    let card = &board.laid.cards[lollipop];
+    let hit = &tiles_engine::hit::hit_map(&card.scene, board.look.scale)[0];
+    let (x, page_y) = on_pane(
+        card,
+        i32::midpoint(hit.left, hit.right),
+        i32::midpoint(hit.top, hit.bottom),
+    );
+    let y = page_y - u32::from(most) * u32::from(CELL.1);
+    assert!(
+        y < u32::from(VIEW) * u32::from(CELL.1),
+        "in view at the foot"
+    );
+    assert_eq!(laid_hit(&board, x, page_y), Some((lollipop, 0)));
+    assert_ne!(
+        laid_hit(&board, x, y).map(|h| h.0),
+        Some(lollipop),
+        "at the top another card is there"
+    );
+    let mut pane = Pane::start_in(
+        "tall-click",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (SHORT, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    scrolled(&mut pane, &mut from, END, 1);
+    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 1);
+    let clicked = pane.wait_from(from, b"1 value focused");
+    pane.wait_from(clicked, b"\x1b[?2026l");
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    let click = updates(&trace, "click");
+    assert!(
+        !click[0].ends_with("cards=0"),
+        "the click focused a value: {trace}"
+    );
+}
+
+// The hover overlay is placed again with the page: one row up when the
+// page goes one row down and the same mark is under the pointer.
+#[test]
+fn the_hover_overlay_moves_with_the_scroll() {
+    let (board, _) = tall();
+    let column = slot_of(&board, "column");
+    let card = &board.laid.cards[column];
+    let hits = tiles_engine::hit::hit_map(&card.scene, board.look.scale);
+    // The tallest column, so the pointer is still on it a row lower.
+    let (h, hit) = hits
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, h)| h.bottom - h.top)
+        .unwrap();
+    let (x, y) = on_pane(
+        card,
+        i32::midpoint(hit.left, hit.right),
+        i32::midpoint(hit.top, hit.bottom),
+    );
+    let ch = u32::from(CELL.1);
+    assert!(y < u32::from(VIEW) * ch, "in view at the top");
+    assert_eq!(laid_hit(&board, x, y), Some((column, h)));
+    assert_eq!(
+        laid_hit(&board, x, y + ch),
+        Some((column, h)),
+        "still on it"
+    );
+    let cue = tiles_engine::pane::Cue {
+        pointer_x: None,
+        hint: None,
+        focused: false,
+    };
+    let ring = board
+        .painter
+        .engine()
+        .hover(&card.scene, hit, board.look.scale, cue)
+        .ring;
+    let (cw, ch) = (i64::from(CELL.0), i64::from(CELL.1));
+    let left = i64::from(card.at.0) * cw + i64::from(ring.left);
+    let ring_at = |offset: i64, id: u32| {
+        let top = (i64::from(card.at.1) - offset) * ch + i64::from(ring.top);
+        format!(
+            "\x1b[{};{}H\x1b_Ga=T,f=32,o=z,t=d,q=2,C=1,i={id},p=1,",
+            top.div_euclid(ch) + 1,
+            left.div_euclid(cw) + 1
+        )
+        .into_bytes()
+    };
+    let mut pane = Pane::start_in(
+        "tall-hover",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (SHORT, COLS),
+        None,
+    );
+    let first = pane.first_frame();
+    pane.send(&report(35, x, y, 'M'));
+    let mut from = pane.wait_from(first, b"\x1b[?2026l");
+    let hover = pane.seen[first..from].to_vec();
+    assert!(
+        has(&hover, &ring_at(0, 6_999_990)),
+        "the ring over the column"
+    );
+    let update = scrolled(&mut pane, &mut from, DOWN, 1);
+    assert!(
+        has(&update, &ring_at(1, 6_999_991)),
+        "the ring a row up, as the other overlay id"
+    );
+    assert!(has(&update, b"\x1b_Ga=d,d=I,q=2,i=6999990\x1b\\"));
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+}
+
+// Up, Home and Page Up at the top, and Down, End and Page Down at the
+// foot, move nothing and send nothing; End puts the last card's foot on
+// the view's last row.
+#[test]
+fn scrolling_stops_at_both_ends() {
+    let (board, rows) = tall();
+    let most = rows - VIEW;
+    let last = board.laid.cards.len() - 1;
+    let card = &board.laid.cards[last];
+    assert_eq!(
+        card.at.1 + card.cells.1,
+        rows,
+        "the last card ends the page"
+    );
+    let mut pane = Pane::start_in(
+        "tall-ends",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (SHORT, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    let wheel_up = report(64, 1, 1, 'M');
+    let wheel_down = report(65, 1, 1, 'M');
+    let at_foot = scrolled(
+        &mut pane,
+        &mut from,
+        &[UP, HOME, PAGE_UP, wheel_up.as_slice(), END].concat(),
+        1,
+    );
+    assert!(has(&at_foot, &placed(&board, last, most).unwrap()));
+    let at_top = scrolled(
+        &mut pane,
+        &mut from,
+        &[DOWN, END, PAGE_DOWN, wheel_down.as_slice(), HOME].concat(),
+        2,
+    );
+    assert!(has(&at_top, &placed(&board, 0, 0).unwrap()), "the heading");
+    pane.send(UP);
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(updates(&trace, "scroll").len(), 2, "{trace}");
+    let begun = trace
+        .lines()
+        .filter(|l| l.contains("begin update=") && l.ends_with("kind=scroll"))
+        .count();
+    assert_eq!(begun, 2, "no other key began a scroll: {trace}");
+}
+
+// A resize keeps the page in range: at the foot of a short window, a
+// taller one draws everything again with the last card's foot still on the
+// view's last row, and one taller than the page draws it from its top.
+#[test]
+fn a_resize_keeps_the_scroll_in_range() {
+    let (board, rows) = tall();
+    let last = board.laid.cards.len() - 1;
+    let mut pane = Pane::start_in(
+        "tall-resize",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (SHORT, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    scrolled(&mut pane, &mut from, END, 1);
+    let resized = |pane: &mut Pane, from: &mut usize, to: u16, n: usize| {
+        pane.pty
+            .resize(pty_process::Size::new_with_pixel(
+                to,
+                COLS,
+                COLS * CELL.0,
+                to * CELL.1,
+            ))
+            .unwrap();
+        pane.wait_trace("kind=resize bytes", n);
+        let begin = pane.wait_from(*from, b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J");
+        let end = pane.wait_from(begin, b"\x1b[?2026l");
+        *from = end;
+        pane.seen[begin..end].to_vec()
+    };
+    // Twenty rows taller: the foot stays on the last row of the view.
+    let taller = SHORT + 20;
+    let most = rows - (taller - 1);
+    let card = &board.laid.cards[last];
+    let foot = format!(
+        "\x1b[{};{}H\x1b_Ga=p,q=2,C=1,i={},p=1,x=0,y=0,w=",
+        card.at.1 - most + 1,
+        card.at.0 + 1,
+        7_000_000 + 2 * last
+    );
+    let update = resized(&mut pane, &mut from, taller, 1);
+    assert!(has(&update, foot.as_bytes()), "the foot stays at the foot");
+    // Taller than the page: from its top.
+    let update = resized(&mut pane, &mut from, rows + 5, 2);
+    let heading = &board.laid.cards[0];
+    assert!(has(
+        &update,
+        format!(
+            "\x1b[1;{}H\x1b_Ga=p,q=2,C=1,i=7000000,p=1,x=0,y=0,w=",
+            heading.at.0 + 1
+        )
+        .as_bytes()
+    ));
+    // Nothing is left to scroll.
+    pane.send(&[DOWN, END, HOME].concat());
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(updates(&trace, "scroll").len(), 1, "{trace}");
+}
+
+// A scroll step costs no pixels where the terminal places a picture again
+// by its source rectangle: it moves placements and sends no picture. Where
+// the pane cannot count on that, each moved card's rows in view go again.
+#[test]
+fn a_scroll_step_sends_no_new_picture_data() {
+    let (_, _) = tall();
+    let wheel = report(65, 1, 1, 'M');
+    let steps: [&[u8]; 3] = [PAGE_DOWN, DOWN, wheel.as_slice()];
+    let mut pane = Pane::start_in(
+        "tall-cost",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (SHORT, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    for (n, step) in steps.iter().enumerate() {
+        let update = scrolled(&mut pane, &mut from, step, n + 1);
+        assert!(!has(&update, b"\x1b_Ga=T"), "step {n} sends no picture");
+        assert!(!has(&update, b"\x1b_Ga=t"), "step {n} sends no picture");
+        // Every graphics command is keys alone, with no payload after a `;`.
+        let commands = update
+            .split(|&b| b == 0x1b)
+            .filter(|c| c.starts_with(b"_G"));
+        for c in commands {
+            assert!(
+                !c.contains(&b';'),
+                "step {n}: {:?}",
+                String::from_utf8_lossy(c)
+            );
+        }
+        assert!(update.len() < 4096, "step {n}: {} bytes", update.len());
+    }
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        updates(&trace, "scroll")
+            .iter()
+            .all(|l| l.ends_with("cards=0")),
+        "{trace}"
+    );
+    // A terminal not known to honour it gets the moved cards' rows again.
+    let mut pane = Pane::start_in(
+        "tall-cost-recut",
+        &fixture("tall-dashboard.json"),
+        &[],
+        (SHORT, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    let update = scrolled(&mut pane, &mut from, DOWN, 1);
+    assert!(
+        has(&update, b"\x1b_Ga=T,f=32,o=z"),
+        "rows in view sent again"
+    );
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        !updates(&trace, "scroll")[0].ends_with("cards=0"),
+        "{trace}"
+    );
+}
+
+/// Labels that exist only in the rows a card fetches from a file: each
+/// must reach the screen as pixels alone.
+const FETCHED: [&str; 4] = ["Zqorvane", "Lisbonzq", "Tapzq", "Onlyzq"];
+
+/// A dashboard in `dir` whose three cards read their rows from JSON files
+/// beside it, with labels no fixture holds, and the call's JSON and path.
+fn file_call(dir: &Path) -> (String, PathBuf) {
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).unwrap();
+    let regions = serde_json::json!([
+        {"region": "Zqorvane", "revenue": 500},
+        {"region": "Lisbonzq", "revenue": 300},
+        {"region": "Porto", "revenue": 200}
+    ]);
+    let methods = serde_json::json!([
+        {"region": "Zqorvane", "method": "Tapzq", "revenue": 300},
+        {"region": "Zqorvane", "method": "Cash", "revenue": 200},
+        {"region": "Lisbonzq", "method": "Tapzq", "revenue": 200},
+        {"region": "Lisbonzq", "method": "Cash", "revenue": 100}
+    ]);
+    let only = serde_json::json!([
+        {"region": "Zqorvane", "method": "Onlyzq", "revenue": 5},
+        {"region": "Lisbonzq", "method": "Onlyzq", "revenue": 3}
+    ]);
+    for (name, rows) in [
+        ("regions", &regions),
+        ("methods", &methods),
+        ("only", &only),
+    ] {
+        std::fs::write(dir.join(format!("{name}.json")), rows.to_string()).unwrap();
+    }
+    let card = |form: &str, title: &str, series: bool, file: &str| {
+        let mut fields = serde_json::json!({"x": "region", "y": "revenue"});
+        if series {
+            fields["series"] = "method".into();
+        }
+        serde_json::json!({
+            "v": 1, "form": form, "title": title,
+            "claim": {"kind": "rank", "tone": "neutral"},
+            "fields": fields, "data": {"file": {"path": format!("{file}.json")}}
+        })
+    };
+    let mut call = card("bar", "One region leads revenue", false, "regions");
+    call["dashboard"] = serde_json::json!({"title": "Revenue from a file"});
+    call["rows"] = serde_json::json!([[
+        card(
+            "grouped-bar",
+            "Tapzq leads in both regions",
+            true,
+            "methods"
+        ),
+        card("stacked-bar", "One method pays everywhere", true, "only")
+    ]]);
+    let json = call.to_string();
+    let path = dir.join("call.json");
+    std::fs::write(&path, &json).unwrap();
+    (json, path)
+}
+
+// A label from fetched rows is never terminal text: not when the card
+// draws, its mark is hovered, clicked, sorted or drilled, its last series
+// is refused, nor when its title names a series. Only kitty picture
+// payloads carry it.
+#[test]
+fn no_fetched_label_reaches_terminal_text() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-rows-{}", std::process::id()));
+    let (json, path) = file_call(&dir);
+    let read = |q: tiles_mcp::card::Query<'_>, _: Instant| match q {
+        tiles_mcp::card::Query::File(f) => {
+            let bytes = std::fs::read(dir.join(&f.path)).map_err(|e| e.to_string())?;
+            let table =
+                tiles_intent::source::read_rows(&bytes, tiles_intent::source::FileFormat::Json)
+                    .map_err(|e| e.to_string())?;
+            Ok(tiles_mcp::card::Fetched {
+                table,
+                origin: "file".into(),
+                notes: Vec::new(),
+                label: None,
+            })
+        }
+        _ => Err("files only".to_string()),
+    };
+    let board = Dashboard::fetched(&json, &read);
+    let bar = first_mark(&board, "bar");
+    let (_, stacked) = board.card("stacked-bar");
+    let legend = board
+        .painter
+        .engine()
+        .legend(&stacked.scene, board.look.scale);
+    let entry = legend.iter().find(|l| l.label == "Onlyzq").unwrap();
+    let only_series = on_pane(
+        stacked,
+        i32::midpoint(entry.left, entry.right),
+        i32::midpoint(entry.top, entry.bottom),
+    );
+    let mut pane = Pane::start_in("fetched", &path, &[], (ROWS, COLS), Some(&dir));
+    let first = pane.first_frame();
+    pane.send(&report(35, bar.0, bar.1, 'M'));
+    pane.wait_from(first, b"\x1b[?2026l");
+    pane.send(&[report(0, bar.0, bar.1, 'M'), report(0, bar.0, bar.1, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 1);
+    pane.send(b"s");
+    pane.wait_trace("kind=sort bytes", 1);
+    pane.send(b"d");
+    pane.wait_trace("kind=drill bytes", 1);
+    let (lx, ly) = only_series;
+    pane.send(&[report(0, lx, ly, 'M'), report(0, lx, ly, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 2);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success(), "{status:?}");
+    assert!(has(&out, b"1 value focused"), "the click focused the bar");
+    assert!(has(&out, b"that series is the last on its card"));
+    let text = outside_pictures(&out);
+    for label in FETCHED {
+        assert!(
+            !has(&text, label.as_bytes()),
+            "{label} as text in {:?}",
+            String::from_utf8_lossy(&text)
+        );
+        assert!(!trace.contains(label), "{label} in the trace");
+    }
+    // The pictures carry them, as pixels: the cards were drawn.
+    assert!(has(&out, b"\x1b_Ga=T,f=32,o=z"));
 }

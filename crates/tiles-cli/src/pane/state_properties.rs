@@ -2,7 +2,7 @@
 //! generated dashboards and generated clicks and keys, with shrinking. A
 //! session is a dashboard of cards and what a person does on it: hide or
 //! show a series through its legend, focus a mark's value, step a card's
-//! sort with `s`. A failure prints the smallest session proptest found and
+//! sort with `s`, scroll a dashboard taller than the pane. A failure prints the smallest session proptest found and
 //! its seed; it is saved in `proptest-regressions/pane/state_properties.txt`
 //! under the crate, which every run tries first.
 //!
@@ -16,7 +16,8 @@ use proptest::sample::Index;
 use tiles_engine::Form;
 use tiles_intent::{Cell, Intent};
 
-use super::board;
+use super::board::{self, Slot};
+use super::scroll::{self, Page};
 use super::state::{State, series};
 
 static FORMS: LazyLock<Vec<Form>> = LazyLock::new(|| tiles_engine::forms::load(None).unwrap());
@@ -31,6 +32,13 @@ const SERIES: [&str; 3] = ["Espresso", "Filter", "Decaf"];
 /// one per category and series, each value a small number or missing so
 /// totals tie.
 fn card() -> impl Strategy<Value = Intent> {
+    card_json().prop_filter_map("the intent parses", |json| {
+        tiles_intent::parse(&json.to_string()).ok()
+    })
+}
+
+/// [`card`] as the call's JSON.
+fn card_json() -> impl Strategy<Value = serde_json::Value> {
     let form = prop::sample::select(vec![
         "column",
         "grouped-bar",
@@ -44,7 +52,7 @@ fn card() -> impl Strategy<Value = Intent> {
         prop_oneof![4 => (-3i32..6).prop_map(Some), 1 => Just(None)],
         1..14,
     );
-    (form, rows, any::<bool>()).prop_filter_map("the intent parses", |(form, rows, with_series)| {
+    (form, rows, any::<bool>()).prop_map(|(form, rows, with_series)| {
         let rows: Vec<serde_json::Value> = rows
             .into_iter()
             .filter(|((_, s), _)| with_series || *s == 0)
@@ -60,12 +68,11 @@ fn card() -> impl Strategy<Value = Intent> {
         if with_series {
             fields["series"] = "product".into();
         }
-        let json = serde_json::json!({
+        serde_json::json!({
             "v": 1, "form": form, "title": "Sales by week",
             "claim": {"kind": "compare", "tone": "neutral"},
             "fields": fields, "data": {"rows": rows},
-        });
-        tiles_intent::parse(&json.to_string()).ok()
+        })
     })
 }
 
@@ -131,6 +138,100 @@ fn played(call: &[Intent], acts: &[Act]) -> State {
         }
     }
     state
+}
+
+/// One cell of the pane in device pixels.
+const CELL: (u16, u16) = (16, 32);
+
+thread_local! {
+    static PAINTER: tiles_mcp::card::EnginePainter =
+        tiles_mcp::card::EnginePainter::new().unwrap();
+}
+
+/// A dashboard of two to eight cards in rows of one or two under a
+/// heading, often taller than the pane, laid out as the pane lays it out
+/// at a width of 60 to 199 columns: each card's slot and its hover
+/// targets.
+fn dashboard() -> impl Strategy<Value = Vec<Slot>> {
+    (
+        prop::collection::vec(card_json(), 2..9),
+        any::<bool>(),
+        60u16..200,
+    )
+        .prop_filter_map("the dashboard lays out", |(cards, pairs, cols)| {
+            let mut first = cards[0].clone();
+            let rest: Vec<serde_json::Value> = cards[1..]
+                .chunks(if pairs { 2 } else { 1 })
+                .map(|r| serde_json::Value::from(r.to_vec()))
+                .collect();
+            first["dashboard"] = serde_json::json!({"title": "Sales"});
+            first["rows"] = rest.into();
+            PAINTER.with(|painter| laid_out(&first.to_string(), painter, cols))
+        })
+}
+
+/// The slots of the call `json` laid out `cols` columns wide.
+fn laid_out(json: &str, painter: &tiles_mcp::card::EnginePainter, cols: u16) -> Option<Vec<Slot>> {
+    let refuse = |_: tiles_mcp::card::Query<'_>, _: std::time::Instant| {
+        Err::<tiles_mcp::card::Fetched, _>("rows only".to_string())
+    };
+    let call = tiles_mcp::card::Call::read(json, painter, &refuse).ok()?;
+    let look = tiles_mcp::card::Look {
+        term_cols: cols,
+        cell_px: (f32::from(CELL.0), f32::from(CELL.1)),
+        ..tiles_mcp::card::Look::default()
+    };
+    let (laid, _) = call.lay_out_pane(&call.intents, painter, &look).ok()?;
+    Some(
+        laid.cards
+            .into_iter()
+            .map(|c| Slot {
+                intent: None,
+                align: c.align,
+                at: c.at,
+                cells: c.cells,
+                hits: tiles_engine::hit::hit_map(&c.scene, look.scale),
+                legend: Vec::new(),
+                scene: c.scene,
+            })
+            .collect(),
+    )
+}
+
+/// What a person does to the page: scroll some rows, press Home or End,
+/// or resize the pane to a height.
+#[derive(Debug, Clone)]
+enum Turn {
+    Rows(isize),
+    Home,
+    End,
+    Resize(u16),
+}
+
+fn turn() -> impl Strategy<Value = Turn> {
+    prop_oneof![
+        4 => (-80isize..80).prop_map(Turn::Rows),
+        1 => Just(Turn::Home),
+        1 => Just(Turn::End),
+        1 => (2u16..80).prop_map(Turn::Resize),
+    ]
+}
+
+/// The slot and the target under page pixel `x`, `y`, read from the
+/// layout alone: no view, no offset.
+fn laid_hit(slots: &[Slot], x: u32, y: u32) -> Option<(usize, usize)> {
+    let (cw, ch) = (u32::from(CELL.0), u32::from(CELL.1));
+    slots.iter().enumerate().find_map(|(i, s)| {
+        let (left, top) = (u32::from(s.at.0) * cw, u32::from(s.at.1) * ch);
+        let inside = (left..left + u32::from(s.cells.0) * cw).contains(&x)
+            && (top..top + u32::from(s.cells.1) * ch).contains(&y);
+        if !inside {
+            return None;
+        }
+        let (dx, dy) = (i32::try_from(x - left).ok()?, i32::try_from(y - top).ok()?);
+        let found = tiles_engine::hit::hit_at(&s.hits, dx, dy)?;
+        Some((i, s.hits.iter().position(|h| std::ptr::eq(h, found))?))
+    })
 }
 
 /// A row as the card draws it: each cell's label, `-` for none.
@@ -230,5 +331,60 @@ proptest! {
                 prop_assert!(ok, "card {} {:?}: {:?}", card, order, ranked);
             }
         }
+    }
+
+    /// Whatever a person scrolls and however the pane is resized, the page
+    /// stands between its top and its last row on the view's last, a
+    /// pointer anywhere in the view and every mark's middle in view hit
+    /// the card and the mark the layout puts under them on the page, and
+    /// the status line hits nothing.
+    #[test]
+    fn a_scrolled_pointer_hits_what_the_layout_puts_under_it(
+        slots in dashboard(),
+        turns in prop::collection::vec(turn(), 0..12),
+        start in 2u16..80,
+        x in any::<Index>(),
+        y in any::<Index>(),
+    ) {
+        let rows = scroll::page_rows(&slots);
+        let (mut page, mut view) = (Page::default(), start);
+        for t in &turns {
+            match *t {
+                Turn::Rows(by) => { page.by(by, rows, view); }
+                Turn::Home => { page.by(isize::MIN, rows, view); }
+                Turn::End => { page.by(isize::MAX, rows, view); }
+                Turn::Resize(to) => {
+                    view = to;
+                    page.clamp(rows, view);
+                }
+            }
+            prop_assert!(page.offset <= Page::most(rows, view), "{:?} past the foot", page);
+        }
+        let (cw, ch) = (u32::from(CELL.0), u32::from(CELL.1));
+        let down = u32::from(page.offset) * ch;
+        let width = slots.iter().map(|s| u32::from(s.at.0) + u32::from(s.cells.0)).max().unwrap_or(1) * cw;
+        let px = u32::try_from(x.index(usize::try_from(width).unwrap())).unwrap();
+        let py = u32::try_from(y.index(usize::from(view) * usize::from(CELL.1))).unwrap();
+        prop_assert_eq!(
+            scroll::hit(&slots, CELL, page, view, px, py),
+            laid_hit(&slots, px, py + down)
+        );
+        for (i, s) in slots.iter().enumerate() {
+            for h in &s.hits {
+                let mid = |a: i32, b: i32| u32::try_from(i32::midpoint(a, b).max(0)).unwrap();
+                let mx = u32::from(s.at.0) * cw + mid(h.left, h.right);
+                let my = u32::from(s.at.1) * ch + mid(h.top, h.bottom);
+                let Some(vy) = my.checked_sub(down).filter(|v| *v < u32::from(view) * ch) else {
+                    continue;
+                };
+                prop_assert_eq!(
+                    scroll::hit(&slots, CELL, page, view, mx, vy),
+                    laid_hit(&slots, mx, my),
+                    "slot {}", i
+                );
+            }
+        }
+        let status = u32::from(view) * ch + py % ch;
+        prop_assert_eq!(scroll::hit(&slots, CELL, page, view, px, status), None);
     }
 }

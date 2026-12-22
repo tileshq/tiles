@@ -30,6 +30,8 @@ fn event() -> impl Strategy<Value = Event> {
         Just(Key::Down),
         Just(Key::PageUp),
         Just(Key::PageDown),
+        Just(Key::Home),
+        Just(Key::End),
     ];
     prop_oneof![
         (kind, at.clone(), at).prop_map(|(kind, x, y)| Event::Mouse(Mouse { kind, x, y })),
@@ -63,6 +65,8 @@ fn sent(event: Event, alt: bool) -> Vec<u8> {
         Event::Key(Key::Down) => if alt { b"\x1bOB" } else { b"\x1b[B" }.to_vec(),
         Event::Key(Key::PageUp) => b"\x1b[5~".to_vec(),
         Event::Key(Key::PageDown) => b"\x1b[6~".to_vec(),
+        Event::Key(Key::Home) => if alt { b"\x1bOH" } else { b"\x1b[H" }.to_vec(),
+        Event::Key(Key::End) => if alt { &b"\x1b[4~"[..] } else { b"\x1b[F" }.to_vec(),
         Event::PixelMouse(known) => {
             format!("\x1b[?1016;{}$y", if known { 2 } else { 0 }).into_bytes()
         }

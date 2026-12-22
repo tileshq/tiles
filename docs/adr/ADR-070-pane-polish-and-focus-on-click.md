@@ -25,7 +25,7 @@ The theme's page colour, placed with `kitty::fill` stretched over the whole wind
 
 ### Status line
 
-`tiles_term::pane::status_spans` builds the status line from coloured runs, each through `sanitize::run`. On the left it shows `tiles pane`, the call's name, then either what the user picked (the focused value, how many cards focus it, drills, hidden series, sorts) or a hint, then any note. The keys `q r s d u` sit at the right as key caps. The keys drop when the line is too narrow for both. The last column stays empty so the line never wraps. The only control sequences are the cursor moves, the erase and each run's own colour, reset after it, which the hostile corpus test checks.
+`tiles_term::pane::status_spans` builds the status line from coloured runs, each through `sanitize::run`. On the left it shows `tiles pane`, the call's name, then either what the user picked (that a value is focused and how many cards focus it, drills, hidden series, sorts) or a hint, then any note. The keys `q r s d u` sit at the right as key caps. The keys drop when the line is too narrow for both. The last column stays empty so the line never wraps. The only control sequences are the cursor moves, the erase and each run's own colour, reset after it, which the hostile corpus test checks. It names no label from a card's rows: the focused value shows only in the heading's chip, as pixels, so terminal text (which a harness can read back) never carries a fetched cell.
 
 ### Hover
 

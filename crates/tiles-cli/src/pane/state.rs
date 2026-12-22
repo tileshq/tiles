@@ -168,7 +168,9 @@ impl State {
         let was = self.hidden.get(&card);
         let hides = |s: &str| was.is_some_and(|h| h.contains(s));
         if !hides(name) && names.iter().filter(|s| !hides(s)).count() <= 1 {
-            return Err(format!("{name} is the last series on its card"));
+            // The name is a label from the card's rows: it shows only as
+            // pixels, never as the status line's text.
+            return Err("that series is the last on its card".into());
         }
         let hidden = self.hidden.entry(card).or_default();
         if !hidden.remove(name) {
