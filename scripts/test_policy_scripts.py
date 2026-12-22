@@ -48,6 +48,7 @@ harness_watch = load("harness-watch")
 differential = load("differential")
 bench_gate = load("bench-gate")
 steering_files = load("steering-files")
+mutants_summary = load("mutants-summary")
 
 
 CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
@@ -3377,6 +3378,51 @@ class CiChecksPassed(unittest.TestCase):
         self.assertIn("::error::The jobs of this run attempt could not be read (HTTPError", result.stdout)
 
 
+class MutantsSummary(unittest.TestCase):
+    """scripts/mutants-summary.py counts a cargo-mutants run by file, names each missed mutant and never fails (ADR-154)."""
+
+    CAUGHT = "a/x.rs:1:1: replace f -> bool with true\na/x.rs:2:5: replace == with != in f\nb/y.rs:9:9: delete ! in g\n"
+    MISSED = "b/y.rs:3:7: replace < with <= in g\n"
+
+    def out(self, **files: str) -> Path:
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out)
+        for kind, text in files.items():
+            (out / f"{kind}.txt").write_text(text)
+        return out
+
+    def test_counts_each_outcome_by_file_and_lists_the_missed(self):
+        found = mutants_summary.read(self.out(caught=self.CAUGHT, missed=self.MISSED, unviable="a/x.rs:4:1: replace f -> u8 with 0\n"))
+        self.assertEqual(
+            mutants_summary.markdown(found).split("\n"),
+            [
+                "| file | caught | missed | unviable | timeout |",
+                "|---|---:|---:|---:|---:|",
+                "| `a/x.rs` | 2 | 0 | 1 | 0 |",
+                "| `b/y.rs` | 1 | 1 | 0 | 0 |",
+                "| **all** | **3** | **1** | **1** | **0** |",
+                "",
+                "Missed (1):",
+                "",
+                "```",
+                "b/y.rs:3:7: replace < with <= in g",
+                "```",
+                "",
+            ],
+        )
+
+    def test_warns_on_the_line_of_each_missed_mutant(self):
+        found = mutants_summary.read(self.out(missed=self.MISSED))
+        self.assertEqual(mutants_summary.warnings(found), ["::warning file=b/y.rs,line=3,title=missed mutant::replace < with <= in g"])
+
+    def test_a_run_with_no_outcome_files_prints_an_empty_table_and_exits_0(self):
+        out = self.out()
+        summary = out / "summary.md"
+        result = subprocess.run([sys.executable, str(HERE / "mutants-summary.py"), str(out / "none"), "--summary", str(summary)], capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        self.assertIn("| **all** | **0** | **0** | **0** | **0** |", summary.read_text())
+
+
 KEY = re.compile(r"^([\w.-]+):(?:\s+(.*))?$")
 
 
@@ -3679,6 +3725,21 @@ class CiWorkflow(unittest.TestCase):
                 run = self.run_step(step["run"], {"TEXT": text, "URL": url, "DENY": deny})
                 self.assertEqual(run.returncode, code, run.stdout + run.stderr)
                 self.assertEqual(run.stdout.splitlines()[0], url)
+
+    def test_the_mutation_runs_never_block_a_merge_and_watch_the_configured_files(self):
+        doc = yaml_subset(self.workflow("mutants.yml"))
+        self.assertEqual(set(doc["on"]), {"pull_request", "schedule", "workflow_dispatch"})
+        self.assertEqual(doc["permissions"], {"contents": "read"})
+        self.assertEqual(set(doc["jobs"]), {"in-diff", "weekly"})
+        for name, job in doc["jobs"].items():
+            self.assertIs(job["continue-on-error"], True, name)
+            self.assertNotIn(name, self.jobs())
+        self.assertEqual(doc["jobs"]["in-diff"]["if"], "github.event_name == 'pull_request'")
+        self.assertIn("github.event_name != 'schedule' || vars.PUBLIC == 'true'", doc["jobs"]["weekly"]["if"])
+        self.assertEqual(doc["jobs"]["weekly"]["strategy"]["matrix"]["shard"], [str(k) for k in range(32)])
+        config = (HERE.parent / ".cargo/mutants.toml").read_text()
+        globs = re.findall(r'^  "([^"]+)",$', config.split("examine_globs = [", 1)[1].split("]", 1)[0], re.M)
+        self.assertEqual(doc["on"]["pull_request"]["paths"], globs + [".cargo/mutants.toml", ".github/workflows/mutants.yml"])
 
     def test_every_action_is_pinned_to_a_commit(self):
         for path in sorted((HERE.parent / ".github/workflows").glob("*.yml")):
