@@ -449,7 +449,7 @@ struct Strip {
 struct Reel {
     /// Each entrance frame's image ids, one a card row from its first, from
     /// frame 1, the first visible one, in order; frame 0, the card at no
-    /// opacity, is never sent, and the crisp card follows the last. None
+    /// opacity, is never sent, and the crisp card follows the last. Empty
     /// for a frame not sent ahead.
     images: Vec<Vec<u32>>,
     /// Frames in the terminal, from the first.
@@ -1798,13 +1798,19 @@ impl<P: Pictures> Painter<P> {
             self.unplace_early(&mut out, &id);
         }
         self.placed.clear();
-        for strip in self.strips.drain().flat_map(|(_, s)| s) {
-            for image in strip.images {
-                out.extend_from_slice(&kitty::delete(image));
+        // Pictures of the alternate screen just left have no scrollback to
+        // stand in; the main screen's may stand in the terminal's history.
+        let left_alternate = !self.alternate;
+        for strip in std::mem::take(&mut self.strips).into_values().flatten() {
+            for (y, image) in (strip.y..).zip(strip.images) {
+                let free = left_alternate && self.on_screen(self.now_at(y, strip.stamp));
+                self.delete_row(&mut out, image, free);
             }
         }
-        for Doomed { image, .. } in std::mem::take(&mut self.doomed) {
-            out.extend_from_slice(&kitty::delete(image));
+        for Doomed { image, row, .. } in std::mem::take(&mut self.doomed) {
+            let at = row.and_then(|r| self.now_at(r.y, r.stamp));
+            let free = left_alternate && self.on_screen(at);
+            self.delete_row(&mut out, image, free);
         }
         self.resized.clear();
         self.painted.clear();
@@ -1863,19 +1869,26 @@ impl<P: Pictures> Painter<P> {
         (reflows == self.reflows).then(|| i64::from(y) - (self.scroll_lines - lines))
     }
 
-    /// Pre-cut: deletes `image`, a row of a picture standing at screen row
-    /// `at` now (`None` when not known). One known to stand on screen gives
-    /// its id back for the next write to take ([`Painter::take_image_id`]),
-    /// so a session's ids are bounded by the rows on screen at once, not by
-    /// its moves (ADR-044); one that may stand in the scrollback keeps its
-    /// id spent, since Warp repaints every placement of an id sent again
-    /// there.
-    fn delete_row(&mut self, out: &mut Vec<u8>, image: u32, at: Option<i64>) {
+    /// Pre-cut: deletes `image`, a row of a picture, giving its id back
+    /// for the next write to take ([`Painter::take_image_id`]) when `free`:
+    /// when no placement of it may be left anywhere, as for a row known to
+    /// stand on screen ([`Painter::on_screen`]) or a frame never placed. So
+    /// a session's ids are bounded by the rows on screen at once, not by
+    /// its moves (ADR-044); a row that may stand in the scrollback keeps
+    /// its id spent, since Warp repaints every placement of an id sent
+    /// again there.
+    fn delete_row(&mut self, out: &mut Vec<u8>, image: u32, free: bool) {
         out.extend_from_slice(&kitty::delete(image));
-        let rows = i64::from(self.parser.screen().size().0);
-        if at.is_some_and(|y| (0..rows).contains(&y)) {
+        if free {
             self.freed_images.push(image);
         }
+    }
+
+    /// Pre-cut: whether screen row `at` (`None` when not known) is on
+    /// screen.
+    fn on_screen(&self, at: Option<i64>) -> bool {
+        let rows = i64::from(self.parser.screen().size().0);
+        at.is_some_and(|y| (0..rows).contains(&y))
     }
 
     /// Pre-cut: the ids [`Painter::delete_row`] gave back in the last
@@ -1895,7 +1908,8 @@ impl<P: Pictures> Painter<P> {
                 && let Some(y) = self.now_at(row.y, row.stamp)
                 && !keep(row, y)
             {
-                self.delete_row(out, d.image, Some(y));
+                let free = self.on_screen(Some(y));
+                self.delete_row(out, d.image, free);
                 continue;
             }
             self.doomed.push(d);
@@ -1910,8 +1924,8 @@ impl<P: Pictures> Painter<P> {
             .partition::<Vec<_>, _>(|d| d.due <= now);
         self.doomed = wait;
         for Doomed { image, row, .. } in due {
-            let at = row.and_then(|r| self.now_at(r.y, r.stamp));
-            self.delete_row(out, image, at);
+            let free = self.on_screen(row.and_then(|r| self.now_at(r.y, r.stamp)));
+            self.delete_row(out, image, free);
         }
     }
 
@@ -2648,8 +2662,11 @@ impl<P: Pictures> Painter<P> {
             .collect();
         for id in gone {
             let strips = self.strips.remove(&id).unwrap_or_default();
-            for image in strips.iter().flat_map(|s| &s.images) {
-                out.extend_from_slice(&kitty::delete(*image));
+            for s in &strips {
+                for (y, image) in (s.y..).zip(s.images.iter().copied()) {
+                    let free = self.on_screen(self.now_at(y, s.stamp));
+                    self.delete_row(out, image, free);
+                }
             }
             // Its replaced rows still waiting have nothing left to stand
             // in for.
@@ -3468,7 +3485,7 @@ impl<P: Pictures> Painter<P> {
     /// crisp card. The card's first showing starts its entrance's clock,
     /// or, when its frames have not all reached the terminal, drops the
     /// entrance; a card with no entrance then never gets one.
-    fn reel_frame(&mut self, id: &str) -> Option<u16> {
+    fn reel_frame(&mut self, out: &mut Vec<u8>, id: &str) -> Option<u16> {
         let now = self.now;
         if !self.shown.contains(id)
             && !self.reels.contains_key(id)
@@ -3491,7 +3508,7 @@ impl<P: Pictures> Painter<P> {
         }
         if r.sent < r.images.len() {
             let why = format!("{} of {} frames in the terminal", r.sent, r.images.len());
-            self.drop_reel(id, &why);
+            self.drop_reel(out, id, &why);
             return None;
         }
         let since = one_frame_in(now, r.frame_ms);
@@ -3527,10 +3544,10 @@ impl<P: Pictures> Painter<P> {
     }
 
     /// Pre-cut: drops card `id`'s entrance, for the reason `why` the trace
-    /// gives: its unsent frames, and those in the terminal never placed a
-    /// tick from now; one placed goes with its strip, as the crisp card
-    /// replaces it ([`Painter::replace`]).
-    fn drop_reel(&mut self, id: &str, why: &str) {
+    /// gives: its unsent frames, and those in the terminal never placed,
+    /// whose ids go back ([`Painter::delete_row`]); one placed goes with
+    /// its strip, as the crisp card replaces it ([`Painter::replace`]).
+    fn drop_reel(&mut self, out: &mut Vec<u8>, id: &str, why: &str) {
         let queued = self.outbox.len();
         self.outbox.retain(|(i, _)| i != id);
         let unsent = queued - self.outbox.len();
@@ -3538,7 +3555,7 @@ impl<P: Pictures> Painter<P> {
             for (frame, used) in r.images[..r.sent].iter().zip(&r.used) {
                 if !used {
                     for image in frame {
-                        self.retire(*image);
+                        self.delete_row(out, *image, true);
                     }
                 }
             }
@@ -3549,14 +3566,15 @@ impl<P: Pictures> Painter<P> {
     }
 
     /// Pre-cut: forgets card `id`'s entrance once it is over, deleting
-    /// every frame in the terminal; those placed went with their strips.
+    /// every frame in the terminal never placed, whose ids go back
+    /// ([`Painter::delete_row`]); those placed went with their strips.
     fn retire_reel(&mut self, out: &mut Vec<u8>, id: &str) {
         if let Some(r) = self.reels.remove(id) {
             if self.ahead {
                 for (frame, used) in r.images[..r.sent].iter().zip(&r.used) {
                     if !used {
                         for image in frame {
-                            out.extend(kitty::delete(*image));
+                            self.delete_row(out, *image, true);
                         }
                     }
                 }
@@ -3702,11 +3720,11 @@ impl<P: Pictures> Painter<P> {
         width: u16,
     ) {
         let mut frame = if self.precut && width == card.cols {
-            self.reel_frame(id)
+            self.reel_frame(out, id)
         } else {
             if self.reels.contains_key(id) {
                 let why = format!("cut to {width} of {} columns", card.cols);
-                self.drop_reel(id, &why);
+                self.drop_reel(out, id, &why);
             }
             self.shown.insert(id.to_string());
             None
@@ -3776,7 +3794,7 @@ impl<P: Pictures> Painter<P> {
                     // A frame that cannot be sent in a tick, with none
                     // free to take its place: the crisp card, and no
                     // entrance.
-                    self.drop_reel(id, &why);
+                    self.drop_reel(out, id, &why);
                     self.keep_strips(id, old);
                     return self.draw_precut(out, id, copy, card, sigs, width);
                 }
@@ -3865,7 +3883,10 @@ impl<P: Pictures> Painter<P> {
                 match self.now_at(y, gone.stamp) {
                     None => self.retire(image),
                     Some(at) if keeps(&doomed, at) => self.retire_row(image, doomed),
-                    at => self.delete_row(out, image, at),
+                    at => {
+                        let free = self.on_screen(at);
+                        self.delete_row(out, image, free);
+                    }
                 }
             }
         }

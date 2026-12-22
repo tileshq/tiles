@@ -577,3 +577,35 @@ fn precut_a_long_scroll_of_a_moved_card_takes_a_bounded_run_of_ids() {
         );
     }
 }
+
+/// The wheel turned for six seconds, 300 steps of ten rows, taking the
+/// card off the screen's top and foot and back 75 times: a card that
+/// leaves the screen gives back the ids of the rows it deleted there, so
+/// the run sends no more than 40 ids, four times the card's rows (20 when
+/// this was written), where spending them sent 538. No picture shows off
+/// its place or leaves a row blank meanwhile.
+#[test]
+fn precut_a_card_scrolled_off_and_back_takes_a_bounded_run_of_ids() {
+    let tops = [4, -6, -16, -6, 4, 14, 24, 14];
+    let mut steps = vec![(100, screen(24, 10, 4))];
+    steps.extend(
+        tops.iter()
+            .cycle()
+            .take(300)
+            .enumerate()
+            .map(|(i, top)| (300 + 20 * i as u64, screen(24, 10, *top))),
+    );
+    for decode_ms in [0, 40] {
+        let p = wheel_painter(0).with_session(0x1111);
+        let found = run(p, 24, 60, 10, decode_ms, &steps);
+        assert!(found.ids <= 40, "decoding in {decode_ms} ms: {found:?}");
+        assert_eq!(
+            found.stale_points, 0,
+            "decoding in {decode_ms} ms: {found:?}"
+        );
+        assert_eq!(
+            found.blank_points, 0,
+            "decoding in {decode_ms} ms: {found:?}"
+        );
+    }
+}
