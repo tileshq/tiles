@@ -11,6 +11,7 @@
 - `multi-line-series` covers series highlight.
 - `multi-line-legend` covers the series names: written at each line's end, with a legend only when they cannot fit down the plot.
 - `multi-line-scripts` covers Chinese, Arabic and emoji series names drawn with the macOS system fonts, and a long Arabic name cut on its left (ADR-050).
+- `multi-line-target` draws a target rule that the named line crosses.
 
 ## How a user gets there
 
@@ -31,6 +32,7 @@ Preconditions:
 - **Obsidian card.** Run the same with name `multi-line-obsidian` and `--theme obsidian`. The transcript names `multi-line form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
 - **Scripts.** On a Mac, run `verify/cli/scripts/drive.sh <run> multi-line-scripts render crates/tiles-engine/tests/intents/worst-case/multi-line-worst.json -o '$OUT/scripts.png'`, then the same with `worst-case/multi-line-rtl.json` and `-o '$OUT/rtl.png'`. Both exit 0. In `scripts.png` the names 王秀英, نور الهدى عبد الرحمن and 🦊 Fox draw as letters and a colour fox, with no empty boxes. In `rtl.png` the Arabic name ends in an ellipsis on its left and reads from the right starting عبد الرحمن; Aleksandra's name keeps its ellipsis on the right.
 - **Entrance.** Run the light command with name `multi-line-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
+- **Target rule.** Run `verify/cli/scripts/drive.sh <run> multi-line-target render crates/tiles-engine/tests/intents/multi-line-target.json -o '$OUT/card.png' --theme light`. Exit 0. A dashed grey rule crosses the plot at 300 with `SLO 300 ms` at its right end, clear of the names `checkout`, `search` and `login`; checkout is red and rises past the rule on Dec 18.
 
 ## Gotchas
 

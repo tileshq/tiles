@@ -1,6 +1,6 @@
 use super::{
-    Cell, ClaimKind, IntentError, MAX_PAYLOAD_BYTES, MAX_ROWS, Scale, Tone, Total, Unit, parse,
-    parse_request,
+    Cell, ClaimKind, IntentError, MAX_PAYLOAD_BYTES, MAX_ROWS, Scale, Target, Tone, Total, Unit,
+    parse, parse_request,
 };
 
 const GOOD: &str = r#"{
@@ -2221,5 +2221,79 @@ fn highlight_values_past_the_limit_are_noted() {
         let kept = format!("Tiles kept the first {max} highlight values of {sent}.");
         let notes: &[String] = if sent > max { &[kept] } else { &[] };
         assert_eq!(i.notes, notes, "{sent}");
+    }
+}
+
+/// A target is a number, or a value with a short label; text holding a
+/// number is read as it, a longer label is cut, and anything else is
+/// refused with the shapes it takes (ADR-165).
+#[test]
+fn a_target_is_a_value_with_an_optional_short_label() {
+    let target = |v: &str| parse(&with("target", v));
+    let at = |value: f64, label: Option<&str>| {
+        Some(Target {
+            value,
+            label: label.map(String::from),
+        })
+    };
+    assert_eq!(target("300").unwrap().target, at(300.0, None));
+    assert_eq!(
+        target(r#"{"value": 300, "label": "SLO"}"#).unwrap().target,
+        at(300.0, Some("SLO"))
+    );
+    assert_eq!(
+        target(r#"{"value": 0.5, "label": "  "}"#).unwrap().target,
+        at(0.5, None)
+    );
+    assert_eq!(target("null").unwrap().target, None);
+    let read = target(r#"" 300 ""#).unwrap();
+    assert_eq!(read.target, at(300.0, None));
+    assert!(
+        read.notes
+            .contains(&"Tiles read target \" 300 \" as a number.".into())
+    );
+    let cut = target(r#"{"value": 1, "label": "Service level objective"}"#).unwrap();
+    let label = cut.target.unwrap().label.unwrap();
+    assert!(
+        label.chars().count() <= super::MAX_TARGET_LABEL_CHARS,
+        "{label}"
+    );
+    for (v, key) in [
+        (r#""fast""#, "target"),
+        ("[300]", "target"),
+        ("true", "target"),
+        (r#"{"label": "SLO"}"#, "target.value"),
+        (r#"{"value": "soon"}"#, "target.value"),
+        (r#"{"value": 1, "label": 7}"#, "target.label"),
+        (r#"{"value": 1, "at": 7}"#, "target"),
+        ("1e16", "target"),
+    ] {
+        let e = target(v).expect_err(v);
+        assert_eq!(e.key, key, "{v}: {e}");
+    }
+    assert!(
+        target(r#""fast""#)
+            .unwrap_err()
+            .fix
+            .contains("\"label\": \"SLO\"")
+    );
+}
+
+/// Step is true or false, and the text of either is read as it (ADR-165).
+#[test]
+fn step_is_true_or_false() {
+    let step = |v: &str| parse(&with("step", v));
+    assert!(step("true").unwrap().step);
+    assert!(!step("false").unwrap().step);
+    assert!(!step("null").unwrap().step);
+    assert!(!parse(GOOD).unwrap().step);
+    let read = step(r#""true""#).unwrap();
+    assert!(read.step);
+    assert!(
+        read.notes
+            .contains(&"Tiles read step \"true\" as true.".into())
+    );
+    for v in ["1", r#""yes""#, "[true]"] {
+        assert_eq!(step(v).expect_err(v).key, "step", "{v}");
     }
 }

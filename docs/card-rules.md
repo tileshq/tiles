@@ -48,7 +48,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 | M1 | Bars carry their values, so a bar chart has no y axis | test `crates/tiles-engine/tests/rules.rs` |
 | M2 | Bars start at zero and have softened ends | test `crates/tiles-engine/tests/rules.rs` |
 | M3 | No axis title repeats a field name, and x labels stay flat | test `crates/tiles-engine/tests/golden.rs` |
-| M4 | Lines are firm with points; areas are light and start at zero | test `crates/tiles-engine/tests/rules.rs` |
+| M4 | Lines are firm with points; areas are light and start at zero; a step line holds each value level until the next and marks only the periods the title names (ADR-165) | test `crates/tiles-engine/tests/rules.rs` |
 | M5 | The plot has no frame | test `crates/tiles-engine/tests/golden.rs` |
 | M6 | Hairlines and edges are crisp at every scale | test `crates/tiles-engine/tests/crisp.rs` |
 | M7 | A long run of columns gets a light axis, and only the named values are written | test `crates/tiles-engine/tests/rules.rs` |
@@ -60,13 +60,14 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 | M13 | A lollipop marks the average the intent sends, or the rows' mean when it has two or more rows, and no value label crosses it (ADR-051) | test `crates/tiles-engine/tests/rules.rs` |
 | M14 | A histogram counts every value in touching bins, and a threshold falls on a bin edge so the share past it is exact, or is refused (ADR-066) | test `crates/tiles-engine/tests/rules.rs` |
 | M15 | A box plot draws each group's quartiles and median on one scale, whiskers to the furthest values within Tukey's fences, and a dot for each value past them | test `crates/tiles-engine/tests/rules.rs` |
-| M16 | Range bands nest the inner band and the middle dot inside the outer band, one row per category with its bounds in order | test `crates/tiles-engine/tests/rules.rs` |
+| M16 | Range bands nest the inner band and the middle dot inside the outer band, one row per category with its bounds in order; a band line nests its line inside its darker inner band inside its lighter outer band at every period, from bounds sent in order or computed from one row per value as a box plot's quartiles are, and names the line and bands at their right ends clear of each other on a narrow card (ADR-165) | test `crates/tiles-engine/tests/rules.rs` |
 | M17 | A funnel keeps its steps in the order sent, each over a ghost of the step before and written with its share of it | test `crates/tiles-engine/tests/rules.rs` |
 | M18 | A bump chart ranks each period largest first, the named line firm and the rest in ordered greys, and names the lines still ranked in the last period beside their lanes at the right edge | test `crates/tiles-engine/tests/rules.rs` |
 | M19 | Diverging bars meet at a zero rule, largest first, each value signed and written past its bar's end | test `crates/tiles-engine/tests/rules.rs` |
 | M20 | A heatmap never shades a larger value lighter, writes the named cells' values, and keys its shades from zero, or the lowest value when one is below zero, to the highest | test `crates/tiles-engine/tests/rules.rs` |
 | M21 | Small multiples share one scale, a named panel per series, each over the others in faint grey | test `crates/tiles-engine/tests/rules.rs` |
 | M22 | A bar-line chart draws wide paired columns carrying their values (full numbers where they fit, compact headline form otherwise, one precision per series, two figures where three do not fit all its values, or per-label with a left axis on a narrow card) with a line of a second measure in a series colour of its own, which no column shares (one series fewer than grouped columns) drawn across the same plot on a zero-anchored right-hand axis sharing the columns' horizontal gridlines, one line value per category, each point labelled on a card-coloured knockout patch clear of column values, other line values, dots, the line and both value axes, nearer its own point than any other unless named, a named value left out only beside another named or the last point, with horizontal gridlines breaking around every written value; every column value, line value and month label written with no left axis at ADR-159's floors, which a lone card holds in columns on every terminal's cell (ADR-159's amendment of 21 December), and below them column values, line values and labels left out by its stated fallback (ADR-159); when the title names the line, it takes the accent beside neutral columns (ADR-156) | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/tests/bar_line_sweep.rs` · test `crates/tiles-mcp/src/card/tests.rs` |
+| M26 | A target is a muted dashed rule at its value across the plot, broken around written values, with its label and value right of the plot; past it, a band line's outer band is marked, red only for a bad finding (ADR-165) | test `crates/tiles-engine/tests/rules.rs` |
 
 ## Motion
 

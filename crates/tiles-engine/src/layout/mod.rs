@@ -5,6 +5,7 @@
 //! padding, band paddings, nice domains, text baseline offsets) so the
 //! engine's card lands close to the approved HTML card.
 
+mod bandline;
 mod bands;
 mod barline;
 mod bars;
@@ -40,6 +41,7 @@ use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Scene, Shape};
 use crate::text::{Fonts, Style};
 use crate::tokens::{Palette, Tokens};
 
+use bandline::bandline;
 use bands::bands;
 use barline::barline;
 use bars::{BarStyle, bars};
@@ -95,6 +97,14 @@ const AXIS_TITLE_WEIGHT: u16 = 500;
 /// Widest a category or series label is set, as a share of the card's inner
 /// width; a longer label is cut short with an ellipsis.
 const LABEL_SHARE: f32 = 0.35;
+/// A target rule's word when the intent sends no label, its stroke, its
+/// dash and gap, and the space between the plot's end and its text
+/// (ADR-165).
+const TARGET_LABEL: &str = "Target";
+const TARGET_WIDTH: f32 = 1.0;
+const TARGET_DASH: f32 = 4.0;
+const TARGET_DASH_GAP: f32 = 3.0;
+const TARGET_GAP: f32 = 6.0;
 /// The least gap between two labels side by side under the plot (ADR-051).
 const LABEL_GAP: f32 = 8.0;
 /// The least room a round step of periods leaves between its ticks
@@ -340,6 +350,7 @@ pub(crate) fn scene(
         Layout::Multiples => multiples(&mut ctx),
         Layout::Heatmap => heatmap(&mut ctx),
         Layout::BarLine => barline(&mut ctx),
+        Layout::BandLine => bandline(&mut ctx),
     };
     if ctx.note_unplaced {
         return Err(IntentError::new(
@@ -863,6 +874,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Histogram => histogram::check(intent)?,
         Layout::BarLine => line_rows(intent)?,
         Layout::Waterfall => waterfall::check(intent)?,
+        Layout::BandLine => bandline::check(intent)?,
         _ => {}
     }
     if intent.note.is_some() && !takes_note(form.layout) {
@@ -888,6 +900,28 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
     }
     if intent.scale.is_some() {
         log_rows(form, intent)?;
+        // A rule at zero or below has no place on a log scale (ADR-165).
+        if let Some(t) = intent.target.as_ref().filter(|t| t.value <= 0.0) {
+            return Err(IntentError::new(
+                "target",
+                format!("{} is not above zero, which a log scale needs", t.value),
+                "send a target above zero, or drop scale",
+            ));
+        }
+    }
+    if intent.target.is_some() && !takes_target(form.layout) {
+        return Err(IntentError::new(
+            "target",
+            format!("form {} draws no target rule", form.name),
+            "drop target, or use line, area, multi-line, column or band-line",
+        ));
+    }
+    if intent.step && !takes_step(form.layout) {
+        return Err(IntentError::new(
+            "step",
+            format!("form {} draws no line to step", form.name),
+            "drop step, or use line, area or multi-line",
+        ));
     }
     if intent.total.is_some() && form.layout != Layout::Waterfall {
         return Err(IntentError::new(
@@ -1023,6 +1057,18 @@ fn takes_note(layout: Layout) -> bool {
             | Layout::Line
             | Layout::Dumbbell
     )
+}
+
+/// Whether a layout draws a value axis up the side that a target's dashed
+/// rule can cross (ADR-165).
+fn takes_target(layout: Layout) -> bool {
+    matches!(layout, Layout::Line | Layout::Columns | Layout::BandLine)
+}
+
+/// Whether a layout draws lines that can hold each value as a step
+/// (ADR-165).
+fn takes_step(layout: Layout) -> bool {
+    layout == Layout::Line
 }
 
 /// Whether a form draws a line on a scale of its own, whose values an
@@ -1258,6 +1304,20 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         intent.scale = None;
         intent.notes.push(format!(
             "Form {} draws no log scale, so Tiles left scale out.",
+            form.name
+        ));
+    }
+    if intent.target.is_some() && !takes_target(form.layout) {
+        intent.target = None;
+        intent.notes.push(format!(
+            "Form {} draws no target rule, so Tiles left target out.",
+            form.name
+        ));
+    }
+    if intent.step && !takes_step(form.layout) {
+        intent.step = false;
+        intent.notes.push(format!(
+            "Form {} draws no line to step, so Tiles left step out.",
             form.name
         ));
     }
@@ -2031,6 +2091,74 @@ impl Ctx<'_> {
     ) {
         self.items
             .push(text_item(part, text, x, y, style, anchor, e, c));
+    }
+
+    /// The target's text as the card writes it beside its rule: its label,
+    /// `Target` when none was sent, then its value in `nf` (ADR-165).
+    fn target_text(&self, nf: &NumberFormat) -> Option<String> {
+        let t = self.intent.target.as_ref()?;
+        Some(format!(
+            "{} {}",
+            t.label.as_deref().unwrap_or(TARGET_LABEL),
+            nf.format(t.value)
+        ))
+    }
+
+    /// The room a target's text takes right of the plot, its gap included.
+    fn target_room(&self, nf: &NumberFormat) -> f32 {
+        self.target_text(nf)
+            .map_or(0.0, |t| self.width_of(&t, self.label_style()) + TARGET_GAP)
+    }
+
+    /// The target's dashed rule at `ty` across `left` to `right`, broken
+    /// around every value written over it, and its text right of the plot
+    /// with its baseline at `label_y`, both muted (ADR-165). Call it once
+    /// the values are placed.
+    fn target_rule(&mut self, text: String, ty: f32, (left, right): (f32, f32), label_y: f32) {
+        let half = TARGET_WIDTH / 2.0 + 1.0;
+        let mut gaps: Vec<(f32, f32)> = self
+            .items
+            .iter()
+            .filter(|i| i.part == Part::Value)
+            .filter_map(|i| self.text_box(i))
+            .filter(|b| b.top - 1.0 < ty + half && b.bottom + 1.0 > ty - half)
+            .map(|b| (b.left - 2.0, b.right + 2.0))
+            .collect();
+        gaps.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut runs = Vec::new();
+        let mut from = left;
+        for (a, b) in gaps {
+            if a > from {
+                runs.push((from, a.min(right)));
+            }
+            from = from.max(b);
+        }
+        if from < right {
+            runs.push((from, right));
+        }
+        let muted = (Emphasis::Muted, self.pal.muted);
+        for (a, b) in runs.into_iter().filter(|(a, b)| b - a >= 1.0) {
+            let shape = Shape::Dashed {
+                points: vec![(a, ty), (b, ty)],
+                width: TARGET_WIDTH,
+                dash: TARGET_DASH,
+                gap: TARGET_DASH_GAP,
+            };
+            self.items
+                .push(Item::new(Part::Guide, shape, muted.0, muted.1).grow(Grow::Fade));
+        }
+        let ls = self.label_style();
+        let at = self.items.len();
+        self.text(
+            Part::Legend,
+            text,
+            right + TARGET_GAP,
+            label_y,
+            ls,
+            Anchor::Start,
+            muted,
+        );
+        self.items[at].grow = Grow::Fade;
     }
 
     /// The box a text item covers: its set width, from about its cap height
