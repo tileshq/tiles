@@ -4953,11 +4953,11 @@ fn placeholders_after_a_resize_never_show_a_second_card() {
     // first card moved up 23 rows).
     //
     // Known and bounded: when the split opens while `OpenCode` still writes
-    // the card, its frames laid out for the old size write the next row of
-    // the block where the old size had it, and that one card row shows
-    // apart from the rest, which the terminal moved up, until `OpenCode`
-    // draws again: eight frames (two of them ticks) within 0.1 s in each
-    // resize-ahead log.
+    // the card, its frames laid out for the old size write the next rows of
+    // the block where the old size had them, one more each frame, and those
+    // card rows (up to five) show apart from the rest, which the terminal
+    // moved up, until `OpenCode` draws again: eight frames (two of them
+    // ticks) within 0.1 s in each resize-ahead log.
     let mut faults = Vec::new();
     for (log, known) in [
         ("konsole/opencode.txt", 0),

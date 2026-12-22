@@ -1411,7 +1411,10 @@ impl<P: Pictures> Painter<P> {
                 self.forget |= lost;
                 if lost {
                     self.note(|| {
-                        format!("resized to {rows} by {cols}; rows lost, painted rows forgotten")
+                        format!(
+                            "resized to {rows} by {cols}; rows lost, \
+                             painted rows to be forgotten at ground"
+                        )
                     });
                 }
                 self.forget_screen();
