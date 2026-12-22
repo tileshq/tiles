@@ -45,13 +45,20 @@ data["model"]=model
 p.write_text(json.dumps(data, indent=2)+"\n")
 print("wrote", p, "model", model)
 ' "$M" || { fail "could not write OpenCode model config"; return 1; }
+  for m in "$M" $(awk '{print $1}' $O/opencode-models.txt | grep -i free | grep -vxF "$M"); do
+    python3 -c 'import json,pathlib,sys;p=pathlib.Path.home()/".config/opencode/opencode.json";d=json.loads(p.read_text());d["model"]=sys.argv[1];p.write_text(json.dumps(d,indent=2)+"\n")' "$m"
+    if perl -e 'alarm 90; exec @ARGV' opencode run "Reply with the word pong only" 2>&1 | tail -3 | grep -qi pong; then M=$m; echo "OpenCode model $M answers pong"; break; fi; echo "OpenCode model $m did not answer pong"; M=
+  done
+  [ -n "$M" ] || { echo "HARNESS FAIL no free OpenCode model answers (quota); VOID, not a card failure"; FAIL=1; return 1; }
   OC_READY=1
 }
 cardseen(){
+  local tag tr
   tag=$1; tr=$O/$tag-trace.txt
   [ -f "$tr" ] && grep -Eq ' whole:| drawn in its block| shown settled| entrance starts| sent settled' "$tr"
 }
 cardok(){
+  local tag shot
   tag=$1; shot=$O/$tag-card.png; [ -f "$shot" ] || shot=$O/$tag-crisp.png
   if cardseen "$tag"; then echo "card ok $tag"; else fail "card missing $tag (trace $O/$tag-trace.txt, still $shot)"; fi
 }
@@ -85,18 +92,18 @@ trap jobdone EXIT
 co(){ git fetch -q origin $2 && git checkout -q --detach $2 && echo "== $1 at $(git rev-parse HEAD)" && cargo build --release -p tiles-cli --locked >$O/build-$1.txt 2>&1; echo "$1 build exit $?"; cp target/release/tiles $G/tiles-$1; }
 st(){ screencapture -x $O/$1.png; echo "still $1"; }
 ty(){ osascript -e "tell application \"System Events\" to keystroke \"$1\"" -e 'tell application "System Events" to key code 36'; echo "typed exit $?"; }
-fit(){ osascript -e 'tell application "System Events" to tell (first process whose frontmost is true) to set {position, size} of front window to {{0, 30}, {1280, 800}}'; }
+fit(){ :; }  # no System Events window moves: no Accessibility grant on these VMs
 win(){ cmd=$3
 case $cmd in *opencode*) prep_oc; cmd=$(printf '%s\n' "$cmd" | sed -E 's/ --model [^ ]+//g; s/ --auto//g'); LIVE=1;; *tiles-*) LIVE=1;; esac
 printf '#!/bin/zsh\nunset TMUX TMUX_PANE STY NO_COLOR\ncd %s\nexport PATH="%s:$PATH"\nexport TILES_UPDATE_CHECK=off TILES_TRACE=%s/%s-trace.txt\n%s\n' $G/ws "$PATH" $O $2 "$cmd" >$G/$2.sh; chmod +x $G/$2.sh
 case $1 in ghostty) env -u TMUX -u TMUX_PANE -u STY open -na Ghostty --args -e $G/$2.sh;; iterm) osascript -e "tell application \"iTerm\" to create window with default profile command \"$G/$2.sh\"";; terminal) osascript -e "tell application \"Terminal\" to do script \"$G/$2.sh\"";; *) env -u TMUX -u TMUX_PANE -u STY open -a $1; sleep 8; [ "$1" = Rex ] && { rexready || return 1; }; ty "$G/$2.sh";; esac; sleep 6; fit; echo "window $1 $2"; }
-rexready(){ for n in 1 2 3; do osascript -e 'tell application "Rex" to activate' -e 'tell application "System Events" to tell process "Rex" to repeat with b in (every button of entire contents of window 1 whose name is "Skip for now" or name is "Start Using Rex" or name is "Continue")' -e 'click b' -e 'end repeat' >/dev/null 2>&1; osascript -e 'tell application "System Events" to key code 49' >/dev/null 2>&1; sleep 2; done; rm -f $G/rexready; ty "echo rexready-OK > $G/rexready"; for i in $(seq 10); do sleep 1; grep -q rexready-OK $G/rexready 2>/dev/null && break; done; st rex-ready-$RANDOM; if grep -q rexready-OK $G/rexready 2>/dev/null; then echo "rex onboarding passed: a shell in Rex ran the marker"; else echo "HARNESS FAIL rex onboarding: the marker never ran in a Rex shell (not a card failure)"; FAIL=1; return 1; fi; }
-nb2(){ osascript -e 'tell application "System Events" to tell process "NotificationCenter" to repeat with e in (entire contents of window 1)' -e 'try' -e 'perform (first action of e whose name is "AXDismiss" or description is "Close")' -e 'end try' -e 'end repeat' >/dev/null 2>&1; echo "banners clear exit $?"; }
+rexready(){ local n; for n in 1 2 3; do osascript -e 'tell application "Rex" to activate' >/dev/null 2>&1; osascript -e 'tell application "System Events" to key code 48' -e 'delay 0.3' -e 'tell application "System Events" to key code 49' >/dev/null 2>&1; sleep 1; $G/m c 640 595; sleep 1; osascript -e 'tell application "System Events" to key code 36' >/dev/null 2>&1; sleep 2; done; rm -f $G/rexready; ty "echo rexready-OK > $G/rexready"; for i in $(seq 10); do sleep 1; grep -q rexready-OK $G/rexready 2>/dev/null && break; done; st rex-ready-$RANDOM; if grep -q rexready-OK $G/rexready 2>/dev/null; then echo "rex onboarding passed: a shell in Rex ran the marker"; else echo "HARNESS FAIL rex onboarding: the marker never ran in a Rex shell (not a card failure)"; FAIL=1; return 1; fi; }
+nb2(){ :; }  # banners cannot be clicked without an Accessibility grant
 landed(){ find $HOME/.local/share/opencode -newer $G/mark -type f 2>/dev/null | xargs grep -lF "$1" 2>/dev/null | grep -q .; }
-put(){ case $1 in ghostty) a=Ghostty;; iterm) a=iTerm;; terminal) a=Terminal;; *) a=$1;; esac; k=$(printf %s "$3" | cut -c1-25)
+put(){ local a k n i; case $1 in ghostty) a=Ghostty;; iterm) a=iTerm;; terminal) a=Terminal;; *) a=$1;; esac; k=$(printf %s "$3" | cut -c1-25)
   for n in 1 2; do touch $G/mark; sleep 1; nb2; osascript -e "tell application \"$a\" to activate"; sleep 1; ty "$3"; sleep 2; nb2
     for i in $(seq 15); do sleep 1; landed "$k" && { echo "prompt landed $2 try $n"; return 0; }; done; echo "prompt not seen $2 try $n"; st $2-noprompt-$n; done
   echo "HARNESS FAIL prompt never landed $2 (not a card failure)"; FAIL=1; return 1; }
-oc(){ need opencode; win $1 $2 "$G/tiles-$3 run opencode"; sleep 25; put "$1" $2 "$4" || return 1; t0=$(date +%s); for i in $(seq 60); do sleep 2; cardseen $2 && { echo "card first in the trace $(( $(date +%s)-t0 )) s after the prompt ($(date -u +%H:%M:%SZ))"; break; }; done; sleep 3; st $2-card; cardok $2; [ "$1" = terminal ] || inlinechk $2; }
-inlinechk(){ w=$(ps -axww -o command= | grep -c '[o]sascript -l JavaScript -e .* follow'); n=$(grep -c 'window: opened' $O/$1-trace.txt 2>/dev/null); echo "inline check $1: trace window lines ${n:-0}, window processes $w"; [ "${n:-0}" = 0 ] && [ "$w" = 0 ] || fail "card in the window, not inline: $1"; }
+oc(){ need opencode; win $1 $2 "$G/tiles-$3 run opencode" || return 1; sleep 25; put "$1" $2 "$4" || return 1; t0=$(date +%s); for i in $(seq 60); do sleep 2; cardseen $2 && { echo "card first in the trace $(( $(date +%s)-t0 )) s after the prompt ($(date -u +%H:%M:%SZ))"; break; }; done; sleep 3; st $2-card; cardok $2; [ "$1" = terminal ] || inlinechk $2; }
+inlinechk(){ local w n; w=$(ps -axww -o command= | grep -c '[o]sascript -l JavaScript -e .* follow'); n=$(grep -c 'window: opened' $O/$1-trace.txt 2>/dev/null); echo "inline check $1: trace window lines ${n:-0}, window processes $w"; [ "${n:-0}" = 0 ] && [ "$w" = 0 ] || fail "card in the window, not inline: $1"; }
 quit(){ osascript -e "tell application \"$1\" to quit"; sleep 3; }
