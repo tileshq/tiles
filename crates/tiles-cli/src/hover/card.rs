@@ -175,6 +175,7 @@ impl Card {
     }
 
     /// The tooltip text of `target`'s mark.
+    #[cfg(test)]
     #[must_use]
     pub fn tip(&self, target: Target) -> Option<&str> {
         let s = self.shown.get(target.card)?;
