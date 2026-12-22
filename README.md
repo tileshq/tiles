@@ -94,7 +94,7 @@ These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md
 
 ## Privacy
 
-Rows you type stay in your conversation, which your coding tool sends to its model provider. With your company's [Omni](docs/omni.md) analytics connected, Tiles fetches the rows itself with your key, and the model sees the chart's title and id but not the values, unless you opt in. Tiles sends no telemetry; its one request of its own is a daily update check that `TILES_UPDATE_CHECK=off` stops ([docs/privacy.md](docs/privacy.md), [SECURITY.md](SECURITY.md)).
+Rows you type stay in your conversation, which your coding tool sends to its model provider. With your company's [Omni](docs/omni.md) analytics connected, Tiles fetches the rows itself with your key, and the model sees the chart's title and id but not the values, unless you opt in; the same holds for rows Tiles reads from a CSV or JSON file in your project. Tiles sends no telemetry; its one request of its own is a daily update check that `TILES_UPDATE_CHECK=off` stops ([docs/privacy.md](docs/privacy.md), [SECURITY.md](SECURITY.md)).
 
 ## Docs
 
