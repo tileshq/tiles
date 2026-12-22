@@ -11,8 +11,9 @@ use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
 /// Signed steps from zero to a total. A closing total row the person wrote
 /// last ([`Last`]) is drawn as the total under its own name rather than as
-/// one more step (ADR-135), and then the first row is the opening value,
-/// drawn as the total is: from zero, unsigned and not a rise (ADR-175).
+/// one more step (ADR-135), and then the first row's figure is unsigned; a
+/// total named in `total` makes the first row the opening value, drawn as
+/// the total is, while one read from the values keeps it a step (ADR-175).
 /// A rise takes the accent and a fall a lighter tint of it; red is for a
 /// bad claim alone (K2).
 #[allow(
@@ -22,7 +23,8 @@ use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 )] // A layout reads top to bottom as geometry: x, y, h are scales and sizes.
 pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     let mut pts = c.categories("y");
-    let closing = match last(c.intent, &categories(c.intent)) {
+    let ends = last(c.intent, &categories(c.intent));
+    let closing = match ends {
         Last::Step => None,
         Last::Named | Last::Read => pts.pop(),
     };
@@ -62,14 +64,15 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     };
     let zero = y.map(0.0);
     let any = c.any_highlight();
-    // A bridge written as opening value, changes, closing value: the first
-    // row is a level, not a change from zero.
+    // Steps to a closing total: the first row's figure is unsigned, and it
+    // is a level, not a change from zero, when the total is named.
     let opening = closing.is_some() && pts.len() >= 2;
     for (i, p) in pts.iter().enumerate() {
         let (a, b) = steps[i];
         let hl = c.is_highlight(&p.label);
         let rise = b >= a;
-        let level = opening && i == 0;
+        let plain = opening && i == 0;
+        let level = plain && ends == Last::Named;
         let tint = !hl && !any && !level && !rise && c.intent.claim.tone != Tone::Bad;
         let (e, col) = if hl {
             c.named()
@@ -118,7 +121,7 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
         let at = c.items.len();
         c.text(
             Part::Value,
-            if level {
+            if plain {
                 nf.format(p.value)
             } else {
                 nf.signed(p.value)

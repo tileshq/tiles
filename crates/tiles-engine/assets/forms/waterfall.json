@@ -1,6 +1,6 @@
 {
   "name": "waterfall",
-  "summary": "Signed steps from zero to a total: rises in the accent, falls in a lighter tint of it, red only on a bad claim. Takes a closing total: when the last row is the total, name it in total, and the first row is then drawn as the opening value; total false keeps every row a step.",
+  "summary": "Signed steps from zero to a total: rises in the accent, falls in a lighter tint of it, red only on a bad claim. Takes a closing total: when the last row is the total, name it in total; when the chart is a bridge (opening value, changes, closing value), name the closing row in total so the opening draws as a level. total false keeps every row a step.",
   "layout": "waterfall",
   "width": { "min": 48, "max": 72, "per_point": 4 },
   "roles": [
