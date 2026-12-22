@@ -221,10 +221,10 @@ const TIME_STEPS: [i64; 21] = [
     14 * DAY,
 ];
 
-/// The months a tick may keep from a month's first day, past two weeks.
+/// The months a tick may keep, at the first stamp of each, past two weeks.
 const MONTH_STEPS: [i64; 5] = [1, 2, 3, 6, 12];
 
-/// A tick step: whole seconds, or whole months from a month's first day.
+/// A tick step: whole seconds, or whole months at the first stamp of each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     Seconds(i64),
@@ -232,16 +232,19 @@ enum Step {
 }
 
 impl Step {
-    /// Whether a tick at `s` falls on the step: a week from a Monday, a
-    /// month at midnight on its first day.
-    fn holds(self, s: Stamp) -> bool {
+    /// Whether a tick at `s`, after `prev`, falls on the step: a week
+    /// from a Monday, a month at the run's first stamp in it (a run's first
+    /// stamp only at midnight on the 1st), every n-th month from January.
+    fn holds(self, s: Stamp, prev: Option<Stamp>) -> bool {
         match self {
             // 1970-01-01 was a Thursday: three days on is a Monday's offset.
             Step::Seconds(n) if n % (7 * DAY) == 0 => (s.seconds() + 3 * DAY).rem_euclid(n) == 0,
             Step::Seconds(n) => s.seconds().rem_euclid(n) == 0,
             Step::Months(n) => {
-                s.day == 1
-                    && s.clock.unwrap_or(0) == 0
+                let starts = prev.map_or(s.day == 1 && s.clock.unwrap_or(0) == 0, |p| {
+                    (p.year, p.month) != (s.year, s.month)
+                });
+                starts
                     && (s.year * 12 + i64::try_from(s.month).unwrap_or(1) - 1).rem_euclid(n) == 0
             }
         }
@@ -407,9 +410,15 @@ fn times(
         .map(Step::Seconds)
         .chain(MONTH_STEPS.into_iter().map(Step::Months));
     for step in steps {
-        let on = on(stamps.len(), |i| step.holds(stamps[i]));
-        if (1..=room).contains(&on.len()) {
-            return text(&keep(labels, &on, room), step);
+        let on = on(stamps.len(), |i| {
+            step.holds(stamps[i], i.checked_sub(1).map(|p| stamps[p]))
+        });
+        if (2..=room).contains(&on.len()) {
+            let mut kept = keep(labels, &on, room);
+            if let Step::Months(_) = step {
+                kept.dedup_by_key(|i| (stamps[*i].year, stamps[*i].month));
+            }
+            return text(&kept, step);
         }
     }
     every
@@ -623,6 +632,43 @@ mod tests {
             texts(&out),
             ["Jan 26", "Mar 26", "May 26", "Jul 26", "Sep 26", "Nov 26"]
         );
+    }
+
+    #[test]
+    fn weekly_and_weekday_runs_keep_even_months() {
+        // Weekly Mondays over two years, 6 January 2025 to 28 December 2026:
+        // few of them fall on a month's 1st, yet every quarter is drawn.
+        let start = stamp("2025-01-06").unwrap().days();
+        let weeks: Vec<String> = (0..104).map(|w| civil(start + 7 * w)).collect();
+        let refs: Vec<&str> = weeks.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 8, usize::MAX).unwrap();
+        assert_eq!(
+            texts(&out),
+            [
+                "Jan 25", "Apr 25", "Jul 25", "Oct 25", "Jan 26", "Apr 26", "Jul 26", "Oct 26"
+            ]
+        );
+        let gaps: Vec<f32> = out.windows(2).map(|w| w[1].1 - w[0].1).collect();
+        assert!(gaps.iter().all(|g| (12.0..=14.0).contains(g)), "{gaps:?}");
+        // Weekdays through 2026: 1 November falls on a Sunday, 1 February,
+        // 1 March and 1 August on a weekend too, and no month is skipped.
+        let first = stamp("2026-01-01").unwrap().days();
+        let weekdays: Vec<String> = (first..first + 365)
+            .filter(|d| (d + 3).rem_euclid(7) < 5)
+            .map(civil)
+            .collect();
+        let refs: Vec<&str> = weekdays.iter().map(String::as_str).collect();
+        for room in [12, 13] {
+            let out = readable(&at(&refs), true, |_| room, usize::MAX).unwrap();
+            assert_eq!(
+                texts(&out),
+                [
+                    "Jan 26", "Feb 26", "Mar 26", "Apr 26", "May 26", "Jun 26", "Jul 26", "Aug 26",
+                    "Sep 26", "Oct 26", "Nov 26", "Dec 26"
+                ],
+                "room {room}"
+            );
+        }
     }
 
     /// The ISO date `days` after 1970-01-01.
