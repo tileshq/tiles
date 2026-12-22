@@ -1,0 +1,161 @@
+tiles session 18e67f4cb472fa08 on the kitty-precut route, 41 rows by 124 columns
+    206.0 resized to 41 by 128; 0 cards kept until placed again
+  47968.3 c99cb3 in the cache
+  47968.3 c99cb3 entrance of 8 frames queued
+  48292.9 c99cb3 entrance in the terminal
+  68637.2 c99cb3 entrance starts
+  68637.2 c99cb3 rows 1 to 23 placed frame 1 at screen row 9
+  68716.0 c99cb3 rows 1 to 23 placed frame 2 at screen row 9
+  68750.5 c99cb3 rows 1 to 23 placed frame 3 at screen row 9
+  68789.0 c99cb3 rows 1 to 23 placed frame 4 at screen row 9
+  68839.5 c99cb3 rows 1 to 23 placed frame 5 at screen row 9
+  68902.4 c99cb3 rows 1 to 23 placed frame 6 at screen row 9
+  68954.4 c99cb3 rows 1 to 23 placed frame 7 at screen row 9
+  69003.8 c99cb3 rows 1 to 23 placed frame 8 at screen row 9
+  69038.4 c99cb3 rows 1 to 23 placed settled at screen row 9
+  69038.4 c99cb3 entrance over
+  70264.2 row 31 written back from column 5 over 64 columns
+  70264.2 row 31 written back from column 5 over 12 columns
+  70264.2 row 31 written back from column 5 over 64 columns
+  70264.2 c99cb3 rows 1 to 23 placed settled at screen row 8
+  70283.9 c99cb3 whole: rows 1 to 23 from screen row 8
+  70353.3 row 30 written back from column 5 over 64 columns
+  70353.3 c99cb3 rows 1 to 23 placed settled at screen row 7
+  70460.6 row 28 written back from column 5 over 64 columns
+  70460.6 row 29 written back from column 5 over 64 columns
+  70460.6 c99cb3 rows 1 to 23 placed settled at screen row 5
+  70554.8 row 27 written back from column 5 over 64 columns
+  70554.8 c99cb3 rows 1 to 23 placed settled at screen row 4
+  70659.9 row 26 written back from column 5 over 64 columns
+  70659.9 c99cb3 rows 1 to 23 placed settled at screen row 3
+  70760.6 row 25 written back from column 5 over 64 columns
+  70760.6 c99cb3 rows 1 to 23 placed settled at screen row 2
+  70863.1 row 24 written back from column 5 over 64 columns
+  70863.1 c99cb3 rows 1 to 23 placed settled at screen row 1
+  70960.7 row 23 written back from column 5 over 64 columns
+  70960.7 c99cb3 rows 2..=23 of None asked of the cutter
+  70960.7 row 23 written back from column 5 over 64 columns
+  70978.0 row 23 written back from column 5 over 64 columns
+  70978.0 row 23 written back from column 5 over 64 columns
+  71003.0 c99cb3 rows 2..=23 of None cut
+  71003.0 row 23 written back from column 5 over 64 columns
+  71003.0 c99cb3 rows 2 to 23 placed settled at screen row 1
+  71063.2 row 22 written back from column 5 over 64 columns
+  71063.2 c99cb3 rows 3..=23 of None asked of the cutter
+  71063.2 row 22 written back from column 5 over 64 columns
+  71080.3 c99cb3 rows 3..=23 of None cut
+  71080.3 row 22 written back from column 5 over 64 columns
+  71080.3 c99cb3 rows 3 to 23 placed settled at screen row 1
+  71164.7 row 21 written back from column 5 over 64 columns
+  71164.7 c99cb3 rows 4..=23 of None asked of the cutter
+  71164.7 row 21 written back from column 5 over 64 columns
+  71182.1 c99cb3 rows 4..=23 of None cut
+  71182.1 row 21 written back from column 5 over 64 columns
+  71182.1 c99cb3 rows 4 to 23 placed settled at screen row 1
+  71267.9 row 20 written back from column 5 over 64 columns
+  71267.9 c99cb3 rows 5..=23 of None asked of the cutter
+  71267.9 row 20 written back from column 5 over 64 columns
+  71285.2 c99cb3 rows 5..=23 of None cut
+  71285.2 row 20 written back from column 5 over 64 columns
+  71285.2 c99cb3 rows 5 to 23 placed settled at screen row 1
+  71468.1 row 19 written back from column 5 over 64 columns
+  71468.1 c99cb3 rows 6..=23 of None asked of the cutter
+  71468.1 row 19 written back from column 5 over 64 columns
+  71485.5 c99cb3 rows 6..=23 of None cut
+  71485.5 row 19 written back from column 5 over 64 columns
+  71485.5 c99cb3 rows 6 to 23 placed settled at screen row 1
+  71580.8 row 18 written back from column 5 over 64 columns
+  71580.8 c99cb3 rows 7..=23 of None asked of the cutter
+  71580.8 row 18 written back from column 5 over 64 columns
+  71597.4 c99cb3 rows 7..=23 of None cut
+  71597.4 row 18 written back from column 5 over 64 columns
+  71597.4 c99cb3 rows 7 to 23 placed settled at screen row 1
+  71672.6 row 17 written back from column 5 over 64 columns
+  71672.6 c99cb3 rows 8..=23 of None asked of the cutter
+  71672.6 row 17 written back from column 5 over 64 columns
+  71689.9 c99cb3 rows 8..=23 of None cut
+  71689.9 row 17 written back from column 5 over 64 columns
+  71689.9 c99cb3 rows 8 to 23 placed settled at screen row 1
+  71879.3 row 16 written back from column 5 over 64 columns
+  71879.3 c99cb3 rows 9..=23 of None asked of the cutter
+  71879.3 row 16 written back from column 5 over 64 columns
+  71897.3 c99cb3 rows 9..=23 of None cut
+  71897.3 row 16 written back from column 5 over 64 columns
+  71897.3 c99cb3 rows 9 to 23 placed settled at screen row 1
+  71983.8 row 15 written back from column 5 over 64 columns
+  71983.8 c99cb3 rows 10..=23 of None asked of the cutter
+  71983.8 row 15 written back from column 5 over 64 columns
+  72031.5 c99cb3 rows 10..=23 of None cut
+  72031.5 row 15 written back from column 5 over 64 columns
+  72031.5 c99cb3 rows 10 to 23 placed settled at screen row 1
+  72084.5 row 14 written back from column 5 over 64 columns
+  72084.5 c99cb3 rows 11..=23 of None asked of the cutter
+  72084.5 row 14 written back from column 5 over 64 columns
+  72123.9 c99cb3 rows 11..=23 of None cut
+  72123.9 row 14 written back from column 5 over 64 columns
+  72123.9 c99cb3 rows 11 to 23 placed settled at screen row 1
+  72313.6 row 12 written back from column 5 over 64 columns
+  72313.6 row 13 written back from column 5 over 64 columns
+  72313.6 c99cb3 rows 13..=23 of None asked of the cutter
+  72313.6 row 12 written back from column 5 over 64 columns
+  72313.6 row 13 written back from column 5 over 64 columns
+  72331.1 c99cb3 rows 13..=23 of None cut
+  72331.1 row 12 written back from column 5 over 64 columns
+  72331.1 row 13 written back from column 5 over 64 columns
+  72331.1 c99cb3 rows 13 to 23 placed settled at screen row 1
+  72421.2 row 11 written back from column 5 over 64 columns
+  72421.2 c99cb3 rows 14..=23 of None asked of the cutter
+  72421.2 row 11 written back from column 5 over 64 columns
+  72438.6 c99cb3 rows 14..=23 of None cut
+  72438.6 row 11 written back from column 5 over 64 columns
+  72438.6 c99cb3 rows 14 to 23 placed settled at screen row 1
+  72621.0 row 9 written back from column 5 over 64 columns
+  72621.0 row 10 written back from column 5 over 64 columns
+  72621.0 c99cb3 rows 16..=23 of None asked of the cutter
+  72621.0 row 9 written back from column 5 over 64 columns
+  72621.0 row 10 written back from column 5 over 64 columns
+  72639.6 c99cb3 rows 16..=23 of None cut
+  72639.6 row 9 written back from column 5 over 64 columns
+  72639.6 row 10 written back from column 5 over 64 columns
+  72639.6 c99cb3 rows 16 to 23 placed settled at screen row 1
+  72864.4 row 7 written back from column 5 over 64 columns
+  72864.4 row 8 written back from column 5 over 64 columns
+  72864.4 c99cb3 rows 18..=23 of None asked of the cutter
+  72864.4 row 7 written back from column 5 over 64 columns
+  72864.4 row 8 written back from column 5 over 64 columns
+  72880.7 c99cb3 rows 18..=23 of None cut
+  72880.7 row 7 written back from column 5 over 64 columns
+  72880.7 row 8 written back from column 5 over 64 columns
+  72880.7 c99cb3 rows 18 to 23 placed settled at screen row 1
+  73388.7 row 6 written back from column 5 over 64 columns
+  73388.7 c99cb3 rows 19..=23 of None asked of the cutter
+  73388.7 row 6 written back from column 5 over 64 columns
+  73404.9 c99cb3 rows 19..=23 of None cut
+  73404.9 row 6 written back from column 5 over 64 columns
+  73404.9 c99cb3 rows 19 to 23 placed settled at screen row 1
+  73501.2 row 5 written back from column 5 over 64 columns
+  73501.2 c99cb3 rows 20..=23 of None asked of the cutter
+  73501.2 row 5 written back from column 5 over 64 columns
+  73517.8 c99cb3 rows 20..=23 of None cut
+  73517.8 row 5 written back from column 5 over 64 columns
+  73517.8 c99cb3 rows 20 to 23 placed settled at screen row 1
+  73596.7 row 4 written back from column 5 over 64 columns
+  73596.7 c99cb3 rows 21..=23 of None asked of the cutter
+  73596.7 row 4 written back from column 5 over 64 columns
+  73644.6 c99cb3 rows 21..=23 of None cut
+  73644.6 row 4 written back from column 5 over 64 columns
+  73644.6 c99cb3 rows 21 to 23 placed settled at screen row 1
+  73701.3 row 3 written back from column 5 over 64 columns
+  73701.3 c99cb3 rows 22..=23 of None asked of the cutter
+  73701.3 row 3 written back from column 5 over 64 columns
+  73717.6 c99cb3 rows 22..=23 of None cut
+  73717.6 row 3 written back from column 5 over 64 columns
+  73717.6 c99cb3 rows 22 to 23 placed settled at screen row 1
+  73796.1 row 2 written back from column 5 over 64 columns
+  73796.1 c99cb3 rows 23..=23 of None asked of the cutter
+  73796.1 row 2 written back from column 5 over 64 columns
+  73813.9 c99cb3 rows 23..=23 of None cut
+  73813.9 row 2 written back from column 5 over 64 columns
+  73813.9 c99cb3 rows 23 to 23 placed settled at screen row 1
+  73833.2 row 1 written back from column 5 over 64 columns
+  73833.2 c99cb3 scrolled away; pictures deleted

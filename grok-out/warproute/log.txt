@@ -1,0 +1,37 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 10:18:27 UTC 2026
+mouse helper exit 0
+0.2026.12.16.08.18.00
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/deepseek-v4.1-flash-free
+wrote /Users/lume/.config/opencode/opencode.json model opencode/deepseek-v4.1-flash-free
+opencode 2.0.32 install exit 1
+grok/warproute.sh: line 9: /tmp/gk/oc2032/node_modules/.bin/opencode: No such file or directory
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp wr-latest
+banners exit 0
+still wr-latest-start
+typed exit 0
+banners exit 0
+still wr-latest-card
+card ok wr-latest
+27:31: execution error: Warp got an error: User canceled. (-128)
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp wr-2032
+banners exit 0
+still wr-2032-start
+typed exit 0
+banners exit 0
+still wr-2032-card
+card ok wr-2032
+27:31: execution error: Warp got an error: User canceled. (-128)
+ALL DONE
+card ok wr-2032
+card ok wr-latest

@@ -1,0 +1,5 @@
+ 5081 /Users/lume/.opencode/bin/opencode serve --service
+ 5359 /Users/lume/.opencode/bin/opencode serve --stdio --port 0
+ 5360 /tmp/gk/tiles-main mcp
+ 5354 /tmp/gk/tiles-main run opencode
+ 5358 opencode --standalone
