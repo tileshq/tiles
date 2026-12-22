@@ -52,7 +52,7 @@ use diverging::diverging;
 use dumbbell::dumbbell;
 use funnel::funnel;
 use grouped::grouped;
-use heatmap::heatmap;
+use heatmap::{heatmap, matrix};
 use histogram::histogram;
 use kpi::kpi;
 use line::line;
@@ -336,6 +336,7 @@ pub(crate) fn scene(
         Layout::Diverging => diverging(&mut ctx),
         Layout::Bump => bump(&mut ctx),
         Layout::Multiples => multiples(&mut ctx),
+        Layout::Heatmap if form.options.matrix => matrix(&mut ctx),
         Layout::Heatmap => heatmap(&mut ctx),
         Layout::BarLine => barline(&mut ctx),
     };
@@ -982,7 +983,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         .column("row")
         .filter(|_| form.layout == Layout::Heatmap)
     {
-        heatmap::check(intent, row)?;
+        heatmap::check(intent, row, &form.name)?;
     }
     if matches!(
         form.layout,

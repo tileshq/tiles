@@ -7671,6 +7671,133 @@ fn m20_a_heatmap_shades_each_cell_by_value_and_writes_the_named_cells() {
 }
 
 #[test]
+fn m23_a_matrix_writes_every_cell_leaves_missing_cells_empty_and_rings_the_named_one() {
+    let s = scene("matrix");
+    let cells: Vec<&Item> = s.marks().collect();
+    assert_eq!(
+        cells.len(),
+        6 + 5 + 4 + 3 + 2 + 1,
+        "M23: a cell per cohort month"
+    );
+    let tracks = s
+        .part(Part::Guide)
+        .filter(|i| i.emphasis == Emphasis::Track)
+        .count();
+    assert_eq!(tracks, cells.len(), "M23: a missing cell stays empty");
+    let value = |c: &Item| tip_value(c.tip.as_deref().unwrap(), "active").unwrap();
+    let mut written = texts(&s, Part::Value);
+    let mut want: Vec<String> = cells.iter().map(|c| value(c)).collect();
+    written.sort();
+    want.sort();
+    assert_eq!(written, want, "M23: every cell writes its value");
+    let mut shaded: Vec<(f64, u8)> = cells
+        .iter()
+        .map(|c| (value(c).trim_end_matches('%').parse().unwrap(), c.color.a))
+        .collect();
+    shaded.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(
+        shaded.windows(2).all(|w| w[0].1 <= w[1].1),
+        "M23: a larger value is never lighter"
+    );
+    let named: Vec<&&Item> = cells.iter().filter(|c| c.highlighted).collect();
+    assert_eq!(named.len(), 1, "M23: one named cell");
+    let tip = named[0].tip.as_deref().unwrap();
+    assert!(
+        tip.contains("Oct") && tip.contains("Month 2") && value(named[0]) == "58%",
+        "M23: the cell the title names, {tip}"
+    );
+    let rings: Vec<&Item> = s
+        .part(Part::Guide)
+        .filter(|i| matches!(i.shape, Shape::Line { .. }))
+        .collect();
+    assert_eq!(rings.len(), 1, "M23: one ring");
+    let Shape::Line { points, .. } = &rings[0].shape else {
+        unreachable!()
+    };
+    let cell = rect(named[0]);
+    assert!(
+        points
+            .iter()
+            .all(|&(x, y)| !(cell.left..=cell.right).contains(&x)
+                || !(cell.top..=cell.bottom).contains(&y))
+            && points.iter().any(|&(x, y)| x < cell.left && y < cell.top)
+            && points
+                .iter()
+                .any(|&(x, y)| x > cell.right && y > cell.bottom),
+        "M23: the ring goes round the named cell"
+    );
+    assert_eq!(
+        rings[0].emphasis,
+        Emphasis::Ink,
+        "M23: a good finding rings in ink"
+    );
+    assert!(
+        texts(&s, Part::Legend).is_empty(),
+        "M23: every value is written, so no key"
+    );
+    let mut v = fixture("matrix");
+    v["claim"]["tone"] = "bad".into();
+    let s = scene_of(&v).unwrap();
+    assert!(
+        s.part(Part::Guide)
+            .any(|i| matches!(i.shape, Shape::Line { .. }) && i.emphasis == Emphasis::Bad),
+        "M23, K2: a bad finding rings red"
+    );
+}
+
+#[test]
+fn m23_a_matrix_sums_a_pivot_and_writes_only_the_named_cells_where_not_all_fit() {
+    // A pivot sums the rows that fall in one cell.
+    let pivot = [("North", "Q1", 3), ("North", "Q1", 4), ("South", "Q1", 2)];
+    let rows: Vec<serde_json::Value> = pivot
+        .iter()
+        .map(|(r, q, n)| serde_json::json!({"region": r, "quarter": q, "deals": n}))
+        .collect();
+    let fields = serde_json::json!({"x": "quarter", "row": "region", "y": "deals"});
+    let s = scene_of(&intent("matrix", &fields, &rows)).unwrap();
+    assert_eq!(texts(&s, Part::Value), ["7", "2"], "M23: a pivot's sums");
+    // Too many columns for every value: the named cells' values over a key.
+    let rows: Vec<serde_json::Value> = (0..40)
+        .flat_map(|w| {
+            ["A", "B"].map(
+                |r| serde_json::json!({"week": format!("W{w}"), "team": r, "n": 1_000_000 + w}),
+            )
+        })
+        .collect();
+    let mut v = intent(
+        "matrix",
+        &serde_json::json!({"x": "week", "row": "team", "y": "n"}),
+        &rows,
+    );
+    v["title"] = "Team B peaks in W39".into();
+    v["highlight"] = serde_json::json!(["B", "W39"]);
+    let s = scene_of(&v).unwrap();
+    assert!(
+        texts(&s, Part::Value).len() <= 1,
+        "M23: only the named cell's value where not all fit"
+    );
+    assert_eq!(
+        texts(&s, Part::Legend).len(),
+        2,
+        "M23: a key from zero to the highest where not all fit"
+    );
+    let rows: Vec<serde_json::Value> = (0..32)
+        .map(|d| serde_json::json!({"h": "09:00", "d": format!("D{d}"), "v": d}))
+        .collect();
+    let e = scene_of(&intent(
+        "matrix",
+        &serde_json::json!({"x": "h", "row": "d", "y": "v"}),
+        &rows,
+    ))
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("more than 31 distinct rows, more than form matrix draws"),
+        "{e}"
+    );
+}
+
+#[test]
 fn m21_small_multiples_share_one_scale_with_a_panel_per_series() {
     let s = scene("small-multiples");
     assert_eq!(

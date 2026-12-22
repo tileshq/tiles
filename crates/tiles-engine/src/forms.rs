@@ -60,6 +60,7 @@ pub const EMBEDDED: &[(&str, &[u8])] = &[
         crate::seal::sealed!("forms/calendar-heatmap.json"),
     ),
     ("bar-line", crate::seal::sealed!("forms/bar-line.json")),
+    ("matrix", crate::seal::sealed!("forms/matrix.json")),
 ];
 
 /// The mark layouts the compiled core provides. A form picks one; a form
@@ -274,6 +275,11 @@ pub struct Options {
     /// at each highlighted period, which the approved card leaves unwritten.
     #[serde(default)]
     pub label_highlight: bool,
+    /// The matrix variant of the heatmap: column names above the grid,
+    /// every cell's value written where each fits its cell, a missing cell
+    /// left empty and a ring round each named cell (ADR-166).
+    #[serde(default)]
+    pub matrix: bool,
 }
 
 /// How wide a card of the form wants to be, in terminal columns: `min`, plus

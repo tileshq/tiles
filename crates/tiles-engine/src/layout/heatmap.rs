@@ -1,11 +1,13 @@
-//! The calendar heatmap: a grid of cells shaded by value.
+//! The calendar heatmap: a grid of cells shaded by value; and its matrix
+//! variant, a table of cells that each write their value (ADR-166).
 
 use skia_safe::Rect;
-use tiles_intent::{Intent, IntentError};
+use tiles_intent::{Intent, IntentError, Tone};
 
-use super::{Ctx, LABEL_SHARE, MIDDLE, PAD, Under, f};
+use super::{Ctx, LABEL_SHARE, MIDDLE, NOTE_LEADING, PAD, TOP, Under, f};
 use crate::format::NumberFormat;
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
+use crate::text::Style;
 
 /// Most rows the grid draws: the days of a month.
 pub(crate) const MAX_GRID_ROWS: usize = 31;
@@ -15,6 +17,22 @@ const CELL_HEIGHT: (f32, f32) = (14.0, 30.0);
 
 /// Space between two cells.
 const CELL_GAP: f32 = 2.0;
+
+/// A matrix cell's tallest height: a row of the table, its value written
+/// inside.
+const MATRIX_CELL_HEIGHT: f32 = 28.0;
+
+/// Space between two matrix cells, and their corner radius.
+const MATRIX_GAP: f32 = 4.0;
+const MATRIX_RADIUS: f32 = 3.0;
+
+/// The space a written value or a column name keeps from its cell's edges.
+const LABEL_INSET: f32 = 4.0;
+
+/// The ring round a named matrix cell: its stroke, and its space from the
+/// cell.
+const RING_WIDTH: f32 = 1.5;
+const RING_GAP: f32 = 1.0;
 
 /// A cell's corner radius, as the gallery rounds them.
 const CELL_RADIUS: f32 = 2.0;
@@ -33,8 +51,8 @@ const KEY_TOP: f32 = 10.0;
 /// card's colour rather than ink.
 const DARK_CELL: f32 = 0.55;
 
-/// Refuses more rows than the grid draws.
-pub(super) fn check(intent: &Intent, row: usize) -> Result<(), IntentError> {
+/// Refuses more rows than the grid draws, naming the form.
+pub(super) fn check(intent: &Intent, row: usize, form: &str) -> Result<(), IntentError> {
     let mut seen: Vec<String> = Vec::new();
     for r in &intent.table.rows {
         let l = r[row].label();
@@ -43,10 +61,7 @@ pub(super) fn check(intent: &Intent, row: usize) -> Result<(), IntentError> {
             if seen.len() > MAX_GRID_ROWS {
                 return Err(IntentError::new(
                     "data.rows",
-                    format!(
-                        "more than {MAX_GRID_ROWS} distinct rows, more than form calendar-heatmap \
-                         draws"
-                    ),
+                    format!("more than {MAX_GRID_ROWS} distinct rows, more than form {form} draws"),
                     "aggregate the rows, or swap the fields x and row",
                 ));
             }
@@ -97,23 +112,7 @@ const INK_TOP: f32 = 0.35;
     clippy::similar_names
 )] // A layout reads top to bottom as geometry: x, y, h are scales and sizes.
 pub(super) fn heatmap(c: &mut Ctx) -> f32 {
-    let xs = c.distinct("x");
-    let rs = c.distinct("row");
-    let (xc, rc, yc) = (
-        c.col("x").unwrap_or(0),
-        c.col("row").unwrap_or(0),
-        c.col("y").unwrap_or(0),
-    );
-    // grid[row][column], laid out as `super::Cells` is.
-    let mut grid: super::Cells = vec![vec![None; xs.len()]; rs.len()];
-    for (r, row) in c.intent.table.rows.iter().enumerate() {
-        let Some(v) = row[yc].number() else { continue };
-        let xi = xs.iter().position(|l| *l == row[xc].label()).unwrap_or(0);
-        let ri = rs.iter().position(|l| *l == row[rc].label()).unwrap_or(0);
-        let cell = grid[ri][xi].get_or_insert((0.0, Vec::new()));
-        cell.0 += v;
-        cell.1.push(r);
-    }
+    let (xs, rs, grid) = grid_of(c);
     let values: Vec<f64> = grid.iter().flatten().flatten().map(|(v, _)| *v).collect();
     let nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
     let min = values.iter().copied().fold(f64::INFINITY, f64::min);
@@ -234,10 +233,230 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
     let below = c.bottom_labels(&labels, bottom, Under::Values);
     // The key: the low end, the shades from light to full, the highest.
     let key_top = bottom + below + KEY_TOP;
+    key(c, &nf, (lo, max), left, key_top);
+    c.plot = Rect::from_ltrb(left, top, right, bottom);
+    key_top + KEY_SWATCH.1 + PAD - c.top
+}
+
+/// The columns (x), the rows and grid[row][column], laid out as
+/// `super::Cells` is: each cell the sum of its rows' values, or `None` when
+/// no row holds a number for it.
+fn grid_of(c: &Ctx) -> (Vec<String>, Vec<String>, super::Cells) {
+    let xs = c.distinct("x");
+    let rs = c.distinct("row");
+    let (xc, rc, yc) = (
+        c.col("x").unwrap_or(0),
+        c.col("row").unwrap_or(0),
+        c.col("y").unwrap_or(0),
+    );
+    let mut grid: super::Cells = vec![vec![None; xs.len()]; rs.len()];
+    for (r, row) in c.intent.table.rows.iter().enumerate() {
+        let Some(v) = row[yc].number() else { continue };
+        let xi = xs.iter().position(|l| *l == row[xc].label()).unwrap_or(0);
+        let ri = rs.iter().position(|l| *l == row[rc].label()).unwrap_or(0);
+        let cell = grid[ri][xi].get_or_insert((0.0, Vec::new()));
+        cell.0 += v;
+        cell.1.push(r);
+    }
+    (xs, rs, grid)
+}
+
+/// The matrix (ADR-166): the heatmap's cells and shades as a table, the
+/// column names above it. Every cell writes its value when every value fits
+/// its cell; otherwise only the named cells do, over the heatmap's key. A
+/// cell no row fills stays empty, without even the track, so a cohort
+/// triangle reads as one; and a ring sets off each named cell, in ink, or
+/// red for a bad finding (K2).
+#[allow(
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    clippy::similar_names
+)] // A layout reads top to bottom as geometry: x, y, h are scales and sizes.
+pub(super) fn matrix(c: &mut Ctx) -> f32 {
+    let (xs, rs, grid) = grid_of(c);
+    let values: Vec<f64> = grid.iter().flatten().flatten().map(|(v, _)| *v).collect();
+    let nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
+    let min = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let lo = if min >= 0.0 { 0.0 } else { min };
+    let ls = c.label_style();
+    let vs = c.value_style();
+    let row_names = c.fit_all(&rs, ls, LABEL_SHARE);
+    let row_hl: Vec<bool> = rs.iter().map(|r| c.is_highlight(r)).collect();
+    let col_hl: Vec<bool> = xs.iter().map(|x| c.is_highlight(x)).collect();
+    let (any_row, any_col) = (row_hl.iter().any(|h| *h), col_hl.iter().any(|h| *h));
+    let named = |ri: usize, xi: usize| {
+        (any_row || any_col) && (!any_row || row_hl[ri]) && (!any_col || col_hl[xi])
+    };
+    let bold = |h: bool| if h { ls.with_weight(600) } else { ls };
+    let label_w = row_names
+        .iter()
+        .zip(&row_hl)
+        .map(|(l, h)| c.width_of(l, bold(*h)))
+        .fold(0.0, f32::max);
+    let left = c.left + PAD + label_w + c.t.marks.label_padding;
+    let right = c.left + c.width - PAD;
+    let cell_w = (right - left) / f(xs.len().max(1));
+    let cell_h = cell_w.clamp(CELL_HEIGHT.0, MATRIX_CELL_HEIGHT);
+    let inner = (
+        (cell_w - MATRIX_GAP).max(1.0),
+        (cell_h - MATRIX_GAP).max(1.0),
+    );
+    let muted = (Emphasis::Muted, c.pal.muted);
+    let ink = (Emphasis::Ink, c.pal.ink);
+    // The column names, each within its column, above the grid.
+    let top = c.top + PAD;
+    let col_names = c.fit_all(&xs, ls, ((inner.0 - LABEL_INSET) / c.width).max(0.0));
+    for (xi, name) in col_names.iter().enumerate() {
+        let (style, color) = if col_hl[xi] {
+            (bold(true), ink)
+        } else {
+            (ls, muted)
+        };
+        c.text(
+            Part::AxisLabel,
+            name.clone(),
+            left + cell_w * (f(xi) + 0.5),
+            top + (TOP * style.size).round(),
+            style,
+            Anchor::Middle,
+            color,
+        );
+    }
+    let grid_top = top + (ls.size * NOTE_LEADING).round() + c.t.marks.label_padding;
+    for (ri, name) in row_names.iter().enumerate() {
+        let cy = grid_top + cell_h * (f(ri) + 0.5);
+        let style = bold(row_hl[ri]);
+        c.text(
+            Part::AxisLabel,
+            name.clone(),
+            left - c.t.marks.label_padding,
+            cy + (MIDDLE * style.size).round(),
+            style,
+            Anchor::End,
+            if row_hl[ri] { ink } else { muted },
+        );
+    }
+    // Every value is written only when every value fits: a table with some
+    // numbers missing would read as missing data.
+    let every = values
+        .iter()
+        .all(|v| fits(c, &nf.format(*v), vs.with_weight(600), inner));
+    let ring = if c.intent.claim.tone == Tone::Bad {
+        (Emphasis::Bad, c.pal.bad)
+    } else {
+        ink
+    };
+    let (accent_e, accent) = (Emphasis::Accent, c.pal.accent);
+    for (ri, cells) in grid.iter().enumerate() {
+        for (xi, cell) in cells.iter().enumerate() {
+            let Some((v, rows)) = cell else { continue };
+            let rect = Rect::from_xywh(
+                left + cell_w * f(xi) + MATRIX_GAP / 2.0,
+                grid_top + cell_h * f(ri) + MATRIX_GAP / 2.0,
+                inner.0,
+                inner.1,
+            );
+            let shape = Shape::Rect {
+                rect,
+                radius: MATRIX_RADIUS,
+                corners: Corners::All,
+            };
+            c.items.push(Item::new(
+                Part::Guide,
+                shape.clone(),
+                Emphasis::Track,
+                c.pal.track,
+            ));
+            let (a, lift) = shade(share(*v, lo, max));
+            let hl = named(ri, xi);
+            let tip = c.tip(rows, &nf);
+            c.items.push(
+                Item::new(Part::Mark, shape.clone(), accent_e, accent.with_opacity(a))
+                    .datum(rows[0], tip)
+                    .highlighted(hl)
+                    .grow(Grow::Fade),
+            );
+            if lift > 0.0 {
+                c.items.push(
+                    Item::new(
+                        Part::Guide,
+                        shape,
+                        Emphasis::Ink,
+                        c.pal.ink.with_opacity(lift),
+                    )
+                    .grow(Grow::Fade),
+                );
+            }
+            if hl {
+                // Square corners, so the ring reads as a frame round the
+                // rounded cell rather than its outline.
+                let (l, t, r, b) = (
+                    rect.left - RING_GAP,
+                    rect.top - RING_GAP,
+                    rect.right + RING_GAP,
+                    rect.bottom + RING_GAP,
+                );
+                c.items.push(
+                    Item::new(
+                        Part::Guide,
+                        Shape::Line {
+                            points: vec![(l, t), (r, t), (r, b), (l, b), (l, t)],
+                            width: RING_WIDTH,
+                        },
+                        ring.0,
+                        ring.1,
+                    )
+                    .grow(Grow::Fade),
+                );
+            }
+            let style = if hl { vs.with_weight(600) } else { vs };
+            let text = nf.format(*v);
+            if (every || hl) && fits(c, &text, style, inner) {
+                let color = if a > DARK_CELL {
+                    (Emphasis::Card, c.pal.card)
+                } else {
+                    ink
+                };
+                let at = c.items.len();
+                c.text(
+                    Part::Value,
+                    text,
+                    rect.center_x(),
+                    rect.center_y() + (MIDDLE * style.size).round(),
+                    style,
+                    Anchor::Middle,
+                    color,
+                );
+                c.items[at].grow = Grow::Fade;
+            }
+        }
+    }
+    let bottom = grid_top + cell_h * f(rs.len());
+    c.plot = Rect::from_ltrb(left, grid_top, right, bottom);
+    if every {
+        return bottom + PAD - c.top;
+    }
+    let key_top = bottom + KEY_TOP;
+    key(c, &nf, (lo, max), left, key_top);
+    key_top + KEY_SWATCH.1 + PAD - c.top
+}
+
+/// Whether `text` fits a matrix cell of size `inner`, clear of its edges.
+fn fits(c: &Ctx, text: &str, style: Style, inner: (f32, f32)) -> bool {
+    c.width_of(text, style) + LABEL_INSET <= inner.0 && style.size + 2.0 <= inner.1
+}
+
+/// The key at `key_top` from `start`: the low end, the shades from light to
+/// full, the highest.
+fn key(c: &mut Ctx, nf: &NumberFormat, (lo, max): (f64, f64), start: f32, key_top: f32) {
+    let ls = c.label_style();
+    let muted = (Emphasis::Muted, c.pal.muted);
+    let (accent_e, accent) = (Emphasis::Accent, c.pal.accent);
     let key_mid = key_top + KEY_SWATCH.1 / 2.0;
     let lo_text = nf.format(lo);
     let hi_text = nf.format(max);
-    let mut kx = left;
+    let mut kx = start;
     c.text(
         Part::Legend,
         lo_text.clone(),
@@ -287,8 +506,6 @@ pub(super) fn heatmap(c: &mut Ctx) -> f32 {
         Anchor::Start,
         muted,
     );
-    c.plot = Rect::from_ltrb(left, top, right, bottom);
-    key_top + KEY_SWATCH.1 + PAD - c.top
 }
 
 #[cfg(test)]
