@@ -1,0 +1,142 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 08:36:38 UTC 2026
+== pr114 at a88b3ed5530e1bbe955f667ad3ee6a048e7370ed
+pr114 build exit 0
+-- /Users/lume/agent/repos/tiles/target/release/tiles --version
+tiles 0.0.0
+exit 0
+-- bash scripts/test_install.sh
+^DTiles install
+  Archive    (from TILES_ARCHIVE)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tmp.Bi2k729mrr/bint/tiles, tiles 0.0.0)
+  PATH       (add /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tmp.Bi2k729mrr/bint to PATH, for example: echo 'export PATH="/var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tmp.Bi2k729mrr/bint:$PATH"' >> ~/.zshrc)
+
+tiles 0.0.0
+FAIL: no check mark in a terminal
+exit 1
+-- bash scripts/test_package.sh
+bottle codename from Homebrew: big_sur
+package-macos.sh: one universal package, signed ad hoc, a tampered tarball refused; postinstall opens Terminal on tiles setup or prints the next step
+exit 0
+== pr100 at 5b766933047700d9ecf13bc6db9d18cc4c900dd0
+pr100 build exit 0
+-- brew install tileshq/tap/tiles
+==> Auto-updating Homebrew...
+Adjust how often this is run with `$HOMEBREW_AUTO_UPDATE_SECS` or disable with
+`$HOMEBREW_NO_AUTO_UPDATE=1`. Hide these hints with `$HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+==> Downloading https://ghcr.io/v2/homebrew/core/portable-ruby/blobs/sha256:832729e175b3c0864c8417ebc2bdcf1509e3856a08bd866c8bb0de806da6964e
+#=#=#                                                                          ##O#-#                                                                         ###                                                                        4.7%###################                                                       27.0%################################################                          67.7%######################################################################## 100.0%
+==> Pouring portable-ruby-4.0.10.arm64_big_sur.bottle.tar.gz
+==> Homebrew's analytics have entirely moved to our InfluxDB instance in the EU.
+We gather less data than before and have destroyed all Google Analytics data:
+  https://docs.brew.sh/Analytics
+Please reconsider re-enabling analytics to help our volunteer maintainers with:
+  brew analytics on
+==> Homebrew is run entirely by unpaid volunteers. Please consider donating:
+  https://github.com/Homebrew/brew#-donations
+
+==> Auto-updated Homebrew!
+==> Updated Homebrew from 9811f64e2c to 7.0.22 (a0c65db78a).
+No changes to formulae or casks.
+
+The 7.0.0 release notes are available on the Homebrew Blog:
+  https://brew.sh/blog/7.0.0
+The 7.0.22 changelog can be found at:
+  https://github.com/Homebrew/brew/releases/tag/7.0.22
+
+==> Tapping tileshq/tap
+Cloning into '/opt/homebrew/Library/Taps/tileshq/homebrew-tap'...
+Tapped 1 formula (14 files, 16.1KB).
+==> Trusted formula tileshq/tap/tiles
+==> Fetching downloads for: tiles
+✔︎ Bottle tiles (0.3.2)
+==> Installing tiles from tileshq/tap
+==> Pouring tiles-0.3.2.arm64_big_sur.bottle.tar.gz
+🍺  /opt/homebrew/Cellar/tiles/0.3.2: 4 files, 21.8MB
+==> Caveats
+==> tiles
+Next, run `tiles setup`. It finds the coding tools on your PATH
+and asks once before it changes anything.
+exit 0
+-- tiles --version
+tiles 0.3.2 (chart schema 1)
+exit 0
+-- tiles check
+pass version: tiles 0.3.2, from release v0.3.2
+pass terminal: unknown inside tmux, route text (nothing identified it; device attributes list sixel; the multiplexer passes no graphics); cards show in a window beside the terminal
+pass graphics: kitty not asked, sixel yes; the window beside the terminal needs neither
+pass cell size: TILES_CELL_PX=16x32, from the terminal's cell-size reply (cell-size reply: 16x32; window size: 16x32 per cell, as device px 16x32)
+pass scale: 2 device px per CSS px, the default; the terminal reported no scale
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+fail coding tools: none of claude, codex, opencode or pi on PATH
+pass theme: obsidian, the default, for every coding tool
+pass cards: /Users/lume/Library/Caches/tiles/cards, 0 saved
+exit 1
+cellar /opt/homebrew/Cellar/tiles/0.3.2/bin/tiles
+-- tiles update --check
+Tiles v0.3.2 is available; run brew upgrade tileshq/tap/tiles
+exit 0
+-- tiles update
+tiles: this tiles came from Homebrew; to update it, run brew upgrade tileshq/tap/tiles
+exit 1
+-- sh -c tiles doctor | grep -iE "update|brew|available"
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: none, except Omni queries to the host above (ADR-005) and the update check (ADR-032)
+exit 0
+== pr171 at fb79feedbbab1980f38b0c58b31dcbd1f75ae8a6
+pr171 build exit 0
+pr171 precut_ repeats pass 100 fail 0
+== pr154 at 2a8dcd4b31134b151ee0cc09051dd87b789a6446
+pr154 build exit 0
+/opt/homebrew/bin/npm
+-- npm install -g @earendil-works/pi-coding-agent@1.11.0
+npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
+
+added 121 packages in 8s
+npm warn install-scripts 1 package has install scripts not yet covered by allowScripts:
+npm warn install-scripts   protobufjs@7.6.6 (postinstall: node scripts/postinstall)
+npm warn install-scripts
+npm warn install-scripts Run `npm install -g --allow-scripts=protobufjs` to allow these scripts once, or `npm config set allow-scripts=protobufjs --location=user` to allow them for all global installs.
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+exit 0
+-- pi --version
+1.11.0
+exit 0
+-- sh -c /Users/lume/agent/repos/tiles/target/release/tiles doctor | grep -i pi
+  pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here tiles run shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed).
+  pi       /opt/homebrew/bin/pi  1.11.0 (tested with 1.11.0)  Tiles extension not installed; tiles run pi loads it per session
+  setup: Tiles is not set up, or is out of date, for Pi; run tiles setup
+exit 0
+-- sh -c /Users/lume/agent/repos/tiles/target/release/tiles check --tag v0.0.0 | grep -i 'pi '
+pass pi version: Pi 1.11.0, the version Tiles is tested with
+exit 0
+-- sh -c /Users/lume/agent/repos/tiles/target/release/tiles run --dry-run pi 2>&1 | head -20
+terminal: unknown inside tmux, route text (nothing identified it)
+draw: text, wrapper: no
+program: pi
+  arg: -e
+  arg: /Users/lume/Library/Caches/tiles/pi/index.ts
+  env: TILES_DRAW=text
+  env: TILES_COLS=100
+  env: TILES_CACHE_DIR=/Users/lume/Library/Caches/tiles
+  env: TILES_SESSION=18ec60e45601a248
+  env: TILES_COMPANION=1
+  env: TILES_RUN=1
+  env: TILES_BIN=/Users/lume/agent/repos/tiles/target/release/tiles
+  env: TILES_ADDONS=/Users/lume/Library/Caches/tiles/run/8166/
+exit 0
+== pr108 at f77dc5b71d8ba94340500ae91976cb4eb33ab32a
+pr108 build exit 0
+pr108 push exit 0
+pr108 schedule exit 101
+ALL DONE
