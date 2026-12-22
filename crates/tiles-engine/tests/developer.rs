@@ -2,6 +2,7 @@
 //! and scatter, times and sizes as units, ISO dates and times under the
 //! plot, and a series longer than the plot is wide, thinned to its pixels.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -24,6 +25,36 @@ fn scene_of(v: &Value) -> Result<Scene, String> {
     engine()
         .scene(&intent, &Options::default())
         .map_err(|e| e.to_string())
+}
+
+/// The scene `v` draws on the MCP route, after [`Engine::mend`], which
+/// keeps a highlight only where the title names it: every highlight sent
+/// is kept and no note says one was left out.
+fn mended(v: &Value) -> Scene {
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let sent = intent.highlight.clone();
+    assert!(!sent.is_empty());
+    engine().mend(&mut intent);
+    assert_eq!(intent.highlight, sent, "{:?}", intent.notes);
+    assert!(
+        intent.notes.iter().all(|n| !n.contains("highlight")),
+        "{:?}",
+        intent.notes
+    );
+    engine().scene(&intent, &Options::default()).unwrap()
+}
+
+/// The `column` of the rows a scene's highlighted marks draw.
+fn highlighted_rows(scene: &Scene, v: &Value, column: &str) -> BTreeSet<String> {
+    scene
+        .marks()
+        .filter(|m| m.highlighted)
+        .filter_map(|m| m.datum)
+        .map(|row| match &v["data"]["rows"][row][column] {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        })
+        .collect()
 }
 
 fn texts(scene: &Scene, part: Part) -> Vec<String> {
@@ -92,6 +123,18 @@ fn a_log_scale_ticks_its_powers_of_ten_and_says_so() {
         (ends[0] - ends[1]).abs() > gaps[0] * 0.9,
         "{ends:?} {gaps:?}"
     );
+    // Mended, the title's validation loss keeps the accent: its line ends
+    // the higher of the two.
+    let scene = mended(&case("multi-line-log-loss"));
+    let named: Vec<f32> = scene
+        .marks()
+        .filter_map(|m| match &m.shape {
+            Shape::Line { points, .. } if m.highlighted => Some(points.last().unwrap().1),
+            _ => None,
+        })
+        .collect();
+    let top = ends.iter().copied().fold(f32::INFINITY, f32::min);
+    assert_eq!(named, [top]);
 }
 
 #[test]
@@ -127,6 +170,11 @@ fn a_scatter_draws_its_y_on_a_log_scale() {
     let want = one + (ten - one) * 2.48_f32.log10();
     assert!((cy - want).abs() < 0.05, "{cy} {want}");
     assert!(texts(&scene, Part::AxisLabel).contains(&"Calls \u{b7} p95 on a log scale".into()));
+    let v = case("scatter-log");
+    assert_eq!(
+        highlighted_rows(&mended(&v), &v, "service"),
+        BTreeSet::from(["checkout".to_string()])
+    );
 }
 
 #[test]
@@ -193,6 +241,16 @@ fn times_and_sizes_draw_with_their_units_and_no_note() {
         texts(&bytes, Part::Value),
         ["0.61 MB", "0.75 MB", "1.10 MB", "1.12 MB", "1.84 MB"]
     );
+    // Mended, the bar and the column the titles name keep the accent.
+    assert_eq!(
+        highlighted_rows(&mended(&ms), &ms, "endpoint"),
+        BTreeSet::from(["checkout".to_string()])
+    );
+    let v = case("column-bytes");
+    assert_eq!(
+        highlighted_rows(&mended(&v), &v, "release"),
+        BTreeSet::from(["v0.4".to_string()])
+    );
     let times = scene_of(&case("line-iso-times")).unwrap();
     let ticks = texts(&times, Part::AxisLabel);
     assert!(ticks.contains(&"500 ms".into()), "{ticks:?}");
@@ -232,6 +290,12 @@ fn iso_dates_read_as_day_and_month_on_mondays() {
     assert_eq!(
         under,
         ["16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec"]
+    );
+    // Mended, the 10 December the title names keeps its point.
+    let v = case("line-iso-dates");
+    assert_eq!(
+        highlighted_rows(&mended(&v), &v, "day"),
+        BTreeSet::from(["2026-12-10".to_string()])
     );
 }
 
@@ -314,6 +378,30 @@ fn a_run_that_fits_under_the_plot_keeps_every_label() {
 }
 
 #[test]
+fn a_stamp_a_day_off_midnight_reads_as_its_date() {
+    // Daily data exported in UTC from CET: each day's stamp at 23:00.
+    let stamps: Vec<String> = (14..=20)
+        .map(|d| format!("2026-12-{d:02}T23:00:00Z"))
+        .collect();
+    let dates = [
+        "14 Dec", "15 Dec", "16 Dec", "17 Dec", "18 Dec", "19 Dec", "20 Dec",
+    ];
+    assert_eq!(labels_under(&stamps), dates);
+    let rows: Vec<Value> = stamps
+        .iter()
+        .zip(1..)
+        .map(|(day, n)| json!({"day": day, "deploys": n}))
+        .collect();
+    let v = json!({"v":1,"form":"column","title":"Deploys rose each day to 7",
+        "claim":{"kind":"trend","tone":"good"},"fields":{"x":"day","y":"deploys"},
+        "data":{"rows":rows}});
+    let ticks = texts(&scene_of(&v).unwrap(), Part::AxisLabel);
+    for day in dates {
+        assert!(ticks.contains(&day.into()), "{ticks:?}");
+    }
+}
+
+#[test]
 fn iso_dates_on_bars_read_as_day_and_month() {
     let rows: Vec<Value> = (1..=5)
         .map(|d| json!({"day": format!("2026-12-{d:02}"), "deploys": d * 2}))
@@ -337,8 +425,9 @@ fn long_line(n: u32) -> Value {
             json!({"request": i + 1, "ms": 100.0 + 20.0 * (t / 50.0).sin() + f64::from(i % 7) + peak})
         })
         .collect();
-    json!({"v":1,"form":"line","title":"One request took 520 ms","claim":{"kind":"distribution","tone":"bad"},
-        "fields":{"x":"request","y":"ms"},"unit":"ms","highlight":[(n / 2 + 1).to_string()],
+    let named = (n / 2 + 1).to_string();
+    json!({"v":1,"form":"line","title":format!("Request {named} took 520 ms"),"claim":{"kind":"distribution","tone":"bad"},
+        "fields":{"x":"request","y":"ms"},"unit":"ms","highlight":[named],
         "data":{"rows":rows}})
 }
 
@@ -365,6 +454,11 @@ fn a_long_series_is_thinned_to_its_pixels_and_keeps_its_shape() {
         panic!("the named request keeps its point")
     };
     assert!((top - cy).abs() < 0.01, "the peak is on the line");
+    let v = long_line(10_000);
+    assert_eq!(
+        highlighted_rows(&mended(&v), &v, "request"),
+        BTreeSet::from(["5001".to_string()])
+    );
     // The trough the rows hold is drawn where the ticks place it.
     let low = long_line(10_000)["data"]["rows"]
         .as_array()
