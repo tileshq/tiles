@@ -470,6 +470,40 @@ fn a_run_that_fits_under_the_plot_keeps_every_label() {
 }
 
 #[test]
+fn a_run_of_words_with_fewer_labels_than_pixels_keeps_even_gaps() {
+    // Sixty weeks named in words: no period, no round step, and far fewer
+    // labels than pixel columns, so they are thinned as before this record:
+    // no gap between two drawn labels is twice another.
+    let weeks: Vec<String> = (1..=60).map(|w| format!("Wk {w}")).collect();
+    let rows: Vec<Value> = weeks
+        .iter()
+        .enumerate()
+        .map(|(i, w)| json!({"week": w, "orders": 100 + i * 10}))
+        .collect();
+    let v = json!({"v":1,"form":"line","title":"Orders rose every week",
+        "claim":{"kind":"trend","tone":"good"},"fields":{"x":"week","y":"orders"},
+        "data":{"rows":rows}});
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in [400.0, 480.0, 576.0] {
+        let options = Options {
+            width,
+            ..Options::default()
+        };
+        let scene = engine().scene(&intent, &options).unwrap();
+        let drawn: Vec<usize> = drawn_under(&scene)
+            .iter()
+            .map(|(l, _)| l.trim_start_matches("Wk ").parse().unwrap())
+            .collect();
+        let gaps: Vec<usize> = drawn.windows(2).map(|w| w[1] - w[0]).collect();
+        let (least, most) = (gaps.iter().min().unwrap(), gaps.iter().max().unwrap());
+        assert!(
+            gaps.len() >= 3 && *most < 2 * least,
+            "{width} px: {drawn:?}"
+        );
+    }
+}
+
+#[test]
 fn a_stamp_a_day_off_midnight_reads_as_its_date() {
     // Daily data exported in UTC from CET: each day's stamp at 23:00.
     let stamps: Vec<String> = (14..=20)
@@ -574,6 +608,38 @@ fn a_long_series_is_thinned_to_its_pixels_and_keeps_its_shape() {
     assert!(
         under.iter().all(|t| t == "1" || t.ends_with("000")),
         "{under:?}"
+    );
+}
+
+#[test]
+fn a_thinned_series_keeps_a_named_point_inside_its_pixel_column() {
+    // Values cycle 100..106 every seven requests, so every pixel column
+    // holds both extremes; request 5002 (103 ms) is neither, nor its
+    // column's first or last point, and is kept only because it is named.
+    let rows: Vec<Value> = (0..10_000u32)
+        .map(|i| json!({"request": i + 1, "ms": 100.0 + f64::from(i % 7)}))
+        .collect();
+    let v = json!({"v":1,"form":"line","title":"Request 5002 took 103 ms",
+        "claim":{"kind":"distribution","tone":"neutral"},"fields":{"x":"request","y":"ms"},
+        "unit":"ms","highlight":["5002"],"data":{"rows":rows}});
+    let scene = mended(&v);
+    assert!(lines(&scene)[0].len() < 10_000);
+    assert_eq!(
+        highlighted_rows(&scene, &v, "request"),
+        BTreeSet::from(["5002".to_string()])
+    );
+    let Some(Shape::Circle { cx, cy, .. }) = scene
+        .marks()
+        .find(|m| m.highlighted && matches!(m.shape, Shape::Circle { .. }))
+        .map(|m| &m.shape)
+    else {
+        panic!("the named request keeps its point")
+    };
+    assert!(
+        lines(&scene)[0]
+            .iter()
+            .any(|p| (p.0 - cx).abs() < 0.01 && (p.1 - cy).abs() < 0.01),
+        "the named point is on the line"
     );
 }
 
