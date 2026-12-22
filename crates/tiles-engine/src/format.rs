@@ -1,6 +1,7 @@
 //! Number formats (playbook T6): thousands separators, a true minus sign,
 //! one decimal count per chart, compact millions and billions (and
-//! thousands on a headline), and the intent's unit (ADR-012).
+//! thousands on a headline), and the intent's unit (ADR-012), times and
+//! sizes on the step that reads best (ADR-164).
 
 use tiles_intent::Unit;
 
@@ -17,6 +18,48 @@ pub struct NumberFormat {
     /// The significant figures a `significant` format keeps: three, or two
     /// where a series' values have no room for three.
     figures: i32,
+    /// The largest magnitude of the values, which picks a time's or a
+    /// size's step.
+    max: f64,
+    /// The fewest decimals (at most two) that keep every value exact on a
+    /// step of 1, 1e3, 1e6, 1e9 and 1e12.
+    places: [usize; 5],
+    /// A time's or a size's name after the number, ` ms` or ` MB`.
+    measure: &'static str,
+    /// The divisor and suffix the values take with no unit, which a unit
+    /// that has no steps of its own keeps.
+    count_step: (f64, &'static str),
+}
+
+/// The steps a time or a size is written on: a divisor and its name. A
+/// size steps by 1,000, so the ticks of a value axis stay round.
+fn unit_step(unit: Unit, max: f64) -> Option<(f64, &'static str)> {
+    match unit {
+        Unit::Ms if max >= 1e3 => Some((1e3, " s")),
+        Unit::Ms => Some((1.0, " ms")),
+        // Seconds keep the compact millions a count takes.
+        Unit::S if max >= 1e6 => None,
+        Unit::S => Some((1.0, " s")),
+        Unit::Bytes => Some(
+            [
+                (1e12, " TB"),
+                (1e9, " GB"),
+                (1e6, " MB"),
+                (1e3, " KB"),
+                (1.0, " B"),
+            ]
+            .into_iter()
+            .find(|(d, _)| max >= *d)
+            .unwrap_or((1.0, " B")),
+        ),
+        Unit::Percent | Unit::Eur | Unit::Usd | Unit::Gbp => None,
+    }
+}
+
+/// Which of [`NumberFormat::places`] a divisor's decimals sit in.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // A power of ten from 1 to 1e12.
+fn step_index(divisor: f64) -> usize {
+    ((divisor.log10() / 3.0).round().max(0.0) as usize).min(4)
 }
 
 impl NumberFormat {
@@ -53,29 +96,61 @@ impl NumberFormat {
             (1.0, "")
         };
         let limit = 2;
-        let decimals = (0..=limit)
-            .find(|&d| {
-                let k = 10_f64.powi(i32::try_from(d).unwrap_or(0));
-                values.iter().all(|v| {
-                    let x = v / divisor * k;
-                    (x - x.round()).abs() < 1e-6 * k.max(1.0)
+        let exact = |divisor: f64| {
+            (0..=limit)
+                .find(|&d| {
+                    let k = 10_f64.powi(i32::try_from(d).unwrap_or(0));
+                    values.iter().all(|v| {
+                        let x = v / divisor * k;
+                        (x - x.round()).abs() < 1e-6 * k.max(1.0)
+                    })
                 })
-            })
-            .unwrap_or(limit);
+                .unwrap_or(limit)
+        };
+        let places = [1.0, 1e3, 1e6, 1e9, 1e12].map(exact);
         Self {
-            decimals,
+            decimals: places[step_index(divisor)],
             divisor,
             suffix,
             unit: None,
             significant: false,
             figures: 3,
+            max,
+            places,
+            measure: "",
+            count_step: (divisor, suffix),
         }
     }
 
-    /// The same format, writing `unit` with every value: `31%`, `€8.2M`.
+    /// The same format, writing `unit` with every value: `31%`, `€8.2M`,
+    /// and a time or a size on its own step, `1.5 s`, `1.84 MB`.
     #[must_use]
     pub fn with_unit(self, unit: Option<Unit>) -> Self {
-        Self { unit, ..self }
+        let (divisor, suffix) = self.count_step;
+        let mut out = Self {
+            unit,
+            measure: "",
+            divisor,
+            suffix,
+            decimals: self.places[step_index(divisor)],
+            ..self
+        };
+        let Some(unit) = unit else {
+            return out;
+        };
+        out.measure = match unit {
+            Unit::Ms => " ms",
+            Unit::S => " s",
+            Unit::Bytes => " B",
+            Unit::Percent | Unit::Eur | Unit::Usd | Unit::Gbp => "",
+        };
+        if let Some((divisor, name)) = unit_step(unit, self.max) {
+            out.divisor = divisor;
+            out.suffix = "";
+            out.measure = name;
+            out.decimals = self.places[step_index(divisor)];
+        }
+        out
     }
 
     /// The headline format in two significant figures, for a series whose
@@ -98,12 +173,31 @@ impl NumberFormat {
                 decimals: 0,
                 divisor: 1000.0,
                 suffix: "k",
-                unit: None,
-                significant: false,
-                figures: 3,
+                count_step: (1000.0, "k"),
+                ..plain
             }
         } else {
             plain
+        }
+    }
+
+    /// For one tick of a log scale, a power of ten written on its own:
+    /// below 1 with the decimals it needs (0.001), from 1 as an axis tick
+    /// (1, 10, 1k, 1M).
+    #[must_use]
+    pub fn for_power(v: f64) -> Self {
+        let tick = Self::for_ticks(&[v]);
+        if v > 0.0 && v < 1.0 {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            // A tick's power of ten, a few places below 1.
+            let decimals = ((-v.log10()).round().max(0.0) as usize).min(12);
+            Self {
+                decimals,
+                places: [decimals; 5],
+                ..tick
+            }
+        } else {
+            tick
         }
     }
 
@@ -124,8 +218,9 @@ impl NumberFormat {
             };
             return own.with_unit(self.unit).format(v);
         }
-        // Zero needs no compact suffix: an axis reads 0, 1k, 2k.
-        let zero = self.divisor > 1.0 && v == 0.0;
+        // Zero needs no compact suffix: an axis reads 0, 1k, 2k. A time or
+        // a size keeps its name: 0 ms, 200 ms.
+        let zero = self.divisor > 1.0 && v == 0.0 && self.measure.is_empty();
         let x = v / self.divisor;
         let decimals = if zero {
             0
@@ -162,7 +257,7 @@ impl NumberFormat {
             Some(Unit::Eur) => "€",
             Some(Unit::Usd) => "$",
             Some(Unit::Gbp) => "£",
-            Some(Unit::Percent) | None => "",
+            Some(Unit::Percent | Unit::Ms | Unit::S | Unit::Bytes) | None => "",
         });
         out.push_str(&grouped);
         if let Some(f) = frac {
@@ -172,6 +267,7 @@ impl NumberFormat {
         if !zero {
             out.push_str(self.suffix);
         }
+        out.push_str(self.measure);
         if self.unit == Some(Unit::Percent) {
             out.push('%');
         }
@@ -329,6 +425,89 @@ mod tests {
         assert_eq!(eur.signed(-200_000.0), "\u{2212}€0.2M");
         assert_eq!(eur.signed(1_100_000.0), "+€1.1M");
         assert_eq!(eur.signed(0.0), "€0");
+    }
+
+    #[test]
+    fn times_take_the_step_that_reads_best() {
+        use tiles_intent::Unit;
+        let ms = |values: &[f64]| NumberFormat::for_values(values).with_unit(Some(Unit::Ms));
+        assert_eq!(ms(&[120.0, 250.0]).format(250.0), "250 ms");
+        assert_eq!(ms(&[12.5, 3.0]).format(3.0), "3.0 ms");
+        let long = ms(&[800.0, 1500.0, 2250.0]);
+        assert_eq!(long.format(1500.0), "1.50 s");
+        assert_eq!(long.format(2250.0), "2.25 s");
+        // A value far under the step keeps its own: 40 ms, not 0.04 s.
+        assert_eq!(long.format(40.0), "40 ms");
+        assert_eq!(long.signed(-500.0), "\u{2212}0.50 s");
+        let s = NumberFormat::for_values(&[42.0, 3600.0]).with_unit(Some(Unit::S));
+        assert_eq!(s.format(42.0), "42 s");
+        assert_eq!(s.format(3600.0), "3,600 s");
+        let ticks = NumberFormat::for_ticks(&[0.0, 1000.0, 2000.0]).with_unit(Some(Unit::Ms));
+        // Zero is written on the axis's step, as its other ticks are.
+        assert_eq!(ticks.format(0.0), "0 s");
+        assert_eq!(ticks.format(2000.0), "2 s");
+        let ticks = NumberFormat::for_ticks(&[0.0, 1000.0, 2000.0]).with_unit(Some(Unit::S));
+        assert_eq!(ticks.format(2000.0), "2,000 s");
+        assert_eq!(ticks.format(0.0), "0 s");
+        let head = NumberFormat::for_headline(&[312.0, 287.0]).with_unit(Some(Unit::Ms));
+        assert_eq!(head.format(287.0), "287 ms");
+        assert_eq!(head.signed(-25.0), "\u{2212}25 ms");
+    }
+
+    #[test]
+    fn sizes_step_by_a_thousand() {
+        use tiles_intent::Unit;
+        let b = |values: &[f64]| NumberFormat::for_values(values).with_unit(Some(Unit::Bytes));
+        assert_eq!(b(&[840.0]).format(840.0), "840 B");
+        assert_eq!(b(&[1840.0, 2300.0]).format(1840.0), "1.84 KB");
+        assert_eq!(b(&[1840.0, 2300.0]).format(2300.0), "2.30 KB");
+        assert_eq!(b(&[1_000_000.0, 3_000_000.0]).format(3_000_000.0), "3 MB");
+        assert_eq!(b(&[2.5e9]).format(2.5e9), "2.5 GB");
+        assert_eq!(b(&[4e12]).format(4e12), "4 TB");
+        let bundle = b(&[1_840_000.0, 12_000.0, -3_500.0]);
+        assert_eq!(bundle.format(1_840_000.0), "1.84 MB");
+        assert_eq!(bundle.signed(12_000.0), "+12 KB");
+        assert_eq!(bundle.signed(-3_500.0), "\u{2212}3.5 KB");
+        let ticks =
+            NumberFormat::for_ticks(&[0.0, 200_000.0, 400_000.0]).with_unit(Some(Unit::Bytes));
+        assert_eq!(ticks.format(0.0), "0 KB");
+        assert_eq!(ticks.format(400_000.0), "400 KB");
+        let head = NumberFormat::for_headline(&[1_843_000.0]).with_unit(Some(Unit::Bytes));
+        assert_eq!(head.format(1_843_000.0), "1.84 MB");
+    }
+
+    #[test]
+    fn a_currency_after_a_size_writes_no_size() {
+        use tiles_intent::Unit;
+        let b = NumberFormat::for_values(&[1840.0]).with_unit(Some(Unit::Bytes));
+        assert_eq!(b.with_unit(Some(Unit::Usd)).format(1840.0), "$1,840");
+        assert_eq!(b.with_unit(None).format(1840.0), "1,840");
+    }
+
+    #[test]
+    fn a_log_ticks_power_of_ten_is_written_as_it_is() {
+        use tiles_intent::Unit;
+        let w = |v: f64| NumberFormat::for_power(v).format(v);
+        assert_eq!(w(0.001), "0.001");
+        assert_eq!(w(0.1), "0.1");
+        assert_eq!(w(1.0), "1");
+        assert_eq!(w(10.0), "10");
+        assert_eq!(w(1000.0), "1k");
+        assert_eq!(w(1e6), "1M");
+        let ms = |v: f64| {
+            NumberFormat::for_power(v)
+                .with_unit(Some(Unit::Ms))
+                .format(v)
+        };
+        assert_eq!(ms(0.1), "0.1 ms");
+        assert_eq!(ms(100.0), "100 ms");
+        assert_eq!(ms(10_000.0), "10 s");
+        let pct = |v: f64| {
+            NumberFormat::for_power(v)
+                .with_unit(Some(Unit::Percent))
+                .format(v)
+        };
+        assert_eq!(pct(0.01), "0.01%");
     }
 
     #[test]

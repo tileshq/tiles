@@ -1,0 +1,327 @@
+//! Developer data on the scene (ADR-164): a log scale on line, multi-line
+//! and scatter, times and sizes as units, ISO dates and times under the
+//! plot, and a series longer than the plot is wide, thinned to its pixels.
+
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+use tiles_engine::scene::{Part, Shape};
+use tiles_engine::{Engine, Options, Scene};
+
+fn engine() -> Engine {
+    Engine::new().expect("the embedded assets should load")
+}
+
+fn case(name: &str) -> Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/intents/developer")
+        .join(format!("{name}.json"));
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn scene_of(v: &Value) -> Result<Scene, String> {
+    let intent = tiles_intent::parse(&v.to_string()).map_err(|e| e.to_string())?;
+    engine()
+        .scene(&intent, &Options::default())
+        .map_err(|e| e.to_string())
+}
+
+fn texts(scene: &Scene, part: Part) -> Vec<String> {
+    scene
+        .part(part)
+        .filter_map(|i| i.text().map(String::from))
+        .collect()
+}
+
+/// The y of the gridline whose tick reads `label`.
+fn tick_y(scene: &Scene, label: &str) -> f32 {
+    let text = scene
+        .part(Part::AxisLabel)
+        .find(|i| i.text() == Some(label))
+        .unwrap_or_else(|| panic!("no tick {label}: {:?}", texts(scene, Part::AxisLabel)));
+    let Shape::Text { y: baseline, .. } = text.shape else {
+        unreachable!()
+    };
+    scene
+        .part(Part::Grid)
+        .filter_map(|g| match &g.shape {
+            Shape::Line { points, .. } => Some(points[0].1),
+            _ => None,
+        })
+        .min_by(|a, b| (a - baseline).abs().total_cmp(&(b - baseline).abs()))
+        .expect("a gridline")
+}
+
+/// The points of the marks drawn as lines.
+fn lines(scene: &Scene) -> Vec<&Vec<(f32, f32)>> {
+    scene
+        .marks()
+        .filter_map(|m| match &m.shape {
+            Shape::Line { points, .. } => Some(points),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_log_scale_ticks_its_powers_of_ten_and_says_so() {
+    let scene = scene_of(&case("multi-line-log-loss")).unwrap();
+    let ticks = texts(&scene, Part::AxisLabel);
+    for power in ["0.01", "0.1", "1", "10"] {
+        assert!(ticks.contains(&power.to_string()), "{ticks:?}");
+    }
+    assert!(
+        ticks.contains(&"Epoch \u{b7} loss on a log scale".to_string()),
+        "{ticks:?}"
+    );
+    // The powers sit evenly apart, a tenfold step down each time.
+    let ys: Vec<f32> = ["10", "1", "0.1", "0.01"]
+        .iter()
+        .map(|t| tick_y(&scene, t))
+        .collect();
+    let gaps: Vec<f32> = ys.windows(2).map(|p| p[1] - p[0]).collect();
+    assert!(
+        gaps.iter().all(|g| (g - gaps[0]).abs() < 0.01 && *g > 0.0),
+        "{ys:?}"
+    );
+    // The late gap the even scale flattens: at epoch 200 the lines sit a
+    // tenfold apart, a whole step between powers.
+    let ends: Vec<f32> = lines(&scene).iter().map(|l| l.last().unwrap().1).collect();
+    assert_eq!(ends.len(), 2);
+    assert!(
+        (ends[0] - ends[1]).abs() > gaps[0] * 0.9,
+        "{ends:?} {gaps:?}"
+    );
+}
+
+#[test]
+fn a_log_scale_places_each_value_at_its_power() {
+    let rows: Vec<Value> = [1.0, 10.0, 100.0, 1000.0]
+        .iter()
+        .enumerate()
+        .map(|(i, v)| json!({"run": format!("R{i}"), "ms": v}))
+        .collect();
+    let v = json!({"v":1,"form":"line","title":"Build time grew a thousandfold",
+        "claim":{"kind":"trend","tone":"bad"},"fields":{"x":"run","y":"ms"},
+        "unit":"ms","scale":"log","data":{"rows":rows}});
+    let scene = scene_of(&v).unwrap();
+    let line = lines(&scene)[0].clone();
+    for (point, tick) in line.iter().zip(["1 ms", "10 ms", "100 ms", "1 s"]) {
+        assert!((point.1 - tick_y(&scene, tick)).abs() < 0.01, "{tick}");
+    }
+    assert!(texts(&scene, Part::AxisLabel).contains(&"Run \u{b7} ms on a log scale".into()));
+}
+
+#[test]
+fn a_scatter_draws_its_y_on_a_log_scale() {
+    let scene = scene_of(&case("scatter-log")).unwrap();
+    let checkout = scene
+        .marks()
+        .find(|m| m.highlighted)
+        .expect("the named service");
+    let Shape::Circle { cy, .. } = checkout.shape else {
+        panic!("{checkout:?}")
+    };
+    // 2,480 ms sits between 1 s and 10 s, at log10(2.48) of that step.
+    let (one, ten) = (tick_y(&scene, "1 s"), tick_y(&scene, "10 s"));
+    let want = one + (ten - one) * 2.48_f32.log10();
+    assert!((cy - want).abs() < 0.05, "{cy} {want}");
+    assert!(texts(&scene, Part::AxisLabel).contains(&"Calls \u{b7} p95 on a log scale".into()));
+}
+
+#[test]
+fn a_log_scale_refuses_zero_and_below_with_one_fix() {
+    let mut v = case("multi-line-log-loss");
+    v["data"]["rows"][7]["loss"] = json!(0);
+    assert_eq!(
+        scene_of(&v).unwrap_err(),
+        "scale: a log scale has no place for zero or below, which column \"loss\" holds in \
+         row 7; drop scale to draw an even axis, or leave out the rows at zero or below"
+    );
+    v["data"]["rows"][7]["loss"] = json!(-0.5);
+    assert!(scene_of(&v).unwrap_err().contains("row 7"));
+    // A gap is no value: it is left out of the line, not refused.
+    v["data"]["rows"][7]["loss"] = Value::Null;
+    assert!(scene_of(&v).is_ok());
+}
+
+#[test]
+fn a_log_scale_is_refused_or_left_out_where_no_form_draws_one() {
+    for form in ["bar", "column", "area", "histogram"] {
+        let mut v = case("bar-ms");
+        v["form"] = form.into();
+        v["scale"] = "log".into();
+        if form == "area" {
+            v["fields"] = json!({"x": "endpoint", "y": "p95"});
+        }
+        let refused = scene_of(&v).unwrap_err();
+        assert!(
+            refused.starts_with(&format!("scale: form {form} draws no log scale"))
+                || !refused.starts_with("scale"),
+            "{form}: {refused}"
+        );
+    }
+    let mut v = case("bar-ms");
+    v["scale"] = "log".into();
+    assert_eq!(
+        scene_of(&v).unwrap_err(),
+        "scale: form bar draws no log scale; drop scale, or use line, multi-line or scatter"
+    );
+    // The MCP route mends it out with a note.
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    engine().mend(&mut intent);
+    assert_eq!(intent.scale, None);
+    assert!(
+        intent
+            .notes
+            .contains(&"Form bar draws no log scale, so Tiles left scale out.".into()),
+        "{:?}",
+        intent.notes
+    );
+    assert!(engine().scene(&intent, &Options::default()).is_ok());
+}
+
+#[test]
+fn times_and_sizes_draw_with_their_units_and_no_note() {
+    let ms = case("bar-ms");
+    let intent = tiles_intent::parse(&ms.to_string()).unwrap();
+    assert!(intent.notes.is_empty(), "{:?}", intent.notes);
+    let values = texts(&scene_of(&ms).unwrap(), Part::Value);
+    assert_eq!(values, ["2.38 s", "0.64 s", "0.41 s", "0.22 s", "95 ms"]);
+    let bytes = scene_of(&case("column-bytes")).unwrap();
+    assert_eq!(
+        texts(&bytes, Part::Value),
+        ["0.61 MB", "0.75 MB", "1.10 MB", "1.12 MB", "1.84 MB"]
+    );
+    let times = scene_of(&case("line-iso-times")).unwrap();
+    let ticks = texts(&times, Part::AxisLabel);
+    assert!(ticks.contains(&"500 ms".into()), "{ticks:?}");
+    let tips: Vec<&str> = times
+        .items
+        .iter()
+        .filter_map(|i| i.tip.as_deref())
+        .collect();
+    assert!(tips.iter().any(|t| t.ends_with(" ms")), "{tips:?}");
+}
+
+#[test]
+fn iso_times_read_as_short_times_at_round_steps() {
+    let scene = scene_of(&case("line-iso-times")).unwrap();
+    let ticks = texts(&scene, Part::AxisLabel);
+    let under: Vec<&String> = ticks.iter().filter(|t| t.contains(':')).collect();
+    assert_eq!(under, ["00:00", "06:00", "12:00", "18:00"], "{ticks:?}");
+    assert!(
+        scene
+            .items
+            .iter()
+            .filter_map(|i| i.text())
+            .all(|t| !t.contains('T') || !t.contains("2026")),
+        "no raw stamp is drawn"
+    );
+}
+
+#[test]
+fn iso_dates_read_as_day_and_month_on_mondays() {
+    let scene = scene_of(&case("line-iso-dates")).unwrap();
+    let ticks = texts(&scene, Part::AxisLabel);
+    let under: Vec<&String> = ticks.iter().filter(|t| t.contains(' ')).collect();
+    assert_eq!(
+        under,
+        ["16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec"]
+    );
+}
+
+#[test]
+fn iso_dates_on_bars_read_as_day_and_month() {
+    let rows: Vec<Value> = (1..=5)
+        .map(|d| json!({"day": format!("2026-12-{d:02}"), "deploys": d * 2}))
+        .collect();
+    let v = json!({"v":1,"form":"column","title":"Deploys rose each day to 10 on 5 December",
+        "claim":{"kind":"trend","tone":"good"},"fields":{"x":"day","y":"deploys"},
+        "data":{"rows":rows}});
+    let scene = scene_of(&v).unwrap();
+    let ticks = texts(&scene, Part::AxisLabel);
+    for day in ["1 Dec", "2 Dec", "3 Dec", "4 Dec", "5 Dec"] {
+        assert!(ticks.contains(&day.into()), "{ticks:?}");
+    }
+}
+
+/// A line of `n` points rising and falling, its peak at the middle.
+fn long_line(n: u32) -> Value {
+    let rows: Vec<Value> = (0..n)
+        .map(|i| {
+            let t = f64::from(i);
+            let peak = if i == n / 2 { 400.0 } else { 0.0 };
+            json!({"request": i + 1, "ms": 100.0 + 20.0 * (t / 50.0).sin() + f64::from(i % 7) + peak})
+        })
+        .collect();
+    json!({"v":1,"form":"line","title":"One request took 520 ms","claim":{"kind":"distribution","tone":"bad"},
+        "fields":{"x":"request","y":"ms"},"unit":"ms","highlight":[(n / 2 + 1).to_string()],
+        "data":{"rows":rows}})
+}
+
+#[test]
+fn a_long_series_is_thinned_to_its_pixels_and_keeps_its_shape() {
+    let scene = scene_of(&long_line(10_000)).unwrap();
+    let line = lines(&scene)[0];
+    let width = scene.plot.width();
+    // At most four points a pixel: first, lowest, highest, last.
+    #[allow(clippy::cast_precision_loss)]
+    let per_pixel = line.len() as f32 / width;
+    assert!(
+        per_pixel <= 4.0 && line.len() < 10_000,
+        "{} points",
+        line.len()
+    );
+    // The lowest and highest values are still drawn.
+    let top = line.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
+    let bottom = line.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
+    let named = scene
+        .marks()
+        .find(|m| m.highlighted && matches!(m.shape, Shape::Circle { .. }));
+    let Some(Shape::Circle { cy, .. }) = named.map(|m| &m.shape) else {
+        panic!("the named request keeps its point")
+    };
+    assert!((top - cy).abs() < 0.01, "the peak is on the line");
+    let low = 100.0 - 20.0;
+    assert!(bottom > tick_y(&scene, "100 ms") && low < 100.0);
+    // Hover targets follow the points drawn, not every row.
+    let hits = tiles_engine::hit::hit_map(&scene, 2.0);
+    assert!(hits.len() < 4 * 700, "{} hover targets", hits.len());
+    // Labels under the plot are a few round numbers.
+    let under: Vec<String> = texts(&scene, Part::AxisLabel)
+        .into_iter()
+        .filter(|t| !t.ends_with("ms") && !t.ends_with(" s"))
+        .collect();
+    assert!(under.len() <= 7, "{under:?}");
+    assert!(
+        under.iter().all(|t| t == "1" || t.ends_with("000")),
+        "{under:?}"
+    );
+}
+
+#[test]
+fn a_series_the_plot_has_room_for_keeps_every_point() {
+    let scene = scene_of(&long_line(200)).unwrap();
+    assert_eq!(lines(&scene)[0].len(), 200);
+}
+
+#[test]
+fn several_long_lines_keep_their_own_points() {
+    let mut rows = Vec::new();
+    for i in 0..3000 {
+        rows.push(json!({"step": i, "run": "a", "loss": 1.0 + f64::from(i % 13)}));
+        if i % 2 == 0 {
+            rows.push(json!({"step": i, "run": "b", "loss": 2.0 + f64::from(i % 5)}));
+        }
+    }
+    let v = json!({"v":1,"form":"multi-line","title":"Run a's loss swings wider than run b's",
+        "claim":{"kind":"compare","tone":"neutral"},"fields":{"x":"step","y":"loss","series":"run"},
+        "highlight":["a"],"data":{"rows":rows}});
+    let scene = scene_of(&v).unwrap();
+    let drawn = lines(&scene);
+    assert_eq!(drawn.len(), 2);
+    for line in drawn {
+        assert!(line.len() < 3000 && line.windows(2).all(|p| p[0].0 <= p[1].0));
+    }
+}
