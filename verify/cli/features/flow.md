@@ -31,7 +31,7 @@ Preconditions:
 - **Obsidian card.** Run the same with name `flow-obsidian` and `--theme obsidian`. The transcript names `flow form, obsidian theme`; the card is graphite with light text and the PNG has the same pixel size as the light one.
 - **Entrance.** Run the light command with name `flow-frames` and `--frames '$OUT/frames' --timings`. Frame 00 is fully transparent, the ribbons are revealed left to right, and the last frame matches `card.png`.
 - **Small nodes.** Run the light command with name `flow-small-nodes` on `crates/tiles-engine/tests/intents/worst-case/flow-worst.json`. Exit 0. The middle stage holds eight nodes, one large and seven a sliver or nothing; each sliver's name and count sit level with it, in the order sent, and no two labels touch. 🦊 Fox's bar and count are red.
-- **Loop.** Add a row `{"from": "Merged green", "to": "CI runs", "runs": 5, "path": "loop"}` to the fixture, name `flow-loop`. Exit 1 and `tiles: data.rows: the flows run in a loop through "CI runs"; send flows that only run forward, from one stage to the next`.
+- **Loop.** Add a row `{"from": "Merged green", "to": "CI runs", "runs": 5, "path": "loop"}` to the fixture, name `flow-loop`. Exit 1 and `tiles: data.rows: the flows run in a loop through "Passed first try"; send flows that only run forward, from one stage to the next`.
 - **Skipped stage.** Add a row `{"from": "CI runs", "to": "Merged green", "runs": 5, "path": "skip"}` to the fixture instead, name `flow-skip`. Exit 1 and `tiles: data.rows: the flow from "CI runs" to "Merged green" skips a stage; send each flow from one stage to the next, through a node between them`.
 
 ## Gotchas

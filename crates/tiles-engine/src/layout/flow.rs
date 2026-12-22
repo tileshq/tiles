@@ -197,35 +197,34 @@ fn graph(intent: &Intent) -> Result<Graph, IntentError> {
 /// a flow must run from one stage to the next, through at most
 /// [`MAX_STAGES`] stages of at most [`MAX_NODES`] nodes.
 fn place(nodes: &mut [Node], links: &[Link]) -> Result<usize, IntentError> {
-    // Longest path from a node nothing enters; a loop never settles.
-    let mut settled = false;
-    for _ in 0..=nodes.len() {
+    // Longest path from a node nothing enters. Without a loop no path
+    // passes more nodes than there are; with one, a node climbs that far,
+    // and walking back that many steps along what raised each node lands
+    // on the loop.
+    let count = nodes.len();
+    let mut raised_by: Vec<Option<usize>> = vec![None; count];
+    loop {
         let mut moved = false;
         for l in links {
             if nodes[l.to].stage < nodes[l.from].stage + 1 {
                 nodes[l.to].stage = nodes[l.from].stage + 1;
+                raised_by[l.to] = Some(l.from);
                 moved = true;
             }
         }
         if !moved {
-            settled = true;
             break;
         }
-        if nodes.iter().any(|n| n.stage > nodes.len()) {
-            break;
+        if let Some(mut at) = (0..count).find(|&n| nodes[n].stage >= count) {
+            for _ in 0..count {
+                at = raised_by[at].unwrap_or(at);
+            }
+            return Err(refuse(
+                "data.rows",
+                format!("the flows run in a loop through \"{}\"", nodes[at].label),
+                "send flows that only run forward, from one stage to the next",
+            ));
         }
-    }
-    if !settled {
-        let looped = nodes
-            .iter()
-            .max_by_key(|n| n.stage)
-            .map(|n| n.label.clone())
-            .unwrap_or_default();
-        return Err(refuse(
-            "data.rows",
-            format!("the flows run in a loop through \"{looped}\""),
-            "send flows that only run forward, from one stage to the next",
-        ));
     }
     if let Some(l) = links
         .iter()
@@ -423,12 +422,26 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         .iter()
         .map(|v| (start > 0.0).then(|| v / start * 100.0))
         .collect();
-    let value_line = |nf: &NumberFormat, n: usize| match shares[n] {
-        Some(s) => format!("{} · {}", nf.format(values[n]), share_text(s)),
-        None => nf.format(values[n]),
-    };
     let unit = c.intent.unit;
     let full = NumberFormat::for_values(&values).with_unit(unit);
+    let compact = NumberFormat::for_headline(&values).with_unit(unit);
+    // A count in the compact form takes the headline's step from a
+    // thousand up; a smaller count keeps its full form, as the title
+    // writes it.
+    let count_nf = |short: bool, v: f64| {
+        if short && v.abs() >= 1000.0 {
+            compact
+        } else {
+            full
+        }
+    };
+    let value_line = |short: bool, with_share: bool, n: usize| {
+        let count = count_nf(short, values[n]).format(values[n]);
+        match shares[n] {
+            Some(s) if with_share => format!("{count} · {}", share_text(s)),
+            _ => count,
+        }
+    };
 
     // Across: the last stage's labels in a gutter on the right, the rest
     // in the gaps between stages; the first stage's to the right of its
@@ -436,17 +449,15 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
     let left = c.left + PAD;
     let right = c.left + c.width - PAD;
     let last = s_n - 1;
-    let widest = |nf: &NumberFormat, s: usize| -> f32 {
-        stages[s]
-            .iter()
-            .map(|&n| {
-                c.width_of(&g.nodes[n].label, ls)
-                    .max(c.width_of(&value_line(nf, n), vs))
-            })
-            .fold(0.0, f32::max)
-    };
+    let widest = stages[last]
+        .iter()
+        .map(|&n| {
+            c.width_of(&g.nodes[n].label, ls)
+                .max(c.width_of(&value_line(false, true, n), vs))
+        })
+        .fold(0.0, f32::max);
     let cap = c.width * super::LABEL_SHARE;
-    let gutter = widest(&full, last).min(cap) + off;
+    let gutter = widest.min(cap) + off;
     let bars = right - gutter;
     let gap = ((bars - left - f(s_n) * NODE_W) / f(last)).max(0.0);
     let xs: Vec<f32> = (0..s_n).map(|s| left + f(s) * (NODE_W + gap)).collect();
@@ -477,19 +488,15 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         }
     };
     // Full counts where every count and share fits its room, else the
-    // compact form a headline writes.
-    let fits = |nf: &NumberFormat| {
-        (0..s_n).all(|s| {
-            stages[s]
-                .iter()
-                .all(|&n| c.width_of(&value_line(nf, n), vs) <= room(s))
-        })
+    // compact form a headline writes. A stage whose counts and shares
+    // still miss their room writes its counts alone.
+    let fits = |short: bool, with_share: bool, s: usize| {
+        stages[s]
+            .iter()
+            .all(|&n| c.width_of(&value_line(short, with_share, n), vs) <= room(s))
     };
-    let nf = if fits(&full) {
-        full
-    } else {
-        NumberFormat::for_headline(&values).with_unit(unit)
-    };
+    let short = !(0..s_n).all(|s| fits(false, true, s));
+    let with_share: Vec<bool> = (0..s_n).map(|s| fits(short, true, s)).collect();
 
     // Down: one scale for every stage. Each node takes a slot at least as
     // tall as its label block less the gap beside it, so a stage of small
@@ -583,7 +590,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         );
         let (mx, my) = band.at(0.5);
         let hit = Rect::from_ltrb(mx - 6.0, my, mx + 6.0, my + h);
-        let tip = c.tip(&l.rows, &nf);
+        let tip = c.tip(&l.rows, &count_nf(short, l.value));
         c.items.push(
             Item::new(
                 Part::Hit,
@@ -612,7 +619,11 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         let hl = c.is_highlight(&node.label);
         let (e, col) = c.mark_color(hl);
         let rect = Rect::from_ltrb(xs[node.stage], y0[n], xs[node.stage] + NODE_W, y1[n]);
-        let mut tip = format!("{}: {}", node.label, nf.format(values[n]));
+        let mut tip = format!(
+            "{}: {}",
+            node.label,
+            count_nf(short, values[n]).format(values[n])
+        );
         if let Some(s) = shares[n] {
             tip = format!("{tip}\nof {first}: {}", share_text(s));
         }
@@ -634,7 +645,8 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
     }
 
     // Labels: a stage's blocks spread apart in node order, each line on a
-    // patch of card where it would cross the named flow.
+    // patch of card where it would cross the named flow, and a line that
+    // still misses its room left to the node's hover.
     let mut boxes: Vec<Rect> = Vec::new();
     for (s, st) in stages.iter().enumerate() {
         let sl = slot(s);
@@ -660,7 +672,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
                     (Emphasis::Muted, c.pal.muted),
                 ),
                 (
-                    value_line(&nf, n),
+                    value_line(short, with_share[s], n),
                     value_y,
                     vs,
                     Part::Value,
@@ -668,7 +680,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
                 ),
             ];
             for (text, y, style, part, color) in lines {
-                if text.is_empty() {
+                if text.is_empty() || c.width_of(&text, style) > sl.room {
                     continue;
                 }
                 let r = text_rect(c.width_of(&text, style), sl.x, y, style, sl.anchor);
@@ -701,8 +713,8 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
     for (i, band) in &named_links {
         let l = &g.links[*i];
         let text = match &l.label {
-            Some(t) => format!("{} {t}", nf.format(l.value)),
-            None => nf.format(l.value),
+            Some(t) => format!("{} {t}", count_nf(short, l.value).format(l.value)),
+            None => count_nf(short, l.value).format(l.value),
         };
         let (_, col) = c.named();
         let ink = if col.contrast(c.pal.card) >= col.contrast(c.pal.ink) {

@@ -14666,9 +14666,95 @@ fn m25_a_flow_draws_its_stages_in_order_on_one_scale_with_the_named_flow_in_the_
     );
 }
 
+/// Four stages of long names and large counts, to crowd every gap.
+fn four_stage_flow() -> serde_json::Value {
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n"});
+    let rows: Vec<serde_json::Value> = [
+        ("Website visitors", "Signed up for a trial", 4_567_890.0),
+        ("Website visitors", "Left on the first page", 7_654_321.0),
+        (
+            "Signed up for a trial",
+            "Activated a workspace",
+            3_456_789.0,
+        ),
+        ("Signed up for a trial", "Never came back", 1_111_101.0),
+        ("Activated a workspace", "Paid for a plan", 1_234_567.0),
+        (
+            "Activated a workspace",
+            "Stayed on the free plan",
+            2_222_222.0,
+        ),
+    ]
+    .iter()
+    .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+    .collect();
+    intent("flow", &fields, &rows)
+}
+
 #[test]
+#[allow(clippy::too_many_lines)] // One rule's parts, checked in turn.
 fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
     let e = engine();
+    // At every width a card is drawn at, each node's lines stay on the
+    // card, clear of every other line and of every node bar.
+    let worst: serde_json::Value =
+        serde_json::from_str(include_str!("intents/worst-case/flow-worst.json")).unwrap();
+    let one: serde_json::Value =
+        serde_json::from_str(include_str!("intents/worst-case/flow-one-row.json")).unwrap();
+    for v in [fixture("flow"), worst, one, four_stage_flow()] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [
+            tiles_engine::MIN_WIDTH,
+            300.0,
+            320.0,
+            345.0,
+            380.0,
+            420.0,
+            460.0,
+            540.0,
+            640.0,
+            900.0,
+        ] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let (nodes, _) = flow_parts(&s);
+            let lines: Vec<&Item> = s
+                .items
+                .iter()
+                .filter(|i| i.text().is_some() && !matches!(i.part, Part::Title | Part::Subtitle))
+                .collect();
+            let boxes: Vec<skia_safe::Rect> = lines.iter().map(|i| text_box(&e, i)).collect();
+            for (i, a) in boxes.iter().enumerate() {
+                assert!(
+                    a.left >= s.card.left && a.right <= s.card.right,
+                    "M25: {:?} runs off a {width} px card",
+                    lines[i].text()
+                );
+                for (name, bar) in &nodes {
+                    assert!(
+                        !overlaps(a, bar),
+                        "M25: {:?} crosses the bar of {name:?} on a {width} px card",
+                        lines[i].text()
+                    );
+                }
+                for (j, b) in boxes.iter().enumerate().skip(i + 1) {
+                    assert!(
+                        !overlaps(a, b),
+                        "M25: {:?} and {:?} touch on a {width} px card",
+                        lines[i].text(),
+                        lines[j].text()
+                    );
+                }
+            }
+        }
+    }
     let v: serde_json::Value =
         serde_json::from_str(include_str!("intents/worst-case/flow-worst.json")).unwrap();
     let s = scene_of(&v).unwrap();
@@ -14765,10 +14851,66 @@ fn m25_a_flow_refuses_rows_it_cannot_draw_in_two_to_four_stages() {
         let e = flow(&pairs).unwrap_err().to_string();
         assert!(e.contains(says), "M25: {e}");
     }
+    // A node downstream of a loop climbs as fast as the loop's own; the
+    // refusal names a node on the loop, where the rows to mend are.
+    let e = flow(&[("A", "B", 3.0), ("B", "A", 1.0), ("B", "Z", 2.0)])
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("loop through \"A\"") || e.contains("loop through \"B\""),
+        "M25: the loop is named by a node on it: {e}"
+    );
     let wide: Vec<(String, f64)> = (0..9).map(|i| (format!("N{i}"), 1.0)).collect();
     let pairs: Vec<(&str, &str, f64)> = wide.iter().map(|(n, v)| ("A", n.as_str(), *v)).collect();
     let e = flow(&pairs).unwrap_err().to_string();
     assert!(e.contains("9 nodes in stage 2"), "M25: {e}");
+}
+
+#[test]
+fn m25_a_count_under_a_thousand_keeps_its_full_form_beside_compact_ones() {
+    // The fixture's nodes: 1,240 runs split 930 and 310, which end as
+    // 1,142 merged and 98 red, 212 of them passing on retry. On a card
+    // too narrow for the full counts, the counts of a thousand and over
+    // step to K as the headline writes them, and the rest read as the
+    // title writes 212.
+    let e = engine();
+    let intent = tiles_intent::parse(&fixture("flow").to_string()).unwrap();
+    for width in [420.0, 460.0, 480.0, 504.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let values: Vec<&str> = s
+            .items
+            .iter()
+            .filter(|i| i.part == Part::Value)
+            .filter_map(Item::text)
+            .collect();
+        assert!(
+            values.iter().any(|t| t.starts_with("1.24K")),
+            "M25: the compact form on a {width} px card: {values:?}"
+        );
+        assert!(
+            !values.iter().any(|t| t.starts_with("0.")),
+            "M25: no count under a thousand in K on a {width} px card: {values:?}"
+        );
+        for count in ["930", "310", "98"] {
+            assert!(
+                values
+                    .iter()
+                    .any(|t| *t == count || t.starts_with(&format!("{count} · "))),
+                "M25: {count} in full on a {width} px card: {values:?}"
+            );
+        }
+        if let Some(named) = values.iter().find(|t| t.ends_with("passed on retry")) {
+            assert_eq!(*named, "212 passed on retry", "M25: {width} px");
+        }
+    }
 }
 
 #[test]
