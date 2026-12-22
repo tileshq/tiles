@@ -162,6 +162,12 @@ pub struct Palette {
     /// the first unnamed line takes the first, and every line past the
     /// list takes the last.
     pub context: Vec<Rgba>,
+    /// The categorical slots, counted from 1, that the design means to sit
+    /// within 8 in CIEDE2000 of a context grey, such as ADR-042's greys;
+    /// every other slot stands at least 8 from all of them (ADR-047). A
+    /// design that colours every slot lists none.
+    #[serde(default)]
+    pub near_context: Vec<usize>,
     pub shadows: Vec<Shadow>,
     /// Most series told apart by colour: the shortest categorical list of
     /// any theme, so a chart one theme draws every theme draws (ADR-021).
@@ -304,7 +310,8 @@ impl MotionTokens {
 impl Themes {
     /// A one-line reason when the list is empty or too long, a name is not a theme name
     /// or comes twice, the default is not in the list, or a theme has no
-    /// categorical, neutral or context colours.
+    /// categorical, neutral or context colours, or lists a `near_context`
+    /// slot past its categorical colours.
     fn check(&self) -> Result<(), String> {
         if !(1..=MAX_THEMES).contains(&self.list.len()) {
             return Err(format!(
@@ -324,6 +331,14 @@ impl Themes {
             if p.categorical.is_empty() || p.neutrals.is_empty() || p.context.is_empty() {
                 return Err(format!(
                     "tokens.json: theme {name} needs categorical, neutrals and context colours"
+                ));
+            }
+            if p.near_context
+                .iter()
+                .any(|s| !(1..=p.categorical.len()).contains(s))
+            {
+                return Err(format!(
+                    "tokens.json: theme {name} lists a near_context slot it has no category for"
                 ));
             }
         }

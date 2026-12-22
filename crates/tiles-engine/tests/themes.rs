@@ -245,46 +245,93 @@ fn no_category_is_red_orange_or_magenta() {
     }
 }
 
-/// ADR-042's categorical greys, counted from 1, that sit within
-/// `CONTEXT_SEPARATION` of a context grey of their theme (ADR-047).
-const CATEGORIES_NEAR_CONTEXT: [(&str, &str, &[usize]); 2] = [
-    ("tokens.json", "light", &[2, 3, 5]),
-    ("tokens.json", "dark", &[2, 3, 5]),
-];
-
-/// ADR-047: a category stands apart from every context grey of its theme,
-/// so it never reads as a line beside a named one; only the listed house
-/// greys may not, and each of them still does not.
-#[test]
-fn no_category_reads_as_a_context_grey() {
-    for (file, p) in house_and_plain_themes() {
-        let near: &[usize] = CATEGORIES_NEAR_CONTEXT
+/// ADR-047: why a theme's categories break the context-grey rule. A slot
+/// the theme lists in `near_context` (ADR-042's greys) must sit within
+/// `CONTEXT_SEPARATION` of a context grey; every other slot must stand at
+/// least that far from all of them. The list is the design's own, so the
+/// rule follows whichever tokens file is under test.
+fn near_context_failures(file: &str, p: &Palette) -> Vec<String> {
+    let mut failures = Vec::new();
+    for (i, c) in p.categorical.iter().enumerate() {
+        let d = p
+            .context
             .iter()
-            .find(|(f, name, _)| *f == file && *name == p.name)
-            .map_or(&[], |(_, _, slots)| slots);
-        for (i, c) in p.categorical.iter().enumerate() {
-            let d = p
-                .context
-                .iter()
-                .map(|g| ciede2000(lab(linear(*c)), lab(linear(*g))))
-                .fold(f64::INFINITY, f64::min);
-            if near.contains(&(i + 1)) {
-                assert!(
-                    d < CONTEXT_SEPARATION,
-                    "{file} {}: cat_{} stands {d:.1} from the context greys; drop it from the list",
-                    p.name,
-                    i + 1
-                );
-            } else {
-                assert!(
-                    d >= CONTEXT_SEPARATION,
-                    "{file} {}: cat_{} is {d:.1} from a context grey",
-                    p.name,
-                    i + 1
-                );
-            }
+            .map(|g| ciede2000(lab(linear(*c)), lab(linear(*g))))
+            .fold(f64::INFINITY, f64::min);
+        let listed = p.near_context.contains(&(i + 1));
+        if listed && d >= CONTEXT_SEPARATION {
+            failures.push(format!(
+                "{file} {}: cat_{} stands {d:.1} from the context greys; drop it from near_context",
+                p.name,
+                i + 1
+            ));
+        } else if !listed && d < CONTEXT_SEPARATION {
+            failures.push(format!(
+                "{file} {}: cat_{} is {d:.1} from a context grey",
+                p.name,
+                i + 1
+            ));
         }
     }
+    failures
+}
+
+/// ADR-047: a category stands apart from every context grey of its theme,
+/// so it never reads as a line beside a named one; only the slots the
+/// theme's tokens list may not, and each of them still does not.
+#[test]
+fn no_category_reads_as_a_context_grey() {
+    let failures: Vec<String> = house_and_plain_themes()
+        .iter()
+        .flat_map(|(file, p)| near_context_failures(file, p))
+        .collect();
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// The plain themes list no near slot, so each of their categories must
+/// stand apart from the context greys.
+#[test]
+fn the_plain_themes_list_no_category_near_a_context_grey() {
+    for p in themes_in("plain/tokens.json") {
+        assert!(p.near_context.is_empty(), "plain {}", p.name);
+    }
+}
+
+/// The check fails a category moved onto a context grey, and a listed slot
+/// that stands apart from them.
+#[test]
+fn a_category_on_a_context_grey_or_a_listed_slot_apart_fails() {
+    let plain = themes_in("plain/tokens.json");
+    let mut p = plain.into_iter().find(|p| p.name == "light").unwrap();
+    assert_eq!(near_context_failures("t", &p), Vec::<String>::new());
+    p.categorical[2] = p.context[0];
+    assert_eq!(
+        near_context_failures("t", &p),
+        ["t light: cat_3 is 0.0 from a context grey"]
+    );
+    p.near_context = vec![2, 3];
+    let failures = near_context_failures("t", &p);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(
+        failures[0].starts_with("t light: cat_2 stands "),
+        "{failures:?}"
+    );
+}
+
+/// ADR-047: tokens refuse a near slot past the theme's categories.
+#[test]
+fn tokens_refuse_a_near_context_slot_past_the_categories() {
+    let mut json: serde_json::Value =
+        serde_json::from_str(&tiles_engine::embedded_tokens().unwrap()).unwrap();
+    let n = json["themes"]["list"][0]["categorical"]
+        .as_array()
+        .unwrap()
+        .len();
+    json["themes"]["list"][0]["near_context"] = serde_json::json!([n + 1]);
+    let err = Tokens::from_json(&json.to_string()).unwrap_err();
+    assert!(err.contains("near_context"), "{err}");
+    json["themes"]["list"][0]["near_context"] = serde_json::json!([n]);
+    Tokens::from_json(&json.to_string()).unwrap();
 }
 
 /// ADR-047: a series never draws in its theme's text or axis colour, so a
