@@ -2203,15 +2203,16 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
         scene_of(&v).unwrap_err().to_string()
     };
     for (asked, nearest) in [
-        ("pie", "stacked-100-bar"),
-        ("donut", "stacked-100-bar"),
+        ("pie", "donut"),
+        ("doughnut", "donut"),
+        ("ring", "donut"),
         ("heatmap", "calendar-heatmap"),
         ("sankey", "funnel"),
         ("gantt", "dumbbell"),
         ("treemap", "bar"),
         ("table", "bar"),
-        ("Pie chart", "stacked-100-bar"),
-        ("pie charts", "stacked-100-bar"),
+        ("Pie chart", "donut"),
+        ("pie charts", "donut"),
         ("gantt charts", "dumbbell"),
         ("violin", "box-plot"),
     ] {

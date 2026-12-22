@@ -537,9 +537,9 @@ impl Form {
 /// found by its name before this list is read.
 const NEAREST: &[(&[&str], &str, &str)] = &[
     (
-        &["pie", "donut", "doughnut", "ring"],
-        "stacked-100-bar",
-        "it splits a whole into shares",
+        &["pie", "doughnut", "ring"],
+        "donut",
+        "it splits a whole into two to five parts",
     ),
     (
         &["heatmap", "heat-map", "matrix", "cohort"],
