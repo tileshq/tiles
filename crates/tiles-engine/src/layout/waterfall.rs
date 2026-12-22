@@ -11,9 +11,9 @@ use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
 /// Signed steps from zero to a total. A closing total row the person wrote
 /// last ([`Last`]) is drawn as the total under its own name rather than as
-/// one more step (ADR-135), and then the first row's figure is unsigned; a
-/// total named in `total` makes the first row the opening value, drawn as
-/// the total is, while one read from the values keeps it a step (ADR-175).
+/// one more step (ADR-135), and then the first row's figure is written
+/// unsigned but the row stays a step: a leading level and a first change
+/// from zero draw the same bar, and nothing tells them apart (ADR-175).
 /// A rise takes the accent and a fall a lighter tint of it; red is for a
 /// bad claim alone (K2).
 #[allow(
@@ -23,8 +23,7 @@ use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 )] // A layout reads top to bottom as geometry: x, y, h are scales and sizes.
 pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     let mut pts = c.categories("y");
-    let ends = last(c.intent, &categories(c.intent));
-    let closing = match ends {
+    let closing = match last(c.intent, &categories(c.intent)) {
         Last::Step => None,
         Last::Named | Last::Read => pts.pop(),
     };
@@ -64,20 +63,16 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     };
     let zero = y.map(0.0);
     let any = c.any_highlight();
-    // Steps to a closing total: the first row's figure is unsigned, and it
-    // is a level, not a change from zero, when the total is named.
+    // Steps to a closing total: the first row's figure is unsigned.
     let opening = closing.is_some() && pts.len() >= 2;
     for (i, p) in pts.iter().enumerate() {
         let (a, b) = steps[i];
         let hl = c.is_highlight(&p.label);
         let rise = b >= a;
         let plain = opening && i == 0;
-        let level = plain && ends == Last::Named;
-        let tint = !hl && !any && !level && !rise && c.intent.claim.tone != Tone::Bad;
+        let tint = !hl && !any && !rise && c.intent.claim.tone != Tone::Bad;
         let (e, col) = if hl {
             c.named()
-        } else if level {
-            (Emphasis::Muted, c.pal.muted)
         } else if any {
             (Emphasis::Grey, c.pal.grey)
         } else if tint {
@@ -106,9 +101,7 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
                 .highlighted(hl)
                 .grow(Grow::FromY(ya)),
         );
-        let vc = if level && !hl {
-            (Emphasis::Ink, c.pal.ink)
-        } else if any && !hl {
+        let vc = if any && !hl {
             (Emphasis::Muted, c.pal.muted)
         } else if tint {
             // A fall's figure in the accent itself, which reads on the card

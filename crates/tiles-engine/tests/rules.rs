@@ -5902,13 +5902,13 @@ fn a_last_row_the_rows_before_add_up_to_is_drawn_as_the_closing_total() {
         "a total read from the values keeps the first row a step (ADR-175)"
     );
     assert_eq!(mended(&v), [READ_NOTE]);
-    // Named, it reads the same figures, without the note, and its first
-    // row is the opening level in the total's colour (ADR-175).
+    // Named, it is the same card, without the note: its first row still a
+    // step (ADR-175).
     let mut named = v.clone();
     named["total"] = "This month".into();
     let s = scene_of(&named).unwrap();
     assert_eq!(texts(&s, Part::Value), values);
-    assert_eq!(s.marks().next().map(|m| m.emphasis), Some(Emphasis::Muted));
+    assert_eq!(s.marks().next().map(|m| m.emphasis), Some(Emphasis::Accent));
     assert_eq!(mended(&named), Vec::<String>::new());
     // Steps that add up by chance, 1 + 2 = 3, read the same way: the card
     // ends on 3, not 6, its first figure unsigned but still a rise
@@ -6092,13 +6092,12 @@ fn bundle_bridge(tone: &str) -> serde_json::Value {
     })
 }
 
-/// A bridge's first row, when `total` names its closing row, is its opening
-/// value, drawn as its closing total is: from zero, unsigned, in the total's
-/// colour, never a rise. With the closing total read from the values the
-/// first row's figure is unsigned too, but the row stays a step, since steps
-/// that add up cannot be told from a bridge. Falls take a lighter tint of
-/// the accent beside the rises' accent, and red only when the claim is bad
-/// (ADR-175, K2).
+/// A waterfall drawn to a closing total, named in `total` or read from the
+/// values, writes its first row's figure unsigned, and the row otherwise
+/// stays a step in its rise's or fall's colour: a bridge's opening level and
+/// a first change from zero draw the same bar, and nothing tells them apart.
+/// Falls take a lighter tint of the accent beside the rises' accent, and red
+/// only when the claim is bad (ADR-175, K2).
 #[test]
 fn a_waterfall_reads_its_opening_value_plainly_and_tints_its_falls() {
     let e = engine();
@@ -6106,13 +6105,13 @@ fn a_waterfall_reads_its_opening_value_plainly_and_tints_its_falls() {
     for tone in ["good", "neutral", "bad"] {
         let mut named = bundle_bridge(tone);
         named["total"] = "v2.4".into();
-        for (v, opening) in [(named, true), (bundle_bridge(tone), false)] {
+        for (v, how) in [(named, "named"), (bundle_bridge(tone), "read")] {
             let s = scene_of(&v).unwrap();
             let pal = e.tokens().palette(s.theme);
             assert_eq!(
                 texts(&s, Part::Value),
                 figures,
-                "{tone}, opening {opening}: the first figure carries no sign"
+                "{tone}, {how}: the first figure carries no sign"
             );
             let fall = if tone == "bad" {
                 (Emphasis::Bad, pal.bad)
@@ -6120,16 +6119,11 @@ fn a_waterfall_reads_its_opening_value_plainly_and_tints_its_falls() {
                 (Emphasis::Accent, pal.accent_tint())
             };
             let rise = (Emphasis::Accent, pal.accent);
-            let first = if opening {
-                (Emphasis::Muted, pal.muted)
-            } else {
-                rise
-            };
             let marks: Vec<(Emphasis, Rgba)> = s.marks().map(|m| (m.emphasis, m.color)).collect();
             assert_eq!(
                 marks,
-                [first, rise, rise, fall, fall, (Emphasis::Muted, pal.muted)],
-                "{tone}, opening {opening}: rises in the accent, falls tinted or red"
+                [rise, rise, rise, fall, fall, (Emphasis::Muted, pal.muted)],
+                "{tone}, {how}: the first a rise, rises in the accent, falls tinted or red"
             );
             assert_ne!(
                 pal.accent_tint(),
@@ -6137,43 +6131,43 @@ fn a_waterfall_reads_its_opening_value_plainly_and_tints_its_falls() {
                 "the tint is told from the accent"
             );
             let figure = s.part(Part::Value).next().map(|t| (t.emphasis, t.color));
-            let want = if opening {
-                (Emphasis::Ink, pal.ink)
-            } else {
-                rise
-            };
             assert_eq!(
                 figure,
-                Some(want),
-                "{tone}, opening {opening}: an opening figure is ink, as the total's; a first step's its mark's"
+                Some(rise),
+                "{tone}, {how}: the first figure takes its mark's colour"
             );
         }
     }
-    // Steps to a closing row read from the values: the first, New, is a
-    // movement, so its figure loses only its sign and it keeps the rise's
-    // accent.
-    let mut v = fixture("waterfall");
-    v["data"]["rows"]
+    // Movements to a closing row, named or read from the values: the first,
+    // New, loses only its sign and keeps the rise's accent.
+    let mut read = fixture("waterfall");
+    read["data"]["rows"]
         .as_array_mut()
         .unwrap()
         .push(serde_json::json!({"movement": "Net new", "arr": 417}));
-    let s = scene_of(&v).unwrap();
-    let pal = e.tokens().palette(s.theme);
-    assert_eq!(
-        texts(&s, Part::Value),
-        ["412", "+286", "\u{2212}94", "\u{2212}187", "417"]
-    );
-    let first = s.marks().next().unwrap();
-    assert_eq!(
-        (first.emphasis, first.color),
-        (Emphasis::Accent, pal.accent),
-        "New is a rise"
-    );
-    let figure = s.part(Part::Value).next().unwrap();
-    assert_eq!(
-        (figure.emphasis, figure.color),
-        (Emphasis::Accent, pal.accent)
-    );
+    let mut named = read.clone();
+    named["total"] = "Net new".into();
+    for (v, how) in [(named, "named"), (read, "read")] {
+        let s = scene_of(&v).unwrap();
+        let pal = e.tokens().palette(s.theme);
+        assert_eq!(
+            texts(&s, Part::Value),
+            ["412", "+286", "\u{2212}94", "\u{2212}187", "417"],
+            "{how}"
+        );
+        let first = s.marks().next().unwrap();
+        assert_eq!(
+            (first.emphasis, first.color),
+            (Emphasis::Accent, pal.accent),
+            "{how}: New is a rise"
+        );
+        let figure = s.part(Part::Value).next().unwrap();
+        assert_eq!(
+            (figure.emphasis, figure.color),
+            (Emphasis::Accent, pal.accent),
+            "{how}"
+        );
+    }
     // Steps with no closing row start from zero as changes: the first keeps
     // its sign and the rise's accent.
     let s = scene("waterfall");
@@ -6193,12 +6187,11 @@ fn a_waterfall_reads_its_opening_value_plainly_and_tints_its_falls() {
 }
 
 /// A waterfall's named step takes the accent, or red on a bad claim,
-/// whichever way it moves; the other steps are grey, a bridge's opening,
-/// with its total named, still the closing total's colour. The title names
-/// the step as written, so the highlight holds on the model's route (K1,
-/// K2, ADR-175).
+/// whichever way it moves; the other steps, the first among them, are grey
+/// beside the closing total. The title names the step as written, so the
+/// highlight holds on the model's route (K1, K2, ADR-175).
 #[test]
-fn a_waterfalls_named_step_alone_takes_the_accent_beside_its_opening_value() {
+fn a_waterfalls_named_step_alone_takes_the_accent() {
     let e = engine();
     for (tone, hl, row, title) in [
         (
@@ -6214,11 +6207,11 @@ fn a_waterfalls_named_step_alone_takes_the_accent_beside_its_opening_value() {
             "The chart lib grew the bundle 212 KB from v2.3 to v2.4",
         ),
     ] {
-        for opening in [true, false] {
+        for named_total in [true, false] {
             let mut v = bundle_bridge(tone);
             v["title"] = title.into();
             v["highlight"] = serde_json::json!([hl]);
-            if opening {
+            if named_total {
                 v["total"] = "v2.4".into();
             }
             let s = scene_of(&v).unwrap();
@@ -6231,7 +6224,7 @@ fn a_waterfalls_named_step_alone_takes_the_accent_beside_its_opening_value() {
             for (i, m) in s.marks().enumerate() {
                 let want = if m.highlighted {
                     named
-                } else if i == 5 || (opening && i == 0) {
+                } else if i == 5 {
                     (Emphasis::Muted, pal.muted)
                 } else {
                     (Emphasis::Grey, pal.grey)
@@ -6239,7 +6232,7 @@ fn a_waterfalls_named_step_alone_takes_the_accent_beside_its_opening_value() {
                 assert_eq!(
                     (m.emphasis, m.color),
                     want,
-                    "{tone}, {hl}, opening {opening}: {m:?}"
+                    "{tone}, {hl}, total named {named_total}: {m:?}"
                 );
             }
             assert_eq!(s.marks().filter(|m| m.highlighted).count(), 1, "{hl}");
@@ -6266,7 +6259,7 @@ fn a_waterfalls_named_step_alone_takes_the_accent_beside_its_opening_value() {
                 assert_eq!(
                     lit,
                     [(Some(row), named.0, named.1)],
-                    "{theme:?}, {hl}, opening {opening}: the named step alone"
+                    "{theme:?}, {hl}, total named {named_total}: the named step alone"
                 );
             }
         }
@@ -6319,12 +6312,12 @@ fn a_numeric_total_names_a_numeric_closing_row() {
     assert_eq!(
         texts(&s, Part::Value),
         ["100", "+20", "120"],
-        "the opening value is a level, not a rise (ADR-175)"
+        "the first figure is unsigned (ADR-175)"
     );
     assert_eq!(
         s.marks().next().map(|m| m.emphasis),
-        Some(Emphasis::Muted),
-        "drawn in the closing total's colour"
+        Some(Emphasis::Accent),
+        "and still a rise"
     );
 }
 

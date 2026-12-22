@@ -36,7 +36,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 |---|---|---|
 | K1 | The accent goes only on what the title names; every other mark is grey, and the lines beside a named line take ordered greys so each can be told apart; a grouped-bar or bar-line card sent with no highlight takes the line its title names, else the one series its title names (ADR-156). A highlight the title does not name is dropped, and the card draws as an overview (ADR-003, amended 2026-12-21) | test `crates/tiles-engine/tests/rules.rs` |
 | K2 | A bad finding colours its highlighted mark red instead of the accent, chosen by the intent's tone, and red means nothing else | test `crates/tiles-engine/tests/rules.rs` |
-| K3 | A single-series chart with no highlight uses the accent on every mark; a waterfall's falls take a lighter tint of it that can still be seen on the card, and a bridge whose `total` names its closing row draws its opening value in the total's colour; a first row before any closing total is written unsigned (ADR-175) | test `crates/tiles-engine/tests/rules.rs` |
+| K3 | A single-series chart with no highlight uses the accent on every mark; a waterfall's falls take a lighter tint of it that can still be seen on the card, and its first row before a closing total is written unsigned but stays a step (ADR-175) | test `crates/tiles-engine/tests/rules.rs` |
 | K4 | Value labels take their mark's emphasis | test `crates/tiles-engine/tests/rules.rs` |
 | K5 | Gridlines are faint and horizontal only; no axis lines, no ticks | test `crates/tiles-engine/tests/rules.rs` |
 | K6 | Categories follow one fixed order | test `crates/tiles-engine/tests/rules.rs` |
