@@ -14794,12 +14794,12 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
             );
         }
     }
-    // Each node's count sits level with it: the count lines just left of
+    // Each node's count sits level with it: the count lines just right of
     // the column, top to bottom, one a node.
     let mut counts: Vec<skia_safe::Rect> = lines
         .iter()
         .zip(&boxes)
-        .filter(|(i, b)| i.part == Part::Value && (b.right - column).abs() < 20.0)
+        .filter(|(i, b)| i.part == Part::Value && (b.left - column).abs() < 20.0)
         .map(|(_, b)| *b)
         .collect();
     counts.sort_by(|a, b| a.top.total_cmp(&b.top));
@@ -14867,6 +14867,26 @@ fn m25_a_flow_refuses_rows_it_cannot_draw_in_two_to_four_stages() {
 }
 
 #[test]
+fn m25_every_node_of_four_stages_keeps_its_count_and_share() {
+    // 12,222,211 visitors: shares of the first stage, worked from the
+    // rows, for each node from the first stage to the last.
+    let s = scene_of(&four_stage_flow()).unwrap();
+    let values: Vec<&str> = s
+        .items
+        .iter()
+        .filter(|i| i.part == Part::Value)
+        .filter_map(Item::text)
+        .collect();
+    for share in ["100%", "37%", "63%", "28%", "9%", "10%", "18%"] {
+        assert!(
+            values.iter().any(|t| t.ends_with(&format!(" · {share}"))),
+            "M25: a node's count and its share {share}: {values:?}"
+        );
+    }
+    assert_eq!(values.len(), 7, "M25: a count and share a node: {values:?}");
+}
+
+#[test]
 fn m25_a_count_under_a_thousand_keeps_its_full_form_beside_compact_ones() {
     // The fixture's nodes: 1,240 runs split 930 and 310, which end as
     // 1,142 merged and 98 red, 212 of them passing on retry. On a card
@@ -14875,7 +14895,7 @@ fn m25_a_count_under_a_thousand_keeps_its_full_form_beside_compact_ones() {
     // title writes 212.
     let e = engine();
     let intent = tiles_intent::parse(&fixture("flow").to_string()).unwrap();
-    for width in [420.0, 460.0, 480.0, 504.0] {
+    for width in [320.0, 345.0, 360.0, 380.0] {
         let s = e
             .scene(
                 &intent,

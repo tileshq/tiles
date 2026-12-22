@@ -392,13 +392,6 @@ impl Band {
 /// One line of a node's label: its text, baseline, style, part and colour.
 type Line = (String, f32, Style, Part, (Emphasis, Rgba));
 
-/// Where one node's label sits: its side of the bar and the room it has.
-struct Slot {
-    x: f32,
-    anchor: Anchor,
-    room: f32,
-}
-
 /// The nodes as bars in their stages and the flows as ribbons between them,
 /// each node labelled with its name over its count and share of the first
 /// stage, the labels of a stage spread apart where small nodes crowd them.
@@ -443,9 +436,9 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         }
     };
 
-    // Across: the last stage's labels in a gutter on the right, the rest
-    // in the gaps between stages; the first stage's to the right of its
-    // bars and every middle stage's to the left of its own.
+    // Across: every stage's labels to the right of its bars, the last
+    // stage's in a gutter on the right and each other stage's in the whole
+    // gap before the next, short of a run of ribbon.
     let left = c.left + PAD;
     let right = c.left + c.width - PAD;
     let last = s_n - 1;
@@ -461,30 +454,11 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
     let bars = right - gutter;
     let gap = ((bars - left - f(s_n) * NODE_W) / f(last)).max(0.0);
     let xs: Vec<f32> = (0..s_n).map(|s| left + f(s) * (NODE_W + gap)).collect();
-    // The first gap holds the first stage's labels and, with a middle
-    // stage, that stage's too, so each takes half of it.
     let room = |s: usize| -> f32 {
         if s == last {
             gutter - off
-        } else if s_n > 2 && s <= 1 {
-            (gap / 2.0 - 1.5 * off).max(0.0)
         } else {
             (gap - 2.0 * off - MIN_RUN).max(0.0)
-        }
-    };
-    let slot = |s: usize| -> Slot {
-        if s == 0 || s == last {
-            Slot {
-                x: xs[s] + NODE_W + off,
-                anchor: Anchor::Start,
-                room: room(s),
-            }
-        } else {
-            Slot {
-                x: xs[s] - off,
-                anchor: Anchor::End,
-                room: room(s),
-            }
         }
     };
     // Full counts where every count and share fits its room, else the
@@ -649,13 +623,9 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
     // still misses its room left to the node's hover.
     let mut boxes: Vec<Rect> = Vec::new();
     for (s, st) in stages.iter().enumerate() {
-        let sl = slot(s);
+        let (x, space) = (xs[s] + NODE_W + off, room(s));
         let names: Vec<String> = st.iter().map(|&n| g.nodes[n].label.clone()).collect();
-        let share = if c.width > 0.0 {
-            sl.room / c.width
-        } else {
-            0.0
-        };
+        let share = if c.width > 0.0 { space / c.width } else { 0.0 };
         let shown = c.fit_all(&names, ls, share);
         let centres: Vec<f32> = st.iter().map(|&n| f32::midpoint(y0[n], y1[n])).collect();
         let tops = spread(&centres, block, LABEL_GAP, c.top, bottom + PAD);
@@ -680,10 +650,10 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
                 ),
             ];
             for (text, y, style, part, color) in lines {
-                if text.is_empty() || c.width_of(&text, style) > sl.room {
+                if text.is_empty() || c.width_of(&text, style) > space {
                     continue;
                 }
-                let r = text_rect(c.width_of(&text, style), sl.x, y, style, sl.anchor);
+                let r = text_rect(c.width_of(&text, style), x, y, style, Anchor::Start);
                 if named_links.iter().any(|(_, b)| b.crosses(&r)) {
                     let patch = r.with_outset((KNOCKOUT_PAD, KNOCKOUT_PAD));
                     c.items.push(
@@ -702,7 +672,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
                 }
                 boxes.push(r);
                 let at = c.items.len();
-                c.text(part, text, sl.x, y, style, sl.anchor, color);
+                c.text(part, text, x, y, style, Anchor::Start, color);
                 c.items[at].grow = Grow::Fade;
             }
         }
