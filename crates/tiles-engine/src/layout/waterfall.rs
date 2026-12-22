@@ -64,7 +64,7 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     let zero = y.map(0.0);
     let any = c.any_highlight();
     // Steps to a closing total: the first row is drawn as the total is.
-    let opening = closing.is_some() && pts.len() >= 2;
+    let opening = closing.is_some();
     for (i, p) in pts.iter().enumerate() {
         let (a, b) = steps[i];
         let hl = c.is_highlight(&p.label);
