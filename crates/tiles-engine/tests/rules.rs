@@ -5761,6 +5761,80 @@ fn a_closing_total_the_steps_miss_is_noted() {
     );
 }
 
+/// A closing total counts its own rounding at its own decimals, so one written
+/// more coarsely than its steps draws without a note where it is those steps'
+/// end correctly rounded; only a miss past the steps' and the total's rounding
+/// is noted.
+#[test]
+fn a_closing_total_written_coarser_than_its_steps_is_not_noted() {
+    let fields = serde_json::json!({"x": "s", "y": "v"});
+    let mended = |rows: &[serde_json::Value], total: &str| {
+        let mut v = intent("waterfall", &fields, rows);
+        v["total"] = total.into();
+        let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+        engine().mend(&mut i);
+        assert!(scene_of(&v).is_ok(), "the card still draws");
+        i.notes
+    };
+    let rows = |pairs: &[(&str, f64)]| -> Vec<serde_json::Value> {
+        pairs
+            .iter()
+            .map(|(s, v)| serde_json::json!({"s": s, "v": v}))
+            .collect()
+    };
+    // A closing total written to a tenth after steps written to a hundredth:
+    // 8.24 + 1.13 + 0.62 - 0.24 - 0.51 is 9.24, which rounds to the 9.2 written.
+    let notes = mended(
+        &rows(&[
+            ("Opening", 8.24),
+            ("New", 1.13),
+            ("Expansion", 0.62),
+            ("Contraction", -0.24),
+            ("Churn", -0.51),
+            ("Closing", 9.2),
+        ]),
+        "Closing",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    // A whole closing total after steps written to a hundredth: the steps end
+    // at 152.70, which rounds to the 153 written.
+    let notes = mended(
+        &rows(&[
+            ("Opening", 120.04),
+            ("New", 25.55),
+            ("Expansion", 7.43),
+            ("Contraction", -0.21),
+            ("Churn", -0.11),
+            ("Closing", 153.0),
+        ]),
+        "Closing",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    // Four whole steps may each be off by 0.5 and the total by 0.05: steps
+    // ending at 118 may close at 119.5 or 120.0 without a note, not at 120.5.
+    let whole = |closing: f64| {
+        mended(
+            &rows(&[
+                ("Opening", 100.0),
+                ("New", 20.0),
+                ("Churn", -5.0),
+                ("Other", 3.0),
+                ("Closing", closing),
+            ]),
+            "Closing",
+        )
+    };
+    for closing in [119.5, 120.0] {
+        let notes = whole(closing);
+        assert!(notes.is_empty(), "{closing}: {notes:?}");
+    }
+    let notes = whole(120.5);
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
+}
+
 /// The note a waterfall's result carries when its last row is drawn as the
 /// closing total because the rows before it add up to it.
 const READ_NOTE: &str = "Tiles drew the last row as the closing total, since the rows before it \
