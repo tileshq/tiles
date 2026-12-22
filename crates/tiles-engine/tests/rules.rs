@@ -6697,12 +6697,12 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
     }
     // Series names in another column, `EU` and `US`, leave the months'
     // column all date periods.
-    let by_region = |form: &str, xs: &[&str], title: &str, highlight: &str| {
+    let by_series = |form: &str, xs: &[&str], series: [&str; 2], title: &str, highlight: &str| {
         let rows: Vec<serde_json::Value> = xs
             .iter()
             .enumerate()
             .flat_map(|(n, x)| {
-                ["EU", "US"].map(|s| serde_json::json!({"month": x, "region": s, "v": 10 + n}))
+                series.map(|s| serde_json::json!({"month": x, "region": s, "v": 10 + n}))
             })
             .collect();
         let fields = serde_json::json!({"x": "month", "y": "v", "series": "region"});
@@ -6721,13 +6721,25 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
             ("May was the busiest month", "2026-05"),
             ("March set a record", "2026-03"),
         ] {
-            let kept = by_region(form, &half, title, month);
+            let kept = by_series(form, &half, ["EU", "US"], title, month);
             assert_eq!(kept, [month], "K1 {form} {title:?}");
         }
         let mixed = ["2026-04", "2026-05", "Later"];
-        let kept = by_region(form, &mixed, "May we suggest a look at 2026", "2026-05");
+        let title = "May we suggest a look at 2026";
+        let kept = by_series(form, &mixed, ["EU", "US"], title, "2026-05");
         assert!(kept.is_empty(), "K1 {form}: {kept:?}");
     }
+    // A period that is both an x label and a series, a cohort, is still the
+    // card's only one in its month.
+    let cohorts = ["2026-04", "2026-05"];
+    let kept = by_series(
+        "multi-line",
+        &half,
+        cohorts,
+        "Signups peaked in May",
+        "2026-05",
+    );
+    assert_eq!(kept, ["2026-05"], "K1");
     let tiers = ["ENTERPRISE", "TEAM", "STARTER"];
     assert_eq!(
         bars(&tiers, "Enterprise leads", "ENTERPRISE"),
