@@ -521,11 +521,14 @@ pub fn string_len(bytes: &[u8]) -> Option<usize> {
 /// end ([`Answer::Cut`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wait {
-    /// The first wait: a cut answer is dropped. Its rest arrives after Tiles
-    /// lets go, and would reach the agent as keys.
+    /// The first wait: only the answers to [`QUERIES`] are taken out, so a
+    /// key typed before another answer, Alt and `_` among them, stays a key.
+    /// A cut answer is dropped: its rest arrives after Tiles lets go, and
+    /// would reach the agent as keys.
     First,
-    /// The live stream: a cut answer stays with the keys, as its rest comes
-    /// in the same stream as them.
+    /// The live stream: every answer is taken out, and a PM string stays
+    /// whole, as the router reads them. A cut answer stays with the keys, as
+    /// its rest comes in the same stream as them.
     Live,
 }
 
@@ -544,12 +547,17 @@ fn keys_and_cut(bytes: &[u8], wait: Wait) -> (Vec<u8>, Option<usize>) {
     let mut keys = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        match answer(&bytes[i..]) {
-            Some(Answer::Own(n)) => i += n,
+        let rest = &bytes[i..];
+        match answer(rest) {
+            Some(Answer::Own(n)) if wait == Wait::Live || asked(&rest[..n]) => i += n,
             Some(Answer::Cut) if wait == Wait::First => return (keys, Some(i)),
             _ => {
-                keys.push(bytes[i]);
-                i += 1;
+                let n = match wait {
+                    Wait::First => 1,
+                    Wait::Live => string_len(rest).unwrap_or(1),
+                };
+                keys.extend_from_slice(&rest[..n]);
+                i += n;
             }
         }
     }
@@ -614,6 +622,7 @@ fn first_asked(bytes: &[u8], from: usize) -> Option<std::ops::Range<usize>> {
     while i < bytes.len() {
         match answer(&bytes[i..]) {
             Some(Answer::Own(n)) if asked(&bytes[i..i + n]) => return Some(i..i + n),
+            Some(Answer::Cut) => return None,
             _ => i += 1,
         }
     }
@@ -1935,12 +1944,12 @@ mod tests {
     }
 
     #[test]
-    fn both_waits_take_out_the_same_answers() {
+    fn the_first_wait_takes_out_only_the_answers_to_its_own_questions() {
         use super::Wait::{First, Live};
-        // Replies the first wait once kept as keys: kitty's keyboard flags
-        // (`CSI ? flags u`), DECRPM (`CSI ? Ps ; Pm $ y`), DA2
-        // (`CSI > Pp ; Pv ; Pc c`), an OSC 10 colour, and DECRQSS
-        // (`DCS 1 $ r … ST`).
+        // Answers to questions the first wait does not ask, which the live
+        // router takes as Tiles': kitty's keyboard flags (`CSI ? flags u`),
+        // DECRPM (`CSI ? Ps ; Pm $ y`), DA2 (`CSI > Pp ; Pv ; Pc c`), an
+        // OSC 10 colour, and DECRQSS (`DCS 1 $ r … ST`).
         for answer in [
             &b"\x1b[?1u"[..],
             b"\x1b[?2026;2$y",
@@ -1949,9 +1958,8 @@ mod tests {
             b"\x1bP1$r0m\x1b\\",
         ] {
             let read = [&b"a"[..], answer, b"b"].concat();
-            for wait in [First, Live] {
-                assert_eq!(super::typed(&read, wait), b"ab", "{answer:?} {wait:?}");
-            }
+            assert_eq!(super::typed(&read, First), read, "{answer:?}");
+            assert_eq!(super::typed(&read, Live), b"ab", "{answer:?}");
         }
         // A status report is the agent's, as a key is, in both.
         for status in [&b"\x1b[0n"[..], b"\x1b[?997;1n"] {
@@ -1990,6 +1998,45 @@ mod tests {
         assert_eq!(super::string_len(b"\x1b]a\x1b_Gi=31;OK\x1b\\"), Some(15));
         assert_eq!(super::string_len(b"\x1b^x\x07"), Some(4));
         assert_eq!(super::string_len(b"\x1b]a"), None);
+    }
+
+    #[test]
+    fn alt_and_a_string_s_introducer_before_an_answer_stay_keys_in_the_first_wait() {
+        use super::Wait::First;
+        // readline's yank-last-arg (`M-_`), Alt-Shift-P, and Alt-] with
+        // `ls` Enter, typed before kitty's answers: only the answers go.
+        for (keys, answer) in [
+            (&b"\x1b_"[..], &b"\x1b_Gi=31;OK\x1b\\"[..]),
+            (b"\x1bP", b"\x1bP>|kitty(0.32.2)\x1b\\"),
+            (b"\x1b]ls\r", b"\x1b]11;rgb:1010/1414/1818\x1b\\"),
+        ] {
+            let read = [keys, answer].concat();
+            assert_eq!(super::typed(&read, First), keys, "{read:?}");
+        }
+        // `M-_` typed ahead is cut, and stays a key once the answer comes.
+        let (keys, cut) = super::typed_ahead(b"x\x1b_");
+        assert_eq!((&keys[..], &cut[..]), (&b"x"[..], &b"\x1b_"[..]));
+        let read = [&cut[..], b"\x1b_Gi=31;OK\x1b\\"].concat();
+        assert_eq!(super::typed(&read, First), b"\x1b_");
+    }
+
+    #[test]
+    fn a_pm_string_is_read_whole_in_the_live_stream_and_byte_by_byte_first() {
+        use super::Wait::{First, Live};
+        // The router reads a PM to its first ST and gives it all to the
+        // agent; the first wait finds kitty's answer inside it.
+        let read = b"\x1b^x\x1b_Gi=31;OK\x1b\\";
+        assert_eq!(super::typed(read, Live), read);
+        assert_eq!(super::typed(read, First), b"\x1b^x");
+    }
+
+    #[test]
+    fn device_attributes_after_a_cut_answer_do_not_lead() {
+        // An OSC 11 answer the read ends inside comes before any DA1 after
+        // it, which is then this round's.
+        let read = b"\x1b]11;rgb:12\x1b[?62c";
+        assert_eq!(super::leading_device_attributes(read), None);
+        assert!(!super::answered_from(b"k\x1b]11;rgb:12\x1b[?62c", 1));
     }
 
     #[test]
