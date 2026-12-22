@@ -618,13 +618,19 @@ mod tests {
         let gate = Arc::new(Barrier::new(2));
         let ended = Arc::new(AtomicBool::new(false));
         let (g, e) = (Arc::clone(&gate), Arc::clone(&ended));
+        let shared = Arc::clone(&cutter.shared);
         cutter
             .ask(
                 &part("a1b2c3"),
                 true,
                 Box::new(move || {
                     g.wait();
-                    std::thread::sleep(Duration::from_millis(50));
+                    // Goes on only once the drop has closed the queue, so the
+                    // job waiting is dropped however late the test runs.
+                    let start = Instant::now();
+                    while !shared.lock().closed && start.elapsed() < HELD {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
                     e.store(true, Ordering::SeqCst);
                     None
                 }),
