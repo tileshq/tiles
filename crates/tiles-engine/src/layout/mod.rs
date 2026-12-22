@@ -1207,7 +1207,9 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
     if form.layout == Layout::Waterfall {
         waterfall::mend(intent);
     }
-    mend_highlight(form, intent, pal);
+    let unnamed = mend_highlight(form, intent, pal);
+    group_tail(form, intent, pal);
+    read_title(form, intent, pal, &unnamed);
     if intent.note.is_some() && intent.highlight.is_empty() {
         intent.note = None;
         intent
@@ -1282,10 +1284,10 @@ fn mend_numbers(form: &Form, intent: &mut Intent) {
 /// measure's value read as its row's category, a value that names nothing
 /// left out, a bar-line's line kept alone where the highlight and the title
 /// name it, a label the title does not name left out, one series kept where
-/// only one can take the accent, and the line or one series the title names
-/// taken where none is left, with one note on what the title check left
-/// out written once that highlight is known.
-fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
+/// only one can take the accent. It returns the highlight values the title
+/// check left out, for [`read_title`] to note once the line or one series
+/// the title names is taken where none is left.
+fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) -> Vec<String> {
     let asked = intent.highlight.clone();
     let mut unnamed: Vec<String> = Vec::new();
     if !intent.highlight.is_empty() && !form.takes_highlight() {
@@ -1392,14 +1394,14 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
     if form.layout == Layout::Donut {
         donut::mend(intent, &asked);
     }
-    read_title(form, intent, pal, &unnamed);
+    unnamed
 }
 
-/// [`mend_highlight`]'s last step: with no highlight left, the line or one
-/// series the title names takes it ([`title_highlight`]), and then the
-/// highlight values the title check left out, `unnamed`, quoted, are noted
-/// as left out, or, on a card left with no highlight, as drawing it as an
-/// overview.
+/// [`mend`]'s highlight step after [`group_tail`]: with no highlight left,
+/// the line or one series the title names takes it ([`title_highlight`]),
+/// and then the highlight values the title check left out, `unnamed`,
+/// quoted, are noted as left out, or, on a card left with no highlight, as
+/// drawing it as an overview.
 fn read_title(form: &Form, intent: &mut Intent, pal: &Palette, unnamed: &[String]) {
     let read = title_highlight(form, intent, pal);
     if !unnamed.is_empty() {
@@ -1422,6 +1424,180 @@ fn read_title(form: &Form, intent: &mut Intent, pal: &Palette, unnamed: &[String
         intent.notes.push(title_note(&h));
         intent.highlight = vec![h];
     }
+}
+
+/// The series name the tail of a crowded bar chart is grouped under.
+const OTHER: &str = "Other";
+
+/// [`mend`] for more series than a stacked, grouped or multi-line chart
+/// tells apart (ADR-171): Tiles keeps the named series and the largest of
+/// the rest, by the sum of their values' sizes, as many as the form can
+/// then tell apart. On stacked and grouped bars, whose parts add up, the
+/// others are summed into one series, `Other`, drawn last; a series already
+/// named `Other` joins it. Lines are often rates or averages, which do not
+/// add up, so a multi-line chart leaves the others out. The note names no
+/// series, so a card drawn from fetched rows keeps them on the machine
+/// (ADR-013). A list of measure columns, which are different measures, a
+/// highlight naming `Other` on bars, and lines whose left-out rows hold a
+/// period no kept line has, are left for [`validate`] to refuse.
+fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
+    let filled = matches!(
+        form.layout,
+        Layout::Grouped | Layout::Stacked | Layout::Shares
+    );
+    if !(filled || form.layout == Layout::Line)
+        || !intent.y_measures.is_empty()
+        || (filled && intent.highlight.iter().any(|h| h == OTHER))
+    {
+        return;
+    }
+    let (Some(sc), Some(yc), Some(xc)) = (
+        intent.column("series"),
+        intent.column("y"),
+        intent.column("x"),
+    ) else {
+        return;
+    };
+    let tone = intent.claim.tone;
+    let series = series_labels(form, intent, sc);
+    let named: Vec<bool> = series
+        .iter()
+        .map(|s| intent.highlight.contains(s))
+        .collect();
+    if !distinct_series_colours(form, &named, false, filled, pal, tone)
+        .is_err_and(|e| e.key == "fields.series")
+    {
+        return;
+    }
+    let kept_first = must_keep(form, intent, &series, named);
+    let rank = by_size(intent, &series, (sc, yc), &kept_first, filled);
+    let must = kept_first.iter().filter(|k| **k).count();
+    // Bars keep one colour for Other, so they keep at most two fewer than
+    // they hold; lines leave out at least one.
+    let room = series.len().saturating_sub(if filled { 2 } else { 1 });
+    let Some(k) = (must.max(1)..=room.min(rank.len())).rev().find(|&k| {
+        let mut marks: Vec<bool> = (0..series.len())
+            .filter(|i| rank[..k].contains(i))
+            .map(|i| kept_first[i])
+            .collect();
+        if filled {
+            marks.push(false);
+        }
+        distinct_series_colours(form, &marks, false, filled, pal, tone).is_ok()
+    }) else {
+        return;
+    };
+    let keep: Vec<String> = rank[..k].iter().map(|&i| series[i].clone()).collect();
+    let rows = &mut intent.table.rows;
+    let tail_row: Vec<bool> = rows
+        .iter()
+        .map(|row| !keep.contains(&row[sc].label()))
+        .collect();
+    // Whether a left-out or grouped row holds a period no kept row has.
+    let alone = (0..rows.len()).any(|t| {
+        tail_row[t]
+            && !(0..rows.len()).any(|r| !tail_row[r] && rows[r][xc].label() == rows[t][xc].label())
+    });
+    let tail = series.len() - k;
+    let which = if must > 0 {
+        format!("the named series and the {} largest besides", k - must)
+    } else {
+        format!("the {k} largest")
+    };
+    if !filled {
+        if alone {
+            return;
+        }
+        let kept: Vec<Vec<tiles_intent::Cell>> = std::mem::take(rows)
+            .into_iter()
+            .zip(tail_row)
+            .filter_map(|(row, t)| (!t).then_some(row))
+            .collect();
+        *rows = kept;
+        intent.notes.push(format!(
+            "Form {} tells at most {k} lines apart, so Tiles kept {which} and left out {tail} \
+             {}; lines are not summed, since they may be rates or averages.",
+            form.name,
+            if tail == 1 { "line" } else { "lines" }
+        ));
+        return;
+    }
+    for (row, t) in rows.iter_mut().zip(&tail_row) {
+        if *t {
+            row[sc] = tiles_intent::Cell::Text(OTHER.into());
+        }
+    }
+    // `Other` is drawn last: its rows move after the rest, unless that
+    // would move a period only it has.
+    if !alone {
+        let (kept, grouped): (Vec<_>, Vec<_>) = std::mem::take(rows)
+            .into_iter()
+            .zip(tail_row)
+            .partition(|(_, t)| !t);
+        *rows = kept
+            .into_iter()
+            .chain(grouped)
+            .map(|(row, _)| row)
+            .collect();
+    }
+    intent.notes.push(format!(
+        "Form {} tells at most {} series apart, so Tiles kept {which} and summed the other \
+         {tail} as one series, \"{OTHER}\".",
+        form.name,
+        k + 1
+    ));
+}
+
+/// The series [`group_tail`] must keep: the named, and without a highlight
+/// the one series a grouped-bar title names, read as [`title_highlight`]
+/// reads it, so that it can take the accent.
+fn must_keep(form: &Form, intent: &Intent, series: &[String], named: Vec<bool>) -> Vec<bool> {
+    let mut keep = named;
+    let title = &intent.title;
+    if intent.highlight.is_empty()
+        && form.layout == Layout::Grouped
+        && !series.iter().any(|s| first_word_letter(title, s))
+    {
+        let titled: Vec<usize> = (0..series.len())
+            .filter(|&i| title_names(title, &series[i]))
+            .collect();
+        if let [one] = titled[..] {
+            keep[one] = true;
+        }
+    }
+    keep
+}
+
+/// [`group_tail`]'s order of `series`: the ones it must keep first, then
+/// by the sum of their values' sizes in columns `(series, y)`, ties in
+/// data order. On bars a series named `Other` is left out of the order, so
+/// it is always grouped.
+fn by_size(
+    intent: &Intent,
+    series: &[String],
+    (sc, yc): (usize, usize),
+    kept_first: &[bool],
+    filled: bool,
+) -> Vec<usize> {
+    let mut size = vec![0.0_f64; series.len()];
+    for row in &intent.table.rows {
+        let (Some(v), Some(i)) = (
+            row[yc].number(),
+            series.iter().position(|s| *s == row[sc].label()),
+        ) else {
+            continue;
+        };
+        size[i] += v.abs();
+    }
+    let mut rank: Vec<usize> = (0..series.len())
+        .filter(|&i| !filled || series[i] != OTHER)
+        .collect();
+    rank.sort_by(|&a, &b| {
+        kept_first[b]
+            .cmp(&kept_first[a])
+            .then(size[b].total_cmp(&size[a]))
+    });
+    rank
 }
 
 /// [`mend_highlight`] for a highlight naming a bar-line's `line` the title

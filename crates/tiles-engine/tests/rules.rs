@@ -3278,6 +3278,185 @@ fn more_series_than_the_palette_can_tell_apart_are_refused_in_every_theme() {
     }
 }
 
+/// The intent after the MCP route's corrections, its notes and its scene.
+fn mended_scene(v: &serde_json::Value) -> (tiles_intent::Intent, Result<Scene, RenderError>) {
+    let e = engine();
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    e.mend(&mut intent);
+    let s = e.scene(&intent, &Options::default());
+    (intent, s)
+}
+
+/// The series of `intent` in the order it draws them, each with its values
+/// summed.
+fn series_sums(intent: &tiles_intent::Intent) -> Vec<(String, f64)> {
+    let sc = intent.column("series").unwrap();
+    let yc = intent.column("y").unwrap();
+    let mut out: Vec<(String, f64)> = Vec::new();
+    for row in &intent.table.rows {
+        let l = row[sc].label();
+        let v = row[yc].number().unwrap_or(0.0);
+        match out.iter_mut().find(|(k, _)| *k == l) {
+            Some((_, sum)) => *sum += v,
+            None => out.push((l, v)),
+        }
+    }
+    out
+}
+
+/// Cloud spend by service over three months: five services, Compute named.
+fn cloud_spend() -> serde_json::Value {
+    let services = [
+        ("Support", 2.0),
+        ("Compute", 40.0),
+        ("Network", 6.0),
+        ("Storage", 18.0),
+        ("Database", 25.0),
+    ];
+    let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
+        .iter()
+        .enumerate()
+        .flat_map(|(m, month)| {
+            services.map(|(s, k)| {
+                serde_json::json!({"month": month, "service": s, "k": k + f64::from(u8::try_from(m).unwrap())})
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "v": 1, "form": "stacked-bar", "title": "Compute drove cloud spend up in December",
+        "claim": {"kind": "change", "tone": "bad"}, "highlight": ["Compute"],
+        "fields": {"x": "month", "y": "k", "series": "service"}, "data": {"rows": rows}
+    })
+}
+
+/// More series than a form tells apart draw: the MCP route keeps the named
+/// series and the largest of the rest; on bars it sums the others into one
+/// series, `Other`, drawn last, and on lines it leaves them out, saying so
+/// in a note that names no series (ADR-171). The render route, which
+/// corrects nothing, still refuses.
+#[test]
+fn more_series_than_a_form_tells_apart_group_their_tail_as_other() {
+    // The plan's cloud spend: five services in a stacked bar, one named.
+    let v = cloud_spend();
+    assert!(scene_of(&v).is_err(), "unmended, five services are refused");
+    let (mended, s) = mended_scene(&v);
+    let s = s.unwrap_or_else(|e| panic!("cloud spend: {e}"));
+    let sums = series_sums(&mended);
+    let names: Vec<&str> = sums.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["Compute", "Storage", "Database", "Other"]);
+    assert_eq!(
+        sums[3].1,
+        (2.0 + 3.0 + 4.0) + (6.0 + 7.0 + 8.0),
+        "Other is Support and Network summed"
+    );
+    let total: f64 = series_sums(&tiles_intent::parse(&v.to_string()).unwrap())
+        .iter()
+        .map(|(_, v)| v)
+        .sum();
+    let kept: f64 = sums.iter().map(|(_, v)| v).sum();
+    assert!((total - kept).abs() < 1e-9, "no value is lost");
+    assert_eq!(
+        mended.notes,
+        [
+            "Form stacked-bar tells at most 4 series apart, so Tiles kept the named series \
+             and the 2 largest besides and summed the other 2 as one series, \"Other\"."
+        ]
+    );
+    for n in ["Support", "Network"] {
+        assert!(!mended.notes[0].contains(n), "the note names no series");
+    }
+    let compute: Vec<_> = s.marks().filter(|m| m.highlighted).collect();
+    assert!(
+        !compute.is_empty() && compute.iter().all(|m| m.emphasis == Emphasis::Bad),
+        "Compute keeps its red, the bad claim's highlight"
+    );
+    // Series that fit are left alone.
+    let (mended, _) = mended_scene(&{
+        let mut v = cloud_spend();
+        let four: Vec<serde_json::Value> = v["data"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["service"] != "Support")
+            .cloned()
+            .collect();
+        v["data"]["rows"] = four.into();
+        v
+    });
+    assert!(mended.notes.is_empty(), "{:?}", mended.notes);
+}
+
+/// Six lines with nothing named keep the five largest and leave the
+/// smallest out, summing nothing, since lines may be rates; six grouped bars
+/// keep the one series their title names (ADR-171).
+#[test]
+fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
+    let pal = engine().tokens().palette(Theme::default()).clone();
+    // Six lines with nothing named: the five largest, the smallest left
+    // out and nothing summed, since lines may be rates.
+    let rows: Vec<serde_json::Value> = (0..6)
+        .flat_map(|i| {
+            ["W1", "W2", "W3"]
+                .map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}))
+        })
+        .collect();
+    let mut v = intent(
+        "multi-line",
+        &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+        &rows,
+    );
+    v["title"] = "Six build jobs by week".into();
+    assert!(scene_of(&v).is_err(), "unmended, six lines are refused");
+    let (mended, s) = mended_scene(&v);
+    s.unwrap_or_else(|e| panic!("six lines: {e}"));
+    let limit = pal.series;
+    let sums = series_sums(&mended);
+    let names: Vec<&str> = sums.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names.len(),
+        limit,
+        "as many lines as the palette tells apart"
+    );
+    assert_eq!(names, ["job1", "job2", "job3", "job4", "job5"]);
+    assert!(
+        sums.iter().all(|(n, v)| {
+            let i: f64 = n[3..].parse().unwrap();
+            (*v - 3.0 * 10.0 * (i + 1.0)).abs() < 1e-9
+        }),
+        "every kept line keeps its own values: {sums:?}"
+    );
+    assert_eq!(
+        mended.notes,
+        [format!(
+            "Form multi-line tells at most {limit} lines apart, so Tiles kept the {limit} \
+             largest and left out 1 line; lines are not summed, since they may be rates or \
+             averages."
+        )]
+    );
+    // A line already named Other is a line like any other.
+    let mut v2 = v.clone();
+    v2["data"]["rows"][0]["s"] = "Other".into();
+    v2["data"]["rows"][1]["s"] = "Other".into();
+    v2["data"]["rows"][2]["s"] = "Other".into();
+    let (mended, _) = mended_scene(&v2);
+    assert!(
+        series_sums(&mended).iter().all(|(n, _)| n != "Other"),
+        "the smallest, Other, is left out"
+    );
+    // A grouped-bar title that names a small series keeps it, to take the
+    // accent.
+    let mut v = intent(
+        "grouped-bar",
+        &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+        &rows,
+    );
+    v["title"] = "job0 is the cheapest build job".into();
+    let (mended, s) = mended_scene(&v);
+    s.unwrap();
+    assert!(series_sums(&mended).iter().any(|(n, _)| n == "job0"));
+    assert_eq!(mended.highlight, ["job0"]);
+}
+
 #[test]
 fn k1_a_spotlight_on_one_line_draws_the_rest_in_ordered_context_greys_at_any_count() {
     let fields = serde_json::json!({"x": "q", "y": "v", "series": "s"});
