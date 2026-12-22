@@ -5191,48 +5191,69 @@ fn placeholders_draw_the_card_again_after_a_resize_that_keeps_every_row() {
 }
 
 #[test]
-fn a_card_whose_picture_comes_after_a_split_below_is_drawn_on_its_block() {
+fn a_card_whose_picture_comes_after_a_split_below_is_drawn_once_and_whole() {
     // An inline harness on the main screen types a block while its card's
     // picture is still being made, so no card is drawn yet; then a split
-    // opens below and the terminal pushes rows off its top as Ghostty
-    // does, first a blank row at the foot if there is one. Once the picture
-    // comes, the harness's next write draws the card once, on the rows the
-    // terminal now shows the block on (its text right of the card), not in
-    // a blank hole and not where the block used to be.
-    for (prompt, block) in [(&b"> "[..], 4u16), (b"\r\n> ", 3)] {
+    // opens below and the terminal drops rows as Ghostty does, blank rows
+    // at the foot first, then rows off its top. The main screen keeps its
+    // rows in the model, so once the picture comes the harness's next
+    // write draws the card once and whole, never a blank hole. Over enough
+    // blank foot rows the terminal moves nothing, so the card stands on its
+    // block, also when the harness then redraws its prompt with its cursor
+    // placed by number, as Codex does.
+    let at_top = [b"\x1b[1;1H".as_slice(), BLOCK, b"> "].concat();
+    let cases: [(Vec<u8>, &[u8], Option<u16>); 4] = [
+        (
+            [b"\x1b[6;1H".as_slice(), BLOCK, b"> "].concat(),
+            b"\x1b[?25h",
+            None,
+        ),
+        (
+            [b"\x1b[6;1H".as_slice(), BLOCK, b"\r\n> "].concat(),
+            b"\x1b[?25h",
+            None,
+        ),
+        (at_top.clone(), b"\x1b[?25h", Some(0)),
+        (at_top, b"\x1b[4;1H\x1b[2K> ", Some(0)),
+    ];
+    for (n, (screen, next, on)) in cases.into_iter().enumerate() {
         let fake = Fake {
             pending: true,
             ..Fake::default()
         };
         let mut p = Painter::new(10, 40, Route::KittyPlaceholders, fake);
         let mut term = vt100::Parser::new(10, 40, 0);
-        term.process(&p.feed(&[b"\x1b[6;1H".as_slice(), BLOCK, prompt].concat()));
+        term.process(&p.feed(&screen));
         assert!(
             card_rows_shown(&term, FIRST_CARD).is_empty(),
-            "{block}: no picture yet"
+            "{n}: no picture yet"
         );
         resize_as_ghostty(&mut term, 8, 40);
         term.process(&p.resize(8, 40));
         p.pictures.pending = false;
         p.pictures.fresh = vec!["a1b2c3".into()];
         term.process(&p.tick(Duration::from_millis(50)));
-        term.process(&p.feed(b"x"));
+        term.process(&p.feed(next));
         let rows = screen_rows(&term);
+        let shown = card_rows_shown(&term, FIRST_CARD);
         assert!(
-            rows[usize::from(block)]
-                .trim_end()
-                .ends_with("Signups dipped"),
-            "{block}: the terminal keeps the block there: {rows:?}"
+            (0..3).all(|r| shown.get(&r).is_some_and(|ys| ys.len() == 1)),
+            "{n}: every card row once: {shown:?} {rows:?}"
         );
-        let card: HashMap<usize, Vec<u16>> = (0..3u16)
-            .map(|n| (usize::from(n), vec![block + n]))
-            .collect();
-        assert_eq!(
-            card_rows_shown(&term, FIRST_CARD),
-            card,
-            "{block}: {rows:?}"
-        );
-        assert_eq!(tokens_shown(&term), Vec::<usize>::new(), "{block}");
+        assert_eq!(card_offsets(&shown).len(), 1, "{n}: one card: {rows:?}");
+        if let Some(block) = on {
+            assert!(
+                rows[usize::from(block)]
+                    .trim_end()
+                    .ends_with("Signups dipped"),
+                "{n}: the terminal keeps the block there: {rows:?}"
+            );
+            let card: HashMap<usize, Vec<u16>> = (0..3u16)
+                .map(|r| (usize::from(r), vec![block + r]))
+                .collect();
+            assert_eq!(shown, card, "{n}: on its block: {rows:?}");
+            assert_eq!(tokens_shown(&term), Vec::<usize>::new(), "{n}");
+        }
     }
 }
 
