@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use tiles_term::compose::types::Source;
 use tiles_term::image::Rgba;
 
-use super::paint::{CardInfo, Pictures};
+use super::paint::{CardInfo, Cut, CutWork, Pictures};
 
 /// Largest card file the wrapper reads.
 const MAX_CARD_BYTES: u64 = 16 * 1024 * 1024;
@@ -319,6 +319,21 @@ fn rows_of(img: &Rgba, rows: u16, first: u16, count: u16) -> Rgba {
     img.rows(u32::from(first) * per_row, u32::from(count) * per_row)
 }
 
+/// Pixels as PNG.
+fn encode(band: Rgba) -> Option<Vec<u8>> {
+    tiles_engine::frame_png(&tiles_engine::Frame {
+        width: i32::try_from(band.width).ok()?,
+        height: i32::try_from(band.height).ok()?,
+        rgba: band.data,
+    })
+}
+
+/// Rows `first` (from 0) to `first + count` of a card of `rows` rows drawn
+/// as `img`, as one PNG; `None` when it cannot be encoded.
+fn cut_pngs(img: &Rgba, rows: u16, first: u16, count: u16) -> Option<Vec<Vec<u8>>> {
+    Some(vec![encode(rows_of(img, rows, first, count))?])
+}
+
 /// Longest side of a card picture the wrapper decodes: the engine's widest
 /// card (2400 CSS pixels) at the largest scale (4) fits with room to spare.
 pub const MAX_SIDE: i32 = 16_384;
@@ -455,12 +470,7 @@ impl Pictures for CachePictures {
     }
 
     fn band_png(&mut self, id: &str, first: u16, count: u16) -> Option<Vec<u8>> {
-        let band = self.band(id, first, count)?;
-        tiles_engine::frame_png(&tiles_engine::Frame {
-            width: i32::try_from(band.width).ok()?,
-            height: i32::try_from(band.height).ok()?,
-            rgba: band.data,
-        })
+        encode(self.band(id, first, count)?)
     }
 
     fn frames(&mut self, id: &str) -> Vec<Vec<u8>> {
@@ -482,14 +492,51 @@ impl Pictures for CachePictures {
         if first == 0 && count >= card.rows {
             return Some(png);
         }
-        let frame = decode(&png)?;
-        let per_row = frame.height / u32::from(card.rows.max(1));
-        let band = frame.rows(u32::from(first) * per_row, u32::from(count) * per_row);
-        tiles_engine::frame_png(&tiles_engine::Frame {
-            width: i32::try_from(band.width).ok()?,
-            height: i32::try_from(band.height).ok()?,
-            rgba: band.data,
-        })
+        encode(rows_of(&decode(&png)?, card.rows, first, count))
+    }
+
+    /// The card's pixels as decoded once, or its PNG decoded by the work
+    /// and kept; an entrance frame's file read and decoded by the work,
+    /// under the same limits as any card file ([`MAX_CARD_BYTES`],
+    /// [`MAX_SIDE`], [`MAX_PIXELS`]). Only the card's geometry, had already,
+    /// and whether the frame's file is there are looked at now.
+    fn cut_work(&mut self, cut: &Cut) -> Option<CutWork> {
+        let card = self.card(&cut.id)?;
+        let Cut { first, count, .. } = *cut;
+        let rows = card.rows;
+        if first >= rows || count == 0 {
+            return None;
+        }
+        let count = count.min(rows - first);
+        if let Some(n) = cut.frame {
+            if n >= card.frames {
+                return None;
+            }
+            let path = self
+                .folder
+                .cards
+                .join(format!("{}-anim-{n:02}.png", cut.id));
+            if !std::fs::metadata(&path).ok()?.is_file() {
+                return None;
+            }
+            return Some(Box::new(move || {
+                let frame = decode(&read_file(&path, MAX_CARD_BYTES).ok()??)?;
+                cut_pngs(&frame, rows, first, count)
+            }));
+        }
+        let (pixels, id) = (self.pixels.clone(), cut.id.clone());
+        let (decoded, seen) = (pixels.get(&id), pixels.dropped());
+        let png = decoded.is_none().then(|| Arc::clone(&card.png));
+        Some(Box::new(move || {
+            let img = if let Some(img) = decoded {
+                img
+            } else {
+                let img = Arc::new(decode(&png?)?);
+                pixels.keep(&id, &img, seen);
+                img
+            };
+            cut_pngs(&img, rows, first, count)
+        }))
     }
 
     fn flat_png(&mut self, w: u32, h: u32, rgb: (u8, u8, u8)) -> Option<Vec<u8>> {
@@ -557,7 +604,7 @@ mod tests {
     use std::time::{Duration, Instant, SystemTime};
 
     use super::{CachePictures, Gate, MAX_SIDE, decode};
-    use crate::wrap::paint::Pictures as _;
+    use crate::wrap::paint::{Cut, CutWork, Pictures as _};
 
     /// A PNG of one opaque white pixel's header and data, with its size
     /// claimed as `w` by `h`.
@@ -641,6 +688,123 @@ mod tests {
         let flat = pictures.flat_png(8, 4, (10, 10, 10)).unwrap();
         let rgba = decode(&flat).unwrap();
         assert_eq!(&rgba.data[..4], &[10, 10, 10, 255]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The cutter's work for a card's rows and for a frame's, done on
+    /// another thread, gives the PNG cut here.
+    #[test]
+    fn a_cut_made_on_another_thread_is_the_cut_made_here() {
+        let (dir, mut pictures) = folder("cut-away");
+        let cards = dir.join("cards");
+        let whole = pictures.flat_png(64, 32, (10, 20, 30)).unwrap();
+        std::fs::write(cards.join("a1b2c3.png"), &whole).unwrap();
+        let frame = pictures.flat_png(64, 32, (40, 50, 60)).unwrap();
+        std::fs::write(cards.join("a1b2c3-anim-00.png"), &frame).unwrap();
+        std::fs::write(
+            cards.join("a1b2c3.json"),
+            r#"{"cols": 4, "rows": 2, "frames": 2, "session": "0000000000000007"}"#,
+        )
+        .unwrap();
+        let away = |work: CutWork| std::thread::spawn(work).join().unwrap();
+        let cut = |frame, first, count| Cut {
+            id: "a1b2c3".into(),
+            frame,
+            first,
+            count,
+        };
+        let band = pictures.cut_work(&cut(None, 1, 1)).unwrap();
+        assert_eq!(
+            away(band),
+            Some(vec![pictures.band_png("a1b2c3", 1, 1).unwrap()])
+        );
+        let part = pictures.cut_work(&cut(Some(0), 0, 1)).unwrap();
+        let here = pictures.frame_band_png("a1b2c3", 0, 0, 1).unwrap();
+        assert_eq!(away(part), Some(vec![here]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Asking for a cut reads, decodes and encodes nothing: the work does,
+    /// on the cutter's thread. A frame's file written again between the ask
+    /// and the work is cut as written then, and the card's pixels are
+    /// decoded only once its work runs.
+    #[test]
+    fn a_cut_is_read_decoded_and_encoded_only_by_its_work() {
+        let (dir, mut pictures) = folder("cut-later");
+        let cards = dir.join("cards");
+        let whole = pictures.flat_png(64, 32, (10, 20, 30)).unwrap();
+        std::fs::write(cards.join("a1b2c3.png"), &whole).unwrap();
+        let before = pictures.flat_png(64, 32, (40, 50, 60)).unwrap();
+        std::fs::write(cards.join("a1b2c3-anim-00.png"), &before).unwrap();
+        std::fs::write(
+            cards.join("a1b2c3.json"),
+            r#"{"cols": 4, "rows": 2, "frames": 2, "session": "0000000000000007"}"#,
+        )
+        .unwrap();
+        let away = |work: CutWork| std::thread::spawn(work).join().unwrap();
+        let cut = |frame| Cut {
+            id: "a1b2c3".into(),
+            frame,
+            first: 1,
+            count: 1,
+        };
+        let cut_before = pictures.frame_band_png("a1b2c3", 0, 1, 1).unwrap();
+        let part = pictures.cut_work(&cut(Some(0))).unwrap();
+        let after = pictures.flat_png(64, 32, (70, 80, 90)).unwrap();
+        std::fs::write(cards.join("a1b2c3-anim-00.png"), &after).unwrap();
+        let cut_after = pictures.frame_band_png("a1b2c3", 0, 1, 1).unwrap();
+        assert_ne!(cut_before, cut_after, "the two frames differ");
+        assert_eq!(
+            away(part),
+            Some(vec![cut_after]),
+            "the file as written then"
+        );
+        let band = pictures.cut_work(&cut(None)).unwrap();
+        assert!(pictures.pixels.get("a1b2c3").is_none(), "not decoded yet");
+        let made = away(band);
+        assert!(
+            pictures.pixels.get("a1b2c3").is_some(),
+            "decoded by the work"
+        );
+        assert_eq!(made, Some(vec![pictures.band_png("a1b2c3", 1, 1).unwrap()]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Only what can be cut is asked: no frame past the card's, no frame
+    /// file not there, no rows past the card's; a frame that is no picture
+    /// gives nothing where it is cut.
+    #[test]
+    fn a_cut_of_what_is_not_there_gives_nothing() {
+        let (dir, mut pictures) = folder("cut-none");
+        let cards = dir.join("cards");
+        let whole = pictures.flat_png(64, 32, (10, 20, 30)).unwrap();
+        std::fs::write(cards.join("a1b2c3.png"), &whole).unwrap();
+        std::fs::write(cards.join("a1b2c3-anim-00.png"), b"not a picture").unwrap();
+        std::fs::write(
+            cards.join("a1b2c3.json"),
+            r#"{"cols": 4, "rows": 2, "frames": 3, "session": "0000000000000007"}"#,
+        )
+        .unwrap();
+        let cut = |frame, first| Cut {
+            id: "a1b2c3".into(),
+            frame,
+            first,
+            count: 1,
+        };
+        assert!(
+            pictures.cut_work(&cut(Some(3), 0)).is_none(),
+            "past the frames"
+        );
+        assert!(pictures.cut_work(&cut(Some(1), 0)).is_none(), "no file");
+        assert!(pictures.cut_work(&cut(None, 2)).is_none(), "past the rows");
+        assert!(pictures.cut_work(&cut(None, 0)).is_some());
+        let broken = pictures.cut_work(&cut(Some(0), 0)).unwrap();
+        assert_eq!(std::thread::spawn(broken).join().unwrap(), None);
+        let other = Cut {
+            id: "d4e5f6".into(),
+            ..cut(None, 0)
+        };
+        assert!(pictures.cut_work(&other).is_none(), "no such card");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

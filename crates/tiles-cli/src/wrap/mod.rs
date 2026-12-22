@@ -6,6 +6,7 @@
 //! to draw over placeholder blocks, and a harness that gains a hook that draws
 //! in a terminal moves off it there.
 
+pub(crate) mod cutter;
 #[cfg(all(test, feature = "compose"))]
 mod differential;
 pub mod escape;

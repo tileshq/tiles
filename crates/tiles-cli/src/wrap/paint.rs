@@ -65,6 +65,15 @@
 //!   shows its current frame or the settled card, never the entrance from
 //!   the start; a moved card whose current frame is too large to send
 //!   again in a tick shows the next frame sent ahead, ahead of its turn;
+//! - pre-cut: no paint cuts a picture. A part of a card or of an entrance
+//!   frame, cut out at the screen's edge, a harness's footer or viewport, is
+//!   decoded, cut and encoded on the cutter's thread ([`super::cutter`]) and
+//!   placed at the first paint or tick once it is made, about a tick later;
+//!   its rows stand blanked meanwhile, and an entrance's clock stands while
+//!   its frame's part is cut. A card's new part takes the place of its
+//!   parts still waiting, so a moved card never waits behind cuts of places
+//!   it has left. A part of a card gone or drawn again since it was asked
+//!   for is never placed (ADR-162);
 //! - token text that is not drawn over, or is half typed, is blanked, and
 //!   so is a code fence line (```` ```tiles ````, ```` ``` ````) on the row
 //!   right above a block's first row or right below its last; any other
@@ -129,6 +138,7 @@ use tiles_term::detect::Route;
 use tiles_term::image::Rgba;
 use tiles_term::{kitty, sixel};
 
+use super::cutter::Cutter;
 use super::escape::Tracker;
 
 /// The string terminator, `ESC \`: ends a string the harness cut short,
@@ -151,6 +161,21 @@ pub struct CardInfo {
     /// Milliseconds from one entrance frame to the next.
     pub frame_ms: u16,
 }
+
+/// Pre-cut: a part of a card's picture to cut out on the cutter's thread
+/// ([`super::cutter`]): rows `first` (from 0) to `first + count` of card
+/// `id`, of its crisp picture or of its entrance frame `frame`, as one PNG.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Cut {
+    pub id: String,
+    pub frame: Option<u16>,
+    pub first: u16,
+    pub count: u16,
+}
+
+/// The work of a [`Cut`], for the cutter's thread: its PNG, `None` when the
+/// picture cannot be had.
+pub type CutWork = Box<dyn FnOnce() -> Option<Vec<Vec<u8>>> + Send>;
 
 /// Where the painter gets cards.
 pub trait Pictures {
@@ -182,6 +207,17 @@ pub trait Pictures {
     fn frame_source(&mut self, id: &str, n: u16, first: u16, count: u16) -> Option<Source> {
         let png = self.frame_band_png(id, n, first, count)?;
         Some(Box::new(move || crate::wrap::pictures::decode(&png)))
+    }
+    /// `cut` for the cutter's thread to make: what is cheap had now (which
+    /// file, which rows), the reading, decoding, cutting and encoding left
+    /// to the work. Here all had now, through [`Pictures::band_png`] and
+    /// [`Pictures::frame_band_png`].
+    fn cut_work(&mut self, cut: &Cut) -> Option<CutWork> {
+        let png = match cut.frame {
+            Some(n) => self.frame_band_png(&cut.id, n, cut.first, cut.count),
+            None => self.band_png(&cut.id, cut.first, cut.count),
+        };
+        Some(Box::new(move || Some(vec![png?])))
     }
     /// A flat picture `w` by `h` pixels in one colour, as PNG.
     fn flat_png(&mut self, w: u32, h: u32, rgb: (u8, u8, u8)) -> Option<Vec<u8>>;
@@ -279,8 +315,14 @@ struct Early {
 /// keyed by card id, first screen row and column.
 type Copies = HashMap<(String, i32, usize), Vec<(u16, u16)>>;
 
-/// Pre-cut: a band of card rows, first and last, with the PNG it encoded to.
-type Band = ((u16, u16), Rc<Vec<u8>>);
+/// Pre-cut: a cut the cutter made, with its PNGs.
+type Made = (Cut, Rc<Vec<Vec<u8>>>);
+
+/// Pre-cut: most cuts kept for one card, the newest.
+const MADE_PER_CARD: usize = 8;
+/// Pre-cut: most cards whose cuts are kept; past it those of cards not on
+/// screen go.
+const MADE_CARDS: usize = 16;
 
 /// Placement id of a card placed early; the backing is placement 1.
 const EARLY_PLACEMENT: u32 = 2;
@@ -382,6 +424,9 @@ struct Reel {
     frame_ms: u32,
     /// When the card first showed, which the frame on screen is timed from.
     since: Option<Duration>,
+    /// Since when the frame on screen has waited for its cut
+    /// ([`Painter::hold_reel`]): the entrance's clock stands meanwhile.
+    held: Option<Duration>,
 }
 
 impl Reel {
@@ -396,10 +441,13 @@ impl Reel {
             .map(|f| f.max(self.reached))
     }
 
-    /// Whether the entrance is over at `now`.
+    /// Whether the entrance is over at `now`: never while a frame waits
+    /// for its cut.
     fn over(&self, now: Duration) -> bool {
-        self.since
-            .is_some_and(|since| self.frame_at(now.saturating_sub(since)).is_none())
+        self.since.is_some_and(|since| {
+            self.frame_at(self.held.unwrap_or(now).saturating_sub(since))
+                .is_none()
+        })
     }
 }
 
@@ -409,6 +457,16 @@ impl Strip {
     fn top(&self) -> i32 {
         i32::from(self.y) - i32::from(self.lo) + 1
     }
+}
+
+/// Pre-cut: a picture ready to go up over card rows from the piece's first
+/// to `hi`: the entrance frame it shows (`None` for the crisp card), its
+/// image id and its bytes.
+struct Shot {
+    hi: u16,
+    frame: Option<u16>,
+    image: u32,
+    bytes: Vec<u8>,
 }
 
 /// One screen read: each row's characters and signature, the tokens on it,
@@ -486,9 +544,14 @@ pub struct Painter<P: Pictures> {
     ahead: bool,
     /// Pre-cut: each card's entrance.
     reels: HashMap<String, Reel>,
-    /// Pre-cut: the last band of rows encoded for each card, keyed by its
-    /// first and last row, sent again as it is when the card only moved.
-    bands: HashMap<String, Band>,
+    /// Pre-cut: cuts the cutter made for each card, oldest first, a few at
+    /// most ([`MADE_PER_CARD`]), sent again as they are when the card only
+    /// moved.
+    made: HashMap<String, Vec<Made>>,
+    /// Pre-cut: the thread that makes every cut ([`super::cutter`]).
+    cutter: Cutter,
+    /// Pre-cut: the cuts asked of the cutter and not back yet, by ticket.
+    asked: HashMap<u64, Cut>,
     /// Pre-cut: the tick in which each card still being typed was last
     /// placed again for a move; its next move waits for the next tick.
     replaced: HashMap<String, u128>,
@@ -844,7 +907,9 @@ impl<P: Pictures> Painter<P> {
             precut: false,
             ahead: true,
             reels: HashMap::new(),
-            bands: HashMap::new(),
+            made: HashMap::new(),
+            cutter: Cutter::new(),
+            asked: HashMap::new(),
             replaced: HashMap::new(),
             deferred: false,
             spent: 0,
@@ -1008,6 +1073,9 @@ impl<P: Pictures> Painter<P> {
     /// Writes only at ground state.
     pub fn tick(&mut self, now: Duration) -> Vec<u8> {
         self.set_now(now);
+        if self.route == Route::KittyPrecut && !self.broken {
+            self.take_cuts();
+        }
         let due = self.deferred || !self.doomed.is_empty() || self.stalled();
         if self.broken || !(self.motion || self.precut || due) {
             return self.pass(&[]);
@@ -1416,6 +1484,9 @@ impl<P: Pictures> Painter<P> {
             self.note(|| "not painted: the harness has a cursor saved".to_string());
             out.extend_from_slice(before);
             return out;
+        }
+        if self.route == Route::KittyPrecut {
+            self.take_cuts();
         }
         let mut paint = self.paint();
         if self.motion {
@@ -2259,7 +2330,19 @@ impl<P: Pictures> Painter<P> {
                 }
             }
         }
-        self.bands.retain(|id, _| best.contains_key(id));
+        // A cut still being made of a card gone is never placed; one made
+        // is kept, should the card come back.
+        let gone: HashSet<String> = self
+            .asked
+            .values()
+            .map(|c| &c.id)
+            .chain(self.reels.keys())
+            .filter(|id| !best.contains_key(*id))
+            .cloned()
+            .collect();
+        for id in gone {
+            self.drop_asked(&id);
+        }
         self.replaced.retain(|id, _| best.contains_key(id));
         let strips = &self.strips;
         self.resized.retain(|id| strips.contains_key(id));
@@ -2694,10 +2777,8 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
-    /// Card `id`'s rows `copy.lo` to `copy.hi` as a picture of its own for
-    /// the pre-cut and sixel routes, its left `width` columns, and the
-    /// image id it goes under. A pre-cut band is encoded once per set of
-    /// rows and sent again as it is while the card only moves.
+    /// Card `id`'s rows `copy.lo` to `copy.hi` as a sixel picture of its
+    /// own, its left `width` columns, and the image id it goes under.
     fn picture(
         &mut self,
         id: &str,
@@ -2707,6 +2788,35 @@ impl<P: Pictures> Painter<P> {
     ) -> Option<(u32, Vec<u8>)> {
         let count = copy.hi - copy.lo + 1;
         let image = self.take_image_id();
+        let bytes = self
+            .pictures
+            .band(id, copy.lo - 1, count)
+            .map(|b| sixel::encode(&left_part(b, width, card.cols)))?;
+        Some((image, bytes))
+    }
+
+    /// Pre-cut: the crisp card's rows `piece.lo` to `piece.hi`, its left
+    /// `width` columns, as a picture under an image id of its own. The whole
+    /// card is its own picture. A part of it is cut on the cutter's thread
+    /// and goes up once made ([`Painter::made_band`]); until then `None`, as
+    /// for a picture that cannot be had. A part is cut once for its rows and
+    /// sent again as it is while the card only moves.
+    fn precut_picture(
+        &mut self,
+        id: &str,
+        card: &CardInfo,
+        piece: Copy,
+        width: u16,
+    ) -> Option<Shot> {
+        let made;
+        let (png, hi): (&[u8], u16) = if piece.lo == 1 && piece.hi == card.rows {
+            (&card.png, piece.hi)
+        } else {
+            let (hi, pngs) = self.made_band(id, None, piece.lo, piece.hi)?;
+            made = pngs;
+            (made.first()?, hi)
+        };
+        let count = hi - piece.lo + 1;
         let (px_w, px_h) = card.size_px;
         let cut_w = u32::try_from(whole_px(
             f64::from(width) * f64::from(px_w) / f64::from(card.cols.max(1)),
@@ -2723,27 +2833,159 @@ impl<P: Pictures> Painter<P> {
             w: cut_w,
             h: band_h,
         });
-        let bytes = if self.route == Route::Sixel {
-            self.pictures
-                .band(id, copy.lo - 1, count)
-                .map(|b| sixel::encode(&left_part(b, width, card.cols)))
-        } else if copy.lo == 1 && copy.hi == card.rows {
-            let z = self.take_z();
-            Some(kitty::show_png_over(image, &card.png, width, count, cut, z))
-        } else {
-            let rows = (copy.lo, copy.hi);
-            let png = match self.bands.get(id) {
-                Some((at, png)) if *at == rows => Rc::clone(png),
-                _ => {
-                    let png = Rc::new(self.pictures.band_png(id, copy.lo - 1, count)?);
-                    self.bands.insert(id.to_string(), (rows, Rc::clone(&png)));
-                    png
+        let image = self.take_image_id();
+        let z = self.take_z();
+        let bytes = kitty::show_png_over(image, png, width, count, cut, z);
+        Some(Shot {
+            hi,
+            frame: None,
+            image,
+            bytes,
+        })
+    }
+
+    /// Pre-cut: the cut `cut` as made, if it is; else asks the cutter for
+    /// it, once, before the cuts ahead when `owed`, in place of the card's
+    /// owed cuts still waiting and its cuts ahead still waiting for other
+    /// rows: a card moved since needs only this one and those ahead of it.
+    /// Owed, one asked ahead and still waiting becomes owed. A cut that gave
+    /// nothing is had as no PNG and not asked for again.
+    fn cut(&mut self, cut: &Cut, owed: bool) -> Option<Rc<Vec<Vec<u8>>>> {
+        if let Some((_, pngs)) = self
+            .made
+            .get(&cut.id)
+            .and_then(|m| m.iter().rev().find(|(c, _)| c == cut))
+        {
+            return Some(Rc::clone(pngs));
+        }
+        if let Some(ticket) = self
+            .asked
+            .iter()
+            .find_map(|(t, c)| (c == cut).then_some(*t))
+        {
+            if owed {
+                for ticket in self.cutter.supersede(cut, Some(ticket)) {
+                    self.asked.remove(&ticket);
                 }
-            };
-            let z = self.take_z();
-            Some(kitty::show_png_over(image, &png, width, count, cut, z))
+            }
+            return None;
+        }
+        let Some(work) = self.pictures.cut_work(cut) else {
+            self.keep_made(cut.clone(), Vec::new());
+            return Some(Rc::new(Vec::new()));
         };
-        bytes.map(|b| (image, b))
+        if owed {
+            for ticket in self.cutter.supersede(cut, None) {
+                self.asked.remove(&ticket);
+            }
+        }
+        if let Some(ticket) = self.cutter.ask(cut, owed, work) {
+            self.asked.insert(ticket, cut.clone());
+            let (rows, frame) = (cut.first + 1..=cut.first + cut.count, cut.frame);
+            self.note(|| format!("{} rows {rows:?} of {frame:?} asked of the cutter", cut.id));
+        }
+        None
+    }
+
+    /// Pre-cut: card `id`'s rows `lo` to `hi` (from 1) of frame `frame` as
+    /// one PNG, with the last row it shows: the cut of those rows once made,
+    /// asked for if not; until it is, the newest made from the same first
+    /// row that ends higher, so a card typed at the foot of a full screen,
+    /// whose rows grow each tick, shows those made so far and gets the rest
+    /// as a strip under them. `None` while nothing of it is made; no PNG
+    /// once made for a picture that cannot be had.
+    fn made_band(
+        &mut self,
+        id: &str,
+        frame: Option<u16>,
+        lo: u16,
+        hi: u16,
+    ) -> Option<(u16, Rc<Vec<Vec<u8>>>)> {
+        let cut = Cut {
+            id: id.to_string(),
+            frame,
+            first: lo - 1,
+            count: hi - lo + 1,
+        };
+        if let Some(pngs) = self.cut(&cut, true) {
+            return Some((hi, pngs));
+        }
+        self.made
+            .get(id)?
+            .iter()
+            .rev()
+            .find(|(c, pngs)| {
+                c.frame == frame && c.first == lo - 1 && c.count < cut.count && !pngs.is_empty()
+            })
+            .map(|(c, pngs)| (lo + c.count - 1, Rc::clone(pngs)))
+    }
+
+    /// Pre-cut: whether card `id`'s rows `lo` to `hi` of frame `frame` are
+    /// made as one PNG.
+    fn has_made(&self, id: &str, frame: Option<u16>, lo: u16, hi: u16) -> bool {
+        self.made.get(id).is_some_and(|m| {
+            m.iter().any(|(c, pngs)| {
+                c.frame == frame && c.first + 1 == lo && c.first + c.count == hi && !pngs.is_empty()
+            })
+        })
+    }
+
+    /// Pre-cut: keeps `pngs`, cut `cut` as made, the card's oldest made
+    /// going past [`MADE_PER_CARD`].
+    fn keep_made(&mut self, cut: Cut, pngs: Vec<Vec<u8>>) {
+        if self.made.len() >= MADE_CARDS && !self.made.contains_key(&cut.id) {
+            let strips = &self.strips;
+            self.made.retain(|id, _| strips.contains_key(id));
+        }
+        let made = self.made.entry(cut.id.clone()).or_default();
+        made.retain(|(c, _)| *c != cut);
+        if made.len() >= MADE_PER_CARD {
+            made.remove(0);
+        }
+        made.push((cut, Rc::new(pngs)));
+    }
+
+    /// Pre-cut: takes the cuts the cutter has made since the last call into
+    /// [`Painter::made`]. One no longer asked for, its card gone or drawn
+    /// again since, is dropped, never placed. Any taken calls for a paint
+    /// at the next tick, which places its rows.
+    fn take_cuts(&mut self) {
+        for (ticket, pngs) in self.cutter.take() {
+            let Some(cut) = self.asked.remove(&ticket) else {
+                continue;
+            };
+            let (rows, frame) = (cut.first + 1..=cut.first + cut.count, cut.frame);
+            self.note(|| format!("{} rows {rows:?} of {frame:?} cut", cut.id));
+            self.keep_made(cut, pngs.unwrap_or_default());
+            self.deferred = true;
+        }
+    }
+
+    /// Waits until the cutter has made every cut asked of it; the next paint
+    /// or tick takes them.
+    #[cfg(test)]
+    fn settle_cuts(&self) {
+        self.cutter.settle();
+    }
+
+    /// Pre-cut: forgets card `id`'s cuts, made and asked: it was drawn
+    /// again, so none of its old picture is placed.
+    fn forget_cuts(&mut self, id: &str) {
+        self.made.remove(id);
+        self.drop_asked(id);
+    }
+
+    /// Pre-cut: drops the cuts of card `id` still being made, so none is
+    /// placed, and lets its entrance's clock go on: the card left the
+    /// screen.
+    fn drop_asked(&mut self, id: &str) {
+        if let Some(r) = self.reels.get_mut(id) {
+            r.held = None;
+        }
+        for ticket in self.cutter.forget(Some(id)) {
+            self.asked.remove(&ticket);
+        }
+        self.asked.retain(|_, c| c.id != id);
     }
 
     /// [`Painter::draw`] on the placeholder route: the card's placeholder
@@ -2802,8 +3044,11 @@ impl<P: Pictures> Painter<P> {
                 self.send_reel(&id, &card);
             }
         }
-        // Cards drawn again under their id change only in kitty (ADR-021).
-        let _ = self.pictures.redrawn();
+        // Cards drawn again under their id change only in kitty (ADR-021);
+        // a cut of one, made or being made, is of its old picture.
+        for id in self.pictures.redrawn() {
+            self.forget_cuts(&id);
+        }
         self.flush(out);
         let now = self.now;
         let gone: Vec<String> = self
@@ -2855,6 +3100,7 @@ impl<P: Pictures> Painter<P> {
                 reached: 0,
                 frame_ms: u32::from(card.frame_ms.max(1)),
                 since: None,
+                held: None,
             },
         );
         self.note(|| format!("{id} entrance of {n} frames queued"));
@@ -2869,7 +3115,7 @@ impl<P: Pictures> Painter<P> {
         self.shown.insert(id.to_string());
         let r = self.reels.get_mut(id)?;
         if let Some(since) = r.since {
-            return r.frame_at(now.saturating_sub(since));
+            return r.frame_at(r.held.unwrap_or(now).saturating_sub(since));
         }
         if r.sent < r.images.len() {
             let why = format!("{} of {} frames in the terminal", r.sent, r.images.len());
@@ -2881,6 +3127,31 @@ impl<P: Pictures> Painter<P> {
         let frame = r.frame_at(now.saturating_sub(since));
         self.note(|| format!("{id} entrance starts"));
         frame
+    }
+
+    /// Pre-cut: card `id`'s entrance frame waits for its cut: the
+    /// entrance's clock stands from now until that frame goes up, so every
+    /// frame still shows its time, as on foot (ADR-144).
+    fn hold_reel(&mut self, id: &str) {
+        let now = self.now;
+        if let Some(r) = self.reels.get_mut(id)
+            && r.since.is_some()
+            && r.held.is_none()
+        {
+            r.held = Some(now);
+            self.note(|| format!("{id} entrance waits for its cut"));
+        }
+    }
+
+    /// Pre-cut: card `id`'s entrance frame went up: a clock that stood for
+    /// its cut goes on from where it stood.
+    fn resume_reel(&mut self, id: &str) {
+        let now = self.now;
+        if let Some(r) = self.reels.get_mut(id)
+            && let Some(held) = r.held.take()
+        {
+            r.since = r.since.map(|since| since + now.saturating_sub(held));
+        }
     }
 
     /// Pre-cut: drops card `id`'s entrance, for the reason `why` the trace
@@ -2916,13 +3187,15 @@ impl<P: Pictures> Painter<P> {
     }
 
     /// Pre-cut: the picture of card rows `piece.lo` to `piece.hi` showing
-    /// entrance frame `frame`, `width` columns: the frame it shows, its
-    /// image id and its bytes. The frame sent ahead is placed when it is
-    /// the whole card and has not been placed before; else the frame's rows
-    /// are sent now. A whole card's frame already placed whose rows are too
-    /// large to send in a tick, as a moved dashboard's are, gives way to
-    /// the next frame sent ahead and never placed, ahead of its turn, so
-    /// the entrance goes on. Else why the frame cannot be shown.
+    /// entrance frame `frame`, `width` columns. The frame sent ahead is
+    /// placed when it is the whole card and has not been placed before; else
+    /// a whole frame's own file is sent now, and a part of a frame is cut on
+    /// the cutter's thread and sent once made ([`Painter::made_band`]):
+    /// `Ok(None)` until then, with the next frame's same rows asked for
+    /// ahead, and for the first frame the crisp card's. A whole card's frame already placed whose rows are too large
+    /// to send in a tick, as a moved dashboard's are, gives way to the next
+    /// frame sent ahead and never placed, ahead of its turn, so the entrance
+    /// goes on. Else why the frame cannot be shown.
     fn frame_picture(
         &mut self,
         id: &str,
@@ -2930,7 +3203,7 @@ impl<P: Pictures> Painter<P> {
         piece: Copy,
         width: u16,
         frame: u16,
-    ) -> Result<(u16, u32, Vec<u8>), String> {
+    ) -> Result<Option<Shot>, String> {
         let count = piece.hi - piece.lo + 1;
         let whole = piece.lo == 1 && piece.hi == card.rows;
         let missing = || format!("frame {frame} cannot be had");
@@ -2938,49 +3211,83 @@ impl<P: Pictures> Painter<P> {
         // The first frame from `from` sent ahead and never placed.
         let free = |r: &Reel, from: usize| (from..r.sent.min(r.used.len())).find(|j| !r.used[*j]);
         if whole && self.reels.get(id).and_then(|r| free(r, i)) == Some(i) {
-            return self.place_frame(id, i, width, count).ok_or_else(missing);
+            return self
+                .place_frame(id, i, width, count)
+                .map(Some)
+                .ok_or_else(missing);
         }
-        let png = self
-            .pictures
-            .frame_band_png(id, frame, piece.lo - 1, count)
-            .ok_or_else(missing)?;
+        let made;
+        let (png, hi): (&[u8], u16) = if whole {
+            made = Rc::new(vec![
+                self.pictures
+                    .frame_band_png(id, frame, 0, count)
+                    .ok_or_else(missing)?,
+            ]);
+            (&made[0], piece.hi)
+        } else {
+            let made_now = self.made_band(id, Some(frame), piece.lo, piece.hi);
+            // The next frame's same rows ahead; while the first waits, the
+            // crisp card's too, which shows at once should the entrance be
+            // dropped, its part too large to send.
+            let next = (frame.saturating_add(2) < card.frames).then_some(frame + 1);
+            let crisp = made_now.is_none() && frame == 1;
+            for frame in [next.map(Some), crisp.then_some(None)]
+                .into_iter()
+                .flatten()
+            {
+                let cut = Cut {
+                    id: id.to_string(),
+                    frame,
+                    first: piece.lo - 1,
+                    count,
+                };
+                let _ = self.cut(&cut, false);
+            }
+            let Some((hi, pngs)) = made_now else {
+                return Ok(None);
+            };
+            made = pngs;
+            (made.first().ok_or_else(missing)?, hi)
+        };
         if png.len() <= SEND_BUDGET {
             let image = self.take_image_id();
             let z = self.take_z();
-            return Ok((
-                frame,
+            let rows = hi - piece.lo + 1;
+            return Ok(Some(Shot {
+                hi,
+                frame: Some(frame),
                 image,
-                kitty::show_png_over(image, &png, width, count, None, z),
-            ));
+                bytes: kitty::show_png_over(image, png, width, rows, None, z),
+            }));
         }
+        let size = png.len();
         let next = self
             .reels
             .get(id)
             .filter(|_| whole)
             .and_then(|r| free(r, i + 1));
         match next.and_then(|j| self.place_frame(id, j, width, count)) {
-            Some(placed) => Ok(placed),
-            None => Err(format!("frame {frame} is {} bytes", png.len())),
+            Some(placed) => Ok(Some(placed)),
+            None => Err(format!("frame {frame} is {size} bytes")),
         }
     }
 
     /// Pre-cut: places card `id`'s entrance frame `i` (from 0), sent ahead,
-    /// over `count` rows of `width` columns, and records it placed: the
-    /// frame it shows, from 1, its image id and its bytes.
-    fn place_frame(
-        &mut self,
-        id: &str,
-        i: usize,
-        width: u16,
-        count: u16,
-    ) -> Option<(u16, u32, Vec<u8>)> {
+    /// over the whole card's `count` rows of `width` columns, and records it
+    /// placed: the frame it shows, from 1, its image id and its bytes.
+    fn place_frame(&mut self, id: &str, i: usize, width: u16, count: u16) -> Option<Shot> {
         let frame = u16::try_from(i + 1).ok()?;
         let z = self.take_z();
         let r = self.reels.get_mut(id)?;
         let image = *r.images.get(i)?;
         r.used[i] = true;
         r.reached = r.reached.max(frame);
-        Some((frame, image, kitty::place(image, 1, width, count, z, None)))
+        Some(Shot {
+            hi: count,
+            frame: Some(frame),
+            image,
+            bytes: kitty::place(image, 1, width, count, z, None),
+        })
     }
 
     /// Blanks screen rows `ys` from column `col`, `width` columns, on the
@@ -3043,8 +3350,12 @@ impl<P: Pictures> Painter<P> {
         // band drawn on rows of another height.
         let grows = old.last().is_some_and(|s| copy.hi > s.hi);
         let merge = (old.len() > 1 || grows) && frame.is_none() && self.whole.contains(id);
+        // Strips placed short of the copy while the rest was cut go up again
+        // as one once a cut of all its rows is made.
+        let fuller = grows && self.has_made(id, frame, copy.lo, copy.hi);
         let stays = !old.is_empty()
             && !merge
+            && !fuller
             && !self.resized.contains(id)
             && old.first().is_some_and(|s| s.lo == copy.lo)
             && old.iter().all(|s| {
@@ -3074,11 +3385,13 @@ impl<P: Pictures> Painter<P> {
         }
         if from > copy.hi {
             self.deferred |= waits;
+            if waits && !(copy.lo == 1 && copy.hi == card.rows) {
+                // The tick's paint places it: its cut is asked for now, so
+                // that it is made by then.
+                let _ = self.made_band(id, frame, copy.lo, copy.hi);
+            }
             self.keep_strips(id, old);
             return;
-        }
-        if paced {
-            self.replaced.insert(id.to_string(), tick);
         }
         let piece = Copy {
             y: copy.y + (from - copy.lo),
@@ -3087,11 +3400,15 @@ impl<P: Pictures> Painter<P> {
         };
         let rows = piece.y.max(typed.start)..(piece.y + (piece.hi - piece.lo + 1)).min(typed.end);
         self.blank_rows(out, rows, copy.col, card.cols, width, sigs);
-        let picture = if let Some(f) = frame {
+        let shot = if let Some(f) = frame {
             match self.frame_picture(id, card, piece, width, f) {
-                Ok((shown, image, bytes)) => {
-                    frame = Some(shown);
-                    Some((image, bytes))
+                Ok(Some(shot)) => {
+                    self.resume_reel(id);
+                    Some(shot)
+                }
+                Ok(None) => {
+                    self.hold_reel(id);
+                    None
                 }
                 Err(why) => {
                     // A frame that cannot be sent in a tick, with none
@@ -3103,24 +3420,30 @@ impl<P: Pictures> Painter<P> {
                 }
             }
         } else {
-            self.picture(id, card, piece, width)
+            self.precut_picture(id, card, piece, width)
         };
-        let Some((image, bytes)) = picture else {
+        // A part still being cut leaves its rows blanked and the strips in
+        // place as they are until a paint once it is made.
+        let Some(shot) = shot else {
             self.keep_strips(id, old);
             return;
         };
         if paced {
-            self.spent += bytes.len();
+            // Placed again for this tick; one still being cut keeps the
+            // tick's place for a paint once it is made.
+            self.replaced.insert(id.to_string(), tick);
+            self.spent += shot.bytes.len();
         }
+        frame = shot.frame;
         cup(out, piece.y, piece.col);
-        out.extend(bytes);
+        out.extend(shot.bytes);
         let strip = Strip {
             y: piece.y,
             col: piece.col,
             lo: piece.lo,
-            hi: piece.hi,
+            hi: shot.hi,
             width,
-            image,
+            image: shot.image,
             frame,
         };
         let kept = if stays { old } else { self.replace(old) };
