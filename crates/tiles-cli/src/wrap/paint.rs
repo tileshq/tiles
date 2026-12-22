@@ -93,7 +93,7 @@
 //!   as new pictures of its visible rows, and a moved card is placed under
 //!   new image ids, above the old ones, since Warp ignores crop rectangles
 //!   and keeps old copies; a replaced row a body row of the card's new
-//!   picture covers is deleted in the first paint or tick a tick later,
+//!   picture overlaps is deleted in the first paint or tick a tick later,
 //!   never in the update that places its cover, since Warp then showed no
 //!   card until it had decoded the new one (ADR-126), and every other
 //!   replaced row, which would show over the harness's text, in that update
@@ -3951,9 +3951,11 @@ impl<P: Pictures> Painter<P> {
 
     /// Pre-cut: takes away `old`, the strips `new` has just gone up over,
     /// and keeps none of them, a row at a time (ADR-161). A row of `old`
-    /// under a row of `new` that shows a row of the card's body, not its
-    /// first or last row (`rows` in all), whose margins its shadow and
-    /// corners leave clear, goes a tick later ([`Painter::retire`]): Warp
+    /// any of whose columns a row of `new` overlaps that shows a row of the
+    /// card's body, not its first or last row (`rows` in all), whose
+    /// margins its shadow and corners leave clear, goes a tick later
+    /// ([`Painter::retire`]), even where it stands past the new row's
+    /// edge, as when the card is placed again narrower: Warp
     /// showed no card for up to 100 ms when a picture was deleted in the
     /// update that placed what replaced it, since it shows a new picture
     /// only once it has decoded it, and until then the old row stands in
@@ -3974,14 +3976,14 @@ impl<P: Pictures> Painter<P> {
         let (left, right) = (new.col, new.col + new.width);
         let (lo, rows) = (i64::from(new.lo), i64::from(rows));
         // Whether `new` keeps a row of an older picture, showing card row
-        // `row.row`, at screen row `y` now: it covers it with a row of the
+        // `row.row`, at screen row `y` now: it overlaps it with a row of the
         // card's body, or with the same row, as when the screen scrolled
         // both with the text.
         let keeps = move |row: &DoomedRow, y: i64| {
             let shown = lo + (y - top);
             (top..=last).contains(&y)
-                && left <= row.col
-                && row.col + row.width <= right
+                && row.col < right
+                && left < row.col + row.width
                 && ((2..rows).contains(&shown) || shown == i64::from(row.row))
         };
         // Rows replaced by an earlier move and still waiting go now where

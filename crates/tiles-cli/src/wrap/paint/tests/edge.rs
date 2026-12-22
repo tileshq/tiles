@@ -29,6 +29,8 @@ struct Placed {
     image: u32,
     top: i32,
     rows: u16,
+    /// When a later placement first went up over any of its screen rows.
+    under: Option<u64>,
 }
 
 /// A terminal with pictures.
@@ -155,10 +157,20 @@ impl Term {
         match get("a") {
             Some("T" | "p") if self.images.contains_key(&image) => {
                 let (y, _) = self.cells.screen().cursor_position();
+                let (top, rows) = (i32::from(y), u16::try_from(num("r")).unwrap());
+                for p in &mut self.placed {
+                    if p.under.is_none()
+                        && p.top < top + i32::from(rows)
+                        && top < p.top + i32::from(p.rows)
+                    {
+                        p.under = Some(self.ms);
+                    }
+                }
                 self.placed.push(Placed {
                     image,
-                    top: i32::from(y),
-                    rows: u16::try_from(num("r")).unwrap(),
+                    top,
+                    rows,
+                    under: None,
                 });
             }
             Some("d") => {
@@ -251,6 +263,32 @@ fn screen(rows: u16, card: u16, top: i32) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// [`screen`]'s screen of 60 columns with the block's tokens from column
+/// `col` (from 0) and, when `panel` is given, a panel's text from that
+/// column on every row, which bounds the card's width there.
+fn screen_beside(card: u16, top: i32, col: u16, panel: Option<u16>) -> Vec<u8> {
+    let mut out = String::from("\x1b[?2026h");
+    for y in 0..24u16 {
+        let row = i32::from(y) - top + 1;
+        let _ = write!(out, "\x1b[{};1H\x1b[K", y + 1);
+        if (1..=i32::from(card)).contains(&row) {
+            let _ = write!(
+                out,
+                "\x1b[{};{}H[tile:a1b2c3 {row:02}/{card:02}]",
+                y + 1,
+                col + 1
+            );
+        } else {
+            let _ = write!(out, "reply line {}", i32::from(y) - top);
+        }
+        if let Some(x) = panel {
+            let _ = write!(out, "\x1b[{};{}H| panel", y + 1, x + 1);
+        }
+    }
+    out.push_str("\x1b[?2026l");
+    out.into_bytes()
+}
+
 /// What the judges found over a run.
 #[derive(Debug, Default)]
 struct Found {
@@ -261,6 +299,9 @@ struct Found {
     /// Points at which a row of the card's body that showed a picture lost
     /// it while its block was still there.
     blank_points: usize,
+    /// The longest a placement stayed up after a later one went up over
+    /// its rows, in ms.
+    buried_ms: u64,
     /// Points checked.
     points: usize,
     /// Image ids sent over the run.
@@ -307,6 +348,10 @@ fn run(
                     // terminal has ended so far in this write.
                     let place: Option<i32> = places[(term.ends - ends).min(places.len() - 1)];
                     found.points += 1;
+                    let buried = term.placed.iter().filter_map(|p| p.under);
+                    found.buried_ms = buried
+                        .map(|at| term.ms - at)
+                        .fold(found.buried_ms, u64::max);
                     let drawn = term.drawn();
                     let inside =
                         |y: i32| place.is_some_and(|top| (top..top + i32::from(card)).contains(&y));
@@ -544,6 +589,46 @@ fn precut_a_full_width_rule_on_the_last_row_leaves_no_picture_over_the_text() {
         assert_eq!(
             found.blank_points, 0,
             "decoding in {decode_ms} ms: {found:?}"
+        );
+    }
+}
+
+/// A 10-row card of 40 columns typed whole at screen row 4 from column 0,
+/// then placed again where it stands 30 columns wide, a panel's text from
+/// column 30 bounding it; then 40 wide from column 6; then three rows up,
+/// 30 wide from column 2. Each old row a body row of the new picture
+/// overlaps stays under it a tick, so a terminal that draws a picture only
+/// once it has decoded it never loses a body row, and it goes at the
+/// tick's paint. Deleting the old rows not inside the new picture's
+/// columns at once, as the painter did, left the card blank in Warp.
+#[test]
+fn precut_a_card_placed_again_narrower_or_at_another_column_is_never_blank() {
+    let steps = vec![
+        (100, screen_beside(10, 4, 0, None)),
+        (300, screen_beside(10, 4, 0, Some(30))),
+        (400, screen_beside(10, 4, 6, None)),
+        (500, screen_beside(10, 1, 2, Some(32))),
+    ];
+    for decode_ms in [0, 40] {
+        let fake = Fake {
+            rows: 10,
+            cols: 40,
+            ..Fake::default()
+        };
+        let p = Painter::new(24, 60, Route::KittyPrecut, fake);
+        let found = run(p, 24, 60, 10, decode_ms, &steps);
+        assert!(found.points > 0);
+        assert_eq!(
+            found.blank_points, 0,
+            "decoding in {decode_ms} ms: {found:?}"
+        );
+        assert_eq!(
+            found.stale_points, 0,
+            "decoding in {decode_ms} ms: {found:?}"
+        );
+        assert!(
+            found.buried_ms <= 50,
+            "decoding in {decode_ms} ms, an old row stayed over a tick: {found:?}"
         );
     }
 }

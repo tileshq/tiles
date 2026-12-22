@@ -2,7 +2,7 @@
 
 - Status: Accepted; amends [ADR-044](ADR-044-precut-card-whole-from-its-first-row.md)'s "a replaced picture goes a tick later" and "a whole card is one picture", and [ADR-126](ADR-126-a-replaced-precut-picture-goes-at-the-first-paint-a-tick-on.md), and [ADR-162](ADR-162-a-precut-cards-parts-are-cut-on-a-thread-of-their-own.md)'s part of a partly visible card's rows: a card's rows are cut whole, once, and asked for as soon as the card is in the cache, and a card shown while its entrance's frames are cut ahead shows settled
 - Date: 2026-12-21
-- Decision: On the pre-cut route every picture of a card is one image per card row; a replaced row waits a tick only where a body row of its card's new picture covers it, and every other replaced row is deleted in the update that places the new picture
+- Decision: On the pre-cut route every picture of a card is one image per card row; a replaced row waits a tick only where a body row of its card's new picture overlaps it, and every other replaced row is deleted in the update that places the new picture
 
 ## Context
 
@@ -22,7 +22,7 @@ A whole picture cannot be cut down to its covered part in Warp. Warp ignores kit
   - A card first shown while its entrance's frames are still being cut ahead shows settled and never plays its entrance, as a card shown before its entrance was in the terminal did before this record. The cut comes before the sending, so the time in which a card typed soon after it reached the cache loses its entrance grows by the cut of the crisp card and its 8 frames: up to about 39 ms for a card and 135 ms for a dashboard a picture in a debug build, not measured in a release build. The recordings type cards 91 to 283 ms after they reach the cache.
   - A card's made cuts are kept up to 64 a card (`MADE_PER_CARD`, 8 before), enough for its crisp rows and every entrance frame's.
 - **A covered row waits; a bare row goes.** When a card is placed again, each row of the old picture is judged by where it shows now.
-  - It waits a tick, as ADR-044/126 set, if all of these hold: a row of the new picture covers it; that new row is a row of the card's body (not its first or last row, the shadow's margins) or the same card row; and the old row's columns are inside the new picture's.
+  - It waits a tick, as ADR-044/126 set, if all of these hold: a row of the new picture covers it; that new row is a row of the card's body (not its first or last row, the shadow's margins) or the same card row; and the old row's columns overlap the new picture's, even where the old row reaches past them, as when the card is placed again narrower or at another column.
   - Any other old row is deleted in the update that places the new picture, after the placements.
   - A row that waits is judged again at the next move, and deleted then if nothing covers it any more.
   - A card that leaves the screen still takes all its rows at once.
@@ -30,11 +30,11 @@ A whole picture cannot be cut down to its covered part in Warp. Warp ignores kit
   - The painter counts scroll lines and keeps, for each strip, the count from when it went up. A row's place now is its place then less the lines scrolled since.
   - Some moves of the lines it does not count: a region scroll, a reverse index at the top, `CSI T`, `L` or `M`, a reset, a resize, and text that may wrap past the last column and ends on the bottom margin. After one of those, where every older row stands is not known, so every replaced row waits a tick, as before, and none is deleted in the update that places its cover.
 
-Warp's blank came from deleting a picture in the same update that placed its cover, and that stays forbidden: a covered row is never deleted in that update. Only the uncovered edge changes. Nothing new ever covered it, so deleting it at once leaves nothing missing.
+Warp's blank came from deleting a picture in the same update that placed its cover, and that stays forbidden: a row any body row of the new picture overlaps is never deleted in that update. Only the uncovered edge changes: the old rows no new row overlaps at all. Nothing new ever covered them, so deleting them at once leaves nothing missing.
 
 ## Consequences
 
-- A card moved as the painter follows leaves no picture row over the harness's text at any update's end, including each update of a read that holds several, once it stands a picture a row.
+- A card moved as the painter follows leaves no picture row over the harness's text at any update's end, including each update of a read that holds several, once it stands a picture a row and keeps its width and column.
 - The model terminal in `crates/tiles-cli/src/wrap/paint/tests/edge.rs` judges every point a terminal may draw, with a decode delay like Warp's and without one. Its tests:
   - `precut_a_moved_card_leaves_no_picture_over_the_text`
   - `precut_a_card_moved_during_its_entrance_leaves_no_picture_over_the_text`
@@ -43,16 +43,18 @@ Warp's blank came from deleting a picture in the same update that placed its cov
   - `precut_a_card_typed_and_streamed_under_leaves_no_picture_over_the_text`
   - `precut_a_card_scrolled_by_a_wrapping_line_is_never_blank_where_it_was_drawn`
   - `precut_a_full_width_rule_on_the_last_row_leaves_no_picture_over_the_text`
+  - `precut_a_card_placed_again_narrower_or_at_another_column_is_never_blank`
 
   The first three fail on the painter before this record, with up to 9 rows of the card over the text. With every replaced row deleted at once, the blank tests fail.
-- The old one-tick edge remains after a move the painter does not follow, and for a card still up as one whole picture. A card moved after any of these still shows its old edge over the text for a tick in Warp, Rex and WezTerm:
+- The old one-tick edge remains after a move the painter does not follow, for a card still up as one whole picture, and for a card placed again narrower or at another column. A card moved after any of these still shows its old edge over the text for a tick in Warp, Rex and WezTerm:
   - a region scroll (margins set);
   - a reverse index at the top;
   - `CSI T`, `L` or `M`;
   - `ESC c`;
   - a resize;
   - text that may wrap past the last column and ends on the bottom margin;
-  - any move of a whole card typed before its rows are made, before it goes up a picture a row (`Painter::whole_picture`).
+  - any move of a whole card typed before its rows are made, before it goes up a picture a row (`Painter::whole_picture`);
+  - a card placed again narrower, as when a panel's text right of its tokens bounds it, or at another column: an old row a body row of the new picture overlaps waits a tick, so its part past the new picture's columns shows over the text for that tick. Deleting it at once would leave Warp no card under the new rows until they decode, ADR-044's blank, since Warp ignores the crop that could cut the old row to its covered part.
 
   A harness that adds its history lines inside a scroll region, as an inline TUI with margins and reverse index does, keeps the old edge. Following region scrolls is left to a later change.
 - Replaying the 78 recorded sessions in the gate set through the painter into that model, main at `1736b99d` against this change, with each cut made where it is asked (`TILES_CUT_INLINE=1`):
