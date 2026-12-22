@@ -2271,11 +2271,15 @@ impl<P: Pictures> Painter<P> {
     /// over but too narrow to cover: a card narrower than its 19-character
     /// token covers only the token's first columns, and the rest, left as
     /// they are, stand beside it as a column of each token's end (`5]`).
+    /// The text route draws no card, so its tokens stay whole.
     fn token_ends(
         &mut self,
         best: &HashMap<String, Copy>,
         found: &[(u16, Token)],
     ) -> Vec<(u16, usize, usize)> {
+        if self.route == Route::Text {
+            return Vec::new();
+        }
         let mut ends = Vec::new();
         let mut ids: Vec<&String> = best.keys().collect();
         ids.sort();
