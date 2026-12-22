@@ -33,7 +33,7 @@ fn scene_of(v: &Value) -> Result<Scene, String> {
 fn mended(v: &Value) -> Scene {
     let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
     let sent = intent.highlight.clone();
-    assert!(!sent.is_empty());
+    assert_ne!(sent.len(), 0);
     engine().mend(&mut intent);
     assert_eq!(intent.highlight, sent, "{:?}", intent.notes);
     assert!(
@@ -338,30 +338,122 @@ fn a_log_scale_hovers_each_value_in_figures() {
     );
 }
 
-/// A line card's labels under the plot, for `xs` along its x axis.
-fn labels_under(xs: &[String]) -> Vec<String> {
+/// The labels drawn under a scene's plot, with their x.
+fn drawn_under(scene: &Scene) -> Vec<(String, f32)> {
+    scene
+        .part(Part::AxisLabel)
+        .filter_map(|i| match &i.shape {
+            Shape::Text {
+                text,
+                x,
+                anchor: Anchor::Middle,
+                ..
+            } => Some((text.clone(), *x)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A card of `form` with `xs` along its x axis.
+fn along(form: &str, xs: &[String]) -> Scene {
     let rows: Vec<Value> = xs
         .iter()
         .enumerate()
         .map(|(i, x)| json!({"at": x, "orders": 100 + i * 10}))
         .collect();
-    let v = json!({"v":1,"form":"line","title":"Orders rose every period",
+    let v = json!({"v":1,"form":form,"title":"Orders rose every period",
         "claim":{"kind":"trend","tone":"good"},"fields":{"x":"at","y":"orders"},
         "data":{"rows":rows}});
-    let scene = scene_of(&v).unwrap();
-    scene
-        .part(Part::AxisLabel)
-        .filter(|i| {
-            matches!(
-                i.shape,
-                Shape::Text {
-                    anchor: Anchor::Middle,
-                    ..
-                }
+    scene_of(&v).unwrap()
+}
+
+/// A line card's labels under the plot, for `xs` along its x axis.
+fn labels_under(xs: &[String]) -> Vec<String> {
+    drawn_under(&along("line", xs))
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect()
+}
+
+/// That each day a label is drawn on shows its date once, as the first
+/// label drawn on it, and every other label is a time: `at` gives each
+/// row's x and `date` the date of row `i`. A label moved in from the card's
+/// edge sits at no row; it is the first or last drawn.
+fn assert_dated(drawn: &[(String, f32)], at: &[f32], date: impl Fn(usize) -> String) {
+    let mut seen: Vec<String> = Vec::new();
+    for (k, (text, x)) in drawn.iter().enumerate() {
+        let day = if let Some(i) = at.iter().position(|a| (a - x).abs() < 0.01) {
+            date(i)
+        } else {
+            assert!(k == 0 || k + 1 == drawn.len(), "{text} at {x}: {drawn:?}");
+            if text.contains(':') {
+                continue;
+            }
+            text.clone()
+        };
+        if seen.last() == Some(&day) {
+            assert!(text.contains(':'), "{text} on {day}: {drawn:?}");
+        } else {
+            assert_eq!(*text, day, "{drawn:?}");
+            assert!(!seen.contains(&day), "{drawn:?}");
+            seen.push(day);
+        }
+    }
+    assert!(seen.len() > 1, "{drawn:?}");
+}
+
+#[test]
+fn a_thinned_run_of_times_dates_each_day_it_draws() {
+    // Hourly at half past over ten days: no round step holds, so every
+    // n-th label is kept.
+    let stamps: Vec<String> = (0..240)
+        .map(|i| format!("2026-12-{:02}T{:02}:30:00Z", 10 + i / 24, i % 24))
+        .collect();
+    let scene = along("line", &stamps);
+    let at: Vec<f32> = lines(&scene)[0].iter().map(|p| p.0).collect();
+    assert_eq!(at.len(), 240);
+    assert_dated(&drawn_under(&scene), &at, |i| {
+        format!("{} Dec", 10 + i / 24)
+    });
+    // Twice a day over sixty days from 1 November.
+    let day = |i: usize| match 1 + i / 2 {
+        d @ ..=30 => (d, "Nov"),
+        d => (d - 30, "Dec"),
+    };
+    let stamps: Vec<String> = (0..120)
+        .map(|i| {
+            let (d, m) = day(i);
+            let m = if m == "Nov" { 11 } else { 12 };
+            format!(
+                "2026-{m:02}-{d:02}T{}:00:00Z",
+                if i % 2 == 0 { "09" } else { "21" }
             )
         })
-        .filter_map(|i| i.text().map(String::from))
-        .collect()
+        .collect();
+    let scene = along("line", &stamps);
+    let at: Vec<f32> = lines(&scene)[0].iter().map(|p| p.0).collect();
+    assert_dated(&drawn_under(&scene), &at, |i| {
+        let (d, m) = day(i);
+        format!("{d} {m}")
+    });
+    // Hourly columns over two days, thinned where their labels overlap.
+    let stamps: Vec<String> = (0..48)
+        .map(|h| format!("2026-12-{:02}T{:02}:00:00Z", 21 + h / 24, h % 24))
+        .collect();
+    let scene = along("column", &stamps);
+    let mut columns: Vec<(usize, f32)> = scene
+        .marks()
+        .filter_map(|m| match (&m.shape, m.datum) {
+            (Shape::Rect { rect, .. }, Some(row)) => Some((row, rect.center_x())),
+            _ => None,
+        })
+        .collect();
+    columns.sort_by_key(|c| c.0);
+    let at: Vec<f32> = columns.iter().map(|c| c.1).collect();
+    assert_eq!(at.len(), 48);
+    let drawn = drawn_under(&scene);
+    assert!(drawn.len() < 48, "{drawn:?}");
+    assert_dated(&drawn, &at, |i| format!("{} Dec", 21 + i / 24));
 }
 
 #[test]
