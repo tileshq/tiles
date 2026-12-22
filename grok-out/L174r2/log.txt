@@ -1,0 +1,36 @@
+lib commit c4a0bc29a61ff2f2642d6a46480d84a8f5904802 file sha256 00d126448cf3d8388e4659572fa3b3fbd5c59194bad674c712590355bdd3aa0b
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 18:01:37 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+opencode v2.6.7
+cask rex-app exit 0
+app registered: Rex (com.superlogical.rex, 1.0.1)
+window bounds helper exit 0
+== pr174 at 8e3841d28d6d6b5ee29269efb35fcb74e4c110e4
+pr174 build exit 0
+== main at a7f6e645a85533edbcc3667b9c3490e1033e03dc
+main build exit 0
+RESULTS built pr174 8e3841d2
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Rex: no window of an earlier row left
+app running: Rex pid 52695 (started by this job)
+typed exit 0
+still rex-ready-31389 (window 428)
+HARNESS FAIL rex onboarding: the marker never ran in a Rex shell (not a card failure)
+quit Rex: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Rex: no window of an earlier row left
+app running: Rex pid 52879 (started by this job)
+typed exit 0
+still rex-ready-12998 (window 439)
+HARNESS FAIL rex onboarding: the marker never ran in a Rex shell (not a card failure)
+quit Rex: closed
+ALL DONE
+FAIL live card job wrote no tiles session trace
+job failed: no rendered card or OpenCode did not run
