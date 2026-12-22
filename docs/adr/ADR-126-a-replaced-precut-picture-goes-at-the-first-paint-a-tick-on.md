@@ -1,6 +1,6 @@
 # ADR-126: A replaced pre-cut picture goes at the first paint or tick a tick after its replacement
 
-- Status: Accepted; amends [ADR-044](ADR-044-precut-card-whole-from-its-first-row.md)'s rule that a replaced picture goes at the first tick at least 50 ms later; amended by [ADR-161](ADR-161-a-precut-card-goes-up-a-picture-a-row.md): only a replaced row a body row of its new card covers waits; every other replaced row is deleted in the update that places the new picture; a replaced row deleted on screen gives its image id back, taken again from the next write on, so the copies placed at every step of a scroll spend a bounded run of ids
+- Status: Accepted; amends [ADR-044](ADR-044-precut-card-whole-from-its-first-row.md)'s rule that a replaced picture goes at the first tick at least 50 ms later; amended by [ADR-161](ADR-161-a-precut-card-goes-up-a-picture-a-row.md): only a replaced row a body row of its new card overlaps waits; every other replaced row is deleted in the update that places the new picture; a replaced row deleted on screen gives its image id back, taken again from the next write on, so the copies placed at every step of a scroll spend a bounded run of ids
 - Date: 2026-12-04
 - Decision: On the pre-cut route a picture replaced by another is deleted in the first paint or tick at least one tick (50 ms) after its replacement went up, still never in the update that places the replacement
 

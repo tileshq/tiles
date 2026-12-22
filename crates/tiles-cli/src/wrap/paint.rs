@@ -3819,7 +3819,7 @@ impl<P: Pictures> Painter<P> {
     /// entrance's next frame, or the terminal changed size, one strip of
     /// its visible rows goes up, a picture a row under new image ids, over
     /// the old ones, since Warp keeps old copies of a moved picture; an old
-    /// row a body row of the new strip covers goes a tick later, since Warp
+    /// row a body row of the new strip overlaps goes a tick later, since Warp
     /// shows nothing until it has decoded a new picture, and any other old
     /// row goes at once ([`Painter::replace`], ADR-161). A whole
     /// card in several strips goes up again as one. A card still being
