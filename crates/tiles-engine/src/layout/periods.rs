@@ -280,7 +280,8 @@ fn number_steps() -> impl Iterator<Item = i64> {
 /// of ten for whole numbers) of at most `ticks` labels. `fits` says how
 /// many labels as wide as the widest given fit across the plot; a run
 /// that fits keeps every label. `None` when the labels are neither dates
-/// nor whole numbers, or are already read best as given.
+/// nor whole numbers, are already read best as given, or are whole
+/// numbers no round step lands on two of.
 pub(super) fn readable(
     labels: &[(String, f32)],
     thin: bool,
@@ -321,7 +322,7 @@ pub(super) fn readable(
     let room = room.min(ticks);
     let on = number_steps()
         .map(|step| on(numbers.len(), |i| numbers[i].rem_euclid(step) == 0))
-        .find(|on| on.len() <= room)?;
+        .find(|on| (2..=room).contains(&on.len()))?;
     Some(
         keep(labels, &on, room)
             .into_iter()
@@ -725,6 +726,20 @@ mod tests {
         // With room for the steps alone, the steps alone.
         let out = readable(&at(&refs), true, |_| 20, 3).unwrap();
         assert_eq!(texts(&out), ["50", "100", "150"]);
+    }
+
+    #[test]
+    fn a_round_step_lands_on_at_least_two_whole_numbers() {
+        // Odd epochs: steps of 2, 10 and 20 land on none, 25 on four.
+        let odd: Vec<String> = (1..=199).step_by(2).map(|i| i.to_string()).collect();
+        let refs: Vec<&str> = odd.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 20, 6).unwrap();
+        assert_eq!(texts(&out), ["25", "75", "125", "175"]);
+        // Steps logged at 1, 11, 21: no round step lands on two of them,
+        // so the thinning under the plot takes over.
+        let tens: Vec<String> = (1..=991).step_by(10).map(|i| i.to_string()).collect();
+        let refs: Vec<&str> = tens.iter().map(String::as_str).collect();
+        assert_eq!(readable(&at(&refs), true, |_| 20, 6), None);
     }
 
     #[test]
