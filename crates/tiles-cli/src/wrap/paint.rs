@@ -74,8 +74,9 @@
 //!   meanwhile, and an entrance's clock stands while its frame is cut. Rows
 //!   of a card gone or drawn again since they were asked for are never
 //!   placed (ADR-162, ADR-161);
-//! - token text that is not drawn over, or is half typed, is blanked, and
-//!   so is a code fence line (```` ```tiles ````, ```` ``` ````) on the row
+//! - token text that is not drawn over, or is half typed, is blanked, as is
+//!   the end of a token its card is too narrow to cover, and so is a code
+//!   fence line (```` ```tiles ````, ```` ``` ````) on the row
 //!   right above a block's first row or right below its last; any other
 //!   text stays. A row the harness writes is blanked and drawn again even
 //!   when its text is unchanged: `OpenCode` draws its whole screen again
