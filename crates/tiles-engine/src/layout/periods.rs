@@ -244,8 +244,7 @@ impl Step {
                 let starts = prev.map_or(s.day == 1 && s.clock.unwrap_or(0) == 0, |p| {
                     (p.year, p.month) != (s.year, s.month)
                 });
-                starts
-                    && (s.year * 12 + i64::try_from(s.month).unwrap_or(1) - 1).rem_euclid(n) == 0
+                starts && (s.year * 12 + i64::try_from(s.month).unwrap_or(1) - 1).rem_euclid(n) == 0
             }
         }
     }
