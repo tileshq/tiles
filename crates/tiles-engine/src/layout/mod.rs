@@ -2635,7 +2635,9 @@ impl Ctx<'_> {
             None => labels.iter().map(|(l, _)| l.clone()).collect(),
         };
         let room = fits(&names);
-        if names.len() > 4 * room {
+        // Only a run with more labels than the span has pixel columns is
+        // thinned here first; shorter runs keep the plain pass's choice.
+        if names.len() > 4 * room && f(names.len()) > span {
             let every = names.len().div_ceil(room);
             return Some(match read {
                 Some(r) => r.into_iter().step_by(every).collect(),
