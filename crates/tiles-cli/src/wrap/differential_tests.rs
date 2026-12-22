@@ -300,7 +300,8 @@ fn each_row_is_written_once_and_each_frame_by_its_rows() {
 /// but for [`KNOWN`], and, with `TILES_DIFF_OUT` set, each path's frames
 /// are written there for `scripts/differential.py`. `TILES_DIFF_LOGS`
 /// names other logs; `TILES_DIFF_WRITE_ONLY` writes and judges nothing.
-/// Frames repeat only with `TILES_CUT_INLINE=1`, which has the painter's cutter cut each part where it is asked.
+/// Frames repeat only with `TILES_CUT_INLINE=1`, which has the painter's
+/// cutter cut each part where it is asked.
 #[test]
 #[ignore = "every recorded session through nine paths, some minutes: CI's differential job runs it"]
 fn recorded_sessions() {
@@ -383,7 +384,8 @@ fn recorded_sessions() {
 /// One path's frames over a time span, with the rows its cards take at
 /// each quiet point, for a person reading a difference:
 /// `TILES_DIFF_SHOW='<log>|<path name>|<from ms>|<to ms>'`.
-/// Frames repeat only with `TILES_CUT_INLINE=1`, which has the painter's cutter cut each part where it is asked.
+/// Frames repeat only with `TILES_CUT_INLINE=1`, which has the painter's
+/// cutter cut each part where it is asked.
 #[test]
 #[ignore = "prints a span of frames for a person"]
 fn show() {
