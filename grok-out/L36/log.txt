@@ -1,0 +1,62 @@
+lib commit 7344fb61bc27b5136d2f7191e019025d49b2aeec file sha256 060f648bf9171a371c164610c5e650611884f828dcdf6567da4ca10c7af736e3
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 14:59:35 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+opencode v2.6.7
+cask ghostty exit 0
+app registered: Ghostty (com.mitchellh.ghostty, 1.4.0)
+== pr36 at 88a12195bc277d3acc9fbbb47a14f823a55633e3
+pr36 build exit 0
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+app running: Ghostty pid 15549 (started by this job)
+window ghostty L36-pr36-doctor
+grep: /Users/lume/agent/repos/tiles/grok-out/L36/L36-pr36-doctor.txt: No such file or directory
+quit Ghostty: stopped pid 15549 (the one this job started)
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+app running: Ghostty pid 15706 (started by this job)
+window ghostty L36-pr36
+typed exit 0
+prompt landed L36-pr36 try 1
+still L36-pr36-card (window 54)
+FAIL card missing L36-pr36 (trace /Users/lume/agent/repos/tiles/grok-out/L36/L36-pr36-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/L36/L36-pr36-card.png)
+row L36-pr36 model opencode/flint-v1.1-free standalone 1
+inline check L36-pr36: trace window lines 0, window processes 0
+VOID row L36-pr36: no card in the trace after 120 s
+still L36-pr36-nocard (window 54)
+quit Ghostty: closed
+app running: Ghostty pid 16779 (started by this job)
+window ghostty L36-main-doctor
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 2 device px a CSS px, as the terminal proves none
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+quit Ghostty: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+app running: Ghostty pid 16870 (started by this job)
+window ghostty L36-main
+typed exit 0
+prompt landed L36-main try 1
+card first in the trace 85 s after the prompt (15:08:18Z)
+still L36-main-card (window 76)
+card ok L36-main
+row L36-main model opencode/flint-v1.1-free standalone 1
+inline check L36-main: trace window lines 0, window processes 0
+card in trace L36-main after 1s
+still L36-main-cardtime (window 76)
+still L36-main-end (window 76)
+tiles session 18b275cc300645d8 on the kitty-placeholders route, 35 rows by 99 columns
+ 119798.0 dd5075 drawn in its block at row 17
+ 126417.5 dd5075 whole: rows 20 to 43 from screen row 1
+quit Ghostty: closed
+ALL DONE
+card ok L36-main
+FAIL no rendered Tiles card for L36-pr36
+job failed: no rendered card or OpenCode did not run
