@@ -2,7 +2,7 @@
 
 use skia_safe::Rect;
 
-use tiles_intent::{Intent, IntentError, Total};
+use tiles_intent::{Intent, IntentError, Tone, Total};
 
 use super::{Ctx, MIDDLE, PAD, Under};
 use crate::format::NumberFormat;
@@ -11,7 +11,10 @@ use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, Shape};
 
 /// Signed steps from zero to a total. A closing total row the person wrote
 /// last ([`Last`]) is drawn as the total under its own name rather than as
-/// one more step (ADR-135).
+/// one more step (ADR-135), and then the first row is the opening value,
+/// drawn as the total is: from zero, unsigned and not a rise (ADR-175).
+/// A rise takes the accent and a fall a lighter tint of it; red is for a
+/// bad claim alone (K2).
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -59,12 +62,23 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
     };
     let zero = y.map(0.0);
     let any = c.any_highlight();
+    // A bridge written as opening value, changes, closing value: the first
+    // row is a level, not a change from zero.
+    let opening = closing.is_some() && pts.len() >= 2;
     for (i, p) in pts.iter().enumerate() {
         let (a, b) = steps[i];
         let hl = c.is_highlight(&p.label);
         let rise = b >= a;
-        let (e, col) = if any && !hl {
+        let level = opening && i == 0;
+        let tint = !hl && !any && !level && !rise && c.intent.claim.tone != Tone::Bad;
+        let (e, col) = if hl {
+            c.named()
+        } else if level {
+            (Emphasis::Muted, c.pal.muted)
+        } else if any {
             (Emphasis::Grey, c.pal.grey)
+        } else if tint {
+            (Emphasis::Accent, c.pal.accent_tint())
         } else if rise {
             (Emphasis::Accent, c.pal.accent)
         } else {
@@ -89,8 +103,14 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
                 .highlighted(hl)
                 .grow(Grow::FromY(ya)),
         );
-        let vc = if any && !hl {
+        let vc = if level && !hl {
+            (Emphasis::Ink, c.pal.ink)
+        } else if any && !hl {
             (Emphasis::Muted, c.pal.muted)
+        } else if tint {
+            // A fall's figure in the accent itself, which reads on the card
+            // where the tint might not.
+            (Emphasis::Accent, c.pal.accent)
         } else {
             (e, col)
         };
@@ -98,7 +118,11 @@ pub(super) fn waterfall(c: &mut Ctx) -> f32 {
         let at = c.items.len();
         c.text(
             Part::Value,
-            nf.signed(p.value),
+            if level {
+                nf.format(p.value)
+            } else {
+                nf.signed(p.value)
+            },
             band.center(i),
             cy + (MIDDLE * vs.size).round(),
             vs,
