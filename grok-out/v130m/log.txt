@@ -1,0 +1,60 @@
+lib commit c825a19942ef25f1f1782c3abafce3dbeaa2f7a5 file sha256 3f23ead89c569e81568931a60168db3e4ce2050fb9c5906dc56cad3eb49cc6b2
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 11:19:30 UTC 2026
+mouse helper exit 0
+opencode v2.6.7
+opencode models exit 0
+OpenCode model opencode/deepseek-v4.1-flash-free
+wrote /Users/lume/.config/opencode/opencode.json model opencode/deepseek-v4.1-flash-free
+model opencode/mimo-v2.6-flash-free answers
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+typed exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window Warp v130m-main
+banners clear exit 0
+typed exit 0
+banners clear exit 0
+prompt landed v130m-main try 1
+still v130m-main-card
+FAIL card missing v130m-main (trace /Users/lume/agent/repos/tiles/grok-out/v130m/v130m-main-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/v130m/v130m-main-card.png)
+inline check v130m-main: trace window lines 0, window processes 0
+still 0-20000-up-1
+still 0-20000-dn-1
+still 0-20000-up-2
+still 0-20000-dn-2
+still 0-20000-up-3
+still 0-20000-dn-3
+still 0-20000-up-4
+still 0-20000-dn-4
+still 0-20000-up-5
+still 0-20000-dn-5
+still 0-20000-up-6
+still 0-20000-dn-6
+still 0-20000-up-7
+still 0-20000-dn-7
+still 0-20000-up-8
+still 0-20000-dn-8
+still 0-250000-up-1
+still 0-250000-dn-1
+still 0-250000-up-2
+still 0-250000-dn-2
+still 0-250000-up-3
+still 0-250000-dn-3
+still 0-250000-up-4
+still 0-250000-dn-4
+still 0-250000-up-5
+still 0-250000-dn-5
+still 0-250000-up-6
+still 0-250000-dn-6
+still 0-250000-up-7
+still 0-250000-dn-7
+still 0-250000-up-8
+still 0-250000-dn-8
+27:31: execution error: Warp got an error: User canceled. (-128)
+ALL DONE
+FAIL no rendered Tiles card for v130m-main
+job failed: no rendered card or OpenCode did not run
