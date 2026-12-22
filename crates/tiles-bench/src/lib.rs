@@ -1,4 +1,4 @@
-//! The benches' one harness (ADR-151): a clock around whole replays of the
+//! The benches' one harness (ADR-179): a clock around whole replays of the
 //! repository's recorded sessions, and one line of JSON per bench, which
 //! `scripts/bench-gate.py` compares between a pull request and its base.
 //!

@@ -1,4 +1,4 @@
-# ADR-151: A pull request is benched against its base on one runner, and fails beyond a measured noise bound
+# ADR-179: A pull request is benched against its base on one runner, and fails beyond a measured noise bound
 
 - Status: Accepted
 - Date: 2026-12-14

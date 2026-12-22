@@ -2851,7 +2851,7 @@ class CiWorkflow(unittest.TestCase):
 
 
 class BenchGate(unittest.TestCase):
-    """scripts/bench-gate.py fails a bench slower than its base beyond the bound (ADR-151)."""
+    """scripts/bench-gate.py fails a bench slower than its base beyond the bound (ADR-179)."""
 
     @staticmethod
     def runs(base: list[list[int]], head: list[list[int]], name: str = "paint/codex/kitty") -> dict:

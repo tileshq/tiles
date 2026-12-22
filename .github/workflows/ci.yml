@@ -202,6 +202,40 @@ jobs:
       - name: installer package (macOS only; skips on Linux)
         run: sh scripts/test_package.sh
 
+  # The paint and stream benches of a pull request against its base, both
+  # built here and run in turns on this one runner (ADR-179). It fails when a
+  # bench is slower than the base's by more than the noise bound measured on
+  # repeated runs of one commit against itself. On main there is no base to
+  # compare with, so it runs on pull requests only.
+  bench:
+    name: bench
+    needs: [plan]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Two commits: the pull request's merge commit and its first parent,
+      # the base it merges into.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check out the base beside the head
+        run: git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+      - name: Install each side's pinned toolchain
+        run: |
+          rustup toolchain install
+          (cd "$RUNNER_TEMP/base" && rustup toolchain install)
+      - name: Compare the benches with the base's, in turns on this runner
+        run: python3 scripts/bench-gate.py --base "$RUNNER_TEMP/base" --head . --json "$RUNNER_TEMP/bench.json"
+      - name: Keep every sample
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench
+          path: ${{ runner.temp }}/bench.json
+          if-no-files-found: ignore
+
   # Recorded sessions drawn two ways that must draw the same (ADR-150): the
   # composed screen and the older painter, and the text and picture routes,
   # outside the cards' rows; then every frame this head draws against what
@@ -275,40 +309,6 @@ jobs:
           fi
           echo "::error::This head draws recorded sessions differently from main (above, and in the run's summary). If that is the change's purpose, say so in the description; a maintainer's draws-differently label passes it."
           exit 1
-
-  # The paint and stream benches of a pull request against its base, both
-  # built here and run in turns on this one runner (ADR-151). It fails when a
-  # bench is slower than the base's by more than the noise bound measured on
-  # repeated runs of one commit against itself. On main there is no base to
-  # compare with, so it runs on pull requests only.
-  bench:
-    name: bench
-    needs: [plan]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      # Two commits: the pull request's merge commit and its first parent,
-      # the base it merges into.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Check out the base beside the head
-        run: git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
-      - name: Install each side's pinned toolchain
-        run: |
-          rustup toolchain install
-          (cd "$RUNNER_TEMP/base" && rustup toolchain install)
-      - name: Compare the benches with the base's, in turns on this runner
-        run: python3 scripts/bench-gate.py --base "$RUNNER_TEMP/base" --head . --json "$RUNNER_TEMP/bench.json"
-      - name: Keep every sample
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bench
-          path: ${{ runner.temp }}/bench.json
-          if-no-files-found: ignore
 
   # The release job's build and binary check (ADR-022), on Linux so every PR
   # proves the forms and tokens stay sealed and no source path leaks.
