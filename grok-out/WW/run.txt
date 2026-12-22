@@ -1,0 +1,75 @@
+[0m
+[0;2mInstalling [0mopencode [0;2mversion: [0m2.6.7[0m
+#=#=#                                                                                                                                                     0.4%####                                                                       6.2%#########                                                                 12.9%#############                                                             18.8%#################                                                         24.8%######################                                                    30.6%#########################                                                 35.0%###########################                                               38.1%#############################                                             41.2%###############################                                           44.2%##################################                                        47.3%####################################                                      50.5%######################################                                    53.7%#########################################                                 57.0%###########################################                               60.3%#############################################                             63.6%################################################                          66.9%##################################################                        70.2%#####################################################                     73.7%#######################################################                   77.2%##########################################################                80.6%############################################################              84.2%###############################################################           87.7%#################################################################         91.2%####################################################################      94.8%######################################################################    98.4%######################################################################## 100.0%
+
+[0;2m                    [0m             ▄     
+[0;2m█▀▀█ █▀▀█ █▀▀█ █▀▀▄ [0m█▀▀▀ █▀▀█ █▀▀█ █▀▀█
+[0;2m█░░█ █░░█ █▀▀▀ █░░█ [0m█░░░ █░░█ █░░█ █▀▀▀
+[0;2m▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀  ▀ [0m▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
+
+
+[0;2mOpenCode includes free models, to start:[0m
+
+cd <project>  [0;2m# Open directory[0m
+opencode      [0;2m# Run command[0m
+
+[0;2mFor more information visit [0mhttps://opencode.ai/docs
+
+
+lib commit be11f98f3d929777ebe8e29abcfdbd1e419ac08f file sha256 a3d6fe81f658c01557820b0f0487c0206fa20f65aa04c3f2f807af9f62dc1268
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 12:51:31 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+opencode v2.6.7
+w2 helper exit 0
+typed exit 0
+window Warp WW-fill
+still WW-0 (window 73)
+still WW-1-oldline (window 73)
+ROUTE WORKS WW-1-oldline
+still WW-2-line-hid-none (window 73)
+ROUTE WORKS WW-2-line-hid-none
+still WW-3-line-hid-phase (window 73)
+ROUTE WORKS WW-3-line-hid-phase
+still WW-4-line-session-none (window 73)
+ROUTE WORKS WW-4-line-session-none
+still WW-5-line-session-phase (window 73)
+ROUTE WORKS WW-5-line-session-phase
+still WW-6-px-hid-none (window 73)
+ROUTE WORKS WW-6-px-hid-none
+still WW-7-px-hid-phase (window 73)
+ROUTE WORKS WW-7-px-hid-phase
+still WW-8-px-session-none (window 73)
+ROUTE WORKS WW-8-px-session-none
+still WW-9-px-session-phase (window 73)
+ROUTE WORKS WW-9-px-session-phase
+still WW-10-key-pageup (window 73)
+ROUTE WORKS WW-10-key-pageup
+still WW-11-key-shift-pageup (window 73)
+ROUTE WORKS WW-11-key-shift-pageup
+still WW-12-key-cmd-up (window 73)
+ROUTE WORKS WW-12-key-cmd-up
+still WW-13-key-shift-cmd-up (window 73)
+ROUTE WORKS WW-13-key-shift-cmd-up
+still WW-14-key-home (window 73)
+ROUTE WORKS WW-14-key-home
+   1 ROUTE WORKS WW-1-oldline
+   1 ROUTE WORKS WW-10-key-pageup
+   1 ROUTE WORKS WW-11-key-shift-pageup
+   1 ROUTE WORKS WW-12-key-cmd-up
+   1 ROUTE WORKS WW-13-key-shift-cmd-up
+   1 ROUTE WORKS WW-14-key-home
+   1 ROUTE WORKS WW-2-line-hid-none
+   1 ROUTE WORKS WW-3-line-hid-phase
+   1 ROUTE WORKS WW-4-line-session-none
+   1 ROUTE WORKS WW-5-line-session-phase
+   1 ROUTE WORKS WW-6-px-hid-none
+   1 ROUTE WORKS WW-7-px-hid-phase
+   1 ROUTE WORKS WW-8-px-session-none
+   1 ROUTE WORKS WW-9-px-session-phase
+27:31: execution error: Warp got an error: User canceled. (-128)
+ALL DONE
