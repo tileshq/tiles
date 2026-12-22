@@ -1945,6 +1945,44 @@ fn a_resize_in_a_hold_keeps_the_conversation_under_a_row_that_turns() {
     }
 }
 
+/// The same with a box that follows the conversation: each row of the block
+/// moves the agent's box down a row, and the held conversation stands where
+/// the first held frame had it.
+#[test]
+fn a_resize_in_a_hold_keeps_the_conversation_over_a_box_that_follows_it() {
+    for said in [12, 14] {
+        let l = Layout {
+            said,
+            pinned: false,
+            ..FULL
+        };
+        let mut lab = Lab::new(40, 60);
+        half(&mut lab, l, 5 + 30);
+        lab.scene.resized();
+        lab.rows = 36;
+        let l = Layout { rows: 36, ..l };
+        let all = typed(l, N);
+        let first = lab.step(&all[35]);
+        assert!(first.held, "said {said}: held");
+        let top = first
+            .text
+            .iter()
+            .position(|t| t == "  line 1")
+            .expect("the conversation");
+        let over = top + said + 2;
+        for (i, s) in all[36..all.len() - 1].iter().enumerate() {
+            let s = lab.step(s);
+            assert!(s.held, "said {said}, state {i}: held");
+            assert_eq!(
+                s.text[..over],
+                first.text[..over],
+                "said {said}, state {i}: {:#?}",
+                s.text
+            );
+        }
+    }
+}
+
 /// A resize while a block is held on the main screen, the box following a
 /// conversation shorter than the view, as Claude Code's: the block took
 /// blank rows at the foot and moved nothing up, so the held conversation and
