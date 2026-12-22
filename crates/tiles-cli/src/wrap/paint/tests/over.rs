@@ -168,7 +168,8 @@ fn nothing_is_written_inside_the_harnesss_sequence() {
     assert_eq!(p.place_over("a1b2c3", &pieces(), CELL), b"");
     assert_eq!(p.resend("a1b2c3", b"png"), (Vec::new(), false));
     let _ = p.feed(b"1m");
-    assert!(!p.place_over("a1b2c3", &pieces(), CELL).is_empty());
+    let placed = p.place_over("a1b2c3", &pieces(), CELL);
+    assert!(contains(&placed, b"a=T"), "placed once the sequence ends");
     let _ = p.feed(b"\x1b[3");
     assert_eq!(p.clear_over(), b"");
 }
