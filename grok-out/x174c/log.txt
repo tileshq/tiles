@@ -1,0 +1,29 @@
+lib commit 7a6c0621ce31069b6512a06bdff030af3ba44e90 file sha256 d86044b7df31097f11e75dab67af9d22529d5591e5006b7f9a961147a73ae14e
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 11:22:22 UTC 2026
+mouse helper exit 0
+opencode v2.6.7
+== pr174 at af0ceee746c239ddb16c258aec0432f6988d3a05
+pr174 build exit 0
+opencode models exit 0
+OpenCode model opencode/deepseek-v4.1-flash-free
+wrote /Users/lume/.config/opencode/opencode.json model opencode/deepseek-v4.1-flash-free
+typed exit 0
+still rex-ready-11114
+HARNESS FAIL rex onboarding: the marker never ran in a Rex shell (not a card failure)
+banners clear exit 0
+typed exit 0
+banners clear exit 0
+prompt not seen x174c try 1
+still x174c-noprompt-1
+banners clear exit 0
+typed exit 0
+banners clear exit 0
+prompt not seen x174c try 2
+still x174c-noprompt-2
+HARNESS FAIL prompt never landed x174c (not a card failure)
+FAIL live card job wrote no tiles session trace
+job failed: no rendered card or OpenCode did not run
