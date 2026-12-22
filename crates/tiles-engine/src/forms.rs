@@ -276,8 +276,9 @@ pub struct Options {
     #[serde(default)]
     pub label_highlight: bool,
     /// The matrix variant of the heatmap: column names above the grid,
-    /// every cell's value written where each fits its cell, a missing cell
-    /// left empty and a ring round each named cell (ADR-166).
+    /// every cell's value written when every one fits its cell (else the
+    /// named cells' values over a key), a missing cell left empty and a ring
+    /// round each named cell (ADR-166).
     #[serde(default)]
     pub matrix: bool,
 }
