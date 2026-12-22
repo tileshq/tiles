@@ -34,7 +34,7 @@ Warp's blank came from deleting a picture in the same update that placed its cov
 
 ## Consequences
 
-- A moved card leaves no picture row over the harness's text at any update's end, including each update of a read that holds several.
+- A card moved as the painter follows leaves no picture row over the harness's text at any update's end, including each update of a read that holds several, once it stands a picture a row.
 - The model terminal in `crates/tiles-cli/src/wrap/paint/tests/edge.rs` judges every point a terminal may draw, with a decode delay like Warp's and without one. Its tests:
   - `precut_a_moved_card_leaves_no_picture_over_the_text`
   - `precut_a_card_moved_during_its_entrance_leaves_no_picture_over_the_text`
@@ -45,13 +45,14 @@ Warp's blank came from deleting a picture in the same update that placed its cov
   - `precut_a_full_width_rule_on_the_last_row_leaves_no_picture_over_the_text`
 
   The first three fail on the painter before this record, with up to 9 rows of the card over the text. With every replaced row deleted at once, the blank tests fail.
-- The old one-tick edge remains after a move the painter does not follow. A card moved after any of these still shows its old edge over the text for a tick in Warp, Rex and WezTerm:
+- The old one-tick edge remains after a move the painter does not follow, and for a card still up as one whole picture. A card moved after any of these still shows its old edge over the text for a tick in Warp, Rex and WezTerm:
   - a region scroll (margins set);
   - a reverse index at the top;
   - `CSI T`, `L` or `M`;
   - `ESC c`;
   - a resize;
-  - text that may wrap past the last column and ends on the bottom margin.
+  - text that may wrap past the last column and ends on the bottom margin;
+  - any move of a whole card typed before its rows are made, before it goes up a picture a row (`Painter::whole_picture`).
 
   A harness that adds its history lines inside a scroll region, as an inline TUI with margins and reverse index does, keeps the old edge. Following region scrolls is left to a later change.
 - Replaying the 78 recorded sessions in the gate set through the painter into that model, main at `1736b99d` against this change, with each cut made where it is asked (`TILES_CUT_INLINE=1`):

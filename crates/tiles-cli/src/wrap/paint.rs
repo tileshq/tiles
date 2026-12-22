@@ -982,13 +982,19 @@ pub(crate) fn row_span(height: u32, rows: u16, first: u16, count: u16) -> (u32, 
 /// `width` columns wide shows, for a card cut at a column; `None` for the
 /// whole row.
 fn row_crop(card: &CardInfo, width: u16, row: u16) -> Option<kitty::Crop> {
-    let (px_w, px_h) = card.size_px;
+    let (_, h) = row_span(card.size_px.1, card.rows, row - 1, 1);
+    left_crop(card, width, h)
+}
+
+/// Pre-cut: the left `width` columns of a picture of `card` `h` pixels
+/// tall, for a card cut at a column; `None` for its whole width.
+fn left_crop(card: &CardInfo, width: u16, h: u32) -> Option<kitty::Crop> {
+    let px_w = card.size_px.0;
     let w = u32::try_from(whole_px(
         f64::from(width) * f64::from(px_w) / f64::from(card.cols.max(1)),
     ))
     .unwrap_or(px_w)
     .min(px_w);
-    let (_, h) = row_span(px_h, card.rows, row - 1, 1);
     (width < card.cols).then_some(kitty::Crop { x: 0, y: 0, w, h })
 }
 
@@ -3378,18 +3384,7 @@ impl<P: Pictures> Painter<P> {
         if piece.lo != 1 || piece.hi != card.rows {
             return None;
         }
-        let (px_w, px_h) = card.size_px;
-        let w = u32::try_from(whole_px(
-            f64::from(width) * f64::from(px_w) / f64::from(card.cols.max(1)),
-        ))
-        .unwrap_or(px_w)
-        .min(px_w);
-        let cut = (width < card.cols).then_some(kitty::Crop {
-            x: 0,
-            y: 0,
-            w,
-            h: px_h,
-        });
+        let cut = left_crop(card, width, card.size_px.1);
         let image = self.take_image_id();
         let z = self.take_z();
         let mut out = Vec::new();

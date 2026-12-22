@@ -2382,6 +2382,40 @@ fn precut_a_line_a_block_left_while_its_part_is_cut_gets_its_text_back() {
     }
 }
 
+/// As above, for a block typed at the foot of the screen, with no room
+/// for all its card's rows: only part of the card is typed, so nothing
+/// goes up while the cutter holds its rows, yet its typed row was
+/// blanked. When the block scrolls away, or up two rows, "Said." comes
+/// back whole.
+#[test]
+fn precut_a_line_a_block_at_the_foot_left_while_its_part_is_cut_gets_its_text_back() {
+    let said = format!("\x1b[11;1HSa\x1b[11;4Hd.{:14}", "");
+    let gone = said.clone();
+    let up = format!("\x1b[9;1H[tile:a1b2c3 01/03]{said}");
+    for (how, away) in [("scrolled away", &gone), ("scrolled up two rows", &up)] {
+        let gate = Gate::default();
+        let mut p = Painter::new(12, 50, Route::KittyPrecut, Fake::default());
+        let mut term = vt100::Parser::new(12, 50, 0);
+        term.process(&p.feed(b"\x1b[2J\x1b[Hthe question\x1b[11;1HSaid."));
+        p.pictures.gate = Some(gate.clone());
+        p.set_now(Duration::from_millis(500));
+        let block = b"\x1b[11;1H[t\x1b[11;4Hle:a1b2c3 01/03]";
+        let paint = p.feed(block);
+        p.pictures.gate = None;
+        term.process(&paint);
+        if contains(&added(block, &paint), b"\x1b_G") || screen_rows(&term)[10].contains("[t") {
+            gate.open();
+            panic!("{how}: {paint:?}");
+        }
+        p.set_now(Duration::from_millis(1_000));
+        term.process(&p.feed(away.as_bytes()));
+        gate.open();
+        term.process(&cut_by(&mut p, 1_050));
+        term.process(&p.feed(b"\x1b[12;1H> "));
+        assert_eq!(screen_rows(&term)[10].trim_end(), "Said.", "{how}");
+    }
+}
+
 #[test]
 fn precut_a_card_drawn_again_while_its_part_is_cut_shows_only_its_new_picture() {
     let gate = Gate::default();
