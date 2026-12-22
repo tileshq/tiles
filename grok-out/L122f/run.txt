@@ -1,0 +1,68 @@
+/Users/lume/.opencode/bin/opencode
+lib commit 43a15c4ca3de52831227118a0f20299c6e8e44db file sha256 3f34199929ceddd06df08298694aac719fe526e5ddbd387967908a43327fa1d8
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 19:19:54 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+brightness helper exit 0
+opencode v2.6.7
+Ghostty update checks off: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0
+app registered: Ghostty (com.mitchellh.ghostty, 1.4.0)
+window bounds helper exit 0
+no Safari process
+== pr122 at 0fb21915c8200f76bb737a1567b1777892b2d45f
+pr122 build exit 0
+== main at 70f9047d4a6e617784fdf951c15cb05f274cb62f
+main build exit 0
+RESULTS built pr122 0fb21915 main 70f9047d
+alpha helper exit 0
+Theme set to dark, saved in /Users/lume/.config/tiles/config.json. The next card is drawn in it. Cards already on screen keep their theme in this terminal; tiles open <id> shows an earlier card in dark.
+theme for pr122: * dark      charcoal card, cyan accent (the default)
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 86741 (started by this job)
+window ghostty L122f-pr122
+typed exit 0
+prompt landed L122f-pr122 try 1
+card first in the trace 16 s after the prompt (19:21:41Z)
+still L122f-pr122-card (window 777)
+card ok L122f-pr122
+row L122f-pr122 model opencode/flint-v1.1-free standalone 2
+inline check L122f-pr122: trace window lines 0, window processes 0
+card in trace L122f-pr122 after 1s
+still L122f-pr122-card (window 777)
+L122f-pr122 cached card: /Users/lume/Library/Caches/tiles/cards/e1b33c.png
+size 560x731
+last 12 columns at middle row 365: 6 4 3 1 1 0 0 0 0 0 0 0
+last 12 rows at middle column 280: 1 0 0 0 0 0 0 0 0 0 0 0
+rows 0-6 at middle column 280: 0 0 0 0 0 1 2
+quit Ghostty: closed
+Theme set to dark, saved in /Users/lume/.config/tiles/config.json. The next card is drawn in it. Cards already on screen keep their theme in this terminal; tiles open <id> shows an earlier card in dark.
+theme for main: * dark      charcoal card, cyan accent (the default)
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 86975 (started by this job)
+window ghostty L122f-main
+typed exit 0
+prompt landed L122f-main try 1
+card first in the trace 10 s after the prompt (19:22:48Z)
+still L122f-main-card (window 788)
+card ok L122f-main
+row L122f-main model opencode/flint-v1.1-free standalone 2
+inline check L122f-main: trace window lines 0, window processes 0
+card in trace L122f-main after 1s
+still L122f-main-card (window 788)
+L122f-main cached card: /Users/lume/Library/Caches/tiles/cards/b47627.png
+size 560x731
+last 12 columns at middle row 365: 6 4 3 1 1 0 0 0 0 0 0 0
+last 12 rows at middle column 280: 1 0 0 0 0 0 0 0 0 0 0 0
+rows 0-6 at middle column 280: 0 0 0 1 1 3 4
+quit Ghostty: closed
+ALL DONE
+card ok L122f-main
+card ok L122f-pr122
