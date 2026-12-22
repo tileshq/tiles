@@ -1,0 +1,53 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 10:22:41 UTC 2026
+mouse helper exit 0
+== pr127 at adb9f6ce679079d169506f08929ff9f744c1a421
+pr127 build exit 0
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/deepseek-v4.1-flash-free
+wrote /Users/lume/.config/opencode/opencode.json model opencode/deepseek-v4.1-flash-free
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 127-pr127
+typed exit 0
+still 127-pr127-card
+tiles session 18e25075ed14b378 on the kitty-placeholders route, 35 rows by 99 columns
+card missing 127-pr127 (trace /Users/lume/agent/repos/tiles/grok-out/g127/127-pr127-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/g127/127-pr127-card.png)
+still 127-pr127-split-1
+still 127-pr127-split-2
+still 127-pr127-split-3
+still 127-pr127-split-4
+still 127-pr127-split-5
+still 127-pr127-split-6
+still 127-pr127-split-7
+still 127-pr127-split-8
+still 127-pr127-split-9
+still 127-pr127-split-10
+still 127-pr127-settled
+30:34: execution error: Ghostty got an error: AppleEvent timed out. (-1712)
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 127-main
+typed exit 0
+still 127-main-card
+tiles session 18e737b8cc2fc650 on the kitty-placeholders route, 35 rows by 99 columns
+card ok 127-main
+still 127-main-split-1
+still 127-main-split-2
+still 127-main-split-3
+still 127-main-split-4
+still 127-main-split-5
+still 127-main-split-6
+still 127-main-split-7
+still 127-main-split-8
+still 127-main-split-9
+still 127-main-split-10
+still 127-main-settled
+30:34: execution error: Ghostty got an error: AppleEvent timed out. (-1712)
+ALL DONE
+card ok 127-main
+FAIL no rendered Tiles card for 127-pr127
+job failed: no rendered card or OpenCode did not run
