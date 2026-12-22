@@ -2461,6 +2461,17 @@ fn grouped_bar_worst_case_y_ticks_stay_on_the_card_at_432() {
                 s.card
             );
         }
+        for item in s.part(Part::Mark) {
+            let Shape::Rect { rect, .. } = item.shape else {
+                continue;
+            };
+            assert!(
+                rect.left >= s.plot.left - 0.01 && rect.right <= s.plot.right + 0.01,
+                "{}: column {rect:?} spills past the plot {:?}",
+                theme.name(),
+                s.plot
+            );
+        }
     }
 }
 

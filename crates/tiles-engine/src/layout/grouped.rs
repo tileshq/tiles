@@ -37,11 +37,11 @@ pub(super) fn grouped(c: &mut Ctx) -> f32 {
         0.2,
         c.t.marks.band_padding_outer,
     );
-    let sub_w = full.width / f(series.len().max(1));
+    let n = f(series.len().max(1));
     let vs = c.value_style();
     let fits = values
         .iter()
-        .all(|v| c.width_of(&nf.format(*v), vs) <= sub_w + 2.0);
+        .all(|v| c.width_of(&nf.format(*v), vs) <= full.width / n + 2.0);
     let h = c.t.marks.plot_height;
     let count = (h / c.t.marks.tick_spacing).ceil();
     let left = if fits {
@@ -56,6 +56,7 @@ pub(super) fn grouped(c: &mut Ctx) -> f32 {
         0.2,
         c.t.marks.band_padding_outer,
     );
+    let sub_w = band.width / n;
     let off = c.t.marks.value_offset;
     let top = c.top
         + PAD
