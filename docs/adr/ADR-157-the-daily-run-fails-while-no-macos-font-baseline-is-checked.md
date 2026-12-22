@@ -18,4 +18,4 @@
 
 - The daily run stays red until the macOS runner image has baselines of its own: a `fonts.txt` and `worst-case-macos/` images recorded on that image. That follow-up is how the daily run goes green.
 - While the daily run is red, the macOS test job's later steps are skipped on it: the second test pass, the Keychain refusals and both installer checks, and any workspace test binary after tiles-engine's `golden`. A runner image change that breaks one of them is not seen on the daily run; pull requests and pushes still run them all.
-- Tests: in `crates/tiles-engine/tests/golden.rs`, `macos_baselines_skipped_for_differing_fonts_say_so_where_a_run_shows_it` and `macos_baselines_skipped_for_differing_fonts_fail_the_daily_run`.
+- Tests: in `crates/tiles-engine/tests/golden.rs`, `macos_baselines_skipped_for_differing_fonts_say_so_where_a_run_shows_it`, `macos_baselines_skipped_for_differing_fonts_fail_the_daily_run` and `macos_baselines_go_quietly_unchecked_where_there_are_no_system_fonts`.
