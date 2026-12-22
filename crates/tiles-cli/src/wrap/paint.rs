@@ -105,12 +105,16 @@
 //!   an earlier session's pictures by id in the same tab;
 //! - when the screen loses rows, as when a split opens below, the terminal
 //!   keeps the rows it chooses (Ghostty those at the foot, so the cursor
-//!   stays on its text) and the screen model those at the top. Off the
-//!   pre-cut route, where a card is cells that move with the text, the
-//!   model then forgets every row a paint has had, and a card is drawn
-//!   again only where the harness writes its block after the resize: a
-//!   paint between the resize and `OpenCode`'s redraw drew a second card
-//!   in Ghostty where the first used to be;
+//!   stays on its text) and the screen model those at the top. On the
+//!   alternate screen, off the pre-cut route, where a card is cells that
+//!   move with the text, the model then forgets every row a paint has had,
+//!   and a card is drawn again only where the harness writes its block
+//!   after the resize: a paint between the resize and `OpenCode`'s redraw
+//!   drew a second card in Ghostty where the first used to be. On the main
+//!   screen, whose rows an inline harness does not write again, the model
+//!   instead pushes the rows lost off its top and paints from the cursor,
+//!   as on the sixel route below, and forgets nothing, so a card whose
+//!   picture comes after the resize is still drawn on its block;
 //! - while the harness holds a synchronized update, the paint waits for the
 //!   update's end and goes in just before it, so it never reads a frame the
 //!   harness has half drawn; otherwise it is wrapped in synchronized output;
@@ -120,9 +124,10 @@
 //!   text and cursor down together while the model adds rows at the foot,
 //!   and after a shorter one it pushes rows off its top (foot every row
 //!   lost, `XTerm` enough to keep the cursor), which the model pushes too,
-//!   every row lost up to its cursor's row; so after any resize, until the
-//!   harness puts its cursor on a row of the main screen by number, every
-//!   paint of the main screen moves from the harness's cursor, saved and
+//!   every row lost up to its cursor's row; so after any resize (on the
+//!   placeholder and text routes, any shorter one), until the harness puts
+//!   its cursor on a row of the main screen by number, every paint of the
+//!   main screen moves from the harness's cursor, saved and
 //!   restored around it, writes no row under the lowest that cursor has
 //!   stood on, and paints nothing while the harness holds a cursor saved;
 //!   once it does, the model forgets the rows written before, which the
@@ -697,11 +702,12 @@ pub struct Painter<P: Pictures> {
     /// them, wherever its block now is, since the terminal may have moved
     /// a picture with its text.
     resized: HashSet<String>,
-    /// The screen lost rows on a route that places cards by its cells: the
-    /// terminal kept the rows it chose (Ghostty those at the foot, with the
-    /// cursor), the screen model those at the top, so what the harness
-    /// wrote before is no longer where the model has it. The model forgets
-    /// it at its next ground point ([`Painter::forget_screen`]).
+    /// The alternate screen lost rows on a route that places cards by its
+    /// cells: the terminal kept the rows it chose (Ghostty those at the
+    /// foot, with the cursor), the screen model those at the top, so what
+    /// the harness wrote before is no longer where the model has it. The
+    /// model forgets it at its next ground point
+    /// ([`Painter::forget_screen`]).
     forget: bool,
     /// Where the painter's own image ids wrap back to.
     first_image: u32,
@@ -721,7 +727,9 @@ pub struct Painter<P: Pictures> {
     /// terminal's cursor is on screen, so that row is too. The alternate
     /// screen has no scrollback to pull from: what happens there leaves this
     /// as it is, and a paint there moves by row number as before
-    /// ([`Painter::drifting`]).
+    /// ([`Painter::drifting`]). The placeholder and text routes drift too
+    /// after a shorter resize of the main screen, whose rows the model
+    /// pushes the same way.
     drift: Option<u16>,
     /// The harness's top and bottom margins, from 0, when not the screen's.
     margins: Option<(u16, u16)>,
@@ -1372,16 +1380,20 @@ impl<P: Pictures> Painter<P> {
     /// sequence, and a delete inside it lost the colour it set and showed
     /// the rest of it as text.
     ///
-    /// Sixel: a resize of the main screen starts [`Painter::drift`], or
-    /// during one starts its lowest row again from the cursor's, once a
-    /// shorter one has pushed the rows lost off the model's top.
-    ///
-    /// On the other routes a screen that lost rows also forgets what the
-    /// harness wrote on it ([`Painter::forget`]), so a card is drawn again
-    /// only where the harness writes its block after the resize: a paint
+    /// On the other routes an alternate screen that lost rows also forgets
+    /// what the harness wrote on it ([`Painter::forget`]), so a card is
+    /// drawn again only where the harness writes its block after the
+    /// resize: a paint
     /// before `OpenCode` drew its screen again, at its size question
     /// (`CSI 14 t`), drew a second card in Ghostty where the first had
     /// been, under the first moved up with its text.
+    ///
+    /// Sixel: a resize of the main screen starts [`Painter::drift`], or
+    /// during one starts its lowest row again from the cursor's, once a
+    /// shorter one has pushed the rows lost off the model's top, and so does
+    /// a shorter one on the placeholder and text routes. Those rows then
+    /// stand as far from the cursor as in the terminal, so the model
+    /// forgets nothing there.
     pub fn resize(&mut self, rows: u16, cols: u16) -> Vec<u8> {
         if self.broken {
             return self.pass(&[]);
@@ -1390,14 +1402,16 @@ impl<P: Pictures> Painter<P> {
         let out = contained(|| {
             let screen = self.parser.screen();
             let main = !screen.alternate_screen();
-            let lost = rows < screen.size().0;
-            let sixel = self.route == Route::Sixel && main;
-            if sixel {
+            let shorter = rows < screen.size().0;
+            let drift = main
+                && (self.route == Route::Sixel || (shorter && self.route != Route::KittyPrecut));
+            let lost = shorter && !main;
+            if drift {
                 self.push_lost_rows(rows);
             }
             self.parser.screen_mut().set_size(rows, cols);
             self.reader.after_text = false;
-            if sixel {
+            if drift {
                 let y = self.parser.screen().cursor_position().0;
                 self.drift = Some(y);
                 self.note(|| {
@@ -1433,16 +1447,17 @@ impl<P: Pictures> Painter<P> {
         self.after_cut(cut, out)
     }
 
-    /// Sixel, before a resize of the main screen to `rows`: a shorter
-    /// terminal pushes rows off its top into its scrollback, foot every row
-    /// lost and `XTerm` just enough to keep the cursor on the screen, the
-    /// text and the cursor moving up together. The model, whose screen drops
-    /// rows at its foot and pulls its cursor up onto the last row, scrolls
-    /// as many rows off its top first, every row lost up to the cursor's
-    /// row, and moves its cursor up with them, so the cursor stands as far
-    /// from every row of text as in the terminal ([`Painter::goto`]). It
-    /// pushes at least as many rows as either terminal, so a row it keeps
-    /// is still on the terminal's screen.
+    /// Before a resize of the main screen to `rows` that starts
+    /// [`Painter::drift`]: a shorter terminal pushes rows off its top into
+    /// its scrollback, foot every row lost and `XTerm` just enough to keep
+    /// the cursor on the screen, the text and the cursor moving up
+    /// together. The model, whose screen drops rows at its foot and pulls
+    /// its cursor up onto the last row, scrolls as many rows off its top
+    /// first, every row lost up to the cursor's row, and moves its cursor
+    /// up with them, so the cursor stands as far from every row of text as
+    /// in the terminal ([`Painter::goto`]). It pushes at least as many rows
+    /// as either terminal, so a row it keeps is still on the terminal's
+    /// screen.
     fn push_lost_rows(&mut self, rows: u16) {
         let screen = self.parser.screen();
         let lost = screen.size().0.saturating_sub(rows);
@@ -3331,7 +3346,7 @@ impl<P: Pictures> Painter<P> {
         } else if color.is_none() && before.is_some() {
             out.extend(kitty::delete(mask));
         }
-        cup(out, first, col);
+        self.goto(out, first, col);
         if color.is_some() {
             out.extend(kitty::place(mask, 1, width, covered, 1, Some(crop)));
         }
@@ -3618,7 +3633,7 @@ impl<P: Pictures> Painter<P> {
             if self.painted.get(&y) == Some(&sigs[usize::from(y)]) && !moved {
                 continue;
             }
-            cup(out, y, copy.col);
+            self.goto(out, y, copy.col);
             out.extend(self.surround(y, copy.col, usize::from(card.cols)));
             out.extend_from_slice(lines[usize::from(copy.lo + i - 1)].as_bytes());
             self.painted.insert(y, sigs[usize::from(y)]);
