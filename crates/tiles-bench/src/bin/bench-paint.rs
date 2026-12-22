@@ -12,6 +12,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tiles_bench::session::Session;
@@ -24,8 +25,18 @@ use tiles_term::image::Rgba;
 #[allow(dead_code, unused_imports)]
 #[path = "../../../tiles-cli/src/wrap"]
 mod wrap {
+    pub mod cutter;
     pub mod escape;
     pub mod paint;
+
+    /// The card cache's decoder, which only the composed screen's pictures
+    /// call. The bench does not compose, and its cards' bytes are stand-ins
+    /// that no decoder reads, so it needs no Skia.
+    pub mod pictures {
+        pub fn decode(_png: &[u8]) -> Option<tiles_term::image::Rgba> {
+            None
+        }
+    }
 }
 
 use wrap::paint::{CardInfo, Painter, Pictures};
@@ -82,7 +93,7 @@ impl Pictures for Cards {
         Some(CardInfo {
             cols: CARD_COLS,
             rows,
-            png: Rc::new(png(w, h, 16 * 1024)),
+            png: Arc::new(png(w, h, 16 * 1024)),
             size_px: (w, h),
             frames: FRAMES,
             frame_ms: 50,
