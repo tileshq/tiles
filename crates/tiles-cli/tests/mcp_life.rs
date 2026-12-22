@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 
+mod asked;
+
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
 /// How long the server may run on after its agent ended.
@@ -183,13 +185,19 @@ fn one_agent(shell: &str, way: &str, n: usize) {
     let dir = folder(&format!("agent-{name}-{}-{n}", way.replace(' ', "")));
     // The agent ends on INT, as a harness does, under every shell: bash,
     // sent INT alone while a command runs in the foreground that does not
-    // die of it, takes the command to have handled it and carries on.
+    // die of it, takes the command to have handled it and carries on. Hence
+    // the trap, and the trap alone is not enough: macOS's bash 3.2 now and
+    // then loses an INT that lands while it waits for a foreground command,
+    // trap or none, and then loops for ever. The `wait` builtin
+    // returns on a trapped signal at once, so the loop sleeps in the
+    // background; that sleep closes the server's pipe, which stays the
+    // agent's alone.
     let script = dir.join("agent.sh");
     std::fs::write(
         &script,
         format!(
             "D='{}'\n{}serve\ntrap 'exit 130' INT\n\
-             while [ ! -e \"$D/end\" ]; do sleep 0.05; done\n",
+             while [ ! -e \"$D/end\" ]; do sleep 0.05 3>&- & wait $!; done\n",
             dir.display(),
             serve_function()
         ),
@@ -268,6 +276,7 @@ fn session(dir: &Path, script: &str) -> (std::fs::File, Child) {
         .spawn(pts)
         .unwrap();
     let mut pty = std::fs::File::from(rustix::io::dup(&pty).unwrap());
+    asked::first_questions(&mut pty);
     std::io::Write::write_all(
         &mut pty,
         b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c\x1b[?0u\x1b[?62;4c",

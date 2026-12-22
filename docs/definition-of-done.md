@@ -14,7 +14,7 @@ The reasons are in [ADR-007](adr/ADR-007-stack-and-delivery.md) for engineering,
    Checked by: ci `checks-passed` · ci `rust-lint` · ci `rust-test` · ci `policy`
 3. **The code is formatted** by rustfmt with the repository's settings.
    Checked by: ci `rust-lint` · file `rustfmt.toml`
-4. **Clippy passes with warnings as errors**, with the `all` and `pedantic` groups on for every crate. A lint is allowed only at the narrowest item, with a comment saying why.
+4. **Clippy passes with warnings as errors**, with the `all` and `pedantic` groups on for every crate, and the lints past them that find faults ([ADR-152](adr/ADR-152-lints-past-pedantic-and-pane-state-checked-in-debug-builds.md)). A lint is allowed only at the narrowest item, with a comment saying why.
    Checked by: ci `rust-lint` · lint `clippy::all` · lint `clippy::pedantic`
 5. **No unsafe code and no undocumented public item** in our crates. skia-safe holds the unsafe boundary (ADR-002).
    Checked by: lint `unsafe_code` · lint `missing_docs` · ci `rust-lint`

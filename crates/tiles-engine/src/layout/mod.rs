@@ -6,12 +6,14 @@
 //! engine's card lands close to the approved HTML card.
 
 mod bands;
+mod barline;
 mod bars;
 mod boxes;
 mod bullet;
 mod bump;
 mod columns;
 mod diverging;
+mod donut;
 mod dumbbell;
 mod funnel;
 mod grouped;
@@ -26,6 +28,8 @@ mod slope;
 mod stacked;
 mod waterfall;
 
+use std::collections::BTreeSet;
+
 use skia_safe::Rect;
 use tiles_intent::{Intent, IntentError, Tone};
 
@@ -39,12 +43,14 @@ use crate::text::{Fonts, Style};
 use crate::tokens::{Palette, Tokens};
 
 use bands::bands;
+use barline::barline;
 use bars::{BarStyle, bars};
 use boxes::boxes;
 use bullet::bullet;
 use bump::bump;
 use columns::columns;
 use diverging::diverging;
+use donut::donut;
 use dumbbell::dumbbell;
 use funnel::funnel;
 use grouped::grouped;
@@ -92,6 +98,8 @@ const AXIS_TITLE_WEIGHT: u16 = 500;
 /// Widest a category or series label is set, as a share of the card's inner
 /// width; a longer label is cut short with an ellipsis.
 const LABEL_SHARE: f32 = 0.35;
+/// The least gap between two labels side by side under the plot (ADR-051).
+const LABEL_GAP: f32 = 8.0;
 
 #[allow(clippy::cast_precision_loss)] // Counts drawn on a card are small.
 fn f(n: usize) -> f32 {
@@ -106,12 +114,19 @@ fn year_month(label: &str) -> Option<(u32, usize)> {
     (ok && (1..=12).contains(&m)).then_some((y, m))
 }
 
-/// Periods written `YYYY-MM`, as a time axis writes them: `Jan 26`. With
+/// Periods written `YYYY-MM`, as a time axis writes them: `Jan 26`, or
+/// with `year_once` where every period falls in one year that year only on
+/// the first label, `Jan 26`, `Feb`, `Mar`, so a bar-line's twelve months
+/// fit a narrow card (ADR-159). With
 /// `thin`, as on a point-based time axis, thinned to a calendar-aligned step
 /// of 1, 2, 3, 6 or 12 months so at most [`MAX_MONTH_TICKS`] show, as the
 /// gallery's month axes do; otherwise every period keeps its label, one per
 /// band. `None` when any label is not such a period.
-fn month_ticks(labels: &[(String, f32)], thin: bool) -> Option<Vec<(String, f32)>> {
+fn month_ticks(
+    labels: &[(String, f32)],
+    thin: bool,
+    year_once: bool,
+) -> Option<Vec<(String, f32)>> {
     const NAMES: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -130,10 +145,19 @@ fn month_ticks(labels: &[(String, f32)], thin: bool) -> Option<Vec<(String, f32)
     } else {
         1
     };
+    let one_year = year_once && parsed.iter().all(|p| p.0 == parsed[0].0);
     let mut out: Vec<(String, f32)> = parsed
         .iter()
         .filter(|p| (p.1 - 1) % step == 0)
-        .map(|(y, m, x)| (format!("{} {:02}", NAMES[m - 1], y % 100), *x))
+        .enumerate()
+        .map(|(i, (y, m, x))| {
+            let name = if one_year && i > 0 {
+                NAMES[m - 1].to_string()
+            } else {
+                format!("{} {:02}", NAMES[m - 1], y % 100)
+            };
+            (name, *x)
+        })
         .collect();
     if out.is_empty() {
         let (y, m, x) = parsed[0];
@@ -180,6 +204,21 @@ pub(crate) fn scene(
 ) -> Result<Scene, IntentError> {
     let pal = tokens.palette(opts.theme);
     validate(form, intent, pal)?;
+    // With no highlight sent, a grouped-bar or bar-line card's line or one
+    // series the title names takes it, so the title's subject leads rather
+    // than whichever series comes first.
+    let read;
+    let intent = match title_highlight(form, intent, pal) {
+        Some(h) => {
+            read = Intent {
+                highlight: vec![h],
+                ..intent.clone()
+            };
+            validate(form, &read, pal)?;
+            &read
+        }
+        None => intent,
+    };
     let t = tokens;
     let card_left = t.card.margin_x;
     let card_width = opts.width - 2.0 * t.card.margin_x;
@@ -300,6 +339,8 @@ pub(crate) fn scene(
         Layout::Bump => bump(&mut ctx),
         Layout::Multiples => multiples(&mut ctx),
         Layout::Heatmap => heatmap(&mut ctx),
+        Layout::BarLine => barline(&mut ctx),
+        Layout::Donut => donut(&mut ctx),
     };
     if ctx.note_unplaced {
         return Err(IntentError::new(
@@ -358,6 +399,27 @@ fn heading_style() -> Style {
         ..Style::new(HEADING_SIZE, HEADING_WEIGHT)
     }
 }
+
+/// The share of its sizes a dashboard heading keeps, in hundredths: its
+/// text's (letters, lines and gaps) and its bar's (the margins and padding
+/// above and below its text). A short heading keeps less ([`short_heading`]).
+#[derive(Clone, Copy)]
+struct Keep {
+    text: u8,
+    bar: u8,
+}
+
+/// A heading as ADR-086 draws it.
+const WHOLE: Keep = Keep {
+    text: 100,
+    bar: 100,
+};
+
+/// The least a short heading keeps (ADR-138): a fifth of its margins and
+/// padding, so its bar still stands clear of its text and of the cards, and
+/// three fifths of its letters' size, below which they no longer read
+/// well. A dashboard that needs less goes without its heading.
+const LEAST: Keep = Keep { text: 60, bar: 20 };
 /// Space under the pane heading's last line, above the first row's own
 /// margin.
 const HEADING_GAP: f32 = 4.0;
@@ -371,11 +433,14 @@ const HEADING_CLEAR: f32 = 24.0;
 /// it reads on any terminal background (ADR-086), its title on the cards'
 /// title edge and the shared note at the right of the same baseline. Where
 /// the two do not fit one line, the title wraps and the note goes under it.
-pub(crate) fn heading(
+/// `keep` is the share of its sizes it keeps ([`WHOLE`] but where it is
+/// short).
+fn heading(
     tokens: &Tokens,
     fonts: &Fonts,
     title: &str,
     note: Option<&str>,
+    keep: Keep,
     opts: &Options,
 ) -> Scene {
     let t = tokens;
@@ -384,10 +449,15 @@ pub(crate) fn heading(
     let left = t.card.margin_x + inset;
     let right = opts.width - left;
     let width = right - left;
-    let size = HEADING_SIZE;
-    let line = HEADING_LINE;
-    let title_style = heading_style();
-    let note_style = Style::new(t.text.subtitle_size, 400);
+    let (text, bar) = (f32::from(keep.text) / 100.0, f32::from(keep.bar) / 100.0);
+    let size = HEADING_SIZE * text;
+    let line = HEADING_LINE * text;
+    let title_style = Style {
+        size,
+        ..heading_style()
+    };
+    let note_style = Style::new(t.text.subtitle_size * text, 400);
+    let (note_line, note_gap) = (t.text.subtitle_line * text, t.text.subtitle_gap * text);
     let titles = fonts.wrap_balanced(title, title_style, width);
     let notes = note.map_or_else(Vec::new, |n| fonts.wrap_balanced(n, note_style, width));
     let inline = match (titles.as_slice(), notes.as_slice()) {
@@ -397,20 +467,17 @@ pub(crate) fn heading(
         _ => false,
     };
     #[allow(clippy::cast_precision_loss)] // A handful of lines.
-    let (title_height, note_height) = (
-        titles.len() as f32 * line,
-        notes.len() as f32 * t.text.subtitle_line,
-    );
+    let (title_height, note_height) = (titles.len() as f32 * line, notes.len() as f32 * note_line);
     let text_height = if inline || notes.is_empty() {
         title_height
     } else {
-        title_height + t.text.subtitle_gap + note_height
+        title_height + note_gap + note_height
     };
 
-    let top = t.card.margin_top;
     // Whole CSS pixels, so the bar's edge lands on a pixel at any scale.
-    let mut bottom = (top + text_height + 2.0 * (HEADING_PAD + t.card.border)).ceil();
-    let mut height = bottom + t.card.margin_bottom;
+    let top = (t.card.margin_top * bar).floor();
+    let mut bottom = (top + text_height + 2.0 * (HEADING_PAD * bar + t.card.border)).ceil();
+    let mut height = bottom + (t.card.margin_bottom * bar).floor();
     if let Some(cell) = opts.cell_height.filter(|c| *c > 0.0) {
         let snapped = (height / cell - 0.01).ceil() * cell;
         bottom += snapped - height;
@@ -435,12 +502,12 @@ pub(crate) fn heading(
         ));
         y += line;
     }
-    y += t.text.subtitle_gap;
+    y += note_gap;
     for text in notes {
         let (x, at, anchor) = if inline {
             (right, baseline, Anchor::End)
         } else {
-            let at = y + fonts.baseline_in_line(t.text.subtitle_size, t.text.subtitle_line);
+            let at = y + fonts.baseline_in_line(note_style.size, note_line);
             (left, at, Anchor::Start)
         };
         items.push(text_item(
@@ -453,7 +520,7 @@ pub(crate) fn heading(
             Emphasis::Muted,
             pal.muted,
         ));
-        y += t.text.subtitle_line;
+        y += note_line;
     }
     Scene {
         form: "heading".into(),
@@ -466,6 +533,37 @@ pub(crate) fn heading(
         y_axis: false,
         items,
     }
+}
+
+/// A dashboard's heading with `give` CSS pixels of its height given back,
+/// for a dashboard its bar would take over the rows a picture may cover
+/// (ADR-138). Its margins and padding narrow first, and its text is drawn
+/// smaller only where they cannot give enough: the largest text, then the
+/// widest bar, that fits. Where nothing fits it is the least it can be,
+/// [`LEAST`]. With nothing to give it is [`heading`]'s, pixel for pixel.
+pub(crate) fn short_heading(
+    tokens: &Tokens,
+    fonts: &Fonts,
+    title: &str,
+    note: Option<&str>,
+    give: f32,
+    opts: &Options,
+) -> Scene {
+    let short = |keep| heading(tokens, fonts, title, note, keep, opts);
+    let whole = short(WHOLE);
+    if give <= 0.0 {
+        return whole;
+    }
+    let most = whole.height - give;
+    let fit = |text: u8, bar: u8| {
+        let scene = short(Keep { text, bar });
+        (scene.height < most + 0.5).then_some(scene)
+    };
+    let shares = |least: u8| (least..=100).rev().step_by(2);
+    shares(LEAST.text)
+        .find(|text| fit(*text, LEAST.bar).is_some())
+        .and_then(|text| shares(LEAST.bar).find_map(|bar| fit(text, bar)))
+        .unwrap_or_else(|| short(LEAST))
 }
 
 /// The interactive pane's heading, text with no box on the page colour the
@@ -548,16 +646,39 @@ fn shown_column(intent: &Intent, role: &str) -> Option<String> {
     Some(tiles_intent::text::drawable(name))
 }
 
+/// Joined drawable names of `intent.y_measures`, or empty when any measure
+/// name shows nothing.
+fn shown_measures(intent: &Intent) -> String {
+    let names: Vec<String> = intent
+        .y_measures
+        .iter()
+        .map(|m| tiles_intent::text::drawable(m))
+        .collect();
+    if names.iter().any(String::is_empty) {
+        return String::new();
+    }
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 /// The line under the title of a card that was given none: its columns'
 /// names. Empty when one of them shows nothing, since the rest is no
 /// sentence without it.
 fn default_subtitle(form: &Form, intent: &Intent) -> String {
     let blank = std::cell::Cell::new(false);
     let col = |role: &str| {
-        let name = shown_column(intent, role);
+        let name = if role == "y" && !intent.y_measures.is_empty() {
+            Some(shown_measures(intent))
+        } else {
+            shown_column(intent, role)
+        };
         blank.set(blank.get() || name.as_ref().is_some_and(String::is_empty));
         name
     };
+    let wide = !intent.y_measures.is_empty();
     let line = match form.layout {
         Layout::Dumbbell => format!(
             "{} and {} by {}",
@@ -580,9 +701,19 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("hi").unwrap_or_default(),
             col("x").unwrap_or_default()
         ),
+        Layout::Bump if wide => format!(
+            "Rank of {} by {}",
+            col("y").unwrap_or_default(),
+            col("x").unwrap_or_default()
+        ),
         Layout::Bump => format!(
             "Rank of each {} by {}, per {}",
             col("series").unwrap_or_default(),
+            col("y").unwrap_or_default(),
+            col("x").unwrap_or_default()
+        ),
+        Layout::Multiples if wide => format!(
+            "{} by {}",
             col("y").unwrap_or_default(),
             col("x").unwrap_or_default()
         ),
@@ -598,6 +729,26 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("x").unwrap_or_default(),
             col("row").unwrap_or_default()
         ),
+        Layout::BarLine if wide => format!(
+            "{} by {}, with {}",
+            col("y").unwrap_or_default(),
+            col("x").unwrap_or_default(),
+            col("line").unwrap_or_default()
+        ),
+        Layout::BarLine => match col("series") {
+            Some(series) => format!(
+                "{} by {} and {series}, with {}",
+                col("y").unwrap_or_default(),
+                col("x").unwrap_or_default(),
+                col("line").unwrap_or_default()
+            ),
+            None => format!(
+                "{} and {} by {}",
+                col("y").unwrap_or_default(),
+                col("line").unwrap_or_default(),
+                col("x").unwrap_or_default()
+            ),
+        },
         _ => match (col("y"), col("x")) {
             (Some(y), Some(x)) => format!("{y} by {x}"),
             (Some(y), None) => y,
@@ -612,6 +763,18 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
 /// colours `pal` holds for them.
 #[allow(clippy::too_many_lines)] // One rule after another, each with its own one-line refusal.
 pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<(), IntentError> {
+    if !intent.y_measures.is_empty() && !form.roles.iter().any(|r| r.name == "series") {
+        return Err(IntentError::new(
+            "fields.y",
+            format!(
+                "form {} takes one y column, not a list of {}",
+                form.name,
+                intent.y_measures.len()
+            ),
+            "name one column in fields.y, or use a multi-series form such as bar-line or \
+             grouped-bar",
+        ));
+    }
     for key in intent.fields.keys() {
         if !form.roles.iter().any(|r| r.name == *key) {
             let names: Vec<&str> = form.roles.iter().map(|r| r.name.as_str()).collect();
@@ -640,12 +803,10 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
                 .iter()
                 .position(|row| matches!(row[c], tiles_intent::Cell::Text(_)))
             {
+                let (key, name) = intent.sent_column(&role.name, r, c);
                 return Err(IntentError::new(
-                    format!("fields.{}", role.name),
-                    format!(
-                        "column \"{}\" holds text in row {r}",
-                        intent.table.columns[c]
-                    ),
+                    key,
+                    format!("column \"{name}\" holds text in row {}", intent.sent_row(r)),
                     "send each value as a plain number, with no separators, symbols or units, \
                      or name a column of numbers",
                 ));
@@ -656,9 +817,19 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
                 .iter()
                 .all(|row| row[c].number().is_none())
             {
+                let names = if role.name == "y" && !intent.y_measures.is_empty() {
+                    intent.y_measures.clone()
+                } else {
+                    vec![intent.table.columns[c].clone()]
+                };
+                let (noun, verb) = if names.len() == 1 {
+                    ("column", "has")
+                } else {
+                    ("columns", "have")
+                };
                 return Err(IntentError::new(
                     format!("fields.{}", role.name),
-                    format!("column \"{}\" has no numbers", intent.table.columns[c]),
+                    format!("{noun} \"{}\" {verb} no numbers", names.join("\", \"")),
                     "name a column of numbers",
                 ));
             }
@@ -691,6 +862,9 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Bump | Layout::Multiples => periods(form, intent)?,
         Layout::Bands => band_rows(intent)?,
         Layout::Histogram => histogram::check(intent)?,
+        Layout::BarLine => line_rows(intent)?,
+        Layout::Waterfall => waterfall::check(intent)?,
+        Layout::Donut => donut::check(form, intent, pal)?,
         _ => {}
     }
     if intent.note.is_some() && !takes_note(form.layout) {
@@ -705,6 +879,20 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             "axis",
             format!("form {} draws no value axis along the bottom", form.name),
             "drop axis and name the unit in the subtitle",
+        ));
+    }
+    if intent.line_unit.is_some() && !takes_line_unit(form) {
+        return Err(IntentError::new(
+            "line_unit",
+            format!("form {} draws no line on a scale of its own", form.name),
+            "drop line_unit and give the measure's unit in unit, or use bar-line",
+        ));
+    }
+    if intent.total.is_some() && form.layout != Layout::Waterfall {
+        return Err(IntentError::new(
+            "total",
+            format!("form {} draws no closing total", form.name),
+            "drop total, or use waterfall",
         ));
     }
     // A big number has one value and no category to colour: a highlight
@@ -722,7 +910,15 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
                 },
             ));
         }
-        intent.require_category_values(&cols)?;
+        if names_line(form, intent) {
+            let mut values = intent.clone();
+            values
+                .highlight
+                .retain(|h| intent.fields.get("line") != Some(h));
+            values.require_category_values(&cols)?;
+        } else {
+            intent.require_category_values(&cols)?;
+        }
     }
     if matches!(
         form.layout,
@@ -741,6 +937,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             | Layout::Funnel
             | Layout::Diverging
             | Layout::Heatmap
+            | Layout::BarLine
     ) && let Some(x) = intent.column("x")
     {
         let mut seen: Vec<String> = Vec::new();
@@ -763,23 +960,26 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         }
     }
     if let Some(sc) = intent.column("series") {
-        let mut seen: Vec<String> = Vec::new();
-        for row in &intent.table.rows {
-            let l = row[sc].label();
-            if !seen.contains(&l) {
-                seen.push(l);
-            }
-        }
+        let seen = series_labels(form, intent, sc);
+        let named: Vec<bool> = seen.iter().map(|s| intent.highlight.contains(s)).collect();
+        let beside = names_line(form, intent);
         // Small multiples part their series by panel, not by colour.
-        if form.layout == Layout::Multiples {
-            multiples::check(&seen)?;
+        let told_apart = if form.layout == Layout::Multiples {
+            multiples::check(&seen)
         } else {
-            let named: Vec<bool> = seen.iter().map(|s| intent.highlight.contains(s)).collect();
             let filled = matches!(
                 form.layout,
-                Layout::Grouped | Layout::Stacked | Layout::Shares
+                Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
             );
-            distinct_series_colours(form, &named, filled, pal, intent.claim.tone)?;
+            distinct_series_colours(form, &named, beside, filled, pal, intent.claim.tone)
+        };
+        if let Err(e) = told_apart {
+            let listed = !intent.y_measures.is_empty() && e.key == "fields.series";
+            return Err(if listed {
+                too_many_measures(form, intent.y_measures.len(), &named, beside, pal)
+            } else {
+                e
+            });
         }
     }
     if let Some(row) = intent
@@ -824,6 +1024,32 @@ fn takes_note(layout: Layout) -> bool {
     )
 }
 
+/// Whether a form draws a line on a scale of its own, whose values an
+/// intent's `line_unit` is written on.
+fn takes_line_unit(form: &Form) -> bool {
+    form.roles.iter().any(|r| r.name == "line")
+}
+
+/// The labels of series column `sc` in order of first appearance. A
+/// bar-line chart's series are those of the rows with a column value: a row
+/// that only gives the line's value is no column of its own.
+fn series_labels(form: &Form, intent: &Intent, sc: usize) -> Vec<String> {
+    let y = intent
+        .column("y")
+        .filter(|_| form.layout == Layout::BarLine);
+    let mut seen: Vec<String> = Vec::new();
+    for row in &intent.table.rows {
+        if y.is_some_and(|y| row[y].number().is_none()) {
+            continue;
+        }
+        let l = row[sc].label();
+        if !seen.contains(&l) {
+            seen.push(l);
+        }
+    }
+    seen
+}
+
 /// Whether a layout draws a value axis along the bottom, which an intent's
 /// `axis` titles.
 fn takes_axis(layout: Layout) -> bool {
@@ -838,21 +1064,111 @@ fn takes_axis(layout: Layout) -> bool {
     )
 }
 
+/// What `form` reads from `intent`'s rows or title rather than from what it
+/// says, one sentence each, for a route that draws an intent unmended
+/// (`tiles render`): a waterfall's last row drawn as its closing total
+/// because the rows before it add up to it (ADR-135), and the highlight a
+/// title names when none is sent ([`title_highlight`], ADR-156). [`mend`]
+/// notes the same.
+pub(crate) fn read_notes(form: &Form, intent: &Intent, pal: &Palette) -> Vec<String> {
+    let mut notes: Vec<String> = if form.layout == Layout::Waterfall {
+        waterfall::read_note(intent)
+            .into_iter()
+            .map(String::from)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    notes.extend(title_highlight(form, intent, pal).map(|h| title_note(&h)));
+    notes
+}
+
+/// The series, or on bar-line the line, that a grouped-bar or bar-line
+/// intent sending no highlight has its title name, for the accent (K1):
+/// the line where the title names it, else the one series the title names,
+/// each as [`title_names`] reads it. Without it the series take the
+/// categorical order and the first takes the accent's colour whatever the
+/// title says. `None` on any other form, when the intent sends a highlight,
+/// when the title names no series or several and not the line, when,
+/// with the line not named, a series is a single letter the title's first
+/// word spells ([`first_word_letter`]), which may be the subject or a word
+/// ("B beat A", "A look at"), so the card never falls back to another
+/// series, or when naming one would leave two series drawn alike.
+fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String> {
+    if !intent.highlight.is_empty() || !matches!(form.layout, Layout::Grouped | Layout::BarLine) {
+        return None;
+    }
+    let series = intent
+        .column("series")
+        .map(|sc| series_labels(form, intent, sc))
+        .unwrap_or_default();
+    let title = &intent.title;
+    let line = intent
+        .fields
+        .get("line")
+        .filter(|l| intent.column("line").is_some() && title_names(title, l));
+    let name = if let Some(l) = line {
+        l
+    } else {
+        if series.iter().any(|s| first_word_letter(title, s)) {
+            return None;
+        }
+        let mut named = series.iter().filter(|s| title_names(title, s));
+        match (named.next(), named.next()) {
+            (Some(s), None) => s,
+            _ => return None,
+        }
+    };
+    let named: Vec<bool> = series.iter().map(|s| s == name).collect();
+    let beside = !named.contains(&true);
+    distinct_series_colours(form, &named, beside, true, pal, intent.claim.tone)
+        .is_ok()
+        .then(|| name.clone())
+}
+
+/// The note that says a highlight was read from the title.
+fn title_note(name: &str) -> String {
+    format!("The title names \"{name}\", so Tiles highlighted it.")
+}
+
+/// Whether `intent` highlights the line of a bar-line chart: its highlight
+/// names the `line` column.
+fn names_line(form: &Form, intent: &Intent) -> bool {
+    form.layout == Layout::BarLine
+        && intent
+            .fields
+            .get("line")
+            .is_some_and(|l| intent.highlight.contains(l))
+}
+
 /// Corrects what an intent asks of its form wherever the card it then
 /// draws shows no wrong number, noting each change in `intent.notes`
 /// (ADR-020), so a model's slip draws a card rather than a refusal: a role
 /// the form does not have is left out; text in a number column is the
-/// number it spells, or a gap when it holds no digit; a note the form does not draw is left out; a
+/// number it spells, or a gap when it holds no digit; a note, axis or
+/// closing total the form does not draw is left out, and one a waterfall's
+/// steps miss by more than rounding is noted, as is a last row drawn as
+/// the closing total because the rows before it add up to it; a
 /// highlight on a form without categories is ignored; a highlight value
 /// that names a measure's value highlights that value's row; one that names
-/// nothing on the card is left out; and of several series named where one
-/// can take the accent, the first keeps it. What still breaks a rule is
-/// refused by [`validate`].
+/// nothing on the card is left out; one that names a bar-line's line the
+/// title names keeps the line alone; one that the title does not name is
+/// left out; of
+/// several series named where one can take the accent, the first keeps it;
+/// more series than a stacked, grouped or multi-line chart tells apart keep
+/// the named and the largest, a stacked bar summing the rest as `Other` and
+/// the others leaving it out ([`group_tail`]); and with no highlight left,
+/// the line or the one series a grouped-bar or bar-line title names takes
+/// it ([`title_highlight`]). What still breaks a rule is refused by
+/// [`validate`].
 pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
     let extra: Vec<String> = intent
         .fields
         .keys()
-        .filter(|k| !form.roles.iter().any(|r| r.name == **k))
+        .filter(|k| {
+            (intent.y_measures.is_empty() || *k != "series")
+                && !form.roles.iter().any(|r| r.name == **k)
+        })
         .cloned()
         .collect();
     for k in &extra {
@@ -862,43 +1178,7 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             form.name
         ));
     }
-    for role in form.roles.iter().filter(|r| r.kind == RoleKind::Number) {
-        let Some(c) = intent.column(&role.name) else {
-            continue;
-        };
-        let (mut read, mut gaps) = (0, 0);
-        for row in &mut intent.table.rows {
-            if let tiles_intent::Cell::Text(t) = &row[c] {
-                match row[c].plain_number() {
-                    Some(n) => {
-                        read += 1;
-                        row[c] = tiles_intent::Cell::Number(n);
-                    }
-                    None if t.chars().any(|ch| ch.is_ascii_digit()) => {}
-                    None => {
-                        gaps += 1;
-                        row[c] = tiles_intent::Cell::Null;
-                    }
-                }
-            }
-        }
-        if read > 0 {
-            intent.notes.push(format!(
-                "Tiles read {read} text value{} in column \"{}\" as numbers.",
-                if read == 1 { "" } else { "s" },
-                intent.table.columns[c]
-            ));
-        }
-        if gaps > 0 {
-            intent.notes.push(format!(
-                "Column \"{}\" held {gaps} text value{} where numbers go; Tiles drew {} as \
-                 gaps.",
-                intent.table.columns[c],
-                if gaps == 1 { "" } else { "s" },
-                if gaps == 1 { "it" } else { "them" }
-            ));
-        }
-    }
+    mend_numbers(form, intent);
     if intent.note.is_some() && !takes_note(form.layout) {
         intent.note = None;
         intent.notes.push(format!(
@@ -913,7 +1193,26 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             form.name
         ));
     }
-    mend_highlight(form, intent, pal);
+    if intent.line_unit.is_some() && !takes_line_unit(form) {
+        intent.line_unit = None;
+        intent.notes.push(format!(
+            "Form {} draws no line on a scale of its own, so Tiles left line_unit out.",
+            form.name
+        ));
+    }
+    if intent.total.is_some() && form.layout != Layout::Waterfall {
+        intent.total = None;
+        intent.notes.push(format!(
+            "Form {} draws no closing total, so Tiles left total out.",
+            form.name
+        ));
+    }
+    if form.layout == Layout::Waterfall {
+        waterfall::mend(intent);
+    }
+    let unnamed = mend_highlight(form, intent, pal);
+    group_tail(form, intent, pal);
+    read_title(form, intent, pal, &unnamed);
     if intent.note.is_some() && intent.highlight.is_empty() {
         intent.note = None;
         intent
@@ -922,11 +1221,78 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
     }
 }
 
+/// [`mend`] for the number roles: text in a number column is the number
+/// it spells, or a gap when it holds no digit, each counted once per cell
+/// as it was sent.
+fn mend_numbers(form: &Form, intent: &mut Intent) {
+    for role in form.roles.iter().filter(|r| r.kind == RoleKind::Number) {
+        let Some(c) = intent.column(&role.name) else {
+            continue;
+        };
+        let copies = if role.name == "y" {
+            1
+        } else {
+            intent.y_measures.len().max(1)
+        };
+        let mut counts: Vec<(String, usize, usize)> = Vec::new();
+        for r in 0..intent.table.rows.len() {
+            let cell = &intent.table.rows[r][c];
+            let tiles_intent::Cell::Text(t) = cell else {
+                continue;
+            };
+            let mended = match cell.plain_number() {
+                Some(n) => Some((tiles_intent::Cell::Number(n), true)),
+                None if t.chars().any(|ch| ch.is_ascii_digit()) => None,
+                None => Some((tiles_intent::Cell::Null, false)),
+            };
+            let Some((cell, read)) = mended else { continue };
+            intent.table.rows[r][c] = cell;
+            if r % copies != 0 {
+                continue;
+            }
+            let name = intent.sent_column(&role.name, r, c).1.to_string();
+            let i = counts
+                .iter()
+                .position(|(n, ..)| *n == name)
+                .unwrap_or_else(|| {
+                    counts.push((name, 0, 0));
+                    counts.len() - 1
+                });
+            if read {
+                counts[i].1 += 1;
+            } else {
+                counts[i].2 += 1;
+            }
+        }
+        for (name, read, gaps) in counts {
+            if read > 0 {
+                intent.notes.push(format!(
+                    "Tiles read {read} text value{} in column \"{name}\" as numbers.",
+                    if read == 1 { "" } else { "s" },
+                ));
+            }
+            if gaps > 0 {
+                intent.notes.push(format!(
+                    "Column \"{name}\" held {gaps} text value{} where numbers go; Tiles drew {} \
+                     as gaps.",
+                    if gaps == 1 { "" } else { "s" },
+                    if gaps == 1 { "it" } else { "them" }
+                ));
+            }
+        }
+    }
+}
+
 /// [`mend`] for the highlight: ignored on a form without categories, a
 /// measure's value read as its row's category, a value that names nothing
-/// left out, and one series kept where only one can take the accent.
-fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
+/// left out, a bar-line's line kept alone where the highlight and the title
+/// name it, a label the title does not name left out, one series kept where
+/// only one can take the accent. It returns the highlight values the title
+/// check left out, for [`read_title`] to note once the line or one series
+/// the title names is taken where none is left.
+fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) -> Vec<String> {
     let asked = intent.highlight.clone();
+    let mut unnamed: Vec<String> = Vec::new();
     if !intent.highlight.is_empty() && !form.takes_highlight() {
         intent.highlight.clear();
         intent.notes.push(format!(
@@ -949,14 +1315,30 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             .filter(|r| r.kind == RoleKind::Number)
             .filter_map(|r| intent.column(&r.name))
             .collect();
-        let mut kept: Vec<String> = Vec::new();
+        // Each kept label with every text the call sent for it, so that a
+        // note quotes only what the model wrote, never a label read from
+        // rows it may not see (ADR-013).
+        let mut kept: Vec<(String, Vec<String>)> = Vec::new();
+        // Each row read from a value, with the value sent: its note is
+        // said only if the title check keeps the row.
+        let mut valued: Vec<(String, String)> = Vec::new();
+        let keep = |kept: &mut Vec<(String, Vec<String>)>, label: String, sent: String| match kept
+            .iter_mut()
+            .find(|(l, _)| *l == label)
+        {
+            Some((_, texts)) if !texts.contains(&sent) => texts.push(sent),
+            Some(_) => {}
+            None => kept.push((label, vec![sent])),
+        };
         for h in std::mem::take(&mut intent.highlight) {
             let rows = &intent.table.rows;
-            if rows
-                .iter()
-                .any(|row| cols.iter().any(|&c| row[c].label() == h))
+            let line = form.layout == Layout::BarLine && intent.fields.get("line") == Some(&h);
+            if line
+                || rows
+                    .iter()
+                    .any(|row| cols.iter().any(|&c| row[c].label() == h))
             {
-                kept.push(h);
+                keep(&mut kept, h.clone(), h);
                 continue;
             }
             let value = h.trim().replace(',', "").parse::<f64>().ok();
@@ -969,20 +1351,15 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             });
             match row.and_then(|row| cols.first().map(|&c| row[c].label())) {
                 Some(label) => {
-                    intent.notes.push(format!(
-                        "Highlight \"{h}\" is a value, not a category, so Tiles highlighted \
-                         the row it is in."
-                    ));
-                    if !kept.contains(&label) {
-                        kept.push(label);
-                    }
+                    valued.push((label.clone(), h.clone()));
+                    keep(&mut kept, label, h);
                 }
                 None => intent.notes.push(format!(
                     "Highlight \"{h}\" names nothing on the card, so Tiles left it out."
                 )),
             }
         }
-        intent.highlight = kept;
+        unnamed = unnamed_highlight(form, intent, kept, valued, &cols);
     }
     // Small multiples colour every named panel; only lines that share one
     // plot keep one accent.
@@ -990,22 +1367,15 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
         .column("series")
         .filter(|_| form.layout != Layout::Multiples)
     {
-        let mut series: Vec<String> = Vec::new();
-        for row in &intent.table.rows {
-            let l = row[sc].label();
-            if !series.contains(&l) {
-                series.push(l);
-            }
-        }
-        let named: Vec<bool> = series
-            .iter()
-            .map(|s| intent.highlight.contains(s))
-            .collect();
+        let series = series_labels(form, intent, sc);
         let filled = matches!(
             form.layout,
-            Layout::Grouped | Layout::Stacked | Layout::Shares
+            Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
         );
-        let crowded = distinct_series_colours(form, &named, filled, pal, intent.claim.tone)
+        let beside = names_line(form, intent);
+        let named = series.iter().filter(|s| intent.highlight.contains(s));
+        let only = vec![true; named.count()];
+        let crowded = distinct_series_colours(form, &only, beside, filled, pal, intent.claim.tone)
             .is_err_and(|e| e.key == "highlight");
         if crowded && let Some(first) = series.iter().find(|s| intent.highlight.contains(s)) {
             let first = first.clone();
@@ -1022,6 +1392,636 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             ));
         }
     }
+    if form.layout == Layout::Donut {
+        donut::mend(intent, &asked);
+    }
+    unnamed
+}
+
+/// [`mend`]'s highlight step after [`group_tail`]: with no highlight left,
+/// the line or one series the title names takes it ([`title_highlight`]),
+/// and then the highlight values the title check left out, `unnamed`,
+/// quoted, are noted as left out, or, on a card left with no highlight, as
+/// drawing it as an overview.
+fn read_title(form: &Form, intent: &mut Intent, pal: &Palette, unnamed: &[String]) {
+    let read = title_highlight(form, intent, pal);
+    if !unnamed.is_empty() {
+        let list = unnamed.join(", ");
+        intent
+            .notes
+            .push(if intent.highlight.is_empty() && read.is_none() {
+                format!(
+                    "The title names no highlighted value ({list}), so Tiles drew the card \
+                     without a highlight; highlight only the items a title's claim names."
+                )
+            } else {
+                format!(
+                    "The title does not name highlight {list}, so Tiles left {} out.",
+                    if unnamed.len() == 1 { "it" } else { "them" }
+                )
+            });
+    }
+    if let Some(h) = read {
+        intent.notes.push(title_note(&h));
+        intent.highlight = vec![h];
+    }
+}
+
+/// The series name the tail of a crowded stacked bar chart is grouped under.
+const OTHER: &str = "Other";
+
+/// Whether `label` names the group [`OTHER`] is, as data often names it:
+/// "other" or "others" in any letter case.
+fn is_other(label: &str) -> bool {
+    ["other", "others"]
+        .iter()
+        .any(|o| label.trim().eq_ignore_ascii_case(o))
+}
+
+/// [`mend`] for more series than a stacked, grouped or multi-line chart
+/// tells apart (ADR-171): Tiles keeps every series the highlight or the
+/// title names ([`title_series`]), and the largest of the rest, by the sum
+/// of their values' sizes, as many as the form can then tell apart, or, where
+/// the named do not fit, leaves the card for [`validate`] to refuse. On
+/// stacked bars, whose parts add up to a measured whole, the others are
+/// summed into one series, `Other`, drawn last; a series already named
+/// `Other` or `Others`, in any case ([`is_other`]), joins it. Grouped bars
+/// and lines are often rates or averages, which do not add up, so they
+/// leave the others out.
+/// The one series a title names takes the accent on a grouped bar sent
+/// with no highlight, as [`title_highlight`] gives it; every other series
+/// the title names is kept without it. The note names no series, so a
+/// card drawn from fetched rows keeps them on the machine (ADR-013). A list
+/// of measure columns, which are different measures, text left in a number
+/// column, so its refusal names the row as sent, a highlight naming
+/// `Other` on stacked bars, and grouped bars or lines whose kept rows would
+/// show the periods in another order, are left for [`validate`] to refuse;
+/// stacked bars whose `Other` rows would move a period keep them in place.
+fn group_tail(form: &Form, intent: &mut Intent, pal: &Palette) {
+    let filled = matches!(
+        form.layout,
+        Layout::Grouped | Layout::Stacked | Layout::Shares
+    );
+    let sums = matches!(form.layout, Layout::Stacked | Layout::Shares);
+    let text_left = form
+        .roles
+        .iter()
+        .filter(|r| r.kind == RoleKind::Number)
+        .filter_map(|r| intent.column(&r.name))
+        .any(|c| {
+            intent
+                .table
+                .rows
+                .iter()
+                .any(|row| matches!(row[c], tiles_intent::Cell::Text(_)))
+        });
+    if !(filled || form.layout == Layout::Line)
+        || !intent.y_measures.is_empty()
+        || text_left
+        || (sums && intent.highlight.iter().any(|h| is_other(h)))
+    {
+        return;
+    }
+    let (Some(sc), Some(yc), Some(xc)) = (
+        intent.column("series"),
+        intent.column("y"),
+        intent.column("x"),
+    ) else {
+        return;
+    };
+    let tone = intent.claim.tone;
+    let series = series_labels(form, intent, sc);
+    let named: Vec<bool> = series
+        .iter()
+        .map(|s| intent.highlight.contains(s))
+        .collect();
+    if !distinct_series_colours(form, &named, false, filled, pal, tone)
+        .is_err_and(|e| e.key == "fields.series")
+    {
+        return;
+    }
+    let titled: Vec<usize> = title_series(intent, &series)
+        .into_iter()
+        .filter(|&i| !(sums && is_other(&series[i])))
+        .collect();
+    let accented = match titled[..] {
+        [i] if form.layout == Layout::Grouped && intent.highlight.is_empty() => Some(i),
+        _ => None,
+    };
+    let mut kept_first = named.clone();
+    for &i in &titled {
+        kept_first[i] = true;
+    }
+    let mut accent = named;
+    if let Some(i) = accented {
+        accent[i] = true;
+    }
+    let rank = by_size(intent, &series, (sc, yc), &kept_first, sums);
+    let must = kept_first.iter().filter(|k| **k).count();
+    // Stacked bars keep one colour for Other, so they keep at most two
+    // fewer than they hold; grouped bars and lines leave out at least one.
+    let room = series.len().saturating_sub(if sums { 2 } else { 1 });
+    let Some(k) = (must.max(1)..=room.min(rank.len())).rev().find(|&k| {
+        let mut marks: Vec<bool> = (0..series.len())
+            .filter(|i| rank[..k].contains(i))
+            .map(|i| accent[i])
+            .collect();
+        if sums {
+            marks.push(false);
+        }
+        distinct_series_colours(form, &marks, false, filled, pal, tone).is_ok()
+    }) else {
+        return;
+    };
+    let keep: Vec<String> = rank[..k].iter().map(|&i| series[i].clone()).collect();
+    let titled = accented.map(|i| series[i].clone());
+    if !regroup_rows(&mut intent.table.rows, &keep, (sc, xc), sums) {
+        return;
+    }
+    intent
+        .notes
+        .push(tail_note(form, k, must, series.len() - k));
+    if let Some(h) = titled {
+        intent.notes.push(title_note(&h));
+        intent.highlight = vec![h];
+    }
+}
+
+/// [`group_tail`]'s rows: those of a series not in `keep`, in columns
+/// `(series, x)`, are renamed `Other` and moved last where the tail `sums`,
+/// unless that would change the periods' order, and left out otherwise.
+/// Returns false, changing nothing, where leaving them out would show the
+/// periods in another order.
+fn regroup_rows(
+    rows: &mut Vec<Vec<tiles_intent::Cell>>,
+    keep: &[String],
+    (sc, xc): (usize, usize),
+    sums: bool,
+) -> bool {
+    let tail_row: Vec<bool> = rows
+        .iter()
+        .map(|row| !keep.contains(&row[sc].label()))
+        .collect();
+    let in_order = keeps_period_order(rows, &tail_row, sums, xc);
+    if !sums && !in_order {
+        return false;
+    }
+    if sums {
+        for (row, t) in rows.iter_mut().zip(&tail_row) {
+            if *t {
+                row[sc] = tiles_intent::Cell::Text(OTHER.into());
+            }
+        }
+        // `Other` is drawn last: its rows move after the rest, unless that
+        // would change the periods' order.
+        if in_order {
+            let (kept, grouped): (Vec<_>, Vec<_>) = std::mem::take(rows)
+                .into_iter()
+                .zip(tail_row)
+                .partition(|(_, t)| !t);
+            *rows = kept
+                .into_iter()
+                .chain(grouped)
+                .map(|(row, _)| row)
+                .collect();
+        }
+    } else {
+        let kept: Vec<Vec<tiles_intent::Cell>> = std::mem::take(rows)
+            .into_iter()
+            .zip(tail_row)
+            .filter_map(|(row, t)| (!t).then_some(row))
+            .collect();
+        *rows = kept;
+    }
+    true
+}
+
+/// [`group_tail`]'s note: how many series form `form` kept, `k`, of them
+/// `must` named, and how many it grouped as `Other` on stacked bars or left
+/// out, `tail`, naming none.
+fn tail_note(form: &Form, k: usize, must: usize, tail: usize) -> String {
+    let which = match must {
+        0 => format!("the {k} largest"),
+        _ if must == k => "the named series".into(),
+        _ => format!("the named series and the {} largest besides", k - must),
+    };
+    match form.layout {
+        Layout::Stacked | Layout::Shares => format!(
+            "Form {} tells at most {} series apart, so Tiles kept {which} and summed the other \
+             {tail} as one series, \"{OTHER}\".",
+            form.name,
+            k + 1
+        ),
+        layout => {
+            let (marks, one, many) = if layout == Layout::Line {
+                ("lines", "line", "lines")
+            } else {
+                ("series", "series", "grouped bars")
+            };
+            format!(
+                "Form {} tells at most {k} {marks} apart, so Tiles kept {which} and left out \
+                 {tail} {}; {many} are not summed, since they may be rates or averages.",
+                form.name,
+                if tail == 1 { one } else { marks }
+            )
+        }
+    }
+}
+
+/// Whether the rows [`group_tail`] draws, those not in the tail, then
+/// where the tail `sums` the tail's, show the distinct labels in column
+/// `xc`, the periods, in the order `rows` first shows them, as the layouts
+/// order periods.
+fn keeps_period_order(
+    rows: &[Vec<tiles_intent::Cell>],
+    tail_row: &[bool],
+    sums: bool,
+    xc: usize,
+) -> bool {
+    let order = |rows: &mut dyn Iterator<Item = &Vec<tiles_intent::Cell>>| {
+        let mut out: Vec<String> = Vec::new();
+        for row in rows {
+            let l = row[xc].label();
+            if !out.contains(&l) {
+                out.push(l);
+            }
+        }
+        out
+    };
+    let kept = rows.iter().zip(tail_row).filter(|(_, t)| !**t);
+    let tail = rows.iter().zip(tail_row).filter(|(_, t)| sums && **t);
+    order(&mut kept.chain(tail).map(|(row, _)| row)) == order(&mut rows.iter())
+}
+
+/// Every one of `series` an intent's title names, as [`title_names`] reads
+/// it: none where a series is a single letter the title's first word spells
+/// ([`first_word_letter`]), as [`title_highlight`] reads none.
+fn title_series(intent: &Intent, series: &[String]) -> Vec<usize> {
+    let title = &intent.title;
+    if series.iter().any(|s| first_word_letter(title, s)) {
+        return Vec::new();
+    }
+    (0..series.len())
+        .filter(|&i| title_names(title, &series[i]))
+        .collect()
+}
+
+/// [`group_tail`]'s order of `series`: the ones it must keep first, then
+/// by the sum of their values' sizes in columns `(series, y)`, ties in
+/// data order. Where the tail `sums` into `Other`, a series [`is_other`]
+/// names is left out of the order, so it is always grouped.
+fn by_size(
+    intent: &Intent,
+    series: &[String],
+    (sc, yc): (usize, usize),
+    kept_first: &[bool],
+    sums: bool,
+) -> Vec<usize> {
+    let mut size = vec![0.0_f64; series.len()];
+    for row in &intent.table.rows {
+        let (Some(v), Some(i)) = (
+            row[yc].number(),
+            series.iter().position(|s| *s == row[sc].label()),
+        ) else {
+            continue;
+        };
+        size[i] += v.abs();
+    }
+    let mut rank: Vec<usize> = (0..series.len())
+        .filter(|&i| !sums || !is_other(&series[i]))
+        .collect();
+    rank.sort_by(|&a, &b| {
+        kept_first[b]
+            .cmp(&kept_first[a])
+            .then(size[b].total_cmp(&size[a]))
+    });
+    rank
+}
+
+/// [`mend_highlight`] for a highlight naming a bar-line's `line` the title
+/// names: the line keeps it alone, of `kept`, noting what else was left out
+/// by the texts the call sent for it.
+fn keep_line_alone(intent: &mut Intent, line: &str, kept: &mut Vec<(String, Vec<String>)>) {
+    let dropped: Vec<String> = kept
+        .iter()
+        .filter(|(l, _)| l != line)
+        .flat_map(|(_, sent)| sent.iter().map(|s| format!("\"{s}\"")))
+        .collect();
+    kept.retain(|(l, _)| l == line);
+    if !dropped.is_empty() {
+        intent.notes.push(format!(
+            "The line \"{line}\" takes the accent alone, so Tiles left {} out.",
+            dropped.join(" and ")
+        ));
+    }
+}
+
+/// [`mend_highlight`] for the title: a highlight is a claim the title makes
+/// about the items it names (playbook K1), so of `kept`, each label with
+/// every text the call sent for it, one the title names by none of them,
+/// nor as a [`period_named`] among the card's `labels`, is left out, and
+/// with none named the card draws as an overview (one series every mark in
+/// the accent, several their category colours). A bar-line's line the
+/// title names keeps the accent alone ([`keep_line_alone`]). Of `valued`,
+/// each row read from a value with the value sent, only a kept row's is
+/// noted. Returns the texts sent for what was left out, quoted, for the
+/// note [`mend_highlight`] writes once the card's highlight is known.
+fn unnamed_highlight(
+    form: &Form,
+    intent: &mut Intent,
+    mut kept: Vec<(String, Vec<String>)>,
+    valued: Vec<(String, String)>,
+    cols: &[usize],
+) -> Vec<String> {
+    let labels: BTreeSet<String> = intent
+        .table
+        .rows
+        .iter()
+        .flat_map(|row| cols.iter().map(|&c| row[c].label()))
+        .collect();
+    let title = intent.title.clone();
+    let named = |label: &str, sent: &[String]| {
+        title_names(&title, label)
+            || period_named(&title, label, &labels)
+            || sent.iter().any(|s| title_names(&title, s))
+    };
+    let line = intent
+        .fields
+        .get("line")
+        .filter(|_| form.layout == Layout::BarLine)
+        .filter(|l| kept.iter().any(|(k, sent)| k == *l && named(k, sent)))
+        .cloned();
+    if let Some(line) = line {
+        keep_line_alone(intent, &line, &mut kept);
+    }
+    let mut unnamed = Vec::new();
+    for (label, sent) in kept {
+        if named(&label, &sent) {
+            intent.highlight.push(label);
+        } else {
+            unnamed.extend(sent.iter().map(|s| format!("\"{s}\"")));
+        }
+    }
+    let notes = valued
+        .into_iter()
+        .filter(|(label, _)| intent.highlight.contains(label))
+        .map(|(_, h)| {
+            format!(
+                "Highlight \"{h}\" is a value, not a category, so Tiles highlighted the \
+                 row it is in."
+            )
+        });
+    intent.notes.extend(notes);
+    unnamed
+}
+
+/// The day of a day period `YYYY-MM-DD`, as [`period`] reads it.
+fn period_day(label: &str) -> Option<u32> {
+    let label = label.trim();
+    period(label)?;
+    let (_, d) = label.rsplit_once('-')?;
+    (label.len() == 10).then(|| d.parse().ok()).flatten()
+}
+
+/// A date period's year, month (none for a quarter) and quarter, as
+/// [`period`] reads it.
+type Period = (u32, Option<usize>, usize);
+
+/// A date period as Omni and warehouse sources write it: its year, its
+/// month for a month `YYYY-MM` or a day `YYYY-MM-DD`, and its quarter, also
+/// for a quarter `YYYY-Qn`. `None` for any other label.
+fn period(label: &str) -> Option<Period> {
+    let label = label.trim();
+    if let Some((y, q)) = label.split_once("-Q")
+        && y.len() == 4
+        && y.bytes().all(|b| b.is_ascii_digit())
+        && matches!(q, "1" | "2" | "3" | "4")
+    {
+        return Some((y.parse().ok()?, None, q.parse().ok()?));
+    }
+    let (y, m) = match label.len() {
+        7 => year_month(label),
+        10 => label
+            .rsplit_once('-')
+            .filter(|(_, d)| {
+                d.bytes().all(|b| b.is_ascii_digit()) && matches!(d.parse::<u32>(), Ok(1..=31))
+            })
+            .and_then(|(ym, _)| year_month(ym)),
+        _ => None,
+    }?;
+    Some((y, Some(m), (m - 1) / 3 + 1))
+}
+
+/// Whether `title` names the date period `label` by its month's name, full
+/// or three-letter, or its quarter (`July`, `Jul`, `Q3` for `2026-07-01`),
+/// where `label` is the only one of the card's `labels` in that month or
+/// quarter, so "Daily signups in July" names no single day. A year of one
+/// of the card's periods right beside the word, "July 2026" or "2026 Q3",
+/// keeps it to that year's period; a year elsewhere in the title, as in
+/// "July topped 2025's record", or a count such as 1500, does not. A day
+/// `YYYY-MM-DD` is also named by its month's name beside its day number,
+/// "July 4", "4 July", "Jul 4" or "July 4th", kept to its year the same
+/// way. A month word that is also a common word, "may", "march" or "mar",
+/// names a month only where it is capitalized, or beside a card year or a
+/// day number, so "Signups peaked in May" names `2026-05` and "Signups may
+/// recover" none. As the title's first word, which is capitalized anyway,
+/// it names its month unless the word after it, with no punctuation
+/// between, shows the common word ([`first_word_common`]), so "May was the
+/// busiest month", "May: the busiest month" and "March set a record" name
+/// `2026-05` and `2026-03`, while "May we suggest a look" and "March
+/// forward" name none.
+fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    const COMMON: [&str; 3] = ["may", "march", "mar"];
+    let Some((y, m, q)) = period(label) else {
+        return false;
+    };
+    let day = period_day(label);
+    let periods: Vec<_> = labels.iter().filter_map(|l| period(l)).collect();
+    let written: Vec<&str> = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let words: Vec<String> = written.iter().map(|w| w.to_lowercase()).collect();
+    let capitalized = |i: usize| {
+        written[i].starts_with(char::is_uppercase) && (i > 0 || !first_word_common(title))
+    };
+    let card_year = |w: &str| {
+        w.len() == 4
+            && w.bytes().all(|b| b.is_ascii_digit())
+            && w.parse()
+                .is_ok_and(|n: u32| periods.iter().any(|p| p.0 == n))
+    };
+    let day_number = |w: &str| day_of(w).is_some();
+    // The words right before and after words[from..=to].
+    let beside = |from: usize, to: usize| -> Vec<&String> {
+        [from.checked_sub(1), Some(to + 1)]
+            .into_iter()
+            .flatten()
+            .filter_map(|j| words.get(j))
+            .collect()
+    };
+    let of_year = |from: usize, to: usize| {
+        let years: Vec<&String> = beside(from, to)
+            .into_iter()
+            .filter(|w| card_year(w))
+            .collect();
+        years.is_empty() || years.iter().any(|w| **w == y.to_string())
+    };
+    // A month word with its day number, "July 4, 2026", takes the year
+    // beside the pair.
+    let span = |i: usize| {
+        let day_at = |j: Option<usize>| j.filter(|&j| words.get(j).is_some_and(|w| day_number(w)));
+        (
+            day_at(i.checked_sub(1)).unwrap_or(i),
+            day_at(Some(i + 1)).unwrap_or(i),
+        )
+    };
+    let names = |word: &str| {
+        (0..words.len()).any(|i| {
+            let (from, to) = span(i);
+            words[i] == word
+                && of_year(from, to)
+                && (!COMMON.contains(&word)
+                    || capitalized(i)
+                    || beside(i, i).iter().any(|w| card_year(w) || day_number(w)))
+        })
+    };
+    let day_named = |word: &str| {
+        day.is_some_and(|d| {
+            (0..words.len()).any(|i| {
+                words[i] == word
+                    && [i.checked_sub(1), Some(i + 1)]
+                        .into_iter()
+                        .flatten()
+                        .any(|j| {
+                            words.get(j).is_some_and(|w| {
+                                day_of(w) == Some(d) && of_year(i.min(j), i.max(j))
+                            })
+                        })
+            })
+        })
+    };
+    let alone = |same: &dyn Fn(&Period) -> bool| {
+        periods.iter().filter(|p| p.0 == y && same(p)).count() == 1
+    };
+    let month = m.is_some_and(|m| {
+        let name = MONTHS[m - 1].to_lowercase();
+        (alone(&|p| p.1 == Some(m)) && (names(&name) || names(&name[..3])))
+            || day_named(&name)
+            || day_named(&name[..3])
+    });
+    month || (alone(&|p| p.2 == q) && names(&format!("q{q}")))
+}
+
+/// The day of the month a title's lower-case word `w` writes, 1 to 31,
+/// also as an ordinal with the ending that fits it: "4" or "4th", "21st",
+/// but not "4st".
+fn day_of(w: &str) -> Option<u32> {
+    let digits = w.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let d = (!digits.is_empty() && digits.len() <= 2 && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| digits.parse::<u32>().ok())
+        .flatten()
+        .filter(|d| (1..=31).contains(d))?;
+    let ending = match d {
+        1 | 21 | 31 => "st",
+        2 | 22 => "nd",
+        3 | 23 => "rd",
+        _ => "th",
+    };
+    let rest = &w[digits.len()..];
+    (rest.is_empty() || rest == ending).then_some(d)
+}
+
+/// Whether `title`, opening with the month word "may", "march" or "mar",
+/// uses it as the common word: the modal "May we suggest" or "May the best
+/// plan win", or the verb "March forward" or "Mar the record", by the
+/// subject, determiner or adverb after it as a whole word with only space
+/// between. Any punctuation after the first word, as in "May: the busiest
+/// month" or "March, the record month", or a compound such as "May all-time
+/// high" or "March on-time deliveries", means the month. No other word is.
+fn first_word_common(title: &str) -> bool {
+    const AFTER_MAY: [&str; 17] = [
+        "we", "you", "i", "they", "he", "she", "it", "this", "these", "those", "the", "our",
+        "your", "all", "each", "every", "some",
+    ];
+    const AFTER_MARCH: [&str; 6] = ["forward", "onward", "onwards", "the", "our", "your"];
+    fn word(s: &str) -> &str {
+        s.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("")
+    }
+    let title = title.trim_start_matches(|c: char| !c.is_alphanumeric());
+    let first = word(title);
+    let next = title[first.len()..]
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    let next = next.as_str();
+    match first.to_lowercase().as_str() {
+        "may" => AFTER_MAY.contains(&next),
+        "march" | "mar" => AFTER_MARCH.contains(&next),
+        _ => false,
+    }
+}
+
+/// Whether `title` names `label`, for the highlight a title keeps (K1) and
+/// the one it gives a grouped-bar or bar-line card sent none
+/// ([`title_highlight`]): the label as written, ignoring case, as whole
+/// words, so `W3` is named in "Signups dropped in W3" but neither in "W30"
+/// nor by "Berlin" in "Berliners", and "Enterprise leads" names
+/// `ENTERPRISE`. A label of one or two characters is often also a common
+/// word (`IN`, `US`, `A`), so it is named only as written: "Revenue by
+/// country in 2026" names no `IN`. A single letter the title's first word
+/// spells is named here, so a highlight sent for it is kept ("B beat A"
+/// keeps `B`), though [`title_highlight`] reads nothing from it
+/// ([`first_word_letter`]).
+fn title_names(title: &str, label: &str) -> bool {
+    let label = label.trim();
+    let exact = label.chars().count() <= 2;
+    let words = |s: &str| -> Vec<char> {
+        if exact {
+            s.chars().collect()
+        } else {
+            s.chars().flat_map(char::to_lowercase).collect()
+        }
+    };
+    let (title, label) = (words(title), words(label));
+    if label.is_empty() || label.len() > title.len() {
+        return false;
+    }
+    let edge = |c: Option<&char>| c.is_none_or(|c| !c.is_alphanumeric());
+    (0..=title.len() - label.len()).any(|at| {
+        title[at..at + label.len()] == label[..]
+            && (!label[0].is_alphanumeric() || edge(at.checked_sub(1).map(|i| &title[i])))
+            && (!label[label.len() - 1].is_alphanumeric() || edge(title.get(at + label.len())))
+    })
+}
+
+/// Whether `label` is a single letter that `title`'s first word spells:
+/// capitalized anyway, that word may be the label or an article, as in
+/// "B beat A on conversion" or "A look at plan revenue", so it is ambiguous.
+fn first_word_letter(title: &str, label: &str) -> bool {
+    let label = label.trim();
+    let mut letters = label.chars();
+    matches!((letters.next(), letters.next()), (Some(c), None) if c.is_alphabetic())
+        && title
+            .split(|c: char| !c.is_alphanumeric())
+            .find(|w| !w.is_empty())
+            == Some(label)
 }
 
 /// A form that draws a line across periods needs two of them.
@@ -1136,6 +2136,40 @@ fn band_rows(intent: &Intent) -> Result<(), IntentError> {
             "no row holds both a lo and a hi number",
             "fill both columns in at least one row",
         ));
+    }
+    Ok(())
+}
+
+/// A bar-line chart's line takes one value per category, which any of the
+/// category's rows may give and the others may repeat: a rate cannot be
+/// added up, so rows that give it two values are refused rather than summed
+/// or one of them dropped.
+fn line_rows(intent: &Intent) -> Result<(), IntentError> {
+    let (Some(x), Some(line)) = (intent.column("x"), intent.column("line")) else {
+        return Ok(());
+    };
+    let mut seen: Vec<(String, f64)> = Vec::new();
+    for (r, row) in intent.table.rows.iter().enumerate() {
+        let Some(v) = row[line].number() else {
+            continue;
+        };
+        let label = row[x].label();
+        match seen.iter().find(|(l, _)| *l == label) {
+            Some((_, w)) if (v - w).abs() > 1e-9 * v.abs().max(w.abs()).max(1.0) => {
+                return Err(IntentError::new(
+                    format!("data.rows[{}]", intent.sent_row(r)),
+                    format!(
+                        "gives the line \"{}\" a second, different value for its category, and \
+                         a line takes one value per category",
+                        intent.table.columns[line]
+                    ),
+                    "send the line's value once per category, or the same value on each of \
+                     its rows",
+                ));
+            }
+            Some(_) => {}
+            None => seen.push((label, v)),
+        }
     }
     Ok(())
 }
@@ -1505,12 +2539,20 @@ impl Ctx<'_> {
 
     /// The hover text for a row, each number written in its role's format.
     fn tip_with(&self, rows: &[usize], nf: impl Fn(&str) -> NumberFormat) -> String {
+        let wide = !self.intent.y_measures.is_empty();
         let mut lines = Vec::new();
         for role in &self.form.roles {
+            if wide && role.name == "series" {
+                continue;
+            }
             let Some(c) = self.col(&role.name) else {
                 continue;
             };
-            let name = self.column_name(&role.name);
+            let measure = self.col("series").filter(|_| wide && role.name == "y");
+            let name = match (measure, rows.first()) {
+                (Some(sc), Some(&r)) => self.intent.table.rows[r][sc].label(),
+                _ => self.column_name(&role.name),
+            };
             let value = match role.kind {
                 RoleKind::Number => {
                     let sum: f64 = rows
@@ -1816,26 +2858,43 @@ impl Ctx<'_> {
         out
     }
 
-    /// Labels under the plot, thinned so none overlap, for the axis `under`
-    /// names. Returns the height they take below `plot_bottom`.
+    /// Labels under the plot, thinned so none overlap, or for a waterfall's
+    /// steps wrapped or cut (ADR-139), for the axis `under` names. Returns the height they take below `plot_bottom`.
     fn bottom_labels(&mut self, labels: &[(String, f32)], plot_bottom: f32, under: Under) -> f32 {
         let style = self.label_style();
-        let months = month_ticks(labels, under == Under::Points);
+        let months = month_ticks(labels, under == Under::Points, under == Under::YearOnce);
         let labels = months.as_deref().unwrap_or(labels);
         let names: Vec<String> = labels.iter().map(|(l, _)| l.clone()).collect();
-        let labels: Vec<(String, f32)> = self
-            .fit_all(&names, style, LABEL_SHARE)
+        // Each label's lines. A waterfall step's name is never left out: it
+        // keeps within its column, wrapped onto a second line or cut with an
+        // ellipsis where it is too wide (ADR-139). Any other label, and every
+        // step's where the columns are too narrow for that, is one line,
+        // thinned below.
+        let steps = if under == Under::Steps {
+            self.step_names(labels, style)
+        } else {
+            None
+        };
+        let lines: Vec<Vec<String>> = steps.unwrap_or_else(|| {
+            self.fit_all(&names, style, LABEL_SHARE)
+                .into_iter()
+                .map(|l| vec![l])
+                .collect()
+        });
+        let labels: Vec<(Vec<String>, f32)> = lines
             .into_iter()
             .zip(labels.iter().map(|(_, x)| *x))
             .collect();
+        let lead = (style.size * NOTE_LEADING).round();
         // A value axis keeps every n-th tick, n set by the widest, so its
         // step stays even.
         let every = if under == Under::Values && labels.len() > 1 {
             let widest = labels
                 .iter()
-                .map(|(l, _)| self.width_of(l, style))
+                .flat_map(|(l, _)| l)
+                .map(|l| self.width_of(l, style))
                 .fold(0.0, f32::max);
-            (widest + 8.0) / (labels[1].1 - labels[0].1).abs().max(1.0)
+            (widest + LABEL_GAP) / (labels[1].1 - labels[0].1).abs().max(1.0)
         } else {
             1.0
         };
@@ -1848,26 +2907,267 @@ impl Ctx<'_> {
         // 8 px, so a long name hides only its own neighbours. A label wider
         // than the band beside the card's edge moves in to stay on the card
         // first.
+        let halves: Vec<f32> = labels
+            .iter()
+            .map(|(lines, _)| {
+                lines
+                    .iter()
+                    .map(|l| self.width_of(l, style))
+                    .fold(0.0, f32::max)
+                    / 2.0
+            })
+            .collect();
+        // Steps' names fit their columns by construction (a half pixel for
+        // rounding). Where the columns are too narrow for that, the steps'
+        // names are thinned, but never the total's: the others keep clear of
+        // it.
+        // The total's name, placed first, is always drawn (ADR-135).
+        let steps = under == Under::Steps;
+        let (slack, closing) = match (labels.last(), halves.last()) {
+            (Some((_, x)), Some(&half)) if steps => {
+                let x = x.min(self.left + self.width - half).max(self.left + half);
+                (0.5, x - half)
+            }
+            _ => (0.0, f32::INFINITY),
+        };
         let mut drawn_to = f32::NEG_INFINITY;
-        for (label, x) in labels.iter().step_by(every) {
-            let half = self.width_of(label, style) / 2.0;
+        let mut most = 1;
+        let count = labels.len();
+        for (i, ((lines, x), &half)) in labels.iter().zip(&halves).enumerate().step_by(every) {
             let x = x.min(self.left + self.width - half).max(self.left + half);
-            if x - half < drawn_to + 8.0 {
+            let kept = steps && i + 1 == count;
+            if !kept
+                && (x - half + slack < drawn_to + LABEL_GAP
+                    || x + half + LABEL_GAP > closing + slack)
+            {
                 continue;
             }
             drawn_to = x + half;
-            let muted = (Emphasis::Muted, self.pal.muted);
-            self.text(
-                Part::AxisLabel,
-                label.clone(),
-                x,
-                baseline,
-                style,
-                Anchor::Middle,
-                muted,
-            );
+            most = most.max(lines.len());
+            for (k, line) in lines.iter().enumerate() {
+                let muted = (Emphasis::Muted, self.pal.muted);
+                self.text(
+                    Part::AxisLabel,
+                    line.clone(),
+                    x,
+                    baseline + f(k) * lead,
+                    style,
+                    Anchor::Middle,
+                    muted,
+                );
+            }
         }
-        self.t.marks.label_padding + style.size
+        self.t.marks.label_padding + style.size + f(most - 1) * lead
+    }
+
+    /// Each waterfall step's name, and the total's, as lines that keep on
+    /// the card and clear of each other (ADR-139). Every name first gets an
+    /// even share: the step between two columns less the gap between labels.
+    /// The total's name is set first, and may take the room of the step
+    /// before it down to one letter and an ellipsis. A step's name cut or
+    /// wrapped in its share, or too wide beside the total's, then takes the
+    /// room its neighbours leave, from left to right, and the total's goes
+    /// back on one line where the room beside it then holds it. Names cut
+    /// so that two read alike show instead where they differ, on one line,
+    /// where the room their neighbours then leave holds that.
+    /// The total's name is cut with an ellipsis only where even the most
+    /// room it may take is too narrow for it. `None` where the columns are
+    /// too narrow for each to hold even one letter and an ellipsis.
+    fn step_names(&self, labels: &[(String, f32)], style: Style) -> Option<Vec<Vec<String>>> {
+        let (lo, hi) = (self.left, self.left + self.width);
+        let cap = self.width * LABEL_SHARE;
+        let share = labels
+            .windows(2)
+            .map(|w| (w[1].1 - w[0].1).abs() - LABEL_GAP)
+            .fold(cap, f32::min);
+        let wide = |lines: &[String]| {
+            lines
+                .iter()
+                .map(|l| self.width_of(l, style))
+                .fold(0.0, f32::max)
+        };
+        // The widest a name centred on `x` may be between `from` and `to`.
+        let within = |x: f32, from: f32, to: f32| (2.0 * (x - from).min(to - x)).min(cap);
+        let n = labels.len();
+        let (last, x_last) = labels.last()?;
+        // The total's name first. Where its share cuts it, it takes the
+        // least more room that sets it whole, wrapped before on one line, up
+        // to what leaves the step before it one letter and an ellipsis.
+        let from = labels.len().checked_sub(2).map_or(lo, |j| {
+            let (name, x) = &labels[j];
+            let one_letter = name
+                .trim()
+                .chars()
+                .next()
+                .map_or(String::new(), |c| format!("{c}…"));
+            x + self.width_of(&one_letter, style) / 2.0 + LABEL_GAP
+        });
+        // Kept on the card, it may sit in from its column's centre.
+        let fair = share.min(cap).min(hi - lo);
+        let most = (hi - from).min(2.0 * (x_last - from)).min(cap).max(fair);
+        let two = self.two_lines(last, style).map_or(fair, |two| wide(&two));
+        let room = [fair, two, self.width_of(last, style)]
+            .into_iter()
+            .filter(|r| (fair..=most).contains(r))
+            .find(|&r| self.step_lines(last, style, r).join(" ") == *last)
+            .unwrap_or(most);
+        let total = self.step_lines(last, style, room);
+        let mut lines: Vec<Vec<String>> = labels[..n - 1]
+            .iter()
+            .map(|(name, x)| self.step_lines(name, style, share.min(within(*x, lo, hi))))
+            .chain([total])
+            .collect();
+        let whole = |lines: &[String], name: &str| lines.len() == 1 && lines[0] == name;
+        // Where the total's name starts, moved in to stay on the card.
+        let total_left = |lines: &[Vec<String>]| {
+            let w = wide(&lines[n - 1]);
+            x_last.min(hi - w / 2.0) - w / 2.0
+        };
+        for i in 0..n - 1 {
+            let (name, x) = &labels[i];
+            let to = if i + 2 == n {
+                total_left(&lines) - LABEL_GAP
+            } else {
+                labels[i + 1].1 - wide(&lines[i + 1]) / 2.0 - LABEL_GAP
+            };
+            if whole(&lines[i], name) && x + wide(&lines[i]) / 2.0 <= to {
+                continue;
+            }
+            let from = match i.checked_sub(1) {
+                Some(j) => labels[j].1 + wide(&lines[j]) / 2.0 + LABEL_GAP,
+                None => lo,
+            };
+            lines[i] = self.step_lines(name, style, within(*x, from, to));
+        }
+        self.show_alike_apart(labels, &mut lines, style);
+        // The total's name, wrapped or cut while the steps' names were still
+        // to be set, goes back whole on one line where the room the step
+        // before it leaves now holds it.
+        if !whole(&lines[n - 1], last) {
+            let w = self.width_of(last, style);
+            let from = n
+                .checked_sub(2)
+                .map_or(lo, |j| labels[j].1 + wide(&lines[j]) / 2.0 + LABEL_GAP);
+            if w <= cap && x_last.min(hi - w / 2.0) - w / 2.0 >= from {
+                lines[n - 1] = vec![last.clone()];
+            }
+        }
+        // Half a pixel for rounding.
+        let clear = (0..n - 1).all(|i| {
+            let (x, half) = (labels[i].1, wide(&lines[i]) / 2.0);
+            let next = if i + 2 == n {
+                total_left(&lines)
+            } else {
+                labels[i + 1].1 - wide(&lines[i + 1]) / 2.0
+            };
+            x - half >= lo - 0.5 && x + half + LABEL_GAP <= next + 0.5
+        }) && total_left(&lines) + wide(&lines[n - 1]) <= hi + 0.5;
+        clear.then_some(lines)
+    }
+
+    /// Each waterfall name cut so that it reads as another's shows instead
+    /// where it differs, on one line, within the room its neighbours leave
+    /// as they are now set (ADR-139). Where that room is too narrow for it,
+    /// or it would show fewer letters than the cut text (`…h` for `Revenue
+    /// growth`), the cut text stays, so showing the difference never costs
+    /// a name or leaves one unreadable.
+    fn show_alike_apart(&self, labels: &[(String, f32)], lines: &mut [Vec<String>], style: Style) {
+        let (lo, hi) = (self.left, self.left + self.width);
+        let cap = self.width * LABEL_SHARE;
+        let n = labels.len();
+        let wide = |lines: &[String]| {
+            lines
+                .iter()
+                .map(|l| self.width_of(l, style))
+                .fold(0.0, f32::max)
+        };
+        let letters = |s: &str| {
+            s.chars()
+                .filter(|&c| c != '…' && !c.is_whitespace())
+                .count()
+        };
+        for i in 0..n {
+            let (name, x) = &labels[i];
+            if lines[i].join(" ") == *name {
+                continue;
+            }
+            let chars: Vec<char> = name.chars().collect();
+            let Some(d) = (0..n)
+                .filter(|&j| labels[j].0 != *name && lines[j] == lines[i])
+                .map(|j| {
+                    chars
+                        .iter()
+                        .zip(labels[j].0.chars())
+                        .take_while(|(a, b)| **a == *b)
+                        .count()
+                })
+                .max()
+            else {
+                continue;
+            };
+            let from = i
+                .checked_sub(1)
+                .map_or(lo, |j| labels[j].1 + wide(&lines[j]) / 2.0 + LABEL_GAP);
+            let room = if i + 1 == n {
+                // The total's name may sit in from its column's centre.
+                (hi - from).min(2.0 * (x - from)).min(cap)
+            } else {
+                let to = if i + 2 == n {
+                    let w = wide(&lines[n - 1]);
+                    labels[n - 1].1.min(hi - w / 2.0) - w / 2.0 - LABEL_GAP
+                } else {
+                    labels[i + 1].1 - wide(&lines[i + 1]) / 2.0 - LABEL_GAP
+                };
+                // The widest a name centred on `x` may be between `from`
+                // and `to`.
+                (2.0 * (x - from).min(to - x)).min(cap)
+            };
+            let apart = self.fit_around(&chars, d, style, room);
+            if letters(&apart) >= letters(&lines[i].concat()).max(1)
+                && self.width_of(&apart, style) <= room
+            {
+                lines[i] = vec![apart];
+            }
+        }
+    }
+
+    /// A waterfall step's name within `room`: whole on one line; else split
+    /// between words onto two lines that fit, the most even split first;
+    /// else as many words as fit, then the rest cut with an ellipsis; else,
+    /// when not even its first word fits, cut with an ellipsis on one line.
+    /// It keeps at least its first character, so no step goes unnamed.
+    fn step_lines(&self, name: &str, style: Style, room: f32) -> Vec<String> {
+        let fits = |s: &str| self.width_of(s, style) <= room;
+        if fits(name) {
+            return vec![name.to_string()];
+        }
+        if let Some(two) = self
+            .two_lines(name, style)
+            .filter(|two| two.iter().all(|l| fits(l)))
+        {
+            return two;
+        }
+        let words: Vec<&str> = name.split_whitespace().collect();
+        let first = (1..words.len())
+            .take_while(|&k| fits(&words[..k].join(" ")))
+            .last();
+        if let Some(k) = first {
+            let rest: Vec<char> = words[k..].join(" ").chars().collect();
+            let second = self.fit_end(&rest, style, room);
+            if second.chars().count() > 1 {
+                return vec![words[..k].join(" "), second];
+            }
+        }
+        let chars: Vec<char> = name.trim().chars().collect();
+        let Some(&letter) = chars.first() else {
+            return vec![name.to_string()];
+        };
+        let one = self.fit_end(&chars, style, room);
+        if one.chars().count() > 1 {
+            vec![one]
+        } else {
+            vec![self.fit_end(&chars, style, self.width_of(&format!("{letter}…"), style))]
+        }
     }
 
     /// The intent's axis title, centred under the value axis from `left` to
@@ -1975,6 +3275,21 @@ impl Ctx<'_> {
     /// Legend rows as [`Ctx::legend`] sets them, with square swatches when
     /// `square`, as the gallery's share bars key their segments.
     fn legend_with(&mut self, entries: &[(String, (Emphasis, Rgba))], y: f32, square: bool) -> f32 {
+        let swatch = if square {
+            Swatch::Square
+        } else {
+            Swatch::Circle
+        };
+        let entries: Vec<(String, (Emphasis, Rgba), Swatch)> = entries
+            .iter()
+            .map(|(l, c)| (l.clone(), *c, swatch))
+            .collect();
+        self.legend_swatches(&entries, y)
+    }
+
+    /// Legend rows as [`Ctx::legend`] sets them, each entry keyed by its
+    /// own swatch: a line beside columns keys as a short stroke.
+    fn legend_swatches(&mut self, entries: &[(String, (Emphasis, Rgba), Swatch)], y: f32) -> f32 {
         let style = Style::new(self.t.text.legend_size, 400);
         let r = self.t.marks.legend_swatch / 2.0;
         let (start, end) = (self.left + PAD, self.left + self.width - PAD);
@@ -1982,30 +3297,37 @@ impl Ctx<'_> {
         let mut x = start;
         let mut mid = y + row / 2.0 - 4.0;
         let mut height = row;
-        let names: Vec<String> = entries.iter().map(|(l, _)| l.clone()).collect();
+        let names: Vec<String> = entries.iter().map(|(l, _, _)| l.clone()).collect();
         let names = self.fit_all(&names, style, LABEL_SHARE);
-        for (label, (_, (e, c))) in names.into_iter().zip(entries) {
+        for (label, (_, (e, c), kind)) in names.into_iter().zip(entries) {
             let text_w = self.width_of(&label, style);
-            if x > start && x + 2.0 * r + 5.0 + text_w > end {
+            let key_w = match kind {
+                Swatch::Line => LINE_SWATCH,
+                Swatch::Circle | Swatch::Square => 2.0 * r,
+            };
+            if x > start && x + key_w + 5.0 + text_w > end {
                 x = start;
                 mid += row;
                 height += row;
             }
-            let swatch = if square {
-                Shape::Rect {
+            let swatch = match kind {
+                Swatch::Square => Shape::Rect {
                     rect: Rect::from_xywh(x, mid - r, 2.0 * r, 2.0 * r),
                     radius: 0.0,
                     corners: Corners::All,
-                }
-            } else {
-                Shape::Circle {
+                },
+                Swatch::Circle => Shape::Circle {
                     cx: x + r,
                     cy: mid,
                     r,
-                }
+                },
+                Swatch::Line => Shape::Line {
+                    points: vec![(x, mid), (x + LINE_SWATCH, mid)],
+                    width: self.t.marks.line_width,
+                },
             };
             self.items.push(Item::new(Part::Legend, swatch, *e, *c));
-            x += 2.0 * r + 5.0;
+            x += key_w + 5.0;
             let muted = (Emphasis::Muted, self.pal.muted);
             self.text(
                 Part::Legend,
@@ -2022,11 +3344,33 @@ impl Ctx<'_> {
     }
 }
 
+/// How a legend entry keys its mark.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Swatch {
+    /// A dot, for lines and columns.
+    Circle,
+    /// A square, as the gallery's share bars key their segments.
+    Square,
+    /// A short stroke, for a line beside columns.
+    Line,
+}
+
+/// A line's legend stroke, as long as two swatches are wide.
+const LINE_SWATCH: f32 = 14.0;
+
 /// The axis a row of labels under the plot names.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Under {
     /// One category per band.
     Bands,
+    /// One category per band, whose months of one year write that year on
+    /// the first label alone, as a bar-line's do (ADR-159).
+    YearOnce,
+    /// One waterfall step per band, the last the total, each of which is
+    /// named: a name wider than its band wraps or is cut, never left out
+    /// (ADR-139), and the total's is drawn first and never thinned out
+    /// (ADR-135).
+    Steps,
     /// Points in time, whose months thin to a calendar step.
     Points,
     /// Ticks on a value axis.
@@ -2075,9 +3419,10 @@ impl SeriesColor {
 /// greys, each at least 3:1 on the card, and `filled` series, which sit side
 /// by side as areas (stacks, groups), the neutrals. Either way they stay
 /// separable without competing with the accent. With no series named, the
-/// categorical order.
-fn series_scheme(named: &[bool], filled: bool) -> Vec<SeriesColor> {
-    let any = named.iter().any(|b| *b);
+/// categorical order, unless `beside` says another mark (a bar-line chart's
+/// line) takes the accent, when every series is grey.
+fn series_scheme(named: &[bool], beside: bool, filled: bool) -> Vec<SeriesColor> {
+    let any = beside || named.iter().any(|b| *b);
     (0..named.len())
         .map(|i| {
             let unnamed = named[..i].iter().filter(|n| !**n).count();
@@ -2100,11 +3445,19 @@ fn series_scheme(named: &[bool], filled: bool) -> Vec<SeriesColor> {
 fn distinct_series_colours(
     form: &Form,
     named: &[bool],
+    beside: bool,
     filled: bool,
     pal: &Palette,
     tone: Tone,
 ) -> Result<(), IntentError> {
-    let scheme = series_scheme(named, filled);
+    // Bar-line's line takes a series colour of its own after the series',
+    // or the accent where the highlight names it (`beside`): then only the
+    // series need telling apart, among the neutrals.
+    let line = line_colours(form);
+    let grey_line = line * usize::from(!beside);
+    let mut marks = named.to_vec();
+    marks.resize(named.len() + line, beside);
+    let scheme = series_scheme(&marks, beside, filled);
     let drawn: Vec<Rgba> = scheme.iter().map(|s| s.resolve(pal, tone).1).collect();
     let rest: Vec<usize> = (0..scheme.len())
         .filter(|&i| matches!(scheme[i], SeriesColor::Rest(_)))
@@ -2134,25 +3487,25 @@ fn distinct_series_colours(
                 "fields.series",
                 format!(
                     "{} series outside the highlight, at most {} can be told apart",
-                    count(|s| matches!(s, SeriesColor::Neutral(_))),
-                    pal.neutrals.len()
+                    count(|s| matches!(s, SeriesColor::Neutral(_))) - grey_line,
+                    pal.neutrals.len() - grey_line
                 ),
                 format!(
                     "keep the top {} beside the highlight and group the rest as Other, or pick \
                      another form",
-                    pal.neutrals.len() - 1
+                    pal.neutrals.len() - 1 - grey_line
                 ),
             ),
             SeriesColor::Series(_) | SeriesColor::Rest(_) => IntentError::new(
                 "fields.series",
                 format!(
                     "{} distinct values, at most {} can be told apart",
-                    scheme.len(),
-                    pal.series
+                    named.len(),
+                    pal.series - line
                 ),
                 format!(
                     "keep the top {} and group the rest as Other, or pick another form",
-                    pal.series - 1
+                    pal.series - 1 - line
                 ),
             ),
         });
@@ -2160,11 +3513,68 @@ fn distinct_series_colours(
     Ok(())
 }
 
+/// The series colours a form's own line takes after its series': bar-line's
+/// line is drawn in the next one, so its columns tell one fewer apart
+/// (ADR-159).
+fn line_colours(form: &Form) -> usize {
+    usize::from(form.layout == Layout::BarLine)
+}
+
+/// The refusal of a wide card whose `fields.y` list names more measures than
+/// its form tells apart. It is keyed on the list the model sent and says
+/// what to keep there: the model sent no `fields.series`, cannot add one
+/// beside a list, and cannot group measure columns as Other. `n` is the
+/// list as sent: a measure with no numbers is one the model listed, though
+/// bar-line draws no column for it. `beside` says the highlight names a
+/// bar-line chart's line, so every measure takes a neutral.
+fn too_many_measures(
+    form: &Form,
+    n: usize,
+    named: &[bool],
+    beside: bool,
+    pal: &Palette,
+) -> IntentError {
+    let (problem, fix) = if form.layout == Layout::Multiples {
+        let most = multiples::MAX_PANELS;
+        (
+            format!(
+                "lists {n} measure columns, more than form {} draws ({most})",
+                form.name
+            ),
+            format!("keep at most {most} measure columns in the list, or use multi-line"),
+        )
+    } else if beside {
+        let most = pal.neutrals.len();
+        (
+            format!("lists {n} measure columns, at most {most} can be told apart beside the line"),
+            format!("keep at most {most} measure columns in the list, or pick another form"),
+        )
+    } else if named.contains(&true) {
+        let most = pal.neutrals.len() + 1 - line_colours(form);
+        (
+            format!(
+                "lists {n} measure columns, at most {most} can be told apart beside a highlight"
+            ),
+            format!(
+                "keep at most {most} measure columns in the list, the highlighted one among \
+                 them, or pick another form"
+            ),
+        )
+    } else {
+        let most = pal.series - line_colours(form);
+        (
+            format!("lists {n} measure columns, at most {most} can be told apart"),
+            format!("keep at most {most} measure columns in the list, or pick another form"),
+        )
+    };
+    IntentError::new("fields.y", problem, fix)
+}
+
 /// The series of a two-role chart, their colours from [`series_scheme`]
 /// and which the highlight names.
 fn series_colors(c: &Ctx, series: &[String], filled: bool) -> (Vec<(Emphasis, Rgba)>, Vec<bool>) {
     let hl: Vec<bool> = series.iter().map(|s| c.is_highlight(s)).collect();
-    let colors = series_scheme(&hl, filled)
+    let colors = series_scheme(&hl, names_line(c.form, c.intent), filled)
         .into_iter()
         .map(|colour| colour.resolve(c.pal, c.intent.claim.tone))
         .collect();

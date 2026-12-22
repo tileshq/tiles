@@ -7,6 +7,7 @@
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd as _;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -48,8 +49,7 @@ const ECHOED: [&[u8]; 7] = [
 /// does once it has loaded (Node in tenths of a second), waits 3 s for its
 /// first prompt, keeps every byte it reads in the file `"$READ"`, whatever
 /// it ends with, and the keys typed to it up to Enter in the file
-/// `"$KEYS"`. Enter typed before it went raw reaches it as its terminal
-/// made it then, a newline.
+/// `"$KEYS"`.
 const CODEX: &str = r#"#!/usr/bin/python3
 import os, select, sys, termios, time, tty
 if sys.argv[1:2] == ["--version"]:
@@ -60,14 +60,14 @@ saved = termios.tcgetattr(0)
 tty.setraw(0, termios.TCSADRAIN)
 got, end = b"", time.time() + 3
 read = open(os.environ["READ"], "ab", buffering=0)
-while not got.endswith((b"\r", b"\n")) and select.select([0], [], [], max(0, end - time.time()))[0]:
+while not got.endswith(b"\r") and select.select([0], [], [], max(0, end - time.time()))[0]:
     b = os.read(0, 1024)
     if not b:
         break
     read.write(b)
     got += b
 termios.tcsetattr(0, termios.TCSADRAIN, saved)
-if got.endswith((b"\r", b"\n")):
+if got.endswith(b"\r"):
     open(os.environ["KEYS"], "wb").write(got[:-1])
 "#;
 
@@ -83,13 +83,15 @@ impl Drop for Lab {
 }
 
 /// What the screen showed, what Tiles wrote to the file `report`, every
-/// byte the harness read and the line it was typed, and how long after its
-/// questions Tiles ended.
+/// byte the harness read and the line it was typed, how long after its
+/// questions Tiles gave the terminal its line settings back, and how long
+/// after them Tiles ended.
 struct Seen {
     screen: Vec<u8>,
     report: String,
     read: Vec<u8>,
     keys: Option<String>,
+    let_go: Option<Duration>,
     took: Option<Duration>,
 }
 
@@ -121,6 +123,73 @@ fn session_of(
     name: &str,
     args: &str,
     terminal: Named,
+    writes: &[(Duration, &'static [u8])],
+) -> Seen {
+    session_in(name, args, terminal, &[], writes)
+}
+
+/// The questions Tiles sends a session of `terminal` run with `args` and
+/// `env`: fewer where `--terminal` or the environment names a terminal
+/// that would print some of them.
+fn questions_of(args: &str, terminal: Named, env: &[(&str, &str)]) -> &'static [u8] {
+    let forced = args
+        .split_whitespace()
+        .skip_while(|a| *a != "--terminal")
+        .nth(1);
+    let lookup = |k: &str| {
+        let set = env
+            .iter()
+            .rev()
+            .find(|(e, _)| *e == k)
+            .map(|(_, v)| (*v).to_string());
+        let own = match (k, terminal) {
+            ("TERM", Named::Kitty) => Some("xterm-kitty"),
+            ("KITTY_WINDOW_ID", Named::Kitty) => Some("1"),
+            ("TERM", Named::Unnamed) => Some("xterm-256color"),
+            ("TILES_TERMINAL", _) => forced,
+            _ => None,
+        };
+        match k {
+            "TILES_TERMINAL" => own.map(str::to_string).or(set),
+            _ => set.or_else(|| own.map(str::to_string)),
+        }
+    };
+    tiles_term::detect::questions(&lookup).as_bytes()
+}
+
+/// Watches the terminal `tty` until Tiles gives it its line settings back,
+/// and returns that moment, or nothing if `done` or `ended` comes first while
+/// the terminal is still raw. Tiles holds the terminal raw from before its
+/// questions until its wait ends, then puts its line settings back: the first
+/// moment it is no longer raw is the end of the wait, before any work that
+/// follows.
+fn watch_let_go(
+    tty: std::os::fd::OwnedFd,
+    done: Arc<Mutex<Option<Instant>>>,
+    ended: Arc<AtomicBool>,
+) -> std::thread::JoinHandle<Option<Instant>> {
+    std::thread::spawn(move || {
+        loop {
+            let over = ended.load(Ordering::SeqCst) || done.lock().unwrap().is_some();
+            let cooked = rustix::termios::tcgetattr(&tty)
+                .is_ok_and(|t| t.local_modes.contains(rustix::termios::LocalModes::ICANON));
+            if cooked {
+                return Some(Instant::now());
+            }
+            if over {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    })
+}
+
+/// [`session_of`] with each of `env` set in the session too.
+fn session_in(
+    name: &str,
+    args: &str,
+    terminal: Named,
+    env: &[(&str, &str)],
     writes: &[(Duration, &'static [u8])],
 ) -> Seen {
     let dir =
@@ -160,6 +229,9 @@ fn session_of(
             .env("KITTY_WINDOW_ID", "1"),
         Named::Unnamed => command.env("TERM", "xterm-256color"),
     };
+    for (k, v) in env {
+        command = command.env(k, v);
+    }
     let mut child = command.spawn(pts).unwrap();
     let screen = Arc::new(Mutex::new(Vec::new()));
     let done = Arc::new(Mutex::new(None));
@@ -181,18 +253,26 @@ fn session_of(
             }
         })
     };
-    let questions = tiles_term::detect::QUERIES.as_bytes();
+    let questions = questions_of(args, terminal, env);
     let deadline = Instant::now() + Duration::from_secs(20);
     while !has(&screen.lock().unwrap(), questions) {
         assert!(Instant::now() < deadline, "{name}: Tiles asked nothing");
         std::thread::sleep(Duration::from_millis(5));
     }
     let asked = Instant::now();
+    let ended = Arc::new(AtomicBool::new(false));
+    let let_go = watch_let_go(
+        pty.as_fd().try_clone_to_owned().unwrap(),
+        Arc::clone(&done),
+        Arc::clone(&ended),
+    );
     for (at, bytes) in writes {
         std::thread::sleep(at.saturating_sub(asked.elapsed()));
         pty.write_all(bytes).unwrap();
     }
     child.wait().unwrap();
+    ended.store(true, Ordering::SeqCst);
+    let let_go = let_go.join().unwrap().map(|at| at - asked);
     drop(pty);
     read.join().unwrap();
     let screen = screen.lock().unwrap().clone();
@@ -202,6 +282,7 @@ fn session_of(
         report: std::fs::read_to_string(&report).unwrap_or_default(),
         read: std::fs::read(&read_by).unwrap_or_default(),
         keys: std::fs::read_to_string(&keys).ok(),
+        let_go,
         took,
     }
 }
@@ -310,6 +391,19 @@ fn keys_typed_while_tiles_waits_reach_the_agent_in_order() {
         ],
     );
     assert_eq!(echoed("keys", &seen), None);
+    // Typed while Tiles held the terminal, they were never shown: the
+    // harness's terminal does not echo them either.
+    let questions = tiles_term::detect::QUERIES.as_bytes();
+    let asked = seen
+        .screen
+        .windows(questions.len())
+        .position(|w| w == questions)
+        .map_or(0, |at| at + questions.len());
+    assert!(
+        !has(&seen.screen[asked..], b"abc"),
+        "the kept keys were echoed on the screen: {:?}",
+        String::from_utf8_lossy(&seen.screen[asked..])
+    );
     assert_eq!(
         seen.keys.as_deref(),
         Some("abc"),
@@ -320,20 +414,40 @@ fn keys_typed_while_tiles_waits_reach_the_agent_in_order() {
 
 #[test]
 fn a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows() {
-    // `tiles check`: its report takes a tenth of a second past the wait.
+    // `tiles check`: the wait, then its report (each harness's version),
+    // which is bounded apart from the wait below.
     let check = "check > \"$REPORT\" 2>&1";
     let named = std::thread::spawn(move || session_of("silent-kitty", check, Named::Kitty, &[]));
     let unnamed = session_of("silent", check, Named::Unnamed, &[]);
     let named = named.join().unwrap();
+    // The wait alone is timed, from the questions to the moment Tiles gives
+    // the terminal its line settings back. What `tiles check` does after it
+    // (asking each harness on the path for its version: the fake `codex`, a
+    // Python start) is not: timed to `tiles-done` instead, every run on a
+    // loaded Mac (load 16 to 21) came to 13.2 to 13.3 s, past the ceiling.
+    // The bounds are for the wait alone: up to 3 s past it for a thread
+    // woken late on a busy host.
     for (name, seen, least, most) in [
-        // The wait, and up to 3 s of the report's own work on a busy host.
         ("a named terminal", &named, 9.5, 13.0),
         ("a terminal Tiles cannot name", &unnamed, 2.5, 6.0),
     ] {
         let took = seen.took.expect("Tiles never ended").as_secs_f32();
+        let waited = seen
+            .let_go
+            .unwrap_or_else(|| panic!("{name}: Tiles never gave the terminal back"))
+            .as_secs_f32();
         assert!(
-            (least..most).contains(&took),
-            "{name} that never answers was waited for {took:.1} s, not {least} to {most}"
+            (least..most).contains(&waited),
+            "{name} that never answers was waited for {waited:.1} s, not {least} to {most} \
+             (Tiles ended {took:.1} s after its questions)"
+        );
+        // What follows the wait (each harness's version, the report) stays
+        // bounded, loosely, so a stall there still fails: it took 3.2 s on a
+        // Mac at load 16 to 21, and 0.05 to 1.4 s on Linux at load 21 to 23.
+        let after = took - waited;
+        assert!(
+            after < 8.0,
+            "{name}: Tiles ended {after:.1} s after its wait, not within 8 s"
         );
         // Nothing but the questions reaches the screen while Tiles waits.
         let end = seen
@@ -347,4 +461,72 @@ fn a_terminal_that_never_answers_is_waited_for_as_long_as_its_name_allows() {
             "{name}: the screen showed more than the questions while Tiles waited"
         );
     }
+}
+
+#[test]
+fn every_way_that_starts_no_harness_says_the_keys_typed_during_its_wait_were_not_kept() {
+    // `tiles run` with no harness to give them to, its own lines to the
+    // file: a dry run, and a harness that is not there (`claude`: only the
+    // fake `codex` is on the path).
+    for (name, args) in [
+        ("doctor-keys", DOCTOR),
+        ("check-keys", "check > \"$REPORT\" 2>&1"),
+        ("dry-run-keys", "run --dry-run codex 2> \"$REPORT\""),
+        ("missing-keys", "run --terminal kitty claude 2> \"$REPORT\""),
+    ] {
+        let seen = session_of(
+            name,
+            args,
+            Named::Kitty,
+            &[
+                (Duration::from_millis(100), b"l"),
+                (Duration::from_secs(1), b"s"),
+                (Duration::from_secs(2), KITTY_2X),
+            ],
+        );
+        assert_eq!(echoed(name, &seen), None);
+        assert!(
+            seen.report
+                .contains("tiles: the keys typed while Tiles asked the terminal were not kept; type them again"),
+            "{name}: the report does not say the keys were not kept:\n{}",
+            seen.report
+        );
+    }
+}
+
+#[cfg(feature = "compose")]
+#[test]
+fn a_harness_not_on_the_path_is_said_before_the_invisible_screen_asks_the_terminal_more() {
+    // `claude` is not on the path. Keys typed during the first round are
+    // lost and said to be; the second round, whose own wait would take any
+    // typed next with nothing said, is never asked.
+    let seen = session_in(
+        "missing-composed",
+        "run --terminal kitty claude 2> \"$REPORT\"",
+        Named::Kitty,
+        &[("TILES_COMPOSE", "1")],
+        &[
+            (Duration::from_millis(100), b"l"),
+            (Duration::from_secs(1), KITTY_2X),
+        ],
+    );
+    assert_eq!(echoed("missing-composed", &seen), None);
+    assert!(
+        seen.report.contains("cannot start claude: not found"),
+        "no early error for the missing harness:\n{}",
+        seen.report
+    );
+    assert!(
+        seen.report.contains(
+            "tiles: the keys typed while Tiles asked the terminal were not kept; type them again"
+        ),
+        "the report does not say the keys were not kept:\n{}",
+        seen.report
+    );
+    let second = tiles_term::compose::facts::QUERIES.as_bytes();
+    assert!(
+        !has(&seen.screen, second),
+        "the terminal was asked a second round for a harness that is not there: {:?}",
+        String::from_utf8_lossy(&seen.screen)
+    );
 }

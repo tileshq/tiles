@@ -181,12 +181,16 @@ struct Dashboard {
 
 impl Dashboard {
     fn new() -> Self {
-        let json = std::fs::read_to_string(fixture("dashboard.json")).unwrap();
+        Self::of(&std::fs::read_to_string(fixture("dashboard.json")).unwrap())
+    }
+
+    /// The call `json` laid out as the pane lays it out for this terminal.
+    fn of(json: &str) -> Self {
         let painter = tiles_mcp::card::EnginePainter::new().unwrap();
         let refuse = |_: tiles_mcp::card::Query<'_>, _: Instant| -> Result<_, String> {
             Err("the fixture holds its rows".into())
         };
-        let call = tiles_mcp::card::Call::read(&json, &painter, &refuse).unwrap();
+        let call = tiles_mcp::card::Call::read(json, &painter, &refuse).unwrap();
         let look = tiles_mcp::card::Look {
             theme: tiles_engine::Theme::default(),
             term_cols: COLS,
@@ -574,6 +578,71 @@ fn a_legend_click_hides_its_series_and_r_brings_it_back() {
     assert!(updates(&trace, "reset")[0].ends_with("cards=1"), "{trace}");
 }
 
+// ADR-065 and ADR-152: a click on the one series a card shows is refused
+// on the status line and sends no card, though nothing was hidden on that
+// card yet; the pane stays up, and its state checks (on in a debug build)
+// hold on the redraws after it.
+#[test]
+fn a_click_on_a_cards_only_series_is_refused_and_the_pane_goes_on() {
+    // The dashboard fixture with its stacked bars paid by card alone.
+    let mut call: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap()).unwrap();
+    let stacked = call["rows"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .flat_map(|r| r.as_array_mut().unwrap().iter_mut())
+        .find(|c| c["form"] == "stacked-bar")
+        .unwrap();
+    stacked["data"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|r| r["method"] == "Card");
+    let json = call.to_string();
+    let board = Dashboard::of(&json);
+    let (_, card) = board.card("stacked-bar");
+    let legend = board.painter.engine().legend(&card.scene, board.look.scale);
+    let entry = legend
+        .iter()
+        .find(|l| l.label == "Card")
+        .unwrap_or_else(|| panic!("a legend entry for Card in {legend:?}"));
+    let (x, y) = on_pane(
+        card,
+        i32::midpoint(entry.left, entry.right),
+        i32::midpoint(entry.top, entry.bottom),
+    );
+    let dir = std::env::temp_dir().join(format!(
+        "tiles-pane-call-only-series-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("call.json");
+    std::fs::write(&path, &json).unwrap();
+    let mut pane = Pane::start("only-series", &path, &[]);
+    let first = pane.first_frame();
+    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 1);
+    pane.wait_from(first, b"Card is the last series on its card");
+    // A second refusal, then a sort of the same card, both on the state
+    // the refusal left.
+    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+    pane.wait_trace("kind=click bytes", 2);
+    pane.send(b"s");
+    pane.wait_trace("kind=sort bytes", 1);
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success(), "{status:?}: {trace}");
+    let clicks = updates(&trace, "click");
+    assert_eq!(clicks.len(), 2, "{trace}");
+    assert!(
+        clicks.iter().all(|c| c.ends_with("cards=0")),
+        "a refusal sends no card: {trace}"
+    );
+    assert!(!has(&out, b"hidden"), "nothing is counted hidden");
+    assert!(!has(&out, b"panicked"), "no state check failed");
+}
+
 // ADR-065: `s` steps the order of the card under the pointer, sending that
 // card alone; a card that ranks itself says so and sends nothing.
 #[test]
@@ -665,6 +734,82 @@ fn a_card_id_opens_the_call_its_card_was_drawn_from() {
     assert!(trace.contains("kind=first bytes="), "{trace}");
     assert!(trace.contains("cards=1"), "{trace}");
 }
+// ADR-135: the status line says when the pane read a waterfall's last row
+// as its closing total, for a file and for a card the chart tool saved; a
+// closing row the call names, or `false`, is read from nothing and says
+// nothing.
+#[test]
+fn the_status_line_says_when_the_pane_read_a_closing_total() {
+    const READ: &[u8] = b"Tiles drew the last row as the closing total";
+    let dir = std::env::temp_dir().join(format!("tiles-pane-closing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cache = dir.join("cache");
+    let bridge = |total: Option<serde_json::Value>| {
+        let mut call = serde_json::json!({
+            "v": 1, "form": "waterfall", "title": "The bill rose to $153,000",
+            "claim": { "kind": "change", "tone": "bad" },
+            "fields": { "x": "step", "y": "usd" }, "unit": "usd",
+            "data": { "rows": [
+                { "step": "Last month", "usd": 120_000 }, { "step": "Compute", "usd": 41_000 },
+                { "step": "Storage", "usd": 9_000 }, { "step": "Reserved", "usd": -12_000 },
+                { "step": "Egress", "usd": -5_000 }, { "step": "This month", "usd": 153_000 } ] }
+        });
+        if let Some(t) = total {
+            call["total"] = t;
+        }
+        call.to_string()
+    };
+    // The first frame ends with the status line; a note that leaves the
+    // keys no room drops them (ADR-070), so wait for the line itself.
+    let first_frame = |name: &str, input: &Path, env: &[(&str, &str)]| {
+        let mut pane = Pane::start(name, input, env);
+        let status = pane.wait_from(0, b"tiles pane\x1b[0m");
+        pane.wait_from(status, b"\x1b[?2026l");
+        pane.send(b"q");
+        let (status, out, _) = pane.finish();
+        assert!(status.success(), "{name}: {status:?}");
+        out
+    };
+    for (name, total, says) in [
+        ("closing-read", None, true),
+        (
+            "closing-named",
+            Some(serde_json::json!("This month")),
+            false,
+        ),
+        ("closing-steps", Some(serde_json::json!(false)), false),
+    ] {
+        let file = dir.join(format!("{name}.json"));
+        std::fs::write(&file, bridge(total)).unwrap();
+        let out = first_frame(name, &file, &[]);
+        assert_eq!(has(&out, READ), says, "{name}");
+    }
+    // The same call drawn by the chart tool, then opened by its card id.
+    let call = dir.join("card.json");
+    std::fs::write(&call, bridge(None)).unwrap();
+    let drawn = std::process::Command::new(TILES)
+        .args(["card", call.to_str().unwrap()])
+        .env("TILES_CACHE_DIR", &cache)
+        .env_remove("TILES_OMNI_URL")
+        .env_remove("TILES_OMNI_API_KEY")
+        .env_remove("OMNI_BASE_URL")
+        .env_remove("OMNI_API_TOKEN")
+        .output()
+        .unwrap();
+    assert!(drawn.status.success(), "{drawn:?}");
+    let reply: serde_json::Value = serde_json::from_slice(&drawn.stdout).unwrap();
+    let id = reply["card"].as_str().unwrap().to_string();
+    let cache = cache.to_str().unwrap().to_string();
+    let out = first_frame(
+        "closing-card",
+        Path::new(&id),
+        &[("TILES_CACHE_DIR", cache.as_str())],
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(has(&out, format!("card {id}").as_bytes()));
+    assert!(has(&out, READ), "a saved card says it too");
+}
 
 #[test]
 fn a_missing_card_id_is_refused_in_one_line() {
@@ -730,15 +875,24 @@ fn a_refusal_that_echoes_hostile_text_is_one_clean_line() {
                 .output()
                 .unwrap();
             let err = String::from_utf8_lossy(&out.stderr);
-            assert_eq!(out.status.code(), Some(1), "{e:?} {arg:?}: {err:?}");
             assert_eq!(out.stdout, b"", "{e:?} {arg:?}");
-            assert!(err.starts_with("tiles pane: "), "{e:?} {arg:?}: {err:?}");
-            assert_eq!(err.matches('\n').count(), 1, "{e:?} {arg:?}: {err:?}");
-            assert!(err.ends_with('\n'), "{e:?} {arg:?}: {err:?}");
+            // A flag the pane has none of is a usage error: one reason line,
+            // then where the help is, exit 2. Anything else is a refusal of
+            // the call it names, one line, exit 1.
+            let reason = if arg == flag {
+                assert_eq!(out.status.code(), Some(2), "{e:?} {arg:?}: {err:?}");
+                assert!(err.starts_with("tiles: "), "{e:?} {arg:?}: {err:?}");
+                err.strip_suffix("\nSee tiles pane --help.\n")
+                    .unwrap_or_else(|| panic!("{e:?} {arg:?}: {err:?}"))
+            } else {
+                assert_eq!(out.status.code(), Some(1), "{e:?} {arg:?}: {err:?}");
+                assert!(err.starts_with("tiles pane: "), "{e:?} {arg:?}: {err:?}");
+                err.strip_suffix('\n')
+                    .unwrap_or_else(|| panic!("{e:?} {arg:?}: {err:?}"))
+            };
+            assert!(!reason.contains('\n'), "{e:?} {arg:?}: {err:?}");
             assert!(
-                !err.trim_end_matches('\n')
-                    .chars()
-                    .any(tiles_intent::forbidden),
+                !reason.chars().any(tiles_intent::forbidden),
                 "{e:?} {arg:?}: {err:?}"
             );
         }

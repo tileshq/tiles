@@ -30,19 +30,33 @@ pub(super) fn grouped(c: &mut Ctx) -> f32 {
         values.iter().copied().fold(0.0, f64::max),
         10.0,
     );
-    let band = Band::new(
+    let full = Band::new(
         xs.len(),
         c.left + PAD,
         c.left + c.width - PAD,
         0.2,
         c.t.marks.band_padding_outer,
     );
-    let sub_w = band.width / f(series.len().max(1));
+    let n = f(series.len().max(1));
     let vs = c.value_style();
     let fits = values
         .iter()
-        .all(|v| c.width_of(&nf.format(*v), vs) <= sub_w + 2.0);
+        .all(|v| c.width_of(&nf.format(*v), vs) <= full.width / n + 2.0);
     let h = c.t.marks.plot_height;
+    let count = (h / c.t.marks.tick_spacing).ceil();
+    let left = if fits {
+        c.left + PAD
+    } else {
+        c.left + PAD + c.tick_label_width(lo, hi, count) + c.t.marks.label_padding
+    };
+    let band = Band::new(
+        xs.len(),
+        left,
+        c.left + c.width - PAD,
+        0.2,
+        c.t.marks.band_padding_outer,
+    );
+    let sub_w = band.width / n;
     let off = c.t.marks.value_offset;
     let top = c.top
         + PAD

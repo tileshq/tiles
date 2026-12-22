@@ -28,6 +28,9 @@ use crate::addons::{self, OPENCODE_PERMISSION_PREFIX, Spec};
 use crate::harness::{self, Harness};
 use crate::login::{self, Counted};
 
+mod opencode_clean;
+pub use opencode_clean::{CleanedOpencode, OpencodeCleanup, plan_opencode_cleanup};
+
 /// Where the harnesses Tiles installs into keep their config.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dirs {
@@ -449,6 +452,16 @@ pub const CODEX_FILE: &str = "config.toml";
 /// The Codex server setting that decides when Codex asks before a tool call;
 /// codex-cli 0.163.0 takes `auto`, `prompt`, `writes` or `approve`.
 const CODEX_APPROVAL: &str = "default_tools_approval_mode";
+
+/// Whether Codex's `config.toml` in `codex_home` holds a `tiles` server, as
+/// `tiles install codex` adds it.
+#[must_use]
+pub fn codex_has_tiles(codex_home: &Path) -> bool {
+    fs::read_to_string(codex_home.join(CODEX_FILE))
+        .ok()
+        .and_then(|t| t.parse::<toml::Table>().ok())
+        .is_some_and(|c| c.get("mcp_servers").and_then(|m| m.get("tiles")).is_some())
+}
 
 fn codex_tiles_approval(config: &toml::Table) -> Option<&toml::Value> {
     config.get("mcp_servers")?.get("tiles")?.get(CODEX_APPROVAL)
@@ -1038,6 +1051,16 @@ pub enum Step {
     /// before the steps ran, with [`harness::FORWARD_ENV`] when true and
     /// without the Omni CLI's login names when not ([`codex_forward`]).
     CodexForward(PathBuf, bool),
+    /// Remove an earlier `tiles install`'s `mcp.tiles` server from `OpenCode`'s
+    /// `config.json` (backed up beside the file first, or moved aside when the
+    /// file holds nothing else).
+    CleanOpencode {
+        /// The `OpenCode` `config.json` to clean up.
+        path: PathBuf,
+        /// Whether the file holds only an old Tiles install and will be moved
+        /// aside.
+        move_aside: bool,
+    },
 }
 
 impl Step {
@@ -1063,6 +1086,17 @@ impl Step {
             Step::CodexForward(path, false) => format!(
                 "keep your {CODEX_ENV_VARS} but {} under [mcp_servers.tiles] in {}",
                 harness::CLI_ENV.join(" and "),
+                path.display()
+            ),
+            Step::CleanOpencode {
+                path,
+                move_aside: true,
+            } => format!("move {} aside", path.display()),
+            Step::CleanOpencode {
+                path,
+                move_aside: false,
+            } => format!(
+                "remove tiles server from {} (backed up beside it)",
                 path.display()
             ),
         }
@@ -1272,16 +1306,18 @@ pub fn run_quiet(program: &str, args: &[String]) -> Result<(), String> {
 
 /// Carries out the steps, running commands through `run`. Codex's
 /// `env_vars` are read first, since `codex mcp add` writes the server's table
-/// afresh.
+/// afresh. Returns the [`CleanedOpencode`] outcome when a step cleaned up
+/// `OpenCode`'s `config.json`.
 ///
 /// # Errors
 ///
 /// The first step that failed.
-pub fn apply(steps: &[Step], run: &RunCommand<'_>) -> Result<(), String> {
+pub fn apply(steps: &[Step], run: &RunCommand<'_>) -> Result<Option<CleanedOpencode>, String> {
     let before = steps.iter().find_map(|step| match step {
         Step::CodexForward(path, _) => fs::read_to_string(path).ok(),
         _ => None,
     });
+    let mut cleaned = None;
     for step in steps {
         match step {
             Step::Write(path, bytes) => addons::write_file(path, bytes)?,
@@ -1291,9 +1327,12 @@ pub fn apply(steps: &[Step], run: &RunCommand<'_>) -> Result<(), String> {
             Step::CodexForward(path, forward) => {
                 edit_codex(path, &|c| codex_forward(c, before.as_deref(), *forward))?;
             }
+            Step::CleanOpencode { path, .. } => {
+                cleaned = Some(opencode_clean::clean_opencode_file(path)?);
+            }
         }
     }
-    Ok(())
+    Ok(cleaned)
 }
 
 #[cfg(test)]
@@ -2027,8 +2066,8 @@ mod tests {
         users_env["mcp"]["tiles"]["environment"]["MINE"] = serde_json::json!("1");
         assert!(by_hand(&users_env));
 
-        let mut asks_everything = installed.clone();
-        asks_everything["permission"] = asks.clone();
+        let mut asks_everything = installed;
+        asks_everything["permission"] = asks;
         asks_everything["permission"]["bash"] = serde_json::json!("ask");
         assert!(!by_hand(&asks_everything), "every Tiles tool asks");
         let mut no_server = extra_permission.clone();

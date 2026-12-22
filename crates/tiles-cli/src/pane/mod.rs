@@ -1,4 +1,4 @@
-//! `tiles pane <intent.json | card id>`: the interactive dashboard pane
+//! `tiles pane <chart.json|card id>`: the interactive dashboard pane
 //! (ADR-063, ADR-065). It draws the cards of a chart call as the chart tool
 //! takes it, or of a card the chart tool drew, with their rows: the rows
 //! the call holds, or rows fetched from Omni or a warehouse through the
@@ -28,6 +28,8 @@
 mod board;
 mod screen;
 mod state;
+#[cfg(test)]
+mod state_properties;
 mod trace;
 
 use std::io::Write as _;
@@ -49,7 +51,7 @@ use state::{Drilled, State};
 use trace::Trace;
 
 /// The command's usage line.
-pub const USAGE: &str = "tiles pane <intent.json | card id> [--trace <file>]";
+pub const USAGE: &str = "tiles pane <chart.json|card id> [--trace <file>]";
 
 /// Rows of the stress grid on screen at once.
 const STRESS_ROWS: usize = 40;
@@ -104,6 +106,9 @@ struct Args {
     trace: Option<PathBuf>,
 }
 
+/// Why the pane's words name no one call to show.
+const TAKES_ONE: &str = "pane takes one chart file or card id";
+
 fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut fixture = None;
     let mut trace = None;
@@ -120,15 +125,13 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                     "the pane reads the keyboard on standard input; pass the call as a file".into(),
                 );
             }
-            flag if flag.starts_with('-') => {
-                return Err(format!("unknown flag {}; usage: {USAGE}", one_line(flag)));
-            }
+            flag if flag.starts_with('-') => return Err(crate::help::unexpected("pane", flag)),
             path if fixture.is_none() => fixture = Some(path.to_string()),
-            _ => return Err(format!("usage: {USAGE}")),
+            _ => return Err(TAKES_ONE.into()),
         }
     }
     Ok(Args {
-        fixture: fixture.ok_or(format!("usage: {USAGE}"))?,
+        fixture: fixture.ok_or(TAKES_ONE)?,
         trace,
     })
 }
@@ -182,6 +185,22 @@ fn content(json: &str, painter: &EnginePainter, fetch: &Fetch<'_>) -> Result<Con
         call,
         state: State::default(),
     })
+}
+
+/// What the cards `content` shows read from their rows rather than from
+/// what the call says, such as a last row drawn as a waterfall's closing
+/// total (ADR-135), as one note for the status line at the first frame.
+fn read_note(content: &Content, painter: &EnginePainter) -> Option<String> {
+    let Content::Dashboard { shown, .. } = content else {
+        return None;
+    };
+    let mut notes: Vec<String> = Vec::new();
+    for note in shown.iter().flat_map(|i| painter.engine().read_notes(i)) {
+        if !notes.contains(&note) {
+            notes.push(note);
+        }
+    }
+    (!notes.is_empty()).then(|| notes.join(" "))
 }
 
 fn stress(v: &serde_json::Value) -> Result<Content, String> {
@@ -550,7 +569,7 @@ impl App<'_> {
     }
 
     /// Every card from nothing: the first frame and after a resize.
-    fn draw_all(&mut self, kind: &str) -> Result<Update, String> {
+    fn draw_all(&self, kind: &str) -> Result<Update, String> {
         let update = self.update;
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
         bytes.extend(pane::CLEAR.as_bytes());
@@ -933,10 +952,14 @@ impl App<'_> {
         if self.note.is_none() {
             self.note = note;
         }
-        if let Content::Dashboard { shown, state, .. } = &mut self.content {
+        if let Content::Dashboard {
+            call, shown, state, ..
+        } = &mut self.content
+        {
             next.keep(state, &refused);
             *shown = intents;
             *state = next;
+            state.check(call.intents.len());
         }
         if let Some(scene) = self.heading_scene().filter(|h| *h != self.slots[0].scene) {
             self.slots[0].scene = scene;
@@ -1271,7 +1294,11 @@ fn cell_rows(height: f32, cell: f32) -> u16 {
 /// exit code.
 pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
     let started = Instant::now();
-    match run(args, sources, started) {
+    let args = match parse_args(args) {
+        Ok(args) => args,
+        Err(why) => return crate::help::Misuse::of("pane", why).exit(),
+    };
+    match run(&args, sources, started) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("tiles pane: {}", one_line(&e));
@@ -1280,13 +1307,13 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> ExitCode {
     }
 }
 
-fn run(args: &[String], sources: &[&dyn Source], started: Instant) -> Result<(), String> {
-    let args = parse_args(args)?;
+fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), String> {
     let (json, name) = read_call(&args.fixture)?;
     let painter = EnginePainter::new()?;
     let fetcher = crate::serve::Fetcher::new(sources, crate::serve::own_login);
     let fetch = |query: Query<'_>, at: Instant| fetcher.fetch(query, at);
     let content = content(&json, &painter, &fetch)?;
+    let note = read_note(&content, &painter);
     let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?);
     let signals = screen::Signals::register()?;
     let screen = screen::Screen::take()?;
@@ -1327,7 +1354,7 @@ fn run(args: &[String], sources: &[&dyn Source], started: Instant) -> Result<(),
         overlay: None,
         pointer: None,
         name,
-        note: None,
+        note,
         trace,
         update: 0,
     };
@@ -1393,10 +1420,10 @@ fn serve(app: &mut App, signals: &screen::Signals, probed: screen::Probed) -> Re
 
 #[cfg(test)]
 mod tests {
-    use super::{Args, USAGE, cell_rows, parse_args};
+    use super::{Args, TAKES_ONE, USAGE, cell_rows, parse_args};
 
     fn usage() -> String {
-        format!("usage: {USAGE}")
+        TAKES_ONE.to_string()
     }
 
     fn args(words: &[&str]) -> Vec<String> {
@@ -1433,14 +1460,12 @@ mod tests {
 
     #[test]
     fn the_usage_text_names_the_pane() {
-        // A build with the pane (this one, with debug assertions) adds its
-        // line before `--version`; the fixed text leaves it out (ADR-070).
-        let text = crate::usage(&[]);
-        assert!(
-            text.contains(&format!("{USAGE}\n       tiles --version")),
-            "{text}"
-        );
-        assert!(!crate::USAGE.contains(USAGE));
+        // A build with the pane (this one, with debug assertions) lists it
+        // with its help; a release build leaves it out (ADR-070).
+        let text = crate::help::overview(&[]);
+        assert!(text.contains("\n  tiles pane      "), "{text}");
+        let help = crate::help::command("pane", &[]).unwrap();
+        assert!(help.contains(&format!("usage: {USAGE}\n")), "{help}");
     }
 
     /// A column card of Lumen Coffee's orders by month, from Omni.
@@ -1466,7 +1491,7 @@ mod tests {
                 .query(s)
                 .map(Fetched::omni)
                 .map_err(|e| e.to_string()),
-            Query::Warehouse(_) => Err("no warehouse".to_string()),
+            Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
         };
         let painter = EnginePainter::new().unwrap();
         let forms = painter.engine().forms();
@@ -1547,7 +1572,7 @@ mod tests {
                 .query(s)
                 .map(Fetched::omni)
                 .map_err(|e| e.to_string()),
-            Query::Warehouse(_) => Err("no warehouse".to_string()),
+            Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
         };
         let painter = EnginePainter::new().unwrap();
         let forms = painter.engine().forms();
@@ -1601,7 +1626,7 @@ mod tests {
 
         let mut undrilled = State {
             focus: board::pick(&deeper.apply(&call.intents, forms), 0, 1, forms),
-            ..deeper.clone()
+            ..deeper
         };
         assert!(undrilled.focus.is_some());
         let picked = undrilled.clone();
@@ -1614,6 +1639,67 @@ mod tests {
         let err = redrill(&call, &clicked, refused, 0, forms, draws).unwrap_err();
         assert!(err.contains("cannot be drawn at that period"), "{err}");
         assert!(server.unrecorded().is_empty(), "{:?}", server.unrecorded());
+    }
+
+    /// The pane draws a bill's bridge, its closing row last and no
+    /// `total`, with that row as the total: never a Total of twice its
+    /// value, and says on its status line that it read the row so
+    /// (ADR-135).
+    #[test]
+    fn the_pane_draws_a_closing_row_sent_without_total_once() {
+        use tiles_engine::scene::Part;
+        use tiles_mcp::card::{EnginePainter, Look};
+
+        let rows: Vec<serde_json::Value> = [
+            ("Last month", 120_000),
+            ("Compute", 41_000),
+            ("Storage", 9_000),
+            ("Reserved instances", -12_000),
+            ("Egress", -5_000),
+            ("This month", 153_000),
+        ]
+        .iter()
+        .map(|(s, v)| serde_json::json!({ "service": s, "usd": v }))
+        .collect();
+        let mut json = serde_json::json!({
+            "v": 1, "form": "waterfall", "title": "The bill rose to $153,000",
+            "claim": { "kind": "change", "tone": "bad" },
+            "fields": { "x": "service", "y": "usd" }, "unit": "usd",
+            "data": { "rows": rows }
+        });
+        let painter = EnginePainter::new().unwrap();
+        let refuse = |_: tiles_mcp::card::Query<'_>, _: std::time::Instant| -> Result<_, String> {
+            panic!("an inline card reaches no source")
+        };
+        let content = super::content(&json.to_string(), &painter, &refuse).unwrap();
+        // The sentence ADR-135 gives for a closing total read from the rows.
+        assert_eq!(
+            super::read_note(&content, &painter).as_deref(),
+            Some(
+                "Tiles drew the last row as the closing total, since the rows before it add \
+                 up to it; if it is one more step, send the chart again with total false."
+            )
+        );
+        // A closing row the call names, or `false`, is read from nothing.
+        for total in [serde_json::json!("This month"), serde_json::json!(false)] {
+            json["total"] = total;
+            let named = super::content(&json.to_string(), &painter, &refuse).unwrap();
+            assert_eq!(super::read_note(&named, &painter), None);
+        }
+        let super::Content::Dashboard { call, shown, .. } = content else {
+            panic!("a chart call is a dashboard of one card")
+        };
+        let (laid, _) = call
+            .lay_out_pane(&shown, &painter, &Look::default())
+            .unwrap();
+        let values: Vec<&str> = laid
+            .cards
+            .iter()
+            .flat_map(|c| c.scene.part(Part::Value))
+            .filter_map(|i| i.text())
+            .collect();
+        assert!(!values.iter().any(|v| v.contains("306,000")), "{values:?}");
+        assert_eq!(values.last(), Some(&"$153,000"), "{values:?}");
     }
 
     #[test]

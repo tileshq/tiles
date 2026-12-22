@@ -27,7 +27,7 @@ Preconditions:
 - `scripts/doctor.sh` passes.
 - Point `TILES_CONFIG_DIR` at a fresh directory under the run so the user's own saved theme is untouched, and unset `TILES_THEME`.
 
-- **List.** Run `TILES_CONFIG_DIR='$OUT/config' verify/cli/scripts/drive.sh <run> theme-list theme`. Exit 0; the first line starts `* obsidian` and the last says `Cards are drawn in obsidian (nothing chosen yet, so the default)`.
+- **List.** Run `TILES_CONFIG_DIR='$OUT/config' verify/cli/scripts/drive.sh <run> theme-list theme`. Exit 0; the first line starts `* obsidian` and the last says `Cards use the obsidian theme, the default; nothing is chosen yet.`
 - **Set.** Run the same with name `theme-set` and `theme light`. Exit 0 and `Theme set to light, saved in .../config/config.json. The next card is drawn in it. Cards already on screen keep their theme in this terminal; tiles open <id> shows an earlier card in light.` `config.json` is mode 600 and holds `{"theme":"light"}`. Rendering the bar fixture with the same `TILES_CONFIG_DIR` and no `--theme` prints `light theme`.
 - **Session variable.** Run `theme` again with `TILES_THEME=dark` added. The `*` is on dark and the last line says `TILES_THEME sets it for this session`.
 - **Unknown name.** Run `theme neon`. Exit 1 and `tiles: "neon" is not a theme; use obsidian, light, dark`.

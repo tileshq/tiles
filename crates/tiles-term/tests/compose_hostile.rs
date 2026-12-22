@@ -12,7 +12,7 @@ use tiles_term::compose::facts::Facts;
 use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
-use tiles_term::compose::scene::{LONGEST, MOST, STEADY};
+use tiles_term::compose::scene::{LONGEST, MOST, STALL, STEADY};
 use tiles_term::compose::types::{Art, CardId};
 use tiles_term::compose::{Cell, Memory as _, sink};
 use tiles_term::kitty;
@@ -114,17 +114,32 @@ impl Lab {
     }
 }
 
-/// A row every 3.9 s is held until [`MOST`], or [`STEADY`] after the row
-/// that came before it; a row every 0.9 s until [`LONGEST`]. Then never again.
+/// A block in a bare stream is as tall as its view when its rows, as its
+/// tokens tell, are as many as the screen's: nothing under it stays, so its
+/// view is the whole screen. Such a block is held until its last row however
+/// long it is typed (its place would be a blank screen, and as far as it is
+/// typed it would come a row at a time), but a row every 6.1 s has stalled:
+/// it is held [`STALL`] at most, then never again. A block shorter than its
+/// view, 10, 20 or 40 rows in 60 or 10 in 24, is held [`MOST`], or [`STEADY`]
+/// after the row that came before it; a row every 0.9 s until [`LONGEST`].
+/// Then never again.
 #[test]
 fn a_block_dripped_row_by_row_holds_the_screen_no_longer_than_its_limit() {
-    for (every, limit) in [(3900, MOST + STEADY), (900, LONGEST)] {
-        let mut lab = Lab::new(24, 80).know("a1b2c3", 40);
+    let cases = [
+        (24, 40, 6100, STALL),
+        (24, 10, 3900, MOST + STEADY),
+        (60, 10, 3900, MOST + STEADY),
+        (60, 20, 3900, MOST + STEADY),
+        (60, 40, 3900, MOST + STEADY),
+        (60, 40, 900, LONGEST),
+    ];
+    for (rows, card, every, limit) in cases {
+        let mut lab = Lab::new(rows, 80).know("a1b2c3", card);
         lab.feed("one\r\ntwo\r\nthree\r\n");
         lab.run(ms(200));
         let mut held = Duration::ZERO;
-        for n in 1..40 {
-            lab.feed(format!("[tile:a1b2c3 {n:02}/40]\r\n"));
+        for n in 1..card {
+            lab.feed(format!("[tile:a1b2c3 {n:02}/{card:02}]\r\n"));
             for _ in 0..every / 100 {
                 lab.run(ms(100));
                 if lab.pipe.shown().is_some_and(|f| f.held) {
@@ -132,9 +147,134 @@ fn a_block_dripped_row_by_row_holds_the_screen_no_longer_than_its_limit() {
                 }
             }
         }
-        assert!(held <= limit + ms(100), "{every} ms: held for {held:?}");
-        println!("{every} ms: held for {held:?}");
+        let at = format!("{card} rows in {rows}, a row every {every} ms: held for {held:?}");
+        assert!(held >= MOST && held <= limit + ms(100), "{at}");
+        println!("{at}");
     }
+}
+
+/// A block as tall as its view, dripped a row every 5.9 s, just inside its
+/// stall: held until its last row, and no longer than its rows' count of
+/// stalls, the only bound on such a hold.
+#[test]
+fn a_tall_block_dripped_just_inside_its_stall_is_held_no_longer_than_its_rows() {
+    let (card, every) = (40u16, 5900u64);
+    let mut lab = Lab::new(24, 80).know("a1b2c3", card);
+    lab.feed("one\r\ntwo\r\nthree\r\n");
+    lab.run(ms(200));
+    let mut held = Duration::ZERO;
+    for n in 1..=card {
+        lab.feed(format!("[tile:a1b2c3 {n:02}/{card:02}]\r\n"));
+        for _ in 0..every / 100 {
+            lab.run(ms(100));
+            if lab.pipe.shown().is_some_and(|f| f.held) {
+                held += ms(100);
+            }
+        }
+    }
+    let rows = Duration::from_millis(every) * u32::from(card - 1);
+    assert!(held >= rows && held <= rows + STALL, "held for {held:?}");
+}
+
+/// A block as tall as its view whose last row the stream rewrites every 2 s,
+/// half a token and back, and never a row further, for a minute: no row
+/// grew, so it is held [`STALL`] after its furthest row at most, then never
+/// again. A rewritten row is no growth.
+#[test]
+fn a_tall_block_whose_last_row_is_rewritten_is_held_no_longer_than_its_stall() {
+    let mut lab = Lab::new(24, 80).know("a1b2c3", 40);
+    lab.feed("one\r\ntwo\r\nthree\r\n");
+    lab.run(ms(200));
+    for n in 1..=5 {
+        lab.feed(format!("[tile:a1b2c3 {n:02}/40]\r\n"));
+        lab.run(ms(100));
+    }
+    let (mut held, mut since) = (Duration::ZERO, false);
+    for i in 0..30 {
+        if i % 2 == 0 {
+            lab.feed("\x1b[1A\r\x1b[2K[tile:a1b2c3 0");
+        } else {
+            lab.feed("\r\x1b[2K[tile:a1b2c3 05/40]\r\n");
+        }
+        for _ in 0..20 {
+            lab.run(ms(100));
+            let now = lab.pipe.shown().is_some_and(|f| f.held);
+            assert!(!(since && now), "held again at {:?}", lab.now);
+            since |= held > Duration::ZERO && !now;
+            if now {
+                held += ms(100);
+            }
+        }
+    }
+    assert!(held >= MOST && held <= STALL + ms(100), "held for {held:?}");
+}
+
+/// A block shorter than its view in a bare stream, a row every 3.9 s: once
+/// its hold is over its place shows blank until it is whole, never the card
+/// as far as it is typed, a row at a time; with its last row the card comes
+/// whole, entering. Its place is not the whole view: nothing under it
+/// stands, and the view is the screen.
+#[test]
+fn a_block_shorter_than_its_view_in_a_bare_stream_shows_its_place_blank_after_its_hold() {
+    for (rows, card) in [(60u16, 10u16), (60, 20), (24, 10)] {
+        let mut lab = Lab::new(rows, 80).know("a1b2c3", card);
+        lab.feed("one\r\ntwo\r\nthree\r\n");
+        lab.run(ms(200));
+        let (mut held, mut over) = (false, false);
+        for n in 1..card {
+            lab.feed(format!("[tile:a1b2c3 {n:02}/{card:02}]\r\n"));
+            for _ in 0..39 {
+                lab.run(ms(100));
+                let f = lab.pipe.shown().expect("a frame");
+                held |= f.held;
+                over |= held && !f.held;
+                assert!(
+                    !over || f.bands.is_empty(),
+                    "{card} rows in {rows}, row {n}: the card as typed"
+                );
+            }
+        }
+        assert!(over, "{card} rows in {rows}: held to the end");
+        lab.feed(format!("[tile:a1b2c3 {card:02}/{card:02}]\r\n"));
+        lab.run(ms(100));
+        let f = lab.pipe.shown().expect("a frame");
+        assert_eq!(f.bands.len(), 1, "{card} rows in {rows}");
+        let b = &f.bands[0];
+        assert!(
+            b.step < b.steps,
+            "{card} rows in {rows}: settled, no entrance"
+        );
+    }
+}
+
+/// A block as tall as its view, held, then the agent's synchronized update
+/// left open past the pipe's wait with the block's last rows in it, a frame
+/// read then, and the update's end alone in the next read: the next frame
+/// shows the agent's whole screen, the card whole, not the held screen read
+/// half-drawn until the hold's stall.
+#[test]
+fn a_tall_block_whose_update_ends_alone_after_a_half_drawn_read_shows_its_card() {
+    let card = 40u16;
+    let mut lab = Lab::new(24, 80).know("a1b2c3", card);
+    lab.feed("one\r\ntwo\r\nthree\r\n");
+    lab.run(ms(200));
+    for n in 1..30 {
+        lab.feed(format!("[tile:a1b2c3 {n:02}/{card:02}]\r\n"));
+        lab.run(ms(100));
+    }
+    assert!(lab.pipe.shown().is_some_and(|f| f.held), "held");
+    lab.feed("\x1b[?2026h");
+    for n in 30..=card {
+        lab.feed(format!("[tile:a1b2c3 {n:02}/{card:02}]\r\n"));
+    }
+    lab.run(ms(1100));
+    let f = lab.pipe.shown().expect("a frame");
+    assert!(f.held, "the half-drawn screen read is held");
+    lab.feed("\x1b[?2026l");
+    lab.run(ms(1000));
+    let f = lab.pipe.shown().expect("a frame");
+    assert!(!f.held, "held past the update's end");
+    assert_eq!(f.bands.len(), 1, "the card whole");
 }
 
 // Which card is drawn.

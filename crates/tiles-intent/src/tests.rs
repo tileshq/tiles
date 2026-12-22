@@ -1,5 +1,6 @@
 use super::{
-    Cell, ClaimKind, IntentError, MAX_PAYLOAD_BYTES, MAX_ROWS, Tone, Unit, parse, parse_request,
+    Cell, ClaimKind, IntentError, MAX_PAYLOAD_BYTES, MAX_ROWS, Tone, Total, Unit, parse,
+    parse_request,
 };
 
 const GOOD: &str = r#"{
@@ -56,14 +57,14 @@ fn unknown_keys_are_left_out_and_noted() {
 #[test]
 fn unnest_lifts_only_a_lone_intent_object() {
     let flat: serde_json::Value = serde_json::from_str(GOOD).unwrap();
-    let mut v = serde_json::json!({ "intent": flat.clone() });
+    let mut v = serde_json::json!({ "intent": flat });
     assert!(super::unnest(&mut v));
     assert_eq!(v, flat);
     // Beside another key, or holding no object, intent stays as sent.
     for sent in [
-        serde_json::json!({ "intent": flat.clone(), "v": 1 }),
+        serde_json::json!({ "intent": flat, "v": 1 }),
         serde_json::json!({ "intent": "a chart" }),
-        flat.clone(),
+        flat,
     ] {
         let mut v = sent.clone();
         assert!(!super::unnest(&mut v));
@@ -181,6 +182,32 @@ fn numeric_highlights_match_whole_number_categories() {
     );
 }
 
+/// A closing total row whose x value is a year can be named by the number
+/// itself, read as the label its cell gives; false says every row is a
+/// step; anything else is refused.
+#[test]
+fn a_numeric_total_names_the_row_its_number_labels() {
+    let year = |total: &str| {
+        let json = format!(
+            r#"{{"v":1,"form":"waterfall","title":"2024 closed higher","claim":{{"kind":"change","tone":"good"}},
+              "fields":{{"x":"year","y":"n"}},"total":{total},
+              "data":{{"rows":[{{"year":2023,"n":100}},{{"year":"Price","n":20}},{{"year":2024,"n":120}}]}}}}"#
+        );
+        parse(&json)
+    };
+    let row = |s: &str| Some(Total::Row(s.into()));
+    let intent = year("2024").unwrap();
+    let x = intent.column("x").unwrap();
+    assert_eq!(intent.total, row("2024"));
+    assert_eq!(intent.total, row(&intent.table.rows[2][x].label()));
+    assert_eq!(year("2024.5").unwrap().total, row("2024.5"));
+    assert_eq!(year("\" 2024 \"").unwrap().total, row("2024"));
+    assert_eq!(year("false").unwrap().total, Some(Total::Steps));
+    assert_eq!(year("null").unwrap().total, None);
+    assert_eq!(year("true").unwrap_err().key, "total");
+    assert_eq!(year("[2024]").unwrap_err().key, "total");
+}
+
 /// Pi's schema lets highlight be text, and its model sent
 /// `"highlight":"[\"W3\"]"`: text holding a list. Tiles reads the list it
 /// holds and says so, so the first call draws the card the model meant.
@@ -289,12 +316,16 @@ fn a_highlight_text_that_names_a_category_is_that_category() {
     }
     // Rows fetched for a query name categories the same way, in the column
     // a field names with other capitals; a label too long to be a highlight
-    // value is still not read as the list it holds.
+    // value is still not read as the list it holds, and one just long enough
+    // is that category.
     let long = format!(r#"["W2", "{}"]"#, "a".repeat(super::MAX_TEXT_CHARS));
+    let longest = format!(r#"["W2", "{}"]"#, "a".repeat(super::MAX_TEXT_CHARS - 10));
+    assert_eq!(longest.chars().count(), super::MAX_TEXT_CHARS);
     let fold =
         r#"Tiles read fields.x "Orders.Created_At[Week]" as the column "orders.created_at[week]"."#;
     for (label, want, notes) in [
         ("[10, 20]", vec!["[10, 20]"], vec![one, fold]),
+        (longest.as_str(), vec![longest.as_str()], vec![one, fold]),
         (
             long.as_str(),
             vec![],
@@ -621,6 +652,52 @@ fn unit_and_note_are_optional_and_checked() {
         i.notes,
         ["Tiles left the note out, since no highlighted mark carries it."]
     );
+}
+
+/// A note sits beside a highlighted mark (ADR-012), so it follows the
+/// highlight values Tiles keeps, not those sent: with every value left out
+/// as blank, too long or not a name, the note goes too, and the intent
+/// read back with what was kept reads the same.
+#[test]
+fn a_note_goes_with_highlight_values_that_are_all_left_out() {
+    let no_mark = "Tiles left the note out, since no highlighted mark carries it.";
+    let smallest = r#"{"v":1,"form":"column","title":"W1","claim":{"kind":"rank","tone":"good"},"fields":{"x":"week","y":"signups"},"highlight":"","note":"w","data":{"rows":[{"week":0,"signups":"W1"}]}}"#;
+    let i = parse(smallest).unwrap();
+    assert!(i.highlight.is_empty() && i.note.is_none(), "{i:?}");
+    assert_eq!(
+        i.notes,
+        [
+            "Tiles read highlight as a list of one value.",
+            "Tiles left out 1 highlight value that named nothing it can draw.",
+            no_mark,
+        ]
+    );
+    let mut back: serde_json::Value = serde_json::from_str(smallest).unwrap();
+    back["highlight"] = serde_json::json!(i.highlight);
+    let again = parse(&back.to_string()).unwrap();
+    assert_eq!((again.highlight, again.note), (i.highlight, i.note));
+
+    let long = "x".repeat(crate::MAX_TEXT_CHARS + 1);
+    for sent in [
+        serde_json::json!(["  "]),
+        serde_json::json!([long]),
+        serde_json::json!([true, {}, null]),
+        serde_json::json!(["", long, false]),
+    ] {
+        let mut v: serde_json::Value = serde_json::from_str(GOOD).unwrap();
+        v["highlight"] = sent.clone();
+        v["note"] = "Launch week".into();
+        let i = parse(&v.to_string()).unwrap();
+        assert!(i.highlight.is_empty() && i.note.is_none(), "{sent}: {i:?}");
+        assert_eq!(i.notes.last().map(String::as_str), Some(no_mark), "{sent}");
+    }
+    // One value kept still carries the note.
+    let mut v: serde_json::Value = serde_json::from_str(GOOD).unwrap();
+    v["highlight"] = serde_json::json!(["", "W3"]);
+    v["note"] = "Launch week".into();
+    let i = parse(&v.to_string()).unwrap();
+    assert_eq!(i.highlight, ["W3"]);
+    assert_eq!(i.note.as_deref(), Some("Launch week"));
 }
 
 #[test]
@@ -1017,6 +1094,64 @@ fn an_empty_unit_means_none() {
         parse(&card("\"%\"")).unwrap().unit,
         None,
         "users reach 1,000"
+    );
+}
+
+#[test]
+fn a_line_unit_is_read_as_the_unit_is_and_checked_on_the_line() {
+    let card = |line_unit: &str, rates: [&str; 2]| {
+        format!(
+            r#"{{"v":1,"form":"bar-line","title":"Trials rose","claim":{{"kind":"trend","tone":"good"}},
+            "fields":{{"x":"month","y":"trials","line":"trial rate"}},"line_unit":{line_unit},
+            "data":{{"rows":[{{"month":"Sep","trials":310,"trial rate":{}}},{{"month":"Oct","trials":340,"trial rate":{}}}]}}}}"#,
+            rates[0], rates[1]
+        )
+    };
+    let i = parse(&card("\"percent\"", ["7.6", "8.1"])).unwrap();
+    assert_eq!((i.unit, i.line_unit), (None, Some(Unit::Percent)));
+    assert!(i.notes.is_empty(), "{:?}", i.notes);
+    let i = parse(&card("\"%\"", ["7.6", "8.1"])).unwrap();
+    assert_eq!(i.line_unit, Some(Unit::Percent));
+    assert_eq!(i.notes, ["Tiles read line_unit \"%\" as percent."]);
+    let i = parse(&card("\"\"", ["7.6", "8.1"])).unwrap();
+    assert_eq!(i.line_unit, None);
+    assert_eq!(i.notes, ["Tiles read line_unit \"\" as no unit."]);
+    let i = parse(&card("\"per mille\"", ["7.6", "8.1"])).unwrap();
+    assert_eq!(i.line_unit, None);
+    assert!(
+        i.notes[0].starts_with("Tiles drew the line's values without a unit"),
+        "{:?}",
+        i.notes
+    );
+    // A rate given as fractions of 1 under the percent sign is refused as
+    // the unit's own measure is (ADR-048), naming the line's column.
+    let e = parse(&card("\"percent\"", ["0.076", "0.081"])).unwrap_err();
+    assert_eq!(e.key, "data.rows");
+    assert!(
+        e.problem
+            .starts_with("every \"trial rate\" value lies between -1 and 1"),
+        "{e}"
+    );
+    // When the bars' rate and the line's rate are both fractions of 1, the
+    // one refusal names both columns, so the model resends them together.
+    let both = r#"{"v":1,"form":"bar-line","title":"Trial rate rose","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"month","y":"signup rate","line":"trial rate"},"unit":"percent","line_unit":"percent",
+        "data":{"rows":[{"month":"Sep","signup rate":0.31,"trial rate":0.076},{"month":"Oct","signup rate":0.34,"trial rate":0.081}]}}"#;
+    let e = parse(both).unwrap_err();
+    assert_eq!(e.key, "data.rows");
+    assert!(
+        e.problem
+            .starts_with("every \"signup rate\" and \"trial rate\" value lies between -1 and 1"),
+        "{e}"
+    );
+    // A line that reaches 1,000 is a count, not a percentage.
+    let i = parse(&card("\"percent\"", ["1200", "1310"])).unwrap();
+    assert_eq!(i.line_unit, None);
+    assert_eq!(
+        i.notes,
+        [
+            "The line's measure reaches 1,000 or more, so Tiles drew it as a count, not a percentage."
+        ]
     );
 }
 
@@ -1537,5 +1672,478 @@ fn a_refused_row_names_the_keys_left_out_and_leaves_two_sources_to_their_refusal
         r#"{"warehouse":[["W1",90]]}"#,
     ] {
         assert_eq!(err(&with("data", data)).key, "arguments", "{data}");
+    }
+}
+
+#[test]
+fn fields_y_lists_several_measure_columns_across_inline_omni_and_warehouse() {
+    // Inline wide rows: two bar measures + rate line.
+    let inline = r#"{
+        "v": 1, "form": "bar-line", "title": "Contact rate rose in Feb",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": ["contacts", "merchants"], "line": "contact_rate" },
+        "line_unit": "percent",
+        "data": { "rows": [
+            { "month": "Jan", "contacts": 310, "merchants": 4100, "contact_rate": 7.6 },
+            { "month": "Feb", "contacts": 380, "merchants": 4400, "contact_rate": 8.6 }
+        ] }
+    }"#;
+    let i = parse(inline).expect("wide inline rows parse");
+    assert_eq!(i.table.rows.len(), 4);
+    let series = i.column("series").expect("synthesized series column");
+    let y = i.column("y").expect("synthesized y column");
+    let labels: Vec<String> = i.table.rows.iter().map(|r| r[series].label()).collect();
+    assert_eq!(labels, ["contacts", "merchants", "contacts", "merchants"]);
+    let vals: Vec<Option<f64>> = i.table.rows.iter().map(|r| r[y].number()).collect();
+    assert_eq!(vals, [Some(310.0), Some(4100.0), Some(380.0), Some(4400.0)]);
+
+    // Omni wide rows via parse_request + with_table.
+    let omni = r#"{
+        "v": 1, "form": "bar-line", "title": "Contact rate rose in Feb",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": {
+            "x": "orders.created_at[month]",
+            "y": ["orders.contacts", "orders.merchants"],
+            "line": "orders.contact_rate"
+        },
+        "line_unit": "percent",
+        "data": { "omni": {
+            "topic": "orders",
+            "fields": ["orders.created_at[month]", "orders.contacts", "orders.merchants", "orders.contact_rate"]
+        } }
+    }"#;
+    let req = parse_request(omni).expect("wide omni request parses");
+    let rows: Vec<serde_json::Map<String, serde_json::Value>> = serde_json::from_value(
+        serde_json::json!([
+            { "orders.created_at[month]": "2026-01", "orders.contacts": 310, "orders.merchants": 4100, "orders.contact_rate": 7.6 },
+            { "orders.created_at[month]": "2026-02", "orders.contacts": 380, "orders.merchants": 4400, "orders.contact_rate": 8.6 }
+        ]),
+    )
+    .unwrap();
+    let fetched = crate::source::Table::from_json_rows(rows, None, "omni.query").unwrap();
+    let i = req.with_table(&fetched).expect("wide omni with_table");
+    assert_eq!(i.table.rows.len(), 4);
+
+    // Warehouse wide rows via parse_request + with_table.
+    let wh = r#"{
+        "v": 1, "form": "bar-line", "title": "Contact rate rose in Feb",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": ["contacts", "merchants"], "line": "contact_rate" },
+        "line_unit": "percent",
+        "data": { "warehouse": {
+            "sql": "SELECT month, contacts, merchants, contact_rate FROM `acme-prod.marts.fct_contacts`"
+        } }
+    }"#;
+    let req = parse_request(wh).expect("wide warehouse request parses");
+    let rows: Vec<serde_json::Map<String, serde_json::Value>> =
+        serde_json::from_value(serde_json::json!([
+            { "month": "2026-01", "contacts": 310, "merchants": 4100, "contact_rate": 7.6 },
+            { "month": "2026-02", "contacts": 380, "merchants": 4400, "contact_rate": 8.6 }
+        ]))
+        .unwrap();
+    let fetched = crate::source::Table::from_json_rows(rows, None, "warehouse.query").unwrap();
+    let i = req.with_table(&fetched).expect("wide warehouse with_table");
+    assert_eq!(i.table.rows.len(), 4);
+    assert_eq!(i.y_measures, ["contacts", "merchants"]);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // One table of every fields.y list refusal.
+fn fields_y_list_edge_cases_and_guardrails() {
+    // Empty list refused on fields.y.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":[],"line":"r"},"data":{"rows":[{"m":"Jan","r":1}]}}"#,
+    );
+    assert_eq!(e.key, "fields.y");
+    assert!(e.problem.contains("empty"), "{e}");
+
+    // Non-y role given a list is refused on fields.<role>.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":["m1","m2"],"y":"a","line":"r"},"data":{"rows":[{"m1":"Jan","a":1,"r":2}]}}"#,
+    );
+    assert_eq!(e.key, "fields.x");
+    assert!(e.problem.contains("not a list"), "{e}");
+
+    // Blank entry inside fields.y is refused on fields.y[1].
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["a","  "],"line":"r"},"data":{"rows":[{"m":"Jan","a":1,"r":2}]}}"#,
+    );
+    assert_eq!(e.key, "fields.y[1]");
+
+    // A list past the most measures any form draws (small-multiples' 12
+    // panels) is refused on fields.y, naming the limit and what to keep.
+    let too_many: Vec<String> = (0..=12).map(|n| format!("m{n}")).collect();
+    let e = err(&serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "t",
+        "claim": {"kind": "trend", "tone": "good"},
+        "fields": {"x": "m", "y": too_many, "line": "r"},
+        "data": {"rows": [{"m": "Jan", "r": 1}]}
+    })
+    .to_string());
+    assert_eq!(
+        e.to_string(),
+        "fields.y: lists 13 measure columns, more than any form draws (12); keep at most 5 \
+         measure columns in the list, or up to 12 on small-multiples"
+    );
+
+    // Single-element list normalizes to a single column with no unpivot.
+    let i = parse(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["a"],"line":"r"},"data":{"rows":[{"m":"Jan","a":10,"r":2}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(i.y_measures, Vec::<String>::new());
+    assert_eq!(i.fields.get("y").map(String::as_str), Some("a"));
+    assert!(!i.fields.contains_key("series"));
+    assert_eq!(i.table.rows.len(), 1);
+
+    // 2+ columns with fields.series also set is refused on fields.y.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["a","b"],"series":"s","line":"r"},
+        "data":{"rows":[{"m":"Jan","s":"x","a":1,"b":2,"r":3}]}}"#,
+    );
+    assert_eq!(e.key, "fields.y");
+    assert!(e.problem.contains("fields.series"), "{e}");
+
+    // Missing column names fields.y[1] and lists available columns.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["a","missing"],"line":"r"},
+        "data":{"rows":[{"m":"Jan","a":1,"b":2,"r":3}]}}"#,
+    );
+    assert_eq!(e.key, "fields.y[1]");
+    assert!(e.problem.contains("missing"), "{e}");
+    assert!(e.fix.contains('b'), "{e}");
+
+    // Case/whitespace folding in fields.y resolves with a note; duplicate after folding is refused.
+    let i = parse(
+        r#"{"v":1,"form":"bar-line","title":"","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["contacts"," MERCHANTS "],"line":"r"},
+        "data":{"rows":[{"m":"Jan","contacts":10,"merchants":100,"r":10}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(i.y_measures, ["contacts", "merchants"]);
+    assert!(
+        i.notes.iter().any(|n| n.contains("fields.y[1]")),
+        "{:?}",
+        i.notes
+    );
+    assert!(
+        i.title.contains("contacts") && i.title.contains("MERCHANTS"),
+        "{}",
+        i.title
+    );
+
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["contacts"," Contacts "],"line":"r"},
+        "data":{"rows":[{"m":"Jan","contacts":10,"r":10}]}}"#,
+    );
+    assert_eq!(e.key, "fields.y");
+    assert!(e.problem.contains("more than once"), "{e}");
+
+    // A listed column another role also names is refused on its own entry,
+    // naming that role and the fix, never as a role that was not sent. The
+    // fix holds on any form: grouped-bar draws no line.
+    for (form, y, key, role, column) in [
+        ("bar-line", r#"["a","rate"]"#, "fields.y[1]", "line", "rate"),
+        ("bar-line", r#"["m","a"]"#, "fields.y[0]", "x", "m"),
+        (
+            "bar-line",
+            r#"["a"," Rate "]"#,
+            "fields.y[1]",
+            "line",
+            "rate",
+        ),
+        (
+            "grouped-bar",
+            r#"["a","rate"]"#,
+            "fields.y[1]",
+            "line",
+            "rate",
+        ),
+    ] {
+        let e = err(&format!(
+            r#"{{"v":1,"form":"{form}","title":"t","claim":{{"kind":"trend","tone":"good"}},
+            "fields":{{"x":"m","y":{y},"line":"rate"}},
+            "data":{{"rows":[{{"m":"Jan","a":1,"b":2,"rate":3}}]}}}}"#
+        ));
+        assert_eq!(e.key, key, "{y}: {e}");
+        assert_eq!(
+            e.problem,
+            format!("lists column \"{column}\", which fields.{role} also names"),
+            "{y}"
+        );
+        assert_eq!(
+            e.fix,
+            format!("leave \"{column}\" out of fields.y; a column takes one role"),
+            "{y}"
+        );
+    }
+}
+
+#[test]
+fn fields_y_list_checks_unpivot_limits_units_and_row_refusals() {
+    // Collision-free synthesized column names when "measure" and "value" already exist.
+    let i = parse(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["measure","value"],"line":"r"},
+        "data":{"rows":[{"m":"Jan","measure":10,"value":20,"r":5}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(i.fields["series"], "measure_1");
+    assert_eq!(i.fields["y"], "value_1");
+    assert_eq!(i.y_measures, ["measure", "value"]);
+
+    // Row-explosion guard refuses when rows * y_columns > MAX_ROWS.
+    let half_plus_one = crate::MAX_ROWS / 2 + 1;
+    let big_rows: Vec<serde_json::Value> = (0..half_plus_one)
+        .map(|n| serde_json::json!({"m": format!("r{n}"), "a": 1, "b": 2, "r": 3}))
+        .collect();
+    let e = err(&serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "t",
+        "claim": {"kind": "trend", "tone": "good"},
+        "fields": {"x": "m", "y": ["a", "b"], "line": "r"},
+        "data": {"rows": big_rows}
+    })
+    .to_string());
+    assert_eq!(e.key, "data.rows");
+    assert!(e.problem.contains("unpivoted rows"), "{e}");
+
+    // Joint fractions refusal collects every failing wide y column and line column together.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"Rates rose","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["signup rate","click rate"],"line":"trial rate"},
+        "unit":"percent","line_unit":"percent",
+        "data":{"rows":[{"m":"Jan","signup rate":0.21,"click rate":0.14,"trial rate":0.08}]}}"#,
+    );
+    assert_eq!(e.key, "data.rows");
+    assert!(
+        e.problem.starts_with(
+            "every \"signup rate\" and \"click rate\" and \"trial rate\" value lies between -1 and 1"
+        ),
+        "{e}"
+    );
+
+    // counts_as_percent drops unit if any y_column reaches 1,000+.
+    let i = parse(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["contacts","merchants"],"line":"rate"},
+        "unit":"percent","line_unit":"percent",
+        "data":{"rows":[{"m":"Jan","contacts":310,"merchants":4100,"rate":7.6}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(i.unit, None);
+    assert_eq!(i.line_unit, Some(Unit::Percent));
+
+    // prescaled checks each y_column.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"Revenue hit $128K","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["plan","actual"],"line":"margin"},
+        "data":{"rows":[{"m":"Jan","plan":110,"actual":128,"margin":12}]}}"#,
+    );
+    assert_eq!(e.key, "data.rows");
+    assert!(e.problem.contains("pre-scaled"), "{e}");
+
+    // unlist runs after unpivoting so a stringified highlight list matches an unpivoted series.
+    let i = parse(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["contacts","merchants"],"line":"rate"},
+        "highlight":"[\"contacts\"]",
+        "data":{"rows":[{"m":"Jan","contacts":310,"merchants":4100,"rate":7.6}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(i.highlight, ["contacts"]);
+
+    // Malformed row refusal also lists columns inside a fields.y array.
+    let e = err(
+        r#"{"v":1,"form":"bar-line","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"month","y":["contacts","merchants"],"line":"rate"},
+        "data":{"rows":[["Jan",310,4100,7.6]]}}"#,
+    );
+    assert_eq!(e.key, "data.rows[0]");
+    assert!(
+        e.fix.contains("\"contacts\"") && e.fix.contains("\"merchants\""),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_field_that_is_no_column_name_says_what_fields_take() {
+    // Oracle: the schema gives each role a column name, and y alone a list
+    // of them; the refusal says so rather than naming how Tiles reads it.
+    for value in ["null", "5", "{\"a\": 1}"] {
+        let e = err(&with(
+            "fields",
+            &format!(r#"{{"x": "week", "y": "signups", "series": {value}}}"#),
+        ));
+        assert!(
+            e.problem
+                .contains("expected a column name, or for y a list of column names"),
+            "{value}: {e}"
+        );
+        assert!(!e.problem.contains("FieldValue"), "{value}: {e}");
+    }
+    let e = err(&with("fields", r#"{"x": "week", "y": ["signups", 5]}"#));
+    assert!(e.problem.contains("expected a string"), "{e}");
+}
+
+/// A measure listed in `fields.y` becomes rows of a series column and a
+/// value column; the other columns stay on each row, and each cell traces
+/// back to the row and the `fields.y` entry it was sent as.
+#[test]
+fn an_unpivoted_cell_names_the_row_and_measure_it_was_sent_as() {
+    let i = parse(
+        r#"{"v":1,"form":"grouped-bar","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["a","b","c"]},
+        "data":{"rows":[{"m":"Jan","a":1,"b":2,"c":3},{"m":"Feb","a":4,"b":5,"c":6}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(i.table.columns, ["m", "measure", "value"]);
+    assert_eq!(i.fields["series"], "measure");
+    assert_eq!(i.fields["y"], "value");
+    let rows: Vec<Vec<String>> = i
+        .table
+        .rows
+        .iter()
+        .map(|r| r.iter().map(Cell::label).collect())
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ["Jan", "a", "1"],
+            ["Jan", "b", "2"],
+            ["Jan", "c", "3"],
+            ["Feb", "a", "4"],
+            ["Feb", "b", "5"],
+            ["Feb", "c", "6"],
+        ]
+    );
+    let (x, y) = (i.column("x").unwrap(), i.column("y").unwrap());
+    let sent: Vec<usize> = (0..i.table.rows.len()).map(|r| i.sent_row(r)).collect();
+    assert_eq!(sent, [0, 0, 0, 1, 1, 1]);
+    for (row, (key, column)) in [
+        ("fields.y[0]", "a"),
+        ("fields.y[1]", "b"),
+        ("fields.y[2]", "c"),
+        ("fields.y[0]", "a"),
+        ("fields.y[1]", "b"),
+        ("fields.y[2]", "c"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            i.sent_column("y", row, y),
+            (key.to_string(), column),
+            "{row}"
+        );
+        assert_eq!(
+            i.sent_column("x", row, x),
+            ("fields.x".to_string(), "m"),
+            "{row}"
+        );
+    }
+
+    // With one measure each row was sent as itself, under its own role.
+    let i = parse(GOOD).unwrap();
+    let y = i.column("y").unwrap();
+    assert_eq!(i.sent_row(2), 2);
+    assert_eq!(
+        i.sent_column("y", 2, y),
+        ("fields.y".to_string(), "signups")
+    );
+}
+
+/// The series and value columns take the next free name, however many of
+/// the call's own columns already hold `measure`, `measure_1`, ...
+#[test]
+fn an_unpivoted_series_takes_the_next_free_name() {
+    let json = r#"{"v":1,"form":"grouped-bar","title":"t","claim":{"kind":"trend","tone":"good"},
+        "fields":{"x":"m","y":["measure","measure_1"]},
+        "data":{"rows":[{"m":"Jan","measure":1,"measure_1":2}]}}"#;
+    // A name search that never ends fails here rather than hanging the run.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(parse(json).map(|i| i.fields)));
+    let fields = rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("naming the series column ends")
+        .unwrap();
+    assert_eq!(fields["series"], "measure_2");
+    assert_eq!(fields["y"], "value");
+}
+
+/// The limits on a `fields.y` list hold at their edge: as many measures as
+/// any form draws, and exactly as many unpivoted rows as a card takes.
+#[test]
+fn fields_y_takes_a_list_at_its_limits() {
+    let measures: Vec<String> = (0..crate::MAX_Y_MEASURES)
+        .map(|n| format!("m{n}"))
+        .collect();
+    let row: serde_json::Map<String, serde_json::Value> =
+        std::iter::once(("x".into(), "Jan".into()))
+            .chain(measures.iter().map(|m| (m.clone(), 1.into())))
+            .collect();
+    let i = parse(
+        &serde_json::json!({
+            "v": 1, "form": "small-multiples", "title": "t",
+            "claim": {"kind": "trend", "tone": "good"},
+            "fields": {"x": "x", "y": measures},
+            "data": {"rows": [row]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(i.y_measures, measures);
+
+    let rows: Vec<serde_json::Value> = (0..MAX_ROWS / 2)
+        .map(|n| serde_json::json!({"m": format!("r{n}"), "a": 1, "b": 2}))
+        .collect();
+    let i = parse(
+        &serde_json::json!({
+            "v": 1, "form": "grouped-bar", "title": "t",
+            "claim": {"kind": "trend", "tone": "good"},
+            "fields": {"x": "m", "y": ["a", "b"]},
+            "data": {"rows": rows}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(i.table.rows.len(), MAX_ROWS);
+}
+
+/// A highlight value the call listed that holds a control character is
+/// refused, as it is in any text: only a lone highlight text read as a
+/// list waits for the rows before its refusal stands.
+#[test]
+fn a_listed_highlight_value_with_a_control_character_is_refused() {
+    let e = err(&with("highlight", r#"["W1", "W\u0007"]"#));
+    assert_eq!(e.key, "highlight[1]", "{e}");
+    assert!(e.problem.contains("control character"), "{e}");
+}
+
+/// Up to [`MAX_HIGHLIGHT`](crate::MAX_HIGHLIGHT) highlight values are kept
+/// without a note; past it, the first ones are kept and a note says so.
+#[test]
+fn highlight_values_past_the_limit_are_noted() {
+    let max = crate::MAX_HIGHLIGHT;
+    let weeks: Vec<String> = (0..=max).map(|n| format!("W{n}")).collect();
+    let rows: Vec<serde_json::Value> = weeks
+        .iter()
+        .map(|w| serde_json::json!({"week": w, "signups": 1}))
+        .collect();
+    for sent in [max, max + 1] {
+        let mut v: serde_json::Value = serde_json::from_str(GOOD).unwrap();
+        v["highlight"] = weeks[..sent].into();
+        v["data"] = serde_json::json!({ "rows": rows });
+        let i = parse(&v.to_string()).unwrap();
+        assert_eq!(i.highlight, weeks[..max], "{sent}");
+        let kept = format!("Tiles kept the first {max} highlight values of {sent}.");
+        let notes: &[String] = if sent > max { &[kept] } else { &[] };
+        assert_eq!(i.notes, notes, "{sent}");
     }
 }

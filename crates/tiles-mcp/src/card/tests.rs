@@ -38,6 +38,7 @@ impl Painter for FakePainter {
                 min: 36,
                 ideal: 40,
                 max: 72,
+                wide: false,
             })
         } else {
             Err(IntentError::new("form", "unknown", "use column"))
@@ -272,6 +273,506 @@ fn a_dashboard_refused_without_the_rows_fits_with_the_sessions() {
     }
 }
 
+/// Dashboards whose cards stand within the 99 rows a picture may cover,
+/// with the screen's height not told (kitty's placeholders, and sixel
+/// before it is measured): the heading's bar, its padding and the lines it
+/// wraps to, took each over 99 and had it refused.
+#[test]
+fn a_headings_bar_never_takes_a_dashboard_over_the_rows_it_may_cover() {
+    let painter = EnginePainter::new().unwrap();
+    let mut three = dashboard();
+    three.as_object_mut().unwrap().remove("rows");
+    let mut wraps = dashboard();
+    wraps["dashboard"] = serde_json::json!({
+        "title": "Revenue, active users and churn across every region this year",
+        "note": "Example data, refreshed hourly from the warehouse",
+    });
+    for (json, term_cols, cell_px, frames) in [
+        (&three, 80, (9.0, 17.0), 0),
+        (&three, 80, (9.0, 17.0), 2),
+        (&three, 80, (8.0, 16.0), 0),
+        (&dashboard(), 140, (9.0, 18.0), 0),
+        (&wraps, 80, (9.0, 24.0), 0),
+    ] {
+        let look = Look {
+            term_cols,
+            cell_px,
+            frames,
+            ..Look::default()
+        };
+        let at = format!("{term_cols} columns of {cell_px:?}");
+        let made = make(&json.to_string(), &painter, &no_omni, &cache(), &look);
+        let card = made.unwrap_or_else(|e| panic!("{at}: {e}"));
+        // The bar gives back the rows over, and no more.
+        assert_eq!(card.cells.1, 99, "{at}: {:?}", card.cells);
+        assert_eq!(
+            card.heading.as_deref(),
+            json["dashboard"]["title"].as_str(),
+            "{at}"
+        );
+    }
+}
+
+/// The engine's layout with no pixels drawn, so many dashboards are cheap;
+/// with `give`, every heading gives back that many rows of its bar. It
+/// counts its paints, and those with no heading, and keeps the rows the
+/// last paint with its heading whole took.
+struct Layout {
+    painter: EnginePainter,
+    give: Option<u16>,
+    paints: std::cell::Cell<(u32, u32)>,
+    whole: std::cell::Cell<u16>,
+}
+
+impl Painter for Layout {
+    fn forms(&self) -> Vec<FormEntry> {
+        self.painter.forms()
+    }
+    fn mend(&self, intent: &mut Intent) {
+        self.painter.mend(intent);
+    }
+    fn scorecard(&self, intent: &Intent) -> bool {
+        self.painter.scorecard(intent)
+    }
+    fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
+        self.painter.fit(intent, among)
+    }
+    fn paint(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<Painted, Refusal> {
+        let (all, bare) = self.paints.get();
+        self.paints
+            .set((all + 1, bare + u32::from(heading.is_none())));
+        let forced = heading.map(|h| Heading {
+            give: self.give.unwrap_or(h.give),
+            ..h.clone()
+        });
+        let cells = self.painter.lay_out(rows, forced.as_ref(), look)?.cells;
+        if forced.is_some_and(|h| h.give == 0) {
+            self.whole.set(cells.1);
+        }
+        Ok(Painted {
+            png: b"\x89PNG fake".to_vec(),
+            width_px: 1,
+            height_px: 1,
+            cells,
+            faces: Vec::new(),
+            frames: Vec::new(),
+            frame_ms: 50,
+        })
+    }
+}
+
+/// Every dashboard is drawn as before where its heading's bar is whole
+/// within the 99 rows a picture may cover; where it is not but the least
+/// bar (ADR-138) is, the bar gives back the rows over, so it covers 99;
+/// where even the least is over, its cards are drawn as they are with no
+/// heading, and refused in the same words only where they alone are over.
+#[test]
+fn a_headings_bar_refuses_no_dashboard_its_cards_fit() {
+    let layout = |give| Layout {
+        painter: EnginePainter::new().unwrap(),
+        give,
+        paints: std::cell::Cell::new((0, 0)),
+        whole: std::cell::Cell::new(0),
+    };
+    let (whole, least, head) = (layout(Some(0)), layout(Some(u16::MAX)), layout(None));
+    let mut three = dashboard();
+    three.as_object_mut().unwrap().remove("rows");
+    let headings = [
+        ("Shop", ""),
+        ("Business, last 12 months", "Example data"),
+        (
+            "Payments by region and method, second quarter 2026 (EUR)",
+            "Read from the dev build of the payments model, built two hours ago",
+        ),
+        (
+            "第二四半期の売上高は前年同期比で十八パーセント増加しました。",
+            "例",
+        ),
+    ];
+    // The composed screen draws charts three in a row (`Look::beside`).
+    let screens = |half_px| {
+        let beside: &[bool] = if cfg!(feature = "compose") {
+            &[false, true]
+        } else {
+            &[false]
+        };
+        beside.iter().map(move |b| (half_px, *b))
+    };
+    let (mut kept, mut given, mut dropped, mut refused) = (0, 0, 0, 0);
+    for (title, note) in headings {
+        for mut json in [three.clone(), dashboard()] {
+            json.as_object_mut().unwrap().remove("dashboard");
+            let cards = json.to_string();
+            json["dashboard"] = serde_json::json!({ "title": title, "note": note });
+            let json = json.to_string();
+            for term_cols in [80, 110, 140] {
+                for (half_px, beside) in (24..=56_u8).step_by(2).flat_map(screens) {
+                    let look = Look {
+                        term_cols,
+                        cell_px: (9.0, f32::from(half_px) / 2.0),
+                        #[cfg(feature = "compose")]
+                        beside,
+                        ..Look::default()
+                    };
+                    let at = format!(
+                        "{title:?}, {term_cols} columns, {:?}, beside {beside}",
+                        look.cell_px
+                    );
+                    let drawn = |painter: &Layout, json: &str| {
+                        super::draw(json, painter, &no_omni, &look)
+                            .map(|d| (d.art.cells, d.heading.is_some()))
+                            .map_err(|e| e.to_string())
+                    };
+                    let now = drawn(&head, &json);
+                    match (drawn(&whole, &json), drawn(&least, &json)) {
+                        (Ok((was, true)), _) => {
+                            assert_eq!(now, Ok((was, true)), "{at}");
+                            kept += 1;
+                        }
+                        (_, Ok((fits, true))) => {
+                            assert!(fits.1 <= 99, "{at}: {fits:?}");
+                            assert_eq!(now, Ok(((fits.0, 99), true)), "{at}");
+                            given += 1;
+                        }
+                        _ => {
+                            let alone = drawn(&head, &cards);
+                            match &alone {
+                                Ok(_) => dropped += 1,
+                                Err(was) => {
+                                    assert!(
+                                        was.contains("rows tall in this terminal, over 99"),
+                                        "{at}"
+                                    );
+                                    refused += 1;
+                                }
+                            }
+                            assert_eq!(now, alone, "{at}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        kept > 10 && given > 10 && dropped > 0 && refused > 10,
+        "{kept} as they were, {given} gave rows back, {dropped} without their heading, \
+         {refused} refused"
+    );
+}
+
+/// A window taller than the 99 rows a picture may cover fits a dashboard
+/// to its own rows first; its heading still gives back the rows the
+/// dashboard is over, and no more, so it keeps every heading a screen whose
+/// height is not told keeps, covers exactly 99 rows wherever its whole
+/// heading was over, and is never refused for it. Three scorecards over a
+/// line chart at 80 columns of 9 by 22.5 pixels take 97 rows and their
+/// heading 8: fitted to a window of 110 rows that is 100, one over, though
+/// the bar must give back 6.
+#[test]
+fn a_tall_window_takes_no_dashboard_its_heading_fits_over_99() {
+    let layout = |give| Layout {
+        painter: EnginePainter::new().unwrap(),
+        give,
+        paints: std::cell::Cell::new((0, 0)),
+        whole: std::cell::Cell::new(0),
+    };
+    let (layout, whole) = (layout(None), layout(Some(0)));
+    let mut three = dashboard();
+    three.as_object_mut().unwrap().remove("rows");
+    let mut wraps = three.clone();
+    wraps["dashboard"] = serde_json::json!({
+        "title": "Revenue, active users and churn across every region this year",
+        "note": "Example data, refreshed hourly from the warehouse",
+    });
+    let painter = EnginePainter::new().unwrap();
+    let look = |term_rows| Look {
+        term_cols: 80,
+        term_rows,
+        cell_px: (9.0, 22.5),
+        ..Look::default()
+    };
+    let mut bare = dashboard();
+    bare.as_object_mut().unwrap().remove("dashboard");
+    let alone = make(&bare.to_string(), &painter, &no_omni, &cache(), &look(None)).unwrap();
+    assert_eq!(alone.cells.1, 97);
+    for term_rows in [110, 111, 120, 150, 200] {
+        let at = format!("a window of {term_rows} rows");
+        let card = make(
+            &dashboard().to_string(),
+            &painter,
+            &no_omni,
+            &cache(),
+            &look(Some(term_rows)),
+        )
+        .unwrap_or_else(|e| panic!("{at}: {e}"));
+        assert!(card.cells.1 <= 99, "{at}: {:?}", card.cells);
+        assert_eq!(
+            card.heading.as_deref(),
+            Some("Business, last 12 months"),
+            "{at}"
+        );
+        if term_rows == 110 {
+            assert_eq!(card.cells, (alone.cells.0, 99), "{at}");
+        }
+    }
+    let (mut seen, mut given, mut fitted) = (0, 0, 0);
+    for json in [&three, &wraps, &dashboard(), &payments(2), &payments(3)] {
+        let json = json.to_string();
+        for (term_cols, cell_w) in [(40, 8.0), (80, 9.0), (80, 8.0)] {
+            for half_px in (24..=56_u8).step_by(2) {
+                let told = |painter: &Layout, term_rows| {
+                    let look = Look {
+                        term_cols,
+                        cell_px: (cell_w, f32::from(half_px) / 2.0),
+                        ..look(term_rows)
+                    };
+                    super::draw(&json, painter, &dev_build, &look)
+                        .map(|d| (d.art.cells.1, d.heading.is_some()))
+                        .map_err(|e| e.to_string())
+                };
+                let untold = told(&layout, None);
+                let headed = matches!(untold, Ok((_, true)));
+                for term_rows in [110, 111, 130, 200] {
+                    let at = format!(
+                        "{term_cols} columns of {cell_w} by {half_px} half pixels, {term_rows} rows"
+                    );
+                    let Ok((fits, kept)) = told(&layout, Some(term_rows)) else {
+                        // Refused only where it is with the height not told.
+                        assert!(untold.is_err(), "{at}: refused");
+                        continue;
+                    };
+                    assert!(fits <= 99, "{at}: {fits}");
+                    assert!(kept || !headed, "{at}: the heading was dropped");
+                    // The bar gives back the rows over, and no more.
+                    if kept && !matches!(told(&whole, Some(term_rows)), Ok((_, true))) {
+                        assert_eq!(fits, 99, "{at}");
+                        fitted += u32::from(!headed);
+                    }
+                    seen += 1;
+                    given += u32::from(untold == Ok((99, true)));
+                }
+            }
+        }
+    }
+    assert!(
+        seen > 50 && given > 10 && fitted > 0,
+        "{seen} drawn, {given} gave rows back, {fitted} gave them back as fitted"
+    );
+}
+
+/// A dashboard fitted to a window taller than 99 rows, whose heading cannot
+/// give back the rows over at the terminal's own cells, gives them back at
+/// the cells it was fitted to, so it covers exactly 99 rows (ADR-138): two
+/// lines of a card read from a dev build beside one with its own subtitle,
+/// under "Payments", at 40 columns of 8 by 16 pixels, take 124 rows; fitted
+/// to a window of 110 rows they are 100, and the bar gives back one.
+#[test]
+fn a_fitted_dashboards_heading_gives_back_the_rows_over_at_its_cells() {
+    let painter = EnginePainter::new().unwrap();
+    let tall = Look {
+        term_cols: 40,
+        term_rows: Some(110),
+        cell_px: (8.0, 16.0),
+        ..Look::default()
+    };
+    let pairs = payments(2).to_string();
+    let untold = Look {
+        term_rows: None,
+        ..tall
+    };
+    let over = make(&pairs, &painter, &dev_build, &cache(), &untold).unwrap_err();
+    assert!(over.to_string().contains("stack 124 rows tall"), "{over}");
+    let card = make(&pairs, &painter, &dev_build, &cache(), &tall)
+        .unwrap_or_else(|e| panic!("refused in a window of 110 rows: {e}"));
+    assert_eq!(card.cells.1, 99, "{:?}", card.cells);
+    assert_eq!(card.heading.as_deref(), Some("Payments"));
+}
+
+/// A dashboard whose heading would take it over 99 rows even at three
+/// fifths of its text's size is drawn without it, at exactly its cards' own
+/// rows, and the result tells the model so; it is not refused. Three
+/// scorecards at 80 columns of 9 by 15.5 pixels take 96 rows, and the
+/// least of this heading, its title and note on four lines, takes more
+/// than 3.
+#[test]
+fn a_dashboard_its_least_heading_takes_over_99_is_drawn_without_it() {
+    let painter = EnginePainter::new().unwrap();
+    let mut cards = dashboard();
+    cards.as_object_mut().unwrap().remove("rows");
+    cards.as_object_mut().unwrap().remove("dashboard");
+    let mut json = cards.clone();
+    json["dashboard"] = serde_json::json!({
+        "title": "Revenue, active users and churn across every region this year",
+        "note": "Example data, refreshed hourly from the warehouse",
+    });
+    let look = Look {
+        term_cols: 80,
+        cell_px: (9.0, 15.5),
+        ..Look::default()
+    };
+    let alone = make(&cards.to_string(), &painter, &no_omni, &cache(), &look).unwrap();
+    assert_eq!(alone.cells.1, 96);
+    let card = make(&json.to_string(), &painter, &no_omni, &cache(), &look)
+        .unwrap_or_else(|e| panic!("refused for its heading: {e}"));
+    assert_eq!(card.cells, alone.cells);
+    assert_eq!(card.heading, None);
+    assert_eq!(card.faces.len(), 3);
+    assert_eq!(
+        card.notes,
+        [
+            "The dashboard's heading took it over the 99 rows a picture may cover in this \
+          terminal, so Tiles drew its cards without it."
+        ]
+    );
+}
+
+/// A dashboard drawn smaller to fit the window's rows is drawn with its
+/// heading every time.
+#[test]
+fn a_dashboard_fitted_to_the_windows_rows_keeps_its_heading() {
+    let layout = Layout {
+        painter: EnginePainter::new().unwrap(),
+        give: None,
+        paints: std::cell::Cell::new((0, 0)),
+        whole: std::cell::Cell::new(0),
+    };
+    let look = Look {
+        term_cols: 108,
+        term_rows: Some(51),
+        cell_px: (8.0, 16.0),
+        ..Look::default()
+    };
+    let drawn = super::draw(&dashboard().to_string(), &layout, &no_omni, &look).unwrap();
+    assert!(drawn.art.cells.1 <= look.card_rows().unwrap());
+    let (all, bare) = layout.paints.get();
+    assert!(all > 1, "drawn once, so never fitted");
+    assert_eq!(bare, 0, "{bare} of {all} paints had no heading");
+}
+
+/// [`FakePainter`]'s cards `px` pixels tall, so as many rows as fit them
+/// at the cells painted on, under a heading's bar of `bar` rows that gives
+/// back what it is asked to. It keeps what the last paint gave back and the
+/// cell height it was painted at.
+struct Tall {
+    px: f32,
+    bar: u16,
+    last: std::cell::Cell<Option<(u16, f32)>>,
+}
+
+impl Painter for Tall {
+    fn forms(&self) -> Vec<FormEntry> {
+        FakePainter.forms()
+    }
+    fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
+        FakePainter.fit(intent, among)
+    }
+    fn paint(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<Painted, Refusal> {
+        let card = super::whole(f64::from(self.px / look.cell_px.1).ceil(), 999);
+        let card = u16::try_from(card).unwrap();
+        let sizes: Vec<Vec<(u16, u16)>> = rows
+            .iter()
+            .map(|r| r.iter().map(|t| (t.cols, card)).collect())
+            .collect();
+        let (_, (cols, mut tall)) = board::place(&sizes);
+        if let Some(h) = heading {
+            tall += self.bar.saturating_sub(h.give);
+        }
+        self.last
+            .set(Some((heading.map_or(0, |h| h.give), look.cell_px.1)));
+        Ok(Painted {
+            png: b"\x89PNG fake".to_vec(),
+            width_px: 1,
+            height_px: 1,
+            cells: (cols, tall),
+            faces: Vec::new(),
+            frames: Vec::new(),
+            frame_ms: 50,
+        })
+    }
+}
+
+/// The column card fixture.
+fn column_card() -> serde_json::Value {
+    let json = include_str!("../../../tiles-engine/tests/intents/column.json");
+    serde_json::from_str(json).unwrap()
+}
+
+/// A lone card is never refused for its height: the refusal asks for
+/// fewer cards, and one is the fewest. Two cards as tall are.
+#[test]
+fn a_lone_card_is_never_refused_as_too_tall() {
+    let tall = Tall {
+        px: 3600.0,
+        bar: 0,
+        last: std::cell::Cell::new(None),
+    };
+    let look = Look::default();
+    let column = column_card();
+    let drawn = super::draw(&column.to_string(), &tall, &no_omni, &look)
+        .unwrap_or_else(|e| panic!("a lone card was refused: {e}"));
+    assert_eq!(drawn.art.cells.1, 113, "3600 pixels over cells of 32");
+    let mut two = column.clone();
+    two["row"] = serde_json::json!([column]);
+    let Err(refused) = super::draw(&two.to_string(), &tall, &no_omni, &look) else {
+        panic!("two cards 113 rows tall were drawn");
+    };
+    assert!(
+        refused
+            .to_string()
+            .contains("the cards stack 113 rows tall in this terminal, over 99"),
+        "{refused}"
+    );
+}
+
+/// A dashboard fitted to a window to exactly the 99 rows a picture may
+/// cover keeps its heading's bar whole at the cells it was fitted to: the
+/// bar gives back only rows over 99, and there are none. A card of 95 rows
+/// under a bar of 9 takes 104 at the terminal's own cells; a window of 109
+/// rows leaves 99 for it, and fitted to them it takes 99.
+///
+/// The `zoom > 1.0` tests in `draw.rs`'s `picture` and `paint_at` have no
+/// test that tells them from `zoom >= 1.0`, and none can: the two are
+/// equivalent. `fit_rows` starts the zoom at 1 and only multiplies it by
+/// `tall / most` with `tall > most`, both `u16`, so it is exactly 1 where
+/// nothing was fitted and over 1 (by at least `65535 / 65534` in `f32`)
+/// where anything was. At exactly 1, `zoomed` gives back the same cells
+/// (`cell_px * 1.0`) and the same widths (`smaller(cols, 1.0) == cols`, as
+/// no card is narrower than `CARD_COLS.0`), so `paint_at` paints the same
+/// either way; in `picture` the fitted rows are the unfitted ones, so the
+/// tight heading is the crisp one, and measuring it again gives the same
+/// rows over 99 that the crisp check just refused.
+#[test]
+fn a_dashboard_fitted_to_exactly_99_rows_keeps_its_bar_whole() {
+    let tall = Tall {
+        px: 95.0 * 32.0,
+        bar: 9,
+        last: std::cell::Cell::new(None),
+    };
+    let look = Look {
+        term_rows: Some(109),
+        ..Look::default()
+    };
+    assert_eq!(look.card_rows(), Some(99));
+    let mut json = column_card();
+    json["dashboard"] = serde_json::json!({ "title": "Signups" });
+    let drawn = super::draw(&json.to_string(), &tall, &no_omni, &look).unwrap();
+    assert_eq!(drawn.art.cells.1, 99);
+    assert_eq!(drawn.heading.as_deref(), Some("Signups"));
+    let (give, cell) = tall.last.get().unwrap();
+    assert_eq!(give, 0, "the bar gave back {give} rows");
+    assert!(cell > look.cell_px.1, "painted at the terminal's own cells");
+}
+
 /// Whether a result's text names the card's file, or any other.
 fn names_a_file(text: &str) -> bool {
     text.contains("PNG:") || text.split_whitespace().any(|w| w.starts_with('/'))
@@ -461,29 +962,139 @@ fn the_image_text_and_the_plain_text_keep_the_path_as_it_was() {
     } else {
         "`tiles open a1b2c3` prints its file's path."
     };
-    let whole = |how: &str, told: &str| {
+    let whole = |how: &str, told: &str, reply: &str| {
         format!(
             "Tiles drew \"Signups dipped in W3\" as a column card (id a1b2c3, 40x3 cells).\n\
              {seen}\n\
              \nValues on the card:\n  week: W3 · signups: 298\n  PNG: /c/a1b2c3.png\n\
              \n{how}\n{}\
-             \nReply after the chart: 1-2 own lines, none of its numbers\n\
+             \nReply{reply}\n\
              \nTiles drew \"Signups dipped in W3\" as a column card.\n{seen}",
             open(told)
         )
     };
     assert_eq!(
         text_result(&card(), Draw::Image, false, &[]),
-        whole("The user sees the chart below this result.", "")
+        whole(
+            "The user sees the chart below this result.",
+            "",
+            " after the chart: 1-2 own lines, none of its numbers"
+        )
     );
     assert_eq!(
         text_result(&card(), Draw::Text, false, &[]),
         whole(
             "This terminal shows no pictures, so the card was saved as a PNG; give the user its \
              path.",
-            " Tell them so in a few words."
+            " Tell them so in a few words.",
+            ": 1-2 own lines stating the title's claim and its 1-2 key numbers, since the user \
+             sees no chart"
         )
     );
+}
+
+/// The person on the plain text route sees no chart, only its path, so
+/// the reply gives them what it would have shown: the title's claim and
+/// its key numbers. Where a chart is drawn the reply leaves its numbers to
+/// it, and a card whose values stay here keeps the model from guessing
+/// them on every route (ADR-155).
+#[test]
+fn only_the_plain_text_route_asks_the_reply_for_the_cards_numbers() {
+    const NUMBERS: &str = "\nReply: 1-2 own lines stating the title's claim and its 1-2 key \
+                           numbers, since the user sees no chart\n";
+    const NONE: &str = "\nReply after the chart: 1-2 own lines, none of its numbers\n";
+    const GUESSED: &str =
+        "\nReply after the chart: 1 own line, none of its numbers, none guessed\n";
+    let omni = Card {
+        faces: vec![Face {
+            fetched: Some("Omni".into()),
+            ..face()
+        }],
+        ..card()
+    };
+    let routes = [
+        (Draw::Image, false),
+        (Draw::Block, false),
+        (Draw::Text, false),
+        (Draw::Text, true),
+    ];
+    for reader in [Reader::ByPath, Reader::ById] {
+        for (draw, companion) in routes {
+            let plain = draw == Draw::Text && !companion;
+            let text = super::text_result(&card(), draw, companion, &[], reader);
+            let who = format!("{reader:?} {draw:?} {companion}: {text}");
+            assert_eq!(text.contains(NUMBERS), plain, "{who}");
+            assert_eq!(text.contains(NONE), !plain, "{who}");
+            assert_eq!(text.matches("\nReply").count(), 1, "{who}");
+            let text = super::text_result(&omni, draw, companion, &[], reader);
+            assert!(
+                text.contains(GUESSED),
+                "{reader:?} {draw:?} {companion}: {text}"
+            );
+            assert!(!text.contains("key numbers"), "{text}");
+        }
+    }
+}
+
+/// A dashboard of four scorecards, each titled with a metric's label: on
+/// the plain text route the person sees none of them, so the reply gives
+/// every card's label with its key number, not two numbers in all. Where a
+/// picture is drawn the note is as it was, and a dashboard with a card
+/// whose values stay here keeps the model from guessing them (ADR-155).
+#[test]
+fn on_the_plain_text_route_a_dashboard_asks_for_every_cards_number() {
+    const EACH: &str = "\nReply: each card's label with its key number, in 1 short line or a \
+                        compact list, plus 1 own line of takeaway if the cards share one, since \
+                        the user sees no chart\n";
+    const NONE: &str = "\nReply after the chart: 1-2 own lines, none of its numbers\n";
+    const GUESSED: &str =
+        "\nReply after the chart: 1 own line, none of its numbers, none guessed\n";
+    let kpi = |title: &str, value: &str| Face {
+        title: title.into(),
+        form: "scorecard".into(),
+        values: vec![value.into()],
+        ..face()
+    };
+    let dashboard = Card {
+        title: "Q3".into(),
+        heading: Some("Q3".into()),
+        faces: vec![
+            kpi("Monthly revenue", "revenue: 41200"),
+            kpi("Active users", "users: 8930"),
+            kpi("Churn", "churn: 2.1%"),
+            kpi("Signups", "signups: 1204"),
+        ],
+        ..card()
+    };
+    let row = Card {
+        heading: None,
+        ..dashboard.clone()
+    };
+    for card in [&dashboard, &row] {
+        let text = text_result(card, Draw::Text, false, &[]);
+        assert!(text.contains(EACH), "{text}");
+        assert_eq!(text.matches("\nReply").count(), 1, "{text}");
+        assert!(!text.contains("key numbers"), "{text}");
+        for value in ["41200", "8930", "2.1%", "1204"] {
+            assert!(text.contains(value), "{value}: {text}");
+        }
+        for (draw, companion) in [
+            (Draw::Image, false),
+            (Draw::Block, false),
+            (Draw::Text, true),
+        ] {
+            let text = text_result(card, draw, companion, &[]);
+            assert!(text.contains(NONE), "{draw:?} {companion}: {text}");
+            assert_eq!(text.matches("\nReply").count(), 1, "{text}");
+        }
+        let mut kept = card.clone();
+        kept.faces[2].fetched = Some("Omni".into());
+        for (draw, companion) in [(Draw::Image, false), (Draw::Text, false)] {
+            let text = text_result(&kept, draw, companion, &[]);
+            assert!(text.contains(GUESSED), "{draw:?} {companion}: {text}");
+            assert_eq!(text.matches("\nReply").count(), 1, "{text}");
+        }
+    }
 }
 
 /// Claude Code, an unknown client and a person's `tiles open` are given the
@@ -766,6 +1377,7 @@ fn a_fetched_build_labels_a_lone_card_or_a_dashboard_that_has_none() {
     let mut heading = Heading {
         title: "Payments".into(),
         note: None,
+        give: 0,
     };
     super::request::label(&mut cards, Some(&mut heading), &[dev(), dev()]);
     assert_eq!(
@@ -779,6 +1391,7 @@ fn a_fetched_build_labels_a_lone_card_or_a_dashboard_that_has_none() {
     let mut mixed = Heading {
         title: "Payments".into(),
         note: None,
+        give: 0,
     };
     super::request::label(
         &mut cards,
@@ -789,6 +1402,7 @@ fn a_fetched_build_labels_a_lone_card_or_a_dashboard_that_has_none() {
     let mut partly = Heading {
         title: "Payments".into(),
         note: None,
+        give: 0,
     };
     super::request::label(&mut cards, Some(&mut partly), &[dev(), fetched(None)]);
     assert_eq!(partly.note, None, "a card read from tables named in full");
@@ -886,8 +1500,9 @@ fn a_big_number_ignores_a_highlight_and_says_so() {
     );
 }
 
-#[test]
-fn a_value_highlight_returns_its_note_without_an_omni_label() {
+/// A column card of two weeks' orders from Omni, Acme 3 and Initech 9,
+/// titled `title` and highlighting the value 9.
+fn omni_orders_card(title: &str) -> Card {
     let fetch = |query: super::Query<'_>, _: std::time::Instant| {
         let super::Query::Omni(source) = query else {
             return Err("not Omni".to_string());
@@ -903,25 +1518,52 @@ fn a_value_highlight_returns_its_note_without_an_omni_label() {
             .map_err(|e| e.to_string())
     };
     let v = serde_json::json!({
-        "v": 1, "form": "column", "title": "Orders peaked",
+        "v": 1, "form": "column", "title": title,
         "claim": { "kind": "rank", "tone": "good" },
         "fields": { "x": "orders.week", "y": "orders.count" },
         "highlight": ["9"],
         "data": { "omni": { "topic": "orders", "fields": ["orders.week", "orders.count"] } }
     });
-    let card = make(
+    make(
         &v.to_string(),
         &EnginePainter::new().unwrap(),
         &fetch,
         &cache(),
         &Look::default(),
     )
-    .unwrap();
-    let note = "Highlight \"9\" is a value, not a category, so Tiles highlighted the row it \
-                is in.";
-    assert_eq!(card.faces[0].notes, [note]);
+    .unwrap()
+}
+
+const VALUE_NOTE: &str = "Highlight \"9\" is a value, not a category, so Tiles highlighted \
+                          the row it is in.";
+
+#[test]
+fn a_value_highlight_returns_its_note_without_an_omni_label() {
+    let card = omni_orders_card("Orders peaked");
+    // The title names no week, so the highlight then goes (playbook K1);
+    // its note quotes the value sent, never the row's label, and no note
+    // says Tiles highlighted the row it then left out.
+    let unnamed = "The title names no highlighted value (\"9\"), so Tiles drew the card \
+                   without a highlight; highlight only the items a title's claim names.";
+    assert_eq!(card.faces[0].notes, [unnamed]);
     let text = text_result(&card, Draw::Image, false, &[]);
-    assert!(text.contains(note), "{text}");
+    assert!(
+        text.contains(unnamed) && !text.contains(VALUE_NOTE),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Initech") && !text.contains("Acme"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_value_the_title_states_keeps_its_highlight_without_an_omni_label() {
+    let card = omni_orders_card("Orders peaked at 9");
+    assert_eq!(card.faces[0].notes, [VALUE_NOTE]);
+    let text = text_result(&card, Draw::Image, false, &[]);
+    assert!(text.contains(VALUE_NOTE), "{text}");
+    assert!(!text.contains("names no highlighted value"), "{text}");
     assert!(
         !text.contains("Initech") && !text.contains("Acme"),
         "{text}"
@@ -1021,7 +1663,7 @@ fn two_big_numbers_in_a_row_are_compact_and_alike() {
     };
     let one = big_number("ARR reached $4.82M", 1.0);
     let alone = make(&one.to_string(), &painter, &no_omni, &cache(), &look).unwrap();
-    let mut two = one.clone();
+    let mut two = one;
     two["row"] = serde_json::json!([big_number("Users reached 482K", 0.1)]);
     let row = make(&two.to_string(), &painter, &no_omni, &cache(), &look).unwrap();
     assert_eq!(alone.cells.0, 39, "35 + 0.5 x 7 quarters, rounded up");
@@ -1362,6 +2004,7 @@ fn a_headings_bar_ends_where_the_cards_end() {
     let heading = super::Heading {
         title: "Business".into(),
         note: Some("Example data".into()),
+        give: 0,
     };
     for (cards, cols, cell_px) in [
         (4, 72, (11.0, 22.0)),
@@ -1579,10 +2222,11 @@ fn the_live_dashboards_slips_draw_with_a_note() {
     )
     .unwrap_or_else(|e| panic!("{e}"));
     let text = text_result(&card, Draw::Block, false, &[]);
+    // The line's title names no such value, so its highlight goes, and
+    // the note says so, quoting the value sent.
     assert!(
         text.contains(&format!(
-            "Highlight \"{last}\" is a value, not a category, so Tiles highlighted the row \
-             it is in."
+            "The title names no highlighted value (\"{last}\")"
         )),
         "{text}"
     );
@@ -1645,6 +2289,7 @@ fn card_width_follows_the_content_within_the_terminal() {
         min: 48,
         ideal: 66,
         max: 72,
+        wide: false,
     };
     assert_eq!(look(20).card_cols(line), 35, "the engine's narrowest tile");
     assert_eq!(look(60).card_cols(line), 52, "the terminal less a margin");
@@ -1653,8 +2298,19 @@ fn card_width_follows_the_content_within_the_terminal() {
         min: 60,
         ideal: 90,
         max: 90,
+        wide: false,
     };
     assert_eq!(look(300).card_cols(wide), 72);
+    let combo = Fit {
+        min: 52,
+        ideal: 120,
+        max: 120,
+        wide: true,
+    };
+    assert_eq!(look(80).card_cols(combo), 72, "bounded by 80-col room");
+    assert_eq!(look(120).card_cols(combo), 112, "bounded by 120-col room");
+    assert_eq!(look(160).card_cols(combo), 120, "bar-line asks up to 120");
+    assert_eq!(look(300).card_cols(combo), 120, "capped at bar-line max");
     assert!((look(60).width_css(52) - 416.0).abs() < 0.01);
 }
 
@@ -1902,6 +2558,108 @@ mod second_reading {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_bar_line_card_stands_on_the_line_of_a_column_card_beside_it() {
+        let column = serde_json::json!({
+            "v": 1, "form": "column", "title": "Orders",
+            "claim": {"kind": "change", "tone": "good"},
+            "fields": {"x": "week", "y": "orders"},
+            "data": {"rows": [
+                {"week": "W1", "orders": 120},
+                {"week": "W2", "orders": 135},
+                {"week": "W3", "orders": 128},
+                {"week": "W4", "orders": 142},
+                {"week": "W5", "orders": 151},
+                {"week": "W6", "orders": 147},
+            ]},
+        });
+        let bar_line = serde_json::json!({
+            "v": 1, "form": "bar-line", "title": "Signups",
+            "claim": {"kind": "trend", "tone": "good"},
+            "fields": {"x": "week", "y": ["signups", "visits"], "line": "rate"},
+            "line_unit": "percent",
+            "data": {"rows": [
+                {"week": "W1", "signups": 40, "visits": 800, "rate": 5.0},
+                {"week": "W2", "signups": 52, "visits": 840, "rate": 6.2},
+                {"week": "W3", "signups": 61, "visits": 870, "rate": 7.0},
+                {"week": "W4", "signups": 58, "visits": 890, "rate": 6.5},
+                {"week": "W5", "signups": 66, "visits": 910, "rate": 7.3},
+                {"week": "W6", "signups": 71, "visits": 930, "rate": 7.6},
+            ]},
+        });
+        let cards: Vec<tiles_intent::Intent> = [column, bar_line]
+            .iter()
+            .map(|v| tiles_intent::parse(&v.to_string()).unwrap())
+            .collect();
+        let row: Vec<Tile<'_>> = cards
+            .iter()
+            .map(|intent| Tile {
+                intent,
+                cols: 40,
+                key: "",
+            })
+            .collect();
+        let painter = super::super::EnginePainter::new().unwrap();
+        let feet = |look: &super::Look| -> Vec<f32> {
+            let faces = painter.row_faces(&row, look, true).unwrap();
+            faces.iter().map(|(s, _)| s.plot.bottom).collect()
+        };
+        let plain = feet(&super::Look::default());
+        assert!((plain[0] - plain[1]).abs() > 0.5, "{plain:?}");
+        let beside = feet(&super::asked());
+        assert!((beside[0] - beside[1]).abs() < 0.5, "{beside:?}");
+    }
+
+    /// A plot whose rows are its height, or a card with no plot, has no
+    /// line under it to stand on: beside a column card, each of the two
+    /// keeps its plot where it is laid out alone, and neither is lowered to
+    /// the other's foot.
+    #[test]
+    fn a_plot_without_a_line_under_it_is_not_lowered_beside_a_column() {
+        let column = include_str!("../../../tiles-engine/tests/intents/column.json");
+        let others = [
+            include_str!("../../../tiles-engine/tests/intents/bar.json"),
+            include_str!("../../../tiles-engine/tests/intents/diverging-bar.json"),
+            include_str!("../../../tiles-engine/tests/intents/funnel.json"),
+            include_str!("../../../tiles-engine/tests/intents/big-number.json"),
+        ];
+        let painter = super::super::EnginePainter::new().unwrap();
+        for other in others {
+            let cards: Vec<tiles_intent::Intent> = [column, other]
+                .iter()
+                .map(|json| tiles_intent::parse(json).unwrap())
+                .collect();
+            let form = &cards[1].form;
+            let row: Vec<Tile<'_>> = cards
+                .iter()
+                .map(|intent| Tile {
+                    intent,
+                    cols: 40,
+                    key: "",
+                })
+                .collect();
+            let plots = |look: &super::Look| -> Vec<(f32, f32)> {
+                let faces = painter.row_faces(&row, look, true).unwrap();
+                faces
+                    .iter()
+                    .map(|(s, _)| (s.plot.top, s.plot.bottom))
+                    .collect()
+            };
+            let plain = plots(&super::Look::default());
+            assert!((plain[0].1 - plain[1].1).abs() > 0.5, "{form} {plain:?}");
+            let beside = plots(&super::asked());
+            for (b, p) in beside.iter().zip(&plain) {
+                assert!(
+                    (b.0 - p.0).abs() < 0.5 && (b.1 - p.1).abs() < 0.5,
+                    "{form} {beside:?} {plain:?}"
+                );
+            }
+        }
+        for form in ["bar", "diverging-bar", "funnel", "big-number"] {
+            assert!(!super::super::compare::stands(form), "{form}");
         }
     }
 }
@@ -3148,4 +3906,804 @@ fn a_card_is_drawn_again_as_it_was_whoever_draws_it() {
         drawn.push((made.cells, again));
     }
     assert_ne!(drawn[0], drawn[1]);
+}
+
+#[test]
+fn wide_fields_y_draws_across_inline_omni_warehouse_and_keeps_compare_measures() {
+    let painter = EnginePainter::new().unwrap();
+    let look = Look::default();
+
+    // 1. Inline wide bar-line.
+    let inline = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Contact rate rose in Feb",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": ["contacts", "merchants"], "line": "contact_rate" },
+        "line_unit": "percent",
+        "data": { "rows": [
+            { "month": "Jan", "contacts": 310, "merchants": 4100, "contact_rate": 7.6 },
+            { "month": "Feb", "contacts": 380, "merchants": 4400, "contact_rate": 8.6 }
+        ] }
+    });
+    let card = make(&inline.to_string(), &painter, &no_omni, &cache(), &look).unwrap();
+    assert_eq!(card.faces[0].form, "bar-line");
+    assert!(card.png.starts_with(b"\x89PNG"));
+
+    // 2. Omni wide bar-line.
+    let fetch_omni = |query: super::Query<'_>, _: std::time::Instant| {
+        let super::Query::Omni(source) = query else {
+            return Err("expected Omni".to_string());
+        };
+        let rows: Vec<serde_json::Map<String, serde_json::Value>> = serde_json::from_value(
+            serde_json::json!([
+                { "orders.created_at[month]": "2026-01", "orders.contacts": 310, "orders.merchants": 4100, "orders.contact_rate": 7.6 },
+                { "orders.created_at[month]": "2026-02", "orders.contacts": 380, "orders.merchants": 4400, "orders.contact_rate": 8.6 }
+            ]),
+        )
+        .unwrap();
+        tiles_intent::source::Table::from_json_rows(rows, Some(&source.fields), "omni.query")
+            .map(super::Fetched::omni)
+            .map_err(|e| e.to_string())
+    };
+    let omni = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Contact rate rose in Feb",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": {
+            "x": "orders.created_at[month]",
+            "y": ["orders.contacts", "orders.merchants"],
+            "line": "orders.contact_rate"
+        },
+        "line_unit": "percent",
+        "data": { "omni": {
+            "topic": "orders",
+            "fields": ["orders.created_at[month]", "orders.contacts", "orders.merchants", "orders.contact_rate"]
+        } }
+    });
+    let card = make(&omni.to_string(), &painter, &fetch_omni, &cache(), &look).unwrap();
+    assert_eq!(card.faces[0].form, "bar-line");
+    assert!(card.png.starts_with(b"\x89PNG"));
+
+    // 3. Warehouse wide bar-line.
+    let fetch_wh = |query: super::Query<'_>, _: std::time::Instant| {
+        let super::Query::Warehouse(_) = query else {
+            return Err("expected Warehouse".to_string());
+        };
+        let rows: Vec<serde_json::Map<String, serde_json::Value>> =
+            serde_json::from_value(serde_json::json!([
+                { "month": "2026-01", "contacts": 310, "merchants": 4100, "contact_rate": 7.6 },
+                { "month": "2026-02", "contacts": 380, "merchants": 4400, "contact_rate": 8.6 }
+            ]))
+            .unwrap();
+        tiles_intent::source::Table::from_json_rows(rows, None, "warehouse.query")
+            .map(|table| super::Fetched {
+                table,
+                origin: "BigQuery".into(),
+                notes: Vec::new(),
+                label: None,
+            })
+            .map_err(|e| e.to_string())
+    };
+    let wh = serde_json::json!({
+        "v": 1, "form": "bar-line", "title": "Contact rate rose in Feb",
+        "claim": { "kind": "trend", "tone": "good" },
+        "fields": { "x": "month", "y": ["contacts", "merchants"], "line": "contact_rate" },
+        "line_unit": "percent",
+        "data": { "warehouse": {
+            "sql": "SELECT month, contacts, merchants, contact_rate FROM `acme-prod.marts.fct_contacts`"
+        } }
+    });
+    let card = make(&wh.to_string(), &painter, &fetch_wh, &cache(), &look).unwrap();
+    assert_eq!(card.faces[0].form, "bar-line");
+    assert!(card.png.starts_with(b"\x89PNG"));
+}
+
+#[cfg(feature = "compose")]
+#[test]
+fn compare_uses_wide_y_measures_instead_of_synthesized_value() {
+    let ml = |title: &str, a: &str, b: &str, va: f64, vb: f64| {
+        tiles_intent::parse(
+            &serde_json::json!({
+                "v": 1, "form": "multi-line", "title": title,
+                "claim": { "kind": "trend", "tone": "good" },
+                "fields": { "x": "m", "y": [a, b] },
+                "data": { "rows": [
+                    { "m": "Jan", a: va, b: vb },
+                    { "m": "Feb", a: va * 1.1, b: vb * 1.1 }
+                ] }
+            })
+            .to_string(),
+        )
+        .unwrap()
+    };
+    let rev_a = ml("North", "revenue", "cost", 100.0, 60.0);
+    let rev_b = ml("South", "revenue", "cost", 500.0, 200.0);
+    let ord = ml("West", "orders", "returns", 100.0, 50.0);
+    let tile = |intent| super::Tile {
+        key: "card",
+        intent,
+        cols: 60,
+    };
+    let diff = super::compare::shared(&[vec![tile(&rev_a), tile(&ord)]]);
+    assert_eq!(
+        diff[0][0].reach, None,
+        "different listed measures never share a scale"
+    );
+    assert_eq!(diff[0][1].reach, None);
+    let same = super::compare::shared(&[vec![tile(&rev_a), tile(&rev_b)]]);
+    assert!(
+        same[0][0].reach.is_some(),
+        "same listed measures share a scale"
+    );
+    assert_eq!(same[0][0].reach, same[0][1].reach);
+}
+
+/// Cloud spend by five services in a stacked bar, one named: the model's
+/// route draws it with the tail summed as Other and says so in the result,
+/// naming no service it grouped (ADR-171).
+#[test]
+fn five_services_in_a_stacked_bar_draw_with_the_tail_as_other_and_said() {
+    let note = "Form stacked-bar tells at most 4 series apart, so Tiles kept the named series \
+                and the 2 largest besides and summed the other 2 as one series, \"Other\".";
+    let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
+        .iter()
+        .flat_map(|m| {
+            [
+                ("Compute", 40),
+                ("Database", 25),
+                ("Storage", 18),
+                ("Network", 6),
+                ("Support", 2),
+            ]
+            .map(|(s, k)| serde_json::json!({ "month": m, "service": s, "k": k }))
+        })
+        .collect();
+    let json = serde_json::json!({
+        "v": 1, "form": "stacked-bar", "title": "Compute drove cloud spend up in December",
+        "claim": { "kind": "change", "tone": "bad" }, "highlight": ["Compute"],
+        "fields": { "x": "month", "y": "k", "series": "service" },
+        "data": { "rows": rows }
+    })
+    .to_string();
+    let painter = EnginePainter::new().unwrap();
+    let card = make(&json, &painter, &no_omni, &cache(), &Look::default()).unwrap();
+    assert_eq!(card.faces[0].notes, [note]);
+    let text = text_result(&card, Draw::Block, false, &[]);
+    assert!(text.contains(note), "{text}");
+    assert!(
+        !text.contains("Network") && !text.contains("Support"),
+        "{text}"
+    );
+}
+
+/// A bill's bridge as a model sends it, its closing row last and no
+/// `total`: the card draws that row once, as the total, never a Total of
+/// twice its value, and the result tells the model it did (ADR-135).
+#[test]
+fn a_closing_row_sent_without_total_is_drawn_once_and_said() {
+    use tiles_engine::scene::Part;
+    let note = "Tiles drew the last row as the closing total, since the rows before it add up \
+                to it; if it is one more step, send the chart again with total false.";
+    let rows: Vec<serde_json::Value> = [
+        ("Last month", 120_000),
+        ("Compute", 41_000),
+        ("Storage", 9_000),
+        ("Reserved instances", -12_000),
+        ("Egress", -5_000),
+        ("This month", 153_000),
+    ]
+    .iter()
+    .map(|(s, v)| serde_json::json!({ "service": s, "usd": v }))
+    .collect();
+    let json = serde_json::json!({
+        "v": 1, "form": "waterfall", "title": "The bill rose to $153,000",
+        "claim": { "kind": "change", "tone": "bad" },
+        "fields": { "x": "service", "y": "usd" }, "unit": "usd",
+        "data": { "rows": rows }
+    })
+    .to_string();
+    let painter = EnginePainter::new().unwrap();
+    let call = super::Call::read(&json, &painter, &no_omni).unwrap();
+    let tile = [Tile {
+        intent: &call.intents[0],
+        cols: 61,
+        key: "",
+    }];
+    let faces = painter.row_faces(&tile, &Look::default(), false).unwrap();
+    let values: Vec<&str> = faces[0]
+        .0
+        .part(Part::Value)
+        .filter_map(|i| i.text())
+        .collect();
+    assert!(!values.iter().any(|v| v.contains("306,000")), "{values:?}");
+    assert_eq!(values.last(), Some(&"$153,000"), "{values:?}");
+    let card = make(&json, &painter, &no_omni, &cache(), &Look::default()).unwrap();
+    assert_eq!(card.faces[0].notes, [note]);
+    let text = text_result(&card, Draw::Block, false, &[]);
+    assert!(text.contains(note), "{text}");
+}
+
+const DEV_BUILD: &str = "dev build · personal_ada.fct_payments · built 2 h ago";
+
+/// Rows read from a dev build of the payments model, every card's alike.
+fn dev_build(query: super::Query<'_>, _: std::time::Instant) -> Result<super::Fetched, String> {
+    let super::Query::Omni(source) = query else {
+        return Err("not Omni".to_string());
+    };
+    let rows: Vec<serde_json::Map<String, serde_json::Value>> =
+        serde_json::from_value(serde_json::json!([
+            { "pay.quarter": "Q1 26", "pay.arr": 4_180_000, "pay.goal": 5_000_000 },
+            { "pay.quarter": "Q2 26", "pay.arr": 4_460_000, "pay.goal": 5_000_000 },
+        ]))
+        .unwrap();
+    let table = tiles_intent::source::Table::from_json_rows(rows, Some(&source.fields), "q")
+        .map_err(|e| e.to_string())?;
+    Ok(super::Fetched {
+        table,
+        origin: "BigQuery".into(),
+        notes: Vec::new(),
+        label: Some(DEV_BUILD.into()),
+    })
+}
+
+/// A dashboard titled "Payments" with no note, of `lines` lines of two
+/// scorecards each: one read through [`dev_build`] with no subtitle, and
+/// one with its own rows and a subtitle as long as the build's label.
+fn payments(lines: usize) -> serde_json::Value {
+    let read = serde_json::json!({
+        "v": 1, "form": "big-number", "title": "Revenue",
+        "claim": { "kind": "target", "tone": "good" },
+        "fields": { "x": "pay.quarter", "y": "pay.arr", "target": "pay.goal" },
+        "data": { "omni": { "topic": "pay", "fields": ["pay.quarter", "pay.arr", "pay.goal"] } }
+    });
+    let mut own = big_number("Bookings", 1.0);
+    own["subtitle"] =
+        "ARR in dollars at each quarter's end, read from the finance team's own ledger".into();
+    let mut v = read.clone();
+    v["row"] = serde_json::json!([own.clone()]);
+    if lines > 1 {
+        let pair = serde_json::json!([read, own]);
+        v["rows"] = serde_json::json!(vec![pair; lines - 1]);
+    }
+    v["dashboard"] = serde_json::json!({ "title": "Payments" });
+    v
+}
+
+/// The engine's painter, keeping the subtitle of every card of the last
+/// picture it painted, and whether that picture had a heading.
+struct Subtitles {
+    painter: EnginePainter,
+    last: std::cell::RefCell<(Vec<Option<String>>, bool)>,
+}
+
+impl Painter for Subtitles {
+    fn forms(&self) -> Vec<FormEntry> {
+        self.painter.forms()
+    }
+    fn mend(&self, intent: &mut Intent) {
+        self.painter.mend(intent);
+    }
+    fn scorecard(&self, intent: &Intent) -> bool {
+        self.painter.scorecard(intent)
+    }
+    fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
+        self.painter.fit(intent, among)
+    }
+    fn paint(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<Painted, Refusal> {
+        let subtitles = rows
+            .iter()
+            .flatten()
+            .map(|t| t.intent.subtitle.clone())
+            .collect();
+        *self.last.borrow_mut() = (subtitles, heading.is_some());
+        self.painter.paint(rows, heading, look)
+    }
+}
+
+/// The cards of `json` drawn with no heading, each card read through
+/// [`dev_build`] with no subtitle given its label as its own subtitle, as
+/// the model could have sent them.
+fn labelled_by_hand(json: &serde_json::Value) -> serde_json::Value {
+    let mut v = json.clone();
+    v.as_object_mut().unwrap().remove("dashboard");
+    let label = |card: &mut serde_json::Value| {
+        if card["data"].get("omni").is_some() && card.get("subtitle").is_none() {
+            card["subtitle"] = DEV_BUILD.into();
+        }
+    };
+    label(&mut v);
+    for card in v["row"].as_array_mut().into_iter().flatten() {
+        label(card);
+    }
+    for row in v["rows"].as_array_mut().into_iter().flatten() {
+        for card in row.as_array_mut().unwrap() {
+            label(card);
+        }
+    }
+    v
+}
+
+/// A dashboard whose heading's note was the build its cards were read from
+/// (ADR-034), and whose least heading takes it over 99 rows, is drawn
+/// without its heading with that build as the subtitle of each card read
+/// from it that has none, so the picture still shows it (ADR-138): two
+/// lines of a card read from a dev build beside one with its own subtitle,
+/// at 140 columns of 9 by 11 pixels, take 96 rows with the build on them.
+#[test]
+fn a_dashboard_drawn_without_its_heading_keeps_its_build_on_its_cards() {
+    let painter = Subtitles {
+        painter: EnginePainter::new().unwrap(),
+        last: std::cell::RefCell::new((Vec::new(), true)),
+    };
+    let look = Look {
+        term_cols: 140,
+        cell_px: (9.0, 11.0),
+        ..Look::default()
+    };
+    let json = payments(2);
+    let by_hand = make(
+        &labelled_by_hand(&json).to_string(),
+        &painter,
+        &dev_build,
+        &cache(),
+        &look,
+    )
+    .unwrap();
+    assert_eq!(by_hand.cells.1, 96);
+    let card = make(&json.to_string(), &painter, &dev_build, &cache(), &look)
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    assert_eq!(card.cells, by_hand.cells);
+    assert_eq!(card.heading, None);
+    let own = "ARR in dollars at each quarter's end, read from the finance team's own ledger";
+    let (subtitles, headed) = painter.last.borrow().clone();
+    assert!(!headed, "the last picture painted had a heading");
+    assert_eq!(
+        subtitles,
+        [DEV_BUILD, own, DEV_BUILD, own].map(|s| Some(s.to_string()))
+    );
+    assert_eq!(
+        card.notes,
+        [
+            "The dashboard's heading took it over the 99 rows a picture may cover in this \
+          terminal, so Tiles drew its cards without it, and put its note, the build their \
+          rows were read from, as the subtitle of each card read from that build that had \
+          none."
+        ]
+    );
+}
+
+/// Where the cards with the build of a dropped heading's note on them
+/// (ADR-138) are over 99 rows, the dashboard is refused as one with its
+/// heading whole was, in the words the same cards sent with that build as
+/// their subtitle are refused in: one line of the dev-build card beside one
+/// with its own subtitle, at 100 columns of 9 by 9.75 pixels, takes 94
+/// rows, and 101 with the build on it.
+#[test]
+fn a_dashboard_its_build_takes_over_99_without_its_heading_is_refused() {
+    let painter = EnginePainter::new().unwrap();
+    let look = Look {
+        term_cols: 100,
+        cell_px: (9.0, 9.75),
+        ..Look::default()
+    };
+    let json = payments(1);
+    let mut bare = json.clone();
+    bare.as_object_mut().unwrap().remove("dashboard");
+    let alone = make(&bare.to_string(), &painter, &dev_build, &cache(), &look).unwrap();
+    assert_eq!(alone.cells.1, 94);
+    let by_hand = make(
+        &labelled_by_hand(&json).to_string(),
+        &painter,
+        &dev_build,
+        &cache(),
+        &look,
+    )
+    .unwrap_err()
+    .to_string();
+    assert_eq!(
+        by_hand,
+        "row: the cards stack 101 rows tall in this terminal, over 99; draw fewer cards in \
+         this call"
+    );
+    let refused = make(&json.to_string(), &painter, &dev_build, &cache(), &look)
+        .map(|c| c.cells)
+        .map_err(|e| e.to_string());
+    assert_eq!(refused, Err(by_hand));
+}
+
+/// A dashboard not drawn with its heading, whose heading's note was the
+/// build its cards were read from (ADR-034) but whose cards read from it
+/// each have a subtitle of their own, has no card for that build to go on,
+/// so it is refused as with its heading whole, in the same words, with the
+/// rows it took fitted to the window where it was, and the build never
+/// leaves the picture (ADR-138).
+#[test]
+fn a_dashboard_its_build_has_no_card_to_go_on_is_refused_without_its_heading() {
+    let head = Layout {
+        painter: EnginePainter::new().unwrap(),
+        give: None,
+        paints: std::cell::Cell::new((0, 0)),
+        whole: std::cell::Cell::new(0),
+    };
+    let own = "Revenue booked at each quarter's end, read from the payments model";
+    let mut json = payments(2);
+    json["subtitle"] = own.into();
+    for row in json["rows"].as_array_mut().unwrap() {
+        row[0]["subtitle"] = own.into();
+    }
+    let mut cards = json.clone();
+    cards.as_object_mut().unwrap().remove("dashboard");
+    let (mut refused, mut fitted, mut alone) = (0, 0, 0);
+    for (term_cols, cell_w) in [80, 100, 120, 140, 160]
+        .into_iter()
+        .flat_map(|c| [(c, 8.0), (c, 9.0)])
+    {
+        for (quarter_px, term_rows) in (36..=72_u8).flat_map(|q| [(q, None), (q, Some(130))]) {
+            let look = Look {
+                term_cols,
+                term_rows,
+                cell_px: (cell_w, f32::from(quarter_px) / 4.0),
+                ..Look::default()
+            };
+            let at = format!(
+                "{term_cols} columns of {:?}, {term_rows:?} rows",
+                look.cell_px
+            );
+            let drawn = |painter: &Layout, json: &serde_json::Value| {
+                super::draw(&json.to_string(), painter, &dev_build, &look)
+                    .map(|d| (d.art.cells.1, d.heading.is_some()))
+                    .map_err(|e| e.to_string())
+            };
+            head.whole.set(0);
+            let now = drawn(&head, &json);
+            if matches!(now, Ok((_, true))) {
+                continue;
+            }
+            let whole = head.whole.get();
+            assert!(whole > 99, "{at}: {whole}");
+            assert_eq!(
+                now,
+                Err(format!(
+                    "rows: the cards stack {whole} rows tall in this terminal, over 99; draw \
+                     fewer cards in this call"
+                )),
+                "{at}"
+            );
+            refused += 1;
+            fitted += u32::from(term_rows.is_some());
+            // Those whose cards alone are within 99 rows were drawn with the
+            // build nowhere.
+            alone += u32::from(drawn(&head, &cards).is_ok());
+        }
+    }
+    assert!(
+        fitted > 2 && alone > 2,
+        "{refused} refused, {fitted} fitted to a window, {alone} with cards within 99 rows"
+    );
+}
+
+/// A dashboard whose heading's note the call gave, so it names no build,
+/// and whose least heading takes it over 99 rows, is drawn without its
+/// heading at exactly its cards' own rows, with no card given a subtitle.
+#[test]
+fn a_dashboard_its_own_note_drops_with_its_heading_gives_no_card_a_build() {
+    let painter = Subtitles {
+        painter: EnginePainter::new().unwrap(),
+        last: std::cell::RefCell::new((Vec::new(), true)),
+    };
+    let look = Look {
+        term_cols: 140,
+        cell_px: (9.0, 11.0),
+        ..Look::default()
+    };
+    let mut json = payments(2);
+    json["dashboard"]["note"] = "Example data".into();
+    let mut bare = json.clone();
+    bare.as_object_mut().unwrap().remove("dashboard");
+    let alone = make(&bare.to_string(), &painter, &dev_build, &cache(), &look).unwrap();
+    let card = make(&json.to_string(), &painter, &dev_build, &cache(), &look)
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    assert_eq!(card.cells, alone.cells);
+    assert_eq!(card.heading, None);
+    let own = "ARR in dollars at each quarter's end, read from the finance team's own ledger";
+    let (subtitles, headed) = painter.last.borrow().clone();
+    assert!(!headed, "the last picture painted had a heading");
+    assert_eq!(
+        subtitles,
+        [None, Some(own), None, Some(own)].map(|s| s.map(str::to_string))
+    );
+}
+
+/// The engine's painter, keeping the scenes of the last picture it
+/// painted, laid out as it paints them.
+struct Scenes {
+    painter: EnginePainter,
+    last: std::cell::RefCell<Vec<tiles_engine::Scene>>,
+}
+
+impl Painter for Scenes {
+    fn forms(&self) -> Vec<FormEntry> {
+        self.painter.forms()
+    }
+    fn mend(&self, intent: &mut Intent) {
+        self.painter.mend(intent);
+    }
+    fn scorecard(&self, intent: &Intent) -> bool {
+        self.painter.scorecard(intent)
+    }
+    fn fit(&self, intent: &Intent, among: bool) -> Result<Fit, IntentError> {
+        self.painter.fit(intent, among)
+    }
+    fn paint(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<Painted, Refusal> {
+        let among = rows.iter().map(Vec::len).sum::<usize>() > 1;
+        let mut scenes = Vec::new();
+        for row in rows {
+            scenes.extend(
+                self.painter
+                    .row_faces(row, look, among)?
+                    .into_iter()
+                    .map(|(scene, _)| scene),
+            );
+        }
+        *self.last.borrow_mut() = scenes;
+        self.painter.paint(rows, heading, look)
+    }
+}
+
+/// What a lone bar-line card writes: its column values and line values in
+/// order, its left-axis ticks, its right-axis ticks and the labels under
+/// its plot.
+#[derive(Debug, PartialEq)]
+struct Written {
+    columns: Vec<String>,
+    line: Vec<String>,
+    left: usize,
+    right: Vec<String>,
+    under: Vec<String>,
+}
+
+/// `json` drawn as a lone card for `look`, and what it writes, after
+/// checking the picture covers its cells exactly, pixel for pixel.
+fn written(json: &serde_json::Value, look: &Look) -> Written {
+    use tiles_engine::scene::Part;
+    let painter = Scenes {
+        painter: EnginePainter::new().unwrap(),
+        last: std::cell::RefCell::new(Vec::new()),
+    };
+    let card = make(&json.to_string(), &painter, &no_omni, &cache(), look)
+        .unwrap_or_else(|e| panic!("refused: {e}"));
+    let on_cells = |cells: u16, px: f32| f64::from(cells) * f64::from(px);
+    for (px, on) in [
+        (card.size_px.0, on_cells(card.cells.0, look.cell_px.0)),
+        (card.size_px.1, on_cells(card.cells.1, look.cell_px.1)),
+    ] {
+        assert!(
+            (f64::from(px) - on).abs() < 1.0,
+            "{look:?}: {px} px on {on} px of cells"
+        );
+    }
+    let scenes = painter.last.borrow();
+    let [s] = scenes.as_slice() else {
+        panic!("one card, not {}", scenes.len())
+    };
+    let text = |t: &tiles_engine::scene::Item| t.text().unwrap().to_string();
+    let values = |line: bool| -> Vec<String> {
+        s.part(Part::Value)
+            .map(text)
+            .filter(|t| t.ends_with('%') == line)
+            .collect()
+    };
+    let ticks = || s.part(Part::AxisLabel);
+    Written {
+        columns: values(false),
+        line: values(true),
+        left: ticks().filter(|t| t.bounds().right <= s.plot.left).count(),
+        right: ticks()
+            .filter(|t| t.bounds().left >= s.plot.right)
+            .map(text)
+            .collect(),
+        under: ticks()
+            .filter(|t| t.bounds().top >= s.plot.bottom)
+            .map(text)
+            .collect(),
+    }
+}
+
+/// The owner's card in iTerm2, 21 December 2026 (100 columns, a 7x17 px
+/// cell at scale 1): 92 columns at 7 px each laid it out 644 CSS px wide,
+/// where ADR-159's floor counted 736, so the `contacts` values found no room
+/// between the `orders` columns and the card drew a left axis 0-12k and
+/// wrote only the `orders`. Laid out 8 px a column and painted on the same
+/// 92 cells, it writes all 24 column values, every point's value and every
+/// month, the rate on the right from 0%.
+#[test]
+fn the_owners_bar_line_in_iterm2_writes_every_value_at_100_columns() {
+    let saved: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../fixtures/cards/bar-line-iterm2-100-columns.json"
+    ))
+    .unwrap();
+    let look = Look {
+        term_cols: 100,
+        cell_px: (7.0, 17.0),
+        scale: 1.0,
+        ..Look::default()
+    };
+    let at = &saved["look"];
+    assert_eq!(
+        (at["term_cols"].as_u64(), at["scale"].as_f64()),
+        (Some(100), Some(1.0))
+    );
+    assert_eq!(at["cell_px"], serde_json::json!([7.0, 17.0]));
+    let w = written(&saved["call"], &look);
+    assert_eq!(
+        w.columns,
+        [
+            "1.6K", "7.84K", "1.5K", "8.12K", "1.6K", "8.46K", "1.5K", "8.79K", "1.5K", "9.02K",
+            "1.4K", "9.31K", "1.4K", "9.54K", "1.4K", "9.76K", "1.4K", "10.1K", "1.4K", "10.5K",
+            "1.3K", "10.9K", "1.3K", "11.2K"
+        ],
+        "every contacts and orders value"
+    );
+    assert_eq!(
+        w.line,
+        [
+            "20.7%", "18.6%", "18.9%", "16.7%", "17.0%", "15.3%", "14.5%", "14.9%", "13.5%",
+            "13.4%", "12.1%", "11.2%"
+        ]
+    );
+    assert_eq!(w.left, 0, "no left axis");
+    assert_eq!(w.right.first().map(String::as_str), Some("0%"));
+    assert_eq!(
+        w.under,
+        [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+        ]
+    );
+}
+
+/// ADR-159's floors hold in columns on every cell: 12 months on 100- and
+/// 120-column terminals and 6 on 80, 100 and 120 write every column's value
+/// with no left axis, every point's value and every month, the rate on a
+/// right-hand axis from 0%, with a cell of 7x17 px at scale 1 (iTerm2), 8x17
+/// at scale 1, 8x17 at scale 2 (Ghostty, 4 CSS px a column), 16x32 at scale 2
+/// (Warp, kitty, Ghostty) and 14x34 at scale 2 (iTerm2 on a Retina screen);
+/// the picture covers its columns' cells exactly.
+#[test]
+fn a_bar_lines_floors_hold_in_columns_on_every_cell() {
+    let combo: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tiles-engine/tests/intents/bar-line-combo.json"
+    ))
+    .unwrap();
+    for (cell_px, scale) in [
+        ((7.0, 17.0), 1.0),
+        ((8.0, 17.0), 1.0),
+        ((8.0, 17.0), 2.0),
+        ((16.0, 32.0), 2.0),
+        ((14.0, 34.0), 2.0),
+    ] {
+        for (term_cols, months) in [(100, 12), (120, 12), (80, 6), (100, 6), (120, 6)] {
+            let mut json = combo.clone();
+            let rows = json["data"]["rows"].as_array().unwrap()[..months].to_vec();
+            json["data"]["rows"] = serde_json::Value::Array(rows);
+            let look = Look {
+                term_cols,
+                cell_px,
+                scale,
+                ..Look::default()
+            };
+            let at = format!("{months} months on {term_cols} columns, {cell_px:?} at {scale}");
+            let w = written(&json, &look);
+            assert_eq!(w.columns.len(), 2 * months, "{at}: {:?}", w.columns);
+            assert_eq!(w.line.len(), months, "{at}: {:?}", w.line);
+            assert_eq!(w.left, 0, "{at}: no left axis");
+            assert_eq!(
+                w.right.first().map(String::as_str),
+                Some("0%"),
+                "{at}: {:?}",
+                w.right
+            );
+            assert_eq!(w.under.len(), months, "{at}: {:?}", w.under);
+        }
+    }
+}
+
+/// A lone bar-line on a cell under 4 px (3x8 at scale 1, 100 columns) is
+/// laid out at the engine's least scale, 0.5, rather than 3/8, which the
+/// engine refuses: it is drawn, 3 px a column on its cells.
+#[test]
+fn a_bar_line_on_a_cell_under_4_px_is_drawn_at_the_least_scale() {
+    let combo: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tiles-engine/tests/intents/bar-line-combo.json"
+    ))
+    .unwrap();
+    let look = Look {
+        term_cols: 100,
+        cell_px: (3.0, 8.0),
+        scale: 1.0,
+        ..Look::default()
+    };
+    written(&combo, &look);
+}
+
+/// A saved call and the look it was drawn for.
+fn saved_card(json: &str) -> (serde_json::Value, Look) {
+    let saved: serde_json::Value = serde_json::from_str(json).unwrap();
+    let at = &saved["look"];
+    #[allow(clippy::cast_possible_truncation)]
+    let px = |v: &serde_json::Value| v.as_f64().unwrap() as f32;
+    let look = Look {
+        term_cols: u16::try_from(at["term_cols"].as_u64().unwrap()).unwrap(),
+        cell_px: (px(&at["cell_px"][0]), px(&at["cell_px"][1])),
+        scale: px(&at["scale"]),
+        ..Look::default()
+    };
+    (saved["call"].clone(), look)
+}
+
+/// Three more of the owner's kind of card at 100 columns from Mac release
+/// runs on 21 December 2026, all drawn below ADR-159's floor before the
+/// amendment: in Ghostty (an 8x17 px cell at scale 2, 4 CSS px a column)
+/// every second month went unlabelled; in iTerm2 (7x17 at scale 1), with
+/// `orders` the shorter series, no `orders` column carried its value; and in
+/// kitty on a Retina screen (14x25 at scale 2, 7 CSS px a column), with
+/// `Contacts` about a twentieth of `Orders`, no `Contacts` column carried its
+/// value and a left axis 0-35k was drawn. Each now writes every value of both
+/// series, every month and no left axis.
+#[test]
+fn the_release_runs_bar_lines_write_every_value_at_100_columns() {
+    for (name, json) in [
+        (
+            "ghostty 8x17 at 2",
+            include_str!("../../../../fixtures/cards/bar-line-ghostty-8x17-at-2-100-columns.json"),
+        ),
+        (
+            "iterm2 7x17 at 1",
+            include_str!(
+                "../../../../fixtures/cards/bar-line-iterm2-100-columns-small-orders.json"
+            ),
+        ),
+        (
+            "kitty 14x25 at 2",
+            include_str!("../../../../fixtures/cards/bar-line-kitty-14x25-at-2-100-columns.json"),
+        ),
+    ] {
+        let (call, look) = saved_card(json);
+        let w = written(&call, &look);
+        assert_eq!(w.columns.len(), 24, "{name}: {:?}", w.columns);
+        assert_eq!(w.line.len(), 12, "{name}: {:?}", w.line);
+        assert_eq!(w.left, 0, "{name}: no left axis");
+        assert_eq!(w.right.first().map(String::as_str), Some("0%"), "{name}");
+        assert_eq!(
+            w.under,
+            [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+            ],
+            "{name}"
+        );
+    }
+}
+
+/// A card drawn from a file in another process reads "rows from a local
+/// file", and an Omni card's line is unchanged (ADR-027, ADR-170).
+#[test]
+fn the_needs_its_session_line_names_a_file_as_where_the_rows_came_from() {
+    let theme = super::Theme::default();
+    let file = super::needs_its_session_note("abc123", "a local file", theme);
+    assert!(
+        file.starts_with("Card abc123 was drawn from rows from a local file, which Tiles keeps"),
+        "{file}"
+    );
+    let omni = super::needs_its_session_note("abc123", "Omni", theme);
+    assert!(
+        omni.starts_with("Card abc123 was drawn from Omni rows, which Tiles keeps"),
+        "{omni}"
+    );
 }

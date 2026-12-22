@@ -6,6 +6,8 @@ use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+mod asked;
+
 const TILES: &str = env!("CARGO_BIN_EXE_tiles");
 
 /// A fake `codex` that makes a card, sets modes and prints its block.
@@ -66,6 +68,7 @@ fn run_with(
         .env_remove("HERDR_SESSION")
         .spawn(pts)
         .unwrap();
+    let early = asked::first_questions(&mut pty);
     pty.write_all(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c\x1b[?0u\x1b[?62;4c")
         .unwrap();
     let at = Instant::now();
@@ -76,7 +79,7 @@ fn run_with(
             let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
         });
     }
-    let mut out = Vec::new();
+    let mut out = early;
     let mut buf = vec![0u8; 65536];
     while at.elapsed() < Duration::from_secs(30) {
         match pty.read(&mut buf) {

@@ -19,9 +19,17 @@
 //! names, and when Tiles fails before the harness starts; a harness not on
 //! `PATH` gets the shell's own `command not found` line and status 127.
 //!
+//! When the folder of `tiles` is not on `PATH`, setup also writes
+//! [`path_file`] to `path.sh` beside `shell.sh`, read by its own two lines
+//! ([`path_block`]) in each zsh and bash startup file it wires, and
+//! [`fish_path_file`] to `fish/conf.d/tiles-path.fish`, so `tiles` runs by
+//! name in a new terminal tab.
+//!
 //! [`undo`], behind `tiles shell off`, removes exactly the bytes setup
-//! appended, deletes a startup file setup created, and deletes Tiles' own
-//! scripts.
+//! appended for the harnesses, deletes a startup file setup created, and
+//! deletes Tiles' own scripts. It leaves the files and lines that put
+//! `tiles` on `PATH`, so turning the harness wiring off never takes the
+//! `tiles` command away.
 
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -38,6 +46,11 @@ pub const USAGE: &str = "tiles shell off [--dry-run]";
 
 /// The first line of every block setup appends, and of each Tiles script.
 const MARK: &str = "# Added by tiles setup:";
+
+/// The first line of the files, and of the block, that put `tiles` on
+/// `PATH`. It does not hold [`MARK`], so the harness wiring's checks never
+/// read it as theirs.
+const PATH_MARK: &str = "# Added by tiles setup to put tiles on PATH; tiles shell off keeps it";
 
 /// What starts the line of the zsh and bash script that records `tiles`.
 const SH_TILES: &str = "\n  local tiles=";
@@ -61,18 +74,88 @@ fn fish_word(p: &Path) -> String {
     )
 }
 
+/// The folder of `tiles` Tiles can put on `PATH`, so `tiles` runs by name
+/// in a new terminal tab: `None` for one with no absolute folder, or one
+/// whose name holds `:`, which `PATH` cannot name.
+#[must_use]
+pub fn folder(tiles: &Path) -> Option<&Path> {
+    tiles
+        .parent()
+        .filter(|d| d.is_absolute() && !d.as_os_str().to_string_lossy().contains(':'))
+}
+
+/// The zsh and bash line that puts `dir` at the front of `PATH` when `PATH`
+/// does not name it, so a script read twice names it once.
+fn sh_path(dir: Option<&Path>) -> String {
+    dir.map(sh_word).map_or_else(String::new, |d| {
+        format!("case \":$PATH:\" in *:{d}:*) ;; *) export PATH={d}\":$PATH\" ;; esac\n")
+    })
+}
+
+/// The fish line that does what [`sh_path`] does, with no universal
+/// variable, so deleting the file undoes it.
+fn fish_path(dir: Option<&Path>) -> String {
+    dir.map(fish_word).map_or_else(String::new, |d| {
+        format!("contains -- {d} $PATH; or set -gx PATH {d} $PATH\n")
+    })
+}
+
+/// `path.sh`, which puts `dir`, the [`folder`] of `tiles`, on `PATH` for
+/// zsh and bash; [`path_block`] reads it.
+#[must_use]
+pub fn path_file(dir: &Path) -> String {
+    format!(
+        "{PATH_MARK}.\n# The case line puts the folder of tiles on PATH when PATH does not name it.\n{}",
+        sh_path(Some(dir))
+    )
+}
+
+/// `tiles-path.fish`, which puts `dir` on `PATH` for fish, which reads it
+/// by itself.
+#[must_use]
+pub fn fish_path_file(dir: &Path) -> String {
+    format!(
+        "{PATH_MARK}.\n# The contains line puts the folder of tiles on PATH.\n{}",
+        fish_path(Some(dir))
+    )
+}
+
+/// The two lines that read `path`, the [`path_file`], appended to a
+/// startup file; with `bash_only`, only bash reads it.
+#[must_use]
+pub fn path_block(path: &Path, bash_only: bool) -> String {
+    let quoted = sh_word(path);
+    let bash = if bash_only {
+        "[ -n \"$BASH_VERSION\" ] && "
+    } else {
+        ""
+    };
+    format!("{PATH_MARK}\nif {bash}[ -r {quoted} ]; then . {quoted}; fi\n")
+}
+
+/// The folder a Tiles harness script, `text`, puts on `PATH` itself, as a
+/// script [`refresh`] brought up from v0.3.0 does.
+fn added(text: &str) -> Option<PathBuf> {
+    let tiles = recorded(text).filter(|_| text.starts_with(MARK))?;
+    let dir = folder(&tiles)?;
+    (text.contains(&sh_path(Some(dir))) || text.contains(&fish_path(Some(dir))))
+        .then(|| dir.to_path_buf())
+}
+
 /// The zsh and bash script, `shell.sh` in the Tiles config directory, which
-/// runs `tiles` for each of `harnesses`. `function name {` keeps an alias of
+/// runs `tiles` for each of `harnesses`, and puts `path` on `PATH` when
+/// given: only for a script [`refresh`] brings up from v0.3.0, whose
+/// startup files read no [`path_file`]. `function name {` keeps an alias of
 /// the same name, which a shell expands before a `name()` definition, from
 /// breaking the file.
 #[must_use]
-pub fn script(tiles: &Path, harnesses: &[Harness]) -> String {
+pub fn script(tiles: &Path, harnesses: &[Harness], path: Option<&Path>) -> String {
     let mut out = format!(
         r#"{MARK} each harness below, typed at an interactive
 # prompt, starts through `tiles run`, which draws chart cards in this terminal.
 # `command claude` skips Tiles once; `tiles shell off` removes this file and
-# the lines that read it.
-function __tiles_start {{{SH_TILES}{tiles}
+# the lines that read it.{note}
+{line}function __tiles_start {{{SH_TILES}{tiles}
   if [ -t 0 ] && [ -t 1 ] && [ -z "${{TILES_RUN-}}" ] && [ -f "$tiles" ] && [ -x "$tiles" ]; then
     "$tiles" run --from-shell "$@"
   else
@@ -80,7 +163,13 @@ function __tiles_start {{{SH_TILES}{tiles}
   fi
 }}
 "#,
-        tiles = sh_word(tiles)
+        tiles = sh_word(tiles),
+        note = if path.is_some() {
+            " The case line puts the folder of tiles on PATH."
+        } else {
+            ""
+        },
+        line = sh_path(path)
     );
     for h in harnesses {
         let _ = writeln!(
@@ -93,14 +182,15 @@ function __tiles_start {{{SH_TILES}{tiles}
 }
 
 /// The fish script, `fish/conf.d/tiles.fish` in the XDG config directory,
-/// which runs `tiles` for each of `harnesses`.
+/// which runs `tiles` for each of `harnesses`, and puts `path` on `PATH`
+/// when given, as [`script`] does.
 #[must_use]
-pub fn fish(tiles: &Path, harnesses: &[Harness]) -> String {
+pub fn fish(tiles: &Path, harnesses: &[Harness], path: Option<&Path>) -> String {
     let mut out = format!(
         r#"{MARK} each harness below, typed at an interactive
 # prompt, starts through `tiles run`, which draws chart cards in this terminal.
-# `command claude` skips Tiles once; `tiles shell off` removes this file.
-function __tiles_start{FISH_TILES}{tiles}
+# `command claude` skips Tiles once; `tiles shell off` removes this file.{note}
+{line}function __tiles_start{FISH_TILES}{tiles}
     if isatty stdin; and isatty stdout; and test -z "$TILES_RUN"; and test -f $tiles; and test -x $tiles
         command $tiles run --from-shell $argv
     else
@@ -108,7 +198,13 @@ function __tiles_start{FISH_TILES}{tiles}
     end
 end
 "#,
-        tiles = fish_word(tiles)
+        tiles = fish_word(tiles),
+        note = if path.is_some() {
+            "\n# The contains line puts the folder of tiles on PATH."
+        } else {
+            ""
+        },
+        line = fish_path(path)
     );
     for h in harnesses {
         let _ = writeln!(
@@ -199,7 +295,7 @@ pub fn found() -> Found {
 pub fn typed(harnesses: &[Harness], tab: &str, how: &str) -> String {
     let names: Vec<&str> = harnesses.iter().map(|h| h.name()).collect();
     match names.as_slice() {
-        [] => "no harness Tiles supports was on PATH; tiles setup adds one installed later"
+        [] => "no coding tool Tiles supports was on PATH; tiles setup adds one installed later"
             .to_string(),
         [one] => format!("{one} typed in a new terminal{tab} starts {how}"),
         _ => format!(
@@ -349,6 +445,12 @@ pub struct Plan {
     pub unanswered: Vec<Harness>,
     /// The harnesses Tiles' script on disk defines a function for.
     pub commands: Vec<Harness>,
+    /// The [`folder`] of `tiles` when `PATH` here does not name it: the
+    /// edits put it on `PATH` in a new terminal tab.
+    pub path: Option<PathBuf>,
+    /// How to put [`Plan::path`] on `PATH` by hand, for the startup file of
+    /// the login shell, when the scripts do not.
+    pub hint: Option<String>,
 }
 
 impl Plan {
@@ -377,6 +479,10 @@ pub struct Places {
     pub script: PathBuf,
     /// Tiles' fish script.
     pub fish: PathBuf,
+    /// The [`path_file`], beside the zsh and bash script.
+    pub path_sh: PathBuf,
+    /// The [`fish_path_file`], beside the fish script.
+    pub path_fish: PathBuf,
     /// zsh's startup file.
     pub zshrc: PathBuf,
     /// The startup file of a bash that is not a login shell.
@@ -402,6 +508,8 @@ impl Places {
         Self {
             script: config.join("shell.sh"),
             fish: dirs.config_home.join("fish/conf.d/tiles.fish"),
+            path_sh: config.join("path.sh"),
+            path_fish: dirs.config_home.join("fish/conf.d/tiles-path.fish"),
             zshrc: zdotdir.join(".zshrc"),
             bashrc: dirs.home.join(".bashrc"),
             bash_login: [
@@ -417,6 +525,62 @@ impl Places {
     /// `sh` reads too.
     fn block(&self, rc: &Path) -> String {
         block(&self.script, rc == self.bash_login[2])
+    }
+
+    /// The [`path_block`] for `rc`, guarded the same way.
+    fn path_block(&self, rc: &Path) -> String {
+        path_block(&self.path_sh, rc == self.bash_login[2])
+    }
+
+    /// Whether a Tiles file here puts a folder on `PATH`: a [`path_file`]
+    /// or [`fish_path_file`], or a harness script [`refresh`] brought up
+    /// from v0.3.0. Once one does, setup keeps the folder of `tiles` there
+    /// whatever `PATH` holds, since that `PATH` may hold it only through
+    /// Tiles.
+    #[must_use]
+    pub fn keeps_path(&self) -> bool {
+        let read = |p: &Path| fs::read_to_string(p).ok();
+        [&self.path_sh, &self.path_fish]
+            .into_iter()
+            .any(|p| read(p).is_some_and(|t| t.starts_with(PATH_MARK)))
+            || [&self.script, &self.fish]
+                .into_iter()
+                .any(|p| read(p).as_deref().and_then(added).is_some())
+    }
+
+    /// Whether a Tiles file here puts `dir` on `PATH` in a new terminal
+    /// tab of `shell`: its [`fish_path_file`] for fish, else its
+    /// [`path_file`] read by a [`path_block`] in a startup file; or a
+    /// harness script that puts it there itself.
+    #[must_use]
+    pub fn keeps(&self, dir: &Path, shell: Option<Kind>) -> bool {
+        let script = if shell == Some(Kind::Fish) {
+            &self.fish
+        } else {
+            &self.script
+        };
+        self.keeps_after_off(dir, shell)
+            || fs::read_to_string(script)
+                .ok()
+                .as_deref()
+                .and_then(added)
+                .as_deref()
+                == Some(dir)
+    }
+
+    /// [`Places::keeps`] through the files `tiles shell off` leaves: the
+    /// [`path_file`] and [`fish_path_file`], not a harness script.
+    fn keeps_after_off(&self, dir: &Path, shell: Option<Kind>) -> bool {
+        let read = |p: &Path| fs::read_to_string(p).ok();
+        if shell == Some(Kind::Fish) {
+            read(&self.path_fish).as_deref() == Some(fish_path_file(dir).as_str())
+        } else {
+            read(&self.path_sh).as_deref() == Some(path_file(dir).as_str())
+                && [&self.zshrc, &self.bashrc]
+                    .into_iter()
+                    .chain(&self.bash_login)
+                    .any(|rc| read(rc).is_some_and(|t| t.contains(&self.path_block(rc))))
+        }
     }
 }
 
@@ -456,7 +620,7 @@ fn held(text: Option<&str>, block: &str) -> Held {
 }
 
 /// The shell `$SHELL` names.
-fn login_shell(env: &dyn Fn(&str) -> Option<String>) -> Option<Kind> {
+pub(crate) fn login_shell(env: &dyn Fn(&str) -> Option<String>) -> Option<Kind> {
     let shell = env("SHELL")?;
     match Path::new(&shell).file_name()?.to_str()? {
         "zsh" => Some(Kind::Zsh),
@@ -508,11 +672,24 @@ pub fn plan(
     let harnesses = found.harnesses.as_slice();
     let login = login_shell(env);
     let read = |p: &Path| fs::read_to_string(p).ok().filter(|t| t.starts_with(MARK));
+    let path = env("PATH").unwrap_or_default();
+    let dir = folder(tiles).filter(|dir| !std::env::split_paths(&path).any(|d| d == *dir));
+    // The folder Tiles' own files put on PATH: off PATH here, or kept there
+    // already, as after tiles shell off in this same tab.
+    let keep = folder(tiles).filter(|_| dir.is_some() || places.keeps_path());
     let mut out = Plan {
         tiles: tiles.to_path_buf(),
         harnesses: harnesses.to_vec(),
         others: found.others.clone(),
         unanswered: found.unanswered.clone(),
+        path: dir.map(Path::to_path_buf),
+        hint: dir.and_then(|d| {
+            crate::update::path_hint(
+                &env("SHELL").unwrap_or_default(),
+                places.bash_login[0].parent(),
+                &d.display().to_string(),
+            )
+        }),
         ..Plan::default()
     };
     let mut held_by = Vec::new();
@@ -521,7 +698,8 @@ pub fn plan(
             out.shells.push(kind);
         }
         let block = places.block(&rc);
-        let h = held(fs::read_to_string(&rc).ok().as_deref(), &block);
+        let text = fs::read_to_string(&rc).ok();
+        let h = held(text.as_deref(), &block);
         match h {
             Held::Block => out.files.push(rc.clone()),
             Held::None => {
@@ -530,14 +708,25 @@ pub fn plan(
             }
             Held::Changed => out.left.push(rc.clone()),
         }
+        let path_block = places.path_block(&rc);
+        if keep.is_some() && h != Held::Changed && !text.is_some_and(|t| t.contains(&path_block)) {
+            out.edits.push(Edit::Append(rc.clone(), path_block));
+        }
         held_by.push((kind, rc, h));
     }
     let written = read(&places.script);
     if !out.files.is_empty() {
-        let wanted = script(tiles, harnesses);
+        let wanted = script(tiles, harnesses, None);
         if written.as_deref() != Some(wanted.as_str()) {
             out.edits
                 .insert(0, Edit::Write(places.script.clone(), wanted));
+        }
+        if let Some(dir) = keep {
+            let wanted = path_file(dir);
+            if fs::read_to_string(&places.path_sh).ok().as_deref() != Some(wanted.as_str()) {
+                out.edits
+                    .insert(0, Edit::Write(places.path_sh.clone(), wanted));
+            }
         }
     }
     for kind in [Kind::Zsh, Kind::Bash] {
@@ -556,9 +745,16 @@ pub fn plan(
         if fished.is_some() {
             out.wired.push((Kind::Fish, places.fish.clone()));
         }
-        let wanted = fish(tiles, harnesses);
+        let wanted = fish(tiles, harnesses, None);
         if fished.as_deref() != Some(wanted.as_str()) {
             out.edits.push(Edit::Write(places.fish.clone(), wanted));
+        }
+        if let Some(dir) = keep {
+            let wanted = fish_path_file(dir);
+            if fs::read_to_string(&places.path_fish).ok().as_deref() != Some(wanted.as_str()) {
+                out.edits
+                    .push(Edit::Write(places.path_fish.clone(), wanted));
+            }
         }
     }
     let ours = [written, fished]
@@ -607,33 +803,147 @@ pub fn apply(edits: &[Edit]) -> Result<(), String> {
     Ok(())
 }
 
-/// Points each Tiles script that runs another `tiles` at `tiles`, with a
-/// function for each of `harnesses`, as `tiles update` does after writing
-/// `tiles`. Returns the scripts it rewrote.
+/// Rewrites each Tiles script that differs from the one this version writes
+/// for `tiles` and the harnesses it already defines, with the line
+/// [`own_line`] names for `path`, the `PATH` here, as `tiles update` does
+/// after writing `tiles`: one that runs another `tiles`, or one an older
+/// Tiles wrote. A [`path_file`] or [`fish_path_file`] follows the folder of
+/// `tiles`. Which harnesses it starts through Tiles stays as it was;
+/// only `tiles setup` changes that. A file at that place Tiles did not
+/// write, and the startup files, stay as they are. Returns the scripts it
+/// rewrote, each with whether it ran another `tiles`.
 ///
 /// # Errors
 ///
 /// The first script that could not be written, with why.
-pub fn follow(
-    places: &Places,
-    tiles: &Path,
-    harnesses: &[Harness],
-) -> Result<Vec<PathBuf>, String> {
+pub fn follow(places: &Places, tiles: &Path, path: &OsStr) -> Result<Vec<(PathBuf, bool)>, String> {
+    let kept = places.keeps_path();
     let mut out = Vec::new();
-    for (path, make) in [
-        (&places.script, script as fn(&Path, &[Harness]) -> String),
-        (&places.fish, fish),
-    ] {
-        let Ok(text) = fs::read_to_string(path) else {
+    for (file, make) in [(&places.script, script as Maker), (&places.fish, fish)] {
+        let Ok(text) = fs::read_to_string(file) else {
             continue;
         };
-        if text.starts_with(MARK) && recorded(&text).is_some_and(|r| r != tiles) {
-            fs::write(path, make(tiles, harnesses))
-                .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-            out.push(path.clone());
+        let wanted = make(tiles, &defined(&text), own_line(&text, tiles, kept, path));
+        if text.starts_with(MARK) && text != wanted {
+            fs::write(file, wanted).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+            out.push((file.clone(), recorded(&text).as_deref() != Some(tiles)));
+        }
+    }
+    if let Some(dir) = folder(tiles) {
+        for (file, make) in [
+            (&places.path_sh, path_file as fn(&Path) -> String),
+            (&places.path_fish, fish_path_file),
+        ] {
+            let Ok(text) = fs::read_to_string(file) else {
+                continue;
+            };
+            let wanted = make(dir);
+            if text.starts_with(PATH_MARK) && text != wanted {
+                fs::write(file, wanted)
+                    .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+            }
         }
     }
     Ok(out)
+}
+
+/// [`script`] or [`fish`].
+type Maker = fn(&Path, &[Harness], Option<&Path>) -> String;
+
+/// The folder a harness script, `text`, rewritten for `tiles`, puts on
+/// `PATH` itself: the [`folder`] of `tiles` when `text` already put one
+/// there, or, for a v0.3.0 script, whose startup files read no
+/// [`path_file`], when `path`, the `PATH` here, does not name it and no
+/// Tiles file keeps a folder there (`kept`).
+fn own_line<'a>(text: &str, tiles: &'a Path, kept: bool, path: &OsStr) -> Option<&'a Path> {
+    folder(tiles).filter(|dir| {
+        added(text).is_some() || (!kept && !std::env::split_paths(path).any(|d| d == *dir))
+    })
+}
+
+/// Brings each Tiles script that runs `this`, the running `tiles`, up to
+/// the format this version writes, for the `tiles` and harnesses it
+/// already names, as `tiles run --from-shell` and `tiles doctor` do: an
+/// update runs the older `tiles`'s [`follow`], which leaves an older
+/// format as it was. A v0.3.0 script, whose startup files read no
+/// [`path_file`], gets the line that puts the folder of `tiles` on `PATH`
+/// when `path`, the `PATH` here, does not name it and no Tiles file keeps a
+/// folder there. A script that runs another `tiles`, a file at that place
+/// Tiles did not write, and the startup files, stay as they are. Returns
+/// the scripts it rewrote.
+///
+/// # Errors
+///
+/// The first script that could not be written, with why.
+pub fn refresh(places: &Places, this: &Path, path: &OsStr) -> Result<Vec<PathBuf>, String> {
+    let id = |p: &Path| fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    let Some(here) = id(this) else {
+        return Ok(Vec::new());
+    };
+    let kept = places.keeps_path();
+    let mut out = Vec::new();
+    for (file, make) in [(&places.script, script as Maker), (&places.fish, fish)] {
+        let Ok(text) = fs::read_to_string(file) else {
+            continue;
+        };
+        let Some(tiles) = recorded(&text).filter(|t| id(t) == Some(here)) else {
+            continue;
+        };
+        let wanted = make(&tiles, &defined(&text), own_line(&text, &tiles, kept, path));
+        if text.starts_with(MARK) && text != wanted {
+            fs::write(file, wanted).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+            out.push(file.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// The `tiles` a Tiles script in `places` runs, read before [`undo`]
+/// deletes the scripts, with whether that script puts its folder on `PATH`
+/// itself, as a v0.3.0 script [`refresh`] brought up does.
+#[must_use]
+pub fn wired_tiles(places: &Places) -> Option<(PathBuf, bool)> {
+    [&places.script, &places.fish].into_iter().find_map(|p| {
+        let text = fs::read_to_string(p).ok()?;
+        recorded(&text)
+            .filter(|_| text.starts_with(MARK))
+            .map(|t| (t, added(&text).is_some()))
+    })
+}
+
+/// `tiles`, as [`wired_tiles`] read it, once [`undo`] ran, when a new
+/// terminal tab of `shell`, with `path`, the `PATH` here, may not find it
+/// by name: its folder is neither kept on `PATH` by the files [`undo`]
+/// leaves nor on `path` without Tiles' scripts, which put it there when
+/// `own`.
+#[must_use]
+pub fn lost_tiles(
+    places: &Places,
+    (tiles, own): (PathBuf, bool),
+    shell: Option<Kind>,
+    path: &OsStr,
+) -> Option<PathBuf> {
+    let dir = folder(&tiles)?;
+    let on = !own && std::env::split_paths(path).any(|d| d == dir);
+    (!on && !places.keeps_after_off(dir, shell)).then_some(tiles)
+}
+
+/// The last line of `tiles shell off`, once it removed the wiring: `tiles
+/// setup` by name, or `tiles`, the one [`lost_tiles`] found, by its full
+/// path, with `~` for `home`, since a new terminal tab may not find it by
+/// name.
+#[must_use]
+pub fn off_line(tiles: Option<&Path>, home: &Path) -> String {
+    let name = tiles.filter(|t| t.is_absolute()).map_or_else(
+        || "tiles".to_string(),
+        |t| match t.strip_prefix(home) {
+            Ok(rest) if home.is_absolute() => format!("~/{}", rest.display()),
+            _ => t.display().to_string(),
+        },
+    );
+    format!(
+        "Open a new terminal tab: claude, codex, opencode and pi start plain there. {name} setup wires them again."
+    )
 }
 
 /// What [`undo`] did, or would do, to one file.
@@ -641,10 +951,16 @@ pub fn follow(
 pub enum Undone {
     /// Removed the block from this startup file.
     Removed(PathBuf),
+    /// Replaced the block in this startup file with a [`path_block`], which
+    /// keeps `tiles` on `PATH`.
+    Replaced(PathBuf),
     /// Deleted this file: a Tiles script, or a startup file setup created.
     Deleted(PathBuf),
     /// Left this startup file: its Tiles lines were changed by hand.
     Left(PathBuf),
+    /// Wrote this [`path_file`] or [`fish_path_file`], which keeps `tiles`
+    /// on `PATH` in place of a Tiles script that put it there itself.
+    Kept(PathBuf),
 }
 
 impl Undone {
@@ -656,6 +972,17 @@ impl Undone {
             (Undone::Removed(p), true) => ("would remove the Tiles lines from", p),
             (Undone::Deleted(p), false) => ("deleted", p),
             (Undone::Deleted(p), true) => ("would delete", p),
+            (Undone::Replaced(p), _) => {
+                let done = if dry_run { "would replace" } else { "replaced" };
+                return format!(
+                    "{done} the Tiles lines in {} with two that keep tiles on PATH",
+                    p.display()
+                );
+            }
+            (Undone::Kept(p), _) => {
+                let done = if dry_run { "would write" } else { "wrote" };
+                return format!("{done} {}, which keeps tiles on PATH", p.display());
+            }
             (Undone::Left(p), _) => {
                 return format!(
                     "left {}: its Tiles lines were changed; remove them by hand",
@@ -684,16 +1011,42 @@ fn without(text: &str, block: &str) -> Option<String> {
 
 /// Removes the wiring: the block from each startup file that holds it,
 /// leaving every other byte as it was, a startup file that holds only the
-/// block, and Tiles' scripts. With `dry_run`, says what it would do.
+/// block, and Tiles' scripts. The files and lines that put `tiles` on
+/// `PATH` stay, so `tiles` still runs by name; a Tiles script that put its
+/// folder there itself, as a v0.3.0 script [`refresh`] brought up does,
+/// leaves the [`path_file`], read by a [`path_block`] in place of each
+/// block, or the [`fish_path_file`] that does what it did. With `dry_run`,
+/// says what it would do.
 ///
 /// # Errors
 ///
 /// The first file that could not be changed, with why.
 pub fn undo(places: &Places, dry_run: bool) -> Result<Vec<Undone>, String> {
     let mut out = Vec::new();
-    let rcs = [&places.zshrc, &places.bashrc]
+    let rcs: Vec<&PathBuf> = [&places.zshrc, &places.bashrc]
         .into_iter()
-        .chain(&places.bash_login);
+        .chain(&places.bash_login)
+        .collect();
+    let own = |p: &Path| fs::read_to_string(p).ok().as_deref().and_then(added);
+    let reads = rcs
+        .iter()
+        .any(|rc| held(fs::read_to_string(rc).ok().as_deref(), &places.block(rc)) == Held::Block);
+    let sh_dir = own(&places.script).filter(|_| reads);
+    for (file, text) in [
+        (&places.path_sh, sh_dir.as_deref().map(path_file)),
+        (
+            &places.path_fish,
+            own(&places.fish).as_deref().map(fish_path_file),
+        ),
+    ] {
+        let Some(text) = text else {
+            continue;
+        };
+        if !dry_run {
+            fs::write(file, text).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+        }
+        out.push(Undone::Kept(file.clone()));
+    }
     for rc in rcs {
         let Ok(text) = fs::read_to_string(rc) else {
             continue;
@@ -703,7 +1056,18 @@ pub fn undo(places: &Places, dry_run: bool) -> Result<Vec<Undone>, String> {
             Held::None => {}
             Held::Changed => out.push(Undone::Left(rc.clone())),
             Held::Block => {
-                let kept = without(&text, &block);
+                let mut kept = without(&text, &block);
+                let path_block = places.path_block(rc);
+                let replaced = sh_dir.is_some()
+                    && !kept
+                        .as_deref()
+                        .is_some_and(|rest| rest.contains(&path_block));
+                if replaced {
+                    kept = Some(match kept.unwrap_or_default() {
+                        rest if rest.is_empty() => path_block,
+                        rest => format!("{rest}\n{path_block}"),
+                    });
+                }
                 if !dry_run {
                     match &kept {
                         Some(kept) => fs::write(rc, kept),
@@ -711,7 +1075,9 @@ pub fn undo(places: &Places, dry_run: bool) -> Result<Vec<Undone>, String> {
                     }
                     .map_err(|e| format!("cannot change {}: {e}", rc.display()))?;
                 }
-                out.push(if kept.is_some() {
+                out.push(if replaced {
+                    Undone::Replaced(rc.clone())
+                } else if kept.is_some() {
                     Undone::Removed(rc.clone())
                 } else {
                     Undone::Deleted(rc.clone())
@@ -732,15 +1098,15 @@ pub fn undo(places: &Places, dry_run: bool) -> Result<Vec<Undone>, String> {
     Ok(out)
 }
 
-/// `tiles doctor`'s line: the shells wired, through which files, and the
-/// commands they start through Tiles, or the `tiles` their script runs when
-/// it is missing; then the shells and harnesses not wired yet, a function
-/// for a harness no longer on `PATH`, and a `pi` on `PATH` that answered
-/// `--version` as another program or gave no answer.
+/// `tiles doctor`'s line: the shells Tiles is in, through which files, and
+/// the coding tools typed there that start with Tiles, or the `tiles` their
+/// script runs when it is missing; then the shells and coding tools not set
+/// up yet, a function for one no longer on `PATH`, and a `pi` on `PATH` that
+/// answered `--version` as another program or gave no answer.
 #[must_use]
 pub fn status_line(plan: Option<&Plan>) -> String {
     let Some(plan) = plan else {
-        return "shell: no zsh, bash or fish found; start a session with tiles run <harness>"
+        return "shell: no zsh, bash or fish found; start each session with tiles run, such as tiles run claude"
             .to_string();
     };
     let mut wired: Vec<Kind> = Vec::new();
@@ -761,7 +1127,7 @@ pub fn status_line(plan: Option<&Plan>) -> String {
         .collect();
     let mut line = if wired.is_empty() {
         format!(
-            "shell: not wired for {}: plain sessions get no inline card; run tiles setup",
+            "shell: Tiles is not in {} yet, so a coding tool typed there starts without it; run tiles setup",
             names(&plan.shells)
         )
     } else {
@@ -771,7 +1137,7 @@ pub fn status_line(plan: Option<&Plan>) -> String {
             .map(|(_, p)| p.display().to_string())
             .collect();
         let head = format!(
-            "shell: wired for {} through {}",
+            "shell: Tiles is in {} ({})",
             names(&wired),
             files.join(", ")
         );
@@ -779,17 +1145,21 @@ pub fn status_line(plan: Option<&Plan>) -> String {
             Some(tiles) if !runnable(tiles) => format!(
                 "{head}, but {} is missing, so {}; run tiles setup",
                 tiles.display(),
-                typed(&plan.commands, "", "plain")
+                typed(&plan.commands, " tab", "without Tiles")
             ),
             Some(tiles) if *tiles != plan.tiles => format!(
-                "{head}: {}; tiles setup rewrites the script for this tiles",
-                typed(&plan.commands, "", &format!("through {}", tiles.display()))
+                "{head}: {}; tiles setup points them at this tiles",
+                typed(&plan.commands, " tab", &format!("with {}", tiles.display()))
             ),
-            _ => format!("{head}: {}", typed(&plan.commands, "", "through tiles run")),
+            _ => format!("{head}: {}", typed(&plan.commands, " tab", "with Tiles")),
         }
     };
     if !wired.is_empty() && !pending.is_empty() {
-        let _ = write!(line, "; {} not wired yet: run tiles setup", names(&pending));
+        let _ = write!(
+            line,
+            "; Tiles is not in {} yet: run tiles setup",
+            names(&pending)
+        );
     }
     harness_clauses(plan, !wired.is_empty(), &mut line);
     for p in &plan.left {
@@ -818,9 +1188,10 @@ fn harness_clauses(plan: &Plan, wired: bool, line: &mut String) {
             .filter(|h| !plan.commands.contains(h))
             .collect();
         if !missing.is_empty() {
+            let does = if missing.len() == 1 { "does" } else { "do" };
             let _ = write!(
                 line,
-                "; {} not wired yet: run tiles setup",
+                "; {} typed there {does} not start with Tiles yet: run tiles setup",
                 commands(missing)
             );
         }
@@ -841,14 +1212,14 @@ fn harness_clauses(plan: &Plan, wired: bool, line: &mut String) {
     for h in &plan.others {
         let _ = write!(
             line,
-            "; the {0} on PATH answered --version as another program, so tiles setup does not wire {0}",
+            "; the {0} on PATH answered --version as another program, so tiles setup leaves {0} as it is",
             h.name()
         );
     }
     for h in &plan.unanswered {
         let _ = write!(
             line,
-            "; the {0} on PATH gave no --version answer in time, so tiles setup wires {0} anyway",
+            "; the {0} on PATH gave no --version answer in time, so tiles setup sets up {0} anyway",
             h.name()
         );
     }
@@ -884,7 +1255,7 @@ const CLAUDE_COMMANDS: &[&str] = &[
 ];
 
 /// Codex's subcommands but `resume` and `fork`, which open a conversation
-/// (codex-cli 0.174.0's `--help`).
+/// (codex-cli 0.179.0's `--help`).
 const CODEX_COMMANDS: &[&str] = &[
     "a",
     "agents",
@@ -1005,9 +1376,16 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
     let dry_run = match args.as_slice() {
         ["off"] => false,
         ["off", "--dry-run"] => true,
+        ["off", rest @ ..] => {
+            let why = match rest.iter().find(|a| **a != "--dry-run") {
+                Some(other) => crate::help::unexpected("shell off", other),
+                None => "shell off takes --dry-run once".to_string(),
+            };
+            return crate::help::Misuse::of("shell", why).exit();
+        }
         _ => {
-            eprintln!("tiles: usage: {USAGE}");
-            return ExitCode::from(2);
+            return crate::help::Misuse::of("shell", "the only shell command is tiles shell off")
+                .exit();
         }
     };
     let env = crate::serve::env;
@@ -1017,6 +1395,7 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
     };
     let places = Places::new(&dirs, &env);
     let clean = |s: &str| tiles_term::sanitize::line(s, 600);
+    let wired = wired_tiles(&places);
     match undo(&places, dry_run) {
         Ok(done) if done.is_empty() => {
             println!("Nothing to remove: no shell is wired.");
@@ -1027,9 +1406,15 @@ pub fn main(args: &[String]) -> std::process::ExitCode {
                 println!("{}", clean(&d.describe(dry_run)));
             }
             if !dry_run {
-                println!(
-                    "Open a new terminal tab: claude, codex, opencode and pi start plain there. tiles setup wires them again."
-                );
+                let tiles = wired.and_then(|w| {
+                    lost_tiles(
+                        &places,
+                        w,
+                        login_shell(&env),
+                        &std::env::var_os("PATH").unwrap_or_default(),
+                    )
+                });
+                println!("{}", clean(&off_line(tiles.as_deref(), &dirs.home)));
             }
             ExitCode::SUCCESS
         }

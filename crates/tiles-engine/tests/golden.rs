@@ -203,26 +203,56 @@ fn every_form_matches_its_baselines_in_every_theme() {
     assert_eq!(drawn, Theme::all().len() * engine.forms().len());
 }
 
+/// The 12-month paired bar-line combo fixture at its 120-column width (960 px),
+/// in every theme, at scale 1.
+#[test]
+fn bar_line_combo_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("bar-line-combo"))
+        .expect("bar-line-combo fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 960.0,
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("bar-line-combo should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("bar-line-combo-{}", theme.name()), &png);
+    }
+}
+
 /// A dashboard's heading in every theme: its note beside its title, under
-/// it, and absent (ADR-086).
+/// it, and absent (ADR-086), and with two rows of its bar given back (ADR-138).
 #[test]
 fn every_heading_matches_its_baselines_in_every_theme() {
     let engine = Engine::new().expect("the embedded assets should load");
     let long = "Payments by region and method, second quarter 2026 (EUR)";
-    for (name, width, title, note) in [
+    for (name, width, title, note, give) in [
         (
             "heading",
             856.0,
             "Shop, last 12 months",
             Some("Example data"),
+            0.0,
         ),
         (
             "heading-wrapped",
             432.0,
             long,
             Some("Read from the dev build"),
+            0.0,
         ),
-        ("heading-alone", 432.0, "Shop, last 12 months", None),
+        ("heading-alone", 432.0, "Shop, last 12 months", None, 0.0),
+        (
+            "heading-short",
+            432.0,
+            "Shop, last 12 months",
+            Some("Example data"),
+            32.0,
+        ),
     ] {
         for &theme in Theme::all() {
             let opts = Options {
@@ -230,7 +260,7 @@ fn every_heading_matches_its_baselines_in_every_theme() {
                 theme,
                 cell_height: Some(16.0),
             };
-            let scene = engine.heading(title, note, &opts);
+            let scene = engine.short_heading(title, note, give, &opts);
             let png = engine.png(&scene, 1.0).expect("the heading should draw");
             assert_golden(&format!("{name}-{}", theme.name()), &png);
         }
@@ -378,6 +408,16 @@ const NO_ROWS: &str = "data.rows: is empty; send at least one row";
 
 /// The worst cases a form refuses today, with the refusal each gets.
 const WORST_REFUSED: &[(&str, &str)] = &[
+    (
+        "donut-one-row",
+        "data.rows: donut needs at least two parts in x with a y number; add a row for each \
+         other part, or use big-number for one value",
+    ),
+    (
+        "donut-six-parts",
+        "data.rows: 6 parts is more than donut draws (5); keep the 4 largest and group the \
+         rest as Other",
+    ),
     (
         "bump-one-row",
         "data.rows: bump needs at least two periods in x with a y number; add rows for a \

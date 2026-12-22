@@ -6,16 +6,21 @@
 //! to draw over placeholder blocks, and a harness that gains a hook that draws
 //! in a terminal moves off it there.
 
+pub(crate) mod cutter;
+#[cfg(all(test, feature = "compose"))]
+mod differential;
 pub mod escape;
+pub mod job;
 pub mod paint;
 pub mod pictures;
+pub mod relay;
 
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use tiles_term::detect::{QUERIES, Replies, Route};
+use tiles_term::detect::{Replies, Route};
 
 /// How long the second round of questions waits for the terminal's answers
 /// (the invisible screen's): a terminal asked it answered the first round.
@@ -94,6 +99,19 @@ pub fn conversation_file(cache_dir: &std::path::Path, session: u64) -> std::path
     cache_dir.join(format!("cols-{session:016x}"))
 }
 
+/// Held while the session's end puts the line settings back (`RawGuard`'s
+/// drop): a forced end holds it until the process is gone, so that does
+/// not turn its output on again. `RawGuard::enter`, `TimedReads::start`
+/// and `TimedReads`' drop set the line settings without it.
+static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// [`SETTINGS`], held.
+fn settings() -> std::sync::MutexGuard<'static, ()> {
+    SETTINGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Puts the user's terminal back as it was, however the wrapper ends.
 struct RawGuard(Option<rustix::termios::Termios>);
 
@@ -119,6 +137,7 @@ impl RawGuard {
 impl Drop for RawGuard {
     fn drop(&mut self) {
         if let Some(saved) = &self.0 {
+            let _settings = settings();
             let _ = rustix::termios::tcsetattr(
                 rustix::stdio::stdin(),
                 rustix::termios::OptionalActions::Now,
@@ -126,6 +145,41 @@ impl Drop for RawGuard {
             );
         }
     }
+}
+
+/// Takes the echo, the signal keys, the line editing and Enter's turn into
+/// a newline out of the input of the harness's terminal `pts`, before the
+/// harness starts, when keys were `kept` for it (ADR-109): the kept keys then
+/// reach the harness byte for byte, and are not shown a second time, the
+/// person's terminal having echoed those typed before Tiles took it. Every
+/// harness takes its terminal raw itself; the output modes stay.
+///
+/// # Errors
+///
+/// When the terminal's modes cannot be read or set.
+pub(crate) fn keys_input(pts: &impl AsFd, kept: bool) -> io::Result<()> {
+    use rustix::termios::{InputModes, LocalModes, OptionalActions, SpecialCodeIndex};
+    if !kept {
+        return Ok(());
+    }
+    let mut modes = rustix::termios::tcgetattr(pts)?;
+    modes.input_modes -= InputModes::IGNBRK
+        | InputModes::BRKINT
+        | InputModes::PARMRK
+        | InputModes::ISTRIP
+        | InputModes::INLCR
+        | InputModes::IGNCR
+        | InputModes::ICRNL
+        | InputModes::IXON;
+    modes.local_modes -= LocalModes::ECHO
+        | LocalModes::ECHONL
+        | LocalModes::ICANON
+        | LocalModes::ISIG
+        | LocalModes::IEXTEN;
+    modes.special_codes[SpecialCodeIndex::VMIN] = 1;
+    modes.special_codes[SpecialCodeIndex::VTIME] = 0;
+    rustix::termios::tcsetattr(pts, OptionalActions::Now, &modes)?;
+    Ok(())
 }
 
 fn size() -> (u16, u16) {
@@ -253,6 +307,18 @@ pub struct Session {
     typed: Vec<u8>,
 }
 
+/// Keys kept that no harness took, the session gone (`tiles run` stopped
+/// before a harness started): lost, as `tiles doctor`'s are, and the person
+/// is told so once the terminal has its line settings back (ADR-109).
+impl Drop for Session {
+    fn drop(&mut self) {
+        drop(std::mem::replace(&mut self.raw, RawGuard(None)));
+        if !self.typed.is_empty() {
+            eprintln!("{}", crate::KEYS_NOT_KEPT);
+        }
+    }
+}
+
 impl Session {
     /// Takes the terminal, when standard input and output are one.
     #[must_use]
@@ -267,20 +333,49 @@ impl Session {
         })
     }
 
-    /// Asks the terminal what it is (kitty graphics, XTVERSION, cell size,
-    /// background, device attributes), waiting longer where it is `named`
-    /// ([`collect_replies`]). Keys sent after the replies stay unread for the
-    /// harness, and keys typed among them are kept for it.
-    pub fn query(&mut self, named: bool) -> Replies {
+    /// The terminal's saved line settings and the kept keys, for a way on
+    /// that gives the keys to the harness.
+    fn into_parts(mut self) -> (RawGuard, Vec<u8>) {
+        let raw = std::mem::replace(&mut self.raw, RawGuard(None));
+        (raw, std::mem::take(&mut self.typed))
+    }
+
+    /// Gives the terminal back with no harness to take the kept keys:
+    /// whether keys were kept, now lost. The caller says so ([`Drop`]
+    /// would, at once).
+    #[must_use]
+    pub fn let_go(self) -> bool {
+        let (raw, typed) = self.into_parts();
+        drop(raw);
+        !typed.is_empty()
+    }
+
+    /// Whether keys were typed while Tiles waited for the terminal's
+    /// answers: a harness launched directly then runs behind
+    /// [`relay::run`], which passes them on.
+    #[must_use]
+    pub fn kept_keys(&self) -> bool {
+        !self.typed.is_empty()
+    }
+
+    /// Asks the terminal what it is with `questions`
+    /// ([`tiles_term::detect::questions`]), waiting longer where it is
+    /// `named` ([`collect_replies`]). What the terminal sent before the
+    /// questions is read first ([`typed_ahead`]). Keys sent after the replies
+    /// stay unread for the harness, and keys typed ahead or among them are
+    /// kept for it.
+    pub fn query(&mut self, questions: &str, named: bool) -> Replies {
+        let (keys, cut) = typed_ahead(rustix::stdio::stdin());
+        self.typed.extend(keys);
         let mut out = io::stdout();
         if out
-            .write_all(QUERIES.as_bytes())
+            .write_all(questions.as_bytes())
             .and_then(|()| out.flush())
             .is_err()
         {
             return Replies::default();
         }
-        let (replies, typed) = collect_replies(rustix::stdio::stdin(), named);
+        let (replies, typed) = collect_replies(rustix::stdio::stdin(), named, cut);
         self.typed.extend(typed);
         replies
     }
@@ -291,6 +386,8 @@ impl Session {
 pub struct Tty {
     file: std::fs::File,
     saved: Option<rustix::termios::Termios>,
+    /// Keys typed while Tiles waited for the terminal's answers.
+    typed: Vec<u8>,
 }
 
 impl Tty {
@@ -318,20 +415,28 @@ impl Tty {
             raw.make_raw();
             let _ = rustix::termios::tcsetattr(&file, rustix::termios::OptionalActions::Now, &raw);
         }
-        Ok(Self { file, saved })
+        Ok(Self {
+            file,
+            saved,
+            typed: Vec::new(),
+        })
     }
 
     /// Asks the terminal what it is, as [`Session::query`] does.
-    pub fn query(&mut self, named: bool) -> Replies {
+    pub fn query(&mut self, questions: &str, named: bool) -> Replies {
+        let (keys, cut) = typed_ahead(self.file.as_fd());
+        self.typed.extend(keys);
         if self
             .file
-            .write_all(QUERIES.as_bytes())
+            .write_all(questions.as_bytes())
             .and_then(|()| self.file.flush())
             .is_err()
         {
             return Replies::default();
         }
-        collect_replies(self.file.as_fd(), named).0
+        let (replies, typed) = collect_replies(self.file.as_fd(), named, cut);
+        self.typed.extend(typed);
+        replies
     }
 
     /// The terminal itself, for its window size.
@@ -405,11 +510,20 @@ impl Probe {
             .map_err(|e| format!("stdin or stdout is not a terminal and {e}"))
     }
 
-    /// Asks the terminal what it is, waiting longer where it is `named`.
-    pub fn query(&mut self, named: bool) -> Replies {
+    /// Asks the terminal what it is, as [`Session::query`] does.
+    pub fn query(&mut self, questions: &str, named: bool) -> Replies {
         match self {
-            Self::Stdio(s) => s.query(named),
-            Self::Tty(t) => t.query(named),
+            Self::Stdio(s) => s.query(questions, named),
+            Self::Tty(t) => t.query(questions, named),
+        }
+    }
+
+    /// The keys typed while Tiles waited for the terminal's answers: meant
+    /// for the shell, which cannot have them back (ADR-109).
+    pub fn take_typed(&mut self) -> Vec<u8> {
+        match self {
+            Self::Stdio(s) => std::mem::take(&mut s.typed),
+            Self::Tty(t) => std::mem::take(&mut t.typed),
         }
     }
 
@@ -464,9 +578,26 @@ fn ready(input: BorrowedFd<'_>, left: &rustix::event::Timespec) -> Ready {
 /// or with none after [`NAMED_WAIT`] where the terminal is `named` or its
 /// XTVERSION names it, else after [`ANSWER_WAIT`]. Returns the answers, and
 /// the keys typed among them, in order.
-fn collect_replies(input: BorrowedFd<'_>, named: bool) -> (Replies, Vec<u8>) {
-    collect_replies_by(input, named, ready)
+///
+/// A device attributes reply that comes before any other answer is held
+/// for [`LEADING_GRACE`]: an answer to this round within it shows the
+/// reply was an earlier command's, late, and it is dropped and the read
+/// goes on; with none, it ends the answers, a terminal's that answers
+/// device attributes alone (ADR-149).
+///
+/// The read starts with `cut`: what an answer cut by the end of what came
+/// before the questions had sent ([`typed_ahead`]).
+fn collect_replies(input: BorrowedFd<'_>, named: bool, cut: Vec<u8>) -> (Replies, Vec<u8>) {
+    collect_replies_by(input, named, cut, ready)
 }
+
+/// How long a device attributes reply that comes before any other answer
+/// is held for this round's first answer, which shows it was an earlier
+/// command's (ADR-149). A terminal answers its questions in order, so its
+/// own answers follow a late reply as soon as it reads the questions; a
+/// terminal that answers device attributes alone, GNU screen and the Linux
+/// console among them, waits this much longer at each start.
+pub const LEADING_GRACE: Duration = Duration::from_millis(200);
 
 /// The terminal's line settings while it is read with a timeout, where
 /// `poll` cannot watch it: each read returns what came within a tenth of a
@@ -506,21 +637,72 @@ impl Drop for TimedReads<'_> {
     }
 }
 
+/// The most read of what the terminal sent before the questions: an
+/// earlier command's late answers are a few hundred bytes, and a paste typed
+/// ahead past this is left for the wait, which keeps its keys too (ADR-149).
+const AHEAD_MAX: usize = 64 * 1024;
+
+/// What `input` holds already, read before Tiles asks its questions: the
+/// keys in it, with the answers among them dropped, and an answer cut by
+/// its end, which the read of this round's answers starts with
+/// ([`tiles_term::detect::typed_ahead`]). An earlier command that stopped
+/// reading before a slow terminal's device attributes reply left that reply
+/// on the terminal, and read with the new answers it ended them before the
+/// first of them came, which then reached the screen as text or the
+/// harness as keys (ADR-149).
+///
+/// It is read with no wait (`VMIN` 0, `VTIME` 0), which `poll` cannot give
+/// on macOS's `/dev/tty` ([`Ready::Unwatched`]). Nothing is read where the
+/// terminal is not raw.
+fn typed_ahead(input: BorrowedFd<'_>) -> (Vec<u8>, Vec<u8>) {
+    use rustix::termios::{LocalModes, OptionalActions, SpecialCodeIndex, tcgetattr, tcsetattr};
+    let Ok(saved) = tcgetattr(input) else {
+        return (Vec::new(), Vec::new());
+    };
+    if saved.local_modes.contains(LocalModes::ICANON) {
+        return (Vec::new(), Vec::new());
+    }
+    let mut now = saved.clone();
+    now.special_codes[SpecialCodeIndex::VMIN] = 0;
+    now.special_codes[SpecialCodeIndex::VTIME] = 0;
+    if tcsetattr(input, OptionalActions::Now, &now).is_err() {
+        return (Vec::new(), Vec::new());
+    }
+    let mut ahead = Vec::new();
+    let mut buf = [0u8; 1024];
+    while ahead.len() < AHEAD_MAX {
+        let want = buf.len().min(AHEAD_MAX - ahead.len());
+        match rustix::io::read(input, &mut buf[..want]) {
+            Ok(n) if n > 0 => ahead.extend_from_slice(&buf[..n]),
+            _ => break,
+        }
+    }
+    let _ = tcsetattr(input, OptionalActions::Now, &saved);
+    tiles_term::detect::typed_ahead(&ahead)
+}
+
 /// [`collect_replies`], asking `ready` whether a byte has come. Where it
 /// cannot tell ([`Ready::Unwatched`]), the terminal is read with a timeout
 /// instead ([`TimedReads`]), so the wait still ends by its time (ADR-109).
 fn collect_replies_by(
     input: BorrowedFd<'_>,
     named: bool,
+    mut seen: Vec<u8>,
     ready: impl Fn(BorrowedFd<'_>, &rustix::event::Timespec) -> Ready,
 ) -> (Replies, Vec<u8>) {
     use rustix::event::Timespec;
+    use tiles_term::detect::{answered_from, leading_device_attributes};
     let start = Instant::now();
-    let mut seen = Vec::new();
     let mut byte = [0u8; 1];
     let mut wait = if named { NAMED_WAIT } else { ANSWER_WAIT };
     let mut timed = None;
-    while let Some(left) = wait.checked_sub(start.elapsed()) {
+    // Since when a device attributes reply that came first has been held.
+    let mut held: Option<Instant> = None;
+    loop {
+        let end = held.map_or(start + wait, |at| (start + wait).min(at + LEADING_GRACE));
+        let Some(left) = end.checked_duration_since(Instant::now()) else {
+            break;
+        };
         let Ok(left) = Timespec::try_from(left) else {
             break;
         };
@@ -540,8 +722,21 @@ fn collect_replies_by(
             Ok(0) | Err(_) => break,
             Ok(_) => {
                 seen.push(byte[0]);
+                if held.is_some()
+                    && let Some(late) = leading_device_attributes(&seen)
+                    && answered_from(&seen, late.end)
+                {
+                    // This round's answers came after it: an earlier
+                    // command's reply, late.
+                    seen.drain(late);
+                    held = None;
+                }
+                if held.is_none() && leading_device_attributes(&seen).is_some() {
+                    held = Some(Instant::now());
+                    continue;
+                }
                 let replies = Replies::parse(&seen);
-                if replies.complete {
+                if replies.complete && held.is_none() {
                     break;
                 }
                 if wait < NAMED_WAIT && tiles_term::detect::names(&|_| None, Some(&replies)) {
@@ -651,11 +846,12 @@ pub fn run(
     motion: Motion,
     cache_dir: &std::path::Path,
 ) -> io::Result<i32> {
-    let Session { raw, typed } = session;
+    let (raw, typed) = session.into_parts();
     let (rows, cols) = size();
     let (pty, pts) = pty_process::blocking::open().map_err(io::Error::other)?;
     pty.resize(pty_process::Size::new(rows, cols))
         .map_err(io::Error::other)?;
+    keys_input(&pts, !typed.is_empty())?;
     // Before the harness starts, so every card it makes counts as this run's.
     let pictures = pictures::CachePictures::new(cache_dir, motion.session);
     let mut child = pty_process::blocking::Command::new(&launch.program)
@@ -771,7 +967,7 @@ mod tests {
         let (mut reader, mut writer) = std::io::pipe().unwrap();
         writer.write_all(b"\x1b_Gi=31;OK\x1b\\").unwrap();
         writer.write_all(b"\x1b[?62;4cls\r").unwrap();
-        let replies = collect_replies(reader.as_fd(), false).0;
+        let replies = collect_replies(reader.as_fd(), false, Vec::new()).0;
         assert!(replies.kitty_graphics && replies.sixel && replies.complete);
         drop(writer);
         let mut later = Vec::new();
@@ -822,6 +1018,128 @@ mod tests {
         (pty, pts)
     }
 
+    /// Writes `bytes` to the terminal `pty` and waits until its other side
+    /// `pts` can read them all: a write to a pseudo-terminal reaches the
+    /// other side a moment later.
+    fn sent(pty: &mut pty_process::blocking::Pty, pts: &pty_process::blocking::Pts, bytes: &[u8]) {
+        let before = rustix::io::ioctl_fionread(pts).unwrap();
+        pty.write_all(bytes).unwrap();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while rustix::io::ioctl_fionread(pts).unwrap() < before + bytes.len() as u64 {
+            assert!(
+                std::time::Instant::now() < end,
+                "the terminal never had {bytes:?}"
+            );
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn what_the_terminal_sent_before_the_questions_is_read_first() {
+        // An earlier command's late device attributes reply, and keys typed
+        // ahead around it: the keys are kept in order, the reply is gone,
+        // and the answers asked next are read whole (ADR-149).
+        let (mut pty, pts) = raw_terminal();
+        let before = rustix::termios::tcgetattr(&pts).unwrap();
+        sent(&mut pty, &pts, b"ab\x1b[?64;1;2;4;6;17;18;21;22;52cc");
+        assert_eq!(
+            super::typed_ahead(pts.as_fd()),
+            (b"abc".to_vec(), Vec::new())
+        );
+        // Nothing is left, and the read returns at once.
+        let start = std::time::Instant::now();
+        assert_eq!(super::typed_ahead(pts.as_fd()), (Vec::new(), Vec::new()));
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
+        // A reply cut by the end of what is there is handed on, not kept as
+        // keys: the read of this round's answers starts with it.
+        sent(&mut pty, &pts, b"z\x1b[?64;1;2;4");
+        let (keys, cut) = super::typed_ahead(pts.as_fd());
+        assert_eq!(
+            (keys.as_slice(), cut.as_slice()),
+            (&b"z"[..], &b"\x1b[?64;1;2;4"[..])
+        );
+        // Its rest comes, then this round's answers: the late reply, made
+        // whole, is not this round's end.
+        let mut rest = b";6;17;18;21;22;52c".to_vec();
+        rest.extend_from_slice(LATE_KITTY);
+        sent(&mut pty, &pts, &rest);
+        let (replies, typed) = super::collect_replies(pts.as_fd(), true, cut);
+        assert!(replies.complete && replies.kitty_graphics && !replies.sixel);
+        assert_eq!(typed, b"");
+        let after = rustix::termios::tcgetattr(&pts).unwrap();
+        for i in [
+            rustix::termios::SpecialCodeIndex::VMIN,
+            rustix::termios::SpecialCodeIndex::VTIME,
+        ] {
+            assert_eq!(after.special_codes[i], before.special_codes[i]);
+        }
+        // A terminal not in raw mode is not read.
+        let (mut pty, pts) = pty_process::blocking::open().unwrap();
+        pty.write_all(b"ls\n").unwrap();
+        assert_eq!(super::typed_ahead(pts.as_fd()), (Vec::new(), Vec::new()));
+    }
+
+    #[test]
+    fn a_late_device_attributes_reply_before_this_rounds_answers_is_passed_over() {
+        // The terminal answers in order: an earlier command's late DA1
+        // reply (sixel), then this round's answers (no sixel), all there
+        // before the read, so no timing decides it (ADR-149).
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"k\x1b[?62;4c").unwrap();
+        writer.write_all(LATE_KITTY).unwrap();
+        writer.write_all(b"ls").unwrap();
+        drop(writer);
+        let (replies, typed) = collect_replies(reader.as_fd(), true, Vec::new());
+        assert!(replies.complete && replies.kitty_graphics, "{replies:?}");
+        assert!(!replies.sixel, "the late reply was taken for this round's");
+        assert_eq!(replies.cell_px, Some((18, 36)));
+        // The key typed before it is kept; the keys after the answers are
+        // left for the next reader.
+        assert_eq!(typed, b"k");
+        let mut later = Vec::new();
+        let mut reader = reader;
+        reader.read_to_end(&mut later).unwrap();
+        assert_eq!(later, b"ls");
+    }
+
+    #[test]
+    fn a_terminal_that_answers_device_attributes_alone_ends_its_answers_after_the_grace() {
+        for (answers, sixel) in [
+            // Its own reply alone.
+            (&b"\x1b[?62;4c"[..], true),
+            // An earlier command's reply, late, then its own.
+            (b"\x1b[?62;4c\x1b[?62;22c", false),
+        ] {
+            let (reader, mut writer) = std::io::pipe().unwrap();
+            writer.write_all(answers).unwrap();
+            let start = std::time::Instant::now();
+            let (replies, typed) = collect_replies(reader.as_fd(), true, Vec::new());
+            let took = start.elapsed();
+            assert!(replies.complete, "{answers:?}");
+            assert_eq!(replies.sixel, sixel, "{answers:?}");
+            assert_eq!(typed, b"");
+            assert!(
+                took >= super::LEADING_GRACE
+                    && took < super::LEADING_GRACE + std::time::Duration::from_millis(500),
+                "{answers:?}: {took:?}"
+            );
+            drop(writer);
+        }
+        // A reply after another answer ends the answers at once: what comes
+        // after it is not read.
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"\x1b[6;18;9t\x1b[?62cZ").unwrap();
+        drop(writer);
+        assert!(collect_replies(reader.as_fd(), true, Vec::new()).0.complete);
+        let mut later = Vec::new();
+        reader.read_to_end(&mut later).unwrap();
+        assert_eq!(later, b"Z");
+    }
+
     #[test]
     fn a_terminal_poll_cannot_watch_is_waited_for_no_longer_than_one_it_can() {
         // macOS's poll reports `/dev/tty` invalid at once: the wait must
@@ -838,7 +1156,7 @@ mod tests {
             let (tx, rx) = std::sync::mpsc::channel();
             let reader = std::thread::spawn(move || {
                 let start = std::time::Instant::now();
-                let got = super::collect_replies_by(pts.as_fd(), named, unwatched);
+                let got = super::collect_replies_by(pts.as_fd(), named, Vec::new(), unwatched);
                 let after = rustix::termios::tcgetattr(&pts).unwrap();
                 tx.send((got, start.elapsed(), after)).unwrap();
             });
@@ -873,7 +1191,11 @@ mod tests {
     fn a_silent_terminal_times_out() {
         let (reader, _writer) = std::io::pipe().unwrap();
         let start = std::time::Instant::now();
-        assert!(!collect_replies(reader.as_fd(), false).0.complete);
+        assert!(
+            !collect_replies(reader.as_fd(), false, Vec::new())
+                .0
+                .complete
+        );
         let took = start.elapsed();
         assert!(
             took >= super::ANSWER_WAIT && took < super::NAMED_WAIT,
@@ -893,7 +1215,7 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(3700));
                 writer.write_all(LATE_KITTY).unwrap();
             });
-            let (replies, typed) = collect_replies(reader.as_fd(), named);
+            let (replies, typed) = collect_replies(reader.as_fd(), named, Vec::new());
             terminal.join().unwrap();
             assert!(
                 replies.complete,
@@ -912,7 +1234,7 @@ mod tests {
                 writer.write_all(bytes).unwrap();
             }
         });
-        let (replies, typed) = collect_replies(reader.as_fd(), true);
+        let (replies, typed) = collect_replies(reader.as_fd(), true, Vec::new());
         terminal.join().unwrap();
         assert!(replies.complete);
         assert_eq!(typed, b"a\x1b[A");
@@ -935,7 +1257,7 @@ mod tests {
             writer.write_all(LATE_KITTY).unwrap();
             writer.write_all(b"ls\r").unwrap();
         });
-        let replies = collect_replies(reader.as_fd(), false).0;
+        let replies = collect_replies(reader.as_fd(), false, Vec::new()).0;
         terminal.join().unwrap();
         assert!(replies.complete, "the device attributes reply was not read");
         assert!(replies.kitty_graphics);
@@ -951,7 +1273,11 @@ mod tests {
     fn keys_typed_after_the_query_reach_the_next_reader() {
         let (mut reader, mut writer) = std::io::pipe().unwrap();
         writer.write_all(b"\x1b[?62c").unwrap();
-        assert!(collect_replies(reader.as_fd(), false).0.complete);
+        assert!(
+            collect_replies(reader.as_fd(), false, Vec::new())
+                .0
+                .complete
+        );
         writer.write_all(b"hello").unwrap();
         drop(writer);
         let mut later = Vec::new();

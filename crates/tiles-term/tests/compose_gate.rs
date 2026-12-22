@@ -551,6 +551,7 @@ enum Class {
     Pushed,
     Exact,
     Typed,
+    Followed,
     Wrong,
 }
 
@@ -612,12 +613,21 @@ fn verdict(j: &Judged, last: Duration) -> Option<Verdict> {
         .find(|r| **r < last)
         .is_some_and(|r| !j.screens.iter().any(|s| *r < s.at && s.at < last));
     let landed = first_at_size && j.frames.iter().any(|f| f.0 == last && f.1 == Some(agent));
+    // The agent's top in its last update before the last row.
+    let own = j.agent.iter().rev().find(|a| a.0 < last).map(|a| a.1);
+    // The person's wheel held the view off its foot before the last row.
+    let wheeled = j.screens.iter().any(|s| s.held && s.at < last);
     let class = match top {
         _ if moved.is_some() => Class::Wrong,
         _ if landed && !gone => Class::Exact,
         Some(top) if top != agent && !gone && grew > 0 && top - agent == grew => Class::Pushed,
         Some(top) if top == agent && !gone => Class::Exact,
         Some(_) if !gone && along(j, last) => Class::Typed,
+        // The person's wheel brought the last row into a scrolled view:
+        // the card stood at the agent's own place till then, and the
+        // agent's own update moved it. With no screen held, nothing
+        // scrolled the view: a card a frame behind is wrong.
+        Some(top) if !gone && wheeled && own == Some(top) => Class::Followed,
         _ => Class::Wrong,
     };
     Some(Verdict {
@@ -641,7 +651,7 @@ fn the_early_card_at_every_last_row() {
     };
     let (mut blocks, mut early, mut exact, mut away, mut pushed, mut never, mut covered) =
         (0, 0, 0, 0, 0, 0, 0);
-    let (mut typed, mut moves) = (0, 0);
+    let (mut typed, mut moves, mut followed) = (0, 0, 0);
     for path in std::env::var("TILES_GATE").unwrap().split(':') {
         for (id, j) in review(Path::new(path), when, true) {
             blocks += 1;
@@ -713,6 +723,13 @@ fn the_early_card_at_every_last_row() {
                     println!("TYPED {path} {id}: at the agent's own top in every frame");
                     continue;
                 }
+                Class::Followed => {
+                    followed += 1;
+                    println!(
+                        "FOLLOWED {path} {id}: the agent's own view, {top} > {agent} by its update"
+                    );
+                    continue;
+                }
                 Class::Wrong => {}
             }
             if let Some(m) = &v.moved {
@@ -747,10 +764,14 @@ fn the_early_card_at_every_last_row() {
         }
     }
     println!(
-        "{blocks} blocks, {early} early: {exact} exact, {pushed} pushed by the reply in the last row's own update, {never} never whole, {typed} shown as typed, {away} away, {covered} keep the conversation covered after a stall, {moves} moved other than with the block"
+        "{blocks} blocks, {early} early: {exact} exact, {pushed} pushed by the reply in the last row's own update, {followed} at the agent's own place in a scrolled view, {never} never whole, {typed} shown as typed, {away} away, {covered} keep the conversation covered after a stall, {moves} moved other than with the block"
     );
     if std::env::var("TILES_GATE_HOLDS").is_ok() {
-        assert_eq!(exact + pushed + never + typed, early, "a plan was wrong");
+        assert_eq!(
+            exact + pushed + followed + never + typed,
+            early,
+            "a plan was wrong"
+        );
         assert_eq!((away, covered, moves), (0, 0, 0));
     }
 }
@@ -1314,6 +1335,17 @@ fn recast(j: &Judged, to: impl Fn(u64, Option<i32>) -> Option<i32>) -> Judged {
     }
 }
 
+/// `j` with the card at its plan in every frame it is shown, as Tiles drew
+/// it under the wheel before it kept the card in the agent's scrolled
+/// view: the frames the cases under the wheel are made from.
+fn planned(j: &Judged) -> Judged {
+    recast(j, |t, top| {
+        let n = j.screens.iter().rposition(|s| s.at <= ms(t));
+        top.and(n.and_then(|n| plans(j, n).first().copied()))
+            .or(top)
+    })
+}
+
 /// `j` with a frame more at each of `at` (ms), the card where it stood in
 /// the frame before: frames a product may draw while the agent is silent.
 fn framed(j: &Judged, at: &[u64]) -> Judged {
@@ -1456,22 +1488,104 @@ fn right_talks() -> Vec<(&'static str, Talk)> {
 
 /// A card the product shows right in every frame is exact, in either
 /// mode: through resizes that change nothing or a size, a drag, a cut,
-/// lines the agent writes under the block, and the person's wheel.
+/// lines the agent writes under the block, and the person's wheel. Where
+/// the wheel scrolled the agent's view, the product keeps the card there
+/// till the block ends: followed; at its plan in every frame, exact.
 #[test]
 fn a_card_right_in_every_frame_is_exact() {
+    let scrolled = [
+        "the wheel",
+        "the wheel after a resize",
+        "the wheel over two lines under it",
+    ];
     for (name, talk) in right_talks() {
         for when in [When::ByDefault, When::Always] {
             let j = replayed(&talk, when);
             let last = j.last.expect("whole");
             let v = verdict(&j, last).expect("shown early");
-            assert_eq!(
-                v.class,
-                Class::Exact,
-                "{name} {when:?}: {v:?} {:?}",
-                j.shown
-            );
+            if scrolled.contains(&name) {
+                assert_eq!(v.class, Class::Followed, "{name} {when:?}: {v:?}");
+                let p = verdict(&planned(&j), last).expect("shown early");
+                assert_eq!(p.class, Class::Exact, "{name} at its plan {when:?}: {p:?}");
+            } else {
+                assert_eq!(
+                    v.class,
+                    Class::Exact,
+                    "{name} {when:?}: {v:?} {:?}",
+                    j.shown
+                );
+            }
         }
     }
+}
+
+/// A card at the agent's own place in the agent's update before the last
+/// row, which that update moves: the view the person's wheel scrolled,
+/// the card kept in it, as in three recorded sessions. With no screen
+/// held off its foot before the last row, nothing scrolled the view: the
+/// same card is wrong.
+#[test]
+fn a_card_at_the_agents_own_place_till_its_update_moved_it_is_followed() {
+    let mut j = judged(
+        &[(0, 12), (400, 12), (500, 9)],
+        &[(1, Some(12)), (401, Some(12))],
+        &[],
+    );
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert_eq!(v.class, Class::Wrong, "no wheel: {v:?}");
+    j.screens[1].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert_eq!(v.class, Class::Followed, "{v:?}");
+    // Held only at the last row's own update: not scrolled before it.
+    j.screens[1].held = false;
+    j.screens[2].held = true;
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert_eq!(v.class, Class::Wrong, "held at the last row: {v:?}");
+}
+
+/// A block judged as in [`judged`], each screen laying its end out at the
+/// card's plan `end` and none held: no wheel in it.
+fn unheld(agent: &[(u64, i32, i32)], frames: &[(u64, Option<i32>)]) -> Judged {
+    let tops: Vec<(u64, i32)> = agent.iter().map(|a| (a.0, a.1)).collect();
+    let mut j = judged(&tops, frames, &[]);
+    for (s, a) in j.screens.iter_mut().zip(agent) {
+        s.end = Some(a.2);
+    }
+    j
+}
+
+/// No wheel: a card at its plan in every frame, and the agent's update at
+/// the last row puts the block three rows higher than that plan, not by a
+/// reply under it. The plan was wrong, though the card stood at the
+/// agent's own top the update before.
+#[test]
+fn a_plan_wrong_at_the_last_row_with_no_wheel_is_wrong() {
+    let j = unheld(
+        &[(0, 12, 9), (400, 9, 9), (500, 6, 6)],
+        &[(1, Some(9)), (401, Some(9)), (501, Some(6))],
+    );
+    let v = verdict(&j, ms(500)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "{v:?}");
+}
+
+/// No wheel: the block stalls, the card goes onto its rows, the block
+/// types again and the card stays on them, one update behind at the last
+/// row. Once it typed again the card had to go back to its plan.
+#[test]
+fn a_card_left_on_its_rows_after_a_stall_with_no_wheel_is_wrong() {
+    let j = unheld(
+        &[(0, 12, 9), (1500, 10, 9), (1600, 9, 9)],
+        &[
+            (1, Some(9)),
+            (1100, Some(12)),
+            (1501, Some(10)),
+            (1601, Some(9)),
+        ],
+    );
+    let v = verdict(&j, ms(1600)).expect("shown early");
+    assert!(v.moved.is_none(), "{v:?}");
+    assert_eq!(v.class, Class::Wrong, "{v:?}");
 }
 
 /// The card three rows off in some frames, and right in its last before
@@ -1635,7 +1749,7 @@ fn a_card_that_moves_other_than_with_the_block_is_wrong() {
             recast(&j, |t, top| if (560..600).contains(&t) { end } else { top }),
         ));
         // The wheel: on its rows a row off, or onto them a frame late.
-        let j = replayed(talk("the wheel"), when);
+        let j = planned(&replayed(talk("the wheel"), when));
         cases.push(("a row off the wheel's rows", bent(&j, 900, 1250, 1)));
         // The wheel moves the block, and the card with it, at frame `w`;
         // a frame is put in 5 ms later, on the same screen.

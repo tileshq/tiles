@@ -357,7 +357,9 @@ impl Lab {
         loop {
             let due = self.pipe.due().filter(|d| *d < until);
             if self.ahead && due.is_none_or(|d| d > self.now) && self.pipe.making().is_some() {
-                self.pipe.ahead(&mut self.deck);
+                if let Some(job) = self.pipe.ahead(&mut self.deck) {
+                    self.pipe.made(job.run());
+                }
                 continue;
             }
             let Some(due) = due else { break };

@@ -16,7 +16,7 @@ use tiles_term::compose::frame::Card;
 use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::sink;
-use tiles_term::compose::types::{Art, CardId};
+use tiles_term::compose::types::{Art, CardId, Source};
 use tiles_term::image::Rgba;
 use tiles_term::kitty;
 
@@ -1065,7 +1065,9 @@ fn play_made(
         let room = due.is_none_or(|d| d > now + ms(made));
         if pipe.making().is_some_and(|next| next || room) {
             art.spent = 0;
-            pipe.ahead(&mut art);
+            if let Some(job) = pipe.ahead(&mut art) {
+                pipe.made(job.run());
+            }
             made = art.spent;
             now += ms(made);
             continue;
@@ -1172,7 +1174,9 @@ fn only_foot_makes_pictures_ahead() {
             "{name}: once the card exists"
         );
         while pipe.making().is_some() {
-            pipe.ahead(&mut deck);
+            if let Some(job) = pipe.ahead(&mut deck) {
+                pipe.made(job.run());
+            }
         }
         let seen = play(&mut pipe, &mut deck, &mut reader, "a1b2c3", 1000);
         assert_eq!(seen, mains(10, 50), "{name}");
@@ -1208,6 +1212,1121 @@ impl Deck for Broken<'_> {
     fn fresh(&mut self) -> Vec<CardId> {
         self.0.fresh()
     }
+}
+
+/// [`Frames`] whose every picture panics as it is made away from the loop.
+struct Unmade<'a>(&'a mut Frames);
+
+impl Art for Unmade<'_> {
+    fn png(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Vec<u8>> {
+        self.0.png(card, step, first, count)
+    }
+    fn rgba(&mut self, card: CardId, step: u8, first: u16, count: u16) -> Option<Rgba> {
+        self.0.rgba(card, step, first, count)
+    }
+    fn source(&mut self, _: CardId, _: u8, _: u16, _: u16) -> Option<Source> {
+        Some(Box::new(|| panic!("a picture that cannot be made")))
+    }
+    fn frames(&mut self, card: CardId) -> Option<u16> {
+        self.0.frames(card)
+    }
+    fn size(&mut self, card: CardId) -> Option<(u16, u16)> {
+        self.0.size(card)
+    }
+}
+
+impl Deck for Unmade<'_> {
+    fn card(&mut self, id: &str) -> Option<Card> {
+        self.0.card(id)
+    }
+    fn missing(&mut self) -> bool {
+        self.0.missing()
+    }
+    fn fresh(&mut self) -> Vec<CardId> {
+        self.0.fresh()
+    }
+}
+
+/// On foot every picture is made away from the loop (ADR-144): a card shown
+/// before its picture was made has its text written and no picture. One
+/// that panics as it is made is counted, none is made away again, and the
+/// frame after it makes the card's picture itself, as before ADR-144.
+#[test]
+fn a_picture_that_panics_as_it_is_made_away_is_made_in_its_frame() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let mut pipe = pipe(which, &facts, 10, 50);
+    pipe.owing(true);
+    let mut deck = Frames {
+        ids: vec!["a1b2c3"],
+        fresh: vec![image("a1b2c3")],
+        own: Vec::new(),
+    };
+    let mut now = Duration::ZERO;
+    let mut sent = pipe.frame(&mut Unmade(&mut deck), now);
+    pipe.feed(&block("a1b2c3"), now);
+    while pipe.shown().is_none_or(|f| f.bands.is_empty()) && now < Duration::from_secs(2) {
+        now = pipe
+            .due()
+            .unwrap_or(now + Duration::from_millis(10))
+            .max(now);
+        sent.extend(pipe.frame(&mut Unmade(&mut deck), now));
+    }
+    assert!(pipe.shown().is_some_and(|f| !f.bands.is_empty()), "shown");
+    assert!(!has_sixel(&sent), "no picture made in a frame");
+    let job = pipe
+        .ahead(&mut Unmade(&mut deck))
+        .expect("the owed picture");
+    pipe.made(job.run());
+    assert_eq!(pipe.failures(), 1);
+    assert_eq!(pipe.making(), None);
+    assert!(pipe.ahead(&mut deck).is_none(), "none made away again");
+    assert!(pipe.due().is_some(), "a frame is due");
+    now = pipe.due().unwrap().max(now);
+    assert!(has_sixel(&pipe.frame(&mut deck, now)), "made in its frame");
+}
+
+/// A picture a frame owed makes the next frame due as it comes back, at
+/// the loop's floor, not at the entrance's next step: its card waits for it.
+#[test]
+fn an_owed_picture_made_away_makes_a_frame_due_at_once() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let mut pipe = pipe(which, &facts, 10, 50);
+    pipe.owing(true);
+    let mut deck = Frames {
+        ids: vec!["a1b2c3"],
+        fresh: vec![image("a1b2c3")],
+        own: Vec::new(),
+    };
+    let mut now = Duration::ZERO;
+    pipe.frame(&mut deck, now);
+    pipe.feed(&block("a1b2c3"), now);
+    while pipe.shown().is_none_or(|f| f.bands.is_empty()) && now < Duration::from_secs(2) {
+        now = pipe
+            .due()
+            .unwrap_or(now + Duration::from_millis(10))
+            .max(now);
+        assert!(
+            !has_sixel(&pipe.frame(&mut deck, now)),
+            "none made in a frame"
+        );
+    }
+    let job = pipe.ahead(&mut deck).expect("the owed picture");
+    pipe.made(job.run());
+    let due = pipe.due().expect("a frame is due");
+    assert!(
+        due <= now + Duration::from_millis(8),
+        "due at {due:?}, shown at {now:?}"
+    );
+    assert!(has_sixel(&pipe.frame(&mut deck, due.max(now))), "written");
+}
+
+/// While one card's picture is owed (ADR-144) only its own entrance waits:
+/// another card entering beside it, whose pictures were made ahead, keeps
+/// main's times, and the owed card plays its whole entrance from when its
+/// picture is written.
+#[test]
+fn an_owed_picture_puts_back_its_own_cards_entrance_alone() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let mut pipe = pipe(which, &facts, 10, 50);
+    pipe.owing(true);
+    let mut deck = Frames {
+        ids: vec!["a1b2c3", "d4e5f6"],
+        fresh: vec![image("a1b2c3")],
+        own: Vec::new(),
+    };
+    let mut reader = Reader::new(&deck.ids);
+    let ms = Duration::from_millis;
+    let mut now = Duration::ZERO;
+    reader.read(&pipe.frame(&mut deck, now));
+    // The first card's tool returned before its block: all made ahead.
+    while pipe.making().is_some() {
+        if let Some(job) = pipe.ahead(&mut deck) {
+            pipe.made(job.run());
+        }
+    }
+    // Both blocks come in one read; the second card is known only then.
+    deck.fresh.push(image("d4e5f6"));
+    let mut both = block("a1b2c3");
+    both.extend(block("d4e5f6"));
+    pipe.feed(&both, now);
+    let (a, b) = (image("a1b2c3"), image("d4e5f6"));
+    let mut seen: HashMap<CardId, Seen> = HashMap::new();
+    let mut first: HashMap<CardId, u64> = HashMap::new();
+    let mut last: HashMap<CardId, Option<u8>> = HashMap::new();
+    // The maker takes 100 ms for the first picture, the owed one, and
+    // 20 ms for each after it.
+    let mut makes = 0u64;
+    let mut making: Option<(Duration, tiles_term::compose::pipe::Made)> = None;
+    let end = now + Duration::from_secs(2);
+    while now < end {
+        if making.as_ref().is_some_and(|(done, _)| *done <= now) {
+            let (_, made) = making.take().unwrap();
+            pipe.made(made);
+        }
+        if pipe.due().is_some_and(|d| d <= now) {
+            reader.read(&pipe.frame(&mut deck, now));
+            for card in [a, b] {
+                let shown = reader.shown(card);
+                if shown != last.get(&card).copied().flatten()
+                    && let Some(step) = shown
+                {
+                    let t = u64::try_from(now.as_millis()).unwrap();
+                    let since = *first.entry(card).or_insert(t);
+                    seen.entry(card).or_default().push((t - since, step));
+                }
+                last.insert(card, shown);
+            }
+        }
+        while let Some(picture) = pipe.upload() {
+            reader.read(&picture);
+        }
+        if making.is_none()
+            && let Some(job) = pipe.ahead(&mut deck)
+        {
+            makes += 1;
+            let took = if makes == 1 { 100 } else { 20 };
+            making = Some((now + ms(took), job.run()));
+        }
+        now += ms(1);
+    }
+    assert_eq!(seen.get(&a), Some(&mains(10, 50)), "the card made ahead");
+    assert_eq!(
+        seen.get(&b),
+        Some(&mains(10, 50)),
+        "the card whose picture was owed"
+    );
+    assert!(
+        first[&b] >= first[&a] + 100,
+        "the owed card shows once its picture is made: {first:?}"
+    );
+}
+
+/// A frame held in its making while another card's picture is owed puts
+/// back the entrances it held, not the owed card's (ADR-144): that card
+/// waits from each frame's making already (`Scene::wait`), and a stall
+/// counted on top of it would count the same making twice. Two cards enter
+/// at once, the first made ahead, the second's picture owed for 100 ms;
+/// the frame that writes the first card's second step is held `held` ms in
+/// its making. The first card's later steps come that much later, and the
+/// owed card plays main's whole entrance from when its picture is written.
+#[test]
+fn an_owed_cards_entrance_is_not_put_back_by_another_cards_held_step() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let mut bad = Vec::new();
+    for held in [10, 20, 30, 40] {
+        let mut pipe = pipe(which, &facts, 10, 50);
+        pipe.owing(true);
+        let mut deck = Frames {
+            ids: vec!["a1b2c3", "d4e5f6"],
+            fresh: vec![image("a1b2c3")],
+            own: Vec::new(),
+        };
+        let mut reader = Reader::new(&deck.ids);
+        let mut now = Duration::ZERO;
+        reader.read(&pipe.frame(&mut deck, now));
+        // The first card's tool returned before its block: all made ahead.
+        while pipe.making().is_some() {
+            if let Some(job) = pipe.ahead(&mut deck) {
+                pipe.made(job.run());
+            }
+        }
+        // Both blocks come in one read; the second card is known only then.
+        deck.fresh.push(image("d4e5f6"));
+        let mut both = block("a1b2c3");
+        both.extend(block("d4e5f6"));
+        pipe.feed(&both, now);
+        let (a, b) = (image("a1b2c3"), image("d4e5f6"));
+        let mut seen: HashMap<CardId, Seen> = HashMap::new();
+        let mut first: HashMap<CardId, u64> = HashMap::new();
+        let mut last: HashMap<CardId, Option<u8>> = HashMap::new();
+        let mut stalled = false;
+        // The maker takes 100 ms for the first picture, the owed one, and
+        // 5 ms for each after it: no step of the owed card is owed itself.
+        let mut makes = 0u64;
+        let mut making: Option<(Duration, tiles_term::compose::pipe::Made)> = None;
+        let end = now + Duration::from_secs(2);
+        while now < end {
+            if making.as_ref().is_some_and(|(done, _)| *done <= now) {
+                let (_, made) = making.take().unwrap();
+                pipe.made(made);
+            }
+            if pipe.due().is_some_and(|d| d <= now) {
+                let bytes = pipe.frame(&mut deck, now);
+                // The frame that writes the first card's second step, the
+                // second card's picture still owed, is held in its making.
+                if !stalled
+                    && reader.shown(a) == Some(1)
+                    && reader.shown(b).is_none()
+                    && has_sixel(&bytes)
+                {
+                    stalled = true;
+                    now += ms(held);
+                }
+                pipe.drawn(now);
+                pipe.landed(now);
+                reader.read(&bytes);
+                for card in [a, b] {
+                    let shown = reader.shown(card);
+                    if shown != last.get(&card).copied().flatten()
+                        && let Some(step) = shown
+                    {
+                        let t = u64::try_from(now.as_millis()).unwrap();
+                        let since = *first.entry(card).or_insert(t);
+                        seen.entry(card).or_default().push((t - since, step));
+                    }
+                    last.insert(card, shown);
+                }
+            }
+            while let Some(picture) = pipe.upload() {
+                reader.read(&picture);
+            }
+            if making.is_none()
+                && let Some(job) = pipe.ahead(&mut deck)
+            {
+                makes += 1;
+                let took = if makes == 1 { 100 } else { 5 };
+                making = Some((now + ms(took), job.run()));
+            }
+            now += ms(1);
+        }
+        assert!(
+            stalled,
+            "the first card's second step was written while owed"
+        );
+        let want_a: Seen = mains(10, 50)
+            .into_iter()
+            .map(|(t, f)| (if f >= 2 { t + held } else { t }, f))
+            .collect();
+        for (card, name, want) in [(a, "made ahead", want_a), (b, "owed", mains(10, 50))] {
+            if seen.get(&card) != Some(&want) {
+                let got = seen.get(&card);
+                bad.push(format!(
+                    "held {held} ms, the {name} card: {got:?}, want {want:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "a step held while a card's picture is owed:\n{}",
+        bad.join("\n")
+    );
+}
+
+/// An owed picture's wait counts from each frame's making, not its write
+/// (ADR-144): on a loaded machine a frame that owed the first step's
+/// picture took 66 ms to make, and the next frame put the entrance back by
+/// only what came after its write, so the clock passed the first step and
+/// its picture was never written. Here every frame that owes the picture,
+/// the reveal's too, takes `took` ms to make, or its write as long to land,
+/// while the picture is made, 150 ms: every step still shows, each main's
+/// 50 ms, from when the first is written, and no wait is counted twice.
+#[test]
+fn an_owed_picture_waits_from_each_frames_making_however_long_it_takes() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let mut bad = Vec::new();
+    for (took, landing) in [0, 8, 30, 66]
+        .into_iter()
+        .flat_map(|t| [(t, false), (t, true)])
+    {
+        let mut pipe = pipe(which, &facts, 10, 50);
+        pipe.owing(true);
+        let mut deck = Frames {
+            ids: vec!["a1b2c3"],
+            fresh: vec![image("a1b2c3")],
+            own: Vec::new(),
+        };
+        let mut reader = Reader::new(&deck.ids);
+        let card = image("a1b2c3");
+        // The card and its block in one frame: nothing was made ahead.
+        let mut now = Duration::ZERO;
+        reader.read(&pipe.frame(&mut deck, now));
+        pipe.feed(&block("a1b2c3"), now);
+        let (mut seen, mut first, mut last): (Seen, Option<u64>, Option<u8>) =
+            (Vec::new(), None, None);
+        let mut makes = 0u64;
+        let mut making: Option<(Duration, tiles_term::compose::pipe::Made)> = None;
+        let end = now + Duration::from_secs(3);
+        while now < end {
+            if making.as_ref().is_some_and(|(done, _)| *done <= now) {
+                let (_, made) = making.take().unwrap();
+                pipe.made(made);
+            }
+            if pipe.due().is_some_and(|d| d <= now) {
+                let bytes = pipe.frame(&mut deck, now);
+                // Each frame owing the picture, the reveal's too, is made,
+                // or lands, on a busy machine.
+                let slow = first.is_none() && !has_sixel(&bytes);
+                if slow && !landing {
+                    now += ms(took);
+                }
+                pipe.drawn(now);
+                if slow && landing {
+                    now += ms(took);
+                }
+                pipe.landed(now);
+                reader.read(&bytes);
+                let shown = reader.shown(card);
+                if shown != last
+                    && let Some(step) = shown
+                {
+                    let t = u64::try_from(now.as_millis()).unwrap();
+                    let since = *first.get_or_insert(t);
+                    seen.push((t - since, step));
+                }
+                last = shown;
+                continue;
+            }
+            if making.is_none()
+                && let Some(job) = pipe.ahead(&mut deck)
+            {
+                makes += 1;
+                let cost = if makes == 1 { 150 } else { 20 };
+                making = Some((now + ms(cost), job.run()));
+            }
+            now += ms(1);
+        }
+        let want = mains(10, 50);
+        if seen != want {
+            let how = if landing { "landing" } else { "made" };
+            bad.push(format!("frames {how} in {took} ms: {seen:?}"));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "main's {:?}; an owed card's entrance:\n{}",
+        mains(10, 50),
+        bad.join("\n")
+    );
+}
+
+/// On foot each step writes a whole picture, and foot may take one in
+/// slowly: on a loaded machine a step's 11 KB sixel reached the terminal
+/// 466 ms after its write began, longer than the whole entrance, and the
+/// next frame took it for the loop away (ADR-113): the clock went on to the
+/// settled card and steps 4 to 8 were never written. A write that lands
+/// late is no loop away: the entrance waits for it, and every step shows,
+/// each 50 ms after the one before reached the terminal.
+#[test]
+fn on_foot_a_step_that_lands_late_puts_the_entrance_back_and_none_is_lost() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let mut bad = Vec::new();
+    for stall in [100, 300, 466, 1500] {
+        let mut pipe = pipe(which, &facts, 10, 50);
+        pipe.owing(true);
+        let mut deck = Frames {
+            ids: vec!["a1b2c3"],
+            fresh: vec![image("a1b2c3")],
+            own: Vec::new(),
+        };
+        let mut reader = Reader::new(&deck.ids);
+        let card = image("a1b2c3");
+        let mut now = Duration::ZERO;
+        reader.read(&pipe.frame(&mut deck, now));
+        // The tool returned before its block: every picture made ahead.
+        while pipe.making().is_some() {
+            if let Some(job) = pipe.ahead(&mut deck) {
+                pipe.made(job.run());
+            }
+        }
+        pipe.feed(&block("a1b2c3"), now);
+        let (mut seen, mut first, mut last): (Seen, Option<u64>, Option<u8>) =
+            (Vec::new(), None, None);
+        let end = now + Duration::from_secs(4);
+        while now < end {
+            if pipe.due().is_some_and(|d| d <= now) {
+                let bytes = pipe.frame(&mut deck, now);
+                pipe.drawn(now);
+                // The third step's write reaches the terminal `stall` late.
+                if reader.shown(card) == Some(2) && has_sixel(&bytes) {
+                    now += ms(stall);
+                }
+                pipe.landed(now);
+                reader.read(&bytes);
+                let shown = reader.shown(card);
+                if shown != last
+                    && let Some(step) = shown
+                {
+                    let t = u64::try_from(now.as_millis()).unwrap();
+                    let since = *first.get_or_insert(t);
+                    seen.push((t - since, step));
+                }
+                last = shown;
+            }
+            // Each is made at once, between frames.
+            while let Some(job) = pipe.ahead(&mut deck) {
+                pipe.made(job.run());
+            }
+            now += ms(1);
+        }
+        let want: Seen = mains(10, 50)
+            .into_iter()
+            .map(|(t, f)| (if f >= 3 { t + stall } else { t }, f))
+            .collect();
+        if seen != want {
+            bad.push(format!("{stall} ms late: {seen:?}, want {want:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "a late step's write:\n{}", bad.join("\n"));
+}
+
+/// Live, `tiles run` in a pseudo-terminal as foot at a host load of 22 to
+/// 25: the loop began a frame that wrote a step and was held 429 to 511 ms
+/// before its bytes were made, no picture made in it; the next frame took
+/// the step for the loop away (ADR-113) and went on to the settled card,
+/// the steps after it never written. A frame held in its making is no loop
+/// away: the screen showed the step before it until its write landed, as
+/// for a write that lands late, and every step shows, each 50 ms after the
+/// one before reached the terminal. The reveal's frame too.
+#[test]
+fn on_foot_a_frame_held_in_its_making_puts_the_entrance_back_and_none_is_lost() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let mut bad = Vec::new();
+    for held in [None, Some(2)] {
+        for stall in [100, 300, 433, 1500] {
+            let mut pipe = pipe(which, &facts, 10, 50);
+            pipe.owing(true);
+            let mut deck = Frames {
+                ids: vec!["a1b2c3"],
+                fresh: vec![image("a1b2c3")],
+                own: Vec::new(),
+            };
+            let mut reader = Reader::new(&deck.ids);
+            let card = image("a1b2c3");
+            let mut now = Duration::ZERO;
+            reader.read(&pipe.frame(&mut deck, now));
+            // The tool returned before its block: every picture made ahead.
+            while pipe.making().is_some() {
+                if let Some(job) = pipe.ahead(&mut deck) {
+                    pipe.made(job.run());
+                }
+            }
+            pipe.feed(&block("a1b2c3"), now);
+            let (mut seen, mut first, mut last): (Seen, Option<u64>, Option<u8>) =
+                (Vec::new(), None, None);
+            let end = now + Duration::from_secs(4);
+            while now < end {
+                if pipe.due().is_some_and(|d| d <= now) {
+                    let bytes = pipe.frame(&mut deck, now);
+                    // The frame that writes the reveal, or the third step,
+                    // has its bytes made `stall` after it began.
+                    if reader.shown(card) == held && has_sixel(&bytes) {
+                        now += ms(stall);
+                    }
+                    pipe.drawn(now);
+                    pipe.landed(now);
+                    reader.read(&bytes);
+                    let shown = reader.shown(card);
+                    if shown != last
+                        && let Some(step) = shown
+                    {
+                        let t = u64::try_from(now.as_millis()).unwrap();
+                        let since = *first.get_or_insert(t);
+                        seen.push((t - since, step));
+                    }
+                    last = shown;
+                }
+                // Each is made at once, between frames.
+                while let Some(job) = pipe.ahead(&mut deck) {
+                    pipe.made(job.run());
+                }
+                now += ms(1);
+            }
+            // The reveal's wait is before its first frame shows.
+            let shift = if held.is_some() { stall } else { 0 };
+            let want: Seen = mains(10, 50)
+                .into_iter()
+                .map(|(t, f)| (if f >= 3 { t + shift } else { t }, f))
+                .collect();
+            if seen != want {
+                bad.push(format!(
+                    "frame of step {held:?} held {stall} ms: {seen:?}, want {want:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "a frame held in its making:\n{}",
+        bad.join("\n")
+    );
+}
+
+fn has_sixel(bytes: &[u8]) -> bool {
+    bytes.windows(2).any(|w| w == b"\x1bP")
+}
+
+fn has(bytes: &[u8], text: &str) -> bool {
+    bytes.windows(text.len()).any(|w| w == text.as_bytes())
+}
+
+/// What the agent does at one millisecond of [`on_foot`]: told the step on
+/// screen and how long since it showed, it may feed the pipe, or run it, and
+/// gives the milliseconds that took.
+type Agent<'a> = &'a mut dyn FnMut(&mut Pipe, &mut Frames, Option<u8>, u64, Duration) -> u64;
+
+/// Card `a1b2c3` played on foot as the run loop does, every picture made
+/// ahead: a frame when one is due, its making and then its landing taking
+/// the milliseconds `cost` gives for its bytes, and `agent` at every
+/// millisecond. The steps as the terminal shows them.
+fn on_foot(agent: Agent<'_>, cost: &mut dyn FnMut(&[u8]) -> (u64, u64)) -> Seen {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let mut pipe = pipe(which, &facts, 10, 50);
+    pipe.owing(true);
+    let mut deck = Frames {
+        ids: vec!["a1b2c3"],
+        fresh: vec![image("a1b2c3")],
+        own: Vec::new(),
+    };
+    let mut reader = Reader::new(&deck.ids);
+    let card = image("a1b2c3");
+    let mut now = Duration::ZERO;
+    reader.read(&pipe.frame(&mut deck, now));
+    // The tool returned before its block: every picture made ahead.
+    while pipe.making().is_some() {
+        if let Some(job) = pipe.ahead(&mut deck) {
+            pipe.made(job.run());
+        }
+    }
+    pipe.feed(&block("a1b2c3"), now);
+    let (mut seen, mut first, mut last, mut since): (Seen, Option<u64>, Option<u8>, u64) =
+        (Vec::new(), None, None, 0);
+    let millis = |t: Duration| u64::try_from(t.as_millis()).unwrap();
+    let end = now + Duration::from_secs(2);
+    while now < end {
+        now += ms(agent(&mut pipe, &mut deck, last, millis(now) - since, now));
+        if pipe.due().is_some_and(|d| d <= now) {
+            let bytes = pipe.frame(&mut deck, now);
+            let (making, landing) = cost(&bytes);
+            now += ms(making);
+            pipe.drawn(now);
+            now += ms(landing);
+            pipe.landed(now);
+            reader.read(&bytes);
+            let shown = reader.shown(card);
+            if shown != last
+                && let Some(step) = shown
+            {
+                since = millis(now);
+                let at = *first.get_or_insert(since);
+                seen.push((since - at, step));
+            }
+            last = shown;
+        }
+        while let Some(job) = pipe.ahead(&mut deck) {
+            pipe.made(job.run());
+        }
+        now += ms(1);
+    }
+    seen
+}
+
+/// The line the agent writes in [`on_foot`]'s text frames, over the last.
+fn line(n: u64) -> Vec<u8> {
+    format!("\r\x1b[Kthe agent writes, {n} tokens").into_bytes()
+}
+
+/// A frame that writes no step's picture is no step held: on foot at a host
+/// load of 17 a frame of the agent's text, made 10 ms after a step, was
+/// held 40 ms in its making, and the entrance waited as long, that step on
+/// screen 90 ms (ADR-144). Only a frame that writes a step's picture, or
+/// the reveal, puts the entrance back: the agent writes a line 2 ms into
+/// a step, the frame that writes it, no picture in it, takes tens of ms to
+/// make and to land, and every step still shows at main's times.
+#[test]
+fn on_foot_a_slow_frame_of_the_agents_text_puts_no_step_back() {
+    let mut bad = Vec::new();
+    for step in [1, 3, 7] {
+        for (making, landing) in [(20, 0), (0, 20), (15, 15), (20, 20)] {
+            let mut wrote = false;
+            let seen = on_foot(
+                &mut |pipe, _, shown, since, now| {
+                    if shown == Some(step) && since == 2 && !wrote {
+                        wrote = true;
+                        pipe.feed(&line(1), now);
+                    }
+                    0
+                },
+                &mut |bytes| {
+                    if !has(bytes, "the agent writes") {
+                        return (0, 0);
+                    }
+                    assert!(!has_sixel(bytes), "the line's frame writes no picture");
+                    (making, landing)
+                },
+            );
+            if seen != mains(10, 50) {
+                bad.push(format!(
+                    "a line in step {step}, its frame {making} ms in its making \
+                     and {landing} ms landing: {seen:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "main's {:?}; a slow frame of text:\n{}",
+        mains(10, 50),
+        bad.join("\n")
+    );
+}
+
+/// A frame that only sends again the step on screen, its card moved, is no
+/// step held: the terminal showed that step all along (ADR-144). The agent
+/// opens a line above the block 2 ms into a step, the card moves down a
+/// row, and the frame that writes it there, the same picture, takes tens
+/// of ms to make and to land: every step still shows at main's times.
+#[test]
+fn on_foot_a_slow_frame_that_moves_the_card_puts_no_step_back() {
+    let mut bad = Vec::new();
+    for step in [1, 3, 7] {
+        for (making, landing) in [(20, 0), (0, 20), (15, 15), (20, 20)] {
+            let moved = std::cell::Cell::new(None::<bool>);
+            let seen = on_foot(
+                &mut |pipe, _, shown, since, now| {
+                    if shown == Some(step) && since == 2 && moved.get().is_none() {
+                        moved.set(Some(false));
+                        pipe.feed(b"\x1b[H\x1b[L\x1b[11;1H", now);
+                    }
+                    0
+                },
+                &mut |bytes| {
+                    if moved.get() != Some(false) {
+                        return (0, 0);
+                    }
+                    moved.set(Some(true));
+                    assert!(has_sixel(bytes), "the moved card's picture is sent again");
+                    (making, landing)
+                },
+            );
+            assert_eq!(moved.get(), Some(true), "the card moved in step {step}");
+            if seen != mains(10, 50) {
+                bad.push(format!(
+                    "the card moved in step {step}, its frame {making} ms in its \
+                     making and {landing} ms landing: {seen:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "main's {:?}; a slow frame that moves the card:\n{}",
+        mains(10, 50),
+        bad.join("\n")
+    );
+}
+
+/// Whether `bytes` write a sixel of card `index` of the deck's ids.
+fn has_sixel_of(bytes: &[u8], index: usize) -> bool {
+    let text = String::from_utf8_lossy(bytes);
+    text.match_indices("\x1bP0;1;0q")
+        .any(|(at, _)| of_colour(&text[at..]).is_some_and(|(i, _)| i == index))
+}
+
+/// Makes, one after another, every picture the pipe has to make now, as
+/// the maker does between frames: a picture asked for again and again,
+/// past the most made ahead, fails.
+fn make_all(pipe: &mut Pipe, deck: &mut Frames) {
+    for _ in 0..64 {
+        let Some(job) = pipe.ahead(deck) else {
+            return;
+        };
+        pipe.made(job.run());
+    }
+    panic!("a picture is asked for again and again");
+}
+
+/// A new picture of a card that is not entering is no step held (ADR-144):
+/// only a step's picture, or the reveal's, puts the entrance back. A first
+/// card has settled at the top of the screen and a second enters below it;
+/// the agent writes a line at the foot 2 ms into a step, the screen scrolls
+/// a row, and the first card, its top row gone, is cut anew. The frame
+/// that writes its new picture, once made, takes tens of ms to make and to
+/// land, all before the next step is due: every step of the second card
+/// still shows at main's times.
+#[test]
+fn on_foot_a_slow_frame_that_cuts_a_settled_card_anew_puts_no_step_back() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let millis = |t: Duration| u64::try_from(t.as_millis()).unwrap();
+    let mut bad = Vec::new();
+    for step in [1, 3, 7] {
+        for (making, landing) in [(20, 0), (0, 20), (15, 15), (10, 20)] {
+            let mut pipe = pipe(which, &facts, 10, 50);
+            pipe.owing(true);
+            let mut deck = Frames {
+                ids: vec!["a1b2c3", "d4e5f6"],
+                fresh: Vec::new(),
+                own: Vec::new(),
+            };
+            let mut reader = Reader::new(&deck.ids);
+            let (a, b) = (image("a1b2c3"), image("d4e5f6"));
+            let mut now = Duration::ZERO;
+            // Each card's tool returned before its block: all made ahead.
+            for (id, card) in [("a1b2c3", a), ("d4e5f6", b)] {
+                deck.fresh.push(card);
+                reader.read(&pipe.frame(&mut deck, now));
+                make_all(&mut pipe, &mut deck);
+                pipe.feed(&block(id), now);
+                if card == b {
+                    break;
+                }
+                // The first card plays its whole entrance and settles.
+                let end = now + Duration::from_secs(1);
+                while now < end {
+                    if pipe.due().is_some_and(|d| d <= now) {
+                        let bytes = pipe.frame(&mut deck, now);
+                        pipe.drawn(now);
+                        pipe.landed(now);
+                        reader.read(&bytes);
+                    }
+                    make_all(&mut pipe, &mut deck);
+                    now += ms(1);
+                }
+                assert_eq!(reader.shown(a), Some(SETTLED), "the first card settled");
+            }
+            let (mut seen, mut first, mut last, mut since): (Seen, Option<u64>, Option<u8>, u64) =
+                (Vec::new(), None, None, 0);
+            // None, the line not written yet; then whether the first card's
+            // new picture was written.
+            let mut cut = None::<bool>;
+            let end = now + Duration::from_secs(2);
+            while now < end {
+                if last == Some(step) && millis(now) - since == 2 && cut.is_none() {
+                    cut = Some(false);
+                    pipe.feed(b"\x1b[24;1H\r\nthe agent writes", now);
+                }
+                if pipe.due().is_some_and(|d| d <= now) {
+                    let bytes = pipe.frame(&mut deck, now);
+                    let slow = cut == Some(false) && has_sixel_of(&bytes, 0);
+                    if slow {
+                        cut = Some(true);
+                        assert!(
+                            !has_sixel_of(&bytes, 1),
+                            "the frame that cuts the settled card anew writes no step"
+                        );
+                        now += ms(making);
+                    }
+                    pipe.drawn(now);
+                    if slow {
+                        now += ms(landing);
+                    }
+                    pipe.landed(now);
+                    reader.read(&bytes);
+                    let shown = reader.shown(b);
+                    if shown != last
+                        && let Some(s) = shown
+                    {
+                        since = millis(now);
+                        let at = *first.get_or_insert(since);
+                        seen.push((since - at, s));
+                    }
+                    last = shown;
+                }
+                make_all(&mut pipe, &mut deck);
+                now += ms(1);
+            }
+            assert_eq!(
+                cut,
+                Some(true),
+                "the settled card was cut anew in step {step}"
+            );
+            if seen != mains(10, 50) {
+                bad.push(format!(
+                    "the settled card cut anew in step {step}, its frame {making} ms \
+                     in its making and {landing} ms landing: {seen:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "main's {:?}; a slow frame that cuts a settled card anew:\n{}",
+        mains(10, 50),
+        bad.join("\n")
+    );
+}
+
+/// The agent streams its answer while a card enters: a frame of its text
+/// every 8 ms, the loop's floor, until 10 ms before each step is due, each
+/// taking 1 ms to make and 1 to land, no picture in any. None of them puts
+/// the entrance back (ADR-144): it does not drift, every step at main's
+/// times.
+#[test]
+fn on_foot_the_agent_streaming_at_the_floor_does_not_make_the_entrance_drift() {
+    let mut n = 0;
+    let seen = on_foot(
+        &mut |pipe, _, shown, since, now| {
+            if shown.is_some_and(|s| s != SETTLED) && since < 40 {
+                n += 1;
+                pipe.feed(&line(n), now);
+            }
+            0
+        },
+        &mut |bytes| {
+            if !has(bytes, "the agent writes") {
+                return (0, 0);
+            }
+            assert!(!has_sixel(bytes), "a frame of text writes no picture");
+            (1, 1)
+        },
+    );
+    assert!(n > 0, "the agent wrote");
+    assert_eq!(seen, mains(10, 50), "the agent streaming at the floor");
+}
+
+/// A call for a frame while the agent's update is open after a resize makes
+/// none (ADR-144): it writes nothing, and the loop telling it was written
+/// and landed, 10 and 20 ms on, moves no step. The update ends at once
+/// after, the screen is drawn at its new size, and every step shows at
+/// main's times.
+#[test]
+fn on_foot_no_frame_made_puts_no_step_back() {
+    let ms = Duration::from_millis;
+    let mut stage = 0;
+    let seen = on_foot(
+        &mut |pipe, deck, shown, since, now| {
+            if shown != Some(3) {
+                return 0;
+            }
+            match (stage, since) {
+                (0, 2) => {
+                    pipe.feed(b"\x1b[?2026h", now);
+                    let _ = pipe.resize(ROWS + 1, COLS, now);
+                }
+                (1, _) => {
+                    assert!(pipe.frame(deck, now).is_empty(), "no frame is made");
+                    pipe.drawn(now + ms(10));
+                    pipe.landed(now + ms(20));
+                    stage += 1;
+                    return 20;
+                }
+                (2, _) => {
+                    pipe.feed(b"\x1b[?2026l", now);
+                }
+                _ => return 0,
+            }
+            stage += 1;
+            0
+        },
+        &mut |_| (0, 0),
+    );
+    assert_eq!(
+        stage, 3,
+        "the update opened, a frame asked for, the update closed"
+    );
+    assert_eq!(seen, mains(10, 50), "no frame made");
+}
+
+/// Two cards enter apart, as two tool blocks the agent writes in different
+/// reads, every picture made ahead: the second's block comes 20 ms after
+/// the first's. The frame that writes the second card's second step, and
+/// none of the first's, is held `held` ms in its making. The terminal
+/// showed the first card's step all that while (ADR-144): its entrance
+/// waits only as far as the hold ran past its next step, which shows once
+/// the loop is free, each step after it main's 50 ms on; a hold over
+/// before that step was due moves none of its steps. The second card's
+/// steps from the held one come as much later.
+#[test]
+fn on_foot_another_cards_held_step_puts_an_entrance_back_only_past_its_next_step() {
+    let (_, which, facts) = routes()
+        .into_iter()
+        .find(|(name, ..)| *name == "foot")
+        .unwrap();
+    let ms = Duration::from_millis;
+    let millis = |t: Duration| u64::try_from(t.as_millis()).unwrap();
+    let mut bad = Vec::new();
+    for held in [10, 20, 40, 400] {
+        let mut pipe = pipe(which, &facts, 10, 50);
+        pipe.owing(true);
+        let (a, b) = (image("a1b2c3"), image("d4e5f6"));
+        let mut deck = Frames {
+            ids: vec!["a1b2c3", "d4e5f6"],
+            fresh: vec![a, b],
+            own: Vec::new(),
+        };
+        let mut reader = Reader::new(&deck.ids);
+        let mut now = Duration::ZERO;
+        reader.read(&pipe.frame(&mut deck, now));
+        // Both tools returned before their blocks: all made ahead.
+        while pipe.making().is_some() {
+            if let Some(job) = pipe.ahead(&mut deck) {
+                pipe.made(job.run());
+            }
+        }
+        pipe.feed(&block("a1b2c3"), now);
+        let mut seen: HashMap<CardId, Seen> = HashMap::new();
+        let mut first: HashMap<CardId, u64> = HashMap::new();
+        let mut last: HashMap<CardId, Option<u8>> = HashMap::new();
+        let mut hold = None;
+        let end = now + Duration::from_secs(2);
+        while now < end {
+            if now == ms(20) {
+                pipe.feed(&block("d4e5f6"), now);
+            }
+            if pipe.due().is_some_and(|d| d <= now) {
+                let bytes = pipe.frame(&mut deck, now);
+                let holds = hold.is_none()
+                    && reader.shown(b) == Some(1)
+                    && has_sixel_of(&bytes, 1)
+                    && !has_sixel_of(&bytes, 0);
+                if holds {
+                    let from = millis(now);
+                    now += ms(held);
+                    hold = Some((from, millis(now)));
+                }
+                pipe.drawn(now);
+                pipe.landed(now);
+                reader.read(&bytes);
+                for card in [a, b] {
+                    let shown = reader.shown(card);
+                    if shown != last.get(&card).copied().flatten()
+                        && let Some(step) = shown
+                    {
+                        let t = millis(now);
+                        let since = *first.entry(card).or_insert(t);
+                        seen.entry(card).or_default().push((t - since, step));
+                    }
+                    last.insert(card, shown);
+                }
+                // Free again, the loop looks for a frame due at once.
+                if holds {
+                    continue;
+                }
+            }
+            while let Some(job) = pipe.ahead(&mut deck) {
+                pipe.made(job.run());
+            }
+            now += ms(1);
+        }
+        let Some((from, freed)) = hold else {
+            bad.push(format!(
+                "held {held} ms: the second card's step was never held"
+            ));
+            continue;
+        };
+        let a0 = first.get(&a).copied().unwrap_or_default();
+        let want_a = past_a_hold(a0, from, freed);
+        let want_b: Seen = mains(10, 50)
+            .into_iter()
+            .map(|(t, f)| (if f >= 2 { t + held } else { t }, f))
+            .collect();
+        for (card, name, want) in [(a, "first", want_a), (b, "second", want_b)] {
+            if seen.get(&card) != Some(&want) {
+                let got = seen.get(&card);
+                bad.push(format!(
+                    "held {held} ms, the {name} card: {got:?}, want {want:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "another card's step held:\n{}",
+        bad.join("\n")
+    );
+}
+
+/// Main's frames of a card first shown at `a0`, the loop held from `from`
+/// to `freed`: a step due while it was held shows once it is free, and each
+/// after it its 50 ms.
+fn past_a_hold(a0: u64, from: u64, freed: u64) -> Seen {
+    let mut want: Seen = Vec::new();
+    for (t, f) in mains(10, 50) {
+        let after = want.last().map_or(t, |(p, _)| p + 50);
+        let at = if a0 + after > from {
+            after.max(freed - a0)
+        } else {
+            after
+        };
+        want.push((at, f));
+    }
+    want
+}
+
+/// On a busy host the loop may wake late between frames, no frame made
+/// meanwhile: live, at a load of 22 to 25, it was held 429 and 511 ms. A
+/// late wake is no loop away (ADR-144): the step it finds due shows then,
+/// each after it main's 50 ms on, and none is lost, however late.
+#[test]
+fn on_foot_a_loop_that_wakes_late_between_frames_loses_no_step() {
+    for late in [100, 500, 1500] {
+        let mut woke = false;
+        let seen = on_foot(
+            &mut |_, _, shown, since, _| {
+                if !woke && shown == Some(3) && since == 2 {
+                    woke = true;
+                    return late;
+                }
+                0
+            },
+            &mut |_| (0, 0),
+        );
+        assert!(woke, "the loop woke late");
+        // Step 4 was due at 150 ms; the loop woke at 102 + `late`.
+        let shift = (102 + late).saturating_sub(150);
+        let want: Seen = mains(10, 50)
+            .into_iter()
+            .map(|(t, f)| (if f >= 4 { t + shift } else { t }, f))
+            .collect();
+        assert_eq!(seen, want, "the loop woke {late} ms late");
+    }
+}
+
+/// A session suspended is the loop away (ADR-113): no step showed while
+/// the terminal was the shell's, and once resumed the entrance goes on by
+/// the clock, its card settled after its whole length.
+#[test]
+fn on_foot_a_session_suspended_goes_on_by_the_clock() {
+    let mut away = false;
+    let seen = on_foot(
+        &mut |pipe, _, shown, since, _| {
+            if !away && shown == Some(3) && since == 2 {
+                away = true;
+                let _ = pipe.suspend();
+                let _ = pipe.resume();
+                return 500;
+            }
+            0
+        },
+        &mut |_| (0, 0),
+    );
+    assert!(away, "the session was suspended");
+    let steps: Vec<u8> = seen.iter().map(|(_, f)| *f).collect();
+    assert_eq!(steps, [1, 2, 3, SETTLED], "suspended 500 ms: {seen:?}");
+    assert!(seen[3].0 >= 602, "settled once resumed: {seen:?}");
 }
 
 /// A picture made ahead that panics is counted, and none is made ahead

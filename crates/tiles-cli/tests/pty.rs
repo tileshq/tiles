@@ -786,3 +786,396 @@ fn kitty_swaps_a_card_in_place_when_the_theme_changes() {
     );
     done(&lab);
 }
+
+/// The kitty graphics question.
+const GRAPHICS: &str = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+
+/// Every question a terminal was asked at startup, byte for byte, the kitty
+/// graphics question first.
+const ASKED_BEFORE: &str = concat!(
+    "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
+    "\x1b[>0q\x1b[16t\x1b]11;?\x1b\\",
+    "\x1bP+q6b697474792d71756572792d6470695f78\x1b\\",
+    "\x1bP+q6b697474792d71756572792d6f735f6e616d65\x1b\\",
+    "\x1bP+q6b697474792d71756572792d666f6e745f73697a65\x1b\\",
+    "\x1b]1337;ReportCellSize\x1b\\",
+    "\x1b[c"
+);
+
+/// The XTGETTCAP questions (kitty's `dpi_x`, `os_name`, `font_size`), which
+/// Terminal.app prints and GNU screen writes to its terminal as text.
+const XTGETTCAP: [&str; 3] = [
+    "\x1bP+q6b697474792d71756572792d6470695f78\x1b\\",
+    "\x1bP+q6b697474792d71756572792d6f735f6e616d65\x1b\\",
+    "\x1bP+q6b697474792d71756572792d666f6e745f73697a65\x1b\\",
+];
+
+/// The terminals of [`PLAIN`] that show a DCS string's body.
+const PRINTS_DCS: [&str; 2] = ["Terminal.app", "GNU screen"];
+
+/// What a plain terminal named `name` in [`PLAIN`] is asked: the questions
+/// of before but the kitty graphics question, and where it shows a DCS
+/// string's body ([`PRINTS_DCS`]) but the XTGETTCAP questions too.
+fn plain_asked(name: &str) -> String {
+    let mut asked = ASKED_BEFORE[GRAPHICS.len()..].to_string();
+    if PRINTS_DCS.contains(&name) {
+        for q in XTGETTCAP {
+            asked = asked.replace(q, "");
+        }
+    }
+    asked
+}
+
+/// The variables a terminal sets, as a list of its name and value.
+type Vars = &'static [(&'static str, &'static str)];
+
+/// Terminals that draw text whatever they answer, by what Tiles can see
+/// before it asks: none of them is sent the kitty graphics question.
+const PLAIN: &[(&str, Vars)] = &[
+    (
+        "Terminal.app",
+        &[
+            ("TERM_PROGRAM", "Apple_Terminal"),
+            ("TERM", "xterm-256color"),
+        ],
+    ),
+    (
+        "tmux",
+        &[
+            ("TERM_PROGRAM", "tmux"),
+            ("TERM", "tmux-256color"),
+            ("TMUX", "/t,1,0"),
+            ("KITTY_WINDOW_ID", "1"),
+        ],
+    ),
+    (
+        "an older tmux",
+        &[("TERM", "xterm-256color"), ("TMUX", "/t,1,0")],
+    ),
+    (
+        "tmux over ssh",
+        &[("TERM", "tmux-256color"), ("SSH_CONNECTION", "a 1 b 2")],
+    ),
+    (
+        "GNU screen",
+        &[("TERM", "screen.xterm-256color"), ("STY", "1.a")],
+    ),
+    ("the Linux console", &[("TERM", "linux")]),
+    (
+        "Alacritty",
+        &[("TERM", "alacritty"), ("ALACRITTY_WINDOW_ID", "1")],
+    ),
+    (
+        "GNOME Terminal",
+        &[("TERM", "xterm-256color"), ("VTE_VERSION", "7600")],
+    ),
+];
+
+/// Terminals the list does not name: asked every question, as before it.
+const ASKED: &[(&str, Vars)] = &[
+    (
+        "kitty",
+        &[("TERM", "xterm-kitty"), ("KITTY_WINDOW_ID", "1")],
+    ),
+    (
+        "kitty started from Terminal.app",
+        &[
+            ("TERM", "xterm-kitty"),
+            ("KITTY_WINDOW_ID", "1"),
+            ("TERM_PROGRAM", "Apple_Terminal"),
+        ],
+    ),
+    (
+        "kitty with TERM=xterm-256color started from Terminal.app",
+        &[
+            ("TERM", "xterm-256color"),
+            ("KITTY_WINDOW_ID", "1"),
+            ("TERM_PROGRAM", "Apple_Terminal"),
+        ],
+    ),
+    (
+        "Terminal.app carrying a Warp, herdr and kitty shell's variables, \
+         named kitty inside herdr as tiles run names it",
+        &[
+            ("TERM_PROGRAM", "Apple_Terminal"),
+            ("TERM", "xterm-256color"),
+            ("WARP_SESSION_ID", "w"),
+            ("HERDR_PANE_ID", "p1"),
+            ("KITTY_WINDOW_ID", "1"),
+        ],
+    ),
+    (
+        "Ghostty",
+        &[("TERM", "xterm-ghostty"), ("TERM_PROGRAM", "ghostty")],
+    ),
+    (
+        "Warp",
+        &[("TERM_PROGRAM", "WarpTerminal"), ("TERM", "xterm-256color")],
+    ),
+    (
+        "iTerm2",
+        &[("TERM_PROGRAM", "iTerm.app"), ("TERM", "xterm-256color")],
+    ),
+    (
+        "WezTerm",
+        &[("TERM_PROGRAM", "WezTerm"), ("TERM", "xterm-256color")],
+    ),
+    (
+        "VS Code",
+        &[("TERM_PROGRAM", "vscode"), ("TERM", "xterm-256color")],
+    ),
+    (
+        "Rex",
+        &[("TERM_PROGRAM", "rex"), ("TERM", "xterm-256color")],
+    ),
+    ("foot", &[("TERM", "foot")]),
+    (
+        "Windows Terminal",
+        &[("WT_SESSION", "x"), ("TERM", "xterm-256color")],
+    ),
+    (
+        "xterm",
+        &[("TERM", "xterm"), ("XTERM_VERSION", "XTerm(390)")],
+    ),
+    (
+        "Konsole",
+        &[("TERM", "xterm-256color"), ("KONSOLE_VERSION", "230805")],
+    ),
+    (
+        "herdr in a shell that came from tmux",
+        &[
+            ("TERM_PROGRAM", "herdr"),
+            ("TERM", "xterm-256color"),
+            ("TMUX", "/t,1,0"),
+        ],
+    ),
+    (
+        "an unnamed terminal over ssh",
+        &[("TERM", "xterm-256color"), ("SSH_CONNECTION", "a 1 b 2")],
+    ),
+    ("no TERM", &[]),
+    ("TERM=dumb", &[("TERM", "dumb")]),
+    (
+        "TILES_TERMINAL names another in Terminal.app",
+        &[
+            ("TERM_PROGRAM", "Apple_Terminal"),
+            ("TILES_TERMINAL", "unknown"),
+        ],
+    ),
+];
+
+/// Every way Tiles asks the terminal, as a shell types it: `tiles run`, the
+/// line the shell wiring runs, a resumed session, and `tiles doctor` and
+/// `tiles check` on the terminal and with one end in a pipe.
+const WAYS: &[&str] = &[
+    "\"$TILES\" run codex",
+    "\"$TILES\" run --from-shell codex",
+    "\"$TILES\" run --from-shell codex resume 0199",
+    "\"$TILES\" doctor",
+    "\"$TILES\" check",
+    "\"$TILES\" doctor | cat",
+    "\"$TILES\" check | cat",
+    "echo | \"$TILES\" doctor",
+];
+
+/// Runs `line` in a pseudo-terminal with only `vars` naming the terminal,
+/// which answers device attributes once asked; returns every byte written.
+fn typed(lab: &Lab, line: &str, vars: Vars) -> Vec<u8> {
+    use std::io::Write as _;
+    let (mut pty, pts) = pty_process::blocking::open().unwrap();
+    pty.resize(pty_process::Size::new(40, 120)).unwrap();
+    let mut child = pty_process::blocking::Command::new("/bin/sh")
+        .args(["-c", line])
+        .env_clear()
+        .env("TILES", TILES)
+        .env("PATH", format!("{}:/usr/bin:/bin", lab.bin.display()))
+        .env("HOME", lab.dir.join("home"))
+        .env("TILES_CONFIG_DIR", lab.dir.join("config"))
+        .env("TILES_STATE_DIR", lab.dir.join("config"))
+        .env("TILES_CACHE_DIR", &lab.cache)
+        .env("TILES_CELL_PX", "16x32")
+        .env("TILES_UPDATE_CHECK", "off")
+        .env("TILES_WINDOW", "off")
+        .envs(vars.iter().copied())
+        .spawn(pts)
+        .unwrap();
+    let mut out = Vec::new();
+    let mut buf = vec![0u8; 65536];
+    let mut answered = false;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        match pty.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+        }
+        if !answered && has(&out, b"\x1b[c") {
+            answered = true;
+            pty.write_all(b"\x1b[?1;2c").unwrap();
+        }
+    }
+    let _ = child.wait();
+    out
+}
+
+/// What Terminal.app shows: it knows no string sequence but OSC, and of any
+/// other (APC, PM, SOS, DCS) it drops the introducer and the closing ST and
+/// prints the body. GNU screen writes a DCS string's body to its terminal
+/// the same way.
+fn printed(bytes: &[u8]) -> String {
+    let mut kept = Vec::new();
+    let mut in_body = false;
+    let mut at = 0;
+    while at < bytes.len() {
+        let next = bytes.get(at + 1);
+        if bytes[at] == 0x1b && matches!(next, Some(b'_' | b'^' | b'X' | b'P')) {
+            in_body = true;
+            at += 2;
+        } else if in_body && bytes[at] == 0x1b && next == Some(&b'\\') {
+            in_body = false;
+            at += 2;
+        } else {
+            kept.push(bytes[at]);
+            at += 1;
+        }
+    }
+    let mut term = vt100::Parser::new(40, 120, 400);
+    term.process(&kept);
+    term.screen().contents()
+}
+
+/// A lab whose harnesses print one line and stop.
+fn quiet_lab(name: &str) -> Lab {
+    let lab = lab(name);
+    for harness in ["codex", "claude", "opencode", "pi"] {
+        let file = lab.bin.join(harness);
+        std::fs::write(
+            &file,
+            format!("#!/bin/sh\n{ANSWERS_VERSION}echo \"{harness} here [$*]\"\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+    }
+    lab
+}
+
+#[test]
+fn a_plain_terminal_is_never_shown_the_kitty_graphics_question() {
+    let lab = quiet_lab("plain");
+    for (name, vars) in PLAIN {
+        for way in WAYS {
+            let out = typed(&lab, way, vars);
+            let shown = printed(&out);
+            assert!(!shown.contains("Gi=31"), "{name}, {way}: {shown}");
+            assert!(!has(&out, b"\x1b_"), "{name}, {way}: a sequence it has not");
+            // The rest is asked as it was, in one write.
+            let rest = plain_asked(name);
+            assert!(out.starts_with(rest.as_bytes()), "{name}, {way}: {shown}");
+            if PRINTS_DCS.contains(name) {
+                assert!(!shown.contains("+q"), "{name}, {way}: {shown}");
+            }
+        }
+    }
+    done(&lab);
+}
+
+#[test]
+fn every_other_terminal_is_asked_as_before_byte_for_byte() {
+    let before = ASKED_BEFORE;
+    let lab = quiet_lab("asked");
+    for (name, vars) in ASKED {
+        for way in WAYS {
+            let out = typed(&lab, way, vars);
+            assert!(
+                out.starts_with(before.as_bytes()),
+                "{name}, {way}: {:?}",
+                String::from_utf8_lossy(&out)
+            );
+            assert!(
+                !has(&out[before.len()..], b"\x1b_Gi=31"),
+                "{name}, {way}: asked once"
+            );
+        }
+    }
+    done(&lab);
+}
+
+/// `--terminal` counts before the question as it does after it.
+#[test]
+fn the_terminal_flag_says_whether_the_question_is_asked() {
+    let lab = quiet_lab("flag");
+    let run = |terminal: &str, vars: Vars| {
+        let line = format!("\"$TILES\" run --terminal {terminal} codex");
+        typed(&lab, &line, vars).starts_with(b"\x1b_Gi=31")
+    };
+    assert!(!run("apple-terminal", &[("TERM", "xterm-kitty")]));
+    assert!(run("unknown", PLAIN[0].1));
+    done(&lab);
+}
+
+#[test]
+fn every_harness_starts_on_a_plain_terminal_with_its_arguments() {
+    let lab = quiet_lab("harnesses");
+    for harness in ["codex", "claude", "opencode", "pi"] {
+        for start in ["run", "run --from-shell"] {
+            let line = format!("\"$TILES\" {start} {harness} last-words");
+            let out = typed(&lab, &line, PLAIN[0].1);
+            let shown = printed(&out);
+            assert!(
+                shown.contains(&format!("{harness} here [")) && shown.contains("last-words"),
+                "{line}: {shown}"
+            );
+            assert!(!shown.contains("Gi=31"), "{line}: {shown}");
+            assert!(!shown.contains("+q"), "{line}: {shown}");
+            assert!(!has(&out, b"\x1b_"), "{line}");
+        }
+    }
+    done(&lab);
+}
+
+#[test]
+fn doctor_and_check_say_the_graphics_question_was_not_asked() {
+    let lab = quiet_lab("not-asked");
+    let vars = PLAIN[0].1;
+    let doctor = printed(&typed(&lab, "\"$TILES\" doctor | head -5", vars));
+    assert!(doctor.starts_with("tiles "), "{doctor}");
+    assert!(
+        doctor.contains("terminal: apple-terminal, route text (TERM_PROGRAM=Apple_Terminal)"),
+        "{doctor}"
+    );
+    assert!(
+        doctor.contains("  answers: kitty graphics not asked, sixel no"),
+        "{doctor}"
+    );
+    let check = printed(&typed(&lab, "\"$TILES\" check | head -5", vars));
+    assert!(check.starts_with("pass version: "), "{check}");
+    assert!(
+        check.contains("fail graphics: kitty not asked, sixel no, for the text route"),
+        "{check}"
+    );
+    done(&lab);
+}
+
+/// A kitty started from Terminal.app keeps its `TERM_PROGRAM`: it is asked
+/// and described as kitty, the terminal its route is decided for.
+#[test]
+fn doctor_and_check_ask_and_name_the_terminal_the_route_is_for() {
+    let lab = quiet_lab("named");
+    let vars: Vars = &[
+        ("TERM", "xterm-256color"),
+        ("KITTY_WINDOW_ID", "1"),
+        ("TERM_PROGRAM", "Apple_Terminal"),
+    ];
+    let doctor = printed(&typed(&lab, "\"$TILES\" doctor | head -5", vars));
+    assert!(
+        doctor.contains("terminal: kitty, route kitty-placeholders"),
+        "{doctor}"
+    );
+    assert!(doctor.contains("  answers: kitty graphics no,"), "{doctor}");
+    let check = printed(&typed(&lab, "\"$TILES\" check | head -5", vars));
+    assert!(
+        check.contains("graphics: kitty no, sixel no, for the kitty-placeholders route"),
+        "{check}"
+    );
+    done(&lab);
+}

@@ -458,7 +458,7 @@ esac",
         assert!(asks, "{said:?}");
         assert!(!said.concat().contains("cannot be used"), "{said:?}");
         let doctor = self.doctor();
-        let line = format!("omni: configured for {HOST}, API key set in the Keychain");
+        let line = format!("omni: connected to {HOST}, API key set in the Keychain");
         assert!(doctor.contains(&line), "{doctor}");
         let setup = self.setup();
         assert!(
@@ -475,10 +475,14 @@ esac",
         assert!(!asks, "{said:?}");
         assert!(!said.concat().contains("cannot be used"), "{said:?}");
         let doctor = self.doctor();
-        assert!(doctor.contains("omni: not configured: "), "{doctor}");
+        assert!(
+            doctor.contains("omni: not connected (optional); "),
+            "{doctor}"
+        );
         let setup = self.setup();
         assert!(
-            setup.contains("no Omni URL in the Keychain, TILES_OMNI_URL or OMNI_BASE_URL"),
+            setup.lines().any(|l| l.trim_start().starts_with("Omni ")
+                && l.ends_with(" (not connected; optional, see tiles omni --help)")),
             "{setup}"
         );
         self.run_omni(false);

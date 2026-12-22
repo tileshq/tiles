@@ -28,18 +28,18 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 | T7 | Numbers carry what the measure counts, the intent's unit on every value, tick and tooltip | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/src/format.rs` |
 | T8 | Monthly periods read as time, thinned to a calendar step on a point-based axis | test `crates/tiles-engine/tests/rules.rs` |
 | T9 | A value axis along the bottom carries the intent's axis title under its ticks, and a form without one refuses it (ADR-066) | test `crates/tiles-engine/tests/rules.rs` |
-| T10 | The dashboard heading and every card title are set in the bundled static Inter Medium, the heading one step above the titles and both tracked a hair tight; values are set in Medium too (ADR-117) | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/tests/golden.rs` |
+| T10 | The dashboard heading and every card title are set in the bundled static Inter Medium, the heading one step above the titles and both tracked a hair tight; values are set in Medium too (ADR-117), except that a heading ADR-138 shortens to keep a dashboard within 99 rows may be drawn as small as three fifths of its size, which can sit below the card titles | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/tests/golden.rs` |
 
 ## Colour
 
 | # | Rule | Checked by |
 |---|---|---|
-| K1 | The accent goes only on what the title names; every other mark is grey, and the lines beside a named line take ordered greys so each can be told apart | test `crates/tiles-engine/tests/rules.rs` |
+| K1 | The accent goes only on what the title names; every other mark is grey, and the lines beside a named line take ordered greys so each can be told apart; a grouped-bar or bar-line card sent with no highlight takes the line its title names, else the one series its title names (ADR-156). A highlight the title does not name is dropped, and the card draws as an overview (ADR-003, amended 2026-12-21) | test `crates/tiles-engine/tests/rules.rs` |
 | K2 | A bad finding colours its highlighted mark red instead of the accent, chosen by the intent's tone, and red means nothing else | test `crates/tiles-engine/tests/rules.rs` |
-| K3 | A single-series chart with no highlight uses the accent on every mark | test `crates/tiles-engine/tests/rules.rs` |
+| K3 | A single-series chart with no highlight uses the accent on every mark; a waterfall's falls take a lighter tint of it that can still be seen on the card, and its first row before a closing total is written unsigned in the total's muted colour (ADR-175) | test `crates/tiles-engine/tests/rules.rs` |
 | K4 | Value labels take their mark's emphasis | test `crates/tiles-engine/tests/rules.rs` |
 | K5 | Gridlines are faint and horizontal only; no axis lines, no ticks | test `crates/tiles-engine/tests/rules.rs` |
-| K6 | Categories follow one fixed order | test `crates/tiles-engine/tests/rules.rs` |
+| K6 | Categories follow one fixed order; on the model's route, more series than a form tells apart keep every series named by the highlight or the title and the largest of the rest, refused where the named alone do not fit, stacked bars summing the rest as Other, drawn last, a series named Other or Others in any case joining it, and grouped bars and lines leaving the rest out, never reordering the periods, with a note (ADR-171) | test `crates/tiles-engine/tests/rules.rs` |
 
 ## Marks
 
@@ -66,6 +66,8 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 | M19 | Diverging bars meet at a zero rule, largest first, each value signed and written past its bar's end | test `crates/tiles-engine/tests/rules.rs` |
 | M20 | A heatmap never shades a larger value lighter, writes the named cells' values, and keys its shades from zero, or the lowest value when one is below zero, to the highest | test `crates/tiles-engine/tests/rules.rs` |
 | M21 | Small multiples share one scale, a named panel per series, each over the others in faint grey | test `crates/tiles-engine/tests/rules.rs` |
+| M22 | A bar-line chart draws wide paired columns carrying their values (full numbers where they fit, compact headline form otherwise, one precision per series, two figures where three do not fit all its values, or per-label with a left axis on a narrow card) with a line of a second measure in a series colour of its own, which no column shares (one series fewer than grouped columns) drawn across the same plot on a zero-anchored right-hand axis sharing the columns' horizontal gridlines, one line value per category, each point labelled on a card-coloured knockout patch clear of column values, other line values, dots, the line and both value axes, nearer its own point than any other unless named, a named value left out only beside another named or the last point, with horizontal gridlines breaking around every written value; every column value, line value and month label written with no left axis at ADR-159's floors, which a lone card holds in columns on every terminal's cell (ADR-159's amendment of 21 December), and below them column values, line values and labels left out by its stated fallback (ADR-159); when the title names the line, it takes the accent beside neutral columns (ADR-156) | test `crates/tiles-engine/tests/rules.rs` · test `crates/tiles-engine/tests/bar_line_sweep.rs` · test `crates/tiles-mcp/src/card/tests.rs` |
+| M28 | A donut draws two to five parts round one ring, largest first and clockwise from twelve o'clock, each arc its share of the whole (a part above zero at least a sliver, a part of zero none), the named part in the accent or red for a bad finding and the rest in the ordered context greys, or the categorical order when none is named; it writes the total in the hole and lists each part beside the ring (under it on a narrow card) in the same order with its swatch, amount and share (`<1` or `>99` as M12 writes them); a sixth part is refused with the fix to group the rest as Other (ADR-172) | test `crates/tiles-engine/tests/rules.rs` |
 
 ## Motion
 

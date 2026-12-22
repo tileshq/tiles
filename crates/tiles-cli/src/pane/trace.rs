@@ -75,7 +75,7 @@ pub fn sample(trace: Arc<Trace>, period: Duration) {
     if !trace.on() {
         return;
     }
-    std::thread::spawn(move || {
+    std::thread::spawn(move || -> ! {
         loop {
             if let Some((kb, cpu_ms)) = usage() {
                 trace.line("rss", format_args!("kb={kb}"));

@@ -102,7 +102,7 @@ impl Found {
     }
 
     /// One line on the version and on which server a `tiles run opencode`
-    /// session's model calls, and whether Tiles was proved on that version.
+    /// session's model calls, and whether Tiles is tested with that version.
     #[must_use]
     pub fn describe(&self) -> (bool, String) {
         let version = self.version.as_deref().unwrap_or("of unknown version");
@@ -126,17 +126,52 @@ impl Found {
                 "tiles run passes --standalone for a private server, which loads the session's tiles server",
             ),
         };
-        let major = |v: &str| v.split('.').next().map(str::to_string);
-        let ok = self.version.as_deref().and_then(major) == major(proved);
+        let ok = self.same_major(proved);
         let verdict = if ok {
-            format!("proved on {proved}")
+            format!("tested with {proved}")
         } else {
-            format!("not the major version Tiles was proved on, {proved}")
+            format!("not the major version Tiles is tested with, {proved}")
         };
         (
             ok,
             format!("OpenCode {version}, {cli}: {server}; {verdict}"),
         )
+    }
+
+    /// `tiles check`'s shorter line: the version, how a `tiles run opencode`
+    /// session loads Tiles, and the version Tiles is tested with, passing
+    /// on the same major version as [`Self::describe`] does.
+    #[must_use]
+    pub fn check_fact(&self) -> (bool, String) {
+        let version = self.version.as_deref().unwrap_or("of unknown version");
+        let (loads, tested) = match self.cli {
+            None => {
+                return (
+                    false,
+                    format!(
+                        "OpenCode {version}: its --help did not answer, so tiles run cannot tell whether it needs {STANDALONE}"
+                    ),
+                );
+            }
+            Some(Cli::Public) => ("loads Tiles in each session", PROVED_PUBLIC),
+            Some(Cli::Launcher) => (
+                "runs as a background service, so tiles run starts it with --standalone to load Tiles in each session",
+                PROVED_LAUNCHER,
+            ),
+        };
+        let ok = self.same_major(tested);
+        let verdict = if ok {
+            format!("tested with {tested}")
+        } else {
+            format!("Tiles is tested with {tested}, so a card may draw wrong")
+        };
+        (ok, format!("OpenCode {version} {loads}; {verdict}"))
+    }
+
+    /// Whether its version has the major version of `proved`.
+    fn same_major(&self, proved: &str) -> bool {
+        let major = |v: &str| v.split('.').next().map(str::to_string);
+        self.version.as_deref().and_then(major) == major(proved)
     }
 }
 
@@ -283,26 +318,67 @@ Options:
             found(Some(Cli::Launcher), Some("2.0.32")).describe(),
             (
                 true,
-                "OpenCode 2.0.32, a launcher with a background service: tiles run passes --standalone for a private server, which loads the session's tiles server; proved on 2.0.32".into()
+                "OpenCode 2.0.32, a launcher with a background service: tiles run passes --standalone for a private server, which loads the session's tiles server; tested with 2.0.32".into()
             )
         );
         assert_eq!(
             found(Some(Cli::Public), Some("1.20.0")).describe(),
             (
                 true,
-                "OpenCode 1.20.0, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; proved on 1.19.6".into()
+                "OpenCode 1.20.0, sst/opencode's CLI: each TUI starts its own server, which loads the session's tiles server from OPENCODE_CONFIG_CONTENT; tested with 1.19.6".into()
             )
         );
         let (ok, said) = found(Some(Cli::Public), Some("2.1.0")).describe();
         assert!(!ok);
         assert!(
-            said.ends_with("not the major version Tiles was proved on, 1.19.6"),
+            said.ends_with("not the major version Tiles is tested with, 1.19.6"),
             "{said}"
         );
         let (ok, said) = found(Some(Cli::Launcher), None).describe();
         assert!(!ok && said.starts_with("OpenCode of unknown version, a launcher"));
         let (ok, said) = found(None, Some("2.0.32")).describe();
         assert!(!ok && said.contains("cannot tell whether it needs --standalone"));
+    }
+
+    #[test]
+    fn the_check_line_says_how_a_session_loads_tiles_in_plain_words() {
+        let found = |cli, version: Option<&str>| Found {
+            cli,
+            version: version.map(str::to_string),
+        };
+        assert_eq!(
+            found(Some(Cli::Public), Some("1.0.0")).check_fact(),
+            (
+                true,
+                "OpenCode 1.0.0 loads Tiles in each session; tested with 1.19.6".into()
+            )
+        );
+        assert_eq!(
+            found(Some(Cli::Launcher), Some("2.0.32")).check_fact(),
+            (
+                true,
+                "OpenCode 2.0.32 runs as a background service, so tiles run starts it with --standalone to load Tiles in each session; tested with 2.0.32".into()
+            )
+        );
+        assert_eq!(
+            found(Some(Cli::Public), Some("2.1.0")).check_fact(),
+            (
+                false,
+                "OpenCode 2.1.0 loads Tiles in each session; Tiles is tested with 1.19.6, so a card may draw wrong".into()
+            )
+        );
+        let (ok, said) = found(Some(Cli::Launcher), None).check_fact();
+        assert!(
+            !ok && said.starts_with("OpenCode of unknown version runs as"),
+            "{said}"
+        );
+        assert_eq!(
+            found(None, Some("2.0.32")).check_fact(),
+            (
+                false,
+                "OpenCode 2.0.32: its --help did not answer, so tiles run cannot tell whether it needs --standalone".into()
+            )
+        );
     }
 
     #[test]

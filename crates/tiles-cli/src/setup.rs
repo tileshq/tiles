@@ -77,12 +77,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--yes" => out.yes = true,
             "--dry-run" => out.dry_run = true,
             "--verbose" => out.verbose = true,
-            other => {
-                return Err(format!(
-                    "tiles setup does not take \"{}\"; usage: {USAGE}",
-                    sanitize::line(other, 40)
-                ));
-            }
+            other => return Err(crate::help::unexpected("setup", other)),
         }
     }
     Ok(out)
@@ -109,6 +104,22 @@ pub enum Plan {
     /// On `PATH` here, with nothing to install: its sessions get Tiles from
     /// `tiles run` alone, and why.
     ByRun(PathBuf, String),
+    /// On `PATH` here, a launcher with an earlier Tiles install's `tiles`
+    /// server in `config.json` that setup removes; what was found, and the
+    /// steps that clean it up.
+    Clean(PathBuf, String, Vec<Step>),
+}
+
+impl Plan {
+    /// The steps this plan runs, when it changes the harness.
+    fn steps(&self) -> Option<&[Step]> {
+        match self {
+            Plan::Install(_, steps) | Plan::Replace(_, _, steps) | Plan::Clean(_, _, steps) => {
+                Some(steps)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// What a harness's plan is read from.
@@ -269,16 +280,34 @@ pub(crate) const LAUNCHER: &str = "nothing to install: a launcher with a backgro
 /// The plan for an `OpenCode` launcher at `path` (ADR-127): its TUI attaches
 /// to a background service that loaded its configuration when it started,
 /// and `tiles run` gives each session a private server with the session's
-/// tiles server, so setup writes no `config.json` for it. One that holds a
-/// tiles server already, from an older setup or `tiles install opencode`,
-/// is named with the command that moves it aside, and left.
+/// tiles server, so setup writes no `config.json` for it. A provably
+/// Tiles-owned `mcp.tiles` entry left by an earlier install is cleaned up
+/// (backed up beside the file, or moved aside when it holds nothing else);
+/// an unparseable file or non-Tiles entry is named with its `mv` and left.
 fn launcher_plan(path: PathBuf, dirs: &Dirs) -> Plan {
     let file = match dirs.opencode_install() {
         None => return Plan::ByRun(path, LAUNCHER.into()),
-        Some(
-            install::OpencodeInstall::Installed(file)
-            | install::OpencodeInstall::Unparseable { file, .. },
-        ) => file,
+        Some(install::OpencodeInstall::Installed(file)) => {
+            if let Ok(bytes) = fs::read(&file)
+                && let Some(cleanup) = install::plan_opencode_cleanup(&bytes)
+            {
+                let move_aside = matches!(cleanup, install::OpencodeCleanup::MoveAside);
+                let what = format!(
+                    "{} holds a tiles server from an earlier install",
+                    file.display()
+                );
+                return Plan::Clean(
+                    path,
+                    what,
+                    vec![Step::CleanOpencode {
+                        path: file,
+                        move_aside,
+                    }],
+                );
+            }
+            file
+        }
+        Some(install::OpencodeInstall::Unparseable { file, .. }) => file,
     };
     let aside = file.with_extension("json.aside");
     Plan::Other(
@@ -310,7 +339,7 @@ fn current(step: &Step, spec: &Spec, i: &Inputs<'_>) -> bool {
             fs::read_to_string(path).is_ok_and(|c| install::codex_has_forward(&c, *forward))
         }
         Step::Run(program, _) if program == "codex" => codex_has_tiles(&i.dirs.codex_file(), spec),
-        Step::Run(..) => false,
+        Step::Run(..) | Step::CleanOpencode { .. } => false,
     }
 }
 
@@ -381,7 +410,10 @@ fn claude_plan(path: PathBuf, registered: &Registered, spec: &Spec, steps: Vec<S
 /// # Errors
 ///
 /// The first step that failed.
-pub fn apply(steps: &[Step], run: &install::RunCommand<'_>) -> Result<(), String> {
+pub fn apply(
+    steps: &[Step],
+    run: &install::RunCommand<'_>,
+) -> Result<Option<install::CleanedOpencode>, String> {
     match steps.split_first() {
         Some((first, rest)) if *first == claude_remove() => {
             install::apply(std::slice::from_ref(first), run).map_err(|e| {
@@ -397,20 +429,38 @@ pub fn apply(steps: &[Step], run: &install::RunCommand<'_>) -> Result<(), String
 /// [`apply`] for `harness`, then a second look at the login, `before` when the
 /// steps were planned: a person may store one while setup waits for an answer.
 /// Returns the login there is where that changed ([`login::look_again`]), and
-/// the first step that failed, or why the install could not be set to ask.
+/// the outcome of the steps, or the first step that failed, or why the install
+/// could not be set to ask.
 pub fn set_up(
     harness: Harness,
     steps: &[Step],
     run: &install::RunCommand<'_>,
     dirs: &Dirs,
     (before, now): (&login::Found, &dyn Fn() -> login::Found),
-) -> (Option<login::Found>, Result<(), String>) {
+) -> (
+    Option<login::Found>,
+    Result<Option<install::CleanedOpencode>, String>,
+) {
     let applied = apply(steps, run);
+    if !steps.is_empty()
+        && steps
+            .iter()
+            .all(|s| matches!(s, Step::CleanOpencode { .. }))
+    {
+        return (None, applied);
+    }
     match login::look_again(before, now, dirs, harness, applied.is_ok()) {
-        Some(changed) => (
-            Some(changed.login),
-            login::ended(applied, changed.asked.map(drop), dirs, harness),
-        ),
+        Some(changed) => {
+            let ended = match applied {
+                Ok(cleaned) => {
+                    login::ended(Ok(()), changed.asked.map(drop), dirs, harness).map(|()| cleaned)
+                }
+                Err(e) => {
+                    login::ended(Err(e), changed.asked.map(drop), dirs, harness).map(|()| None)
+                }
+            };
+            (Some(changed.login), ended)
+        }
         None => (None, applied),
     }
 }
@@ -450,13 +500,38 @@ pub fn claude_tiles(claude: &Path) -> Option<Registered> {
         .map(|answer| Registered::printed(&answer))
 }
 
-/// The user-scope `tiles` server in Claude Code's `~/.claude.json` under
-/// `home`, read without starting anything: `Ok(None)` when it has none,
-/// `Err` when the file is missing, unreadable or of another shape.
-fn claude_configured(home: &Path) -> Result<Option<Registered>, ()> {
-    let text = fs::read_to_string(home.join(".claude.json")).map_err(|_| ())?;
+/// Claude Code's own config file, where `claude mcp add --scope user` keeps
+/// its servers: `.claude.json` in `config_dir`, the value of
+/// `CLAUDE_CONFIG_DIR`, when that is set and not empty, else in `home`.
+fn claude_json(home: &Path, config_dir: Option<String>) -> PathBuf {
+    config_dir
+        .filter(|d| !d.is_empty())
+        .map_or_else(|| home.to_path_buf(), PathBuf::from)
+        .join(".claude.json")
+}
+
+/// The user-scope `tiles` server in Claude Code's `.claude.json` (see
+/// [`claude_json`]), read without starting anything: `Ok(None)` when it has
+/// none, `Err` when the file is missing, unreadable or of another shape.
+fn claude_configured_in(home: &Path, config_dir: Option<String>) -> Result<Option<Registered>, ()> {
+    let text = fs::read_to_string(claude_json(home, config_dir)).map_err(|_| ())?;
     Registered::configured(&text)
 }
+
+/// [`claude_configured_in`] with this process's `CLAUDE_CONFIG_DIR`.
+fn claude_configured(home: &Path) -> Result<Option<Registered>, ()> {
+    claude_configured_in(home, crate::serve::env("CLAUDE_CONFIG_DIR"))
+}
+
+/// Whether Claude Code's `.claude.json` holds a user-scope `tiles` server, as
+/// `tiles install claude` adds it: in `config_dir`, the value of
+/// `CLAUDE_CONFIG_DIR`, when that is set, else under `home`.
+pub(crate) fn claude_has_tiles(home: &Path, config_dir: Option<String>) -> bool {
+    matches!(claude_configured_in(home, config_dir), Ok(Some(_)))
+}
+
+/// What setup says of an Omni it finds no login for: most users have none.
+const NO_OMNI: &str = "not connected; optional, see tiles omni --help";
 
 /// What setup reports of `login`, whose variables `env` reads. The API key is
 /// never read: [`OmniConfig::find`](tiles_omni::OmniConfig::find) says only
@@ -469,10 +544,7 @@ pub fn omni(env: &dyn Fn(&str) -> Option<String>, login: &login::Found) -> Found
     };
     let set_key = "tiles omni set-key <your Omni URL>";
     match login {
-        Login::Absent => found(
-            format!("no Omni URL in the Keychain, {ENV_URL} or {ENV_CLI_URL}"),
-            Vec::new(),
-        ),
+        Login::Absent => found(NO_OMNI.into(), Vec::new()),
         Login::Found((base, source)) => {
             let from = match source {
                 OmniSource::Environment => {
@@ -653,15 +725,28 @@ impl Report {
         self.shell.as_ref().map_or(&[], |p| p.edits.as_slice())
     }
 
-    /// What the question names: each harness to set up, then each shell to
-    /// wire.
-    fn asked_for(&self) -> Vec<&'static str> {
-        let shells = self.shell.iter().filter(|p| !p.edits.is_empty());
-        self.installs
+    /// The question: each harness to set up, in [`SAID`] order, then each
+    /// shell to add Tiles to.
+    fn question(&self) -> String {
+        let tools: Vec<&str> = in_said_order(self.installs.iter().map(|(h, _)| *h))
+            .into_iter()
+            .map(title)
+            .collect();
+        let shells: Vec<&str> = self
+            .shell
             .iter()
-            .map(|(h, _)| title(*h))
-            .chain(shells.flat_map(|p| p.to_wire().into_iter().map(crate::shell::Kind::name)))
-            .collect()
+            .filter(|p| !p.edits.is_empty())
+            .flat_map(|p| p.to_wire().into_iter().map(crate::shell::Kind::name))
+            .collect();
+        match (tools.is_empty(), shells.is_empty()) {
+            (false, false) => format!(
+                "Set up Tiles for {}, and add it to {}?",
+                listed(&tools),
+                listed(&shells)
+            ),
+            (true, false) => format!("Add Tiles to {}?", listed(&shells)),
+            _ => format!("Set up Tiles for {}?", listed(&tools)),
+        }
     }
 
     /// Whether the question has anything to change: a harness or the shell.
@@ -689,6 +774,8 @@ fn data_row(found: &Found) -> Row {
         )
     } else if said.starts_with("set up for ") {
         Row::new(Mark::Done, &label, said)
+    } else if said == NO_OMNI {
+        return Row::new(Mark::Skipped, &label, said);
     } else {
         Row::new(Mark::Skipped, &label, format!("skipped: {said}"))
     };
@@ -703,9 +790,10 @@ fn replace_row(rows: &mut Vec<Row>, row: Row) {
     }
 }
 
-/// What to see first when a terminal would not start this `tiles`.
-fn blocked(copies: &Copies, stale_left: bool) -> Option<&'static str> {
-    if !copies.on_path {
+/// What to see first when a terminal would not start this `tiles`; `added`
+/// says the shell wiring puts it on `PATH` in a new terminal tab.
+fn blocked(copies: &Copies, stale_left: bool, added: bool) -> Option<&'static str> {
+    if !copies.on_path && !added {
         Some(ON_PATH)
     } else if stale_left {
         Some(OTHER)
@@ -725,10 +813,7 @@ pub fn report(
 ) -> Report {
     let installs = plans
         .iter()
-        .filter_map(|(h, plan)| match plan {
-            Plan::Install(_, steps) | Plan::Replace(_, _, steps) => Some((*h, steps.clone())),
-            _ => None,
-        })
+        .filter_map(|(h, plan)| plan.steps().map(|steps| (*h, steps.to_vec())))
         .collect();
     let on_path = plans.iter().any(|(_, p)| *p != Plan::Missing);
     let left = plans
@@ -749,14 +834,64 @@ pub fn report(
 
 /// Sets one harness up with its steps, and returns what there is to report of
 /// Omni where that may have changed meanwhile, and how it ended.
-pub type Apply<'a> = dyn Fn(Harness, &[Step]) -> (Option<Found>, Result<(), String>) + 'a;
+pub type Apply<'a> = dyn Fn(
+        Harness,
+        &[Step],
+    ) -> (
+        Option<Found>,
+        Result<Option<install::CleanedOpencode>, String>,
+    ) + 'a;
 
 /// `a`, `a and b`, `a, b and c`.
 pub(crate) fn listed(names: &[&str]) -> String {
+    joined(names, "and")
+}
+
+/// `a`, `a or b`, `a, b or c`.
+fn either(names: &[&str]) -> String {
+    joined(names, "or")
+}
+
+/// `names` as a list whose last two `word` joins.
+fn joined(names: &[&str], word: &str) -> String {
     match names {
         [] => String::new(),
         [one] => (*one).to_string(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => format!("{} {word} {last}", rest.join(", ")),
+    }
+}
+
+/// The harnesses in the order the README and setup's text name them.
+const SAID: [Harness; 4] = [
+    Harness::Claude,
+    Harness::Codex,
+    Harness::OpenCode,
+    Harness::Pi,
+];
+
+/// `harnesses` in [`SAID`] order.
+fn in_said_order(harnesses: impl IntoIterator<Item = Harness>) -> Vec<Harness> {
+    let mut out: Vec<Harness> = harnesses.into_iter().collect();
+    out.sort_by_key(|h| SAID.iter().position(|s| s == h));
+    out
+}
+
+/// Why a `[y/N]` question changes nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    /// Any reply other than yes, Enter alone included.
+    No,
+    /// Input ended before a reply.
+    Unanswered,
+}
+
+impl Refusal {
+    /// What a step's line says of it.
+    fn why(self) -> &'static str {
+        match self {
+            Refusal::No => "you answered no",
+            Refusal::Unanswered => "no answer",
+        }
     }
 }
 
@@ -767,10 +902,10 @@ enum Change<'a> {
     Will,
     /// A dry run.
     Would,
-    /// The question was not answered yes.
-    Declined,
-    /// It ran.
-    Done,
+    /// The question was not answered yes, for this reason.
+    Declined(Refusal),
+    /// It ran, with any `OpenCode` cleanup path it created.
+    Done(Option<&'a install::CleanedOpencode>),
     /// It ran and failed, with this error.
     Failed(&'a str),
 }
@@ -796,7 +931,67 @@ fn harness_row(harness: Harness, plan: &Plan, change: Change<'_>) -> Row {
         Plan::Replace(path, other, steps) => changing(label, Some(other), change)
             .with([shown(path)])
             .with(steps.iter().map(Step::describe)),
+        Plan::Clean(path, what, steps) => cleaning(label, what, steps, change)
+            .with([shown(path)])
+            .with(steps.iter().map(Step::describe)),
     }
+}
+
+/// The step for a harness whose old Tiles install setup removes.
+fn cleaning(label: &str, what: &str, steps: &[Step], change: Change<'_>) -> Row {
+    let clean = steps.iter().find_map(|s| match s {
+        Step::CleanOpencode { path, move_aside } => Some((path.as_path(), *move_aside)),
+        _ => None,
+    });
+    let move_aside = clean.is_some_and(|(_, m)| m);
+    match change {
+        Change::Will => {
+            let action = if move_aside {
+                "Tiles will move it aside"
+            } else {
+                "Tiles will remove it, keeping a copy beside it"
+            };
+            Row::new(Mark::Pending, label, format!("{what}; {action}"))
+        }
+        Change::Would => {
+            let action = if move_aside {
+                "Tiles would move it aside"
+            } else {
+                "Tiles would remove it, keeping a copy beside it"
+            };
+            Row::new(Mark::Pending, label, format!("{what}; {action}"))
+        }
+        Change::Declined(why) => Row::new(Mark::Attention, label, format!("{}; {what}", why.why())),
+        Change::Done(cleaned) => {
+            let file = clean.map(|(p, _)| p.display());
+            let did = match (file, cleaned) {
+                (Some(file), Some(install::CleanedOpencode::MovedAside(aside))) => format!(
+                    "moved {file} aside, to {}, as it held only an old tiles server",
+                    aside.display()
+                ),
+                (Some(file), Some(install::CleanedOpencode::RemovedWithBackup(backup))) => format!(
+                    "removed the old tiles server from {file}, a copy is at {}",
+                    backup.display()
+                ),
+                (Some(file), Some(install::CleanedOpencode::AlreadyClean)) => {
+                    format!("nothing to remove: {file} no longer holds a tiles server")
+                }
+                _ => "removed old tiles server".to_string(),
+            };
+            Row::new(Mark::Done, label, format!("{did}; {LAUNCHER}"))
+        }
+        Change::Failed(e) => failed_row(label, e),
+    }
+}
+
+/// The step for a harness whose change failed with `e`.
+fn failed_row(label: &str, e: &str) -> Row {
+    let again = if e.ends_with("tiles setup") || e.ends_with("tiles setup again") {
+        ""
+    } else {
+        "; then tiles setup again"
+    };
+    Row::new(Mark::Failed, label, format!("failed: {e}{again}"))
 }
 
 /// The step for a harness with something to change; `replacing` says what its
@@ -815,29 +1010,42 @@ fn changing(label: &str, replacing: Option<&String>, change: Change<'_>) -> Row 
             label,
             format!("{other}; Tiles would replace it, or {CLAUDE_FIX}"),
         ),
-        (Change::Declined, None) => Row::new(Mark::Skipped, label, "skipped: not confirmed"),
-        (Change::Declined, Some(other)) => Row::new(
+        (Change::Declined(why), None) => {
+            Row::new(Mark::Skipped, label, format!("skipped: {}", why.why()))
+        }
+        (Change::Declined(why), Some(other)) => Row::new(
             Mark::Attention,
             label,
-            format!("not confirmed; {other}: {CLAUDE_FIX}"),
+            format!("{}; {other}: {CLAUDE_FIX}", why.why()),
         ),
-        (Change::Done, None) => Row::new(Mark::Done, label, "configured"),
-        (Change::Done, Some(other)) => {
+        (Change::Done(_), None) => Row::new(Mark::Done, label, "configured"),
+        (Change::Done(_), Some(other)) => {
             Row::new(Mark::Done, label, format!("configured; it was {other}"))
         }
-        (Change::Failed(e), _) => {
-            let again = if e.ends_with("tiles setup") || e.ends_with("tiles setup again") {
-                ""
-            } else {
-                "; then tiles setup again"
-            };
-            Row::new(Mark::Failed, label, format!("failed: {e}{again}"))
-        }
+        (Change::Failed(e), _) => failed_row(label, e),
     }
 }
 
 /// The label of the shell's step.
 const SHELL: &str = "Shell";
+
+/// What adding Tiles to the shell gives: each of `harnesses` typed in a new
+/// terminal tab starts with Tiles.
+fn shell_gives(harnesses: &[Harness]) -> String {
+    let names: Vec<&str> = in_said_order(harnesses.iter().copied())
+        .into_iter()
+        .map(Harness::name)
+        .collect();
+    match names.as_slice() {
+        [] => "no coding tool Tiles supports was on PATH; tiles setup adds one installed later"
+            .to_string(),
+        [one] => format!("{one}, typed in a new terminal tab, starts with Tiles"),
+        _ => format!(
+            "{}, typed in a new terminal tab, starts with Tiles",
+            either(&names)
+        ),
+    }
+}
 
 /// The step for the shell wiring, where `change` says how far its edits
 /// have got.
@@ -850,22 +1058,35 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
     };
     let names: Vec<&str> = shells.iter().map(|k| Kind::name(*k)).collect();
     let names = listed(&names);
-    let typed = crate::shell::typed(&plan.harnesses, " tab", "through tiles run");
+    let typed = shell_gives(&plan.harnesses);
     let mut row = if plan.edits.is_empty() {
-        Row::new(Mark::Done, SHELL, format!("already wired for {names}")).with(
+        Row::new(Mark::Done, SHELL, format!("already set up in {names}")).with(
             plan.files
                 .iter()
                 .map(|p| format!("read from {}", p.display())),
         )
     } else {
+        let adds = plan.path.as_ref().map_or_else(String::new, |dir| {
+            format!("; it also adds {} to PATH", dir.display())
+        });
         let row = match change {
-            Change::Will => Row::new(Mark::Pending, SHELL, format!("will wire {names}: {typed}")),
-            Change::Would => Row::new(Mark::Pending, SHELL, format!("would wire {names}: {typed}")),
-            Change::Declined => Row::new(Mark::Skipped, SHELL, "skipped: not confirmed"),
-            Change::Done => Row::new(
+            Change::Will => Row::new(
+                Mark::Pending,
+                SHELL,
+                format!("will add Tiles to {names}: {typed}{adds}"),
+            ),
+            Change::Would => Row::new(
+                Mark::Pending,
+                SHELL,
+                format!("would add Tiles to {names}: {typed}{adds}"),
+            ),
+            Change::Declined(why) => {
+                Row::new(Mark::Skipped, SHELL, format!("skipped: {}", why.why()))
+            }
+            Change::Done(_) => Row::new(
                 Mark::Done,
                 SHELL,
-                format!("wired {names}; open a new terminal tab to use it"),
+                format!("added Tiles to {names}; open a new terminal tab to use it"),
             ),
             Change::Failed(e) => Row::new(
                 Mark::Failed,
@@ -886,31 +1107,66 @@ fn shell_row(plan: &crate::shell::Plan, change: Change<'_>) -> Row {
     row
 }
 
-/// Prints the shell's step, making its edits first when `go` and not
-/// `dry_run`. Returns whether they succeeded.
-fn shell_step(
-    shell: &crate::shell::Plan,
+/// Makes the shell's edits when `go` and not `dry_run`. Returns why they
+/// failed, if they did, and the folder a new terminal tab gets on `PATH`
+/// from the wiring, which `PATH` here does not name: once its files are
+/// written, and the one they would add in a dry run.
+fn shell_edits(
+    shell: Option<&crate::shell::Plan>,
     dry_run: bool,
     go: bool,
-    printer: Printer,
-    out: &mut dyn Write,
-) -> std::io::Result<bool> {
+) -> (Option<String>, (Option<&Path>, Option<&Path>)) {
+    let Some(shell) = shell else {
+        return (None, (None, None));
+    };
+    let written = shell.edits.is_empty() || (go && !dry_run);
     let failed = (go && !dry_run && !shell.edits.is_empty())
         .then(|| crate::shell::apply(&shell.edits).err())
         .flatten();
-    let change = match &failed {
+    let added = shell
+        .path
+        .as_deref()
+        .filter(|_| written && failed.is_none() && !shell.files.is_empty());
+    let would = shell
+        .path
+        .as_deref()
+        .filter(|_| dry_run && !shell.files.is_empty() && !shell.edits.is_empty());
+    (failed, (added, would))
+}
+
+/// Prints the shell's step, whose edits [`shell_edits`] made when `answer`
+/// is a yes and not `dry_run`, `failed` saying why they failed. Returns
+/// whether they succeeded.
+fn shell_step(
+    shell: &crate::shell::Plan,
+    dry_run: bool,
+    answer: Result<(), Refusal>,
+    failed: Option<&str>,
+    printer: Printer,
+    out: &mut dyn Write,
+) -> std::io::Result<bool> {
+    let go = answer.is_ok();
+    let change = match failed {
         Some(e) => Change::Failed(e),
-        None if shell.edits.is_empty() || (go && !dry_run) => Change::Done,
+        None if shell.edits.is_empty() || (go && !dry_run) => Change::Done(None),
         None if dry_run => Change::Would,
-        None => Change::Declined,
+        None => Change::Declined(answer.err().unwrap_or(Refusal::No)),
     };
     printer.print(&shell_row(shell, change), out)?;
     Ok(failed.is_none())
 }
 
 /// The step for the running `tiles`: `already` when this machine has nothing
-/// left to do.
-fn binary_row(copies: &Copies, already: bool) -> Row {
+/// left to do, `added` the folder the shell wiring puts on `PATH`, `would`
+/// the folder it would put there in a dry run, and `shell` the wiring,
+/// whose hint says how to put the folder there by hand when the wiring does
+/// not.
+fn binary_row(
+    copies: &Copies,
+    already: bool,
+    (added, would): (Option<&Path>, Option<&Path>),
+    shell: Option<&crate::shell::Plan>,
+) -> Row {
     let row = if copies.on_path {
         let state = if already {
             "already set up"
@@ -918,6 +1174,32 @@ fn binary_row(copies: &Copies, already: bool) -> Row {
             "installed"
         };
         Row::new(Mark::Done, ON_PATH, state)
+    } else if let Some(dir) = added {
+        Row::new(
+            Mark::Done,
+            ON_PATH,
+            format!("added {} to PATH; open a new terminal tab", dir.display()),
+        )
+    } else if let Some(dir) = would {
+        Row::new(
+            Mark::Pending,
+            ON_PATH,
+            format!(
+                "would add {} to PATH through the shell wiring; open a new terminal tab",
+                dir.display()
+            ),
+        )
+    } else if let Some((dir, hint)) =
+        shell.and_then(|p| Some((p.path.as_deref()?, p.hint.as_deref()?)))
+    {
+        Row::new(
+            Mark::Attention,
+            ON_PATH,
+            format!(
+                "not on PATH: add {} to PATH, then open a new terminal tab; for example, run: {hint}",
+                dir.display()
+            ),
+        )
     } else {
         let dir = copies.this.parent().unwrap_or(&copies.this).display();
         Row::new(
@@ -1042,20 +1324,26 @@ fn copy_row(o: &Other, first: bool, left: &Copies, shadowed: bool, moved: &Moved
 }
 
 /// Asks `question`, no by default; a reply with no terminal to echo it ends
-/// its own line. Returns whether the reply is a yes.
+/// its own line. Returns `Ok` for a yes, or why the reply is not one.
 fn ask(
     question: &str,
     tty: bool,
     out: &mut dyn Write,
     answer: &mut dyn FnMut() -> Option<String>,
-) -> std::io::Result<bool> {
+) -> std::io::Result<Result<(), Refusal>> {
     write!(out, "{question} [y/N] ")?;
     out.flush()?;
     let reply = answer();
     if reply.is_none() || !tty {
         writeln!(out)?;
     }
-    Ok(reply.is_some_and(|r| matches!(r.trim().to_ascii_lowercase().as_str(), "y" | "yes")))
+    let Some(reply) = reply else {
+        return Ok(Err(Refusal::Unanswered));
+    };
+    Ok(match reply.trim().to_ascii_lowercase().as_str() {
+        "y" | "yes" => Ok(()),
+        _ => Err(Refusal::No),
+    })
 }
 
 /// The widest label in the list.
@@ -1156,7 +1444,7 @@ pub fn run(
     let asking = question || !asked.is_empty();
     if asking {
         for (h, plan) in &report.plans {
-            if matches!(plan, Plan::Install(..) | Plan::Replace(..)) {
+            if plan.steps().is_some() {
                 printer.print(&harness_row(*h, plan, Change::Will), out)?;
             }
         }
@@ -1170,13 +1458,13 @@ pub fn run(
             writeln!(out, "tiles setup --dry-run --verbose lists each change.")?;
         }
     }
-    let go = if question {
-        let names = report.asked_for();
-        let question = format!("Set up Tiles for {}?", listed(&names));
-        ask(&question, tty, out, answer)?
+    let reply = if question {
+        ask(&report.question(), tty, out, answer)?
     } else {
-        args.yes
+        args.yes.then_some(()).ok_or(Refusal::No)
     };
+    let go = reply.is_ok();
+    let declined = Change::Declined(reply.err().unwrap_or(Refusal::No));
     let mut to_move = Vec::new();
     for m in asked {
         let clean = |p: &Path| sanitize::line(&p.display().to_string(), crate::copies::LONGEST);
@@ -1185,7 +1473,7 @@ pub fn run(
             clean(&m.path),
             clean(m.aside.as_deref().unwrap_or(&m.path))
         );
-        if ask(&question, tty, out, answer)? {
+        if ask(&question, tty, out, answer)?.is_ok() {
             to_move.push(m.path.clone());
         }
     }
@@ -1193,30 +1481,33 @@ pub fn run(
         writeln!(out)?;
     }
 
-    let mut ok = true;
+    let (failed, path) = shell_edits(report.shell.as_ref(), args.dry_run, go);
+    let added = path.0;
     let already = !report.changes()
         && moves.is_empty()
         && report
             .plans
             .iter()
             .any(|(_, p)| matches!(p, Plan::Current(_) | Plan::ByRun(..)));
-    printer.print(&binary_row(&report.copies, already), out)?;
-    let (copies_ok, stale_left) = copy_rows(&report.copies, &to_move, printer, out)?;
-    ok &= copies_ok;
+    printer.print(
+        &binary_row(&report.copies, already, path, report.shell.as_ref()),
+        out,
+    )?;
+    let (mut ok, stale_left) = copy_rows(&report.copies, &to_move, printer, out)?;
     printer.print(&report.terminal, out)?;
     if let Some(row) = &report.pictures {
         printer.print(row, out)?;
     }
     let mut data = report.data.clone();
     for (h, plan) in &report.plans {
-        let row = match plan {
-            Plan::Install(_, steps) | Plan::Replace(_, _, steps) if go && !args.dry_run => {
+        let row = match plan.steps() {
+            Some(steps) if go && !args.dry_run => {
                 let (found, ended) = apply(*h, steps);
                 if let Some(found) = found {
                     replace_row(&mut data, data_row(&found));
                 }
                 match ended {
-                    Ok(()) => harness_row(*h, plan, Change::Done),
+                    Ok(cleaned) => harness_row(*h, plan, Change::Done(cleaned.as_ref())),
                     Err(e) => {
                         ok = false;
                         harness_row(*h, plan, Change::Failed(&e))
@@ -1224,26 +1515,28 @@ pub fn run(
                 }
             }
             _ if args.dry_run => harness_row(*h, plan, Change::Would),
-            _ => harness_row(*h, plan, Change::Declined),
+            _ => harness_row(*h, plan, declined),
         };
         printer.print(&row, out)?;
     }
     if let Some(shell) = &report.shell {
-        ok &= shell_step(shell, args.dry_run, go, printer, out)?;
+        ok &= shell_step(shell, args.dry_run, reply, failed.as_deref(), printer, out)?;
     }
     for row in &data {
         printer.print(row, out)?;
     }
-    let blocked = blocked(&report.copies, stale_left);
-    let last = closing(args, report, go, ok, !asked.is_empty(), blocked);
+    let blocked = blocked(&report.copies, stale_left, added.is_some());
+    let last = closing(args, report, go, ok, !asked.is_empty(), blocked, added);
     writeln!(out, "{last}")?;
     Ok(ok)
 }
 
-/// The closing line: what to try next, or why not yet. `go` says the harnesses
-/// were to change, `ok` that nothing failed, `move_asked` that a move was asked
-/// about, and `blocked` names the step to see first, while `tiles` in a terminal
-/// would not start this one.
+/// The closing line: that Tiles is installed, or why not yet. `go` says the
+/// harnesses were to change, `ok` that nothing failed, `move_asked` that a
+/// move was asked about, `blocked` names the step to see first, while `tiles`
+/// in a terminal would not start this one, and `added` names the folder the
+/// shell wiring puts on `PATH`, so `tiles` runs by name only in a new terminal
+/// tab.
 fn closing(
     args: Args,
     report: &Report,
@@ -1251,62 +1544,101 @@ fn closing(
     ok: bool,
     move_asked: bool,
     blocked: Option<&str>,
+    added: Option<&Path>,
 ) -> String {
+    let tab_first = added.is_some() && !report.copies.on_path;
     let first = blocked.map_or_else(String::new, |row| format!("see the {row} line, then "));
     if !ok {
         "Some steps failed; each failed line says what to run.".into()
     } else if args.dry_run {
         "Dry run: nothing changed.".into()
     } else if report.changes() && !go {
-        let what = if move_asked { "No harness" } else { "Nothing" };
+        let what = if move_asked {
+            "No coding tool"
+        } else {
+            "Nothing"
+        };
+        let run = blocked.map_or_else(
+            || "Run".to_string(),
+            |row| format!("See the {row} line, then run"),
+        );
         format!(
-            "{what} changed. To set it up, {first}run tiles setup again, or tiles install <harness> for one harness."
+            "{what} changed. {run} tiles setup again to set Tiles up, or tiles install <tool> for one coding tool."
         )
     } else if !report.on_path {
+        let tab = if tab_first {
+            " in a new terminal tab"
+        } else {
+            ""
+        };
         format!(
-            "No harness Tiles supports is on PATH; {first}install Claude Code, Codex, OpenCode or Pi, then run tiles setup again."
+            "No coding tool Tiles supports is on PATH; {first}install Claude Code, Codex, OpenCode or Pi, then run tiles setup again{tab}."
         )
     } else if report.left && !report.changes() {
         let what = if move_asked {
-            "Tiles changes no harness"
+            "Tiles changes no coding tool"
         } else {
             "Nothing for Tiles to change"
         };
         format!("{what}; see the lines above.")
+    } else if blocked.is_none() {
+        "Tiles is installed.".into()
     } else {
-        let set_up: Vec<Harness> = report
-            .plans
-            .iter()
-            .filter(|(_, p)| {
-                matches!(
-                    p,
-                    Plan::Current(_) | Plan::ByRun(..) | Plan::Install(..) | Plan::Replace(..)
-                )
-            })
-            .map(|(h, _)| *h)
-            .collect();
-        let next = if blocked.is_some() {
-            format!("Not yet: {first}")
-        } else {
-            "Next: ".to_string()
-        };
-        // A harness the shell starts through tiles run once its edits have
-        // run (ADR-069): one with a function in the script.
-        let typed = report
+        let set_up = in_said_order(
+            report
+                .plans
+                .iter()
+                .filter(|(_, p)| {
+                    matches!(
+                        p,
+                        Plan::Current(_)
+                            | Plan::ByRun(..)
+                            | Plan::Install(..)
+                            | Plan::Replace(..)
+                            | Plan::Clean(..)
+                    )
+                })
+                .map(|(h, _)| *h),
+        );
+        let next = format!("Not yet: {first}");
+        // The harnesses the shell starts through tiles run once its edits
+        // have run (ADR-069): those with a function in the script.
+        let shell = report
             .shell
             .as_ref()
-            .filter(|p| !p.files.is_empty() && (p.edits.is_empty() || go))
-            .and_then(|p| set_up.iter().find(|h| p.harnesses.contains(h)));
-        match (typed, set_up.first()) {
-            (Some(h), _) => format!(
-                "{next}run tiles check, then open a new terminal tab and type {}.",
-                h.name()
-            ),
-            (None, Some(h)) => format!(
-                "{next}run tiles check, then start a session with tiles run {}.",
-                h.name()
-            ),
-            (None, None) => format!("{next}run tiles check."),
+            .filter(|p| !p.files.is_empty() && (p.edits.is_empty() || go));
+        let typed: Vec<&str> = set_up
+            .iter()
+            .filter(|h| shell.is_some_and(|p| p.harnesses.contains(h)))
+            .map(|h| h.name())
+            .collect();
+        let runs: Vec<String> = set_up
+            .iter()
+            .map(|h| format!("tiles run {}", h.name()))
+            .collect();
+        let runs: Vec<&str> = runs.iter().map(String::as_str).collect();
+        // `tiles` runs by name only in a new tab when the shell wiring is
+        // what puts its folder on PATH.
+        let tab = if tab_first {
+            "open a new terminal tab, "
+        } else {
+            ""
+        };
+        let check = "If no card shows, run tiles check.";
+        if !typed.is_empty() {
+            format!(
+                "{next}open a new terminal tab, type {}, and ask for a chart. {check}",
+                either(&typed)
+            )
+        } else if !runs.is_empty() {
+            format!(
+                "{next}{tab}start a session with {}, and ask for a chart. {check}",
+                either(&runs)
+            )
+        } else if tab_first {
+            format!("{next}open a new terminal tab and run tiles check.")
+        } else {
+            format!("{next}run tiles check.")
         }
     }
 }
@@ -1424,6 +1756,11 @@ pub fn hints(plans: &[(Harness, Plan)]) -> Vec<String> {
                 title(*h),
                 sanitize::line(other, 300)
             )),
+            Plan::Clean(_, what, _) => out.push(format!(
+                "  setup: {}: {}; run tiles setup to remove it",
+                title(*h),
+                sanitize::line(what, 300)
+            )),
             _ => {}
         }
     }
@@ -1431,7 +1768,8 @@ pub fn hints(plans: &[(Harness, Plan)]) -> Vec<String> {
 }
 
 /// [`hints`] on this machine, for `tiles doctor`. Claude Code's
-/// registration comes from `~/.claude.json`, so no server starts; without
+/// registration comes from its `.claude.json` (in `CLAUDE_CONFIG_DIR` when
+/// that is set), so no server starts; without
 /// that file in the shape it expects, Claude Code is left out. `opencode`
 /// is the command line `tiles doctor` already read from `opencode --help`.
 pub(crate) fn doctor_hints(
@@ -1465,10 +1803,7 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
     use std::process::ExitCode;
     let args = match parse(args) {
         Ok(a) => a,
-        Err(e) => {
-            eprintln!("tiles: {e}");
-            return ExitCode::from(2);
-        }
+        Err(e) => return crate::help::Misuse::of("setup", e).exit(),
     };
     let Some(dirs) = Dirs::from_env(&crate::serve::env) else {
         eprintln!("tiles: HOME is not set");
@@ -1489,7 +1824,7 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
         &dirs,
         (&reach, &login),
         &forms,
-        &Harness::ALL,
+        &SAID,
         &claude_tiles,
         &crate::opencode::read_cli,
     );
@@ -1506,7 +1841,8 @@ pub fn main(args: &[String], sources: &[&dyn Source]) -> std::process::ExitCode 
     );
     let mut answer = || {
         let mut line = String::new();
-        match std::io::stdin().lock().read_line(&mut line) {
+        let read = std::io::stdin().lock().read_line(&mut line);
+        match read {
             Ok(0) | Err(_) => None,
             Ok(_) => Some(line),
         }

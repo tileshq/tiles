@@ -550,6 +550,15 @@ fn the_reply_note_comes_just_before_the_two_lines_for_the_person() {
             "Reply after the chart: 1 own line, none of its numbers, none guessed"
         );
     });
+    // Where no picture is drawn, the reply gives the numbers (ADR-155).
+    with_draw(true, &omni_rows, false, (Draw::Text, false), |s| {
+        let text = text_of(&call(s, serde_json::from_str(INTENT).unwrap()));
+        assert_eq!(
+            before_last_two(&text),
+            "Reply: 1-2 own lines stating the title's claim and its 1-2 key numbers, since the \
+             user sees no chart"
+        );
+    });
 }
 
 #[test]
@@ -567,7 +576,7 @@ fn a_call_nested_under_intent_draws_the_flat_card_with_a_note() {
         assert_eq!(nested.replacen(&note, "", 1), flat);
         // A dashboard nested whole, and a card nested under row, draw too.
         let mut board = args.clone();
-        board["row"] = json!([{ "intent": args.clone() }]);
+        board["row"] = json!([{ "intent": args }]);
         board["dashboard"] = json!({ "title": "Shop" });
         let r = call(s, json!({ "intent": board }));
         assert_eq!(r["result"]["isError"], false, "{}", text_of(&r));
@@ -631,7 +640,7 @@ fn a_percent_measure_in_fractions_is_a_tool_error_naming_no_value() {
 fn an_intent_key_beside_row_is_a_key_tiles_does_not_take() {
     with_server(false, &no_omni, |s| {
         let card: Value = serde_json::from_str(INTENT).unwrap();
-        let r = call(s, json!({ "intent": card.clone(), "row": [card.clone()] }));
+        let r = call(s, json!({ "intent": card, "row": [card] }));
         assert_eq!(r["result"]["isError"], true);
         let text = text_of(&r);
         assert!(
@@ -2011,7 +2020,7 @@ fn the_tool_says_when_several_charts_are_one_call() {
         }
         .tools();
         // The chart tool's description has more words, and nothing else.
-        let mut more = plain.clone();
+        let mut more = plain;
         let said = more.pointer_mut("/tools/0/description").unwrap();
         *said = format!("{}{}", said.as_str().unwrap(), super::BESIDE).into();
         assert_eq!(asked, more);

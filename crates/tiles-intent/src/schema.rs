@@ -11,11 +11,13 @@
 use serde_json::{Value, json};
 
 use crate::source::{
-    DEFAULT_OMNI_LIMIT, MAX_COLUMNS as MAX_OMNI_FIELDS, MAX_NAME_CHARS, MAX_SQL_BYTES,
+    DEFAULT_OMNI_LIMIT, MAX_COLUMNS as MAX_OMNI_FIELDS, MAX_FILE_BYTES, MAX_NAME_CHARS,
+    MAX_PATH_CHARS, MAX_SQL_BYTES,
 };
 use crate::{
     ClaimKind, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS, MAX_SUBTITLE_CHARS,
-    MAX_TEXT_CHARS, MAX_TITLE_CHARS, SCHEMA_VERSION, Tone, Unit,
+    MAX_TEXT_CHARS, MAX_TITLE_CHARS, MAX_Y_MEASURES, MEASURES_TOLD_APART, SCHEMA_VERSION, Tone,
+    Unit,
 };
 
 /// One role a form declares, as the schema describes it.
@@ -58,14 +60,40 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
             .filter(|f| f.roles.iter().any(|r| r.name == role))
             .map(|f| f.name.as_str())
             .collect();
-        role_props.insert(
-            role.to_string(),
-            json!({
-                "type": "string",
-                "maxLength": MAX_TEXT_CHARS,
-                "description": format!("The column for the `{role}` role ({})", users.join(", ")),
-            }),
-        );
+        if role == "y" {
+            role_props.insert(
+                role.to_string(),
+                json!({
+                    "description": format!(
+                        "The column for the `y` role ({}), or a list of 2 or more measure columns \
+                         (omitting `series`) for wide rows such as Omni or warehouse queries on \
+                         multi-series forms. Colour tells at most {MEASURES_TOLD_APART} measures \
+                         apart, one fewer beside a highlight on columns, stacks and shares, and \
+                         one fewer again on bar-line, whose line takes a colour of its own; \
+                         up to {MAX_Y_MEASURES} on small-multiples",
+                        users.join(", ")
+                    ),
+                    "oneOf": [
+                        { "type": "string", "maxLength": MAX_TEXT_CHARS },
+                        {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": MAX_Y_MEASURES,
+                            "items": { "type": "string", "maxLength": MAX_TEXT_CHARS },
+                        },
+                    ],
+                }),
+            );
+        } else {
+            role_props.insert(
+                role.to_string(),
+                json!({
+                    "type": "string",
+                    "maxLength": MAX_TEXT_CHARS,
+                    "description": format!("The column for the `{role}` role ({})", users.join(", ")),
+                }),
+            );
+        }
     }
     let text = |max: usize, description: &str| json!({ "type": "string", "maxLength": max, "description": description });
     let mut schema = json!({
@@ -107,10 +135,10 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
                 "type": "array",
                 "maxItems": MAX_HIGHLIGHT,
                 "items": { "type": ["string", "number"] },
-                "description": "The values the title names, exactly as they appear in the data. Only these marks get the accent",
+                "description": "Only when the title makes a claim about items it names: the values the title names, exactly as they appear in the data, and only these marks get the accent. \"Signups dropped in W3\" highlights W3; a plain trend or overview such as \"Monthly signups\" sends no highlight, so one series draws every mark in the accent and several series keep their category colours. The title names a value as written, or a date period by its month or quarter (\"July\" names 2026-07-01) when the card holds one period in that month or quarter, or a day by its month and day (\"July 4\" or \"July 4th\" names 2026-07-04); Tiles drops a value the title does not name. On bar-line, the line's column name highlights the line. Left out on grouped-bar or bar-line, Tiles highlights the line if the title names it, else the series if the title names exactly one",
             },
             "data": {
-                "description": "Exactly one source: inline rows, an Omni topic Tiles queries itself, or a warehouse SELECT Tiles checks and runs itself",
+                "description": "Exactly one source: inline rows, an Omni topic Tiles queries itself, a warehouse SELECT Tiles checks and runs itself, or a CSV or JSON file in the working folder Tiles reads itself",
                 "oneOf": [
                     {
                         "type": "object",
@@ -179,11 +207,17 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
     // macro's recursion limit.
     if let Some(sources) = schema["properties"]["data"]["oneOf"].as_array_mut() {
         sources.push(warehouse_branch());
+        sources.push(file_branch());
     }
     schema["properties"]["unit"] = json!({
         "type": "string",
         "enum": Unit::ALL.iter().map(|u| u.name()).collect::<Vec<_>>(),
         "description": "Optional: the currency or percent sign written on every value, tick and tooltip of the y measure (31%, $262K, €8.2M). Leave it out for counts such as users or orders. Give values in full units, not thousands or millions; percent values are given in points (4.1 for 4.1%, not 0.041)",
+    });
+    schema["properties"]["line_unit"] = json!({
+        "type": "string",
+        "enum": Unit::ALL.iter().map(|u| u.name()).collect::<Vec<_>>(),
+        "description": "Optional, for a form with a line role drawn on its own scale beside bars: the sign written on every value of the line measure, as unit is for y (a count as bars with its rate as a percent line). Percent values are given in points",
     });
     schema["properties"]["note"] = text(
         MAX_NOTE_CHARS,
@@ -193,6 +227,14 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
         MAX_AXIS_CHARS,
         "Optional title under a value axis drawn along the bottom, such as \"Minutes\" or \"€ thousand\": what the axis numbers count when unit cannot say it. The forms that draw one say so in the form list",
     );
+    schema["properties"]["total"] = json!({
+        "oneOf": [
+            { "type": "string", "maxLength": MAX_TEXT_CHARS },
+            { "type": "number" },
+            { "enum": [false] },
+        ],
+        "description": "Waterfall only: the x value of the last row when that row is the closing total, the opening value plus every change (such as \"This month\"), exactly as it appears in the data. Tiles draws that row as the total bar under its own name instead of adding a Total of its own. false when every row is a change, even one the rows before it add up to; left out, a last row the rows before it add up to is drawn as the closing total",
+    });
     schema
 }
 
@@ -234,6 +276,9 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
         )
         .into();
     }
+    if let Some(branches) = props["total"]["oneOf"].as_array_mut() {
+        branches.push(json!({ "type": "null" }));
+    }
     let names = |list: Vec<&str>| list.join(", ");
     let kinds = names(ClaimKind::ALL.iter().map(|k| k.name()).collect());
     let tones = names(Tone::ALL.iter().map(|t| t.name()).collect());
@@ -246,12 +291,14 @@ pub fn taken_schema(forms: &[FormEntry]) -> Value {
         },
     });
     let units = names(Unit::ALL.iter().map(|u| u.name()).collect());
-    props["unit"] = json!({
-        "description": format!(
-            "{}. One of {units}; Tiles reads a sign or a word for one of them as that unit and draws the values without a unit for any other",
-            said(&props["unit"])
-        ),
-    });
+    for key in ["unit", "line_unit"] {
+        props[key] = json!({
+            "description": format!(
+                "{}. One of {units}; Tiles reads a sign or a word for one of them as that unit and draws the values without a unit for any other",
+                said(&props[key])
+            ),
+        });
+    }
     props["highlight"] = json!({
         "type": ["array", "string", "number", "null"],
         "description": format!(
@@ -290,6 +337,30 @@ fn warehouse_branch() -> Value {
                         "minimum": 1,
                         "maximum": MAX_ROWS,
                         "description": format!("Most rows to fetch, {DEFAULT_OMNI_LIMIT} when absent"),
+                    },
+                },
+            },
+        },
+    })
+}
+
+/// The `data.file` branch of the schema (ADR-170).
+fn file_branch() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file"],
+        "properties": {
+            "file": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path"],
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": MAX_PATH_CHARS,
+                        "description": format!("A file inside the working folder, relative to it or an absolute path inside it, with no part starting with a dot: .csv with a header line, .json holding one array of row objects, or .jsonl with one row object a line; at most {MAX_ROWS} rows and {} MB. To chart a command's output, write it to such a file first; Tiles runs no command", MAX_FILE_BYTES / (1024 * 1024)),
                     },
                 },
             },
@@ -352,7 +423,8 @@ mod tests {
             "v": 1, "form": "column", "title": "Signups dipped in W3", "subtitle": "Weekly",
             "claim": { "kind": "change", "tone": "bad" },
             "fields": { "x": "week", "y": "signups" },
-            "highlight": ["W3"], "unit": "percent", "note": "Checkout bug", "axis": "Signups",
+            "highlight": ["W3"], "unit": "percent", "line_unit": "percent",
+            "note": "Checkout bug", "axis": "Signups", "total": "W3",
             "data": { "rows": [{ "week": "W3", "signups": 298 }] }
         })
     }
@@ -434,13 +506,17 @@ mod tests {
             props(branch),
             parser_keys(&warehouse, &["data", "warehouse"])
         );
+        let file = json!({ "v": 1, "form": "column", "title": "t", "claim": { "kind": "rank", "tone": "good" },
+            "fields": {}, "data": { "file": { "path": "rows.csv" } } });
+        let branch = &schema["properties"]["data"]["oneOf"][3]["properties"]["file"];
+        assert_eq!(props(branch), parser_keys(&file, &["data", "file"]));
         let sources: Vec<String> = schema["properties"]["data"]["oneOf"]
             .as_array()
             .unwrap()
             .iter()
             .flat_map(props)
             .collect();
-        assert_eq!(sources, ["rows", "omni", "warehouse"]);
+        assert_eq!(sources, ["rows", "omni", "warehouse", "file"]);
     }
 
     #[test]
@@ -498,6 +574,7 @@ mod tests {
             ("v", json!("two")),
             ("claim", json!("growth")),
             ("unit", json!(["euro"])),
+            ("line_unit", json!(["euro"])),
         ] {
             let constraints: Vec<&String> = p[key]
                 .as_object()
@@ -670,6 +747,31 @@ mod tests {
     }
 
     #[test]
+    fn the_file_branch_parses_as_a_request_within_its_limits() {
+        let schema = intent_schema(&forms());
+        let file = &schema["properties"]["data"]["oneOf"][3]["properties"]["file"];
+        assert_eq!(file["required"], json!(["path"]));
+        let max =
+            usize::try_from(file["properties"]["path"]["maxLength"].as_u64().unwrap()).unwrap();
+        let mut intent = full();
+        intent["fields"] = json!({ "x": "month", "y": "amount" });
+        intent["data"] = json!({ "file": { "path": format!("{}.csv", "a".repeat(max - 4)) } });
+        let request = parse_request(&intent.to_string()).unwrap();
+        assert!(request.file().is_some());
+        intent["data"]["file"]["path"] = json!(format!("{}.csv", "a".repeat(max - 3)));
+        assert_eq!(
+            parse_request(&intent.to_string()).unwrap_err().key,
+            "data.file.path"
+        );
+        assert_eq!(file["properties"]["path"]["minLength"], json!(1));
+        intent["data"]["file"]["path"] = json!("");
+        assert_eq!(
+            parse_request(&intent.to_string()).unwrap_err().key,
+            "data.file.path"
+        );
+    }
+
+    #[test]
     fn forms_list_marks_optional_roles() {
         let mut forms = forms();
         forms[0].roles[1].required = false;
@@ -692,5 +794,39 @@ mod tests {
             intent["unit"] = json!(unit.name());
             assert_eq!(parse(&intent.to_string()).unwrap().unit, Some(unit));
         }
+        let line_units = schema["properties"]["line_unit"]["enum"]
+            .as_array()
+            .unwrap();
+        assert_eq!(line_units, units);
+        for unit in Unit::ALL {
+            let mut intent = full();
+            intent["line_unit"] = json!(unit.name());
+            assert_eq!(parse(&intent.to_string()).unwrap().line_unit, Some(unit));
+        }
+    }
+
+    #[test]
+    fn fields_y_schema_allows_a_single_column_or_a_bounded_list() {
+        let schema = intent_schema(&forms());
+        let y = &schema["properties"]["fields"]["properties"]["y"];
+        let branches = y["oneOf"].as_array().unwrap();
+        assert_eq!(branches.len(), 2);
+        assert_eq!(branches[0]["type"], json!("string"));
+        assert_eq!(branches[1]["type"], json!("array"));
+        assert_eq!(branches[1]["minItems"], json!(1));
+        assert_eq!(branches[1]["maxItems"], json!(12));
+        let said = y["description"].as_str().unwrap();
+        assert!(
+            said.contains("at most 5 measures") && said.contains("up to 12 on small-multiples"),
+            "{said}"
+        );
+        assert_eq!(
+            taken_schema(&forms())["properties"]["fields"]["properties"]["y"],
+            *y
+        );
+        let mut wide = full();
+        wide["fields"] = json!({ "x": "week", "y": ["signups", "visitors"] });
+        wide["data"]["rows"] = json!([{ "week": "W3", "signups": 298, "visitors": 1400 }]);
+        assert!(parse(&wide.to_string()).is_ok());
     }
 }

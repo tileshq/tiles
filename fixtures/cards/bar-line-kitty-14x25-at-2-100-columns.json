@@ -1,0 +1,107 @@
+{
+  "call": {
+    "claim": {
+      "kind": "trend",
+      "tone": "good"
+    },
+    "data": {
+      "rows": [
+        {
+          "Contact rate": 5,
+          "Contacts": 1200,
+          "Month": "Jan",
+          "Orders": 24000
+        },
+        {
+          "Contact rate": 5.29,
+          "Contacts": 1350,
+          "Month": "Feb",
+          "Orders": 25500
+        },
+        {
+          "Contact rate": 5.16,
+          "Contacts": 1280,
+          "Month": "Mar",
+          "Orders": 24800
+        },
+        {
+          "Contact rate": 5.28,
+          "Contacts": 1420,
+          "Month": "Apr",
+          "Orders": 26900
+        },
+        {
+          "Contact rate": 5.37,
+          "Contacts": 1510,
+          "Month": "May",
+          "Orders": 28100
+        },
+        {
+          "Contact rate": 5.07,
+          "Contacts": 1390,
+          "Month": "Jun",
+          "Orders": 27400
+        },
+        {
+          "Contact rate": 5.37,
+          "Contacts": 1600,
+          "Month": "Jul",
+          "Orders": 29800
+        },
+        {
+          "Contact rate": 5.51,
+          "Contacts": 1720,
+          "Month": "Aug",
+          "Orders": 31200
+        },
+        {
+          "Contact rate": 5.15,
+          "Contacts": 1550,
+          "Month": "Sep",
+          "Orders": 30100
+        },
+        {
+          "Contact rate": 5.02,
+          "Contacts": 1480,
+          "Month": "Oct",
+          "Orders": 29500
+        },
+        {
+          "Contact rate": 5.13,
+          "Contacts": 1630,
+          "Month": "Nov",
+          "Orders": 31800
+        },
+        {
+          "Contact rate": 5.23,
+          "Contacts": 1810,
+          "Month": "Dec",
+          "Orders": 34600
+        }
+      ]
+    },
+    "fields": {
+      "line": "Contact rate",
+      "x": "Month",
+      "y": [
+        "Contacts",
+        "Orders"
+      ]
+    },
+    "form": "bar-line",
+    "highlight": [
+      "Dec"
+    ],
+    "line_unit": "percent",
+    "title": "Orders high of 34,600 in December, contact rate steady near 5%"
+  },
+  "look": {
+    "cell_px": [
+      14.0,
+      25.0
+    ],
+    "scale": 2.0,
+    "term_cols": 100,
+    "term_rows": null
+  }
+}

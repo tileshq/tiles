@@ -23,7 +23,7 @@ use std::time::Instant;
 
 pub use tiles_engine::forms::Fit;
 use tiles_intent::schema::FormEntry;
-use tiles_intent::source::{OmniSource, Table, WarehouseSource};
+use tiles_intent::source::{FileSource, OmniSource, Table, WarehouseSource};
 use tiles_intent::{Intent, IntentError, Request};
 
 use crate::cache::Cache;
@@ -116,8 +116,17 @@ impl Default for Look {
 /// reply's first lines ([`Look::card_rows`]).
 pub const REPLY_ROWS: u16 = 10;
 
-/// Narrowest and widest card, in columns.
+/// Narrowest and widest card, in columns; a form whose width opts in with
+/// `wide_single` may ask past the widest, up to its own `max`
+/// ([`Look::card_cols`]).
 pub const CARD_COLS: (u16, u16) = (30, 72);
+/// The CSS pixels one column stands for where a form sets its floors in
+/// columns, as ADR-159 does a bar-line's: [`Look::default`]'s 16 px cell at
+/// scale 2 ([`Look::in_columns`]).
+pub const COLUMN_CSS: f32 = 8.0;
+/// The least scale the engine paints at (its `check_scale` refuses less),
+/// which [`Look::in_columns`] never goes below.
+pub const MIN_SCALE: f32 = 0.5;
 /// Most cards in one row.
 pub const MAX_CARDS: usize = 4;
 /// Most rows in a dashboard.
@@ -144,19 +153,42 @@ impl Look {
     }
 
     /// A card's width in columns: what its form and rows ask for, within the
-    /// terminal's room and [`CARD_COLS`].
+    /// terminal's room and [`CARD_COLS`] (or `fit.max` where the form opts in
+    /// to wider single cards).
     #[must_use]
     pub fn card_cols(&self, fit: Fit) -> u16 {
-        fit.ideal
-            .min(self.room())
-            .min(CARD_COLS.1)
-            .max(self.min_cols())
+        let cap = if fit.wide {
+            CARD_COLS.1.max(fit.max)
+        } else {
+            CARD_COLS.1
+        };
+        fit.ideal.min(self.room()).min(cap).max(self.min_cols())
     }
 
     /// A width in columns as CSS pixels.
     #[must_use]
     pub fn width_css(&self, cols: u16) -> f32 {
         f32::from(cols) * self.cell_px.0 / self.scale
+    }
+
+    /// The look a lone card of a form that sets its floors in columns
+    /// (`wide_single`, the bar-line) is drawn with. Where a cell is narrower
+    /// than [`COLUMN_CSS`] CSS pixels (iTerm2's 7 px cell at scale 1), the
+    /// card is laid out [`COLUMN_CSS`] a column and painted that much
+    /// smaller on the same cells, so it writes on every terminal what its
+    /// floors promise in columns (ADR-159, amended 21 December 2026), though
+    /// never below [`MIN_SCALE`], so a cell under 4 px is laid out at twice
+    /// its own width a column; a wider cell keeps its look.
+    #[must_use]
+    pub fn in_columns(&self) -> Self {
+        if self.cell_px.0 > 0.0 && self.width_css(1) < COLUMN_CSS {
+            Self {
+                scale: (self.cell_px.0 / COLUMN_CSS).max(MIN_SCALE),
+                ..*self
+            }
+        } else {
+            *self
+        }
     }
 
     /// One cell's height in CSS pixels.
@@ -197,6 +229,10 @@ pub struct Heading {
     pub title: String,
     /// The shared note.
     pub note: Option<String>,
+    /// The rows of its bar it gives back, at the cells it is painted on, so
+    /// the dashboard stays within the rows a picture may cover
+    /// ([`tiles_engine::Engine::short_heading`]).
+    pub give: u16,
 }
 
 /// What one card on a picture shows, for the result text.
@@ -271,6 +307,21 @@ pub trait Painter {
         heading: Option<&Heading>,
         look: &Look,
     ) -> Result<Painted, Refusal>;
+    /// The columns and rows [`Painter::paint`] would cover with the same
+    /// arguments, with no pixels drawn. A painter that can lay out a
+    /// picture without painting it measures it so.
+    ///
+    /// # Errors
+    ///
+    /// As [`Painter::paint`].
+    fn cells(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<(u16, u16), Refusal> {
+        self.paint(rows, heading, look).map(|p| p.cells)
+    }
 }
 
 /// A call read for `tiles pane` (ADR-063, ADR-065): its intents in the
@@ -415,6 +466,8 @@ pub enum Query<'a> {
     Omni(&'a OmniSource),
     /// A warehouse `SELECT` (ADR-031).
     Warehouse(&'a WarehouseSource),
+    /// A file inside the working folder (ADR-170).
+    File(&'a FileSource),
 }
 
 /// Rows a data source fetched for one card.
@@ -463,6 +516,9 @@ pub enum Refusal {
     /// The warehouse refused or failed; the message carries no secret and
     /// no row value (ADR-031).
     Warehouse(String),
+    /// The file was refused or could not be read; the message names the
+    /// key and the fix, with no row value and no path (ADR-170).
+    File(String),
     /// The engine failed.
     Internal(String),
     /// The cache failed.
@@ -488,6 +544,7 @@ impl std::fmt::Display for Refusal {
             Refusal::Intent(e) => write!(f, "{e}"),
             Refusal::Omni(e) => write!(f, "omni: {e}"),
             Refusal::Warehouse(e) => write!(f, "warehouse: {e}"),
+            Refusal::File(e) => write!(f, "{e}"),
             Refusal::Internal(e) => write!(f, "tiles: {e}"),
             Refusal::Cache(e) => write!(f, "tiles: {e}"),
         }

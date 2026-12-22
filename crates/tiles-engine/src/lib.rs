@@ -386,6 +386,18 @@ impl Engine {
         }
     }
 
+    /// What the card reads from `intent`'s rows or title rather than from
+    /// what it says, one sentence each: a route that draws an intent without
+    /// [`Engine::mend`] (`tiles render`) prints them, as it prints the
+    /// parser's notes. An unknown form reads nothing.
+    #[must_use]
+    pub fn read_notes(&self, intent: &Intent) -> Vec<String> {
+        let pal = self.tokens.themes.default_palette();
+        self.form(&intent.form)
+            .map(|form| layout::read_notes(form, intent, pal))
+            .unwrap_or_default()
+    }
+
     /// Lays out an intent.
     ///
     /// # Errors
@@ -437,7 +449,24 @@ impl Engine {
     /// the top of a [`Board`].
     #[must_use]
     pub fn heading(&self, title: &str, note: Option<&str>, opts: &Options) -> Scene {
-        layout::heading(&self.tokens, &self.fonts, title, note, opts)
+        self.short_heading(title, note, 0.0, opts)
+    }
+
+    /// [`Engine::heading`] with `give` CSS pixels of its height given back,
+    /// for a dashboard its bar would take over the rows a picture may cover
+    /// (ADR-138). Its margins and padding narrow first, down to a fifth, and
+    /// its text is drawn smaller only where they cannot give enough, never
+    /// below three fifths of its size; where even that is not enough it is
+    /// that least heading, and the dashboard goes without it.
+    #[must_use]
+    pub fn short_heading(
+        &self,
+        title: &str,
+        note: Option<&str>,
+        give: f32,
+        opts: &Options,
+    ) -> Scene {
+        layout::short_heading(&self.tokens, &self.fonts, title, note, give, opts)
     }
 
     /// When card `k` of a board of `tiles` starts its entrance, in

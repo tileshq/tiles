@@ -70,10 +70,11 @@ jobs:
         run: python3 scripts/ci-main-gate.py
 
   # Decides which jobs this run may skip (ADR-064): a change to docs text
-  # alone skips the build, fuzz and formal jobs, a change to docs text and
-  # add-ons alone skips fuzz and formal, and an outside pull request without
-  # the full-ci label runs only policy and secrets. Only an output of `true`
-  # skips a job, so a crash, which leaves no output, runs everything.
+  # alone skips the build, fuzz, tear, formal and frame-model jobs, a change
+  # to docs text and add-ons alone skips fuzz, tear, formal and frame-model,
+  # and an outside pull request without the full-ci label runs only policy
+  # and secrets. Only an output of `true` skips a job, so a crash, which
+  # leaves no output, runs everything.
   plan:
     name: plan
     if: github.event_name != 'schedule' || vars.PUBLIC == 'true'
@@ -149,7 +150,8 @@ jobs:
         # One JSON list per phase: Linux alone, then Linux and macOS.
         system: ${{ fromJSON(vars.PUBLIC == 'true' && '[{"name":"Linux","os":"ubuntu-24.04"},{"name":"macOS","os":"macos-15"}]' || '[{"name":"Linux","os":"ubuntu-24.04"}]') }}
     runs-on: ${{ matrix.system.os }}
-    timeout-minutes: 25
+    # The macOS job with both test passes takes about 25 minutes cold.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -163,9 +165,18 @@ jobs:
         with:
           shared-key: test
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The property tests try a fixed number of generated cases from a
+      # fixed seed here, so a pull request's result does not depend on the
+      # draw; properties.yml tries many more from a new seed every night.
       - name: tests
+        env:
+          PROPTEST_CASES: "256"
+          PROPTEST_RNG_SEED: "20261214"
         run: cargo test --workspace --locked
       - name: tests with the invisible screen
+        env:
+          PROPTEST_CASES: "256"
+          PROPTEST_RNG_SEED: "20261214"
         run: cargo test -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-cli/compose,tiles-engine/compose --locked
       - name: Keep the images of a failed comparison
         if: failure()
@@ -190,6 +201,80 @@ jobs:
         run: sh scripts/test_install.sh
       - name: installer package (macOS only; skips on Linux)
         run: sh scripts/test_package.sh
+
+  # Recorded sessions drawn two ways that must draw the same (ADR-150): the
+  # composed screen and the older painter, and the text and picture routes,
+  # outside the cards' rows; then every frame this head draws against what
+  # main draws, with this head's harness on both. A pull request that means
+  # to draw otherwise is passed by a maintainer's draws-differently label,
+  # which keeps the report. TILES_CUT_INLINE has the painter's cutter cut
+  # each part where it is asked, so both sides draw the same every run.
+  differential:
+    name: recorded sessions
+    needs: [plan]
+    if: ${{ github.event_name == 'pull_request' && !cancelled() && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TILES_CUT_INLINE: "1"
+    steps:
+      # Two commits: the pull request's merge commit and main, its first parent.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Install Skia's system libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype-dev
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: test
+          save-if: false
+      - name: The paths that must agree draw the same, and this head's frames
+        env:
+          TILES_DIFF_OUT: ${{ runner.temp }}/frames-head
+        run: |
+          cargo test -p tiles-cli --features compose --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact --nocapture
+      # Main's tree with this head's harness, over this head's recordings.
+      - name: Main's frames
+        id: main
+        continue-on-error: true
+        env:
+          MAIN: ${{ runner.temp }}/main
+          TILES_DIFF_OUT: ${{ runner.temp }}/frames-main
+          TILES_DIFF_WRITE_ONLY: "1"
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          set -eu
+          TILES_DIFF_LOGS=$(find "$GITHUB_WORKSPACE/fixtures/compose" -name '*.txt' | sort | tr '\n' ':')
+          export TILES_DIFF_LOGS
+          git worktree add --detach "$MAIN" HEAD^1
+          wrap="$MAIN/crates/tiles-cli/src/wrap"
+          cp crates/tiles-cli/src/wrap/differential.rs crates/tiles-cli/src/wrap/differential_tests.rs "$wrap/"
+          grep -q '^mod differential;$' "$wrap/mod.rs" || printf '\n#[cfg(all(test, feature = "compose"))]\nmod differential;\n' >> "$wrap/mod.rs"
+          cd "$MAIN"
+          cargo test -p tiles-cli --features compose --locked --lib wrap::differential::tests::recorded_sessions -- --ignored --exact
+      - name: Every frame this head draws against main's
+        env:
+          MAIN_BUILT: ${{ steps.main.outcome }}
+          ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'draws-differently') }}
+        run: |
+          set -u
+          if [ "$MAIN_BUILT" != success ]; then
+            echo "This head's differential harness did not build or run on main, so nothing was compared." | tee -a "$GITHUB_STEP_SUMMARY"
+            status=1
+          else
+            status=0
+            python3 scripts/differential.py "$RUNNER_TEMP/frames-main" "$RUNNER_TEMP/frames-head" --summary "$GITHUB_STEP_SUMMARY" || status=$?
+          fi
+          if [ "$status" = 0 ]; then exit 0; fi
+          if [ "$status" = 1 ] && [ "$ACCEPTED" = true ]; then
+            echo "::warning::This pull request draws recorded sessions differently from main; a maintainer's draws-differently label accepts it."
+            exit 0
+          fi
+          echo "::error::This head draws recorded sessions differently from main (above, and in the run's summary). If that is the change's purpose, say so in the description; a maintainer's draws-differently label passes it."
+          exit 1
 
   # The release job's build and binary check (ADR-022), on Linux so every PR
   # proves the forms and tokens stay sealed and no source path leaks.
@@ -245,7 +330,7 @@ jobs:
       # binary. Pinned to the newest version in crates/tiles-cli/src/proved.rs.
       - name: Claude Code mod tests
         run: |
-          npm install --prefix "$RUNNER_TEMP/claude" --no-audit --no-fund @anthropic-ai/claude-code@2.1.337
+          npm install --prefix "$RUNNER_TEMP/claude" --no-audit --no-fund @anthropic-ai/claude-code@2.1.354
           "$RUNNER_TEMP/claude/node_modules/.bin/claude" plugin test adapters/claude
 
   # The add-ons' tests and the release-binary job's tiles drawing the repo's
@@ -329,7 +414,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [block, compose_stream, intent, pane_input, terminal_replies, terminal_stream, warehouse_source]
+        target: [block, compose_stream, file_rows, intent, pane_input, terminal_replies, terminal_stream, warehouse_source]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -358,6 +443,63 @@ jobs:
           name: fuzz-crashes-${{ matrix.target }}
           path: fuzz/artifacts
           if-no-files-found: ignore
+
+  # The tear model tests (ADR-147): tear drives the host binary built from
+  # crates/tiles-term/tear/ through seeded steps, checks named facts after
+  # each, shrinks a failure and prints its replay token. Every token pinned
+  # in crates/tiles-term/tear/replays.txt is replayed first and must pass. A
+  # pull request or a push runs a fixed budget from one seed, so the same
+  # change always meets the same trials; the daily run, or one by hand, runs
+  # for longer from a seed of its own. The tear command is built at the same
+  # commit as the tear-host crate in Cargo.lock.
+  tear:
+    name: model tests
+    needs: [main-gate, plan]
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-deep != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TEAR_REV: d1cb093381c114b1cdd38c99385efd85478fdabc
+      TEAR_HOST: target/debug/examples/tear-models
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      # The host's build. The tear command is cached apart, by its commit.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: tear
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - id: tear-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/tear
+          key: tear-cli-${{ env.TEAR_REV }}-${{ runner.os }}
+      - name: Install the tear command at the pinned commit
+        if: steps.tear-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked --force --git https://github.com/anomalyco/tear --rev "$TEAR_REV" tear-cli
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.tear-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cargo/bin/tear
+          key: tear-cli-${{ env.TEAR_REV }}-${{ runner.os }}
+      - name: The pinned tear-host is the commit the command was built at
+        run: |
+          grep -q "anomalyco/tear?rev=$TEAR_REV#$TEAR_REV\"" Cargo.lock
+          if grep 'anomalyco/tear' Cargo.lock | grep -v "anomalyco/tear?rev=$TEAR_REV#$TEAR_REV\""; then exit 1; fi
+      - name: Build the host
+        run: cargo build --locked -p tiles-term --features compose --example tear-models
+      - name: Every pinned replay token passes
+        run: sh crates/tiles-term/tear/replay.sh "$TEAR_HOST"
+      - name: The model tests, the pull request's budget
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: tear test --host "$TEAR_HOST" --runs 300 --seed 1
+      - name: The model tests, the daily budget
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: tear test --host "$TEAR_HOST" --runs 1000000 --time 20m --seed "$GITHUB_RUN_ID"
 
   # The formal proofs (ADR-026): the painter's TLA+ model under TLC, which
   # fails the job on a counterexample, and the Kani proofs of the kitty
@@ -412,6 +554,25 @@ jobs:
       - name: Prove the kitty payload encoder (Kani)
         continue-on-error: true
         run: sh verify/formal/kitty/check.sh
+
+  # The composed screen's TLA+ model under TLC (ADR-026, ADR-100), which fails
+  # the job on a counterexample or when its CI bounds miss the broken variant
+  # they must catch. It runs apart from the proofs job and its Kani install,
+  # and uses the runner's own Java. Its bounds are the same states on every
+  # run, but the runners differ in speed: they take 21 to 41 minutes, so the
+  # limit is half again the slowest.
+  frame-model:
+    name: frame model
+    needs: [main-gate, plan]
+    if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-deep != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Model-check the composed screen's frames (TLC)
+        run: sh verify/formal/pipe/check.sh
 
   # No secret in the tree or in any commit, by gitleaks' default rules and
   # the allowances in .gitleaks.toml (ADR-024).
@@ -470,7 +631,7 @@ jobs:
   # plan job's output: a plan that fails cannot open it.
   checks-passed:
     name: checks passed
-    needs: [plan, pull-request-text, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, formal, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -495,7 +656,7 @@ jobs:
   # warning marks a job that has grown and should be split or sped up.
   budget:
     name: time budget
-    needs: [plan, pull-request-text, rust-lint, rust-test, release-binary, adapters, no-network, policy, fuzz, formal, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

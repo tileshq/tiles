@@ -192,7 +192,7 @@ impl BandSink for Veiled {
         let shown: Vec<Veil> = same.iter().map(|(veil, _)| *veil).collect();
         let bands: Vec<Band> = fading.iter().map(|(b, _)| *b).collect();
         let (ops, _) = fade::plan(&shown, &bands);
-        let mut now = same.clone();
+        let mut now = same;
         for op in ops {
             match op {
                 Op::Place(veil) => {

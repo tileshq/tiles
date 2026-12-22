@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,7 @@ ci_budget = load("ci-budget")
 no_network = load("no-network")
 pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
+differential = load("differential")
 
 
 CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
@@ -864,10 +866,10 @@ class ReleaseBinary(unittest.TestCase):
         self.assertTrue(self.scan(b"/opt/build/tiles/out", ["/opt/build/tiles/"]))
 
     def test_finds_the_unreleased_pane_command(self):
-        usage = b"       tiles pane <intent.json | card id> [--trace <file>]"
+        usage = b"       tiles pane <chart.json|card id> [--trace <file>]"
         problems = self.scan(usage)
         self.assertTrue(any(p.startswith("unreleased command") for p in problems), problems)
-        self.assertEqual(self.scan(b"tiles card <intent.json|->"), [])
+        self.assertEqual(self.scan(b"tiles card <chart.json|->"), [])
 
     def test_finds_plain_tokens_and_forms(self):
         assets = self.ROOT / "crates/tiles-engine/assets"
@@ -935,6 +937,91 @@ class ReleaseBinary(unittest.TestCase):
         summary = json.loads((self.ROOT / "crates/tiles-engine/assets/forms/bar.json").read_text())["summary"]
         self.assertTrue(release_binary.scan(summary.encode(), self.ROOT, [], pack))
 
+    def colour_hits(self, text: bytes) -> bool:
+        """Whether a made-up token colour, #123456, is found in `text`, by the
+        release check and by the needles the public-tree scan takes."""
+        pack = self.pack('{"themes": {"list": [{"name": "made-up", "accent": "#123456"}]}}')
+        binary = any("colour #123456" in p for p in release_binary.scan(text, self.ROOT, [], pack))
+        tree = [p.search(text) is not None for _, p in release_binary.colour_needles({"accent": "#123456"})]
+        self.assertEqual([binary], tree, text)
+        return binary
+
+    def test_finds_a_colour_as_a_0x_literal(self):
+        for text in [
+            b"let c = 0x123456;",
+            b"0X123456u32",
+            b"[0xAbCdEf, 0x123456]",
+            b"0x00123456",
+            b"0x123456_u32",
+            b"0xff123456",
+            b"0x123456ff",
+            b"0x12_34_56",
+            b"0x_123456",
+            b"0xff_12_34_56",
+            b"0x12_34_56_ff",
+        ]:
+            with self.subTest(text=text):
+                self.assertTrue(self.colour_hits(text))
+        for text in [b"0x1234567", b"0x123456789", b"0x9123456", b"a0x123456", b"0x123456_7", b"0x12_34_56_7"]:
+            with self.subTest(text=text):
+                self.assertFalse(self.colour_hits(text))
+
+    def test_finds_a_colour_as_a_byte_list(self):
+        for text in [
+            b"[0x12, 0x34, 0x56]",
+            b"0x12,0x34,0x56",
+            b"rgb(0X12 ,  0x34,\n0x56)",
+            b"0x12u8, 0x34, 0x56",
+            b"[0x12_u8, 0x34_u8, 0x56_u8]",
+            b"0x1_2, 0x34, 0x5_6",
+        ]:
+            with self.subTest(text=text):
+                self.assertTrue(self.colour_hits(text))
+        for text in [b"0x12, 0x34, 0x567", b"0x112, 0x34, 0x56", b"0x34, 0x12, 0x56"]:
+            with self.subTest(text=text):
+                self.assertFalse(self.colour_hits(text))
+
+    def test_finds_a_colour_as_a_decimal_triple_in_brackets(self):
+        for text in [b"[18, 52, 86]", b"[ 18,52 ,86 ]", b"[18, 52, 86, 255]", b"[18u8, 52, 86]", b"[18_u8, 52_u8, 86_u8]"]:
+            with self.subTest(text=text):
+                self.assertTrue(self.colour_hits(text))
+
+    def test_finds_a_colour_as_a_decimal_triple_in_parentheses(self):
+        for text in [b"(18, 52, 86)", b"Rgb(18,52,86)", b"as in (\n  18,\n  52,\n  86\n)"]:
+            with self.subTest(text=text):
+                self.assertTrue(self.colour_hits(text))
+
+    def test_finds_a_colour_as_a_decimal_triple_after_other_values(self):
+        for text in [
+            b"(1, 18, 52, 86)",
+            b"Argb(255, 18, 52, 86)",
+            b"fill(&mut buf, 18, 52, 86)",
+            b"[(0, 1), 18, 52, 86, 255]",
+            b"fill(buf.at(idx(1)), 18, 52, 86, f(g(1)))",
+        ]:
+            with self.subTest(text=text):
+                self.assertTrue(self.colour_hits(text))
+
+    def test_leaves_an_unrelated_decimal_triple(self):
+        for text in [
+            b"[18, 52] [86]",
+            b"(18, 52), (86)",
+            b"(52, 18, 86)",
+            b"(86, 52, 18)",
+            b"18, 52, 86",
+            b"(118, 52, 86)",
+            b"(18, 52, 860)",
+            b"(18, 52, 86.5)",
+            b"(1.18, 52, 86)",
+            b"(18, 52, 0, 86)",
+            b"(18, 1, 52, 86)",
+            b"(1, (18, 52), 86)",
+            b"(1, 18, 52, 86",
+            b"(18, 52, 86u7)",
+        ]:
+            with self.subTest(text=text):
+                self.assertFalse(self.colour_hits(text))
+
     def test_refuses_a_file_that_is_not_a_pack(self):
         with self.assertRaises(ValueError):
             release_binary.open_pack(b"tiles-design-pack 2\nend\n")
@@ -1001,7 +1088,7 @@ class HomebrewBottleTag(unittest.TestCase):
     """scripts/homebrew-bottle-tag.sh reads the oldest supported bottle codename from Homebrew (ADR-136).
 
     The stub `brew` stands in for Homebrew's `brew ruby`, printing Homebrew's
-    oldest allowed macOS (`oldest-allowed <version>` or `oldest-allowed none`)
+    oldest allowed macOS (`oldest-allowed <version>` or `no-oldest-allowed`)
     and the `<codename> <version>` pairs of MacOSVersion::SYMBOLS; one test
     instead runs the script's own `brew ruby` expression under a real Ruby
     against a stub MacOSVersion::SYMBOLS. The oracle
@@ -1099,8 +1186,15 @@ class HomebrewBottleTag(unittest.TestCase):
                 if case == "floor unset":
                     self.assertCountEqual(
                         ruby_stdout.splitlines(),
-                        ["oldest-allowed none", "tahoe 26", "monterey 12", "big_sur 11", "catalina 10.15"],
+                        ["no-oldest-allowed", "tahoe 26", "monterey 12", "big_sur 11", "catalina 10.15"],
                     )
+        with self.subTest(case="literal none floor is refused"):
+            result, ruby_stdout = self.tag_from_ruby(ruby, {"HOMEBREW_MACOS_OLDEST_ALLOWED": "none"})
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("oldest allowed macOS (HOMEBREW_MACOS_OLDEST_ALLOWED) is not a macOS version Homebrew accepts", result.stderr)
+            self.assertIn("'oldest-allowed none'", result.stderr)
+            self.assertIn("oldest-allowed none", ruby_stdout.splitlines())
 
     def test_moves_to_the_next_codename_once_homebrew_drops_big_sur(self):
         result, _ = self.tag_from("oldest-allowed 11\ntahoe 26\nsequoia 15\nsonoma 14\nventura 13\nmonterey 12\ncatalina 10.15\n")
@@ -1115,7 +1209,7 @@ class HomebrewBottleTag(unittest.TestCase):
         # (major, minor, patch) and a missing part is 0, so 12 < 12.0.1 < 13
         # and 13 < 13.1 < 13.1.2 < 14. The floor is never below macOS 11.
         for oldest, expected in (
-            ("none", "big_sur"),
+            (None, "big_sur"),
             ("10.15", "big_sur"),
             ("11", "big_sur"),
             ("11.0", "big_sur"),
@@ -1135,8 +1229,9 @@ class HomebrewBottleTag(unittest.TestCase):
             ("26.0.1", "golden_gate"),
             ("27", "golden_gate"),
         ):
+            floor_line = "no-oldest-allowed" if oldest is None else f"oldest-allowed {oldest}"
             with self.subTest(oldest=oldest):
-                result, _ = self.tag_from(f"oldest-allowed {oldest}\n{self.HOMEBREW_SYMBOLS}")
+                result, _ = self.tag_from(f"{floor_line}\n{self.HOMEBREW_SYMBOLS}")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, f"{expected}\n")
 
@@ -1154,6 +1249,8 @@ class HomebrewBottleTag(unittest.TestCase):
             " oldest-allowed 11",
             "oldest-allowed",
             "oldest-allowed ",
+            "oldest-allowed none",
+            "oldest-allowed no-oldest-allowed",
             "oldest-allowed eleven",
             "oldest-allowed 12 extra",
             "oldest-allowed -12",
@@ -1177,15 +1274,24 @@ class HomebrewBottleTag(unittest.TestCase):
         self.assertEqual(result.stdout, "sequoia_early\n")
 
     def test_compares_a_codenames_patch_part_too(self):
-        symbols = "tahoe 26\nsequoia_late 15.0.2\nsequoia_mid 15.0.1\nsonoma 14\n"
-        for oldest, expected in (("15", "sequoia_mid"), ("15.0.1", "sequoia_mid"), ("15.0.2", "sequoia_late"), ("15.0.3", "tahoe")):
+        # Minor outranks patch in both floor filtering and oldest-entry choice:
+        # 15.0.1 < 15.0.2 < 15.0.3 < 15.1 < 15.1.1 < 26.
+        symbols = "tahoe 26\nsequoia_minor 15.1\nsequoia_late 15.0.2\nsequoia_mid 15.0.1\nsonoma 14\n"
+        for oldest, expected in (
+            ("15", "sequoia_mid"),
+            ("15.0.1", "sequoia_mid"),
+            ("15.0.2", "sequoia_late"),
+            ("15.0.3", "sequoia_minor"),
+            ("15.1", "sequoia_minor"),
+            ("15.1.1", "tahoe"),
+        ):
             with self.subTest(oldest=oldest):
                 result, _ = self.tag_from(f"oldest-allowed {oldest}\n{symbols}")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, f"{expected}\n")
 
     def test_refuses_when_only_retired_codenames_remain(self):
-        result, _ = self.tag_from("oldest-allowed none\ncatalina 10.15\nmojave 10.14\nhigh_sierra 10.13\n")
+        result, _ = self.tag_from("no-oldest-allowed\ncatalina 10.15\nmojave 10.14\nhigh_sierra 10.13\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
         self.assertIn("no supported macOS 11 or newer codename", result.stderr)
@@ -1209,6 +1315,12 @@ class HomebrewBottleTag(unittest.TestCase):
         unreadable_floor = (
             "big_sur 11\n",
             "oldest-allowed 11\noldest-allowed 12\nmonterey 12\n",
+            "no-oldest-allowed\nno-oldest-allowed\nbig_sur 11\n",
+            "no-oldest-allowed\noldest-allowed 11\nbig_sur 11\n",
+            "oldest-allowed 11\nno-oldest-allowed\nbig_sur 11\n",
+            "no-oldest-allowed 11\nbig_sur 11\n",
+            " no-oldest-allowed\nbig_sur 11\n",
+            "no-oldest-allowed \nbig_sur 11\n",
         )
         for bad in tuple(f"oldest-allowed 11\n{symbols}" for symbols in unreadable_symbols) + unreadable_floor:
             with self.subTest(bad=bad):
@@ -2613,6 +2725,8 @@ class CiWorkflow(unittest.TestCase):
             condition = self.field(self.jobs()[job], "if")
             self.assertRegex(condition, r"needs\.plan\.result != 'skipped'|github\.event_name == '|needs\.release-binary\.result == 'success'", job)
         self.assertIn(guard, self.workflow("advisories.yml"))
+        nightly = yaml_subset(self.workflow("properties.yml"))["jobs"]
+        self.assertEqual({job["if"] for job in nightly.values()}, {f"github.event_name != 'schedule' || {guard}"})
         release = self.workflow("release.yml").split("\njobs:\n", 1)[1]
         parts = re.split(r"^ {2}([a-z][\w-]*):\s*$", release, flags=re.M)
         blocks = dict(zip(parts[1::2], parts[2::2]))
@@ -2661,6 +2775,46 @@ class CiWorkflow(unittest.TestCase):
         listed = re.search(r"^ {8}target: \[(.*)\]$", block, re.M)[1].split(", ")
         targets = sorted(p.stem for p in (HERE.parent / "fuzz/fuzz_targets").glob("*.rs"))
         self.assertEqual(sorted(listed), targets)
+
+    def test_every_property_test_runs_nightly_and_with_a_fixed_count_on_pull_requests(self):
+        nightly = yaml_subset(self.workflow("properties.yml"))
+        cases = re.fullmatch(r"\$\{\{ inputs\.cases \|\| '(\d+)' \}\}", nightly["env"]["PROPTEST_CASES"])
+        self.assertGreater(int(cases[1]), 256)
+        runs = [shlex.split(step["run"]) for job in nightly["jobs"].values() for step in job["steps"] if "run" in step]
+        runs = [run for run in runs if run[:2] == ["cargo", "test"]]
+
+        def runs_with(*pairs: tuple[str, ...]) -> list[list[str]]:
+            return [run for run in runs if all(any(run[i:i + len(pair)] == list(pair) for i in range(len(run))) for pair in pairs)]
+
+        found, stems = 0, set()
+        for path in sorted((HERE.parent / "crates").rglob("*.rs")):
+            if not re.search(r"^\s*proptest! \{", path.read_text(), re.M):
+                continue
+            found += 1
+            crate = path.relative_to(HERE.parent / "crates").parts[0]
+            within = path.relative_to(HERE.parent / "crates" / crate)
+            if within.parts[0] == "tests":
+                stems.add(path.stem)
+                self.assertTrue(runs_with(("-p", crate), ("--test", path.stem)), path)
+            else:
+                module = "::".join(within.with_suffix("").parts[1:])
+                lib = runs_with(("-p", crate), ("--lib",))
+                self.assertTrue([run for run in lib if "--" in run and module in run[run.index("--") + 1:]], path)
+        self.assertTrue(found)
+        ci = yaml_subset(self.workflow("ci.yml"))
+        fixed = 0
+        for step in ci["jobs"]["rust-test"]["steps"]:
+            run = shlex.split(step.get("run", "").split("\n", 1)[0])
+            if run[:2] != ["cargo", "test"]:
+                continue
+            only = {run[i + 1] for i, token in enumerate(run[:-1]) if token == "--test"}
+            if only and not only & stems:
+                continue
+            fixed += 1
+            env = step.get("env") or {}
+            self.assertEqual(env.get("PROPTEST_CASES"), "256", step["name"])
+            self.assertRegex(env.get("PROPTEST_RNG_SEED", ""), r"^\d+$", step["name"])
+        self.assertTrue(fixed)
 
     def test_the_gate_and_budget_wait_for_every_job(self):
         jobs = self.jobs()
@@ -3398,6 +3552,115 @@ class PaneTrace(unittest.TestCase):
         self.assertEqual(pane_trace.p95(list(range(1, 101))), 95)
         self.assertEqual(pane_trace.p95([7.0]), 7.0)
         self.assertIsNone(pane_trace.p95([]))
+
+
+def frames_file(rows: list[list[str]], pictures: dict[int, list[str]] | None = None) -> str:
+    """A frames file as the differential harness writes one: each row once."""
+    table: dict[str, int] = {}
+    out: list[str] = []
+    for n, frame in enumerate(rows):
+        ids = []
+        for row in frame:
+            if row not in table:
+                table[row] = len(table)
+                out.append(f"row {table[row]} {row}")
+            ids.append(str(table[row]))
+        out.append(f"frame {n} {n * 50_000} cursor 0,0 rows {','.join(ids)}")
+        for p in (pictures or {}).get(n, []):
+            out.append(f"picture {p}")
+    return "\n".join(out) + "\n"
+
+
+class Differential(unittest.TestCase):
+    FRAMES = [["a", "b"], ["a", "c"], ["d", "c"], ["d", "e"]]
+
+    def run_both(self, base: dict[str, str], head: dict[str, str]) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            dirs = []
+            for side, files in (("base", base), ("head", head)):
+                d = Path(tmp) / side
+                d.mkdir()
+                for name, text in files.items():
+                    (d / name).write_text(text)
+                dirs.append(str(d))
+            summary = Path(tmp) / "summary.md"
+            out = subprocess.run(
+                [sys.executable, str(HERE / "differential.py"), *dirs, "--summary", str(summary)],
+                capture_output=True,
+                text=True,
+            )
+            if out.returncode in (0, 1):
+                self.assertIn("main against this head", summary.read_text())
+            return out.returncode, out.stdout
+
+    def test_the_same_frames_pass(self):
+        f = {"s.painter-text.frames": frames_file(self.FRAMES)}
+        code, said = self.run_both(f, f)
+        self.assertEqual(code, 0, said)
+        self.assertIn("All 1 recorded drawings are the same", said)
+
+    def test_names_the_first_differing_frame_and_its_rows(self):
+        changed = [list(f) for f in self.FRAMES]
+        changed[2][1] = "X"
+        changed[3][0] = "Y"
+        code, said = self.run_both(
+            {"s.painter-text.frames": frames_file(self.FRAMES)},
+            {"s.painter-text.frames": frames_file(changed)},
+        )
+        self.assertEqual(code, 1, said)
+        self.assertIn("frame 2: main at 0.100 s", said)
+        self.assertIn("row   1  main c", said)
+        self.assertIn("row   1  head X", said)
+        self.assertNotIn("frame 3", said)
+
+    def test_a_picture_sent_elsewhere_differs(self):
+        code, said = self.run_both(
+            {"s.composed-precut.frames": frames_file(self.FRAMES, {1: ["G a=p,i=#0 at 3,4 payload 0 0"]})},
+            {"s.composed-precut.frames": frames_file(self.FRAMES, {1: ["G a=p,i=#0 at 4,4 payload 0 0"]})},
+        )
+        self.assertEqual(code, 1, said)
+        self.assertIn("frame 1:", said)
+        self.assertIn("picture head G a=p,i=#0 at 4,4", said)
+
+    def test_more_frames_on_one_side_differ(self):
+        code, said = self.run_both(
+            {"s.painter-text.frames": frames_file(self.FRAMES)},
+            {"s.painter-text.frames": frames_file(self.FRAMES[:3])},
+        )
+        self.assertEqual(code, 1, said)
+        self.assertIn("the first 3 frames are the same; main draws 1 more", said)
+
+    def test_a_drawing_on_one_side_only_differs(self):
+        f = frames_file(self.FRAMES)
+        code, said = self.run_both({"a.painter-text.frames": f}, {"a.painter-text.frames": f, "b.painter-text.frames": f})
+        self.assertEqual(code, 1, said)
+        self.assertIn("b.painter-text.frames: drawn on the head only", said)
+
+    def test_nothing_to_compare_is_an_error(self):
+        code, _ = self.run_both({}, {})
+        self.assertEqual(code, 2)
+
+    def test_a_row_number_resolves_to_its_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.frames"
+            path.write_text(frames_file(self.FRAMES))
+            frames = differential.read(path)
+        self.assertEqual([f.rows for f in frames], self.FRAMES)
+
+    def test_a_row_holding_a_line_separator_stays_one_row(self):
+        rows = [["a\u2028b", "c\u2029d"], ["e", "f"]]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.frames"
+            path.write_text(frames_file(rows), encoding="utf-8")
+            frames = differential.read(path)
+        self.assertEqual([f.rows for f in frames], rows)
+
+    def test_a_file_it_cannot_read_is_an_error_not_a_difference(self):
+        f = frames_file(self.FRAMES)
+        for broken in ("frame 0 0 cursor 0,0 rows 7\n", "row 0 a\nframe x 0 cursor 0,0 rows 0\n", "nonsense\n"):
+            with self.subTest(broken=broken):
+                code, _ = self.run_both({"s.painter-text.frames": f}, {"s.painter-text.frames": broken})
+                self.assertEqual(code, 2)
 
 
 if __name__ == "__main__":

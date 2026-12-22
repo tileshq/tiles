@@ -1,0 +1,5 @@
+# Replay tokens CI replays against the tear host before each run (ADR-147):
+# a test id, its tpbt1_ token, and what the token guards. Each is a failure
+# tear found and printed; each must pass now. A fix for a bug a token found
+# adds its line here in the same pull request.
+terminal-stream tpbt1_VFBCVAEBnqaWqJWAnGEFAAADAAERGQABAAABAAAEBQAAAAAAAAMAAQEZAAEAAAEAAAMFAAEABgABAAABAAAEBQAAAABKg087 with autowrap off, a wide character cut between two reads is drawn whole

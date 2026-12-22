@@ -30,7 +30,14 @@ const POLL: Duration = Duration::from_millis(250);
 /// Whether `tiles run` keeps a companion window: on macOS, on the text
 /// route, unless `TILES_WINDOW` turns windows off.
 pub fn wanted(route: Route, env: &dyn Fn(&str) -> Option<String>) -> bool {
-    cfg!(target_os = "macos") && route == Route::Text && crate::window::on(env)
+    kept(cfg!(target_os = "macos"), route, env)
+}
+
+/// [`wanted`] with the platform given, so `tiles check` can be tested for
+/// macOS anywhere: on macOS (`macos`), on the text route, unless
+/// `TILES_WINDOW` turns windows off.
+pub fn kept(macos: bool, route: Route, env: &dyn Fn(&str) -> Option<String>) -> bool {
+    macos && route == Route::Text && crate::window::on(env)
 }
 
 /// The terminals that draw cards inline, for [`text_route_line`].
@@ -264,7 +271,7 @@ impl Companion {
         let stop = Arc::new(AtomicBool::new(false));
         let cards = cache.join("cards");
         let file = dir.join("window");
-        let stopping = stop.clone();
+        let stopping = Arc::clone(&stop);
         // Listed here, before the harness starts, so no card of this session
         // is taken for an earlier one.
         let mut watched = Cards::new(cards.clone(), session);
@@ -596,6 +603,16 @@ mod tests {
         }
         for off in ["off", "0", "false", "no"] {
             assert!(!wanted(Route::Text, &|k| (k == "TILES_WINDOW").then(|| off.into())));
+            assert!(!super::kept(true, Route::Text, &|k| (k == "TILES_WINDOW")
+                .then(|| off.into())));
+        }
+        assert!(super::kept(true, Route::Text, &none));
+        assert!(!super::kept(false, Route::Text, &none));
+        for route in Route::ALL.into_iter().filter(|r| *r != Route::Text) {
+            assert!(
+                !super::kept(true, route, &none),
+                "{route:?} draws in the terminal"
+            );
         }
     }
 }

@@ -58,7 +58,51 @@ fn clear_removes_the_cards_and_says_how_many() {
     assert_eq!(String::from_utf8_lossy(&again.stdout), "Removed 0 cards.\n");
     let doctor = tiles(&cache, &["doctor"]);
     assert!(doctor.status.success(), "{}", text(&doctor));
-    assert!(text(&doctor).contains("(0 saved)"), "{}", text(&doctor));
+    assert!(
+        text(&doctor).contains("/cards, 0 saved\n"),
+        "{}",
+        text(&doctor)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// A save that stopped once the card's PNG was written leaves `<id>.png` with
+// no `<id>.json` beside it. That is still a saved card: `tiles cache clear`
+// removes it. So `tiles check`, `tiles doctor` and `tiles cache clear` all
+// count one complete card plus that partial one as two.
+#[test]
+fn check_doctor_and_clear_count_a_partial_save_alike() {
+    let dir = std::env::temp_dir().join(format!("tiles-cache-partial-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = dir.join("cache");
+    let intent =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../tiles-engine/tests/intents/column.json");
+    let drawn = tiles(&cache, &["card", intent.to_str().unwrap()]);
+    assert!(drawn.status.success(), "{}", text(&drawn));
+    let cards = cache.join("cards");
+    let png = std::fs::read_dir(&cards)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| {
+            p.extension().is_some_and(|x| x == "png")
+                && p.with_extension("json").exists()
+                && !p.to_string_lossy().contains("-anim-")
+        })
+        .expect("the complete card's PNG and meta");
+    let partial = ["000000", "000001"]
+        .into_iter()
+        .map(|id| cards.join(format!("{id}.png")))
+        .find(|p| *p != png)
+        .unwrap();
+    std::fs::copy(&png, &partial).unwrap();
+
+    let check = text(&tiles(&cache, &["check"]));
+    assert!(check.contains("/cards, 2 saved\n"), "{check}");
+    let doctor = text(&tiles(&cache, &["doctor"]));
+    assert!(doctor.contains("/cards, 2 saved\n"), "{doctor}");
+    let out = tiles(&cache, &["cache", "clear"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "Removed 2 cards.\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -105,7 +149,7 @@ fn cards_made_beside_a_loop_of_clears_are_saved_and_counted_once() {
 }
 
 #[test]
-fn anything_but_clear_prints_the_usage_line_and_hostile_text_stays_out() {
+fn anything_but_clear_points_to_the_help_and_hostile_text_stays_out() {
     let dir = std::env::temp_dir().join(format!("tiles-cache-usage-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let cache = dir.join("cache");
@@ -130,11 +174,14 @@ fn anything_but_clear_prints_the_usage_line_and_hostile_text_stays_out() {
     ] {
         let out = tiles(&cache, args);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.starts_with("tiles: "), "{}", text(&out));
         assert!(
-            String::from_utf8_lossy(&out.stderr).starts_with("tiles: usage: tiles cache clear\n"),
+            said.ends_with("\nSee tiles cache --help.\n"),
             "{}",
             text(&out)
         );
+        assert_eq!(said.lines().count(), 2, "{}", text(&out));
     }
     // A NUL can be neither an argument nor a path.
     for e in entries.iter().filter(|e| !e.contains('\0')) {

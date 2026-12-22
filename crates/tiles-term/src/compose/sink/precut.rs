@@ -40,9 +40,10 @@ use crate::compose::types::{Art, Band, BandSink, CardId, Colour};
 use crate::{image, kitty};
 
 /// First image id a session may take, above every card's (24 bits).
-const FIRST_IMAGE: u32 = 0x0100_0000;
-/// Last one before they wrap.
-const LAST_IMAGE: u32 = 0xffff_fffe;
+pub(super) const FIRST_IMAGE: u32 = 0x0100_0000;
+/// Last one before they wrap: 2^31 - 2, since Konsole draws no picture
+/// whose id is above 2^31 - 1 (ADR-044).
+pub(super) const LAST_IMAGE: u32 = 0x7fff_fffe;
 /// How long a replaced picture stays under its replacement, and how long a
 /// picture sent ahead is in the terminal before it is placed.
 const TICK: Duration = Duration::from_millis(50);
@@ -300,7 +301,7 @@ impl Precut {
     /// The entrance frame sent ahead that `band` shows, or the settled card
     /// sent with them, once: only over the whole card, and never placed
     /// before.
-    fn ahead(&mut self, band: &Band) -> Option<u32> {
+    fn sent_ahead(&mut self, band: &Band) -> Option<u32> {
         let whole = band.first == 0 && band.rows == band.card_rows && band.cols == band.card_cols;
         let reel = self.reels.get_mut(&band.card).filter(|_| whole)?;
         let Some(frame) = frame_of(band) else {
@@ -337,7 +338,7 @@ impl Precut {
         if band.rows == 0 || band.cols == 0 {
             return None;
         }
-        if let Some(image) = self.ahead(band) {
+        if let Some(image) = self.sent_ahead(band) {
             let z = self.z;
             self.z = z.saturating_add(1);
             cup(out, band.row, band.col);

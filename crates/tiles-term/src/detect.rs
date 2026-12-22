@@ -208,22 +208,37 @@ pub struct Replies {
     pub complete: bool,
 }
 
+/// The questions of [`QUERIES`] after the kitty graphics question, with the
+/// XTGETTCAP ones (kitty's `dpi_x`, `os_name`, `font_size`, as DCS strings)
+/// or, given `no_xtgettcap`, without them.
+macro_rules! after_graphics {
+    () => {
+        concat!(
+            "\x1b[>0q\x1b[16t\x1b]11;?\x1b\\",
+            // kitty-query-dpi_x, kitty-query-os_name, kitty-query-font_size.
+            "\x1bP+q6b697474792d71756572792d6470695f78\x1b\\",
+            "\x1bP+q6b697474792d71756572792d6f735f6e616d65\x1b\\",
+            "\x1bP+q6b697474792d71756572792d666f6e745f73697a65\x1b\\",
+            "\x1b]1337;ReportCellSize\x1b\\\x1b[c"
+        )
+    };
+    (no_xtgettcap) => {
+        concat!(
+            "\x1b[>0q\x1b[16t\x1b]11;?\x1b\\",
+            "\x1b]1337;ReportCellSize\x1b\\\x1b[c"
+        )
+    };
+}
+
 /// The queries Tiles sends, kitty graphics and XTVERSION first and primary
 /// device attributes last: every terminal answers DA1, and answers in order,
 /// so its reply marks the end. kitty's `dpi_x`, `os_name` and `font_size`
 /// (XTGETTCAP) and `ReportCellSize` (OSC 1337) prove the display's scale
 /// ([`scale`]); a terminal that knows neither answers `0+r` or nothing.
+/// [`questions`] says which of them a terminal is sent.
 pub const QUERIES: &str = concat!(
     "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
-    "\x1b[>0q",
-    "\x1b[16t",
-    "\x1b]11;?\x1b\\",
-    // kitty-query-dpi_x, kitty-query-os_name, kitty-query-font_size.
-    "\x1bP+q6b697474792d71756572792d6470695f78\x1b\\",
-    "\x1bP+q6b697474792d71756572792d6f735f6e616d65\x1b\\",
-    "\x1bP+q6b697474792d71756572792d666f6e745f73697a65\x1b\\",
-    "\x1b]1337;ReportCellSize\x1b\\",
-    "\x1b[c"
+    after_graphics!()
 );
 
 /// The start of the `ReportCellSize` answer.
@@ -271,6 +286,94 @@ fn capabilities(text: &str) -> Vec<(String, String)> {
         rest = &rest[end..];
     }
     out
+}
+
+/// [`QUERIES`] without the kitty graphics question.
+const QUERIES_NO_GRAPHICS: &str = after_graphics!();
+
+/// [`QUERIES_NO_GRAPHICS`] without the XTGETTCAP questions: no string but
+/// OSC is left.
+const QUERIES_NO_DCS: &str = after_graphics!(no_xtgettcap);
+
+/// A terminal that is not sent the kitty graphics question.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Plain {
+    /// What it is.
+    pub name: &'static str,
+    /// What it is asked instead.
+    pub asked: &'static str,
+}
+
+/// The terminals that are not sent the kitty graphics question. Each draws
+/// text whatever it would answer ([`detect`] reads that answer only where
+/// nothing names the terminal and no multiplexer drops graphics), so the
+/// question can only show. [`plain`] says which one this is; a terminal not
+/// here is sent all of [`QUERIES`].
+mod plain_terminals {
+    use super::{Plain, QUERIES_NO_DCS, QUERIES_NO_GRAPHICS};
+
+    /// tmux, which takes the question as the pane's title and shows it in
+    /// the status line.
+    pub const TMUX: Plain = Plain {
+        name: "tmux",
+        asked: QUERIES_NO_GRAPHICS,
+    };
+    /// GNU screen, which passes no graphics, writes a DCS string's body to
+    /// the terminal it runs in as text, and answers DA1 alone.
+    pub const SCREEN: Plain = Plain {
+        name: "GNU screen",
+        asked: QUERIES_NO_DCS,
+    };
+    /// Terminal.app, which prints the question, and a DCS string's body
+    /// too: it answers no XTGETTCAP (it does answer OSC 11 before DA1).
+    pub const APPLE: Plain = Plain {
+        name: "Terminal.app",
+        asked: QUERIES_NO_DCS,
+    };
+    /// Alacritty, which draws no pictures.
+    pub const ALACRITTY: Plain = Plain {
+        name: "Alacritty",
+        asked: QUERIES_NO_GRAPHICS,
+    };
+    /// A VTE terminal such as GNOME Terminal, where Tiles draws text
+    /// whatever it answers.
+    pub const VTE: Plain = Plain {
+        name: "a VTE terminal",
+        asked: QUERIES_NO_GRAPHICS,
+    };
+    /// The Linux console, which draws no pictures and answers DA1 alone.
+    pub const LINUX: Plain = Plain {
+        name: "the Linux console",
+        asked: QUERIES_NO_GRAPHICS,
+    };
+}
+
+/// Which terminal of the list above this is, as [`detect`] names it from
+/// the environment before anything is written.
+#[must_use]
+pub fn plain(env: &dyn Fn(&str) -> Option<String>) -> Option<&'static Plain> {
+    use plain_terminals::{ALACRITTY, APPLE, LINUX, SCREEN, TMUX, VTE};
+    let d = detect(env, None).ok()?;
+    let linux = || {
+        env(ENV_TERMINAL).is_none_or(|v| v.is_empty())
+            && env("TERM").is_some_and(|t| t.eq_ignore_ascii_case("linux"))
+    };
+    match (d.multiplexer, d.terminal) {
+        (Some(Multiplexer::Tmux), _) => Some(&TMUX),
+        (Some(Multiplexer::Screen), _) => Some(&SCREEN),
+        (_, Terminal::AppleTerminal) => Some(&APPLE),
+        (_, Terminal::Alacritty) => Some(&ALACRITTY),
+        (_, Terminal::Vte) => Some(&VTE),
+        (_, Terminal::Unknown) if linux() => Some(&LINUX),
+        _ => None,
+    }
+}
+
+/// The questions to send this terminal: all of [`QUERIES`] unless it is
+/// [`plain`].
+#[must_use]
+pub fn questions(env: &dyn Fn(&str) -> Option<String>) -> &'static str {
+    plain(env).map_or(QUERIES, |p| p.asked)
 }
 
 impl Replies {
@@ -356,11 +459,11 @@ impl Replies {
     }
 }
 
-/// The answer to one of [`QUERIES`] that `bytes` starts with, and its
-/// length: to its end, or to the end of `bytes` where it is cut there.
-/// Only answers to Tiles' own questions count, so a key's sequence (an
-/// arrow's `ESC [ A`, Alt and a letter) never does.
-fn answer_len(bytes: &[u8]) -> Option<usize> {
+/// The answer to one of [`QUERIES`] that `bytes` starts with, its length,
+/// and whether it is whole: to its end, or to the end of `bytes` where it
+/// is cut there. Only answers to Tiles' own questions count, so a key's
+/// sequence (an arrow's `ESC [ A`, Alt and a letter) never does.
+fn answer_len(bytes: &[u8]) -> Option<(usize, bool)> {
     const STRINGS: [&[u8]; 6] = [
         b"\x1b_G",
         b"\x1bP>|",
@@ -376,7 +479,7 @@ fn answer_len(bytes: &[u8]) -> Option<usize> {
         // A string ends at ST (ESC \\), or BEL for OSC.
         let end = (2..bytes.len())
             .find(|&i| bytes[i] == 0x07 || (bytes[i] == b'\\' && bytes[i - 1] == 0x1b));
-        return Some(end.map_or(bytes.len(), |i| i + 1));
+        return Some(end.map_or((bytes.len(), false), |i| (i + 1, true)));
     }
     // `CSI 6 ; h ; w t` and `CSI ? … c`.
     for (head, last) in [(&b"\x1b[6;"[..], b't'), (&b"\x1b[?"[..], b'c')] {
@@ -389,9 +492,9 @@ fn answer_len(bytes: &[u8]) -> Option<usize> {
             i += 1;
         }
         return match bytes.get(i) {
-            Some(&b) if b == last => Some(i + 1),
+            Some(&b) if b == last => Some((i + 1, true)),
             Some(_) => None,
-            None => Some(bytes.len()),
+            None => Some((bytes.len(), false)),
         };
     }
     None
@@ -409,17 +512,72 @@ fn answer_len(bytes: &[u8]) -> Option<usize> {
 /// the rest of a cut answer comes in the same live stream as the keys.
 #[must_use]
 pub fn typed(bytes: &[u8]) -> Vec<u8> {
+    keys_and_cut(bytes).0
+}
+
+/// [`typed`], and where an answer cut by the end of `bytes` starts, if one
+/// does.
+fn keys_and_cut(bytes: &[u8]) -> (Vec<u8>, Option<usize>) {
     let mut keys = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        if let Some(n) = answer_len(&bytes[i..]) {
+        if let Some((n, whole)) = answer_len(&bytes[i..]) {
+            if !whole {
+                return (keys, Some(i));
+            }
             i += n;
         } else {
             keys.push(bytes[i]);
             i += 1;
         }
     }
-    keys
+    (keys, None)
+}
+
+/// What the terminal sent before Tiles asked, split: the keys typed ahead,
+/// in order, with the whole answers to [`QUERIES`] among them taken out (an
+/// earlier command's, late), and what an answer cut by the end of `bytes`
+/// had sent so far. The cut piece is no key yet: the read of the answers
+/// starts with it, where its rest completes it or it stays a key, an Escape
+/// pressed alone (ADR-149).
+#[must_use]
+pub fn typed_ahead(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let (keys, cut) = keys_and_cut(bytes);
+    (keys, cut.map_or_else(Vec::new, |at| bytes[at..].to_vec()))
+}
+
+/// Where the first whole answer to [`QUERIES`] in `bytes` is a device
+/// attributes (DA1) reply, its place: keys before it are passed over. Every
+/// terminal answers DA1 last, so a DA1 reply that comes before any other
+/// answer is the whole of a terminal's answers, or an earlier command's
+/// late reply (ADR-149).
+#[must_use]
+pub fn leading_device_attributes(bytes: &[u8]) -> Option<std::ops::Range<usize>> {
+    let mut i = 0;
+    while i < bytes.len() {
+        match answer_len(&bytes[i..]) {
+            Some((n, true)) => {
+                return bytes[i..].starts_with(b"\x1b[?").then_some(i..i + n);
+            }
+            Some((_, false)) => return None,
+            None => i += 1,
+        }
+    }
+    None
+}
+
+/// Whether a whole answer to [`QUERIES`] comes in `bytes` from `from` on.
+#[must_use]
+pub fn answered_from(bytes: &[u8], from: usize) -> bool {
+    let mut i = from;
+    while i < bytes.len() {
+        match answer_len(&bytes[i..]) {
+            Some((_, true)) => return true,
+            Some((n, false)) => i += n,
+            None => i += 1,
+        }
+    }
+    false
 }
 
 /// Whether the environment `env`, or the terminal's answers so far
@@ -451,9 +609,9 @@ impl CellSource {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            CellSource::Reply => "the terminal's CSI 16 t reply",
+            CellSource::Reply => "the terminal's cell-size reply",
             CellSource::ReplyPoints => {
-                "the window size in pixels, the CSI 16 t reply being in points"
+                "the window size in pixels, as the terminal reports its cell size in points"
             }
             CellSource::WindowSize => "the window size in pixels",
             CellSource::WindowPoints => "the window size, read as points",
@@ -512,9 +670,11 @@ impl ScaleSource {
         match self {
             ScaleSource::Dpi => "kitty's dots per inch",
             ScaleSource::CellReport => "the terminal's ReportCellSize answer",
-            ScaleSource::ReplyPoints => "the window's cell over the CSI 16 t reply in points",
+            ScaleSource::ReplyPoints => {
+                "the window's cell over the terminal's cell-size reply in points"
+            }
             ScaleSource::ReplyIsWindow => {
-                "foot's CSI 16 t reply in points, equal to the window's cell"
+                "foot's cell-size reply in points, equal to the window's cell"
             }
             ScaleSource::FontSize => "kitty's cell height against its font size",
         }
@@ -1151,6 +1311,154 @@ mod tests {
     }
 
     #[test]
+    fn the_questions_without_graphics_are_the_rest_of_all_of_them() {
+        let all = format!("{}{}", crate::kitty::QUERY, super::QUERIES_NO_GRAPHICS);
+        assert_eq!(super::QUERIES, all);
+        // Terminal.app's are those but the three XTGETTCAP questions, in order.
+        let mut dcs = super::QUERIES_NO_GRAPHICS.to_string();
+        for q in [
+            "\x1bP+q6b697474792d71756572792d6470695f78\x1b\\",
+            "\x1bP+q6b697474792d71756572792d6f735f6e616d65\x1b\\",
+            "\x1bP+q6b697474792d71756572792d666f6e745f73697a65\x1b\\",
+        ] {
+            assert_eq!(dcs.matches(q).count(), 1, "{q:?}");
+            dcs = dcs.replace(q, "");
+        }
+        assert_eq!(super::QUERIES_NO_DCS, dcs);
+        assert!(
+            !super::QUERIES_NO_DCS.contains("\x1bP") && !super::QUERIES_NO_DCS.contains("\x1b_")
+        );
+    }
+
+    fn plain(pairs: &[(&str, &str)]) -> Option<&'static str> {
+        super::plain(&env(pairs)).map(|p| p.name)
+    }
+
+    #[test]
+    fn each_plain_terminal_is_named_before_it_is_asked() {
+        let apple = ("TERM_PROGRAM", "Apple_Terminal");
+        let named: [(&[(&str, &str)], &str); 11] = [
+            (&[apple, ("TERM", "xterm-256color")], "Terminal.app"),
+            (&[apple], "Terminal.app"),
+            (&[("TILES_TERMINAL", "apple-terminal")], "Terminal.app"),
+            (&[("TERM_PROGRAM", "tmux"), ("TERM", "dumb")], "tmux"),
+            (&[("KITTY_WINDOW_ID", "1"), ("TMUX", "/t,1,0")], "tmux"),
+            (&[("TILES_TERMINAL", "kitty"), ("TMUX", "/t,1,0")], "tmux"),
+            (&[("TERM", "screen")], "GNU screen"),
+            (&[("STY", "1.a"), ("KITTY_WINDOW_ID", "1")], "GNU screen"),
+            (&[("TERM", "alacritty")], "Alacritty"),
+            (&[("VTE_VERSION", "7600")], "a VTE terminal"),
+            (&[("TERM", "linux")], "the Linux console"),
+        ];
+        for (pairs, name) in named {
+            assert_eq!(plain(pairs), Some(name), "{pairs:?}");
+        }
+        assert_eq!(super::questions(&env(&[apple])), super::QUERIES_NO_DCS);
+        assert_eq!(
+            super::questions(&env(&[("STY", "1.a")])),
+            super::QUERIES_NO_DCS
+        );
+        assert_eq!(
+            super::questions(&env(&[("TMUX", "/t,1,0")])),
+            super::QUERIES_NO_GRAPHICS
+        );
+    }
+
+    #[test]
+    fn a_terminal_not_named_plain_is_asked_everything() {
+        let apple = ("TERM_PROGRAM", "Apple_Terminal");
+        let asked: [&[(&str, &str)]; 16] = [
+            &[],
+            &[("TERM", "xterm-256color")],
+            &[("TERM", "dumb")],
+            &[apple, ("KITTY_WINDOW_ID", "1")],
+            &[apple, ("TERM", "xterm-256color"), ("KITTY_WINDOW_ID", "1")],
+            &[apple, ("WARP_SESSION_ID", "w"), ("HERDR_PANE_ID", "p1")],
+            &[apple, ("TILES_TERMINAL", "no-such")],
+            &[("TERM", "linux"), ("TILES_TERMINAL", "unknown")],
+            &[apple, ("TERM", "xterm-kitty")],
+            &[apple, ("TERM", "xterm-ghostty")],
+            &[apple, ("TERM", "xterm-rex")],
+            &[apple, ("TILES_TERMINAL", "unknown")],
+            &[("TERM", "dumb"), ("TILES_TERMINAL", "kitty")],
+            &[("TERM", "linux"), ("KITTY_WINDOW_ID", "1")],
+            &[("TERM_PROGRAM", "herdr"), ("TMUX", "/t,1,0")],
+            &[("TERM", "xterm"), ("XTERM_VERSION", "XTerm(390)")],
+        ];
+        for pairs in asked {
+            assert_eq!(plain(pairs), None, "{pairs:?}");
+            assert_eq!(super::questions(&env(pairs)), super::QUERIES);
+        }
+    }
+
+    /// Nothing is lost by not asking: over every mix of the variables that
+    /// name a terminal, a plain one is detected the same whatever it would
+    /// have answered. `TERM` values that can belong to no other terminal
+    /// are left out: an answer there is not possible.
+    #[test]
+    fn a_plain_terminal_is_detected_the_same_without_the_question() {
+        let yes = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1b[?62c");
+        let no = Replies::parse(b"\x1b[?62c");
+        let choices: [(&str, &[&str]); 9] = [
+            (
+                "TERM",
+                &[
+                    "",
+                    "xterm-256color",
+                    "xterm-kitty",
+                    "tmux",
+                    "screen",
+                    "alacritty",
+                    "xterm-ghostty",
+                    "foot",
+                    "xterm-rex",
+                ],
+            ),
+            (
+                "TERM_PROGRAM",
+                &[
+                    "",
+                    "Apple_Terminal",
+                    "tmux",
+                    "herdr",
+                    "WarpTerminal",
+                    "rex",
+                    "iTerm.app",
+                    "WezTerm",
+                    "vscode",
+                ],
+            ),
+            ("TMUX", &["", "/t,1,0"]),
+            ("STY", &["", "1.a"]),
+            ("HERDR_PANE_ID", &["", "p1"]),
+            ("KITTY_WINDOW_ID", &["", "1"]),
+            ("VTE_VERSION", &["", "7600"]),
+            (
+                "TILES_TERMINAL",
+                &["", "unknown", "apple-terminal", "kitty"],
+            ),
+            ("TILES_ROUTE", &["", "kitty-precut"]),
+        ];
+        let total: usize = choices.iter().map(|(_, v)| v.len()).product();
+        let mut plain_seen = 0;
+        for case in 0..total {
+            let mut rest = case;
+            let pairs = choices.map(|(k, v)| {
+                let pick = v[rest % v.len()];
+                rest /= v.len();
+                (k, pick)
+            });
+            let env = env(&pairs);
+            if super::plain(&env).is_some() {
+                plain_seen += 1;
+                let found = |r| detect(&env, Some(r)).map(|d| (d.terminal, d.multiplexer, d.route));
+                assert_eq!(found(&yes), found(&no), "{pairs:?}");
+            }
+        }
+        assert!(plain_seen > 1000 && plain_seen < total, "{plain_seen}");
+    }
+
+    #[test]
     fn replies_carry_cell_size_and_background() {
         let r = Replies::parse(b"\x1b[6;36;18t\x1b]11;rgb:ffff/fafa/f0f0\x1b\\\x1b[?62c");
         assert_eq!(r.cell_px, Some((18, 36)));
@@ -1502,6 +1810,52 @@ mod tests {
         assert_eq!(super::typed(b"x\x1b"), b"x");
         // Keys that only look like an answer's start are keys.
         assert_eq!(super::typed(b"\x1b[6;5~\x1b[?"), b"\x1b[6;5~");
+    }
+
+    #[test]
+    fn what_came_before_the_questions_keeps_its_keys_and_drops_its_answers() {
+        // An earlier command's late device attributes reply, between keys
+        // typed ahead (ADR-149).
+        let ahead = b"ab\x1b[?64;1;2;4;6;17;18;21;22;52cc\x1b_Gi=31;OK\x1b\\d";
+        assert_eq!(super::typed_ahead(ahead), (b"abcd".to_vec(), Vec::new()));
+        // A piece cut by the end is handed on to the read, not kept as keys.
+        for (bytes, cut) in [
+            (&b"x\x1b"[..], &b"\x1b"[..]),
+            (b"x\x1b[", b"\x1b["),
+            (b"x\x1b[?64;1", b"\x1b[?64;1"),
+            (b"x\x1bP>|iTe", b"\x1bP>|iTe"),
+        ] {
+            assert_eq!(super::typed_ahead(bytes), (b"x".to_vec(), cut.to_vec()));
+        }
+    }
+
+    #[test]
+    fn a_device_attributes_reply_before_any_other_answer_leads() {
+        let da1 = b"\x1b[?64;1;2;4;6;17;18;21;22;52c";
+        let mut stale = b"k".to_vec();
+        stale.extend_from_slice(da1);
+        assert_eq!(
+            super::leading_device_attributes(&stale),
+            Some(1..1 + da1.len())
+        );
+        assert!(!super::answered_from(&stale, 1 + da1.len()));
+        // A key after it is no answer; this round's first answer is.
+        stale.extend_from_slice(b"z\x1b_Gi=31;");
+        assert!(!super::answered_from(&stale, 1 + da1.len()));
+        stale.extend_from_slice(b"OK\x1b\\");
+        assert!(super::answered_from(&stale, 1 + da1.len()));
+        // DA1 after another answer, or after a cut one, does not lead.
+        assert_eq!(
+            super::leading_device_attributes(b"\x1b[6;18;9t\x1b[?62c"),
+            None
+        );
+        assert_eq!(super::leading_device_attributes(b"\x1bP>|kit"), None);
+        assert_eq!(super::leading_device_attributes(b"ab"), None);
+        // An arrow key that looks like CSI is a key.
+        assert_eq!(
+            super::leading_device_attributes(b"\x1b[A\x1b[?62c"),
+            Some(3..9)
+        );
     }
 
     #[test]

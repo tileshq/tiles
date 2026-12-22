@@ -344,7 +344,9 @@ impl EnginePainter {
                 self.engine
                     .pane_heading(&h.title, h.note.as_deref(), None, &opts)
             } else {
-                self.engine.heading(&h.title, h.note.as_deref(), &opts)
+                let give = f32::from(h.give) * cell.1;
+                self.engine
+                    .short_heading(&h.title, h.note.as_deref(), give, &opts)
             };
             sizes.push(vec![(cols, cell_rows(scene.height))]);
             cards.push((scene, None, None));
@@ -513,5 +515,14 @@ impl Painter for EnginePainter {
             frames,
             frame_ms,
         })
+    }
+
+    fn cells(
+        &self,
+        rows: &[Vec<Tile<'_>>],
+        heading: Option<&Heading>,
+        look: &Look,
+    ) -> Result<(u16, u16), Refusal> {
+        self.lay_out(rows, heading, look).map(|l| l.cells)
     }
 }

@@ -12,7 +12,7 @@ use super::memory::{KEPT, Vt100Memory, Widths};
 use super::mirror;
 use super::scene::Scene;
 use super::table::{Host, Now, Router};
-use super::types::{Art, BandSink, CardId, Cell, Colour, Frame, Grid, Memory, Style, Text};
+use super::types::{Art, BandSink, CardId, Cell, Colour, Frame, Grid, Memory, Style, Text, Work};
 use super::{MAX_REBUILDS, MAX_SIZE, contained};
 
 /// Longest a frame waits for the agent's synchronized update to end.
@@ -42,6 +42,54 @@ pub trait Deck: Art {
     fn fresh(&mut self) -> Vec<CardId>;
 }
 
+/// A picture to be made away from the loop (ADR-144): [`Job::run`] makes it
+/// on any thread, and [`Pipe::made`] takes what it gave.
+pub struct Job {
+    key: u64,
+    work: Work,
+}
+
+impl Job {
+    /// Makes the picture. A make that panics gives none, and says so.
+    #[must_use]
+    pub fn run(self) -> Made {
+        let Self { key, work } = self;
+        match contained(work) {
+            Some(bytes) => Made {
+                key,
+                bytes,
+                panicked: false,
+                took: None,
+            },
+            None => Made {
+                key,
+                bytes: None,
+                panicked: true,
+                took: None,
+            },
+        }
+    }
+}
+
+/// What a [`Job`] gave.
+pub struct Made {
+    key: u64,
+    bytes: Option<Vec<u8>>,
+    panicked: bool,
+    took: Option<Duration>,
+}
+
+impl Made {
+    /// What it gave, made in `took`: how long a picture takes to make.
+    #[must_use]
+    pub fn took(self, took: Duration) -> Self {
+        Self {
+            took: Some(took),
+            ..self
+        }
+    }
+}
+
 /// What one read of the agent's output leads to outside the frame.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Effects {
@@ -59,13 +107,24 @@ struct Body {
     memory: Vt100Memory,
     /// The last whole screen.
     grid: Grid,
-    /// The memory terminal has changed since `grid` was read.
+    /// The memory terminal has changed since `grid` was read, or `grid` was
+    /// read inside an update that has since ended.
     dirty: bool,
     /// `grid` has changed since the last frame.
     ready: bool,
     in_update: Option<Duration>,
     now: Duration,
     size: (u16, u16),
+    /// The agent's panel right of its conversation: the width above which
+    /// it shows, and the columns it takes.
+    panel: Option<(u16, u16)>,
+    /// The block the agent is typing at the end of its own screen when
+    /// `grid` was read with the view up: the last there, its last row not
+    /// yet written.
+    typing: Option<String>,
+    /// The blocks on the agent's own screen when `grid` was read with the
+    /// view up.
+    live: Vec<String>,
 }
 
 impl Body {
@@ -74,6 +133,25 @@ impl Body {
         self.grid.in_update = self.in_update.is_some();
         self.dirty = false;
         self.ready = true;
+        self.typing = None;
+        self.live.clear();
+        if self.grid.up > 0 {
+            let mut live = Grid::default();
+            self.memory.screen(&mut live);
+            let look = frame::read(&live, self.edge(), &mut |_| None);
+            let last = look.blocks.last().filter(|b| !b.ends());
+            self.typing = last.map(|b| b.id.clone());
+            self.live.extend(look.blocks.iter().map(|b| b.id.clone()));
+        }
+    }
+
+    /// The conversation's last column: where the panel starts.
+    fn edge(&self) -> u16 {
+        let cols = self.grid.cols;
+        match self.panel {
+            Some((above, takes)) if cols > above => cols.saturating_sub(takes),
+            _ => cols,
+        }
     }
 }
 
@@ -110,6 +188,7 @@ impl Host for Feeding<'_> {
     fn update(&mut self, on: bool) {
         if !on {
             self.body.in_update = None;
+            self.body.dirty |= self.body.grid.in_update;
             return;
         }
         if self.body.in_update.is_some() {
@@ -136,7 +215,6 @@ pub struct Pipe {
     /// Pictures on their way, outside any frame.
     uploads: Uploads,
     sink: Box<dyn BandSink>,
-    panel: Option<(u16, u16)>,
     shown: Option<Frame>,
     last_frame: Option<Duration>,
     changed: Duration,
@@ -145,9 +223,8 @@ pub struct Pipe {
     /// Panics caught outside the memory terminal.
     panics: u32,
     left: bool,
-    /// The frame before the last held lines a settle kept back, and the
-    /// last shows them.
-    reveals: bool,
+    /// Whether the last frame shows lines a settle held back, or owes them.
+    reveal: Reveal,
     /// Lines the view is up over a held screen: Tiles' own scroll while a
     /// block is held, which moves over what the person looks at.
     over: u16,
@@ -161,6 +238,28 @@ pub struct Pipe {
     /// bytes and when it can: written then, after that delete, and shown
     /// from then.
     kept: Option<(Vec<u8>, Duration, Frame)>,
+    /// Since when the cards whose picture the last frame owes have waited
+    /// for it: that frame's making, however long it took (ADR-144).
+    owed_since: Option<Duration>,
+    /// When the last frame was made, where it wrote a step's picture or the
+    /// reveal's, each a whole picture, and the cards it wrote them of, until
+    /// it is told it was written.
+    stepped: Option<(Duration, Vec<CardId>)>,
+    /// When that frame was made, when its write began and those cards:
+    /// until it lands, the terminal shows the step before.
+    written: Option<(Duration, Duration, Vec<CardId>)>,
+}
+
+/// What the last frame did with lines a settle held back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reveal {
+    /// Nothing.
+    No,
+    /// The frame before it held them back, and it shows them.
+    Shows,
+    /// The frame that showed them was kept back when the terminal was given
+    /// back, and dropped: the next frame shows them.
+    Owes,
 }
 
 impl Pipe {
@@ -177,9 +276,11 @@ impl Pipe {
         let size = (rows.clamp(1, MAX_SIZE.0), cols.clamp(1, MAX_SIZE.1));
         let mut memory = Vt100Memory::new(size.0, size.1);
         memory.widths(Widths::of(facts.version.as_deref()));
+        let mut scene = Scene::default();
+        scene.whole_steps(sink.whole_late());
         Self {
             router: Router::new(facts),
-            scene: Scene::default(),
+            scene,
             body: Body {
                 memory,
                 grid: Grid::blank(size.0, size.1),
@@ -188,11 +289,13 @@ impl Pipe {
                 in_update: None,
                 now: Duration::ZERO,
                 size,
+                panel,
+                typing: None,
+                live: Vec::new(),
             },
             encoder: Encoder::default(),
             uploads: Uploads::default(),
             sink,
-            panel,
             shown: None,
             last_frame: None,
             changed: Duration::ZERO,
@@ -200,11 +303,14 @@ impl Pipe {
             seen: 0,
             panics: 0,
             left: false,
-            reveals: false,
+            reveal: Reveal::No,
             over: 0,
             top: 0,
             ahead_panics: 0,
             kept: None,
+            owed_since: None,
+            stepped: None,
+            written: None,
         }
     }
 
@@ -352,7 +458,7 @@ impl Pipe {
     /// no answer is given to text that is not on screen.
     pub fn touched(&mut self, now: Duration) -> bool {
         self.scene.touched(now);
-        let held = self.scene.settles();
+        let held = self.scene.settles() || self.reveal == Reveal::Owes;
         self.body.ready |= held;
         held
     }
@@ -367,7 +473,20 @@ impl Pipe {
     /// end: that frame holds lines a settle keeps back, or shows them.
     #[must_use]
     pub fn holding(&self) -> bool {
-        self.scene.settles() || self.reveals
+        self.scene.settles() || self.reveal != Reveal::No
+    }
+
+    /// Whether what the person sends waits though no frame is written: the
+    /// frame that shows the lines a settle held, or still holds them, is
+    /// kept back for the pictures it replaces, a tick at most; or the
+    /// agent's update holds a screen of another size, which no frame draws,
+    /// [`SYNC_WAIT`] at most. No answer is given to text that is not on
+    /// screen.
+    #[must_use]
+    pub fn withholds(&self, now: Duration) -> bool {
+        let settles = self.scene.settles() || self.reveal == Reveal::Owes;
+        let kept = self.kept.is_some() && (settles || self.reveal != Reveal::No);
+        kept || (settles && self.held(now) && self.stale())
     }
 
     /// A card was drawn again: a frame is due.
@@ -389,11 +508,10 @@ impl Pipe {
         self.router.ledger.own_mouse(want)
     }
 
-    /// Whether a picture waits to be made ahead, between frames, so that a
-    /// step of an entrance is only a write (ADR-114): `Some(true)` where it
-    /// is the one the next step writes, made at once; `Some(false)` a later
-    /// one's, made only where the loop's last make fits before the next
-    /// frame is due.
+    /// Whether a picture waits to be made: ahead, so that a step of an
+    /// entrance is only a write (ADR-114), or owed by a frame (ADR-144).
+    /// `Some(true)` where a frame owes it or the next step writes it,
+    /// `Some(false)` a later one's.
     #[must_use]
     pub fn making(&self) -> Option<bool> {
         if self.ahead_panics > 0 {
@@ -402,38 +520,91 @@ impl Pipe {
         self.sink.making()
     }
 
-    /// Makes the picture [`Pipe::making`] names. A frame that is due goes
-    /// before it.
-    pub fn ahead(&mut self, deck: &mut dyn Deck) {
+    /// Whether every picture is made by a [`Job`] the caller runs on another
+    /// thread (ADR-144): a frame's text goes at once, and a picture not made
+    /// yet goes in a later frame, its entrance waiting for it; a frame makes
+    /// only one whose card has waited one make of its own for it, unless the
+    /// maker has begun that very picture. Off after a picture panicked as it was
+    /// made: each is made in its frame again.
+    pub fn owing(&mut self, on: bool) {
+        self.sink.owing(on && self.ahead_panics == 0);
+    }
+
+    /// Takes what a [`Job`] made: a picture a frame owes makes the next frame
+    /// due, which writes it.
+    pub fn made(&mut self, made: Made) {
+        if made.panicked {
+            self.made_panicked();
+            return;
+        }
+        if let Some(took) = made.took {
+            self.sink.took(made.key, took);
+        }
+        let sink = &mut self.sink;
+        match contained(|| sink.made(made.key, made.bytes)) {
+            Some(true) => self.body.ready = true,
+            Some(false) => {}
+            None => self.panics += 1,
+        }
+    }
+
+    /// A picture panicked as it was made: none is made ahead again, and
+    /// each is made in its frame, the next frame first.
+    fn made_panicked(&mut self) {
+        self.panics += 1;
+        self.ahead_panics += 1;
+        self.sink.owing(false);
+        self.body.ready = true;
+    }
+
+    /// The making of the picture [`Pipe::making`] names, for the caller to
+    /// run as a [`Job`] and give back by [`Pipe::made`]. A frame that is due
+    /// goes before it.
+    pub fn ahead(&mut self, deck: &mut dyn Deck) -> Option<Job> {
         // A card not shown yet will likely sit on the colour most of the
         // screen is on.
         let ground = self
             .shown
             .as_ref()
             .map_or(Colour::Default, |f| frame::page_of(&f.cells));
+        if self.ahead_panics > 0 {
+            return None;
+        }
         let sink = &mut self.sink;
-        if contained(|| sink.ahead(deck, ground)).is_none() {
-            self.panics += 1;
-            self.ahead_panics += 1;
-        }
+        let Some(job) = contained(|| sink.ahead(deck, ground)) else {
+            self.made_panicked();
+            return None;
+        };
+        job.map(|(key, work)| Job { key, work })
     }
 
-    /// The last frame's bytes were made by `at`, before they were written:
-    /// a picture made in the frame that shows it took the loop that long.
-    /// Where each step writes a whole picture, as the reveal does, and the
-    /// reveal's may be made in its frame where its steps' were made ahead,
-    /// an entrance that frame revealed counts from then, whole (ADR-114).
+    /// The last frame's bytes were made by `at`, before they were written.
+    /// Where each step writes a whole picture and the frame wrote a step's
+    /// picture or the reveal's, the terminal shows the step before until
+    /// they land: the entrance of each card it wrote such a picture of
+    /// waits for as long as the frame took to make, however long that took,
+    /// and every other entrance begun only as far as that ran past its next
+    /// step, but a card's whose picture the frame owes, which waits from its
+    /// making already. A frame held in its making is no loop away, and no
+    /// step is lost to it. A frame that wrote no such picture, or none
+    /// made, puts no entrance back (ADR-144).
     pub fn drawn(&mut self, at: Duration) {
-        if let Some(made) = self.last_frame
-            && self.sink.whole_late()
-        {
-            self.put_back(made, at, true);
+        if let Some((made, wrote)) = self.stepped.take() {
+            self.stalled(made, (made, at), &wrote);
+            self.written = Some((made, at, wrote));
         }
     }
 
-    /// An entrance revealed by the frame made at `made` counts from `at`.
-    fn put_back(&mut self, made: Duration, at: Duration, whole: bool) {
-        let (before, after) = self.scene.landed(made, at, whole);
+    /// The frame made at `made`, which wrote a step of each of `wrote`, was
+    /// held over `held` ([`Scene::stalled`]).
+    fn stalled(&mut self, made: Duration, held: (Duration, Duration), wrote: &[CardId]) {
+        let owed = self.sink.owed();
+        let moved = self.scene.stalled(made, held, wrote, &owed);
+        self.moved(moved);
+    }
+
+    /// The next step's due time moved from `before` to `after`.
+    fn moved(&mut self, (before, after): (Option<Duration>, Option<Duration>)) {
         // The frame's own wake was that step's: it moves with it.
         if let Some(shown) = &mut self.shown
             && before.is_some()
@@ -485,7 +656,7 @@ impl Pipe {
             .as_ref()
             .and_then(|f| f.next)
             .map(|t| t.max(floor));
-        let gone = self.sink.wake(after(TICK));
+        let gone = self.sink.wake(after(TICK)).map(|t| t.max(floor));
         let card = (self.missing && self.body.now < self.changed + LOOK).then(|| after(TICK));
         [ready, dirty, step, gone, card].into_iter().flatten().min()
     }
@@ -493,6 +664,12 @@ impl Pipe {
     /// The last frame's bytes were all written by `at`: a slow terminal took
     /// them in after the frame was made. An entrance it revealed counts its
     /// moving frames from then, where a step is lighter than the reveal.
+    /// Where each step writes a whole picture and the frame wrote a step's
+    /// picture or the reveal's, the entrance of each card it wrote such a
+    /// picture of waits for as long as the write took to land, every other
+    /// only as far as that ran past its next step, but a card's whose
+    /// picture the frame owes, which waits from its making: a terminal slow
+    /// to take a step is no loop away, and no step is lost to it (ADR-144).
     pub fn landed(&mut self, at: Duration) {
         // A frame kept is told when it is written.
         if self.kept.is_some() {
@@ -502,7 +679,11 @@ impl Pipe {
         if let Some(made) = self.last_frame
             && self.sink.light_steps()
         {
-            self.put_back(made, at, false);
+            let moved = self.scene.landed(made, at);
+            self.moved(moved);
+        }
+        if let Some((made, from, wrote)) = self.written.take() {
+            self.stalled(made, (from, at), &wrote);
         }
     }
 
@@ -518,12 +699,20 @@ impl Pipe {
             self.sink.expired(&mut gone);
             return first(gone, kept);
         }
+        self.stepped = None;
         let held = self.held(now);
         if held && self.stale() {
             return Vec::new();
         }
         self.body.now = now;
         self.last_frame = Some(now);
+        // A card whose picture is not on screen yet waits for it, its
+        // entrance from when it is written (ADR-144).
+        if let Some(since) = self.owed_since.take() {
+            for card in self.sink.owed() {
+                self.scene.wait(card, now.saturating_sub(since));
+            }
+        }
         let mut out = Vec::new();
         self.sink.at(now);
         // What may go as the terminal stands, before this frame's draw.
@@ -552,9 +741,13 @@ impl Pipe {
             self.body.read();
         }
         self.body.ready = false;
-        let settled = self.scene.settles();
+        let settled = self.scene.settles() || self.reveal == Reveal::Owes;
         let composed = self.compose(deck, now);
-        self.reveals = settled && !self.scene.settles();
+        self.reveal = if settled && !self.scene.settles() {
+            Reveal::Shows
+        } else {
+            Reveal::No
+        };
         let Some(frame) = composed else {
             self.panics += 1;
             self.encoder.reset();
@@ -570,6 +763,10 @@ impl Pipe {
             self.panics += 1;
             self.encoder.reset();
         }
+        let mut wrote = self.sink.wrote();
+        wrote.retain(|c| self.scene.entering(*c));
+        self.stepped = (!wrote.is_empty() && self.sink.whole_late()).then_some((now, wrote));
+        self.owed_since = (!self.sink.owed().is_empty()).then_some(now);
         // A slow terminal would read the deletes of the replaced pictures
         // only after a heavy frame: it waits until they may go, a tick at
         // most, and they go first.
@@ -583,7 +780,8 @@ impl Pipe {
     }
 
     fn compose(&mut self, deck: &mut dyn Deck, now: Duration) -> Option<Frame> {
-        let edge = self.edge();
+        let edge = self.body.edge();
+        self.scene.typing(self.body.typing.clone(), &self.body.live);
         let (scene, grid) = (&mut self.scene, &self.body.grid);
         let frame = contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now))?;
         let mut frame = if self.over > 0 {
@@ -628,6 +826,7 @@ impl Pipe {
             let up = std::mem::take(&mut self.over);
             self.body.memory.scroll(i32::from(up));
             self.body.read();
+            self.scene.typing(self.body.typing.clone(), &self.body.live);
             let (scene, grid) = (&mut self.scene, &self.body.grid);
             return contained(|| frame::compose(grid, scene, edge, &mut |id| deck.card(id), now));
         };
@@ -689,15 +888,6 @@ impl Pipe {
         if best.0 == 0 { live } else { best.2 }
     }
 
-    /// The conversation's last column: where the panel starts.
-    fn edge(&self) -> u16 {
-        let cols = self.body.grid.cols;
-        match self.panel {
-            Some((above, takes)) if cols > above => cols.saturating_sub(takes),
-            _ => cols,
-        }
-    }
-
     /// The cards the last frame shows, each once, with the columns and rows
     /// it shows them at: what a picture drawn anew is drawn for.
     #[must_use]
@@ -751,6 +941,12 @@ impl Pipe {
     pub fn suspend(&mut self) -> Vec<u8> {
         if self.left {
             return Vec::new();
+        }
+        self.scene.suspend();
+        // A frame kept back that shows held lines is not written after the
+        // stop: the first frame after `fg` shows them, before any key goes.
+        if self.kept.is_some() && self.reveal == Reveal::Shows {
+            self.reveal = Reveal::Owes;
         }
         let mut out = self.let_go();
         out.extend_from_slice(mirror::give_back());

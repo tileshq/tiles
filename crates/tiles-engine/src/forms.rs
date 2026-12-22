@@ -59,6 +59,8 @@ pub const EMBEDDED: &[(&str, &[u8])] = &[
         "calendar-heatmap",
         crate::seal::sealed!("forms/calendar-heatmap.json"),
     ),
+    ("bar-line", crate::seal::sealed!("forms/bar-line.json")),
+    ("donut", crate::seal::sealed!("forms/donut.json")),
 ];
 
 /// The mark layouts the compiled core provides. A form picks one; a form
@@ -111,6 +113,12 @@ pub enum Layout {
     Multiples,
     /// A grid of cells shaded by value.
     Heatmap,
+    /// Columns side by side per category, one per series, under a line of
+    /// a second measure on its own scale.
+    BarLine,
+    /// A ring of two to five parts of a whole, the total in its centre and
+    /// each part's amount and share listed beside it.
+    Donut,
 }
 
 impl Layout {
@@ -126,7 +134,8 @@ impl Layout {
             | Layout::Waterfall
             | Layout::Boxes
             | Layout::Funnel
-            | Layout::Diverging => &[("x", Category, true), ("y", Number, true)],
+            | Layout::Diverging
+            | Layout::Donut => &[("x", Category, true), ("y", Number, true)],
             Layout::Histogram => &[
                 ("x", Number, true),
                 ("y", Number, false),
@@ -154,6 +163,12 @@ impl Layout {
                 ("x", Category, true),
                 ("y", Number, true),
                 ("series", Category, false),
+            ],
+            Layout::BarLine => &[
+                ("x", Category, true),
+                ("y", Number, true),
+                ("series", Category, false),
+                ("line", Number, true),
             ],
             Layout::Grouped
             | Layout::Stacked
@@ -198,7 +213,7 @@ impl Layout {
                 &["series"]
             }
             Layout::Heatmap => &["x", "row"],
-            Layout::Line | Layout::Grouped => &["series", "x"],
+            Layout::Line | Layout::Grouped | Layout::BarLine => &["series", "x"],
             Layout::Scatter => &["label"],
             Layout::Columns
             | Layout::Bars
@@ -210,7 +225,8 @@ impl Layout {
             | Layout::Boxes
             | Layout::Bands
             | Layout::Funnel
-            | Layout::Diverging => &["x"],
+            | Layout::Diverging
+            | Layout::Donut => &["x"],
         }
     }
 }
@@ -267,10 +283,11 @@ pub struct Options {
 }
 
 /// How wide a card of the form wants to be, in terminal columns: `min`, plus
-/// `per_point` for each distinct `x` value and `per_label_char` for each
-/// character of the longest `x` label, up to `max`. A big number needs few
-/// columns whatever its rows; a column chart widens with its periods, a bar
-/// chart with its labels.
+/// `per_point` for each distinct `x` value, `per_column` for each column mark
+/// (`x` × `series`), and `per_label_char` for each character of the longest
+/// `x` label, up to `max`. A big number needs few columns whatever its rows; a
+/// column chart widens with its periods, a bar chart with its labels, and a
+/// bar-line chart with its columns.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Width {
@@ -281,9 +298,16 @@ pub struct Width {
     /// Columns each distinct `x` value adds.
     #[serde(default)]
     pub per_point: f32,
+    /// Columns each column mark (`x` × column series) adds.
+    #[serde(default)]
+    pub per_column: f32,
     /// Columns each character of the longest `x` label adds.
     #[serde(default)]
     pub per_label_char: f32,
+    /// Whether a single card of this form may ask past the default 72-column
+    /// cap up to `max`, bounded by the terminal's room.
+    #[serde(default)]
+    pub wide_single: bool,
 }
 
 impl Default for Width {
@@ -293,7 +317,9 @@ impl Default for Width {
             min: 40,
             max: 72,
             per_point: 0.0,
+            per_column: 0.0,
             per_label_char: 0.0,
+            wide_single: false,
         }
     }
 }
@@ -308,6 +334,9 @@ pub struct Fit {
     pub ideal: u16,
     /// The form's maximum.
     pub max: u16,
+    /// Whether a single card of this form may pass the default 72-column cap
+    /// up to `max`.
+    pub wide: bool,
 }
 
 /// A chart form, loaded from its data file.
@@ -371,15 +400,34 @@ impl Form {
             let longest = labels.iter().map(|l| l.chars().count()).max();
             (labels.len(), longest.unwrap_or(0))
         });
+        let columns = if w.per_column > 0.0 {
+            let series = intent.column("series").map_or(1, |s| {
+                let yc = intent.column("y");
+                let labels: std::collections::BTreeSet<String> = intent
+                    .table
+                    .rows
+                    .iter()
+                    .filter(|r| yc.is_none_or(|y| r[y].number().is_some()))
+                    .map(|r| r[s].label())
+                    .collect();
+                labels.len().max(1)
+            });
+            points.saturating_mul(series)
+        } else {
+            0
+        };
         #[allow(clippy::cast_precision_loss)] // Row and label counts are small.
-        let want =
-            f32::from(w.min) + w.per_point * points as f32 + w.per_label_char * longest as f32;
+        let want = f32::from(w.min)
+            + w.per_point * points as f32
+            + w.per_column * columns as f32
+            + w.per_label_char * longest as f32;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Clamped to u16 range.
         let ideal = (want.ceil().clamp(0.0, f32::from(u16::MAX)) as u16).clamp(w.min, w.max);
         Fit {
             min: w.min,
             ideal,
             max: w.max,
+            wide: w.wide_single,
         }
     }
 
@@ -392,7 +440,9 @@ impl Form {
         let form: Form = serde_json::from_str(json).map_err(|e| format!("{file}: {e}"))?;
         if form.width.min == 0
             || form.width.min > form.width.max
-            || !(form.width.per_point >= 0.0 && form.width.per_label_char >= 0.0)
+            || !(form.width.per_point >= 0.0
+                && form.width.per_column >= 0.0
+                && form.width.per_label_char >= 0.0)
         {
             return Err(format!(
                 "{file}: width needs 0 < min <= max and steps of 0 or more"
@@ -506,6 +556,19 @@ mod tests {
             let fit = form(name).fit(&intent(name));
             assert!(fit.ideal > big.ideal, "{name}: {fit:?}");
             assert!(fit.ideal <= form(name).width.max, "{name}: {fit:?}");
+            assert!(!fit.wide, "{name} stays within the default 72-column cap");
+        }
+        // bar-line widens with its column count (categories x series) and opts
+        // into wider single cards up to 120 columns; no other form opts in.
+        let bl = form("bar-line").fit(&intent("bar-line"));
+        assert_eq!((bl.min, bl.ideal, bl.max, bl.wide), (52, 88, 120, true));
+        for f in &forms {
+            assert_eq!(
+                f.width.wide_single,
+                f.name == "bar-line",
+                "{}: only bar-line opts in past 72 columns",
+                f.name
+            );
         }
     }
 

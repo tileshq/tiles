@@ -705,7 +705,7 @@ fn the_planted_key_appears_in_no_output() {
             Exchange::new("GET", MODELS, 302, "")
                 .header("Location", &format!("https://x.test/?k={KEY}")),
         ],
-        vec![Exchange::new("POST", "/v1/query/run", 400, echo.clone())],
+        vec![Exchange::new("POST", "/v1/query/run", 400, echo)],
         vec![Exchange::new(
             "POST",
             "/v1/query/run",

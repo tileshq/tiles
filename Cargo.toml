@@ -10,6 +10,8 @@ license = "LicenseRef-FSL-1.1-ALv2"
 publish = false
 
 [workspace.dependencies]
+# Property tests with shrinking (dev only): no forking, no timeouts.
+proptest = { version = "1.9", default-features = false, features = ["std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 skia-safe = { version = "0.153.3", features = ["textlayout"] }
@@ -23,10 +25,74 @@ tiles-term = { path = "crates/tiles-term" }
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
+# Code nothing uses: a lifetime, a macro arm or a bound that does nothing.
+unused_lifetimes = "warn"
+unused_macro_rules = "warn"
+redundant_lifetimes = "warn"
+# A number cast to its own type, which hides the cast that was meant.
+trivial_numeric_casts = "warn"
+# A macro variable used at the wrong repetition depth.
+meta_variable_misuse = "warn"
+# A `let` that binds `()`, a call whose result was meant.
+unit_bindings = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
+# Beyond pedantic: each lint below finds a fault, not a style. Every one
+# was run over the whole workspace before it was turned on.
+# Debug output or a panic left where code should be.
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# A lock or file handle never released.
+mem_forget = "warn"
+# A float literal that is not the number written, or compared exactly
+# with a named constant.
+lossy_float_literal = "warn"
+float_cmp_const = "warn"
+# An expression whose value depends on the order its parts run in.
+mixed_read_write_in_expression = "warn"
+# A lock that one thread alone can ever take.
+rc_mutex = "warn"
+# A function's address cast to a number by mistake.
+fn_to_numeric_cast_any = "warn"
+# A trait method and a method of the type with the same name, so a call
+# may reach the other one.
+same_name_method = "warn"
+# `2 ^ 8` written for a power: image ids and flags are bit patterns.
+suspicious_xor_used_as_pow = "warn"
+precedence_bits = "warn"
+# An error thrown away by `.ok();` with nothing said.
+unused_result_ok = "warn"
+# A loop that never ends says so in its type.
+infinite_loop = "warn"
+# A shared pointer copied, told apart from a deep copy where it is read.
+clone_on_ref_ptr = "warn"
+# A lock held to the end of a `match` instead of released before its arms.
+significant_drop_in_scrutinee = "warn"
+# A call with a side effect inside `debug_assert!`, which a release build
+# skips.
+debug_assert_with_mut_call = "warn"
+# A copy made and never needed.
+redundant_clone = "warn"
+# A collection filled and never read, a peekable never peeked.
+collection_is_never_read = "warn"
+unused_peekable = "warn"
+# Pushing an absolute path onto a path replaces it.
+path_buf_push_overwrite = "warn"
+# A read into an empty buffer reads nothing.
+read_zero_byte_vec = "warn"
+# A float formula that loses precision where a library call does not.
+imprecise_flops = "warn"
+# A `From` that can panic.
+fallible_impl_from = "warn"
+# A string with `{name}` in it that was meant for `format!`.
+literal_string_with_formatting_args = "warn"
+# A `&mut` taken where nothing changes.
+needless_pass_by_ref_mut = "warn"
+# A function whose stack frame is large enough to overflow a thread.
+large_stack_frames = "warn"
 
 [profile.release]
 # No debug info and no symbols; the release job also remaps every source

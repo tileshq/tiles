@@ -49,22 +49,56 @@ for row in "Signature  (matches the release key)" "Checksum   (matches SHA256SUM
 done
 ! grep -q ": OK\$" "$work/out.txt" || { cat "$work/out.txt"; echo "FAIL: shasum's line in the step list"; exit 1; }
 ! grep -q "$(printf '\033')" "$work/out.txt" || { echo "FAIL: escape sequence in piped output"; exit 1; }
+# With the folder off PATH, the hint names the startup file of $SHELL: for a
+# login bash the first of its login files that exists, else .bash_profile.
+mkdir -p "$work/rc"
+hint() { # <SHELL> <expected startup file or command>
+  SHELL="$1" HOME="$work/rc" TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binh" sh "$installer" > "$work/outh.txt"
+  grep -qF "  PATH       (add $work/binh to PATH, for example: $2)" "$work/outh.txt" || { cat "$work/outh.txt"; echo "FAIL: PATH hint for $1 is not: $2"; exit 1; }
+}
+hint /bin/zsh "echo 'export PATH=\"$work/binh:\$PATH\"' >> ~/.zshrc"
+hint /bin/bash "echo 'export PATH=\"$work/binh:\$PATH\"' >> ~/.bash_profile"
+: > "$work/rc/.profile"
+hint /bin/bash "echo 'export PATH=\"$work/binh:\$PATH\"' >> ~/.profile"
+: > "$work/rc/.bash_login"
+hint /bin/bash "echo 'export PATH=\"$work/binh:\$PATH\"' >> ~/.bash_login"
+hint /opt/homebrew/bin/fish "fish_add_path '$work/binh'"
+# A shell Tiles does not know gets no file name it might not read.
+SHELL=/bin/tcsh HOME="$work/rc" TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binh" sh "$installer" > "$work/outh.txt"
+grep -qF "  PATH       (add $work/binh to PATH in your shell's startup file)" "$work/outh.txt" || { cat "$work/outh.txt"; echo "FAIL: PATH hint for tcsh"; exit 1; }
+PATH="$work/binh:$PATH" SHELL=/bin/zsh TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binh" sh "$installer" > "$work/outh.txt"
+! grep -q "^  PATH " "$work/outh.txt" || { cat "$work/outh.txt"; echo "FAIL: PATH hint with the folder on PATH"; exit 1; }
 # Without a terminal it names tiles setup and never runs it; in one (script
-# gives it a pseudo-terminal) it runs the installed tiles setup.
+# gives it a pseudo-terminal) it runs the installed tiles setup. The caller's
+# NO_COLOR is dropped there, so the check mark is asked for on any machine.
 grep -q "^Next: run tiles setup" "$work/out.txt" || { cat "$work/out.txt"; echo "FAIL: next step not named"; exit 1; }
 ! grep -q "^setup" "$work/bin/tiles.calls" || { echo "FAIL: tiles setup ran without a terminal"; exit 1; }
-TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/bint" script -q "$work/tty.txt" sh "$installer" < /dev/null > /dev/null
+TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/bint" env -u NO_COLOR script -q "$work/tty.txt" sh "$installer" < /dev/null > /dev/null
 grep -q "^setup\$" "$work/bint/tiles.calls" || { cat "$work/tty.txt"; echo "FAIL: tiles setup not run in a terminal"; exit 1; }
 ! grep -q "Next: run tiles setup" "$work/tty.txt" || { cat "$work/tty.txt"; echo "FAIL: named tiles setup after running it"; exit 1; }
 grep -qF "$(printf '\342\234\223\033[0m') Signature" "$work/tty.txt" || { cat "$work/tty.txt"; echo "FAIL: no check mark in a terminal"; exit 1; }
-NO_COLOR=1 TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binc" script -q "$work/nocolor.txt" sh "$installer" < /dev/null > /dev/null
+NO_COLOR=1 SHELL=/bin/zsh TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binc" script -q "$work/nocolor.txt" sh "$installer" < /dev/null > /dev/null
 grep -q "^  Signature " "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: NO_COLOR did not take the marks away"; exit 1; }
+! grep -q "$(printf '\033')" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: escape sequence in a terminal with NO_COLOR"; exit 1; }
+! grep -qF "$(printf '\342\234\223')" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: check mark in a terminal with NO_COLOR"; exit 1; }
+# With tiles setup about to run, the folder off PATH gets one quiet line
+# that leaves the change to setup, and no line to paste.
+grep -qF "  PATH       ($work/binc is not on PATH yet; tiles setup below offers to add it)" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: no quiet PATH line before setup"; exit 1; }
+! grep -q "for example:" "$work/nocolor.txt" || { cat "$work/nocolor.txt"; echo "FAIL: a PATH line to paste before setup"; exit 1; }
+# tiles setup wires only zsh, bash and fish, so for another shell it offers
+# nothing about PATH, and the step says what to do by hand.
+NO_COLOR=1 SHELL=/bin/tcsh TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/bins" script -q "$work/tcsh.txt" sh "$installer" < /dev/null > /dev/null
+grep -q "^setup\$" "$work/bins/tiles.calls" || { cat "$work/tcsh.txt"; echo "FAIL: tiles setup not run in a terminal under tcsh"; exit 1; }
+! grep -q "offers to add it" "$work/tcsh.txt" || { cat "$work/tcsh.txt"; echo "FAIL: promised a PATH offer setup does not make under tcsh"; exit 1; }
+grep -qF "  PATH       (add $work/bins to PATH in your shell's startup file)" "$work/tcsh.txt" || { cat "$work/tcsh.txt"; echo "FAIL: no PATH step under tcsh"; exit 1; }
 # Piped into sh, as curl ... | sh runs it, its stdin is the pipe; tiles setup
 # then reads the terminal at /dev/tty.
-TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binp" script -q "$work/pipe.txt" sh -c 'cat "$1" | sh' _ "$installer" < /dev/null > /dev/null
+SHELL=/bin/zsh TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binp" script -q "$work/pipe.txt" sh -c 'cat "$1" | sh' _ "$installer" < /dev/null > /dev/null
 grep -q "^setup\$" "$work/binp/tiles.calls" || { cat "$work/pipe.txt"; echo "FAIL: tiles setup not run when piped into sh"; exit 1; }
 grep -q "^setup read a terminal\$" "$work/binp/tiles.calls" || { cat "$work/binp/tiles.calls"; echo "FAIL: tiles setup piped into sh did not read /dev/tty"; exit 1; }
 ! grep -q "Next: run tiles setup" "$work/pipe.txt" || { cat "$work/pipe.txt"; echo "FAIL: named tiles setup after running it piped"; exit 1; }
+grep -qF "$work/binp is not on PATH yet; tiles setup below offers to add it)" "$work/pipe.txt" || { cat "$work/pipe.txt"; echo "FAIL: no quiet PATH line before setup piped"; exit 1; }
+! grep -q "for example:" "$work/pipe.txt" || { cat "$work/pipe.txt"; echo "FAIL: a PATH line to paste before setup piped"; exit 1; }
 # Piped with no terminal at all, it names the step and never runs it.
 cat "$installer" | TILES_ARCHIVE="$work/$name.tar.gz" TILES_SUMS="$work/SHA256SUMS" TILES_BIN_DIR="$work/binn" sh > "$work/outn.txt"
 grep -q "^Next: run tiles setup" "$work/outn.txt" || { cat "$work/outn.txt"; echo "FAIL: next step not named when piped with no terminal"; exit 1; }
@@ -210,4 +244,4 @@ mv "$work/release-SHA256SUMS.sig" "$work/release/SHA256SUMS.sig"
 [ "$(wc -l < "$work/out9.txt")" -eq 1 ] || { cat "$work/out9.txt"; echo "FAIL: an unsigned release: not one line"; exit 1; }
 grep -q "^tiles: cannot download https://github.com/tileshq/tiles/releases/download/v0.0.0/SHA256SUMS.sig, the signature of SHA256SUMS" "$work/out9.txt" || { cat "$work/out9.txt"; echo "FAIL: missing signature not named"; exit 1; }
 [ ! -e "$work/gh.log" ] || { cat "$work/gh.log"; echo "FAIL: install.sh called gh"; exit 1; }
-echo "install.sh: good archive installs, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run is refused, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS and gh is never called, and a bad tag or a failed download installs nothing"
+echo "install.sh: good archive installs, the PATH hint names the startup file of the shell in SHELL, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run is refused, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS and gh is never called, and a bad tag or a failed download installs nothing"

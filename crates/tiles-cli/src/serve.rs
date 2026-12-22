@@ -104,8 +104,20 @@ fn late_cell(size: String, look: &mut Look) -> String {
     }
     if let Some((w, h)) = cell_in(&size) {
         look.cell_px = (f32::from(w), f32::from(h));
+        // The scale the late answers prove comes with the cell (ADR-140).
+        if let Some(scale) = scale_in(&size) {
+            look.scale = f32::from(scale);
+        }
     }
     size
+}
+
+/// The display's scale in the session's file, after the cell: a whole
+/// number from 1 to 4.
+#[cfg(feature = "compose")]
+fn scale_in(size: &str) -> Option<u8> {
+    let scale = size.split_whitespace().nth(3)?.parse().ok()?;
+    (1..=4).contains(&scale).then_some(scale)
 }
 
 /// The cell's size in the session's file, width first.
@@ -133,6 +145,22 @@ fn a_late_cell_size_is_read_and_anything_else_is_not() {
     }
 }
 
+#[cfg(all(test, feature = "compose"))]
+#[test]
+fn a_late_scale_is_read_and_anything_else_is_not() {
+    assert_eq!(scale_in("84 42 9x18 1"), Some(1));
+    assert_eq!(scale_in("84 42 18x36 2"), Some(2));
+    for bad in [
+        "84 42 9x18",
+        "84 42 9x18 0",
+        "84 42 9x18 5",
+        "84 42 9x18 1.5",
+        "84 42 ? 1x",
+    ] {
+        assert_eq!(scale_in(bad), None, "{bad:?}");
+    }
+}
+
 pub(crate) fn draw() -> Draw {
     Draw::from_name(env("TILES_DRAW").as_deref())
 }
@@ -146,6 +174,13 @@ fn companion() -> bool {
 /// model: `TILES_OMNI_VALUES_TO_MODEL=1`, and nothing else.
 pub(crate) fn omni_values() -> bool {
     env("TILES_OMNI_VALUES_TO_MODEL").as_deref() == Some("1")
+}
+
+/// The opt-in that lets the values of a card drawn from a file's rows
+/// reach the model: `TILES_FILE_VALUES_TO_MODEL=1`, and nothing else
+/// (ADR-170).
+pub(crate) fn file_values() -> bool {
+    env("TILES_FILE_VALUES_TO_MODEL").as_deref() == Some("1")
 }
 
 /// Where the Omni CLI's login is and who uses it, as `tiles doctor` and
@@ -326,11 +361,15 @@ pub(crate) fn reach(sources: &[&dyn Source], omni: bool) -> Reach {
 }
 
 /// The origins whose values a chart result may hold: Omni's with
-/// `TILES_OMNI_VALUES_TO_MODEL=1`, a source's with its own opt-in.
+/// `TILES_OMNI_VALUES_TO_MODEL=1`, a file's with
+/// `TILES_FILE_VALUES_TO_MODEL=1`, a source's with its own opt-in.
 pub(crate) fn shared(offered: &[(&dyn Source, Offer)]) -> Vec<String> {
     let mut out = Vec::new();
     if omni_values() {
         out.push("Omni".to_string());
+    }
+    if file_values() {
+        out.push(crate::file_rows::ORIGIN.to_string());
     }
     out.extend(
         offered
@@ -420,6 +459,7 @@ impl<'a> Fetcher<'a> {
         match query {
             Query::Omni(source) => self.omni.fetch(source).map(Fetched::omni),
             Query::Warehouse(source) => fetch_warehouse(&self.offered, source, started),
+            Query::File(source) => crate::file_rows::fetch(source),
         }
     }
 }
@@ -441,6 +481,14 @@ impl Browse for Omni {
 /// `tiles mcp`: serves until standard input closes.
 pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
     let mut log = io::stderr();
+    if io::IsTerminal::is_terminal(&io::stdin()) {
+        // Typed at a prompt, where no coding tool is talking to it.
+        let _ = writeln!(
+            log,
+            "{} Press Ctrl-D to quit.",
+            crate::help::MCP_IN_A_TERMINAL
+        );
+    }
     let painter = match EnginePainter::new() {
         Ok(p) => p,
         Err(e) => {
@@ -456,6 +504,7 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
     let fetch = |query: Query<'_>, started: Instant| match query {
         Query::Omni(source) => omni.fetch(source).map(Fetched::omni),
         Query::Warehouse(source) => fetch_warehouse(&offered, source, started),
+        Query::File(source) => crate::file_rows::fetch(source),
     };
     let server = Server {
         painter: &painter,
@@ -470,7 +519,8 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
         env: &env,
     };
     let stdin = io::stdin();
-    match server.serve(&mut stdin.lock(), &mut io::stdout().lock(), &mut log) {
+    let outcome = server.serve(&mut stdin.lock(), &mut io::stdout().lock(), &mut log);
+    match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let _ = writeln!(log, "tiles: {e}");
@@ -479,7 +529,7 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
     }
 }
 
-/// `tiles card <intent.json | ->`: draws and saves one card and prints it as
+/// `tiles card <chart.json|->`: draws and saves one card and prints it as
 /// one JSON object, `{"ok": true, ...}` or `{"ok": false, "error"}`.
 pub fn card(input: &str, sources: &[&dyn Source]) -> ExitCode {
     let offered = offered(sources);

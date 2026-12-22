@@ -491,24 +491,35 @@ mod tests {
         min: 35,
         ideal: 35,
         max: 35,
+        wide: false,
     };
     /// A line chart over 12 months.
     const LINE: Fit = Fit {
         min: 48,
         ideal: 72,
         max: 72,
+        wide: false,
     };
     /// A bar chart with short labels.
     const BAR: Fit = Fit {
         min: 44,
         ideal: 52,
         max: 72,
+        wide: false,
     };
     /// A slope chart, whose range stops short of the widest card.
     const SLOPE: Fit = Fit {
         min: 44,
         ideal: 50,
         max: 56,
+        wide: false,
+    };
+    /// A 12-month paired bar-line chart, opting into wider single cards.
+    const COMBO: Fit = Fit {
+        min: 52,
+        ideal: 120,
+        max: 120,
+        wide: true,
     };
 
     /// Plans rows of fits, each a scorecard when it is [`KPI`].
@@ -553,6 +564,7 @@ mod tests {
         min: 40,
         ideal: 58,
         max: 72,
+        wide: false,
     };
 
     #[cfg(feature = "compose")]
@@ -779,6 +791,22 @@ mod tests {
         let p = plan(&[vec![LINE]], &look(60));
         assert_eq!(p.split, []);
         assert_eq!(widths(&p), [vec![52]]);
+    }
+
+    #[test]
+    fn a_wide_combo_card_uses_the_room_alone_and_splits_a_tight_row_as_before() {
+        // Alone: bounded by terminal room up to 120 columns.
+        assert_eq!(widths(&plan(&[vec![COMBO]], &look(80))), [vec![72]]);
+        assert_eq!(widths(&plan(&[vec![COMBO]], &look(120))), [vec![112]]);
+        assert_eq!(widths(&plan(&[vec![COMBO]], &look(160))), [vec![120]]);
+        // Beside a bar chart: fits at 160 columns (bar keeps 52, combo takes
+        // the rest of the room), splits at 100 columns (52 + 1 + 44 > 92).
+        let p = plan(&[vec![COMBO, BAR]], &look(160));
+        assert_eq!(p.split, []);
+        assert_eq!(widths(&p), [vec![99, 52]]);
+        let p = plan(&[vec![COMBO, BAR]], &look(100));
+        assert_eq!(p.rows.len(), 2);
+        assert_eq!(p.split.len(), 1);
     }
 
     #[test]
