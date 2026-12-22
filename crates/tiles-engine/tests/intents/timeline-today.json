@@ -1,0 +1,57 @@
+{
+  "v": 1,
+  "form": "timeline",
+  "title": "Four lanes run at once until the freeze on 28 December",
+  "subtitle": "Work to the 1 January release, with progress so far",
+  "claim": {
+    "kind": "compare",
+    "tone": "neutral"
+  },
+  "fields": {
+    "x": "lane",
+    "start": "from",
+    "end": "to",
+    "progress": "done"
+  },
+  "today": "2026-12-25",
+  "data": {
+    "rows": [
+      {
+        "lane": "Palette and tokens",
+        "from": "2026-12-22",
+        "to": "2026-12-25",
+        "done": 1
+      },
+      {
+        "lane": "New forms",
+        "from": "2026-12-23",
+        "to": "2026-12-28",
+        "done": 0.5
+      },
+      {
+        "lane": "File rows and units",
+        "from": "2026-12-23",
+        "to": "2026-12-27",
+        "done": 0.6
+      },
+      {
+        "lane": "Inline hover",
+        "from": "2026-12-24",
+        "to": "2026-12-29",
+        "done": 0.3
+      },
+      {
+        "lane": "Freeze and RC",
+        "from": "2026-12-29",
+        "to": "2026-12-31",
+        "done": 0
+      },
+      {
+        "lane": "Release",
+        "from": "2026-12-31",
+        "to": "2027-01-01",
+        "done": null
+      }
+    ]
+  }
+}

@@ -61,6 +61,7 @@ pub const EMBEDDED: &[(&str, &[u8])] = &[
     ),
     ("bar-line", crate::seal::sealed!("forms/bar-line.json")),
     ("donut", crate::seal::sealed!("forms/donut.json")),
+    ("timeline", crate::seal::sealed!("forms/timeline.json")),
 ];
 
 /// The mark layouts the compiled core provides. A form picks one; a form
@@ -119,6 +120,9 @@ pub enum Layout {
     /// A ring of two to five parts of a whole, the total in its centre and
     /// each part's amount and share listed beside it.
     Donut,
+    /// One bar per row from its start to its end, with an optional
+    /// progress fill and today rule.
+    Timeline,
 }
 
 impl Layout {
@@ -200,6 +204,12 @@ impl Layout {
                 ("y", Number, true),
                 ("label", Category, false),
             ],
+            Layout::Timeline => &[
+                ("x", Category, true),
+                ("start", Category, true),
+                ("end", Category, true),
+                ("progress", Number, false),
+            ],
         }
     }
 
@@ -226,7 +236,8 @@ impl Layout {
             | Layout::Bands
             | Layout::Funnel
             | Layout::Diverging
-            | Layout::Donut => &["x"],
+            | Layout::Donut
+            | Layout::Timeline => &["x"],
         }
     }
 }

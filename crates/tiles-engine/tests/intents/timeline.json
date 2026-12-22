@@ -1,0 +1,63 @@
+{
+  "v": 1,
+  "form": "timeline",
+  "title": "Pane tests take 9m 40s, more than half of a 16-minute CI run",
+  "claim": {
+    "kind": "compare",
+    "tone": "bad"
+  },
+  "fields": {
+    "x": "job",
+    "start": "started",
+    "end": "finished"
+  },
+  "subtitle": "Run #4131 on main, each job from start to finish",
+  "highlight": [
+    "pane tests"
+  ],
+  "data": {
+    "rows": [
+      {
+        "job": "lint",
+        "started": 0,
+        "finished": 62
+      },
+      {
+        "job": "build linux",
+        "started": 0,
+        "finished": 214
+      },
+      {
+        "job": "build macos",
+        "started": 0,
+        "finished": 298
+      },
+      {
+        "job": "unit tests",
+        "started": 214,
+        "finished": 430
+      },
+      {
+        "job": "pane tests",
+        "started": 298,
+        "finished": 878
+      },
+      {
+        "job": "fuzz 60 s",
+        "started": 214,
+        "finished": 322
+      },
+      {
+        "job": "package",
+        "started": 878,
+        "finished": 941
+      },
+      {
+        "job": "release check",
+        "started": 941,
+        "finished": 986
+      }
+    ]
+  },
+  "unit": "s"
+}

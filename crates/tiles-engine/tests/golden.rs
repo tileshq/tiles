@@ -224,6 +224,26 @@ fn bar_line_combo_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// The timeline of work to a release, on dates, with progress and today
+/// (ADR-167), in every theme, at scale 1.
+#[test]
+fn timeline_today_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("timeline-today"))
+        .expect("timeline-today fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("timeline-today should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("timeline-today-{}", theme.name()), &png);
+    }
+}
+
 /// Developer data in every theme, at scale 1 (ADR-164): a log scale, times
 /// in ms and sizes in bytes, ISO dates and times under the plot, and a
 /// series longer than the plot is wide. The intents are in

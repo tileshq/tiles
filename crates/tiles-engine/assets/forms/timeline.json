@@ -1,0 +1,36 @@
+{
+  "name": "timeline",
+  "summary": "One bar per row from its start to its end, in the order sent, its length written beside it, such as the jobs of a CI run or the work to a release. Start and end are numbers, or ISO dates and times on a time axis. A progress column fills each bar from its start, and today draws a dashed rule. Takes an axis title.",
+  "layout": "timeline",
+  "width": {
+    "min": 52,
+    "max": 72,
+    "per_label_char": 1.2
+  },
+  "roles": [
+    {
+      "name": "x",
+      "kind": "category",
+      "required": true,
+      "doc": "the name of each row, such as a job or a task, one row each"
+    },
+    {
+      "name": "start",
+      "kind": "category",
+      "required": true,
+      "doc": "where the bar starts: a number, such as seconds from the run's start, or an ISO date or time such as 2026-12-22"
+    },
+    {
+      "name": "end",
+      "kind": "category",
+      "required": true,
+      "doc": "where the bar ends, as start is sent and no earlier"
+    },
+    {
+      "name": "progress",
+      "kind": "number",
+      "required": false,
+      "doc": "the share done, from 0 to 1, filled from the start"
+    }
+  ]
+}
