@@ -27,6 +27,12 @@
 //!   which ends the job it is on first.
 //!
 //! The thread starts at the first ask, so a session that never cuts has none.
+//!
+//! **Replays.** In a test build, `TILES_CUT_INLINE=1` cuts every job where it
+//! is asked, as when no thread can be started, so a recorded session replayed
+//! through the painter draws the same frames every time: with the thread, a
+//! job may or may not be taken before the painter supersedes it or meets the
+//! bound. CI's recorded-sessions job sets it. Other builds never read it.
 
 use std::collections::VecDeque;
 use std::panic::{self, AssertUnwindSafe};
@@ -92,8 +98,10 @@ pub(crate) struct Cutter {
     done: Option<Receiver<Done>>,
     thread: Option<JoinHandle<()>>,
     next: u64,
-    /// The thread could not be started: every job is cut where it is asked.
+    /// Jobs cut where they were asked, not yet taken.
     inline: VecDeque<Done>,
+    /// Every job is cut where it is asked: the thread could not be started,
+    /// or a test build was asked to (`TILES_CUT_INLINE`).
     failed: bool,
 }
 
@@ -106,8 +114,17 @@ impl Cutter {
             thread: None,
             next: 0,
             inline: VecDeque::new(),
-            failed: false,
+            failed: cut_inline_asked(),
         }
+    }
+
+    /// A cutter that never starts a thread: every job is cut where it is
+    /// asked, as under `TILES_CUT_INLINE=1`.
+    #[cfg(test)]
+    fn inline() -> Self {
+        let mut cutter = Self::new();
+        cutter.failed = true;
+        cutter
     }
 
     /// Starts the thread, once.
@@ -250,6 +267,19 @@ impl Drop for Cutter {
     }
 }
 
+/// A test build asked to cut every job where it is asked: `TILES_CUT_INLINE`
+/// is `1`.
+#[cfg(test)]
+fn cut_inline_asked() -> bool {
+    std::env::var_os("TILES_CUT_INLINE").is_some_and(|v| v == "1")
+}
+
+/// Never outside a test build.
+#[cfg(not(test))]
+fn cut_inline_asked() -> bool {
+    false
+}
+
 /// Does `work`; a panic gives nothing.
 fn cut(work: CutWork) -> Option<Vec<Vec<u8>>> {
     panic::catch_unwind(AssertUnwindSafe(work)).unwrap_or(None)
@@ -368,6 +398,37 @@ mod tests {
         );
         let on = on.lock().unwrap().unwrap();
         assert_ne!(on, relay, "not on the asking thread");
+    }
+
+    /// What a replay asks for: no thread, every job cut on the asking
+    /// thread before `ask` returns and handed back at the next take, none
+    /// refused past the bound, and a supersede drops nothing.
+    #[test]
+    fn an_inline_cutter_cuts_each_job_where_it_is_asked() {
+        let mut cutter = Cutter::inline();
+        let relay = std::thread::current().id();
+        let on = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut tickets = Vec::new();
+        for i in 0..=QUEUE {
+            let seen = Arc::clone(&on);
+            let ticket = cutter.ask(
+                &part("a1b2c3"),
+                i % 2 == 0,
+                Box::new(move || {
+                    seen.lock().unwrap().push(std::thread::current().id());
+                    Some(vec![b"row".to_vec()])
+                }),
+            );
+            tickets.push(ticket.expect("never refused"));
+            assert_eq!(on.lock().unwrap().len(), i + 1, "cut before ask returns");
+        }
+        assert!(cutter.thread.is_none());
+        assert!(on.lock().unwrap().iter().all(|t| *t == relay));
+        assert_eq!(cutter.supersede(&part("a1b2c3"), None), Vec::<u64>::new());
+        assert_eq!(cutter.forget(None), Vec::<u64>::new());
+        let done: Vec<u64> = cutter.take().into_iter().map(|d| d.0).collect();
+        assert_eq!(done, tickets);
+        assert_eq!(cutter.take().len(), 0);
     }
 
     #[test]
