@@ -3388,7 +3388,8 @@ fn more_series_than_a_form_tells_apart_group_their_tail_as_other() {
 
 /// Six lines with nothing named keep the five largest and leave the
 /// smallest out, summing nothing, since lines may be rates; six grouped bars
-/// keep the one series their title names (ADR-171).
+/// leave their tail out the same way and keep the one series their title
+/// names, which takes the accent (ADR-171).
 #[test]
 fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
     let pal = engine().tokens().palette(Theme::default()).clone();
@@ -3443,18 +3444,105 @@ fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
         series_sums(&mended).iter().all(|(n, _)| n != "Other"),
         "the smallest, Other, is left out"
     );
-    // A grouped-bar title that names a small series keeps it, to take the
-    // accent.
+    // Grouped bars may be rates too: the tail is left out, not summed, and
+    // a title that names a small series keeps it, to take the accent, even
+    // where the title also says "other".
     let mut v = intent(
         "grouped-bar",
         &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
         &rows,
     );
-    v["title"] = "job0 is the cheapest build job".into();
+    v["title"] = "job0 cost less than every other build job".into();
     let (mended, s) = mended_scene(&v);
-    s.unwrap();
-    assert!(series_sums(&mended).iter().any(|(n, _)| n == "job0"));
+    let s = s.unwrap_or_else(|e| panic!("six grouped bars: {e}"));
+    let sums = series_sums(&mended);
+    let names: Vec<&str> = sums.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names[0], "job0", "the titled series is kept: {names:?}");
+    assert!(names.len() < 6 && !names.contains(&"Other"), "{names:?}");
+    assert!(
+        sums.iter().all(|(n, v)| {
+            let i: f64 = n[3..].parse().unwrap();
+            (*v - 3.0 * 10.0 * (i + 1.0)).abs() < 1e-9
+        }),
+        "every kept bar keeps its own values: {sums:?}"
+    );
+    let largest: Vec<String> = (7 - names.len()..6).map(|i| format!("job{i}")).collect();
+    assert_eq!(names[1..], largest, "the rest are the largest");
+    let k = names.len();
+    let tail = 6 - k;
+    assert_eq!(
+        mended.notes,
+        [
+            format!(
+                "Form grouped-bar tells at most {k} series apart, so Tiles kept the named \
+                 series and the {} largest besides and left out {tail} series; grouped bars \
+                 are not summed, since they may be rates or averages.",
+                k - 1
+            ),
+            "The title names \"job0\", so Tiles highlighted it.".into()
+        ]
+    );
     assert_eq!(mended.highlight, ["job0"]);
+    assert!(s.marks().any(|m| m.highlighted), "job0 takes the accent");
+}
+
+/// Rows sorted by series, as `ORDER BY service, month` returns them, with
+/// the smallest series first and a kept series missing the first period:
+/// moving Other's rows last would open the axis on Nov. A stacked bar keeps
+/// them in place, so the months stay as sent; lines, which would draw the
+/// kept rows from W2, stay refused (ADR-171, K6).
+#[test]
+fn crowded_series_never_reorder_the_periods() {
+    let months = ["Oct", "Nov", "Dec"];
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    for (s, k, from) in [
+        ("Analytics", 1, 0),
+        ("Compute", 40, 1),
+        ("Database", 25, 0),
+        ("Network", 2, 0),
+        ("Storage", 18, 0),
+    ] {
+        for m in &months[from..] {
+            rows.push(serde_json::json!({"month": m, "service": s, "k": k}));
+        }
+    }
+    let v = serde_json::json!({
+        "v": 1, "form": "stacked-bar", "title": "Compute drove cloud spend up in December",
+        "claim": {"kind": "change", "tone": "bad"}, "highlight": ["Compute"],
+        "fields": {"x": "month", "y": "k", "series": "service"}, "data": {"rows": rows}
+    });
+    let (mended, s) = mended_scene(&v);
+    let s = s.unwrap_or_else(|e| panic!("sorted by service: {e}"));
+    let drawn: Vec<String> = texts(&s, Part::AxisLabel)
+        .into_iter()
+        .filter(|t| months.contains(&t.as_str()))
+        .collect();
+    assert_eq!(drawn, months, "the months in the order sent");
+    let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
+    assert!(names.contains(&"Other".to_string()), "{names:?}");
+    assert!(!names.iter().any(|n| n == "Analytics" || n == "Network"));
+    // Six lines whose first, the smallest, alone opens on W1 before the
+    // next starts at W2.
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    for i in 0..6 {
+        let weeks: &[&str] = if i == 1 {
+            &["W2", "W3"]
+        } else {
+            &["W1", "W2", "W3"]
+        };
+        for w in weeks {
+            rows.push(serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}));
+        }
+    }
+    let mut v = intent(
+        "multi-line",
+        &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+        &rows,
+    );
+    v["title"] = "Six build jobs by week".into();
+    let (mended, s) = mended_scene(&v);
+    assert!(s.is_err(), "the kept lines would open on W2");
+    assert!(mended.notes.is_empty(), "{:?}", mended.notes);
 }
 
 #[test]

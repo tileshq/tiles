@@ -39,7 +39,7 @@ A rule test reads its values from the tokens and fails with the rule's id. `crat
 | K3 | A single-series chart with no highlight uses the accent on every mark | test `crates/tiles-engine/tests/rules.rs` |
 | K4 | Value labels take their mark's emphasis | test `crates/tiles-engine/tests/rules.rs` |
 | K5 | Gridlines are faint and horizontal only; no axis lines, no ticks | test `crates/tiles-engine/tests/rules.rs` |
-| K6 | Categories follow one fixed order; on the model's route, more series than a form tells apart keep the named and the largest, stacked and grouped bars summing the rest as Other, drawn last, and lines leaving the rest out, with a note (ADR-171) | test `crates/tiles-engine/tests/rules.rs` |
+| K6 | Categories follow one fixed order; on the model's route, more series than a form tells apart keep the named and the largest, stacked bars summing the rest as Other, drawn last, and grouped bars and lines leaving the rest out, never reordering the periods, with a note (ADR-171) | test `crates/tiles-engine/tests/rules.rs` |
 
 ## Marks
 
