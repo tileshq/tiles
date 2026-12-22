@@ -2306,6 +2306,41 @@ fn precut_a_card_gone_while_its_part_is_cut_is_never_placed() {
     assert!(!p.made.contains_key("a1b2c3"), "the cut is dropped");
 }
 
+/// `OpenCode` writes only the cells that changed in its own model: its
+/// token row over "Said." skips the "i" that "[tile" has in the same cell,
+/// and skips it again when "Said." comes back. A card whose rows the
+/// cutter still holds when its block scrolls away, or up two rows, never
+/// went up, yet its rows were blanked: the "i" is given back all the same.
+#[test]
+fn precut_a_line_a_block_left_while_its_part_is_cut_gets_its_text_back() {
+    let said = format!("\x1b[5;1HSa\x1b[5;4Hd.{:14}", "");
+    let gone = format!("\x1b[4;1H{0:19}{said}\x1b[6;1H{0:19}", "");
+    let up = format!(
+        "\x1b[2;1H[tile:a1b2c3 01/03]\x1b[3;1H[tile:a1b2c3 02/03]\x1b[4;1H[tile:a1b2c3 03/03]{said}\x1b[6;1H{:19}",
+        ""
+    );
+    for (how, away) in [("scrolled away", &gone), ("scrolled up two rows", &up)] {
+        let gate = Gate::default();
+        let mut p = Painter::new(12, 50, Route::KittyPrecut, Fake::default());
+        let mut term = vt100::Parser::new(12, 50, 0);
+        term.process(&p.feed(b"\x1b[2J\x1b[Hthe question\x1b[5;1HSaid."));
+        p.pictures.gate = Some(gate.clone());
+        p.set_now(Duration::from_millis(500));
+        let block =
+            b"\x1b[4;1H[tile:a1b2c3 01/03]\x1b[5;1H[t\x1b[5;4Hle:a1b2c3 02/03]\x1b[6;1H[tile:a1b2c3 03/03]";
+        let paint = p.feed(block);
+        assert!(!contains(&paint, b"\x1b_Ga=T"), "{how}: {paint:?}");
+        term.process(&paint);
+        p.pictures.gate = None;
+        p.set_now(Duration::from_millis(1_000));
+        term.process(&p.feed(away.as_bytes()));
+        gate.open();
+        term.process(&cut_by(&mut p, 1_050));
+        term.process(&p.feed(b"\x1b[8;1H> "));
+        assert_eq!(screen_rows(&term)[4].trim_end(), "Said.", "{how}");
+    }
+}
+
 #[test]
 fn precut_a_card_drawn_again_while_its_part_is_cut_shows_only_its_new_picture() {
     let gate = Gate::default();

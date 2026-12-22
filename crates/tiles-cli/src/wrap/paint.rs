@@ -3685,6 +3685,16 @@ impl<P: Pictures> Painter<P> {
         }
     }
 
+    /// Pre-cut: notes screen rows `ys`, blanked from column `col` over
+    /// `width` columns where no strip of their card stands, as while its
+    /// rows are cut or its move waits for the tick, among the cells the
+    /// paint blanked, so they are given back as soon as no copy covers
+    /// them ([`Painter::unblank`]): a card that leaves before it goes up
+    /// has no strip to give them back by ([`Painter::give_back_left`]).
+    fn blanked_bare(&mut self, ys: std::ops::Range<u16>, col: u16, width: u16) {
+        self.blanked.extend(ys.map(|y| (y, col, width)));
+    }
+
     /// Pre-cut: card `id`, moved again in a tick it was placed in, waits
     /// for the tick's paint, which places it; its rows of frame `frame` are
     /// asked for now, so that they are made by then.
@@ -3768,9 +3778,9 @@ impl<P: Pictures> Painter<P> {
         if from > copy.hi {
             if waits {
                 self.defer(id, card, frame);
+                self.blanked_bare(typed, copy.col, width);
             }
-            self.keep_strips(id, old);
-            return;
+            return self.keep_strips(id, old);
         }
         let piece = Copy {
             y: copy.y + (from - copy.lo),
@@ -3778,7 +3788,7 @@ impl<P: Pictures> Painter<P> {
             ..copy
         };
         let rows = piece.y.max(typed.start)..(piece.y + (piece.hi - piece.lo + 1)).min(typed.end);
-        self.blank_rows(out, rows, copy.col, card.cols, width, sigs);
+        self.blank_rows(out, rows.clone(), copy.col, card.cols, width, sigs);
         let shot = if let Some(f) = frame {
             match self.frame_picture(id, card, piece, width, f) {
                 Ok(Some((shown, images, bytes))) => {
@@ -3803,8 +3813,8 @@ impl<P: Pictures> Painter<P> {
             self.rows_picture(id, card, piece, width)
         };
         let Some((images, bytes)) = shot else {
-            self.keep_strips(id, old);
-            return;
+            self.blanked_bare(rows, copy.col, width);
+            return self.keep_strips(id, old);
         };
         if paced {
             // Placed again for this tick; one still being cut keeps the
