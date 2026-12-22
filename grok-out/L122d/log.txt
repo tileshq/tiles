@@ -1,0 +1,64 @@
+lib commit 2024e4c98f666bec6e2a7869cb01cb1ccee32b8c file sha256 bfdbb5580a91cef7da65ac033c86c9db33bfe0740807642471a7e4f149886b91
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 18:44:35 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+brightness helper exit 0
+opencode v2.6.7
+app registered: Ghostty (com.mitchellh.ghostty, 1.4.0)
+window bounds helper exit 0
+no Safari process
+== pr122 at 0fb21915c8200f76bb737a1567b1777892b2d45f
+pr122 build exit 0
+== main at a7f6e645a85533edbcc3667b9c3490e1033e03dc
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 72495 (started by this job)
+window ghostty L122d-pr122
+typed exit 0
+prompt landed L122d-pr122 try 1
+card first in the trace 38 s after the prompt (18:46:42Z)
+VOID row: privacy dialog on screen at still L122d-pr122-card (UserNotificationCenter:  )
+still L122d-pr122-card (window 599)
+card ok L122d-pr122
+row L122d-pr122 model opencode/flint-v1.1-free standalone 2
+inline check L122d-pr122: trace window lines 0, window processes 0
+card in trace L122d-pr122 after 1s
+VOID row: privacy dialog on screen at still L122d-pr122-cardtime (UserNotificationCenter:  )
+still L122d-pr122-cardtime (window 599)
+VOID row: privacy dialog on screen at still L122d-pr122-settled (UserNotificationCenter:  )
+still L122d-pr122-settled (window 599)
+tiles session 19e89ec21551a898 on the kitty-placeholders route, 35 rows by 99 columns
+  73077.1 bbf45b drawn in its block at row 9
+  83045.0 bbf45b whole: rows 20 to 43 from screen row 1
+quit Ghostty: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 72812 (started by this job)
+window ghostty L122d-main
+typed exit 0
+prompt landed L122d-main try 1
+card first in the trace 12 s after the prompt (18:48:04Z)
+VOID row: privacy dialog on screen at still L122d-main-card (UserNotificationCenter:  )
+still L122d-main-card (window 613)
+card ok L122d-main
+row L122d-main model opencode/flint-v1.1-free standalone 2
+inline check L122d-main: trace window lines 0, window processes 0
+card in trace L122d-main after 1s
+VOID row: privacy dialog on screen at still L122d-main-cardtime (UserNotificationCenter:  )
+still L122d-main-cardtime (window 613)
+VOID row: privacy dialog on screen at still L122d-main-settled (UserNotificationCenter:  )
+still L122d-main-settled (window 613)
+tiles session 19efd1db48a122a0 on the kitty-placeholders route, 35 rows by 99 columns
+  47142.6 d49f75 drawn in its block at row 9
+  56158.0 d49f75 whole: rows 20 to 43 from screen row 1
+quit Ghostty: closed
+ALL DONE
+card ok L122d-main
+card ok L122d-pr122
