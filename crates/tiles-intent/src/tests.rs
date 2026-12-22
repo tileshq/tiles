@@ -1081,7 +1081,6 @@ fn times_and_sizes_are_units_read_from_their_words() {
         ("msec", Unit::Ms),
         ("sec", Unit::S),
         ("Seconds", Unit::S),
-        ("B", Unit::Bytes),
         ("byte", Unit::Bytes),
     ] {
         let i = parse(&card(sent)).unwrap();
@@ -1092,8 +1091,8 @@ fn times_and_sizes_are_units_read_from_their_words() {
         );
     }
     // A size already on a step is no unit Tiles writes: reading MB as bytes
-    // would draw 1.8 MB as 1.8 B.
-    for sent in ["MB", "KB", "min"] {
+    // would draw 1.8 MB as 1.8 B. Nor is B, which may mean billions.
+    for sent in ["MB", "KB", "min", "B", "b"] {
         let i = parse(&card(sent)).unwrap();
         assert_eq!(i.unit, None, "{sent}");
         assert_eq!(

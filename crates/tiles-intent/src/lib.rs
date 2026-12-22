@@ -1356,7 +1356,7 @@ fn loosen_unit(o: &mut serde_json::Map<String, Value>, key: &str, notes: &mut Ve
                 "£" | "gbp" | "pound" | "pounds" => Some("gbp"),
                 "ms" | "msec" | "millisecond" | "milliseconds" => Some("ms"),
                 "s" | "sec" | "secs" | "second" | "seconds" => Some("s"),
-                "b" | "byte" | "bytes" => Some("bytes"),
+                "byte" | "bytes" => Some("bytes"),
                 _ => {
                     let names: Vec<&str> = Unit::ALL.iter().map(|u| u.name()).collect();
                     notes.push(format!(

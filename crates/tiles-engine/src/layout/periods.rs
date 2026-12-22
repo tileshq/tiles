@@ -264,13 +264,15 @@ fn number_steps() -> impl Iterator<Item = i64> {
 /// The periods under a plot as they are best read: ISO dates and times
 /// written short, and, `thin`, a run too long for the plot's width kept at
 /// a round step (a calendar step for times, 1, 2, 2.5 or 5 times a power
-/// of ten for whole numbers). `fits` says how many labels as wide as the
-/// widest given fit across the plot. `None` when the labels are neither
-/// dates nor whole numbers, or are already read best as given.
+/// of ten for whole numbers) of at most `ticks` labels. `fits` says how
+/// many labels as wide as the widest given fit across the plot; a run
+/// that fits keeps every label. `None` when the labels are neither dates
+/// nor whole numbers, or are already read best as given.
 pub(super) fn readable(
     labels: &[(String, f32)],
     thin: bool,
     fits: impl Fn(&[String]) -> usize,
+    ticks: usize,
 ) -> Option<Vec<(String, f32)>> {
     if labels.is_empty() {
         return None;
@@ -280,7 +282,7 @@ pub(super) fn readable(
         .map(|(l, _)| stamp(l))
         .collect::<Option<Vec<_>>>()
     {
-        return Some(times(labels, &stamps, thin, fits));
+        return Some(times(labels, &stamps, thin, fits, ticks));
     }
     if !thin {
         return None;
@@ -303,6 +305,7 @@ pub(super) fn readable(
     if labels.len() <= room {
         return None;
     }
+    let room = room.min(ticks);
     let on = number_steps()
         .map(|step| on(numbers.len(), |i| numbers[i].rem_euclid(step) == 0))
         .find(|on| on.len() <= room)?;
@@ -314,29 +317,37 @@ fn on(n: usize, holds: impl Fn(usize) -> bool) -> Vec<usize> {
     (0..n).filter(|&i| holds(i)).collect()
 }
 
-/// The labels at `on`, and the first label too where `room` holds one
-/// more and it sits at least half a step before the first of those.
+/// The labels at `on`, and the first and the last label too where `room`
+/// holds one more and it sits at least half a step before the first of
+/// those, or after the last.
 fn keep(
     labels: &[(String, f32)],
     on: &[usize],
     room: usize,
     text: impl Fn(usize) -> String,
 ) -> Vec<(String, f32)> {
+    let end = labels.len() - 1;
+    let apart = |a: usize, b: usize| (labels[b].1 - labels[a].1).abs();
     let lead = on.len() < room
         && match on {
             [] => true,
             [first] => *first > 0,
-            [first, second, ..] => {
-                *first > 0
-                    && labels[*first].1 - labels[0].1
-                        >= (labels[*second].1 - labels[*first].1) / 2.0
-            }
+            [first, second, ..] => *first > 0 && apart(0, *first) >= apart(*first, *second) / 2.0,
         };
-    let mut out = Vec::with_capacity(on.len() + 1);
+    let trail = on.len() + usize::from(lead) < room
+        && match on {
+            [] => end > 0,
+            [last] => *last < end,
+            [.., before, last] => *last < end && apart(*last, end) >= apart(*before, *last) / 2.0,
+        };
+    let mut out = Vec::with_capacity(on.len() + 2);
     if lead {
         out.push((text(0), labels[0].1));
     }
     out.extend(on.iter().map(|&i| (text(i), labels[i].1)));
+    if trail {
+        out.push((text(end), labels[end].1));
+    }
     out
 }
 
@@ -345,6 +356,7 @@ fn times(
     stamps: &[Stamp],
     thin: bool,
     fits: impl Fn(&[String]) -> usize,
+    ticks: usize,
 ) -> Vec<(String, f32)> {
     let shown = Shown::of(stamps);
     let all: Vec<String> = stamps.iter().map(|s| shown.write(*s, 1)).collect();
@@ -361,6 +373,7 @@ fn times(
     if labels.len() <= room {
         return every();
     }
+    let room = room.min(ticks);
     let steps = TIME_STEPS
         .into_iter()
         .map(Step::Seconds)
@@ -436,9 +449,19 @@ mod tests {
 
     #[test]
     fn dates_read_as_day_and_month() {
-        let out = readable(&at(&["2026-12-21", "2026-12-22T00:00:00Z"]), false, |_| 10);
+        let out = readable(
+            &at(&["2026-12-21", "2026-12-22T00:00:00Z"]),
+            false,
+            |_| 10,
+            usize::MAX,
+        );
         assert_eq!(texts(&out.unwrap()), ["21 Dec", "22 Dec"]);
-        let out = readable(&at(&["2025-12-31", "2026-01-01"]), false, |_| 10);
+        let out = readable(
+            &at(&["2025-12-31", "2026-01-01"]),
+            false,
+            |_| 10,
+            usize::MAX,
+        );
         assert_eq!(texts(&out.unwrap()), ["31 Dec 25", "1 Jan 26"]);
     }
 
@@ -448,12 +471,14 @@ mod tests {
             &at(&["2026-12-21T09:00:00Z", "2026-12-21T09:30:00Z"]),
             false,
             |_| 10,
+            usize::MAX,
         );
         assert_eq!(texts(&out.unwrap()), ["09:00", "09:30"]);
         let out = readable(
             &at(&["2026-12-21T09:00:05Z", "2026-12-21T09:00:10Z"]),
             false,
             |_| 10,
+            usize::MAX,
         );
         assert_eq!(texts(&out.unwrap()), ["09:00:05", "09:00:10"]);
     }
@@ -465,7 +490,7 @@ mod tests {
             .map(|i| format!("2026-12-21T{:02}:{:02}:00Z", i * 5 / 60, i * 5 % 60))
             .collect();
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let out = readable(&at(&refs), true, |_| 8).unwrap();
+        let out = readable(&at(&refs), true, |_| 8, usize::MAX).unwrap();
         assert_eq!(
             texts(&out),
             [
@@ -480,7 +505,7 @@ mod tests {
             .map(|h| format!("2026-12-{:02}T{:02}:00:00Z", 21 + h / 24, h % 24))
             .collect();
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let out = readable(&at(&refs), true, |_| 12).unwrap();
+        let out = readable(&at(&refs), true, |_| 12, usize::MAX).unwrap();
         assert_eq!(
             texts(&out),
             [
@@ -488,7 +513,7 @@ mod tests {
                 "06:00", "12:00", "18:00"
             ]
         );
-        let out = readable(&at(&refs), true, |_| 3).unwrap();
+        let out = readable(&at(&refs), true, |_| 3, usize::MAX).unwrap();
         assert_eq!(texts(&out), ["21 Dec", "22 Dec", "23 Dec"]);
     }
 
@@ -501,14 +526,14 @@ mod tests {
         // Six weeks from Tuesday 10 November: Mondays.
         let weeks = from("2026-11-10", 42);
         let refs: Vec<&str> = weeks.iter().map(String::as_str).collect();
-        let out = readable(&at(&refs), true, |_| 6).unwrap();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
         assert_eq!(
             texts(&out),
             ["16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec"]
         );
         let year = from("2026-01-01", 365);
         let refs: Vec<&str> = year.iter().map(String::as_str).collect();
-        let out = readable(&at(&refs), true, |_| 6).unwrap();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
         assert_eq!(
             texts(&out),
             ["Jan 26", "Mar 26", "May 26", "Jul 26", "Sep 26", "Nov 26"]
@@ -533,14 +558,43 @@ mod tests {
     fn a_long_run_of_whole_numbers_keeps_round_steps() {
         let labels: Vec<String> = (1..=200).map(|i| i.to_string()).collect();
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let out = readable(&at(&refs), true, |_| 6).unwrap();
+        let out = readable(&at(&refs), true, |_| 6, usize::MAX).unwrap();
         assert_eq!(texts(&out), ["1", "50", "100", "150", "200"]);
         // A run that fits is read as given.
-        assert_eq!(readable(&at(&refs[..5]), true, |_| 6), None);
+        assert_eq!(readable(&at(&refs[..5]), true, |_| 6, usize::MAX), None);
         // Words are not periods.
-        assert_eq!(readable(&at(&["W1", "W2"]), true, |_| 1), None);
+        assert_eq!(readable(&at(&["W1", "W2"]), true, |_| 1, usize::MAX), None);
         // Nor whole numbers on bars, each of which keeps its label.
-        assert_eq!(readable(&at(&refs), false, |_| 6), None);
+        assert_eq!(readable(&at(&refs), false, |_| 6, usize::MAX), None);
+    }
+
+    #[test]
+    fn a_run_that_fits_keeps_every_label_however_few_round_steps_fit() {
+        // Eleven years with room for thirteen labels, round steps for five.
+        let years: Vec<String> = (2015..=2025).map(|y| y.to_string()).collect();
+        let refs: Vec<&str> = years.iter().map(String::as_str).collect();
+        assert_eq!(readable(&at(&refs), true, |_| 13, 5), None);
+        // A week of dates the same way, each written short.
+        let days: Vec<String> = (1..=7).map(|d| format!("2026-12-{d:02}")).collect();
+        let refs: Vec<&str> = days.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 9, 3).unwrap();
+        assert_eq!(
+            texts(&out),
+            [
+                "1 Dec", "2 Dec", "3 Dec", "4 Dec", "5 Dec", "6 Dec", "7 Dec"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_thinned_run_keeps_its_first_and_last_labels_where_room_holds_them() {
+        let labels: Vec<String> = (1..=199).map(|i| i.to_string()).collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 20, 6).unwrap();
+        assert_eq!(texts(&out), ["1", "50", "100", "150", "199"]);
+        // With room for the steps alone, the steps alone.
+        let out = readable(&at(&refs), true, |_| 20, 3).unwrap();
+        assert_eq!(texts(&out), ["50", "100", "150"]);
     }
 
     #[test]
@@ -551,7 +605,7 @@ mod tests {
             .map(|i| format!("2026-12-21T09:{:02}:{:02}Z", i * 7 / 60, i * 7 % 60 + 1))
             .collect();
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let out = readable(&at(&refs), true, |_| 4).unwrap();
+        let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
         assert!(out.len() <= 40 && !out.is_empty());
     }
 }
