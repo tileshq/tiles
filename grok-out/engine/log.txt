@@ -1,0 +1,193 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 08:37:01 UTC 2026
+== pr115 at 2c6d657b01b1504c693ed358e6b0d75131ae06aa
+pr115 build exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr115/bar-dark.png (bar form, dark theme, 1280x684 px)
+pr115 render bar dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr115/bar-light.png (bar form, light theme, 1280x684 px)
+pr115 render bar light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr115/funnel-dark.png (funnel form, dark theme, 1280x664 px)
+pr115 render funnel dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr115/funnel-light.png (funnel form, light theme, 1280x664 px)
+pr115 render funnel light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr115/diverging-bar-dark.png (diverging-bar form, dark theme, 1280x684 px)
+pr115 render diverging-bar dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr115/diverging-bar-light.png (diverging-bar form, light theme, 1280x684 px)
+pr115 render diverging-bar light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr115/small-multiples-dark.png (small-multiples form, dark theme, 1280x768 px)
+pr115 render small-multiples dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr115/small-multiples-light.png (small-multiples form, light theme, 1280x768 px)
+pr115 render small-multiples light exit 0
+pr115 golden exit 0
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s
+== pr122 at 0fb21915c8200f76bb737a1567b1777892b2d45f
+pr122 build exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr122/bar-dark.png (bar form, dark theme, 1280x684 px)
+pr122 render bar dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr122/bar-light.png (bar form, light theme, 1280x684 px)
+pr122 render bar light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr122/funnel-dark.png (funnel form, dark theme, 1280x664 px)
+pr122 render funnel dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr122/funnel-light.png (funnel form, light theme, 1280x664 px)
+pr122 render funnel light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr122/diverging-bar-dark.png (diverging-bar form, dark theme, 1280x684 px)
+pr122 render diverging-bar dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr122/diverging-bar-light.png (diverging-bar form, light theme, 1280x684 px)
+pr122 render diverging-bar light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr122/small-multiples-dark.png (small-multiples form, dark theme, 1280x768 px)
+pr122 render small-multiples dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr122/small-multiples-light.png (small-multiples form, light theme, 1280x768 px)
+pr122 render small-multiples light exit 0
+pr122 golden exit 0
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.31s
+== pr126 at 43e40f6d0a6c3b82c5045795d0838b18aa89edf8
+pr126 build exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr126/bar-dark.png (bar form, dark theme, 1280x684 px)
+pr126 render bar dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr126/bar-light.png (bar form, light theme, 1280x684 px)
+pr126 render bar light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr126/funnel-dark.png (funnel form, dark theme, 1280x664 px)
+pr126 render funnel dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr126/funnel-light.png (funnel form, light theme, 1280x664 px)
+pr126 render funnel light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr126/diverging-bar-dark.png (diverging-bar form, dark theme, 1280x684 px)
+pr126 render diverging-bar dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr126/diverging-bar-light.png (diverging-bar form, light theme, 1280x684 px)
+pr126 render diverging-bar light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr126/small-multiples-dark.png (small-multiples form, dark theme, 1280x768 px)
+pr126 render small-multiples dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr126/small-multiples-light.png (small-multiples form, light theme, 1280x768 px)
+pr126 render small-multiples light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr126/bar-dark.png
+  space: RGB
+  profile: sRGB IEC61966-2.1
+/Users/lume/agent/repos/tiles/grok-out/engine/pr126/diverging-bar-dark.png
+  space: RGB
+  profile: sRGB IEC61966-2.1
+/Users/lume/agent/repos/tiles/grok-out/engine/pr126/funnel-dark.png
+  space: RGB
+pr126 srgb test exit 0
+pr126 golden exit 0
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.67s
+== pr157 at 5a1fc31871b74fd23b22557408aa0959986a1670
+pr157 build exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr157/matrix-dark.png (matrix form, dark theme, 1280x620 px)
+pr157 render matrix dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr157/matrix-light.png (matrix form, light theme, 1280x620 px)
+pr157 render matrix light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr157/worst-case_matrix-many-columns-dark.png (matrix form, dark theme, 1280x376 px)
+pr157 render worst-case_matrix-many-columns dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr157/worst-case_matrix-many-columns-light.png (matrix form, light theme, 1280x376 px)
+pr157 render worst-case_matrix-many-columns light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr157/worst-case_matrix-one-row-dark.png (matrix form, dark theme, 1280x340 px)
+pr157 render worst-case_matrix-one-row dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr157/worst-case_matrix-one-row-light.png (matrix form, light theme, 1280x340 px)
+pr157 render worst-case_matrix-one-row light exit 0
+tiles: Tiles cut title to 90 characters.
+/Users/lume/agent/repos/tiles/grok-out/engine/pr157/worst-case_matrix-worst-dark.png (matrix form, dark theme, 1280x658 px)
+pr157 render worst-case_matrix-worst dark exit 0
+tiles: Tiles cut title to 90 characters.
+/Users/lume/agent/repos/tiles/grok-out/engine/pr157/worst-case_matrix-worst-light.png (matrix form, light theme, 1280x658 px)
+pr157 render worst-case_matrix-worst light exit 0
+pr157 golden exit 0
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.41s
+== pr158 at e5481f033b2e0396d3eb0186745b93b71f928d75
+pr158 build exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr158/table-dark.png (table form, dark theme, 1280x664 px)
+pr158 render table dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr158/table-light.png (table form, light theme, 1280x664 px)
+pr158 render table light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr158/worst-case_table-one-row-dark.png (table form, dark theme, 1280x328 px)
+pr158 render worst-case_table-one-row dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr158/worst-case_table-one-row-light.png (table form, light theme, 1280x328 px)
+pr158 render worst-case_table-one-row light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr158/worst-case_table-worst-dark.png (table form, dark theme, 1280x1038 px)
+pr158 render worst-case_table-worst dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr158/worst-case_table-worst-light.png (table form, light theme, 1280x1038 px)
+pr158 render worst-case_table-worst light exit 0
+pr158 golden exit 0
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.27s
+== pr169 at dcc87e8c36460b9cc92548c4f1f19c14e84c8ebd
+pr169 build exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr169/donut-dark.png (donut form, dark theme, 1280x612 px)
+pr169 render donut dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr169/donut-light.png (donut form, light theme, 1280x612 px)
+pr169 render donut light exit 0
+tiles: data.rows: donut needs at least two parts in x with a y number; add a row for each other part, or use big-number for one value
+pr169 render worst-case_donut-one-row dark exit 1
+tiles: data.rows: donut needs at least two parts in x with a y number; add a row for each other part, or use big-number for one value
+pr169 render worst-case_donut-one-row light exit 1
+tiles: data.rows: 6 parts is more than donut draws (5); keep the 4 largest and group the rest as Other
+pr169 render worst-case_donut-six-parts dark exit 1
+tiles: data.rows: 6 parts is more than donut draws (5); keep the 4 largest and group the rest as Other
+pr169 render worst-case_donut-six-parts light exit 1
+/Users/lume/agent/repos/tiles/grok-out/engine/pr169/worst-case_donut-worst-dark.png (donut form, dark theme, 1280x582 px)
+pr169 render worst-case_donut-worst dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr169/worst-case_donut-worst-light.png (donut form, light theme, 1280x582 px)
+pr169 render worst-case_donut-worst light exit 0
+pr169 golden exit 0
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.31s
+== pr170 at 81323c780370f9c087a30effab043f6796ed829f
+pr170 build exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr170/scatter-bubble-dark.png (scatter form, dark theme, 1280x730 px)
+pr170 render scatter-bubble dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr170/scatter-bubble-light.png (scatter form, light theme, 1280x730 px)
+pr170 render scatter-bubble light exit 0
+tiles: Tiles cut title to 90 characters.
+tiles: Tiles cut quadrants.top_left to 32 characters.
+tiles: Tiles cut quadrants.top_right to 32 characters.
+tiles: Tiles cut quadrants.bottom_left to 32 characters.
+tiles: Tiles cut quadrants.bottom_right to 32 characters.
+/Users/lume/agent/repos/tiles/grok-out/engine/pr170/worst-case_scatter-bubble-worst-dark.png (scatter form, dark theme, 1280x768 px)
+pr170 render worst-case_scatter-bubble-worst dark exit 0
+tiles: Tiles cut title to 90 characters.
+tiles: Tiles cut quadrants.top_left to 32 characters.
+tiles: Tiles cut quadrants.top_right to 32 characters.
+tiles: Tiles cut quadrants.bottom_left to 32 characters.
+tiles: Tiles cut quadrants.bottom_right to 32 characters.
+/Users/lume/agent/repos/tiles/grok-out/engine/pr170/worst-case_scatter-bubble-worst-light.png (scatter form, light theme, 1280x768 px)
+pr170 render worst-case_scatter-bubble-worst light exit 0
+pr170 golden exit 0
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.47s
+== pr173 at 4667ada1fa5f25f787fac52326e602c65b86db36
+pr173 build exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_bar-ms-dark.png (bar form, dark theme, 1280x684 px)
+pr173 render developer_bar-ms dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_bar-ms-light.png (bar form, light theme, 1280x684 px)
+pr173 render developer_bar-ms light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_column-bytes-dark.png (column form, dark theme, 1280x720 px)
+pr173 render developer_column-bytes dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_column-bytes-light.png (column form, light theme, 1280x720 px)
+pr173 render developer_column-bytes light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_line-iso-dates-dark.png (line form, dark theme, 1280x730 px)
+pr173 render developer_line-iso-dates dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_line-iso-dates-light.png (line form, light theme, 1280x730 px)
+pr173 render developer_line-iso-dates light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_line-iso-times-dark.png (line form, dark theme, 1280x730 px)
+pr173 render developer_line-iso-times dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_line-iso-times-light.png (line form, light theme, 1280x730 px)
+pr173 render developer_line-iso-times light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_line-long-series-dark.png (line form, dark theme, 1280x730 px)
+pr173 render developer_line-long-series dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_line-long-series-light.png (line form, light theme, 1280x730 px)
+pr173 render developer_line-long-series light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_multi-line-log-loss-dark.png (multi-line form, dark theme, 1280x760 px)
+pr173 render developer_multi-line-log-loss dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_multi-line-log-loss-light.png (multi-line form, light theme, 1280x760 px)
+pr173 render developer_multi-line-log-loss light exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_scatter-log-dark.png (scatter form, dark theme, 1280x760 px)
+pr173 render developer_scatter-log dark exit 0
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/developer_scatter-log-light.png (scatter form, light theme, 1280x760 px)
+pr173 render developer_scatter-log light exit 0
+tiles: Tiles cut title to 90 characters.
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/worst-case_line-log-worst-dark.png (line form, dark theme, 1280x798 px)
+pr173 render worst-case_line-log-worst dark exit 0
+tiles: Tiles cut title to 90 characters.
+/Users/lume/agent/repos/tiles/grok-out/engine/pr173/worst-case_line-log-worst-light.png (line form, light theme, 1280x798 px)
+pr173 render worst-case_line-log-worst light exit 0
+pr173 golden exit 0
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
+ALL DONE

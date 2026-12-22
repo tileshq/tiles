@@ -1,0 +1,13 @@
+   Compiling tiles-engine v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.56s
+     Running tests/srgb.rs (target/debug/deps/srgb-3a7b55e8a5e88d93)
+
+running 5 tests
+test a_blank_png_says_it_is_srgb ... ok
+test a_png_from_raw_pixels_says_it_is_srgb ... ok
+test a_board_png_says_it_is_srgb ... ok
+test a_card_png_says_it_is_srgb ... ok
+test every_entrance_frame_says_it_is_srgb ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+

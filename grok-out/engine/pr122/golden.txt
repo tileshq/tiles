@@ -1,0 +1,17 @@
+   Compiling tiles-engine v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.06s
+     Running tests/golden.rs (target/debug/deps/golden-82b9336d83d01d8d)
+
+running 9 tests
+test blank_card_matches_its_baseline ... ok
+test a_difference_in_a_folder_is_named_with_its_images ... ok
+test every_worst_case_with_no_rows_is_refused ... ok
+test worst_cases_beyond_inter_match_their_macos_baselines ... ok
+test every_heading_matches_its_baselines_in_every_theme ... ok
+test rendering_is_deterministic ... ok
+test column_at_scale_two_matches_its_baseline ... ok
+test every_worst_case_matches_its_baseline_or_its_refusal ... ok
+test every_form_matches_its_baselines_in_every_theme ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.31s
+
