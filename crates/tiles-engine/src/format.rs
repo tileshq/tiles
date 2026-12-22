@@ -56,8 +56,8 @@ fn unit_step(unit: Unit, max: f64) -> Option<(f64, &'static str)> {
     }
 }
 
-/// The most decimals a value is written with; a log tick's power of ten
-/// past them is written in exponent form, `1e-13`, never as zero.
+/// The most decimals a value is written with; a value that needs more is
+/// written in exponent form, `1e-13`, never as zero.
 const MOST_DECIMALS: usize = 12;
 
 /// Which of [`NumberFormat::places`] a divisor's decimals sit in.
@@ -165,6 +165,16 @@ impl NumberFormat {
         Self { figures: 2, ..self }
     }
 
+    /// The same format writing each value to three significant figures with
+    /// no trailing zeros, as a log scale's values read: 0.0004, 0.0178.
+    #[must_use]
+    pub fn in_figures(self) -> Self {
+        Self {
+            significant: true,
+            ..self
+        }
+    }
+
     /// For axis ticks: thousands written `3k` when every tick is a whole
     /// thousand (and no larger compact applies), as the gallery's axes do.
     #[must_use]
@@ -234,14 +244,22 @@ impl NumberFormat {
         } else {
             self.decimals
         };
-        let exponent = !self.significant && decimals > MOST_DECIMALS;
+        let exponent = decimals > MOST_DECIMALS;
         let mut text = if exponent {
-            format!("{:.0e}", x.abs())
+            let figures = if self.significant { self.figures } else { 1 };
+            let places = usize::try_from(figures - 1).unwrap_or(0);
+            format!("{:.*e}", places, x.abs())
         } else {
             format!("{:.*}", decimals, x.abs())
         };
         if self.significant && text.contains('.') {
-            text = text.trim_end_matches('0').trim_end_matches('.').to_string();
+            let (mantissa, power) = text.split_once('e').unwrap_or((&text, ""));
+            let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+            text = if power.is_empty() {
+                mantissa.to_string()
+            } else {
+                format!("{mantissa}e{power}")
+            };
         }
         let (int, frac) = match text.split_once('.') {
             Some((i, f)) => (i.to_string(), Some(f.to_string())),
@@ -314,7 +332,7 @@ fn significant_decimals(x: f64, figures: i32) -> usize {
     }
     #[allow(clippy::cast_possible_truncation)] // A power of ten.
     let magnitude = x.abs().log10().floor() as i32;
-    usize::try_from(figures - 1 - magnitude).unwrap_or(0).min(6)
+    usize::try_from(figures - 1 - magnitude).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -522,6 +540,23 @@ mod tests {
         assert_eq!(w(1e-13), "1e-13");
         assert_eq!(w(10_f64.powf(-20.0)), "1e-20");
         assert_eq!(ms(10_f64.powf(-15.0)), "1e-15 ms");
+    }
+
+    #[test]
+    fn values_in_figures_never_read_as_zero() {
+        use tiles_intent::Unit;
+        let values = [0.0004, 0.01778, 2.3];
+        let nf = NumberFormat::for_values(&values).in_figures();
+        assert_eq!(nf.format(0.0004), "0.0004");
+        assert_eq!(nf.format(0.01778), "0.0178");
+        assert_eq!(nf.format(2.3), "2.3");
+        assert_eq!(nf.format(1.234e-15), "1.23e-15");
+        assert_eq!(nf.format(1e-15), "1e-15");
+        let ms = NumberFormat::for_values(&[14.5, 2480.0])
+            .with_unit(Some(Unit::Ms))
+            .in_figures();
+        assert_eq!(ms.format(2480.0), "2.48 s");
+        assert_eq!(ms.format(14.5), "14.5 ms");
     }
 
     #[test]

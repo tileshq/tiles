@@ -2503,6 +2503,8 @@ mod second_reading {
             })
             .collect();
         assert_eq!(reach(&row), [Some((0.01, 10.0)), Some((0.01, 10.0)), None]);
+        // A log card beside an even one of the same measure shares nothing.
+        assert_eq!(reach(&[row[0], row[2]]), [None, None]);
         // Run b draws the powers run a reaches, so a height reads alike.
         let faces = super::super::EnginePainter::new()
             .unwrap()
