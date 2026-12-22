@@ -1,0 +1,150 @@
+lib commit 2024e4c98f666bec6e2a7869cb01cb1ccee32b8c file sha256 bfdbb5580a91cef7da65ac033c86c9db33bfe0740807642471a7e4f149886b91
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 18:31:46 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+brightness helper exit 0
+opencode v2.6.7
+app registered: Ghostty (com.mitchellh.ghostty, 1.4.0)
+no Safari process
+== pr127 at a63f0533cb7892a6c2c10f2047d904858f3fdbd1
+pr127 build exit 0
+== main at 70f9047d4a6e617784fdf951c15cb05f274cb62f
+main build exit 0
+RESULTS built pr127 a63f0533 main 70f9047d
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 67985 (started by this job)
+window ghostty L127d-tui-pr127
+typed exit 0
+prompt landed L127d-tui-pr127 try 1
+card first in the trace 10 s after the prompt (18:33:29Z)
+VOID row: privacy dialog on screen at still L127d-tui-pr127-card (UserNotificationCenter:  )
+still L127d-tui-pr127-card (window 529)
+card ok L127d-tui-pr127
+row L127d-tui-pr127 model opencode/flint-v1.1-free standalone 2
+inline check L127d-tui-pr127: trace window lines 0, window processes 0
+card in trace L127d-tui-pr127 after 1s
+VOID row: privacy dialog on screen at still L127d-tui-pr127-before (UserNotificationCenter:  )
+still L127d-tui-pr127-before (window 529)
+VOID row: privacy dialog on screen at still L127d-tui-pr127-split-1 (UserNotificationCenter:  )
+still L127d-tui-pr127-split-1 (window 529)
+VOID row: privacy dialog on screen at still L127d-tui-pr127-split-2 (UserNotificationCenter:  )
+still L127d-tui-pr127-split-2 (window 529)
+VOID row: privacy dialog on screen at still L127d-tui-pr127-split-3 (UserNotificationCenter:  )
+still L127d-tui-pr127-split-3 (window 529)
+VOID row: privacy dialog on screen at still L127d-tui-pr127-split-4 (UserNotificationCenter:  )
+still L127d-tui-pr127-split-4 (window 529)
+VOID row: privacy dialog on screen at still L127d-tui-pr127-split-5 (UserNotificationCenter:  )
+still L127d-tui-pr127-split-5 (window 529)
+VOID row: privacy dialog on screen at still L127d-tui-pr127-split-6 (UserNotificationCenter:  )
+still L127d-tui-pr127-split-6 (window 529)
+VOID row: privacy dialog on screen at still L127d-tui-pr127-split-7 (UserNotificationCenter:  )
+still L127d-tui-pr127-split-7 (window 529)
+VOID row: privacy dialog on screen at still L127d-tui-pr127-split-8 (UserNotificationCenter:  )
+still L127d-tui-pr127-split-8 (window 529)
+VOID row: privacy dialog on screen at still L127d-tui-pr127-split-9 (UserNotificationCenter:  )
+still L127d-tui-pr127-split-9 (window 529)
+VOID row: privacy dialog on screen at still L127d-tui-pr127-split-10 (UserNotificationCenter:  )
+still L127d-tui-pr127-split-10 (window 529)
+VOID row: privacy dialog on screen at still L127d-tui-pr127-settled (UserNotificationCenter:  )
+still L127d-tui-pr127-settled (window 529)
+tiles session 19fa390ffffcb760 on the kitty-placeholders route, 35 rows by 99 columns
+  44961.3 6fa864 drawn in its block at row 13
+  51682.9 resized to 17 by 99; rows lost, painted rows to be forgotten at ground
+  51787.2 6fa864 drawn in its block at row 1
+  55480.3 6fa864 whole: rows 38 to 43 from screen row 1
+quit Ghostty: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 68301 (started by this job)
+window ghostty L127d-tui-main
+typed exit 0
+prompt landed L127d-tui-main try 1
+card first in the trace 6 s after the prompt (18:34:36Z)
+VOID row: privacy dialog on screen at still L127d-tui-main-card (UserNotificationCenter:  )
+still L127d-tui-main-card (window 544)
+card ok L127d-tui-main
+row L127d-tui-main model opencode/flint-v1.1-free standalone 2
+inline check L127d-tui-main: trace window lines 0, window processes 0
+card in trace L127d-tui-main after 1s
+VOID row: privacy dialog on screen at still L127d-tui-main-before (UserNotificationCenter:  )
+still L127d-tui-main-before (window 544)
+VOID row: privacy dialog on screen at still L127d-tui-main-split-1 (UserNotificationCenter:  )
+still L127d-tui-main-split-1 (window 544)
+VOID row: privacy dialog on screen at still L127d-tui-main-split-2 (UserNotificationCenter:  )
+still L127d-tui-main-split-2 (window 544)
+VOID row: privacy dialog on screen at still L127d-tui-main-split-3 (UserNotificationCenter:  )
+still L127d-tui-main-split-3 (window 544)
+VOID row: privacy dialog on screen at still L127d-tui-main-split-4 (UserNotificationCenter:  )
+still L127d-tui-main-split-4 (window 544)
+VOID row: privacy dialog on screen at still L127d-tui-main-split-5 (UserNotificationCenter:  )
+still L127d-tui-main-split-5 (window 544)
+VOID row: privacy dialog on screen at still L127d-tui-main-split-6 (UserNotificationCenter:  )
+still L127d-tui-main-split-6 (window 544)
+VOID row: privacy dialog on screen at still L127d-tui-main-split-7 (UserNotificationCenter:  )
+still L127d-tui-main-split-7 (window 544)
+VOID row: privacy dialog on screen at still L127d-tui-main-split-8 (UserNotificationCenter:  )
+still L127d-tui-main-split-8 (window 544)
+VOID row: privacy dialog on screen at still L127d-tui-main-split-9 (UserNotificationCenter:  )
+still L127d-tui-main-split-9 (window 544)
+VOID row: privacy dialog on screen at still L127d-tui-main-split-10 (UserNotificationCenter:  )
+still L127d-tui-main-split-10 (window 544)
+VOID row: privacy dialog on screen at still L127d-tui-main-settled (UserNotificationCenter:  )
+still L127d-tui-main-settled (window 544)
+tiles session 19f9702098fc9128 on the kitty-placeholders route, 35 rows by 99 columns
+  41357.3 3305f1 drawn in its block at row 12
+  47404.4 3305f1 drawn in its block at row 12
+quit Ghostty: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 68654 (started by this job)
+window ghostty L127d-main-pr127
+card in trace L127d-main-pr127 after 100s
+VOID row: privacy dialog on screen at still L127d-main-pr127-before (UserNotificationCenter:  )
+still L127d-main-pr127-before (window 558)
+VOID row: privacy dialog on screen at still L127d-main-pr127-split-1 (UserNotificationCenter:  )
+still L127d-main-pr127-split-1 (window 558)
+VOID row: privacy dialog on screen at still L127d-main-pr127-split-2 (UserNotificationCenter:  )
+still L127d-main-pr127-split-2 (window 558)
+VOID row: privacy dialog on screen at still L127d-main-pr127-split-3 (UserNotificationCenter:  )
+still L127d-main-pr127-split-3 (window 558)
+VOID row: privacy dialog on screen at still L127d-main-pr127-split-4 (UserNotificationCenter:  )
+still L127d-main-pr127-split-4 (window 558)
+VOID row: privacy dialog on screen at still L127d-main-pr127-split-5 (UserNotificationCenter:  )
+still L127d-main-pr127-split-5 (window 558)
+VOID row: privacy dialog on screen at still L127d-main-pr127-split-6 (UserNotificationCenter:  )
+still L127d-main-pr127-split-6 (window 558)
+VOID row: privacy dialog on screen at still L127d-main-pr127-split-7 (UserNotificationCenter:  )
+still L127d-main-pr127-split-7 (window 558)
+VOID row: privacy dialog on screen at still L127d-main-pr127-split-8 (UserNotificationCenter:  )
+still L127d-main-pr127-split-8 (window 558)
+VOID row: privacy dialog on screen at still L127d-main-pr127-split-9 (UserNotificationCenter:  )
+still L127d-main-pr127-split-9 (window 558)
+VOID row: privacy dialog on screen at still L127d-main-pr127-split-10 (UserNotificationCenter:  )
+still L127d-main-pr127-split-10 (window 558)
+VOID row: privacy dialog on screen at still L127d-main-pr127-settled (UserNotificationCenter:  )
+still L127d-main-pr127-settled (window 558)
+tiles session 19ff9b30681c0740 on the kitty-placeholders route, 35 rows by 99 columns
+ 104930.2 033d06 whole: rows 13 to 43 from screen row 0
+ 104930.2 033d06 drawn in its block at row 0
+quit Ghostty: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Ghostty: no window of an earlier row left
+app running: Ghostty pid 69192 (started by this job)
+window ghostty L127d-main-main
+VOID row L127d-main-main: no card in the trace after 300 s
+VOID row: privacy dialog on screen at still L127d-main-main-nocard (UserNotificationCenter:  )
+still L127d-main-main-nocard (window 568)
+quit Ghostty: closed
+ALL DONE
+FAIL no rendered Tiles card for L127d-main-main
+card ok L127d-main-pr127
+card ok L127d-tui-main
+card ok L127d-tui-pr127
+job failed: no rendered card or OpenCode did not run
