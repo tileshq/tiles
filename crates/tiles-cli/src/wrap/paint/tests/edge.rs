@@ -11,7 +11,7 @@
 //!
 //! ADR-161.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::*;
 use crate::wrap::escape::Tracker;
@@ -44,6 +44,8 @@ struct Term {
     decode_ms: u64,
     /// Each image held: what it shows, and from when it can be drawn.
     images: HashMap<u32, (Shows, u64)>,
+    /// Every image id sent.
+    sent: HashSet<u32>,
     /// A command not ended yet: its keys and payload so far.
     partial: Option<(String, String)>,
     placed: Vec<Placed>,
@@ -117,6 +119,7 @@ impl Term {
             sync: false,
             decode_ms,
             images: HashMap::new(),
+            sent: HashSet::new(),
             partial: None,
             placed: Vec::new(),
             scrolled: 0,
@@ -145,6 +148,7 @@ impl Term {
         let num = |k: &str| get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
         let image = u32::try_from(num("i")).unwrap();
         if matches!(get("a"), Some("t" | "T")) {
+            self.sent.insert(image);
             let what = shows(&unbase64(&data), self.card);
             self.images.insert(image, (what, self.ms + self.decode_ms));
         }
@@ -259,6 +263,8 @@ struct Found {
     blank_points: usize,
     /// Points checked.
     points: usize,
+    /// Image ids sent over the run.
+    ids: usize,
 }
 
 /// Feeds `steps` (a write of the harness, at a time in ms) through a
@@ -354,6 +360,7 @@ fn run(
         }
         t += 10;
     }
+    found.ids = term.sent.len();
     found
 }
 
@@ -530,6 +537,39 @@ fn precut_a_full_width_rule_on_the_last_row_leaves_no_picture_over_the_text() {
             found.stale_points, 0,
             "decoding in {decode_ms} ms, up to {} rows of the card showed off its place: {found:?}",
             found.stale_rows
+        );
+        assert_eq!(
+            found.blank_points, 0,
+            "decoding in {decode_ms} ms: {found:?}"
+        );
+    }
+}
+
+/// The wheel turned for six seconds, 300 steps of three rows: the card,
+/// placed again at every step, a picture a row, takes again the ids of the
+/// rows it deleted on screen, so the run sends no more than 40 ids, four
+/// times the card's rows (32 when this was written), where taking a new id
+/// for each row placed sent 2730, and each id the session spends is one an
+/// earlier session's card in Warp's scrollback may hold (ADR-044). No
+/// picture shows off its place or leaves a row blank meanwhile.
+#[test]
+fn precut_a_long_scroll_of_a_moved_card_takes_a_bounded_run_of_ids() {
+    let tops = [4, 1, -2, -5, -2, 1, 4, 7, 10, 7];
+    let mut steps = vec![(100, screen(24, 10, 4))];
+    steps.extend(
+        tops.iter()
+            .cycle()
+            .take(300)
+            .enumerate()
+            .map(|(i, top)| (300 + 20 * i as u64, screen(24, 10, *top))),
+    );
+    for decode_ms in [0, 40] {
+        let p = wheel_painter(0).with_session(0x1111);
+        let found = run(p, 24, 60, 10, decode_ms, &steps);
+        assert!(found.ids <= 40, "decoding in {decode_ms} ms: {found:?}");
+        assert_eq!(
+            found.stale_points, 0,
+            "decoding in {decode_ms} ms: {found:?}"
         );
         assert_eq!(
             found.blank_points, 0,

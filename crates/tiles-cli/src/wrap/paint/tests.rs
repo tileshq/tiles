@@ -143,18 +143,13 @@ impl Pictures for Fake {
         Some(format!("frame {n} band {first} {count}").into_bytes())
     }
     /// Notes the parts asked for here, as the card cache looks at the
-    /// card's geometry here, and cuts them on the cutter's thread: one PNG,
-    /// or one a row when `each`; a frame the card has not has no part, as
-    /// in the card cache.
+    /// card's geometry here, and cuts them on the cutter's thread, one PNG
+    /// a row; a frame the card has not has no part, as in the card cache.
     fn cut_work(&mut self, cut: &Cut) -> Option<CutWork> {
         if cut.frame.is_some_and(|n| n >= self.frames) {
             return None;
         }
-        let parts: Vec<(u16, u16)> = if cut.each {
-            (cut.first..cut.first + cut.count).map(|r| (r, 1)).collect()
-        } else {
-            vec![(cut.first, cut.count)]
-        };
+        let parts: Vec<(u16, u16)> = (cut.first..cut.first + cut.count).map(|r| (r, 1)).collect();
         for &(first, count) in &parts {
             match cut.frame {
                 Some(n) => self.frame_bands.push((n, first, count)),
@@ -3207,7 +3202,8 @@ fn precut_rows_not_typed_yet_are_blanked_and_given_back() {
 
 /// ADR-044/126, as ADR-161 keeps them: a card placed again for a move or
 /// a frame covers each row of the picture it replaces, so no update deletes
-/// any of them; each goes a tick later.
+/// any of them; each goes a tick later. An id deleted and then sent again
+/// in the same update is a new picture under an id given back.
 #[test]
 fn precut_no_update_deletes_a_picture_it_replaces() {
     let fake = Fake {
@@ -3251,11 +3247,18 @@ fn precut_no_update_deletes_a_picture_it_replaces() {
             left.insert(*gone, step);
         }
         shown.extend(after.iter().copied());
+        let sent_again = |image: u32| {
+            let delete = kitty::delete(image);
+            out.windows(delete.len())
+                .rposition(|w| w == delete.as_slice())
+                .is_some_and(|at| contains(&out[at..], format!("i={image},").as_bytes()))
+        };
         for image in deleted(&out) {
             deletes += 1;
             if shown.contains(&image) {
                 assert!(
-                    !after.contains(&image) && left.get(&image).is_some_and(|s| *s < step),
+                    (!after.contains(&image) || sent_again(image))
+                        && left.get(&image).is_some_and(|s| *s < step),
                     "image {image} deleted at {t} ms in the update that replaced it"
                 );
             }
@@ -3640,7 +3643,11 @@ fn precut_a_late_tick_skips_to_the_frame_for_the_time_passed() {
     ));
     // Past the end: the crisp card, and the frame never placed is freed.
     let paint = p.tick(Duration::from_millis(250));
-    assert!(sends_card(&paint, frame_image(5), 1..=3, 20));
+    let crisp = row_images(&p, "a1b2c3");
+    assert_eq!(crisp.len(), 3);
+    for (row, image) in (1..=3u16).zip(crisp) {
+        assert!(sends_card(&paint, image, row..=row, 20), "row {row}");
+    }
     for image in frame_rows(3) {
         assert!(contains(&paint, &kitty::delete(image)));
     }
@@ -3899,7 +3906,10 @@ fn precut_frames_sent_each_tick_and_too_large_ones_drop_the_entrance() {
         "frame 1's rows are being cut"
     );
     let paint = cut_by(&mut p, 60);
-    assert!(sends_rows(&paint, FIRST_IMAGE + 12, 1..=3, 20, 1));
+    assert!(
+        sends_rows(&paint, FIRST_IMAGE, 1..=3, 20, 1),
+        "the frames cut as placed took no ids ahead"
+    );
     assert!(p.reels.is_empty());
     assert_eq!(p.strips["a1b2c3"][0].frame, None);
     let trace = p.take_trace();

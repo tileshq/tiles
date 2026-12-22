@@ -330,16 +330,11 @@ fn encode(band: Rgba) -> Option<Vec<u8>> {
 }
 
 /// Rows `first` (from 0) to `first + count` of a card of `rows` rows drawn
-/// as `img`, as one PNG, or as one PNG a row when `each`; `None` when any
-/// cannot be encoded.
-fn cut_pngs(img: &Rgba, rows: u16, first: u16, count: u16, each: bool) -> Option<Vec<Vec<u8>>> {
-    if each {
-        (first..first.saturating_add(count))
-            .map(|row| encode(rows_of(img, rows, row, 1)))
-            .collect()
-    } else {
-        Some(vec![encode(rows_of(img, rows, first, count))?])
-    }
+/// as `img`, as one PNG a row; `None` when any cannot be encoded.
+fn cut_pngs(img: &Rgba, rows: u16, first: u16, count: u16) -> Option<Vec<Vec<u8>>> {
+    (first..first.saturating_add(count))
+        .map(|row| encode(rows_of(img, rows, row, 1)))
+        .collect()
 }
 
 /// Longest side of a card picture the wrapper decodes: the engine's widest
@@ -510,9 +505,7 @@ impl Pictures for CachePictures {
     /// and whether the frame's file is there are looked at now.
     fn cut_work(&mut self, cut: &Cut) -> Option<CutWork> {
         let card = self.card(&cut.id)?;
-        let Cut {
-            first, count, each, ..
-        } = *cut;
+        let Cut { first, count, .. } = *cut;
         let rows = card.rows;
         if first >= rows || count == 0 {
             return None;
@@ -531,7 +524,7 @@ impl Pictures for CachePictures {
             }
             return Some(Box::new(move || {
                 let frame = decode(&read_file(&path, MAX_CARD_BYTES).ok()??)?;
-                cut_pngs(&frame, rows, first, count, each)
+                cut_pngs(&frame, rows, first, count)
             }));
         }
         let (pixels, id) = (self.pixels.clone(), cut.id.clone());
@@ -545,7 +538,7 @@ impl Pictures for CachePictures {
                 pixels.keep(&id, &img, seen);
                 img
             };
-            cut_pngs(&img, rows, first, count, each)
+            cut_pngs(&img, rows, first, count)
         }))
     }
 
@@ -702,8 +695,7 @@ mod tests {
     }
 
     /// The cutter's work for a card's rows and for a frame's, done on
-    /// another thread, gives the PNGs cut here: one for the band, or one a
-    /// row.
+    /// another thread, gives the PNGs cut here, one a row.
     #[test]
     fn a_cut_made_on_another_thread_is_the_cut_made_here() {
         let (dir, mut pictures) = folder("cut-away");
@@ -718,26 +710,27 @@ mod tests {
         )
         .unwrap();
         let away = |work: CutWork| std::thread::spawn(work).join().unwrap();
-        let cut = |frame, first, count, each| Cut {
+        let cut = |frame, first, count| Cut {
             id: "a1b2c3".into(),
             frame,
             first,
             count,
-            each,
         };
-        let band = pictures.cut_work(&cut(None, 1, 1, false)).unwrap();
+        let band = pictures.cut_work(&cut(None, 1, 1)).unwrap();
         assert_eq!(
             away(band),
             Some(vec![pictures.band_png("a1b2c3", 1, 1).unwrap()])
         );
-        let rows = pictures.cut_work(&cut(None, 0, 2, true)).unwrap();
+        let rows = pictures.cut_work(&cut(None, 0, 2)).unwrap();
         let here: Vec<Vec<u8>> = (0..2)
             .map(|r| pictures.band_png("a1b2c3", r, 1).unwrap())
             .collect();
         assert_eq!(away(rows), Some(here), "a PNG a row");
-        let part = pictures.cut_work(&cut(Some(0), 0, 1, false)).unwrap();
-        let here = pictures.frame_band_png("a1b2c3", 0, 0, 1).unwrap();
-        assert_eq!(away(part), Some(vec![here]));
+        let part = pictures.cut_work(&cut(Some(0), 0, 2)).unwrap();
+        let here: Vec<Vec<u8>> = (0..2)
+            .map(|r| pictures.frame_band_png("a1b2c3", 0, r, 1).unwrap())
+            .collect();
+        assert_eq!(away(part), Some(here), "a frame's PNG a row");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -764,7 +757,6 @@ mod tests {
             frame,
             first: 1,
             count: 1,
-            each: false,
         };
         let cut_before = pictures.frame_band_png("a1b2c3", 0, 1, 1).unwrap();
         let part = pictures.cut_work(&cut(Some(0))).unwrap();
@@ -808,7 +800,6 @@ mod tests {
             frame,
             first,
             count: 1,
-            each: false,
         };
         assert!(
             pictures.cut_work(&cut(Some(3), 0)).is_none(),
@@ -868,7 +859,6 @@ mod tests {
                 frame,
                 first: 0,
                 count: 4,
-                each: true,
             };
             let rows = (pictures.cut_work(&cut).unwrap())().unwrap();
             assert_eq!(rows.len(), 4);
