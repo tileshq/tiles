@@ -114,7 +114,10 @@ impl<'a> Prepared<'a> {
         let mut matrix = Matrix::translate((0.0, m.lift));
         matrix.pre_scale((m.scale, m.scale), Some((cx, cy).into()));
         canvas.concat(&matrix);
-        let tile = Rect::from_wh(self.scene.width, self.scene.height);
+        // The tile ends where the picture does, on whole device pixels.
+        let (w, h) = self.size(scale);
+        #[allow(clippy::cast_precision_loss)] // Card sizes are far below 2^24.
+        let tile = Rect::from_wh(w as f32 / scale, h as f32 / scale);
         let tile = matrix.invert().map_or(tile, |back| back.map_rect(tile).0);
         let layer = if m.opacity < 1.0 {
             Some(canvas.save_layer_alpha_f(None, m.opacity))
@@ -469,7 +472,10 @@ impl Fade {
     /// Fades what the layer holds on each side that needs it: from the
     /// card's edge to a device pixel short of the tile's by an ease
     /// (smoothstep), so the shadow tapers out with no seam, and clear past
-    /// that. A margin thinner than a device pixel is cleared whole.
+    /// that. A margin thinner than a device pixel is cleared whole. Each
+    /// band reaches a device pixel past the tile, so no rounding of the
+    /// entrance's moved and scaled edges leaves its last row or column
+    /// unfaded; past the tile the layer holds nothing to keep.
     fn draw(self, canvas: &skia_safe::Canvas, card: Rect, tile: Rect, px: (f32, f32)) {
         const STEPS: u8 = 8;
         let pos: Vec<f32> = (0..=STEPS)
@@ -493,11 +499,12 @@ impl Fade {
         ];
         let faded = sides.into_iter().zip(self.sides).filter(|s| s.1);
         for ((across, from, edge, inward), _) in faded {
-            let (lo, hi) = (from.min(edge), from.max(edge));
+            let past = edge - inward;
+            let (lo, hi) = (from.min(past), from.max(past));
             let band = if across {
-                Rect::from_ltrb(lo, tile.top, hi, tile.bottom)
+                Rect::from_ltrb(lo, tile.top - px.1, hi, tile.bottom + px.1)
             } else {
-                Rect::from_ltrb(tile.left, lo, tile.right, hi)
+                Rect::from_ltrb(tile.left - px.0, lo, tile.right + px.0, hi)
             };
             let to = edge + inward;
             let at = |v: f32| if across { (v, 0.0) } else { (0.0, v) };

@@ -688,25 +688,40 @@ fn outer_ring_cuts(e: &Engine, themes: &[Theme]) -> Vec<String> {
 }
 
 /// Each frame of a few forms' entrance in the light and dark themes at
-/// scale 2, while the card floats up into its place, whose outer ring of
-/// pixels is not fully clear, with the most alpha found there.
+/// scales 1, 1.5 and 2, at the default width and at an odd one with short
+/// cells, while the card floats up into its place, whose outer ring of
+/// pixels is not fully clear, with the most alpha found there. An odd size
+/// at scale 1.5 ends half a device pixel in, so the picture rounds up to a
+/// last row or column the shadow's fade must still reach.
 fn entrance_ring_cuts(e: &Engine) -> Vec<String> {
     let mut cut = Vec::new();
     for theme in [light(), dark()] {
-        let opts = Options {
+        let base = Options {
             theme,
             ..Options::default()
         };
-        for form in ["column", "line", "big-number"] {
-            let intent = tiles_intent::parse(&fixture(form).to_string()).unwrap();
-            let scene = e.scene(&intent, &opts).unwrap();
-            for (i, frame) in e.frames(&scene, 2.0).unwrap().enumerate() {
-                let f = frame.expect("the frame draws");
-                for (side, a) in ring_alpha(f.width, f.height, &f.rgba) {
-                    cut.push(format!(
-                        "{form} {} entrance frame {i}: alpha {a} on the {side} edge",
-                        theme.name()
-                    ));
+        let odd = Options {
+            width: 431.0,
+            cell_height: Some(15.0),
+            ..base
+        };
+        for opts in [base, odd] {
+            for form in ["column", "line", "big-number"] {
+                let intent = tiles_intent::parse(&fixture(form).to_string()).unwrap();
+                let scene = e.scene(&intent, &opts).unwrap();
+                for scale in [1.0, 1.5, 2.0] {
+                    for (i, frame) in e.frames(&scene, scale).unwrap().enumerate() {
+                        let f = frame.expect("the frame draws");
+                        for (side, a) in ring_alpha(f.width, f.height, &f.rgba) {
+                            cut.push(format!(
+                                "{form} {} {}x{} at {scale} entrance frame {i}: \
+                                 alpha {a} on the {side} edge",
+                                theme.name(),
+                                scene.width,
+                                scene.height
+                            ));
+                        }
+                    }
                 }
             }
         }
