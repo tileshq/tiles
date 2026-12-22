@@ -5783,6 +5783,22 @@ fn a_closing_total_the_steps_miss_is_noted() {
         "Closing",
     );
     assert!(notes.is_empty(), "{notes:?}");
+    // Whole steps leave the rounding at the total's 0.1: 100.0 + 20.0 - 5.0 +
+    // 3.0 is 118, well short of 119.5.
+    let notes = mended(
+        &rows(&[
+            ("Opening", 100.0),
+            ("New", 20.0),
+            ("Churn", -5.0),
+            ("Other", 3.0),
+            ("Closing", 119.5),
+        ]),
+        "Closing",
+    );
+    assert_eq!(
+        notes,
+        ["The steps do not add up to the total row \"Closing\"; Tiles drew the total as written."]
+    );
     assert_eq!(
         mended(&closing_bridge(), "This month"),
         Vec::<String>::new()
