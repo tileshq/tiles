@@ -3330,9 +3330,9 @@ fn cloud_spend() -> serde_json::Value {
 }
 
 /// More series than a form tells apart draw: the MCP route keeps the named
-/// series and the largest of the rest; on bars it sums the others into one
-/// series, `Other`, drawn last, and on lines it leaves them out, saying so
-/// in a note that names no series (ADR-171). The render route, which
+/// series and the largest of the rest; on stacked bars it sums the others
+/// into one series, `Other`, drawn last, and on grouped bars and lines it
+/// leaves them out, saying so in a note that names no series (ADR-171). The render route, which
 /// corrects nothing, still refuses.
 #[test]
 fn more_series_than_a_form_tells_apart_group_their_tail_as_other() {
@@ -3458,7 +3458,13 @@ fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
     let sums = series_sums(&mended);
     let names: Vec<&str> = sums.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names[0], "job0", "the titled series is kept: {names:?}");
-    assert!(names.len() < 6 && !names.contains(&"Other"), "{names:?}");
+    let k = 1 + pal.neutrals.len();
+    assert_eq!(
+        names.len(),
+        k,
+        "the accent and the theme's neutrals: {names:?}"
+    );
+    assert!(!names.contains(&"Other"), "{names:?}");
     assert!(
         sums.iter().all(|(n, v)| {
             let i: f64 = n[3..].parse().unwrap();
@@ -3468,7 +3474,6 @@ fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
     );
     let largest: Vec<String> = (7 - names.len()..6).map(|i| format!("job{i}")).collect();
     assert_eq!(names[1..], largest, "the rest are the largest");
-    let k = names.len();
     let tail = 6 - k;
     assert_eq!(
         mended.notes,
@@ -3484,6 +3489,87 @@ fn crowded_lines_leave_the_rest_out_and_a_titled_bar_is_kept() {
     );
     assert_eq!(mended.highlight, ["job0"]);
     assert!(s.marks().any(|m| m.highlighted), "job0 takes the accent");
+}
+
+/// A title's subject is kept however small, so a crowded card never drops
+/// what its title is about: six lines titled for the smallest keep it, and
+/// a stacked bar titled for its smallest service keeps that service as its
+/// own series, not inside Other. Neither takes the accent, which the title
+/// gives only on grouped and bar-line charts (ADR-171, ADR-156).
+#[test]
+fn crowded_series_keep_the_one_the_title_names() {
+    let rows: Vec<serde_json::Value> = (0..6)
+        .flat_map(|i| {
+            ["W1", "W2", "W3"]
+                .map(|w| serde_json::json!({"w": w, "s": format!("job{i}"), "v": 10 * (i + 1)}))
+        })
+        .collect();
+    let mut v = intent(
+        "multi-line",
+        &serde_json::json!({"x": "w", "y": "v", "series": "s"}),
+        &rows,
+    );
+    v["title"] = "job0 failed twice as often in W3".into();
+    let (mended, s) = mended_scene(&v);
+    let s = s.unwrap_or_else(|e| panic!("six lines: {e}"));
+    let names: Vec<String> = series_sums(&mended).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(
+        names,
+        ["job0", "job2", "job3", "job4", "job5"],
+        "job0, the smallest, is kept and job1 left out"
+    );
+    assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
+    assert!(
+        !s.marks().any(|m| m.highlighted),
+        "lines take no accent from the title"
+    );
+    let services = [
+        ("Support", 1),
+        ("Compute", 40),
+        ("Network", 6),
+        ("Storage", 18),
+        ("Database", 25),
+        ("Backup", 4),
+        ("Logging", 9),
+    ];
+    let rows: Vec<serde_json::Value> = ["Oct", "Nov", "Dec"]
+        .iter()
+        .flat_map(|m| services.map(|(s, k)| serde_json::json!({"month": m, "service": s, "k": k})))
+        .collect();
+    let v = serde_json::json!({
+        "v": 1, "form": "stacked-bar", "title": "Support costs tripled",
+        "claim": {"kind": "change", "tone": "bad"},
+        "fields": {"x": "month", "y": "k", "series": "service"}, "data": {"rows": rows}
+    });
+    assert!(
+        scene_of(&v).is_err(),
+        "unmended, seven services are refused"
+    );
+    let (mended, s) = mended_scene(&v);
+    s.unwrap_or_else(|e| panic!("seven services: {e}"));
+    let sums = series_sums(&mended);
+    let support = sums.iter().find(|(n, _)| n == "Support");
+    assert_eq!(
+        support.map(|(_, v)| *v),
+        Some(3.0),
+        "Support keeps its own three months: {sums:?}"
+    );
+    let other = sums.iter().find(|(n, _)| n == "Other").map(|(_, v)| *v);
+    let grouped: Vec<&str> = ["Backup", "Network", "Logging", "Storage", "Database"]
+        .into_iter()
+        .filter(|s| !sums.iter().any(|(n, _)| n == s))
+        .collect();
+    let expected: f64 = services
+        .iter()
+        .filter(|(s, _)| grouped.contains(s))
+        .map(|(_, k)| 3.0 * f64::from(*k))
+        .sum();
+    assert_eq!(other, Some(expected), "Other holds only the tail: {sums:?}");
+    assert!(
+        grouped.first() == Some(&"Backup"),
+        "the smallest besides Support is grouped: {sums:?}"
+    );
+    assert!(mended.highlight.is_empty(), "{:?}", mended.highlight);
 }
 
 /// Rows sorted by series, as `ORDER BY service, month` returns them, with
