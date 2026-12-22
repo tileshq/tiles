@@ -1,0 +1,13 @@
+### tiles update
+ before:
+  which -a: /tmp/gk/cargohome/bin/tiles 
+  /tmp/gk/cargohome/bin/tiles -> /private/tmp/gk/cargohome/bin/tiles 83a0aa890959 tiles 0.0.0 (chart schema 1)
+  ~/.local/bin: 
+  tiles --version: tiles 0.0.0 (chart schema 1)
+cargo installed this tiles, /tmp/gk/cargohome/bin/tiles; running TILES_VERSION=0.3.2 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v0.3.2 --root /private/tmp/gk/cargohome tiles-cli
+ exit 1: tiles update
+ after:
+  which -a: /tmp/gk/cargohome/bin/tiles 
+  /tmp/gk/cargohome/bin/tiles -> /private/tmp/gk/cargohome/bin/tiles 83a0aa890959 tiles 0.0.0 (chart schema 1)
+  ~/.local/bin: 
+  tiles --version: tiles 0.0.0 (chart schema 1)

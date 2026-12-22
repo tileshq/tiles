@@ -1,0 +1,17 @@
+   Compiling tiles-intent v0.3.3 (/Users/lume/agent/repos/tiles/crates/tiles-intent)
+   Compiling tiles-engine v0.3.3 (/Users/lume/agent/repos/tiles/crates/tiles-engine)
+   Compiling tiles-net v0.3.3 (/Users/lume/agent/repos/tiles/crates/tiles-net)
+   Compiling tiles-term v0.3.3 (/Users/lume/agent/repos/tiles/crates/tiles-term)
+   Compiling tiles-omni v0.3.3 (/Users/lume/agent/repos/tiles/crates/tiles-omni)
+   Compiling tiles-mcp v0.3.3 (/Users/lume/agent/repos/tiles/crates/tiles-mcp)
+   Compiling tiles-cli v0.3.3 (/Users/lume/agent/repos/tiles/crates/tiles-cli)
+warning: function `own_login` is never used
+   --> crates/tiles-cli/src/serve.rs:213:15
+    |
+213 | pub(crate) fn own_login() -> Result<OmniConfig, String> {
+    |               ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `tiles-cli` (lib) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 20.73s

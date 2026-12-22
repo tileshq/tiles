@@ -1,0 +1,102 @@
+   Compiling libc v0.2.191
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.14
+   Compiling zmij v1.0.23
+   Compiling cc v1.8.0
+   Compiling serde_json v1.0.157
+   Compiling serde_core v1.0.230
+   Compiling memchr v2.8.3
+   Compiling cfg-if v1.0.5
+   Compiling itoa v1.0.18
+   Compiling glob v0.3.4
+   Compiling clang-sys v1.9.1
+   Compiling bitflags v2.13.2
+   Compiling prettyplease v0.2.37
+   Compiling rustix v1.1.6
+   Compiling errno v0.3.14
+   Compiling ring v0.17.14
+   Compiling aho-corasick v1.1.5
+   Compiling crc32fast v1.5.2
+   Compiling regex-syntax v0.8.11
+   Compiling minimal-lexical v0.2.1
+   Compiling nom v7.1.3
+   Compiling syn v2.0.119
+   Compiling regex-automata v0.4.18
+   Compiling libloading v0.8.9
+   Compiling simd-adler32 v0.3.10
+   Compiling adler2 v2.0.1
+   Compiling winnow v1.0.4
+   Compiling bindgen v0.72.1
+   Compiling either v1.19.0
+   Compiling itertools v0.13.0
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling regex v1.13.1
+   Compiling miniz_oxide v0.9.1
+   Compiling cexpr v0.6.0
+   Compiling xattr v1.6.1
+   Compiling toml_datetime v1.1.2+spec-1.1.0
+   Compiling serde_spanned v1.1.2
+   Compiling getrandom v0.2.17
+   Compiling filetime v0.2.29
+   Compiling syn v3.0.9
+   Compiling toml_writer v1.1.3+spec-1.1.0
+   Compiling untrusted v0.9.0
+   Compiling core-foundation-sys v0.8.7
+   Compiling shlex v1.3.0
+   Compiling rustc-hash v2.1.3
+   Compiling log v0.4.34
+   Compiling serde v1.0.230
+   Compiling zeroize v1.9.1
+   Compiling rustls-pki-types v1.15.1
+   Compiling toml v1.1.8+spec-1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling tar v0.4.46
+   Compiling flate2 v1.1.10
+   Compiling httparse v1.10.1
+   Compiling rustls v0.23.46
+   Compiling pkg-config v0.3.34
+   Compiling heck v0.5.0
+   Compiling core-foundation v0.10.1
+   Compiling rustls-webpki v0.103.16
+   Compiling security-framework-sys v2.17.0
+   Compiling subtle v2.6.1
+   Compiling bytes v1.12.1
+   Compiling once_cell v1.21.4
+   Compiling http v1.5.0
+   Compiling security-framework v3.7.0
+   Compiling tiles-intent v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-intent)
+   Compiling base64 v0.23.1
+   Compiling ureq-proto v0.6.4
+   Compiling skia-bindings v0.153.3
+   Compiling tiles-engine v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-engine)
+   Compiling percent-encoding v2.3.2
+   Compiling utf8-zero v0.8.1
+   Compiling signal-hook v0.4.6
+   Compiling arrayvec v0.7.8
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling ureq v3.4.2
+   Compiling vte v0.15.0
+   Compiling tiles-term v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-term)
+   Compiling tiles-net v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-net)
+   Compiling signal-hook-registry v1.4.8
+   Compiling serde_path_to_error v0.1.20
+   Compiling unicode-width v0.2.2
+   Compiling vt100 v0.16.2
+   Compiling tiles-omni v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-omni)
+   Compiling pty-process v0.5.3
+   Compiling skia-safe v0.153.3
+   Compiling tiles-mcp v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-mcp)
+   Compiling tiles-cli v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-cli)
+warning: function `own_login` is never used
+   --> crates/tiles-cli/src/serve.rs:213:15
+    |
+213 | pub(crate) fn own_login() -> Result<OmniConfig, String> {
+    |               ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `tiles-cli` (lib) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 32.23s
