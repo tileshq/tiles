@@ -36,4 +36,5 @@ An issue form drops a label that does not exist, so every label a form names is 
 | `risk: medium` | fbca04 | From the pull request's Risk section |
 | `risk: high` | d93f0b | From the pull request's Risk section |
 | `full-ci` | 0e8a16 | Run every job on a fork's pull request |
+| `draws-differently` | 0e8a16 | A maintainer accepts that a pull request draws recorded sessions differently from main |
 | `dependencies` | 0366d6 | A dependency update |

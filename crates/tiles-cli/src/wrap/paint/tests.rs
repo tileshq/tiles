@@ -11,6 +11,8 @@ use tiles_term::kitty;
 
 use super::{CardInfo, FIRST_IMAGE, LAST_SESSION_IMAGE, Painter, Pictures, SESSION_IMAGES};
 
+mod properties;
+
 /// The image id a painter with no session sends its first card under.
 const FIRST_CARD: u32 = 0x01_0101;
 

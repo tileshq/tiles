@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,7 @@ ci_budget = load("ci-budget")
 no_network = load("no-network")
 pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
+differential = load("differential")
 
 
 CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
@@ -2723,6 +2725,8 @@ class CiWorkflow(unittest.TestCase):
             condition = self.field(self.jobs()[job], "if")
             self.assertRegex(condition, r"needs\.plan\.result != 'skipped'|github\.event_name == '|needs\.release-binary\.result == 'success'", job)
         self.assertIn(guard, self.workflow("advisories.yml"))
+        nightly = yaml_subset(self.workflow("properties.yml"))["jobs"]
+        self.assertEqual({job["if"] for job in nightly.values()}, {f"github.event_name != 'schedule' || {guard}"})
         release = self.workflow("release.yml").split("\njobs:\n", 1)[1]
         parts = re.split(r"^ {2}([a-z][\w-]*):\s*$", release, flags=re.M)
         blocks = dict(zip(parts[1::2], parts[2::2]))
@@ -2771,6 +2775,46 @@ class CiWorkflow(unittest.TestCase):
         listed = re.search(r"^ {8}target: \[(.*)\]$", block, re.M)[1].split(", ")
         targets = sorted(p.stem for p in (HERE.parent / "fuzz/fuzz_targets").glob("*.rs"))
         self.assertEqual(sorted(listed), targets)
+
+    def test_every_property_test_runs_nightly_and_with_a_fixed_count_on_pull_requests(self):
+        nightly = yaml_subset(self.workflow("properties.yml"))
+        cases = re.fullmatch(r"\$\{\{ inputs\.cases \|\| '(\d+)' \}\}", nightly["env"]["PROPTEST_CASES"])
+        self.assertGreater(int(cases[1]), 256)
+        runs = [shlex.split(step["run"]) for job in nightly["jobs"].values() for step in job["steps"] if "run" in step]
+        runs = [run for run in runs if run[:2] == ["cargo", "test"]]
+
+        def runs_with(*pairs: tuple[str, ...]) -> list[list[str]]:
+            return [run for run in runs if all(any(run[i:i + len(pair)] == list(pair) for i in range(len(run))) for pair in pairs)]
+
+        found, stems = 0, set()
+        for path in sorted((HERE.parent / "crates").rglob("*.rs")):
+            if not re.search(r"^\s*proptest! \{", path.read_text(), re.M):
+                continue
+            found += 1
+            crate = path.relative_to(HERE.parent / "crates").parts[0]
+            within = path.relative_to(HERE.parent / "crates" / crate)
+            if within.parts[0] == "tests":
+                stems.add(path.stem)
+                self.assertTrue(runs_with(("-p", crate), ("--test", path.stem)), path)
+            else:
+                module = "::".join(within.with_suffix("").parts[1:])
+                lib = runs_with(("-p", crate), ("--lib",))
+                self.assertTrue([run for run in lib if "--" in run and module in run[run.index("--") + 1:]], path)
+        self.assertTrue(found)
+        ci = yaml_subset(self.workflow("ci.yml"))
+        fixed = 0
+        for step in ci["jobs"]["rust-test"]["steps"]:
+            run = shlex.split(step.get("run", "").split("\n", 1)[0])
+            if run[:2] != ["cargo", "test"]:
+                continue
+            only = {run[i + 1] for i, token in enumerate(run[:-1]) if token == "--test"}
+            if only and not only & stems:
+                continue
+            fixed += 1
+            env = step.get("env") or {}
+            self.assertEqual(env.get("PROPTEST_CASES"), "256", step["name"])
+            self.assertRegex(env.get("PROPTEST_RNG_SEED", ""), r"^\d+$", step["name"])
+        self.assertTrue(fixed)
 
     def test_the_gate_and_budget_wait_for_every_job(self):
         jobs = self.jobs()
@@ -3508,6 +3552,115 @@ class PaneTrace(unittest.TestCase):
         self.assertEqual(pane_trace.p95(list(range(1, 101))), 95)
         self.assertEqual(pane_trace.p95([7.0]), 7.0)
         self.assertIsNone(pane_trace.p95([]))
+
+
+def frames_file(rows: list[list[str]], pictures: dict[int, list[str]] | None = None) -> str:
+    """A frames file as the differential harness writes one: each row once."""
+    table: dict[str, int] = {}
+    out: list[str] = []
+    for n, frame in enumerate(rows):
+        ids = []
+        for row in frame:
+            if row not in table:
+                table[row] = len(table)
+                out.append(f"row {table[row]} {row}")
+            ids.append(str(table[row]))
+        out.append(f"frame {n} {n * 50_000} cursor 0,0 rows {','.join(ids)}")
+        for p in (pictures or {}).get(n, []):
+            out.append(f"picture {p}")
+    return "\n".join(out) + "\n"
+
+
+class Differential(unittest.TestCase):
+    FRAMES = [["a", "b"], ["a", "c"], ["d", "c"], ["d", "e"]]
+
+    def run_both(self, base: dict[str, str], head: dict[str, str]) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            dirs = []
+            for side, files in (("base", base), ("head", head)):
+                d = Path(tmp) / side
+                d.mkdir()
+                for name, text in files.items():
+                    (d / name).write_text(text)
+                dirs.append(str(d))
+            summary = Path(tmp) / "summary.md"
+            out = subprocess.run(
+                [sys.executable, str(HERE / "differential.py"), *dirs, "--summary", str(summary)],
+                capture_output=True,
+                text=True,
+            )
+            if out.returncode in (0, 1):
+                self.assertIn("main against this head", summary.read_text())
+            return out.returncode, out.stdout
+
+    def test_the_same_frames_pass(self):
+        f = {"s.painter-text.frames": frames_file(self.FRAMES)}
+        code, said = self.run_both(f, f)
+        self.assertEqual(code, 0, said)
+        self.assertIn("All 1 recorded drawings are the same", said)
+
+    def test_names_the_first_differing_frame_and_its_rows(self):
+        changed = [list(f) for f in self.FRAMES]
+        changed[2][1] = "X"
+        changed[3][0] = "Y"
+        code, said = self.run_both(
+            {"s.painter-text.frames": frames_file(self.FRAMES)},
+            {"s.painter-text.frames": frames_file(changed)},
+        )
+        self.assertEqual(code, 1, said)
+        self.assertIn("frame 2: main at 0.100 s", said)
+        self.assertIn("row   1  main c", said)
+        self.assertIn("row   1  head X", said)
+        self.assertNotIn("frame 3", said)
+
+    def test_a_picture_sent_elsewhere_differs(self):
+        code, said = self.run_both(
+            {"s.composed-precut.frames": frames_file(self.FRAMES, {1: ["G a=p,i=#0 at 3,4 payload 0 0"]})},
+            {"s.composed-precut.frames": frames_file(self.FRAMES, {1: ["G a=p,i=#0 at 4,4 payload 0 0"]})},
+        )
+        self.assertEqual(code, 1, said)
+        self.assertIn("frame 1:", said)
+        self.assertIn("picture head G a=p,i=#0 at 4,4", said)
+
+    def test_more_frames_on_one_side_differ(self):
+        code, said = self.run_both(
+            {"s.painter-text.frames": frames_file(self.FRAMES)},
+            {"s.painter-text.frames": frames_file(self.FRAMES[:3])},
+        )
+        self.assertEqual(code, 1, said)
+        self.assertIn("the first 3 frames are the same; main draws 1 more", said)
+
+    def test_a_drawing_on_one_side_only_differs(self):
+        f = frames_file(self.FRAMES)
+        code, said = self.run_both({"a.painter-text.frames": f}, {"a.painter-text.frames": f, "b.painter-text.frames": f})
+        self.assertEqual(code, 1, said)
+        self.assertIn("b.painter-text.frames: drawn on the head only", said)
+
+    def test_nothing_to_compare_is_an_error(self):
+        code, _ = self.run_both({}, {})
+        self.assertEqual(code, 2)
+
+    def test_a_row_number_resolves_to_its_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.frames"
+            path.write_text(frames_file(self.FRAMES))
+            frames = differential.read(path)
+        self.assertEqual([f.rows for f in frames], self.FRAMES)
+
+    def test_a_row_holding_a_line_separator_stays_one_row(self):
+        rows = [["a\u2028b", "c\u2029d"], ["e", "f"]]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.frames"
+            path.write_text(frames_file(rows), encoding="utf-8")
+            frames = differential.read(path)
+        self.assertEqual([f.rows for f in frames], rows)
+
+    def test_a_file_it_cannot_read_is_an_error_not_a_difference(self):
+        f = frames_file(self.FRAMES)
+        for broken in ("frame 0 0 cursor 0,0 rows 7\n", "row 0 a\nframe x 0 cursor 0,0 rows 0\n", "nonsense\n"):
+            with self.subTest(broken=broken):
+                code, _ = self.run_both({"s.painter-text.frames": f}, {"s.painter-text.frames": broken})
+                self.assertEqual(code, 2)
 
 
 if __name__ == "__main__":

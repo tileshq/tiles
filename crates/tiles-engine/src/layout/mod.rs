@@ -202,6 +202,21 @@ pub(crate) fn scene(
 ) -> Result<Scene, IntentError> {
     let pal = tokens.palette(opts.theme);
     validate(form, intent, pal)?;
+    // With no highlight sent, a grouped-bar or bar-line card's line or one
+    // series the title names takes it, so the title's subject leads rather
+    // than whichever series comes first.
+    let read;
+    let intent = match title_highlight(form, intent, pal) {
+        Some(h) => {
+            read = Intent {
+                highlight: vec![h],
+                ..intent.clone()
+            };
+            validate(form, &read, pal)?;
+            &read
+        }
+        None => intent,
+    };
     let t = tokens;
     let card_left = t.card.margin_x;
     let card_width = opts.width - 2.0 * t.card.margin_x;
@@ -891,7 +906,15 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
                 },
             ));
         }
-        intent.require_category_values(&cols)?;
+        if names_line(form, intent) {
+            let mut values = intent.clone();
+            values
+                .highlight
+                .retain(|h| intent.fields.get("line") != Some(h));
+            values.require_category_values(&cols)?;
+        } else {
+            intent.require_category_values(&cols)?;
+        }
     }
     if matches!(
         form.layout,
@@ -935,6 +958,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
     if let Some(sc) = intent.column("series") {
         let seen = series_labels(form, intent, sc);
         let named: Vec<bool> = seen.iter().map(|s| intent.highlight.contains(s)).collect();
+        let beside = names_line(form, intent);
         // Small multiples part their series by panel, not by colour.
         let told_apart = if form.layout == Layout::Multiples {
             multiples::check(&seen)
@@ -943,12 +967,12 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
                 form.layout,
                 Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
             );
-            distinct_series_colours(form, &named, filled, pal, intent.claim.tone)
+            distinct_series_colours(form, &named, beside, filled, pal, intent.claim.tone)
         };
         if let Err(e) = told_apart {
             let listed = !intent.y_measures.is_empty() && e.key == "fields.series";
             return Err(if listed {
-                too_many_measures(form, intent.y_measures.len(), &named, pal)
+                too_many_measures(form, intent.y_measures.len(), &named, beside, pal)
             } else {
                 e
             });
@@ -1036,19 +1060,95 @@ fn takes_axis(layout: Layout) -> bool {
     )
 }
 
-/// What `form` reads from `intent`'s rows rather than from what it says,
-/// one sentence each, for a route that draws an intent unmended (`tiles
-/// render`): a waterfall's last row drawn as its closing total because the
-/// rows before it add up to it (ADR-135). [`mend`] notes the same.
-pub(crate) fn read_notes(form: &Form, intent: &Intent) -> Vec<String> {
-    if form.layout == Layout::Waterfall {
+/// What `form` reads from `intent`'s rows or title rather than from what it
+/// says, one sentence each, for a route that draws an intent unmended
+/// (`tiles render`): a waterfall's last row drawn as its closing total
+/// because the rows before it add up to it (ADR-135), and the highlight a
+/// title names when none is sent ([`title_highlight`], ADR-156). [`mend`]
+/// notes the same.
+pub(crate) fn read_notes(form: &Form, intent: &Intent, pal: &Palette) -> Vec<String> {
+    let mut notes: Vec<String> = if form.layout == Layout::Waterfall {
         waterfall::read_note(intent)
             .into_iter()
             .map(String::from)
             .collect()
     } else {
         Vec::new()
+    };
+    notes.extend(title_highlight(form, intent, pal).map(|h| title_note(&h)));
+    notes
+}
+
+/// The series, or on bar-line the line, that a grouped-bar or bar-line
+/// intent sending no highlight has its title name, for the accent (K1):
+/// the line where the title names it, else the one series the title names,
+/// each as a whole word ([`names`]). Without it the series take the
+/// categorical order and the first takes the accent's colour whatever the
+/// title says. `None` on any other form, when the intent sends a highlight,
+/// when the title names no series or several and not the line, or when
+/// naming one would leave two series drawn alike.
+fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String> {
+    if !intent.highlight.is_empty() || !matches!(form.layout, Layout::Grouped | Layout::BarLine) {
+        return None;
     }
+    let series = intent
+        .column("series")
+        .map(|sc| series_labels(form, intent, sc))
+        .unwrap_or_default();
+    let title = &intent.title;
+    let line = intent
+        .fields
+        .get("line")
+        .filter(|l| intent.column("line").is_some() && names(title, l));
+    let name = if let Some(l) = line {
+        l
+    } else {
+        let mut named = series.iter().filter(|s| names(title, s));
+        match (named.next(), named.next()) {
+            (Some(s), None) => s,
+            _ => return None,
+        }
+    };
+    let named: Vec<bool> = series.iter().map(|s| s == name).collect();
+    let beside = !named.contains(&true);
+    distinct_series_colours(form, &named, beside, true, pal, intent.claim.tone)
+        .is_ok()
+        .then(|| name.clone())
+}
+
+/// Whether `title` holds `name` as a whole word: not run into a letter or
+/// digit on either side. Case aside, except for a name of one or two
+/// characters ("A", "US"), which must appear as written so a word such as
+/// "a" or "us" does not name it.
+fn names(title: &str, name: &str) -> bool {
+    let name = name.trim();
+    if name.is_empty() {
+        return false;
+    }
+    let (title, name) = if name.chars().count() <= 2 {
+        (title.to_string(), name.to_string())
+    } else {
+        (title.to_lowercase(), name.to_lowercase())
+    };
+    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    title.match_indices(&name).any(|(at, _)| {
+        !word(title[..at].chars().next_back()) && !word(title[at + name.len()..].chars().next())
+    })
+}
+
+/// The note that says a highlight was read from the title.
+fn title_note(name: &str) -> String {
+    format!("The title names \"{name}\", so Tiles highlighted it.")
+}
+
+/// Whether `intent` highlights the line of a bar-line chart: its highlight
+/// names the `line` column.
+fn names_line(form: &Form, intent: &Intent) -> bool {
+    form.layout == Layout::BarLine
+        && intent
+            .fields
+            .get("line")
+            .is_some_and(|l| intent.highlight.contains(l))
 }
 
 /// Corrects what an intent asks of its form wherever the card it then
@@ -1061,9 +1161,12 @@ pub(crate) fn read_notes(form: &Form, intent: &Intent) -> Vec<String> {
 /// the closing total because the rows before it add up to it; a
 /// highlight on a form without categories is ignored; a highlight value
 /// that names a measure's value highlights that value's row; one that names
-/// nothing on the card, or that the title does not name, is left out; and
-/// of several series named where one can take the accent, the first keeps
-/// it. What still breaks a rule is refused by [`validate`].
+/// nothing on the card is left out; one that names a bar-line's line keeps
+/// the line alone; one that the title does not name is left out; of
+/// several series named where one can take the accent, the first keeps it;
+/// and with no highlight left, the line or the one series a grouped-bar or
+/// bar-line title names takes it ([`title_highlight`]). What still breaks a
+/// rule is refused by [`validate`].
 pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
     let extra: Vec<String> = intent
         .fields
@@ -1186,8 +1289,10 @@ fn mend_numbers(form: &Form, intent: &mut Intent) {
 
 /// [`mend`] for the highlight: ignored on a form without categories, a
 /// measure's value read as its row's category, a value that names nothing
-/// or that the title does not name left out, and one series kept where only
-/// one can take the accent.
+/// left out, a bar-line's line kept alone where the highlight names it, a
+/// label the title does not name left out, one series kept where only one
+/// can take the accent, and the line or one series the title names taken
+/// where none is left.
 fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
     let asked = intent.highlight.clone();
     if !intent.highlight.is_empty() && !form.takes_highlight() {
@@ -1229,9 +1334,11 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
         };
         for h in std::mem::take(&mut intent.highlight) {
             let rows = &intent.table.rows;
-            if rows
-                .iter()
-                .any(|row| cols.iter().any(|&c| row[c].label() == h))
+            let line = form.layout == Layout::BarLine && intent.fields.get("line") == Some(&h);
+            if line
+                || rows
+                    .iter()
+                    .any(|row| cols.iter().any(|&c| row[c].label() == h))
             {
                 keep(&mut kept, h.clone(), h);
                 continue;
@@ -1254,13 +1361,7 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
                 )),
             }
         }
-        let labels: BTreeSet<String> = intent
-            .table
-            .rows
-            .iter()
-            .flat_map(|row| cols.iter().map(|&c| row[c].label()))
-            .collect();
-        unnamed_highlight(intent, kept, valued, &labels);
+        unnamed_highlight(form, intent, kept, valued, &cols);
     }
     // Small multiples colour every named panel; only lines that share one
     // plot keep one accent.
@@ -1277,7 +1378,8 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             form.layout,
             Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
         );
-        let crowded = distinct_series_colours(form, &named, filled, pal, intent.claim.tone)
+        let beside = names_line(form, intent);
+        let crowded = distinct_series_colours(form, &named, beside, filled, pal, intent.claim.tone)
             .is_err_and(|e| e.key == "highlight");
         if crowded && let Some(first) = series.iter().find(|s| intent.highlight.contains(s)) {
             let first = first.clone();
@@ -1294,9 +1396,37 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             ));
         }
     }
+    if let Some(h) = title_highlight(form, intent, pal) {
+        intent.notes.push(title_note(&h));
+        intent.highlight = vec![h];
+    }
 }
 
-/// [`mend_highlight`] for the title: a highlight is a claim the title makes
+/// [`mend_highlight`] for a highlight naming a bar-line's line: the line
+/// keeps it alone, noting what else was left out.
+fn keep_line_alone(form: &Form, intent: &mut Intent) {
+    if !names_line(form, intent) {
+        return;
+    }
+    let line = intent.fields["line"].clone();
+    let mut dropped: Vec<String> = Vec::new();
+    for h in &intent.highlight {
+        if *h != line && !dropped.contains(h) {
+            dropped.push(h.clone());
+        }
+    }
+    intent.highlight = vec![line.clone()];
+    if !dropped.is_empty() {
+        let quoted: Vec<String> = dropped.iter().map(|h| format!("\"{h}\"")).collect();
+        intent.notes.push(format!(
+            "The line \"{line}\" takes the accent alone, so Tiles left {} out.",
+            quoted.join(" and ")
+        ));
+    }
+}
+
+/// [`mend_highlight`] for the title, after a highlight naming a bar-line's
+/// line keeps it alone ([`keep_line_alone`]): a highlight is a claim the title makes
 /// about the items it names (playbook K1), so of `kept`, each label with
 /// every text the call sent for it, one the title names by none of them,
 /// nor as a [`period_named`] among the card's `labels`, is left out, and
@@ -1305,11 +1435,23 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
 /// from a value with the value sent, only a kept row's is noted, before the
 /// note on what was left out.
 fn unnamed_highlight(
+    form: &Form,
     intent: &mut Intent,
-    kept: Vec<(String, Vec<String>)>,
+    mut kept: Vec<(String, Vec<String>)>,
     valued: Vec<(String, String)>,
-    labels: &BTreeSet<String>,
+    cols: &[usize],
 ) {
+    let labels: BTreeSet<String> = intent
+        .table
+        .rows
+        .iter()
+        .flat_map(|row| cols.iter().map(|&c| row[c].label()))
+        .collect();
+    let labels = &labels;
+    // A highlight naming a bar-line's line keeps the line alone first.
+    intent.highlight = kept.iter().map(|(l, _)| l.clone()).collect();
+    keep_line_alone(form, intent);
+    kept.retain(|(l, _)| intent.highlight.contains(l));
     let before = kept.len();
     let (mut named, mut unnamed, mut dropped) = (Vec::new(), Vec::new(), 0);
     for (label, sent) in kept {
@@ -2923,9 +3065,10 @@ impl SeriesColor {
 /// greys, each at least 3:1 on the card, and `filled` series, which sit side
 /// by side as areas (stacks, groups), the neutrals. Either way they stay
 /// separable without competing with the accent. With no series named, the
-/// categorical order.
-fn series_scheme(named: &[bool], filled: bool) -> Vec<SeriesColor> {
-    let any = named.iter().any(|b| *b);
+/// categorical order, unless `beside` says another mark (a bar-line chart's
+/// line) takes the accent, when every series is grey.
+fn series_scheme(named: &[bool], beside: bool, filled: bool) -> Vec<SeriesColor> {
+    let any = beside || named.iter().any(|b| *b);
     (0..named.len())
         .map(|i| {
             let unnamed = named[..i].iter().filter(|n| !**n).count();
@@ -2948,14 +3091,19 @@ fn series_scheme(named: &[bool], filled: bool) -> Vec<SeriesColor> {
 fn distinct_series_colours(
     form: &Form,
     named: &[bool],
+    beside: bool,
     filled: bool,
     pal: &Palette,
     tone: Tone,
 ) -> Result<(), IntentError> {
+    // Bar-line's line takes a series colour of its own after the series',
+    // or the accent where the highlight names it (`beside`): then only the
+    // series need telling apart, among the neutrals.
     let line = line_colours(form);
+    let grey_line = line * usize::from(!beside);
     let mut marks = named.to_vec();
-    marks.resize(named.len() + line, false);
-    let scheme = series_scheme(&marks, filled);
+    marks.resize(named.len() + line, beside);
+    let scheme = series_scheme(&marks, beside, filled);
     let drawn: Vec<Rgba> = scheme.iter().map(|s| s.resolve(pal, tone).1).collect();
     let rest: Vec<usize> = (0..scheme.len())
         .filter(|&i| matches!(scheme[i], SeriesColor::Rest(_)))
@@ -2985,13 +3133,13 @@ fn distinct_series_colours(
                 "fields.series",
                 format!(
                     "{} series outside the highlight, at most {} can be told apart",
-                    count(|s| matches!(s, SeriesColor::Neutral(_))) - line,
-                    pal.neutrals.len() - line
+                    count(|s| matches!(s, SeriesColor::Neutral(_))) - grey_line,
+                    pal.neutrals.len() - grey_line
                 ),
                 format!(
                     "keep the top {} beside the highlight and group the rest as Other, or pick \
                      another form",
-                    pal.neutrals.len() - 1 - line
+                    pal.neutrals.len() - 1 - grey_line
                 ),
             ),
             SeriesColor::Series(_) | SeriesColor::Rest(_) => IntentError::new(
@@ -3023,8 +3171,15 @@ fn line_colours(form: &Form) -> usize {
 /// what to keep there: the model sent no `fields.series`, cannot add one
 /// beside a list, and cannot group measure columns as Other. `n` is the
 /// list as sent: a measure with no numbers is one the model listed, though
-/// bar-line draws no column for it.
-fn too_many_measures(form: &Form, n: usize, named: &[bool], pal: &Palette) -> IntentError {
+/// bar-line draws no column for it. `beside` says the highlight names a
+/// bar-line chart's line, so every measure takes a neutral.
+fn too_many_measures(
+    form: &Form,
+    n: usize,
+    named: &[bool],
+    beside: bool,
+    pal: &Palette,
+) -> IntentError {
     let (problem, fix) = if form.layout == Layout::Multiples {
         let most = multiples::MAX_PANELS;
         (
@@ -3033,6 +3188,12 @@ fn too_many_measures(form: &Form, n: usize, named: &[bool], pal: &Palette) -> In
                 form.name
             ),
             format!("keep at most {most} measure columns in the list, or use multi-line"),
+        )
+    } else if beside {
+        let most = pal.neutrals.len();
+        (
+            format!("lists {n} measure columns, at most {most} can be told apart beside the line"),
+            format!("keep at most {most} measure columns in the list, or pick another form"),
         )
     } else if named.contains(&true) {
         let most = pal.neutrals.len() + 1 - line_colours(form);
@@ -3059,7 +3220,7 @@ fn too_many_measures(form: &Form, n: usize, named: &[bool], pal: &Palette) -> In
 /// and which the highlight names.
 fn series_colors(c: &Ctx, series: &[String], filled: bool) -> (Vec<(Emphasis, Rgba)>, Vec<bool>) {
     let hl: Vec<bool> = series.iter().map(|s| c.is_highlight(s)).collect();
-    let colors = series_scheme(&hl, filled)
+    let colors = series_scheme(&hl, names_line(c.form, c.intent), filled)
         .into_iter()
         .map(|colour| colour.resolve(c.pal, c.intent.claim.tone))
         .collect();

@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# Each seed below is the shrunk failure of a bug planted on purpose to show
+# the property catches it; the bug was never committed, so each must pass.
+cc 69b7ebc54c675af5c90dc63a0dab7c74cbeb63975c334a7dfd615fb973bc6588 # shrinks to pieces = [[27, 91, 63, 49, 48, 49, 54, 59, 48, 36, 121]], cuts = []
+cc e53b80bc2b42adc7d4232dc482c34a8048a4092e303ef8e52483312980968e3b # shrinks to sent_events = [(Mouse(Mouse { kind: Move, x: 0, y: 0 }), false)], cut = Index(5534023222112865485)

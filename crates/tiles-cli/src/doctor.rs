@@ -521,7 +521,7 @@ mod tests {
         );
         assert!(
             joined.contains(
-                "\n  codex    /usr/local/bin/codex  version unknown (proved on 0.174.0)  MCP server"
+                "\n  codex    /usr/local/bin/codex  version unknown (proved on 0.179.0)  MCP server"
             ),
             "{joined}"
         );

@@ -45,7 +45,8 @@ pub(super) fn dumbbell(c: &mut Ctx) -> f32 {
     // The first value is where things stood, in grey; the second is the
     // finding, in the accent. A bad finding's named rows are the exception,
     // in red on a pale red bar; any other finding's named rows lead and the
-    // rest fade.
+    // rest fade, their second dot a faded accent so each still reads from
+    // first to second.
     let bad = c.intent.claim.tone == Tone::Bad;
     let lo_color = (Emphasis::Grey, c.pal.grey);
     let hi_color = (Emphasis::Accent, c.pal.accent);
@@ -151,7 +152,7 @@ pub(super) fn dumbbell(c: &mut Ctx) -> f32 {
         let b_color = if exception {
             (Emphasis::Bad, c.pal.bad)
         } else if dim {
-            (Emphasis::Grey, c.pal.grey)
+            (Emphasis::Accent, c.pal.accent.with_opacity(DUMBBELL_FADED))
         } else {
             hi_color
         };
@@ -246,6 +247,10 @@ const DUMBBELL_HEIGHT: f32 = 190.0;
 
 /// Ticks on the dumbbell's value axis, as the gallery's dumbbell asks for.
 const DUMBBELL_TICKS: f64 = 7.0;
+
+/// The opacity of a faded row's second dot: beside a named row that leads,
+/// the rest keep their direction in a lighter accent, over the card's ring.
+const DUMBBELL_FADED: f32 = 0.8;
 
 /// How far a dumbbell's note stands from its dot's centre, as the gallery's does.
 const DUMBBELL_NOTE_DX: f32 = 9.0;
