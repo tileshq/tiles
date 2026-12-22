@@ -1,0 +1,76 @@
+lib commit 7344fb61bc27b5136d2f7191e019025d49b2aeec file sha256 060f648bf9171a371c164610c5e650611884f828dcdf6567da4ca10c7af736e3
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 13:02:58 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+opencode v2.6.7
+cask ghostty exit 0
+app registered: Ghostty (com.mitchellh.ghostty, 1.4.0)
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf "%s\n" 123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890; done
+== pr62 at 57074464ae19f68e4aa5d88b1208a4a0b0e45aa1
+pr62 build exit 0
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+app running: Ghostty pid 4570 (started by this job)
+window ghostty L62b-pr62
+typed exit 0
+prompt not seen L62b-pr62 try 1
+still L62b-pr62-noprompt-1 (window 40)
+typed exit 0
+prompt landed L62b-pr62 try 2
+card first in the trace 72 s after the prompt (13:07:28Z)
+still L62b-pr62-card (window 40)
+card ok L62b-pr62
+row L62b-pr62 model opencode/flint-v1.1-free standalone 1
+inline check L62b-pr62: trace window lines 0, window processes 0
+card in trace L62b-pr62 after 1s
+still L62b-pr62-at-1 (window 40)
+still L62b-pr62-at-2 (window 40)
+still L62b-pr62-at-3 (window 40)
+still L62b-pr62-at-4 (window 40)
+still L62b-pr62-at-5 (window 40)
+still L62b-pr62-at-6 (window 40)
+still L62b-pr62-at-7 (window 40)
+still L62b-pr62-at-8 (window 40)
+still L62b-pr62-at-9 (window 40)
+still L62b-pr62-at-10 (window 40)
+still L62b-pr62-end (window 40)
+tiles session 18e1cf3a5b7117e0 on the kitty-placeholders route, 35 rows by 99 columns
+  92921.9 0ba524 whole: rows 19 to 44 from screen row 1
+  92921.9 0ba524 drawn in its block at row 1
+quit Ghostty: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+app running: Ghostty pid 5215 (started by this job)
+window ghostty L62b-main
+typed exit 0
+prompt landed L62b-main try 1
+card first in the trace 22 s after the prompt (13:09:20Z)
+still L62b-main-card (window 67)
+card ok L62b-main
+row L62b-main model opencode/flint-v1.1-free standalone 1
+inline check L62b-main: trace window lines 0, window processes 0
+card in trace L62b-main after 1s
+still L62b-main-at-1 (window 67)
+still L62b-main-at-2 (window 67)
+still L62b-main-at-3 (window 67)
+still L62b-main-at-4 (window 67)
+still L62b-main-at-5 (window 67)
+still L62b-main-at-6 (window 67)
+still L62b-main-at-7 (window 67)
+still L62b-main-at-8 (window 67)
+still L62b-main-at-9 (window 67)
+still L62b-main-at-10 (window 67)
+still L62b-main-end (window 67)
+tiles session 18e7fd5ceb647ca8 on the kitty-placeholders route, 35 rows by 99 columns
+  56062.1 9c2069 drawn in its block at row 23
+  64508.6 9c2069 whole: rows 23 to 44 from screen row 1
+quit Ghostty: closed
+ALL DONE
+card ok L62b-main
+card ok L62b-pr62
