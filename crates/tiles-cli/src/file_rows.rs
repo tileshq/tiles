@@ -2,7 +2,9 @@
 //!
 //! The working folder is this process's current directory, the folder the
 //! coding tool started Tiles in. A path names a file in it, relative or
-//! absolute. Tiles resolves the path, symlinks and all, and refuses one
+//! absolute. Tiles first refuses, by the path's text alone, one that names a
+//! place outside the folder, so whether a file exists out there never
+//! shows. Then it resolves the path, symlinks and all, and refuses one
 //! that ends outside the folder or whose resolved name has another
 //! extension than the path named; then it opens the resolved path one
 //! component at a time from the folder, following no symlink, so a
@@ -16,7 +18,7 @@
 use std::ffi::OsStr;
 use std::io::Read as _;
 use std::os::fd::OwnedFd;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, Stat};
 use tiles_intent::source::{
@@ -80,30 +82,13 @@ fn changed() -> DataError {
 /// rule.
 pub fn read_in(root: &Path, source: &FileSource) -> Result<Table, DataError> {
     let format = source.validate()?;
+    let given = root;
     let root = std::fs::canonicalize(root).map_err(|_| unreadable_folder())?;
-    let named = Path::new(&source.path);
-    let wanted = if named.is_absolute() {
-        named.to_path_buf()
-    } else {
-        root.join(named)
-    };
-    let resolved = std::fs::canonicalize(&wanted).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => DataError::new(
-            PATH_KEY,
-            "names no file in the working folder",
-            "write the rows to a file there first, then name it relative to the working folder",
-        ),
-        std::io::ErrorKind::PermissionDenied => DataError::new(
-            PATH_KEY,
-            "cannot be read: permission denied",
-            "name a file you can read",
-        ),
-        _ => DataError::new(
-            PATH_KEY,
-            "cannot be resolved to a file",
-            "name a regular file inside the working folder",
-        ),
-    })?;
+    // The outside case is decided by the path's text before anything is
+    // looked at, so a refusal never tells whether a file outside exists.
+    let wanted = beneath(given, &root, Path::new(&source.path)).ok_or_else(outside)?;
+    let resolved =
+        std::fs::canonicalize(&wanted).map_err(|_| unresolved(given, &root, &wanted, 0))?;
     let inside = resolved.strip_prefix(&root).map_err(|_| outside())?;
     if resolved
         .file_name()
@@ -120,6 +105,88 @@ pub fn read_in(root: &Path, source: &FileSource) -> Result<Table, DataError> {
     let parts = components(inside)?;
     let bytes = read_beneath(&root, &parts)?;
     read_rows(&bytes, format)
+}
+
+/// `named` as a path beneath folder `root` (resolved; `given` is the same
+/// folder as named), by its text alone: nothing is looked at. `None` when it
+/// is outside: an absolute path that does not start with the folder, or a
+/// `..` that climbs above it.
+fn beneath(given: &Path, root: &Path, named: &Path) -> Option<PathBuf> {
+    let rest = if named.is_absolute() {
+        named
+            .strip_prefix(root)
+            .or_else(|_| named.strip_prefix(given))
+            .ok()?
+    } else {
+        named
+    };
+    let mut parts = Vec::new();
+    for part in rest.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                parts.pop()?;
+            }
+            Component::Normal(name) => parts.push(name),
+            Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    Some(
+        parts
+            .iter()
+            .fold(root.to_path_buf(), |path, name| path.join(name)),
+    )
+}
+
+/// Why `wanted`, beneath folder `root`, does not resolve. Its components are
+/// resolved one at a time from the folder: a symlink on the way that leads
+/// out of it, even to nothing, is refused as outside, so a missing file out
+/// there is refused as an existing one is.
+fn unresolved(given: &Path, root: &Path, wanted: &Path, depth: u8) -> DataError {
+    let Ok(rest) = wanted.strip_prefix(root) else {
+        return outside();
+    };
+    let mut at = root.to_path_buf();
+    for part in rest.components() {
+        at.push(part);
+        match std::fs::canonicalize(&at) {
+            Ok(real) if real.starts_with(root) => at = real,
+            Ok(_) => return outside(),
+            Err(e) => {
+                if let Ok(target) = std::fs::read_link(&at) {
+                    // A symlink to nothing: where it points decides.
+                    let base = at.parent().unwrap_or(root);
+                    return match beneath(given, root, &base.join(target)) {
+                        None => outside(),
+                        Some(next) if depth < 40 => unresolved(given, root, &next, depth + 1),
+                        Some(_) => cannot_resolve(),
+                    };
+                }
+                return match e.kind() {
+                    std::io::ErrorKind::NotFound => DataError::new(
+                        PATH_KEY,
+                        "names no file in the working folder",
+                        "write the rows to a file there first, then name it relative to the working folder",
+                    ),
+                    std::io::ErrorKind::PermissionDenied => DataError::new(
+                        PATH_KEY,
+                        "cannot be read: permission denied",
+                        "name a file you can read",
+                    ),
+                    _ => cannot_resolve(),
+                };
+            }
+        }
+    }
+    cannot_resolve()
+}
+
+fn cannot_resolve() -> DataError {
+    DataError::new(
+        PATH_KEY,
+        "cannot be resolved to a file",
+        "name a regular file inside the working folder",
+    )
 }
 
 /// The names `inside` is made of, each a plain name: a resolved path holds

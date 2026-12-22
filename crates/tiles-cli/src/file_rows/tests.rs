@@ -191,3 +191,33 @@ fn rows_that_break_a_rule_are_refused_by_the_reader() {
     std::fs::write(dir.0.join("rows.jsonl"), b"{\"a\": \"\xff\"}\n").unwrap();
     assert!(refused(&dir.0, "rows.jsonl").contains("not UTF-8"));
 }
+
+/// Whether a file outside the folder exists must not show in the refusal,
+/// so a model cannot probe for files there: both get the one refusal.
+#[test]
+fn a_path_outside_the_folder_is_refused_alike_whether_or_not_it_exists() {
+    let dir = Scratch::new("probe");
+    let other = Scratch::new("probe-out");
+    std::fs::create_dir(dir.0.join("sub")).unwrap();
+    std::fs::write(dir.0.join("exists.csv"), ROWS).unwrap();
+    std::fs::write(other.0.join("exists.csv"), ROWS).unwrap();
+    let sub = dir.0.join("sub");
+    let existing = refused(&sub, "../exists.csv");
+    assert!(
+        existing.contains("outside the working folder"),
+        "{existing}"
+    );
+    assert_eq!(refused(&sub, "../missing.csv"), existing);
+    let absent = other.0.join("missing.csv");
+    let present = other.0.join("exists.csv");
+    assert_eq!(refused(&sub, absent.to_str().unwrap()), existing);
+    assert_eq!(refused(&sub, present.to_str().unwrap()), existing);
+    // A missing target reached through a symlink out of the folder, a
+    // folder link or a dangling file link, is refused the same way.
+    symlink(&other.0, sub.join("away")).unwrap();
+    symlink(other.0.join("missing.csv"), sub.join("gone.csv")).unwrap();
+    assert_eq!(refused(&sub, "away/missing.csv"), existing);
+    assert_eq!(refused(&sub, "gone.csv"), existing);
+    // A missing file inside the folder still says to write it first.
+    assert!(refused(&sub, "missing.csv").contains("write the rows to a file there first"));
+}
