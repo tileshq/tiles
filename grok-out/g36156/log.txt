@@ -1,0 +1,35 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 10:24:44 UTC 2026
+mouse helper exit 0
+== pr36 at 93400eeffae5ef1b9c9112ea048d8439419b5b2d
+pr36 build exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 36-doctor
+still 36-doctor
+terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's CSI 16 t reply
+  scale: 1 device px a CSS px, from the Mac's displays, all of one scale
+opencode models exit 0
+OpenCode model opencode/deepseek-v4.1-flash-free
+wrote /Users/lume/.config/opencode/opencode.json model opencode/deepseek-v4.1-flash-free
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 36-oc
+typed exit 0
+still 36-oc-card
+tiles session 18e63f81d93d2dd8 on the kitty-placeholders route, 35 rows by 99 columns
+card ok 36-oc
+== pr156 at 1cf90fd4d7b49e5c11c7170cfa5c8c1d49d4fd7b
+pr156 build exit 0
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty 156-oc
+typed exit 0
+still 156-oc-card
+tiles session 18e462a8d65b9768 on the kitty-placeholders route, 35 rows by 99 columns
+card ok 156-oc
+ALL DONE
+card ok 156-oc
+card ok 36-oc

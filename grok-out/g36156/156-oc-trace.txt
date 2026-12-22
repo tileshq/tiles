@@ -1,0 +1,21 @@
+tiles session 18e462a8d65b9768 on the kitty-placeholders route, 35 rows by 99 columns
+  46091.1 9f8414 drawn in its block at row 9
+  46091.1 9f8414 sent settled, 45880 bytes
+  47412.8 row 26 written back from column 5 over 8 columns
+  47518.1 row 26 written back from column 5 over 18 columns
+  47721.4 row 26 written back from column 5 over 8 columns
+  47821.9 row 26 written back from column 5 over 18 columns
+  47923.2 row 26 written back from column 5 over 8 columns
+  48125.3 row 26 written back from column 5 over 18 columns
+  48336.4 row 26 written back from column 5 over 8 columns
+  48441.8 row 26 written back from column 5 over 18 columns
+  48541.7 row 26 written back from column 5 over 8 columns
+  48851.4 row 26 written back from column 5 over 18 columns
+  48961.0 row 26 written back from column 5 over 8 columns
+  49052.1 row 26 written back from column 5 over 18 columns
+  49160.3 row 26 written back from column 5 over 8 columns
+  49358.0 row 26 written back from column 5 over 18 columns
+  49442.3 rows 24 to 25 written back from column 5 over 70 columns
+  49442.3 row 26 written back from column 5 over 8 columns
+  49460.3 9f8414 whole: rows 22 to 45 from screen row 1
+  49746.3 rows 22 to 24 written back from column 5 over 70 columns
