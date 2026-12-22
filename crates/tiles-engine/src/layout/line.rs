@@ -1,18 +1,69 @@
 //! The line chart.
 
+use std::collections::HashMap;
+
 use skia_safe::Rect;
+use tiles_intent::Scale;
 
 use super::{Cells, Ctx, LABEL_SHARE, MIDDLE, PAD, Under, f, overlaps, series_colors, spread};
 use crate::color::Rgba;
 use crate::format::NumberFormat;
-use crate::scale::{Linear, nice, points};
+use crate::scale::{Linear, log_domain, nice, points};
 use crate::scene::{Anchor, Emphasis, Grow, Item, Part, Shape};
 
 /// Space between a line's end and its name.
 const END_LABEL_GAP: f32 = 5.0;
 
+/// The periods of one series its line is drawn through: every one where
+/// the plot has a pixel of width for each, else in each pixel the first,
+/// lowest, highest and last, and every one `named`, so a long series keeps
+/// its shape at the cost of a short one (ADR-164).
+fn thinned(
+    cells: &[Option<(f64, Vec<usize>)>],
+    xpos: &[f32],
+    named: impl Fn(usize) -> bool,
+) -> Vec<usize> {
+    let present: Vec<usize> = (0..cells.len()).filter(|&i| cells[i].is_some()).collect();
+    let (Some(&first), Some(&last)) = (present.first(), present.last()) else {
+        return present;
+    };
+    if f(present.len()) <= (xpos[last] - xpos[first]).max(1.0) {
+        return present;
+    }
+    let value = |i: usize| cells[i].as_ref().map_or(0.0, |(v, _)| *v);
+    #[allow(clippy::cast_possible_truncation)] // A pixel column across a card.
+    let pixel = |i: usize| xpos[i].floor() as i64;
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < present.len() {
+        let mut end = at;
+        while end + 1 < present.len() && pixel(present[end + 1]) == pixel(present[at]) {
+            end += 1;
+        }
+        let run = &present[at..=end];
+        let low = run
+            .iter()
+            .copied()
+            .min_by(|a, b| value(*a).total_cmp(&value(*b)));
+        let high = run
+            .iter()
+            .copied()
+            .max_by(|a, b| value(*a).total_cmp(&value(*b)));
+        out.extend(
+            [Some(run[0]), low, high, Some(run[run.len() - 1])]
+                .into_iter()
+                .flatten(),
+        );
+        out.extend(run.iter().copied().filter(|&i| named(i)));
+        at = end + 1;
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// Lines with points across ordered periods; one or several series,
-/// optionally filled from zero (playbook M4).
+/// optionally filled from zero (playbook M4), on an even or a log scale.
 #[allow(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -28,18 +79,25 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     } else {
         vec![String::new()]
     };
+    let x_at: HashMap<&str, usize> = xs
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (l.as_str(), i))
+        .collect();
+    let s_at: HashMap<&str, usize> = series
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (l.as_str(), i))
+        .collect();
     // values[s][x] = (sum, rows)
     let mut grid: Cells = vec![vec![None; xs.len()]; series.len()];
     for (r, row) in c.intent.table.rows.iter().enumerate() {
         let Some(v) = row[ycol].number() else {
             continue;
         };
-        let xi = xs.iter().position(|l| *l == row[xcol].label()).unwrap_or(0);
+        let xi = x_at.get(row[xcol].label().as_str()).copied().unwrap_or(0);
         let si = scol.map_or(0, |s| {
-            series
-                .iter()
-                .position(|l| *l == row[s].label())
-                .unwrap_or(0)
+            s_at.get(row[s].label().as_str()).copied().unwrap_or(0)
         });
         let cell = grid[si][xi].get_or_insert((0.0, Vec::new()));
         cell.0 += v;
@@ -49,20 +107,30 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     let nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
     let area = c.form.options.area;
     let labelled = c.form.options.label_highlight;
+    // A log scale draws each value's power of ten evenly apart; the rules
+    // keep every value above zero (ADR-164).
+    let log = c.intent.scale == Some(Scale::Log);
     let min = values.iter().copied().fold(f64::INFINITY, f64::min);
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     #[cfg(feature = "compose")]
     let (min, max) = c
         .reach
+        .filter(|_| !log)
         .map_or((min, max), |(low, high)| (min.min(low), max.max(high)));
-    let (lo, hi) = if area {
+    let (lo, hi) = if log {
+        log_domain(min, max)
+    } else if area {
         nice(min.min(0.0), max.max(0.0), 10.0)
     } else {
         nice(min, max, 10.0)
     };
     let h = c.t.marks.plot_height;
     let count = (h / c.t.marks.tick_spacing).ceil();
-    let tick_w = c.tick_label_width(lo, hi, count);
+    let tick_w = if log {
+        c.log_tick_label_width(lo, hi, h)
+    } else {
+        c.tick_label_width(lo, hi, count)
+    };
     let left = c.left + PAD + tick_w + c.t.marks.label_padding;
     // Several lines are named at their ends, as the gallery labels them,
     // when the names fit down the plot; otherwise a legend names them.
@@ -98,9 +166,18 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
         r0: top + h,
         r1: top,
     };
-    c.y_axis(&y, None, left, right);
+    let ymap = |v: f64| y.map(if log { v.log10() } else { v });
+    if log {
+        c.log_y_axis(&y, left, right);
+    } else {
+        c.y_axis(&y, None, left, right);
+    }
     let xpos = points(xs.len(), left, right, 0.5);
     let base = y.map(lo.max(0.0).min(hi));
+    // The periods each line is drawn through, thinned to the plot's pixels.
+    let drawn: Vec<Vec<usize>> = (0..series.len())
+        .map(|si| thinned(&grid[si], &xpos, |xi| c.is_highlight(&xs[xi])))
+        .collect();
     // Paint highlighted series last, so they sit on top.
     let mut order: Vec<usize> = (0..series.len()).collect();
     order.sort_by_key(|&i| series_hl[i]);
@@ -109,10 +186,9 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     // pointless, as the gallery's highlighted line does.
     let spotlight = scol.is_some() && series_hl.iter().any(|h| *h);
     for &si in &order {
-        let pts: Vec<(f32, f32)> = grid[si]
+        let pts: Vec<(f32, f32)> = drawn[si]
             .iter()
-            .enumerate()
-            .filter_map(|(xi, cell)| cell.as_ref().map(|(v, _)| (xpos[xi], y.map(*v))))
+            .filter_map(|&xi| grid[si][xi].as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
             .collect();
         let (e, col) = colors[si];
         if area {
@@ -156,15 +232,17 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
                 .find_map(|(_, rows)| rows.first().copied());
             c.items.push(item);
         }
-        for (xi, cell) in grid[si].iter().enumerate() {
-            let Some((v, rows)) = cell else { continue };
+        for &xi in &drawn[si] {
+            let Some((v, rows)) = &grid[si][xi] else {
+                continue;
+            };
             let point_hl = c.is_highlight(&xs[xi]) || series_hl[si];
             let named_point = c.is_highlight(&xs[xi]);
             let tip = c.tip(rows, &nf);
             if (many || spotlight) && !named_point {
                 let shape = Shape::Circle {
                     cx: xpos[xi],
-                    cy: y.map(*v),
+                    cy: ymap(*v),
                     r: c.t.marks.point_radius,
                 };
                 c.items.push(
@@ -183,7 +261,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
             for (r, (pe, pc)) in dots {
                 let shape = Shape::Circle {
                     cx: xpos[xi],
-                    cy: y.map(*v),
+                    cy: ymap(*v),
                     r,
                 };
                 c.items.push(
@@ -203,7 +281,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
                 let (pe, pc) = c.named();
                 let vs = c.value_style();
                 let at = c.items.len();
-                let vy = y.map(*v) - r - c.t.marks.value_offset + (MIDDLE * vs.size).round();
+                let vy = ymap(*v) - r - c.t.marks.value_offset + (MIDDLE * vs.size).round();
                 c.text(
                     Part::Value,
                     nf.format(*v),
@@ -221,7 +299,7 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     let mut ends: Vec<(usize, f32)> = Vec::new();
     for (si, row) in grid.iter().enumerate() {
         if let Some((v, _)) = row.iter().rev().find_map(Option::as_ref) {
-            ends.push((si, y.map(*v)));
+            ends.push((si, ymap(*v)));
         }
     }
     if direct {
@@ -253,14 +331,14 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
         let at_point = xs.iter().position(|x| c.is_highlight(x)).and_then(|xi| {
             (0..series.len())
                 .rev()
-                .find_map(|si| grid[si][xi].as_ref().map(|(v, _)| (xpos[xi], y.map(*v))))
+                .find_map(|si| grid[si][xi].as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
         });
         let at_series = series_hl.iter().position(|h| *h).and_then(|si| {
             grid[si]
                 .iter()
                 .enumerate()
                 .rev()
-                .find_map(|(xi, cell)| cell.as_ref().map(|(v, _)| (xpos[xi], y.map(*v))))
+                .find_map(|(xi, cell)| cell.as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
         });
         if let Some((px, py)) = at_point.or(at_series) {
             let pr = c.t.marks.point_radius_highlight;
@@ -271,11 +349,10 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
             let half = c.t.marks.line_width_named / 2.0;
             let paths: Vec<Vec<(f32, f32)>> = grid
                 .iter()
-                .map(|cells| {
-                    cells
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(xi, cell)| cell.as_ref().map(|(v, _)| (xpos[xi], y.map(*v))))
+                .zip(&drawn)
+                .map(|(cells, kept)| {
+                    kept.iter()
+                        .filter_map(|&xi| cells[xi].as_ref().map(|(v, _)| (xpos[xi], ymap(*v))))
                         .collect()
                 })
                 .collect();
@@ -320,6 +397,9 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
     let bottom = top + h;
     c.plot = Rect::from_ltrb(left, top, right, bottom);
     let labels: Vec<(String, f32)> = xs.iter().cloned().zip(xpos).collect();
-    let below = c.bottom_labels(&labels, bottom, Under::Points);
+    let mut below = c.bottom_labels(&labels, bottom, Under::Points);
+    if log {
+        below += c.log_title((left, right), bottom + below, true);
+    }
     bottom + below + PAD - c.top
 }

@@ -16,7 +16,7 @@ The gallery intents in `crates/tiles-engine/tests/intents/gallery/` carry galler
 
 ## How a user gets there
 
-- Add `"unit": "percent"` (or `eur`, `usd`, `gbp`) to an intent to have every value and tick carry it.
+- Add `"unit": "percent"` (or `eur`, `usd`, `gbp`, `ms`, `s`, `bytes`) to an intent to have every value and tick carry it.
 - Add `"note": "<at most 48 characters>"` with a `highlight` to write a short callout beside the named mark.
 - Add `"axis": "<at most 40 characters>"` to title the value axis of a lollipop, dumbbell, bullet, histogram, box plot or range bands.
 - Run `tiles render <intent.json> -o <out.png>` as for any form.

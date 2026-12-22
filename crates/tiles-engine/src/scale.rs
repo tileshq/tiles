@@ -64,6 +64,32 @@ pub fn ticks(lo: f64, hi: f64, count: f64) -> Vec<f64> {
     out
 }
 
+/// The domain of a log scale over values from `min` to `max`, both above
+/// zero, as the exponents of the powers of ten that hold them: 0.019 to
+/// 2.3 is -2 to 1, 0.01 to 10. One power apart at least.
+#[must_use]
+pub fn log_domain(min: f64, max: f64) -> (f64, f64) {
+    let lo = min.log10().floor();
+    let hi = max.log10().ceil();
+    if hi > lo { (lo, hi) } else { (lo, lo + 1.0) }
+}
+
+/// The exponents a log scale from `lo` to `hi` writes a tick at: every
+/// power of ten, or every second or third where more than `count` would
+/// show, always from `lo`.
+#[must_use]
+pub fn log_ticks(lo: f64, hi: f64, count: f64) -> Vec<f64> {
+    let span = (hi - lo).max(1.0);
+    let step = (span / count.max(1.0)).ceil().max(1.0);
+    let mut out = Vec::new();
+    let mut e = lo;
+    while e <= hi + 1e-9 && out.len() < 50 {
+        out.push(e);
+        e += step;
+    }
+    out
+}
+
 /// A linear map from a domain to a pixel range.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Linear {
@@ -155,6 +181,21 @@ mod tests {
             ticks(0.0, 450.0, 6.0),
             vec![0.0, 100.0, 200.0, 300.0, 400.0]
         );
+    }
+
+    #[test]
+    fn a_log_domain_holds_its_values_in_whole_powers_of_ten() {
+        use super::{log_domain, log_ticks};
+        assert_eq!(log_domain(0.019, 2.3), (-2.0, 1.0));
+        assert_eq!(log_domain(1.0, 1000.0), (0.0, 3.0));
+        assert_eq!(log_domain(5.0, 5.0), (0.0, 1.0));
+        assert_eq!(log_domain(10.0, 10.0), (1.0, 2.0));
+        assert_eq!(log_ticks(-2.0, 1.0, 6.0), vec![-2.0, -1.0, 0.0, 1.0]);
+        assert_eq!(
+            log_ticks(0.0, 12.0, 6.0),
+            vec![0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0]
+        );
+        assert_eq!(log_ticks(0.0, 1.0, 6.0), vec![0.0, 1.0]);
     }
 
     #[test]

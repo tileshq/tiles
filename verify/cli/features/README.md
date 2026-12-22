@@ -45,3 +45,7 @@ Chart forms, one per file:
 - [calendar-heatmap](./calendar-heatmap.md): "Monday 9 to 11am is the worst two hours of the support week".
 - [bar-line](./bar-line.md): "Trial rate passed 10% in June as trials grew faster than visits".
 
+Across forms:
+
+- [Developer data](./developer-data.md): a log scale, times and sizes as units, ISO dates and times written short, and a 10,000-point line (ADR-164).
+

@@ -224,6 +224,41 @@ fn bar_line_combo_matches_its_baselines_in_every_theme() {
     }
 }
 
+/// Developer data in every theme, at scale 1 (ADR-164): a log scale, times
+/// in ms and sizes in bytes, ISO dates and times under the plot, and a
+/// series longer than the plot is wide. The intents are in
+/// `tests/intents/developer/`, named `<form>-<case>`.
+#[test]
+fn developer_data_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/intents/developer");
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .expect("the developer cases should be readable")
+        .filter_map(|e| {
+            let name = e.ok()?.file_name().into_string().ok()?;
+            name.strip_suffix(".json").map(String::from)
+        })
+        .collect();
+    names.sort();
+    assert!(names.len() >= 7, "{names:?}");
+    for name in &names {
+        let json = std::fs::read_to_string(dir.join(format!("{name}.json"))).unwrap();
+        let intent = tiles_intent::parse(&json).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(intent.notes.is_empty(), "{name}: {:?}", intent.notes);
+        for &theme in Theme::all() {
+            let opts = Options {
+                theme,
+                ..Options::default()
+            };
+            let scene = engine
+                .scene(&intent, &opts)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let png = engine.png(&scene, 1.0).expect("the card should draw");
+            assert_golden(&format!("developer/{name}-{}", theme.name()), &png);
+        }
+    }
+}
+
 /// A dashboard's heading in every theme: its note beside its title, under
 /// it, and absent (ADR-086), and with two rows of its bar given back (ADR-138).
 #[test]

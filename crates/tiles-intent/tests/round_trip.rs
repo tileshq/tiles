@@ -201,6 +201,7 @@ fn written(intent: &Intent) -> String {
         ("axis", intent.axis.as_deref().map(Value::from)),
         ("unit", intent.unit.map(|u| Value::from(u.name()))),
         ("line_unit", intent.line_unit.map(|u| Value::from(u.name()))),
+        ("scale", intent.scale.map(|s| Value::from(s.name()))),
         (
             "highlight",
             (!intent.highlight.is_empty()).then(|| Value::from(intent.highlight.clone())),
