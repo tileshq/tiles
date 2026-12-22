@@ -1,0 +1,2 @@
+argv: install --locked --force --git https://github.com/tileshq/tiles --tag v0.3.2 --root /private/tmp/gk/cargohome tiles-cli
+TILES_VERSION=0.3.2
