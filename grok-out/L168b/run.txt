@@ -1,0 +1,57 @@
+[0m
+[0;2mInstalling [0mopencode [0;2mversion: [0m2.6.7[0m
+#=#=#                                                                                                                                                     1.1%#####                                                                      7.2%#########                                                                 13.1%#############                                                             19.3%##################                                                        25.3%######################                                                    31.4%##########################                                                37.5%###############################                                           43.6%###################################                                       48.7%#####################################                                     52.3%#######################################                                   55.4%##########################################                                58.6%############################################                              61.9%##############################################                            65.2%#################################################                         68.5%###################################################                       71.8%######################################################                    75.3%########################################################                  78.8%###########################################################               82.2%#############################################################             85.7%################################################################          89.3%##################################################################        92.8%#####################################################################     96.3%#######################################################################   99.9%######################################################################## 100.0%
+
+[0;2m                    [0m             ▄     
+[0;2m█▀▀█ █▀▀█ █▀▀█ █▀▀▄ [0m█▀▀▀ █▀▀█ █▀▀█ █▀▀█
+[0;2m█░░█ █░░█ █▀▀▀ █░░█ [0m█░░░ █░░█ █░░█ █▀▀▀
+[0;2m▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀  ▀ [0m▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
+
+
+[0;2mOpenCode includes free models, to start:[0m
+
+cd <project>  [0;2m# Open directory[0m
+opencode      [0;2m# Run command[0m
+
+[0;2mFor more information visit [0mhttps://opencode.ai/docs
+
+
+lib commit 7344fb61bc27b5136d2f7191e019025d49b2aeec file sha256 060f648bf9171a371c164610c5e650611884f828dcdf6567da4ca10c7af736e3
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 13:03:31 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+opencode v2.6.7
+cask ghostty exit 0
+app registered: Ghostty (com.mitchellh.ghostty, 1.4.0)
+== pr168 at a22c43adf510fcddd7a824119a29eca7b8d82a6a
+pr168 build exit 0
+app running: Ghostty pid 4027 (started by this job)
+window ghostty L168b-doctor
+grep: /Users/lume/agent/repos/tiles/grok-out/L168b/L168b-doctor.txt: No such file or directory
+quit Ghostty: closed
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+app running: Ghostty pid 4138 (started by this job)
+window ghostty L168b
+typed exit 0
+prompt landed L168b try 1
+still L168b-card (window 46)
+FAIL card missing L168b (trace /Users/lume/agent/repos/tiles/grok-out/L168b/L168b-trace.txt, still /Users/lume/agent/repos/tiles/grok-out/L168b/L168b-card.png)
+row L168b model opencode/flint-v1.1-free standalone 1
+inline check L168b: trace window lines 0, window processes 0
+card in trace L168b after 68s
+still L168b-hover (window 46)
+ 233389.6 f3d43a hover readout placed, 17449 bytes
+ 233389.6 f3d43a hover 17472 bytes 1.22 ms after the report
+ 233678.4 f3d43a hover readout taken away
+ 246044.4 f3d43a hover readout placed, 16412 bytes
+still L168b-end (window 46)
+quit Ghostty: closed
+ALL DONE
+card ok L168b
+job failed: no rendered card or OpenCode did not run

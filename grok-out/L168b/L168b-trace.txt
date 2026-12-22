@@ -1,0 +1,66 @@
+tiles session 18e3a739f2bd1f78 on the kitty-placeholders route, 35 rows by 99 columns
+ 226165.5 f3d43a drawn in its block at row 10
+ 226165.5 f3d43a sent settled, 65154 bytes
+ 226179.5 f3d43a answers the pointer
+ 226970.8 row 12 written back from column 5 over 11 columns
+ 227581.5 row 19 written back from column 5 over 7 columns
+ 227689.9 row 19 written back from column 5 over 16 columns
+ 228565.3 row 23 written back from column 5 over 7 columns
+ 228767.8 row 24 written back from column 5 over 7 columns
+ 228971.9 row 25 written back from column 5 over 8 columns
+ 229279.1 row 26 written back from column 5 over 12 columns
+ 229375.1 row 26 written back from column 5 over 2 columns
+ 229479.7 row 26 written back from column 5 over 12 columns
+ 229580.4 row 26 written back from column 5 over 7 columns
+ 229681.7 row 26 written back from column 5 over 16 columns
+ 229889.3 rows 26 to 26 written back from column 5 over 70 columns
+ 229998.2 row 26 written back from column 5 over 5 columns
+ 230094.8 row 26 written back from column 5 over 15 columns
+ 230199.0 row 26 written back from column 5 over 8 columns
+ 230890.3 rows 26 to 26 written back from column 5 over 70 columns
+ 230998.0 row 26 written back from column 5 over 2 columns
+ 231098.5 row 26 written back from column 5 over 5 columns
+ 231198.2 row 26 written back from column 5 over 8 columns
+ 231298.8 row 26 written back from column 5 over 15 columns
+ 231400.1 row 26 written back from column 5 over 5 columns
+ 231498.9 row 26 written back from column 5 over 12 columns
+ 231603.0 row 26 written back from column 5 over 5 columns
+ 231700.6 row 26 written back from column 5 over 12 columns
+ 231802.0 row 26 written back from column 5 over 5 columns
+ 231921.5 row 26 written back from column 5 over 15 columns
+ 232007.2 row 26 written back from column 5 over 7 columns
+ 232119.7 row 26 written back from column 5 over 15 columns
+ 232206.6 row 26 written back from column 5 over 8 columns
+ 232320.4 row 26 written back from column 5 over 16 columns
+ 232409.3 row 26 written back from column 5 over 5 columns
+ 232519.3 row 26 written back from column 5 over 18 columns
+ 232970.2 row 26 written back from column 5 over 7 columns
+ 233080.0 row 26 written back from column 5 over 8 columns
+ 233277.5 rows 26 to 26 written back from column 5 over 70 columns
+ 233374.2 row 26 written back from column 5 over 11 columns
+ 233389.6 f3d43a hover readout placed, 17449 bytes
+ 233389.6 f3d43a hover 17472 bytes 1.22 ms after the report
+ 233478.4 row 26 written back from column 5 over 2 columns
+ 233575.5 row 26 written back from column 5 over 12 columns
+ 233678.4 row 26 written back from column 5 over 16 columns
+ 233678.4 f3d43a hover readout taken away
+ 233778.6 row 26 written back from column 5 over 12 columns
+ 233882.8 row 26 written back from column 5 over 5 columns
+ 233980.8 row 26 written back from column 5 over 12 columns
+ 234088.2 row 26 written back from column 5 over 15 columns
+ 234199.1 row 26 written back from column 5 over 11 columns
+ 234292.3 row 26 written back from column 5 over 18 columns
+ 234397.2 row 26 written back from column 5 over 9 columns
+ 234598.7 rows 26 to 26 written back from column 5 over 70 columns
+ 234698.5 row 26 written back from column 5 over 15 columns
+ 234802.9 row 26 written back from column 5 over 5 columns
+ 234941.2 row 26 written back from column 5 over 12 columns
+ 234973.9 f3d43a whole: rows 22 to 43 from screen row 1
+ 234973.9 rows 23 to 25 written back from column 5 over 70 columns
+ 234973.9 row 26 written back from column 5 over 15 columns
+ 246044.4 f3d43a hover readout placed, 16412 bytes
+ 246044.4 f3d43a hover 16435 bytes 1.01 ms after the report
+ 246859.8 f3d43a hover readout taken away
+ 255905.5 f3d43a hover readout placed, 16412 bytes
+ 255905.5 f3d43a hover 16435 bytes 0.08 ms after the report
+ 256733.1 f3d43a hover readout taken away
