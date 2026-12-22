@@ -1,0 +1,31 @@
+tiles session 18e42b4d8edc5738 on the kitty-placeholders route, 35 rows by 99 columns
+  74487.7 7bad1b drawn in its block at row 9
+  74487.7 7bad1b sent settled, 65117 bytes
+  76425.4 rows 26 to 26 written back from column 5 over 70 columns
+  76737.6 rows 26 to 26 written back from column 5 over 70 columns
+  76947.6 rows 26 to 26 written back from column 5 over 70 columns
+  77358.2 rows 26 to 26 written back from column 5 over 70 columns
+  77658.1 rows 26 to 26 written back from column 5 over 70 columns
+  77866.5 rows 26 to 26 written back from column 5 over 70 columns
+  78446.2 rows 26 to 26 written back from column 5 over 70 columns
+  78542.3 rows 21 to 25 written back from column 5 over 70 columns
+  78542.3 row 26 written back from column 5 over 11 columns
+  78558.6 7bad1b whole: rows 26 to 46 from screen row 1
+  78632.4 rows 21 to 21 written back from column 5 over 70 columns
+  78741.1 rows 20 to 20 written back from column 5 over 70 columns
+  78838.2 rows 19 to 19 written back from column 5 over 70 columns
+  79028.7 rows 18 to 18 written back from column 5 over 70 columns
+  79140.8 rows 15 to 17 written back from column 5 over 70 columns
+  79234.6 rows 14 to 14 written back from column 5 over 70 columns
+  79438.9 rows 12 to 13 written back from column 5 over 70 columns
+  79539.2 rows 11 to 11 written back from column 5 over 70 columns
+  79641.7 rows 10 to 10 written back from column 5 over 70 columns
+  79845.2 rows 9 to 9 written back from column 5 over 70 columns
+  80000.5 rows 8 to 8 written back from column 5 over 70 columns
+  80107.4 rows 7 to 7 written back from column 5 over 70 columns
+  80319.8 rows 6 to 6 written back from column 5 over 70 columns
+  80421.4 rows 5 to 5 written back from column 5 over 70 columns
+  80631.5 rows 4 to 4 written back from column 5 over 70 columns
+  80729.1 rows 3 to 3 written back from column 5 over 70 columns
+  80940.2 rows 2 to 2 written back from column 5 over 70 columns
+  81040.9 rows 1 to 1 written back from column 5 over 70 columns
