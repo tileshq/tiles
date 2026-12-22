@@ -1,0 +1,1 @@
+grok/ocprobe.sh: line 5: opencode: command not found

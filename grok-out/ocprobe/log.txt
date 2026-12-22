@@ -1,0 +1,16 @@
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 09:29:40 UTC 2026
+mouse helper exit 0
+0
+grok/ocprobe.sh: line 5: opencode: command not found
+models exit 127
+free model: 
+{
+ "model": ""
+}ls: /Users/lume/.local/share/opencode/auth.json: No such file or directory
+opencode run (model from config) exit 0
+opencode run -m exit 0
+ALL DONE
