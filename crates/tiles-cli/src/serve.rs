@@ -176,6 +176,13 @@ pub(crate) fn omni_values() -> bool {
     env("TILES_OMNI_VALUES_TO_MODEL").as_deref() == Some("1")
 }
 
+/// The opt-in that lets the values of a card drawn from a file's rows
+/// reach the model: `TILES_FILE_VALUES_TO_MODEL=1`, and nothing else
+/// (ADR-170).
+pub(crate) fn file_values() -> bool {
+    env("TILES_FILE_VALUES_TO_MODEL").as_deref() == Some("1")
+}
+
 /// Where the Omni CLI's login is and who uses it, as `tiles doctor` and
 /// `tiles setup` say it (ADR-071).
 pub(crate) const IN_CLI_ENV: &str = "in the Omni CLI environment (OMNI_BASE_URL and OMNI_API_TOKEN, together), for sessions tiles run starts and Codex with Tiles installed only";
@@ -354,11 +361,15 @@ pub(crate) fn reach(sources: &[&dyn Source], omni: bool) -> Reach {
 }
 
 /// The origins whose values a chart result may hold: Omni's with
-/// `TILES_OMNI_VALUES_TO_MODEL=1`, a source's with its own opt-in.
+/// `TILES_OMNI_VALUES_TO_MODEL=1`, a file's with
+/// `TILES_FILE_VALUES_TO_MODEL=1`, a source's with its own opt-in.
 pub(crate) fn shared(offered: &[(&dyn Source, Offer)]) -> Vec<String> {
     let mut out = Vec::new();
     if omni_values() {
         out.push("Omni".to_string());
+    }
+    if file_values() {
+        out.push(crate::file_rows::ORIGIN.to_string());
     }
     out.extend(
         offered
@@ -448,6 +459,7 @@ impl<'a> Fetcher<'a> {
         match query {
             Query::Omni(source) => self.omni.fetch(source).map(Fetched::omni),
             Query::Warehouse(source) => fetch_warehouse(&self.offered, source, started),
+            Query::File(source) => crate::file_rows::fetch(source),
         }
     }
 }
@@ -492,6 +504,7 @@ pub fn mcp(sources: &[&dyn Source]) -> ExitCode {
     let fetch = |query: Query<'_>, started: Instant| match query {
         Query::Omni(source) => omni.fetch(source).map(Fetched::omni),
         Query::Warehouse(source) => fetch_warehouse(&offered, source, started),
+        Query::File(source) => crate::file_rows::fetch(source),
     };
     let server = Server {
         painter: &painter,

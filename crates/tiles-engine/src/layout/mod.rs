@@ -1546,11 +1546,16 @@ fn period(label: &str) -> Option<Period> {
 /// keeps it to that year's period; a year elsewhere in the title, as in
 /// "July topped 2025's record", or a count such as 1500, does not. A day
 /// `YYYY-MM-DD` is also named by its month's name beside its day number,
-/// "July 4", "4 July" or "Jul 4", kept to its year the same way. A month
-/// word that is also a common word, "may", "march" or "mar", names a month
-/// only where it is capitalized and not the title's first word, or beside a
-/// card year or a day number, so "Signups peaked in May" names `2026-05`
-/// and "Signups may recover" none.
+/// "July 4", "4 July", "Jul 4" or "July 4th", kept to its year the same
+/// way. A month word that is also a common word, "may", "march" or "mar",
+/// names a month only where it is capitalized, or beside a card year or a
+/// day number, so "Signups peaked in May" names `2026-05` and "Signups may
+/// recover" none. As the title's first word, which is capitalized anyway,
+/// it names its month unless the word after it, with no punctuation
+/// between, shows the common word ([`first_word_common`]), so "May was the
+/// busiest month", "May: the busiest month" and "March set a record" name
+/// `2026-05` and `2026-03`, while "May we suggest a look" and "March
+/// forward" name none.
 fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
     const MONTHS: [&str; 12] = [
         "January",
@@ -1577,18 +1582,16 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
         .filter(|w| !w.is_empty())
         .collect();
     let words: Vec<String> = written.iter().map(|w| w.to_lowercase()).collect();
-    let capitalized = |i: usize| i > 0 && written[i].starts_with(char::is_uppercase);
+    let capitalized = |i: usize| {
+        written[i].starts_with(char::is_uppercase) && (i > 0 || !first_word_common(title))
+    };
     let card_year = |w: &str| {
         w.len() == 4
             && w.bytes().all(|b| b.is_ascii_digit())
             && w.parse()
                 .is_ok_and(|n: u32| periods.iter().any(|p| p.0 == n))
     };
-    let day_number = |w: &str| {
-        w.len() <= 2
-            && w.bytes().all(|b| b.is_ascii_digit())
-            && matches!(w.parse::<u32>(), Ok(1..=31))
-    };
+    let day_number = |w: &str| day_of(w).is_some();
     // The words right before and after words[from..=to].
     let beside = |from: usize, to: usize| -> Vec<&String> {
         [from.checked_sub(1), Some(to + 1)]
@@ -1632,7 +1635,7 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
                         .flatten()
                         .any(|j| {
                             words.get(j).is_some_and(|w| {
-                                day_number(w) && w.parse() == Ok(d) && of_year(i.min(j), i.max(j))
+                                day_of(w) == Some(d) && of_year(i.min(j), i.max(j))
                             })
                         })
             })
@@ -1648,6 +1651,57 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
             || day_named(&name[..3])
     });
     month || (alone(&|p| p.2 == q) && names(&format!("q{q}")))
+}
+
+/// The day of the month a title's lower-case word `w` writes, 1 to 31,
+/// also as an ordinal with the ending that fits it: "4" or "4th", "21st",
+/// but not "4st".
+fn day_of(w: &str) -> Option<u32> {
+    let digits = w.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let d = (!digits.is_empty() && digits.len() <= 2 && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| digits.parse::<u32>().ok())
+        .flatten()
+        .filter(|d| (1..=31).contains(d))?;
+    let ending = match d {
+        1 | 21 | 31 => "st",
+        2 | 22 => "nd",
+        3 | 23 => "rd",
+        _ => "th",
+    };
+    let rest = &w[digits.len()..];
+    (rest.is_empty() || rest == ending).then_some(d)
+}
+
+/// Whether `title`, opening with the month word "may", "march" or "mar",
+/// uses it as the common word: the modal "May we suggest" or "May the best
+/// plan win", or the verb "March forward" or "Mar the record", by the
+/// subject, determiner or adverb after it as a whole word with only space
+/// between. Any punctuation after the first word, as in "May: the busiest
+/// month" or "March, the record month", or a compound such as "May all-time
+/// high" or "March on-time deliveries", means the month. No other word is.
+fn first_word_common(title: &str) -> bool {
+    const AFTER_MAY: [&str; 17] = [
+        "we", "you", "i", "they", "he", "she", "it", "this", "these", "those", "the", "our",
+        "your", "all", "each", "every", "some",
+    ];
+    const AFTER_MARCH: [&str; 6] = ["forward", "onward", "onwards", "the", "our", "your"];
+    fn word(s: &str) -> &str {
+        s.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("")
+    }
+    let title = title.trim_start_matches(|c: char| !c.is_alphanumeric());
+    let first = word(title);
+    let next = title[first.len()..]
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    let next = next.as_str();
+    match first.to_lowercase().as_str() {
+        "may" => AFTER_MAY.contains(&next),
+        "march" | "mar" => AFTER_MARCH.contains(&next),
+        _ => false,
+    }
 }
 
 /// Whether `title` names `label`, for the highlight a title keeps (K1) and

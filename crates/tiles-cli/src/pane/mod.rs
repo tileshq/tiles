@@ -1491,7 +1491,7 @@ mod tests {
                 .query(s)
                 .map(Fetched::omni)
                 .map_err(|e| e.to_string()),
-            Query::Warehouse(_) => Err("no warehouse".to_string()),
+            Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
         };
         let painter = EnginePainter::new().unwrap();
         let forms = painter.engine().forms();
@@ -1572,7 +1572,7 @@ mod tests {
                 .query(s)
                 .map(Fetched::omni)
                 .map_err(|e| e.to_string()),
-            Query::Warehouse(_) => Err("no warehouse".to_string()),
+            Query::Warehouse(_) | Query::File(_) => Err("no warehouse".to_string()),
         };
         let painter = EnginePainter::new().unwrap();
         let forms = painter.engine().forms();

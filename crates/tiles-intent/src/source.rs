@@ -2,11 +2,13 @@
 //! the typed table the fetched sources produce for the engine.
 //!
 //! `data` is exactly one of `{"rows": [...]}` (inline rows from the model),
-//! `{"omni": {...}}` (an Omni topic Tiles queries) or `{"warehouse": {...}}`
-//! (a `SELECT` the AI wrote, which Tiles guards and runs, [`WarehouseSource`]).
-//! Either way the engine gets a [`Table`]: named columns of one kind each,
-//! finite numbers only, plain text only.
+//! `{"omni": {...}}` (an Omni topic Tiles queries), `{"warehouse": {...}}`
+//! (a `SELECT` the AI wrote, which Tiles guards and runs, [`WarehouseSource`])
+//! or `{"file": {...}}` (a CSV or JSON file inside the working folder, which
+//! Tiles reads, [`FileSource`]). Either way the engine gets a [`Table`]:
+//! named columns of one kind each, finite numbers only, plain text only.
 
+mod file;
 mod warehouse;
 
 use std::collections::HashSet;
@@ -17,11 +19,12 @@ use serde_json::{Map, Value};
 
 use crate::text::{first_unsafe, is_format_char, is_unsafe_char, strip_format};
 
+pub use file::{FileFormat, FileSource, MAX_FILE_BYTES, MAX_PATH_CHARS, read_rows, too_big};
 pub use warehouse::{
     MAX_REFERENCES, MAX_SQL_BYTES, ModelReference, WarehouseSource, check_sql, check_target,
 };
 
-/// Most rows a chart takes, from either source (ADR-003, ADR-009).
+/// Most rows a chart takes, from any source (ADR-003, ADR-009).
 pub const MAX_ROWS: usize = 10_000;
 /// The Omni row limit when the intent names none (ADR-008).
 pub const DEFAULT_OMNI_LIMIT: u32 = 5_000;
@@ -42,6 +45,8 @@ pub enum DataSource {
     Omni(OmniSource),
     /// A warehouse query.
     Warehouse(WarehouseSource),
+    /// A CSV or JSON file inside the working folder (ADR-170).
+    File(FileSource),
 }
 
 /// An Omni topic query: the topic, the fields to fetch, how to sort them and how

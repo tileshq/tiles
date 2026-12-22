@@ -47,6 +47,7 @@ mod check;
 mod companion;
 mod copies;
 mod doctor;
+mod file_rows;
 mod harness;
 mod help;
 mod install;
@@ -420,6 +421,9 @@ fn render(r: &Render, sources: &[&dyn Source]) -> Result<String, String> {
         let fetched = serve::fetch_warehouse(&offered, source, Instant::now())
             .map_err(|e| format!("warehouse: {e}"))?;
         fetched_notes = fetched.notes;
+        request.with_table(&fetched.table)
+    } else if let Some(source) = request.file() {
+        let fetched = file_rows::fetch(source).map_err(|e| named(&e, &r.input))?;
         request.with_table(&fetched.table)
     } else {
         request.into_intent()

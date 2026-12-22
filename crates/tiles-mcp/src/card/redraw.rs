@@ -71,15 +71,21 @@ pub fn saved_call(cache: &Cache, id: &str) -> Result<String, String> {
 
 /// The line that says card `id`, drawn from rows fetched from `origin`, can
 /// be drawn again only by the session that fetched them, for a user who
-/// asked for `theme`.
+/// asked for `theme`. A source named with an article, `a local file`
+/// (ADR-170), reads as rows from it; a name, `Omni`, as its rows.
 #[must_use]
 pub fn needs_its_session_note(id: &str, origin: &str, theme: Theme) -> String {
+    let origin = tiles_term::sanitize::line(origin, 40);
+    let rows = if origin.starts_with("a ") {
+        format!("rows from {origin}")
+    } else {
+        format!("{origin} rows")
+    };
     format!(
-        "Card {} was drawn from {} rows, which Tiles keeps only in the memory of the session \
+        "Card {} was drawn from {rows}, which Tiles keeps only in the memory of the session \
          that fetched them, so only that session can draw it again in another theme; ask for \
          the chart again to see it in {}.",
         tiles_term::sanitize::line(id, 6),
-        tiles_term::sanitize::line(origin, 40),
         theme.name()
     )
 }

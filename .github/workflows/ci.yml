@@ -414,7 +414,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [block, compose_stream, intent, pane_input, terminal_replies, terminal_stream, warehouse_source]
+        target: [block, compose_stream, file_rows, intent, pane_input, terminal_replies, terminal_stream, warehouse_source]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -557,14 +557,16 @@ jobs:
 
   # The composed screen's TLA+ model under TLC (ADR-026, ADR-100), which fails
   # the job on a counterexample or when its CI bounds miss the broken variant
-  # they must catch. Its bounds take about 20 minutes, so it runs apart from
-  # the proofs job and its Kani install. It uses the runner's own Java.
+  # they must catch. It runs apart from the proofs job and its Kani install,
+  # and uses the runner's own Java. Its bounds are the same states on every
+  # run, but the runners differ in speed: they take 21 to 41 minutes, so the
+  # limit is half again the slowest.
   frame-model:
     name: frame model
     needs: [main-gate, plan]
     if: ${{ !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-deep != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

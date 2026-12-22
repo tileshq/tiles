@@ -25,7 +25,7 @@ Rerun: `sh verify/formal/pipe/check.sh` runs the CI bounds and checks that they 
 
 ADR-100's gate item 2, a frame model of the pipe beside the painter's, is not met yet. Safety is checked at the CI bounds only. `Pipe.cfg` and `Two.cfg`, the full bounds, have no verdict on the corrected model yet. Liveness is unjudged: `HoldEnds`, `EntranceEnds`, `LinesShow` and `KeysGo`, so nothing yet shows that the keys the loop withholds (`Pipe::withholds`, `Input::wait`) always go in the end.
 
-Every count below is from TLC (`tla2tools.jar` 1.7.4, `-workers auto`) on a 4-core machine. GitHub's runner checks states at about the same rate: on the same config it found 238,000 distinct states a minute against 252,000.
+Every count below is from TLC (`tla2tools.jar` 1.7.4, `-workers auto`) on a 4-core machine. On GitHub's runners the rate varies by runner, so the same bounds take 21 to 41 minutes there; on the same config one found 238,000 distinct states a minute against 252,000.
 
 ### The CI bounds
 
@@ -41,7 +41,7 @@ Every count below is from TLC (`tla2tools.jar` 1.7.4, `-workers auto`) on a 4-co
 | `CI_early.cfg` | one block, no line, its card shown ahead; keys and Esc | 288,917 | 2 min 32 s |
 | `room-keeps-old` in `CI_two.cfg`'s bounds | must break `CardStays` | 23,644 | 7 s, broken |
 
-No property is broken in any of them. Together they take about 20 minutes. The person's wheel costs the most: one block with a line under it is 296,471 states with keys and Esc, and 2,564,388 with keys and the wheel.
+No property is broken in any of them. Together they take about 20 minutes on a 4-core machine, and 21 to 41 minutes on GitHub's runners. The person's wheel costs the most: one block with a line under it is 296,471 states with keys and Esc, and 2,564,388 with keys and the wheel.
 
 ### Wider runs
 
