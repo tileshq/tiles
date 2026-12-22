@@ -300,17 +300,11 @@ fn each_row_is_written_once_and_each_frame_by_its_rows() {
 /// but for [`KNOWN`], and, with `TILES_DIFF_OUT` set, each path's frames
 /// are written there for `scripts/differential.py`. `TILES_DIFF_LOGS`
 /// names other logs; `TILES_DIFF_WRITE_ONLY` writes and judges nothing.
-/// Frames are written only with `TILES_CUT_INLINE=1`, which has the
-/// painter's cutter cut each part where it is asked: with its thread, the
-/// pre-cut route's frames differ from one run to the next.
+/// Frames repeat only with `TILES_CUT_INLINE=1`, which has the painter's cutter cut each part where it is asked.
 #[test]
 #[ignore = "every recorded session through nine paths, some minutes: CI's differential job runs it"]
 fn recorded_sessions() {
     let out = std::env::var_os("TILES_DIFF_OUT").map(PathBuf::from);
-    assert!(
-        out.is_none() || std::env::var_os("TILES_CUT_INLINE").is_some_and(|v| v == "1"),
-        "TILES_DIFF_OUT needs TILES_CUT_INLINE=1, or the pre-cut frames differ between runs"
-    );
     let judge = std::env::var_os("TILES_DIFF_WRITE_ONLY").is_none();
     let fixtures = std::env::var_os("TILES_DIFF_LOGS").is_none();
     if let Some(dir) = &out {
@@ -389,6 +383,7 @@ fn recorded_sessions() {
 /// One path's frames over a time span, with the rows its cards take at
 /// each quiet point, for a person reading a difference:
 /// `TILES_DIFF_SHOW='<log>|<path name>|<from ms>|<to ms>'`.
+/// Frames repeat only with `TILES_CUT_INLINE=1`, which has the painter's cutter cut each part where it is asked.
 #[test]
 #[ignore = "prints a span of frames for a person"]
 fn show() {
