@@ -1,0 +1,35 @@
+### tiles doctor
+ before:
+  which -a: /Users/lume/.local/bin/tiles /opt/homebrew/bin/tiles /opt/homebrew/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles 5d2e524f5cb6 tiles 0.3.3 (chart schema 1)
+  /opt/homebrew/bin/tiles -> /opt/homebrew/Cellar/tiles/0.3.2/bin/tiles ab707fc62187 tiles 0.3.2 (chart schema 1)
+  /opt/homebrew/bin/tiles -> /opt/homebrew/Cellar/tiles/0.3.2/bin/tiles ab707fc62187 tiles 0.3.2 (chart schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.3 (chart schema 1)
+tiles 0.3.3 (chart schema 1)
+  tiles: /opt/homebrew/bin/tiles, version 0.3.2, is later on PATH than this one; Homebrew's tiles, /opt/homebrew/bin/tiles, is behind a newer copy; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has that release
+terminal: unknown inside tmux, route text (nothing identified it)
+  answers: not asked (stdin and stdout are not terminals)
+  cell size: not reported; cards use 16x32 device px
+  scale: 2 device px a CSS px, as the terminal proves none
+  pictures: none in this terminal, so cards will not draw inline here; Warp, Ghostty, kitty, iTerm2, WezTerm and Rex draw them inline. Here tiles run shows each session's cards in one window beside this terminal (TILES_WINDOW=off keeps it closed).
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+coding tools:
+  pi       not found on PATH
+  opencode not found on PATH
+  claude   not found on PATH
+  codex    not found on PATH
+  shell: Tiles is not in zsh yet, so a coding tool typed there starts without it; run tiles setup
+cards: /Users/lume/Library/Caches/tiles/cards, 0 saved
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
+update check: off (TILES_UPDATE_CHECK=off); tiles update still installs a release from tileshq/tiles
+network: none
+ exit 0: tiles doctor
+ after:
+  which -a: /Users/lume/.local/bin/tiles /opt/homebrew/bin/tiles /opt/homebrew/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles 5d2e524f5cb6 tiles 0.3.3 (chart schema 1)
+  /opt/homebrew/bin/tiles -> /opt/homebrew/Cellar/tiles/0.3.2/bin/tiles ab707fc62187 tiles 0.3.2 (chart schema 1)
+  /opt/homebrew/bin/tiles -> /opt/homebrew/Cellar/tiles/0.3.2/bin/tiles ab707fc62187 tiles 0.3.2 (chart schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.3 (chart schema 1)
