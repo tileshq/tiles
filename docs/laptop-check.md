@@ -80,6 +80,18 @@ Some OpenCode builds start a launcher whose TUI attaches to a background service
 
 In `tiles run codex`, ask ten times, a new session each, five for the signups chart and five for the mini dashboard above. Note how many first calls were refused, how many of those drew on the next call, and how many asks ended without a chart: none may, and no call with a row sent as a list may draw. Every number on the signups card is the ask's, the dashboard draws four cards, no card holds the refusal's example (`name`, `group`, `value`, `A`, `B`), and no line of the tool's result but the card's own lines stands in the reply ([ADR-081](adr/ADR-081-a-row-that-is-no-object.md)).
 
+## Cards that answer the pointer
+
+kitty is proved on Linux; Ghostty and iTerm2 only a Mac can show ([ADR-173](adr/ADR-173-the-wrapper-reads-pointer-reports-for-a-hover-readout-and-legend-toggle.md)). In Ghostty, run `TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles run codex`, then again with `opencode`, and ask for a chart of weekly signups by channel, three channels over eight weeks:
+
+- The trace says `<id> answers the pointer` once the card lands. Rest the pointer on a point: a ring on it and a tooltip of its values, inside the card, and nothing of the harness's text changes. Move along the line: the readout follows, and leaves with the pointer. Note the `hover ... ms after the report` lines.
+- Click a series' name in the legend: that line goes, the card keeps its size and place, the name stays dimmed, and the harness does not react to the click. Click it again: the card is back as drawn. Hiding every series but one leaves the last; the trace says why.
+- With the readout shown, let the harness print more lines and scroll the card: the readout goes as the card moves and, with the pointer still, names the mark under it now. Resize the window and switch the theme: the readout goes, and the card answers again in the new theme.
+- Shift-drag over the conversation still selects text.
+- `TILES_HOVER=off tiles run codex`: the card is a still picture and a legend click reaches Codex.
+
+In iTerm2 the card stays still. To see whether it could answer, run `TILES_TERMINAL=ghostty tiles run codex` there and repeat the first two checks: note whether the ring and tooltip sit on the mark and above the card, and whether a legend click swaps the card in place.
+
 ## Omni
 
 The development Mac never sees a real Omni instance or key ([ADR-008](adr/ADR-008-data-sources.md)). On a laptop with Omni set up ([omni.md](omni.md)), draw an Omni chart in a `tiles run` kitty session, then check that its call file holds no row ([ADR-027](adr/ADR-027-omni-rows-stay-in-memory.md)): `grep -c '"rows"' ~/Library/Caches/tiles/cards/<id>.call.json` prints 0.
