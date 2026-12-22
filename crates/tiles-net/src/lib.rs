@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
+#[cfg(feature = "loopback")]
+pub mod loopback;
+
 /// Time to open a connection (ADR-008).
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Most attempts at one request.

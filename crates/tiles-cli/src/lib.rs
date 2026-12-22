@@ -651,7 +651,11 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
         codex_timeout: reach.tool_timeout().map(harness::wait_secs),
         network: sources.iter().filter_map(|s| s.network()).collect(),
         setup,
-        copies: copies::here().doctor(),
+        copies: {
+            let here = copies::here();
+            let (left, behind) = update::left_by_update(&here, &serve::env);
+            here.doctor(&left, behind.as_deref())
+        },
     });
     lines.extend(source_lines(sources));
     if typed {
@@ -679,6 +683,11 @@ fn check_main(tag: Option<&str>) -> ExitCode {
         reduce_motion: motion::system_reduce_motion(),
         versions: &versions,
         macos: cfg!(target_os = "macos"),
+        copies: {
+            let here = copies::here();
+            let (left, behind) = update::left_by_update(&here, &serve::env);
+            here.check(&left, behind.as_deref())
+        },
     });
     for l in &lines {
         println!("{l}");

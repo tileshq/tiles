@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::{
-    Args, Context, RELEASES_REPO, SSH_KEYGEN, State, Version, archive_version, doctor_line, due,
-    expected_sum, from_package, latest_from_metadata, metadata_url, notice, parse, read_state,
-    refresh, release_key, repo, sha256, state_path, update,
+    Args, CURL, Context, Installed, RELEASES_HOST, RELEASES_REPO, SSH_KEYGEN, State, Version,
+    archive_version, doctor_line, due, elsewhere, expected_sum, installed, kept_after,
+    latest_from_metadata, left_in, metadata_url, notice, parse, read_state, refresh, release_key,
+    repo, sha256, state_path, update,
 };
 
 const TARGET: &str = "aarch64-apple-darwin";
@@ -169,6 +170,61 @@ fn gh_log(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("gh.log")).unwrap_or_default()
 }
 
+/// A loopback address nothing listens on: a download from it fails at
+/// once.
+const CLOSED: &str = "http://127.0.0.1:9";
+
+/// A loopback HTTP server for the files in `dir`, as GitHub serves a public
+/// release: `/<repo>/releases/latest` redirects to `.../tag/<latest>`, a
+/// release file redirects to `/assets/<file>`, which serves the file, and
+/// anything else is `404`. It logs each request's path and serves until the
+/// test process ends.
+struct Releases {
+    host: String,
+    server: tiles_net::loopback::Server,
+}
+
+impl Releases {
+    fn serve(dir: &Path, latest: &str) -> Self {
+        Self::failing(dir, latest, "", "")
+    }
+
+    /// [`Releases::serve`], but the release file `failed` is answered with
+    /// `status`, such as GitHub's `403` rate limit or a `503`.
+    fn failing(dir: &Path, latest: &str, failed: &str, status: &str) -> Self {
+        use tiles_net::loopback::{Answer, Server};
+        let (dir, latest) = (dir.to_path_buf(), latest.to_string());
+        let (failed, status) = (failed.to_string(), status.to_string());
+        let server = Server::start(move |path| {
+            let file = path.rsplit('/').next().unwrap_or("");
+            let here = dir.join(file);
+            if !failed.is_empty() && path.contains("/releases/download/") && file == failed {
+                Answer::new(&status, b"try again")
+            } else if path.ends_with("/releases/latest") {
+                Answer::redirect(
+                    &path.replace("/releases/latest", &format!("/releases/tag/{latest}")),
+                )
+            } else if path.contains("/releases/tag/") {
+                Answer::new("200 OK", b"a release page")
+            } else if path.contains("/releases/download/") && here.is_file() {
+                Answer::redirect(&format!("/assets/{file}"))
+            } else if path.starts_with("/assets/") && here.is_file() {
+                Answer::new("200 OK", &std::fs::read(here).unwrap())
+            } else {
+                Answer::new("404 Not Found", b"Not Found")
+            }
+        });
+        Self {
+            host: server.base.clone(),
+            server,
+        }
+    }
+
+    fn requests(&self) -> Vec<String> {
+        self.server.requests()
+    }
+}
+
 struct Machine {
     root: PathBuf,
     vars: HashMap<String, String>,
@@ -177,6 +233,13 @@ struct Machine {
     /// The release key this `tiles` pins: the test key.
     key: String,
     ssh_keygen: PathBuf,
+    /// Where public release pages are served: by default a loopback port
+    /// nothing listens on, so a test never reaches the network.
+    host: String,
+    /// The `tiles` running, when it is not [`Machine::dest`].
+    running: Option<PathBuf>,
+    /// `cargo` on `PATH`.
+    cargo: Option<PathBuf>,
 }
 
 impl Machine {
@@ -202,6 +265,9 @@ impl Machine {
             current: "0.1.4",
             key: test_key(),
             ssh_keygen: PathBuf::from(SSH_KEYGEN),
+            host: CLOSED.to_string(),
+            running: None,
+            cargo: None,
         }
     }
 
@@ -216,14 +282,17 @@ impl Machine {
             &Context {
                 env: &env,
                 gh: self.gh.clone(),
+                cargo: self.cargo.clone(),
                 current: self.current,
                 target: TARGET,
                 dest: self.dest(),
-                running: Some(self.dest()),
+                running: Some(self.running.clone().unwrap_or_else(|| self.dest())),
                 work: self.root.join("work"),
                 latest: &|_| Err("GitHub answered 404".into()),
                 release_key: &self.key,
                 ssh_keygen: &self.ssh_keygen,
+                curl: Path::new(CURL),
+                host: &self.host,
             },
         )
     }
@@ -628,27 +697,168 @@ fn check_only_reports() {
     let e = m.run(&check).unwrap_err();
     assert_eq!(
         e,
-        "cannot read the latest release of tileshq/tiles: GitHub answered 404; gh is not on PATH, and GitHub answers an anonymous request only for a public repository"
+        "cannot read the latest release of tileshq/tiles: GitHub answered 404; gh is not on PATH"
     );
     m.assert_clean();
 }
 
+/// What curl says of [`CLOSED`], whose words differ by version.
+fn refused_by(e: &str, url: &str) -> bool {
+    e.starts_with(&format!("cannot download {url}: curl exited 7 ("))
+}
+
 #[test]
-fn without_gh_signed_in_the_steps_for_a_download_by_hand_are_printed() {
+fn without_gh_signed_in_the_public_release_is_downloaded_checked_and_installed() {
+    // No gh at all, then one that is signed out: both download the public
+    // release with curl, by the URLs scripts/install.sh uses.
+    for gh in [false, true] {
+        let mut m = Machine::new(if gh { "public-signed-out" } else { "public" });
+        let releases = Releases::serve(&m.root.join("releases"), "v9.9.9");
+        m.host.clone_from(&releases.host);
+        m.gh = gh.then(|| fake_gh(&m.root, &m.root.join("releases"), "v9.9.9", 1));
+        let lines = m.run(&Args::default()).unwrap();
+        assert_eq!(
+            lines[0],
+            format!(
+                "updated tiles from 0.1.4 to 9.9.9 at {}",
+                m.dest().display()
+            )
+        );
+        assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+        let name = format!("tiles-v9.9.9-{TARGET}.tar.gz");
+        assert_eq!(
+            releases.requests(),
+            [
+                "/tileshq/tiles/releases/latest".to_string(),
+                "/tileshq/tiles/releases/tag/v9.9.9".into(),
+                format!("/tileshq/tiles/releases/download/v9.9.9/{name}"),
+                format!("/assets/{name}"),
+                "/tileshq/tiles/releases/download/v9.9.9/SHA256SUMS".into(),
+                "/assets/SHA256SUMS".into(),
+                "/tileshq/tiles/releases/download/v9.9.9/SHA256SUMS.sig".into(),
+                "/assets/SHA256SUMS.sig".into(),
+            ]
+        );
+        assert_eq!(gh_log(&m.root), if gh { "auth status\n" } else { "" });
+        m.assert_clean();
+    }
+    // A named release is downloaded without asking for the latest.
+    let mut m = Machine::new("public-tag");
+    let releases = Releases::serve(&m.root.join("releases"), "v9.9.9");
+    m.host.clone_from(&releases.host);
+    m.gh = None;
+    m.run(&Args {
+        tag: Some(Version(9, 9, 9)),
+        ..Args::default()
+    })
+    .unwrap();
+    assert!(
+        !releases.requests().iter().any(|r| r.ends_with("/latest")),
+        "{:?}",
+        releases.requests()
+    );
+    assert_eq!(m.installed_says(), "tiles 9.9.9 (intent schema 1)\n");
+}
+
+#[test]
+fn a_public_release_that_is_tampered_or_not_signed_by_the_release_key_is_refused() {
+    let refused = |name: &str, spoil: &dyn Fn(&Path), why: &str| {
+        let mut m = Machine::new(name);
+        spoil(&m.root.join("releases"));
+        let releases = Releases::serve(&m.root.join("releases"), "v9.9.9");
+        m.host.clone_from(&releases.host);
+        m.gh = None;
+        let e = m.run(&Args::default()).unwrap_err();
+        assert_eq!(e, why, "{name}");
+        assert_eq!(
+            m.installed_says(),
+            "tiles 0.1.4 (intent schema 1)\n",
+            "{name}"
+        );
+        m.assert_clean();
+    };
+    let archive = format!("tiles-v9.9.9-{TARGET}.tar.gz");
+    refused(
+        "public-tampered",
+        &|dir| {
+            let mut bytes = std::fs::read(dir.join(&archive)).unwrap();
+            bytes.extend_from_slice(b"tampered");
+            std::fs::write(dir.join(&archive), bytes).unwrap();
+        },
+        &format!("{archive} does not match SHA256SUMS; nothing was replaced"),
+    );
+    refused(
+        "public-other-key",
+        &|dir| sign(&dir.join("SHA256SUMS"), "other", "tiles-release"),
+        "SHA256SUMS is not signed by the Tiles release key; nothing was replaced",
+    );
+    refused(
+        "public-rewritten-sums",
+        &|dir| {
+            // Another first digit of the sum, under the old signature.
+            let sums = std::fs::read_to_string(dir.join("SHA256SUMS")).unwrap();
+            let other = if sums.starts_with('0') { "1" } else { "0" };
+            std::fs::write(dir.join("SHA256SUMS"), format!("{other}{}", &sums[1..])).unwrap();
+        },
+        "SHA256SUMS is not signed by the Tiles release key; nothing was replaced",
+    );
+    refused(
+        "public-unsigned",
+        &|dir| std::fs::remove_file(dir.join("SHA256SUMS.sig")).unwrap(),
+        "release v9.9.9 of tileshq/tiles has no SHA256SUMS.sig, the signature of SHA256SUMS, so its checksums cannot be trusted; nothing was replaced",
+    );
+}
+
+#[test]
+fn a_server_error_is_named_with_its_status_never_as_a_missing_signature() {
+    // GitHub's rate limit or an outage answers the signature with an HTTP
+    // error that is not 404: the release is not called unsigned, and
+    // nothing is written.
+    for status in ["403 Forbidden", "503 Service Unavailable"] {
+        let code = &status[..3];
+        let mut m = Machine::new(&format!("public-{code}"));
+        let releases =
+            Releases::failing(&m.root.join("releases"), "v9.9.9", "SHA256SUMS.sig", status);
+        m.host.clone_from(&releases.host);
+        m.gh = None;
+        let e = m.run(&Args::default()).unwrap_err();
+        assert_eq!(
+            e,
+            format!(
+                "cannot download {}/tileshq/tiles/releases/download/v9.9.9/SHA256SUMS.sig: the server answered HTTP {code}; try again later; nothing was replaced",
+                releases.host
+            )
+        );
+        assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+        m.assert_clean();
+    }
+}
+
+#[test]
+fn offline_without_gh_the_steps_for_a_download_by_hand_are_printed() {
     let mut m = Machine::new("steps");
     m.gh = None;
     let e = m.run(&Args::default()).unwrap_err();
+    let url = format!("{CLOSED}/tileshq/tiles/releases/latest");
+    assert!(refused_by(&e, &url), "{e}");
+    let (first, rest) = e.split_once('\n').unwrap();
+    assert!(
+        first.ends_with(
+            "), so tiles update cannot download the release itself. Download it by hand:"
+        ),
+        "{first}"
+    );
     assert_eq!(
-        e,
+        rest,
         format!(
-            "gh is not on PATH, so tiles update cannot download the release itself. Download it by hand:
-  1. open https://github.com/tileshq/tiles/releases/latest in a browser signed in to GitHub as an account that can read tileshq/tiles
+            "  1. open https://github.com/tileshq/tiles/releases/latest in a browser
   2. download tiles-<tag>-{TARGET}.tar.gz, SHA256SUMS and SHA256SUMS.sig
   3. run TILES_ARCHIVE=~/Downloads/tiles-<tag>-{TARGET}.tar.gz TILES_SUMS=~/Downloads/SHA256SUMS tiles update
      with <tag> the release's tag, such as v0.1.5
-tiles update checks SHA256SUMS.sig against the Tiles release key and the archive against SHA256SUMS, then removes the quarantine flag the browser adds. Or install gh, run gh auth login, then tiles update"
+tiles update checks SHA256SUMS.sig against the Tiles release key and the archive against SHA256SUMS, then removes the quarantine flag the browser adds"
         )
     );
+    // A named release that cannot be downloaded names its own page.
     let mut m = Machine::new("signed-out");
     m.gh = Some(fake_gh(&m.root, &m.root.join("releases"), "v9.9.9", 1));
     let e = m
@@ -657,10 +867,9 @@ tiles update checks SHA256SUMS.sig against the Tiles release key and the archive
             ..Args::default()
         })
         .unwrap_err();
-    assert!(
-        e.starts_with("gh is not signed in as an account that can read tileshq/tiles, so"),
-        "{e}"
-    );
+    let url =
+        format!("{CLOSED}/tileshq/tiles/releases/download/v9.9.9/tiles-v9.9.9-{TARGET}.tar.gz");
+    assert!(refused_by(&e, &url), "{e}");
     assert!(e.contains("releases/tag/v9.9.9 in a browser"), "{e}");
     assert!(e.contains(&format!(
         "TILES_ARCHIVE=~/Downloads/tiles-v9.9.9-{TARGET}.tar.gz "
@@ -669,14 +878,64 @@ tiles update checks SHA256SUMS.sig against the Tiles release key and the archive
     assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
 }
 
+#[test]
+fn the_public_release_is_fetched_over_https_only_from_the_releases_host() {
+    assert_eq!(RELEASES_HOST, "https://github.com");
+    assert_eq!(CURL, "/usr/bin/curl");
+    let mut m = Machine::new("https-only");
+    m.gh = None;
+    m.host = RELEASES_HOST.into();
+    let curl = m.root.join("curl");
+    script(
+        &curl,
+        &format!(
+            "echo \"$*\" >> \"{}\"\necho 'curl: (6) Could not resolve host: github.com' >&2\nexit 6",
+            m.root.join("curl.log").display()
+        ),
+    );
+    let env = |k: &str| m.vars.get(k).cloned();
+    let e = update(
+        &Args::default(),
+        &Context {
+            env: &env,
+            gh: None,
+            cargo: None,
+            current: m.current,
+            target: TARGET,
+            dest: m.dest(),
+            running: Some(m.dest()),
+            work: m.root.join("work"),
+            latest: &|_| Err(String::new()),
+            release_key: &m.key,
+            ssh_keygen: &m.ssh_keygen,
+            curl: &curl,
+            host: &m.host,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        e.starts_with("cannot download https://github.com/tileshq/tiles/releases/latest: curl exited 6 (Could not resolve host: github.com), so tiles update"),
+        "{e}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(m.root.join("curl.log")).unwrap(),
+        "-fsSL --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-filesize 268435456 --proto =https --proto-redir =https --tlsv1.2 -w %{http_code} %{url_effective} -o /dev/null https://github.com/tileshq/tiles/releases/latest\n"
+    );
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    m.assert_clean();
+}
+
 /// `update` and `--check` on `m`, whose `gh` cannot be started, say `why`
 /// and no path of the machine's, and the steps by hand follow.
 fn assert_cannot_run_gh(m: &Machine, why: &str) {
+    // Without gh, the release comes from the public page, offline here.
     let e = m.run(&Args::default()).unwrap_err();
     assert!(
-        e.starts_with(&format!(
-            "cannot run gh: {why}, so tiles update cannot download the release itself. Download it by hand:\n  1. open https://github.com/tileshq/tiles/releases/latest in a browser"
-        )),
+        refused_by(&e, &format!("{CLOSED}/tileshq/tiles/releases/latest")),
+        "{e}"
+    );
+    assert!(
+        e.contains(", so tiles update cannot download the release itself. Download it by hand:\n  1. open https://github.com/tileshq/tiles/releases/latest in a browser"),
         "{e}"
     );
     assert!(
@@ -694,7 +953,7 @@ fn assert_cannot_run_gh(m: &Machine, why: &str) {
     assert_eq!(
         check,
         format!(
-            "cannot read the latest release of tileshq/tiles: GitHub answered 404; cannot run gh: {why}, and GitHub answers an anonymous request only for a public repository"
+            "cannot read the latest release of tileshq/tiles: GitHub answered 404; cannot run gh: {why}"
         )
     );
     for said in [e, check] {
@@ -929,6 +1188,7 @@ fn a_tiles_off_path_or_run_from_elsewhere_is_named() {
         &Context {
             env: &env,
             gh: m.gh.clone(),
+            cargo: None,
             current: "10.0.0",
             target: TARGET,
             dest: m.dest(),
@@ -937,6 +1197,8 @@ fn a_tiles_off_path_or_run_from_elsewhere_is_named() {
             latest: &|_| Err(String::new()),
             release_key: &m.key,
             ssh_keygen: &m.ssh_keygen,
+            curl: Path::new(CURL),
+            host: &m.host,
         },
     )
     .unwrap();
@@ -1154,17 +1416,23 @@ fn the_check_runs_at_most_once_a_day_and_never_when_off() {
     refresh(&env, "0.1.4", t, &fetch).unwrap();
     assert_eq!(asked.borrow().len(), 3, "a clock set back checks again");
     assert_eq!(
-        notice("0.1.4", &state, false).as_deref(),
+        notice("0.1.4", &state, Installed::InPlace).as_deref(),
         Some("Tiles v0.1.5 is available; run tiles update")
     );
     assert_eq!(
-        notice("0.1.4", &state, true).as_deref(),
+        notice("0.1.4", &state, Installed::Package).as_deref(),
         Some(
             "Tiles v0.1.5 is available; download tiles-v0.1.5-macos.pkg from its release and open it"
         )
     );
-    assert_eq!(notice("0.1.5", &state, false), None);
-    assert_eq!(notice("0.2.0", &state, true), None);
+    assert_eq!(
+        notice("0.1.4", &state, Installed::Homebrew).as_deref(),
+        Some("Tiles v0.1.5 is available; run brew upgrade tileshq/tap/tiles"),
+        "never the tiles update that would write a second copy"
+    );
+    assert_eq!(notice("0.1.5", &state, Installed::InPlace), None);
+    assert_eq!(notice("0.1.5", &state, Installed::Homebrew), None);
+    assert_eq!(notice("0.2.0", &state, Installed::Package), None);
 
     for off in ["off", "OFF", " off ", "0", "false", "False", "no", "NO"] {
         let other = scratch("daily-off");
@@ -1232,7 +1500,7 @@ fn a_failed_check_counts_and_is_silent() {
             latest: None
         }
     );
-    assert_eq!(notice("0.1.4", &state, false), None);
+    assert_eq!(notice("0.1.4", &state, Installed::InPlace), None);
     assert!(!due(&state, t + 60));
     let ok = refresh(&env, "0.1.4", t + 86_400, &|_| Ok(Version(0, 2, 0))).unwrap();
     let again = refresh(&env, "0.1.4", t + 2 * 86_400, &|_| Err(String::new())).unwrap();
@@ -1340,7 +1608,7 @@ fn hostile_text_never_reaches_the_notice_or_the_doctor_line() {
         )
         .unwrap();
         let state = read_state(&file);
-        if let Some(n) = notice("0.0.1", &state, false) {
+        if let Some(n) = notice("0.0.1", &state, Installed::InPlace) {
             assert!(safe(&n), "{n:?}");
         }
         for vars in [
@@ -1372,28 +1640,38 @@ fn a_tiles_the_package_installed_is_updated_by_the_next_package() {
     std::fs::write(&package, "x").unwrap();
     let link = dir.join("link");
     std::os::unix::fs::symlink(&package, &link).unwrap();
-    let why = from_package(&update, false, Some(&link), &package).expect("refused");
+    assert_eq!(
+        installed(false, Some(&link), &package, None),
+        Installed::Package
+    );
+    assert_eq!(
+        installed(true, Some(&link), &package, None),
+        Installed::InPlace,
+        "TILES_BIN_DIR names where tiles update writes"
+    );
+    let other = dir.join("other");
+    std::fs::write(&other, "x").unwrap();
+    assert_eq!(
+        installed(false, Some(&other), &package, None),
+        Installed::InPlace
+    );
+    assert_eq!(installed(false, None, &package, None), Installed::InPlace);
+    let why = elsewhere(&update, Installed::Package).expect("refused");
     assert!(
-        why.contains(&format!("the Tiles package in {}", package.display())),
+        why.contains("the Tiles package in /usr/local/bin/tiles"),
         "{why}"
     );
     assert!(why.contains("download tiles-<tag>-macos.pkg"), "{why}");
-    assert_eq!(from_package(&check, false, Some(&package), &package), None);
-    assert_eq!(from_package(&update, true, Some(&package), &package), None);
-    let other = dir.join("other");
-    std::fs::write(&other, "x").unwrap();
-    assert_eq!(from_package(&update, false, Some(&other), &package), None);
-    assert_eq!(from_package(&update, false, None, &package), None);
-    assert!(super::packaged(false, Some(&link), &package));
-    assert!(!super::packaged(true, Some(&link), &package));
+    assert_eq!(elsewhere(&check, Installed::Package), None);
+    assert_eq!(elsewhere(&update, Installed::InPlace), None);
     let (old, new) = (Version::parse("0.1.4"), Version::parse("0.1.5").unwrap());
     assert_eq!(
-        super::check_line(old, new, "acme/tiles", true),
+        super::check_line(old, new, "acme/tiles", Installed::Package),
         "Tiles v0.1.5 is available; download tiles-v0.1.5-macos.pkg from its release and open it",
         "never the tiles update it refuses"
     );
     assert_eq!(
-        super::check_line(old, new, "acme/tiles", false),
+        super::check_line(old, new, "acme/tiles", Installed::InPlace),
         "Tiles v0.1.5 is available; run tiles update"
     );
     assert_eq!(
@@ -1401,4 +1679,478 @@ fn a_tiles_the_package_installed_is_updated_by_the_next_package() {
         "/usr/local/bin/tiles",
         "where scripts/package-macos.sh installs it"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Homebrew's layout under `prefix` in `root`: the binary in
+/// `Cellar/tiles/0.3.1/bin/tiles`, and `bin/tiles` and `opt/tiles` linked
+/// to it, as `brew install tileshq/tap/tiles` leaves them. Returns
+/// `bin/tiles`.
+fn brewed(root: &Path, prefix: &str) -> PathBuf {
+    let prefix = root.join(prefix);
+    let keg = prefix.join("Cellar/tiles/0.3.1");
+    std::fs::create_dir_all(keg.join("bin")).unwrap();
+    std::fs::create_dir_all(prefix.join("bin")).unwrap();
+    std::fs::create_dir_all(prefix.join("opt")).unwrap();
+    std::fs::write(keg.join("bin/tiles"), "x").unwrap();
+    let bin = prefix.join("bin/tiles");
+    std::os::unix::fs::symlink("../Cellar/tiles/0.3.1/bin/tiles", &bin).unwrap();
+    std::os::unix::fs::symlink("../Cellar/tiles/0.3.1", prefix.join("opt/tiles")).unwrap();
+    bin
+}
+
+#[test]
+fn a_tiles_in_homebrews_cellar_is_homebrews_under_any_prefix() {
+    let dir = scratch("from-homebrew");
+    let package = dir.join("usr/local/bin/tiles");
+    // Apple silicon's and Intel's default prefixes, a custom one and
+    // Linuxbrew's, each found by its Cellar's shape. Intel's link is at the
+    // package's path, and is still Homebrew's.
+    for prefix in [
+        "opt/homebrew",
+        "usr/local",
+        "custom/brew",
+        "home/linuxbrew/.linuxbrew",
+    ] {
+        let bin = brewed(&dir, prefix);
+        for running in [
+            bin.clone(),
+            dir.join(prefix).join("opt/tiles/bin/tiles"),
+            dir.join(prefix).join("Cellar/tiles/0.3.1/bin/tiles"),
+        ] {
+            assert_eq!(
+                installed(false, Some(&running), &package, None),
+                Installed::Homebrew,
+                "{}",
+                running.display()
+            );
+            assert_eq!(
+                installed(true, Some(&running), &package, None),
+                Installed::InPlace,
+                "TILES_BIN_DIR names where tiles update writes"
+            );
+        }
+    }
+
+    // Not Homebrew's: install.sh's, a tiles in a prefix's bin that is a
+    // file of its own (as the package's is under /usr/local), another
+    // formula's keg, and a tiles that does not exist.
+    let local = dir.join("home/.local/bin");
+    std::fs::create_dir_all(&local).unwrap();
+    std::fs::write(local.join("tiles"), "x").unwrap();
+    let own = dir.join("plain/bin");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("tiles"), "x").unwrap();
+    let other = dir.join("opt/homebrew/Cellar/other/1.0.0/bin");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("tiles"), "x").unwrap();
+    // A Cellar's shape under a folder of another name is not a Cellar.
+    let not_cellar = dir.join("opt/homebrew/notcellar/tiles/1.0/bin");
+    std::fs::create_dir_all(&not_cellar).unwrap();
+    std::fs::write(not_cellar.join("tiles"), "x").unwrap();
+    for running in [
+        local.join("tiles"),
+        own.join("tiles"),
+        other.join("tiles"),
+        not_cellar.join("tiles"),
+    ] {
+        assert_eq!(
+            installed(false, Some(&running), &package, None),
+            Installed::InPlace,
+            "{}",
+            running.display()
+        );
+    }
+    assert_eq!(
+        installed(false, Some(&dir.join("gone/tiles")), &package, None),
+        Installed::InPlace
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn homebrews_tiles_is_told_brew_upgrade_and_tiles_update_runs_it() {
+    let update = Args::default();
+    let check = Args {
+        check: true,
+        ..Args::default()
+    };
+    // tiles update runs brew itself (one::by_brew), so it refuses nothing.
+    assert_eq!(elsewhere(&update, Installed::Homebrew), None);
+    assert_eq!(elsewhere(&check, Installed::Homebrew), None);
+    let (old, new) = (Version::parse("0.3.0"), Version::parse("0.3.1").unwrap());
+    assert_eq!(
+        super::check_line(old, new, "acme/tiles", Installed::Homebrew),
+        "Tiles v0.3.1 is available; run brew upgrade tileshq/tap/tiles"
+    );
+}
+
+#[test]
+fn check_and_doctor_keep_the_running_tiles_when_it_is_newer_than_the_one_updated_in_place() {
+    // The latest tiles runs from ~/bin, first on PATH; an older
+    // ~/.local/bin/tiles, where tiles update writes with TILES_BIN_DIR unset,
+    // is later. tiles update has nothing to install, keeps the running one
+    // and moves the older one aside, so check and doctor say so and never
+    // name the running one's mv.
+    use std::os::unix::fs::MetadataExt as _;
+    let root = scratch("running-latest");
+    for d in ["home/bin", "home/.local/bin"] {
+        std::fs::create_dir_all(root.join(d)).unwrap();
+    }
+    let bin = root.join("home/bin/tiles");
+    let local = root.join("home/.local/bin/tiles");
+    script(&bin, "echo 'tiles 0.3.3 (intent schema 1)'");
+    script(&local, "echo 'tiles 0.3.1 (intent schema 1)'");
+    let path = std::env::join_paths([root.join("home/bin"), root.join("home/.local/bin")]).unwrap();
+    let uid = std::fs::metadata(&bin).unwrap().uid();
+    let ask =
+        |p: &Path| crate::opencode::ask_with(p, &["--version"], std::time::Duration::from_secs(30));
+    let home = root.join("home").display().to_string();
+    let env = |k: &str| (k == "HOME").then(|| home.clone());
+    let copies = crate::copies::find(&path, &bin, "0.3.3", uid, &ask);
+    let (left, behind) = left_in(&copies, &env, &path, uid);
+    assert!(left.is_empty() && behind.is_none(), "{left:?}");
+    let check = copies.check(&left, None).unwrap();
+    assert!(
+        check.ends_with("; run tiles update to leave one"),
+        "{check}"
+    );
+    assert!(!check.contains("mv -n"), "{check}");
+    let doctor = copies.doctor(&left, None);
+    assert!(
+        doctor[0].ends_with("; tiles update leaves one tiles on PATH"),
+        "{doctor:?}"
+    );
+    // A newer tiles in ~/.local/bin is the one tiles update keeps there, so
+    // the running one is named with its mv.
+    script(&local, "echo 'tiles 0.3.4 (intent schema 1)'");
+    let copies = crate::copies::find(&path, &bin, "0.3.3", uid, &ask);
+    let (left, _) = left_in(&copies, &env, &path, uid);
+    assert_eq!(
+        left.iter().map(|o| o.path.clone()).collect::<Vec<_>>(),
+        [bin]
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn after_a_no_op_update_a_tiles_off_path_beside_another_dest_is_never_kept() {
+    // The latest tiles runs by its full path from a folder off PATH, and
+    // ~/.local/bin/tiles, where tiles update writes, is another file: the
+    // update installs nothing, so nothing is settled and no shell script
+    // is pointed at the one off PATH.
+    let root = scratch("kept-after");
+    for d in ["off", "home/.local/bin", "on"] {
+        std::fs::create_dir_all(root.join(d)).unwrap();
+    }
+    let running = root.join("off/tiles");
+    let dest = root.join("home/.local/bin/tiles");
+    script(&running, "echo 'tiles 0.3.3 (intent schema 1)'");
+    script(&dest, "echo 'tiles 0.3.1 (intent schema 1)'");
+    let before = super::file_id(&dest);
+    let off = std::env::join_paths([root.join("home/.local/bin")]).unwrap();
+    assert_eq!(kept_after(&dest, before, &running, &off), None);
+    // On PATH, the running one is kept.
+    let on = std::env::join_paths([root.join("off"), root.join("home/.local/bin")]).unwrap();
+    assert_eq!(
+        kept_after(&dest, before, &running, &on),
+        Some(running.as_path())
+    );
+    // The same file as dest, off PATH, is kept.
+    let link = root.join("on/tiles");
+    std::fs::hard_link(&dest, &link).unwrap();
+    assert_eq!(kept_after(&dest, before, &link, &off), Some(link.as_path()));
+    // Replaced by the update, dest is kept.
+    let new = root.join("home/.local/bin/tiles.new");
+    script(&new, "echo 'tiles 0.3.3 (intent schema 1)'");
+    std::fs::rename(&new, &dest).unwrap();
+    assert_eq!(
+        kept_after(&dest, before, &running, &off),
+        Some(dest.as_path())
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
+    let dir = scratch("from-cargo");
+    let package = dir.join("usr/local/bin/tiles");
+    // cargo install's default: <cargo home>/bin/tiles, and a link to it.
+    let home = dir.join("home/.cargo");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    std::fs::write(home.join("bin/tiles"), "x").unwrap();
+    std::fs::create_dir_all(dir.join("links")).unwrap();
+    std::os::unix::fs::symlink(home.join("bin/tiles"), dir.join("links/tiles")).unwrap();
+    for running in [home.join("bin/tiles"), dir.join("links/tiles")] {
+        assert_eq!(
+            installed(false, Some(&running), &package, Some(&home)),
+            Installed::Cargo,
+            "{}",
+            running.display()
+        );
+        assert_eq!(
+            installed(true, Some(&running), &package, Some(&home)),
+            Installed::InPlace,
+            "TILES_BIN_DIR names where tiles update writes"
+        );
+    }
+    // cargo install --root: a root whose .crates2.json lists tiles-cli with
+    // its tiles binary, whatever cargo's home is.
+    let root = dir.join("tools");
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    std::fs::write(root.join("bin/tiles"), "x").unwrap();
+    std::fs::write(
+        root.join(".crates2.json"),
+        r#"{"installs":{"tiles-cli 0.0.0 (git+https://github.com/tileshq/tiles?tag=v0.3.2#0123abcd)":{"bins":["tiles"]}}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        installed(false, Some(&root.join("bin/tiles")), &package, Some(&home)),
+        Installed::Cargo
+    );
+    // Not cargo's: a record of another package, a tiles beside no record,
+    // and one in a cargo home's bin under another name.
+    let other = dir.join("other");
+    std::fs::create_dir_all(other.join("bin")).unwrap();
+    std::fs::write(other.join("bin/tiles"), "x").unwrap();
+    std::fs::write(
+        other.join(".crates2.json"),
+        r#"{"installs":{"ripgrep 14.1.0 (registry+https://github.com/rust-lang/crates.io-index)":{"bins":["rg"]}}}"#,
+    )
+    .unwrap();
+    let plain = dir.join("plain/bin");
+    std::fs::create_dir_all(&plain).unwrap();
+    std::fs::write(plain.join("tiles"), "x").unwrap();
+    std::fs::write(home.join("bin/tiles-old"), "x").unwrap();
+    for running in [
+        other.join("bin/tiles"),
+        plain.join("tiles"),
+        home.join("bin/tiles-old"),
+    ] {
+        assert_eq!(
+            installed(false, Some(&running), &package, Some(&home)),
+            Installed::InPlace,
+            "{}",
+            running.display()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A fake `cargo` in `m.root/tools` that logs what it is given to
+/// `cargo.log` and, as `cargo install` does, builds a `tiles` reporting
+/// the `TILES_VERSION` it was built with into `<root>/bin`, the `--root`
+/// named, else `home`, as cargo's home.
+fn fake_cargo(m: &Machine, home: &Path) -> PathBuf {
+    let cargo = m.root.join("tools/cargo");
+    std::fs::create_dir_all(m.root.join("tools")).unwrap();
+    script(
+        &cargo,
+        &format!(
+            "echo \"TILES_VERSION=$TILES_VERSION $*\" >> '{log}'\nroot='{home}'\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --root ]; then root=\"$2\"; fi\n  shift\ndone\nmkdir -p \"$root/bin\"\nprintf '#!/bin/sh\\necho \"tiles %s (intent schema 1)\"\\n' \"$TILES_VERSION\" > \"$root/bin/tiles.new\"\nchmod 755 \"$root/bin/tiles.new\"\nmv \"$root/bin/tiles.new\" \"$root/bin/tiles\"",
+            log = m.root.join("cargo.log").display(),
+            home = home.display(),
+        ),
+    );
+    cargo
+}
+
+#[test]
+fn tiles_update_from_cargos_tiles_runs_cargo_once_and_writes_no_second_copy() {
+    // cargo's tiles, built by a cargo install without TILES_VERSION, so it
+    // reports 0.0.0, and install.sh's copy where an update in place writes.
+    let mut m = Machine::new("cargo");
+    let home = m.root.join("cargo");
+    let cargos = home.join("bin/tiles");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    script(&cargos, "echo 'tiles 0.0.0 (intent schema 1)'");
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.0.0";
+    let local = std::fs::read(m.dest()).unwrap();
+    let log = m.root.join("cargo.log");
+    let cargo = fake_cargo(&m, &home);
+    let root = std::fs::canonicalize(&home).unwrap();
+    let install = format!(
+        "TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {} tiles-cli",
+        root.display()
+    );
+    let switch = format!(
+        "nothing was changed. Run {install} to update it, or cargo uninstall --root {} tiles-cli, then tiles update, to switch to the release build",
+        root.display()
+    );
+
+    // No cargo on PATH: nothing changes, and the line names the command.
+    let before = std::fs::read(&cargos).unwrap();
+    assert_eq!(
+        m.run(&Args::default()).unwrap_err(),
+        format!(
+            "cargo installed this tiles, {}, but cargo is not on PATH; {switch}",
+            cargos.display()
+        )
+    );
+    // A cargo that fails: the old tiles stays byte for byte.
+    let failing = m.root.join("tools/failing-cargo");
+    script(&failing, "exit 101");
+    m.cargo = Some(failing);
+    assert_eq!(
+        m.run(&Args::default()).unwrap_err(),
+        format!("cargo install failed (exit 101); {switch}")
+    );
+    assert_eq!(std::fs::read(&cargos).unwrap(), before);
+
+    // --check and the daily notice send it to tiles update, which runs cargo.
+    let check = Args {
+        check: true,
+        ..Args::default()
+    };
+    assert_eq!(
+        m.run(&check).unwrap(),
+        ["Tiles v9.9.9 is available; run tiles update"]
+    );
+    assert_eq!(
+        super::available(Version::parse("0.4.0").unwrap(), Installed::Cargo),
+        "Tiles v0.4.0 is available; run tiles update"
+    );
+
+    // cargo builds the release over cargo's copy, reporting its tag.
+    m.cargo = Some(cargo);
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        [format!("tiles at {} is version 9.9.9", cargos.display())]
+    );
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        format!(
+            "TILES_VERSION=9.9.9 install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {} tiles-cli\n",
+            root.display()
+        )
+    );
+    assert_eq!(
+        std::fs::read(m.dest()).unwrap(),
+        local,
+        "a second copy was written"
+    );
+    m.assert_clean();
+    // The build now reports the release, so tiles update runs cargo no more.
+    m.current = "9.9.9";
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        ["tiles 9.9.9 is already release v9.9.9; nothing to update"]
+    );
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
+fn a_cargo_home_whose_bin_links_elsewhere_is_the_root_cargo_is_given() {
+    // ~/.cargo/bin is a link to another folder, so the running tiles' real
+    // path is that folder's tiles; cargo still installs into its home.
+    let mut m = Machine::new("cargo-linked-bin");
+    let home = m.root.join("cargo");
+    let stuff = m.root.join("data/stuff");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&stuff).unwrap();
+    std::os::unix::fs::symlink(&stuff, home.join("bin")).unwrap();
+    let cargos = home.join("bin/tiles");
+    script(&stuff.join("tiles"), "echo 'tiles 0.3.1 (intent schema 1)'");
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(cargos.clone());
+    m.current = "0.3.1";
+    m.cargo = Some(fake_cargo(&m, &home));
+    let root = std::fs::canonicalize(&home).unwrap();
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        [format!("tiles at {} is version 9.9.9", cargos.display())]
+    );
+    assert_eq!(
+        std::fs::read_to_string(m.root.join("cargo.log")).unwrap(),
+        format!(
+            "TILES_VERSION=9.9.9 install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {} tiles-cli\n",
+            root.display()
+        )
+    );
+    assert!(
+        !m.root.join("data/bin").exists(),
+        "cargo wrote beside the link's target"
+    );
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
+fn tiles_update_builds_a_cargo_install_root_copy_in_its_own_root() {
+    // cargo install --root ~/tools: tiles-cli recorded in the root's
+    // .crates2.json, and cargo's home elsewhere, empty.
+    let mut m = Machine::new("cargo-root");
+    let tools = m.root.join("tools-root");
+    let rooted = tools.join("bin/tiles");
+    std::fs::create_dir_all(tools.join("bin")).unwrap();
+    script(&rooted, "echo 'tiles 0.3.1 (intent schema 1)'");
+    std::fs::write(
+        tools.join(".crates2.json"),
+        r#"{"installs":{"tiles-cli 0.0.0 (git+https://github.com/tileshq/tiles?tag=v0.3.1#0123abcd)":{"bins":["tiles"]}}}"#,
+    )
+    .unwrap();
+    let home = m.root.join("cargo-home");
+    std::fs::create_dir_all(&home).unwrap();
+    m.vars
+        .insert("CARGO_HOME".into(), home.display().to_string());
+    m.running = Some(rooted.clone());
+    m.current = "0.3.1";
+    let local = std::fs::read(m.dest()).unwrap();
+    let root = std::fs::canonicalize(&tools).unwrap();
+
+    // A cargo that exits 0 but leaves the old build is no success.
+    let idle = m.root.join("tools/idle-cargo");
+    std::fs::create_dir_all(m.root.join("tools")).unwrap();
+    script(&idle, "exit 0");
+    m.cargo = Some(idle);
+    let before = std::fs::read(&rooted).unwrap();
+    assert_eq!(
+        m.run(&Args::default()).unwrap_err(),
+        format!(
+            "cargo install finished, but {} still says version 0.3.1, not 9.9.9. Run TILES_VERSION=9.9.9 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 --root {r} tiles-cli to update it, or cargo uninstall --root {r} tiles-cli, then tiles update, to switch to the release build",
+            rooted.display(),
+            r = root.display()
+        )
+    );
+    assert_eq!(std::fs::read(&rooted).unwrap(), before);
+
+    // cargo, given that root, rebuilds the copy there and nowhere else.
+    m.cargo = Some(fake_cargo(&m, &home));
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        [format!("tiles at {} is version 9.9.9", rooted.display())]
+    );
+    assert!(
+        std::fs::read_to_string(m.root.join("cargo.log"))
+            .unwrap()
+            .contains(&format!(" --root {} tiles-cli", root.display()))
+    );
+    assert!(!home.join("bin").exists(), "cargo's home got a copy");
+    assert_eq!(std::fs::read(m.dest()).unwrap(), local);
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
+fn a_folder_tiles_update_cannot_write_names_the_next_step_and_keeps_the_old_tiles() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let m = Machine::new("unwritable");
+    let bin = m.root.join("bin");
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let got = m.run(&Args::default());
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let err = got.unwrap_err();
+    assert!(
+        err.starts_with(&format!("cannot write beside {}: ", m.dest().display()))
+            && err.ends_with(
+                "; set TILES_BIN_DIR to a folder you can write, then run tiles update again"
+            ),
+        "{err}"
+    );
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    m.assert_clean();
+    let _ = std::fs::remove_dir_all(&m.root);
 }
