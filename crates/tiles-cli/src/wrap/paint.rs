@@ -1068,7 +1068,7 @@ impl<P: Pictures> Painter<P> {
             ahead: true,
             reels: HashMap::new(),
             made: HashMap::new(),
-            cutter: Cutter::new(),
+            cutter: Cutter::for_painter(),
             asked: HashMap::new(),
             replaced: HashMap::new(),
             deferred: false,

@@ -13,6 +13,7 @@ use tiles_term::kitty;
 use super::{
     CardInfo, Cut, CutWork, FIRST_IMAGE, LAST_SESSION_IMAGE, Painter, Pictures, SESSION_IMAGES,
 };
+use crate::wrap::cutter::Cutter;
 
 mod properties;
 
@@ -252,6 +253,14 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
 fn cut_by<P: Pictures>(p: &mut Painter<P>, ms: u64) -> Vec<u8> {
     p.settle_cuts();
     p.tick(Duration::from_millis(ms))
+}
+
+/// `p` with a cutter that cuts on a thread of its own whatever
+/// `TILES_CUT_INLINE` says ([`Cutter::new`]): for a test of what the thread
+/// does, which holds a part while it is cut or asks where it was cut.
+fn on_the_thread<P: Pictures>(mut p: Painter<P>) -> Painter<P> {
+    p.cutter = Cutter::new();
+    p
 }
 
 /// [`cut_by`] at the next tick, 50 ms on.
@@ -2325,7 +2334,7 @@ fn precut_a_dashboard_and_the_card_after_it_each_show_whole_at_once() {
 /// before its rows were cut ahead: it goes up whole, as one picture, and
 /// its rows are asked of the cutter, which holds them at `gate`.
 fn cut_held(gate: &Gate) -> Painter<Fake> {
-    let mut p = Painter::new(4, 40, Route::KittyPrecut, Fake::default());
+    let mut p = on_the_thread(Painter::new(4, 40, Route::KittyPrecut, Fake::default()));
     p.pictures.gate = Some(gate.clone());
     let chunk = [b"\r\n".as_slice(), BLOCK].concat();
     let paint = added(&chunk, &p.feed(&chunk));
@@ -2373,7 +2382,7 @@ fn precut_a_card_typed_before_its_rows_are_cut_goes_up_whole_at_once() {
 #[test]
 fn precut_a_whole_card_moved_before_its_rows_are_cut_leaves_its_edge_one_tick() {
     let gate = Gate::default();
-    let mut p = Painter::new(6, 40, Route::KittyPrecut, Fake::default());
+    let mut p = on_the_thread(Painter::new(6, 40, Route::KittyPrecut, Fake::default()));
     p.pictures.gate = Some(gate.clone());
     let chunk = [b"\r\n".as_slice(), BLOCK].concat();
     let typed = added(&chunk, &p.feed(&chunk));
@@ -2405,8 +2414,9 @@ fn precut_a_whole_card_moved_before_its_rows_are_cut_leaves_its_edge_one_tick() 
 #[test]
 fn precut_a_whole_card_at_a_panel_goes_up_cropped() {
     let gate = Gate::default();
-    let mut p =
-        Painter::new(10, 140, Route::KittyPrecut, Fake::default()).with_panel(Some((120, 130)));
+    let mut p = on_the_thread(
+        Painter::new(10, 140, Route::KittyPrecut, Fake::default()).with_panel(Some((120, 130))),
+    );
     p.pictures.gate = Some(gate.clone());
     let paint = added(BLOCK, &p.feed(BLOCK));
     gate.open();
@@ -2480,7 +2490,7 @@ fn precut_a_line_a_block_left_while_its_part_is_cut_gets_its_text_back() {
     );
     for (how, away) in [("scrolled away", &gone), ("scrolled up two rows", &up)] {
         let gate = Gate::default();
-        let mut p = Painter::new(12, 50, Route::KittyPrecut, Fake::default());
+        let mut p = on_the_thread(Painter::new(12, 50, Route::KittyPrecut, Fake::default()));
         let mut term = vt100::Parser::new(12, 50, 0);
         term.process(&p.feed(b"\x1b[2J\x1b[Hthe question\x1b[5;1HSaid."));
         p.pictures.gate = Some(gate.clone());
@@ -2515,7 +2525,7 @@ fn precut_a_line_a_block_at_the_foot_left_while_its_part_is_cut_gets_its_text_ba
     let up = format!("\x1b[9;1H[tile:a1b2c3 01/03]{said}");
     for (how, away) in [("scrolled away", &gone), ("scrolled up two rows", &up)] {
         let gate = Gate::default();
-        let mut p = Painter::new(12, 50, Route::KittyPrecut, Fake::default());
+        let mut p = on_the_thread(Painter::new(12, 50, Route::KittyPrecut, Fake::default()));
         let mut term = vt100::Parser::new(12, 50, 0);
         term.process(&p.feed(b"\x1b[2J\x1b[Hthe question\x1b[11;1HSaid."));
         p.pictures.gate = Some(gate.clone());
@@ -2583,7 +2593,7 @@ fn precut_a_card_typed_while_its_frames_are_cut_ahead_stays_settled() {
         gate: Some(gate.clone()),
         ..Fake::default()
     };
-    let mut p = Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None);
+    let mut p = on_the_thread(Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None));
     // The card's rows and frames are asked ahead, and the cutter holds
     // them.
     p.pictures.fresh = vec!["a1b2c3".into()];
@@ -2858,7 +2868,7 @@ fn precut_a_card_arriving_at_the_foot_is_never_cut_on_the_relay_thread() {
         ..Fake::default()
     };
     let cut_on = Arc::clone(&fake.cut_on);
-    let mut p = Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None);
+    let mut p = on_the_thread(Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None));
     p.pictures.fresh = vec!["a1b2c3".into()];
     cut_ahead(&mut p, 50);
     let _ = p.feed(&b"\r\n".repeat(29));
