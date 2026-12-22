@@ -1,0 +1,9 @@
+^DTiles install
+  Archive    (from TILES_ARCHIVE)
+  Signature  (matches the release key)
+  Checksum   (matches SHA256SUMS)
+  Tiles      (installed /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tmp.lRul0mYvNu/bint/tiles, tiles 0.0.0)
+  PATH       (add /var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tmp.lRul0mYvNu/bint to PATH, for example: echo 'export PATH="/var/folders/bk/tfnwp0_s16x7q640h3lzyb940000gn/T/tmp.lRul0mYvNu/bint:$PATH"' >> ~/.zshrc)
+
+tiles 0.0.0
+FAIL: no check mark in a terminal
