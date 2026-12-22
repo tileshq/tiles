@@ -16,7 +16,7 @@ const COLS: u16 = 200;
 const CELL: (u16, u16) = (16, 32);
 const PROBE_REPLY: &[u8] = b"\x1b[?1016;2$y\x1b[6;32;16t\x1b[?62;22c";
 const LEAVE: &[u8] =
-    b"\x1b[?2026l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?25h\x1b[?1049l";
+    b"\x1b[?2026l\x1b[?1016l\x1b[?1006l\x1b[?1003l\x1b[?1004l\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?25h\x1b[?1049l";
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../fixtures/pane/{name}"))
@@ -24,6 +24,10 @@ fn fixture(name: &str) -> PathBuf {
 
 fn has(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
+}
+
+fn size(rows: u16, cols: u16) -> pty_process::Size {
+    pty_process::Size::new_with_pixel(rows, cols, cols * CELL.0, rows * CELL.1)
 }
 
 /// One pane at a time: each draws a whole dashboard, and several at once
@@ -63,26 +67,42 @@ impl Pane {
         std::fs::create_dir_all(&dir).unwrap();
         let trace = dir.join("trace.txt");
         let (pty, pts) = pty_process::blocking::open().unwrap();
-        pty.resize(pty_process::Size::new_with_pixel(
-            rows,
-            cols,
-            cols * CELL.0,
-            rows * CELL.1,
-        ))
-        .unwrap();
+        // `TILES_TEST_SIZE` (rows`x`columns) overrides `size`.
+        let (rows, cols) = env
+            .iter()
+            .find(|(k, _)| *k == "TILES_TEST_SIZE")
+            .and_then(|(_, v)| v.split_once('x'))
+            .map_or((rows, cols), |(r, c)| {
+                (r.parse().unwrap(), c.parse().unwrap())
+            });
+        pty.resize(self::size(rows, cols)).unwrap();
         let cache = env
             .iter()
             .find(|(k, _)| *k == "TILES_CACHE_DIR")
             .map_or_else(|| dir.join("cache"), |(_, v)| PathBuf::from(v));
+        // The line to a `tiles mcp` session, as its command gives it.
+        let agent = env
+            .iter()
+            .find(|(k, _)| *k == "TILES_TEST_AGENT")
+            .map(|(_, v)| *v);
+        let linked = env.iter().any(|(k, _)| *k == "TILES_PANE_LINE");
         let mut cmd = pty_process::blocking::Command::new(TILES)
             .args(["pane", fixture.to_str().unwrap(), "--trace"])
             .arg(&trace)
+            .args(agent.iter().flat_map(|a| ["--agent", *a]))
+            .args(linked.then_some("--linked"))
             .env("TILES_CACHE_DIR", cache)
             .env("TILES_THEME", tiles_engine::Theme::default().name())
             .env("TERM", "xterm-256color")
             .env_remove("TERM_PROGRAM")
             .env_remove("TILES_SCALE")
-            .env_remove("TMUX");
+            .env_remove("TMUX")
+            .env_remove("STY")
+            .env_remove("HERDR_PANE_ID")
+            .env_remove("HERDR_SESSION");
+        if let Some((_, cwd)) = env.iter().find(|(k, _)| *k == "TILES_TEST_CWD") {
+            cmd = cmd.current_dir(cwd);
+        }
         for (k, v) in env.iter().filter(|(k, _)| *k != "TILES_CACHE_DIR") {
             cmd = cmd.env(k, v);
         }
@@ -146,6 +166,13 @@ impl Pane {
                 answered = true;
             }
         }
+    }
+
+    /// Answers the probe, and waits for nothing after it.
+    #[cfg(debug_assertions)]
+    fn answer(&mut self) {
+        self.wait_for(b"\x1b[c");
+        self.send(PROBE_REPLY);
     }
 
     /// Waits for the first frame, ended by the status line and the end of
@@ -808,14 +835,7 @@ fn without_a_terminal_the_pane_refuses_and_writes_nothing() {
 fn a_resize_lays_every_card_out_again_and_draws_it_from_nothing() {
     let mut pane = Pane::start("resize", &fixture("dashboard.json"), &[]);
     let first = pane.first_frame();
-    pane.pty
-        .resize(pty_process::Size::new_with_pixel(
-            ROWS,
-            COLS - 40,
-            (COLS - 40) * CELL.0,
-            ROWS * CELL.1,
-        ))
-        .unwrap();
+    pane.pty.resize(size(ROWS, COLS - 40)).unwrap();
     pane.wait_trace("kind=resize bytes", 1);
     let cleared = pane.wait_from(first, b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J");
     pane.wait_from(cleared, b"\x1b[?2026l");
@@ -827,6 +847,243 @@ fn a_resize_lays_every_card_out_again_and_draws_it_from_nothing() {
         .find(|l| l.contains("kind=resize bytes"))
         .unwrap();
     assert!(resize.ends_with("cards=9"), "{resize}");
+}
+
+/// How long the first frame waited for the split's size, as the trace says.
+#[cfg(debug_assertions)]
+fn waited_ms(trace: &str) -> f64 {
+    trace
+        .lines()
+        .find_map(|l| l.split(" size waited_ms=").nth(1)?.split(' ').next())
+        .unwrap_or_else(|| panic!("no size line in:\n{trace}"))
+        .parse()
+        .unwrap()
+}
+
+// ADR-073: Rex starts a split at 24 rows of 80 columns and tells its real
+// size about 400 ms later, in two steps 42 ms apart.
+#[cfg(debug_assertions)]
+#[test]
+fn a_split_told_its_size_late_is_first_drawn_at_that_size() {
+    let line = Line::new();
+    let mut pane = Pane::start(
+        "late-size",
+        &fixture("dashboard.json"),
+        &[
+            ("TILES_TEST_AGENT", line.address.as_str()),
+            ("TILES_TEST_SIZE", "24x80"),
+        ],
+    );
+    pane.answer();
+    std::thread::sleep(Duration::from_millis(300));
+    while let Ok(chunk) = pane.chunks.try_recv() {
+        pane.seen.extend_from_slice(&chunk);
+    }
+    assert!(
+        !has(&pane.seen, b"i=700"),
+        "a card drawn at a size not told"
+    );
+    pane.pty.resize(size(50, 100)).unwrap();
+    std::thread::sleep(Duration::from_millis(42));
+    pane.pty.resize(size(ROWS, 120)).unwrap();
+    pane.first_frame();
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(has(&out, b"\x1b[60;1H\x1b[2K"), "the status line's row");
+    for row in [24, 50] {
+        let at = format!("\x1b[{row};1H\x1b[2K");
+        assert!(!has(&out, at.as_bytes()), "a frame {row} rows tall");
+    }
+    assert!(updates(&trace, "resize").is_empty(), "{trace}");
+}
+
+// A terminal that never says another size is drawn at once, unless the pane
+// is in a split and the size is the one a terminal starts with.
+#[cfg(debug_assertions)]
+#[test]
+fn a_pane_never_resized_waits_for_its_size_only_in_a_split_of_the_first_size() {
+    let first = Line::new();
+    let second = Line::new();
+    for (name, env, waits) in [
+        (
+            "told",
+            vec![("TILES_TEST_AGENT", first.address.as_str())],
+            false,
+        ),
+        ("window", vec![("TILES_TEST_SIZE", "24x80")], false),
+        (
+            "untold",
+            vec![
+                ("TILES_TEST_AGENT", second.address.as_str()),
+                ("TILES_TEST_SIZE", "24x80"),
+            ],
+            true,
+        ),
+    ] {
+        let mut pane = Pane::start(name, &fixture("dashboard.json"), &env);
+        pane.wait_for(b"\x1b[?2026l");
+        pane.send(b"q");
+        let (status, _, trace) = pane.finish();
+        assert!(status.success(), "{status:?}");
+        let waited = waited_ms(&trace);
+        if waits {
+            assert!((590.0..1200.0).contains(&waited), "{name}: {waited}");
+        } else {
+            assert!(waited < 5.0, "{name}: {waited}");
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_pane_that_waits_for_its_size_still_ends_on_a_signal() {
+    let line = Line::new();
+    let mut pane = Pane::start(
+        "late-size-term",
+        &fixture("dashboard.json"),
+        &[
+            ("TILES_TEST_AGENT", line.address.as_str()),
+            ("TILES_TEST_SIZE", "24x80"),
+        ],
+    );
+    pane.answer();
+    std::thread::sleep(Duration::from_millis(50));
+    let pid = pane.child.id().to_string();
+    let killed = std::process::Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    assert!(!has(&out, b"i=700"), "nothing is drawn on the way out");
+}
+
+/// The text of the status line in the last update of `out`, its colours left
+/// out.
+fn status_line(out: &[u8]) -> String {
+    let text = String::from_utf8_lossy(out);
+    let Some(at) = text.rfind("tiles pane") else {
+        return String::new();
+    };
+    let mut plain = String::new();
+    let mut rest = text[at..].chars();
+    while let Some(c) = rest.next() {
+        if c != '\x1b' {
+            plain.push(c);
+        } else if rest.next() == Some('[')
+            && rest.by_ref().find(char::is_ascii_alphabetic) == Some('l')
+        {
+            break;
+        }
+    }
+    plain
+}
+
+// A click that hit no mark, and one that only gave the pane the keyboard, say
+// so; neither claims a pick, and one that did both picks.
+#[test]
+fn a_click_that_picked_nothing_says_why_on_the_status_line() {
+    let (x, y) = first_bar();
+    let mut pane = Pane::start("no-mark", &fixture("dashboard.json"), &[]);
+    let first = pane.first_frame();
+    assert!(has(&pane.seen[..first], b"\x1b[?1004h"), "focus reports");
+    let line = status_line(&pane.seen);
+    assert!(line.contains("click a mark to focus it"), "{line}");
+    pane.send(&[report(0, 1, 1, 'M'), report(0, 1, 1, 'm')].concat());
+    let missed = pane.wait_from(first, b"\x1b[?2026l");
+    let line = status_line(&pane.seen[first..missed]);
+    assert!(line.contains("no mark there"), "{line}");
+    assert!(!line.contains("focused"), "{line}");
+    // Away, and back: where no terminal keeps a press, that is not news,
+    // and the line stays as it was (review round 3, item 11).
+    pane.send(b"\x1b[O");
+    pane.send(b"\x1b[I");
+    let back = missed;
+    pane.send(&[report(0, x, y, 'M'), report(0, x, y, 'm')].concat());
+    let picked = pane.wait_from(back, b"\x1b[?2026l");
+    let line = status_line(&pane.seen[back..picked]);
+    assert!(line.contains("region = Germany"), "{line}");
+    assert!(!line.contains("keyboard now"), "{line}");
+    // Empty space takes the focus off and says both.
+    pane.send(&[report(0, 1, 1, 'M'), report(0, 1, 1, 'm')].concat());
+    let cleared = pane.wait_from(picked, b"\x1b[?2026l");
+    let line = status_line(&pane.seen[picked..cleared]);
+    assert!(line.contains("no mark there, focus cleared"), "{line}");
+    // A press that reached the pane as it took the keyboard, whichever came
+    // first, is a pick and nothing else.
+    for batch in [
+        [b"\x1b[O\x1b[I".to_vec(), report(0, x, y, 'M')].concat(),
+        [b"\x1b[O".to_vec(), report(0, x, y, 'M'), b"\x1b[I".to_vec()].concat(),
+    ] {
+        let from = pane.seen.len();
+        pane.send(&batch);
+        pane.wait_from(from, b"\x1b[?2026l");
+        std::thread::sleep(Duration::from_millis(100));
+        while let Ok(chunk) = pane.chunks.try_recv() {
+            pane.seen.extend_from_slice(&chunk);
+        }
+        let line = status_line(&pane.seen[from..]);
+        assert!(!line.contains("keyboard now"), "{line}");
+    }
+    pane.send(b"q");
+    let (status, _, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(updates(&trace, "click").len(), 5, "{trace}");
+}
+
+// Rex keeps a press on an unfocused split to itself, so the pane says what a
+// click will do there before it is made, in the line and in the tooltip.
+#[test]
+fn in_rex_an_unfocused_pane_says_its_first_click_only_reaches_the_pane() {
+    let (x, y) = first_bar();
+    let mut pane = Pane::start(
+        "rex-focus",
+        &fixture("dashboard.json"),
+        &[("TERM_PROGRAM", "rex")],
+    );
+    let first = pane.first_frame();
+    let line = status_line(&pane.seen);
+    assert!(
+        line.contains("click a mark to focus it, again if nothing happens"),
+        "{line}"
+    );
+    pane.send(b"\x1b[O");
+    let away = pane.wait_from(first, b"\x1b[?2026l");
+    let line = status_line(&pane.seen[first..away]);
+    assert!(
+        line.contains("click the pane, then click a mark to focus it"),
+        "{line}"
+    );
+    pane.send(&report(35, x, y, 'M'));
+    let hovered = pane.wait_from(away, b"\x1b[?2026l");
+    assert!(has(&pane.seen[away..hovered], b"i=6999990,p=1,"));
+    // The press goes to Rex; the pane hears only that it has the keyboard.
+    pane.send(b"\x1b[I");
+    let here = pane.wait_from(hovered, b"\x1b[?2026l");
+    let line = status_line(&pane.seen[hovered..here]);
+    assert!(line.contains("the pane has the keyboard now"), "{line}");
+    assert!(
+        has(&pane.seen[hovered..here], b"i=6999991,p=1,"),
+        "the tooltip says what a click does now"
+    );
+    pane.send(&report(0, x, y, 'M'));
+    let picked = pane.wait_from(here, b"\x1b[?2026l");
+    let line = status_line(&pane.seen[here..picked]);
+    assert!(line.contains("region = Germany"), "{line}");
+    // Away again with a pick: the line keeps the pick and says the same.
+    pane.send(b"\x1b[O");
+    let away = pane.wait_from(picked, b"\x1b[?2026l");
+    let line = status_line(&pane.seen[picked..away]);
+    assert!(
+        line.contains("region = Germany") && line.contains("click the pane"),
+        "{line}"
+    );
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
 }
 
 // ADR-065: a click on a legend entry hides its series on that card only,
@@ -1189,6 +1446,1077 @@ fn a_refusal_that_echoes_hostile_text_is_one_clean_line() {
                 "{e:?} {arg:?}: {err:?}"
             );
         }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A `tiles mcp` session in a terminal nothing can split, so opening a pane
+/// starts no program; every other variable of this process is left out.
+#[cfg(debug_assertions)]
+struct Session {
+    child: std::process::Child,
+    replies: std::io::BufReader<std::process::ChildStdout>,
+    next: u64,
+}
+
+#[cfg(debug_assertions)]
+impl Session {
+    fn start(cache: &Path, omni_values: bool) -> Self {
+        Self::start_with(
+            cache,
+            if omni_values {
+                &[("TILES_OMNI_VALUES_TO_MODEL", "1")]
+            } else {
+                &[]
+            },
+        )
+    }
+
+    fn start_with(cache: &Path, env: &[(&str, &str)]) -> Self {
+        let mut cmd = std::process::Command::new(TILES);
+        cmd.arg("mcp")
+            .env_clear()
+            .env("HOME", cache.parent().unwrap())
+            .env("TERM_PROGRAM", "vscode")
+            .env("TILES_CACHE_DIR", cache)
+            .env("TILES_COLS", COLS.to_string())
+            .env("TILES_THEME", tiles_engine::Theme::default().name())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .envs(env.iter().copied());
+        let mut child = cmd.spawn().unwrap();
+        let replies = std::io::BufReader::new(child.stdout.take().unwrap());
+        Self {
+            child,
+            replies,
+            next: 1,
+        }
+    }
+
+    /// Calls `tool` and returns its text.
+    fn call(&mut self, tool: &str, args: &serde_json::Value) -> String {
+        use std::io::BufRead as _;
+        let request = serde_json::json!({
+            "jsonrpc": "2.0", "id": self.next, "method": "tools/call",
+            "params": { "name": tool, "arguments": args },
+        });
+        self.next += 1;
+        let mut to = self.child.stdin.as_ref().unwrap();
+        writeln!(to, "{request}").unwrap();
+        let mut line = String::new();
+        self.replies.read_line(&mut line).unwrap();
+        let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+        reply["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{reply}"))
+            .to_string()
+    }
+
+    /// Draws the dashboard fixture and opens the pane on it; the pane, run
+    /// as the user runs the command the result holds, in the directory `cwd`
+    /// makes of the card's id.
+    fn open_in(
+        &mut self,
+        name: &str,
+        cache: &Path,
+        cwd: impl FnOnce(&str) -> PathBuf,
+    ) -> (Pane, String) {
+        let fixture: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap())
+                .unwrap();
+        let drawn = self.call("chart", &fixture);
+        let id = drawn
+            .split("(id ")
+            .nth(1)
+            .unwrap_or_else(|| panic!("no card in {drawn}"))[..6]
+            .to_string();
+        let opened = self.call("pane_open", &serde_json::json!({ "card": id }));
+        assert!(
+            opened.starts_with("Tiles could not split VS Code"),
+            "{opened}"
+        );
+        let line = opened.lines().find(|l| l.contains(" pane ")).unwrap();
+        // Asked before the pane starts: from then on this test is its
+        // terminal and owes it an answer to its probe, which no wait for the
+        // server may hold up.
+        let said = self.call("pane_state", &serde_json::json!({}));
+        assert!(said.contains("has not started"), "{said}");
+        let agent = line.rsplit(' ').next().unwrap();
+        assert!(
+            line.ends_with(&format!(" pane {id} --agent {agent}")),
+            "{line}"
+        );
+        let pane = Pane::start(
+            name,
+            Path::new(&id),
+            &[
+                ("TILES_CACHE_DIR", cache.to_str().unwrap()),
+                ("TILES_TEST_AGENT", agent),
+                ("TILES_TEST_CWD", cwd(&id).to_str().unwrap()),
+            ],
+        );
+        (pane, id)
+    }
+
+    fn open(&mut self, name: &str, cache: &Path) -> (Pane, String) {
+        self.open_in(name, cache, |_| cache.parent().unwrap().to_path_buf())
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+// ADR-073: the agent opens the pane on a card it drew and reads what the
+// user clicked there: the card, the column and the rows it sent itself, and
+// none of the labels, with or without the opt-in for Omni's values.
+#[cfg(debug_assertions)]
+#[test]
+fn the_agent_reads_a_click_by_its_rows_and_never_by_its_label() {
+    let (x, y) = first_bar();
+    for omni_values in [false, true] {
+        let name = format!("agent-{omni_values}");
+        let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cache = dir.join("cache");
+        let mut session = Session::start(&cache, omni_values);
+        let nothing = serde_json::json!({});
+        let said = session.call("pane_state", &nothing);
+        assert!(
+            said.starts_with("This session has opened no pane"),
+            "{said}"
+        );
+        let (mut pane, id) = session.open(&name, &cache);
+        pane.first_frame();
+        let said = session.call("pane_state", &nothing);
+        assert!(said.ends_with("The user has picked nothing."), "{said}");
+        let before = files(&dir);
+        pane.send(
+            &[
+                report(35, x, y, 'M'),
+                report(0, x, y, 'M'),
+                report(0, x, y, 'm'),
+            ]
+            .concat(),
+        );
+        pane.wait_trace("kind=click bytes", 1);
+        let said = session.call("pane_state", &nothing);
+        assert!(said.contains(&format!("card {id}")), "{said}");
+        assert!(said.contains(": focused a mark by region, row"), "{said}");
+        for label in ["Germany", "France", "Spain", "Italy"] {
+            let titles = said.matches('"').count();
+            assert!(titles > 0);
+            let unquoted: String = said.split('"').step_by(2).collect();
+            assert!(!unquoted.contains(label), "{label} in {said}");
+        }
+        // Inbox 001: the same read by the card's id ends with the picks as
+        // JSON keyed by that id, with no label in it either.
+        let said = session.call("pane_state", &serde_json::json!({ "card": id }));
+        let Some((_, json)) = said.rsplit_once("\nAs JSON: ") else {
+            panic!("{said}");
+        };
+        let read: serde_json::Value = serde_json::from_str(json).unwrap();
+        let card = &read[&id];
+        assert_eq!(
+            card.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["cards", "drill", "focus", "hidden", "sort", "title"]
+        );
+        assert_eq!(card["focus"]["column"], "region", "{json}");
+        assert!(
+            !card["focus"]["rows"].as_array().unwrap().is_empty(),
+            "{json}"
+        );
+        assert_eq!(card["focus"]["labels"], serde_json::json!([]), "{json}");
+        // The titles are the model's own words; nothing else names a region.
+        let mut untitled = card.clone();
+        untitled["title"] = serde_json::Value::Null;
+        untitled["focus"]["title"] = serde_json::Value::Null;
+        for label in ["Germany", "France", "Spain", "Italy"] {
+            assert!(!untitled.to_string().contains(label), "{label} in {json}");
+        }
+        let other = session.call("pane_state", &serde_json::json!({ "card": "ffffff" }));
+        assert!(other.contains("not card ffffff"), "{other}");
+        assert!(files(&dir) == before, "a pick reached the disk");
+        pane.send(b"q");
+        let (status, _, trace) = pane.finish();
+        assert!(status.success(), "{status:?}");
+        // Being read writes nothing to the terminal and draws nothing.
+        assert_eq!(updates(&trace, "agent").len(), 0, "{trace}");
+        let said = session.call("pane_state", &nothing);
+        assert!(said.starts_with("The user closed the pane"), "{said}");
+        drop(session);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+// ADR-073: the server runs no program in tmux, whatever terminal that is in,
+// and writes no file; the command it gives instead is the linked pane on that
+// card, whose picks it reads.
+#[cfg(debug_assertions)]
+#[test]
+fn in_tmux_the_server_opens_nothing_and_reads_the_pane_run_outside_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = std::env::temp_dir().join(format!("tiles-pane-tmux-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (bin, cache) = (dir.join("bin"), dir.join("cache"));
+    std::fs::create_dir_all(&bin).unwrap();
+    let ran = dir.join("ran");
+    for program in ["tmux", "kitten", "herdr", "rex", "wezterm", "ps"] {
+        let path = bin.join(program);
+        std::fs::write(&path, format!("#!/bin/sh\n: > '{}'\n", ran.display())).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let mut session = Session::start_with(
+        &cache,
+        &[
+            ("PATH", bin.to_str().unwrap()),
+            ("TERM", "screen-256color"),
+            ("TERM_PROGRAM", "herdr"),
+            ("HERDR_PANE_ID", "w1:p1"),
+            ("KITTY_WINDOW_ID", "1"),
+            ("KITTY_LISTEN_ON", "unix:/k"),
+            ("TMUX", "/tmp/t,1,0"),
+            ("TMUX_PANE", "%1"),
+        ],
+    );
+    let chart: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap()).unwrap();
+    let drawn = session.call("chart", &chart);
+    let id = drawn.split("(id ").nth(1).unwrap()[..6].to_string();
+    let before = files(&dir);
+    let said = session.call("pane_open", &serde_json::json!({ "card": id }));
+    let (reason, rest) = said.split_once("\n\n").unwrap();
+    assert!(
+        reason.starts_with("Tiles could not split tmux: tmux shows no pictures"),
+        "{said}"
+    );
+    let line = rest.lines().next().unwrap();
+    let agent = line.rsplit(' ').next().unwrap();
+    assert!(
+        line.ends_with(&format!(" pane {id} --agent {agent}")),
+        "{line}"
+    );
+    assert!(files(&dir) == before, "a file was made, or a program run");
+    assert!(!ran.exists());
+    let mut pane = Pane::start(
+        "tmux-outside",
+        Path::new(&id),
+        &[
+            ("TILES_CACHE_DIR", cache.to_str().unwrap()),
+            ("TILES_TEST_AGENT", agent),
+        ],
+    );
+    pane.first_frame();
+    let (x, y) = first_bar();
+    pane.send(
+        &[
+            report(35, x, y, 'M'),
+            report(0, x, y, 'M'),
+            report(0, x, y, 'm'),
+        ]
+        .concat(),
+    );
+    pane.wait_trace("kind=click bytes", 1);
+    let said = session.call("pane_state", &serde_json::json!({}));
+    assert!(said.contains(": focused a mark by region, row"), "{said}");
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    let said = session.call("pane_state", &serde_json::json!({}));
+    assert!(said.starts_with("The user closed the pane"), "{said}");
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ADR-073: the pane shows the card the session drew, whatever stands under
+// that card's id in the directory the split starts in.
+#[cfg(debug_assertions)]
+#[test]
+fn a_file_named_like_the_card_is_not_shown_in_its_place() {
+    for folder in [false, true] {
+        let name = format!("shadow-{folder}");
+        let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cwd = dir.join("project");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let cache = dir.join("cache");
+        let mut session = Session::start(&cache, false);
+        let (mut pane, id) = session.open_in(&name, &cache, |id| {
+            if folder {
+                std::fs::create_dir(cwd.join(id)).unwrap();
+            } else {
+                std::fs::copy(fixture("table-stress.json"), cwd.join(id)).unwrap();
+            }
+            cwd.clone()
+        });
+        pane.first_frame();
+        let said = session.call("pane_state", &serde_json::json!({}));
+        let drawn: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap())
+                .unwrap();
+        let title = drawn["dashboard"]["title"].as_str().unwrap();
+        assert!(
+            said.starts_with(&format!("The pane is open on card {id}, \"{title}\"")),
+            "{said}"
+        );
+        pane.send(b"q");
+        let (status, _, _) = pane.finish();
+        assert!(status.success(), "{status:?}");
+        drop(session);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+// ADR-073: the open pane takes another card itself, in one update and with no
+// other process, and what was picked on the one before is told as that one's.
+#[cfg(debug_assertions)]
+#[test]
+fn opening_another_card_shows_it_in_the_same_pane() {
+    let (x, y) = first_bar();
+    let dir = std::env::temp_dir().join(format!("tiles-pane-replaceds-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cache = dir.join("cache");
+    let mut session = Session::start(&cache, false);
+    let (mut pane, old) = session.open("replaced", &cache);
+    pane.first_frame();
+    pane.send(&report(0, x, y, 'M'));
+    pane.wait_trace("kind=click bytes", 1);
+    let chart = serde_json::json!({
+        "v": 1, "form": "column", "title": "Orders by week",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "week", "y": "orders" },
+        "data": { "rows": [
+            { "week": "W1", "orders": 4 }, { "week": "W2", "orders": 9 },
+            { "week": "W3", "orders": 6 },
+        ] },
+    });
+    let drawn = session.call("chart", &chart);
+    let id = drawn.split("(id ").nth(1).unwrap()[..6].to_string();
+    while let Ok(chunk) = pane.chunks.try_recv() {
+        pane.seen.extend_from_slice(&chunk);
+    }
+    let from = pane.seen.len();
+    let before = files(&dir);
+    // This test is the pane's terminal, so it answers while the server waits.
+    let opened = session.call("pane_open", &serde_json::json!({ "card": id }));
+    assert!(
+        opened.starts_with(&format!(
+            "The pane now shows card {id}, in place of card {old}."
+        )),
+        "{opened}"
+    );
+    assert!(
+        opened.contains(&format!("On card {old}, "))
+            && opened.contains(": focused a mark by region, row"),
+        "{opened}"
+    );
+    assert!(files(&dir) == before, "a file was made");
+    let end = pane.wait_from(from, b"\x1b[?2026l");
+    let update = pane.seen[from..end].to_vec();
+    assert!(update.starts_with(b"\x1b[?2026h"), "one update");
+    assert!(!has(&update, b"\x1b[2J"), "nothing is cleared first");
+    let placed = update.windows(6).position(|w| w == b",p=1,s").unwrap();
+    let dropped = update
+        .windows(b"a=d,d=I,q=2,i=700".len())
+        .position(|w| w == b"a=d,d=I,q=2,i=700")
+        .unwrap();
+    assert!(
+        placed < dropped,
+        "the new card is there before the old goes"
+    );
+    let line = status_line(&update);
+    assert!(line.contains(&format!("card {id}")), "{line}");
+    assert!(!line.contains("Germany"), "{line}");
+    let said = session.call("pane_state", &serde_json::json!({}));
+    assert!(
+        said.starts_with(&format!(
+            "The pane is open on card {id}, \"Orders by week\" (1 card). The user has picked \
+             nothing."
+        )),
+        "{said}"
+    );
+    assert!(pane.child.try_wait().unwrap().is_none(), "the same process");
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    let said = session.call("pane_state", &serde_json::json!({}));
+    assert_eq!(said, format!("The user closed the pane on card {id}."));
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every file under `dir` with its contents.
+#[cfg(debug_assertions)]
+fn files(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = e.path();
+        if path.is_dir() {
+            out.extend(files(&path));
+        } else {
+            out.insert(path.clone(), std::fs::read(&path).unwrap_or_default());
+        }
+    }
+    out
+}
+
+// ADR-073: a pane outlives the session that opened it and then idles: the
+// line's end draws nothing and never spins it.
+#[cfg(debug_assertions)]
+#[test]
+fn a_pane_whose_session_ends_stays_open_and_idle() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-orphans-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cache = dir.join("cache");
+    let mut session = Session::start(&cache, false);
+    let (mut pane, _) = session.open("orphan", &cache);
+    pane.first_frame();
+    let began = pane.trace().matches(" begin ").count();
+    let samples = |trace: &str| -> Vec<f64> {
+        trace
+            .lines()
+            .filter_map(|l| l.split("cpu ms=").nth(1)?.parse().ok())
+            .collect()
+    };
+    drop(session);
+    // The first sample after it may hold the work of seeing it go.
+    let before = samples(&pane.trace()).len();
+    pane.wait_trace("cpu ms=", before + 3);
+    let cpu = samples(&pane.trace());
+    let idled = cpu[before + 2] - cpu[before];
+    assert!(idled < 400.0, "the pane spun: {cpu:?}");
+    assert_eq!(
+        pane.trace().matches(" begin ").count(),
+        began,
+        "no more updates"
+    );
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+}
+
+#[test]
+fn a_pane_given_a_line_that_is_gone_opens_without_one() {
+    let mut pane = Pane::start(
+        "no-agent",
+        &fixture("dashboard.json"),
+        &[("TILES_TEST_AGENT", "/dev/null:0000000000000001")],
+    );
+    pane.first_frame();
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(has(&out, b"line to the agent is gone"));
+}
+
+/// A server's end of a line, as ADR-073 gives it: a raw pseudo-terminal whose
+/// window size is the token in its address.
+#[cfg(debug_assertions)]
+struct Line {
+    master: std::fs::File,
+    _slave: std::os::fd::OwnedFd,
+    address: String,
+}
+
+#[cfg(debug_assertions)]
+impl Line {
+    fn new() -> Self {
+        use rustix::fs::{Mode, OFlags};
+        use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+        use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
+        let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+        grantpt(&master).unwrap();
+        unlockpt(&master).unwrap();
+        let path = ptsname(&master, Vec::new()).unwrap().into_string().unwrap();
+        let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC;
+        let slave = rustix::fs::open(path.as_str(), flags, Mode::empty()).unwrap();
+        let mut raw = tcgetattr(&slave).unwrap();
+        raw.make_raw();
+        tcsetattr(&slave, OptionalActions::Now, &raw).unwrap();
+        let size = Winsize {
+            ws_row: 0x0102,
+            ws_col: 0x0304,
+            ws_xpixel: 0x0506,
+            ws_ypixel: 0x0708,
+        };
+        tcsetwinsize(&slave, size).unwrap();
+        Self {
+            master: std::fs::File::from(master),
+            _slave: slave,
+            address: format!("{path}:0102030405060708"),
+        }
+    }
+
+    /// Whether no pane took it: its window size is still its token.
+    fn waits(&self) -> bool {
+        let size = rustix::termios::tcgetwinsize(&self.master).unwrap();
+        [size.ws_row, size.ws_col, size.ws_xpixel, size.ws_ypixel]
+            == [0x0102, 0x0304, 0x0506, 0x0708]
+    }
+
+    /// The next thing the pane says.
+    fn hear(&mut self) -> serde_json::Value {
+        let mut line = Vec::new();
+        let mut byte = [0];
+        while self.master.read(&mut byte).unwrap() == 1 && byte != *b"\n" {
+            line.push(byte[0]);
+        }
+        serde_json::from_slice(&line).unwrap()
+    }
+}
+
+// ADR-073: what Ghostty types into a split names no line; the split's
+// environment does, and no program the pane starts gets it from there.
+#[cfg(debug_assertions)]
+#[test]
+fn a_linked_pane_takes_the_line_in_its_environment_and_hands_it_to_no_child() {
+    let mut line = Line::new();
+    let mut pane = Pane::start(
+        "linked",
+        &fixture("dashboard.json"),
+        &[("TILES_PANE_LINE", line.address.as_str())],
+    );
+    pane.first_frame();
+    let hello = line.hear();
+    assert!(!line.waits());
+    assert!(
+        hello.to_string().contains(&pane.child.id().to_string()),
+        "{hello}"
+    );
+    #[cfg(target_os = "linux")]
+    {
+        let environ = std::fs::read(format!("/proc/{}/environ", pane.child.id())).unwrap();
+        assert!(has(&environ, b"TILES_CACHE_DIR="));
+        assert!(!has(&environ, b"0102030405060708"));
+        assert!(!has(&environ, b"TILES_PANE_LINE"));
+    }
+    pane.send(b"q");
+    let (status, out, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(!has(&out, b"line to the agent is gone"));
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_linked_pane_without_its_own_line_is_refused_and_takes_no_other() {
+    let other = Line::new();
+    let path = other.address.rsplit_once(':').unwrap().0;
+    let stale = format!("{path}:0102030405060709");
+    let shown = |flags: &[&str], address: Option<&str>| {
+        let mut cmd = std::process::Command::new(TILES);
+        cmd.arg("pane")
+            .arg(fixture("dashboard.json"))
+            .args(flags)
+            .env_remove("TILES_PANE_LINE")
+            .stdin(std::process::Stdio::null());
+        if let Some(address) = address {
+            cmd.env("TILES_PANE_LINE", address);
+        }
+        let out = cmd.output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{address:?}");
+        assert_eq!(out.stdout, b"", "{address:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    for address in [
+        None,
+        Some(""),
+        Some("/dev/null:0000000000000001"),
+        Some("--trace"),
+        Some(path),
+        Some(stale.as_str()),
+    ] {
+        assert_eq!(
+            shown(&["--linked"], address),
+            "tiles pane: this pane's line to the agent is gone\n",
+            "{address:?}"
+        );
+    }
+    // The command's own address comes before the variable's, and without the
+    // flag the variable names nothing.
+    let own = ["--linked", "--agent", "/dev/null:0000000000000001"];
+    assert_eq!(
+        shown(&own, Some(&other.address)),
+        "tiles pane: this pane's line to the agent is gone\n"
+    );
+    let unlinked = shown(&[], Some(&other.address));
+    assert!(!unlinked.contains("line to the agent"), "{unlinked}");
+    assert!(other.waits());
+}
+
+// ADR-013: neither the Omni host nor a digest of it is in a result.
+#[cfg(debug_assertions)]
+#[test]
+fn no_pane_result_tells_the_sessions_omni_from_another() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-marks-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut session = Session::start_with(
+        &dir.join("cache"),
+        &[
+            ("TILES_OMNI_URL", "https://acme.omniapp.co"),
+            ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+            (
+                "TILES_OMNI_MODEL_ID",
+                "4f8c2a1e-0b7d-4c55-9a3e-2d1f6b8e9c01",
+            ),
+        ],
+    );
+    let call: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap()).unwrap();
+    let drawn = session.call("chart", &call);
+    let id = &drawn.split("(id ").nth(1).unwrap()[..6];
+    let opened = session.call("pane_open", &serde_json::json!({ "card": id }));
+    let state = session.call("pane_state", &serde_json::json!({}));
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+    for said in [opened, state] {
+        assert!(
+            !said.contains("acme") && !said.contains("omniapp"),
+            "{said}"
+        );
+        assert!(!said.contains("omni_planted"), "{said}");
+        assert!(!said.contains("4f8c2a1e"), "{said}");
+        assert!(
+            said.split(|c: char| !c.is_ascii_hexdigit())
+                .all(|run| run.len() < 32),
+            "{said}"
+        );
+    }
+}
+
+/// A pane on a card with rows of its own that was asked for one of Omni's,
+/// which never answers: the pane, its line, the Omni and the directory of its
+/// cards.
+#[cfg(debug_assertions)]
+fn loading(name: &str) -> (Pane, Line, std::net::TcpListener, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-{name}s-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cards = dir.join("cache");
+    let cache = tiles_mcp::cache::Cache::open(&cards).unwrap();
+    for (id, data) in [
+        (
+            "a1b2c3",
+            r#"{"rows":[{"o.region":"Germany","o.revenue":5},{"o.region":"France","o.revenue":3}]}"#,
+        ),
+        (
+            "d4e5f6",
+            r#"{"omni":{"topic":"orders","fields":["o.region","o.revenue"]}}"#,
+        ),
+    ] {
+        let data: serde_json::Value = serde_json::from_str(data).unwrap();
+        let call = serde_json::json!({
+            "v": 1, "form": "bar", "title": "Revenue by region",
+            "claim": { "kind": "rank", "tone": "neutral" },
+            "fields": { "x": "o.region", "y": "o.revenue" },
+            "data": data,
+        });
+        cache
+            .write_call(id, &serde_json::json!({ "call": call }))
+            .unwrap();
+    }
+    // Connections wait in its backlog.
+    let omni = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://127.0.0.1:{}", omni.local_addr().unwrap().port());
+    let mut line = Line::new();
+    let address = line.address.clone();
+    let mut pane = Pane::start(
+        name,
+        Path::new("a1b2c3"),
+        &[
+            ("TILES_CACHE_DIR", cards.to_str().unwrap()),
+            ("TILES_TEST_AGENT", &address),
+            ("TILES_OMNI_URL", &url),
+            ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+            ("TILES_OMNI_MODEL_ID", ""),
+        ],
+    );
+    pane.first_frame();
+    assert_eq!(line.hear()["say"], "hello");
+    assert_eq!(line.hear()["say"], "ready");
+    writeln!(
+        line.master,
+        r#"{{"ask":"omni","url":"{url}/api","model":null}}"#
+    )
+    .unwrap();
+    writeln!(line.master, r#"{{"ask":"show","n":1,"card":"d4e5f6"}}"#).unwrap();
+    assert_eq!(line.hear(), serde_json::json!({ "say": "taken", "n": 1 }));
+    pane.wait_for("opening card d4e5f6…".as_bytes());
+    (pane, line, omni, dir)
+}
+
+// ADR-073: a card that loads takes none of the ways out from the user.
+#[cfg(debug_assertions)]
+#[test]
+fn while_another_card_loads_the_pane_ends_at_once_when_asked() {
+    for way in ["q", "TERM", "HUP", "gone"] {
+        let (mut pane, line, omni, dir) = loading(&format!("loading-{way}"));
+        let asked = Instant::now();
+        match way {
+            "q" => pane.send(b"q"),
+            "gone" => drop(line),
+            signal => {
+                let killed = std::process::Command::new("kill")
+                    .args([format!("-{signal}"), pane.child.id().to_string()])
+                    .status()
+                    .unwrap();
+                assert!(killed.success());
+            }
+        }
+        if way == "gone" {
+            // Its server went, which leaves the pane to the user.
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(pane.child.try_wait().unwrap().is_none());
+            pane.send(b"q");
+        }
+        let status = pane.child.wait().unwrap();
+        let waited = asked.elapsed();
+        assert!(status.success(), "{way}: {status:?}");
+        assert!(waited < Duration::from_millis(1300), "{way}: {waited:?}");
+        let (_, out, _) = pane.finish();
+        assert!(out.ends_with(LEAVE), "{way}");
+        drop(omni);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+// The card on screen answers as before, its picks are the agent's to read, and
+// a query that failed is not one another pane would do better.
+#[cfg(debug_assertions)]
+#[test]
+fn while_another_card_loads_the_one_on_screen_answers() {
+    let (mut pane, mut line, omni, dir) = loading("loading-live");
+    let picked = |line: &mut Line, n: u32| {
+        writeln!(line.master, r#"{{"ask":"state","n":{n},"shared":[]}}"#).unwrap();
+        let said = line.hear();
+        assert_eq!(
+            (&said["say"], &said["card"]),
+            (&"state".into(), &"a1b2c3".into())
+        );
+        said["report"]["picks"].as_array().unwrap().len()
+    };
+    assert_eq!(picked(&mut line, 2), 0);
+    // Along the middle of the card until a bar was clicked.
+    let mut n = 3;
+    for y in (40..1200).step_by(24) {
+        pane.send(&report(0, 900, y, 'M'));
+        std::thread::sleep(Duration::from_millis(60));
+        n += 1;
+        if picked(&mut line, n) == 1 {
+            break;
+        }
+    }
+    assert_eq!(picked(&mut line, n + 1), 1, "no bar was clicked");
+    pane.pty.resize(size(ROWS, COLS - 40)).unwrap();
+    pane.wait_trace("kind=resize bytes", 1);
+    let mut from = pane.seen.len();
+    pane.send(&report(0, 4, 4, 'M'));
+    from = pane.wait_from(from, "opening card d4e5f6…".as_bytes());
+    // A second one is not asked for beside it.
+    writeln!(
+        line.master,
+        r#"{{"ask":"show","n":{},"card":"a1b2c3"}}"#,
+        n + 2
+    )
+    .unwrap();
+    assert_eq!(line.hear()["say"], "taken");
+    let refused = line.hear();
+    assert_eq!(
+        (&refused["say"], &refused["why"]),
+        (&"kept".into(), &"another card is loading".into())
+    );
+    drop(omni);
+    let kept = line.hear();
+    assert_eq!(
+        kept,
+        serde_json::json!({
+            "say": "kept", "n": 1, "elsewhere": false,
+            "why": "its rows could not be fetched or drawn; draw the chart again with \
+                    the chart tool to read why",
+        })
+    );
+    pane.wait_from(from, b"not opened");
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    assert!(trace.contains("kind=click bytes"), "{trace}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// What the terminal sent before the pane left is not the shell's to read.
+#[test]
+fn a_report_on_its_way_as_the_pane_ends_is_typed_into_nothing() {
+    use rustix::fs::{Mode, OFlags};
+    use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
+    let mut pane = Pane::start("in-flight", &fixture("dashboard.json"), &[]);
+    pane.first_frame();
+    let path = rustix::pty::ptsname(&pane.pty, Vec::new())
+        .unwrap()
+        .into_string()
+        .unwrap();
+    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::NONBLOCK;
+    let next = rustix::fs::open(path.as_str(), flags, Mode::empty()).unwrap();
+    // More than one read takes, so some of it is there as `q` is acted on.
+    // A write that large reaches the terminal in parts, and one that came
+    // after the pane threw its input away would be left: so all of it is
+    // written while the pane is stopped, and only then does it go on.
+    let mut sent = b"q".to_vec();
+    sent.extend(b"\x1b[I".repeat(1800));
+    let pid = pane.child.id().to_string();
+    let signal = |name: &str| {
+        let sent = std::process::Command::new("kill")
+            .args([format!("-{name}"), pid.clone()])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+    };
+    signal("STOP");
+    let stopped = Instant::now() + Duration::from_secs(10);
+    while !std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid])
+        .output()
+        .is_ok_and(|ps| String::from_utf8_lossy(&ps.stdout).trim().starts_with('T'))
+    {
+        assert!(Instant::now() < stopped, "the pane did not stop");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    pane.send(&sent);
+    signal("CONT");
+    let status = pane.child.wait().unwrap();
+    assert!(status.success(), "{status:?}");
+    let mut raw = tcgetattr(&next).unwrap();
+    raw.make_raw();
+    tcsetattr(&next, OptionalActions::Now, &raw).unwrap();
+    let mut left = [0u8; 256];
+    assert_eq!(
+        rustix::io::read(&next, &mut left),
+        Err(rustix::io::Errno::AGAIN),
+        "left for the next reader"
+    );
+    let (_, out, _) = pane.finish();
+    assert!(out.ends_with(LEAVE));
+}
+
+// A stopped pane's terminal is the shell's: no report reaches it as typed
+// text, and the pane is drawn again when it goes on.
+#[test]
+fn a_stopped_pane_gives_the_screen_back_and_takes_it_again() {
+    let mut pane = Pane::start("stopped", &fixture("dashboard.json"), &[]);
+    let first = pane.first_frame();
+    let signal = |pane: &Pane, name: &str| {
+        let sent = std::process::Command::new("kill")
+            .args([format!("-{name}"), pane.child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+    };
+    signal(&pane, "TSTP");
+    let left = pane.wait_from(first, LEAVE);
+    std::thread::sleep(Duration::from_millis(200));
+    let pid = pane.child.id().to_string();
+    let ps = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&ps.stdout).trim().starts_with('T'),
+        "{ps:?}"
+    );
+    assert!(
+        !has(&pane.seen[left..], b"\x1b[?10"),
+        "nothing is turned on while it is stopped"
+    );
+    signal(&pane, "CONT");
+    for on in [
+        &b"\x1b[?1049h"[..],
+        b"\x1b[?1004h",
+        b"\x1b[?1003h",
+        b"\x1b[?1016h",
+        b" quit",
+        b"\x1b[?2026l",
+    ] {
+        pane.wait_from(left, on);
+    }
+    pane.send(b"q");
+    let (status, out, trace) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(out.ends_with(LEAVE));
+    assert_eq!(out.windows(LEAVE.len()).filter(|w| *w == LEAVE).count(), 2);
+    assert_eq!(updates(&trace, "resize").len(), 1, "{trace}");
+}
+
+// ADR-013: a refusal of a fetched card may quote a row, so the server is told
+// only that there was one; the user reads the rest on the pane's terminal.
+#[cfg(debug_assertions)]
+#[test]
+fn a_fetched_cards_refusal_reaches_the_server_without_its_words() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-refusals-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, data, why) in [
+        (
+            "refused-omni",
+            r#"{"omni":{"topic":"orders","fields":["o.region","o.revenue"]}}"#,
+            &b"could not connect to Omni"[..],
+        ),
+        (
+            "refused-warehouse",
+            r#"{"warehouse":{"sql":"SELECT 1 FROM {{ ref('fct') }}","target":"dev"}}"#,
+            b"no warehouse is configured",
+        ),
+    ] {
+        let card = dir.join(format!("{name}.json"));
+        let call = format!(
+            r#"{{"v":1,"form":"column","title":"Revenue by region",
+              "claim":{{"kind":"rank","tone":"good"}},
+              "fields":{{"x":"o.region","y":"o.revenue"}},"data":{data}}}"#
+        );
+        std::fs::write(&card, call).unwrap();
+        let mut line = Line::new();
+        writeln!(
+            line.master,
+            r#"{{"ask":"omni","url":"https://127.0.0.1:9/api","model":null}}"#
+        )
+        .unwrap();
+        let address = line.address.clone();
+        let pane = Pane::start(
+            name,
+            &card,
+            &[
+                ("TILES_TEST_AGENT", &address),
+                ("TILES_OMNI_URL", "https://127.0.0.1:9"),
+                ("TILES_OMNI_API_KEY", "omni_planted_key_7Yq2xL9vR4"),
+                ("TILES_OMNI_MODEL_ID", ""),
+            ],
+        );
+        assert_eq!(line.hear()["say"], "hello");
+        assert_eq!(
+            line.hear(),
+            serde_json::json!({
+                "say": "failed",
+                "why": "its rows could not be fetched or drawn; draw the chart again with \
+                        the chart tool to read why",
+            })
+        );
+        let (status, out, _) = pane.finish();
+        assert!(!status.success(), "{status:?}");
+        assert!(has(&out, why), "{}", String::from_utf8_lossy(&out));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ADR-073: a pane an agent opened reaches Omni only as its session does, and
+// says which of the two is wrong, on its own terminal and to the server.
+#[cfg(debug_assertions)]
+#[test]
+fn a_split_without_the_sessions_omni_login_says_so_to_the_agent() {
+    const KEY: &str = "omni_planted_key_7Yq2xL9vR4";
+    const MODEL: &str = "4f8c2a1e-0b7d-4c55-9a3e-2d1f6b8e9c01";
+    const OTHER_MODEL: &str = "the Omni model limit in this split's environment is not the \
+        agent's session's; set TILES_OMNI_MODEL_ID where the terminal starts to what the \
+        session has, or unset it if the session has none";
+    let dir = std::env::temp_dir().join(format!("tiles-pane-logins-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let card = dir.join("omni.json");
+    std::fs::write(
+        &card,
+        r#"{"v":1,"form":"column","title":"Revenue by region",
+          "claim":{"kind":"rank","tone":"good"},
+          "fields":{"x":"orders.region","y":"orders.revenue"},
+          "data":{"omni":{"topic":"orders","fields":["orders.region","orders.revenue"]}}}"#,
+    )
+    .unwrap();
+    let said = r#"{"ask":"omni","url":"https://acme.omniapp.co/api","model":null}"#;
+    let limited = &said.replace("null", &format!("\"{MODEL}\""));
+    let mut cases = vec![
+        (
+            "no-limit",
+            limited.as_str(),
+            ["https://acme.omniapp.co", KEY, ""],
+            OTHER_MODEL,
+        ),
+        (
+            "own-limit",
+            said,
+            ["https://acme.omniapp.co", KEY, MODEL],
+            OTHER_MODEL,
+        ),
+        (
+            "other-login",
+            said,
+            ["https://other.omniapp.co", KEY, ""],
+            "the Omni login in this split's environment is for another Omni URL than the agent's \
+             session uses; export the session's login where the terminal starts",
+        ),
+        (
+            "no-session",
+            "",
+            ["https://acme.omniapp.co", KEY, ""],
+            "this pane's line to the agent's session is gone, so which Omni URL the session uses \
+             is not known; ask the agent to open the pane again, or run tiles pane with the card \
+             id alone",
+        ),
+        (
+            "without-omni",
+            said,
+            ["https://acme.omniapp.co", KEY, ""],
+            "tiles run started this session without Omni, so Omni stays off in it; set Omni up \
+             where tiles run sees it (docs/omni.md) and start the session again",
+        ),
+    ];
+    // A Mac's login Keychain may hold a login of its own.
+    if !cfg!(target_os = "macos") {
+        let why = "no Omni login in this split's environment; export it where the terminal \
+                   starts, or use tiles omni set-key";
+        cases.extend(["uncounted-cli-login", "no-login"].map(|n| (n, said, [""; 3], why)));
+    }
+    for (name, said, [url, key, model], why) in cases {
+        // `TILES_RUN_OMNI` and the Omni CLI's pair.
+        let [run, cli_url, cli_token] = match name {
+            "without-omni" => ["0", "", ""],
+            "uncounted-cli-login" => ["", "https://acme.omniapp.co", KEY],
+            _ => ["1", "", ""],
+        };
+        let mut line = Line::new();
+        writeln!(line.master, "{said}").unwrap();
+        let address = line.address.clone();
+        let pane = Pane::start(
+            name,
+            &card,
+            &[
+                ("TILES_TEST_AGENT", &address),
+                ("TILES_RUN_OMNI", run),
+                ("TILES_OMNI_URL", url),
+                ("TILES_OMNI_API_KEY", key),
+                ("TILES_OMNI_MODEL_ID", model),
+                ("OMNI_BASE_URL", cli_url),
+                ("OMNI_API_TOKEN", cli_token),
+            ],
+        );
+        assert_eq!(line.hear()["say"], "hello");
+        assert_eq!(
+            line.hear(),
+            serde_json::json!({ "say": "failed", "why": why })
+        );
+        let (status, out, _) = pane.finish();
+        assert!(!status.success(), "{status:?}");
+        assert!(has(&out, &why.as_bytes()[..40]));
+        assert!(!has(&out, KEY.as_bytes()));
+        assert!(!has(&out, b"omniapp"));
+        assert!(!has(&out, MODEL.as_bytes()));
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

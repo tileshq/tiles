@@ -176,6 +176,7 @@ name = "tiles-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
+ "serde",
  "serde_json",
  "tiles-intent",
  "tiles-term",

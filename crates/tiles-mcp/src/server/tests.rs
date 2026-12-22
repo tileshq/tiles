@@ -11,7 +11,7 @@ use tiles_intent::source::Table;
 use super::{Browse, MAX_LINE_BYTES, PROTOCOL_VERSIONS, Server};
 use crate::cache::Cache;
 use crate::card::tests::FakePainter;
-use crate::card::{Fetched, Look, Query};
+use crate::card::{self, Fetched, Look, Query};
 use crate::instructions::Draw;
 
 struct FakeOmni;
@@ -82,7 +82,9 @@ fn with_draw<T>(
         fetch,
         browse: browse.then_some(&omni as &dyn Browse),
         sources: Vec::new(),
+        panes: None,
         cache: Ok(cache()),
+        drawn: std::cell::RefCell::default(),
         look: &look,
         draw,
         companion,
@@ -998,7 +1000,9 @@ fn with_theme_fetch<T>(
         fetch,
         browse: None,
         sources: Vec::new(),
+        panes: None,
         cache: Cache::open(&dir.join("cache")),
+        drawn: std::cell::RefCell::default(),
         look: &look,
         draw: Draw::Block,
         companion: false,
@@ -1063,7 +1067,9 @@ fn theme_said(vars: &[(&str, String)], args: Value) -> (String, bool) {
         fetch: &no_omni,
         browse: None,
         sources: Vec::new(),
+        panes: None,
         cache: Err("no cache".into()),
+        drawn: std::cell::RefCell::default(),
         look: &Look::default,
         draw: Draw::Block,
         companion: false,
@@ -1220,7 +1226,9 @@ fn chart_said(dir: &std::path::Path, spoil: impl FnOnce()) -> String {
         fetch: &no_omni,
         browse: None,
         sources: Vec::new(),
+        panes: None,
         cache: Cache::open(dir),
+        drawn: std::cell::RefCell::default(),
         look: &Look::default,
         draw: Draw::Block,
         companion: false,
@@ -1350,7 +1358,9 @@ fn a_cache_that_cannot_be_opened_is_named_in_the_log() {
         fetch: &no_omni,
         browse: None,
         sources: Vec::new(),
+        panes: None,
         cache: Cache::open(&cache),
+        drawn: std::cell::RefCell::default(),
         look: &Look::default,
         draw: Draw::Block,
         companion: false,
@@ -1789,7 +1799,9 @@ fn with_warehouse<T>(
         fetch,
         browse: None,
         sources: vec![(source as &dyn crate::source::Source, warehouse_offer())],
+        panes: None,
         cache: Cache::open(&dir),
+        drawn: std::cell::RefCell::default(),
         look: &look,
         draw: Draw::Block,
         companion: false,
@@ -2017,7 +2029,9 @@ fn the_tool_says_when_several_charts_are_one_call() {
             fetch: server.fetch,
             browse: None,
             sources: Vec::new(),
+            panes: None,
             cache: Err("no cache".into()),
+            drawn: std::cell::RefCell::default(),
             look: &look,
             draw: Draw::Block,
             companion: false,
@@ -2048,6 +2062,264 @@ fn a_server_that_is_told_nothing_describes_its_chart_tool_as_main_does() {
         assert!(tools.contains("make one call that draws them all"));
         assert!(!tools.contains("Two or more charts asked for together"));
     });
+}
+
+/// A pane that records what it is asked and answers with `said`.
+#[cfg(debug_assertions)]
+#[derive(Default)]
+struct FakePanes {
+    asked: std::cell::RefCell<Vec<String>>,
+    said: String,
+}
+
+#[cfg(debug_assertions)]
+impl super::Panes for FakePanes {
+    fn open(&self, id: &str, asks: card::Asks, shared: &[String]) -> Result<String, String> {
+        let omni = if asks.omni { " omni" } else { "" };
+        let shared = match shared {
+            [] => String::new(),
+            names => format!(" shared {}", names.join(",")),
+        };
+        self.asked
+            .borrow_mut()
+            .push(format!("open {id}{omni}{shared}"));
+        Ok(self.said.clone())
+    }
+
+    fn state(&self, card: Option<&str>, shared: &[String]) -> Result<String, String> {
+        let card = card.map_or(String::new(), |c| format!(" card {c}"));
+        self.asked
+            .borrow_mut()
+            .push(format!("state {}{card}", shared.join(",")));
+        Err(self.said.clone())
+    }
+}
+
+/// [`with_draw`]'s server with `panes`, over a cache of its own.
+#[cfg(debug_assertions)]
+fn with_panes<T>(
+    name: &str,
+    browse: bool,
+    shared: &[&str],
+    panes: &FakePanes,
+    f: impl FnOnce(&Server<'_>) -> T,
+) -> T {
+    let dir = std::env::temp_dir().join(format!("tiles-mcp-pane-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let omni = FakeOmni;
+    let server = Server {
+        painter: &FakePainter,
+        fetch: &no_omni,
+        browse: browse.then_some(&omni as &dyn Browse),
+        sources: Vec::new(),
+        panes: Some(panes),
+        cache: Cache::open(&dir),
+        drawn: std::cell::RefCell::default(),
+        look: &look,
+        draw: Draw::Block,
+        companion: false,
+        shared: shared.iter().map(|s| (*s).to_string()).collect(),
+        env: &no_env,
+    };
+    let out = f(&server);
+    let _ = std::fs::remove_dir_all(&dir);
+    out
+}
+
+#[cfg(debug_assertions)]
+fn pane_call(s: &Server<'_>, tool: &str, args: Value) -> Value {
+    ask(s, "tools/call", json!({ "name": tool, "arguments": args }))
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn the_pane_tools_are_listed_only_with_a_pane_and_opening_is_never_read_only() {
+    let names = |s: &Server<'_>| -> Vec<String> {
+        s.tools()["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    with_server(false, &no_omni, |s| {
+        assert_eq!(names(s), ["chart", "theme"]);
+        let r = pane_call(s, "pane_open", json!({ "card": "a1b2c3" }));
+        assert_eq!(r["error"]["message"], "unknown tool pane_open");
+    });
+    let panes = FakePanes::default();
+    for (browse, open_world) in [(false, false), (true, true)] {
+        with_panes("list", browse, &[], &panes, |s| {
+            let listed = s.tools();
+            let tools = listed["tools"].as_array().unwrap();
+            let [open, state] = &tools[tools.len() - 2..] else {
+                panic!()
+            };
+            assert_eq!(
+                [open["name"].as_str(), state["name"].as_str()].map(Option::unwrap),
+                crate::PANE_TOOLS
+            );
+            // The name an approval prompt shows, and "don't ask again" keeps.
+            assert_eq!(open["annotations"]["title"], "Open pane");
+            assert_eq!(state["annotations"]["title"], "Read pane");
+            assert_eq!(open["annotations"]["readOnlyHint"], false);
+            assert_eq!(open["annotations"]["openWorldHint"], open_world);
+            assert_eq!(state["annotations"]["readOnlyHint"], true);
+            assert_eq!(state["annotations"]["openWorldHint"], false);
+        });
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn the_pane_opens_only_a_card_by_its_id() {
+    let panes = FakePanes {
+        said: "opened".into(),
+        ..FakePanes::default()
+    };
+    with_panes("open", false, &[], &panes, |s| {
+        let drawn = text_of(&call(s, serde_json::from_str(INTENT).unwrap()));
+        let id = drawn.split("(id ").nth(1).unwrap()[..6].to_string();
+        let r = pane_call(s, "pane_open", json!({ "card": id }));
+        assert_eq!(r["result"]["isError"], false);
+        assert_eq!(text_of(&r), "opened");
+        assert_eq!(*panes.asked.borrow(), [format!("open {id}")]);
+        for bad in ["000000", "../../x", "A1B2C3", "", "a1b2c3 --agent x"] {
+            let r = pane_call(s, "pane_open", json!({ "card": bad }));
+            assert_eq!(r["result"]["isError"], true, "{bad}");
+            assert!(
+                text_of(&r).starts_with("Tiles' pane_open refused: "),
+                "{bad}"
+            );
+        }
+        for bad in [
+            json!({}),
+            json!({ "card": 1 }),
+            json!({ "card": id, "command": "x" }),
+            json!([]),
+        ] {
+            let r = pane_call(s, "pane_open", bad.clone());
+            assert_eq!(r["error"]["code"], -32602, "{bad}");
+        }
+        for bad in [
+            json!({ "x": 1 }),
+            json!({ "card": "../../x" }),
+            json!({ "card": 1 }),
+            json!({ "card": id, "x": 1 }),
+        ] {
+            let r = pane_call(s, "pane_state", bad.clone());
+            assert_eq!(r["error"]["code"], -32602, "{bad}");
+        }
+        assert_eq!(panes.asked.borrow().len(), 1, "nothing else reached it");
+        // Inbox 001: one read keyed by card id.
+        pane_call(s, "pane_state", json!({ "card": id }));
+        assert_eq!(panes.asked.borrow()[1], format!("state  card {id}"));
+    });
+}
+
+// ADR-073: the cache holds every session's cards, and a session opens only
+// the ones it drew itself.
+#[cfg(debug_assertions)]
+#[test]
+fn a_card_another_session_drew_opens_no_pane() {
+    let dir = std::env::temp_dir().join(format!("tiles-mcp-pane-shared-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let panes = FakePanes::default();
+    let omni = FakeOmni;
+    let session = || Server {
+        painter: &FakePainter,
+        fetch: &no_omni,
+        browse: Some(&omni as &dyn Browse),
+        sources: Vec::new(),
+        panes: Some(&panes),
+        cache: Cache::open(&dir),
+        drawn: std::cell::RefCell::default(),
+        look: &look,
+        draw: Draw::Block,
+        companion: false,
+        shared: Vec::new(),
+        env: &no_env,
+    };
+    let (first, second) = (session(), session());
+    let drawn = text_of(&call(&first, serde_json::from_str(INTENT).unwrap()));
+    let id = drawn.split("(id ").nth(1).unwrap()[..6].to_string();
+    let refused = pane_call(&second, "pane_open", json!({ "card": id }));
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert_eq!(
+        text_of(&refused),
+        format!(
+            "Tiles' pane_open refused: no card {id} drawn in this session; draw it with \
+             the chart tool and pass that result's card id"
+        )
+    );
+    assert!(panes.asked.borrow().is_empty());
+    let opened = pane_call(&first, "pane_open", json!({ "card": id }));
+    assert_eq!(opened["result"]["isError"], false, "{opened}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn opening_says_whether_the_cards_rows_come_from_omni() {
+    let panes = FakePanes::default();
+    with_panes("asks", true, &[], &panes, |s| {
+        let s = Server {
+            cache: s.cache.clone(),
+            fetch: &omni_rows,
+            drawn: std::cell::RefCell::default(),
+            sources: Vec::new(),
+            shared: Vec::new(),
+            ..*s
+        };
+        let mut asked = Vec::new();
+        for (intent, omni) in [(INTENT, ""), (OMNI_INTENT, " omni")] {
+            let drawn = text_of(&call(&s, serde_json::from_str(intent).unwrap()));
+            let id = id_of(&drawn);
+            pane_call(&s, "pane_open", json!({ "card": id }));
+            asked.push(format!("open {id}{omni}"));
+        }
+        assert_eq!(*panes.asked.borrow(), asked);
+    });
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn reading_the_pane_passes_only_the_origins_the_user_opted_in_to() {
+    let panes = FakePanes::default();
+    with_panes("shared-none", true, &[], &panes, |s| {
+        pane_call(s, "pane_state", json!({}));
+    });
+    with_panes("shared-omni", true, &["Omni"], &panes, |s| {
+        pane_call(s, "pane_state", json!({}));
+    });
+    assert_eq!(*panes.asked.borrow(), ["state ", "state Omni"]);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn the_hostile_corpus_never_reaches_a_pane_result_raw() {
+    for e in corpus() {
+        let panes = FakePanes {
+            said: e.clone(),
+            ..FakePanes::default()
+        };
+        with_panes("hostile", false, &[], &panes, |s| {
+            let drawn = text_of(&call(s, serde_json::from_str(INTENT).unwrap()));
+            let id = drawn.split("(id ").nth(1).unwrap()[..6].to_string();
+            for r in [
+                pane_call(s, "pane_open", json!({ "card": id })),
+                pane_call(s, "pane_open", json!({ "card": e })),
+                pane_call(s, "pane_state", json!({})),
+            ] {
+                let text = text_of(&r);
+                assert!(
+                    text.lines()
+                        .all(|l| !l.chars().any(tiles_intent::text::is_unsafe_char)),
+                    "{e:?}: {text:?}"
+                );
+            }
+        });
+    }
 }
 
 /// A card under `row` or `rows` that is no object, such as data rows sent
