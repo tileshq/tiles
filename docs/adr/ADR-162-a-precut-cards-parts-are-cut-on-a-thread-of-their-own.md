@@ -30,27 +30,22 @@ On 21 December it was decided to move the cutting onto a worker thread, as the c
 
 Each step in ms:
 - main is 00126bb0;
-- "this change" is this branch;
-- "with the stale-edge fix" is that branch's head applied on top, its row cuts asked of the cutter, in a scratch build.
+- "this change" is this branch's cutter, with an entrance sent ahead encoded when it is queued, as here.
 
 Release build, `TILES_SCALE=2`, a 16x34 px cell, 160 columns, 100x160 screen, the first row 2 s after the card is in the cache. "Foot" is a block typed at the foot of a full screen, where parts are cut. "Top" is one with room on screen, where the whole card goes up uncut.
 
 | Card | Where | Build | Largest feed | Largest tick |
 |---|---|---|---|---|
 | Dashboard (152x61) | foot | main | 233 | 135 |
-| Dashboard (152x61) | foot | this change | 4.6 | 2.8 |
-| Dashboard (152x61) | foot | with the stale-edge fix | 3.7 | 3.2 |
+| Dashboard (152x61) | foot | this change | 2.95 | 7.30 |
 | Dashboard (152x61) | top | main | 2.6 | 7.1 |
-| Dashboard (152x61) | top | this change | 2.8 | 1.8 |
-| Dashboard (152x61) | top | with the stale-edge fix | 2.5 | 0.6 |
+| Dashboard (152x61) | top | this change | 2.66 | 8.21 |
 | Single card (38x15) | foot | main | 6.3 | 6.7 |
-| Single card (38x15) | foot | this change | 1.4 | 1.5 |
-| Single card (38x15) | foot | with the stale-edge fix | 1.0 | 1.0 |
+| Single card (38x15) | foot | this change | 1.43 | 1.31 |
 | Single card (38x15) | top | main | 1.4 | 1.2 |
-| Single card (38x15) | top | this change | 1.3 | 1.2 |
-| Single card (38x15) | top | with the stale-edge fix | 1.3 | 1.3 |
+| Single card (38x15) | top | this change | 1.33 | 1.14 |
 
-The "top" rows of this change and of the stale-edge fix were measured with an entrance sent ahead encoded a frame at a time as each tick sent it. That encoding is left to ADR-161: here the frames are encoded when they are queued, as on main, so a top tick is as main's, within the budget.
+The largest single step in any run of this change was 8.97 ms, under the 16 ms budget. The later queue changes (a card's newest owed part, a part asked ahead promoted to owed, its stale parts ahead dropped) were not timed again: they only move entries in the queue. The stale-edge fix on top was measured only with an entrance sent ahead encoded a frame at a time; with every frame encoded when queued, as here, its dashboard's first tick took 15 to 20 ms, so that encoding lands with ADR-161, which must measure it again.
 
 On main, the dashboard typed at the foot was last placed 6.4 s after its first row, as the relay fell behind the harness. With this change it is last placed 1.2 s after its first row, as soon as its last row is typed.
 
