@@ -690,7 +690,7 @@ fn check_only_reports() {
     let e = m.run(&check).unwrap_err();
     assert_eq!(
         e,
-        "cannot read the latest release of tileshq/tiles: GitHub answered 404; gh is not on PATH, and GitHub answers an anonymous request only for a public repository"
+        "cannot read the latest release of tileshq/tiles: GitHub answered 404; gh is not on PATH"
     );
     m.assert_clean();
 }
@@ -844,11 +844,11 @@ fn offline_without_gh_the_steps_for_a_download_by_hand_are_printed() {
     assert_eq!(
         rest,
         format!(
-            "  1. open https://github.com/tileshq/tiles/releases/latest in a browser signed in to GitHub as an account that can read tileshq/tiles
+            "  1. open https://github.com/tileshq/tiles/releases/latest in a browser
   2. download tiles-<tag>-{TARGET}.tar.gz, SHA256SUMS and SHA256SUMS.sig
   3. run TILES_ARCHIVE=~/Downloads/tiles-<tag>-{TARGET}.tar.gz TILES_SUMS=~/Downloads/SHA256SUMS tiles update
      with <tag> the release's tag, such as v0.1.5
-tiles update checks SHA256SUMS.sig against the Tiles release key and the archive against SHA256SUMS, then removes the quarantine flag the browser adds. Or install gh, run gh auth login, then tiles update"
+tiles update checks SHA256SUMS.sig against the Tiles release key and the archive against SHA256SUMS, then removes the quarantine flag the browser adds"
         )
     );
     // A named release that cannot be downloaded names its own page.
@@ -911,7 +911,7 @@ fn the_public_release_is_fetched_over_https_only_from_the_releases_host() {
     );
     assert_eq!(
         std::fs::read_to_string(m.root.join("curl.log")).unwrap(),
-        "-fsSL --connect-timeout 10 --max-filesize 268435456 --proto =https --proto-redir =https --tlsv1.2 -w %{http_code} %{url_effective} -o /dev/null https://github.com/tileshq/tiles/releases/latest\n"
+        "-fsSL --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-filesize 268435456 --proto =https --proto-redir =https --tlsv1.2 -w %{http_code} %{url_effective} -o /dev/null https://github.com/tileshq/tiles/releases/latest\n"
     );
     assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
     m.assert_clean();
@@ -945,7 +945,7 @@ fn assert_cannot_run_gh(m: &Machine, why: &str) {
     assert_eq!(
         check,
         format!(
-            "cannot read the latest release of tileshq/tiles: GitHub answered 404; cannot run gh: {why}, and GitHub answers an anonymous request only for a public repository"
+            "cannot read the latest release of tileshq/tiles: GitHub answered 404; cannot run gh: {why}"
         )
     );
     for said in [e, check] {
@@ -1631,16 +1631,22 @@ fn a_tiles_the_package_installed_is_updated_by_the_next_package() {
     std::fs::write(&package, "x").unwrap();
     let link = dir.join("link");
     std::os::unix::fs::symlink(&package, &link).unwrap();
-    assert_eq!(installed(false, Some(&link), &package), Installed::Package);
     assert_eq!(
-        installed(true, Some(&link), &package),
+        installed(false, Some(&link), &package, None),
+        Installed::Package
+    );
+    assert_eq!(
+        installed(true, Some(&link), &package, None),
         Installed::InPlace,
         "TILES_BIN_DIR names where tiles update writes"
     );
     let other = dir.join("other");
     std::fs::write(&other, "x").unwrap();
-    assert_eq!(installed(false, Some(&other), &package), Installed::InPlace);
-    assert_eq!(installed(false, None, &package), Installed::InPlace);
+    assert_eq!(
+        installed(false, Some(&other), &package, None),
+        Installed::InPlace
+    );
+    assert_eq!(installed(false, None, &package, None), Installed::InPlace);
     let why = elsewhere(&update, Installed::Package).expect("refused");
     assert!(
         why.contains("the Tiles package in /usr/local/bin/tiles"),
@@ -1704,13 +1710,13 @@ fn a_tiles_in_homebrews_cellar_is_homebrews_under_any_prefix() {
             dir.join(prefix).join("Cellar/tiles/0.3.1/bin/tiles"),
         ] {
             assert_eq!(
-                installed(false, Some(&running), &package),
+                installed(false, Some(&running), &package, None),
                 Installed::Homebrew,
                 "{}",
                 running.display()
             );
             assert_eq!(
-                installed(true, Some(&running), &package),
+                installed(true, Some(&running), &package, None),
                 Installed::InPlace,
                 "TILES_BIN_DIR names where tiles update writes"
             );
@@ -1729,16 +1735,25 @@ fn a_tiles_in_homebrews_cellar_is_homebrews_under_any_prefix() {
     let other = dir.join("opt/homebrew/Cellar/other/1.0.0/bin");
     std::fs::create_dir_all(&other).unwrap();
     std::fs::write(other.join("tiles"), "x").unwrap();
-    for running in [local.join("tiles"), own.join("tiles"), other.join("tiles")] {
+    // A Cellar's shape under a folder of another name is not a Cellar.
+    let not_cellar = dir.join("opt/homebrew/notcellar/tiles/1.0/bin");
+    std::fs::create_dir_all(&not_cellar).unwrap();
+    std::fs::write(not_cellar.join("tiles"), "x").unwrap();
+    for running in [
+        local.join("tiles"),
+        own.join("tiles"),
+        other.join("tiles"),
+        not_cellar.join("tiles"),
+    ] {
         assert_eq!(
-            installed(false, Some(&running), &package),
+            installed(false, Some(&running), &package, None),
             Installed::InPlace,
             "{}",
             running.display()
         );
     }
     assert_eq!(
-        installed(false, Some(&dir.join("gone/tiles")), &package),
+        installed(false, Some(&dir.join("gone/tiles")), &package, None),
         Installed::InPlace
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -1845,4 +1860,129 @@ fn after_a_no_op_update_a_tiles_off_path_beside_another_dest_is_never_kept() {
         Some(dest.as_path())
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_tiles_cargo_installed_is_cargos_by_its_home_or_its_record() {
+    let dir = scratch("from-cargo");
+    let package = dir.join("usr/local/bin/tiles");
+    // cargo install's default: <cargo home>/bin/tiles, and a link to it.
+    let home = dir.join("home/.cargo");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    std::fs::write(home.join("bin/tiles"), "x").unwrap();
+    std::fs::create_dir_all(dir.join("links")).unwrap();
+    std::os::unix::fs::symlink(home.join("bin/tiles"), dir.join("links/tiles")).unwrap();
+    for running in [home.join("bin/tiles"), dir.join("links/tiles")] {
+        assert_eq!(
+            installed(false, Some(&running), &package, Some(&home)),
+            Installed::Cargo,
+            "{}",
+            running.display()
+        );
+        assert_eq!(
+            installed(true, Some(&running), &package, Some(&home)),
+            Installed::InPlace,
+            "TILES_BIN_DIR names where tiles update writes"
+        );
+    }
+    // cargo install --root: a root whose .crates2.json lists tiles-cli with
+    // its tiles binary, whatever cargo's home is.
+    let root = dir.join("tools");
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    std::fs::write(root.join("bin/tiles"), "x").unwrap();
+    std::fs::write(
+        root.join(".crates2.json"),
+        r#"{"installs":{"tiles-cli 0.0.0 (git+https://github.com/tileshq/tiles?tag=v0.3.2#0123abcd)":{"bins":["tiles"]}}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        installed(false, Some(&root.join("bin/tiles")), &package, Some(&home)),
+        Installed::Cargo
+    );
+    // Not cargo's: a record of another package, a tiles beside no record,
+    // and one in a cargo home's bin under another name.
+    let other = dir.join("other");
+    std::fs::create_dir_all(other.join("bin")).unwrap();
+    std::fs::write(other.join("bin/tiles"), "x").unwrap();
+    std::fs::write(
+        other.join(".crates2.json"),
+        r#"{"installs":{"ripgrep 14.1.0 (registry+https://github.com/rust-lang/crates.io-index)":{"bins":["rg"]}}}"#,
+    )
+    .unwrap();
+    let plain = dir.join("plain/bin");
+    std::fs::create_dir_all(&plain).unwrap();
+    std::fs::write(plain.join("tiles"), "x").unwrap();
+    std::fs::write(home.join("bin/tiles-old"), "x").unwrap();
+    for running in [
+        other.join("bin/tiles"),
+        plain.join("tiles"),
+        home.join("bin/tiles-old"),
+    ] {
+        assert_eq!(
+            installed(false, Some(&running), &package, Some(&home)),
+            Installed::InPlace,
+            "{}",
+            running.display()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn tiles_update_writes_no_second_copy_beside_cargos_and_names_cargos_command() {
+    // The running tiles is cargo's: its home is the machine's bin's parent.
+    let mut m = Machine::new("cargo");
+    m.vars
+        .insert("CARGO_HOME".into(), m.root.display().to_string());
+    let install = "cargo install --locked --force --git https://github.com/tileshq/tiles --tag v9.9.9 tiles-cli";
+    assert_eq!(
+        m.run(&Args::default()).unwrap_err(),
+        format!(
+            "cargo installed this tiles, {}, so tiles update writes no second copy beside it: run {install} to update it, or cargo uninstall tiles-cli, then tiles update, to switch to the release build",
+            m.dest().display()
+        )
+    );
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    m.assert_clean();
+    let check = Args {
+        check: true,
+        ..Args::default()
+    };
+    assert_eq!(
+        m.run(&check).unwrap(),
+        [format!("Tiles v9.9.9 is available; run {install}")]
+    );
+    // At the latest release, there is nothing to update.
+    m.current = "9.9.9";
+    assert_eq!(
+        m.run(&Args::default()).unwrap(),
+        ["tiles 9.9.9 is already release v9.9.9; nothing to update"]
+    );
+    // The daily notice names the same command.
+    assert_eq!(
+        super::available(Version::parse("0.4.0").unwrap(), Installed::Cargo),
+        "Tiles v0.4.0 is available; run cargo install --locked --force --git https://github.com/tileshq/tiles --tag v0.4.0 tiles-cli"
+    );
+    let _ = std::fs::remove_dir_all(&m.root);
+}
+
+#[test]
+fn a_folder_tiles_update_cannot_write_names_the_next_step_and_keeps_the_old_tiles() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let m = Machine::new("unwritable");
+    let bin = m.root.join("bin");
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let got = m.run(&Args::default());
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let err = got.unwrap_err();
+    assert!(
+        err.starts_with(&format!("cannot write beside {}: ", m.dest().display()))
+            && err.ends_with(
+                "; set TILES_BIN_DIR to a folder you can write, then run tiles update again"
+            ),
+        "{err}"
+    );
+    assert_eq!(m.installed_says(), "tiles 0.1.4 (intent schema 1)\n");
+    m.assert_clean();
+    let _ = std::fs::remove_dir_all(&m.root);
 }

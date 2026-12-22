@@ -320,7 +320,7 @@ fn a_failed_brew_or_a_named_release_changes_nothing() {
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(
         String::from_utf8_lossy(&out.stderr),
-        "tiles: brew upgrade tileshq/tap/tiles failed (exit 1); nothing else was changed\n"
+        "tiles: brew upgrade tileshq/tap/tiles failed (exit 1); nothing else was changed. Fix what brew printed above and run tiles update again, or set TILES_BIN_DIR to update a copy of your own\n"
     );
     assert!(local.exists());
 

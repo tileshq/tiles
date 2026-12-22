@@ -35,7 +35,8 @@ sign() { # <SHA256SUMS> [key] [namespace]: writes <SHA256SUMS>.sig
 }
 name="tiles-v0.0.0-$target"
 mkdir "$work/$name"
-printf '#!/bin/sh\necho "$*" >> "$0.calls"\n[ "$1" != setup ] || [ ! -t 0 ] || echo "setup read a terminal" >> "$0.calls"\necho "tiles 0.0.0 (intent schema 1)"\n' > "$work/$name/tiles"
+# It logs its calls in tiles.calls beside it, whatever name it runs under.
+printf '#!/bin/sh\necho "$*" >> "${0%%/*}/tiles.calls"\n[ "$1" != setup ] || [ ! -t 0 ] || echo "setup read a terminal" >> "${0%%/*}/tiles.calls"\necho "tiles 0.0.0 (intent schema 1)"\n' > "$work/$name/tiles"
 chmod +x "$work/$name/tiles"
 tar -czf "$work/$name.tar.gz" -C "$work" "$name"
 ( cd "$work" && shasum -a 256 "$name.tar.gz" > SHA256SUMS )
@@ -113,11 +114,16 @@ grep -q "(installed $work/binq/tiles, tiles 0.0.0" "$work/outq.txt" || { cat "$w
 ! xattr -p com.apple.quarantine "$work/binq/tiles" >/dev/null 2>&1 || { echo "FAIL: installed binary still quarantined"; exit 1; }
 xattr -p com.apple.quarantine "$work/dl/$name.tar.gz" >/dev/null || { echo "FAIL: the download itself was changed"; exit 1; }
 
-# A binary that prints no version, exits on a signal, or is deleted as it is
-# written (Gatekeeper, endpoint security) is a failure, never "installed ()".
+# A binary that prints no version, exits on a signal, is deleted as it is
+# written (Gatekeeper, endpoint security) or prints another release's version
+# is a failure, never "installed ()", and the working tiles it was to replace
+# is left byte for byte as it was, with no temporary file beside it.
 refused() { # <label> <tiles script body> <expected message>
   bad="$work/bad-$1"
-  mkdir -p "$bad/$name"
+  mkdir -p "$bad/$name" "$bad/bin"
+  printf '#!/bin/sh\necho "tiles 0.3.1 (intent schema 1)"\n' > "$bad/bin/tiles"
+  chmod +x "$bad/bin/tiles"
+  cp -p "$bad/bin/tiles" "$bad/working"
   printf '#!/bin/sh\n%s\n' "$2" > "$bad/$name/tiles"
   chmod +x "$bad/$name/tiles"
   tar -czf "$bad/$name.tar.gz" -C "$bad" "$name"
@@ -128,12 +134,19 @@ refused() { # <label> <tiles script body> <expected message>
   fi
   ! grep -q "^installed" "$bad/out.txt" || { cat "$bad/out.txt"; echo "FAIL: $1 binary reported installed"; exit 1; }
   grep -q "$3" "$bad/out.txt" || { cat "$bad/out.txt"; echo "FAIL: $1 binary: no \"$3\""; exit 1; }
+  cmp -s "$bad/working" "$bad/bin/tiles" || { cat "$bad/out.txt"; echo "FAIL: $1 binary: the working tiles was replaced"; exit 1; }
+  [ "$(ls -A "$bad/bin")" = tiles ] || { ls -la "$bad/bin"; echo "FAIL: $1 binary: a file was left beside the working tiles"; exit 1; }
+  grep -qF "tiles: $bad/bin/tiles is kept as it was" "$bad/out.txt" || { cat "$bad/out.txt"; echo "FAIL: $1 binary: not said that the old tiles was kept"; exit 1; }
+}
+stopped() { # <label> <tiles script body> <expected message>
+  refused "$@"
   grep -q "Gatekeeper or the laptop's endpoint security" "$bad/out.txt" || { cat "$bad/out.txt"; echo "FAIL: $1 binary: Gatekeeper not named"; exit 1; }
   grep -q "Privacy & Security" "$bad/out.txt" || { cat "$bad/out.txt"; echo "FAIL: $1 binary: no next step"; exit 1; }
 }
-refused silent 'exit 0' "did not run and printed no version"
-refused killed 'kill -9 $$' "did not run and printed no version"
-refused removed 'rm -f "$0"; kill -9 $$' "was removed as soon as it was written"
+stopped silent 'exit 0' "did not run and printed no version"
+stopped killed 'kill -9 $$' "did not run and printed no version"
+stopped removed 'rm -f "$0"; kill -9 $$' "was removed as soon as it was written"
+refused other-version 'echo "tiles 6.6.6 (intent schema 1)"' "printed version 6.6.6, not the release's 0.0.0"
 
 # SHA256SUMS counts only with the release key's signature over it: one
 # rewritten for another archive under the old signature, one signed by another
@@ -192,7 +205,7 @@ while [ \$# -gt 0 ]; do
   case "\$1" in
     -o) out="\$2"; shift ;;
     -w) effective=1; shift ;;
-    --proto) shift ;;
+    --proto|--proto-redir) shift ;;
     -*) ;;
     *) url="\$1" ;;
   esac
@@ -207,9 +220,9 @@ printf '#!/bin/sh\necho "$*" >> "%s/gh.log"\nexit 1\n' "$work" > "$work/fakebin/
 chmod +x "$work/fakebin/gh"
 PATH="$work/fakebin:$PATH" TILES_BIN_DIR="$work/bin3" env -u TILES_RELEASES_REPO -u TILES_REPO sh "$installer" > "$work/out3.txt"
 grep -q "(installed $work/bin3/tiles, tiles 0.0.0" "$work/out3.txt" || { cat "$work/out3.txt"; echo "FAIL: curl install"; exit 1; }
-grep -q -- "--proto =https .* https://github.com/tileshq/tiles/releases/download/v0.0.0/$name.tar.gz\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: not downloaded over HTTPS from the releases repository"; exit 1; }
+grep -q -- "--proto =https --proto-redir =https .* https://github.com/tileshq/tiles/releases/download/v0.0.0/$name.tar.gz\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: not downloaded over HTTPS, redirects included, from the releases repository"; exit 1; }
 grep -q "https://github.com/tileshq/tiles/releases/download/v0.0.0/SHA256SUMS\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: SHA256SUMS not downloaded"; exit 1; }
-grep -q -- "--proto =https .* https://github.com/tileshq/tiles/releases/download/v0.0.0/SHA256SUMS.sig\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: SHA256SUMS.sig not downloaded over HTTPS"; exit 1; }
+grep -q -- "--proto =https --proto-redir =https .* https://github.com/tileshq/tiles/releases/download/v0.0.0/SHA256SUMS.sig\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: SHA256SUMS.sig not downloaded over HTTPS"; exit 1; }
 
 # TILES_RELEASES_REPO names another releases repository, as it does for
 # tiles update (ADR-032); TILES_REPO still works when it is unset.
@@ -298,23 +311,22 @@ old_copy
 if PATH="$work/fakebin:$work/hbhome/.local/bin:$hb/bin:$PATH" HOME="$work/hbhome" BREW_EXIT=1 env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS sh "$installer" > "$work/hbfail.txt" 2>&1; then
   cat "$work/hbfail.txt"; echo "FAIL: a failed brew upgrade reported success"; exit 1
 fi
-grep -q "^tiles: brew upgrade tileshq/tap/tiles failed; nothing else was changed\$" "$work/hbfail.txt" || { cat "$work/hbfail.txt"; echo "FAIL: a failed brew upgrade not named"; exit 1; }
+grep -q "^tiles: brew upgrade tileshq/tap/tiles failed; nothing else was changed. Fix what brew printed above and run this script again, or set TILES_BIN_DIR to install a copy of your own\$" "$work/hbfail.txt" || { cat "$work/hbfail.txt"; echo "FAIL: a failed brew upgrade not named"; exit 1; }
 [ -e "$work/hbhome/.local/bin/tiles" ] || { echo "FAIL: the old copy was moved after a failed brew upgrade"; exit 1; }
-# With Homebrew's bin off PATH (its brew found another way), moving the
-# old copy would leave no tiles a terminal runs: it is left, with its mv.
+# With Homebrew's bin off PATH (its brew found another way), a terminal does
+# not run Homebrew's tiles: like tiles update, install.sh updates the tiles
+# in ~/.local/bin in place and runs no brew.
 : > "$work/brew.log"
+: > "$work/curl.log"
 rm -f "$work/hbhome/.local/bin/tiles-0.3.1-old"
 old_copy
 mkdir -p "$work/brewonly"
 ln -sf "$hb/bin/brew" "$work/brewonly/brew"
-PATH="$work/fakebin:$work/hbhome/.local/bin:$work/brewonly:$PATH" HOME="$work/hbhome" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS sh "$installer" > "$work/hboff.txt" 2>&1 < /dev/null || { cat "$work/hboff.txt"; echo "FAIL: install.sh with Homebrew's bin off PATH failed"; exit 1; }
-[ "$(cat "$work/brew.log")" = "upgrade tileshq/tap/tiles" ] || { cat "$work/brew.log"; echo "FAIL: brew was not run with its bin off PATH"; exit 1; }
-[ -x "$work/hbhome/.local/bin/tiles" ] && [ ! -e "$work/hbhome/.local/bin/tiles-0.3.1-old" ] || { ls -la "$work/hbhome/.local/bin"; echo "FAIL: the only tiles on PATH was moved aside"; exit 1; }
-for row in \
-  "  Old copy   ($work/hbhome/.local/bin/tiles, tiles 0.3.1, is left, as Homebrew's $hb/bin is not on PATH; once it is, move it aside: mv -n $work/hbhome/.local/bin/tiles $work/hbhome/.local/bin/tiles-0.3.1-old)" \
-  "  PATH       (Homebrew's $hb/bin is not on PATH, so a terminal does not run $hb/bin/tiles; add it to PATH)"; do
-  grep -qF "$row" "$work/hboff.txt" || { cat "$work/hboff.txt"; echo "FAIL: no step line: $row"; exit 1; }
-done
+PATH="$work/fakebin:$work/hbhome/.local/bin:$work/brewonly:$PATH" HOME="$work/hbhome" env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO sh "$installer" > "$work/hboff.txt" 2>&1 < /dev/null || { cat "$work/hboff.txt"; echo "FAIL: install.sh with Homebrew's bin off PATH failed"; exit 1; }
+[ ! -s "$work/brew.log" ] || { cat "$work/brew.log"; echo "FAIL: brew was run with its bin off PATH"; exit 1; }
+grep -q "releases/download/v0.0.0/$name.tar.gz\$" "$work/curl.log" || { cat "$work/curl.log"; echo "FAIL: the release was not downloaded with Homebrew's bin off PATH"; exit 1; }
+grep -qF "  Tiles      (updated $work/hbhome/.local/bin/tiles from 0.3.1, tiles 0.0.0" "$work/hboff.txt" || { cat "$work/hboff.txt"; echo "FAIL: the tiles a terminal runs was not updated in place with Homebrew's bin off PATH"; exit 1; }
+[ ! -e "$work/hbhome/.local/bin/tiles-0.3.1-old" ] || { ls -la "$work/hbhome/.local/bin"; echo "FAIL: a copy was moved aside with Homebrew's bin off PATH"; exit 1; }
 [ "$(tail -n 1 "$work/hboff.txt")" = "Next time: tiles update" ] || { cat "$work/hboff.txt"; echo "FAIL: the run with Homebrew's bin off PATH does not end with the command for next time"; exit 1; }
 # Homebrew's tap behind the release: a newer copy in ~/.local/bin stays,
 # first on PATH, and the line says brew upgrade brings Homebrew's tiles
@@ -348,4 +360,4 @@ PATH="$hb/bin:$PATH" HOME="$work/hbhome" TILES_ARCHIVE="$work/release/$name.tar.
 grep -qF "  Tiles      (updated $work/hbhome/.local/bin/tiles from 0.3.1, tiles 0.0.0" "$work/hbdir.txt" || { cat "$work/hbdir.txt"; echo "FAIL: TILES_BIN_DIR beside Homebrew did not update in place"; exit 1; }
 [ ! -s "$work/brew.log" ] || { cat "$work/brew.log"; echo "FAIL: brew ran with TILES_BIN_DIR set"; exit 1; }
 
-echo "install.sh: good archive installs, the PATH hint names the startup file of the shell in SHELL, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run is refused, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or leaves it with its mv when Homebrew's bin is off PATH, leaves a newer copy while Homebrew's tap is behind, and every run ends with tiles update for next time"
+echo "install.sh: good archive installs, the PATH hint names the startup file of the shell in SHELL, tampered archive refused, SHA256SUMS rewritten under an old signature, signed by another key or namespace, or unsigned is refused in one line (locally and from a release), install.sh pins the release key, docs/install.md pins the key and the script's hash, quarantine removed, a binary that does not run or names another release is refused and the working tiles it was to replace is kept byte for byte, tiles setup runs in a terminal, piped into sh too, and is named otherwise, curl reads only the releases repository, TILES_RELEASES_REPO or TILES_REPO over HTTPS, redirects included, and gh is never called, a bad tag or a failed download installs nothing, run again it updates in place and says from which version, with Homebrew's tiles it runs brew upgrade and moves the old copy aside, or, with Homebrew's bin off PATH, updates the tiles a terminal runs in place, leaves a newer copy while Homebrew's tap is behind, and every run ends with tiles update for next time"

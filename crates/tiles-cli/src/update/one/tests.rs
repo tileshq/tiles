@@ -584,3 +584,110 @@ fn with_homebrews_tap_behind_check_and_doctor_follow_tiles_update_for_three_copi
     assert!(local.exists() && bin.exists());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Cargo's record of a `cargo install` of `tiles-cli` in `root`, as cargo
+/// writes `.crates2.json` beside the `bin` it installs into.
+fn cargo_record(root: &Path) {
+    std::fs::create_dir_all(root).unwrap();
+    std::fs::write(
+        root.join(".crates2.json"),
+        r#"{"installs":{"tiles-cli 0.0.0 (git+https://github.com/tileshq/tiles?tag=v0.3.2#0123abcd)":{"version_req":null,"bins":["tiles"],"features":[],"all_features":false,"no_default_features":false,"profile":"release","target":"aarch64-apple-darwin","rustc":"rustc 1.95.0"}}}"#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_cargo_copy_is_named_with_cargo_uninstall_never_mv() {
+    // The owner's ask names cargo: a cargo-installed 0.3.2 first on PATH,
+    // and the release build tiles update wrote to ~/.local/bin after it.
+    let root = scratch("cargo-left");
+    cargo_record(&root.join("home/.cargo"));
+    let cargo = tiles(&root.join("home/.cargo/bin/tiles"), "0.3.2");
+    let kept = tiles(&root.join("home/.local/bin/tiles"), "0.3.3");
+    let on = path(&[root.join("home/.cargo/bin"), root.join("home/.local/bin")]);
+    let own = own_places(&|k: &str| (k == "HOME").then(|| root.join("home").display().to_string()));
+    let uid = me(&kept);
+    let before = std::fs::read(&cargo).unwrap();
+    let settled = settle(&kept, &on, &own, uid, &ask);
+    assert_eq!(settled.moved, Vec::<PathBuf>::new());
+    assert_eq!(
+        settled.lines[0],
+        format!(
+            "another tiles is on PATH, {}, version 0.3.2, from cargo; cargo uninstall tiles-cli removes it",
+            cargo.display()
+        )
+    );
+    assert!(
+        !settled.lines.iter().any(|l| l.contains("mv -n")),
+        "{settled:?}"
+    );
+    assert_eq!(std::fs::read(&cargo).unwrap(), before);
+    let (left, _) = left(&kept, &on, &own, uid, &ask);
+    let found = find(&on, &kept, "0.3.3", uid, &ask);
+    let check = found.check(&left, None).unwrap();
+    assert!(
+        check.ends_with("; to leave one, run: cargo uninstall tiles-cli"),
+        "{check}"
+    );
+    assert!(!check.contains("mv -n"), "{check}");
+    let doctor = found.doctor(&left, None);
+    assert!(doctor.iter().all(|l| !l.contains("mv -n")), "{doctor:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_link_in_a_place_of_tiles_own_into_another_cellar_is_homebrews_and_stays() {
+    // ~/.local/bin/tiles is a link into a second Homebrew's Cellar; the kept
+    // one is the first Homebrew's. A link is Homebrew's by where it points,
+    // so it is named with brew uninstall and never renamed.
+    let root = scratch("own-link");
+    let kept = brewed(&root.join("opt/homebrew"), "0.3.2");
+    tiles(
+        &root.join("usr/local/Cellar/tiles/0.3.1/bin/tiles"),
+        "0.3.1",
+    );
+    std::fs::create_dir_all(root.join("home/.local/bin")).unwrap();
+    let local = root.join("home/.local/bin/tiles");
+    std::os::unix::fs::symlink(root.join("usr/local/Cellar/tiles/0.3.1/bin/tiles"), &local)
+        .unwrap();
+    let on = path(&[root.join("home/.local/bin"), root.join("opt/homebrew/bin")]);
+    let own = own_places(&|k: &str| (k == "HOME").then(|| root.join("home").display().to_string()));
+    let settled = settle(&kept, &on, &own, me(&local), &ask);
+    assert_eq!(settled.moved, Vec::<PathBuf>::new(), "{settled:?}");
+    assert!(
+        settled.lines[0].ends_with("from Homebrew; brew uninstall tileshq/tap/tiles removes it"),
+        "{settled:?}"
+    );
+    assert!(
+        std::fs::symlink_metadata(&local)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn with_the_kept_tiles_off_path_no_copy_of_tiles_own_on_path_is_moved() {
+    // Two places of Tiles' own on PATH, each with a copy of the user's, and
+    // the kept one off PATH: moving the second would leave a terminal on
+    // the first, never on the kept one, so neither moves.
+    let root = scratch("off-path-own");
+    let first = tiles(&root.join("a/tiles"), "0.3.1");
+    let second = tiles(&root.join("b/tiles"), "0.3.0");
+    let kept = tiles(&root.join("scratch/tiles"), "0.3.3");
+    let on = path(&[root.join("a"), root.join("b")]);
+    let own = [first.clone(), second.clone()];
+    let settled = settle(&kept, &on, &own, me(&first), &ask);
+    assert_eq!(settled.moved, Vec::<PathBuf>::new(), "{settled:?}");
+    assert!(first.exists() && second.exists());
+    assert!(
+        settled.lines.iter().any(|l| l.starts_with(&format!(
+            "another tiles is on PATH, {}, version 0.3.0; {} is not on PATH, so it is left: mv -n ",
+            second.display(),
+            kept.display()
+        ))),
+        "{settled:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

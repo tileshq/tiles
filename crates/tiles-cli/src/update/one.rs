@@ -23,7 +23,7 @@ use std::process::Command;
 
 use tiles_term::sanitize;
 
-use super::{Args, BREW_UPGRADE, Installed, Version, in_cellar};
+use super::{Args, BREW_UPGRADE, CARGO_UNINSTALL, Installed, Version, in_cellar};
 use crate::copies::{self, Copies, Other, Place};
 
 /// `p` in a line, cleaned.
@@ -105,9 +105,13 @@ pub(super) struct Settled {
 
 /// Whether `o` is a copy `tiles update` moves aside once `kept` is
 /// current: at one of `own`, the user's, answering `--version` as a
-/// `tiles`, and not Homebrew's.
+/// `tiles`, and neither Homebrew's nor cargo's.
 fn ours(o: &Other, own: &[PathBuf]) -> bool {
-    own.contains(&o.path) && o.yours && o.version.is_some() && !brewed(&o.path)
+    own.contains(&o.path)
+        && o.yours
+        && o.version.is_some()
+        && !brewed(&o.path)
+        && !super::cargos(&o.path)
 }
 
 /// Whether `o`, [`ours`], reads a newer version than `kept`, Homebrew's,
@@ -242,6 +246,10 @@ pub(super) fn settle(
         } else if brewed(&o.path) {
             out.lines.push(format!(
                 "another tiles is on PATH, {what}, from Homebrew; brew uninstall tileshq/tap/tiles removes it"
+            ));
+        } else if super::cargos(&o.path) {
+            out.lines.push(format!(
+                "another tiles is on PATH, {what}, from cargo; {CARGO_UNINSTALL} removes it"
             ));
         } else {
             let why: String = if !o.yours {
@@ -443,7 +451,7 @@ pub(super) fn by_brew(
         .map_err(|e| format!("cannot run {}: {e}", shown(&brew)))?;
     if !status.success() {
         return Err(format!(
-            "{BREW_UPGRADE} failed ({}); nothing else was changed",
+            "{BREW_UPGRADE} failed ({}); nothing else was changed. Fix what brew printed above and run tiles update again, or set TILES_BIN_DIR to update a copy of your own",
             status
                 .code()
                 .map_or_else(|| "it was stopped".into(), |c| format!("exit {c}"))

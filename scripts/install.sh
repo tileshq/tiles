@@ -85,19 +85,25 @@ newer() { # <a> <b>
 next_time() {
   echo "Next time: tiles update"
 }
-# Homebrew keeps the tiles it installed (ADR-178). When it has Tiles, and
-# no folder, archive or tag says to install one of Tiles' own, it is
-# upgraded with brew, and Tiles' own copy in $dest, which would shadow it
-# or sit beside it, is moved aside: renamed, never deleted, only a file of
-# the user's that prints a tiles version no newer than Homebrew's, and only
-# while Homebrew's bin is on PATH. A newer one stays: Homebrew's tap is
-# behind the release, and setup runs with the tiles a terminal runs.
+# Homebrew keeps the tiles it installed (ADR-178). When it has Tiles, its
+# bin is on PATH, and no folder, archive or tag says to install one of
+# Tiles' own, it is upgraded with brew, and Tiles' own copy in $dest, which
+# would shadow it or sit beside it, is moved aside: renamed, never deleted,
+# only a file of the user's that prints a tiles version no newer than
+# Homebrew's. A newer one stays: Homebrew's tap is behind the release, and
+# setup runs with the tiles a terminal runs. With Homebrew's bin off PATH a
+# terminal does not run Homebrew's tiles, so the tiles in $dest is updated
+# in place, as tiles update does.
 brew=
 if [ -z "${TILES_ARCHIVE:-}" ] && [ -z "${TILES_BIN_DIR:-}" ] && [ -z "$tag" ]; then
   for b in "$(command -v brew 2>/dev/null || true)" /opt/homebrew/bin/brew /usr/local/bin/brew; do
     [ -n "$b" ] && [ -x "$b" ] || continue
     cellar="$("$b" --cellar 2>/dev/null < /dev/null)" || cellar=
-    if [ -n "$cellar" ] && [ -d "$cellar/tiles" ]; then brew="$b"; break; fi
+    [ -n "$cellar" ] && [ -d "$cellar/tiles" ] || continue
+    prefix="$("$b" --prefix 2>/dev/null < /dev/null)" || prefix=
+    case ":$PATH:" in
+      *":$prefix/bin:"*) brew="$b"; break ;;
+    esac
   done
 fi
 if [ -n "$brew" ]; then
@@ -105,19 +111,12 @@ if [ -n "$brew" ]; then
   echo "Tiles install"
   step "$done_mark" Homebrew "has Tiles; running brew upgrade tileshq/tap/tiles"
   "$brew" upgrade tileshq/tap/tiles < /dev/null || {
-    echo "tiles: brew upgrade tileshq/tap/tiles failed; nothing else was changed" >&2
+    echo "tiles: brew upgrade tileshq/tap/tiles failed; nothing else was changed. Fix what brew printed above and run this script again, or set TILES_BIN_DIR to install a copy of your own" >&2
     exit 1
   }
   version="$(version_of "$brewed")"
   [ -n "$version" ] || { echo "tiles: $brewed printed no version after brew upgrade tileshq/tap/tiles" >&2; exit 1; }
   step "$done_mark" Tiles "Homebrew's $brewed, tiles $version"
-  # The old copy goes only when Homebrew's bin is on PATH, so a terminal
-  # runs Homebrew's tiles once it is gone.
-  brew_bin="${brewed%/tiles}"
-  case ":$PATH:" in
-    *":$brew_bin:"*) brew_on_path=yes ;;
-    *) brew_on_path= ;;
-  esac
   setup_with="$brewed"
   lag=
   if [ -f "$dest/tiles" ] && [ ! -L "$dest/tiles" ] && [ -O "$dest/tiles" ]; then
@@ -134,9 +133,7 @@ if [ -n "$brew" ]; then
         to="$dest/tiles-$old-old-$n"
         n=$((n + 1))
       done
-      if [ -z "$brew_on_path" ]; then
-        step "$note_mark" "Old copy" "$dest/tiles, tiles $old, is left, as Homebrew's $brew_bin is not on PATH; once it is, move it aside: mv -n $dest/tiles ${to:-$dest/tiles-$old-old}"
-      elif [ -n "$to" ] && mv -n "$dest/tiles" "$to" && [ ! -e "$dest/tiles" ]; then
+      if [ -n "$to" ] && mv -n "$dest/tiles" "$to" && [ ! -e "$dest/tiles" ]; then
         step "$done_mark" "Old copy" "moved $dest/tiles, tiles $old, aside to $to"
       else
         step "$note_mark" "Old copy" "$dest/tiles, tiles $old, is still there; move it aside: mv -n $dest/tiles $dest/tiles-$old-old"
@@ -149,8 +146,6 @@ if [ -n "$brew" ]; then
   elif [ -n "$lag" ]; then
     [ -z "$runs" ] || setup_with="$runs"
     step "$note_mark" PATH "a terminal runs ${runs:-no tiles}, not $dest/tiles, tiles $old; Homebrew's tiles, $version, is behind it; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has $old"
-  elif [ -z "$brew_on_path" ]; then
-    step "$note_mark" PATH "Homebrew's $brew_bin is not on PATH, so a terminal does not run $brewed; add it to PATH"
   elif [ "$runs" = "$brewed" ]; then
     step "$done_mark" PATH "a terminal runs $brewed; open a new tab, or run hash -r, so a shell forgets the old one"
   elif [ -n "$runs" ]; then
@@ -181,15 +176,15 @@ else
   command -v curl >/dev/null || { echo "tiles: curl is not installed; download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2; exit 1; }
   # HTTPS only, failing on an HTTP error rather than saving its page.
   fetch() { # <url> <file>
-    curl --proto '=https' --tlsv1.2 -fsSL -o "$2" "$1" || {
-      echo "tiles: cannot download $1; if the releases repository is private, download the archive, SHA256SUMS and SHA256SUMS.sig from the release page in a signed-in browser and set TILES_ARCHIVE and TILES_SUMS" >&2
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o "$2" "$1" || {
+      echo "tiles: cannot download $1; check the network and run this script again, or download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2
       exit 1
     }
   }
   if [ -z "$tag" ]; then
     # The latest release's page redirects to .../tag/<tag>.
-    tag="$(curl --proto '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "$releases/latest")" || {
-      echo "tiles: cannot read the latest release at $releases/latest; if the releases repository is private, download the archive, SHA256SUMS and SHA256SUMS.sig from the release page in a signed-in browser and set TILES_ARCHIVE and TILES_SUMS" >&2
+    tag="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "$releases/latest")" || {
+      echo "tiles: cannot read the latest release at $releases/latest; check the network and run this script again, or download the archive, SHA256SUMS and SHA256SUMS.sig from the release page and set TILES_ARCHIVE and TILES_SUMS" >&2
       exit 1
     }
     tag="${tag##*/}"
@@ -203,7 +198,7 @@ else
   [ -n "$tag" ] || { echo "tiles: no release tag to install; name one such as v0.1.0" >&2; exit 1; }
   fetch "$releases/download/$tag/tiles-$tag-$target.tar.gz" "$work/tiles-$tag-$target.tar.gz"
   fetch "$releases/download/$tag/SHA256SUMS" "$work/SHA256SUMS"
-  curl --proto '=https' --tlsv1.2 -fsSL -o "$work/SHA256SUMS.sig" "$releases/download/$tag/SHA256SUMS.sig" || {
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o "$work/SHA256SUMS.sig" "$releases/download/$tag/SHA256SUMS.sig" || {
     echo "tiles: cannot download $releases/download/$tag/SHA256SUMS.sig, the signature of SHA256SUMS, so its checksums cannot be trusted; not installed" >&2
     exit 1
   }
@@ -229,21 +224,40 @@ tar -xzf "$work/$archive" -C "$work"
 unquarantine "$work/${archive%.tar.gz}/tiles"
 mkdir -p "$dest"
 # A tiles already here is updated in place; the step says from which version.
+# The new one is written beside it under a temporary name and must run and
+# print the release's version before one rename puts it over the old one, so
+# a binary that does not run, a full disk or an interrupted copy leaves the
+# old tiles as it was (ADR-178).
 before=
 if [ -f "$dest/tiles" ]; then before="$(version_of "$dest/tiles")"; fi
-install -m 0755 "$work/${archive%.tar.gz}/tiles" "$dest/tiles"
-unquarantine "$dest/tiles"
+want="${archive#tiles-v}"
+want="${want%-"$target".tar.gz}"
+new="$dest/.tiles.new.$$"
+kept() {
+  rm -f "$new"
+  if [ -e "$dest/tiles" ]; then echo "tiles: $dest/tiles is kept as it was" >&2; fi
+}
+install -m 0755 "$work/${archive%.tar.gz}/tiles" "$new" || { kept; echo "tiles: cannot write $new; free some space, or set TILES_BIN_DIR to a folder you can write, and run this script again" >&2; exit 1; }
+unquarantine "$new"
 # A binary macOS stops prints nothing: Gatekeeper kills an unsigned one, and
 # endpoint security software on a managed laptop may delete it.
-if ! version="$("$dest/tiles" --version 2>/dev/null)" || [ -z "$version" ]; then
-  if [ -e "$dest/tiles" ]; then
-    echo "tiles: $dest/tiles did not run and printed no version, so Tiles is not installed" >&2
+if ! version="$("$new" --version 2>/dev/null < /dev/null)" || [ -z "$version" ]; then
+  if [ -e "$new" ]; then
+    echo "tiles: the new tiles did not run and printed no version, so Tiles is not installed" >&2
   else
-    echo "tiles: $dest/tiles was removed as soon as it was written, so Tiles is not installed" >&2
+    echo "tiles: the new tiles was removed as soon as it was written, so Tiles is not installed" >&2
   fi
-  echo "tiles: macOS Gatekeeper or the laptop's endpoint security software most likely stopped it. Open System Settings > Privacy & Security; if it names tiles, choose Open Anyway and run this script again. On a managed laptop, ask IT to allow tiles. Then check with: $dest/tiles --version" >&2
+  kept
+  echo "tiles: macOS Gatekeeper or the laptop's endpoint security software most likely stopped it. Open System Settings > Privacy & Security; if it names tiles, choose Open Anyway and run this script again. On a managed laptop, ask IT to allow tiles." >&2
   exit 1
 fi
+got="$(printf '%s\n' "$version" | sed -n '1s/^tiles \([A-Za-z0-9.+_-]*\).*/\1/p')"
+if [ "$got" != "$want" ]; then
+  kept
+  echo "tiles: the new tiles printed version ${got:-none}, not the release's $want, so Tiles is not installed" >&2
+  exit 1
+fi
+mv -f "$new" "$dest/tiles" || { kept; echo "tiles: cannot put the new tiles in $dest; set TILES_BIN_DIR to a folder you can write, and run this script again" >&2; exit 1; }
 if [ -n "$before" ]; then
   step "$done_mark" Tiles "updated $dest/tiles from $before, $version"
 else

@@ -92,6 +92,11 @@ pub const CURL: &str = "/usr/bin/curl";
 pub const RELEASES_HOST: &str = "https://github.com";
 /// The longest `curl` may take to connect, as [`tiles_net::CONNECT_TIMEOUT`].
 const CONNECT_SECS: &str = "10";
+
+/// A download slower than [`SLOW_BYTES`] a second for [`SLOW_SECS`] stops,
+/// so a stalled transfer never holds `tiles update` for good.
+const SLOW_BYTES: &str = "1024";
+const SLOW_SECS: &str = "30";
 /// `scripts/install.sh`, whose `signing_key` line is the one place the
 /// release key's public half is pinned (ADR-056, ADR-124): the release job,
 /// the Homebrew step and `tiles update` all read it there.
@@ -449,9 +454,7 @@ fn steps(repo: &str, target: &str, tag: Option<Version>, why: &str) -> String {
     };
     let mut out = vec![
         format!("{why}, so tiles update cannot download the release itself. Download it by hand:"),
-        format!(
-            "  1. open {page} in a browser signed in to GitHub as an account that can read {repo}"
-        ),
+        format!("  1. open {page} in a browser"),
         format!("  2. download {file}, SHA256SUMS and {SIG}"),
         format!(
             "  3. run TILES_ARCHIVE=~/Downloads/{file} TILES_SUMS=~/Downloads/SHA256SUMS tiles update"
@@ -460,7 +463,7 @@ fn steps(repo: &str, target: &str, tag: Option<Version>, why: &str) -> String {
     if tag.is_none() {
         out.push("     with <tag> the release's tag, such as v0.1.5".into());
     }
-    out.push(format!("tiles update checks {SIG} against the Tiles release key and the archive against SHA256SUMS, then removes the quarantine flag the browser adds. Or install gh, run gh auth login, then tiles update"));
+    out.push(format!("tiles update checks {SIG} against the Tiles release key and the archive against SHA256SUMS, then removes the quarantine flag the browser adds"));
     out.join("\n")
 }
 
@@ -519,14 +522,21 @@ impl Beside {
                     let beside = Self(Some(path));
                     f.write_all(bytes)
                         .and_then(|()| f.sync_all())
-                        .map_err(|e| format!("cannot write beside {}: {e}", shown(dest)))?;
+                        .map_err(|e| {
+                            format!("cannot write beside {}: {e}; {WRITABLE}", shown(dest))
+                        })?;
                     return Ok(beside);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(format!("cannot write beside {}: {e}", shown(dest))),
+                Err(e) => {
+                    return Err(format!(
+                        "cannot write beside {}: {e}; {WRITABLE}",
+                        shown(dest)
+                    ));
+                }
             }
         }
-        Err(format!("cannot write beside {}", shown(dest)))
+        Err(format!("cannot write beside {}; {WRITABLE}", shown(dest)))
     }
 
     fn path(&self) -> &Path {
@@ -615,6 +625,10 @@ fn available(latest: Version, installed: Installed) -> String {
             "Tiles v{latest} is available; download tiles-v{latest}-macos.pkg from its release and open it"
         ),
         Installed::Homebrew => format!("Tiles v{latest} is available; run {BREW_UPGRADE}"),
+        Installed::Cargo => format!(
+            "Tiles v{latest} is available; run {}",
+            cargo_install(latest)
+        ),
         Installed::InPlace => format!("Tiles v{latest} is available; run tiles update"),
     }
 }
@@ -652,9 +666,8 @@ impl<'a> Source<'a> {
         match self {
             Self::ByHand(hand) => version_of_archive(&hand.archive, cx.target),
             Self::Gh(gh) => latest_by_gh(gh, repo),
-            Self::Public(why) => (cx.latest)(repo).map_err(|e| {
-                format!("cannot read the latest release of {repo}: {e}; {why}, and GitHub answers an anonymous request only for a public repository")
-            }),
+            Self::Public(why) => (cx.latest)(repo)
+                .map_err(|e| format!("cannot read the latest release of {repo}: {e}; {why}")),
         }
     }
 
@@ -819,7 +832,14 @@ impl Curl {
 /// `scripts/install.sh` does; no file larger than a release file.
 fn curl(cx: &Context<'_>, url: &str, to: Option<&Path>) -> Result<String, Curl> {
     let mut cmd = Command::new(cx.curl);
-    cmd.args(["-fsSL", "--connect-timeout", CONNECT_SECS, "--max-filesize"])
+    cmd.args(["-fsSL", "--connect-timeout", CONNECT_SECS])
+        .args([
+            "--speed-limit",
+            SLOW_BYTES,
+            "--speed-time",
+            SLOW_SECS,
+            "--max-filesize",
+        ])
         .arg(MAX_ARCHIVE_BYTES.to_string());
     if cx.host.starts_with("https://") {
         cmd.args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2"]);
@@ -962,12 +982,13 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     let repo = repo(cx.env)?;
     let current = Version::parse(cx.current);
     let source = Source::find(cx, &repo)?;
+    let installed = installed(
+        bin_dir_set(cx.env),
+        cx.running.as_deref(),
+        Path::new(PACKAGE_BIN),
+        cargo_home(cx.env).as_deref(),
+    );
     if args.check {
-        let installed = installed(
-            bin_dir_set(cx.env),
-            cx.running.as_deref(),
-            Path::new(PACKAGE_BIN),
-        );
         return Ok(vec![check_line(
             current,
             source.latest(cx, &repo)?,
@@ -975,7 +996,16 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
             installed,
         )]);
     }
-    let new = source.release(args.tag, cx, &repo)?;
+    let new = source.release(args.tag, cx, &repo);
+    if installed == Installed::Cargo {
+        return match new.ok() {
+            Some(n) if current == Some(n) => Ok(vec![format!(
+                "tiles {n} is already release v{n}; nothing to update"
+            )]),
+            n => Err(by_cargo_only(cx.running.as_deref(), n)),
+        };
+    }
+    let new = new?;
     if !worth_installing(current, new, args.allow_older)? {
         return Ok(vec![format!(
             "tiles {new} is already release v{new}; nothing to update"
@@ -1171,6 +1201,22 @@ const FORMULA: &str = "tiles";
 /// What updates a `tiles` Homebrew installed.
 pub const BREW_UPGRADE: &str = "brew upgrade tileshq/tap/tiles";
 
+/// What takes a `tiles` cargo installed off `PATH`, handing this machine
+/// back to `tiles update` (ADR-178).
+pub const CARGO_UNINSTALL: &str = "cargo uninstall tiles-cli";
+
+/// The repository and package cargo builds `tiles` from.
+const CARGO_GIT: &str = "https://github.com/tileshq/tiles";
+const CARGO_PACKAGE: &str = "tiles-cli";
+
+/// The next step when the folder `tiles update` writes is not writable.
+const WRITABLE: &str = "set TILES_BIN_DIR to a folder you can write, then run tiles update again";
+
+/// The command that updates a `tiles` cargo installed to release `v`.
+fn cargo_install(v: Version) -> String {
+    format!("cargo install --locked --force --git {CARGO_GIT} --tag v{v} {CARGO_PACKAGE}")
+}
+
 /// How the running `tiles` was installed, which says how it updates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Installed {
@@ -1182,6 +1228,9 @@ pub enum Installed {
     Package,
     /// By Homebrew, in its Cellar: [`BREW_UPGRADE`] replaces it.
     Homebrew,
+    /// By `cargo install`, in cargo's `bin` ([`by_cargo`]): cargo replaces
+    /// it ([`cargo_install`]), and `tiles update` writes no second copy.
+    Cargo,
 }
 
 /// Whether `real`, a path with every link resolved, is a file Homebrew
@@ -1202,14 +1251,78 @@ fn in_cellar(real: &Path) -> bool {
         && named(formula.and_then(Path::parent), "Cellar")
 }
 
+/// Whether `json`, cargo's `.crates2.json`, lists the package `tiles` is
+/// built from with its `tiles` binary.
+fn lists_tiles(json: &[u8]) -> bool {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(json) else {
+        return false;
+    };
+    v.get("installs")
+        .and_then(serde_json::Value::as_object)
+        .is_some_and(|installs| {
+            installs.iter().any(|(id, install)| {
+                id.split(' ').next() == Some(CARGO_PACKAGE)
+                    && install
+                        .get("bins")
+                        .and_then(serde_json::Value::as_array)
+                        .is_some_and(|bins| bins.iter().any(|b| b.as_str() == Some(FORMULA)))
+            })
+        })
+}
+
+/// Whether `real`, a path with every link resolved, is a `tiles` cargo
+/// installed: `<cargo_home>/bin/tiles`, or the `tiles` in the `bin` of a
+/// root whose `.crates2.json` lists `tiles-cli`, as `cargo install --root`
+/// leaves it.
+fn by_cargo(real: &Path, cargo_home: Option<&Path>) -> bool {
+    let Some(bin) = real
+        .parent()
+        .filter(|_| real.file_name() == Some(FORMULA.as_ref()))
+    else {
+        return false;
+    };
+    let home_bin = cargo_home.and_then(|h| fs::canonicalize(h.join("bin")).ok());
+    home_bin.is_some_and(|b| b == bin)
+        || (bin.file_name() == Some("bin".as_ref())
+            && bin
+                .parent()
+                .and_then(|root| fs::read(root.join(".crates2.json")).ok())
+                .is_some_and(|json| lists_tiles(&json)))
+}
+
+/// Cargo's home: `$CARGO_HOME`, else `~/.cargo`.
+fn cargo_home(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    env("CARGO_HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            env("HOME")
+                .filter(|h| !h.is_empty())
+                .map(|h| PathBuf::from(h).join(".cargo"))
+        })
+}
+
+/// Whether `p`, with every link resolved, is a `tiles` cargo installed on
+/// this machine ([`by_cargo`]).
+pub(crate) fn cargos(p: &Path) -> bool {
+    let env = |k: &str| std::env::var(k).ok();
+    fs::canonicalize(p).is_ok_and(|real| by_cargo(&real, cargo_home(&env).as_deref()))
+}
+
 /// How `running` was installed: by Homebrew when its real path is in a
-/// Cellar ([`in_cellar`]), by the macOS package when it is the file at
-/// `package`, else in place. Homebrew comes first: on Intel its link to the
-/// Cellar is `/usr/local/bin/tiles`, the package's path. With
-/// `TILES_BIN_DIR` set, `tiles update` writes there, so it is in place
-/// whatever `running` is.
+/// Cellar ([`in_cellar`]), by cargo when it is in cargo's `bin` under
+/// `cargo_home` or a root that lists it ([`by_cargo`]), by the macOS
+/// package when it is the file at `package`, else in place. Homebrew comes
+/// first: on Intel its link to the Cellar is `/usr/local/bin/tiles`, the
+/// package's path. With `TILES_BIN_DIR` set, `tiles update` writes there,
+/// so it is in place whatever `running` is.
 #[must_use]
-pub fn installed(bin_dir_set: bool, running: Option<&Path>, package: &Path) -> Installed {
+pub fn installed(
+    bin_dir_set: bool,
+    running: Option<&Path>,
+    package: &Path,
+    cargo_home: Option<&Path>,
+) -> Installed {
     let Some(real) = running
         .filter(|_| !bin_dir_set)
         .and_then(|r| fs::canonicalize(r).ok())
@@ -1218,6 +1331,8 @@ pub fn installed(bin_dir_set: bool, running: Option<&Path>, package: &Path) -> I
     };
     if in_cellar(&real) {
         Installed::Homebrew
+    } else if by_cargo(&real, cargo_home) {
+        Installed::Cargo
     } else if fs::canonicalize(package).is_ok_and(|p| p == real) {
         Installed::Package
     } else {
@@ -1232,6 +1347,7 @@ pub fn installed_here(env: &dyn Fn(&str) -> Option<String>) -> Installed {
         bin_dir_set(env),
         std::env::current_exe().ok().as_deref(),
         Path::new(PACKAGE_BIN),
+        cargo_home(env).as_deref(),
     )
 }
 
@@ -1247,11 +1363,27 @@ pub fn elsewhere(args: &Args, installed: Installed) -> Option<String> {
         return None;
     }
     match installed {
-        Installed::InPlace | Installed::Homebrew => None,
+        Installed::InPlace | Installed::Homebrew | Installed::Cargo => None,
         Installed::Package => Some(format!(
             "this tiles came from the Tiles package in {PACKAGE_BIN}; to update it, download tiles-<tag>-macos.pkg from the latest release and open it. tiles update --check says whether one is newer"
         )),
     }
+}
+
+/// Why `tiles update` writes nothing for a `tiles` cargo installed, at
+/// `running`, and the one command that updates it to `new` (the release's
+/// tag when it could not be read), or hands it back to `tiles update`.
+fn by_cargo_only(running: Option<&Path>, new: Option<Version>) -> String {
+    let at = running.map_or_else(String::new, |r| {
+        format!(", {}", sanitize::line(&r.display().to_string(), 200))
+    });
+    let install = new.map_or_else(
+        || format!("cargo install --locked --force --git {CARGO_GIT} --tag <the latest release's tag> {CARGO_PACKAGE}"),
+        cargo_install,
+    );
+    format!(
+        "cargo installed this tiles{at}, so tiles update writes no second copy beside it: run {install} to update it, or {CARGO_UNINSTALL}, then tiles update, to switch to the release build"
+    )
 }
 
 /// The `tiles` an update in place writes: `$TILES_BIN_DIR/tiles`, else
@@ -1323,7 +1455,12 @@ fn left_in(
     path: &std::ffi::OsStr,
     uid: u32,
 ) -> (Vec<crate::copies::Other>, Option<PathBuf>) {
-    let installed = installed(bin_dir_set(env), Some(&copies.this), Path::new(PACKAGE_BIN));
+    let installed = installed(
+        bin_dir_set(env),
+        Some(&copies.this),
+        Path::new(PACKAGE_BIN),
+        cargo_home(env).as_deref(),
+    );
     let running = crate::shell::installed(path, &copies.this);
     let ask = |p: &Path| {
         let version = if file_id(p).is_some() && file_id(p) == file_id(&copies.this) {
@@ -1344,7 +1481,7 @@ fn left_in(
             .and_then(|v| Version::parse(&v))
             > Version::parse(&copies.current)
     };
-    if installed == Installed::Package {
+    if matches!(installed, Installed::Package | Installed::Cargo) {
         return one::left(&running, path, &[], uid, &ask);
     }
     let own = one::own_places(env);
@@ -1372,7 +1509,7 @@ pub fn main(args: &[String]) -> ExitCode {
     }
     // The running tiles as PATH names it, such as Homebrew's link.
     let running = crate::shell::this_tiles();
-    if !args.check {
+    if !args.check && installed != Installed::Cargo {
         let copies = crate::copies::here();
         if let Some(brewed) = one::homebrews(installed, bin_dir_set(&env), &running, &copies) {
             return print(one::by_brew(&args, &brewed, &running, &env));
