@@ -16,6 +16,7 @@ mod columns;
 mod diverging;
 mod donut;
 mod dumbbell;
+mod flow;
 mod funnel;
 mod grouped;
 mod heatmap;
@@ -57,6 +58,7 @@ use columns::columns;
 use diverging::diverging;
 use donut::donut;
 use dumbbell::dumbbell;
+use flow::flow;
 use funnel::funnel;
 use grouped::grouped;
 use heatmap::heatmap;
@@ -461,6 +463,7 @@ pub(crate) fn scene(
         Layout::Timeline => timeline(&mut ctx),
         Layout::Table => table(&mut ctx),
         Layout::BandLine => bandline(&mut ctx),
+        Layout::Flow => flow(&mut ctx),
     };
     if let Some(e) = ctx.unfit.take() {
         return Err(e);
@@ -852,6 +855,12 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("x").unwrap_or_default(),
             col("series").unwrap_or_default()
         ),
+        Layout::Flow => format!(
+            "{} from {} to {}",
+            col("y").unwrap_or_default(),
+            col("x").unwrap_or_default(),
+            col("to").unwrap_or_default()
+        ),
         Layout::Heatmap => format!(
             "{} by {} and {}",
             col("y").unwrap_or_default(),
@@ -997,6 +1006,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Timeline => timeline::check(intent)?,
         Layout::Table => table::check(intent)?,
         Layout::BandLine => bandline::check(intent)?,
+        Layout::Flow => flow::check(intent)?,
         _ => {}
     }
     for key in intent.lists.keys() {

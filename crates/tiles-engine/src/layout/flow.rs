@@ -1,0 +1,758 @@
+//! The flow (Sankey): how a count splits and joins across two to four
+//! stages. Each node is a grey bar as tall as its count on one scale shared
+//! by every stage, written with its count and its share of the first stage;
+//! each flow is a ribbon as thick as its count from one stage to the next,
+//! stacked within the nodes it leaves and reaches. The flow the title names
+//! takes the accent, or red for a bad finding, and the rest are track grey
+//! (playbook M25, ADR-169).
+
+use skia_safe::Rect;
+use tiles_intent::{Intent, IntentError};
+
+use super::{Ctx, KNOCKOUT_PAD, MIDDLE, PAD, f, overlaps, text_rect};
+use crate::color::Rgba;
+use crate::format::NumberFormat;
+use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, PathOp, Shape};
+use crate::text::Style;
+
+/// The most stages a flow draws.
+pub(crate) const MAX_STAGES: usize = 4;
+
+/// The most nodes one stage labels.
+pub(crate) const MAX_NODES: usize = 8;
+
+/// The plot's height when its labels need no more.
+const HEIGHT: f32 = 220.0;
+
+/// A node bar's width.
+const NODE_W: f32 = 10.0;
+
+/// Room between two nodes of a stage.
+const NODE_GAP: f32 = 12.0;
+
+/// The thinnest node bar drawn, so a node of almost nothing still shows.
+const MIN_NODE: f32 = 2.0;
+
+/// Line height of a node's two label lines, in units of their type size.
+const LEADING: f32 = 1.3;
+
+/// Room between two label blocks pushed apart.
+const LABEL_GAP: f32 = 2.0;
+
+/// The least run of ribbon left clear between a stage's labels and the
+/// next stage's, so a gap is never all text.
+const MIN_RUN: f32 = 24.0;
+
+/// Steps a ribbon's edge is sampled at, to test text against it.
+const SAMPLES: usize = 48;
+
+/// One node: a name in one stage, with the count through it.
+#[derive(Debug, Clone)]
+struct Node {
+    label: String,
+    stage: usize,
+    inflow: f64,
+    outflow: f64,
+    rows: Vec<usize>,
+}
+
+impl Node {
+    /// The count through the node: what enters it, or what leaves a node
+    /// nothing enters.
+    fn value(&self) -> f64 {
+        self.inflow.max(self.outflow)
+    }
+}
+
+/// One flow between two nodes of neighbouring stages, summed over the rows
+/// that send it.
+#[derive(Debug, Clone)]
+struct Link {
+    from: usize,
+    to: usize,
+    value: f64,
+    rows: Vec<usize>,
+    label: Option<String>,
+}
+
+/// The nodes and flows an intent sends.
+#[derive(Debug, Clone)]
+struct Graph {
+    nodes: Vec<Node>,
+    links: Vec<Link>,
+    stages: usize,
+}
+
+impl Graph {
+    /// Each stage's nodes, in the order their names first appear.
+    fn stage(&self, s: usize) -> Vec<usize> {
+        (0..self.nodes.len())
+            .filter(|&n| self.nodes[n].stage == s)
+            .collect()
+    }
+}
+
+fn refuse(key: &str, problem: String, fix: &str) -> IntentError {
+    IntentError::new(key, problem, fix)
+}
+
+/// Reads the flows: one link per pair of nodes, nodes in the order their
+/// names first appear, each in the stage of its longest path from a node
+/// nothing enters.
+fn graph(intent: &Intent) -> Result<Graph, IntentError> {
+    let (Some(xc), Some(tc), Some(yc)) =
+        (intent.column("x"), intent.column("to"), intent.column("y"))
+    else {
+        return Err(refuse(
+            "fields",
+            "a flow needs x, to and y".into(),
+            "name the columns a flow leaves, reaches and counts",
+        ));
+    };
+    let lc = intent.column("label");
+    let mut nodes: Vec<Node> = Vec::new();
+    let mut links: Vec<Link> = Vec::new();
+    let node = |name: String, nodes: &mut Vec<Node>| -> usize {
+        if let Some(i) = nodes.iter().position(|n| n.label == name) {
+            return i;
+        }
+        nodes.push(Node {
+            label: name,
+            stage: 0,
+            inflow: 0.0,
+            outflow: 0.0,
+            rows: Vec::new(),
+        });
+        nodes.len() - 1
+    };
+    for (r, row) in intent.table.rows.iter().enumerate() {
+        let Some(v) = row[yc].number() else {
+            continue;
+        };
+        let (from, to) = (row[xc].label(), row[tc].label());
+        if v < 0.0 {
+            return Err(refuse(
+                "data.rows",
+                format!(
+                    "row {} sends a count below zero from \"{from}\" to \"{to}\"",
+                    intent.sent_row(r)
+                ),
+                "send how many went each way, a count of zero or more",
+            ));
+        }
+        if from == to {
+            return Err(refuse(
+                "data.rows",
+                format!("row {} flows from \"{from}\" to itself", intent.sent_row(r)),
+                "send each flow between two different nodes",
+            ));
+        }
+        let a = node(from, &mut nodes);
+        let b = node(to, &mut nodes);
+        if nodes.len() > MAX_STAGES * MAX_NODES {
+            return Err(refuse(
+                "data.rows",
+                format!(
+                    "more than {} nodes is more than a flow can label",
+                    MAX_STAGES * MAX_NODES
+                ),
+                "group the smaller flows as Other",
+            ));
+        }
+        for n in [a, b] {
+            if !nodes[n].rows.contains(&r) {
+                nodes[n].rows.push(r);
+            }
+        }
+        nodes[a].outflow += v;
+        nodes[b].inflow += v;
+        let label = lc.map(|c| row[c].label()).filter(|l| !l.is_empty());
+        match links.iter_mut().find(|l| l.from == a && l.to == b) {
+            Some(l) => {
+                l.value += v;
+                l.rows.push(r);
+                if l.label.is_none() {
+                    l.label = label;
+                }
+            }
+            None => links.push(Link {
+                from: a,
+                to: b,
+                value: v,
+                rows: vec![r],
+                label,
+            }),
+        }
+    }
+    let stages = place(&mut nodes, &links)?;
+    Ok(Graph {
+        nodes,
+        links,
+        stages,
+    })
+}
+
+/// Puts each node in the stage of its longest path from a node nothing
+/// enters, and returns how many stages there are: a loop never settles, and
+/// a flow must run from one stage to the next, through at most
+/// [`MAX_STAGES`] stages of at most [`MAX_NODES`] nodes.
+fn place(nodes: &mut [Node], links: &[Link]) -> Result<usize, IntentError> {
+    // Longest path from a node nothing enters; a loop never settles.
+    let mut settled = false;
+    for _ in 0..=nodes.len() {
+        let mut moved = false;
+        for l in links {
+            if nodes[l.to].stage < nodes[l.from].stage + 1 {
+                nodes[l.to].stage = nodes[l.from].stage + 1;
+                moved = true;
+            }
+        }
+        if !moved {
+            settled = true;
+            break;
+        }
+        if nodes.iter().any(|n| n.stage > nodes.len()) {
+            break;
+        }
+    }
+    if !settled {
+        let looped = nodes
+            .iter()
+            .max_by_key(|n| n.stage)
+            .map(|n| n.label.clone())
+            .unwrap_or_default();
+        return Err(refuse(
+            "data.rows",
+            format!("the flows run in a loop through \"{looped}\""),
+            "send flows that only run forward, from one stage to the next",
+        ));
+    }
+    if let Some(l) = links
+        .iter()
+        .find(|l| nodes[l.to].stage != nodes[l.from].stage + 1)
+    {
+        return Err(refuse(
+            "data.rows",
+            format!(
+                "the flow from \"{}\" to \"{}\" skips a stage",
+                nodes[l.from].label, nodes[l.to].label
+            ),
+            "send each flow from one stage to the next, through a node between them",
+        ));
+    }
+    let stages = nodes.iter().map(|n| n.stage + 1).max().unwrap_or(0);
+    if stages > MAX_STAGES {
+        return Err(refuse(
+            "data.rows",
+            format!("{stages} stages is more than a flow can draw ({MAX_STAGES})"),
+            "join stages so the flow runs through two to four",
+        ));
+    }
+    for s in 0..stages {
+        let n = nodes.iter().filter(|n| n.stage == s).count();
+        if n > MAX_NODES {
+            return Err(refuse(
+                "data.rows",
+                format!(
+                    "{n} nodes in stage {} is more than a flow can label ({MAX_NODES})",
+                    s + 1
+                ),
+                "group the smaller flows as Other",
+            ));
+        }
+    }
+    Ok(stages)
+}
+
+/// Checks a flow's rows: counts of zero or more between two different
+/// nodes, running forward one stage at a time through two to four stages,
+/// at most [`MAX_NODES`] nodes in each.
+pub(super) fn check(intent: &Intent) -> Result<(), IntentError> {
+    graph(intent).map(|_| ())
+}
+
+/// A share of the first stage as written: whole percent, and `<1` or `>99`
+/// where it only rounds to 0 or 100, as shares read (playbook M12).
+fn share_text(s: f64) -> String {
+    if s > 0.0 && s < 0.5 {
+        "<1%".into()
+    } else if (99.5..100.0).contains(&s) {
+        ">99%".into()
+    } else {
+        format!("{}%", NumberFormat::for_values(&[0.0]).format(s.round()))
+    }
+}
+
+/// Tops for blocks `h` tall that want to centre on `centres` (in order, top
+/// to bottom), at least `gap` apart and within `lo` to `hi` where they fit:
+/// each as near its centre as the ones before and after it allow.
+pub(super) fn spread(centres: &[f32], h: f32, gap: f32, lo: f32, hi: f32) -> Vec<f32> {
+    let mut tops: Vec<f32> = Vec::with_capacity(centres.len());
+    for (i, c) in centres.iter().enumerate() {
+        let want = (c - h / 2.0).max(lo);
+        let top = match i.checked_sub(1) {
+            Some(p) => want.max(tops[p] + h + gap),
+            None => want,
+        };
+        tops.push(top);
+    }
+    let mut limit = hi;
+    for top in tops.iter_mut().rev() {
+        if *top + h > limit {
+            *top = limit - h;
+        }
+        limit = *top - gap;
+    }
+    let mut floor = lo;
+    for top in &mut tops {
+        if *top < floor {
+            *top = floor;
+        }
+        floor = *top + h + gap;
+    }
+    tops
+}
+
+/// A ribbon from the band `(y0, h)` at `x0` to the band `(y1, h)` at `x1`,
+/// its edges eased into and out of the horizontal.
+fn ribbon(x0: f32, x1: f32, y0: f32, y1: f32, h: f32) -> Vec<PathOp> {
+    let xm = f32::midpoint(x0, x1);
+    vec![
+        PathOp::Move(x0, y0),
+        PathOp::Cubic((xm, y0), (xm, y1), (x1, y1)),
+        PathOp::Line(x1, y1 + h),
+        PathOp::Cubic((xm, y1 + h), (xm, y0 + h), (x0, y0 + h)),
+        PathOp::Close,
+    ]
+}
+
+/// A placed ribbon, kept to test text against.
+struct Band {
+    x0: f32,
+    x1: f32,
+    y0: f32,
+    y1: f32,
+    h: f32,
+}
+
+impl Band {
+    /// The point `t` of the way along the ribbon's top edge.
+    fn at(&self, t: f32) -> (f32, f32) {
+        let u = 1.0 - t;
+        let xm = f32::midpoint(self.x0, self.x1);
+        let x =
+            u * u * u * self.x0 + 3.0 * u * u * t * xm + 3.0 * u * t * t * xm + t * t * t * self.x1;
+        let y = (u * u * u + 3.0 * u * u * t) * self.y0 + (3.0 * u * t * t + t * t * t) * self.y1;
+        (x, y)
+    }
+
+    /// The ribbon's top at `x`, from its sampled edge.
+    fn top_at(&self, x: f32) -> Option<f32> {
+        if x < self.x0 || x > self.x1 {
+            return None;
+        }
+        let mut prev = self.at(0.0);
+        for i in 1..=SAMPLES {
+            let p = self.at(f(i) / f(SAMPLES));
+            if x <= p.0 {
+                let span = p.0 - prev.0;
+                let k = if span > 0.0 { (x - prev.0) / span } else { 0.0 };
+                return Some(prev.1 + (p.1 - prev.1) * k);
+            }
+            prev = p;
+        }
+        Some(self.y1)
+    }
+
+    /// Whether the ribbon crosses `r`.
+    fn crosses(&self, r: &Rect) -> bool {
+        let (lo, hi) = (r.left.max(self.x0), r.right.min(self.x1));
+        if lo >= hi {
+            return false;
+        }
+        (0..=SAMPLES).any(|i| {
+            let x = lo + (hi - lo) * f(i) / f(SAMPLES);
+            self.top_at(x)
+                .is_some_and(|top| top < r.bottom && r.top < top + self.h)
+        })
+    }
+
+    /// Whether `r` lies wholly within the ribbon.
+    fn holds(&self, r: &Rect) -> bool {
+        if r.left < self.x0 || r.right > self.x1 {
+            return false;
+        }
+        (0..=SAMPLES).all(|i| {
+            let x = r.left + (r.right - r.left) * f(i) / f(SAMPLES);
+            self.top_at(x)
+                .is_some_and(|top| r.top >= top && r.bottom <= top + self.h)
+        })
+    }
+}
+
+/// One line of a node's label: its text, baseline, style, part and colour.
+type Line = (String, f32, Style, Part, (Emphasis, Rgba));
+
+/// Where one node's label sits: its side of the bar and the room it has.
+struct Slot {
+    x: f32,
+    anchor: Anchor,
+    room: f32,
+}
+
+/// The nodes as bars in their stages and the flows as ribbons between them,
+/// each node labelled with its name over its count and share of the first
+/// stage, the labels of a stage spread apart where small nodes crowd them.
+#[allow(
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    clippy::similar_names
+)] // A layout reads top to bottom as geometry: x, y, h are positions and sizes.
+pub(super) fn flow(c: &mut Ctx) -> f32 {
+    let Ok(g) = graph(c.intent) else {
+        return 0.0;
+    };
+    let ls = c.label_style();
+    let vs = c.row_value_style();
+    let off = c.t.marks.label_padding;
+    let s_n = g.stages.max(2);
+    let stages: Vec<Vec<usize>> = (0..s_n).map(|s| g.stage(s)).collect();
+    let values: Vec<f64> = g.nodes.iter().map(Node::value).collect();
+    let start: f64 = stages[0].iter().map(|&n| values[n]).sum();
+    let shares: Vec<Option<f64>> = values
+        .iter()
+        .map(|v| (start > 0.0).then(|| v / start * 100.0))
+        .collect();
+    let value_line = |nf: &NumberFormat, n: usize| match shares[n] {
+        Some(s) => format!("{} · {}", nf.format(values[n]), share_text(s)),
+        None => nf.format(values[n]),
+    };
+    let unit = c.intent.unit;
+    let full = NumberFormat::for_values(&values).with_unit(unit);
+
+    // Across: the last stage's labels in a gutter on the right, the rest
+    // in the gaps between stages; the first stage's to the right of its
+    // bars and every middle stage's to the left of its own.
+    let left = c.left + PAD;
+    let right = c.left + c.width - PAD;
+    let last = s_n - 1;
+    let widest = |nf: &NumberFormat, s: usize| -> f32 {
+        stages[s]
+            .iter()
+            .map(|&n| {
+                c.width_of(&g.nodes[n].label, ls)
+                    .max(c.width_of(&value_line(nf, n), vs))
+            })
+            .fold(0.0, f32::max)
+    };
+    let cap = c.width * super::LABEL_SHARE;
+    let gutter = widest(&full, last).min(cap) + off;
+    let bars = right - gutter;
+    let gap = ((bars - left - f(s_n) * NODE_W) / f(last)).max(0.0);
+    let xs: Vec<f32> = (0..s_n).map(|s| left + f(s) * (NODE_W + gap)).collect();
+    // The first gap holds the first stage's labels and, with a middle
+    // stage, that stage's too, so each takes half of it.
+    let room = |s: usize| -> f32 {
+        if s == last {
+            gutter - off
+        } else if s_n > 2 && s <= 1 {
+            (gap / 2.0 - 1.5 * off).max(0.0)
+        } else {
+            (gap - 2.0 * off - MIN_RUN).max(0.0)
+        }
+    };
+    let slot = |s: usize| -> Slot {
+        if s == 0 || s == last {
+            Slot {
+                x: xs[s] + NODE_W + off,
+                anchor: Anchor::Start,
+                room: room(s),
+            }
+        } else {
+            Slot {
+                x: xs[s] - off,
+                anchor: Anchor::End,
+                room: room(s),
+            }
+        }
+    };
+    // Full counts where every count and share fits its room, else the
+    // compact form a headline writes.
+    let fits = |nf: &NumberFormat| {
+        (0..s_n).all(|s| {
+            stages[s]
+                .iter()
+                .all(|&n| c.width_of(&value_line(nf, n), vs) <= room(s))
+        })
+    };
+    let nf = if fits(&full) {
+        full
+    } else {
+        NumberFormat::for_headline(&values).with_unit(unit)
+    };
+
+    // Down: one scale for every stage. Each node takes a slot at least as
+    // tall as its label block less the gap beside it, so a stage of small
+    // nodes spreads out until every label centres on its own node.
+    let line = (ls.size.max(vs.size) * LEADING).round();
+    let block = 2.0 * line;
+    let least = (block + LABEL_GAP - NODE_GAP).max(MIN_NODE);
+    let top = c.top + PAD;
+    let k = stages
+        .iter()
+        .filter_map(|st| {
+            let sum: f64 = st.iter().map(|&n| values[n]).sum();
+            let room = HEIGHT - f(st.len().saturating_sub(1)) * NODE_GAP - f(st.len()) * MIN_NODE;
+            #[allow(clippy::cast_possible_truncation)] // A pixel scale.
+            (sum > 0.0).then(|| (f64::from(room.max(1.0)) / sum) as f32)
+        })
+        .reduce(f32::min)
+        .unwrap_or(0.0);
+    #[allow(clippy::cast_possible_truncation)] // Counts drawn at pixel scale.
+    let tall = |v: f64| (v as f32 * k).max(0.0);
+    let slots: Vec<Vec<f32>> = stages
+        .iter()
+        .map(|st| st.iter().map(|&n| tall(values[n]).max(least)).collect())
+        .collect();
+    let span = |sl: &[f32]| sl.iter().sum::<f32>() + f(sl.len().saturating_sub(1)) * NODE_GAP;
+    let h_plot = slots.iter().map(|sl| span(sl)).fold(HEIGHT, f32::max);
+    let bottom = top + h_plot;
+    let mut y0 = vec![0.0_f32; g.nodes.len()];
+    let mut y1 = vec![0.0_f32; g.nodes.len()];
+    for (st, sl) in stages.iter().zip(&slots) {
+        let mut y = top + (h_plot - span(sl)) / 2.0;
+        for (&n, slot) in st.iter().zip(sl) {
+            let h = tall(values[n]).max(MIN_NODE);
+            y0[n] = y + (slot - h) / 2.0;
+            y1[n] = y0[n] + h;
+            y += slot + NODE_GAP;
+        }
+    }
+
+    // Ribbons, stacked within each node in the order of the nodes at their
+    // other ends.
+    let position = |n: usize| stages[g.nodes[n].stage].iter().position(|&m| m == n);
+    let mut order: Vec<usize> = (0..g.links.len()).collect();
+    order.sort_by_key(|&i| (position(g.links[i].from), position(g.links[i].to)));
+    let mut out_at: Vec<f32> = y0.clone();
+    let mut by_target = order.clone();
+    by_target.sort_by_key(|&i| (position(g.links[i].to), position(g.links[i].from)));
+    let mut in_at: Vec<f32> = y0.clone();
+    let mut enter = vec![0.0_f32; g.links.len()];
+    for &i in &by_target {
+        let l = &g.links[i];
+        enter[i] = in_at[l.to];
+        in_at[l.to] += tall(l.value);
+    }
+    let any = c.any_highlight();
+    let mut named_links: Vec<(usize, Band)> = Vec::new();
+    for &i in &order {
+        let l = &g.links[i];
+        let h = tall(l.value);
+        let leave = out_at[l.from];
+        out_at[l.from] += h;
+        if h <= 0.0 {
+            continue;
+        }
+        let named = any
+            && (l.label.as_deref().is_some_and(|t| c.is_highlight(t))
+                || c.is_highlight(&g.nodes[l.from].label) && c.is_highlight(&g.nodes[l.to].label));
+        let (e, col) = if named {
+            c.named()
+        } else {
+            (Emphasis::Track, c.pal.track)
+        };
+        let band = Band {
+            x0: xs[g.nodes[l.from].stage] + NODE_W,
+            x1: xs[g.nodes[l.to].stage],
+            y0: leave,
+            y1: enter[i],
+            h,
+        };
+        c.items.push(
+            Item::new(
+                Part::Mark,
+                Shape::Path {
+                    ops: ribbon(band.x0, band.x1, band.y0, band.y1, h),
+                },
+                e,
+                col,
+            )
+            .highlighted(named)
+            .grow(Grow::Wipe),
+        );
+        let (mx, my) = band.at(0.5);
+        let hit = Rect::from_ltrb(mx - 6.0, my, mx + 6.0, my + h);
+        let tip = c.tip(&l.rows, &nf);
+        c.items.push(
+            Item::new(
+                Part::Hit,
+                Shape::Rect {
+                    rect: hit,
+                    radius: 0.0,
+                    corners: Corners::All,
+                },
+                e,
+                col,
+            )
+            .datum(l.rows[0], tip)
+            .highlighted(named),
+        );
+        if named {
+            named_links.push((i, band));
+        }
+    }
+
+    // Node bars.
+    let first = match stages[0].as_slice() {
+        [one] => g.nodes[*one].label.clone(),
+        _ => "the first stage".to_string(),
+    };
+    for (n, node) in g.nodes.iter().enumerate() {
+        let hl = c.is_highlight(&node.label);
+        let (e, col) = c.mark_color(hl);
+        let rect = Rect::from_ltrb(xs[node.stage], y0[n], xs[node.stage] + NODE_W, y1[n]);
+        let mut tip = format!("{}: {}", node.label, nf.format(values[n]));
+        if let Some(s) = shares[n] {
+            tip = format!("{tip}\nof {first}: {}", share_text(s));
+        }
+        c.items.push(
+            Item::new(
+                Part::Mark,
+                Shape::Rect {
+                    rect,
+                    radius: c.t.marks.bar_radius.min(NODE_W / 2.0),
+                    corners: Corners::All,
+                },
+                e,
+                col,
+            )
+            .datum(node.rows[0], tip)
+            .highlighted(hl)
+            .grow(Grow::Fade),
+        );
+    }
+
+    // Labels: a stage's blocks spread apart in node order, each line on a
+    // patch of card where it would cross the named flow.
+    let mut boxes: Vec<Rect> = Vec::new();
+    for (s, st) in stages.iter().enumerate() {
+        let sl = slot(s);
+        let names: Vec<String> = st.iter().map(|&n| g.nodes[n].label.clone()).collect();
+        let share = if c.width > 0.0 {
+            sl.room / c.width
+        } else {
+            0.0
+        };
+        let shown = c.fit_all(&names, ls, share);
+        let centres: Vec<f32> = st.iter().map(|&n| f32::midpoint(y0[n], y1[n])).collect();
+        let tops = spread(&centres, block, LABEL_GAP, c.top, bottom + PAD);
+        for (j, &n) in st.iter().enumerate() {
+            let hl = c.is_highlight(&g.nodes[n].label);
+            let name_y = tops[j] + line / 2.0 + (MIDDLE * ls.size).round();
+            let value_y = tops[j] + line * 1.5 + (MIDDLE * vs.size).round();
+            let lines: [Line; 2] = [
+                (
+                    shown[j].clone(),
+                    name_y,
+                    ls,
+                    Part::AxisLabel,
+                    (Emphasis::Muted, c.pal.muted),
+                ),
+                (
+                    value_line(&nf, n),
+                    value_y,
+                    vs,
+                    Part::Value,
+                    c.value_color(hl),
+                ),
+            ];
+            for (text, y, style, part, color) in lines {
+                if text.is_empty() {
+                    continue;
+                }
+                let r = text_rect(c.width_of(&text, style), sl.x, y, style, sl.anchor);
+                if named_links.iter().any(|(_, b)| b.crosses(&r)) {
+                    let patch = r.with_outset((KNOCKOUT_PAD, KNOCKOUT_PAD));
+                    c.items.push(
+                        Item::new(
+                            Part::Knockout,
+                            Shape::Rect {
+                                rect: patch,
+                                radius: 0.0,
+                                corners: Corners::All,
+                            },
+                            Emphasis::Card,
+                            c.pal.card,
+                        )
+                        .grow(Grow::Fade),
+                    );
+                }
+                boxes.push(r);
+                let at = c.items.len();
+                c.text(part, text, sl.x, y, style, sl.anchor, color);
+                c.items[at].grow = Grow::Fade;
+            }
+        }
+    }
+
+    // The named flow's count on its ribbon, where it fits clear of the
+    // node labels.
+    for (i, band) in &named_links {
+        let l = &g.links[*i];
+        let text = match &l.label {
+            Some(t) => format!("{} {t}", nf.format(l.value)),
+            None => nf.format(l.value),
+        };
+        let (_, col) = c.named();
+        let ink = if col.contrast(c.pal.card) >= col.contrast(c.pal.ink) {
+            (Emphasis::Card, c.pal.card)
+        } else {
+            (Emphasis::Ink, c.pal.ink)
+        };
+        let w = c.width_of(&text, vs);
+        let spot = [0.5, 0.6, 0.4, 0.7, 0.3].into_iter().find_map(|t| {
+            let (x, y) = band.at(t);
+            let base = y + band.h / 2.0 + (MIDDLE * vs.size).round();
+            let r = text_rect(w, x, base, vs, Anchor::Middle);
+            (band.holds(&r.with_outset((2.0, 1.0))) && !boxes.iter().any(|b| overlaps(b, &r)))
+                .then_some((x, base, r))
+        });
+        if let Some((x, base, r)) = spot {
+            boxes.push(r);
+            let at = c.items.len();
+            c.text(Part::Value, text, x, base, vs, Anchor::Middle, ink);
+            c.items[at].grow = Grow::Fade;
+        }
+    }
+
+    c.plot = Rect::from_ltrb(left, top, right, bottom);
+    bottom - top + 2.0 * PAD
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{share_text, spread};
+
+    #[test]
+    fn a_share_that_only_rounds_to_an_end_says_so() {
+        assert_eq!(share_text(75.0), "75%");
+        assert_eq!(share_text(0.2), "<1%");
+        assert_eq!(share_text(99.8), ">99%");
+        assert_eq!(share_text(100.0), "100%");
+    }
+
+    #[test]
+    fn blocks_that_crowd_are_pushed_apart_in_order_within_the_room() {
+        // Three small nodes at the bottom of a 100 px plot, 20 px blocks.
+        let tops = spread(&[95.0, 97.0, 99.0], 20.0, 2.0, 0.0, 100.0);
+        for w in tops.windows(2) {
+            assert!(w[1] >= w[0] + 22.0 - 1e-3, "{tops:?}");
+        }
+        assert!(tops[2] + 20.0 <= 100.0 + 1e-3, "{tops:?}");
+        assert!(tops[0] >= 0.0, "{tops:?}");
+        // Blocks with room stay centred on their nodes.
+        let tops = spread(&[20.0, 60.0], 20.0, 2.0, 0.0, 100.0);
+        assert_eq!(tops, vec![10.0, 50.0]);
+    }
+}

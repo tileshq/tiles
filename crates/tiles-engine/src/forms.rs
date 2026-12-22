@@ -64,6 +64,7 @@ pub const EMBEDDED: &[(&str, &[u8])] = &[
     ("timeline", crate::seal::sealed!("forms/timeline.json")),
     ("table", crate::seal::sealed!("forms/table.json")),
     ("band-line", crate::seal::sealed!("forms/band-line.json")),
+    ("flow", crate::seal::sealed!("forms/flow.json")),
 ];
 
 /// The mark layouts the compiled core provides. A form picks one; a form
@@ -132,12 +133,16 @@ pub enum Layout {
     /// A middle line over time inside a darker inner band and a lighter
     /// outer band, from percentiles or from one row per value.
     BandLine,
+    /// Nodes in two to four stages joined by ribbons as thick as the
+    /// count that flows between them.
+    Flow,
 }
 
 impl Layout {
     /// The roles this layout reads, with kind and whether a form must
     /// require them.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // One arm per layout's roles.
     pub fn roles(self) -> &'static [(&'static str, RoleKind, bool)] {
         use RoleKind::{Category, Number};
         match self {
@@ -234,6 +239,12 @@ impl Layout {
                 ("end", Category, true),
                 ("progress", Number, false),
             ],
+            Layout::Flow => &[
+                ("x", Category, true),
+                ("to", Category, true),
+                ("y", Number, true),
+                ("label", Category, false),
+            ],
         }
     }
 
@@ -249,6 +260,7 @@ impl Layout {
             Layout::Heatmap => &["x", "row"],
             Layout::Line | Layout::Grouped | Layout::BarLine => &["series", "x"],
             Layout::Scatter => &["label"],
+            Layout::Flow => &["label", "x", "to"],
             Layout::Columns
             | Layout::Bars
             | Layout::Lollipop
