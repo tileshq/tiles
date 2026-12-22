@@ -1,0 +1,64 @@
+lib commit 93014d485e4bb5c2aa23033bcb78a4dea0e93109 file sha256 5253ee0ea822b1e238404d2d13a81334ed93e7b7e04b8d4499f91580ce614030
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 11:08:16 UTC 2026
+mouse helper exit 0
+opencode v2.6.7
+== pr127 at adb9f6ce679079d169506f08929ff9f744c1a421
+pr127 build exit 0
+== main at ce07e7f1e35b89494f33d04fb0b8ac780dcf23ed
+main build exit 0
+opencode models exit 0
+OpenCode model opencode/deepseek-v4.1-flash-free
+wrote /Users/lume/.config/opencode/opencode.json model opencode/deepseek-v4.1-flash-free
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty v127-pr127
+banners clear exit 0
+typed exit 0
+banners clear exit 0
+prompt landed v127-pr127 try 1
+card first in the trace 4 s after the prompt (11:10:00Z)
+still v127-pr127-card
+card ok v127-pr127
+inline check v127-pr127: trace window lines 0, window processes 0
+still 0-split-1
+still 0-split-2
+still 0-split-3
+still 0-split-4
+still 0-split-5
+still 0-split-6
+still 0-split-7
+still 0-split-8
+still 0-split-9
+still 0-split-10
+banners clear exit 0
+still 0-settled
+grep: /Users/lume/agent/repos/tiles/grok-out/v127/0-trace.txt: No such file or directory
+84:146: execution error: Can’t set {«class posn» of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true, size of window 1 of «class prcs» 1 of application "System Events" whose frontmost = true} to {{0, 30}, {1280, 800}}. Access not allowed. (-10003)
+window ghostty v127-main
+banners clear exit 0
+typed exit 0
+banners clear exit 0
+prompt landed v127-main try 1
+card first in the trace 7 s after the prompt (11:12:07Z)
+still v127-main-card
+card ok v127-main
+inline check v127-main: trace window lines 0, window processes 0
+still 0-split-1
+still 0-split-2
+still 0-split-3
+still 0-split-4
+still 0-split-5
+still 0-split-6
+still 0-split-7
+still 0-split-8
+still 0-split-9
+still 0-split-10
+banners clear exit 0
+still 0-settled
+grep: /Users/lume/agent/repos/tiles/grok-out/v127/0-trace.txt: No such file or directory
+ALL DONE
+card ok v127-main
+card ok v127-pr127
