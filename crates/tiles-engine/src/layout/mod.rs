@@ -1368,16 +1368,13 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) -> Vec<String
         .filter(|_| form.layout != Layout::Multiples)
     {
         let series = series_labels(form, intent, sc);
-        let named: Vec<bool> = series
-            .iter()
-            .map(|s| intent.highlight.contains(s))
-            .collect();
         let filled = matches!(
             form.layout,
             Layout::Grouped | Layout::Stacked | Layout::Shares | Layout::BarLine
         );
         let beside = names_line(form, intent);
-        let only: Vec<bool> = named.iter().copied().filter(|n| *n).collect();
+        let named = series.iter().filter(|s| intent.highlight.contains(s));
+        let only = vec![true; named.count()];
         let crowded = distinct_series_colours(form, &only, beside, filled, pal, intent.claim.tone)
             .is_err_and(|e| e.key == "highlight");
         if crowded && let Some(first) = series.iter().find(|s| intent.highlight.contains(s)) {
