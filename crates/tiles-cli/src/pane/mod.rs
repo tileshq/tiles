@@ -783,8 +783,33 @@ impl App<'_> {
             focused,
         };
         let overlay = self.engine().hover(&slot.scene, &slot.hits[h], scale, cue);
-        let ring = self.piece_bytes(slot, &overlay.ring, id)?;
-        let tip = self.piece_bytes(slot, &overlay.tip, id + TIP_OFFSET)?;
+        let tile = i64::from(slot.at.1) - i64::from(self.page().offset);
+        let Some(band) = scroll::band(tile, slot.cells.1, self.card_rows(), self.cell.1) else {
+            return Ok(None);
+        };
+        let (ring, tip) = (
+            self.piece_rgba(&overlay.ring)?,
+            self.piece_rgba(&overlay.tip)?,
+        );
+        let ring_top = i64::from(overlay.ring.top);
+        // The engine places the tooltip in the whole tile: in a tile the
+        // view cuts, it goes where it shows whole, a quarter cell clear of
+        // the ring.
+        let tip_top = scroll::tip_top(
+            i64::from(overlay.tip.top),
+            i64::from(tip.height),
+            (ring_top, ring_top + i64::from(ring.height)),
+            band,
+            i64::from(self.cell.1 / 4),
+        );
+        let ring = self.piece_bytes(slot, (overlay.ring.left, ring_top), &ring, band, id);
+        let tip = self.piece_bytes(
+            slot,
+            (overlay.tip.left, tip_top),
+            &tip,
+            band,
+            id + TIP_OFFSET,
+        );
         self.trace.line(
             "draw",
             format_args!("update={} kind={kind} card=overlay", self.update),
@@ -796,43 +821,65 @@ impl App<'_> {
         Ok(Some(out))
     }
 
-    /// One picture of an overlay placed over `slot` as image `id`, or
-    /// `None` when it starts on the status line or off the screen.
-    fn piece_bytes(
+    /// An overlay piece's picture.
+    fn piece_rgba(
         &self,
-        slot: &Slot,
         piece: &tiles_engine::pane::Piece,
-        id: u32,
-    ) -> Result<Option<Vec<u8>>, String> {
+    ) -> Result<tiles_term::image::Rgba, String> {
         let frame = self
             .engine()
             .frame_at(&piece.scene, self.look.scale, Moment::FINAL)
             .map_err(|e| e.to_string())?;
+        tiles_term::image::Rgba::new(
+            u32::try_from(frame.width).unwrap_or(0),
+            u32::try_from(frame.height).unwrap_or(0),
+            frame.rgba,
+        )
+        .ok_or_else(|| "the engine drew a frame of the wrong size".to_string())
+    }
+
+    /// The picture `rgba` of an overlay piece placed over `slot` as image
+    /// `id`, its top left at `left`, `top` device pixels from the tile's,
+    /// cut to the tile's `band` in view, as the card is; `None` when none
+    /// of it is in view.
+    fn piece_bytes(
+        &self,
+        slot: &Slot,
+        (left, top): (i32, i64),
+        rgba: &tiles_term::image::Rgba,
+        band: (i64, i64),
+        id: u32,
+    ) -> Option<Vec<u8>> {
+        let (from, to) = (top.max(band.0), (top + i64::from(rgba.height)).min(band.1));
+        if from >= to {
+            return None;
+        }
+        let rgba = rgba.rows(
+            u32::try_from(from - top).ok()?,
+            u32::try_from(to - from).ok()?,
+        );
         let (cw, ch) = (i64::from(self.cell.0), i64::from(self.cell.1));
-        let x = i64::from(slot.at.0) * cw + i64::from(piece.left);
-        let top = i64::from(slot.at.1) - i64::from(self.page().offset);
-        let y = top * ch + i64::from(piece.top);
+        let x = i64::from(slot.at.0) * cw + i64::from(left);
+        let tile = i64::from(slot.at.1) - i64::from(self.page().offset);
+        let y = tile * ch + from;
         let (col, row) = (x.div_euclid(cw), y.div_euclid(ch));
         let (Ok(col), Ok(row)) = (u16::try_from(col), u16::try_from(row)) else {
-            return Ok(None);
+            return None;
         };
-        if row >= self.card_rows() {
-            return Ok(None);
-        }
         let mut out = pane::move_to(row, col).into_bytes();
         out.extend(kitty::show_rgba_zlib(
             id,
-            u32::try_from(frame.width).unwrap_or(0),
-            u32::try_from(frame.height).unwrap_or(0),
-            &zlib(&frame.rgba),
+            rgba.width,
+            rgba.height,
+            &zlib(&rgba.data),
             kitty::Placement {
-                placement: 1,
+                placement: PLACEMENT,
                 x_px: u16::try_from(x.rem_euclid(cw)).unwrap_or(0),
                 y_px: u16::try_from(y.rem_euclid(ch)).unwrap_or(0),
                 z: Z_OVERLAY,
             },
         ));
-        Ok(Some(out))
+        Some(out)
     }
 
     /// What a click on `hit` in `slot` would do, for the tooltip's foot:

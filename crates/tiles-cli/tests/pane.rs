@@ -1222,6 +1222,81 @@ fn the_hover_overlay_moves_with_the_scroll() {
     assert!(status.success(), "{status:?}");
 }
 
+/// Each overlay picture `update` shows: its image id, and its top and
+/// bottom on the pane in device pixels.
+fn overlay_spans(update: &[u8]) -> Vec<(u32, i64, i64)> {
+    let ch = i64::from(CELL.1);
+    let text = String::from_utf8_lossy(update);
+    let mut spans = Vec::new();
+    for (at, _) in text.match_indices("\x1b_Ga=T,") {
+        let head = &text[at..];
+        let head = &head[..head.find(';').unwrap_or(head.len())];
+        let key = |k: &str| -> i64 {
+            head.split([',', '_'])
+                .find_map(|kv| kv.strip_prefix(k))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0)
+        };
+        let id = u32::try_from(key("i=")).unwrap();
+        if !(6_999_990..=6_999_993).contains(&id) {
+            continue;
+        }
+        let before = &text[..at];
+        let mv = before.rfind("\x1b[").unwrap();
+        let row: i64 = before[mv + 2..].split(';').next().unwrap().parse().unwrap();
+        let top = (row - 1) * ch + key("Y=");
+        spans.push((id, top, top + key("v=")));
+    }
+    spans
+}
+
+// A hovered mark that runs past the foot of the view: its ring stops at
+// the status line, cut like the card, and its tooltip still shows, inside
+// the view.
+#[test]
+fn a_hover_at_the_view_foot_stays_above_the_status_line() {
+    let board = Dashboard::of(&std::fs::read_to_string(fixture("tall-dashboard.json")).unwrap());
+    let column = slot_of(&board, "column");
+    let card = &board.laid.cards[column];
+    let hits = tiles_engine::hit::hit_map(&card.scene, board.look.scale);
+    let (h, hit) = hits
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, h)| h.bottom - h.top)
+        .unwrap();
+    let x = on_pane(card, i32::midpoint(hit.left, hit.right), hit.top).0;
+    let (_, y) = on_pane(card, hit.left, hit.top + 8);
+    let (_, foot) = on_pane(card, hit.left, hit.bottom);
+    let ch = u32::from(CELL.1);
+    // The view ends two rows under the pointer, above the column's foot.
+    let view = u16::try_from(y / ch + 2).unwrap();
+    assert!(foot > u32::from(view) * ch, "the column runs past the view");
+    assert_eq!(laid_hit(&board, x, y), Some((column, h)));
+    let mut pane = Pane::start_in(
+        "tall-foot",
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (view + 1, COLS),
+        None,
+    );
+    let first = pane.first_frame();
+    pane.send(&report(35, x, y, 'M'));
+    let to = pane.wait_from(first, b"\x1b[?2026l");
+    let spans = overlay_spans(&pane.seen[first..to]);
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    let bottom = i64::from(view) * i64::from(ch);
+    for &(id, top, end) in &spans {
+        assert!(
+            0 <= top && top < end && end <= bottom,
+            "overlay {id} spans {top}..{end}, the view 0..{bottom}"
+        );
+    }
+    let ids: Vec<u32> = spans.iter().map(|s| s.0).collect();
+    assert_eq!(ids, [6_999_990, 6_999_992], "the ring and its tooltip");
+}
+
 // Up, Home and Page Up at the top, and Down, End and Page Down at the
 // foot, move nothing and send nothing; End puts the last card's foot on
 // the view's last row.

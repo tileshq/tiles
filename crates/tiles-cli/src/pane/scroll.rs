@@ -101,6 +101,32 @@ pub fn rect(shown: Shown, size: (u32, u32), cell_height: u16) -> Option<Crop> {
     })
 }
 
+/// The part of a card's tile in view, in device pixels from the tile's
+/// top: a tile `rows` tall standing `top` rows below the view's top
+/// (above it when negative), in a view `view` rows tall of cells
+/// `cell_height` pixels tall; `None` when none of it shows.
+#[must_use]
+pub fn band(top: i64, rows: u16, view: u16, cell_height: u16) -> Option<(i64, i64)> {
+    let ch = i64::from(cell_height);
+    let first = (-top).max(0);
+    let last = (i64::from(view) - top).min(i64::from(rows));
+    (first < last).then_some((first * ch, last * ch))
+}
+
+/// Where a tooltip `height` pixels tall, placed at `top` for the whole
+/// tile, goes to show whole in its tile's `band` in view: where it is
+/// when it fits there; else above the ring spanning `ring`, `gap` pixels
+/// clear of it; else below it; else at the foot of the band, or at its
+/// top when taller than the band. Pixels from the tile's top.
+#[must_use]
+pub fn tip_top(top: i64, height: i64, ring: (i64, i64), band: (i64, i64), gap: i64) -> i64 {
+    let fits = |t: i64| t >= band.0 && t + height <= band.1;
+    [top, ring.0 - gap - height, ring.1 + gap]
+        .into_iter()
+        .find(|&t| fits(t))
+        .unwrap_or((band.1 - height).max(band.0))
+}
+
 /// The slot under device pixel `x`, `y` of a view `view` rows tall at
 /// `page`, and the pixel inside it; `None` on the status line under it.
 #[must_use]
@@ -265,6 +291,31 @@ mod tests {
         // Its last row is part of a cell: cut at the picture's foot.
         assert_eq!(super::rect(shown(8, 2), (640, 300), 32), crop(256, 44));
         assert_eq!(super::rect(shown(10, 1), (640, 300), 32), None);
+    }
+
+    #[test]
+    fn a_tile_cut_by_the_view_shows_the_pixels_of_its_rows_in_view() {
+        // Six rows of 32 px: in view whole, cut at the foot, cut at the
+        // top, and out of view.
+        assert_eq!(super::band(2, 6, 10, 32), Some((0, 192)));
+        assert_eq!(super::band(7, 6, 10, 32), Some((0, 96)));
+        assert_eq!(super::band(-4, 6, 10, 32), Some((128, 192)));
+        assert_eq!(super::band(10, 6, 10, 32), None);
+        assert_eq!(super::band(-6, 6, 10, 32), None);
+    }
+
+    #[test]
+    fn a_tooltip_that_falls_out_of_view_goes_where_it_shows_whole() {
+        let band = (0, 300);
+        // Below the ring and in view: where the engine put it.
+        assert_eq!(super::tip_top(200, 80, (100, 190), band, 8), 200);
+        // Below the view's foot: above the ring.
+        assert_eq!(super::tip_top(260, 80, (150, 250), band, 8), 62);
+        // No room above, cut at the top: below the ring.
+        assert_eq!(super::tip_top(-90, 80, (20, 100), (40, 300), 8), 108);
+        // Room on neither side: at the band's foot, or its top.
+        assert_eq!(super::tip_top(300, 80, (60, 290), band, 8), 220);
+        assert_eq!(super::tip_top(300, 400, (60, 290), band, 8), 0);
     }
 
     #[test]
