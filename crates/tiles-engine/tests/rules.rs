@@ -6615,6 +6615,29 @@ fn k1_a_first_word_letter_series_is_ambiguous_not_unnamed() {
     assert_reads_nothing(grouped_as("A", "B"), "A look at plan revenue");
 }
 
+/// ADR-156 (owner, 22 Dec 2026): a bar-line line the title names takes the
+/// accent whatever series it names too, so a series letter that is the
+/// title's first word stops only the series choice, not the line.
+#[test]
+fn k1_a_first_word_letter_series_leaves_the_named_line_its_accent() {
+    let mut rows = Vec::new();
+    for (i, q) in ["Q1", "Q2", "Q3"].iter().enumerate() {
+        rows.push(serde_json::json!({"q": q, "s": "A", "v": 40 + i, "conversion": 3 + i}));
+        rows.push(serde_json::json!({"q": q, "s": "B", "v": 30 + i}));
+    }
+    let fields = serde_json::json!({"x": "q", "y": "v", "series": "s", "line": "conversion"});
+    let mut v = intent("bar-line", &fields, &rows);
+    v["title"] = "A new high in conversion".into();
+    let e = engine();
+    let mut i = tiles_intent::parse(&v.to_string()).unwrap();
+    let read = "The title names \"conversion\", so Tiles highlighted it.";
+    assert_eq!(e.read_notes(&i), [read], "the render route reads the line");
+    e.mend(&mut i);
+    assert_eq!(i.highlight, ["conversion"], "K1");
+    assert_eq!(i.notes, [read]);
+    assert!(e.scene(&i, &Options::default()).is_ok());
+}
+
 /// K1: a label the title holds only part of, or holds only inside a longer
 /// word, is not named; of several highlighted labels the named ones stay.
 #[test]

@@ -1085,11 +1085,11 @@ pub(crate) fn read_notes(form: &Form, intent: &Intent, pal: &Palette) -> Vec<Str
 /// each as [`title_names`] reads it. Without it the series take the
 /// categorical order and the first takes the accent's colour whatever the
 /// title says. `None` on any other form, when the intent sends a highlight,
-/// when the title names no series or several and not the line, when a
-/// series or the line is a single letter the title's first word spells
-/// ([`first_word_letter`]), which may be the subject or a word ("B beat A",
-/// "A look at"), so the card never falls back to another series, or when
-/// naming one would leave two series drawn alike.
+/// when the title names no series or several and not the line, when,
+/// with the line not named, a series is a single letter the title's first
+/// word spells ([`first_word_letter`]), which may be the subject or a word
+/// ("B beat A", "A look at"), so the card never falls back to another
+/// series, or when naming one would leave two series drawn alike.
 fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String> {
     if !intent.highlight.is_empty() || !matches!(form.layout, Layout::Grouped | Layout::BarLine) {
         return None;
@@ -1102,18 +1102,13 @@ fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String
     let line = intent
         .fields
         .get("line")
-        .filter(|_| intent.column("line").is_some());
-    if series
-        .iter()
-        .chain(line)
-        .any(|s| first_word_letter(title, s))
-    {
-        return None;
-    }
-    let line = line.filter(|l| title_names(title, l));
+        .filter(|l| intent.column("line").is_some() && title_names(title, l));
     let name = if let Some(l) = line {
         l
     } else {
+        if series.iter().any(|s| first_word_letter(title, s)) {
+            return None;
+        }
         let mut named = series.iter().filter(|s| title_names(title, s));
         match (named.next(), named.next()) {
             (Some(s), None) => s,
