@@ -10664,6 +10664,66 @@ fn m28_a_donut_names_one_part_or_none_and_red_only_for_a_bad_finding() {
 }
 
 #[test]
+fn m28_the_correction_pass_keeps_the_part_the_title_names() {
+    let e = engine();
+    let mut intent = tiles_intent::parse(&fixture("donut").to_string()).unwrap();
+    e.mend(&mut intent);
+    assert_eq!(
+        intent.highlight,
+        ["EC2"],
+        "M28: the title names EC2 as written"
+    );
+    let s = e.scene(&intent, &Options::default()).unwrap();
+    let pal = e.tokens().palette(s.theme);
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert_eq!(named.len(), 1, "M28: one ring mark named after mending");
+    assert_eq!(
+        (named[0].emphasis, named[0].color),
+        (Emphasis::Accent, pal.accent),
+        "M28"
+    );
+}
+
+#[test]
+fn m28_each_part_answers_hover_on_its_list_row() {
+    let e = engine();
+    let s = scene("donut");
+    let hits = hit_map(&s, 1.0);
+    let shares = ["68%", "19%", "8%", "3%", "2%"];
+    assert_eq!(hits.len(), shares.len(), "M28: one hover target per part");
+    let swatches: Vec<skia_safe::Rect> = s
+        .part(Part::Legend)
+        .filter(|i| matches!(i.shape, Shape::Rect { .. }))
+        .map(Item::bounds)
+        .collect();
+    let share_right = s
+        .part(Part::Value)
+        .filter(|i| i.text().is_some_and(|t| t.ends_with('%')))
+        .map(|i| text_box(&e, i).right)
+        .fold(0.0, f32::max);
+    for (k, share) in shares.iter().enumerate() {
+        let want = format!("share: {share}");
+        assert!(
+            hits[k].tip.ends_with(&want),
+            "M28: part {k}'s tip ends with its share: {:?}",
+            hits[k].tip
+        );
+        let swatch = swatches[k];
+        #[allow(clippy::cast_possible_truncation)]
+        let (x, y) = (
+            f32::midpoint(swatch.left, share_right).round() as i32,
+            swatch.center_y().round() as i32,
+        );
+        let hit = hit_at(&hits, x, y).expect("M28: the row's centre answers hover");
+        assert!(
+            hit.tip.ends_with(&want),
+            "M28: row {k} answers with its own part: {:?}",
+            hit.tip
+        );
+    }
+}
+
+#[test]
 fn m28_a_sixth_part_is_refused_with_the_fix_to_group_the_rest_as_other() {
     let mut v = fixture("donut");
     v["data"]["rows"]

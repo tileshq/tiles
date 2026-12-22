@@ -245,6 +245,11 @@ pub(super) fn donut(c: &mut Ctx) -> f32 {
         .map(|s| s.resolve(c.pal, c.intent.claim.tone))
         .collect();
     let any = hl.contains(&true);
+    let tips: Vec<String> = pts
+        .iter()
+        .zip(&share_texts)
+        .map(|(p, share)| format!("{}\nshare: {share}", c.tip(&p.rows, &nf)))
+        .collect();
 
     let ls = c.label_style();
     let vs = c.row_value_style();
@@ -295,10 +300,9 @@ pub(super) fn donut(c: &mut Ctx) -> f32 {
         a += sweep;
         let base = points[0].1;
         let (e, col) = colors[i];
-        let tip = format!("{}\nshare: {}", c.tip(&p.rows, &nf), share_texts[i]);
         c.items.push(
             Item::new(Part::Mark, Shape::Area { points, base }, e, col)
-                .datum(p.rows[0], tip)
+                .datum(p.rows[0], tips[i].clone())
                 .highlighted(hl[i])
                 .grow(Grow::Fade),
         );
@@ -346,9 +350,19 @@ pub(super) fn donut(c: &mut Ctx) -> f32 {
     let lx = cx + outer + GAP;
     let right = c.left + c.width - PAD;
     let list_top = cy - f(n) * ROW_STEP / 2.0;
-    for i in 0..n {
+    for (i, p) in pts.iter().enumerate() {
         let row = list_top + ROW_STEP * (f(i) + 0.5);
         let (e, col) = colors[i];
+        let hit = Shape::Rect {
+            rect: Rect::from_ltrb(lx, row - ROW_STEP / 2.0, right, row + ROW_STEP / 2.0),
+            radius: 0.0,
+            corners: Corners::All,
+        };
+        c.items.push(
+            Item::new(Part::Hit, hit, e, col)
+                .datum(p.rows[0], tips[i].clone())
+                .highlighted(hl[i]),
+        );
         let rect = Rect::from_xywh(lx, row - swatch / 2.0, swatch, swatch);
         let shape = Shape::Rect {
             rect,
