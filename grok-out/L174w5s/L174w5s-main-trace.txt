@@ -1,0 +1,69 @@
+tiles session 19b24a493eb2c1a8 on the kitty-precut route, 41 rows by 124 columns
+    406.6 resized to 41 by 128; 0 cards kept until placed again
+  48367.0 1c9c68 in the cache
+  48367.0 1c9c68 entrance of 8 frames queued
+  48639.6 1c9c68 entrance in the terminal
+  49919.3 row 13 written back from column 5 over 5 columns
+  50007.7 1c9c68 entrance starts
+  50007.7 1c9c68 rows 1..=21 of Some(1) asked of the cutter
+  50007.7 1c9c68 rows 1..=21 of Some(2) asked of the cutter
+  50007.7 1c9c68 rows 1..=21 of None asked of the cutter
+  50007.7 1c9c68 entrance waits for its cut
+  50025.0 1c9c68 rows 1..=21 of Some(1) cut
+  50025.0 1c9c68 rows 1..=21 of Some(2) cut
+  50025.0 1c9c68 rows 1 to 21 placed frame 1 at screen row 13
+  50055.9 1c9c68 rows 1..=21 of None cut
+  50078.6 1c9c68 rows 1..=21 of Some(3) asked of the cutter
+  50078.6 1c9c68 rows 1 to 21 placed frame 2 at screen row 13
+  50112.8 1c9c68 rows 1..=21 of Some(3) cut
+  50163.6 1c9c68 rows 1..=21 of Some(4) asked of the cutter
+  50163.6 1c9c68 rows 1 to 21 placed frame 3 at screen row 13
+  50195.0 1c9c68 rows 1..=21 of Some(4) cut
+  50195.0 1c9c68 rows 1..=21 of Some(5) asked of the cutter
+  50195.0 1c9c68 rows 1 to 21 placed frame 4 at screen row 13
+  50212.9 1c9c68 rows 1..=21 of Some(5) cut
+  50233.2 1c9c68 rows 1..=21 of Some(6) asked of the cutter
+  50233.2 1c9c68 rows 1 to 21 placed frame 5 at screen row 13
+  50274.3 1c9c68 rows 1..=21 of Some(6) cut
+  50282.7 1c9c68 rows 1..=21 of Some(7) asked of the cutter
+  50282.7 1c9c68 rows 1 to 21 placed frame 6 at screen row 13
+  50299.5 1c9c68 rows 1..=21 of Some(7) cut
+  50329.4 1c9c68 rows 1..=21 of Some(8) asked of the cutter
+  50329.4 1c9c68 rows 1 to 21 placed frame 7 at screen row 13
+  50363.5 1c9c68 rows 1..=21 of Some(8) cut
+  50384.8 1c9c68 rows 1 to 21 placed frame 8 at screen row 13
+  50435.2 1c9c68 rows 1 to 21 placed settled at screen row 13
+  50435.2 1c9c68 entrance over
+  53245.6 1c9c68 rows 1..=22 of None asked of the cutter
+  53245.6 1c9c68 rows 1 to 21 placed settled at screen row 12
+  53245.6 1c9c68 rows 22..=22 of None asked of the cutter
+  53283.2 1c9c68 rows 1..=22 of None cut
+  53283.2 1c9c68 rows 22..=22 of None cut
+  53283.2 1c9c68 rows 1 to 22 placed settled at screen row 12
+  53449.1 1c9c68 rows 1 to 23 placed settled at screen row 11
+  53560.4 row 33 written back from column 5 over 64 columns
+  53560.4 row 33 written back from column 5 over 64 columns
+  53560.4 1c9c68 rows 1 to 23 placed settled at screen row 10
+  53707.3 1c9c68 whole: rows 1 to 23 from screen row 8
+  53707.3 row 31 written back from column 5 over 64 columns
+  53707.3 row 32 written back from column 5 over 64 columns
+  53707.3 row 32 written back from column 5 over 64 columns
+  53707.3 1c9c68 rows 1 to 23 placed settled at screen row 8
+  57534.3 row 8 written back from column 5 over 64 columns
+  57534.3 row 9 written back from column 5 over 64 columns
+  57534.3 row 10 written back from column 5 over 64 columns
+  57534.3 row 11 written back from column 5 over 64 columns
+  57534.3 row 12 written back from column 5 over 64 columns
+  57534.3 1c9c68 rows 1..=20 of None asked of the cutter
+  57534.3 row 8 written back from column 5 over 64 columns
+  57534.3 row 9 written back from column 5 over 64 columns
+  57534.3 row 10 written back from column 5 over 64 columns
+  57534.3 row 11 written back from column 5 over 64 columns
+  57534.3 row 12 written back from column 5 over 64 columns
+  57551.8 1c9c68 rows 1..=20 of None cut
+  57551.8 row 8 written back from column 5 over 64 columns
+  57551.8 row 9 written back from column 5 over 64 columns
+  57551.8 row 10 written back from column 5 over 64 columns
+  57551.8 row 11 written back from column 5 over 64 columns
+  57551.8 row 12 written back from column 5 over 64 columns
+  57551.8 1c9c68 rows 1 to 20 placed settled at screen row 13

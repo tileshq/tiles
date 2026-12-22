@@ -1,0 +1,11 @@
+   Compiling tiles-cli v0.0.0 (/Users/lume/agent/repos/tiles/crates/tiles-cli)
+warning: function `own_login` is never used
+   --> crates/tiles-cli/src/serve.rs:213:15
+    |
+213 | pub(crate) fn own_login() -> Result<OmniConfig, String> {
+    |               ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `tiles-cli` (lib) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 16.57s

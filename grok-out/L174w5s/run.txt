@@ -1,0 +1,98 @@
+/Users/lume/.opencode/bin/opencode
+lib commit 43a15c4ca3de52831227118a0f20299c6e8e44db file sha256 3f34199929ceddd06df08298694aac719fe526e5ddbd387967908a43327fa1d8
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 19:10:46 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+brightness helper exit 0
+opencode v2.6.7
+app registered: Warp (dev.warp.Warp-Stable, 0.2026.12.16.08.18.00)
+window bounds helper exit 0
+no Safari process
+== pr174 at 8e3841d28d6d6b5ee29269efb35fcb74e4c110e4
+pr174 build exit 0
+== main at a7f6e645a85533edbcc3667b9c3490e1033e03dc
+main build exit 0
+RESULTS built pr174 8e3841d2
+opencode models exit 0
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Warp: no window of an earlier row left
+app running: Warp pid 81498 (started by this job)
+still warp-check-1 (window 704)
+warp: no first-run account screen (brightness 5); one shell check
+typed exit 0
+still warp-check-2 (window 704)
+warp ready: a shell answered, no browser
+typed exit 0
+window Warp L174w5s-pr174
+typed exit 0
+prompt not seen L174w5s-pr174 try 1
+still L174w5s-pr174-noprompt-1 (window 704)
+typed exit 0
+prompt not seen L174w5s-pr174 try 2
+still L174w5s-pr174-noprompt-2 (window 704)
+HARNESS FAIL prompt never landed L174w5s-pr174 (not a card failure)
+quit Warp: closed
+OpenCode model opencode/flint-v1.1-free answers pong, standalone (as tiles run opencode starts it)
+appclear Warp: no window of an earlier row left
+app running: Warp pid 82157 (started by this job)
+still warp-check-1 (window 718)
+warp: no first-run account screen (brightness 5); one shell check
+typed exit 0
+still warp-check-2 (window 718)
+warp ready: a shell answered, no browser
+typed exit 0
+window Warp L174w5s-main
+typed exit 0
+prompt landed L174w5s-main try 1
+card first in the trace 16 s after the prompt (19:14:19Z)
+still L174w5s-main-card (window 718)
+card ok L174w5s-main
+row L174w5s-main model opencode/flint-v1.1-free standalone 2
+inline check L174w5s-main: trace window lines 0, window processes 0
+card in trace L174w5s-main after 1s
+still L174w5s-main-card (window 718)
+still L174w5s-main-probe (window 718)
+VOID row: wheel did not land (L174w5s-main-card identical to L174w5s-main-probe)
+still L174w5s-main-probe2 (window 718)
+wheel landed: L174w5s-main-probe2 differs from L174w5s-main-card
+scroll method keys
+still L174w5s-main-20000-up-1 (window 718)
+still L174w5s-main-20000-dn-1 (window 718)
+still L174w5s-main-20000-up-2 (window 718)
+still L174w5s-main-20000-dn-2 (window 718)
+still L174w5s-main-20000-up-3 (window 718)
+still L174w5s-main-20000-dn-3 (window 718)
+still L174w5s-main-20000-up-4 (window 718)
+still L174w5s-main-20000-dn-4 (window 718)
+still L174w5s-main-20000-up-5 (window 718)
+still L174w5s-main-20000-dn-5 (window 718)
+still L174w5s-main-20000-up-6 (window 718)
+still L174w5s-main-20000-dn-6 (window 718)
+still L174w5s-main-250000-up-1 (window 718)
+still L174w5s-main-250000-dn-1 (window 718)
+still L174w5s-main-250000-up-2 (window 718)
+still L174w5s-main-250000-dn-2 (window 718)
+still L174w5s-main-250000-up-3 (window 718)
+still L174w5s-main-250000-dn-3 (window 718)
+still L174w5s-main-250000-up-4 (window 718)
+still L174w5s-main-250000-dn-4 (window 718)
+still L174w5s-main-250000-up-5 (window 718)
+still L174w5s-main-250000-dn-5 (window 718)
+still L174w5s-main-250000-up-6 (window 718)
+still L174w5s-main-250000-dn-6 (window 718)
+tiles session 19b24a493eb2c1a8 on the kitty-precut route, 41 rows by 124 columns
+  48367.0 1c9c68 entrance of 8 frames queued
+  48639.6 1c9c68 entrance in the terminal
+  50007.7 1c9c68 entrance starts
+  50007.7 1c9c68 entrance waits for its cut
+  50435.2 1c9c68 entrance over
+  53707.3 1c9c68 whole: rows 1 to 23 from screen row 8
+quit Warp: stopped pid 82157 (the one this job started)
+ALL DONE
+FAIL row L174w5s-main VOID (L174w5s-main-card )
+job failed: no rendered card or OpenCode did not run
