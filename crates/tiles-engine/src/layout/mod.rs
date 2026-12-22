@@ -1085,7 +1085,10 @@ pub(crate) fn read_notes(form: &Form, intent: &Intent, pal: &Palette) -> Vec<Str
 /// each as [`title_names`] reads it. Without it the series take the
 /// categorical order and the first takes the accent's colour whatever the
 /// title says. `None` on any other form, when the intent sends a highlight,
-/// when the title names no series or several and not the line, or when
+/// when the title names no series or several and not the line, when a
+/// series or the line is a single letter the title's first word spells
+/// ([`first_word_letter`]), which may be the subject or a word ("B beat A",
+/// "A look at"), so the card never falls back to another series, or when
 /// naming one would leave two series drawn alike.
 fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String> {
     if !intent.highlight.is_empty() || !matches!(form.layout, Layout::Grouped | Layout::BarLine) {
@@ -1099,7 +1102,15 @@ fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String
     let line = intent
         .fields
         .get("line")
-        .filter(|l| intent.column("line").is_some() && title_names(title, l));
+        .filter(|_| intent.column("line").is_some());
+    if series
+        .iter()
+        .chain(line)
+        .any(|s| first_word_letter(title, s))
+    {
+        return None;
+    }
+    let line = line.filter(|l| title_names(title, l));
     let name = if let Some(l) = line {
         l
     } else {
@@ -1412,12 +1423,13 @@ fn read_title(form: &Form, intent: &mut Intent, pal: &Palette, unnamed: &[String
 }
 
 /// [`mend_highlight`] for a highlight naming a bar-line's `line` the title
-/// names: the line keeps it alone, of `kept`, noting what else was left out.
+/// names: the line keeps it alone, of `kept`, noting what else was left out
+/// by the texts the call sent for it.
 fn keep_line_alone(intent: &mut Intent, line: &str, kept: &mut Vec<(String, Vec<String>)>) {
     let dropped: Vec<String> = kept
         .iter()
         .filter(|(l, _)| l != line)
-        .map(|(l, _)| format!("\"{l}\""))
+        .flat_map(|(_, sent)| sent.iter().map(|s| format!("\"{s}\"")))
         .collect();
     kept.retain(|(l, _)| l == line);
     if !dropped.is_empty() {
@@ -1642,10 +1654,11 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
 /// words, so `W3` is named in "Signups dropped in W3" but neither in "W30"
 /// nor by "Berlin" in "Berliners", and "Enterprise leads" names
 /// `ENTERPRISE`. A label of one or two characters is often also a common
-/// word (`IN`, `US`, `A`), so it is named only as written, and a single
-/// letter not by the title's first word, which is capitalized anyway:
-/// "Revenue by country in 2026" names no `IN`, "A look at plan revenue" no
-/// plan `A`.
+/// word (`IN`, `US`, `A`), so it is named only as written: "Revenue by
+/// country in 2026" names no `IN`. A single letter the title's first word
+/// spells is named here, so a highlight sent for it is kept ("B beat A"
+/// keeps `B`), though [`title_highlight`] reads nothing from it
+/// ([`first_word_letter`]).
 fn title_names(title: &str, label: &str) -> bool {
     let label = label.trim();
     let exact = label.chars().count() <= 2;
@@ -1657,7 +1670,6 @@ fn title_names(title: &str, label: &str) -> bool {
         }
     };
     let (title, label) = (words(title), words(label));
-    let letter = label.len() == 1 && label[0].is_alphabetic();
     if label.is_empty() || label.len() > title.len() {
         return false;
     }
@@ -1666,8 +1678,20 @@ fn title_names(title: &str, label: &str) -> bool {
         title[at..at + label.len()] == label[..]
             && (!label[0].is_alphanumeric() || edge(at.checked_sub(1).map(|i| &title[i])))
             && (!label[label.len() - 1].is_alphanumeric() || edge(title.get(at + label.len())))
-            && !(letter && title[..at].iter().all(|c| !c.is_alphanumeric()))
     })
+}
+
+/// Whether `label` is a single letter that `title`'s first word spells:
+/// capitalized anyway, that word may be the label or an article, as in
+/// "B beat A on conversion" or "A look at plan revenue", so it is ambiguous.
+fn first_word_letter(title: &str, label: &str) -> bool {
+    let label = label.trim();
+    let mut letters = label.chars();
+    matches!((letters.next(), letters.next()), (Some(c), None) if c.is_alphabetic())
+        && title
+            .split(|c: char| !c.is_alphanumeric())
+            .find(|w| !w.is_empty())
+            == Some(label)
 }
 
 /// A form that draws a line across periods needs two of them.

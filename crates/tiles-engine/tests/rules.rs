@@ -2739,6 +2739,19 @@ fn k1_a_bar_line_highlight_naming_the_line_and_a_series_keeps_the_line() {
     }
 }
 
+/// The note on what a named line left out quotes what the call sent, never
+/// a row label the model may not see (ADR-013): a value sent beside the
+/// line is quoted as the value.
+#[test]
+fn k1_a_bar_line_line_alone_note_quotes_the_value_sent() {
+    let (intent, _) = mended_bar_line(&["trial rate", "312"]);
+    assert_eq!(intent.highlight, ["trial rate"], "the line alone");
+    assert_eq!(
+        intent.notes,
+        ["The line \"trial rate\" takes the accent alone, so Tiles left \"312\" out."]
+    );
+}
+
 #[test]
 fn k1_a_bar_line_highlight_naming_the_line_and_a_month_keeps_the_line() {
     // "Trial rate passed 10% in June": June's columns are drawn as every
@@ -6501,9 +6514,10 @@ fn k1_a_label_that_is_a_common_word_is_named_only_as_written() {
     assert!(kept.is_empty(), "K1: {kept:?}");
     assert_eq!(bars(&countries, "IN leads revenue", "IN"), ["IN"], "K1");
     let plans = ["A", "B", "C"];
-    let kept = bars(&plans, "A look at plan revenue", "A");
-    assert!(kept.is_empty(), "K1: {kept:?}");
     assert_eq!(bars(&plans, "Plan A leads revenue", "A"), ["A"], "K1");
+    // A first-word letter that is one of the card's labels is ambiguous,
+    // not unnamed (owner, 22 Dec 2026): a highlight sent for it stays.
+    assert_eq!(bars(&plans, "A look at plan revenue", "A"), ["A"], "K1");
     let months = ["2026-04", "2026-05", "2026-06"];
     let kept = periods_kept(&months, "Signups may recover", &["2026-05"]);
     assert!(kept.is_empty(), "K1: {kept:?}");
@@ -6578,26 +6592,27 @@ fn k1_a_dropped_highlight_gives_way_to_the_series_the_title_names() {
     assert!(e.scene(&intent, &Options::default()).is_ok());
 }
 
-/// K1: the highlight a grouped-bar title gives when none is sent and the
-/// one a title keeps are read by one rule, so a single-letter series the
-/// title's first word spells is named by neither.
+/// K1 (owner, 22 Dec 2026): a single-letter series the title's first word
+/// spells is ambiguous, not unnamed: a highlight the call sent for it is
+/// kept, and with none sent the title reads nothing, never the other
+/// series the title names later.
 #[test]
-fn k1_a_title_names_a_series_by_one_rule_on_both_routes() {
-    assert_reads_nothing(grouped_as("A", "B"), "A look at plan revenue");
+fn k1_a_first_word_letter_series_is_ambiguous_not_unnamed() {
     let e = engine();
     let mut v = grouped_as("A", "B");
-    v["title"] = "A led every region".into();
-    v["highlight"] = serde_json::json!(["A"]);
+    v["title"] = "B beat A on conversion".into();
+    v["highlight"] = serde_json::json!(["B"]);
     let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
     e.mend(&mut intent);
-    assert!(intent.highlight.is_empty(), "K1: {:?}", intent.highlight);
-    assert_eq!(
-        intent.notes,
-        [
-            "The title names no highlighted value (\"A\"), so Tiles drew the card without a \
-             highlight; highlight only the items a title's claim names."
-        ]
+    assert_eq!(intent.highlight, ["B"], "K1");
+    assert!(
+        !intent.notes.iter().any(|n| n.contains("\"A\"")),
+        "{:?}",
+        intent.notes
     );
+    assert!(e.scene(&intent, &Options::default()).is_ok());
+    assert_reads_nothing(grouped_as("A", "B"), "B beat A on conversion");
+    assert_reads_nothing(grouped_as("A", "B"), "A look at plan revenue");
 }
 
 /// K1: a label the title holds only part of, or holds only inside a longer
