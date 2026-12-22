@@ -217,7 +217,9 @@ fn brew_is_the_one_in_the_prefix_homebrews_tiles_is_in() {
     tiles(&root.join("other/bin/brew"), "");
     assert_eq!(brew_for(&kept), None);
     let own = tiles(&root.join("custom/brew/bin/brew"), "");
-    assert_eq!(brew_for(&kept), Some(own));
+    // brew_for names the brew by its real path; macOS's temp folder is
+    // under /var, a link to /private/var.
+    assert_eq!(brew_for(&kept), Some(own.canonicalize().unwrap()));
     let _ = std::fs::remove_dir_all(&root);
 }
 
