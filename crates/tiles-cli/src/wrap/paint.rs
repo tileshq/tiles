@@ -59,21 +59,21 @@
 //!   a late tick missed, and stops on the last frame once the entrance's
 //!   time is up (ADR-030);
 //! - pre-cut: the entrance's frames from the first visible one go to the
-//!   terminal ahead as images of their own; from the card's first showing
-//!   each paint places the frame for the time passed over the one before,
-//!   then the crisp card takes over. A card placed again, moved or cut,
-//!   shows its current frame or the settled card, never the entrance from
+//!   terminal ahead as an image a card row each; from the card's first
+//!   showing each paint places the frame for the time passed over the one
+//!   before, then the crisp card takes over. A card placed again, moved or
+//!   cut, shows its current frame or the settled card, never the entrance from
 //!   the start; a moved card whose current frame is too large to send
 //!   again in a tick shows the next frame sent ahead, ahead of its turn;
-//! - pre-cut: no paint cuts a picture. A part of a card or of an entrance
-//!   frame, cut out at the screen's edge, a harness's footer or viewport, is
-//!   decoded, cut and encoded on the cutter's thread ([`super::cutter`]) and
-//!   placed at the first paint or tick once it is made, about a tick later;
-//!   its rows stand blanked meanwhile, and an entrance's clock stands while
-//!   its frame's part is cut. A card's new part takes the place of its
-//!   parts still waiting, so a moved card never waits behind cuts of places
-//!   it has left. A part of a card gone or drawn again since it was asked
-//!   for is never placed (ADR-162);
+//! - pre-cut: no paint cuts a picture. A card's rows, and each entrance
+//!   frame's, are decoded, cut a PNG a row and encoded once on the cutter's
+//!   thread ([`super::cutter`]), asked for as soon as the card is in the
+//!   cache; a moved, scrolled or cut card places a run of the rows made. A
+//!   card typed before its rows are made is placed at the first paint or
+//!   tick once they are, about a tick later; its rows stand blanked
+//!   meanwhile, and an entrance's clock stands while its frame is cut. Rows
+//!   of a card gone or drawn again since they were asked for are never
+//!   placed (ADR-162, ADR-161);
 //! - token text that is not drawn over, or is half typed, is blanked, and
 //!   so is a code fence line (```` ```tiles ````, ```` ``` ````) on the row
 //!   right above a block's first row or right below its last; any other
