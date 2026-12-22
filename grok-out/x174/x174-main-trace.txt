@@ -1,0 +1,179 @@
+tiles session 18e4506252a246f0 on the kitty-precut route, 32 rows by 118 columns
+  37339.5 be0ed5 in the cache
+  37339.5 be0ed5 entrance of 8 frames queued
+  37510.4 be0ed5 entrance in the terminal
+  60039.2 be0ed5 entrance starts
+  60039.2 be0ed5 rows 1..=16 of Some(1) asked of the cutter
+  60039.2 be0ed5 rows 1..=16 of Some(2) asked of the cutter
+  60039.2 be0ed5 rows 1..=16 of None asked of the cutter
+  60039.2 be0ed5 entrance waits for its cut
+  60053.9 be0ed5 rows 1..=16 of Some(1) cut
+  60053.9 be0ed5 rows 1..=16 of Some(2) cut
+  60053.9 be0ed5 rows 1 to 16 placed frame 1 at screen row 9
+  60087.5 be0ed5 rows 1..=16 of None cut
+  60106.9 be0ed5 rows 1..=16 of Some(3) asked of the cutter
+  60106.9 be0ed5 rows 1 to 16 placed frame 2 at screen row 9
+  60119.6 be0ed5 rows 1..=16 of Some(3) cut
+  60154.4 be0ed5 rows 1..=16 of Some(4) asked of the cutter
+  60154.4 be0ed5 rows 1 to 16 placed frame 3 at screen row 9
+  60163.7 be0ed5 rows 1..=16 of Some(4) cut
+  60208.3 be0ed5 rows 1..=16 of Some(5) asked of the cutter
+  60208.3 be0ed5 rows 1 to 16 placed frame 4 at screen row 9
+  60217.2 be0ed5 rows 1..=16 of Some(5) cut
+  60268.5 be0ed5 rows 1..=16 of Some(6) asked of the cutter
+  60268.5 be0ed5 rows 1 to 16 placed frame 5 at screen row 9
+  60287.7 be0ed5 rows 1..=16 of Some(6) cut
+  60323.6 be0ed5 rows 1..=16 of Some(7) asked of the cutter
+  60323.6 be0ed5 rows 1 to 16 placed frame 6 at screen row 9
+  60343.7 be0ed5 rows 1..=16 of Some(7) cut
+  60378.8 be0ed5 rows 1..=16 of Some(8) asked of the cutter
+  60378.8 be0ed5 rows 1 to 16 placed frame 7 at screen row 9
+  60405.7 be0ed5 rows 1..=16 of Some(8) cut
+  60405.7 be0ed5 rows 1 to 16 placed frame 8 at screen row 9
+  60470.1 be0ed5 rows 1 to 16 placed settled at screen row 9
+  60470.1 be0ed5 entrance over
+  61163.9 be0ed5 rows 1..=18 of None asked of the cutter
+  61163.9 be0ed5 rows 1 to 16 placed settled at screen row 7
+  61163.9 be0ed5 rows 17..=18 of None asked of the cutter
+  61182.1 be0ed5 rows 1..=18 of None cut
+  61182.1 be0ed5 rows 17..=18 of None cut
+  61203.6 be0ed5 rows 1 to 18 placed settled at screen row 7
+  61282.0 be0ed5 rows 1..=19 of None asked of the cutter
+  61282.0 be0ed5 rows 1 to 18 placed settled at screen row 6
+  61282.0 be0ed5 rows 19..=19 of None asked of the cutter
+  61324.8 be0ed5 rows 1..=19 of None cut
+  61324.8 be0ed5 rows 19..=19 of None cut
+  61324.8 be0ed5 rows 1 to 19 placed settled at screen row 6
+  61367.7 be0ed5 rows 1..=20 of None asked of the cutter
+  61367.7 be0ed5 rows 1 to 19 placed settled at screen row 5
+  61367.7 be0ed5 rows 20..=20 of None asked of the cutter
+  61385.1 be0ed5 rows 1..=20 of None cut
+  61385.1 be0ed5 rows 20..=20 of None cut
+  61443.0 be0ed5 rows 1 to 20 placed settled at screen row 5
+  61479.1 be0ed5 rows 1 to 22 placed settled at screen row 3
+  61569.1 be0ed5 whole: rows 1 to 22 from screen row 2
+  61569.1 row 24 written back from column 5 over 34 columns
+  61569.1 row 24 written back from column 5 over 34 columns
+  61569.1 be0ed5 rows 1 to 22 placed settled at screen row 2
+  61660.2 row 22 written back from column 5 over 34 columns
+  61660.2 row 23 written back from column 5 over 34 columns
+  61660.2 be0ed5 rows 2..=22 of None asked of the cutter
+  61660.2 row 22 written back from column 5 over 34 columns
+  61660.2 row 23 written back from column 5 over 34 columns
+  61675.1 be0ed5 rows 2..=22 of None cut
+  61675.1 row 22 written back from column 5 over 34 columns
+  61675.1 row 23 written back from column 5 over 34 columns
+  61675.1 be0ed5 rows 2 to 22 placed settled at screen row 1
+  61755.5 row 20 written back from column 5 over 34 columns
+  61755.5 row 21 written back from column 5 over 34 columns
+  61755.5 be0ed5 rows 4..=22 of None asked of the cutter
+  61755.5 row 20 written back from column 5 over 34 columns
+  61755.5 row 21 written back from column 5 over 34 columns
+  61786.7 be0ed5 rows 4..=22 of None cut
+  61786.7 row 20 written back from column 5 over 34 columns
+  61786.7 row 21 written back from column 5 over 34 columns
+  61786.7 be0ed5 rows 4 to 22 placed settled at screen row 1
+  61859.7 row 19 written back from column 5 over 34 columns
+  61859.7 be0ed5 rows 5..=22 of None asked of the cutter
+  61859.7 row 19 written back from column 5 over 34 columns
+  61877.4 be0ed5 rows 5..=22 of None cut
+  61877.4 row 19 written back from column 5 over 34 columns
+  61877.4 be0ed5 rows 5 to 22 placed settled at screen row 1
+  61956.3 row 18 written back from column 5 over 34 columns
+  61956.3 be0ed5 rows 6..=22 of None asked of the cutter
+  61956.3 row 18 written back from column 5 over 34 columns
+  61975.0 be0ed5 rows 6..=22 of None cut
+  61975.0 row 18 written back from column 5 over 34 columns
+  61975.0 be0ed5 rows 6 to 22 placed settled at screen row 1
+  62061.9 row 17 written back from column 5 over 34 columns
+  62061.9 be0ed5 rows 7..=22 of None asked of the cutter
+  62061.9 row 17 written back from column 5 over 34 columns
+  62080.3 be0ed5 rows 7..=22 of None cut
+  62080.3 row 17 written back from column 5 over 34 columns
+  62080.3 be0ed5 rows 7 to 22 placed settled at screen row 1
+  62261.8 row 16 written back from column 5 over 34 columns
+  62261.8 be0ed5 rows 8..=22 of None asked of the cutter
+  62261.8 row 16 written back from column 5 over 34 columns
+  62280.4 be0ed5 rows 8..=22 of None cut
+  62280.4 row 16 written back from column 5 over 34 columns
+  62280.4 be0ed5 rows 8 to 22 placed settled at screen row 1
+  62383.3 row 15 written back from column 5 over 34 columns
+  62383.3 be0ed5 rows 9..=22 of None asked of the cutter
+  62383.3 row 15 written back from column 5 over 34 columns
+  62390.4 be0ed5 rows 9..=22 of None cut
+  62390.4 row 15 written back from column 5 over 34 columns
+  62390.4 be0ed5 rows 9 to 22 placed settled at screen row 1
+  62472.1 row 14 written back from column 5 over 34 columns
+  62472.1 be0ed5 rows 10..=22 of None asked of the cutter
+  62472.1 row 14 written back from column 5 over 34 columns
+  62490.0 be0ed5 rows 10..=22 of None cut
+  62490.0 row 14 written back from column 5 over 34 columns
+  62490.0 be0ed5 rows 10 to 22 placed settled at screen row 1
+  62670.9 row 13 written back from column 5 over 34 columns
+  62670.9 be0ed5 rows 11..=22 of None asked of the cutter
+  62670.9 row 13 written back from column 5 over 34 columns
+  62688.2 be0ed5 rows 11..=22 of None cut
+  62688.2 row 13 written back from column 5 over 34 columns
+  62688.2 be0ed5 rows 11 to 22 placed settled at screen row 1
+  62783.2 row 12 written back from column 5 over 34 columns
+  62783.2 be0ed5 rows 12..=22 of None asked of the cutter
+  62783.2 row 12 written back from column 5 over 34 columns
+  62809.6 be0ed5 rows 12..=22 of None cut
+  62809.6 row 12 written back from column 5 over 34 columns
+  62809.6 be0ed5 rows 12 to 22 placed settled at screen row 1
+  62877.6 row 11 written back from column 5 over 34 columns
+  62877.6 be0ed5 rows 13..=22 of None asked of the cutter
+  62877.6 row 11 written back from column 5 over 34 columns
+  62894.7 be0ed5 rows 13..=22 of None cut
+  62894.7 row 11 written back from column 5 over 34 columns
+  62894.7 be0ed5 rows 13 to 22 placed settled at screen row 1
+  62983.6 row 10 written back from column 5 over 34 columns
+  62983.6 be0ed5 rows 14..=22 of None asked of the cutter
+  62983.6 row 10 written back from column 5 over 34 columns
+  63031.4 be0ed5 rows 14..=22 of None cut
+  63031.4 row 10 written back from column 5 over 34 columns
+  63031.4 be0ed5 rows 14 to 22 placed settled at screen row 1
+  63089.5 row 9 written back from column 5 over 34 columns
+  63089.5 be0ed5 rows 15..=22 of None asked of the cutter
+  63089.5 row 9 written back from column 5 over 34 columns
+  63104.2 be0ed5 rows 15..=22 of None cut
+  63104.2 row 9 written back from column 5 over 34 columns
+  63104.2 be0ed5 rows 15 to 22 placed settled at screen row 1
+  63193.4 row 7 written back from column 5 over 34 columns
+  63193.4 row 8 written back from column 5 over 34 columns
+  63193.4 be0ed5 rows 17..=22 of None asked of the cutter
+  63193.4 row 7 written back from column 5 over 34 columns
+  63193.4 row 8 written back from column 5 over 34 columns
+  63248.1 be0ed5 rows 17..=22 of None cut
+  63248.1 row 7 written back from column 5 over 34 columns
+  63248.1 row 8 written back from column 5 over 34 columns
+  63248.1 be0ed5 rows 17 to 22 placed settled at screen row 1
+  63304.0 row 6 written back from column 5 over 34 columns
+  63304.0 be0ed5 rows 18..=22 of None asked of the cutter
+  63304.0 row 6 written back from column 5 over 34 columns
+  63356.3 be0ed5 rows 18..=22 of None cut
+  63356.3 row 6 written back from column 5 over 34 columns
+  63356.3 be0ed5 rows 18 to 22 placed settled at screen row 1
+  63502.6 row 5 written back from column 5 over 34 columns
+  63502.6 be0ed5 rows 19..=22 of None asked of the cutter
+  63502.6 row 5 written back from column 5 over 34 columns
+  63519.7 be0ed5 rows 19..=22 of None cut
+  63519.7 row 5 written back from column 5 over 34 columns
+  63519.7 be0ed5 rows 19 to 22 placed settled at screen row 1
+  63602.4 row 3 written back from column 5 over 34 columns
+  63602.4 row 4 written back from column 5 over 34 columns
+  63602.4 be0ed5 rows 21..=22 of None asked of the cutter
+  63602.4 row 3 written back from column 5 over 34 columns
+  63602.4 row 4 written back from column 5 over 34 columns
+  63623.7 be0ed5 rows 21..=22 of None cut
+  63623.7 row 3 written back from column 5 over 34 columns
+  63623.7 row 4 written back from column 5 over 34 columns
+  63623.7 be0ed5 rows 21 to 22 placed settled at screen row 1
+  63707.1 row 2 written back from column 5 over 34 columns
+  63707.1 be0ed5 rows 22..=22 of None asked of the cutter
+  63707.1 row 2 written back from column 5 over 34 columns
+  63737.5 be0ed5 rows 22..=22 of None cut
+  63737.5 row 2 written back from column 5 over 34 columns
+  63737.5 be0ed5 rows 22 to 22 placed settled at screen row 1
+  63807.9 row 1 written back from column 5 over 34 columns
+  63807.9 be0ed5 scrolled away; pictures deleted
