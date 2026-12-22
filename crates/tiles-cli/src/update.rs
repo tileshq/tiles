@@ -30,6 +30,8 @@
 
 mod one;
 
+pub(crate) use one::brewed;
+
 use std::fmt;
 use std::fs;
 use std::io::{Read as _, Write as _};
@@ -1264,9 +1266,9 @@ fn dest(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
 
 /// The other `tiles` on `PATH` that `tiles update`, run by `copies.this`,
 /// would leave beside the one it keeps ([`one::left`]), each to be moved
-/// by hand: every other copy when this is the macOS package's, which
-/// `tiles update` leaves as it is. Each copy's version is the one
-/// `copies` read.
+/// by hand. When this is the macOS package's, which `tiles update` leaves
+/// as it is, or no folder to update in is set, it keeps this one and
+/// moves none. Each copy's version is the one `copies` read.
 #[must_use]
 pub(crate) fn left_by_update(
     copies: &crate::copies::Copies,
@@ -1279,8 +1281,9 @@ pub(crate) fn left_by_update(
         Installed::Package => None,
         _ => one::homebrews(installed, bin_dir_set(env), &running, copies).or_else(|| dest(env)),
     };
-    let Some(kept) = kept else {
-        return copies.others.clone();
+    let (kept, own) = match kept {
+        Some(kept) => (kept, one::own_places(env)),
+        None => (running, Vec::new()),
     };
     let id = |p: &Path| {
         use std::os::unix::fs::MetadataExt as _;
@@ -1301,7 +1304,7 @@ pub(crate) fn left_by_update(
     one::left(
         &kept,
         &path,
-        &one::own_places(env),
+        &own,
         rustix::process::geteuid().as_raw(),
         &ask,
     )

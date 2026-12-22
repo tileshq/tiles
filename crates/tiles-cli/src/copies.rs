@@ -213,6 +213,18 @@ impl Other {
         Some(format!("{sudo}mv -n {} {}", word(&self.path), word(to)))
     }
 
+    /// The command that takes it off `PATH` by hand, as `tiles update` names
+    /// it: `brew uninstall tileshq/tap/tiles` for Homebrew's, never an `mv`
+    /// of its link, else [`Other::mv`].
+    #[must_use]
+    pub fn by_hand(&self) -> Option<String> {
+        if crate::update::brewed(&self.path) {
+            Some("brew uninstall tileshq/tap/tiles".into())
+        } else {
+            self.mv()
+        }
+    }
+
     /// Renames it to [`Other::aside`], unless that name was taken since.
     /// Returns the new path.
     ///
@@ -388,7 +400,7 @@ impl Copies {
         let by_hand: Vec<String> = left
             .iter()
             .map(|o| {
-                o.mv()
+                o.by_hand()
                     .unwrap_or_else(|| format!("move or remove {}", word(&o.path)))
             })
             .collect();
@@ -431,20 +443,16 @@ impl Copies {
             .zip(self.found())
             .filter(|(o, _)| o.place != Place::Only)
             .map(|(o, line)| match o.mv() {
-                _ if o.place == Place::Behind
-                    && !o.hidden()
-                    && !left.iter().any(|l| l.path == o.path) =>
-                {
-                    sanitize::line(
-                        &format!("{line}; tiles update leaves one tiles on PATH"),
-                        LONGEST,
-                    )
-                }
-                Some(mv) if o.place == Place::Behind && !o.hidden() => {
-                    sanitize::line(&format!("{line}; move it aside: {mv}"), LONGEST)
-                }
-                None if o.place == Place::Behind && !o.hidden() => {
-                    format!("{line}; move or remove it")
+                _ if o.place == Place::Behind && !o.hidden() => {
+                    let how = if left.iter().any(|l| l.path == o.path) {
+                        o.by_hand().map_or_else(
+                            || "move or remove it".into(),
+                            |cmd| format!("to leave one, run: {cmd}"),
+                        )
+                    } else {
+                        "tiles update leaves one tiles on PATH".into()
+                    };
+                    sanitize::line(&format!("{line}; {how}"), LONGEST)
                 }
                 _ if !o.stale() => line,
                 Some(mv) if o.yours => sanitize::line(

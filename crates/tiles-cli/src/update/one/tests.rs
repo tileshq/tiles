@@ -221,30 +221,35 @@ fn brew_is_the_one_in_the_prefix_homebrews_tiles_is_in() {
 }
 
 #[test]
-fn with_the_kept_tiles_off_path_the_only_one_on_path_is_left_where_it_is() {
+fn with_the_kept_tiles_off_path_the_one_a_terminal_runs_is_left_where_it_is() {
     // TILES_BIN_DIR names a scratch folder not on PATH; ~/.local/bin/tiles
-    // is on PATH and is the only tiles a terminal runs.
+    // is first on PATH, the tiles a terminal runs, and a hand copy in ~/bin
+    // is later.
     let root = scratch("off-path");
     let local = tiles(&root.join("home/.local/bin/tiles"), "0.3.1");
+    let hand = tiles(&root.join("home/bin/tiles"), "0.3.0");
     let kept = tiles(&root.join("scratch/tiles"), "0.3.3");
-    let on = path(&[root.join("home/.local/bin")]);
+    let on = path(&[root.join("home/.local/bin"), root.join("home/bin")]);
     let own = own_places(&|k: &str| match k {
         "HOME" => Some(root.join("home").display().to_string()),
         "TILES_BIN_DIR" => Some(root.join("scratch").display().to_string()),
         _ => None,
     });
     assert_eq!(own, [kept.clone(), local.clone()]);
-    let aside = root.join("home/.local/bin/tiles-0.3.1-old");
-    let mv = format!("mv -n {} {}", local.display(), aside.display());
-    let settled = settle(&kept, &on, &own, me(&local), &ask);
+    let uid = me(&local);
+    let hand_mv = format!(
+        "mv -n {} {}",
+        hand.display(),
+        root.join("home/bin/tiles-0.3.0-old").display()
+    );
+    let settled = settle(&kept, &on, &own, uid, &ask);
     assert_eq!(
         settled,
         Settled {
             lines: vec![
                 format!(
-                    "another tiles is on PATH, {}, version 0.3.1; {} is not on PATH, so it is left: {mv}",
-                    local.display(),
-                    kept.display()
+                    "another tiles is on PATH, {}, version 0.3.0; Tiles did not put it there, so it is left: {hand_mv}",
+                    hand.display()
                 ),
                 format!(
                     "a terminal runs {}, not {}, which is not on PATH",
@@ -255,11 +260,70 @@ fn with_the_kept_tiles_off_path_the_only_one_on_path_is_left_where_it_is() {
             moved: Vec::new(),
         }
     );
-    assert!(local.exists() && !aside.exists());
-    let left = left(&kept, &on, &own, me(&local), &ask);
+    assert!(local.exists() && hand.exists());
+    // check and doctor, run by ~/.local/bin/tiles, name only the hand
+    // copy's mv; following them leaves the one a terminal runs.
+    let left = left(&kept, &on, &own, uid, &ask);
+    let found = find(&on, &local, "0.3.1", uid, &ask);
+    let check = found.check(&left).unwrap();
     assert_eq!(
-        left.iter().map(|o| o.path.clone()).collect::<Vec<_>>(),
-        [local]
+        check,
+        format!(
+            "tiles on PATH: a terminal runs {} (version 0.3.1); also on PATH: {} (version 0.3.0); to leave one, run: {hand_mv}",
+            local.display(),
+            hand.display()
+        )
+    );
+    assert_eq!(
+        found.doctor(&left),
+        [format!(
+            "tiles: {}, version 0.3.0, is later on PATH than this one; to leave one, run: {hand_mv}",
+            hand.display()
+        )]
+    );
+    for o in &left {
+        o.move_aside().unwrap();
+    }
+    let after = find(&on, &local, "0.3.1", uid, &ask);
+    assert!(after.on_path && after.others.is_empty(), "{after:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_homebrew_copy_update_leaves_is_named_with_brew_uninstall_never_mv() {
+    // TILES_BIN_DIR, on PATH, names where tiles update writes, so Homebrew's
+    // tiles later on PATH is left, and named as tiles update names it.
+    let root = scratch("brew-left");
+    let kept = tiles(&root.join("mine/tiles"), "0.3.3");
+    let brew = brewed(&root.join("opt/homebrew"), "0.3.2");
+    let on = path(&[root.join("mine"), root.join("opt/homebrew/bin")]);
+    let own = own_places(&|k: &str| {
+        (k == "TILES_BIN_DIR").then(|| root.join("mine").display().to_string())
+    });
+    let uid = me(&kept);
+    let settled = settle(&kept, &on, &own, uid, &ask);
+    assert!(
+        settled.lines[0].ends_with("from Homebrew; brew uninstall tileshq/tap/tiles removes it"),
+        "{settled:?}"
+    );
+    let left = left(&kept, &on, &own, uid, &ask);
+    let found = find(&on, &kept, "0.3.3", uid, &ask);
+    let check = found.check(&left).unwrap();
+    assert!(
+        check.ends_with("; to leave one, run: brew uninstall tileshq/tap/tiles"),
+        "{check}"
+    );
+    assert!(!check.contains("mv -n"), "{check}");
+    let doctor = found.doctor(&left);
+    assert!(
+        doctor[0].ends_with("; to leave one, run: brew uninstall tileshq/tap/tiles"),
+        "{doctor:?}"
+    );
+    assert!(
+        std::fs::symlink_metadata(&brew)
+            .unwrap()
+            .file_type()
+            .is_symlink()
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -307,7 +371,7 @@ fn check_and_doctor_send_to_tiles_update_only_the_copies_it_moves() {
     let doctor = found.doctor(&hand_left);
     assert!(
         doctor[0].ends_with(&format!(
-            ", is later on PATH than this one; move it aside: {hand_mv}"
+            ", is later on PATH than this one; to leave one, run: {hand_mv}"
         )),
         "{doctor:?}"
     );
@@ -332,7 +396,7 @@ fn check_and_doctor_send_to_tiles_update_only_the_copies_it_moves() {
         "{doctor:?}"
     );
     assert!(
-        doctor[1].ends_with(&format!("; move it aside: {hand_mv}")),
+        doctor[1].ends_with(&format!("; to leave one, run: {hand_mv}")),
         "{doctor:?}"
     );
     // What check says tiles update does is what it does.

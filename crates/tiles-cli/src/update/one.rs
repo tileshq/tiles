@@ -31,7 +31,7 @@ fn shown(p: &Path) -> String {
 }
 
 /// Whether `p`, with every link resolved, is a file in Homebrew's Cellar.
-pub(super) fn brewed(p: &Path) -> bool {
+pub(crate) fn brewed(p: &Path) -> bool {
     fs::canonicalize(p).is_ok_and(|real| in_cellar(&real))
 }
 
@@ -129,8 +129,18 @@ fn moves(found: &Copies, o: &Other, own: &[PathBuf]) -> bool {
     found.on_path && ours(o, own)
 }
 
+/// The `tiles` a terminal keeps running when the kept one, `found.this`,
+/// is not on `PATH`: the first on `PATH`, which nothing should move.
+fn stays(found: &Copies) -> Option<&Path> {
+    (!found.on_path)
+        .then(|| found.runs())
+        .flatten()
+        .map(|(p, _)| p)
+}
+
 /// The other copies on `path` that [`settle`] would leave beside `kept`,
-/// each to be moved by hand.
+/// each to be moved by hand: never the one a terminal runs while `kept`
+/// is not on `PATH`, so moving them all leaves one.
 #[must_use]
 pub(super) fn left(
     kept: &Path,
@@ -140,10 +150,11 @@ pub(super) fn left(
     ask: &dyn Fn(&Path) -> Option<String>,
 ) -> Vec<Other> {
     let (_, found) = beside(kept, path, uid, ask);
+    let stays = stays(&found);
     found
         .others
         .iter()
-        .filter(|o| !moves(&found, o, own))
+        .filter(|o| !moves(&found, o, own) && Some(o.path.as_path()) != stays)
         .cloned()
         .collect()
 }
@@ -166,8 +177,13 @@ pub(super) fn settle(
     if found.others.is_empty() {
         return out;
     }
+    let stays = stays(&found);
     let mut left: Vec<&Other> = Vec::new();
     for o in &found.others {
+        if Some(o.path.as_path()) == stays {
+            left.push(o);
+            continue;
+        }
         let what = format!(
             "{}, {}",
             shown(&o.path),
