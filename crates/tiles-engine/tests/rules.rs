@@ -148,6 +148,7 @@ const SINGLE_EMPHASIS: &[&str] = &[
     "diverging-bar",
     "bump",
     "small-multiples",
+    "flow",
 ];
 
 #[test]
@@ -9836,6 +9837,299 @@ fn m22_every_column_grows_from_its_drawn_base() {
         assert!(
             bases.iter().all(|b| (b - bases[0]).abs() < 0.01),
             "{name} at {width}: every column grows from one zero line: {bases:?}"
+        );
+    }
+}
+
+/// A flow's node bars and ribbons: each node by the name its hover text
+/// starts with, each ribbon with its ends and thickness.
+/// A ribbon: where it leaves (x, top), where it arrives (x, top), its
+/// thickness and its item.
+type Ribbon<'a> = ((f32, f32), (f32, f32), f32, &'a Item);
+
+fn flow_parts(s: &Scene) -> (Vec<(String, skia_safe::Rect)>, Vec<Ribbon<'_>>) {
+    let nodes = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+        .map(|m| {
+            let tip = m.tip.as_deref().unwrap_or_default();
+            let name = tip.split(": ").next().unwrap_or_default().to_string();
+            (name, rect(m))
+        })
+        .collect();
+    let ribbons = s
+        .marks()
+        .filter_map(|m| {
+            let Shape::Path { ops } = &m.shape else {
+                return None;
+            };
+            let (
+                Some(tiles_engine::scene::PathOp::Move(x0, from)),
+                Some(tiles_engine::scene::PathOp::Cubic(_, _, (x1, to))),
+                Some(tiles_engine::scene::PathOp::Line(_, below)),
+            ) = (ops.first(), ops.get(1), ops.get(2))
+            else {
+                panic!("M25: a ribbon starts with a move, a curve and an edge");
+            };
+            Some(((*x0, *from), (*x1, *to), below - to, m))
+        })
+        .collect();
+    (nodes, ribbons)
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // One rule's parts, checked in turn.
+fn m25_a_flow_draws_its_stages_in_order_on_one_scale_with_the_named_flow_in_the_accent() {
+    let s = scene("flow");
+    let (nodes, ribbons) = flow_parts(&s);
+    let at = |name: &str| {
+        nodes
+            .iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("M25: no node {name}"))
+            .1
+    };
+    // Three stages left to right, the nodes of a stage in one column.
+    let (start, passed, failed, green, red) = (
+        at("CI runs"),
+        at("Passed first try"),
+        at("Failed first try"),
+        at("Merged green"),
+        at("Stayed red"),
+    );
+    assert!(start.right < passed.left, "M25: stages run left to right");
+    assert_eq!(passed.left, failed.left, "M25: one column a stage");
+    assert!(passed.right < green.left, "M25: stages run left to right");
+    assert_eq!(green.left, red.left, "M25: one column a stage");
+    assert!(passed.bottom < failed.top, "M25: nodes in the order sent");
+    assert!(green.bottom < red.top, "M25: nodes in the order sent");
+    // Every node written with its count and its share of the first stage.
+    let values = texts(&s, Part::Value);
+    for v in [
+        "1,240 · 100%",
+        "930 · 75%",
+        "310 · 25%",
+        "1,142 · 92%",
+        "98 · 8%",
+        "212 passed on retry",
+    ] {
+        assert!(values.iter().any(|t| t == v), "M25: {v} in {values:?}");
+    }
+    // One scale: every node and ribbon as tall as its count.
+    let k = start.height() / 1240.0;
+    for (r, v) in [
+        (passed, 930.0),
+        (failed, 310.0),
+        (green, 1142.0),
+        (red, 98.0),
+    ] {
+        assert!(
+            (r.height() - v * k).abs() < 0.5,
+            "M25: node {v} on one scale"
+        );
+    }
+    assert_eq!(ribbons.len(), 5, "M25: a ribbon a flow");
+    let mut thick: Vec<f32> = ribbons.iter().map(|r| (r.2 / k).round()).collect();
+    thick.sort_by(f32::total_cmp);
+    assert_eq!(
+        thick,
+        [98.0, 212.0, 310.0, 930.0, 930.0],
+        "M25: ribbons on one scale"
+    );
+    // Ribbons stack within the nodes they leave and reach.
+    for (node, leaving) in [(start, true), (failed, true), (green, false)] {
+        let mut spans: Vec<(f32, f32)> = ribbons
+            .iter()
+            .map(|(from, to, h, _)| if leaving { (*from, *h) } else { (*to, *h) })
+            .filter(|((x, y), _)| {
+                let side = if leaving { node.right } else { node.left };
+                (x - side).abs() < 0.01 && *y >= node.top - 0.01 && *y < node.bottom - 0.01
+            })
+            .map(|((_, y), h)| (y, h))
+            .collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut y = node.top;
+        for (top, h) in spans {
+            assert!(
+                (top - y).abs() < 0.01,
+                "M25: ribbons stack within their node"
+            );
+            y = top + h;
+        }
+        assert!(
+            (y - node.bottom).abs() < 0.5,
+            "M25: ribbons fill their node"
+        );
+    }
+    // The named flow in the accent; every other ribbon track grey and every
+    // node grey (K1).
+    let pal = engine().tokens().palette(s.theme).clone();
+    for (_, _, h, m) in &ribbons {
+        let named = (h / k - 212.0).abs() < 0.5;
+        assert_eq!(m.highlighted, named, "M25: only the named flow is named");
+        let want = if named {
+            (Emphasis::Accent, pal.accent)
+        } else {
+            (Emphasis::Track, pal.track)
+        };
+        assert_eq!(
+            (m.emphasis, m.color),
+            want,
+            "M25: the named flow alone in the accent"
+        );
+    }
+    for m in s.marks().filter(|m| matches!(m.shape, Shape::Rect { .. })) {
+        assert_eq!(
+            m.emphasis,
+            Emphasis::Grey,
+            "M25: nodes grey beside a named flow"
+        );
+    }
+    let mut v = fixture("flow");
+    v["claim"]["tone"] = "bad".into();
+    let s = scene_of(&v).unwrap();
+    let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+    assert!(
+        named.len() == 1 && named[0].emphasis == Emphasis::Bad,
+        "M25: a bad finding's flow is red (K2)"
+    );
+}
+
+#[test]
+fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
+    let e = engine();
+    let v: serde_json::Value =
+        serde_json::from_str(include_str!("intents/worst-case/flow-worst.json")).unwrap();
+    let s = scene_of(&v).unwrap();
+    let (nodes, _) = flow_parts(&s);
+    // The middle stage: eight nodes, seven of them a sliver or nothing.
+    let column = nodes.iter().map(|n| n.1.left).fold(f32::MIN, f32::max);
+    let column = nodes
+        .iter()
+        .map(|n| n.1.left)
+        .filter(|l| *l > nodes[0].1.left && *l < column)
+        .fold(f32::MAX, f32::min);
+    let mut middle: Vec<skia_safe::Rect> = nodes
+        .iter()
+        .map(|n| n.1)
+        .filter(|r| (r.left - column).abs() < 0.01)
+        .collect();
+    middle.sort_by(|a, b| a.top.total_cmp(&b.top));
+    assert_eq!(middle.len(), 8, "M25: eight nodes in the middle stage");
+    let lines: Vec<&Item> = s
+        .items
+        .iter()
+        .filter(|i| matches!(i.part, Part::AxisLabel | Part::Value))
+        .collect();
+    let boxes: Vec<skia_safe::Rect> = lines.iter().map(|i| text_box(&e, i)).collect();
+    for (i, a) in boxes.iter().enumerate() {
+        assert!(
+            a.left >= s.card.left && a.right <= s.card.right,
+            "M25: {:?} stays on the card",
+            lines[i].text()
+        );
+        for (j, b) in boxes.iter().enumerate().skip(i + 1) {
+            assert!(
+                !overlaps(a, b),
+                "M25: {:?} and {:?} touch",
+                lines[i].text(),
+                lines[j].text()
+            );
+        }
+    }
+    // Each node's count sits level with it: the count lines just left of
+    // the column, top to bottom, one a node.
+    let mut counts: Vec<skia_safe::Rect> = lines
+        .iter()
+        .zip(&boxes)
+        .filter(|(i, b)| i.part == Part::Value && (b.right - column).abs() < 20.0)
+        .map(|(_, b)| *b)
+        .collect();
+    counts.sort_by(|a, b| a.top.total_cmp(&b.top));
+    assert_eq!(counts.len(), 8, "M25: a count a node");
+    let line = boxes[0].height() * 1.6;
+    for (node, count) in middle.iter().zip(&counts) {
+        if node.height() < line {
+            assert!(
+                (count.center_y() - node.center_y()).abs() < line,
+                "M25: a small node's label beside it: {node:?} {count:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn m25_a_flow_refuses_rows_it_cannot_draw_in_two_to_four_stages() {
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n"});
+    let flow = |pairs: &[(&str, &str, f64)]| {
+        let rows: Vec<serde_json::Value> = pairs
+            .iter()
+            .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+            .collect();
+        scene_of(&intent("flow", &fields, &rows)).map(|_| ())
+    };
+    assert!(flow(&[("A", "B", 3.0)]).is_ok(), "M25: two stages draw");
+    assert!(
+        flow(&[("A", "B", 3.0), ("B", "C", 2.0), ("C", "D", 1.0)]).is_ok(),
+        "M25: four stages draw"
+    );
+    for (pairs, says) in [
+        (
+            vec![
+                ("A", "B", 3.0),
+                ("B", "C", 2.0),
+                ("C", "D", 1.0),
+                ("D", "E", 1.0),
+            ],
+            "5 stages is more than a flow can draw (4)",
+        ),
+        (vec![("A", "B", 3.0), ("B", "A", 1.0)], "loop"),
+        (
+            vec![("A", "B", 3.0), ("B", "C", 2.0), ("A", "C", 1.0)],
+            "skips a stage",
+        ),
+        (vec![("A", "A", 3.0)], "to itself"),
+        (vec![("A", "B", -1.0)], "below zero"),
+    ] {
+        let e = flow(&pairs).unwrap_err().to_string();
+        assert!(e.contains(says), "M25: {e}");
+    }
+    let wide: Vec<(String, f64)> = (0..9).map(|i| (format!("N{i}"), 1.0)).collect();
+    let pairs: Vec<(&str, &str, f64)> = wide.iter().map(|(n, v)| ("A", n.as_str(), *v)).collect();
+    let e = flow(&pairs).unwrap_err().to_string();
+    assert!(e.contains("9 nodes in stage 2"), "M25: {e}");
+}
+
+#[test]
+fn m25_a_flow_mended_as_a_user_sends_it_keeps_what_its_title_names() {
+    // The user route mends the intent before it draws: a highlight the
+    // title does not name as written would be dropped there and nowhere
+    // else, so each flow fixture is drawn mended too.
+    let e = engine();
+    for (v, named) in [
+        (fixture("flow"), Emphasis::Accent),
+        (
+            serde_json::from_str::<serde_json::Value>(include_str!(
+                "intents/worst-case/flow-worst.json"
+            ))
+            .unwrap(),
+            Emphasis::Bad,
+        ),
+    ] {
+        let sent = v["highlight"].clone();
+        let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+        e.mend(&mut intent);
+        assert_eq!(
+            serde_json::to_value(&intent.highlight).unwrap(),
+            sent,
+            "M25: mend keeps the highlight the title names"
+        );
+        let s = e
+            .scene(&intent, &Options::default())
+            .expect("a mended flow draws");
+        assert!(
+            s.marks().any(|m| m.emphasis == named),
+            "M25: the mended flow still draws what it names in the accent"
         );
     }
 }

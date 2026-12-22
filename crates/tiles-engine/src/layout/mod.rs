@@ -14,6 +14,7 @@ mod bump;
 mod columns;
 mod diverging;
 mod dumbbell;
+mod flow;
 mod funnel;
 mod grouped;
 mod heatmap;
@@ -49,6 +50,7 @@ use bump::bump;
 use columns::columns;
 use diverging::diverging;
 use dumbbell::dumbbell;
+use flow::flow;
 use funnel::funnel;
 use grouped::grouped;
 use heatmap::heatmap;
@@ -340,6 +342,7 @@ pub(crate) fn scene(
         Layout::Multiples => multiples(&mut ctx),
         Layout::Heatmap => heatmap(&mut ctx),
         Layout::BarLine => barline(&mut ctx),
+        Layout::Flow => flow(&mut ctx),
     };
     if ctx.note_unplaced {
         return Err(IntentError::new(
@@ -722,6 +725,12 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("x").unwrap_or_default(),
             col("series").unwrap_or_default()
         ),
+        Layout::Flow => format!(
+            "{} from {} to {}",
+            col("y").unwrap_or_default(),
+            col("x").unwrap_or_default(),
+            col("to").unwrap_or_default()
+        ),
         Layout::Heatmap => format!(
             "{} by {} and {}",
             col("y").unwrap_or_default(),
@@ -863,6 +872,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Histogram => histogram::check(intent)?,
         Layout::BarLine => line_rows(intent)?,
         Layout::Waterfall => waterfall::check(intent)?,
+        Layout::Flow => flow::check(intent)?,
         _ => {}
     }
     if intent.note.is_some() && !takes_note(form.layout) {
