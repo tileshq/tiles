@@ -28,9 +28,6 @@ struct Fake {
     huge: bool,
     /// Entrance frames the card has.
     frames: u16,
-    /// Bytes in each entrance frame's file, for frames as large as a
-    /// dashboard's; a few when 0.
-    frame_size: usize,
     /// Rows the card covers; 3 when 0.
     rows: u16,
     /// Columns the card covers; 20 when 0.
@@ -129,8 +126,6 @@ impl Pictures for Fake {
             .map(|n| {
                 if n + 1 == self.frames {
                     half(rows)
-                } else if self.frame_size > 0 {
-                    vec![u8::try_from(n).unwrap_or(0); self.frame_size]
                 } else {
                     format!("frame {n}").into_bytes()
                 }
@@ -2667,6 +2662,96 @@ fn precut_a_card_scrolled_by_output_goes_up_one_cut_after_the_output_stops() {
     );
 }
 
+/// A card shown in part and scrolled a row a line by the harness's output
+/// during its entrance, faster than its frame's part is cut: each place it
+/// stands asks its frame's part, and the next frame's ahead. Once the output
+/// stops, its entrance goes on a frame a cut or so where it stands and ends
+/// on the crisp card: it never waits behind the parts asked ahead for the
+/// places it scrolled through.
+#[test]
+fn precut_an_entrance_scrolled_by_output_goes_on_a_frame_a_cut_after_the_output_stops() {
+    const CUT_MS: u64 = 150;
+    let fake = Fake {
+        rows: 23,
+        frames: 12,
+        cut_ms: CUT_MS,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None);
+    p.pictures.fresh = vec!["a1b2c3".into()];
+    let _ = p.tick(Duration::from_millis(50));
+    let mut block = String::new();
+    for row in 1..=23u16 {
+        let _ = write!(block, "[tile:a1b2c3 {row:02}/23]\r\n");
+    }
+    let _ = p.feed(block.as_bytes());
+    assert!(p.whole.contains("a1b2c3"), "typed whole at the top");
+    // As in the card scrolled with no entrance: 26 lines 20 ms apart, the
+    // last 20 scrolling the card up to its rows 21 to 23.
+    let started = Instant::now();
+    let mut lines = 1..=26u16;
+    let mut stopped = None;
+    let mut last_shown = None;
+    let mut changed = Vec::new();
+    let mut step = 0u64;
+    while started.elapsed() < Duration::from_secs(8) {
+        step += 1;
+        let at = Duration::from_millis(step * 10);
+        if let Some(wait) = at.checked_sub(started.elapsed()) {
+            std::thread::sleep(wait);
+        }
+        let now = Duration::from_millis(100) + started.elapsed();
+        if step.is_multiple_of(5) {
+            let _ = p.tick(now);
+        }
+        if step.is_multiple_of(2)
+            && let Some(n) = lines.next()
+        {
+            p.set_now(now);
+            let line = format!("line {n}\r\n");
+            let _ = p.feed(line.as_bytes());
+            if lines.is_empty() {
+                stopped = Some(Instant::now());
+            }
+        }
+        let shows = p
+            .strips
+            .get("a1b2c3")
+            .and_then(|s| s.first())
+            .map(|s| (s.lo, s.frame));
+        if stopped.is_some() && shows != last_shown {
+            changed.push((Instant::now(), shows));
+        }
+        last_shown = shows;
+        if stopped.is_some() && shows == Some((21, None)) {
+            break;
+        }
+    }
+    let stopped = stopped.expect("26 lines written");
+    assert_eq!(
+        last_shown,
+        Some((21, None)),
+        "the crisp card at rows 21 to 23"
+    );
+    let frames: Vec<Option<u16>> = changed.iter().filter_map(|(_, s)| s.map(|s| s.1)).collect();
+    assert!(
+        frames.iter().filter(|f| f.is_some()).count() > 1,
+        "the entrance went on where the card stands: {frames:?}"
+    );
+    // Each frame where it stands waits for the part being cut, its own part
+    // and a tick, with as much again to spare for a busy machine.
+    let bound = Duration::from_millis(2 * (2 * CUT_MS + 50));
+    let mut last = stopped;
+    for (at, shows) in changed {
+        let stood = at - last;
+        assert!(
+            stood <= bound,
+            "{stood:?} before {shows:?} went up, over {bound:?}: {frames:?}"
+        );
+        last = at;
+    }
+}
+
 /// A pre-cut painter on a 30-row screen with a 23-row card whose frame
 /// bands are over a tick's budget, its 12 entrance frames sent ahead, the
 /// screen filled by 29 lines.
@@ -3344,41 +3429,6 @@ fn precut_sends_the_entrance_ahead_as_an_image_per_frame() {
         "no placement, not frame 0, and not the half-resolution settled card"
     );
     assert!(p.tick(Duration::from_millis(100)).is_empty(), "sent once");
-}
-
-/// A dashboard's frames are megabytes: the tick that queues them encodes
-/// only those its budget sends and the one next, the rest as later ticks
-/// send them.
-#[test]
-fn precut_encodes_an_entrance_sent_ahead_a_frame_at_a_time() {
-    let mut p = Painter::new(
-        10,
-        40,
-        Route::KittyPrecut,
-        Fake {
-            frames: 12,
-            frame_size: 40 * 1024,
-            ..Fake::default()
-        },
-    )
-    .with_motion(None);
-    p.pictures.fresh = vec!["a1b2c3".into()];
-    let later = |p: &Painter<Fake>| {
-        p.outbox
-            .iter()
-            .filter(|(_, q)| matches!(q, super::Queued::Later(_)))
-            .count()
-    };
-    let sent = p.tick(Duration::from_millis(50));
-    assert!(contains(&sent, b"a=t"), "{} bytes", sent.len());
-    assert_eq!(p.outbox.len(), 9, "one of ten frames fits a tick");
-    assert_eq!(later(&p), 8, "only the next frame is encoded");
-    let sent = p.tick(Duration::from_millis(100));
-    assert_eq!(
-        sent,
-        kitty::transmit_png(frame_image(2), &vec![2; 40 * 1024])
-    );
-    assert_eq!((p.outbox.len(), later(&p)), (8, 7));
 }
 
 #[test]

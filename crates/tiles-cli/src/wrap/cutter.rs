@@ -14,9 +14,10 @@
 //! - **Owed first.** A job a card on screen waits for goes before any job
 //!   cut ahead.
 //! - **Newest owed.** A card's new owed job takes the place of its owed jobs
-//!   still waiting ([`Cutter::supersede`]): a card moved again before its
-//!   part is cut needs only the part for where it stands now, so it never
-//!   waits behind cuts of places it has left.
+//!   still waiting, and of its jobs ahead still waiting for other rows; a
+//!   job ahead it now waits for becomes owed ([`Cutter::supersede`]): a card
+//!   moved again before its part is cut needs only the parts for where it
+//!   stands now, so it never waits behind cuts of places it has left.
 //! - **Forgotten jobs.** A card dropped or drawn again has its waiting jobs
 //!   dropped; one already being cut comes back under a ticket the painter no
 //!   longer holds, and is never placed.
@@ -33,7 +34,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
-use super::paint::CutWork;
+use super::paint::{Cut, CutWork};
 
 /// Most jobs waiting at once.
 pub(crate) const QUEUE: usize = 16;
@@ -45,7 +46,7 @@ pub(crate) type Done = (u64, Option<Vec<Vec<u8>>>);
 /// A job waiting.
 struct Job {
     ticket: u64,
-    card: String,
+    cut: Cut,
     work: CutWork,
 }
 
@@ -128,9 +129,9 @@ impl Cutter {
         }
     }
 
-    /// Queues `work` for card `card`, before any job ahead when `owed`: its
-    /// ticket, or `None` when [`QUEUE`] jobs wait already.
-    pub(crate) fn ask(&mut self, card: &str, owed: bool, work: CutWork) -> Option<u64> {
+    /// Queues `work`, the work of `part`, before any job ahead when `owed`:
+    /// its ticket, or `None` when [`QUEUE`] jobs wait already.
+    pub(crate) fn ask(&mut self, part: &Cut, owed: bool, work: CutWork) -> Option<u64> {
         self.start();
         let ticket = self.next;
         if self.failed {
@@ -146,7 +147,7 @@ impl Cutter {
         self.next += 1;
         let job = Job {
             ticket,
-            card: card.to_string(),
+            cut: part.clone(),
             work,
         };
         if owed {
@@ -167,7 +168,7 @@ impl Cutter {
         let Queue { owed, ahead, .. } = &mut *queue;
         for jobs in [owed, ahead] {
             jobs.retain(|j| {
-                let keep = card.is_some_and(|c| c != j.card);
+                let keep = card.is_some_and(|c| c != j.cut.id);
                 if !keep {
                     dropped.push(j.ticket);
                 }
@@ -177,18 +178,37 @@ impl Cutter {
         dropped
     }
 
-    /// Drops the owed jobs waiting for card `card`: the tickets dropped.
-    /// Its jobs ahead, and the one being cut, stay.
-    pub(crate) fn supersede(&self, card: &str) -> Vec<u64> {
+    /// Card `cut.id` now waits for `cut`: drops its owed jobs waiting, and
+    /// its jobs ahead waiting for rows other than `cut`'s, and moves job
+    /// `ahead`, when given, to the back of the owed. A job `ahead` no longer
+    /// waiting ahead, owed already or being cut, changes nothing. The
+    /// tickets dropped; the job being cut stays.
+    pub(crate) fn supersede(&self, cut: &Cut, ahead: Option<u64>) -> Vec<u64> {
         let mut queue = self.shared.lock();
+        let promoted = match ahead {
+            Some(ticket) => match queue.ahead.iter().position(|j| j.ticket == ticket) {
+                Some(i) => queue.ahead.remove(i),
+                None => return Vec::new(),
+            },
+            None => None,
+        };
         let mut dropped = Vec::new();
-        queue.owed.retain(|j| {
-            let keep = j.card != card;
+        let Queue { owed, ahead, .. } = &mut *queue;
+        owed.retain(|j| {
+            let keep = j.cut.id != cut.id;
             if !keep {
                 dropped.push(j.ticket);
             }
             keep
         });
+        ahead.retain(|j| {
+            let keep = j.cut.id != cut.id || (j.cut.first, j.cut.count) == (cut.first, cut.count);
+            if !keep {
+                dropped.push(j.ticket);
+            }
+            keep
+        });
+        owed.extend(promoted);
         dropped
     }
 
@@ -272,7 +292,32 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{Cutter, QUEUE};
-    use crate::wrap::paint::CutWork;
+    use crate::wrap::paint::{Cut, CutWork};
+
+    /// Rows `first` to `first + count` of card `card`'s entrance frame
+    /// `frame`, or of its crisp picture when `None`.
+    fn rows(card: &str, frame: Option<u16>, first: u16, count: u16) -> Cut {
+        Cut {
+            id: card.to_string(),
+            frame,
+            first,
+            count,
+        }
+    }
+
+    /// Card `card`'s first three rows.
+    fn part(card: &str) -> Cut {
+        rows(card, None, 0, 3)
+    }
+
+    /// Work that notes in `cut` that it ran, and gives nothing.
+    fn noted(cut: &Arc<AtomicBool>) -> CutWork {
+        let flag = Arc::clone(cut);
+        Box::new(move || {
+            flag.store(true, Ordering::SeqCst);
+            None
+        })
+    }
 
     /// Work that gives `bytes` as one PNG.
     fn gives(bytes: &'static [u8]) -> CutWork {
@@ -309,7 +354,7 @@ mod tests {
         let seen = Arc::clone(&on);
         let ticket = cutter
             .ask(
-                "a1b2c3",
+                &part("a1b2c3"),
                 true,
                 Box::new(move || {
                     *seen.lock().unwrap() = Some(std::thread::current().id());
@@ -329,7 +374,9 @@ mod tests {
     fn take_never_waits_for_a_job_being_cut() {
         let mut cutter = Cutter::new();
         let gate = Arc::new(Barrier::new(2));
-        cutter.ask("a1b2c3", true, held(&gate, b"slow")).unwrap();
+        cutter
+            .ask(&part("a1b2c3"), true, held(&gate, b"slow"))
+            .unwrap();
         gate.wait();
         let start = Instant::now();
         assert_eq!(cutter.take().len(), 0);
@@ -342,10 +389,12 @@ mod tests {
     fn an_owed_job_goes_before_every_job_ahead() {
         let mut cutter = Cutter::new();
         let gate = Arc::new(Barrier::new(2));
-        let first = cutter.ask("a1b2c3", false, held(&gate, b"busy")).unwrap();
+        let first = cutter
+            .ask(&part("a1b2c3"), false, held(&gate, b"busy"))
+            .unwrap();
         gate.wait();
-        let ahead = cutter.ask("a1b2c3", false, gives(b"ahead")).unwrap();
-        let owed = cutter.ask("b0b0b0", true, gives(b"owed")).unwrap();
+        let ahead = cutter.ask(&part("a1b2c3"), false, gives(b"ahead")).unwrap();
+        let owed = cutter.ask(&part("b0b0b0"), true, gives(b"owed")).unwrap();
         gate.wait();
         let order: Vec<u64> = finished(&mut cutter, 3).into_iter().map(|d| d.0).collect();
         assert_eq!(order, [first, owed, ahead]);
@@ -355,28 +404,35 @@ mod tests {
     fn past_the_bound_an_ask_is_refused_and_taken_once_there_is_room() {
         let mut cutter = Cutter::new();
         let gate = Arc::new(Barrier::new(2));
-        cutter.ask("a1b2c3", true, held(&gate, b"busy")).unwrap();
+        cutter
+            .ask(&part("a1b2c3"), true, held(&gate, b"busy"))
+            .unwrap();
         gate.wait();
         for _ in 0..QUEUE {
-            assert!(cutter.ask("a1b2c3", false, gives(b"x")).is_some());
+            assert!(cutter.ask(&part("a1b2c3"), false, gives(b"x")).is_some());
         }
-        assert!(cutter.ask("a1b2c3", true, gives(b"x")).is_none(), "full");
+        assert!(
+            cutter.ask(&part("a1b2c3"), true, gives(b"x")).is_none(),
+            "full"
+        );
         gate.wait();
         assert_eq!(finished(&mut cutter, QUEUE + 1).len(), QUEUE + 1);
-        assert!(cutter.ask("a1b2c3", true, gives(b"x")).is_some());
+        assert!(cutter.ask(&part("a1b2c3"), true, gives(b"x")).is_some());
     }
 
     #[test]
     fn a_forgotten_cards_waiting_jobs_are_never_cut() {
         let mut cutter = Cutter::new();
         let gate = Arc::new(Barrier::new(2));
-        let busy = cutter.ask("b0b0b0", true, held(&gate, b"busy")).unwrap();
+        let busy = cutter
+            .ask(&part("b0b0b0"), true, held(&gate, b"busy"))
+            .unwrap();
         gate.wait();
         let cut = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&cut);
         let gone = cutter
             .ask(
-                "a1b2c3",
+                &part("a1b2c3"),
                 true,
                 Box::new(move || {
                     flag.store(true, Ordering::SeqCst);
@@ -384,7 +440,7 @@ mod tests {
                 }),
             )
             .unwrap();
-        let other = cutter.ask("b0b0b0", false, gives(b"kept")).unwrap();
+        let other = cutter.ask(&part("b0b0b0"), false, gives(b"kept")).unwrap();
         assert_eq!(cutter.forget(Some("a1b2c3")), [gone]);
         gate.wait();
         let done: Vec<u64> = finished(&mut cutter, 2).into_iter().map(|d| d.0).collect();
@@ -397,13 +453,15 @@ mod tests {
     fn a_cards_owed_jobs_waiting_are_dropped_and_its_others_kept() {
         let mut cutter = Cutter::new();
         let gate = Arc::new(Barrier::new(2));
-        let busy = cutter.ask("a1b2c3", true, held(&gate, b"busy")).unwrap();
+        let busy = cutter
+            .ask(&part("a1b2c3"), true, held(&gate, b"busy"))
+            .unwrap();
         gate.wait();
         let cut = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&cut);
         let old = cutter
             .ask(
-                "a1b2c3",
+                &part("a1b2c3"),
                 true,
                 Box::new(move || {
                     flag.store(true, Ordering::SeqCst);
@@ -411,23 +469,62 @@ mod tests {
                 }),
             )
             .unwrap();
-        let ahead = cutter.ask("a1b2c3", false, gives(b"ahead")).unwrap();
-        let other = cutter.ask("b0b0b0", true, gives(b"other")).unwrap();
-        assert_eq!(cutter.supersede("a1b2c3"), [old]);
-        let new = cutter.ask("a1b2c3", true, gives(b"new")).unwrap();
+        let ahead = cutter.ask(&part("a1b2c3"), false, gives(b"ahead")).unwrap();
+        let other = cutter.ask(&part("b0b0b0"), true, gives(b"other")).unwrap();
+        assert_eq!(cutter.supersede(&part("a1b2c3"), None), [old]);
+        let new = cutter.ask(&part("a1b2c3"), true, gives(b"new")).unwrap();
         gate.wait();
         let done: Vec<u64> = finished(&mut cutter, 4).into_iter().map(|d| d.0).collect();
         assert_eq!(done, [busy, other, new, ahead]);
         assert!(!cut.load(Ordering::SeqCst), "the old owed job is never cut");
     }
 
+    /// A card moved during its entrance waits for its frame's part where it
+    /// stands, asked ahead at that place a paint before: it becomes owed,
+    /// and the card's parts still waiting for the place it left, owed or
+    /// ahead, are never cut.
+    #[test]
+    fn a_job_ahead_a_card_now_waits_for_is_owed_and_its_other_rows_dropped() {
+        let mut cutter = Cutter::new();
+        let gate = Arc::new(Barrier::new(2));
+        let busy = cutter
+            .ask(&part("b0b0b0"), true, held(&gate, b"busy"))
+            .unwrap();
+        gate.wait();
+        let cut = Arc::new(AtomicBool::new(false));
+        let left = rows("a1b2c3", Some(2), 5, 3);
+        let old = cutter.ask(&left, true, noted(&cut)).unwrap();
+        let stale = cutter
+            .ask(&rows("a1b2c3", Some(3), 5, 3), false, noted(&cut))
+            .unwrap();
+        let other = cutter.ask(&part("b0b0b0"), false, gives(b"other")).unwrap();
+        let here = rows("a1b2c3", Some(2), 6, 2);
+        let after = cutter
+            .ask(&rows("a1b2c3", Some(3), 6, 2), false, gives(b"after"))
+            .unwrap();
+        let now = cutter.ask(&here, false, gives(b"now")).unwrap();
+        let owed = cutter.ask(&part("5fab86"), true, gives(b"owed")).unwrap();
+        assert_eq!(cutter.supersede(&here, Some(now)), [old, stale]);
+        // Owed already, it stays where it is, and so does all else.
+        let again = cutter.ask(&left, false, gives(b"again")).unwrap();
+        assert_eq!(cutter.supersede(&here, Some(now)), Vec::<u64>::new());
+        gate.wait();
+        let done: Vec<u64> = finished(&mut cutter, 6).into_iter().map(|d| d.0).collect();
+        assert_eq!(done, [busy, owed, now, other, after, again]);
+        assert!(!cut.load(Ordering::SeqCst), "the parts of the place left");
+    }
+
     #[test]
     fn a_job_that_panics_gives_nothing_and_the_thread_goes_on() {
         let mut cutter = Cutter::new();
         let bad = cutter
-            .ask("a1b2c3", true, Box::new(|| panic!("a broken picture")))
+            .ask(
+                &part("a1b2c3"),
+                true,
+                Box::new(|| panic!("a broken picture")),
+            )
             .unwrap();
-        let good = cutter.ask("a1b2c3", true, gives(b"row")).unwrap();
+        let good = cutter.ask(&part("a1b2c3"), true, gives(b"row")).unwrap();
         assert_eq!(
             finished(&mut cutter, 2),
             [(bad, None), (good, Some(vec![b"row".to_vec()]))]
@@ -442,7 +539,7 @@ mod tests {
         let (g, e) = (Arc::clone(&gate), Arc::clone(&ended));
         cutter
             .ask(
-                "a1b2c3",
+                &part("a1b2c3"),
                 true,
                 Box::new(move || {
                     g.wait();
@@ -456,7 +553,7 @@ mod tests {
         let n = Arc::clone(&never);
         cutter
             .ask(
-                "a1b2c3",
+                &part("a1b2c3"),
                 true,
                 Box::new(move || {
                     n.store(true, Ordering::SeqCst);

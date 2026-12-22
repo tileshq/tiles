@@ -65,7 +65,6 @@
 //!   shows its current frame or the settled card, never the entrance from
 //!   the start; a moved card whose current frame is too large to send
 //!   again in a tick shows the next frame sent ahead, ahead of its turn;
-//!   each frame sent ahead is encoded as the tick's budget sends it;
 //! - pre-cut: no paint cuts a picture. A part of a card or of an entrance
 //!   frame, cut out at the screen's edge, a harness's footer or viewport, is
 //!   decoded, cut and encoded on the cutter's thread ([`super::cutter`]) and
@@ -316,31 +315,6 @@ struct Early {
 /// keyed by card id, first screen row and column.
 type Copies = HashMap<(String, i32, usize), Vec<(u16, u16)>>;
 
-/// A kitty command waiting in the outbox: its bytes, or how to make them
-/// once it is next to go, so a queued entrance is encoded a command at a
-/// time, as the tick's budget sends it, never all in the tick that queues
-/// it.
-enum Queued {
-    Made(Vec<u8>),
-    Later(Box<dyn FnOnce() -> Vec<u8>>),
-}
-
-impl Queued {
-    /// The command's bytes, made now if not yet.
-    fn bytes(&mut self) -> &mut Vec<u8> {
-        if let Self::Later(_) = self {
-            let Self::Later(make) = std::mem::replace(self, Self::Made(Vec::new())) else {
-                unreachable!()
-            };
-            *self = Self::Made(make());
-        }
-        match self {
-            Self::Made(bytes) => bytes,
-            Self::Later(_) => unreachable!(),
-        }
-    }
-}
-
 /// Pre-cut: a cut the cutter made, with its PNGs.
 type Made = (Cut, Rc<Vec<Vec<u8>>>);
 
@@ -547,7 +521,7 @@ pub struct Painter<P: Pictures> {
     /// The harness's side panel ([`crate::harness::Harness::side_panel`]).
     panel: Option<(u16, u16)>,
     /// Entrance frames waiting to go to the terminal, a kitty command each.
-    outbox: std::collections::VecDeque<(String, Queued)>,
+    outbox: std::collections::VecDeque<(String, Vec<u8>)>,
     /// Entrances whose frames are still in the outbox.
     sending: HashMap<String, Entrance>,
     /// Cards shown before their entrance reached the terminal: they stay
@@ -2493,15 +2467,14 @@ impl<P: Pictures> Painter<P> {
         // (prototype, open/render/motion.py).
         let gap = u32::from(card.frame_ms).saturating_sub(10).max(1);
         let image = self.take_image_id();
-        let made = |bytes| (id.to_string(), Queued::Made(bytes));
         self.outbox
-            .push_back(made(kitty::transmit_png(image, settled)));
+            .push_back((id.to_string(), kitty::transmit_png(image, settled)));
         for frame in entrance {
             self.outbox
-                .push_back(made(kitty::frame_png(image, frame, gap)));
+                .push_back((id.to_string(), kitty::frame_png(image, frame, gap)));
         }
         self.outbox
-            .push_back(made(kitty::frame_png(image, settled, gap)));
+            .push_back((id.to_string(), kitty::frame_png(image, settled, gap)));
         let last = u32::try_from(entrance.len()).unwrap_or(u32::MAX - 2) + 2;
         self.sending.insert(
             id.to_string(),
@@ -2550,13 +2523,11 @@ impl<P: Pictures> Painter<P> {
     /// out can play.
     fn flush(&mut self, out: &mut Vec<u8>) {
         let mut budget = SEND_BUDGET.saturating_sub(std::mem::take(&mut self.spent));
-        while let Some((_, queued)) = self.outbox.front_mut() {
-            let bytes = queued.bytes();
+        while let Some((_, bytes)) = self.outbox.front() {
             if budget < SEND_BUDGET && bytes.len() > budget {
                 break;
             }
-            let bytes = std::mem::take(bytes);
-            let Some((id, _)) = self.outbox.pop_front() else {
+            let Some((id, bytes)) = self.outbox.pop_front() else {
                 break;
             };
             budget = budget.saturating_sub(bytes.len());
@@ -2875,8 +2846,10 @@ impl<P: Pictures> Painter<P> {
 
     /// Pre-cut: the cut `cut` as made, if it is; else asks the cutter for
     /// it, once, before the cuts ahead when `owed`, in place of the card's
-    /// owed cuts still waiting: a card moved since needs only this one. A
-    /// cut that gave nothing is had as no PNG and not asked for again.
+    /// owed cuts still waiting and its cuts ahead still waiting for other
+    /// rows: a card moved since needs only this one and those ahead of it.
+    /// Owed, one asked ahead and still waiting becomes owed. A cut that gave
+    /// nothing is had as no PNG and not asked for again.
     fn cut(&mut self, cut: &Cut, owed: bool) -> Option<Rc<Vec<Vec<u8>>>> {
         if let Some((_, pngs)) = self
             .made
@@ -2885,7 +2858,16 @@ impl<P: Pictures> Painter<P> {
         {
             return Some(Rc::clone(pngs));
         }
-        if self.asked.values().any(|c| c == cut) {
+        if let Some(ticket) = self
+            .asked
+            .iter()
+            .find_map(|(t, c)| (c == cut).then_some(*t))
+        {
+            if owed {
+                for ticket in self.cutter.supersede(cut, Some(ticket)) {
+                    self.asked.remove(&ticket);
+                }
+            }
             return None;
         }
         let Some(work) = self.pictures.cut_work(cut) else {
@@ -2893,11 +2875,11 @@ impl<P: Pictures> Painter<P> {
             return Some(Rc::new(Vec::new()));
         };
         if owed {
-            for ticket in self.cutter.supersede(&cut.id) {
+            for ticket in self.cutter.supersede(cut, None) {
                 self.asked.remove(&ticket);
             }
         }
-        if let Some(ticket) = self.cutter.ask(&cut.id, owed, work) {
+        if let Some(ticket) = self.cutter.ask(cut, owed, work) {
             self.asked.insert(ticket, cut.clone());
             let (rows, frame) = (cut.first + 1..=cut.first + cut.count, cut.frame);
             self.note(|| format!("{} rows {rows:?} of {frame:?} asked of the cutter", cut.id));
@@ -3101,12 +3083,9 @@ impl<P: Pictures> Painter<P> {
             if frames.len() != usize::from(card.frames) {
                 return;
             }
-            // Encoded as the tick's budget sends each, not all now: a
-            // dashboard's frames are megabytes.
-            for (image, png) in images.iter().copied().zip(frames.into_iter().skip(1)) {
-                let make = move || kitty::transmit_png(image, &png);
+            for (image, png) in images.iter().zip(&frames[1..=n]) {
                 self.outbox
-                    .push_back((id.to_string(), Queued::Later(Box::new(make))));
+                    .push_back((id.to_string(), kitty::transmit_png(*image, png)));
             }
             0
         } else {
