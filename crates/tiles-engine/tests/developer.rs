@@ -235,6 +235,45 @@ fn iso_dates_read_as_day_and_month_on_mondays() {
     );
 }
 
+/// The hover texts of a scene's items.
+fn hover(scene: &Scene) -> Vec<&str> {
+    scene
+        .items
+        .iter()
+        .filter_map(|i| i.tip.as_deref())
+        .collect()
+}
+
+#[test]
+fn a_log_scale_hovers_each_value_in_figures() {
+    let rows: Vec<Value> = [2.0, 0.3, 0.01778, 0.0004]
+        .iter()
+        .enumerate()
+        .map(|(i, g)| json!({"step": i + 1, "norm": g}))
+        .collect();
+    let v = json!({"v":1,"form":"line","title":"The gradient norm fell to 0.0004",
+        "claim":{"kind":"trend","tone":"good"},"fields":{"x":"step","y":"norm"},
+        "scale":"log","data":{"rows":rows}});
+    let scene = scene_of(&v).unwrap();
+    let tips = hover(&scene);
+    for value in ["norm: 0.0004", "norm: 0.0178", "norm: 2"] {
+        assert!(
+            tips.iter().any(|t| t.lines().any(|l| l == value)),
+            "{tips:?}"
+        );
+    }
+    // A scatter's y on a log scale, with its unit.
+    let mut v = case("scatter-log");
+    v["data"]["rows"][0]["p95"] = json!(0.0123);
+    let scene = scene_of(&v).unwrap();
+    let tips = hover(&scene);
+    assert!(
+        tips.iter()
+            .any(|t| t.lines().any(|l| l == "p95: 0.0123 ms")),
+        "{tips:?}"
+    );
+}
+
 /// A line card's labels under the plot, for `xs` along its x axis.
 fn labels_under(xs: &[String]) -> Vec<String> {
     let rows: Vec<Value> = xs

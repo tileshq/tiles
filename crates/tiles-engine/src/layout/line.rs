@@ -104,12 +104,13 @@ pub(super) fn line(c: &mut Ctx) -> f32 {
         cell.1.push(r);
     }
     let values: Vec<f64> = grid.iter().flatten().flatten().map(|(v, _)| *v).collect();
-    let nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
     let area = c.form.options.area;
     let labelled = c.form.options.label_highlight;
-    // A log scale draws each value's power of ten evenly apart; the rules
-    // keep every value above zero (ADR-164).
+    // A log scale draws each value's power of ten evenly apart, and writes
+    // each in figures; the rules keep every value above zero (ADR-164).
     let log = c.intent.scale == Some(Scale::Log);
+    let nf = NumberFormat::for_values(&values).with_unit(c.intent.unit);
+    let nf = if log { nf.in_figures() } else { nf };
     let min = values.iter().copied().fold(f64::INFINITY, f64::min);
     let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     #[cfg(feature = "compose")]

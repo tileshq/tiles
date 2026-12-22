@@ -102,7 +102,9 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
         let (e, col) = c.mark_color(hl);
         let alpha = if c.any_highlight() && !hl { 1.0 } else { 0.85 };
         let tip = c.tip_with(&[*row], |role| {
-            if role == "y" {
+            if role == "y" && log {
+                both.with_unit(c.intent.unit).in_figures()
+            } else if role == "y" {
                 both.with_unit(c.intent.unit)
             } else {
                 both
