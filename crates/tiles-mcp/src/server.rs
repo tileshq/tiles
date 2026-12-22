@@ -252,7 +252,13 @@ pub fn chart_tool(forms: &[tiles_intent::schema::FormEntry], reach: &Reach) -> V
          data, in that order, as the call's own top-level arguments, never nested under another key. Use it to \
          answer any chart, graph or plot request instead of an artifact, web page, image file or \
          ASCII chart. Pick a form, name the column for each of its roles under fields, write the \
-         finding as the title, and highlight only the values the title names. Each row under \
+         finding as the title, and highlight only when the title makes a claim about items it \
+         names: \"Signups dropped in W3\" highlights W3, while a plain trend or overview such \
+         as \"Monthly signups\" gets no highlight, so one series draws every mark in the accent \
+         and several series keep their category colours. Send each highlight value as it \
+         appears in the data and name it in the title as written, or a date period by its \
+         month or quarter (\"July\" for 2026-07-01) when the card holds one period in that \
+         month or quarter, or a day by its month and day (\"July 4\" for 2026-07-04); Tiles drops a highlight value the title does not name. Each row under \
          data.rows is an object keyed by column name, such as {{\"week\": \"W1\", \"signups\": 412}}, \
          never a list. Tiles decides \
          sorting, colours, labels and axes. When the user asks for several metrics at once (a \

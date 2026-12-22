@@ -617,6 +617,56 @@ fn no_plan_and_no_file_tiles_run_writes_holds_the_token() {
     }
 }
 
+/// The dry run shows Codex's session instruction as the launch passes it,
+/// whole: with Omni reached it runs past 2000 characters, and its Omni
+/// sentence naming `omni_topics` comes late.
+#[test]
+fn a_dry_run_shows_the_session_instruction_the_launch_passes() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = machine("whole-instruction");
+    let seen = root.join("seen");
+    std::fs::create_dir_all(&seen).unwrap();
+    let stub = root.join("codex");
+    std::fs::write(
+        &stub,
+        format!(
+            "#!/bin/sh\ncase \"$1\" in --version|--help) echo 1.0.0; exit 0 ;; esac\nprintf '%s\\n' \"$@\" > {}/args\n",
+            seen.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |dry_run: bool| {
+        let mut c = tiles_in(&root);
+        c.env("PATH", format!("{}:/usr/bin:/bin", root.display()));
+        with_cli_login(&mut c).arg("run");
+        if dry_run {
+            c.arg("--dry-run");
+        }
+        let out = c.args(["--terminal", "warp", "codex"]).output().unwrap();
+        assert!(out.status.success(), "{}", text_of(&out));
+        out
+    };
+    let instruction = |args: &str| {
+        args.lines()
+            .find(|l| l.starts_with("developer_instructions="))
+            .unwrap_or_else(|| panic!("{args}"))
+            .to_string()
+    };
+    let shown = String::from_utf8_lossy(&run(true).stdout)
+        .lines()
+        .filter_map(|l| l.strip_prefix("  arg: "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let shown = instruction(&shown);
+    run(false);
+    let passed = instruction(&std::fs::read_to_string(seen.join("args")).unwrap());
+    assert!(passed.len() > 2000, "{} characters", passed.len());
+    assert!(passed.contains("omni_topics"), "{passed}");
+    assert_eq!(shown, passed);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The environment table the dry run `out` gives Codex's tiles server.
 fn codex_env(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout)

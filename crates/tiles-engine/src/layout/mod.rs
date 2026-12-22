@@ -27,6 +27,8 @@ mod slope;
 mod stacked;
 mod waterfall;
 
+use std::collections::BTreeSet;
+
 use skia_safe::Rect;
 use tiles_intent::{Intent, IntentError, Tone};
 
@@ -1080,11 +1082,14 @@ pub(crate) fn read_notes(form: &Form, intent: &Intent, pal: &Palette) -> Vec<Str
 /// The series, or on bar-line the line, that a grouped-bar or bar-line
 /// intent sending no highlight has its title name, for the accent (K1):
 /// the line where the title names it, else the one series the title names,
-/// each as a whole word ([`names`]). Without it the series take the
+/// each as [`title_names`] reads it. Without it the series take the
 /// categorical order and the first takes the accent's colour whatever the
 /// title says. `None` on any other form, when the intent sends a highlight,
-/// when the title names no series or several and not the line, or when
-/// naming one would leave two series drawn alike.
+/// when the title names no series or several and not the line, when,
+/// with the line not named, a series is a single letter the title's first
+/// word spells ([`first_word_letter`]), which may be the subject or a word
+/// ("B beat A", "A look at"), so the card never falls back to another
+/// series, or when naming one would leave two series drawn alike.
 fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String> {
     if !intent.highlight.is_empty() || !matches!(form.layout, Layout::Grouped | Layout::BarLine) {
         return None;
@@ -1097,11 +1102,14 @@ fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String
     let line = intent
         .fields
         .get("line")
-        .filter(|l| intent.column("line").is_some() && names(title, l));
+        .filter(|l| intent.column("line").is_some() && title_names(title, l));
     let name = if let Some(l) = line {
         l
     } else {
-        let mut named = series.iter().filter(|s| names(title, s));
+        if series.iter().any(|s| first_word_letter(title, s)) {
+            return None;
+        }
+        let mut named = series.iter().filter(|s| title_names(title, s));
         match (named.next(), named.next()) {
             (Some(s), None) => s,
             _ => return None,
@@ -1112,26 +1120,6 @@ fn title_highlight(form: &Form, intent: &Intent, pal: &Palette) -> Option<String
     distinct_series_colours(form, &named, beside, true, pal, intent.claim.tone)
         .is_ok()
         .then(|| name.clone())
-}
-
-/// Whether `title` holds `name` as a whole word: not run into a letter or
-/// digit on either side. Case aside, except for a name of one or two
-/// characters ("A", "US"), which must appear as written so a word such as
-/// "a" or "us" does not name it.
-fn names(title: &str, name: &str) -> bool {
-    let name = name.trim();
-    if name.is_empty() {
-        return false;
-    }
-    let (title, name) = if name.chars().count() <= 2 {
-        (title.to_string(), name.to_string())
-    } else {
-        (title.to_lowercase(), name.to_lowercase())
-    };
-    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-    title.match_indices(&name).any(|(at, _)| {
-        !word(title[..at].chars().next_back()) && !word(title[at + name.len()..].chars().next())
-    })
 }
 
 /// The note that says a highlight was read from the title.
@@ -1159,12 +1147,13 @@ fn names_line(form: &Form, intent: &Intent) -> bool {
 /// the closing total because the rows before it add up to it; a
 /// highlight on a form without categories is ignored; a highlight value
 /// that names a measure's value highlights that value's row; one that names
-/// nothing on the card is left out; one that names a bar-line's line keeps
-/// the line alone; of several series named where one can take the accent,
-/// the first keeps it; and with no highlight left, the
-/// line or the one series a grouped-bar or bar-line title names takes it
-/// ([`title_highlight`]). What still breaks a rule is refused by
-/// [`validate`].
+/// nothing on the card is left out; one that names a bar-line's line the
+/// title names keeps the line alone; one that the title does not name is
+/// left out; of
+/// several series named where one can take the accent, the first keeps it;
+/// and with no highlight left, the line or the one series a grouped-bar or
+/// bar-line title names takes it ([`title_highlight`]). What still breaks a
+/// rule is refused by [`validate`].
 pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
     let extra: Vec<String> = intent
         .fields
@@ -1287,11 +1276,14 @@ fn mend_numbers(form: &Form, intent: &mut Intent) {
 
 /// [`mend`] for the highlight: ignored on a form without categories, a
 /// measure's value read as its row's category, a value that names nothing
-/// left out, a bar-line's line kept alone where the highlight names it, one
-/// series kept where only one can take the accent, and the
-/// line or one series the title names taken where none is left.
+/// left out, a bar-line's line kept alone where the highlight and the title
+/// name it, a label the title does not name left out, one series kept where
+/// only one can take the accent, and the line or one series the title names
+/// taken where none is left, with one note on what the title check left
+/// out written once that highlight is known.
 fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
     let asked = intent.highlight.clone();
+    let mut unnamed: Vec<String> = Vec::new();
     if !intent.highlight.is_empty() && !form.takes_highlight() {
         intent.highlight.clear();
         intent.notes.push(format!(
@@ -1314,7 +1306,21 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             .filter(|r| r.kind == RoleKind::Number)
             .filter_map(|r| intent.column(&r.name))
             .collect();
-        let mut kept: Vec<String> = Vec::new();
+        // Each kept label with every text the call sent for it, so that a
+        // note quotes only what the model wrote, never a label read from
+        // rows it may not see (ADR-013).
+        let mut kept: Vec<(String, Vec<String>)> = Vec::new();
+        // Each row read from a value, with the value sent: its note is
+        // said only if the title check keeps the row.
+        let mut valued: Vec<(String, String)> = Vec::new();
+        let keep = |kept: &mut Vec<(String, Vec<String>)>, label: String, sent: String| match kept
+            .iter_mut()
+            .find(|(l, _)| *l == label)
+        {
+            Some((_, texts)) if !texts.contains(&sent) => texts.push(sent),
+            Some(_) => {}
+            None => kept.push((label, vec![sent])),
+        };
         for h in std::mem::take(&mut intent.highlight) {
             let rows = &intent.table.rows;
             let line = form.layout == Layout::BarLine && intent.fields.get("line") == Some(&h);
@@ -1323,7 +1329,7 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
                     .iter()
                     .any(|row| cols.iter().any(|&c| row[c].label() == h))
             {
-                kept.push(h);
+                keep(&mut kept, h.clone(), h);
                 continue;
             }
             let value = h.trim().replace(',', "").parse::<f64>().ok();
@@ -1336,21 +1342,15 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             });
             match row.and_then(|row| cols.first().map(|&c| row[c].label())) {
                 Some(label) => {
-                    intent.notes.push(format!(
-                        "Highlight \"{h}\" is a value, not a category, so Tiles highlighted \
-                         the row it is in."
-                    ));
-                    if !kept.contains(&label) {
-                        kept.push(label);
-                    }
+                    valued.push((label.clone(), h.clone()));
+                    keep(&mut kept, label, h);
                 }
                 None => intent.notes.push(format!(
                     "Highlight \"{h}\" names nothing on the card, so Tiles left it out."
                 )),
             }
         }
-        intent.highlight = kept;
-        keep_line_alone(form, intent);
+        unnamed = unnamed_highlight(form, intent, kept, valued, &cols);
     }
     // Small multiples colour every named panel; only lines that share one
     // plot keep one accent.
@@ -1385,33 +1385,308 @@ fn mend_highlight(form: &Form, intent: &mut Intent, pal: &Palette) {
             ));
         }
     }
-    if let Some(h) = title_highlight(form, intent, pal) {
+    read_title(form, intent, pal, &unnamed);
+}
+
+/// [`mend_highlight`]'s last step: with no highlight left, the line or one
+/// series the title names takes it ([`title_highlight`]), and then the
+/// highlight values the title check left out, `unnamed`, quoted, are noted
+/// as left out, or, on a card left with no highlight, as drawing it as an
+/// overview.
+fn read_title(form: &Form, intent: &mut Intent, pal: &Palette, unnamed: &[String]) {
+    let read = title_highlight(form, intent, pal);
+    if !unnamed.is_empty() {
+        let list = unnamed.join(", ");
+        intent
+            .notes
+            .push(if intent.highlight.is_empty() && read.is_none() {
+                format!(
+                    "The title names no highlighted value ({list}), so Tiles drew the card \
+                     without a highlight; highlight only the items a title's claim names."
+                )
+            } else {
+                format!(
+                    "The title does not name highlight {list}, so Tiles left {} out.",
+                    if unnamed.len() == 1 { "it" } else { "them" }
+                )
+            });
+    }
+    if let Some(h) = read {
         intent.notes.push(title_note(&h));
         intent.highlight = vec![h];
     }
 }
 
-/// [`mend_highlight`] for a highlight naming a bar-line's line: the line
-/// keeps it alone, noting what else was left out.
-fn keep_line_alone(form: &Form, intent: &mut Intent) {
-    if !names_line(form, intent) {
-        return;
-    }
-    let line = intent.fields["line"].clone();
-    let mut dropped: Vec<String> = Vec::new();
-    for h in &intent.highlight {
-        if *h != line && !dropped.contains(h) {
-            dropped.push(h.clone());
-        }
-    }
-    intent.highlight = vec![line.clone()];
+/// [`mend_highlight`] for a highlight naming a bar-line's `line` the title
+/// names: the line keeps it alone, of `kept`, noting what else was left out
+/// by the texts the call sent for it.
+fn keep_line_alone(intent: &mut Intent, line: &str, kept: &mut Vec<(String, Vec<String>)>) {
+    let dropped: Vec<String> = kept
+        .iter()
+        .filter(|(l, _)| l != line)
+        .flat_map(|(_, sent)| sent.iter().map(|s| format!("\"{s}\"")))
+        .collect();
+    kept.retain(|(l, _)| l == line);
     if !dropped.is_empty() {
-        let quoted: Vec<String> = dropped.iter().map(|h| format!("\"{h}\"")).collect();
         intent.notes.push(format!(
             "The line \"{line}\" takes the accent alone, so Tiles left {} out.",
-            quoted.join(" and ")
+            dropped.join(" and ")
         ));
     }
+}
+
+/// [`mend_highlight`] for the title: a highlight is a claim the title makes
+/// about the items it names (playbook K1), so of `kept`, each label with
+/// every text the call sent for it, one the title names by none of them,
+/// nor as a [`period_named`] among the card's `labels`, is left out, and
+/// with none named the card draws as an overview (one series every mark in
+/// the accent, several their category colours). A bar-line's line the
+/// title names keeps the accent alone ([`keep_line_alone`]). Of `valued`,
+/// each row read from a value with the value sent, only a kept row's is
+/// noted. Returns the texts sent for what was left out, quoted, for the
+/// note [`mend_highlight`] writes once the card's highlight is known.
+fn unnamed_highlight(
+    form: &Form,
+    intent: &mut Intent,
+    mut kept: Vec<(String, Vec<String>)>,
+    valued: Vec<(String, String)>,
+    cols: &[usize],
+) -> Vec<String> {
+    let labels: BTreeSet<String> = intent
+        .table
+        .rows
+        .iter()
+        .flat_map(|row| cols.iter().map(|&c| row[c].label()))
+        .collect();
+    let title = intent.title.clone();
+    let named = |label: &str, sent: &[String]| {
+        title_names(&title, label)
+            || period_named(&title, label, &labels)
+            || sent.iter().any(|s| title_names(&title, s))
+    };
+    let line = intent
+        .fields
+        .get("line")
+        .filter(|_| form.layout == Layout::BarLine)
+        .filter(|l| kept.iter().any(|(k, sent)| k == *l && named(k, sent)))
+        .cloned();
+    if let Some(line) = line {
+        keep_line_alone(intent, &line, &mut kept);
+    }
+    let mut unnamed = Vec::new();
+    for (label, sent) in kept {
+        if named(&label, &sent) {
+            intent.highlight.push(label);
+        } else {
+            unnamed.extend(sent.iter().map(|s| format!("\"{s}\"")));
+        }
+    }
+    let notes = valued
+        .into_iter()
+        .filter(|(label, _)| intent.highlight.contains(label))
+        .map(|(_, h)| {
+            format!(
+                "Highlight \"{h}\" is a value, not a category, so Tiles highlighted the \
+                 row it is in."
+            )
+        });
+    intent.notes.extend(notes);
+    unnamed
+}
+
+/// The day of a day period `YYYY-MM-DD`, as [`period`] reads it.
+fn period_day(label: &str) -> Option<u32> {
+    let label = label.trim();
+    period(label)?;
+    let (_, d) = label.rsplit_once('-')?;
+    (label.len() == 10).then(|| d.parse().ok()).flatten()
+}
+
+/// A date period's year, month (none for a quarter) and quarter, as
+/// [`period`] reads it.
+type Period = (u32, Option<usize>, usize);
+
+/// A date period as Omni and warehouse sources write it: its year, its
+/// month for a month `YYYY-MM` or a day `YYYY-MM-DD`, and its quarter, also
+/// for a quarter `YYYY-Qn`. `None` for any other label.
+fn period(label: &str) -> Option<Period> {
+    let label = label.trim();
+    if let Some((y, q)) = label.split_once("-Q")
+        && y.len() == 4
+        && y.bytes().all(|b| b.is_ascii_digit())
+        && matches!(q, "1" | "2" | "3" | "4")
+    {
+        return Some((y.parse().ok()?, None, q.parse().ok()?));
+    }
+    let (y, m) = match label.len() {
+        7 => year_month(label),
+        10 => label
+            .rsplit_once('-')
+            .filter(|(_, d)| {
+                d.bytes().all(|b| b.is_ascii_digit()) && matches!(d.parse::<u32>(), Ok(1..=31))
+            })
+            .and_then(|(ym, _)| year_month(ym)),
+        _ => None,
+    }?;
+    Some((y, Some(m), (m - 1) / 3 + 1))
+}
+
+/// Whether `title` names the date period `label` by its month's name, full
+/// or three-letter, or its quarter (`July`, `Jul`, `Q3` for `2026-07-01`),
+/// where `label` is the only one of the card's `labels` in that month or
+/// quarter, so "Daily signups in July" names no single day. A year of one
+/// of the card's periods right beside the word, "July 2026" or "2026 Q3",
+/// keeps it to that year's period; a year elsewhere in the title, as in
+/// "July topped 2025's record", or a count such as 1500, does not. A day
+/// `YYYY-MM-DD` is also named by its month's name beside its day number,
+/// "July 4", "4 July" or "Jul 4", kept to its year the same way. A month
+/// word that is also a common word, "may", "march" or "mar", names a month
+/// only where it is capitalized and not the title's first word, or beside a
+/// card year or a day number, so "Signups peaked in May" names `2026-05`
+/// and "Signups may recover" none.
+fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    const COMMON: [&str; 3] = ["may", "march", "mar"];
+    let Some((y, m, q)) = period(label) else {
+        return false;
+    };
+    let day = period_day(label);
+    let periods: Vec<_> = labels.iter().filter_map(|l| period(l)).collect();
+    let written: Vec<&str> = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let words: Vec<String> = written.iter().map(|w| w.to_lowercase()).collect();
+    let capitalized = |i: usize| i > 0 && written[i].starts_with(char::is_uppercase);
+    let card_year = |w: &str| {
+        w.len() == 4
+            && w.bytes().all(|b| b.is_ascii_digit())
+            && w.parse()
+                .is_ok_and(|n: u32| periods.iter().any(|p| p.0 == n))
+    };
+    let day_number = |w: &str| {
+        w.len() <= 2
+            && w.bytes().all(|b| b.is_ascii_digit())
+            && matches!(w.parse::<u32>(), Ok(1..=31))
+    };
+    // The words right before and after words[from..=to].
+    let beside = |from: usize, to: usize| -> Vec<&String> {
+        [from.checked_sub(1), Some(to + 1)]
+            .into_iter()
+            .flatten()
+            .filter_map(|j| words.get(j))
+            .collect()
+    };
+    let of_year = |from: usize, to: usize| {
+        let years: Vec<&String> = beside(from, to)
+            .into_iter()
+            .filter(|w| card_year(w))
+            .collect();
+        years.is_empty() || years.iter().any(|w| **w == y.to_string())
+    };
+    // A month word with its day number, "July 4, 2026", takes the year
+    // beside the pair.
+    let span = |i: usize| {
+        let day_at = |j: Option<usize>| j.filter(|&j| words.get(j).is_some_and(|w| day_number(w)));
+        (
+            day_at(i.checked_sub(1)).unwrap_or(i),
+            day_at(Some(i + 1)).unwrap_or(i),
+        )
+    };
+    let names = |word: &str| {
+        (0..words.len()).any(|i| {
+            let (from, to) = span(i);
+            words[i] == word
+                && of_year(from, to)
+                && (!COMMON.contains(&word)
+                    || capitalized(i)
+                    || beside(i, i).iter().any(|w| card_year(w) || day_number(w)))
+        })
+    };
+    let day_named = |word: &str| {
+        day.is_some_and(|d| {
+            (0..words.len()).any(|i| {
+                words[i] == word
+                    && [i.checked_sub(1), Some(i + 1)]
+                        .into_iter()
+                        .flatten()
+                        .any(|j| {
+                            words.get(j).is_some_and(|w| {
+                                day_number(w) && w.parse() == Ok(d) && of_year(i.min(j), i.max(j))
+                            })
+                        })
+            })
+        })
+    };
+    let alone = |same: &dyn Fn(&Period) -> bool| {
+        periods.iter().filter(|p| p.0 == y && same(p)).count() == 1
+    };
+    let month = m.is_some_and(|m| {
+        let name = MONTHS[m - 1].to_lowercase();
+        (alone(&|p| p.1 == Some(m)) && (names(&name) || names(&name[..3])))
+            || day_named(&name)
+            || day_named(&name[..3])
+    });
+    month || (alone(&|p| p.2 == q) && names(&format!("q{q}")))
+}
+
+/// Whether `title` names `label`, for the highlight a title keeps (K1) and
+/// the one it gives a grouped-bar or bar-line card sent none
+/// ([`title_highlight`]): the label as written, ignoring case, as whole
+/// words, so `W3` is named in "Signups dropped in W3" but neither in "W30"
+/// nor by "Berlin" in "Berliners", and "Enterprise leads" names
+/// `ENTERPRISE`. A label of one or two characters is often also a common
+/// word (`IN`, `US`, `A`), so it is named only as written: "Revenue by
+/// country in 2026" names no `IN`. A single letter the title's first word
+/// spells is named here, so a highlight sent for it is kept ("B beat A"
+/// keeps `B`), though [`title_highlight`] reads nothing from it
+/// ([`first_word_letter`]).
+fn title_names(title: &str, label: &str) -> bool {
+    let label = label.trim();
+    let exact = label.chars().count() <= 2;
+    let words = |s: &str| -> Vec<char> {
+        if exact {
+            s.chars().collect()
+        } else {
+            s.chars().flat_map(char::to_lowercase).collect()
+        }
+    };
+    let (title, label) = (words(title), words(label));
+    if label.is_empty() || label.len() > title.len() {
+        return false;
+    }
+    let edge = |c: Option<&char>| c.is_none_or(|c| !c.is_alphanumeric());
+    (0..=title.len() - label.len()).any(|at| {
+        title[at..at + label.len()] == label[..]
+            && (!label[0].is_alphanumeric() || edge(at.checked_sub(1).map(|i| &title[i])))
+            && (!label[label.len() - 1].is_alphanumeric() || edge(title.get(at + label.len())))
+    })
+}
+
+/// Whether `label` is a single letter that `title`'s first word spells:
+/// capitalized anyway, that word may be the label or an article, as in
+/// "B beat A on conversion" or "A look at plan revenue", so it is ambiguous.
+fn first_word_letter(title: &str, label: &str) -> bool {
+    let label = label.trim();
+    let mut letters = label.chars();
+    matches!((letters.next(), letters.next()), (Some(c), None) if c.is_alphabetic())
+        && title
+            .split(|c: char| !c.is_alphanumeric())
+            .find(|w| !w.is_empty())
+            == Some(label)
 }
 
 /// A form that draws a line across periods needs two of them.

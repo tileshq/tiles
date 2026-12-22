@@ -254,11 +254,13 @@ fn print_plan(detected: &detect::Detected, plan: &harness::Plan) {
         "program: {}",
         tiles_term::sanitize::line(&plan.launch.program, 80)
     );
+    // Each argument and variable whole, as the launch passes it: the
+    // session instruction grows with Omni and each configured source.
     for a in &plan.launch.args {
-        println!("  arg: {}", tiles_term::sanitize::line(a, 2000));
+        println!("  arg: {}", tiles_term::sanitize::line(a, usize::MAX));
     }
     for (k, v) in &plan.launch.env {
-        println!("  env: {k}={}", tiles_term::sanitize::line(v, 2000));
+        println!("  env: {k}={}", tiles_term::sanitize::line(v, usize::MAX));
     }
     for (path, text) in &plan.files {
         println!(
