@@ -1,0 +1,64 @@
+lib commit 7344fb61bc27b5136d2f7191e019025d49b2aeec file sha256 060f648bf9171a371c164610c5e650611884f828dcdf6567da4ca10c7af736e3
+ProductName:		macOS
+ProductVersion:		26.6.2
+BuildVersion:		25G83
+arm64
+Tue Dec 22 17:54:34 UTC 2026
+mouse helper exit 0
+window id helper exit 0
+dialog helper exit 0
+path 11 head b1a6a91d2e9bc7371a77d217cde6a9d9b606f8f3
+gh at /opt/homebrew/bin/gh: moved aside for this job
+gh at /exec-daemon/gh: moved aside for this job
+PROOF no gh: command -v gh failed; also not in: ls: /exec-daemon/gh: No such file or directory ls: /opt/homebrew/bin/gh: No such file or directory ls: /usr/local/bin/gh: No such file or directory 
+== head at b1a6a91d2e9bc7371a77d217cde6a9d9b606f8f3
+head build exit 0
+head as 0.3.3 build exit 0
+tiles 0.0.0 (chart schema 1)
+tiles 0.3.3 (chart schema 1)
+======== NO_COLOR=unset
+clean: 0 tiles on PATH
+latest release 0.3.2
+which -a tiles: /tmp/gk/cargohome/bin/tiles  cargo: none
+### tiles update
+ before:
+  which -a: /tmp/gk/cargohome/bin/tiles 
+  /tmp/gk/cargohome/bin/tiles -> /private/tmp/gk/cargohome/bin/tiles 83a0aa890959 tiles 0.0.0 (chart schema 1)
+  ~/.local/bin: 
+  tiles --version: tiles 0.0.0 (chart schema 1)
+tiles: cargo installed this tiles, /tmp/gk/cargohome/bin/tiles, but cargo is not on PATH; nothing was changed. Run TILES_VERSION=0.3.2 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v0.3.2 --root /private/tmp/gk/cargohome tiles-cli to update it, or cargo uninstall --root /private/tmp/gk/cargohome tiles-cli, then tiles update, to switch to the release build
+ exit 1: tiles update
+ after:
+  which -a: /tmp/gk/cargohome/bin/tiles 
+  /tmp/gk/cargohome/bin/tiles -> /private/tmp/gk/cargohome/bin/tiles 83a0aa890959 tiles 0.0.0 (chart schema 1)
+  ~/.local/bin: 
+  tiles --version: tiles 0.0.0 (chart schema 1)
+CARGO OK nothing written to ~/.local/bin or /opt/homebrew/bin
+CARGO OK no second copy
+CARGO OK old tiles byte-identical
+CARGO FAIL exact command not named
+CARGO FAIL uninstall advice missing
+======== NO_COLOR=1
+clean: 0 tiles on PATH
+latest release 0.3.2
+which -a tiles: /tmp/gk/cargohome/bin/tiles  cargo: none
+### tiles update
+ before:
+  which -a: /tmp/gk/cargohome/bin/tiles 
+  /tmp/gk/cargohome/bin/tiles -> /private/tmp/gk/cargohome/bin/tiles 83a0aa890959 tiles 0.0.0 (chart schema 1)
+  ~/.local/bin: 
+  tiles --version: tiles 0.0.0 (chart schema 1)
+tiles: cargo installed this tiles, /tmp/gk/cargohome/bin/tiles, but cargo is not on PATH; nothing was changed. Run TILES_VERSION=0.3.2 cargo install --locked --force --git https://github.com/tileshq/tiles --tag v0.3.2 --root /private/tmp/gk/cargohome tiles-cli to update it, or cargo uninstall --root /private/tmp/gk/cargohome tiles-cli, then tiles update, to switch to the release build
+ exit 1: tiles update
+ after:
+  which -a: /tmp/gk/cargohome/bin/tiles 
+  /tmp/gk/cargohome/bin/tiles -> /private/tmp/gk/cargohome/bin/tiles 83a0aa890959 tiles 0.0.0 (chart schema 1)
+  ~/.local/bin: 
+  tiles --version: tiles 0.0.0 (chart schema 1)
+CARGO OK nothing written to ~/.local/bin or /opt/homebrew/bin
+CARGO OK no second copy
+CARGO OK old tiles byte-identical
+CARGO FAIL exact command not named
+CARGO FAIL uninstall advice missing
+clean: 0 tiles on PATH
+ALL DONE
