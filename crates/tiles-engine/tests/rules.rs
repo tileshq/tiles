@@ -5833,19 +5833,34 @@ fn reads_as(read: &str, name: &str) -> bool {
     if pieces.len() < 2 || pieces.iter().all(|p| p.trim().is_empty()) {
         return false;
     }
+    // A right-to-left name reads from the right, so a cut at its logical
+    // end draws the ellipsis at the logical start and keeps the name's
+    // start (ADR-010); a trailing ellipsis keeps its end instead.
+    let rtl = name.chars().find(|c| c.is_alphabetic()).is_some_and(|c| {
+        matches!(
+            c,
+            '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}'
+        )
+    });
     let last = pieces.len() - 1;
+    let leading = pieces[0].trim().is_empty();
+    let trailing = pieces[last].trim().is_empty();
     let mut at = 0;
     for (k, piece) in pieces.iter().enumerate() {
         let piece = piece.trim();
         if piece.is_empty() {
             continue;
         }
-        let found = if k == 0 {
-            name.starts_with(piece).then_some(0)
-        } else if k == last {
+        let starts = || name.starts_with(piece).then_some(0);
+        let ends = || {
             name.ends_with(piece)
                 .then(|| name.len() - piece.len())
                 .filter(|&i| i >= at)
+        };
+        let found = if k == 0 {
+            if rtl && trailing { ends() } else { starts() }
+        } else if k == last {
+            if rtl && leading { starts() } else { ends() }
         } else {
             name[at..].find(piece).map(|i| at + i)
         };
@@ -5855,6 +5870,43 @@ fn reads_as(read: &str, name: &str) -> bool {
         at = i + piece.len();
     }
     true
+}
+
+/// `reads_as` accepts a name whole or cut with an ellipsis around the part
+/// it keeps, and rejects an ellipsis with no readable part or parts out of
+/// the name's order (ADR-010, ADR-139).
+#[test]
+fn reads_as_accepts_a_name_whole_or_cut_with_an_ellipsis() {
+    for (read, name) in [
+        ("Reve…", "Revenue"),
+        ("Revenue…adjusted", "Revenue adjusted"),
+        ("…growth…", "Revenue growth adjusted"),
+        ("Revenue", "Revenue"),
+    ] {
+        assert!(reads_as(read, name), "{read:?} reads as {name:?}");
+    }
+    for (read, name) in [
+        ("…", "Revenue"),
+        ("……", "Revenue"),
+        ("Revenue…again", "Revenue adjusted"),
+    ] {
+        assert!(!reads_as(read, name), "{read:?} does not read as {name:?}");
+    }
+}
+
+/// A right-to-left name cut so its ellipsis draws at the logical start
+/// keeps the name's start and still reads as itself (ADR-010).
+#[test]
+fn reads_as_accepts_a_right_to_left_name_cut_at_its_logical_start() {
+    let name = "المبيعات";
+    assert!(
+        reads_as("…المبي", name),
+        "a right-to-left name keeps its start after the ellipsis"
+    );
+    assert!(
+        !reads_as("…عات", name),
+        "a right-to-left name cut at its logical start does not keep its end"
+    );
 }
 
 /// Each waterfall column's name as drawn under it, with how many lines it
@@ -6034,6 +6086,38 @@ fn a_waterfall_whose_names_cut_alike_still_names_every_step() {
                 names_under_columns(&e, &s, &names, &at);
             }
         }
+    }
+}
+
+/// The step before a closing name too wide for its column stays clear of
+/// where that total is drawn, moved in from the card edge, rather than of
+/// its column's centre: two steps sharing a long first word cut alike, and
+/// the second shows where it differs from the first beside the total.
+#[test]
+fn a_waterfall_step_before_a_total_moved_in_from_the_edge_stays_clear() {
+    let e = engine();
+    let (intent, names) = closing_on(
+        &[
+            (
+                "Donaudampfschifffahrtsgesellschaftswerkstatt Wasserwirtschaft",
+                5,
+            ),
+            (
+                "Donaudampfschifffahrtsgesellschaftswerkstatt initial installation still fits",
+                5,
+            ),
+        ],
+        "Donaudampfschifffahrtsgesellschaftsgesetz",
+    );
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 760.0,
+            theme,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let at = format!("{} at 760 px, {theme:?}", names[1]);
+        names_under_columns(&e, &s, &names, &at);
     }
 }
 
