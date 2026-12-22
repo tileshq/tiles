@@ -11,6 +11,9 @@
 - `scatter-label` covers label highlight.
 - `scatter-two` covers two numeric axes.
 - `scatter-incomplete` refuses data where no row holds both measures.
+- `scatter-bubble` covers a size role and named quadrants (ADR-177), from `crates/tiles-engine/tests/intents/scatter-bubble.json` ("checkout-api is the one service both slow and failing").
+- `scatter-bubble-worst` covers 82 overlapping points, sizes from 1 to 1,000 and quarter names past the limit.
+- `scatter-negative-size` refuses a size below zero.
 
 ## How a user gets there
 
@@ -30,6 +33,9 @@ Preconditions:
 - **Dark card.** Run the same with name `scatter-dark` and `--theme dark`. The card is near-black with light text; the same mark carries the (lighter) accent and the PNG has the same pixel size as the light one.
 - **Obsidian card.** Run the same with name `scatter-obsidian` and `--theme obsidian`. The transcript names `scatter form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
 - **Entrance.** Run the light command with name `scatter-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
+- **Bubbles and quadrants.** Run `verify/cli/scripts/drive.sh <run> scatter-bubble render crates/tiles-engine/tests/intents/scatter-bubble.json -o '$OUT/card.png' --theme light`. Exit 0. Open `card.png`: eleven points whose areas follow requests a minute, so search and cart are the largest; an upright dashed rule at 300 on the x axis and a level one on the 1.0% gridline, each spanning the gridlines; "failing" and "fast and healthy" at the left of their quarters' tops, "slow and failing" and "slow" at the right. checkout-api is red with its name beside it; every other point is grey and, where two overlap, both show.
+- **Worst case.** Run the same with name `scatter-bubble-worst` and `crates/tiles-engine/tests/intents/worst-case/scatter-bubble-worst.json`. Exit 0; stderr says Tiles cut each quarter name to 32 characters. The card shows a dense grey cluster where every point shows through the ones over it, four quarter names each ending in an ellipsis inside its own quarter, and the named gateway as a small red point with its label clear of every quarter name. No point crosses the plot's edge.
+- **Negative size.** Copy the bubble fixture, set one row's `requests a minute` to `-5`, name `scatter-negative-size`. Exit 1 and `tiles: fields.size: column "requests a minute" holds a size below zero in row <n>; send sizes of zero or more, since a size is drawn as an area, or drop fields.size`.
 - **No complete row.** Set `features` to null in every row where `seats` is set and the reverse, name `scatter-incomplete`. Exit 1 and `tiles: data.rows: no row holds both an x and a y number; fill both columns in at least one row`.
 
 ## Gotchas

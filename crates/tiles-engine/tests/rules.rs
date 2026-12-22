@@ -14510,3 +14510,412 @@ fn m4_a_band_lines_written_values_keep_clear_of_its_line() {
         assert!(written > 0, "{name}: writes values");
     }
 }
+
+/// A worst case by its file name in `tests/intents/worst-case/`.
+fn worst_case(name: &str) -> serde_json::Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/intents/worst-case")
+        .join(format!("{name}.json"));
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// Each drawn point of a scatter: its row's size, its centre and radius,
+/// whether it is named, its colour role and opacity, in drawing order.
+type SizedPoint = (f64, (f32, f32), f32, bool, Emphasis, u8);
+
+fn sized_points(v: &serde_json::Value, s: &Scene) -> Vec<SizedPoint> {
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let size = intent.column("size").unwrap();
+    s.marks()
+        .map(|m| {
+            let Shape::Circle { cx, cy, r } = m.shape else {
+                panic!("M29: a scatter point is a circle, not {:?}", m.shape)
+            };
+            let row = m.datum.expect("M29: every point answers hover");
+            let value = intent.table.rows[row][size].number().unwrap();
+            (value, (cx, cy), r, m.highlighted, m.emphasis, m.color.a)
+        })
+        .collect()
+}
+
+/// The radius of the largest size and the least radius of any size (ADR-177).
+const SIZE_RADIUS: f32 = 18.0;
+const SIZE_FLOOR: f32 = 2.0;
+
+/// M29: a size is drawn as an area, not a radius: the largest size takes
+/// the largest radius, and each other point's disc holds its share of that
+/// area, down to a floor that keeps a point to see and hover, across a range
+/// of sizes a thousand to one.
+#[test]
+fn m29_a_scatter_draws_each_size_as_an_area() {
+    for v in [
+        fixture("scatter-bubble"),
+        worst_case("scatter-bubble-worst"),
+    ] {
+        let s = scene_of(&v).unwrap();
+        let points = sized_points(&v, &s);
+        let largest = points.iter().map(|p| p.0).fold(0.0, f64::max);
+        let rows = v["data"]["rows"].as_array().unwrap().len();
+        assert_eq!(points.len(), rows, "M29: every row is drawn");
+        for &(size, _, r, ..) in &points {
+            #[allow(clippy::cast_possible_truncation)]
+            let area = SIZE_RADIUS * SIZE_RADIUS * (size / largest) as f32;
+            let want = area.sqrt().max(SIZE_FLOOR);
+            assert!(
+                (r - want).abs() < 0.01,
+                "M29: size {size} of {largest} is drawn at radius {r}, not {want}"
+            );
+        }
+        // Above the floor, area and size keep the same ratio.
+        let above: Vec<_> = points.iter().filter(|p| p.2 > SIZE_FLOOR + 0.01).collect();
+        assert!(
+            above.len() > 3,
+            "M29: the fixture's points rise above the floor"
+        );
+        for p in &above {
+            #[allow(clippy::cast_possible_truncation)]
+            let per = p.2 * p.2 / p.0 as f32;
+            #[allow(clippy::cast_possible_truncation)]
+            let first = above[0].2 * above[0].2 / above[0].0 as f32;
+            assert!(
+                (per / first - 1.0).abs() < 1e-3,
+                "M29: area follows size, {p:?} against {:?}",
+                above[0]
+            );
+        }
+    }
+    // The worst case spans sizes a thousand to one: its smallest sits on
+    // the floor, its largest at the top radius.
+    let v = worst_case("scatter-bubble-worst");
+    let points = sized_points(&v, &scene_of(&v).unwrap());
+    let (lo, hi) = points.iter().fold((f64::INFINITY, 0.0f64), |(lo, hi), p| {
+        (lo.min(p.0), hi.max(p.0))
+    });
+    assert!(
+        hi / lo >= 1000.0,
+        "M29: the worst case spans 1000x, not {lo}..{hi}"
+    );
+    let radius = |want: f64| {
+        points
+            .iter()
+            .find(|p| (p.0 - want).abs() < f64::EPSILON)
+            .unwrap()
+            .2
+    };
+    assert!(
+        (radius(hi) - SIZE_RADIUS).abs() < 0.01,
+        "M29: the largest size"
+    );
+    assert!((radius(lo) - SIZE_FLOOR).abs() < 0.01, "M29: the floor");
+}
+
+/// M29: the point the title names is in red for a bad finding, or the
+/// accent, over every other point, which is grey at part strength, drawn
+/// largest first so a smaller point is never hidden under a larger one.
+#[test]
+fn m29_unnamed_points_are_grey_at_part_strength_under_the_named() {
+    for v in [
+        fixture("scatter-bubble"),
+        worst_case("scatter-bubble-worst"),
+    ] {
+        for (s, _) in in_light_and_dark_of(&v) {
+            let points = sized_points(&v, &s);
+            let named: Vec<_> = points.iter().filter(|p| p.3).collect();
+            assert_eq!(named.len(), 1, "M29: the one point the title names");
+            assert_eq!(named[0].4, Emphasis::Bad, "M29: a bad finding is red (K2)");
+            assert!(
+                points.last().unwrap().3,
+                "M29: the named point is drawn last"
+            );
+            let rest: Vec<_> = points.iter().filter(|p| !p.3).collect();
+            for p in &rest {
+                assert_eq!(p.4, Emphasis::Grey, "M29: an unnamed point is grey (K1)");
+                assert!(
+                    p.5 < 255 && p.5 > 128,
+                    "M29: an unnamed point is grey at part strength, alpha {}",
+                    p.5
+                );
+                assert_eq!(p.5, rest[0].5, "M29: every unnamed point at one strength");
+            }
+            for w in rest.windows(2) {
+                assert!(
+                    w[0].2 >= w[1].2,
+                    "M29: unnamed points are drawn largest first"
+                );
+            }
+        }
+    }
+    // With nothing named, every point is the accent at part strength (K3).
+    let mut v = fixture("scatter-bubble");
+    v.as_object_mut().unwrap().remove("highlight");
+    v["title"] = "The finding names no mark".into();
+    let s = scene_of(&v).unwrap();
+    for p in sized_points(&v, &s) {
+        assert_eq!(p.4, Emphasis::Accent, "M29: K3 with nothing named");
+        assert!(p.5 < 255, "M29: overlapping accents read at part strength");
+    }
+}
+
+/// The scene of `v` in the light and the dark theme.
+fn in_light_and_dark_of(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
+    let e = engine();
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    [light(), dark()]
+        .into_iter()
+        .map(|theme| {
+            let opts = Options {
+                theme,
+                ..Options::default()
+            };
+            (
+                e.scene(&intent, &opts).unwrap(),
+                e.tokens().palette(theme).clone(),
+            )
+        })
+        .collect()
+}
+
+/// The dashes of a scatter's quadrant rules: each dash's two ends.
+fn dashes(s: &Scene) -> Vec<((f32, f32), (f32, f32))> {
+    s.part(Part::Guide)
+        .filter_map(|g| match &g.shape {
+            Shape::Line { points, .. } if points.len() == 2 => Some((points[0], points[1])),
+            _ => None,
+        })
+        .collect()
+}
+
+/// M29: two dashed rules cut the plot at the x and y values the intent
+/// sends, each across the gridlines, and each quarter's name sits inside
+/// its quarter, in the top corner away from the upright rule, cut to fit.
+#[test]
+#[allow(clippy::float_cmp, clippy::many_single_char_names)] // A rule's dashes share one exact x or y; test geometry.
+fn m29_dashed_rules_cut_the_plot_into_named_quarters() {
+    let e = engine();
+    let v = fixture("scatter-bubble");
+    let s = scene_of(&v).unwrap();
+    let d = dashes(&s);
+    let upright: Vec<_> = d.iter().filter(|(a, b)| a.0 == b.0).collect();
+    let level: Vec<_> = d.iter().filter(|(a, b)| a.1 == b.1).collect();
+    assert!(
+        upright.len() > 10 && level.len() > 10,
+        "M29: two dashed rules"
+    );
+    assert_eq!(upright.len() + level.len(), d.len(), "M29: dashes only");
+    let qx = upright[0].0.0;
+    let qy = level[0].0.1;
+    assert!(
+        upright.iter().all(|(a, _)| a.0 == qx),
+        "M29: one upright rule"
+    );
+    assert!(level.iter().all(|(a, _)| a.1 == qy), "M29: one level rule");
+    // A dash and a gap: the rule is dashed, not solid.
+    for rule in [&upright, &level] {
+        for w in rule.windows(2) {
+            let gap = (w[1].0.0 - w[0].1.0).abs() + (w[1].0.1 - w[0].1.1).abs();
+            assert!(gap > 1.0, "M29: dashes stand apart");
+        }
+    }
+    // The upright rule stands at x 300, where the x axis writes 300; the
+    // level rule at y 1, on the gridline the axis writes 1.0% beside.
+    let tick = |text: &str| {
+        s.part(Part::AxisLabel)
+            .find(|i| i.text() == Some(text))
+            .unwrap_or_else(|| panic!("M29: no tick {text}"))
+    };
+    let Shape::Text { x, .. } = tick("300").shape else {
+        unreachable!()
+    };
+    assert!((x - qx).abs() < 0.01, "M29: the upright rule at x 300");
+    let one = text_box(&e, tick("1.0%"));
+    assert!(
+        qy > one.top && qy < one.bottom,
+        "M29: the level rule at y 1, beside its tick {one:?}"
+    );
+    // Each rule spans the gridlines.
+    let grid: Vec<f32> = s.part(Part::Grid).map(|g| g.bounds().top).collect();
+    let (gtop, gbottom) = grid
+        .iter()
+        .fold((f32::INFINITY, 0.0f32), |(t, b), y| (t.min(*y), b.max(*y)));
+    // The last dash may end a gap short of the rule's end: 3 px.
+    let ys: Vec<f32> = upright.iter().flat_map(|(a, b)| [a.1, b.1]).collect();
+    assert!(
+        ys.iter().copied().fold(f32::INFINITY, f32::min) <= gtop + 0.5
+            && ys.iter().copied().fold(0.0, f32::max) >= gbottom - 3.5
+            && ys.iter().copied().fold(0.0, f32::max) <= gbottom + 0.5,
+        "M29: the upright rule spans the gridlines"
+    );
+    let p = s.plot;
+    let quarters = [
+        (
+            "failing",
+            skia_safe::Rect::from_ltrb(p.left, p.top, qx, qy),
+            Anchor::Start,
+        ),
+        (
+            "slow and failing",
+            skia_safe::Rect::from_ltrb(qx, p.top, p.right, qy),
+            Anchor::End,
+        ),
+        (
+            "fast and healthy",
+            skia_safe::Rect::from_ltrb(p.left, qy, qx, p.bottom),
+            Anchor::Start,
+        ),
+        (
+            "slow",
+            skia_safe::Rect::from_ltrb(qx, qy, p.right, p.bottom),
+            Anchor::End,
+        ),
+    ];
+    for (name, quarter, side) in quarters {
+        let item = tick(name);
+        let b = text_box(&e, item);
+        assert!(
+            b.left >= quarter.left
+                && b.right <= quarter.right
+                && b.top >= quarter.top
+                && b.bottom <= quarter.bottom,
+            "M29: {name} {b:?} sits inside its quarter {quarter:?}"
+        );
+        let Shape::Text { anchor, .. } = item.shape else {
+            unreachable!()
+        };
+        assert_eq!(
+            anchor, side,
+            "M29: {name} keeps to the side away from the rule"
+        );
+        assert!(
+            b.top - quarter.top < 12.0,
+            "M29: {name} sits at its quarter's top"
+        );
+        assert_eq!(
+            item.emphasis,
+            Emphasis::Muted,
+            "M29: a quarter's name is quiet"
+        );
+    }
+}
+
+/// M29's worst case: long quarter names are cut to their quarter, a name
+/// never crosses the named point's label, and every point stays inside the
+/// plot.
+#[test]
+fn m29_long_quarter_names_are_cut_and_clear_of_the_named_label() {
+    let e = engine();
+    let v = worst_case("scatter-bubble-worst");
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    assert!(
+        intent
+            .notes
+            .iter()
+            .any(|n| n.starts_with("Tiles cut quadrants.top_right to ")),
+        "M29: a name past the limit is cut with a note: {:?}",
+        intent.notes
+    );
+    let s = scene_of(&v).unwrap();
+    let names: Vec<&str> = ["top_left", "top_right", "bottom_left", "bottom_right"]
+        .iter()
+        .map(|k| v["quadrants"][k].as_str().unwrap())
+        .collect();
+    let quarter_names: Vec<&Item> = s
+        .part(Part::AxisLabel)
+        .filter(|i| {
+            i.text().is_some_and(|t| {
+                t.ends_with('…') && names.iter().any(|n| n.starts_with(t.trim_end_matches('…')))
+            })
+        })
+        .collect();
+    assert!(
+        !quarter_names.is_empty(),
+        "M29: the long names are cut, not dropped"
+    );
+    let label = s
+        .part(Part::Value)
+        .map(|i| text_box(&e, i))
+        .collect::<Vec<_>>();
+    assert_eq!(label.len(), 1, "M29: the named point is labelled");
+    for n in &quarter_names {
+        let b = text_box(&e, n);
+        assert!(
+            !overlaps(&b, &label[0]),
+            "M29: {:?} crosses the named label",
+            n.text()
+        );
+        assert!(
+            b.left >= s.plot.left && b.right <= s.plot.right,
+            "M29: inside the plot"
+        );
+    }
+    for m in s.marks() {
+        let mb = m.bounds();
+        assert!(
+            mb.left >= s.plot.left - 0.01
+                && mb.right <= s.plot.right + 0.01
+                && mb.top >= s.plot.top - 0.01
+                && mb.bottom <= s.plot.bottom + 0.01,
+            "M29: a point {mb:?} leaves the plot {:?}",
+            s.plot
+        );
+    }
+}
+
+/// A scatter takes a size: the old refusal, "form scatter has no role
+/// size", is gone. A size below zero is refused, quadrants on another form
+/// are refused, and the model's route leaves them out with a note.
+#[test]
+fn m29_a_scatter_takes_a_size_and_only_a_scatter_takes_quadrants() {
+    let v = fixture("scatter-bubble");
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    let mut mended = intent.clone();
+    engine().mend(&mut mended);
+    assert_eq!(mended.fields.get("size"), intent.fields.get("size"));
+    assert!(
+        !mended.notes.iter().any(|n| n.contains("has no role size")),
+        "{:?}",
+        mended.notes
+    );
+    assert!(scene_of(&v).is_ok());
+    // The plain scatter sized by its own measure draws too.
+    let mut v = fixture("scatter");
+    v["fields"]["size"] = "seats".into();
+    assert!(scene_of(&v).is_ok(), "M29: a scatter takes a size");
+    let mut v = fixture("scatter-bubble");
+    v["data"]["rows"][3]["requests a minute"] = (-5).into();
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        "fields.size: column \"requests a minute\" holds a size below zero in row 3; send \
+         sizes of zero or more, since a size is drawn as an area, or drop fields.size"
+    );
+    let mut v = fixture("column");
+    v["quadrants"] = serde_json::json!({"x": 1, "y": 2});
+    assert_eq!(
+        scene_of(&v).unwrap_err().to_string(),
+        "quadrants: form column draws no quadrants; drop quadrants, or use scatter"
+    );
+    let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+    engine().mend(&mut intent);
+    assert_eq!(intent.quadrants, None);
+    assert!(
+        intent
+            .notes
+            .contains(&"Form column draws no quadrants, so Tiles left quadrants out.".into())
+    );
+    // Without a size, quadrants still cut a plain scatter, and its points
+    // keep their one radius.
+    let mut v = fixture("scatter");
+    v["quadrants"] = serde_json::json!({"x": 200, "y": 15, "top_right": "Large and engaged"});
+    let s = scene_of(&v).unwrap();
+    assert!(dashes(&s).len() > 20, "M29: the rules draw without a size");
+    let radii: Vec<f32> = s
+        .marks()
+        .map(|m| match m.shape {
+            Shape::Circle { r, .. } => r,
+            _ => panic!("a point"),
+        })
+        .collect();
+    assert!(
+        radii.iter().all(|r| (r - radii[0]).abs() < f32::EPSILON),
+        "M29: no size, one radius"
+    );
+}

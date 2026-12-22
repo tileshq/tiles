@@ -305,6 +305,26 @@ fn target_and_step_fixtures_match_their_baselines_in_every_theme() {
 
 /// A dashboard's heading in every theme: its note beside its title, under
 /// it, and absent (ADR-086), and with two rows of its bar given back (ADR-138).
+/// A scatter sized by a third measure and cut into named quarters, the
+/// bubble-quadrant card of ADR-177.
+#[test]
+fn scatter_bubble_matches_its_baselines_in_every_theme() {
+    let engine = Engine::new().expect("the embedded assets should load");
+    let intent = tiles_intent::parse(&intent_json("scatter-bubble"))
+        .expect("scatter-bubble fixture should parse");
+    for &theme in Theme::all() {
+        let opts = Options {
+            theme,
+            ..Options::default()
+        };
+        let scene = engine
+            .scene(&intent, &opts)
+            .expect("scatter-bubble should lay out");
+        let png = engine.png(&scene, 1.0).expect("the card should draw");
+        assert_golden(&format!("scatter-bubble-{}", theme.name()), &png);
+    }
+}
+
 #[test]
 fn every_heading_matches_its_baselines_in_every_theme() {
     let engine = Engine::new().expect("the embedded assets should load");

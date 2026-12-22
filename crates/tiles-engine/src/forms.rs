@@ -227,6 +227,7 @@ impl Layout {
                 ("x", Number, true),
                 ("y", Number, true),
                 ("label", Category, false),
+                ("size", Number, false),
             ],
             Layout::Timeline => &[
                 ("x", Category, true),

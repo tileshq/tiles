@@ -12,7 +12,7 @@
 
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
-use tiles_intent::{Cell, Intent, Total};
+use tiles_intent::{Cell, Intent, QUARTERS, Total};
 
 /// Characters a model sends that Tiles takes: wide characters, combining
 /// marks, a variation selector and skin tone, quotes, brackets and the
@@ -116,62 +116,85 @@ fn sent() -> impl Strategy<Value = Value> {
     ];
     let total = prop_oneof![Just(Value::Null), cell(), Just(Value::Bool(false)),];
     let today = prop::option::of(cell());
+    // A scatter's quadrants, sent to any form: the parser reads them, the
+    // engine decides whether the form draws them.
+    let quadrants = prop::option::of((
+        -1e6f64..1e6,
+        -50i32..50,
+        prop::collection::vec(prop::option::of(some_text(40)), 4),
+    ));
     let texts = (
         some_text(100),
         prop::option::of(some_text(130)),
         prop::option::of(some_text(56)),
         prop::option::of(some_text(46)),
     );
-    (form, claim, unit, rows, highlight, total, today, texts).prop_map(
-        |(
-            form,
-            (kind, tone),
-            unit,
-            rows,
-            highlight,
-            total,
-            today,
-            (title, subtitle, note, axis),
-        )| {
-            let series = rows.iter().any(|r| r.2.is_some());
-            let rows: Vec<Value> = rows
-                .into_iter()
-                .map(|(x, y, s)| {
-                    let mut row = Map::new();
-                    row.insert("week".into(), x);
-                    row.insert("signups".into(), y);
-                    if let Some(s) = s {
-                        row.insert("plan".into(), s);
-                    }
-                    Value::Object(row)
-                })
-                .collect();
-            let mut fields = json!({"x": "week", "y": "signups"});
-            if series {
-                fields["series"] = "plan".into();
-            }
-            let mut intent = json!({
-                "v": 1, "form": form, "title": title,
-                "claim": {"kind": kind, "tone": tone},
-                "fields": fields, "data": {"rows": rows},
-            });
-            let o = intent.as_object_mut().unwrap();
-            for (key, value) in [
-                ("subtitle", subtitle.map(Value::from)),
-                ("note", note.map(Value::from)),
-                ("axis", axis.map(Value::from)),
-                ("unit", unit.map(Value::from)),
-                ("highlight", Some(highlight).filter(|h| !h.is_null())),
-                ("total", Some(total).filter(|t| !t.is_null())),
-                ("today", today),
-            ] {
-                if let Some(value) = value {
-                    o.insert(key.into(), value);
-                }
-            }
-            intent
-        },
+    (
+        form, claim, unit, rows, highlight, total, today, quadrants, texts,
     )
+        .prop_map(
+            |(
+                form,
+                (kind, tone),
+                unit,
+                rows,
+                highlight,
+                total,
+                today,
+                quadrants,
+                (title, subtitle, note, axis),
+            )| {
+                let series = rows.iter().any(|r| r.2.is_some());
+                let rows: Vec<Value> = rows
+                    .into_iter()
+                    .map(|(x, y, s)| {
+                        let mut row = Map::new();
+                        row.insert("week".into(), x);
+                        row.insert("signups".into(), y);
+                        if let Some(s) = s {
+                            row.insert("plan".into(), s);
+                        }
+                        Value::Object(row)
+                    })
+                    .collect();
+                let mut fields = json!({"x": "week", "y": "signups"});
+                if series {
+                    fields["series"] = "plan".into();
+                }
+                let mut intent = json!({
+                    "v": 1, "form": form, "title": title,
+                    "claim": {"kind": kind, "tone": tone},
+                    "fields": fields, "data": {"rows": rows},
+                });
+                let o = intent.as_object_mut().unwrap();
+                for (key, value) in [
+                    ("subtitle", subtitle.map(Value::from)),
+                    ("note", note.map(Value::from)),
+                    ("axis", axis.map(Value::from)),
+                    ("unit", unit.map(Value::from)),
+                    ("highlight", Some(highlight).filter(|h| !h.is_null())),
+                    ("total", Some(total).filter(|t| !t.is_null())),
+                    ("today", today),
+                    (
+                        "quadrants",
+                        quadrants.map(|(x, y, names)| {
+                            let mut q = json!({"x": x, "y": y});
+                            for (key, name) in QUARTERS.iter().zip(names) {
+                                if let Some(name) = name {
+                                    q[*key] = name.into();
+                                }
+                            }
+                            q
+                        }),
+                    ),
+                ] {
+                    if let Some(value) = value {
+                        o.insert(key.into(), value);
+                    }
+                }
+                intent
+            },
+        )
 }
 
 /// `intent` written as a model would send it, every key in its plain form.
@@ -227,6 +250,18 @@ fn written(intent: &Intent) -> String {
                 Cell::Number(n) => Value::from(*n),
                 Cell::Text(t) => Value::from(t.as_str()),
                 Cell::Null => Value::Null,
+            }),
+        ),
+        (
+            "quadrants",
+            intent.quadrants.as_ref().map(|q| {
+                let mut o = json!({"x": q.x, "y": q.y});
+                for (key, name) in QUARTERS.iter().zip(&q.names) {
+                    if !name.is_empty() {
+                        o[*key] = name.as_str().into();
+                    }
+                }
+                o
             }),
         ),
     ] {
