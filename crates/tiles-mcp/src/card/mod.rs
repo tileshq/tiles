@@ -23,7 +23,7 @@ use std::time::Instant;
 
 pub use tiles_engine::forms::Fit;
 use tiles_intent::schema::FormEntry;
-use tiles_intent::source::{OmniSource, Table, WarehouseSource};
+use tiles_intent::source::{FileSource, OmniSource, Table, WarehouseSource};
 use tiles_intent::{Intent, IntentError, Request};
 
 use crate::cache::Cache;
@@ -466,6 +466,8 @@ pub enum Query<'a> {
     Omni(&'a OmniSource),
     /// A warehouse `SELECT` (ADR-031).
     Warehouse(&'a WarehouseSource),
+    /// A file inside the working folder (ADR-170).
+    File(&'a FileSource),
 }
 
 /// Rows a data source fetched for one card.
@@ -514,6 +516,9 @@ pub enum Refusal {
     /// The warehouse refused or failed; the message carries no secret and
     /// no row value (ADR-031).
     Warehouse(String),
+    /// The file was refused or could not be read; the message names the
+    /// key and the fix, with no row value and no path (ADR-170).
+    File(String),
     /// The engine failed.
     Internal(String),
     /// The cache failed.
@@ -539,6 +544,7 @@ impl std::fmt::Display for Refusal {
             Refusal::Intent(e) => write!(f, "{e}"),
             Refusal::Omni(e) => write!(f, "omni: {e}"),
             Refusal::Warehouse(e) => write!(f, "warehouse: {e}"),
+            Refusal::File(e) => write!(f, "{e}"),
             Refusal::Internal(e) => write!(f, "tiles: {e}"),
             Refusal::Cache(e) => write!(f, "tiles: {e}"),
         }

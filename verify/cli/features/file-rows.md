@@ -1,0 +1,36 @@
+# Rows from a file
+
+A chart may name a CSV, JSON or JSON lines file inside the working folder as `data.file {path}`, so a model that has rows on disk (a command's output it wrote to a file, an export) does not type them into the call (ADR-170). Tiles reads the file itself, under the limits inline rows have, and runs no command. The working folder is the folder Tiles was started in: the coding tool's project folder for `tiles mcp`, the shell's for `tiles render` and `tiles card`. A card drawn from a file keeps its values out of the chart result, as an Omni card does, unless `TILES_FILE_VALUES_TO_MODEL=1`.
+
+## Sub-features
+
+- `file-csv` reads a CSV with a header line: a plain decimal number is a number, an empty cell is null, any other cell is text; a quoted cell may hold commas, line breaks and doubled quotes; a UTF-8 byte order mark is dropped.
+- `file-json` reads a `.json` file holding one array of row objects, and `.jsonl` or `.ndjson` with one row object a line.
+- `file-limits` refuses a file over 2,097,152 bytes, over 10,000 rows or 16 columns, a text cell over 1,000 characters, and bytes that are not UTF-8.
+- `file-refusals` refuses, in one line naming `data.file.path` and the fix and never the path or the folder: a path outside the working folder, a symlink that leads out of it, a folder, a named pipe, a device, a socket, a missing file and any extension but `.csv`, `.json`, `.jsonl` and `.ndjson`.
+- `file-hostile` refuses a control or escape character in a cell or a column name, drops a format character (a bidi override) from a cell as from any fetched row, and refuses one in a column name; no refusal carries a cell's value.
+- `file-values` leaves a file card's values out of the chart result unless `TILES_FILE_VALUES_TO_MODEL=1`.
+
+## How a user gets there
+
+- The model writes rows to a file in the project (`out/latency.csv`) and calls the chart tool with `"data": {"file": {"path": "out/latency.csv"}}`.
+- By hand: `tiles render chart.json -o card.png` or `tiles card chart.json`, run from the folder that holds the file.
+
+## Steps
+
+Preconditions:
+
+- `scripts/doctor.sh` passes. Run each step from a scratch folder outside the repository, with the `tiles` binary on the path.
+
+- **CSV draws.** Write 24 five-minute windows as `out/latency.csv` with the header `window,p50,p95,p99`, and a chart `{"v":1,"form":"multi-line","title":"p95 latency spiked at 10:40","claim":{"kind":"change","tone":"bad"},"fields":{"x":"window","y":["p50","p95","p99"]},"highlight":["p95"],"data":{"file":{"path":"out/latency.csv"}}}`. `tiles render chart.json -o card.png` exits 0 and the card draws three lines, p95 in the accent.
+- **JSON lines draws.** Write `{"service":"api","requests":8231}` and four more services one a line as `requests.jsonl`, and a `bar` chart naming it. It exits 0 and the card draws five bars, `api` in the accent.
+- **Values stay here.** `tiles card` on the bar chart prints a `text` holding `The rows came from a local file, so the values on the card stay on this machine` and no request count; with `TILES_FILE_VALUES_TO_MODEL=1` it lists the values.
+- **Out of the folder.** From a subfolder, name `../latency.csv`. Exit 1 and one line, `tiles: data.file.path is outside the working folder, or a symlink leads out of it; copy the file into the working folder and name it there`; no PNG is written.
+- **Symlink out.** `ln -s /etc/hosts hosts.csv` and name `hosts.csv`: the same line as out of the folder.
+- **Named pipe.** `mkfifo rows.csv` and name it: the command returns at once with `data.file.path is a named pipe (FIFO), not a regular file`.
+- **Too big.** A CSV of 2,097,153 bytes: `data.file is 2097153 bytes, over the 2097152 byte limit`.
+
+## What can mislead you
+
+- The working folder is where Tiles started, not where the chart file lies: `tiles render sub/chart.json` reads `data.file` paths from the shell's folder.
+- `tiles open <id>` in another process shows a file card as it was drawn and cannot draw it in another theme, as for Omni rows: the rows were held only by the process that read them (ADR-027).
