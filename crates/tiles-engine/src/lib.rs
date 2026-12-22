@@ -811,7 +811,7 @@ fn dev_dir() -> Option<std::path::PathBuf> {
     None
 }
 
-/// Encodes a frame as PNG bytes.
+/// Encodes a frame as PNG bytes, tagged sRGB.
 #[must_use]
 pub fn frame_png(frame: &Frame) -> Option<Vec<u8>> {
     let info = skia_safe::ImageInfo::new(
@@ -823,8 +823,7 @@ pub fn frame_png(frame: &Frame) -> Option<Vec<u8>> {
     let row = usize::try_from(frame.width).ok()? * 4;
     let image =
         skia_safe::images::raster_from_data(&info, skia_safe::Data::new_copy(&frame.rgba), row)?;
-    let data = image.encode(None, skia_safe::EncodedImageFormat::PNG, None)?;
-    Some(data.as_bytes().to_vec())
+    raster::encode_png(&image, None)
 }
 
 /// Draws a blank card-coloured raster and returns its PNG bytes.
@@ -834,9 +833,7 @@ pub fn frame_png(frame: &Frame) -> Option<Vec<u8>> {
 pub fn blank_png(width: i32, height: i32) -> Option<Vec<u8>> {
     let mut surface = skia_safe::surfaces::raster_n32_premul((width, height))?;
     surface.canvas().clear(skia_safe::Color::WHITE);
-    let image = surface.image_snapshot();
-    let data = image.encode(None, skia_safe::EncodedImageFormat::PNG, None)?;
-    Some(data.as_bytes().to_vec())
+    raster::encode_png(&surface.image_snapshot(), None)
 }
 
 #[cfg(test)]
