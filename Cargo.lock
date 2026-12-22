@@ -956,6 +956,7 @@ dependencies = [
  "tiles-omni",
  "tiles-term",
  "toml",
+ "unicode-width",
  "vt100",
 ]
 

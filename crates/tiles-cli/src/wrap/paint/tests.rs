@@ -143,16 +143,18 @@ impl Pictures for Fake {
         Some(format!("frame {n} band {first} {count}").into_bytes())
     }
     /// Notes the parts asked for here, as the card cache looks at the
-    /// card's geometry here, and cuts them on the cutter's thread; a frame
-    /// the card has not has no part, as in the card cache.
+    /// card's geometry here, and cuts them on the cutter's thread, one PNG
+    /// a row; a frame the card has not has no part, as in the card cache.
     fn cut_work(&mut self, cut: &Cut) -> Option<CutWork> {
-        let (first, count) = (cut.first, cut.count);
         if cut.frame.is_some_and(|n| n >= self.frames) {
             return None;
         }
-        match cut.frame {
-            Some(n) => self.frame_bands.push((n, first, count)),
-            None => self.bands.push((first, count)),
+        let parts: Vec<(u16, u16)> = (cut.first..cut.first + cut.count).map(|r| (r, 1)).collect();
+        for &(first, count) in &parts {
+            match cut.frame {
+                Some(n) => self.frame_bands.push((n, first, count)),
+                None => self.bands.push((first, count)),
+            }
         }
         let (frame, huge, cut_on) = (cut.frame, self.huge, Arc::clone(&self.cut_on));
         let (gate, again) = (self.gate.clone(), if self.again { " again" } else { "" });
@@ -163,12 +165,12 @@ impl Pictures for Fake {
             }
             std::thread::sleep(takes);
             cut_on.lock().unwrap().push(std::thread::current().id());
-            let png = match frame {
+            let png = |(first, count): (u16, u16)| match frame {
                 Some(_) if huge => vec![b'x'; 70 * 1024],
                 Some(n) => format!("frame {n} band {first} {count}{again}").into_bytes(),
                 None => format!("band {first} {count}{again}").into_bytes(),
             };
-            Some(vec![png])
+            Some(parts.into_iter().map(png).collect())
         }))
     }
     fn flat_png(&mut self, w: u32, h: u32, rgb: (u8, u8, u8)) -> Option<Vec<u8>> {
@@ -188,7 +190,37 @@ const BLOCK: &[u8] =
     b"[tile:a1b2c3 01/03] Signups dipped\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\n";
 
 fn painter(route: Route) -> Painter<Fake> {
-    Painter::new(10, 40, route, Fake::default())
+    in_cache(Painter::new(10, 40, route, Fake::default()), &["a1b2c3"])
+}
+
+/// Pre-cut: `p` once the MCP server has written cards `ids` to the cache,
+/// before the harness types their blocks: each card's rows are cut ahead
+/// on the cutter's thread (ADR-161), so a block's first row shows its
+/// card. Other routes are as they were.
+fn in_cache(mut p: Painter<Fake>, ids: &[&str]) -> Painter<Fake> {
+    if p.route == Route::KittyPrecut {
+        p.pictures.fresh = ids.iter().map(|id| (*id).to_string()).collect();
+        let ms = u64::try_from(p.now.as_millis()).unwrap();
+        cut_ahead(&mut p, ms);
+    }
+    p
+}
+
+/// Pre-cut: the tick at `ms` that finds new cards in the cache and asks
+/// the cutter for their rows and entrance frames ahead, then, once they are
+/// made, the ticks that take them and send the frames, a tick's budget at
+/// a time, all at `ms`, as when the harness types the block well after the
+/// MCP server wrote the card. The frames cut ahead are not among
+/// [`Fake::frame_bands`], which records the bands cut for a frame placed
+/// as it is sent.
+fn cut_ahead(p: &mut Painter<Fake>, ms: u64) {
+    let _ = p.tick(Duration::from_millis(ms));
+    p.settle_cuts();
+    let _ = p.tick(Duration::from_millis(ms));
+    while !p.outbox.is_empty() {
+        let _ = p.tick(Duration::from_millis(ms));
+    }
+    p.pictures.frame_bands.clear();
 }
 
 const SYNC_ON: &[u8] = b"\x1b[?2026h";
@@ -226,6 +258,53 @@ fn cut_by<P: Pictures>(p: &mut Painter<P>, ms: u64) -> Vec<u8> {
 fn cut_soon<P: Pictures>(p: &mut Painter<P>) -> Vec<u8> {
     let ms = u64::try_from(p.now.as_millis()).unwrap() + 50;
     cut_by(p, ms)
+}
+
+/// Pre-cut: whether `paint` sends card rows `rows` (from 1) of `cols`
+/// columns, one picture a row, under image ids counting up from `image`
+/// by two, all at stacking order `z`.
+fn sends_rows(
+    paint: &[u8],
+    image: u32,
+    rows: std::ops::RangeInclusive<u16>,
+    cols: u16,
+    z: i32,
+) -> bool {
+    rows.zip((image..).step_by(2)).all(|(row, image)| {
+        let png = format!("band {} 1", row - 1);
+        contains(
+            paint,
+            &kitty::show_png_over(image, png.as_bytes(), cols, 1, None, z),
+        )
+    })
+}
+
+/// Pre-cut: whether `paint` sends the whole card, `rows` rows of `cols`
+/// columns, as one picture under image id `image` at stacking order `z`.
+fn sends_whole(paint: &[u8], image: u32, rows: u16, cols: u16, z: i32) -> bool {
+    contains(
+        paint,
+        &kitty::show_png_over(image, PNG, cols, rows, None, z),
+    )
+}
+
+/// [`sends_rows`] at any stacking order.
+fn sends_card(paint: &[u8], image: u32, rows: std::ops::RangeInclusive<u16>, cols: u16) -> bool {
+    (1..500).any(|z| sends_rows(paint, image, rows.clone(), cols, z))
+}
+
+/// The fake's bands for card rows `rows` (from 1) cut one at a time, as
+/// [`Fake::bands`] records them.
+fn each_row(rows: std::ops::RangeInclusive<u16>) -> Vec<(u16, u16)> {
+    rows.map(|row| (row - 1, 1)).collect()
+}
+
+/// Pre-cut: the image ids of card `id`'s rows on screen, from its first.
+fn row_images(p: &Painter<Fake>, id: &str) -> Vec<u32> {
+    p.strips[id]
+        .iter()
+        .flat_map(|s| s.images.iter().copied())
+        .collect()
 }
 
 #[test]
@@ -330,40 +409,41 @@ fn a_held_synchronized_update_is_painted_after_a_second() {
 
 #[test]
 fn precut_places_the_whole_card_then_a_cut_under_a_new_id() {
-    let mut p = Painter::new(4, 40, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(4, 40, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     let chunk = [b"\r\n".as_slice(), BLOCK].concat();
     let paint = added(&chunk, &p.feed(&chunk));
-    assert!(contains(
-        &paint,
-        &kitty::show_png_over(FIRST_IMAGE, PNG, 20, 3, None, 1)
-    ));
+    assert!(
+        sends_rows(&paint, FIRST_IMAGE, 1..=3, 20, 1),
+        "a picture a row"
+    );
+    assert_eq!(p.pictures.bands, each_row(1..=3));
+    let old = row_images(&p, "a1b2c3");
     // One more line scrolls the first card row off the top.
     let paint = added(b"x", &p.feed(b"x"));
     assert!(paint.is_empty(), "same place, nothing to redo: {paint:?}");
     let paint = added(b"\r\n", &p.feed(b"\r\n"));
-    assert_eq!(p.pictures.bands, [(1, 2)]);
+    assert_eq!(p.pictures.bands, each_row(1..=3), "no row cut again");
     assert!(
-        !contains(&paint, b"\x1b_Ga=T"),
-        "the cut goes up once made: {paint:?}"
+        sends_rows(&paint, FIRST_IMAGE + 6, 2..=3, 20, 2),
+        "over the old ones"
     );
-    let paint = cut_by(&mut p, 50);
-    assert!(
-        contains(
-            &paint,
-            &kitty::show_png_over(FIRST_IMAGE + 2, b"band 1 2", 20, 2, None, 2)
-        ),
-        "over the old one"
+    // The terminal scrolled the old rows with the text: the first went
+    // off the top and goes now; the others stand under the same rows of
+    // the new picture and stay while it shows.
+    assert_eq!(deleted(&paint), [old[0]]);
+    // A tick later they go.
+    let paint = p.tick(Duration::from_millis(50));
+    assert_eq!(
+        paint,
+        [kitty::delete(old[1]), kitty::delete(old[2])].concat()
     );
-    assert!(
-        !contains(&paint, &kitty::delete(FIRST_IMAGE)),
-        "the old picture stays while the new one shows"
-    );
-    // A tick later the old one goes.
-    let paint = p.tick(Duration::from_millis(100));
-    assert_eq!(paint, kitty::delete(FIRST_IMAGE));
     // Clearing the screen removes the card.
     let paint = added(b"\x1b[2J", &p.feed(b"\x1b[2J"));
-    assert!(contains(&paint, &kitty::delete(FIRST_IMAGE + 2)));
+    assert!(contains(&paint, &kitty::delete(FIRST_IMAGE + 6)));
+    assert!(contains(&paint, &kitty::delete(FIRST_IMAGE + 8)));
 }
 
 #[test]
@@ -380,18 +460,58 @@ fn sixel_draws_a_picture_and_never_reaches_the_last_row() {
 
 #[test]
 fn only_one_copy_of_a_card_is_drawn() {
-    let mut p = Painter::new(12, 40, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(12, 40, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     let chunk = [BLOCK, b"\r\n".as_slice(), BLOCK].concat();
     let paint = added(&chunk, &p.feed(&chunk));
-    assert_eq!(paint.windows(5).filter(|w| *w == b"\x1b_Ga=").count(), 1);
+    assert_eq!(rows_placed(&paint), [3], "one card, a picture a row");
 }
 
 #[test]
 fn the_alternate_screen_drops_placements() {
-    let mut p = Painter::new(6, 40, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(6, 40, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     p.feed(BLOCK);
     let paint = added(b"\x1b[?1049h", &p.feed(b"\x1b[?1049h"));
     assert!(contains(&paint, &kitty::delete(FIRST_IMAGE)));
+}
+
+/// Pre-cut: leaving the alternate screen with two cards up deletes both,
+/// on screen, and gives their ids back; the next card takes the lowest of
+/// them first, the same in every painter whatever order its maps hold the
+/// cards in, so a recorded session replays the same ids every run and the
+/// `recorded sessions` check compares like with like (ADR-161).
+#[test]
+fn precut_ids_given_back_on_leaving_the_alternate_screen_are_taken_lowest_first() {
+    let mut second = String::new();
+    for n in 1..=3 {
+        write!(second, "[tile:{SECOND} {n:02}/03]\r\n").unwrap();
+    }
+    let taken: Vec<(Vec<u32>, Vec<u32>)> = (0..16)
+        .map(|_| {
+            let mut p = in_cache(
+                Painter::new(12, 40, Route::KittyPrecut, Fake::default()),
+                &["a1b2c3", SECOND],
+            );
+            let _ = p.feed(b"\x1b[?1049h\x1b[H");
+            let _ = p.feed(&[BLOCK, b"\r\n", second.as_bytes()].concat());
+            let mut up = [row_images(&p, "a1b2c3"), row_images(&p, SECOND)].concat();
+            up.sort_unstable();
+            let _ = p.feed(b"\x1b[?1049l");
+            let _ = p.feed(BLOCK);
+            (up, row_images(&p, "a1b2c3"))
+        })
+        .collect();
+    for (n, run) in taken.iter().enumerate() {
+        assert_eq!(run, &taken[0], "painter {n} took other ids");
+    }
+    let (up, first) = &taken[0];
+    assert_eq!(up.len(), 6, "both cards up, a picture a row: {up:?}");
+    assert_eq!(first, &up[..3], "the lowest ids given back, in order");
 }
 
 #[test]
@@ -786,7 +906,10 @@ fn a_one_row_screen_that_wraps_does_not_panic() {
 
 #[test]
 fn a_broken_painter_removes_its_pictures_and_draws_nothing_more() {
-    let mut p = Painter::new(6, 80, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(6, 80, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     let paint = added(BLOCK, &p.feed(BLOCK));
     assert!(contains(&paint, b"\x1b_Ga=T"));
     let _ = p.feed(format!("{}✅", "x".repeat(58)).as_bytes());
@@ -800,14 +923,17 @@ fn a_broken_painter_removes_its_pictures_and_draws_nothing_more() {
 
 #[test]
 fn a_broken_painter_deletes_its_pictures_only_at_ground() {
-    let mut p = Painter::new(10, 80, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(10, 80, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     let _ = p.feed(format!("{}✅", "x".repeat(58)).as_bytes());
     let _ = p.resize(10, 59);
     let chunk = [b"\x1b[4;1H".as_slice(), BLOCK].concat();
     let paint = added(&chunk, &p.feed(&chunk));
     assert!(contains(&paint, b"\x1b_Ga=T"));
-    let images: Vec<u32> = p.strips.values().flatten().map(|s| s.image).collect();
-    assert_eq!(images.len(), 1);
+    let images = row_images(&p, "a1b2c3");
+    assert_eq!(images.len(), 3, "a picture a row");
     // The panic comes with a read that ends inside the harness's own CSI.
     assert_eq!(p.feed(b"\x1b[1;59HK\x1b[3"), b"\x1b[1;59HK\x1b[3");
     assert!(p.broken());
@@ -815,7 +941,14 @@ fn a_broken_painter_deletes_its_pictures_only_at_ground() {
     assert_eq!(p.feed(b"mok\xe6\x9c"), b"mok\xe6\x9c");
     assert_eq!(
         p.feed(b"\xac"),
-        [b"\xac".as_slice(), kitty::delete(images[0]).as_slice()].concat()
+        [
+            b"\xac".as_slice(),
+            &images
+                .iter()
+                .flat_map(|i| kitty::delete(*i))
+                .collect::<Vec<u8>>()
+        ]
+        .concat()
     );
     assert_eq!(p.feed(BLOCK), BLOCK);
 }
@@ -1928,9 +2061,10 @@ fn a_block_taller_than_the_harness_viewport_draws_its_visible_band() {
         let line = format!("[tile:a1b2c3 {row:02}/30]\r\n");
         p.feed(line.as_bytes());
     }
+    let strips = &p.strips["a1b2c3"];
     assert_eq!(
-        p.pictures.bands.last(),
-        Some(&(12, 18)),
+        strips.iter().map(|s| (s.lo, s.hi)).collect::<Vec<_>>(),
+        [(13, 30)],
         "rows 13 to 30 are on screen and drawn as one band"
     );
     assert!(p.blanked.is_empty(), "no token left blank: {:?}", p.blanked);
@@ -2105,17 +2239,17 @@ fn precut_a_tall_card_shows_whole_from_its_first_row_and_typing_changes_nothing(
         rows: 48,
         ..Fake::default()
     };
-    let mut p = Painter::new(60, 40, Route::KittyPrecut, fake).with_trace();
+    let mut p = in_cache(
+        Painter::new(60, 40, Route::KittyPrecut, fake).with_trace(),
+        &["a1b2c3"],
+    );
     let line = b"[tile:a1b2c3 01/48]\r\n";
     let paint = added(line, &p.feed(line));
     assert!(
-        contains(
-            &paint,
-            &kitty::show_png_over(FIRST_IMAGE, PNG, 20, 48, None, 1)
-        ),
+        sends_rows(&paint, FIRST_IMAGE, 1..=48, 20, 1),
         "the whole card over the rows its block will take"
     );
-    assert!(p.pictures.bands.is_empty(), "no band cut");
+    assert_eq!(p.pictures.bands, each_row(1..=48), "a row each, once");
     for y in 1..48u16 {
         assert!(
             contains(&paint, &blank_row(y, 20)),
@@ -2151,7 +2285,10 @@ fn precut_a_dashboard_and_the_card_after_it_each_show_whole_at_once() {
         rows: 12,
         ..Fake::default()
     };
-    let mut p = Painter::new(40, 40, Route::KittyPrecut, fake);
+    let mut p = in_cache(
+        Painter::new(40, 40, Route::KittyPrecut, fake),
+        &["a1b2c3", SECOND],
+    );
     // The harness writes the dashboard's block four rows at a time.
     for first in [1u16, 5, 9] {
         let mut chunk = String::new();
@@ -2160,10 +2297,7 @@ fn precut_a_dashboard_and_the_card_after_it_each_show_whole_at_once() {
         }
         let paint = added(chunk.as_bytes(), &p.feed(chunk.as_bytes()));
         if first == 1 {
-            assert!(contains(
-                &paint,
-                &kitty::show_png_over(FIRST_IMAGE, PNG, 20, 12, None, 1)
-            ));
+            assert!(sends_rows(&paint, FIRST_IMAGE, 1..=12, 20, 1));
         } else {
             assert!(!contains(&paint, b"\x1b_G"), "rows {first} on");
         }
@@ -2176,10 +2310,7 @@ fn precut_a_dashboard_and_the_card_after_it_each_show_whole_at_once() {
         let line = format!("[tile:{SECOND} {row:02}/12]\r\n");
         let paint = added(line.as_bytes(), &p.feed(line.as_bytes()));
         if row == 1 {
-            assert!(contains(
-                &paint,
-                &kitty::show_png_over(FIRST_IMAGE + 2, PNG, 20, 12, None, 2)
-            ));
+            assert!(sends_rows(&paint, FIRST_IMAGE + 24, 1..=12, 20, 2));
         } else {
             assert!(!contains(&paint, b"\x1b_G"), "row {row}");
         }
@@ -2190,22 +2321,138 @@ fn precut_a_dashboard_and_the_card_after_it_each_show_whole_at_once() {
     assert_eq!(p.strips["a1b2c3"], dashboard);
 }
 
-/// A pre-cut painter on a four-row screen whose card, placed whole, has
-/// just scrolled its first row off the top: rows 2 and 3 are asked of the
-/// cutter, which holds them at `gate`.
+/// A pre-cut painter on a four-row screen whose card's block was typed
+/// before its rows were cut ahead: it goes up whole, as one picture, and
+/// its rows are asked of the cutter, which holds them at `gate`.
 fn cut_held(gate: &Gate) -> Painter<Fake> {
     let mut p = Painter::new(4, 40, Route::KittyPrecut, Fake::default());
-    let chunk = [b"\r\n".as_slice(), BLOCK].concat();
-    let _ = p.feed(&chunk);
     p.pictures.gate = Some(gate.clone());
-    let _ = p.feed(b"\r\n");
+    let chunk = [b"\r\n".as_slice(), BLOCK].concat();
+    let paint = added(&chunk, &p.feed(&chunk));
     p.pictures.gate = None;
-    assert_eq!(p.pictures.bands, [(1, 2)]);
+    if !sends_whole(&paint, FIRST_IMAGE, 3, 20, 1) {
+        gate.open();
+        panic!("{paint:?}");
+    }
+    assert_eq!(p.pictures.bands, each_row(1..=3));
     p
 }
 
+/// A card typed as soon as it reached the cache, before its rows were
+/// cut, as `OpenCode` types one within a millisecond in two recordings:
+/// it goes up whole in the write that types it, as on main, not blank for
+/// a tick; once its rows are made it goes up again where it stands, a
+/// picture a row, and the whole picture goes a tick later, under them.
 #[test]
-fn precut_a_card_gone_while_its_part_is_cut_is_never_placed() {
+fn precut_a_card_typed_before_its_rows_are_cut_goes_up_whole_at_once() {
+    let gate = Gate::default();
+    let mut p = cut_held(&gate);
+    assert_eq!(p.strips["a1b2c3"].len(), 1);
+    assert!(p.strips["a1b2c3"][0].whole);
+    gate.open();
+    let paint = cut_by(&mut p, 50);
+    assert!(
+        sends_rows(&paint, FIRST_IMAGE + 2, 1..=3, 20, 2),
+        "{paint:?}"
+    );
+    assert!(
+        !contains(&paint, &kitty::delete(FIRST_IMAGE)),
+        "covered a tick"
+    );
+    assert!(!p.strips["a1b2c3"].iter().any(|s| s.whole));
+    let paint = p.tick(Duration::from_millis(100));
+    assert!(contains(&paint, &kitty::delete(FIRST_IMAGE)), "{paint:?}");
+}
+
+/// A card placed whole, before its rows are cut, and moved up a row by the
+/// harness while the cutter still holds them: it goes up whole again where
+/// it now stands, and the old whole picture, whose bottom row stands over
+/// the text the move uncovered, is gone at the next tick, as every replaced
+/// picture went on main; nothing is placed again at that tick while the rows
+/// are still not made (ADR-161).
+#[test]
+fn precut_a_whole_card_moved_before_its_rows_are_cut_leaves_its_edge_one_tick() {
+    let gate = Gate::default();
+    let mut p = Painter::new(6, 40, Route::KittyPrecut, Fake::default());
+    p.pictures.gate = Some(gate.clone());
+    let chunk = [b"\r\n".as_slice(), BLOCK].concat();
+    let typed = added(&chunk, &p.feed(&chunk));
+    let moved = added(b"\x1b[6;1H\r\n", &p.feed(b"\x1b[6;1H\r\n"));
+    let tick = p.tick(Duration::from_millis(50));
+    gate.open();
+    assert!(sends_whole(&typed, FIRST_IMAGE, 3, 20, 1), "{typed:?}");
+    assert!(
+        sends_whole(&moved, FIRST_IMAGE + 2, 3, 20, 2),
+        "whole again where it stands: {moved:?}"
+    );
+    assert!(
+        !contains(&moved, &kitty::delete(FIRST_IMAGE)),
+        "the old picture covers a tick: {moved:?}"
+    );
+    assert!(
+        contains(&tick, &kitty::delete(FIRST_IMAGE)),
+        "its edge is gone a tick on: {tick:?}"
+    );
+    assert!(
+        !contains(&tick, b"\x1b_Ga=T"),
+        "nothing placed again before the rows are made: {tick:?}"
+    );
+}
+
+/// A card cut at a harness's side panel, typed before its rows are cut,
+/// goes up whole with the panel's crop, its left 10 of 20 columns, as on
+/// main: not the whole card squeezed into the 10 columns left of the panel.
+#[test]
+fn precut_a_whole_card_at_a_panel_goes_up_cropped() {
+    let gate = Gate::default();
+    let mut p =
+        Painter::new(10, 140, Route::KittyPrecut, Fake::default()).with_panel(Some((120, 130)));
+    p.pictures.gate = Some(gate.clone());
+    let paint = added(BLOCK, &p.feed(BLOCK));
+    gate.open();
+    assert!(
+        contains(
+            &paint,
+            &kitty::show_png_over(FIRST_IMAGE, PNG, 10, 3, Some(half_crop(18)), 1)
+        ),
+        "{paint:?}"
+    );
+    assert!(
+        !contains(
+            &paint,
+            &kitty::show_png_over(FIRST_IMAGE, PNG, 10, 3, None, 1)
+        ),
+        "{paint:?}"
+    );
+}
+
+/// A whole card's one picture gives its id back only when every row of it
+/// stands on screen, as a row's does: deleted with its foot past the
+/// screen's last row, it may still stand where the terminal keeps it, so
+/// its id stays spent (ADR-044). No harness move the painter follows yet
+/// takes a whole card's foot past the screen, so the strip is moved here.
+#[test]
+fn precut_a_whole_card_with_rows_off_screen_keeps_its_id_spent() {
+    let gate = Gate::default();
+    let mut p = cut_held(&gate);
+    gate.open();
+    let strip = p.strips["a1b2c3"][0].clone();
+    assert!(strip.whole);
+    let rows = p.parser.screen().size().0;
+    let mut out = Vec::new();
+    let foot_off = super::Strip {
+        y: rows - 2,
+        ..strip.clone()
+    };
+    p.delete_strip(&mut out, &foot_off, true);
+    assert!(contains(&out, &kitty::delete(FIRST_IMAGE)));
+    assert!(p.freed_images.is_empty(), "{:?}", p.freed_images);
+    p.delete_strip(&mut out, &strip, true);
+    assert_eq!(p.freed_images, [FIRST_IMAGE], "all of it on screen");
+}
+
+#[test]
+fn precut_a_card_gone_while_its_rows_are_cut_never_places_them() {
     let gate = Gate::default();
     let mut p = cut_held(&gate);
     // The screen is cleared while the cutter is on the card's rows.
@@ -2216,6 +2463,78 @@ fn precut_a_card_gone_while_its_part_is_cut_is_never_placed() {
     assert!(!contains(&paint, b"\x1b_Ga=T"), "{paint:?}");
     assert!(p.asked.is_empty());
     assert!(!p.made.contains_key("a1b2c3"), "the cut is dropped");
+}
+
+/// `OpenCode` writes only the cells that changed in its own model: its
+/// token row over "Said." skips the "i" that "[tile" has in the same cell,
+/// and skips it again when "Said." comes back. A card whose rows the
+/// cutter still holds when its block scrolls away, or up two rows, never
+/// went up, yet its rows were blanked: the "i" is given back all the same.
+#[test]
+fn precut_a_line_a_block_left_while_its_part_is_cut_gets_its_text_back() {
+    let said = format!("\x1b[5;1HSa\x1b[5;4Hd.{:14}", "");
+    let gone = format!("\x1b[4;1H{0:19}{said}\x1b[6;1H{0:19}", "");
+    let up = format!(
+        "\x1b[2;1H[tile:a1b2c3 01/03]\x1b[3;1H[tile:a1b2c3 02/03]\x1b[4;1H[tile:a1b2c3 03/03]{said}\x1b[6;1H{:19}",
+        ""
+    );
+    for (how, away) in [("scrolled away", &gone), ("scrolled up two rows", &up)] {
+        let gate = Gate::default();
+        let mut p = Painter::new(12, 50, Route::KittyPrecut, Fake::default());
+        let mut term = vt100::Parser::new(12, 50, 0);
+        term.process(&p.feed(b"\x1b[2J\x1b[Hthe question\x1b[5;1HSaid."));
+        p.pictures.gate = Some(gate.clone());
+        p.set_now(Duration::from_millis(500));
+        let block =
+            b"\x1b[4;1H[tile:a1b2c3 01/03]\x1b[5;1H[t\x1b[5;4Hle:a1b2c3 02/03]\x1b[6;1H[tile:a1b2c3 03/03]";
+        let paint = p.feed(block);
+        p.pictures.gate = None;
+        if !sends_whole(&paint, FIRST_IMAGE, 3, 20, 1) {
+            gate.open();
+            panic!("{how}: {paint:?}");
+        }
+        term.process(&paint);
+        p.set_now(Duration::from_millis(1_000));
+        term.process(&p.feed(away.as_bytes()));
+        gate.open();
+        term.process(&cut_by(&mut p, 1_050));
+        term.process(&p.feed(b"\x1b[8;1H> "));
+        assert_eq!(screen_rows(&term)[4].trim_end(), "Said.", "{how}");
+    }
+}
+
+/// As above, for a block typed at the foot of the screen, with no room
+/// for all its card's rows: only part of the card is typed, so nothing
+/// goes up while the cutter holds its rows, yet its typed row was
+/// blanked. When the block scrolls away, or up two rows, "Said." comes
+/// back whole.
+#[test]
+fn precut_a_line_a_block_at_the_foot_left_while_its_part_is_cut_gets_its_text_back() {
+    let said = format!("\x1b[11;1HSa\x1b[11;4Hd.{:14}", "");
+    let gone = said.clone();
+    let up = format!("\x1b[9;1H[tile:a1b2c3 01/03]{said}");
+    for (how, away) in [("scrolled away", &gone), ("scrolled up two rows", &up)] {
+        let gate = Gate::default();
+        let mut p = Painter::new(12, 50, Route::KittyPrecut, Fake::default());
+        let mut term = vt100::Parser::new(12, 50, 0);
+        term.process(&p.feed(b"\x1b[2J\x1b[Hthe question\x1b[11;1HSaid."));
+        p.pictures.gate = Some(gate.clone());
+        p.set_now(Duration::from_millis(500));
+        let block = b"\x1b[11;1H[t\x1b[11;4Hle:a1b2c3 01/03]";
+        let paint = p.feed(block);
+        p.pictures.gate = None;
+        term.process(&paint);
+        if contains(&added(block, &paint), b"\x1b_G") || screen_rows(&term)[10].contains("[t") {
+            gate.open();
+            panic!("{how}: {paint:?}");
+        }
+        p.set_now(Duration::from_millis(1_000));
+        term.process(&p.feed(away.as_bytes()));
+        gate.open();
+        term.process(&cut_by(&mut p, 1_050));
+        term.process(&p.feed(b"\x1b[12;1H> "));
+        assert_eq!(screen_rows(&term)[10].trim_end(), "Said.", "{how}");
+    }
 }
 
 #[test]
@@ -2233,19 +2552,30 @@ fn precut_a_card_drawn_again_while_its_part_is_cut_shows_only_its_new_picture() 
     paint.extend(added(b"x", &p.feed(b"x")));
     paint.extend(cut_by(&mut p, 150));
     let paint = String::from_utf8_lossy(&paint).into_owned();
-    assert!(
-        !paint.contains(&tiles_term::b64::encode(b"band 1 2")),
-        "the old picture's cut never goes up"
+    for row in 0..3 {
+        let old = format!("band {row} 1");
+        assert!(
+            !paint.contains(&tiles_term::b64::encode(old.as_bytes())),
+            "the old picture's rows never go up"
+        );
+        let new = format!("band {row} 1 again");
+        assert!(
+            paint.contains(&tiles_term::b64::encode(new.as_bytes())),
+            "{paint:?}"
+        );
+    }
+    assert_eq!(
+        p.pictures.bands,
+        [each_row(1..=3), each_row(1..=3)].concat(),
+        "cut again"
     );
-    assert!(
-        paint.contains(&tiles_term::b64::encode(b"band 1 2 again")),
-        "{paint:?}"
-    );
-    assert_eq!(p.pictures.bands, [(1, 2), (1, 2)], "cut again");
 }
 
+/// A card typed while its entrance's frames are still being cut ahead
+/// shows settled, as on main, where one shown before its entrance was in
+/// the terminal did: none of its frames is ever placed (ADR-161).
 #[test]
-fn precut_an_entrance_waits_for_its_frames_part_and_loses_no_frame() {
+fn precut_a_card_typed_while_its_frames_are_cut_ahead_stays_settled() {
     let gate = Gate::default();
     let fake = Fake {
         frames: 10,
@@ -2254,49 +2584,30 @@ fn precut_an_entrance_waits_for_its_frames_part_and_loses_no_frame() {
         ..Fake::default()
     };
     let mut p = Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None);
+    // The card's rows and frames are asked ahead, and the cutter holds
+    // them.
     p.pictures.fresh = vec!["a1b2c3".into()];
     let _ = p.tick(Duration::from_millis(50));
     let _ = p.feed(&b"\r\n".repeat(29));
-    // Row 1 typed at the foot: frame 1 of rows 1 to 2 is asked, and the
-    // cutter holds it for 200 ms of ticks.
     p.set_now(Duration::from_millis(60));
     let _ = p.feed(b"[tile:a1b2c3 01/23]\r\n");
-    for ms in [100, 150, 200, 250] {
-        let paint = p.tick(Duration::from_millis(ms));
-        assert!(!contains(&paint, b"\x1b_Ga=T"), "{ms} ms: {paint:?}");
-    }
-    assert!(
-        p.reels["a1b2c3"].held.is_some(),
-        "the entrance's clock stands"
-    );
     gate.open();
-    let mut shown = Vec::new();
-    for ms in (300..=700).step_by(50) {
+    let entrance = !p.reels.is_empty();
+    let mut frames = Vec::new();
+    for ms in (100..=700).step_by(50) {
         let _ = cut_by(&mut p, ms);
-        let frame = p.strips["a1b2c3"].last().unwrap().frame;
-        shown.push(frame);
+        frames.extend(p.strips.values().flatten().map(|s| s.frame));
     }
-    assert_eq!(
-        shown,
-        [
-            Some(1),
-            Some(2),
-            Some(3),
-            Some(4),
-            Some(5),
-            Some(6),
-            Some(7),
-            Some(8),
-            None
-        ],
-        "every frame its 50 ms from the first's showing, then the crisp card"
-    );
+    assert!(!entrance, "no entrance queued");
+    assert!(p.reels.is_empty());
+    assert!(!frames.is_empty(), "the card shows");
+    assert!(frames.iter().all(Option::is_none), "{frames:?}");
 }
 
-/// A card shown in part mid-entrance whose frames are gone, as `tiles theme`
-/// leaves them when it draws the card again: the frame's part cannot be
-/// had, so the entrance is dropped and the new crisp card shows, the
-/// entrance's clock never left standing.
+/// A card shown in part mid-entrance, its frames cut as each is placed,
+/// whose frames are gone, as `tiles theme` leaves them when it draws the
+/// card again: the frame's rows cannot be had, so the entrance is dropped
+/// and the new crisp card shows, the entrance's clock never left standing.
 #[test]
 fn precut_an_entrance_whose_frames_part_cannot_be_had_shows_the_crisp_card() {
     let fake = Fake {
@@ -2304,9 +2615,11 @@ fn precut_an_entrance_whose_frames_part_cannot_be_had_shows_the_crisp_card() {
         rows: 23,
         ..Fake::default()
     };
-    let mut p = Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None);
+    let mut p = Painter::new(30, 40, Route::KittyPrecut, fake)
+        .with_motion(None)
+        .with_frames_each_tick();
     p.pictures.fresh = vec!["a1b2c3".into()];
-    let _ = p.tick(Duration::from_millis(50));
+    cut_ahead(&mut p, 50);
     let _ = p.feed(&b"\r\n".repeat(29));
     p.set_now(Duration::from_millis(60));
     let _ = p.feed(b"[tile:a1b2c3 01/23]\r\n");
@@ -2322,12 +2635,14 @@ fn precut_an_entrance_whose_frames_part_cannot_be_had_shows_the_crisp_card() {
     paint.extend(cut_by(&mut p, 250));
     let shown = p.strips["a1b2c3"].last().unwrap();
     assert_eq!(shown.frame, None, "the crisp card");
-    let crisp = format!("band {} {} again", shown.lo - 1, shown.hi - shown.lo + 1);
     let paint = String::from_utf8_lossy(&paint).into_owned();
-    assert!(
-        paint.contains(&tiles_term::b64::encode(crisp.as_bytes())),
-        "{paint:?}"
-    );
+    for row in shown.lo - 1..shown.hi {
+        let crisp = format!("band {row} 1 again");
+        assert!(
+            paint.contains(&tiles_term::b64::encode(crisp.as_bytes())),
+            "row {row}: {paint:?}"
+        );
+    }
 }
 
 #[test]
@@ -2336,37 +2651,33 @@ fn precut_a_card_typed_into_a_short_screen_is_placed_again_as_one_strip() {
         rows: 6,
         ..Fake::default()
     };
-    let mut p = Painter::new(6, 40, Route::KittyPrecut, fake);
+    let mut p = in_cache(Painter::new(6, 40, Route::KittyPrecut, fake), &["a1b2c3"]);
     for row in 1..=5u16 {
         let line = format!("[tile:a1b2c3 {row:02}/06]\r\n");
         let paint = added(line.as_bytes(), &p.feed(line.as_bytes()));
         if row == 1 {
-            assert!(contains(
-                &paint,
-                &kitty::show_png_over(FIRST_IMAGE, PNG, 20, 6, None, 1)
-            ));
+            assert!(sends_rows(&paint, FIRST_IMAGE, 1..=6, 20, 1));
         }
     }
-    assert!(p.pictures.bands.is_empty(), "the whole card, no band cut");
-    let old: Vec<u32> = p.strips["a1b2c3"].iter().map(|s| s.image).collect();
+    assert_eq!(
+        p.pictures.bands,
+        each_row(1..=6),
+        "the whole card, a row each"
+    );
+    let old = row_images(&p, "a1b2c3");
     // The harness adds a line under the block, scrolling row 1 off the
     // six-row screen.
     let paint = added(b"\r\n", &p.feed(b"\r\n"));
-    assert_eq!(p.pictures.bands, [(1, 5)]);
-    assert!(!contains(&paint, b"\x1b_Ga=T"), "placed once cut");
-    let paint = cut_by(&mut p, 50);
     let now = &p.strips["a1b2c3"];
     assert_eq!(now.len(), 1);
     assert_eq!((now[0].y, now[0].lo, now[0].hi), (0, 2, 6));
+    assert_eq!(p.pictures.bands, each_row(1..=6), "no row cut again");
     assert!(contains(&paint, b"\x1b_Ga=T"));
-    for image in &old {
-        assert!(
-            !contains(&paint, &kitty::delete(*image)),
-            "the old strip stays while the new one shows"
-        );
-    }
-    let paint = p.tick(Duration::from_millis(100));
-    for image in &old {
+    // Row 1 went off the top with the text and goes now; the rest stand
+    // under the same rows and stay while the new ones show.
+    assert_eq!(deleted(&paint), [old[0]]);
+    let paint = p.tick(Duration::from_millis(50));
+    for image in &old[1..] {
         assert!(
             contains(&paint, &kitty::delete(*image)),
             "gone a tick later"
@@ -2380,8 +2691,11 @@ fn precut_a_typed_card_that_scrolls_each_row_is_placed_again_once_a_tick() {
         rows: 12,
         ..Fake::default()
     };
-    let mut p = Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None);
-    let placements = |out: &[u8]| out.windows(6).filter(|w| *w == b"\x1b_Ga=T").count();
+    let mut p = in_cache(
+        Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None),
+        &["a1b2c3"],
+    );
+    let placements = |out: &[u8]| rows_placed(out).len();
     // The harness types each row on screen row 17 and scrolls the screen up
     // a row after it, so each row typed moves the block up a row, with room
     // under it for all 12. The first row at 0 ms, the rest 20 ms apart from
@@ -2415,27 +2729,30 @@ fn precut_a_typed_card_that_scrolls_each_row_is_placed_again_once_a_tick() {
     assert!(rows.next().is_none(), "11 rows typed");
     assert!(per_tick.iter().all(|n| *n <= 1), "{per_tick:?}");
     assert!(per_tick.iter().sum::<usize>() > 3, "{per_tick:?}");
-    assert!(
-        p.pictures.bands.is_empty(),
-        "every placement is the whole card: {:?}",
-        p.pictures.bands
+    assert_eq!(
+        p.pictures.bands,
+        each_row(1..=12),
+        "every placement is the whole card, each row cut once"
     );
     // A scroll with no new row waits for the tick too.
     p.set_now(Duration::from_millis(260));
     assert_eq!(placements(&added(b"\x1b[S", &p.feed(b"\x1b[S"))), 0);
     let paint = p.tick(Duration::from_millis(300));
     assert_eq!(placements(&paint), 1);
-    let strip = p.strips["a1b2c3"][0];
-    assert!(contains(&paint, format!("i={},", strip.image).as_bytes()));
+    let strip = p.strips["a1b2c3"][0].clone();
+    assert!(contains(
+        &paint,
+        format!("i={},", strip.images[0]).as_bytes()
+    ));
     // The last row, typed right under the block and scrolled with it, makes
     // the card whole: the crisp card goes up at once, though the card was
     // placed again this tick.
     p.set_now(Duration::from_millis(310));
     let line = b"\x1b[17;1H[tile:a1b2c3 12/12]\x1b[S";
     let paint = added(line, &p.feed(line));
-    let crisp = p.strips["a1b2c3"][0];
+    let crisp = p.strips["a1b2c3"][0].clone();
     assert!(
-        shows(&paint, crisp.image, PNG, 20, 12),
+        sends_card(&paint, crisp.images[0], 1..=12, 20),
         "{}",
         String::from_utf8_lossy(&paint)
     );
@@ -2444,18 +2761,32 @@ fn precut_a_typed_card_that_scrolls_each_row_is_placed_again_once_a_tick() {
 
 /// The rows each picture `paint` places covers, in order.
 fn rows_placed(paint: &[u8]) -> Vec<u16> {
-    String::from_utf8_lossy(paint)
-        .split("\x1b_G")
-        .skip(1)
-        .filter(|cmd| cmd.starts_with("a=T") || cmd.starts_with("a=p"))
-        .filter_map(|cmd| {
-            let keys = cmd.split([';', '\x1b']).next()?;
+    // A pre-cut picture is one a card row, those placed in one draw all at
+    // one stacking order: a draw is a run of them.
+    let mut placed: Vec<(i64, u16)> = Vec::new();
+    for cmd in String::from_utf8_lossy(paint).split("\x1b_G").skip(1) {
+        if !(cmd.starts_with("a=T") || cmd.starts_with("a=p")) {
+            continue;
+        }
+        let Some(keys) = cmd.split([';', '\x1b']).next() else {
+            continue;
+        };
+        let key = |k: &str| {
             keys.split(',')
-                .find_map(|kv| kv.strip_prefix("r="))?
-                .parse()
-                .ok()
-        })
-        .collect()
+                .find_map(|kv| kv.strip_prefix(k)?.strip_prefix('='))
+        };
+        let (Some(rows), z) = (
+            key("r").and_then(|r| r.parse::<u16>().ok()),
+            key("z").and_then(|z| z.parse::<i64>().ok()).unwrap_or(0),
+        ) else {
+            continue;
+        };
+        match placed.last_mut() {
+            Some((at, n)) if *at == z => *n += rows,
+            _ => placed.push((z, rows)),
+        }
+    }
+    placed.into_iter().map(|(_, n)| n).collect()
 }
 
 #[test]
@@ -2529,7 +2860,7 @@ fn precut_a_card_arriving_at_the_foot_is_never_cut_on_the_relay_thread() {
     let cut_on = Arc::clone(&fake.cut_on);
     let mut p = Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None);
     p.pictures.fresh = vec!["a1b2c3".into()];
-    let _ = p.tick(Duration::from_millis(50));
+    cut_ahead(&mut p, 50);
     let _ = p.feed(&b"\r\n".repeat(29));
     let relay = std::thread::current().id();
     let started = Instant::now();
@@ -2663,10 +2994,10 @@ fn precut_a_card_scrolled_by_output_goes_up_one_cut_after_the_output_stops() {
 }
 
 /// A card shown in part and scrolled a row a line by the harness's output
-/// during its entrance, faster than its frame's part is cut: each place it
-/// stands asks its frame's part, and the next frame's ahead. Once the output
-/// stops, its entrance goes on a frame a cut or so where it stands and ends
-/// on the crisp card: it never waits behind the parts asked ahead for the
+/// during its entrance, with parts that take 150 ms to cut. Its frames'
+/// rows, cut ahead, go up wherever it stands (ADR-161), so its entrance
+/// goes on while it scrolls, and once the output stops it ends on the
+/// crisp card where it stands: it never waits behind cuts asked for the
 /// places it scrolled through.
 #[test]
 fn precut_an_entrance_scrolled_by_output_goes_on_a_frame_a_cut_after_the_output_stops() {
@@ -2679,7 +3010,7 @@ fn precut_an_entrance_scrolled_by_output_goes_on_a_frame_a_cut_after_the_output_
     };
     let mut p = Painter::new(30, 40, Route::KittyPrecut, fake).with_motion(None);
     p.pictures.fresh = vec!["a1b2c3".into()];
-    let _ = p.tick(Duration::from_millis(50));
+    cut_ahead(&mut p, 50);
     let mut block = String::new();
     for row in 1..=23u16 {
         let _ = write!(block, "[tile:a1b2c3 {row:02}/23]\r\n");
@@ -2722,7 +3053,7 @@ fn precut_an_entrance_scrolled_by_output_goes_on_a_frame_a_cut_after_the_output_
             .get("a1b2c3")
             .and_then(|s| s.first())
             .map(|s| (s.lo, s.frame));
-        if stopped.is_some() && shows != last_shown {
+        if shows != last_shown {
             changed.push((Instant::now(), shows));
         }
         last_shown = shows;
@@ -2745,7 +3076,7 @@ fn precut_an_entrance_scrolled_by_output_goes_on_a_frame_a_cut_after_the_output_
     // and a tick, with as much again to spare for a busy machine.
     let bound = Duration::from_millis(2 * (2 * CUT_MS + 50));
     let mut last = stopped;
-    for (at, shows) in changed {
+    for (at, shows) in changed.into_iter().filter(|(at, _)| *at >= stopped) {
         let stood = at - last;
         assert!(
             stood <= bound,
@@ -2769,7 +3100,7 @@ fn waiting_for_room() -> Painter<Fake> {
         .with_motion(None)
         .with_trace();
     p.pictures.fresh = vec!["a1b2c3".into()];
-    let _ = p.tick(Duration::from_millis(50));
+    cut_ahead(&mut p, 50);
     let _ = p.feed(&b"\r\n".repeat(29));
     p
 }
@@ -2829,7 +3160,7 @@ fn precut_a_card_at_the_foot_enters_from_row_one_and_keeps_going_when_room_opens
         .with_motion(None)
         .with_trace();
     p.pictures.fresh = vec!["a1b2c3".into()];
-    let _ = p.tick(Duration::from_millis(50));
+    cut_ahead(&mut p, 50);
     let _ = p.feed(&b"\r\n".repeat(29));
     // Ten rows typed at the foot of the screen, each scrolling it a row.
     for row in 1..=10u16 {
@@ -2889,7 +3220,7 @@ fn precut_an_interrupted_block_gives_the_harness_lines_under_it_back() {
         rows: 20,
         ..Fake::default()
     };
-    let mut p = Painter::new(40, 60, Route::KittyPrecut, fake);
+    let mut p = in_cache(Painter::new(40, 60, Route::KittyPrecut, fake), &["a1b2c3"]);
     let mut term = vt100::Parser::new(40, 60, 0);
     let text =
         |term: &vt100::Parser, y: u16| term.screen().rows(0, 60).nth(usize::from(y)).unwrap();
@@ -2979,11 +3310,8 @@ fn precut_an_interrupted_block_gives_the_harness_lines_under_it_back() {
     p.set_now(Duration::from_millis(2100));
     let chunk = b"\x1b[7;1H\x1b[J[tile:a1b2c3 05/20]";
     let paint = added(chunk, &p.feed(chunk));
-    assert!(
-        rows_placed(&paint).is_empty(),
-        "rows 5 to 20 go up once cut"
-    );
-    assert_eq!(rows_placed(&cut_by(&mut p, 2150)), [16]);
+    // The card's rows were made whole, so rows 5 to 20 go up at once.
+    assert_eq!(rows_placed(&paint), [16]);
     assert_eq!(p.strips["a1b2c3"].last().unwrap().hi, 20);
 }
 
@@ -3025,17 +3353,17 @@ fn precut_a_ticking_line_under_the_block_never_cuts_its_card() {
 
 #[test]
 fn precut_rows_not_typed_yet_are_blanked_and_given_back() {
-    let mut p = Painter::new(10, 60, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(10, 60, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     let mut term = vt100::Parser::new(10, 60, 0);
     // OpenCode's "Build" line sits right under the row being typed.
     let chunk = b"[tile:a1b2c3 01/03] Signups\r\nBuild 12.4s";
     let paint = added(chunk, &p.feed(chunk));
     term.process(&[chunk.as_slice(), &paint].concat());
     assert!(
-        contains(
-            &paint,
-            &kitty::show_png_over(FIRST_IMAGE, PNG, 20, 3, None, 1)
-        ),
+        sends_rows(&paint, FIRST_IMAGE, 1..=3, 20, 1),
         "the whole card, as wide as ever: the line under it does not cut it"
     );
     assert_eq!(p.blanked, [(1, 0, 20), (2, 0, 20)]);
@@ -3054,7 +3382,10 @@ fn precut_rows_not_typed_yet_are_blanked_and_given_back() {
     assert_eq!(p.blanked, []);
     assert_eq!(text(&term, 1).trim(), "Build 12.4s");
     // Typed again in full, the Build line pushed down a row each time.
-    let mut p = Painter::new(10, 60, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(10, 60, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     let mut term = vt100::Parser::new(10, 60, 0);
     for (row, chunk) in [
         b"[tile:a1b2c3 01/03] Signups\r\nBuild 12.4s".as_slice(),
@@ -3082,6 +3413,10 @@ fn precut_rows_not_typed_yet_are_blanked_and_given_back() {
     assert_eq!(text(&term, 3).trim(), "Build 12.4s");
 }
 
+/// ADR-044/126, as ADR-161 keeps them: a card placed again for a move or
+/// a frame covers each row of the picture it replaces, so no update deletes
+/// any of them; each goes a tick later. An id deleted and then sent again
+/// in the same update is a new picture under an id given back.
 #[test]
 fn precut_no_update_deletes_a_picture_it_replaces() {
     let fake = Fake {
@@ -3096,7 +3431,11 @@ fn precut_no_update_deletes_a_picture_it_replaces() {
     // plays, so it is replaced both for frames and for moves.
     let _ = p.feed(&b"\r\n".repeat(29));
     let on_screen = |p: &Painter<Fake>| -> HashSet<u32> {
-        p.strips.values().flatten().map(|s| s.image).collect()
+        p.strips
+            .values()
+            .flatten()
+            .flat_map(|s| s.images.iter().copied())
+            .collect()
     };
     let mut left: HashMap<u32, usize> = HashMap::new();
     let mut shown: HashSet<u32> = HashSet::new();
@@ -3121,11 +3460,18 @@ fn precut_no_update_deletes_a_picture_it_replaces() {
             left.insert(*gone, step);
         }
         shown.extend(after.iter().copied());
+        let sent_again = |image: u32| {
+            let delete = kitty::delete(image);
+            out.windows(delete.len())
+                .rposition(|w| w == delete.as_slice())
+                .is_some_and(|at| contains(&out[at..], format!("i={image},").as_bytes()))
+        };
         for image in deleted(&out) {
             deletes += 1;
             if shown.contains(&image) {
                 assert!(
-                    !after.contains(&image) && left.get(&image).is_some_and(|s| *s < step),
+                    (!after.contains(&image) || sent_again(image))
+                        && left.get(&image).is_some_and(|s| *s < step),
                     "image {image} deleted at {t} ms in the update that replaced it"
                 );
             }
@@ -3151,7 +3497,7 @@ fn precut_a_whole_card_in_two_strips_goes_up_as_one() {
     let strips = &p.strips["a1b2c3"];
     assert_eq!(strips.len(), 1, "one picture, not a strip added under it");
     assert_eq!((strips[0].lo, strips[0].hi), (1, 3));
-    assert!(shows(&paint, strips[0].image, PNG, 20, 3));
+    assert!(sends_card(&paint, strips[0].images[0], 1..=3, 20));
 }
 
 /// `OpenCode` streaming block row `row` of 3 to screen row `y` (from 1) at
@@ -3169,7 +3515,10 @@ fn opencode_row(y: u16, row: u16) -> Vec<u8> {
 /// A painter after `OpenCode` streamed a 3-row block a row at a time, its
 /// whole card placed once.
 fn opencode_streams_a_block() -> Painter<Fake> {
-    let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_trace();
+    let mut p = in_cache(
+        Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_trace(),
+        &["a1b2c3"],
+    );
     for row in 1..=3u16 {
         let _ = p.feed(&opencode_row(row + 1, row));
     }
@@ -3190,7 +3539,7 @@ fn last_about<'a>(trace: &'a [String], id: &str) -> &'a str {
 #[test]
 fn precut_an_opencode_fenced_block_keeps_its_card_when_the_reply_ends() {
     let mut p = opencode_streams_a_block();
-    let image = p.strips["a1b2c3"][0].image;
+    let image = p.strips["a1b2c3"][0].images[0];
     // OpenCode shows a fenced block's rows as code and never writes them
     // again: the reply ends with its last line and the Build line under it.
     let end = b"\x1b[?2026h\x1b[?25l\x1b[6;6H\x1b[38;2;238;238;238m\x1b[48;2;10;10;10m\
@@ -3198,13 +3547,13 @@ fn precut_an_opencode_fenced_block_keeps_its_card_when_the_reply_ends() {
                 \x1b[48;2;10;10;10m\xe2\x96\xa3 Build\x1b[0m\x1b[?25h\x1b[?2026l";
     let out = p.feed(end);
     assert!(!deleted(&out).contains(&image), "the card stays");
-    assert_eq!(p.strips["a1b2c3"][0].image, image);
+    assert_eq!(p.strips["a1b2c3"][0].images[0], image);
 }
 
 #[test]
 fn precut_an_opencode_block_drawn_again_as_links_is_no_block() {
     let mut p = opencode_streams_a_block();
-    let image = p.strips["a1b2c3"][0].image;
+    let image = p.strips["a1b2c3"][0].images[0];
     // OpenCode's markdown draws a plain [tile:] line again as a link: teal,
     // underlined, its brackets gone, two spaces where they were. The rows
     // hold no token, so the card goes, which is why the block reaches the
@@ -3278,9 +3627,12 @@ fn precut_a_card_scrolled_off_the_top_says_so_in_the_trace() {
 #[test]
 fn precut_sessions_number_their_pictures_apart() {
     let first = |session: u64| {
-        let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_session(session);
+        let mut p = in_cache(
+            Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_session(session),
+            &["a1b2c3"],
+        );
         let _ = p.feed(BLOCK);
-        p.strips["a1b2c3"][0].image
+        p.strips["a1b2c3"][0].images[0]
     };
     let (a, b) = (first(0x1111), first(0x1112));
     assert_ne!(a, b);
@@ -3290,14 +3642,20 @@ fn precut_sessions_number_their_pictures_apart() {
     assert_eq!(a, first(0x1111), "the same session, the same ids");
     // A session's run of ids, thousands long, never meets its neighbour's.
     let run = |session: u64| {
-        let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_session(session);
+        let mut p = in_cache(
+            Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_session(session),
+            &["a1b2c3"],
+        );
         (0..5000)
             .map(|_| p.take_image_id())
             .collect::<HashSet<u32>>()
     };
     assert!(run(0x1111).is_disjoint(&run(0x1112)));
     // The ids wrap within the session range.
-    let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_session(1);
+    let mut p = in_cache(
+        Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_session(1),
+        &["a1b2c3"],
+    );
     p.next_image = LAST_SESSION_IMAGE;
     assert_eq!(p.take_image_id(), LAST_SESSION_IMAGE);
     assert_eq!(p.take_image_id(), SESSION_IMAGES);
@@ -3314,7 +3672,10 @@ const KONSOLE_LAST: u32 = 0x7fff_ffff;
 fn precut_every_id_a_session_can_take_is_one_konsole_draws() {
     // Where each session starts.
     for session in (0..2048).chain([1 << 31, 1 << 63, u64::MAX - 1, u64::MAX]) {
-        let p = Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_session(session);
+        let p = in_cache(
+            Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_session(session),
+            &["a1b2c3"],
+        );
         assert!(
             p.next_image <= KONSOLE_LAST,
             "session {session:#x} starts at {:#x}",
@@ -3322,10 +3683,13 @@ fn precut_every_id_a_session_can_take_is_one_konsole_draws() {
         );
     }
     // The picture a session sends first is the one it starts at.
-    let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_session(0x1111);
+    let mut p = in_cache(
+        Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_session(0x1111),
+        &["a1b2c3"],
+    );
     let start = p.next_image;
     let _ = p.feed(BLOCK);
-    assert_eq!(p.strips["a1b2c3"][0].image, start);
+    assert_eq!(p.strips["a1b2c3"][0].images[0], start);
     // A session's ids count up from there by 2 and wrap at the range's
     // last, never past it: both ends are even, so a run reaches the last
     // and wraps from it. Walked from an even id below the top, so an odd
@@ -3345,7 +3709,7 @@ fn precut_every_id_a_session_can_take_is_one_konsole_draws() {
 fn entering_with(fake: Fake) -> Painter<Fake> {
     let mut p = Painter::new(10, 40, Route::KittyPrecut, fake).with_motion(None);
     p.pictures.fresh = vec!["a1b2c3".into()];
-    let _ = p.tick(Duration::from_millis(50));
+    cut_ahead(&mut p, 50);
     p
 }
 
@@ -3356,28 +3720,27 @@ fn entering(frames: u16) -> Painter<Fake> {
     })
 }
 
-/// Entrance frame `n`'s image id, from frame 1: frame 0, the card at no
-/// opacity, is never sent.
+/// The image id of entrance frame `n`'s first row, from frame 1, of the
+/// fake's three-row card: frame 0, the card at no opacity, is never sent,
+/// and each frame is a picture a row.
 fn frame_image(n: u32) -> u32 {
-    FIRST_IMAGE + 2 * (n - 1)
+    FIRST_IMAGE + 2 * 3 * (n - 1)
 }
 
-/// Whether `paint` places image `image`, sent ahead, over `rows` rows of
-/// 20 columns, at any stacking order.
+/// The image ids of entrance frame `n`'s three rows ([`frame_image`]).
+fn frame_rows(n: u32) -> Vec<u32> {
+    (0..3).map(|r| frame_image(n) + 2 * r).collect()
+}
+
+/// Whether `paint` places `rows` pictures sent ahead, one a row of 20
+/// columns, under image ids counting up from `image` by two, at any
+/// stacking order.
 fn places(paint: &[u8], image: u32, rows: u16) -> bool {
-    contains(
-        paint,
-        format!("\x1b_Ga=p,q=2,C=1,i={image},p=1,c=20,r={rows},z=").as_bytes(),
-    )
-}
-
-/// Whether `paint` sends `png` as image `image` over `cols` by `rows`
-/// cells, at any stacking order.
-fn shows(paint: &[u8], image: u32, png: &[u8], cols: u16, rows: u16) -> bool {
-    (1..500).any(|z| {
+    (0..u32::from(rows)).all(|r| {
+        let image = image + 2 * r;
         contains(
             paint,
-            &kitty::show_png_over(image, png, cols, rows, None, z),
+            format!("\x1b_Ga=p,q=2,C=1,i={image},p=1,c=20,r=1,z=").as_bytes(),
         )
     })
 }
@@ -3423,15 +3786,26 @@ fn precut_sends_the_entrance_ahead_as_an_image_per_frame() {
     )
     .with_motion(None);
     p.pictures.fresh = vec!["a1b2c3".into()];
+    assert!(
+        p.tick(Duration::from_millis(50)).is_empty(),
+        "its frames are cut first"
+    );
+    p.settle_cuts();
     let ahead = p.tick(Duration::from_millis(50));
+    let frame = |n: u32| -> Vec<u8> {
+        frame_rows(n)
+            .into_iter()
+            .zip(0..)
+            .flat_map(|(image, row)| {
+                kitty::transmit_png(image, format!("frame {n} band {row} 1").as_bytes())
+            })
+            .collect()
+    };
     assert_eq!(
         ahead,
-        [
-            kitty::transmit_png(frame_image(1), b"frame 1"),
-            kitty::transmit_png(frame_image(2), b"frame 2"),
-        ]
-        .concat(),
-        "no placement, not frame 0, and not the half-resolution settled card"
+        [frame(1), frame(2)].concat(),
+        "a picture a row, no placement, not frame 0, and not the \
+         half-resolution settled card"
     );
     assert!(p.tick(Duration::from_millis(100)).is_empty(), "sent once");
 }
@@ -3454,16 +3828,13 @@ fn precut_places_a_frame_per_tick_then_the_crisp_card() {
     assert!(deleted(&paint).is_empty(), "frame 1 stays under frame 2");
     let paint = p.tick(Duration::from_millis(150));
     let crisp = frame_image(3);
-    assert!(shows(&paint, crisp, PNG, 20, 3));
+    assert!(sends_card(&paint, crisp, 1..=3, 20));
     assert_eq!(
         deleted(&paint),
-        [frame_image(1)],
+        frame_rows(1),
         "frame 1, replaced a tick ago; frame 0 was never sent"
     );
-    assert_eq!(
-        p.tick(Duration::from_millis(200)),
-        kitty::delete(frame_image(2))
-    );
+    assert_eq!(deleted(&p.tick(Duration::from_millis(200))), frame_rows(2));
     assert!(p.tick(Duration::from_millis(250)).is_empty(), "settled");
     assert_eq!(p.feed(b"x"), b"x", "and stays so");
     let trace = p.take_trace();
@@ -3485,8 +3856,14 @@ fn precut_a_late_tick_skips_to_the_frame_for_the_time_passed() {
     ));
     // Past the end: the crisp card, and the frame never placed is freed.
     let paint = p.tick(Duration::from_millis(250));
-    assert!(shows(&paint, frame_image(5), PNG, 20, 3));
-    assert!(contains(&paint, &kitty::delete(frame_image(3))));
+    let crisp = row_images(&p, "a1b2c3");
+    assert_eq!(crisp.len(), 3);
+    for (row, image) in (1..=3u16).zip(crisp) {
+        assert!(sends_card(&paint, image, row..=row, 20), "row {row}");
+    }
+    for image in frame_rows(3) {
+        assert!(contains(&paint, &kitty::delete(image)));
+    }
     assert!(p.reels.is_empty());
 }
 
@@ -3498,18 +3875,30 @@ fn precut_a_card_moved_mid_entrance_keeps_its_frame_and_never_restarts() {
     let _ = p.tick(Duration::from_millis(150));
     // Frame 3 is on screen; the harness scrolls the block up a row.
     let paint = added(b"\x1b[10;1H\r\n", &p.feed(b"\x1b[10;1H\r\n"));
-    assert_eq!(
-        p.pictures.frame_bands.last(),
-        Some(&(3, 0, 3)),
-        "frame 3 again, cut fresh: a picture placed once is never placed again"
+    assert!(
+        p.pictures.frame_bands.is_empty(),
+        "frame 3's rows, cut ahead, are sent again as they are: {:?}",
+        p.pictures.frame_bands
     );
     assert!(
         !contains(&paint, b"a=p,"),
         "no frame sent ahead is placed again"
     );
-    let strip = p.strips["a1b2c3"][0];
+    let strip = p.strips["a1b2c3"][0].clone();
     assert_eq!((strip.y, strip.frame), (0, Some(3)));
-    assert!(contains(&paint, format!("i={},", strip.image).as_bytes()));
+    // Frame 3 again, a picture a row under new ids: a picture placed once
+    // is never placed again.
+    let again = |z| {
+        strip.images.iter().zip(0..).all(|(image, row)| {
+            let png = format!("frame 3 band {row} 1");
+            contains(
+                &paint,
+                &kitty::show_png_over(*image, png.as_bytes(), 20, 1, None, z),
+            )
+        })
+    };
+    assert_eq!(strip.images.len(), 3);
+    assert!((1..500).any(again), "{:?}", String::from_utf8_lossy(&paint));
     assert!(!contains(&paint, &kitty::delete(frame_image(3))));
     // The next tick goes on from frame 4, sent ahead and never placed, and
     // frame 3 goes.
@@ -3548,7 +3937,7 @@ fn dashboard_entering() -> Painter<Fake> {
         .with_motion(None)
         .with_trace();
     p.pictures.fresh = vec!["a1b2c3".into()];
-    let _ = p.tick(Duration::from_millis(50));
+    cut_ahead(&mut p, 50);
     let mut chunk = String::from("\r\n");
     for row in 1..=38u16 {
         let _ = write!(chunk, "[tile:a1b2c3 {row:02}/38]\r\n");
@@ -3568,7 +3957,8 @@ fn precut_a_dashboard_moved_mid_entrance_goes_on_to_its_next_frame() {
     // band is over the tick's budget and a picture placed once is never
     // placed again, so frame 5, sent ahead, goes up a tick early.
     let paint = added(b"\x1b[50;1H\r\n", &p.feed(b"\x1b[50;1H\r\n"));
-    assert!(places(&paint, frame_image(5), 38));
+    // Frame 5's first row, of a 38-row card's frames a picture a row.
+    assert!(places(&paint, FIRST_IMAGE + 2 * 38 * 4, 38));
     assert_eq!(p.strips["a1b2c3"][0].y, 0);
     let mut placed = frames_placed(&p.take_trace());
     for t in (250..=650).step_by(50) {
@@ -3587,6 +3977,43 @@ fn precut_a_dashboard_moved_mid_entrance_goes_on_to_its_next_frame() {
     assert_eq!(p.strips["a1b2c3"][0].frame, None, "the crisp card ends it");
 }
 
+/// A card typed while its entrance is still going to the terminal, a
+/// frame a tick, shows settled: the frame not sent never reaches the
+/// terminal, so the ids taken for its rows go straight back, and the card's
+/// own rows take them, not new ones (ADR-044, ADR-161).
+#[test]
+fn precut_an_entrance_dropped_with_frames_unsent_gives_their_ids_back() {
+    let mut p = Painter::new(
+        10,
+        40,
+        Route::KittyPrecut,
+        Fake {
+            frames: 4,
+            huge: true,
+            ..Fake::default()
+        },
+    )
+    .with_motion(None)
+    .with_trace();
+    p.pictures.fresh = vec!["a1b2c3".into()];
+    let _ = p.tick(Duration::from_millis(50));
+    p.settle_cuts();
+    let _ = p.tick(Duration::from_millis(50));
+    assert_eq!(p.outbox.len(), 1, "frame 1 sent, frame 2 not yet");
+    let paint = added(BLOCK, &p.feed(BLOCK));
+    let trace = p.take_trace();
+    assert!(
+        trace
+            .iter()
+            .any(|l| l.contains("entrance dropped: 1 of 2 frames in the terminal, 1 frames unsent")),
+        "{trace:#?}"
+    );
+    let unsent = [FIRST_IMAGE + 6, FIRST_IMAGE + 8, FIRST_IMAGE + 10];
+    let mut rows = row_images(&p, "a1b2c3");
+    rows.sort_unstable();
+    assert_eq!(rows, unsent, "{paint:?}");
+}
+
 #[test]
 fn precut_a_dashboard_moved_on_its_last_frame_names_the_frame_it_could_not_send() {
     let mut p = dashboard_entering();
@@ -3597,7 +4024,7 @@ fn precut_a_dashboard_moved_on_its_last_frame_names_the_frame_it_could_not_send(
     let trace = p.take_trace();
     assert!(
         trace.iter().any(|l| l.ends_with(
-            "a1b2c3 shown settled; entrance dropped: frame 12 is 71680 bytes, 0 frames unsent"
+            "a1b2c3 shown settled; entrance dropped: frame 12 is 2723840 bytes, 0 frames unsent"
         )),
         "{trace:#?}"
     );
@@ -3607,7 +4034,7 @@ fn precut_a_dashboard_moved_on_its_last_frame_names_the_frame_it_could_not_send(
 fn precut_cards_enter_on_their_own_clocks_a_tick_apart() {
     let mut p = entering(4);
     p.pictures.fresh = vec![SECOND.into()];
-    let _ = p.tick(Duration::from_millis(50));
+    cut_ahead(&mut p, 50);
     let _ = p.feed(BLOCK);
     p.set_now(Duration::from_millis(100));
     let second =
@@ -3641,9 +4068,9 @@ fn precut_the_entrance_plays_on_the_whole_card_from_its_first_typed_row() {
     assert!(!contains(&paint, b"\x1b_G"), "nor does row 3");
     assert!(p.whole.contains("a1b2c3"));
     let paint = p.tick(Duration::from_millis(150));
-    let crisp = p.strips["a1b2c3"][0];
+    let crisp = p.strips["a1b2c3"][0].clone();
     assert_eq!((p.strips["a1b2c3"].len(), crisp.frame), (1, None));
-    assert!(shows(&paint, crisp.image, PNG, 20, 3));
+    assert!(sends_card(&paint, crisp.images[0], 1..=3, 20));
 }
 
 #[test]
@@ -3658,12 +4085,18 @@ fn precut_a_card_shown_before_its_entrance_arrives_stays_settled() {
         },
     )
     .with_motion(None);
+    // Typed before its rows are cut: it goes up whole at once, then a
+    // picture a row where it stands once they are made.
     let paint = added(BLOCK, &p.feed(BLOCK));
-    assert!(contains(
-        &paint,
-        &kitty::show_png_over(FIRST_IMAGE, PNG, 20, 3, None, 1)
-    ));
+    assert!(sends_whole(&paint, FIRST_IMAGE, 3, 20, 1), "{paint:?}");
+    let paint = cut_by(&mut p, 20);
+    assert!(
+        sends_rows(&paint, FIRST_IMAGE + 2, 1..=3, 20, 2),
+        "{paint:?}"
+    );
     p.pictures.fresh = vec!["a1b2c3".into()];
+    assert!(p.tick(Duration::from_millis(50)).is_empty(), "never sent");
+    p.settle_cuts();
     assert!(p.tick(Duration::from_millis(50)).is_empty(), "never sent");
     assert!(p.reels.is_empty());
 }
@@ -3687,17 +4120,24 @@ fn precut_frames_sent_each_tick_and_too_large_ones_drop_the_entrance() {
         "nothing ahead"
     );
     let paint = added(BLOCK, &p.feed(BLOCK));
-    let id = p.strips["a1b2c3"][0].image;
-    assert!(contains(
-        &paint,
-        &kitty::show_png_over(id, b"frame 1 band 0 3", 20, 3, None, 1)
-    ));
-    let paint = p.tick(Duration::from_millis(100));
-    let next = p.strips["a1b2c3"][0].image;
-    assert!(contains(
-        &paint,
-        &kitty::show_png_over(next, b"frame 2 band 0 3", 20, 3, None, 2)
-    ));
+    assert!(!contains(&paint, b"\x1b_G"), "frame 1's rows are being cut");
+    // The entrance's clock stands until frame 1 is cut (ADR-162).
+    let paint = cut_by(&mut p, 50);
+    let id = p.strips["a1b2c3"][0].images[0];
+    let frame = |paint: &[u8], image: u32, n: u16, z: i32| {
+        (0..3u32).all(|row| {
+            let png = format!("frame {n} band {row} 1");
+            contains(
+                paint,
+                &kitty::show_png_over(image + 2 * row, png.as_bytes(), 20, 1, None, z),
+            )
+        })
+    };
+    assert!(frame(&paint, id, 1, 1), "a picture a row");
+    // Frame 2's rows were asked ahead with frame 1.
+    let paint = cut_by(&mut p, 100);
+    let next = p.strips["a1b2c3"][0].images[0];
+    assert!(frame(&paint, next, 2, 2));
     assert!(!contains(&paint, &kitty::delete(id)), "a tick later");
     // A dashboard's frame is over the tick's budget: the crisp card.
     let mut p = Painter::new(
@@ -3714,19 +4154,24 @@ fn precut_frames_sent_each_tick_and_too_large_ones_drop_the_entrance() {
     .with_frames_each_tick()
     .with_trace();
     p.pictures.fresh = vec!["a1b2c3".into()];
-    let _ = p.tick(Duration::from_millis(50));
+    cut_ahead(&mut p, 50);
     let paint = added(BLOCK, &p.feed(BLOCK));
-    assert!(contains(
-        &paint,
-        &kitty::show_png_over(FIRST_IMAGE + 4, PNG, 20, 3, None, 1)
-    ));
+    assert!(
+        !contains(&paint, b"\x1b_Ga=T"),
+        "frame 1's rows are being cut"
+    );
+    let paint = cut_by(&mut p, 60);
+    assert!(
+        sends_rows(&paint, FIRST_IMAGE, 1..=3, 20, 1),
+        "the frames cut as placed took no ids ahead"
+    );
     assert!(p.reels.is_empty());
     assert_eq!(p.strips["a1b2c3"][0].frame, None);
     let trace = p.take_trace();
     assert!(
         trace
             .iter()
-            .any(|l| l.contains("entrance dropped: frame 1 is 71680 bytes")),
+            .any(|l| l.contains("entrance dropped: frame 1 is 215040 bytes")),
         "{trace:#?}"
     );
 }
@@ -3797,7 +4242,10 @@ fn a_read_that_begins_mid_sequence_paints_its_rows_in_the_update() {
 fn precut_pi_streamed_closing_fence_is_blanked_left_of_a_growing_card() {
     // Pi streams a fenced block with its closing fence under the last row
     // typed so far, two columns left of the card's.
-    let mut p = Painter::new(10, 60, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(10, 60, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     let mut term = vt100::Parser::new(10, 60, 0);
     for (typed, chunk) in [
         b"```tiles\r\n  [tile:a1b2c3 01/03] Signups\r\n```".as_slice(),
@@ -3825,10 +4273,14 @@ fn precut_pi_streamed_closing_fence_is_blanked_left_of_a_growing_card() {
 
 #[test]
 fn precut_a_resize_keeps_the_card_until_it_is_placed_again() {
-    let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_trace();
+    let mut p = in_cache(
+        Painter::new(10, 40, Route::KittyPrecut, Fake::default()).with_trace(),
+        &["a1b2c3"],
+    );
     let chunk = [b"\x1b[5;1H".as_slice(), BLOCK].concat();
     let _ = p.feed(&chunk);
-    let image = p.strips["a1b2c3"][0].image;
+    let old = row_images(&p, "a1b2c3");
+    let image = old[0];
     // The terminal loses three rows; the harness has not drawn yet.
     p.set_now(Duration::from_millis(100));
     let out = p.resize(7, 40);
@@ -3837,19 +4289,22 @@ fn precut_a_resize_keeps_the_card_until_it_is_placed_again() {
         let out = p.tick(Duration::from_millis(t));
         assert!(deleted(&out).is_empty(), "{t} ms: a quiet harness keeps it");
     }
-    assert_eq!(p.strips["a1b2c3"][0].image, image);
+    assert_eq!(p.strips["a1b2c3"][0].images[0], image);
     // The harness draws its screen again, the block three rows up: the card
     // goes up there, over the old picture, which goes a tick later.
     p.set_now(Duration::from_millis(320));
     let chunk = [b"\x1b[H\x1b[2J\x1b[2;1H".as_slice(), BLOCK].concat();
     let paint = added(&chunk, &p.feed(&chunk));
     assert_eq!(rows_placed(&paint), [3]);
-    assert!(!deleted(&paint).contains(&image), "not in the same update");
-    let strip = p.strips["a1b2c3"][0];
+    assert!(
+        deleted(&paint).iter().all(|i| !old.contains(i)),
+        "not in the same update: the terminal may have moved them anywhere"
+    );
+    let strip = p.strips["a1b2c3"][0].clone();
     assert_eq!((strip.y, strip.lo), (1, 1));
-    assert_ne!(strip.image, image);
+    assert_ne!(strip.images[0], image);
     let out = p.tick(Duration::from_millis(400));
-    assert_eq!(deleted(&out), [image], "the old picture goes a tick later");
+    assert_eq!(deleted(&out), old, "the old pictures go a tick later");
     let trace = p.take_trace();
     assert!(
         trace
@@ -3863,15 +4318,18 @@ fn precut_a_resize_keeps_the_card_until_it_is_placed_again() {
 fn precut_a_resize_places_the_card_again_where_its_block_stands() {
     // The harness draws the block on the same row after the resize, but
     // the terminal may have moved the picture with its text: placed again.
-    let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(10, 40, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     let _ = p.feed(BLOCK);
-    let image = p.strips["a1b2c3"][0].image;
+    let image = p.strips["a1b2c3"][0].images[0];
     let _ = p.resize(12, 40);
     p.set_now(Duration::from_millis(100));
     let chunk = [b"\x1b[H\x1b[2J".as_slice(), BLOCK].concat();
     let paint = added(&chunk, &p.feed(&chunk));
     assert_eq!(rows_placed(&paint), [3]);
-    assert_ne!(p.strips["a1b2c3"][0].image, image);
+    assert_ne!(p.strips["a1b2c3"][0].images[0], image);
     assert!(p.resized.is_empty());
     // Typed on, it stays put.
     p.set_now(Duration::from_millis(200));
@@ -3980,16 +4438,19 @@ fn precut_rows_a_moved_card_left_get_the_harness_text_back_letter_for_letter() {
         "",
     ];
     let blank = [""; 6];
-    let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(10, 40, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     let mut term = vt100::Parser::new(10, 40, 0);
     term.process(&p.feed(&diff_frame(&blank, &before)));
     assert_eq!(p.strips["a1b2c3"][0].y, 1);
-    let old = p.strips["a1b2c3"][0].image;
+    let old = p.strips["a1b2c3"][0].images[0];
     p.set_now(Duration::from_millis(100));
     term.process(&p.feed(&diff_frame(&before, &after)));
     assert_eq!(p.strips["a1b2c3"][0].y, 0, "the card moved up a row");
     term.process(&p.tick(Duration::from_millis(200)));
-    assert!(!p.doomed.iter().any(|(image, _)| *image == old));
+    assert!(!p.doomed.iter().any(|d| d.image == old));
     assert_eq!(screen_rows(&term)[3].trim_end(), "Pulled from here");
     assert_eq!(tokens_shown(&term), [] as [usize; 0]);
 }
@@ -4080,7 +4541,10 @@ fn precut_a_card_scrolled_away_gives_its_rows_back() {
         "[tile:a1b2c3 03/03]",
     ];
     let after = ["Pulled from here", "Pulled again", "Pulled once more"];
-    let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(10, 40, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     let mut term = vt100::Parser::new(10, 40, 0);
     term.process(&p.feed(&diff_frame(&["", "", ""], &before)));
     assert!(p.strips.contains_key("a1b2c3"));
@@ -4100,12 +4564,15 @@ fn precut_a_replaced_picture_goes_at_the_first_paint_a_tick_on() {
     // A scroll places the card again at each step; each picture it
     // replaces went only at the next tick, up to two ticks on, so three
     // copies a scroll step apart showed at once.
-    let mut p = Painter::new(10, 40, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(10, 40, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     let _ = p.feed(&[b"\x1b[3;1H".as_slice(), BLOCK].concat());
-    let first = p.strips["a1b2c3"][0].image;
+    let first = p.strips["a1b2c3"][0].images[0];
     p.set_now(Duration::from_millis(20));
     let _ = p.feed(&[b"\x1b[H\x1b[2J\x1b[2;1H".as_slice(), BLOCK].concat());
-    assert_ne!(p.strips["a1b2c3"][0].image, first);
+    assert_ne!(p.strips["a1b2c3"][0].images[0], first);
     p.set_now(Duration::from_millis(60));
     let paint = p.feed(b"\x1b[8;1Hx");
     assert!(deleted(&paint).is_empty(), "not before a tick has passed");
@@ -4217,7 +4684,7 @@ fn shown_wrong(
     }
     let shown = screen_rows(term);
     let model = screen_rows(&p.parser);
-    let strips: Vec<_> = p.strips.values().flatten().copied().collect();
+    let strips: Vec<_> = p.strips.values().flatten().cloned().collect();
     let mut lost = 0;
     for (y, (a, b)) in shown.iter().zip(&model).enumerate() {
         if b.contains("[tile:") {
@@ -4454,7 +4921,14 @@ fn drawn(route: Route, motion: bool, reads: &[&[u8]]) -> Vec<u8> {
     let mut out = Vec::new();
     if motion {
         p = p.with_motion(Some(GREY));
+    }
+    if motion || route == Route::KittyPrecut {
         p.pictures.fresh = vec!["a1b2c3".into()];
+        out.extend(p.tick(Duration::from_millis(50)));
+    }
+    if route == Route::KittyPrecut {
+        // Its rows and frames cut ahead (ADR-161), then taken.
+        p.settle_cuts();
         out.extend(p.tick(Duration::from_millis(50)));
     }
     p.set_now(Duration::from_millis(60));
@@ -5078,6 +5552,12 @@ fn a_tick_ends_a_cancelled_string_before_what_it_sends() {
             assert_eq!(quiet, b"", "a tick with nothing to send writes nothing");
         }
         p.pictures.fresh = vec!["a1b2c3".into()];
+        if precut {
+            // Its rows and frames are cut ahead first (ADR-161), with
+            // nothing written meanwhile.
+            assert_eq!(p.tick(Duration::from_millis(150)), b"");
+            p.settle_cuts();
+        }
         ends_the_string_first(&p.tick(Duration::from_millis(150)));
         let next = p.feed(BLOCK);
         assert_eq!(lex(&next, Ends::Cancelled).idle, 0, "no second one");
@@ -5122,7 +5602,10 @@ fn a_resize_ends_a_cancelled_string_before_its_deletes() {
 
 #[test]
 fn a_broken_painter_ends_a_cancelled_string_before_its_deletes() {
-    let mut p = Painter::new(6, 80, Route::KittyPrecut, Fake::default());
+    let mut p = in_cache(
+        Painter::new(6, 80, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
     let _ = p.feed(BLOCK);
     let _ = p.feed(format!("{}✅", "x".repeat(58)).as_bytes());
     cancel_a_string(&mut p);
@@ -5155,10 +5638,16 @@ fn two_cancelled_strings_in_a_read_are_each_ended_before_the_paint_after_them() 
     ]
     .concat();
     for route in [Route::KittyPlaceholders, Route::KittyPrecut, Route::Sixel] {
-        let out = painter(route).feed(&chunk);
+        let mut p = in_cache(
+            Painter::new(10, 40, route, Fake::default()),
+            &["a1b2c3", SECOND],
+        );
+        let out = p.feed(&chunk);
         assert_eq!(lex(&out, Ends::Cancelled).idle, 2, "{route:?}");
         let all = lex(&out, Ends::Cancelled).pictures;
-        assert_eq!(all.len(), 2, "{route:?}");
+        // Pre-cut sends a picture a card row.
+        let each = if route == Route::KittyPrecut { 3 } else { 1 };
+        assert_eq!(all.len(), 2 * each, "{route:?}");
         for ends in [Ends::BelOrSt, Ends::StOrOscBel] {
             let mut out = out.clone();
             out.extend_from_slice(b"\x1b\\");
@@ -5206,7 +5695,7 @@ fn precut_foot_of_screen_trace_never_shows_a_blank_hole_over_300ms() {
     let mut term = vt100::Parser::new(55, 99, 0);
     // Entrance frames reach the terminal ahead of the block.
     p.pictures.fresh = vec!["a1b2c3".into()];
-    let _ = p.tick(Duration::from_millis(50));
+    cut_ahead(&mut p, 50);
     let _ = p.tick(Duration::from_millis(100));
     // Fill the 55-row conversation and draw Claude Code's pinned input box
     // at rows 49..54 (row 49 = input rule, 50 = prompt, 51 = bottom rule).
@@ -5324,7 +5813,7 @@ fn precut_middle_of_screen_never_cuts_the_input_rule() {
         .with_trace();
     let mut term = vt100::Parser::new(55, 202, 0);
     p.pictures.fresh = vec!["a1b2c3".into()];
-    let _ = p.tick(Duration::from_millis(50));
+    cut_ahead(&mut p, 50);
     let _ = p.tick(Duration::from_millis(100));
     let rule = "\u{2500}".repeat(202);
     let init =
@@ -5481,7 +5970,7 @@ fn precut_first_row_width_guard_keeps_panel_border_without_cutting_titles_or_oth
         let mut p = Painter::new(45, 140, Route::KittyPrecut, fake)
             .with_motion(None)
             .with_trace();
-        let _ = p.tick(Duration::from_millis(50));
+        cut_ahead(&mut p, 50);
         let _ = p.tick(Duration::from_millis(100));
         p.set_now(Duration::from_millis(200));
         let row1 = format!("\x1b[12;6H[tile:a1b2c3 01/22]{title}");
@@ -5508,7 +5997,7 @@ fn precut_first_row_width_guard_keeps_panel_border_without_cutting_titles_or_oth
         rows: 5,
         ..Fake::default()
     };
-    let mut p = Painter::new(20, 40, Route::KittyPrecut, fake);
+    let mut p = in_cache(Painter::new(20, 40, Route::KittyPrecut, fake), &["a1b2c3"]);
     let mut term = vt100::Parser::new(20, 40, 0);
     let row1 = "[tile:a1b2c3 01/05] Hi  there\x1b[31G\u{2502}";
     term.process(&p.feed(row1.as_bytes()));
@@ -5896,7 +6385,7 @@ fn precut_whole_card_above_floating_footer_stays_whole_when_footer_reaches_foot(
         rows: 27,
         ..Fake::default()
     };
-    let mut p = Painter::new(55, 100, Route::KittyPrecut, fake);
+    let mut p = in_cache(Painter::new(55, 100, Route::KittyPrecut, fake), &["a1b2c3"]);
     let mut term = vt100::Parser::new(55, 100, 0);
     let rule = "\u{2500}".repeat(100);
     for typed in 1..=26u16 {
@@ -5938,7 +6427,7 @@ fn precut_pi_floating_editor_at_top_still_shows_whole_card_from_row_one() {
         rows: 25,
         ..Fake::default()
     };
-    let mut p = Painter::new(55, 100, Route::KittyPrecut, fake);
+    let mut p = in_cache(Painter::new(55, 100, Route::KittyPrecut, fake), &["a1b2c3"]);
     let rule = "\u{2500}".repeat(100);
     let chunk = format!(
         "```tiles\r\n  [tile:a1b2c3 01/25] Weekly signups\r\n```\r\n{rule}\r\n> \r\n{rule}"
@@ -6409,10 +6898,15 @@ mod composed {
     const BARE: &[u8] = b"[tile:a1b2c3 01/03]\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\n";
 
     /// Main's painter on `route`: the card sent ahead at 50 ms, its block
-    /// typed whole at once, a tick every millisecond for a second.
+    /// typed whole at once, a tick every millisecond for a second. On the
+    /// pre-cut route the card's frames are cut ahead before the block is
+    /// typed, as a card in the cache a while before its block is; one
+    /// typed sooner shows settled (ADR-161).
     fn mains(route: Route, frames: u16, block: &[u8]) -> Vec<(u64, u16)> {
         let mut p = Painter::new(ROWS, COLS, route, fake(frames)).with_motion(Some(GREY));
         let mut reader = Reader::new();
+        reader.read(&p.tick(Duration::from_millis(50)));
+        p.settle_cuts();
         reader.read(&p.tick(Duration::from_millis(50)));
         reader.read(&p.feed(block));
         let (mut seen, mut last) = (Vec::new(), None);
@@ -6522,4 +7016,5 @@ mod composed {
     }
 }
 
+mod edge;
 mod grow;
