@@ -184,12 +184,14 @@ impl Shown {
         }
     }
 
-    /// The label of `s`, when the kept ticks fall `step` seconds apart.
+    /// The label of `s`, when the kept ticks fall `step` seconds apart. A
+    /// stamp off the step's whole minutes, such as a first or last label
+    /// kept beside the round ticks, keeps its own seconds.
     fn write(self, s: Stamp, step: i64) -> String {
         match self {
             Shown::Dates { year } => s.date(year),
             Shown::Times { seconds } | Shown::DayTimes { seconds } => {
-                s.time(seconds && step % 60 != 0)
+                s.time(seconds && (step % 60 != 0 || s.clock.unwrap_or(0) % 60 != 0))
             }
         }
     }
@@ -346,13 +348,17 @@ fn keep(labels: &[(String, f32)], on: &[usize], room: usize) -> Vec<usize> {
         && match on {
             [] => true,
             [first] => *first > 0,
-            [first, second, ..] => *first > 0 && apart(0, *first) >= apart(*first, *second) / 2.0,
+            [first, second, ..] => {
+                *first > 0 && apart(0, *first) + 0.5 >= apart(*first, *second) / 2.0
+            }
         };
     let trail = on.len() + usize::from(lead) < room
         && match on {
             [] => end > 0,
             [last] => *last < end,
-            [.., before, last] => *last < end && apart(*last, end) >= apart(*before, *last) / 2.0,
+            [.., before, last] => {
+                *last < end && apart(*last, end) + 0.5 >= apart(*before, *last) / 2.0
+            }
         };
     let mut out = Vec::with_capacity(on.len() + 2);
     if lead {
@@ -428,11 +434,17 @@ fn times(
 mod tests {
     use super::{Stamp, Tick, readable, stamp};
 
+    /// `labels` ten pixels apart.
     fn at(labels: &[&str]) -> Vec<(String, f32)> {
         labels
             .iter()
             .enumerate()
-            .map(|(i, l)| ((*l).to_string(), f32::from(u16::try_from(i).unwrap())))
+            .map(|(i, l)| {
+                (
+                    (*l).to_string(),
+                    10.0 * f32::from(u16::try_from(i).unwrap()),
+                )
+            })
             .collect()
     }
 
@@ -649,7 +661,7 @@ mod tests {
             ]
         );
         let gaps: Vec<f32> = out.windows(2).map(|w| w[1].1 - w[0].1).collect();
-        assert!(gaps.iter().all(|g| (12.0..=14.0).contains(g)), "{gaps:?}");
+        assert!(gaps.iter().all(|g| (120.0..=140.0).contains(g)), "{gaps:?}");
         // Weekdays through 2026: 1 November falls on a Sunday, 1 February,
         // 1 March and 1 August on a weekend too, and no month is skipped.
         let first = stamp("2026-01-01").unwrap().days();
@@ -740,6 +752,42 @@ mod tests {
         let tens: Vec<String> = (1..=991).step_by(10).map(|i| i.to_string()).collect();
         let refs: Vec<&str> = tens.iter().map(String::as_str).collect();
         assert_eq!(readable(&at(&refs), true, |_| 20, 6), None);
+        // Odd fives and 100: steps of 2, 10 and 20 land on 100 alone, so
+        // the step is 25, which lands on five.
+        let mut fives: Vec<i32> = (5..=195).step_by(10).collect();
+        fives.push(100);
+        fives.sort_unstable();
+        let fives: Vec<String> = fives.iter().map(ToString::to_string).collect();
+        let refs: Vec<&str> = fives.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 20, 5).unwrap();
+        assert_eq!(texts(&out), ["25", "75", "100", "125", "175"]);
+    }
+
+    #[test]
+    fn a_last_label_within_half_a_pixel_of_half_a_step_is_kept() {
+        // Steps of 10 land on 0, 10 and 20; 25 sits a hair under half a
+        // step past 20, which rounding at another width could tip.
+        let labels: Vec<String> = (0..=25).map(|i| i.to_string()).collect();
+        let mut placed: Vec<(String, f32)> = labels
+            .iter()
+            .enumerate()
+            .map(|(i, l)| (l.clone(), f32::from(u8::try_from(i).unwrap())))
+            .collect();
+        placed[25].1 = 24.9;
+        let out = readable(&placed, true, |_| 20, 4).unwrap();
+        assert_eq!(texts(&out), ["0", "10", "20", "25"]);
+    }
+
+    #[test]
+    fn a_last_time_off_the_minute_keeps_its_seconds() {
+        // A stamp a second from 09:00:00 to 09:02:59: the minutes and the
+        // last stamp, which must not read as the round 09:02 beside it.
+        let labels: Vec<String> = (0..180)
+            .map(|i| format!("2026-12-21T09:{:02}:{:02}Z", i / 60, i % 60))
+            .collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let out = readable(&at(&refs), true, |_| 4, usize::MAX).unwrap();
+        assert_eq!(texts(&out), ["09:00", "09:01", "09:02", "09:02:59"]);
     }
 
     #[test]
