@@ -1551,10 +1551,11 @@ fn period(label: &str) -> Option<Period> {
 /// names a month only where it is capitalized, or beside a card year or a
 /// day number, so "Signups peaked in May" names `2026-05` and "Signups may
 /// recover" none. As the title's first word, which is capitalized anyway,
-/// it names its month unless the word after it shows the common word
-/// ([`first_word_common`]), so "May was the busiest month" and "March set a
-/// record" name `2026-05` and `2026-03`, while "May we suggest a look" and
-/// "March forward" name none.
+/// it names its month unless the word after it, with no punctuation
+/// between, shows the common word ([`first_word_common`]), so "May was the
+/// busiest month", "May: the busiest month" and "March set a record" name
+/// `2026-05` and `2026-03`, while "May we suggest a look" and "March
+/// forward" name none.
 fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
     const MONTHS: [&str; 12] = [
         "January",
@@ -1582,8 +1583,7 @@ fn period_named(title: &str, label: &str, labels: &BTreeSet<String>) -> bool {
         .collect();
     let words: Vec<String> = written.iter().map(|w| w.to_lowercase()).collect();
     let capitalized = |i: usize| {
-        written[i].starts_with(char::is_uppercase)
-            && (i > 0 || !first_word_common(&words[0], words.get(1).map(String::as_str)))
+        written[i].starts_with(char::is_uppercase) && (i > 0 || !first_word_common(title))
     };
     let card_year = |w: &str| {
         w.len() == 4
@@ -1672,12 +1672,13 @@ fn day_of(w: &str) -> Option<u32> {
     (rest.is_empty() || rest == ending).then_some(d)
 }
 
-/// Whether a title opening with `first`, the month word "may", "march" or
-/// "mar" in lower case, followed by `next`, uses it as the common word: the
-/// modal "May we suggest" or "May the best plan win", or the verb "March
-/// forward" or "Mar the record", by the subject, determiner or adverb after
-/// it. No other word is.
-fn first_word_common(first: &str, next: Option<&str>) -> bool {
+/// Whether `title`, opening with the month word "may", "march" or "mar",
+/// uses it as the common word: the modal "May we suggest" or "May the best
+/// plan win", or the verb "March forward" or "Mar the record", by the
+/// subject, determiner or adverb after it with only space between. Any
+/// punctuation after the first word, as in "May: the busiest month" or
+/// "March, the record month", means the month. No other word is.
+fn first_word_common(title: &str) -> bool {
     const AFTER_MAY: [&str; 17] = [
         "we", "you", "i", "they", "he", "she", "it", "this", "these", "those", "the", "our",
         "your", "all", "each", "every", "some",
@@ -1685,8 +1686,14 @@ fn first_word_common(first: &str, next: Option<&str>) -> bool {
     const AFTER_MARCH: [&str; 8] = [
         "forward", "on", "ahead", "onward", "onwards", "the", "our", "your",
     ];
-    let next = next.unwrap_or("");
-    match first {
+    fn word(s: &str) -> &str {
+        s.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("")
+    }
+    let title = title.trim_start_matches(|c: char| !c.is_alphanumeric());
+    let first = word(title);
+    let next = word(title[first.len()..].trim_start()).to_lowercase();
+    let next = next.as_str();
+    match first.to_lowercase().as_str() {
         "may" => AFTER_MAY.contains(&next),
         "march" | "mar" => AFTER_MARCH.contains(&next),
         _ => false,
