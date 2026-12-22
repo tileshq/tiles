@@ -60,6 +60,7 @@ pub const EMBEDDED: &[(&str, &[u8])] = &[
         crate::seal::sealed!("forms/calendar-heatmap.json"),
     ),
     ("bar-line", crate::seal::sealed!("forms/bar-line.json")),
+    ("timeline", crate::seal::sealed!("forms/timeline.json")),
 ];
 
 /// The mark layouts the compiled core provides. A form picks one; a form
@@ -115,6 +116,9 @@ pub enum Layout {
     /// Columns side by side per category, one per series, under a line of
     /// a second measure on its own scale.
     BarLine,
+    /// One bar per row from its start to its end, with an optional
+    /// progress fill and today rule.
+    Timeline,
 }
 
 impl Layout {
@@ -195,6 +199,12 @@ impl Layout {
                 ("y", Number, true),
                 ("label", Category, false),
             ],
+            Layout::Timeline => &[
+                ("x", Category, true),
+                ("start", Category, true),
+                ("end", Category, true),
+                ("progress", Number, false),
+            ],
         }
     }
 
@@ -220,7 +230,8 @@ impl Layout {
             | Layout::Boxes
             | Layout::Bands
             | Layout::Funnel
-            | Layout::Diverging => &["x"],
+            | Layout::Diverging
+            | Layout::Timeline => &["x"],
         }
     }
 }

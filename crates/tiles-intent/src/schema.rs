@@ -238,6 +238,13 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
         ],
         "description": "Waterfall only: the x value of the last row when that row is the closing total, the opening value plus every change (such as \"This month\"), exactly as it appears in the data. Tiles draws that row as the total bar under its own name instead of adding a Total of its own. false when every row is a change, even one the rows before it add up to; left out, a last row the rows before it add up to is drawn as the closing total",
     });
+    schema["properties"]["today"] = json!({
+        "oneOf": [
+            { "type": "number" },
+            { "type": "string", "maxLength": MAX_TEXT_CHARS },
+        ],
+        "description": "Timeline only: where today falls, on the same scale as start and end: a number, or an ISO date or time such as \"2026-12-22\" when they are dates. Tiles draws a dashed rule there, named today",
+    });
     schema
 }
 
@@ -409,7 +416,7 @@ mod tests {
             "claim": { "kind": "change", "tone": "bad" },
             "fields": { "x": "week", "y": "signups" },
             "highlight": ["W3"], "unit": "percent", "line_unit": "percent", "scale": "log",
-            "note": "Checkout bug", "axis": "Signups", "total": "W3",
+            "note": "Checkout bug", "axis": "Signups", "total": "W3", "today": 3,
             "data": { "rows": [{ "week": "W3", "signups": 298 }] }
         })
     }

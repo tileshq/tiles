@@ -362,6 +362,10 @@ pub struct Intent {
     /// it names, or that every row is a step (ADR-135). Without it the
     /// engine reads the last row from the values.
     pub total: Option<Total>,
+    /// Where today falls on a timeline, on the scale of its start and end
+    /// columns: a number, or text the engine reads as an ISO date or time.
+    /// The engine draws a dashed rule there.
+    pub today: Option<Cell>,
     /// The rows.
     pub table: Table,
     /// What Tiles corrected or left out of the intent rather than refusing
@@ -489,6 +493,8 @@ struct RawIntent {
     axis: Option<String>,
     #[serde(default)]
     total: Option<Value>,
+    #[serde(default)]
+    today: Option<Value>,
     data: source::DataSource,
 }
 
@@ -532,6 +538,8 @@ pub struct Request {
     pub axis: Option<String>,
     /// What the intent says of a waterfall's last row (ADR-135).
     pub total: Option<Total>,
+    /// Where today falls on a timeline.
+    pub today: Option<Cell>,
     /// Where the rows come from.
     pub data: source::DataSource,
     /// What Tiles corrected or left out so far, one sentence each.
@@ -870,6 +878,7 @@ impl Request {
             note: self.note,
             axis: self.axis,
             total: self.total,
+            today: self.today,
             table,
             notes: self.notes,
         })
@@ -1158,7 +1167,7 @@ pub fn parse_request(json: &str) -> Result<Request, IntentError> {
             format!("not a valid chart: {e}"),
             "send v, form, title, claim, fields and data as keys of this object itself, \
              not nested under another key, and optionally subtitle, highlight, unit, line_unit, \
-             scale, note, axis and total",
+             scale, note, axis, total and today",
         )
     };
     let mut value: Value = serde_json::from_str(json).map_err(invalid)?;
@@ -1214,7 +1223,7 @@ pub fn unnest(value: &mut Value) -> bool {
 }
 
 /// The keys an intent takes.
-const KEYS: [&str; 14] = [
+const KEYS: [&str; 15] = [
     "v",
     "form",
     "title",
@@ -1228,6 +1237,7 @@ const KEYS: [&str; 14] = [
     "note",
     "axis",
     "total",
+    "today",
     "data",
 ];
 
@@ -1610,6 +1620,45 @@ fn total(raw: Option<&Value>) -> Result<Option<Total>, IntentError> {
     Ok(row.map(Total::Row))
 }
 
+/// Whether `n` is a number a card can draw: finite and within
+/// [`MAX_MAGNITUDE`].
+fn in_reach(n: f64) -> bool {
+    n.is_finite() && n.abs() <= MAX_MAGNITUDE
+}
+
+/// Where `today` falls on a timeline: a number, text that spells one as
+/// written, as a cell's is read, or other text, such as an ISO date, which
+/// the engine reads on the scale of the timeline's start and end.
+fn today(raw: Option<&Value>) -> Result<Option<Cell>, IntentError> {
+    let refused = || {
+        IntentError::new(
+            "today",
+            "is neither a number a card can draw nor a date",
+            "send today as a number or an ISO date such as 2026-12-22, as start and end are \
+             sent, or drop today",
+        )
+    };
+    match raw {
+        Some(Value::Number(n)) => n
+            .as_f64()
+            .filter(|f| in_reach(*f))
+            .map(|f| Some(Cell::Number(f)))
+            .ok_or_else(refused),
+        Some(Value::String(t)) if t.trim().is_empty() => Ok(None),
+        Some(Value::String(t)) => {
+            let t = t.trim();
+            text("today", t, MAX_TEXT_CHARS)?;
+            match t.parse::<f64>() {
+                Ok(f) if in_reach(f) => Ok(Some(Cell::Number(f))),
+                Ok(_) => Err(refused()),
+                Err(_) => Ok(Some(Cell::Text(t.to_string()))),
+            }
+        }
+        Some(Value::Null) | None => Ok(None),
+        Some(_) => Err(refused()),
+    }
+}
+
 /// `listed` is the lone highlight text [`loosen`] read as a list, if it
 /// read one: its note is kept, and a value of it Tiles refuses is held,
 /// until the rows show whether the text names a category.
@@ -1657,6 +1706,7 @@ fn validate(
     }
     .filter(|a| !a.is_empty());
     let total = total(raw.total.as_ref())?;
+    let today = today(raw.today.as_ref())?;
     let (fields, y_columns) = parse_fields(raw.fields)?;
     let checked = match &raw.data {
         source::DataSource::Omni(omni) => omni.validate(),
@@ -1700,6 +1750,7 @@ fn validate(
         note,
         axis,
         total,
+        today,
         data: raw.data,
         notes,
         listed,

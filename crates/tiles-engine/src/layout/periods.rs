@@ -374,9 +374,125 @@ fn times(
     every()
 }
 
+impl Stamp {
+    /// The stamp `seconds` after 1970-01-01 00:00, with a clock unless it
+    /// falls at midnight and `clock` is false (Howard Hinnant's civil from
+    /// days).
+    fn at(seconds: i64, clock: bool) -> Self {
+        let (days, secs) = (seconds.div_euclid(DAY), seconds.rem_euclid(DAY));
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + i64::from(month <= 2);
+        Stamp {
+            year,
+            month: usize::try_from(month).unwrap_or(1),
+            day,
+            clock: (clock || secs != 0).then_some(secs),
+        }
+    }
+}
+
+/// An ISO 8601 date or time as seconds since 1970-01-01 00:00 at the
+/// clock time written, and whether it gives a clock time.
+pub(super) fn instant(label: &str) -> Option<(i64, bool)> {
+    stamp(label.trim()).map(|s| (s.seconds(), s.clock.is_some()))
+}
+
+/// The instant `seconds` written short: `22 Dec`, or `22 Dec 09:30` when
+/// it falls off midnight.
+pub(super) fn written(seconds: i64) -> String {
+    let s = Stamp::at(seconds, false);
+    match s.clock {
+        Some(_) => format!("{} {}", s.date(false), s.time(false)),
+        None => s.date(false),
+    }
+}
+
+/// Ticks on a continuous time axis from `lo` to `hi`, in seconds since
+/// 1970: the smallest round step (a clock step, a day, a week from a
+/// Monday, or months from a month's first day) that puts at least two and
+/// at most `most` ticks in the span, with as many as `fits` says fit
+/// across the plot, each written as [`readable`] writes a run of stamps.
+/// A span of dates alone (`clock` false) steps by a day or more. Empty
+/// when no step fits.
+pub(super) fn time_ticks(
+    lo: i64,
+    hi: i64,
+    clock: bool,
+    most: usize,
+    fits: impl Fn(&[String]) -> usize,
+) -> Vec<(i64, String)> {
+    let steps = TIME_STEPS
+        .into_iter()
+        .filter(|s| clock || *s >= DAY)
+        .map(Step::Seconds)
+        .chain(MONTH_STEPS.into_iter().map(Step::Months));
+    for step in steps {
+        let at: Vec<i64> = match step {
+            Step::Seconds(n) => {
+                // Weeks start on a Monday (1970-01-01 was a Thursday), and
+                // a step of days from the span's first whole day.
+                let first = if n % (7 * DAY) == 0 {
+                    let f = (lo + 3 * DAY).div_euclid(n) * n - 3 * DAY;
+                    if f < lo { f + n } else { f }
+                } else if n > DAY {
+                    (lo + DAY - 1).div_euclid(DAY) * DAY
+                } else {
+                    let f = lo.div_euclid(n) * n;
+                    if f < lo { f + n } else { f }
+                };
+                if (hi - first) / n > 64 {
+                    continue;
+                }
+                (0..=64)
+                    .map(|k| first + k * n)
+                    .take_while(|t| *t <= hi)
+                    .collect()
+            }
+            Step::Months(n) => {
+                let s = Stamp::at(lo, false);
+                let mut m = s.year * 12 + i64::try_from(s.month).unwrap_or(1) - 1;
+                if s.day > 1 || s.clock.is_some() {
+                    m += 1;
+                }
+                m += (n - m.rem_euclid(n)) % n;
+                let month_start = |m: i64| {
+                    Stamp {
+                        year: m.div_euclid(12),
+                        month: usize::try_from(m.rem_euclid(12) + 1).unwrap_or(1),
+                        day: 1,
+                        clock: None,
+                    }
+                    .seconds()
+                };
+                (0..64)
+                    .map(|k| month_start(m + k * n))
+                    .take_while(|t| *t <= hi)
+                    .collect()
+            }
+        };
+        if at.len() < 2 || at.len() > most {
+            continue;
+        }
+        let stamps: Vec<Stamp> = at.iter().map(|t| Stamp::at(*t, clock)).collect();
+        let shown = Shown::of(&stamps);
+        let labels: Vec<String> = stamps.iter().map(|s| step.write(shown, *s)).collect();
+        if labels.len() <= fits(&labels) {
+            return at.into_iter().zip(labels).collect();
+        }
+    }
+    Vec::new()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Stamp, readable, stamp};
+    use super::{Stamp, instant, readable, stamp, time_ticks, written};
 
     fn at(labels: &[&str]) -> Vec<(String, f32)> {
         labels
@@ -553,5 +669,55 @@ mod tests {
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
         let out = readable(&at(&refs), true, |_| 4).unwrap();
         assert!(out.len() <= 40 && !out.is_empty());
+    }
+
+    #[test]
+    fn a_time_axis_steps_round_and_reads_back_its_instants() {
+        let day = 86_400;
+        let (lo, clock) = instant("2026-12-22").unwrap();
+        assert!(!clock);
+        assert_eq!(
+            instant(" 2026-12-22T09:30Z "),
+            Some((lo + 9 * 3600 + 1800, true))
+        );
+        assert_eq!(written(lo), "22 Dec");
+        assert_eq!(written(lo + 9 * 3600 + 1800), "22 Dec 09:30");
+        for t in [lo, lo - 400 * day, lo + 4000 * day + 61] {
+            assert_eq!(Stamp::at(t, true).seconds(), t, "{t}");
+        }
+        let hi = instant("2027-01-01").unwrap().0;
+        let ticks = time_ticks(lo, hi, false, 6, |_| 10);
+        let labels: Vec<&str> = ticks.iter().map(|(_, l)| l.as_str()).collect();
+        // A span across a new year writes the year, as a line's dates do.
+        assert_eq!(
+            labels,
+            [
+                "22 Dec 26",
+                "24 Dec 26",
+                "26 Dec 26",
+                "28 Dec 26",
+                "30 Dec 26",
+                "1 Jan 27"
+            ]
+        );
+        assert!(ticks.windows(2).all(|w| w[1].0 - w[0].0 == 2 * day));
+        // Two months take a longer step: weeks from a Monday.
+        let (from, to) = (
+            instant("2026-12-01").unwrap().0,
+            instant("2027-01-31").unwrap().0,
+        );
+        let weeks = time_ticks(from, to, false, 6, |_| 10);
+        assert!((2..=6).contains(&weeks.len()), "{weeks:?}");
+        assert!(
+            weeks
+                .iter()
+                .all(|(t, _)| (t + 3 * day).rem_euclid(7 * day) == 0)
+        );
+        // Clock times over one morning step by round clock times.
+        let run = instant("2026-12-22T09:00:00Z").unwrap().0;
+        let ticks = time_ticks(run, run + 16 * 60 + 26, true, 6, |_| 10);
+        let labels: Vec<&str> = ticks.iter().map(|(_, l)| l.as_str()).collect();
+        assert_eq!(labels, ["09:00", "09:05", "09:10", "09:15"]);
+        assert_eq!(time_ticks(lo, lo, false, 6, |_| 10), []);
     }
 }

@@ -26,6 +26,7 @@ mod scatter;
 mod shares;
 mod slope;
 mod stacked;
+mod timeline;
 mod waterfall;
 
 use skia_safe::Rect;
@@ -60,6 +61,7 @@ use scatter::scatter;
 use shares::shares;
 use slope::slope;
 use stacked::stacked;
+use timeline::timeline;
 use waterfall::waterfall;
 
 /// Vega's view padding around the chart.
@@ -340,6 +342,7 @@ pub(crate) fn scene(
         Layout::Multiples => multiples(&mut ctx),
         Layout::Heatmap => heatmap(&mut ctx),
         Layout::BarLine => barline(&mut ctx),
+        Layout::Timeline => timeline(&mut ctx),
     };
     if ctx.note_unplaced {
         return Err(IntentError::new(
@@ -700,6 +703,12 @@ fn default_subtitle(form: &Form, intent: &Intent) -> String {
             col("hi").unwrap_or_default(),
             col("x").unwrap_or_default()
         ),
+        Layout::Timeline => format!(
+            "{} to {} by {}",
+            col("start").unwrap_or_default(),
+            col("end").unwrap_or_default(),
+            col("x").unwrap_or_default()
+        ),
         Layout::Bump if wide => format!(
             "Rank of {} by {}",
             col("y").unwrap_or_default(),
@@ -863,6 +872,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Histogram => histogram::check(intent)?,
         Layout::BarLine => line_rows(intent)?,
         Layout::Waterfall => waterfall::check(intent)?,
+        Layout::Timeline => timeline::check(intent)?,
         _ => {}
     }
     if intent.note.is_some() && !takes_note(form.layout) {
@@ -888,6 +898,13 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
     }
     if intent.scale.is_some() {
         log_rows(form, intent)?;
+    }
+    if intent.today.is_some() && form.layout != Layout::Timeline {
+        return Err(IntentError::new(
+            "today",
+            format!("form {} draws no today rule", form.name),
+            "drop today, or use timeline",
+        ));
     }
     if intent.total.is_some() && form.layout != Layout::Waterfall {
         return Err(IntentError::new(
@@ -939,6 +956,7 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             | Layout::Diverging
             | Layout::Heatmap
             | Layout::BarLine
+            | Layout::Timeline
     ) && let Some(x) = intent.column("x")
     {
         let mut seen: Vec<String> = Vec::new();
@@ -1105,6 +1123,7 @@ fn takes_axis(layout: Layout) -> bool {
             | Layout::Histogram
             | Layout::Boxes
             | Layout::Bands
+            | Layout::Timeline
     )
 }
 
@@ -1265,6 +1284,13 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
         intent.total = None;
         intent.notes.push(format!(
             "Form {} draws no closing total, so Tiles left total out.",
+            form.name
+        ));
+    }
+    if intent.today.is_some() && form.layout != Layout::Timeline {
+        intent.today = None;
+        intent.notes.push(format!(
+            "Form {} draws no today rule, so Tiles left today out.",
             form.name
         ));
     }

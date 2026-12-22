@@ -722,6 +722,37 @@ fn axis_is_optional_trimmed_cut_and_checked() {
     assert_eq!(e.key, crate::ARGUMENTS, "an axis title is text");
 }
 
+#[test]
+fn today_is_an_optional_number_or_text_and_anything_else_is_refused_in_one_line() {
+    assert_eq!(parse(GOOD).unwrap().today, None);
+    let today = |v: &str| parse(&with("today", v)).unwrap().today;
+    assert_eq!(today("298.5"), Some(Cell::Number(298.5)));
+    assert_eq!(
+        today("\" 298 \""),
+        Some(Cell::Number(298.0)),
+        "text that spells a number is that number, as in a cell"
+    );
+    assert_eq!(
+        today("\" 2026-12-25 \""),
+        Some(Cell::Text("2026-12-25".into())),
+        "a date is kept for the engine to read on the timeline's scale"
+    );
+    for blank in ["null", "\"  \""] {
+        assert_eq!(today(blank), None, "{blank}");
+    }
+    for bad in ["true", "[3]", "1e16", "\"1e16\""] {
+        let e = err(&with("today", bad));
+        assert_eq!(
+            e.to_string(),
+            "today: is neither a number a card can draw nor a date; send today as a number or \
+             an ISO date such as 2026-12-22, as start and end are sent, or drop today",
+            "{bad}"
+        );
+    }
+    let e = err(&with("today", "\"Dec\\u001b[2J 25\""));
+    assert_eq!(e.key, "today", "control characters are refused (ADR-009)");
+}
+
 const OMNI: &str = r#"{
   "v": 1,
   "form": "column",
