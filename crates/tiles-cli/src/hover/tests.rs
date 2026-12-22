@@ -210,3 +210,178 @@ fn keys_pass_and_only_a_legend_press_with_its_drag_and_release_is_kept() {
     );
     assert_eq!(keys.read(b";3M", &targets, at).0, b";3M".to_vec());
 }
+
+/// The paint loop's side on a real card: a readout placed again at once
+/// when a frame only writes the card's rows, and asked again for the
+/// pointer's new cell when the card moves under a still pointer.
+#[test]
+fn a_readout_follows_the_cell_under_the_pointer_when_the_card_moves() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use tiles_term::detect::Route;
+    use tiles_term::kitty;
+
+    use super::{Done, Hover, Shared};
+    use crate::wrap::paint::Painter;
+    use crate::wrap::pictures::CachePictures;
+
+    const SESSION: u64 = 7;
+    let engine = EnginePainter::new().unwrap();
+    let cache = cache("moves");
+    let look = Look {
+        session: Some(SESSION),
+        ..Look::default()
+    };
+    let made_card = make(&signups().to_string(), &engine, &no_rows, &cache, &look).unwrap();
+    let id = made_card.id.clone();
+    let (cols, rows) = made_card.cells;
+    let dir = cache
+        .card_path(&id)
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let mut painter = Painter::new(
+        40,
+        100,
+        Route::KittyPlaceholders,
+        CachePictures::new(&dir, SESSION),
+    )
+    .with_session(SESSION);
+    let (tx, rx) = mpsc::channel();
+    let tx = std::sync::Mutex::new(tx);
+    let mut hover = Hover::new(&dir, Shared::default(), Some((16, 32)), move |d| {
+        let _ = tx.lock().unwrap().send(d);
+    });
+    let next = |hover: &mut Hover, painter: &mut Painter<CachePictures>| -> Vec<u8> {
+        let done: Done = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        hover.done(painter, done)
+    };
+    // The block from screen row 2, the harness's mouse on.
+    let mut screen = b"\x1b[?1049h\x1b[?1003h\x1b[?1006h\x1b[2J\x1b[1;1Hthe reply\r\n".to_vec();
+    for line in tiles_term::block::lines(&id, rows, &made_card.title, usize::from(cols)) {
+        screen.extend(format!("{line}\r\n").into_bytes());
+    }
+    let _ = painter.feed(&screen);
+    let _ = hover.after(&mut painter);
+    let _ = next(&mut hover, &mut painter);
+    assert!(
+        hover
+            .trace
+            .iter()
+            .any(|l| l == &format!("{id} answers the pointer")),
+        "{:?}",
+        hover.trace
+    );
+    let live = Card::new(
+        engine.engine(),
+        tiles_mcp::card::live(&id, &engine, &cache).unwrap(),
+    );
+    let (c, r) = cell_of(&live, &["W6", "482"]);
+    let (row, col) = (1 + r, c);
+    assert_eq!(
+        hover.told(
+            &mut painter,
+            Pointer::Moved {
+                row,
+                col,
+                at: Instant::now()
+            }
+        ),
+        b""
+    );
+    let out = next(&mut hover, &mut painter);
+    let first = crate::wrap::paint::OVER_IMAGES[0];
+    assert!(
+        contains(&out, &format!("i={},p=1", first[0])),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    assert_eq!(hover.shown, Some((id.clone(), live.target(c, r).unwrap())));
+    // The harness writes one of the card's rows again, the same text: the
+    // readout goes with the frame and comes back at once, no ask needed.
+    let token = tiles_term::block::lines(&id, rows, &made_card.title, usize::from(cols))[2].clone();
+    let out = painter.feed(format!("\x1b[4;1H{token}").as_bytes());
+    assert!(contains(&out, &kitty::delete(first[0])));
+    let again = hover.after(&mut painter);
+    assert!(contains(&again, b"a=T"), "placed again at once");
+    assert!(
+        rx.recv_timeout(Duration::from_millis(300)).is_err(),
+        "nothing asked"
+    );
+    // The harness scrolls its view a row: the card moves under the still
+    // pointer, which now stands on the cell above; that cell is asked for.
+    let out = painter.feed(b"\x1b[1;1H\x1b[L");
+    assert!(
+        out.windows(4).any(|w| w == b"a=d,"),
+        "the readout goes with the move"
+    );
+    assert_eq!(
+        hover.after(&mut painter),
+        b"",
+        "asked, not placed from memory"
+    );
+    let _ = next(&mut hover, &mut painter);
+    let moved = live.target(c, r - 1);
+    assert_eq!(
+        hover.shown.as_ref().map(|s| s.1),
+        moved,
+        "the readout names the mark under the pointer now"
+    );
+    assert!(painter.over_card().is_some() == moved.is_some());
+}
+
+fn contains(hay: &[u8], needle: impl AsRef<[u8]>) -> bool {
+    let needle = needle.as_ref();
+    hay.windows(needle.len()).any(|w| w == needle)
+}
+
+#[test]
+fn only_codex_and_opencode_in_kitty_and_ghostty_answer_and_tiles_hover_off_stops_it() {
+    use tiles_term::detect::{Detected, Multiplexer, Route, Terminal};
+
+    use super::wanted;
+    use crate::harness::Harness;
+
+    let at = |terminal, multiplexer, route| Detected {
+        terminal,
+        multiplexer,
+        route,
+        reason: String::new(),
+    };
+    let none = |_: &str| None;
+    let kitty = at(Terminal::Kitty, None, Route::KittyPlaceholders);
+    let ghostty = at(Terminal::Ghostty, None, Route::KittyPlaceholders);
+    for h in [Harness::Codex, Harness::OpenCode] {
+        assert!(wanted(h, &kitty, &none), "{h:?} in kitty");
+        assert!(wanted(h, &ghostty, &none), "{h:?} in Ghostty");
+    }
+    // Claude Code and Pi turn on no mouse of their own in the wrapper's
+    // layouts, or draw the card themselves.
+    for h in [Harness::Claude, Harness::Pi] {
+        assert!(!wanted(h, &kitty, &none), "{h:?}");
+    }
+    // iTerm2 and Warp wait for their checks on a Mac; a multiplexer and
+    // another route keep the card still.
+    for d in [
+        at(Terminal::Iterm2, None, Route::KittyPlaceholders),
+        at(Terminal::Warp, None, Route::KittyPrecut),
+        at(
+            Terminal::Kitty,
+            Some(Multiplexer::Tmux),
+            Route::KittyPlaceholders,
+        ),
+        at(Terminal::Kitty, None, Route::KittyPrecut),
+        at(Terminal::Kitty, None, Route::Text),
+    ] {
+        assert!(!wanted(Harness::Codex, &d, &none), "{d}");
+    }
+    for off in ["off", "OFF", " off "] {
+        let env = |k: &str| (k == "TILES_HOVER").then(|| off.to_string());
+        assert!(!wanted(Harness::Codex, &kitty, &env), "TILES_HOVER={off:?}");
+    }
+    let on = |k: &str| (k == "TILES_HOVER").then(|| "on".to_string());
+    assert!(wanted(Harness::OpenCode, &ghostty, &on));
+}
