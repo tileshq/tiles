@@ -1,0 +1,18 @@
+### tiles update
+ before:
+  which -a: /Users/lume/.local/bin/tiles /opt/homebrew/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles ad68140eee0a tiles 0.3.3 (chart schema 1)
+  /opt/homebrew/bin/tiles -> /opt/homebrew/Cellar/tiles/0.3.2/bin/tiles ab707fc62187 tiles 0.3.2 (chart schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.3 (chart schema 1)
+Homebrew keeps this machine's tiles, /opt/homebrew/bin/tiles; running brew upgrade tileshq/tap/tiles
+tiles at /opt/homebrew/bin/tiles is version 0.3.2
+the other tiles, /Users/lume/.local/bin/tiles, version 0.3.3, is left: Homebrew's tiles, /opt/homebrew/bin/tiles, version 0.3.2, is behind it; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has that release
+a terminal runs /Users/lume/.local/bin/tiles, version 0.3.3
+ exit 0: tiles update
+ after:
+  which -a: /Users/lume/.local/bin/tiles /opt/homebrew/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles ad68140eee0a tiles 0.3.3 (chart schema 1)
+  /opt/homebrew/bin/tiles -> /opt/homebrew/Cellar/tiles/0.3.2/bin/tiles ab707fc62187 tiles 0.3.2 (chart schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.3 (chart schema 1)

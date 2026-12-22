@@ -1,0 +1,31 @@
+### tiles check
+ before:
+  which -a: /Users/lume/.local/bin/tiles /opt/homebrew/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles ad68140eee0a tiles 0.3.3 (chart schema 1)
+  /opt/homebrew/bin/tiles -> /opt/homebrew/Cellar/tiles/0.3.2/bin/tiles ab707fc62187 tiles 0.3.2 (chart schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.3 (chart schema 1)
+pass version: tiles 0.3.3, from release v0.3.3
+fail tiles on PATH: a terminal runs /Users/lume/.local/bin/tiles (version 0.3.3); also on PATH: /opt/homebrew/bin/tiles (version 0.3.2); Homebrew's tiles, /opt/homebrew/bin/tiles, is behind a newer copy; brew upgrade tileshq/tap/tiles brings it level once Homebrew's tap has that release, then tiles update leaves one
+pass terminal: unknown, route text (nothing identified it); cards show in a window beside the terminal
+pass graphics: not asked (stdin and stdout are not terminals); the window beside the terminal needs no answer
+pass cell size: the terminal was not asked, so cards use 16x32 device px (window size: none)
+pass scale: 2 device px per CSS px, the default; the terminal was not asked
+pass rows: the text route needs no TILES_ROWS
+pass motion: no entrance on the text route
+pass opencode: /Users/lume/.opencode/bin/opencode, shown in the window beside the terminal
+pass opencode server: OpenCode 2.6.7 runs as a background service, so tiles run starts it with --standalone to load Tiles in each session; tested with 2.0.32
+pass theme: dark, the default, for every coding tool
+pass cards: /Users/lume/Library/Caches/tiles/cards, 8 saved
+pass card 1f7a60: line, dark theme, a neutral claim (highlighted in the accent), 43 rows
+pass card c1c219: line, dark theme, a neutral claim (highlighted in the accent), 43 rows
+pass card 05d99b: line, dark theme, a neutral claim (highlighted in the accent), 43 rows
+pass card 88e24a: line, dark theme, a neutral claim (highlighted in the accent), 43 rows
+pass card 6f82c9: multi-line, dark theme, a neutral claim (highlighted in the accent), 43 rows
+ exit 1: tiles check
+ after:
+  which -a: /Users/lume/.local/bin/tiles /opt/homebrew/bin/tiles 
+  /Users/lume/.local/bin/tiles -> /Users/lume/.local/bin/tiles ad68140eee0a tiles 0.3.3 (chart schema 1)
+  /opt/homebrew/bin/tiles -> /opt/homebrew/Cellar/tiles/0.3.2/bin/tiles ab707fc62187 tiles 0.3.2 (chart schema 1)
+  ~/.local/bin: tiles 
+  tiles --version: tiles 0.3.3 (chart schema 1)
