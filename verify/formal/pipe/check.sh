@@ -3,8 +3,9 @@
 # ADR-100). Needs a Java 11 or newer runtime and coreutils' timeout;
 # fetches the pinned tla2tools.jar.
 #
-#   sh check.sh          the CI bounds (CI_*.cfg, about 20 minutes), which
-#                        CI's frame model job runs, then the one broken
+#   sh check.sh          the CI bounds (CI_*.cfg, about 20 minutes on a
+#                        4-core machine, 21 to 41 on GitHub's runners),
+#                        which CI's frame model job runs, then the one broken
 #                        variant CI_two.cfg must catch (room-keeps-old)
 #   sh check.sh full     the full bounds (Pipe, Two, Early, Liveness): hours,
 #                        run outside CI; README.md has what each gave
