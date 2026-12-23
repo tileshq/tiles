@@ -4786,6 +4786,67 @@ fn t8_a_title_opening_with_may_as_a_verb_keeps_the_month_it_names() {
     }
 }
 
+/// A lowercase "may" in a title is the common word, not May, so it does not
+/// pull the axis off the month the title does name: "Teams may grow after
+/// the August launch" keeps August on an even step without May (T8).
+#[test]
+fn t8_a_lowercase_may_in_a_title_names_no_month() {
+    let mut v = fixture("line");
+    v["title"] = "Teams may grow after the August launch".into();
+    let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+    let opts = Options {
+        width: 432.0,
+        ..Options::default()
+    };
+    let shown = axis_months(&engine().scene(&parsed, &opts).unwrap());
+    let names: Vec<&str> = shown.iter().map(|(t, _)| t.as_str()).collect();
+    assert!(steps_evenly(&shown), "T8: uneven {names:?}");
+    assert!(names.contains(&"Aug"), "T8 leaves out Aug: {names:?}");
+    assert!(
+        !names.contains(&"May"),
+        "T8 reads \"may\" as May: {names:?}"
+    );
+}
+
+/// A highlighted month comes before a month the title names when both do
+/// not fit on one step: Apr highlighted under a title naming May keeps Apr
+/// (T8).
+#[test]
+fn t8_a_highlighted_month_comes_before_a_title_month() {
+    let mut v = fixture("line");
+    v["title"] = "Teams dipped just before the May launch".into();
+    v["highlight"] = serde_json::json!(["Apr"]);
+    let parsed = tiles_intent::parse(&v.to_string()).unwrap();
+    let opts = Options {
+        width: 432.0,
+        ..Options::default()
+    };
+    let shown = axis_months(&engine().scene(&parsed, &opts).unwrap());
+    let names: Vec<&str> = shown.iter().map(|(t, _)| t.as_str()).collect();
+    assert!(names.len() < 12, "T8: 432 px has no room for all 12");
+    assert!(steps_evenly(&shown), "T8: uneven {names:?}");
+    assert!(names.contains(&"Apr"), "T8 leaves out Apr: {names:?}");
+}
+
+/// When no step of a year or less keeps `YYYY-MM` periods to four ticks, as
+/// over six years, the axis writes one month a year, and that month is the
+/// named one: July for a highlighted July, not January (T8).
+#[test]
+fn t8_a_long_axis_writes_the_named_month_once_a_year() {
+    let rows: Vec<serde_json::Value> = (0..72)
+        .map(|i| serde_json::json!({"m": format!("{}-{:02}", 2020 + i / 12, i % 12 + 1), "v": 100 + i}))
+        .collect();
+    let mut v = intent("line", &serde_json::json!({"x": "m", "y": "v"}), &rows);
+    v["highlight"] = serde_json::json!(["2022-07"]);
+    let shown = axis_months(&scene_of(&v).unwrap());
+    let names: Vec<&str> = shown.iter().map(|(t, _)| t.as_str()).collect();
+    assert!(names.len() >= 2, "T8: {names:?}");
+    assert!(
+        names.iter().all(|t| t.starts_with("Jul ")),
+        "T8 writes a month other than Jul: {names:?}"
+    );
+}
+
 #[test]
 fn negative_ranked_values_stay_on_the_card() {
     let e = engine();
