@@ -1,0 +1,139 @@
+tiles session 18dcf6d4aa776900 on the kitty-precut route, 41 rows by 124 columns
+    408.7 resized to 41 by 128; 0 cards kept until placed again
+  22753.1 2e190b in the cache
+  22753.1 2e190b rows 1..=23 of None asked of the cutter
+  22753.1 2e190b rows 1..=23 of Some(1) asked of the cutter
+  22753.1 2e190b rows 1..=23 of Some(2) asked of the cutter
+  22753.1 2e190b rows 1..=23 of Some(3) asked of the cutter
+  22753.1 2e190b rows 1..=23 of Some(4) asked of the cutter
+  22753.1 2e190b rows 1..=23 of Some(5) asked of the cutter
+  22753.1 2e190b rows 1..=23 of Some(6) asked of the cutter
+  22753.1 2e190b rows 1..=23 of Some(7) asked of the cutter
+  22753.1 2e190b rows 1..=23 of Some(8) asked of the cutter
+  22803.1 2e190b rows 1..=23 of None cut
+  22803.1 2e190b rows 1..=23 of Some(1) cut
+  22803.1 2e190b rows 1..=23 of Some(2) cut
+  22803.1 2e190b rows 1..=23 of Some(3) cut
+  22803.1 2e190b rows 1..=23 of Some(4) cut
+  22803.1 2e190b rows 1..=23 of Some(5) cut
+  22803.1 2e190b rows 1..=23 of Some(6) cut
+  22803.1 2e190b rows 1..=23 of Some(7) cut
+  22807.4 2e190b rows 1..=23 of Some(8) cut
+  22807.4 2e190b entrance of 8 frames queued
+  23085.1 2e190b entrance in the terminal
+  27583.4 2e190b entrance starts
+  27583.4 2e190b rows 1 to 23 placed frame 1 at screen row 9
+  27644.5 2e190b rows 1 to 23 placed frame 2 at screen row 9
+  27723.3 2e190b rows 1 to 23 placed frame 3 at screen row 9
+  27763.1 2e190b rows 1 to 23 placed frame 4 at screen row 9
+  27798.2 2e190b rows 1 to 23 placed frame 5 at screen row 9
+  27833.5 2e190b rows 1 to 23 placed frame 6 at screen row 9
+  27885.7 2e190b rows 1 to 23 placed frame 7 at screen row 9
+  27941.9 2e190b rows 1 to 23 placed frame 8 at screen row 9
+  27994.7 2e190b rows 1 to 23 placed settled at screen row 9
+  27994.7 2e190b entrance over
+  29983.9 row 31 written back from column 5 over 64 columns
+  29983.9 row 31 written back from column 5 over 12 columns
+  29983.9 row 31 written back from column 5 over 64 columns
+  29983.9 2e190b rows 1 to 23 placed settled at screen row 8
+  30003.4 2e190b whole: rows 1 to 23 from screen row 8
+  30136.7 row 29 written back from column 5 over 64 columns
+  30136.7 row 30 written back from column 5 over 64 columns
+  30136.7 2e190b rows 1 to 23 placed settled at screen row 6
+  38080.0 row 6 written back from column 5 over 64 columns
+  38080.0 row 7 written back from column 5 over 64 columns
+  38080.0 row 8 written back from column 5 over 64 columns
+  38080.0 2e190b rows 1 to 23 placed settled at screen row 9
+  38592.7 row 29 written back from column 5 over 64 columns
+  38592.7 row 30 written back from column 5 over 64 columns
+  38592.7 row 31 written back from column 5 over 64 columns
+  38592.7 2e190b rows 1 to 23 placed settled at screen row 6
+  39163.6 row 6 written back from column 5 over 64 columns
+  39163.6 row 7 written back from column 5 over 64 columns
+  39163.6 row 8 written back from column 5 over 64 columns
+  39163.6 2e190b rows 1 to 23 placed settled at screen row 9
+  39698.1 row 29 written back from column 5 over 64 columns
+  39698.1 row 30 written back from column 5 over 64 columns
+  39698.1 row 31 written back from column 5 over 64 columns
+  39698.1 2e190b rows 1 to 23 placed settled at screen row 6
+  40263.3 row 6 written back from column 5 over 64 columns
+  40263.3 row 7 written back from column 5 over 64 columns
+  40263.3 row 8 written back from column 5 over 64 columns
+  40263.3 2e190b rows 1 to 23 placed settled at screen row 9
+  40773.9 row 29 written back from column 5 over 64 columns
+  40773.9 row 30 written back from column 5 over 64 columns
+  40773.9 row 31 written back from column 5 over 64 columns
+  40773.9 2e190b rows 1 to 23 placed settled at screen row 6
+  41324.0 row 6 written back from column 5 over 64 columns
+  41324.0 row 7 written back from column 5 over 64 columns
+  41324.0 row 8 written back from column 5 over 64 columns
+  41324.0 2e190b rows 1 to 23 placed settled at screen row 9
+  41842.7 row 29 written back from column 5 over 64 columns
+  41842.7 row 30 written back from column 5 over 64 columns
+  41842.7 row 31 written back from column 5 over 64 columns
+  41842.7 2e190b rows 1 to 23 placed settled at screen row 6
+  42403.4 row 6 written back from column 5 over 64 columns
+  42403.4 row 7 written back from column 5 over 64 columns
+  42403.4 row 8 written back from column 5 over 64 columns
+  42403.4 2e190b rows 1 to 23 placed settled at screen row 9
+  42902.2 row 29 written back from column 5 over 64 columns
+  42902.2 row 30 written back from column 5 over 64 columns
+  42902.2 row 31 written back from column 5 over 64 columns
+  42902.2 2e190b rows 1 to 23 placed settled at screen row 6
+  43457.6 row 6 written back from column 5 over 64 columns
+  43457.6 row 7 written back from column 5 over 64 columns
+  43457.6 row 8 written back from column 5 over 64 columns
+  43457.6 2e190b rows 1 to 23 placed settled at screen row 9
+  43986.2 row 29 written back from column 5 over 64 columns
+  43986.2 row 30 written back from column 5 over 64 columns
+  43986.2 row 31 written back from column 5 over 64 columns
+  43986.2 2e190b rows 1 to 23 placed settled at screen row 6
+  44539.9 row 6 written back from column 5 over 64 columns
+  44539.9 row 7 written back from column 5 over 64 columns
+  44539.9 row 8 written back from column 5 over 64 columns
+  44539.9 2e190b rows 1 to 23 placed settled at screen row 9
+  45049.1 row 29 written back from column 5 over 64 columns
+  45049.1 row 30 written back from column 5 over 64 columns
+  45049.1 row 31 written back from column 5 over 64 columns
+  45049.1 2e190b rows 1 to 23 placed settled at screen row 6
+  45606.6 row 6 written back from column 5 over 64 columns
+  45606.6 row 7 written back from column 5 over 64 columns
+  45606.6 row 8 written back from column 5 over 64 columns
+  45606.6 2e190b rows 1 to 23 placed settled at screen row 9
+  46113.6 row 29 written back from column 5 over 64 columns
+  46113.6 row 30 written back from column 5 over 64 columns
+  46113.6 row 31 written back from column 5 over 64 columns
+  46113.6 2e190b rows 1 to 23 placed settled at screen row 6
+  46662.9 row 6 written back from column 5 over 64 columns
+  46662.9 row 7 written back from column 5 over 64 columns
+  46662.9 row 8 written back from column 5 over 64 columns
+  46662.9 2e190b rows 1 to 23 placed settled at screen row 9
+  47171.9 row 29 written back from column 5 over 64 columns
+  47171.9 row 30 written back from column 5 over 64 columns
+  47171.9 row 31 written back from column 5 over 64 columns
+  47171.9 2e190b rows 1 to 23 placed settled at screen row 6
+  47727.7 row 6 written back from column 5 over 64 columns
+  47727.7 row 7 written back from column 5 over 64 columns
+  47727.7 row 8 written back from column 5 over 64 columns
+  47727.7 2e190b rows 1 to 23 placed settled at screen row 9
+  48240.8 row 29 written back from column 5 over 64 columns
+  48240.8 row 30 written back from column 5 over 64 columns
+  48240.8 row 31 written back from column 5 over 64 columns
+  48240.8 2e190b rows 1 to 23 placed settled at screen row 6
+  48785.7 row 6 written back from column 5 over 64 columns
+  48785.7 row 7 written back from column 5 over 64 columns
+  48785.7 row 8 written back from column 5 over 64 columns
+  48785.7 2e190b rows 1 to 23 placed settled at screen row 9
+  49292.3 row 29 written back from column 5 over 64 columns
+  49292.3 row 30 written back from column 5 over 64 columns
+  49292.3 row 31 written back from column 5 over 64 columns
+  49292.3 2e190b rows 1 to 23 placed settled at screen row 6
+  49840.9 row 6 written back from column 5 over 64 columns
+  49840.9 row 7 written back from column 5 over 64 columns
+  49840.9 row 8 written back from column 5 over 64 columns
+  49840.9 2e190b rows 1 to 23 placed settled at screen row 9
+  50362.3 row 29 written back from column 5 over 64 columns
+  50362.3 row 30 written back from column 5 over 64 columns
+  50362.3 row 31 written back from column 5 over 64 columns
+  50362.3 2e190b rows 1 to 23 placed settled at screen row 6
+  59224.4 resized to 41 by 124; 0 cards kept until placed again

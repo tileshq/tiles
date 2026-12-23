@@ -1,0 +1,158 @@
+tiles session 18df42c60d1b2038 on the kitty-precut route, 41 rows by 124 columns
+    406.4 resized to 41 by 128; 0 cards kept until placed again
+  28150.9 92ae0a in the cache
+  28150.9 92ae0a entrance of 8 frames queued
+  28419.4 92ae0a entrance in the terminal
+  30838.2 92ae0a entrance starts
+  30838.2 92ae0a rows 1 to 23 placed frame 1 at screen row 11
+  30910.4 92ae0a rows 1 to 23 placed frame 2 at screen row 11
+  30944.3 92ae0a rows 1 to 23 placed frame 3 at screen row 11
+  30988.6 92ae0a rows 1 to 23 placed frame 4 at screen row 11
+  31039.5 92ae0a rows 1 to 23 placed frame 5 at screen row 11
+  31100.3 92ae0a rows 1 to 23 placed frame 6 at screen row 11
+  31148.5 92ae0a rows 1 to 23 placed frame 7 at screen row 11
+  31203.0 92ae0a rows 1 to 23 placed frame 8 at screen row 11
+  31253.5 92ae0a rows 1 to 23 placed settled at screen row 11
+  31253.5 92ae0a entrance over
+  31735.7 92ae0a whole: rows 1 to 23 from screen row 10
+  31735.7 row 33 written back from column 5 over 64 columns
+  31735.7 row 33 written back from column 5 over 64 columns
+  31735.7 92ae0a rows 1 to 23 placed settled at screen row 10
+  31820.7 row 31 written back from column 5 over 64 columns
+  31820.7 row 32 written back from column 5 over 64 columns
+  31820.7 92ae0a rows 1 to 23 placed settled at screen row 8
+  31964.0 row 29 written back from column 5 over 64 columns
+  31964.0 row 30 written back from column 5 over 64 columns
+  31964.0 92ae0a rows 1 to 23 placed settled at screen row 6
+  37826.2 row 6 written back from column 5 over 64 columns
+  37826.2 row 7 written back from column 5 over 64 columns
+  37826.2 row 8 written back from column 5 over 64 columns
+  37826.2 row 9 written back from column 5 over 64 columns
+  37826.2 row 10 written back from column 5 over 64 columns
+  37826.2 92ae0a rows 1 to 22 placed settled at screen row 11
+  38345.5 row 29 written back from column 5 over 64 columns
+  38345.5 row 30 written back from column 5 over 64 columns
+  38345.5 row 31 written back from column 5 over 64 columns
+  38345.5 row 32 written back from column 5 over 64 columns
+  38345.5 92ae0a rows 1 to 23 placed settled at screen row 6
+  38897.5 row 6 written back from column 5 over 64 columns
+  38897.5 row 7 written back from column 5 over 64 columns
+  38897.5 row 8 written back from column 5 over 64 columns
+  38897.5 row 9 written back from column 5 over 64 columns
+  38897.5 row 10 written back from column 5 over 64 columns
+  38897.5 92ae0a rows 1 to 22 placed settled at screen row 11
+  39428.7 row 29 written back from column 5 over 64 columns
+  39428.7 row 30 written back from column 5 over 64 columns
+  39428.7 row 31 written back from column 5 over 64 columns
+  39428.7 row 32 written back from column 5 over 64 columns
+  39428.7 92ae0a rows 1 to 23 placed settled at screen row 6
+  39999.1 row 6 written back from column 5 over 64 columns
+  39999.1 row 7 written back from column 5 over 64 columns
+  39999.1 row 8 written back from column 5 over 64 columns
+  39999.1 row 9 written back from column 5 over 64 columns
+  39999.1 row 10 written back from column 5 over 64 columns
+  39999.1 92ae0a rows 1 to 22 placed settled at screen row 11
+  40505.2 row 29 written back from column 5 over 64 columns
+  40505.2 row 30 written back from column 5 over 64 columns
+  40505.2 row 31 written back from column 5 over 64 columns
+  40505.2 row 32 written back from column 5 over 64 columns
+  40505.2 92ae0a rows 1 to 23 placed settled at screen row 6
+  41059.4 row 6 written back from column 5 over 64 columns
+  41059.4 row 7 written back from column 5 over 64 columns
+  41059.4 row 8 written back from column 5 over 64 columns
+  41059.4 row 9 written back from column 5 over 64 columns
+  41059.4 row 10 written back from column 5 over 64 columns
+  41059.4 92ae0a rows 1 to 22 placed settled at screen row 11
+  41567.5 row 29 written back from column 5 over 64 columns
+  41567.5 row 30 written back from column 5 over 64 columns
+  41567.5 row 31 written back from column 5 over 64 columns
+  41567.5 row 32 written back from column 5 over 64 columns
+  41567.5 92ae0a rows 1 to 23 placed settled at screen row 6
+  42176.8 row 6 written back from column 5 over 64 columns
+  42176.8 row 7 written back from column 5 over 64 columns
+  42176.8 row 8 written back from column 5 over 64 columns
+  42176.8 row 9 written back from column 5 over 64 columns
+  42176.8 row 10 written back from column 5 over 64 columns
+  42176.8 92ae0a rows 1 to 22 placed settled at screen row 11
+  42698.3 row 29 written back from column 5 over 64 columns
+  42698.3 row 30 written back from column 5 over 64 columns
+  42698.3 row 31 written back from column 5 over 64 columns
+  42698.3 row 32 written back from column 5 over 64 columns
+  42698.3 92ae0a rows 1 to 23 placed settled at screen row 6
+  43263.4 row 6 written back from column 5 over 64 columns
+  43263.4 row 7 written back from column 5 over 64 columns
+  43263.4 row 8 written back from column 5 over 64 columns
+  43263.4 row 9 written back from column 5 over 64 columns
+  43263.4 row 10 written back from column 5 over 64 columns
+  43263.4 92ae0a rows 1 to 22 placed settled at screen row 11
+  43759.8 row 29 written back from column 5 over 64 columns
+  43759.8 row 30 written back from column 5 over 64 columns
+  43759.8 row 31 written back from column 5 over 64 columns
+  43759.8 row 32 written back from column 5 over 64 columns
+  43759.8 92ae0a rows 1 to 23 placed settled at screen row 6
+  44308.6 row 6 written back from column 5 over 64 columns
+  44308.6 row 7 written back from column 5 over 64 columns
+  44308.6 row 8 written back from column 5 over 64 columns
+  44308.6 row 9 written back from column 5 over 64 columns
+  44308.6 row 10 written back from column 5 over 64 columns
+  44308.6 92ae0a rows 1 to 22 placed settled at screen row 11
+  44830.8 row 29 written back from column 5 over 64 columns
+  44830.8 row 30 written back from column 5 over 64 columns
+  44830.8 row 31 written back from column 5 over 64 columns
+  44830.8 row 32 written back from column 5 over 64 columns
+  44830.8 92ae0a rows 1 to 23 placed settled at screen row 6
+  45405.1 row 6 written back from column 5 over 64 columns
+  45405.1 row 7 written back from column 5 over 64 columns
+  45405.1 row 8 written back from column 5 over 64 columns
+  45405.1 row 9 written back from column 5 over 64 columns
+  45405.1 row 10 written back from column 5 over 64 columns
+  45405.1 92ae0a rows 1 to 22 placed settled at screen row 11
+  45939.7 row 29 written back from column 5 over 64 columns
+  45939.7 row 30 written back from column 5 over 64 columns
+  45939.7 row 31 written back from column 5 over 64 columns
+  45939.7 row 32 written back from column 5 over 64 columns
+  45939.7 92ae0a rows 1 to 23 placed settled at screen row 6
+  46473.1 row 6 written back from column 5 over 64 columns
+  46473.1 row 7 written back from column 5 over 64 columns
+  46473.1 row 8 written back from column 5 over 64 columns
+  46473.1 row 9 written back from column 5 over 64 columns
+  46473.1 row 10 written back from column 5 over 64 columns
+  46473.1 92ae0a rows 1 to 22 placed settled at screen row 11
+  46991.3 row 29 written back from column 5 over 64 columns
+  46991.3 row 30 written back from column 5 over 64 columns
+  46991.3 row 31 written back from column 5 over 64 columns
+  46991.3 row 32 written back from column 5 over 64 columns
+  46991.3 92ae0a rows 1 to 23 placed settled at screen row 6
+  47549.5 row 6 written back from column 5 over 64 columns
+  47549.5 row 7 written back from column 5 over 64 columns
+  47549.5 row 8 written back from column 5 over 64 columns
+  47549.5 row 9 written back from column 5 over 64 columns
+  47549.5 row 10 written back from column 5 over 64 columns
+  47549.5 92ae0a rows 1 to 22 placed settled at screen row 11
+  48056.9 row 29 written back from column 5 over 64 columns
+  48056.9 row 30 written back from column 5 over 64 columns
+  48056.9 row 31 written back from column 5 over 64 columns
+  48056.9 row 32 written back from column 5 over 64 columns
+  48056.9 92ae0a rows 1 to 23 placed settled at screen row 6
+  48623.1 row 6 written back from column 5 over 64 columns
+  48623.1 row 7 written back from column 5 over 64 columns
+  48623.1 row 8 written back from column 5 over 64 columns
+  48623.1 row 9 written back from column 5 over 64 columns
+  48623.1 row 10 written back from column 5 over 64 columns
+  48623.1 92ae0a rows 1 to 22 placed settled at screen row 11
+  49142.5 row 29 written back from column 5 over 64 columns
+  49142.5 row 30 written back from column 5 over 64 columns
+  49142.5 row 31 written back from column 5 over 64 columns
+  49142.5 row 32 written back from column 5 over 64 columns
+  49142.5 92ae0a rows 1 to 23 placed settled at screen row 6
+  49711.3 row 6 written back from column 5 over 64 columns
+  49711.3 row 7 written back from column 5 over 64 columns
+  49711.3 row 8 written back from column 5 over 64 columns
+  49711.3 row 9 written back from column 5 over 64 columns
+  49711.3 row 10 written back from column 5 over 64 columns
+  49711.3 92ae0a rows 1 to 22 placed settled at screen row 11
+  50222.9 row 29 written back from column 5 over 64 columns
+  50222.9 row 30 written back from column 5 over 64 columns
+  50222.9 row 31 written back from column 5 over 64 columns
+  50222.9 row 32 written back from column 5 over 64 columns
+  50222.9 92ae0a rows 1 to 23 placed settled at screen row 6

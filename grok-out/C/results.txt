@@ -1,0 +1,22 @@
+row: C
+status: PASS
+plain build: yes
+terminal: Warp 0.2026.12.16.08.18.00
+Warp setup clicks: none; shell answered warpready-OK; no Safari
+PR 130: 34d9b8ae09917c3e33dfabf15c17719a3d020f16
+main: e72a8c92a203ca8019897082b059226b19214830
+lib: f2e2261840be117be684fb762922d3cb40f576db sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Grok weekly % before: 86.9% baseline at 01:49 Lisbon (live meter not available)
+Grok weekly % after: live meter not available
+row wall time: 194s
+build time 34d9b8ae: 38s
+build time e72a8c92: 38s
+prompt-to-card seconds pr130: 13
+prompt-to-card seconds main: 15
+tiles session pr130: tiles session 18df42c60d1b2038 on the kitty-precut route, 41 rows by 124 columns
+tiles session main: tiles session 18dcf6d4aa776900 on the kitty-precut route, 41 rows by 124 columns
+pr130 whole: 92ae0a whole: rows 1 to 23 from screen row 10
+main whole: 2e190b whole: rows 1 to 23 from screen row 8
+scroll: 12 PageUp/PageDown pairs on each build; card moved with the text; no stale, cut, or doubled picture in the stills
+note: first C-pr130.sh run printed VOID row HERDR/WARP env leaked because the verbatim BSD sed clear did not match; rerun used an awk clear and the leak check then passed
+note: leftover Ghostty network-volume permission dialog stayed on screen and was not clicked
