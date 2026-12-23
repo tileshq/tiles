@@ -702,6 +702,7 @@ fn run_composed(
             background: replies.and_then(|r| r.background),
             session: setup.session,
             panel: harness.side_panel(),
+            ignored: setup.detected.ignored,
         },
         cache: &setup.cache,
         frames: setup.motion.frames(),
@@ -845,6 +846,7 @@ fn launch(args: &[String], sources: &[&dyn Source], from_shell: bool) -> Result<
                 background: replies.as_ref().and_then(|r| r.background),
                 session: setup.session,
                 panel: args.harness.side_panel(),
+                ignored: detected.ignored,
             };
             wrap::run(session, &plan.launch, detected.route, motion, &cache)
                 .map_err(|e| e.to_string())
@@ -888,6 +890,7 @@ mod tests {
             multiplexer: None,
             route,
             reason: String::new(),
+            ignored: None,
         };
         let screen = Screen {
             size: (30, 120),
@@ -1380,6 +1383,7 @@ mod tests {
                 multiplexer: None,
                 route: Route::KittyPrecut,
                 reason: String::new(),
+                ignored: None,
             };
             let screen = Screen {
                 size: (40, 120),

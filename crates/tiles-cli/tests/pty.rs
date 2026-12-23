@@ -1012,6 +1012,12 @@ const WAYS: &[&str] = &[
 /// Runs `line` in a pseudo-terminal with only `vars` naming the terminal,
 /// which answers device attributes once asked; returns every byte written.
 fn typed(lab: &Lab, line: &str, vars: Vars) -> Vec<u8> {
+    typed_answering(lab, line, vars, b"\x1b[?1;2c")
+}
+
+/// [`typed`] in a terminal that answers `answer` once asked device
+/// attributes.
+fn typed_answering(lab: &Lab, line: &str, vars: Vars, answer: &[u8]) -> Vec<u8> {
     use std::io::Write as _;
     let (mut pty, pts) = pty_process::blocking::open().unwrap();
     pty.resize(pty_process::Size::new(40, 120)).unwrap();
@@ -1041,7 +1047,7 @@ fn typed(lab: &Lab, line: &str, vars: Vars) -> Vec<u8> {
         }
         if !answered && has(&out, b"\x1b[c") {
             answered = true;
-            pty.write_all(b"\x1b[?1;2c").unwrap();
+            pty.write_all(answer).unwrap();
         }
     }
     let _ = child.wait();
@@ -1183,6 +1189,55 @@ fn doctor_and_check_say_the_graphics_question_was_not_asked() {
     assert!(
         check.contains("fail graphics: kitty not asked, sixel no, for the text route"),
         "{check}"
+    );
+    done(&lab);
+}
+
+/// A Ghostty opened with `open -na` from a shell in a herdr pane keeps the
+/// pane's `HERDR_*` but answers XTVERSION itself, where herdr answers
+/// libghostty: it is Ghostty alone, on the placeholder route, and says why.
+#[test]
+fn doctor_names_a_ghostty_opened_from_a_herdr_pane_ghostty_alone() {
+    let lab = quiet_lab("stray-herdr");
+    let vars: Vars = &[
+        ("TERM", "xterm-ghostty"),
+        ("TERM_PROGRAM", "ghostty"),
+        ("TERM_PROGRAM_VERSION", "1.4.0"),
+        (
+            "GHOSTTY_RESOURCES_DIR",
+            "/Applications/Ghostty.app/Contents/Resources/ghostty",
+        ),
+        ("HERDR_ENV", "1"),
+        ("HERDR_PANE_ID", "w1-t1-p2"),
+        ("HERDR_SOCKET_PATH", "/tmp/herdr-gone.sock"),
+        ("HERDR_TAB_ID", "w1-t1"),
+        ("HERDR_WORKSPACE_ID", "w1"),
+    ];
+    let ghostty = b"\x1b_Gi=31;OK\x1b\\\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62;22;52c";
+    let doctor = printed(&typed_answering(
+        &lab,
+        "\"$TILES\" doctor | head -5",
+        vars,
+        ghostty,
+    ));
+    assert!(
+        doctor.contains(
+            "terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty; HERDR_* ignored: \
+             Ghostty answered XTVERSION itself, where herdr answers libghostty)"
+        ),
+        "{doctor}"
+    );
+    // herdr's own answer keeps it herdr.
+    let herdr = b"\x1b_Gi=31;OK\x1b\\\x1bP>|libghostty 1.4.0\x1b\\\x1b[?62;22c";
+    let doctor = printed(&typed_answering(
+        &lab,
+        "\"$TILES\" doctor | head -5",
+        vars,
+        herdr,
+    ));
+    assert!(
+        doctor.contains("terminal: ghostty inside herdr, route kitty-precut"),
+        "{doctor}"
     );
     done(&lab);
 }

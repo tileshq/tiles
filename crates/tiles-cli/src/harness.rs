@@ -801,6 +801,7 @@ mod tests {
             multiplexer,
             route,
             reason: String::new(),
+            ignored: None,
         }
     }
 

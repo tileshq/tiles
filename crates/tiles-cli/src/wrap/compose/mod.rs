@@ -588,7 +588,7 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
     let own_cell = std::env::var_os("TILES_CELL_PX").is_some();
     let mut cell_window = winsize_cell_px();
     note(run, at, cell);
-    let mut trace = open_trace(motion.session, route, at);
+    let mut trace = open_trace(&motion, route, at);
     if let (Some(file), Some(why)) = (&mut trace, &recorder.2) {
         let _ = writeln!(
             file,
