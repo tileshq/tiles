@@ -2946,19 +2946,22 @@ class CiWorkflow(unittest.TestCase):
                 self.assertTrue([run for run in lib if "--" in run and module in run[run.index("--") + 1:]], path)
         self.assertTrue(found)
         ci = yaml_subset(self.workflow("ci.yml"))
-        fixed = 0
-        for step in ci["jobs"]["rust-test"]["steps"]:
-            run = shlex.split(step.get("run", "").split("\n", 1)[0])
-            if run[:2] != ["cargo", "test"]:
-                continue
-            only = {run[i + 1] for i, token in enumerate(run[:-1]) if token == "--test"}
-            if only and not only & stems:
-                continue
-            fixed += 1
-            env = step.get("env") or {}
-            self.assertEqual(env.get("PROPTEST_CASES"), "256", step["name"])
-            self.assertRegex(env.get("PROPTEST_RNG_SEED", ""), r"^\d+$", step["name"])
-        self.assertTrue(fixed)
+        # Linux runs the tests in rust-test, macOS in rust-macos (ADR-188).
+        for name in ("rust-test", "rust-macos"):
+            self.assertIn(name, list(ci["jobs"]), f"ci.yml has no {name} job")
+            fixed = 0
+            for step in ci["jobs"][name]["steps"]:
+                run = shlex.split(step.get("run", "").split("\n", 1)[0])
+                if run[:2] != ["cargo", "test"]:
+                    continue
+                only = {run[i + 1] for i, token in enumerate(run[:-1]) if token == "--test"}
+                if only and not only & stems:
+                    continue
+                fixed += 1
+                env = step.get("env") or {}
+                self.assertEqual(env.get("PROPTEST_CASES"), "256", f"{name}: {step['name']}")
+                self.assertRegex(env.get("PROPTEST_RNG_SEED", ""), r"^\d+$", f"{name}: {step['name']}")
+            self.assertTrue(fixed, f"{name} runs no property test")
 
     def test_the_bench_job_compares_a_pull_request_with_its_first_parent(self):
         doc = yaml_subset(self.workflow("ci.yml"))

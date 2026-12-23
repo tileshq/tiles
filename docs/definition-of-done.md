@@ -15,7 +15,7 @@ The reasons are in [ADR-007](adr/ADR-007-stack-and-delivery.md) for engineering,
 3. **The code is formatted** by rustfmt with the repository's settings.
    Checked by: ci `rust-lint` · file `rustfmt.toml`
 4. **Clippy passes with warnings as errors**, with the `all` and `pedantic` groups on for every crate, and the lints past them that find faults ([ADR-152](adr/ADR-152-lints-past-pedantic-and-pane-state-checked-in-debug-builds.md)). A lint is allowed only at the narrowest item, with a comment saying why.
-   Checked by: ci `rust-lint` · lint `clippy::all` · lint `clippy::pedantic`
+   Checked by: ci `rust-lint` · ci `rust-macos` · lint `clippy::all` · lint `clippy::pedantic`
 5. **No unsafe code and no undocumented public item** in our crates. skia-safe holds the unsafe boundary (ADR-002).
    Checked by: lint `unsafe_code` · lint `missing_docs` · ci `rust-lint`
 6. **Every dependency has a permissive licence.** The allow-list in `deny.toml` refuses GPL, AGPL and LGPL, and any licence it does not name. Copyleft is refused because the official binary carries a proprietary design pack and the paid build links closed crates ([ADR-038](adr/ADR-038-open-core-split.md)), and a copyleft dependency's terms would reach both.
