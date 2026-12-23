@@ -776,7 +776,14 @@ fn sgr_motion_places_the_readout_and_a_legend_press_sends_the_card_again() {
     let motion = format!("\x1b[<35;{};{}M", c + 1, 1 + r + 1);
     let (out, told) = keys.read(motion.as_bytes(), &targets, at);
     assert_eq!(out, motion.as_bytes().to_vec());
-    assert_eq!(told, vec![Pointer::Moved { row: 1 + r, col: c, at }]);
+    assert_eq!(
+        told,
+        vec![Pointer::Moved {
+            row: 1 + r,
+            col: c,
+            at
+        }]
+    );
     let mut out = hover.told(&mut painter, told[0]);
     out.extend(next(&rx, &mut hover, &mut painter));
     let first = crate::wrap::paint::OVER_IMAGES[0];
@@ -800,5 +807,8 @@ fn sgr_motion_places_the_readout_and_a_legend_press_sends_the_card_again() {
     out.extend(hover.after(&mut painter));
     out.extend(hover.after(&mut painter));
     let sends = out.windows(resent.len()).filter(|w| w == resent).count();
-    assert_eq!(sends, 1, "the card goes out again once with the series hidden");
+    assert_eq!(
+        sends, 1,
+        "the card goes out again once with the series hidden"
+    );
 }
