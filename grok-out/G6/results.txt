@@ -1,0 +1,15 @@
+job: G6
+status: VOID
+plain build: yes
+sha PR 197: e44725f1ec9070c84f6c2c6c4c09c88ab875c666
+terminal: Ghostty 1.4.0
+job wall time: 0s of live Ghostty work; job not started because the leftover prompt covers the screen
+release build time PR 197 e44725f1: 40.592s
+render route: none
+pane, pane_state, narrow-pane: NOT RUN
+lib: f2e2261840be117be684fb762922d3cb40f576db sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Grok weekly % before: 0.3% baseline at 10:45 Lisbon 23 Dec 2026 (live meter not readable on this VM)
+Grok weekly % after: live meter not readable on this VM
+reason: leftover SecurityAgent prompt from G3 is still on screen: "macFUSE is trying to install a new helper tool. Enter your password to allow this." The prompt was not clicked. It covers the centre of the screen, so stills of the job window do not count. Hover clicks were not sent, because they would land on the password prompt.
+leftover prompt: macFUSE helper-tool password prompt (SecurityAgent), not clickable under the rules
+still: G6-covered.png (plain build)
