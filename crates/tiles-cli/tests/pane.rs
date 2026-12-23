@@ -520,6 +520,47 @@ fn the_stress_grid_redraws_one_picture_per_scroll_step() {
     assert!(has(&out, "rows 3–42 of 120".as_bytes()));
 }
 
+// On a terminal that places pictures again, a stress grid scroll still
+// sends only the rows in view: each step is a new picture, so the rows out
+// of view would never be shown.
+#[cfg(debug_assertions)]
+#[test]
+fn a_stress_grid_scroll_sends_only_the_rows_in_view_where_pictures_are_placed_again() {
+    const SHORT_ROWS: u16 = 24;
+    let mut pane = Pane::start_in(
+        "stress-place",
+        &fixture("table-stress.json"),
+        GHOSTTY,
+        (SHORT_ROWS, COLS),
+        None,
+    );
+    let from = pane.first_frame();
+    pane.send(DOWN);
+    let scrolled = pane.wait_from(from, "rows 2–41 of 120".as_bytes());
+    let end = pane.wait_from(scrolled, b"\x1b[?2026l");
+    let step = pane.seen[from..end].to_vec();
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        !has(&step, b"\x1b_Ga=t,"),
+        "the whole grid sent to be placed in part"
+    );
+    let shown = b"\x1b_Ga=T,f=32,o=z,t=d,q=2,C=1,";
+    let at = step
+        .windows(shown.len())
+        .position(|w| w == shown)
+        .expect("the step shows a picture");
+    let head = String::from_utf8_lossy(&step[at..(at + 200).min(step.len())]).into_owned();
+    let height: u32 = head
+        .split([',', ';'])
+        .find_map(|f| f.strip_prefix("v="))
+        .and_then(|v| v.parse().ok())
+        .expect("the picture's height");
+    let view = u32::from(SHORT_ROWS - 1) * u32::from(CELL.1);
+    assert!(height <= view, "{height} px sent for a {view} px view");
+}
+
 /// Sends the pane SIGWINCH, as a terminal does when its window changes,
 /// whether or not the size did.
 fn winch(pane: &Pane) {

@@ -524,13 +524,13 @@ impl App<'_> {
     }
 
     /// The bytes that send slot `i` as image `id` and show its rows in
-    /// view: its whole picture, placed in part, where a scroll places it
-    /// again ([`Moves::Place`]), else a picture of those rows alone, or
+    /// view: a dashboard card's whole picture, placed in part, where a
+    /// scroll places it again ([`Moves::Place`]), else a picture of those rows alone, or
     /// nothing when none of it shows.
     fn card_bytes(&mut self, i: usize, id: u32) -> Result<Vec<u8>, String> {
-        let shown = self.shown(i);
+        let place = self.moves == Moves::Place && matches!(self.content, Content::Dashboard { .. });
         let off_right = self.slots[i].at.0 >= self.size.1;
-        if off_right || (shown.is_none() && self.moves == Moves::Recut) {
+        if off_right || (self.shown(i).is_none() && !place) {
             return Ok(Vec::new());
         }
         let frame = self
@@ -542,7 +542,7 @@ impl App<'_> {
         let rgba = tiles_term::image::Rgba::new(width, height, frame.rgba)
             .ok_or("the engine drew a frame of the wrong size")?;
         self.sizes[i] = (width, height);
-        if self.moves == Moves::Place {
+        if place {
             let mut out = kitty::transmit_rgba_zlib(id, width, height, &zlib(&rgba.data));
             self.lost[i] = false;
             out.extend(self.place_bytes(i, id));
