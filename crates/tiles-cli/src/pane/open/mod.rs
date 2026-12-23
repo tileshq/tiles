@@ -400,7 +400,8 @@ fn wezterm(pane: &str, words: &[String], run: &Run<'_>, pid: u32) -> Result<(), 
 
 /// kitty's remote control over its socket only: without one, `kitten @`
 /// would write to the terminal the harness draws on. Only this session's own
-/// window: without one, kitty would launch in whichever tab is active.
+/// window: without one, kitty would launch in whichever tab is active, and
+/// beside whichever window is active in it.
 fn kitty(
     get: &dyn Fn(&str) -> Option<String>,
     need: &dyn Fn(&str) -> Result<String, String>,
@@ -413,7 +414,16 @@ fn kitty(
              unix:/tmp/kitty in kitty.conf turn it on after a restart",
         )?;
     let window = format!("window_id:{}", need("KITTY_WINDOW_ID")?);
-    let args = ["@", "--to", &socket, "launch", "--match", &window];
+    let args = [
+        "@",
+        "--to",
+        &socket,
+        "launch",
+        "--match",
+        &window,
+        "--next-to",
+        &window,
+    ];
     Ok(Cmd::new("kitten", &args)
         .then(&["--location=vsplit", "--keep-focus", "--"].map(String::from))
         .then(words))
@@ -443,7 +453,7 @@ fn herdr(
         .ok()
         .and_then(|v| Some(v.pointer("/result/pane/pane_id")?.as_str()?.to_string()))
         .filter(|id| herdr_id(id) && *id != pane)
-        .ok_or("herdr did not say which pane it opened")?;
+        .ok_or("herdr opened a split but did not say which, so it stays empty; close it")?;
     run(&Cmd::new(
         bin.clone(),
         &["pane", "run", &opened, &exec(line)],

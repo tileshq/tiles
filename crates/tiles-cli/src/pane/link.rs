@@ -300,9 +300,15 @@ impl Guest {
         self.omni.as_ref()
     }
 
-    /// Tells the server something; one it is not reading is dropped.
+    /// Tells the server something, a report too long for a line made to fit
+    /// ([`Say::fitted`]); one it is not reading is dropped.
     pub fn say(&self, say: &Say) {
-        let _ = send(self.line.as_fd(), &self.torn, say, SEND_WAIT);
+        let _ = send(
+            self.line.as_fd(),
+            &self.torn,
+            &say.clone().fitted(),
+            SEND_WAIT,
+        );
     }
 
     /// What the server asked since the last read.
@@ -508,6 +514,74 @@ mod tests {
             last = host.listen(Duration::from_millis(50)).pop().or(last);
         }
         assert_eq!(last, Some(Say::Closed));
+    }
+
+    // A report over one line's MAX_LINE bytes still arrives: its labels
+    // go first, then its last picks, and the rest is as the pane read it.
+    #[test]
+    fn a_report_too_long_for_a_line_arrives_without_its_labels_first() {
+        use super::super::wire::{MAX_LINE, Pick, Report, What};
+        let pick = |i: usize, labels: usize| Pick {
+            what: What::Hidden {
+                column: "region".into(),
+                series: 2,
+            },
+            card: i + 1,
+            title: format!("Orders by region, card {i}"),
+            rows: vec![i + 1],
+            labels: vec!["é".repeat(200); labels],
+        };
+        let labelled = Report {
+            title: "Orders".into(),
+            cards: 3,
+            picks: (0..3).map(|i| pick(i, 50)).collect(),
+        };
+        let many = Report {
+            title: "Orders".into(),
+            cards: 600,
+            picks: (0..600).map(|i| pick(i, 0)).collect(),
+        };
+        for report in [&labelled, &many] {
+            let whole = Say::State {
+                n: 1,
+                card: CARD.into(),
+                report: report.clone(),
+            };
+            assert!(serde_json::to_vec(&whole).unwrap().len() > MAX_LINE);
+        }
+        let mut host = Host::new().unwrap();
+        let guest = Guest::open(&host.address(), CARD).unwrap();
+        heard(&mut host, 1);
+        let says = std::thread::spawn({
+            let many = many.clone();
+            move || {
+                for (n, report) in [(1, labelled), (2, many)] {
+                    guest.say(&Say::State {
+                        n,
+                        card: CARD.into(),
+                        report,
+                    });
+                }
+            }
+        });
+        let said = heard(&mut host, 2);
+        says.join().unwrap();
+        let [
+            Say::State {
+                n: 1, report: one, ..
+            },
+            Say::State {
+                n: 2, report: two, ..
+            },
+        ] = &said[..]
+        else {
+            panic!("{said:?}");
+        };
+        let unlabelled: Vec<Pick> = (0..3).map(|i| pick(i, 0)).collect();
+        assert_eq!(one.picks, unlabelled);
+        assert_eq!((one.title.as_str(), one.cards), ("Orders", 3));
+        assert!(!two.picks.is_empty() && two.picks.len() < 600);
+        assert_eq!(two.picks[..], many.picks[..two.picks.len()]);
     }
 
     #[test]
