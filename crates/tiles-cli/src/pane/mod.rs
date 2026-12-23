@@ -200,38 +200,18 @@ fn content(json: &str, painter: &EnginePainter, fetch: &Fetch<'_>) -> Result<Con
 
 /// What the cards `content` shows read from their rows rather than from
 /// what the call says, such as a last row drawn as a waterfall's closing
-/// total (ADR-135), as one note for the status line at the first frame. A
-/// label from a card's rows reaches the screen only as pixels, so a note
-/// that quotes one, as the note on a series a title names does, says "a
-/// series" in its place.
+/// total (ADR-135), as one note for the status line at the first frame.
 fn read_note(content: &Content, painter: &EnginePainter) -> Option<String> {
     let Content::Dashboard { shown, .. } = content else {
         return None;
     };
     let mut notes: Vec<String> = Vec::new();
-    for intent in shown {
-        for note in painter.engine().read_notes(intent) {
-            let note = unquoted(note, intent);
-            if !notes.contains(&note) {
-                notes.push(note);
-            }
+    for note in shown.iter().flat_map(|i| painter.engine().read_notes(i)) {
+        if !notes.contains(&note) {
+            notes.push(note);
         }
     }
     (!notes.is_empty()).then(|| notes.join(" "))
-}
-
-/// `note` with each label of `intent`'s rows it quotes said as "a series".
-fn unquoted(mut note: String, intent: &Intent) -> String {
-    for row in &intent.table.rows {
-        for cell in row {
-            if let tiles_intent::Cell::Text(t) = cell
-                && !t.is_empty()
-            {
-                note = note.replace(&format!("\"{t}\""), "a series");
-            }
-        }
-    }
-    note
 }
 
 fn stress(v: &serde_json::Value) -> Result<Content, String> {
@@ -1931,42 +1911,6 @@ mod tests {
             .collect();
         assert!(!values.iter().any(|v| v.contains("306,000")), "{values:?}");
         assert_eq!(values.last(), Some(&"$153,000"), "{values:?}");
-    }
-
-    /// The engine's note on a series a title names quotes the series, a
-    /// label from the card's rows: the pane says "a series" instead. The
-    /// pane's cards are mended on reading, which notes the same in the
-    /// card's own notes, and those never reach the status line.
-    #[test]
-    fn a_read_note_says_no_label_from_the_rows() {
-        use tiles_mcp::card::EnginePainter;
-        let painter = EnginePainter::new().unwrap();
-        let json = serde_json::json!({
-            "v": 1, "form": "grouped-bar", "title": "Tapzq leads in both regions",
-            "claim": {"kind": "rank", "tone": "good"},
-            "fields": {"x": "region", "y": "revenue", "series": "method"},
-            "data": {"rows": [
-                {"region": "Porto", "method": "Tapzq", "revenue": 3},
-                {"region": "Porto", "method": "Cash", "revenue": 2},
-                {"region": "Braga", "method": "Tapzq", "revenue": 2},
-                {"region": "Braga", "method": "Cash", "revenue": 1}
-            ]}
-        });
-        let unmended = tiles_intent::parse(&json.to_string()).unwrap();
-        let notes = painter.engine().read_notes(&unmended);
-        assert_eq!(
-            notes,
-            ["The title names \"Tapzq\", so Tiles highlighted it."]
-        );
-        assert_eq!(
-            super::unquoted(notes[0].clone(), &unmended),
-            "The title names a series, so Tiles highlighted it."
-        );
-        let refuse = |_: tiles_mcp::card::Query<'_>, _: std::time::Instant| -> Result<_, String> {
-            panic!("an inline card reaches no source")
-        };
-        let content = super::content(&json.to_string(), &painter, &refuse).unwrap();
-        assert_eq!(super::read_note(&content, &painter), None);
     }
 
     #[test]

@@ -11,7 +11,7 @@
 - `pane-resize` lays out and draws everything again when the window changes size, keeping a scrolled page in range: its foot stays on the last row, or it starts at the top once it fits.
 - `pane-stress` draws `fixtures/pane/table-stress.json`, a grid of 40 rows by 8 columns of text, one row further down per wheel step or arrow.
 - `pane-exit` gives the screen back on `q`, Control-C, Control-D, SIGINT, SIGTERM, SIGHUP, SIGQUIT and a panic: no mode left on, no picture left, the shell's screen as it was.
-- `pane-labels` writes no label from a card's rows as terminal text: the status line, the drill's wait and note (which name the timeframe, not the period), a refused last series and the note on a series a title names all leave it out; only the pictures show it.
+- `pane-labels` writes no label from a card's rows as terminal text: the status line, the drill's wait and note (which name the timeframe, not the period) and a refused last series all leave it out; only the pictures show it.
 - `pane-legend` hides the series of a clicked legend entry on its card alone and sends only that card; the status line counts it; `r` brings it back. A card's last series stays.
 - `pane-sort` steps the card under the pointer through largest first, smallest first and its own order with `s`, skipping a step that changes nothing; a bar chart, lollipop or time chart says it keeps its own order.
 - `pane-drill` asks Omni, on `d` over a period of a card drawn from an Omni date field, for the next finer timeframe and draws only that period's rows; `u` goes back up; a card with rows of its own says what a drill needs.
