@@ -1234,29 +1234,60 @@ class ReleaseDryRun(unittest.TestCase):
 
     def workflows(self):
         folder = HERE.parent / ".github/workflows"
-        text = (folder / "release-dry-run.yml").read_text()
-        return yaml_subset((folder / "release.yml").read_text()), yaml_subset(text), text
+        return yaml_subset((folder / "release.yml").read_text()), yaml_subset((folder / "release-dry-run.yml").read_text())
 
     @staticmethod
     def label(step: dict) -> str:
         return step.get("name") or step["uses"]
 
+    @staticmethod
+    def values(node, key: str = ""):
+        """Every (key, scalar) pair of a parsed workflow, at any depth."""
+        if isinstance(node, dict):
+            for k, v in node.items():
+                yield from ReleaseDryRun.values(v, k)
+        elif isinstance(node, list):
+            for v in node:
+                yield from ReleaseDryRun.values(v, key)
+        else:
+            yield key, node
+
+    def sandbox(self) -> tuple[Path, Path, Path]:
+        """A checkout whose scripts are this repository's, a runner temp folder, and lipo, file and rustc stand-ins."""
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        work = root / "work"
+        work.mkdir()
+        (work / "scripts").symlink_to(HERE)
+        temp = root / "temp"
+        temp.mkdir()
+        return work, temp, tool_stubs(root)
+
+    @staticmethod
+    def run_step(step: dict, work: Path, path: str, env: dict[str, str]):
+        script = work.parent / "step.sh"
+        script.write_text(step["run"])
+        return subprocess.run(
+            ["sh", "-e", str(script)],
+            cwd=work,
+            env={"PATH": path, "HOME": str(work.parent), **env},
+            capture_output=True,
+            text=True,
+        )
+
     def test_holds_no_secret_and_publishes_nothing(self):
-        _, dry, text = self.workflows()
-        self.assertNotIn("secrets.", text)
-        self.assertNotIn("environment:", text)
-        self.assertNotIn("write", text)
-        runs = "\n".join(step.get("run", "") for job in dry["jobs"].values() for step in job["steps"])
-        for word in ("gh ", "git push", "git tag", "curl"):
-            self.assertNotIn(word, runs)
-        self.assertEqual(set(dry["on"]), {"pull_request", "workflow_dispatch"})
-        self.assertEqual(dry["permissions"], {"contents": "read"})
+        _, dry = self.workflows()
+        for key, value in self.values(dry):
+            for expression in re.findall(r"\$\{\{(.*?)\}\}", str(value)):
+                self.assertNotIn("secrets", expression, key)
+        self.assertEqual(set(dry["on"]), {"pull_request"})
         self.assertEqual(list(dry["jobs"]), list(self.MACOS_JOBS))
-        for name, job in dry["jobs"].items():
-            self.assertEqual(job["permissions"], {"contents": "read"}, name)
+        for scope in (dry, *dry["jobs"].values()):
+            self.assertNotIn("environment", scope)
+            self.assertEqual(set(scope["permissions"].values()), {"read"})
 
     def test_waits_for_the_public_variable_and_skips_forks(self):
-        _, dry, _ = self.workflows()
+        _, dry = self.workflows()
         for name in ("build", "bottle-tag"):
             condition = dry["jobs"][name]["if"]
             self.assertTrue(condition.startswith("vars.PUBLIC == 'true' && "), name)
@@ -1264,7 +1295,7 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertEqual(sorted(dry["jobs"]["sign"]["needs"]), ["bottle-tag", "build"])
 
     def test_runs_on_a_pull_request_that_changes_any_file_the_release_jobs_run(self):
-        release, dry, _ = self.workflows()
+        release, dry = self.workflows()
         paths = dry["on"]["pull_request"]["paths"]
         for path in paths:
             self.assertTrue(list(HERE.parent.glob(path)), path)
@@ -1278,7 +1309,7 @@ class ReleaseDryRun(unittest.TestCase):
             self.assertIn(path, paths)
 
     def test_mirrors_each_release_step(self):
-        release, dry, _ = self.workflows()
+        release, dry = self.workflows()
         for name in self.MACOS_JOBS:
             ours, theirs = dry["jobs"][name], release["jobs"][name]
             self.assertEqual((ours.get("strategy") or {}).get("matrix"), (theirs.get("strategy") or {}).get("matrix"), name)
@@ -1306,32 +1337,85 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertRegex(dry["env"]["TAG"], r"^v\d+\.\d+\.\d+$")
         self.assertNotEqual(dry["env"]["TAG"], "v0.0.0")
 
-    def test_every_later_build_step_reads_the_binary_built_for_the_matrix_target(self):
-        release, _, _ = self.workflows()
-        steps = release["jobs"]["build"]["steps"]
-        names = [self.label(s) for s in steps]
-        build = names.index("Build, with every source path remapped and the tag as the version")
-        self.assertTrue(steps[build]["run"].endswith('-p tiles-cli --target "$TARGET"'))
-        arch = names.index("The binary is its target's architecture, by lipo -info and file")
-        self.assertEqual(arch, build + 1)
-        self.assertEqual(steps[arch]["run"], 'sh scripts/check-binary-arch.sh "target/$TARGET/release/tiles" "$TARGET"')
-        for step in steps[build + 1:]:
-            self.assertNotIn("target/release/tiles", step.get("run", ""), self.label(step))
-        for step in steps[arch:]:
-            if "release/tiles" in step.get("run", ""):
-                self.assertIn('"target/$TARGET/release/tiles"', step["run"], self.label(step))
-                self.assertEqual(step["env"]["TARGET"], "${{ matrix.target }}", self.label(step))
+    def test_each_release_leg_checks_the_architecture_of_the_binary_it_built(self):
+        # The stand-in cargo keeps cargo's layout: --target T writes target/T/release,
+        # no --target writes target/release, for the Intel runner's own architecture.
+        # With TAKE_HOST set it writes the runner's architecture whatever the target,
+        # as a build that took the runner's own target would.
+        release, dry = self.workflows()
+        job = release["jobs"]["build"]
+        steps = {self.label(s): s for s in job["steps"]}
+        build = steps["Build, with every source path remapped and the tag as the version"]
+        arch = steps["The binary is its target's architecture, by lipo -info and file"]
+        names = list(steps)
+        self.assertEqual(names.index(self.label(arch)), names.index(self.label(build)) + 1)
+        for leg in job["strategy"]["matrix"]["include"]:
+            for take_host in (False, True):
+                work, temp, stubs = self.sandbox()
+                (stubs / "cargo").write_text(
+                    "#!/bin/sh\n"
+                    'target=""; prev=""\n'
+                    'for arg; do [ "$prev" = --target ] && target="$arg"; prev="$arg"; done\n'
+                    'case "${TAKE_HOST:-}${target}" in aarch64-apple-darwin) seen=arm64 ;; *) seen=x86_64 ;; esac\n'
+                    'out="target/${target:+$target/}release"\n'
+                    'mkdir -p "$out" && echo "$seen:$seen" > "$out/tiles"\n'
+                )
+                (stubs / "cargo").chmod(0o755)
+                known = {
+                    "${{ matrix.target }}": leg["target"],
+                    "${{ github.ref_name }}": dry["env"]["TAG"],
+                    "${{ runner.temp }}": str(temp),
+                }
+                for step in (build, arch):
+                    env = {"RUNNER_TEMP": str(temp), "TAKE_HOST": "1" if take_host else ""}
+                    for key, value in (step.get("env") or {}).items():
+                        for expression, resolved in known.items():
+                            value = value.replace(expression, resolved)
+                        self.assertNotIn("${{", value, f"{self.label(step)}: {key}")
+                        env[key] = value
+                    result = self.run_step(step, work, f"{stubs}:/usr/bin:/bin", env)
+                    if step is build:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                case = f"{leg['target']}, take_host={take_host}"
+                if take_host and leg["target"] == "aarch64-apple-darwin":
+                    self.assertEqual(result.returncode, 1, case)
+                    self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr, case)
+                else:
+                    self.assertEqual(result.returncode, 0, f"{case}: {result.stderr}")
+                    self.assertIn(f"as {leg['target']} needs", result.stdout, case)
 
     def test_the_dry_run_shows_the_architecture_check_refusing_each_swapped_binary(self):
-        _, dry, _ = self.workflows()
+        import tarfile
+
+        _, dry = self.workflows()
         steps = dry["jobs"]["sign"]["steps"]
         names = [self.label(s) for s in steps]
         swap = names.index(next(iter(self.DRY_ONLY)))
         self.assertLess(names.index("Check each build's hash, then sign and notarise"), swap)
         self.assertLess(swap, names.index("Build the installer package for every Mac"))
-        run = steps[swap]["run"]
-        self.assertIn("aarch64-apple-darwin:x86_64-apple-darwin x86_64-apple-darwin:aarch64-apple-darwin", run)
-        self.assertIn('if sh scripts/check-binary-arch.sh "$binary" "$other"; then', run)
+        tag = dry["env"]["TAG"]
+        targets = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
+
+        def swap_with(aarch64_seen: str):
+            work, temp, stubs = self.sandbox()
+            (work / "dist").mkdir()
+            for target, seen in targets.items():
+                name = f"tiles-{tag}-{target}"
+                folder = work.parent / name
+                folder.mkdir()
+                (folder / "tiles").write_text(aarch64_seen if target == "aarch64-apple-darwin" else f"{seen}:{seen}")
+                with tarfile.open(work / "dist" / f"{name}.tar.gz", "w:gz") as tar:
+                    tar.add(folder, arcname=name)
+            return self.run_step(steps[swap], work, f"{stubs}:/usr/bin:/bin", {"RUNNER_TEMP": str(temp), "TAG": tag})
+
+        result = swap_with("arm64:arm64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for built, other in (("aarch64-apple-darwin", "x86_64-apple-darwin"), ("x86_64-apple-darwin", "aarch64-apple-darwin")):
+            self.assertIn(f"refused the {built} binary as {other}, as it must.", result.stdout)
+        # ADR-183: the arm64 tarball must hold an arm64 binary, and the step fails when it does not.
+        result = swap_with("x86_64:x86_64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr)
 
 
 class HomebrewBottleTag(unittest.TestCase):

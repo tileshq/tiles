@@ -9,7 +9,7 @@
 # architecture check under the other target, which must refuse it. Every job
 # only reads; the binaries, installer package and bottles stay in this run's
 # artifacts. scripts/test_policy_scripts.py fails when a step here differs
-# from release.yml's. On demand it runs from the Actions tab.
+# from release.yml's.
 name: Release dry run
 
 on:
@@ -29,7 +29,6 @@ on:
       - scripts/release-rustflags.sh
       - scripts/sign-macos.sh
       - scripts/skia-binaries.sha256
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -48,8 +47,8 @@ env:
 jobs:
   build:
     # macOS runners only once the repository is public (ADR-101), and not for
-    # a fork's pull request, which a maintainer can run from the Actions tab.
-    if: vars.PUBLIC == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    # a fork's pull request.
+    if: vars.PUBLIC == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -118,7 +117,7 @@ jobs:
           if-no-files-found: error
 
   bottle-tag:
-    if: vars.PUBLIC == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: vars.PUBLIC == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: macos-15-intel
     timeout-minutes: 5
     permissions:
