@@ -1,4 +1,4 @@
-# ADR-182: The tear-models host runs its own unit tests
+# ADR-184: The tear-models host runs its own unit tests
 
 - Status: Accepted; amends [ADR-147](ADR-147-model-tests-run-under-tear-pinned-to-one-commit.md)'s "`cargo test` and clippy's `--all-targets` compile it but never run it"
 - Date: 2026-12-23
