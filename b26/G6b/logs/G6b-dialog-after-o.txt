@@ -1,0 +1,10 @@
+PROCESS CoreServicesUIAgent
+PROCESS Ghostty
+WINDOW /Users/lume/b26/G6b.sh
+DESC standard window
+TEXT /Users/lume/b26/G6b.sh
+TEXT /Users/lume/b26/G6b.sh
+BUTTON missing value
+BUTTON missing value
+BUTTON missing value
+

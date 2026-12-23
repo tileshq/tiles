@@ -1,0 +1,39 @@
+GROK-B26 job G6b
+plain build
+TILES_DESIGN_PACK unset
+TILES_SCALE=1
+Grok weekly %: not readable from VM
+job start Wed Dec 23 10:32:15 PST 2026
+job end Wed Dec 23 10:35:20 PST 2026
+
+SHA: PR 197 c3342e05cf73026b8d9d65f1a638a9ba2a6613f7 --profile pane -> tiles-c3342e05-pane wall 42.0s
+Ghostty 1.4.0; Sparkle off as logged
+Doctor CELL=8x17
+Window asked 160x40, given cols=159 rows=39
+CARD_JSON=/Users/lume/b26/src/c3342e05/fixtures/pane/dashboard.json
+S3 stand-in
+
+prompts_now at start: no dialog. G6b-start.png taken (plain build). Dock Tile Extension Added banner logged, not clicked.
+
+pane_open
+- o typed. No Automation prompt appeared. Still G6b-automation-prompt.png shows the Ghostty window only (plain build).
+- pane_open elapsed 0.142s and answered: "Tiles could not split Ghostty: this Ghostty does not say which of its panes this session is in."
+- Fallback from that answer: Cmd+D split, then typed the printed pane command in the new pane.
+- Pane opened on card e85496 (retry 4).
+
+pane_state
+- After open, before pick: "The user has picked nothing."
+- After click on Germany bar at 1000,640: "The user picked: card 4 Germany leads revenue by region: focused a mark by region, row 1"
+- Still G6b-r4-pick.png shows Germany focused, tooltip Germany 2.29M (plain build)
+
+Narrow: Cmd+Ctrl+Right; still G6b-r4-narrow.png
+q typed.
+
+Automation grant: none left. TCC AppleEvents has no Ghostty row from this job.
+
+FAIL: pane_open did not split Ghostty by itself and no Automation prompt appeared.
+PASS: fallback pane, pane_state, pick, narrow.
+
+Stills (plain build): G6b-start, G6b-card, G6b-automation-prompt, G6b-after-open, G6b-split, G6b-pane, G6b-r4-*
+
+Grok % after job: not readable from VM

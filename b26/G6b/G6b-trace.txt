@@ -1,0 +1,45 @@
+tiles session 18bd8da09800f560 on the kitty-placeholders route, 39 rows by 159 columns
+    107.7 2b845d drawn in its block at row 2
+    107.7 2b845d sent settled, 184520 bytes
+    120.1 2b845d whole: rows 25 to 61 from screen row 0
+    120.1 rows 37 to 37 written back from column 0 over 151 columns
+    120.8 rows 36 to 36 written back from column 0 over 151 columns
+    120.8 row 37 written back from column 0 over 3 columns
+   1649.6 rows 28 to 35 written back from column 0 over 151 columns
+   1649.6 row 36 written back from column 0 over 3 columns
+  22063.4 rows 26 to 27 written back from column 0 over 151 columns
+  22063.4 row 28 written back from column 0 over 3 columns
+  24539.4 rows 24 to 25 written back from column 0 over 151 columns
+  24539.4 row 26 written back from column 0 over 3 columns
+tiles session 18bc4ab1d65fb588 on the kitty-placeholders route, 39 rows by 159 columns
+    132.5 1f758a drawn in its block at row 2
+    132.5 1f758a sent settled, 184521 bytes
+    146.2 1f758a whole: rows 25 to 61 from screen row 0
+    146.2 rows 37 to 37 written back from column 0 over 151 columns
+    147.0 rows 36 to 36 written back from column 0 over 151 columns
+    147.0 row 37 written back from column 0 over 3 columns
+   1846.8 rows 28 to 35 written back from column 0 over 151 columns
+   1846.8 row 36 written back from column 0 over 3 columns
+  31487.8 1f758a drawn in its block at row 0
+  34381.0 rows 0 to 22 written back from column 0 over 79 columns
+  34381.0 row 23 written back from column 0 over 3 columns
+tiles session 18a2e1bd3b8e2bc8 on the kitty-placeholders route, 39 rows by 159 columns
+    112.5 7fcd08 drawn in its block at row 2
+    112.5 7fcd08 sent settled, 184520 bytes
+    125.3 7fcd08 whole: rows 25 to 61 from screen row 0
+    125.3 rows 37 to 37 written back from column 0 over 151 columns
+    126.0 rows 36 to 36 written back from column 0 over 151 columns
+    126.0 row 37 written back from column 0 over 3 columns
+   1510.3 rows 28 to 35 written back from column 0 over 151 columns
+   1510.3 row 36 written back from column 0 over 3 columns
+   7814.8 7fcd08 drawn in its block at row 0
+tiles session 18a142c492bbbc60 on the kitty-placeholders route, 39 rows by 159 columns
+    108.0 e85496 drawn in its block at row 2
+    108.0 e85496 sent settled, 184520 bytes
+    120.6 e85496 whole: rows 25 to 61 from screen row 0
+    120.6 rows 37 to 37 written back from column 0 over 151 columns
+    121.3 rows 36 to 36 written back from column 0 over 151 columns
+    121.3 row 37 written back from column 0 over 3 columns
+   1549.5 rows 28 to 35 written back from column 0 over 151 columns
+   1549.5 row 36 written back from column 0 over 3 columns
+   7987.9 e85496 drawn in its block at row 0

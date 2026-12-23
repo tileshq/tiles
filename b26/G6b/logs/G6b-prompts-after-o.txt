@@ -1,0 +1,13 @@
+prompts_now at 18:33:43Z
+frontmost: 
+dlg:
+windows layer0/dialogs:
+188	Window Server	layer=2147483630	x=1091 y=1 w=28 h=28	win=309	StatusIndicator
+188	Window Server	layer=2147483630	x=1091 y=1 w=28 h=28	win=308	StatusIndicator
+490	Control Center	layer=25	x=1041 y=0 w=31 h=30	win=33	Item-0
+490	Control Center	layer=25	x=1072 y=0 w=42 h=30	win=31	BentoBox-0
+490	Control Center	layer=25	x=1114 y=0 w=166 h=30	win=29	Clock
+188	Window Server	layer=24	x=0 y=0 w=1280 h=30	win=18	Menubar
+560	Notification Center	layer=21	x=0 y=0 w=1280 h=800	win=16	Notification Center
+486	Dock	layer=20	x=0 y=0 w=1280 h=800	win=6	Dock
+20407	Ghostty	layer=0	x=0 y=30 w=1280 h=699	win=305	/Users/lume/b26/G6b.sh
