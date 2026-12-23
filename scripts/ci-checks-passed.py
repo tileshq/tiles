@@ -44,7 +44,7 @@ def jobs_of(api: Api, repo: str, run_id: str, attempt: str) -> list[dict]:
 def problems(jobs: list[dict], own: str, advisory: set[str]) -> list[str]:
     """One line per job that keeps the check from passing; none means pass."""
     if not any(job["name"] == own for job in jobs):
-        return [f"The job list does not hold this job, {own}, so it is not this run attempt's list."]
+        return [f"The job list does not hold this job, {own}, so it is not this run attempt's list"]
     found = []
     for job in jobs:
         name = job["name"]

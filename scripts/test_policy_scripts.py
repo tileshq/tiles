@@ -2648,7 +2648,7 @@ class CiChecksPassed(unittest.TestCase):
         def drop_own(jobs):
             jobs[self.OWN]["name"] = "other"
 
-        self.assertEqual(self.edited(drop_own), ["The job list does not hold this job, checks passed, so it is not this run attempt's list."])
+        self.assertEqual(self.edited(drop_own), ["The job list does not hold this job, checks passed, so it is not this run attempt's list"])
 
     def test_reads_every_page_of_jobs(self):
         own = {"name": self.OWN, "status": "in_progress", "conclusion": None}
