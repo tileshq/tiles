@@ -37,6 +37,8 @@ pub struct Inputs<'a> {
     pub not_asked: Option<&'a str>,
     /// One cell in pixels from the window size, when the terminal sets it.
     pub window: Option<(u16, u16)>,
+    /// The scale every display shares ([`crate::displays::scale`]).
+    pub displays: fn() -> crate::displays::Displays,
     /// Where a program is on `PATH`.
     pub which: &'a dyn Fn(&str) -> Option<PathBuf>,
     /// The Keychain, or a fake.
@@ -164,17 +166,18 @@ fn terminal_lines(i: &Inputs<'_>) -> Vec<String> {
         ));
     }
     out.push(
-        match crate::run::cell(i.replies, i.env, terminal, i.window) {
+        match crate::run::cell(i.replies, i.env, terminal, i.window, i.displays) {
             Some((c, from)) => format!("  cell size: {} device px, from {from}", clean(&c)),
             None => "  cell size: not reported; cards use 16x32 device px".into(),
         },
     );
-    out.push(
-        match crate::run::scale(i.replies, i.env, terminal, i.window) {
-            Some((s, from)) => format!("  scale: {s} device px a CSS px, from {from}"),
-            None => "  scale: 2 device px a CSS px, as the terminal proves none".into(),
-        },
-    );
+    out.push(format!(
+        "  {}",
+        crate::run::scale_fact(
+            crate::run::scale(i.replies, i.env, terminal, i.window, i.displays),
+            i.displays
+        )
+    ));
     out.extend(cards.map(|c| format!("  {c}")));
     out
 }
@@ -413,6 +416,19 @@ mod tests {
         answers: &[u8],
         window: (u16, u16),
     ) -> String {
+        run_on(vars, store, dirs, answers, window, crate::displays::none)
+    }
+
+    /// [`run_answered`] on a machine whose displays all have the scale
+    /// `displays` returns.
+    fn run_on(
+        vars: &[(&str, &str)],
+        store: &dyn SecretStore,
+        dirs: Option<Dirs>,
+        answers: &[u8],
+        window: (u16, u16),
+        displays: fn() -> crate::displays::Displays,
+    ) -> String {
         let map: HashMap<String, String> = vars
             .iter()
             .map(|(k, v)| ((*k).into(), (*v).into()))
@@ -426,6 +442,7 @@ mod tests {
             replies: Some(&replies),
             not_asked: None,
             window: Some(window),
+            displays,
             which: &which,
             secrets: store,
             cache: Ok(PathBuf::from("/c")),
@@ -458,6 +475,7 @@ mod tests {
                 replies: None,
                 not_asked: Some("not a terminal"),
                 window: None,
+                displays: crate::displays::none,
                 which: &which,
                 secrets: &Store(None),
                 cache: Ok(PathBuf::from("/c")),
@@ -519,6 +537,7 @@ mod tests {
             replies: None,
             not_asked: Some("not a terminal"),
             window: None,
+            displays: crate::displays::none,
             which: &which,
             secrets: &Store(None),
             cache: Ok(PathBuf::from("/c")),
@@ -569,6 +588,7 @@ mod tests {
                 replies: None,
                 not_asked: Some("not a terminal"),
                 window: None,
+                displays: crate::displays::none,
                 which: &which,
                 secrets: &Store(None),
                 cache: Ok(PathBuf::from("/c")),
@@ -628,7 +648,8 @@ mod tests {
             ),
             "{text}"
         );
-        // Ghostty on a Retina Mac proves none: the server's 2, as before.
+        // Ghostty on a Retina Mac proves none: the server's 2, as before,
+        // with the setting that says otherwise named (ADR-179).
         let ghostty = b"\x1b[6;29;13t\x1b[?62;22c";
         let text = run_answered(
             &[("TERM_PROGRAM", "ghostty")],
@@ -638,7 +659,60 @@ mod tests {
             (13, 29),
         );
         assert!(
-            text.contains("\n  scale: 2 device px a CSS px, as the terminal proves none\n"),
+            text.contains(
+                "\n  scale: 2 device px a CSS px, as the terminal proves none; on a 1x display, \
+                 set it to 1 with tiles setup --scale 1\n"
+            ),
+            "{text}"
+        );
+        // A Mac whose displays all have one scale proves it.
+        let text = run_on(
+            &[("TERM_PROGRAM", "ghostty")],
+            &Store(None),
+            None,
+            ghostty,
+            (13, 29),
+            || crate::displays::Displays::Scale(2.0),
+        );
+        assert!(
+            text.contains(
+                "\n  scale: 2 device px a CSS px, from the Mac's displays, all of one scale\n"
+            ),
+            "{text}"
+        );
+        // Displays of mixed scales, or no answer, prove none, and say so.
+        let text = run_on(
+            &[("TERM_PROGRAM", "ghostty")],
+            &Store(None),
+            None,
+            ghostty,
+            (13, 29),
+            || crate::displays::Displays::NoScale,
+        );
+        assert!(
+            text.contains(
+                "\n  scale: 2 device px a CSS px, as the terminal proves none and the displays \
+                 gave none (mixed scales, or no answer); on a 1x display, set it to 1 with tiles \
+                 setup --scale 1\n"
+            ),
+            "{text}"
+        );
+        // With displays of mixed scales, the saved setting.
+        let dir = std::env::temp_dir().join(format!("tiles-doctor-scale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let d = dir.display().to_string();
+        tiles_mcp::settings::save_scale(&|k| (k == "TILES_CONFIG_DIR").then(|| d.clone()), Some(1))
+            .unwrap();
+        let saved = [
+            ("TERM_PROGRAM", "ghostty"),
+            ("TILES_CONFIG_DIR", d.as_str()),
+        ];
+        let text = run_answered(&saved, &Store(None), None, ghostty, (13, 29));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            text.contains(
+                "\n  scale: 1 device px a CSS px, from the saved setting (tiles setup --scale)\n"
+            ),
             "{text}"
         );
         let set = [("TERM_PROGRAM", "ghostty"), ("TILES_SCALE", "1")];
@@ -924,6 +998,7 @@ mod tests {
                 replies: None,
                 not_asked: Some("not a terminal"),
                 window: None,
+                displays: crate::displays::none,
                 which: &|_| None,
                 secrets: &Store(None),
                 cache: Ok(PathBuf::from("/c")),
@@ -1130,6 +1205,7 @@ mod tests {
                 replies: None,
                 not_asked: Some("not a terminal"),
                 window: None,
+                displays: crate::displays::none,
                 which: &|_| None,
                 secrets: &Store(None),
                 cache: Ok(PathBuf::from("/c")),
@@ -1173,7 +1249,10 @@ mod tests {
             Harness::OpenCode,
             Plan::Current(PathBuf::from("/bin/opencode")),
         )]);
-        assert!(!current.iter().any(|l| l.contains("tiles setup")));
+        // No offer to run setup; the scale line's own `tiles setup --scale 1`
+        // is a setting, not that offer (ADR-179).
+        assert!(!current.iter().any(|l| l.contains("run tiles setup")));
+        assert!(!current.iter().any(|l| l.trim_start().starts_with("setup:")));
     }
 
     /// Installs Tiles under `dirs` for each coding tool in `set_up`, as
@@ -1289,6 +1368,7 @@ mod tests {
             replies: Some(&replies),
             not_asked: None,
             window: Some((8, 16)),
+            displays: crate::displays::none,
             which: &which,
             secrets: &Store(omni.then(|| KEY.to_string())),
             cache: Ok(root.join("cache")),
@@ -1314,7 +1394,7 @@ mod tests {
 terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
   answers: XTVERSION WarpTerminal, kitty graphics yes, sixel no
   cell size: 16x32 device px, from the window size, read as points
-  scale: 2 device px a CSS px, as the terminal proves none
+  scale: 2 device px a CSS px, as the terminal proves none; on a 1x display, set it to 1 with tiles setup --scale 1
   overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
 motion: on, from default (TILES_MOTION=on|reduce|off)
 ",
@@ -1428,6 +1508,7 @@ network: none",
             replies: None,
             not_asked: Some("not a terminal"),
             window: None,
+            displays: crate::displays::none,
             which: &|_| None,
             secrets: &Store(None),
             cache: Ok(dir.clone()),
