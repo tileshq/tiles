@@ -557,7 +557,7 @@ fn launch_direct(launch: &wrap::Launch) -> Result<i32, String> {
         .args(&launch.args)
         .envs(launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .status()
-        .map(|s| s.code().unwrap_or(1))
+        .map(wrap::exit_code)
         .map_err(|e| format!("cannot start {}: {e}", launch.program))
 }
 

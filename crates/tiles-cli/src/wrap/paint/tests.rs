@@ -1112,6 +1112,91 @@ fn a_broken_painter_removes_an_entrance_placed_early() {
     );
 }
 
+/// The bytes of `out` that are not kitty graphics commands.
+fn not_graphics(out: &[u8]) -> Vec<u8> {
+    let mut rest = out;
+    let mut kept = Vec::new();
+    while let Some(at) = rest.windows(3).position(|w| w == b"\x1b_G") {
+        kept.extend_from_slice(&rest[..at]);
+        let end = rest[at..]
+            .windows(2)
+            .position(|w| w == b"\x1b\\")
+            .map_or(rest.len(), |e| at + e + 2);
+        rest = &rest[end..];
+    }
+    kept.extend_from_slice(rest);
+    kept
+}
+
+/// A harness leaves the alternate screen inside an update it opened and
+/// dies. The paint the leave owes waits for the update to end, which never
+/// comes; [`Painter::finish`] ends it, with the deletes of every picture
+/// placed on the screen left before its end, and nothing else, not even a
+/// second leave.
+#[test]
+fn a_harness_that_dies_inside_its_update_has_it_ended_and_its_pictures_deleted() {
+    let mut p = on_alternate(Route::KittyPrecut);
+    let _ = p.feed(BLOCK);
+    let up = row_images(&p, "a1b2c3");
+    assert_eq!(up.len(), 3, "a picture a row");
+    let chunk = b"\x1b[?2026h\x1b[?1049l";
+    assert_eq!(p.feed(chunk), chunk, "the paint waits for the update's end");
+    let end = p.finish();
+    let mut gone = deleted(&end);
+    gone.sort_unstable();
+    assert_eq!(gone, up);
+    // The paint that deletes them puts the cursor back where the model
+    // has it, as at any leave, and opens no update of its own.
+    let rest = not_graphics(&end);
+    assert!(
+        rest.ends_with(b"\x1b[?2026l"),
+        "{:?}",
+        String::from_utf8_lossy(&rest)
+    );
+    assert!(!contains(&rest, b"\x1b[?2026h") && !contains(&rest, b"\x1b[?1049"));
+    assert_eq!(p.finish(), b"", "nothing is owed twice");
+}
+
+/// A harness that dies on the main screen just after its card moved: the
+/// card's picture from before the move, which waited a tick to go, goes
+/// now. The card itself stays beside its text, as after any exit, and the
+/// screen is left as the harness left it.
+#[test]
+fn a_harness_that_dies_after_its_card_moved_leaves_no_old_picture() {
+    let before = [
+        "header",
+        "[tile:a1b2c3 01/03] Signups dipped",
+        "[tile:a1b2c3 02/03]",
+        "[tile:a1b2c3 03/03]",
+        "",
+    ];
+    let after = [
+        "[tile:a1b2c3 01/03] Signups dipped",
+        "[tile:a1b2c3 02/03]",
+        "[tile:a1b2c3 03/03]",
+        "",
+        "",
+    ];
+    let mut p = in_cache(
+        Painter::new(10, 40, Route::KittyPrecut, Fake::default()),
+        &["a1b2c3"],
+    );
+    let _ = p.feed(&diff_frame(&[""; 5], &before));
+    p.set_now(Duration::from_millis(100));
+    let _ = p.feed(&diff_frame(&before, &after));
+    let now = row_images(&p, "a1b2c3");
+    let mut waiting: Vec<u32> = p.doomed.iter().map(|d| d.image).collect();
+    waiting.sort_unstable();
+    assert!(!waiting.is_empty(), "an old picture waits its turn");
+    let end = p.finish();
+    let mut gone = deleted(&end);
+    gone.sort_unstable();
+    assert_eq!(gone, waiting);
+    assert!(now.iter().all(|i| !gone.contains(i)), "{now:?} {gone:?}");
+    assert_eq!(not_graphics(&end), b"");
+    assert!(p.doomed.is_empty());
+}
+
 /// A small deterministic generator, so a failure names its seed.
 struct XorShift(u64);
 

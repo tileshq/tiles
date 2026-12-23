@@ -1508,6 +1508,37 @@ impl<P: Pictures> Painter<P> {
         self.pass(chunk)
     }
 
+    /// The harness died on a signal and left the terminal as its last bytes
+    /// did: ends a sequence or string it cut short, then its synchronized
+    /// update and its alternate screen, through the painter, so the pictures
+    /// placed there go as at any leave, and deletes the pictures a move
+    /// replaced that still wait their tick to go. The main screen's cards
+    /// stay beside their text, as after any exit.
+    pub fn finish(&mut self) -> Vec<u8> {
+        /// Ends a picture or a title cut in two, which would swallow what
+        /// follows, as the invisible screen's guard does.
+        const UNCUT: &[u8] = b"\x18\x1b\\";
+        let mut out = Vec::new();
+        if !self.tracker.ground() {
+            out.extend(self.feed(UNCUT));
+        }
+        let mut leave = Vec::new();
+        if self.tracker.harness_sync {
+            leave.extend_from_slice(b"\x1b[?2026l");
+        }
+        if self.parser.screen().alternate_screen() {
+            leave.extend_from_slice(b"\x1b[?1049l");
+        }
+        if !leave.is_empty() {
+            out.extend(self.feed(&leave));
+        }
+        for Doomed { image, .. } in std::mem::take(&mut self.doomed) {
+            self.pending.extend_from_slice(&kitty::delete(image));
+        }
+        out.extend(self.pass(&[]));
+        out
+    }
+
     /// `chunk` unchanged, then the deletes still owed once the stream is at
     /// ground.
     fn pass(&mut self, chunk: &[u8]) -> Vec<u8> {
