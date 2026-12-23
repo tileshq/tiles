@@ -1121,8 +1121,8 @@ impl<W: Write> Ended<'_, W> {
 /// autowrap. The invisible screen's guard writes the same
 /// ([`tiles_term::compose::mirror::RESTORE`]), but for what the wrapper
 /// cannot know the terminal had before, alternate scroll and the title, and
-/// the alternate screen, which [`paint::Painter::finish`] leaves when the
-/// harness was on it.
+/// the synchronized update and the alternate screen, which
+/// [`paint::Painter::finish`] ends when the harness left them open.
 const MODES_OFF: &[u8] = b"\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1005l\x1b[?1006l\x1b[?1016l\x1b[?2004l\x1b[?2031l\x1b[?1l\x1b[?12l\x1b>\x1b[<16u\x1b[=0;1u\x1b[>4m\x1b[0 q\x1b]112\x1b\\\x1b]22;\x1b\\\x1b]7501;state=clear\x1b\\\x1b[m\x1b[?25h\x1b[?7h";
 
 /// The exit code of a harness that ended with `status`: its own, or for a
