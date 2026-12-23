@@ -1,0 +1,79 @@
+job: GROK-B20 PR 182 Rex before/after stills, NO model, card made as a real session makes it
+status: PASS
+plain build: yes (TILES_DESIGN_PACK unset)
+weekly_usage_pct: N/A (parent pre-launch: 8.1%; this batch used no model)
+
+git ls-remote at launch:
+9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574	refs/heads/main
+28068c7f94dc0558d6ffeb29dd646c62ecb12405	refs/pull/182/head
+
+git ls-remote before build:
+9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574	refs/heads/main
+28068c7f94dc0558d6ffeb29dd646c62ecb12405	refs/pull/182/head
+
+git ls-remote at end (neither sha moved):
+9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574	refs/heads/main
+28068c7f94dc0558d6ffeb29dd646c62ecb12405	refs/pull/182/head
+
+lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Rex: 1.0.1 (2429), notarized Developer ID Superlogical, Inc. (AG92C3PT77)
+Rex setup: keyboard only (Return through onboarding). No Gatekeeper Open click. No microphone prompt appeared.
+window: Cmd+0, Cmd+= three times, moved to 40,30 and sized 510x698.
+stty size: 35 52 (main sizing and again before the pr182 row)
+
+=== main 9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574 (plain build) ===
+build wall time: 58.33 s
+tiles --version: tiles 0.0.0
+doctor in Rex: cell 9x17 px, from the terminal's cell-size reply; scale 1 device px a CSS px, from the Mac's displays
+route (doctor): rex, kitty-precut
+plain build: yes
+stty size: 35 52
+
+Card table (TILES_CACHE_DIR, TILES_COLS=52, TILES_CELL_PX=9x17, TILES_DRAW=block):
+first check TILES_ROWS=35 TILES_SCALE=2: id 77f73a  16x25
+record only, no TILES_ROWS, TILES_SCALE=2: id df717b  63x97
+record only, TILES_ROWS=35 TILES_SCALE=1: id f9c463  23x25
+card used in stills (cache remade after a dirty-screen first launch): id a7fca4  16x25
+chunk.txt wc -l: 27 (fits 35-row screen)
+
+tiles session 18eb6a1cd9daa770 on the kitty-precut route, 35 rows by 52 columns
+seconds from launch to the card placed: 1
+od -c redraw escape: stand-in writes ESC [ K (033 [ K) after each redrawn line. macOS sed \x1b also expanded.
+
+Before (main): FAULT SHOWN
+stills/main-drawn.png, main-scrolled.png and main-redraw.png (and crops) show 25] in the column right of the 16-wide card, on the card's rows.
+Two charts: was not on the drawn still (the typed bash line occupied a row, so the 27-line chunk scrolled). Under the cards. was intact on drawn and redraw.
+
+=== pr182 28068c7f94dc0558d6ffeb29dd646c62ecb12405 (plain build) ===
+build wall time: 36.01 s
+tiles --version: tiles 0.0.0 (chart schema 1)
+doctor cell/scale: same Rex look as main (9x17, scale 1); cards made at audit look 9x17 scale 2
+plain build: yes
+stty size: 35 52
+
+Card table:
+first check TILES_ROWS=35 TILES_SCALE=2: id e0165f  16x25
+record only, no TILES_ROWS, TILES_SCALE=2: id 6f71bd  63x97
+record only, TILES_ROWS=35 TILES_SCALE=1: id 322eff  23x25
+card used in stills (cache remade before the row): id a73110  16x25
+chunk.txt wc -l: 27
+
+tiles session 18ecb037888453d8 on the kitty-precut route, 35 rows by 52 columns
+seconds from launch to the card placed: 1
+
+After (PR 182) PASS:
+none of pr182-drawn, pr182-scrolled, pr182-redraw (and crops) shows 25], 5], ], or [tile: beside or over the card.
+the card is whole on every row it has on screen.
+Under the cards. is intact on drawn and redraw.
+Two charts: was not on the drawn still, same leftover-row scroll as main.
+the first token row still shows Weekly ... past the 16-wide card; PR 182 names that title leftover as out of scope.
+
+PASS/FAIL: PASS
+Before: fault shown on main (25] beside the 16-wide card).
+After: PR 182 blanks those token ends on drawn, scrolled and redraw.
+
+notes:
+- A first main launch ran on a dirty screen after doctor; those stills also showed 25]. The counted stills are the cleared-screen rerun.
+- Drawn stills on both builds leave [tile:<id> 25/25] on the row below the card. That row is below the card, not beside it, and it is the same on main and PR 182.

@@ -1,0 +1,51 @@
+tiles session 18eb6a1cd9daa770 on the kitty-precut route, 35 rows by 52 columns
+      7.1 a7fca4 whole: rows 1 to 25 from screen row 1
+      7.1 a7fca4 rows 1..=25 of None asked of the cutter
+      7.1 a7fca4 rows 1 to 25 placed settled at screen row 1
+     55.4 a7fca4 rows 1..=25 of None cut
+     55.4 a7fca4 in the cache
+     55.4 a7fca4 rows 1 to 25 placed settled at screen row 1
+  25195.7 row 25 written back from column 0 over 16 columns
+  25195.7 a7fca4 rows 1 to 25 placed settled at screen row 0
+  25204.1 row 24 written back from column 0 over 16 columns
+  25204.1 a7fca4 rows 2 to 25 placed settled at screen row 0
+  35823.2 row 23 written back from column 0 over 16 columns
+  35823.2 a7fca4 rows 3 to 25 placed settled at screen row 0
+  35831.2 row 0 written back from column 0 over 16 columns
+  35831.2 row 1 written back from column 0 over 16 columns
+  35831.2 a7fca4 rows 5 to 25 placed settled at screen row 2
+  35836.7 row 2 written back from column 0 over 16 columns
+  35836.7 row 3 written back from column 0 over 16 columns
+  35836.7 a7fca4 rows 7 to 25 placed settled at screen row 4
+  35841.6 row 4 written back from column 0 over 16 columns
+  35841.6 a7fca4 rows 8 to 25 placed settled at screen row 5
+  35846.6 row 5 written back from column 0 over 16 columns
+  35846.6 row 6 written back from column 0 over 16 columns
+  35846.6 a7fca4 rows 10 to 25 placed settled at screen row 7
+  35850.8 row 7 written back from column 0 over 16 columns
+  35850.8 a7fca4 rows 11 to 25 placed settled at screen row 8
+  35854.9 row 8 written back from column 0 over 16 columns
+  35854.9 a7fca4 rows 12 to 25 placed settled at screen row 9
+  35858.9 row 9 written back from column 0 over 16 columns
+  35858.9 a7fca4 rows 13 to 25 placed settled at screen row 10
+  35863.2 row 12 written back from column 0 over 16 columns
+  35863.2 row 13 written back from column 0 over 16 columns
+  35863.2 row 14 written back from column 0 over 16 columns
+  35863.2 row 15 written back from column 0 over 16 columns
+  35863.2 row 16 written back from column 0 over 16 columns
+  35863.2 row 17 written back from column 0 over 16 columns
+  35863.2 row 18 written back from column 0 over 16 columns
+  35863.2 row 19 written back from column 0 over 16 columns
+  35863.2 row 20 written back from column 0 over 16 columns
+  35863.2 row 21 written back from column 0 over 16 columns
+  35863.2 row 22 written back from column 0 over 16 columns
+  35863.2 a7fca4 rows 1 to 12 placed settled at screen row 0
+  35867.1 a7fca4 rows 1 to 13 placed settled at screen row 0
+  35870.5 a7fca4 rows 1 to 16 placed settled at screen row 0
+  35874.8 a7fca4 rows 1 to 17 placed settled at screen row 0
+  35879.9 a7fca4 rows 1 to 19 placed settled at screen row 0
+  35884.7 a7fca4 rows 1 to 20 placed settled at screen row 0
+  35889.5 a7fca4 rows 1 to 22 placed settled at screen row 0
+  35896.3 a7fca4 rows 1 to 23 placed settled at screen row 0
+  35902.2 a7fca4 rows 1 to 24 placed settled at screen row 0
+  35908.2 a7fca4 rows 1 to 25 placed settled at screen row 0

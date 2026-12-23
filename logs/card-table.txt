@@ -1,0 +1,8 @@
+card table (plain build, TILES_CELL_PX=9x17, TILES_COLS=52, TILES_DRAW=block)
+build  setting                         id      cols x rows
+main   TILES_ROWS=35 TILES_SCALE=2     a7fca4  16x25
+main   no TILES_ROWS TILES_SCALE=2     df717b  63x97
+main   TILES_ROWS=35 TILES_SCALE=1     f9c463  23x25
+pr182  TILES_ROWS=35 TILES_SCALE=2     a73110  16x25
+pr182  no TILES_ROWS TILES_SCALE=2     6f71bd  63x97
+pr182  TILES_ROWS=35 TILES_SCALE=1     322eff  23x25

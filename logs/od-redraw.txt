@@ -1,0 +1,18 @@
+=== macOS sed \x1b test ===
+0000000    h   e   l   l   o 033   [   K  \n                            
+0000011
+=== stand-in printf redraw line (main first check card 77f73a) ===
+0000000    [   t   i   l   e   :   7   7   f   7   3   a       0   1   /
+0000020    2   5   ]       W   e   e   k   l   y       …  **  ** 033   [
+0000040    K  \n                                                        
+0000042
+=== stand-in printf redraw line main a7fca4 ===
+0000000    [   t   i   l   e   :   a   7   f   c   a   4       0   1   /
+0000020    2   5   ]       W   e   e   k   l   y       …  **  ** 033   [
+0000040    K  \n                                                        
+0000042
+=== stand-in printf redraw line pr182 a73110 ===
+0000000    [   t   i   l   e   :   a   7   3   1   1   0       0   1   /
+0000020    2   5   ]       W   e   e   k   l   y       …  **  ** 033   [
+0000040    K  \n                                                        
+0000042

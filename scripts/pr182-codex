@@ -1,0 +1,18 @@
+#!/bin/sh
+[ "$1" = --version ] && { echo 'codex-cli 0.163.0'; exit 0; }
+for id in a73110; do
+  f="$TILES_CACHE_DIR/cards/$id.json"
+  sed "s/\"session\":null/\"session\":\"$TILES_SESSION\"/" "$f" > "$f.new" && mv "$f.new" "$f"
+done
+D=$(dirname "$0")/..
+cat "$D/chunk.txt"
+read _                                   # Return 1: scroll
+i=1; while [ $i -le 8 ]; do printf '\r\nmore text %s' $i; i=$((i+1)); done
+read _                                   # Return 2: in-place redraw, as the PR test
+printf '\033[H'
+tail -n +2 "$D/chunk.txt" | while IFS= read -r l; do
+  printf '%s' "$l"
+  printf '\033[K\n'
+done
+printf '\033[J'
+read _                                   # Return 3: exit
