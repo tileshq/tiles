@@ -14018,7 +14018,7 @@ fn m16_end_labels_stay_clear_of_each_other_on_a_narrow_card() {
 fn m26_a_target_draws_a_dashed_rule_at_its_value_with_its_label() {
     let e = engine();
     for (form, text) in [
-        ("column-target", "Target 95.0%"),
+        ("column-target", "Target 95%"),
         ("multi-line-target", "SLO 300"),
         ("band-line", "SLO 300"),
     ] {
@@ -14096,7 +14096,7 @@ fn m26_a_target_draws_a_dashed_rule_at_its_value_with_its_label() {
     );
     // A bare number reads Target.
     v["target"] = 99.into();
-    assert!(texts(&scene_of(&v).unwrap(), Part::Legend).contains(&"Target 99.0%".into()));
+    assert!(texts(&scene_of(&v).unwrap(), Part::Legend).contains(&"Target 99%".into()));
     // A form with no value axis up the side refuses it, or mends it out.
     let mut bar = fixture("bar");
     bar["target"] = 5.into();
@@ -14113,6 +14113,40 @@ fn m26_a_target_draws_a_dashed_rule_at_its_value_with_its_label() {
             .notes
             .contains(&"Form bar draws no target rule, so Tiles left target out.".into())
     );
+}
+
+/// The target is a value the person typed, so its text keeps the decimals
+/// it was sent with, not the precision of the values on the card: a band
+/// line computed from one row per request, whose percentiles fall between
+/// whole milliseconds, writes `SLO 300 ms` as the plan's mockup does, and a
+/// target of 300.5 keeps its one decimal (ADR-165).
+#[test]
+fn m26_a_target_keeps_the_decimals_it_was_sent_with() {
+    let mut rows = Vec::new();
+    for (w, label) in ["10:00", "10:15", "10:30", "10:45"].iter().enumerate() {
+        for k in 0..20 {
+            rows.push(serde_json::json!({"window": label, "latency": 250 + 5 * k + 50 * w}));
+        }
+    }
+    let mut v = intent(
+        "band-line",
+        &serde_json::json!({"x": "window", "y": "latency"}),
+        &rows,
+    );
+    v["unit"] = "ms".into();
+    v["target"] = serde_json::json!({"value": 300, "label": "SLO"});
+    let s = scene_of(&v).unwrap();
+    // The computed percentiles do hold fractions: the 95th of a window is
+    // 250 + 5 × 18.05 = 340.25.
+    assert!(
+        hit_map(&s, 2.0).iter().any(|h| h.tip.contains(".25")),
+        "the percentiles hold fractions"
+    );
+    let names = texts(&s, Part::Legend);
+    assert!(names.contains(&"SLO 300 ms".into()), "{names:?}");
+    v["target"]["value"] = 300.5.into();
+    let names = texts(&scene_of(&v).unwrap(), Part::Legend);
+    assert!(names.contains(&"SLO 300.5 ms".into()), "{names:?}");
 }
 
 /// A step line holds a series' last value to the plot's end only when that

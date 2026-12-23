@@ -34,7 +34,7 @@ Preconditions:
 - **Obsidian card.** Run the same with name `column-obsidian` and `--theme obsidian`. The transcript names `column form, obsidian theme`; the card is graphite with light text, the accent is purple and the PNG has the same pixel size as the light one.
 - **One long name.** Run the light command with name `column-long-label` on `crates/tiles-engine/tests/intents/worst-case/column-worst.json`. Exit 0. Under the six columns, Benachrichtigungseinstellungen sits at the card's left edge, then نور الهدى عبد الرحمن, 🦊 Fox and 👩🏽 Priya are named (empty boxes stand in for the Arabic and emoji glyphs off macOS); only 王秀英 and Aleksandra Wiśniewska-Kowalczyk, which would touch their neighbours, are left out.
 - **Entrance.** Run the light command with name `column-frames` and `--frames '$OUT/frames' --timings`. `frames/` holds `frame-00.png` to `frame-09.png`; frame 00 is fully transparent, a middle frame shows the card lifting and marks part-grown, and frame 09 matches `card.png`.
-- **Target rule.** Run `verify/cli/scripts/drive.sh <run> column-target render crates/tiles-engine/tests/intents/column-target.json -o '$OUT/card.png' --theme light`. Exit 0. A dashed grey rule crosses the plot at 95% with `Target 95.0%` right of the last column; Thu and Fri are red and sit under it, and the rule breaks around any value written on it.
+- **Target rule.** Run `verify/cli/scripts/drive.sh <run> column-target render crates/tiles-engine/tests/intents/column-target.json -o '$OUT/card.png' --theme light`. Exit 0. A dashed grey rule crosses the plot at 95% with `Target 95%` right of the last column; Thu and Fri are red and sit under it, and the rule breaks around any value written on it.
 
 ## Gotchas
 

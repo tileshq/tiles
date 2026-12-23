@@ -2872,13 +2872,14 @@ impl Ctx<'_> {
     }
 
     /// The target's text as the card writes it beside its rule: its label,
-    /// `Target` when none was sent, then its value in `nf` (ADR-165).
+    /// `Target` when none was sent, then its value on `nf`'s step and unit
+    /// with the decimals it was sent with (ADR-165).
     fn target_text(&self, nf: &NumberFormat) -> Option<String> {
         let t = self.intent.target.as_ref()?;
         Some(format!(
             "{} {}",
             t.label.as_deref().unwrap_or(TARGET_LABEL),
-            nf.format(t.value)
+            nf.exact_for(t.value).format(t.value)
         ))
     }
 
