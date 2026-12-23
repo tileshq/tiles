@@ -1,0 +1,21 @@
+row: E
+status: VOID
+reason: keyboard-only gate passed (Rex shell reached with Return; Gatekeeper Open confirmed with Return). Main drew a stacked card, but newest cards/<id>.json cols was 21, not narrower than 19, after the first reply and two retries. PR 182 never reached whole: or drawn in its block; cached cards were cols 19 or 40. No card that counts.
+plain build: yes
+terminal: Rex 1.0.1
+window: closest reachable size 35 rows by 55 columns (min width 480 px; 52 columns not reachable)
+main: e72a8c92a203ca8019897082b059226b19214830
+PR 182: 8e309b321c68feea9f411f578224162eb85678c0
+lib: f2e2261840be117be684fb762922d3cb40f576db sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Grok weekly % before: 86.9% baseline at 01:49 Lisbon (live meter not available)
+Grok weekly % after: live meter not available
+row wall time: 1834s
+build time e72a8c92: 38s
+build time 8e309b32: 48s
+prompt-to-card seconds main: first whole after the initial 300 s wait; retry1 whole in 36 s
+prompt-to-card seconds pr182: n/a (no whole card)
+tiles session main: tiles session 18c943166ebbab50 on the kitty-precut route, 37 rows by 63 columns
+tiles session pr182: tiles session 18be28f6359b6988 on the kitty-precut route, 37 rows by 69 columns
+main observation: stacked card with leftover Weekl text beside it; cols 21
+pr182 observation: model kept probing the tile block; no whole card on screen
+redraw still: main-redraw.png after a keystroke-free window resize

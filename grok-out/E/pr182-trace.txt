@@ -1,0 +1,25 @@
+tiles session 18be28f6359b6988 on the kitty-precut route, 37 rows by 69 columns
+ 465214.2 da6d78 in the cache
+ 465214.2 da6d78 entrance of 10 frames queued
+ 465678.2 da6d78 entrance in the terminal
+ 528817.4 4d0e72 in the cache
+ 528817.4 4d0e72 entrance of 10 frames queued
+ 529266.3 4d0e72 entrance in the terminal
+ 537797.6 acc15c in the cache
+ 537797.6 acc15c entrance of 10 frames queued
+ 538270.3 acc15c entrance in the terminal
+ 582002.1 a535ea in the cache
+ 582002.1 a535ea entrance of 8 frames queued
+ 582125.9 a535ea entrance in the terminal
+ 629809.6 dff88d in the cache
+ 629809.6 dff88d entrance of 10 frames queued
+ 630203.6 dff88d entrance in the terminal
+ 657081.6 017ca3 in the cache
+ 657081.6 017ca3 entrance of 10 frames queued
+ 657525.0 017ca3 entrance in the terminal
+ 685839.1 927fb4 in the cache
+ 685839.1 927fb4 entrance of 10 frames queued
+ 686293.6 927fb4 entrance in the terminal
+ 744101.4 bff7b1 in the cache
+ 744101.4 bff7b1 entrance of 10 frames queued
+ 744493.3 bff7b1 entrance in the terminal
