@@ -1017,14 +1017,27 @@ mod tests {
         out
     }
 
+    /// The row of the mark under a value written at `(x, y)`: the nearest hit
+    /// box below it that spans its `x`. A value over a point names that
+    /// point's row, so two points with the same value are told apart.
+    fn under(hits: &[tiles_engine::hit::Hit], x: f32, y: f32) -> Option<usize> {
+        #[allow(clippy::cast_possible_truncation)] // Card pixels, scale 2.
+        let (x, y) = ((x * 2.0).round() as i32, (y * 2.0).round() as i32);
+        hits.iter()
+            .filter(|h| h.left <= x && x < h.right && h.top >= y)
+            .min_by_key(|h| h.top)
+            .and_then(|h| h.row)
+    }
+
     /// Holds the texts a focus may restyle to their places: the legend's and
     /// end names, a legend entry's click box, and, where the same values are
-    /// written, each value; and holds every text inside the card, no further
-    /// left than without the focus.
+    /// written over the same marks, each value; and holds every text inside
+    /// the card, no further left than without the focus.
     fn assert_texts_stay(
         engine: &tiles_engine::Engine,
         before: &tiles_engine::Scene,
         after: &tiles_engine::Scene,
+        hits: (&[tiles_engine::hit::Hit], &[tiles_engine::hit::Hit]),
         named: impl Fn() -> Option<tiles_engine::Scene>,
         at: &str,
     ) {
@@ -1041,12 +1054,18 @@ mod tests {
         );
         let (was, now) = (set(before, Part::Value), set(after, Part::Value));
         let same = {
-            let sorted = |v: &[(String, f32, f32, tiles_engine::scene::Anchor)]| {
-                let mut texts: Vec<String> = v.iter().map(|t| t.0.clone()).collect();
+            // Each value by its text and the mark it stands over, so a step
+            // line's focused 9 is not taken for the named 9 beside it.
+            let sorted = |v: &[(String, f32, f32, tiles_engine::scene::Anchor)],
+                          hits: &[tiles_engine::hit::Hit]| {
+                let mut texts: Vec<(String, Option<usize>)> = v
+                    .iter()
+                    .map(|t| (t.0.clone(), under(hits, t.1, t.2)))
+                    .collect();
                 texts.sort_unstable();
                 texts
             };
-            sorted(&was) == sorted(&now)
+            sorted(&was, hits.0) == sorted(&now, hits.1)
         };
         if same && !after.form.starts_with("column") {
             for (part, kept) in [(Part::Value, was == now), (Part::AxisLabel, true)] {
@@ -1208,7 +1227,7 @@ mod tests {
                 call.note = None;
                 drawn(engine, &call, false, width).map(|d| d.0)
             };
-            assert_texts_stay(engine, &before, &after, named, &at);
+            assert_texts_stay(engine, &before, &after, (&hits, &moved), named, &at);
             assert_eq!(before.plot, after.plot, "{at}: the plot");
             assert_eq!(
                 (before.width, before.height, before.card),
