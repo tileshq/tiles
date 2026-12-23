@@ -15010,8 +15010,8 @@ fn size_key(s: &Scene) -> Option<&Item> {
 
 /// M29: a sized scatter draws a one-line muted key under the x tick labels
 /// that names the size column and the largest size, whatever subtitle the
-/// model sends, alone and on a board, inside the plot's width and on the
-/// card at every width from the least.
+/// model sends, alone and on a board, starting where the title starts and
+/// inside the card's text width at every width from the least.
 #[test]
 #[allow(clippy::many_single_char_names)] // Test geometry: e, s, v, b.
 fn m29_a_size_key_names_what_the_areas_count() {
@@ -15042,10 +15042,19 @@ fn m29_a_size_key_names_what_the_areas_count() {
                 "M29: the key names the size column at {width} px: {text:?}"
             );
             let b = text_box(&e, item);
+            // The key lines up with the title and subtitle, at the card's
+            // text inset, not under the plot's first tick.
+            let title = text_box(&e, s.part(Part::Title).next().expect("a title"));
             assert!(
-                b.left >= s.plot.left - 0.5 && b.right <= s.plot.right + 0.5,
-                "M29: the key {b:?} keeps to the plot's width {:?} at {width} px",
-                s.plot
+                (b.left - title.left).abs() <= 0.5,
+                "M29: the key starts at {} where the title starts at {} at {width} px, \
+                 among {among}",
+                b.left,
+                title.left
+            );
+            assert!(
+                b.right <= s.card.right - (title.left - s.card.left) + 0.5,
+                "M29: the key {b:?} keeps to the card's text width at {width} px"
             );
             assert!(
                 b.left >= s.card.left && b.right <= s.card.right && b.bottom <= s.card.bottom,

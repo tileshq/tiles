@@ -279,7 +279,8 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
         below += c.log_title((left, right), bottom + below, true);
     }
     let key = if sized {
-        size_key(c, largest, size_format, (left, right), bottom + below, ls)
+        let text = (c.left, c.left + c.width);
+        size_key(c, largest, size_format, text, bottom + below, ls)
     } else {
         0.0
     };
@@ -287,8 +288,9 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
 }
 
 /// The size key: one muted line under the x tick labels that names what a
-/// point's area counts and the largest size, cut to the plot's width
-/// (ADR-177). Returns the height it takes.
+/// point's area counts and the largest size. It starts where the title and
+/// subtitle start and is cut to the card's text width (ADR-177). Returns the
+/// height it takes.
 fn size_key(
     c: &mut Ctx,
     largest: f64,
@@ -309,7 +311,7 @@ fn size_key(
         name
     };
     let most = format.format(largest);
-    // The longest wording the plot's width holds, so a narrow card keeps the
+    // The longest wording the text width holds, so a narrow card keeps the
     // size's name before the largest size; the shortest is cut to fit.
     let wordings = [
         format!("Bubble area is {name}, largest {most}"),
