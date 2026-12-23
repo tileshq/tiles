@@ -604,7 +604,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         enter[i] = in_at[l.to];
         in_at[l.to] += tall(l.value);
     }
-    let mut named_links: Vec<(usize, Band)> = Vec::new();
+    let mut bands: Vec<(usize, Band)> = Vec::new();
     for &i in &order {
         let l = &g.links[i];
         let h = tall(l.value);
@@ -613,24 +613,31 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         if h <= 0.0 {
             continue;
         }
-        let named = named_flow[i];
+        bands.push((
+            i,
+            Band {
+                x0: xs[g.nodes[l.from].stage] + NODE_W,
+                x1: xs[g.nodes[l.to].stage],
+                y0: leave,
+                y1: enter[i],
+                h,
+            },
+        ));
+    }
+    let (named_links, grey_links): (Vec<_>, Vec<_>) =
+        bands.into_iter().partition(|&(i, _)| named_flow[i]);
+    for (i, band) in grey_links.iter().chain(&named_links) {
+        let named = named_flow[*i];
         let (e, col) = if named {
             c.named()
         } else {
             (Emphasis::Track, c.pal.track)
         };
-        let band = Band {
-            x0: xs[g.nodes[l.from].stage] + NODE_W,
-            x1: xs[g.nodes[l.to].stage],
-            y0: leave,
-            y1: enter[i],
-            h,
-        };
         c.items.push(
             Item::new(
                 Part::Mark,
                 Shape::Path {
-                    ops: ribbon(band.x0, band.x1, band.y0, band.y1, h),
+                    ops: ribbon(band.x0, band.x1, band.y0, band.y1, band.h),
                 },
                 e,
                 col,
@@ -638,8 +645,17 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             .highlighted(named)
             .grow(Grow::Wipe),
         );
+    }
+    for (i, band) in named_links.iter().chain(&grey_links) {
+        let l = &g.links[*i];
+        let named = named_flow[*i];
+        let (e, col) = if named {
+            c.named()
+        } else {
+            (Emphasis::Track, c.pal.track)
+        };
         let (mx, my) = band.at(0.5);
-        let hit = Rect::from_ltrb(mx - 6.0, my, mx + 6.0, my + h);
+        let hit = Rect::from_ltrb(mx - 6.0, my, mx + 6.0, my + band.h);
         let tip = c.tip(&l.rows, &count_nf(short, l.value));
         c.items.push(
             Item::new(
@@ -655,9 +671,6 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             .datum(l.rows[0], tip)
             .highlighted(named),
         );
-        if named {
-            named_links.push((i, band));
-        }
     }
 
     // Node bars.

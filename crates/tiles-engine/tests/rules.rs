@@ -15470,6 +15470,92 @@ fn m25_no_part_of_a_label_line_covers_the_named_flow() {
 }
 
 #[test]
+fn m25_the_named_flow_is_drawn_and_hovered_over_a_grey_ribbon_it_crosses() {
+    // A grey flow that leaves above the named one and arrives below it
+    // crosses it mid-gap; the named flow stays whole in the accent there,
+    // and a hover on the crossing reports it.
+    let e = engine();
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n"});
+    let rows: Vec<serde_json::Value> = [
+        ("A", "P", 100.0),
+        ("A", "Q", 100.0),
+        ("B", "P", 100.0),
+        ("B", "Q", 100.0),
+    ]
+    .iter()
+    .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+    .collect();
+    let mut v = intent("flow", &fields, &rows);
+    v["title"] = "100 of 400 went from A to Q".into();
+    v["highlight"] = serde_json::json!(["A", "Q"]);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for (look, theme) in [("light", light()), ("dark", dark())] {
+        for width in [
+            tiles_engine::MIN_WIDTH,
+            300.0,
+            320.0,
+            345.0,
+            380.0,
+            420.0,
+            460.0,
+            540.0,
+            640.0,
+            900.0,
+        ] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        theme,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let (_, ribbons) = flow_parts(&s);
+            let index = |r: &Ribbon<'_>| s.items.iter().position(|i| std::ptr::eq(i, r.3)).unwrap();
+            let named_tip = s
+                .items
+                .iter()
+                .find(|i| i.part == Part::Hit && i.highlighted)
+                .and_then(|i| i.tip.clone())
+                .expect("M25: the named flow answers hover");
+            let hits = hit_map(&s, 1.0);
+            let mut crossings = 0;
+            for n in ribbons.iter().filter(|r| ACCENT.contains(&r.3.emphasis)) {
+                for g in ribbons.iter().filter(|r| r.3.emphasis == Emphasis::Track) {
+                    let same_gap = (n.0.0 - g.0.0).abs() < 0.5 && (n.1.0 - g.1.0).abs() < 0.5;
+                    if !same_gap || (g.0.1 < n.0.1) == (g.1.1 < n.1.1) {
+                        continue;
+                    }
+                    crossings += 1;
+                    assert!(
+                        index(n) > index(g),
+                        "M25: the named flow is drawn over a grey one it crosses ({look}, {width} px)"
+                    );
+                    let x = f32::midpoint(n.0.0, n.1.0);
+                    let mid = |r: &Ribbon<'_>| f32::midpoint(r.0.1, r.1.1);
+                    let top = mid(n).max(mid(g));
+                    let bottom = (mid(n) + n.2).min(mid(g) + g.2);
+                    assert!(top < bottom, "M25: the two meet mid-gap");
+                    #[allow(clippy::cast_possible_truncation)] // Test coordinates.
+                    let (px, py) = (x as i32, f32::midpoint(top, bottom) as i32);
+                    let hit = hit_at(&hits, px, py).expect("M25: the crossing answers hover");
+                    assert_eq!(
+                        hit.tip, named_tip,
+                        "M25: a hover where a grey flow crosses the named one reports the named one ({look}, {width} px)"
+                    );
+                }
+            }
+            assert!(
+                crossings > 0,
+                "M25: a grey flow crosses the named one at {width} px"
+            );
+        }
+    }
+}
+
+#[test]
 fn m25_a_middle_stage_beside_no_named_flow_writes_left_where_its_labels_fit_whole() {
     // With no flow named, a middle stage writes left of its bars where
     // every name, count and share then fits whole, leaving the gap before
