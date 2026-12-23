@@ -1,0 +1,54 @@
+GROK-B24 job E1r
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: not readable from VM (parent checked at launch: 22.9% used, hard stop at 90%)
+job start Wed Dec 23 09:34 PST 2026
+job end Wed Dec 23 09:36 PST 2026
+result: FAIL (width sweep) ; live card and pane VOID
+
+SHAs (plain build)
+- main pinned e518a8504c5e1bc9c4440e4876816825bc2fef30 --release -> tiles-e518a850 wall 25.5s
+- PR 186 before 891018edbaf1a6c3e9ae3965dc8188ce0949f44e --release -> tiles-891018ed wall 38.8s
+- PR 186 86c490b11a75e42ca6eb3ccdc854e6b534168821 --release -> tiles-86c490b1 wall 37.1s
+- PR 186 86c490b1 --profile pane -> tiles-86c490b1-pane wall 40.0s
+ls-remote at batch start: main moved to c57c1669 (pinned e518a850 built). PR 186 head unchanged 86c490b1.
+ls-remote at E1r: main c3df54f7b3834e18ae1b9692c41e7ce8e3fe6d39 (moved again).
+
+Ghostty 1.4.0 iTerm2 3.7.10
+Sparkle: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+Doctor: not run (Ghostty Gatekeeper). CELL unset.
+
+prompts_now at E1r start: CoreServicesUIAgent Gatekeeper for Ghostty still up. E1r-start.png taken. No click.
+
+Step 1 main render
+- main tree e518a850 has no flow.json; rendered PR 186 fixture crates/tiles-engine/tests/intents/flow.json
+- tiles-e518a850 render ... exit 1
+- message: tiles: form: "flow" is not a form; use one of: column, bar, line, ...
+- expected unknown-kind refusal: PASS
+- no more main runs
+
+Step 2 width sweep (no window)
+- dark theme, --scale 1, widths 280..520 step 20
+- 78 PNGs in sweep/
+- contact sheets: flow-contact.png, flow-worst-contact.png, flow-one-row-contact.png (before left, after right)
+- inspected every after PNG at full size; every before PNG at full size except remaining flow-one-row before widths whose pixel diff vs after is 0 (spot-checked 280/300/400/520)
+
+Lone "…" node names:
+- flow-worst 280 BEFORE 891018ed: YES, names drawn as lone "…"
+- flow-worst 280 AFTER 86c490b1: YES, names still drawn as lone "…"
+- flow 280 BEFORE and AFTER: node names "P..." / "F..." (not lone); a lone "…" sits in the flow band
+- flow-worst 300+: names keep a prefix plus ellipsis (Al..., 王…, Be...), not lone "…"
+- flow 300+: truncated names with letters plus ellipsis, not lone "…"
+- flow-one-row all widths: Trials / Paid plans fully written; no flow ribbons (two stages only)
+
+Pixel diffs before vs after: 13 px at flow 280 and flow-worst 280; 0 px at every other width.
+
+PASS rule after: no 86c490b1 PNG draws a lone "…" name. FAIL: flow-worst-280-86c490b1.png draws lone "…".
+Expected before: 891018ed draws lone "…" at 1+ narrow widths. Shown at flow-worst 280.
+
+Step 3 live card: VOID. Gatekeeper dialog still up. Ghostty not opened. No E1r-card still.
+Step 4 hover pane: VOID. Same dialog. No E1r-pane / hover stills. Pane binary unused.
+
+Stills (plain build): E1r-start.png
+PNGs: sweep/*.png, contact sheets
+Grok % after job: not readable from VM
