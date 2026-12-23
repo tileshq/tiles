@@ -54,11 +54,15 @@ impl Term {
 
     /// Narrows to `rows` by `cols` as Ghostty and kitty do on the main
     /// screen: every row is written again from column 0, so a row longer
-    /// than the new width goes on over the rows under it, and rows pushed
-    /// off the top go to the scrollback.
+    /// than the new width goes on over the rows under it, rows pushed off
+    /// the top go to the scrollback, and the empty rows at the foot are not
+    /// carried over.
     fn narrow(&mut self, rows: u16, cols: u16) {
         let old = self.cells.screen().size().1;
-        let lines: Vec<Vec<u8>> = self.cells.screen().rows_formatted(0, old).collect();
+        let mut lines: Vec<Vec<u8>> = self.cells.screen().rows_formatted(0, old).collect();
+        while lines.last().is_some_and(Vec::is_empty) {
+            lines.pop();
+        }
         let mut cells = vt100::Parser::new(rows, cols, 0);
         for (n, line) in lines.iter().enumerate() {
             if n > 0 {
@@ -258,6 +262,14 @@ fn a_narrowing_while_the_harness_is_on_the_alternate_screen_still_takes_the_main
     let _ = p.feed(b"\x1b[?1049h\x1b[Hchild");
     let out = [p.resize(10, 20), p.tick(p.now + Duration::from_millis(100))].concat();
     assert!(contains(&out, &kitty::delete(FIRST_CARD)));
+    // Back on the main screen, whose rows the terminal rewrapped, the card
+    // is not drawn again where its block stood before.
+    let out = p.feed(b"\x1b[?1049l\x1b[14t");
+    assert!(
+        !contains(&out, b"a=T"),
+        "{:?}",
+        String::from_utf8_lossy(&out)
+    );
 }
 
 #[test]
@@ -276,114 +288,39 @@ fn a_card_drawn_only_on_the_alternate_screen_is_left_to_the_harness() {
     );
 }
 
-/// The resize back to `rows` by `cols`, as a split closing: Ghostty and kitty
-/// put the rows they wrapped back together, so the terminal shows `before`'s
-/// cells again; then a tick 100 ms on with the harness quiet.
-fn widen(p: &mut Painter<Fake>, term: &mut Term, before: &[u8], rows: u16, cols: u16) -> Vec<u8> {
-    term.cells = vt100::Parser::new(rows, cols, 0);
-    term.cells.process(before);
-    let out = [
-        p.resize(rows, cols),
-        p.tick(p.now + Duration::from_millis(100)),
-    ]
-    .concat();
-    term.process(&out);
-    out
-}
-
 #[test]
-fn a_card_taken_away_by_a_narrowing_shows_again_when_the_window_widens_back() {
-    // The split closes with the harness still quiet: the terminal puts the
-    // card's rows back together, and its picture goes up again under the id
-    // those cells name, so the card shows whole where it stood.
-    let (mut p, mut term) = drawn(30);
-    let before = term.cells.screen().contents_formatted();
-    let _ = narrow(&mut p, &mut term, 10, 20);
-    let out = widen(&mut p, &mut term, &before, 10, 40);
-    assert!(
-        contains(
-            &out,
-            format!("a=T,f=100,t=d,q=2,U=1,i={FIRST_CARD},c=30,r=3").as_bytes()
-        ),
-        "the picture goes up again: {:?}",
-        String::from_utf8_lossy(&out)
+fn a_harness_write_after_a_narrowing_draws_no_card_where_its_rows_stood() {
+    // A 35-column line of the harness on row 0 and a 30-column card on rows
+    // 1 to 3 of a 40-column window, which narrows to 20: the terminal
+    // rewraps the line onto rows 0 and 1 and the card into strips on rows 2
+    // to 7. The harness then asks the size, as one does at a resize: the
+    // card is not drawn on rows 1 to 3, over the end of the line, where the
+    // block stood before the rewrap.
+    const LINE: &str = "harness output, thirty-five columns";
+    assert_eq!(LINE.len(), 35);
+    let mut p = Painter::new(
+        10,
+        40,
+        Route::KittyPlaceholders,
+        Fake {
+            cols: 30,
+            ..Fake::default()
+        },
     );
-    assert_eq!(term.shown()[&FIRST_CARD].len(), 30 * 3, "the card is whole");
-    assert_eq!(term.in_pieces(), [] as [u32; 0]);
-    // A second split takes it away again.
-    let out = narrow(&mut p, &mut term, 10, 20);
-    assert!(contains(&out, &kitty::delete(FIRST_CARD)));
-    assert_eq!(term.in_pieces(), [] as [u32; 0]);
-}
-
-#[test]
-fn a_widening_short_of_the_card_leaves_its_rows_empty() {
-    // 40 to 20 and back only to 25: a row of the card is still longer than
-    // the screen, so its picture stays away.
-    let (mut p, mut term) = drawn(30);
+    let mut term = Term::new(10, 40);
+    term.process(&p.feed(&[LINE.as_bytes(), b"\r\n", BLOCK].concat()));
+    assert_eq!(term.shown()[&FIRST_CARD].len(), 30 * 3);
     let _ = narrow(&mut p, &mut term, 10, 20);
-    let out = [p.resize(10, 25), p.tick(p.now + Duration::from_millis(100))].concat();
+    let tail: String = term.cells.screen().rows(0, 20).nth(1).unwrap();
+    assert_eq!(tail, LINE[20..], "the line's end on row 1");
+    let out = p.feed(b"\x1b[14t");
+    term.process(&out);
     assert!(
         !contains(&out, b"a=T"),
-        "{:?}",
+        "no picture goes up: {:?}",
         String::from_utf8_lossy(&out)
     );
-}
-
-#[test]
-fn a_widening_after_the_card_went_up_again_restores_both_copies() {
-    // The harness wrote the block again while the window was narrow, so the
-    // card went up under a new id; once the window is wide again the strips
-    // the terminal kept, put back together, show the first copy too.
-    let (mut p, mut term) = drawn(30);
-    let _ = narrow(&mut p, &mut term, 10, 20);
-    let again = b"\r\n[tile:a1b2c3 01/03]\r\n[tile:a1b2c3 02/03]\r\n[tile:a1b2c3 03/03]\r\n";
-    let out = p.feed(again);
-    let image = term_images_sent(&out);
-    assert_eq!(image.len(), 1);
-    assert_ne!(image[0], FIRST_CARD);
-    let out = [p.resize(10, 40), p.tick(p.now + Duration::from_millis(100))].concat();
-    assert!(contains(
-        &out,
-        format!("a=T,f=100,t=d,q=2,U=1,i={FIRST_CARD},c=30,r=3").as_bytes()
-    ));
-    assert!(
-        !contains(&out, format!("i={},", image[0]).as_bytes()),
-        "the new copy, cut to 20 columns, is not cut by the widening"
-    );
-}
-
-/// The image ids `out` sends with a virtual placement.
-fn term_images_sent(out: &[u8]) -> Vec<u32> {
-    let mut term = Term::new(10, 40);
-    term.process(out);
-    let mut ids: Vec<u32> = term.images.into_iter().collect();
-    ids.sort_unstable();
-    ids
-}
-
-#[test]
-fn a_card_drawn_again_after_it_showed_again_changes_under_its_old_id_too() {
-    // `tiles theme` after the split closed: the copy the widening brought
-    // back names the old id, so the new picture goes there too (ADR-021).
-    const DARK: &[u8] = b"\x89PNG whole card, dark";
-    let fake = Fake {
-        cols: 30,
-        ..Fake::default()
-    };
-    let mut p = Painter::new(10, 40, Route::KittyPlaceholders, fake).with_motion(Some(GREY));
-    let _ = p.feed(BLOCK);
-    let _ = p.tick(Duration::from_millis(50));
-    let _ = [p.resize(10, 20), p.tick(Duration::from_millis(100))].concat();
-    let back = [p.resize(10, 40), p.tick(Duration::from_millis(150))].concat();
-    assert!(contains(&back, &kitty::virtual_png(FIRST_CARD, PNG, 30, 3)));
-    p.pictures.png = Some(DARK.to_vec());
-    p.pictures.redrawn = vec!["a1b2c3".into()];
-    let swap = p.tick(Duration::from_millis(200));
-    assert_eq!(
-        swap,
-        kitty::virtual_png(FIRST_CARD, DARK, 30, 3),
-        "{}",
-        String::from_utf8_lossy(&swap)
-    );
+    assert_eq!(term.shown(), HashMap::new(), "no card shows");
+    let row: String = term.cells.screen().rows(0, 20).nth(1).unwrap();
+    assert_eq!(row, tail, "the line's end stays");
 }
