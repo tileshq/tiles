@@ -1,0 +1,23 @@
+JOB A3w start Wed Dec 23 09:06:33 PST 2026
+plain build
+TILES_DESIGN_PACK=UNSET
+Grok weekly %: N/A
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+prompts_now at 17:06:33Z
+frontmost: 520	Finder	com.apple.finder
+still A3w-start -> /Users/lume/b23/jobs/A3w/stills/A3w-start.png (plain build)
+Grok weekly %: N/A
+Warp version 0.2026.12.16.08.18.00
+WezTerm present? NO
+started pid 11958
+still A3w-warp-open -> /Users/lume/b23/jobs/A3w/stills/A3w-warp-open.png (plain build)
+prompts_now at 17:06:39Z
+frontmost: 520	Finder	com.apple.finder
+setup still taken; inspect A3w-warp-open.png before clicks
+Gatekeeper prompt for Warp: NO click, NO Return. Job VOID.
+still A3w-gatekeeper-nclick -> /Users/lume/b23/jobs/A3w/stills/A3w-gatekeeper-nclick.png (plain build)
+stopping pid 11958
+Warp 11958 stopped
+Gatekeeper dialog still open after Warp quit; not clicked (not allowed for Warp)
+still A3w-gatekeeper-after-quit -> /Users/lume/b23/jobs/A3w/stills/A3w-gatekeeper-after-quit.png (plain build)
+pushing scratch/grok-b23-A3w

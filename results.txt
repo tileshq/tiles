@@ -1,0 +1,47 @@
+GROK-B23 job A3w
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: N/A
+job wall: see run.log
+VOID
+
+SHAs run
+- main base e518a8504c5e1bc9c4440e4876816825bc2fef30 -> tiles-e518a850
+- PR 203 abd973beb4c35848acaadded36e60e9fe2df7cde -> tiles-abd973be
+ls-remote:
+- refs/heads/main c57c1669dd6c3ce65b07a07a3ed5858b771accd2 (logged only; not built)
+- refs/heads/scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+- refs/pull/203/head abd973beb4c35848acaadded36e60e9fe2df7cde
+- grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Build (plain build)
+- tiles-e518a850 wall 281.4 s
+- tiles-abd973be wall 53.5 s
+
+Ghostty 1.4.0 (used earlier; A3w did not open Ghostty)
+Warp version 0.2026.12.16.08.18.00
+WezTerm: /Applications/WezTerm.app not present; A3z skipped.
+
+Doctor in Warp: not run. Gatekeeper blocked Warp before a shell.
+
+prompts_now at job start: no SecurityAgent, Gatekeeper, password, or Automation dialog. A3w-start.png taken.
+
+What happened
+- open -na /Applications/Warp.app started pid 11958
+- Gatekeeper dialog appeared: "Warp" is an app downloaded from the Internet. Are you sure you want to open it? Homebrew Cask downloaded this file today at 8:53 AM.
+- Allowed Gatekeeper Open is only for iTerm2 from iterm2.com. No click, no Return.
+- Still A3w-gatekeeper.png and A3w-gatekeeper-nclick.png
+- Warp pid 11958 stopped
+- Gatekeeper dialog remained (CoreServicesUIAgent pid 415, not started by this job, not clicked)
+
+warpready: not reached
+A3w-main / A3w-pr: not run
+Card cols x rows: n/a
+Doctor terminal/route in Warp: n/a (expected kitty-precut)
+
+VOID cause: Gatekeeper prompt for Warp; click not allowed.
+
+Stills: A3w-start.png, A3w-warp-open.png, A3w-gatekeeper.png, A3w-gatekeeper-nclick.png, A3w-gatekeeper-after-quit.png. Plain build.
+
+Grok % after job: N/A
+job wall seconds: 0.0

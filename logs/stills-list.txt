@@ -1,0 +1,4 @@
+A3w-start.png
+A3w-warp-open.png
+A3w-gatekeeper-nclick.png
+A3w-gatekeeper-after-quit.png
