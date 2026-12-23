@@ -77,3 +77,6 @@ After: PR 182 blanks those token ends on drawn, scrolled and redraw.
 notes:
 - A first main launch ran on a dirty screen after doctor; those stills also showed 25]. The counted stills are the cleared-screen rerun.
 - Drawn stills on both builds leave [tile:<id> 25/25] on the row below the card. That row is below the card, not beside it, and it is the same on main and PR 182.
+
+cleanup: deleted $G/b20/target-* and $G/b20/bin; Rex pid 5175 and Rex Server pids 5192 5194 stopped.
+du -sh $G/b20: 36M
