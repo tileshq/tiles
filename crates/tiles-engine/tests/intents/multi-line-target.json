@@ -1,0 +1,177 @@
+{
+  "v": 1,
+  "form": "multi-line",
+  "title": "Checkout's p95 crossed the 300 ms SLO on 18 December; search and login stayed well under",
+  "subtitle": "Daily p95 latency in ms by service",
+  "claim": {
+    "kind": "target",
+    "tone": "bad"
+  },
+  "fields": {
+    "x": "day",
+    "y": "p95",
+    "series": "service"
+  },
+  "highlight": [
+    "checkout"
+  ],
+  "unit": "ms",
+  "target": {
+    "value": 300,
+    "label": "SLO"
+  },
+  "data": {
+    "rows": [
+      {
+        "day": "Dec 12",
+        "service": "checkout",
+        "p95": 212
+      },
+      {
+        "day": "Dec 13",
+        "service": "checkout",
+        "p95": 224
+      },
+      {
+        "day": "Dec 14",
+        "service": "checkout",
+        "p95": 231
+      },
+      {
+        "day": "Dec 15",
+        "service": "checkout",
+        "p95": 248
+      },
+      {
+        "day": "Dec 16",
+        "service": "checkout",
+        "p95": 262
+      },
+      {
+        "day": "Dec 17",
+        "service": "checkout",
+        "p95": 289
+      },
+      {
+        "day": "Dec 18",
+        "service": "checkout",
+        "p95": 318
+      },
+      {
+        "day": "Dec 19",
+        "service": "checkout",
+        "p95": 341
+      },
+      {
+        "day": "Dec 20",
+        "service": "checkout",
+        "p95": 332
+      },
+      {
+        "day": "Dec 21",
+        "service": "checkout",
+        "p95": 297
+      },
+      {
+        "day": "Dec 12",
+        "service": "search",
+        "p95": 148
+      },
+      {
+        "day": "Dec 13",
+        "service": "search",
+        "p95": 152
+      },
+      {
+        "day": "Dec 14",
+        "service": "search",
+        "p95": 149
+      },
+      {
+        "day": "Dec 15",
+        "service": "search",
+        "p95": 155
+      },
+      {
+        "day": "Dec 16",
+        "service": "search",
+        "p95": 160
+      },
+      {
+        "day": "Dec 17",
+        "service": "search",
+        "p95": 158
+      },
+      {
+        "day": "Dec 18",
+        "service": "search",
+        "p95": 163
+      },
+      {
+        "day": "Dec 19",
+        "service": "search",
+        "p95": 161
+      },
+      {
+        "day": "Dec 20",
+        "service": "search",
+        "p95": 166
+      },
+      {
+        "day": "Dec 21",
+        "service": "search",
+        "p95": 162
+      },
+      {
+        "day": "Dec 12",
+        "service": "login",
+        "p95": 96
+      },
+      {
+        "day": "Dec 13",
+        "service": "login",
+        "p95": 99
+      },
+      {
+        "day": "Dec 14",
+        "service": "login",
+        "p95": 97
+      },
+      {
+        "day": "Dec 15",
+        "service": "login",
+        "p95": 104
+      },
+      {
+        "day": "Dec 16",
+        "service": "login",
+        "p95": 101
+      },
+      {
+        "day": "Dec 17",
+        "service": "login",
+        "p95": 99
+      },
+      {
+        "day": "Dec 18",
+        "service": "login",
+        "p95": 106
+      },
+      {
+        "day": "Dec 19",
+        "service": "login",
+        "p95": 103
+      },
+      {
+        "day": "Dec 20",
+        "service": "login",
+        "p95": 108
+      },
+      {
+        "day": "Dec 21",
+        "service": "login",
+        "p95": 105
+      }
+    ]
+  }
+}

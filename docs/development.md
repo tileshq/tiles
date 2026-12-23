@@ -21,6 +21,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | `crates/tiles-mcp` | The MCP server |
 | `crates/tiles-cli` | The `tiles` command, `tiles run` and the installers |
 | `crates/tiles-net`, `crates/tiles-omni` | The only crates that reach the network |
+| `crates/tiles-bench` | The paint and stream benches on the recorded sessions in `fixtures/compose/` |
 | `adapters/` | The Claude Code, Codex and Pi add-ons |
 | `verify/cli/` | Steps to check each form and surface by hand |
 | `verify/formal/` | The formal proofs |
@@ -35,6 +36,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | test | `cargo test --workspace --locked`; on a Mac also `sh scripts/test_install.sh` and `sh scripts/test_package.sh` |
 | add-ons | `node --test adapters/pi/index.test.ts adapters/claude/card.spec.ts` and `claude plugin test adapters/claude` |
 | recorded sessions | `TILES_CUT_INLINE=1 TILES_DIFF_OUT=<dir> cargo test -p tiles-cli --features compose --lib wrap::differential::tests::recorded_sessions -- --ignored`, on main and on the branch, then `python3 scripts/differential.py <main dir> <branch dir>`. To see a difference, `TILES_CUT_INLINE=1 TILES_DIFF_SHOW='<log>|<path name>|<from ms>|<to ms>' cargo test -p tiles-cli --features compose --lib wrap::differential::tests::show -- --ignored --nocapture` prints that path's frames in the span, row by row, with their cursor and pictures, and the card rows at each quiet point |
+| bench | `python3 scripts/bench-gate.py --base <a checkout of main> --head .`; one side alone: `cargo run --release -p tiles-bench --features compose --bin bench-paint -- --bench` (or `bench-stream`) |
 | release build | `TILES_VERSION=0.0.1 RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli`, then `python3 scripts/check-release-binary.py target/release/tiles` |
 | no network | `scripts/no-network.py`, on Linux with strace |
 | licences and advisories | `cargo deny check`, `cargo audit`, `python3 scripts/check-docs.py`, `python3 scripts/check-network-owners.py`, `python3 scripts/check-words.py`, `python3 -m unittest scripts/test_policy_scripts.py` |
@@ -43,7 +45,7 @@ You need the Rust toolchain in `rust-toolchain.toml`. Linux also needs `libfontc
 | model tests | `cargo build -p tiles-term --features compose --example tear-models` and `cargo build -p tiles-cli --example tear-mcp`; for each host, its pinned tokens through `sh crates/tiles-term/tear/replay.sh <host> [its list]`, then `tear test --host target/debug/examples/<host> --runs 300 --seed 1`, with the tear command at the pinned commit ([ADR-147](adr/ADR-147-model-tests-run-under-tear-pinned-to-one-commit.md)) |
 | proofs | `sh verify/formal/painter/check.sh` and `sh verify/formal/kitty/check.sh` |
 | frame model | `sh verify/formal/pipe/check.sh` |
-| checks passed | the one required check; it waits for the rest and fails when any job of the run, each matrix leg on its own, did not pass or skip (`scripts/ci-checks-passed.py`, [ADR-180](adr/ADR-180-checks-passed-reads-each-job-of-its-run-attempt.md)) |
+| checks passed | the one required check; it waits for the rest and fails when any job of the run, each matrix leg on its own, did not pass or skip (`scripts/ci-checks-passed.py`, [ADR-180](adr/ADR-180-checks-passed-reads-each-job-of-its-run-attempt.md)), except the advisory jobs it names: time budget, and bench until its noise on a hosted runner is measured ([ADR-181](adr/ADR-181-a-pull-request-is-benched-against-its-base-on-one-runner.md)) |
 
 A change to docs text alone skips the jobs it cannot reach. A pull request from a fork runs the short checks until a maintainer adds `full-ci` ([ADR-064](adr/ADR-064-ci-runs-in-parallel-and-skips-what-a-change-cannot-reach.md)). The macOS jobs, the scheduled runs and the release run only when the repository variable `PUBLIC` is `true` ([ADR-101](adr/ADR-101-one-required-check-and-a-private-phase.md)).
 

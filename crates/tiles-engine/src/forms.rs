@@ -63,6 +63,7 @@ pub const EMBEDDED: &[(&str, &[u8])] = &[
     ("donut", crate::seal::sealed!("forms/donut.json")),
     ("timeline", crate::seal::sealed!("forms/timeline.json")),
     ("table", crate::seal::sealed!("forms/table.json")),
+    ("band-line", crate::seal::sealed!("forms/band-line.json")),
 ];
 
 /// The mark layouts the compiled core provides. A form picks one; a form
@@ -128,6 +129,9 @@ pub enum Layout {
     /// bar, with the rows' other columns, a trend line and a chip
     /// (ADR-168).
     Table,
+    /// A middle line over time inside a darker inner band and a lighter
+    /// outer band, from percentiles or from one row per value.
+    BandLine,
 }
 
 impl Layout {
@@ -155,6 +159,14 @@ impl Layout {
                 ("lo", Number, true),
                 ("hi", Number, true),
                 ("mid", Number, false),
+                ("inner_lo", Number, false),
+                ("inner_hi", Number, false),
+            ],
+            Layout::BandLine => &[
+                ("x", Category, true),
+                ("y", Number, true),
+                ("lo", Number, false),
+                ("hi", Number, false),
                 ("inner_lo", Number, false),
                 ("inner_hi", Number, false),
             ],
@@ -215,6 +227,7 @@ impl Layout {
                 ("x", Number, true),
                 ("y", Number, true),
                 ("label", Category, false),
+                ("size", Number, false),
             ],
             Layout::Timeline => &[
                 ("x", Category, true),
@@ -246,6 +259,7 @@ impl Layout {
             | Layout::Dumbbell
             | Layout::Boxes
             | Layout::Bands
+            | Layout::BandLine
             | Layout::Funnel
             | Layout::Diverging
             | Layout::Donut

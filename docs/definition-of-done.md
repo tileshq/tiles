@@ -11,7 +11,7 @@ The reasons are in [ADR-007](adr/ADR-007-stack-and-delivery.md) for engineering,
 1. **The PR explains itself.** Its description says what was wrong, what changed, what was run and what could not be checked.
    Checked by: ci `pull-request-text` · script `scripts/check_pr.py` · file `.github/pull_request_template.md` · maintainer review
 2. **CI is green.** Every gate passes on Linux and, once the repository is public, macOS ([ADR-101](adr/ADR-101-one-required-check-and-a-private-phase.md)), with no skipped, deleted or weakened tests. Every review finding is fixed or answered before merge.
-   Checked by: ci `checks-passed` · ci `rust-lint` · ci `rust-test` · ci `policy`
+   Checked by: ci `checks-passed` · ci `rust-lint` · ci `rust-test` · ci `rust-macos` · ci `policy`
 3. **The code is formatted** by rustfmt with the repository's settings.
    Checked by: ci `rust-lint` · file `rustfmt.toml`
 4. **Clippy passes with warnings as errors**, with the `all` and `pedantic` groups on for every crate, and the lints past them that find faults ([ADR-152](adr/ADR-152-lints-past-pedantic-and-pane-state-checked-in-debug-builds.md)). A lint is allowed only at the narrowest item, with a comment saying why.

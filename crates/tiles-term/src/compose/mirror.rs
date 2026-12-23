@@ -233,6 +233,37 @@ impl Ledger {
         vec![0x1b, if on { b'=' } else { b'>' }]
     }
 
+    /// DECSTR's part of what is mirrored, as xterm has it: normal cursor
+    /// keys, the cursor's own blink and shape, a numeric keypad and no
+    /// `modifyOtherKeys`. Nothing for what is already so.
+    pub fn soft_reset(&mut self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for n in [1, 12] {
+            if self.is_set(n) {
+                out.extend(self.mode(n, false));
+            }
+        }
+        out.extend(self.plain_keys());
+        out
+    }
+
+    /// The keypad, `modifyOtherKeys` and the cursor's shape and blink back
+    /// to the person's.
+    fn plain_keys(&mut self) -> Vec<u8> {
+        let mut out = Vec::new();
+        if self.keypad {
+            out.extend(self.keypad(false));
+        }
+        if std::mem::take(&mut self.other_keys) {
+            out.extend_from_slice(b"\x1b[>4m");
+        }
+        let shaped = std::mem::take(&mut self.shape) != 0;
+        if std::mem::take(&mut self.blink) || shaped {
+            out.extend_from_slice(b"\x1b[0 q");
+        }
+        out
+    }
+
     /// xterm's `modifyOtherKeys`, 0 to 3.
     pub fn other_keys(&mut self, n: u16) -> Vec<u8> {
         let n = n.min(3);
@@ -373,16 +404,7 @@ impl Ledger {
         if self.base != 0 {
             out.extend(self.set_flags(0, 1));
         }
-        if self.keypad {
-            out.extend(self.keypad(false));
-        }
-        if std::mem::take(&mut self.other_keys) {
-            out.extend_from_slice(b"\x1b[>4m");
-        }
-        let shaped = std::mem::take(&mut self.shape) != 0;
-        if std::mem::take(&mut self.blink) || shaped {
-            out.extend_from_slice(b"\x1b[0 q");
-        }
+        out.extend(self.plain_keys());
         if self.colour.is_some() {
             out.extend(self.reset_cursor_colour());
         }

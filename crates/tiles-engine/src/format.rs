@@ -157,6 +157,17 @@ impl NumberFormat {
         out
     }
 
+    /// The same step and unit, with the fewest decimals (at most two) that
+    /// write `v` exact on that step: a value sent on its own, such as a
+    /// target, keeps the decimals it was sent with, not the values'.
+    #[must_use]
+    pub fn exact_for(self, v: f64) -> Self {
+        Self {
+            decimals: Self::for_values(&[v]).places[step_index(self.divisor)],
+            ..self
+        }
+    }
+
     /// The headline format in two significant figures, for a series whose
     /// values have no room for three: 5120 reads 5.1K, 98600 99K, while
     /// 104200 keeps 104K, as no figure left of the point is dropped.

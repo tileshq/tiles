@@ -1,0 +1,30 @@
+{
+  "v": 1,
+  "form": "band-line",
+  "title": "Benachrichtigungseinstellungen lead the year",
+  "claim": {
+    "kind": "trend",
+    "tone": "good"
+  },
+  "fields": {
+    "x": "name",
+    "lo": "Lowest acceptable Benachrichtigungseinstellungen",
+    "hi": "Highest acceptable Benachrichtigungseinstellungen",
+    "y": "Median of every Benachrichtigungseinstellungen",
+    "inner_lo": "Lower quartile",
+    "inner_hi": "Upper quartile"
+  },
+  "unit": "usd",
+  "data": {
+    "rows": [
+      {
+        "name": "Q2 2026 (forecast)",
+        "Lowest acceptable Benachrichtigungseinstellungen": -1284,
+        "Lower quartile": 4938271.5600000005,
+        "Median of every Benachrichtigungseinstellungen": 6172839.45,
+        "Upper quartile": 7407407.34,
+        "Highest acceptable Benachrichtigungseinstellungen": 12345678.9
+      }
+    ]
+  }
+}
