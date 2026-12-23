@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "form": "multi-line",
+  "title": "Paid overtook organic in W6",
+  "claim": {
+    "kind": "compare",
+    "tone": "good"
+  },
+  "fields": {
+    "x": "week",
+    "y": "signups",
+    "series": "channel"
+  },
+  "data": {
+    "rows": [
+      {"week": "W1", "channel": "Paid", "signups": 180},
+      {"week": "W2", "channel": "Paid", "signups": 220},
+      {"week": "W3", "channel": "Paid", "signups": 270},
+      {"week": "W4", "channel": "Paid", "signups": 330},
+      {"week": "W5", "channel": "Paid", "signups": 400},
+      {"week": "W6", "channel": "Paid", "signups": 482},
+      {"week": "W7", "channel": "Paid", "signups": 530},
+      {"week": "W8", "channel": "Paid", "signups": 566},
+      {"week": "W1", "channel": "Organic", "signups": 410},
+      {"week": "W2", "channel": "Organic", "signups": 430},
+      {"week": "W3", "channel": "Organic", "signups": 445},
+      {"week": "W4", "channel": "Organic", "signups": 450},
+      {"week": "W5", "channel": "Organic", "signups": 462},
+      {"week": "W6", "channel": "Organic", "signups": 470},
+      {"week": "W7", "channel": "Organic", "signups": 476},
+      {"week": "W8", "channel": "Organic", "signups": 488},
+      {"week": "W1", "channel": "Referral", "signups": 150},
+      {"week": "W2", "channel": "Referral", "signups": 160},
+      {"week": "W3", "channel": "Referral", "signups": 140},
+      {"week": "W4", "channel": "Referral", "signups": 170},
+      {"week": "W5", "channel": "Referral", "signups": 180},
+      {"week": "W6", "channel": "Referral", "signups": 120},
+      {"week": "W7", "channel": "Referral", "signups": 150},
+      {"week": "W8", "channel": "Referral", "signups": 160}
+    ]
+  }
+}
