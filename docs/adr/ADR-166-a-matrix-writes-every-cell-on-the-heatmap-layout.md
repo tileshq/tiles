@@ -19,7 +19,7 @@ Two jobs a developer or analyst asks for had no form: the cohort triangle (the s
 
 ## Consequences
 
-- The cohort fixture `matrix.json` and the worst cases `matrix-worst`, `matrix-one-row` and `matrix-many-columns` have plain goldens; rule M23 in `docs/card-rules.md` is tested in `crates/tiles-engine/tests/rules.rs`. The worst case's macOS baseline (`worst-case-macos/`) is drawn on a Mac with the recorded system fonts, which this change could not do.
+- The cohort fixture `matrix.json` and the worst cases `matrix-worst`, `matrix-one-row` and `matrix-many-columns` have plain goldens; rule M23 in `docs/card-rules.md` is tested in `crates/tiles-engine/tests/rules.rs`. The worst case's macOS baseline (`worst-case-macos/matrix-worst-dark.png`) was drawn on a Mac with the recorded system fonts.
 - One name too long for its column thins the others too, since n is set by the widest name: the worst case `matrix-worst`, whose 30-letter column name does not fit, names every third column and the named one. A short header keeps every name whole.
 - The shades spread less than the calendar heatmap's: the house themes stop at a little over half the accent's opacity, the plain themes lower. The numbers carry the reading; the shade shows the pattern.
 - The capped shades are a deliberate deviation from the plan's wording "shades run from the track to the accent", kept for the owner's review: the 4.5:1 floor for value text wins, since picking ink or the card's colour per cell on the full ramp only reached 3.6 to 4.3:1, and M20 still holds.
