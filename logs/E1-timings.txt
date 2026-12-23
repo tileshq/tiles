@@ -1,0 +1,39 @@
+=== flow dark ===
+/Users/lume/b21/ws/E1/png/E1-flow-dark.png (flow form, dark theme, 1280x684 px); engine load 18.5 ms, card 23.6 ms
+real 0.07
+user 0.02
+sys 0.00
+-rw-r--r--  1 lume  staff  76543 Dec 23 06:57 /Users/lume/b21/ws/E1/png/E1-flow-dark.png
+=== flow light ===
+/Users/lume/b21/ws/E1/png/E1-flow-light.png (flow form, light theme, 1280x684 px); engine load 13.2 ms, card 21.1 ms
+real 0.04
+user 0.02
+sys 0.00
+-rw-r--r--  1 lume  staff  75784 Dec 23 06:57 /Users/lume/b21/ws/E1/png/E1-flow-light.png
+=== flow-one-row dark ===
+/Users/lume/b21/ws/E1/png/E1-flow-one-row-dark.png (flow form, dark theme, 1280x684 px); engine load 15.7 ms, card 16.9 ms
+real 0.04
+user 0.02
+sys 0.00
+-rw-r--r--  1 lume  staff  37457 Dec 23 06:57 /Users/lume/b21/ws/E1/png/E1-flow-one-row-dark.png
+=== flow-one-row light ===
+/Users/lume/b21/ws/E1/png/E1-flow-one-row-light.png (flow form, light theme, 1280x684 px); engine load 15.7 ms, card 15.6 ms
+real 0.04
+user 0.02
+sys 0.00
+-rw-r--r--  1 lume  staff  36560 Dec 23 06:57 /Users/lume/b21/ws/E1/png/E1-flow-one-row-light.png
+=== flow-worst dark ===
+tiles: Tiles cut title to 90 characters.
+/Users/lume/b21/ws/E1/png/E1-flow-worst-dark.png (flow form, dark theme, 1280x942 px); engine load 13.8 ms, card 656.3 ms
+real 0.68
+user 0.04
+sys 0.01
+-rw-r--r--  1 lume  staff  133637 Dec 23 06:57 /Users/lume/b21/ws/E1/png/E1-flow-worst-dark.png
+=== flow-worst light ===
+tiles: Tiles cut title to 90 characters.
+/Users/lume/b21/ws/E1/png/E1-flow-worst-light.png (flow form, light theme, 1280x942 px); engine load 14.3 ms, card 31.8 ms
+real 0.05
+user 0.03
+sys 0.00
+-rw-r--r--  1 lume  staff  133520 Dec 23 06:57 /Users/lume/b21/ws/E1/png/E1-flow-worst-light.png
+render wall 1.2

@@ -1,0 +1,28 @@
+E1 PR 186 flow render smoke on macOS
+plain build
+Grok weekly %: N/A
+
+Heads:
+  listed main 9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574
+  live main at launch recheck b4afd01e897ab665b6fc66e34435b3ca2ee63058 (moved; this job uses PR 186)
+  PR 186 891018edbaf1a6c3e9ae3965dc8188ce0949f44e (unchanged)
+  build wall 40.5 s
+
+Render, default width and scale, --timings:
+  flow dark: engine load 18.5 ms, card 23.6 ms, wall 0.07 s, 1280x684
+  flow light: engine load 13.2 ms, card 21.1 ms, wall 0.04 s, 1280x684
+  flow-one-row dark: engine load 15.7 ms, card 16.9 ms, wall 0.04 s, 1280x684
+  flow-one-row light: engine load 15.7 ms, card 15.6 ms, wall 0.04 s, 1280x684
+  flow-worst dark: engine load 13.8 ms, card 656.3 ms, wall 0.68 s, 1280x942; title cut to 90 characters
+  flow-worst light: engine load 14.3 ms, card 31.8 ms, wall 0.05 s, 1280x942; title cut to 90 characters
+
+flow dark and light: 3 stages (CI runs; Passed first try / Failed first try; Merged green / Stayed red) with flows. PASS
+flow-worst dark and light: 3 stages with flows. Arabic "نور الهدى عبد الرحمن", CJK "王秀英", and ZWJ emoji Fox, Priya, Family drawn as glyphs. No boxes and no "?". PASS
+flow-one-row dark and light: 2 stages, Trials and Paid plans. The band between the bars is the card background. Pixel scan of x 220-960, y 180-560 found no flow. FAIL
+
+Live card: flow.json, TILES_COLS=90, card 70 x 45, S1, Ghostty. Still E1-card shows 3 stages and the cyan retry flow. Stage labels on the live card are clipped to "P...", "F...", and "...". The matching PNG shows the full labels.
+
+FAIL: flow-one-row PNGs show the two stages and no flow.
+
+Stills: E1-card
+PNGs: E1-flow-dark, E1-flow-light, E1-flow-one-row-dark, E1-flow-one-row-light, E1-flow-worst-dark, E1-flow-worst-light

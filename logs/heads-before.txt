@@ -1,0 +1,13 @@
+=== heads at launch recheck ===
+Wed Dec 23 06:22:05 PST 2026
+b4afd01e897ab665b6fc66e34435b3ca2ee63058	refs/heads/main
+bdc624d5b17848c8eb3eed48e694f2b72ae1a3a3	refs/pull/106/head
+7878277ac86258c5fe288c0dca914300badc58e8	refs/pull/119/head
+0d954440de78841b4da1ad92b52c491c6ad156fe	refs/pull/127/head
+2136bcfb0960dd9df4ac279dc0a7e3bb42f25d55	refs/pull/168/head
+891018edbaf1a6c3e9ae3965dc8188ce0949f44e	refs/pull/186/head
+fa4cb1dda5ac3cf536d0f0ca3f74952f931f85d8	refs/pull/190/head
+76361cd3f1f90e71731000d2869d19c94d0b4248	refs/pull/203/head
+f2c586f2994e8ccd8822c8980f8cf4ef4fc6eb6c	refs/pull/36/head
+Grok weekly %: N/A
+NOTE: main moved from 9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574 to b4afd01e897ab665b6fc66e34435b3ca2ee63058; building listed sha 9b08a38f anyway
