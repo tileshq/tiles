@@ -1816,7 +1816,7 @@ impl Host for Whole {
 }
 
 /// The rows of a 4 by 20 screen model fed `bytes` in reads of `step`.
-fn modelled(bytes: &[u8], step: usize) -> Vec<String> {
+fn modelled_rows(bytes: &[u8], step: usize) -> Vec<String> {
     let mut r = Router::new(facts());
     let mut w = Whole(Vt100Memory::new(4, 20), (4, 20));
     for chunk in bytes.chunks(step) {
@@ -1915,7 +1915,7 @@ fn a_letter_after_a_cancelled_sequence_is_drawn() {
         ] {
             let bytes = format!("ab{open}{cancel}cd\u{e9}");
             for step in [bytes.len(), 1, 2] {
-                let got = modelled(bytes.as_bytes(), step);
+                let got = modelled_rows(bytes.as_bytes(), step);
                 assert_eq!(got, ["abcd\u{e9}", "", "", ""], "{bytes:?} by {step}");
             }
         }
@@ -1960,7 +1960,7 @@ fn malformed_bytes_leave_the_screen_a_terminal_shows() {
         (b"ab\xff\x1b[2b", "ab\u{fffd}\u{fffd}\u{fffd}"),
     ] {
         for step in [bytes.len(), 1, 2] {
-            let got = modelled(bytes, step);
+            let got = modelled_rows(bytes, step);
             assert_eq!(
                 got[0],
                 row,
@@ -1978,7 +1978,7 @@ fn rep_after_controls_repeats_the_last_character_drawn() {
     // a REP right after a control.
     let bytes = "x\u{e9}\x08\x08\x08\x08\x08\x08\x08\x1b[b".as_bytes();
     for step in [bytes.len(), 1, 2] {
-        assert_eq!(modelled(bytes, step)[0], "\u{e9}\u{e9}", "by {step}");
+        assert_eq!(modelled_rows(bytes, step)[0], "\u{e9}\u{e9}", "by {step}");
     }
 }
 
@@ -2045,7 +2045,7 @@ fn random_malformed_streams_give_the_rows_a_terminal_shows() {
         }
         let want = shown(&bytes);
         for step in [bytes.len(), 1, 3] {
-            let got: Vec<String> = modelled(&bytes, step)
+            let got: Vec<String> = modelled_rows(&bytes, step)
                 .iter()
                 .map(|r| r.replace('\u{fffd}', "\u{bf}"))
                 .collect();
