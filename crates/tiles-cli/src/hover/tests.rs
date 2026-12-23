@@ -754,3 +754,51 @@ fn a_session_says_in_its_trace_which_terminal_it_found_and_why_the_pointer_is_of
         Some("cards answer only on the kitty-placeholders route")
     );
 }
+
+/// The whole chain from the person's mouse bytes on a real card: a motion
+/// report onto a plot mark reaches the harness unchanged and places the
+/// readout; a left press on a legend entry, its drag and release are kept
+/// from the harness and send the card again with the series hidden, once.
+#[test]
+fn sgr_motion_places_the_readout_and_a_legend_press_sends_the_card_again() {
+    let (engine, cache, card, mut painter, mut hover, rx) = standing("sgr-chain");
+    let _ = hover.after(&mut painter);
+    let _ = next(&rx, &mut hover, &mut painter);
+    // The targets the paint loop shares with the key thread.
+    let targets = hover.shared.lock().unwrap().clone();
+    assert!(targets.mouse, "the harness turned SGR mouse reports on");
+    let mut keys = Keys::default();
+    let at = Instant::now();
+    // A motion report onto a plot mark: the harness gets it as it was, and
+    // the readout is placed over the mark.
+    let live = live(&engine, &cache, &card.id);
+    let (c, r) = cell_of(&live, &["W6", "482"]);
+    let motion = format!("\x1b[<35;{};{}M", c + 1, 1 + r + 1);
+    let (out, told) = keys.read(motion.as_bytes(), &targets, at);
+    assert_eq!(out, motion.as_bytes().to_vec());
+    assert_eq!(told, vec![Pointer::Moved { row: 1 + r, col: c, at }]);
+    let mut out = hover.told(&mut painter, told[0]);
+    out.extend(next(&rx, &mut hover, &mut painter));
+    let first = crate::wrap::paint::OVER_IMAGES[0];
+    let placed = format!("i={},p=1", first[0]);
+    assert!(contains(&out, placed), "{}", String::from_utf8_lossy(&out));
+    // A left press on a legend entry, a drag and the release between two
+    // typed keys: only the keys reach the harness, the press is told once.
+    let (rows, cols) = targets.legend[0].clone();
+    let (row, col) = (rows.start, cols.start);
+    let typed = format!(
+        "a\x1b[<0;{c};{r}M\x1b[<32;{c};{r}M\x1b[<0;{c};{r}mb",
+        c = col + 1,
+        r = row + 1
+    );
+    let (out, told) = keys.read(typed.as_bytes(), &targets, at);
+    assert_eq!(out, b"ab".to_vec(), "{}", String::from_utf8_lossy(&out));
+    assert_eq!(told, vec![Pointer::Legend { row, col, at }]);
+    let resent = b"a=T,f=100,t=d,q=2,U=1,i=";
+    let mut out = hover.told(&mut painter, told[0]);
+    out.extend(next(&rx, &mut hover, &mut painter));
+    out.extend(hover.after(&mut painter));
+    out.extend(hover.after(&mut painter));
+    let sends = out.windows(resent.len()).filter(|w| w == resent).count();
+    assert_eq!(sends, 1, "the card goes out again once with the series hidden");
+}
