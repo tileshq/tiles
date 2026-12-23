@@ -82,7 +82,7 @@ In `tiles run codex`, ask ten times, a new session each, five for the signups ch
 
 ## Cards that answer the pointer
 
-kitty is proved on Linux; Ghostty and iTerm2 only a Mac can show ([ADR-173](adr/ADR-173-the-wrapper-reads-pointer-reports-for-a-hover-readout-and-legend-toggle.md)). In Ghostty, run `TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles run codex`, then again with `opencode`, and ask for a chart of weekly signups by channel, three channels over eight weeks:
+kitty is proved on Linux by byte tests only, its live check still open ([terminal-routes.md](../verify/cli/features/terminal-routes.md)); Ghostty and iTerm2 only a Mac can show ([ADR-173](adr/ADR-173-the-wrapper-reads-pointer-reports-for-a-hover-readout-and-legend-toggle.md)). In Ghostty, run `TILES_TRACE="$HOME/Downloads/tiles-trace.txt" tiles run codex`, then again with `opencode`, and ask for a chart of weekly signups by channel, three channels over eight weeks:
 
 - The trace says `<id> answers the pointer` once the card lands. Rest the pointer on a point: a ring on it and a tooltip of its values, inside the card, and nothing of the harness's text changes. Move along the line: the readout follows, and leaves with the pointer. Note the `hover ... ms after the report` lines.
 - Click a series' name in the legend: that line goes, the card keeps its size and place, the name stays dimmed, and the harness does not react to the click. Click it again: the card is back as drawn. Hiding every series but one leaves the last; the trace says why.
