@@ -1,0 +1,41 @@
+{
+  "name": "table",
+  "summary": "A small table of up to 12 rows and 6 columns: each row's name, then the measure the title is about with a bar beside each value, the rows sorted by it largest first and the rows the title names leading; then the other columns fields.columns lists, in its order; then an optional small trend line per row and a plain chip of text at each row's end; and a total row under a rule when total names it.",
+  "layout": "table",
+  "width": { "min": 56, "max": 72, "per_column": 4, "per_label_char": 0.5 },
+  "roles": [
+    {
+      "name": "x",
+      "kind": "category",
+      "required": true,
+      "doc": "the row's name, one row per name"
+    },
+    {
+      "name": "y",
+      "kind": "number",
+      "required": true,
+      "doc": "the measure the title is about: the rows are sorted by it, largest first, and each value carries a bar"
+    },
+    {
+      "name": "columns",
+      "kind": "category",
+      "required": false,
+      "doc": "a list of the other columns to show, numbers or text, in the order listed"
+    },
+    {
+      "name": "trend",
+      "kind": "number",
+      "required": false,
+      "doc": "a list of columns, oldest period first, drawn as a small trend line in each row"
+    },
+    {
+      "name": "chip",
+      "kind": "category",
+      "required": false,
+      "doc": "a short word for each row, such as its status, written in a plain chip at the row's end"
+    }
+  ],
+  "options": {
+    "sort": "value_desc"
+  }
+}

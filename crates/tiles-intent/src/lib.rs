@@ -47,6 +47,10 @@ pub const MAX_COLUMNS: usize = 32;
 /// Most measure columns a `fields.y` list may name: the most series any
 /// form draws from one, small-multiples' panels.
 pub const MAX_Y_MEASURES: usize = 12;
+/// The roles that take a list of columns, each with the most it may name:
+/// a table's other columns in the order it shows them, and the periods of
+/// its rows' small trend line, oldest first (ADR-168).
+pub const LIST_ROLES: &[(&str, usize)] = &[("columns", 4), ("trend", 24)];
 /// Most measures colour tells apart on a card: the shortest categorical
 /// list of any theme, which the engine checks against its palettes.
 pub const MEASURES_TOLD_APART: usize = 5;
@@ -345,6 +349,11 @@ pub struct Intent {
     /// When `fields.y` listed several measure columns, their resolved names in
     /// order; empty when `fields.y` named a single column.
     pub y_measures: Vec<String>,
+    /// The columns each role of [`LIST_ROLES`] names, in the order named:
+    /// a table's other columns, and the periods of its trend line, oldest
+    /// first (ADR-168). A role the intent does not name has no entry. They
+    /// are not in `fields`, which maps a role to one column.
+    pub lists: BTreeMap<String, Vec<String>>,
     /// The values the title names, as category labels.
     pub highlight: Vec<String>,
     /// What the measure counts (ADR-012).
@@ -384,6 +393,13 @@ pub enum Total {
 }
 
 impl Intent {
+    /// The columns a role of [`LIST_ROLES`] names, in order; empty when the
+    /// intent names none.
+    #[must_use]
+    pub fn list(&self, role: &str) -> &[String] {
+        self.lists.get(role).map_or(&[], Vec::as_slice)
+    }
+
     /// The column index that fills `role`, if the intent names one.
     #[must_use]
     pub fn column(&self, role: &str) -> Option<usize> {
@@ -525,6 +541,8 @@ pub struct Request {
     /// When `fields.y` listed two or more measure columns, their names in
     /// order; empty when `fields.y` named a single column.
     pub y_columns: Vec<String>,
+    /// The columns each role of [`LIST_ROLES`] names (ADR-168).
+    pub lists: BTreeMap<String, Vec<String>>,
     /// The values the title names, as category labels.
     pub highlight: Vec<String>,
     /// What the measure counts (ADR-012).
@@ -722,49 +740,29 @@ impl Request {
     }
 
     fn resolve_columns(&mut self, table: &Table, origin: &str) -> Result<(), IntentError> {
-        let fold = |s: &str| s.trim().to_lowercase();
+        let notes = &mut self.notes;
         for (role, column) in &mut self.fields {
-            if table.index(column).is_some() {
-                continue;
-            }
-            // A column named with other capitals or spaces is that column.
-            match table.columns.iter().find(|c| fold(c) == fold(column)) {
-                Some(found) => {
-                    self.notes.push(format!(
-                        "Tiles read fields.{} \"{}\" as the column \"{}\".",
-                        clip(role),
-                        clip(column),
-                        clip(found)
-                    ));
-                    found.clone_into(column);
-                }
-                None => {
-                    return Err(IntentError::new(
-                        format!("fields.{}", clip(role)),
-                        format!("column \"{}\" is not in {origin}", clip(column)),
-                        format!("use one of: {}", table.columns.join(", ")),
-                    ));
-                }
-            }
+            resolve_column(
+                table,
+                origin,
+                &format!("fields.{}", clip(role)),
+                column,
+                notes,
+            )?;
         }
         for (i, column) in self.y_columns.iter_mut().enumerate() {
-            if table.index(column).is_some() {
-                continue;
+            resolve_column(table, origin, &format!("fields.y[{i}]"), column, notes)?;
+        }
+        for (role, list) in &mut self.lists {
+            for (i, column) in list.iter_mut().enumerate() {
+                resolve_column(table, origin, &format!("fields.{role}[{i}]"), column, notes)?;
             }
-            match table.columns.iter().find(|c| fold(c) == fold(column)) {
-                Some(found) => {
-                    self.notes.push(format!(
-                        "Tiles read fields.y[{i}] \"{}\" as the column \"{}\".",
-                        clip(column),
-                        clip(found)
-                    ));
-                    found.clone_into(column);
-                }
-                None => {
+            for (i, column) in list.iter().enumerate() {
+                if list[..i].contains(column) {
                     return Err(IntentError::new(
-                        format!("fields.y[{i}]"),
-                        format!("column \"{}\" is not in {origin}", clip(column)),
-                        format!("use one of: {}", table.columns.join(", ")),
+                        format!("fields.{role}"),
+                        format!("lists column \"{}\" more than once", clip(column)),
+                        "list each column once",
                     ));
                 }
             }
@@ -901,6 +899,7 @@ impl Request {
             claim: self.claim,
             fields: self.fields,
             y_measures,
+            lists: self.lists,
             highlight: self.highlight,
             unit: self.unit,
             line_unit: self.line_unit,
@@ -1551,16 +1550,100 @@ fn unpivot(table: &Table, y_columns: &[String]) -> (Table, String, String) {
     (Table { columns, rows }, series_col, value_col)
 }
 
+/// Resolves `column`, named at `key`, to a column of `table`: as named, or
+/// one named with other capitals or spaces, which is that column, with a
+/// note; else refuses with the columns there are.
+fn resolve_column(
+    table: &Table,
+    origin: &str,
+    key: &str,
+    column: &mut String,
+    notes: &mut Vec<String>,
+) -> Result<(), IntentError> {
+    if table.index(column).is_some() {
+        return Ok(());
+    }
+    let fold = |s: &str| s.trim().to_lowercase();
+    match table.columns.iter().find(|c| fold(c) == fold(column)) {
+        Some(found) => {
+            notes.push(format!(
+                "Tiles read {key} \"{}\" as the column \"{}\".",
+                clip(column),
+                clip(found)
+            ));
+            found.clone_into(column);
+            Ok(())
+        }
+        None => Err(IntentError::new(
+            key,
+            format!("column \"{}\" is not in {origin}", clip(column)),
+            format!("use one of: {}", table.columns.join(", ")),
+        )),
+    }
+}
+
+/// The columns a role of [`LIST_ROLES`] names, one name or a list of at
+/// most `most` (ADR-168).
+fn list_columns(role: &str, most: usize, value: FieldValue) -> Result<Vec<String>, IntentError> {
+    let key = format!("fields.{role}");
+    let list = match value {
+        FieldValue::One(column) => vec![column],
+        FieldValue::Many(list) => list,
+    };
+    if list.is_empty() {
+        return Err(IntentError::new(
+            key,
+            "is empty; name at least one column",
+            format!("list the columns in the order the table shows them, or drop fields.{role}"),
+        ));
+    }
+    if list.len() > most {
+        return Err(IntentError::new(
+            key,
+            format!(
+                "lists {} columns, more than a table shows ({most})",
+                list.len()
+            ),
+            format!("keep at most {most} columns in fields.{role}"),
+        ));
+    }
+    for (i, col) in list.iter().enumerate() {
+        let at = format!("fields.{role}[{i}]");
+        text(&at, col, MAX_TEXT_CHARS)?;
+        if col.trim().is_empty() {
+            return Err(IntentError::new(
+                at,
+                "is empty",
+                format!("name a column in fields.{role}"),
+            ));
+        }
+    }
+    Ok(list)
+}
+
+/// The columns each role names: single-column `fields`, the multi-measure
+/// `y_columns` when `fields.y` lists several, and the [`LIST_ROLES`]
+/// lists.
+type Fields = (
+    BTreeMap<String, String>,
+    Vec<String>,
+    BTreeMap<String, Vec<String>>,
+);
+
 /// Checks `raw` field mappings into single-column `fields` plus optional
-/// multi-measure `y_columns`.
-fn parse_fields(
-    raw: BTreeMap<String, FieldValue>,
-) -> Result<(BTreeMap<String, String>, Vec<String>), IntentError> {
+/// multi-measure `y_columns` and the [`LIST_ROLES`] lists.
+fn parse_fields(raw: BTreeMap<String, FieldValue>) -> Result<Fields, IntentError> {
     let mut fields = BTreeMap::new();
     let mut y_columns = Vec::new();
+    let mut lists = BTreeMap::new();
     for (role, value) in raw {
         let role_key = format!("fields.{}", clip(&role));
         text(&role_key, &role, MAX_TEXT_CHARS)?;
+        if let Some(&(_, most)) = LIST_ROLES.iter().find(|(r, _)| *r == role) {
+            let list = list_columns(&role, most, value)?;
+            lists.insert(role, list);
+            continue;
+        }
         match value {
             FieldValue::One(column) => {
                 text(&role_key, &column, MAX_TEXT_CHARS)?;
@@ -1571,7 +1654,7 @@ fn parse_fields(
                     return Err(IntentError::new(
                         role_key,
                         "takes one column name, not a list",
-                        "send a single column name; only fields.y takes a list of measure columns",
+                        "send a single column name; only fields.y, fields.columns and fields.trend take a list",
                     ));
                 }
                 if list.is_empty() {
@@ -1622,7 +1705,7 @@ fn parse_fields(
             "omit fields.series when listing measure columns in fields.y, or name one column in fields.y",
         ));
     }
-    Ok((fields, y_columns))
+    Ok((fields, y_columns, lists))
 }
 
 /// What `total` says of a waterfall's last row: a name or a number names
@@ -1737,7 +1820,7 @@ fn validate(
     .filter(|a| !a.is_empty());
     let total = total(raw.total.as_ref())?;
     let today = today(raw.today.as_ref())?;
-    let (fields, y_columns) = parse_fields(raw.fields)?;
+    let (fields, y_columns, lists) = parse_fields(raw.fields)?;
     let checked = match &raw.data {
         source::DataSource::Omni(omni) => omni.validate(),
         source::DataSource::Warehouse(warehouse) => warehouse.validate(),
@@ -1774,6 +1857,7 @@ fn validate(
         claim: raw.claim,
         fields,
         y_columns,
+        lists,
         highlight,
         unit: raw.unit,
         line_unit: raw.line_unit,

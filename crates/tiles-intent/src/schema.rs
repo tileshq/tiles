@@ -15,9 +15,9 @@ use crate::source::{
     MAX_PATH_CHARS, MAX_SQL_BYTES,
 };
 use crate::{
-    ClaimKind, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS, MAX_SUBTITLE_CHARS,
-    MAX_TEXT_CHARS, MAX_TITLE_CHARS, MAX_Y_MEASURES, MEASURES_TOLD_APART, SCHEMA_VERSION, Scale,
-    Tone, Unit,
+    ClaimKind, LIST_ROLES, MAX_AXIS_CHARS, MAX_HIGHLIGHT, MAX_NOTE_CHARS, MAX_ROWS,
+    MAX_SUBTITLE_CHARS, MAX_TEXT_CHARS, MAX_TITLE_CHARS, MAX_Y_MEASURES, MEASURES_TOLD_APART,
+    SCHEMA_VERSION, Scale, Tone, Unit,
 };
 
 /// One role a form declares, as the schema describes it.
@@ -79,6 +79,29 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
                             "type": "array",
                             "minItems": 1,
                             "maxItems": MAX_Y_MEASURES,
+                            "items": { "type": "string", "maxLength": MAX_TEXT_CHARS },
+                        },
+                    ],
+                }),
+            );
+        } else if let Some(&(_, most)) = LIST_ROLES.iter().find(|(r, _)| *r == role) {
+            let what = if role == "trend" {
+                "The columns of a row's small trend line, oldest period first, such as \
+                 [\"w1\", \"w2\", \"w3\"], each row holding one number per period"
+            } else {
+                "The other columns the table shows, in the order listed, such as \
+                 [\"fail rate\", \"p95\"]; a column no role names is not shown"
+            };
+            role_props.insert(
+                role.to_string(),
+                json!({
+                    "description": format!("{what} ({}); at most {most}", users.join(", ")),
+                    "oneOf": [
+                        { "type": "string", "maxLength": MAX_TEXT_CHARS },
+                        {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": most,
                             "items": { "type": "string", "maxLength": MAX_TEXT_CHARS },
                         },
                     ],
@@ -238,7 +261,7 @@ pub fn intent_schema(forms: &[FormEntry]) -> Value {
             { "type": "number" },
             { "enum": [false] },
         ],
-        "description": "Waterfall only: the x value of the last row when that row is the closing total, the opening value plus every change (such as \"This month\"), exactly as it appears in the data. Tiles draws that row as the total bar under its own name instead of adding a Total of its own. false when every row is a change, even one the rows before it add up to; left out, a last row the rows before it add up to is drawn as the closing total",
+        "description": "Waterfall and table only. On a waterfall: the x value of the last row when that row is the closing total, the opening value plus every change (such as \"This month\"), exactly as it appears in the data. Tiles draws that row as the total bar under its own name instead of adding a Total of its own. false when every row is a change, even one the rows before it add up to; left out, a last row the rows before it add up to is drawn as the closing total. On a table: the x value of the row that totals the others (such as \"All 23 tests\"), drawn last under a rule, with no bar or trend",
     });
     schema["properties"]["today"] = json!({
         "oneOf": [

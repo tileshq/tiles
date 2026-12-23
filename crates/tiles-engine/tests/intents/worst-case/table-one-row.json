@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "form": "table",
+  "title": "Acme is the only account",
+  "claim": {
+    "kind": "rank",
+    "tone": "neutral"
+  },
+  "fields": {
+    "x": "account",
+    "y": "revenue"
+  },
+  "data": {
+    "rows": [
+      {
+        "account": "Acme",
+        "revenue": 184000
+      }
+    ]
+  }
+}
