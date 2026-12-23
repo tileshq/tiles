@@ -1,12 +1,14 @@
 # Release builds (ADR-007, ADR-009, ADR-014, ADR-036, ADR-056, ADR-059, ADR-061,
-# ADR-136, ADR-183): a `v*` tag builds `tiles` for macOS arm64 and Intel on
-# GitHub's free Intel runners, the arm64 one cross-compiled, and checks each
-# binary is its target's architecture. It builds from this repository's source
-# and design pack 1, which the build job fetches from the private design
-# repository at the commit DESIGN_COMMIT names with a read-only deploy key and
-# checks against scripts/design-pack.sha256. It stamps the tag in as the
-# version `tiles --version` prints and checks it (ADR-025; in the arm64
-# binary's bytes, which an Intel runner cannot run), each job hashing the
+# ADR-136, ADR-183): a `v*` tag builds `tiles` on GitHub's macOS arm64 and Intel
+# runners, and checks each binary is its target's architecture. When the
+# repository variable RELEASE_ARM64_CROSS is "true", for a time GitHub has no
+# Apple silicon runner, every job that would run on one runs on Intel instead,
+# and the arm64 binary is cross-compiled there. It builds from this
+# repository's source and design pack 1, which the build job fetches from the
+# private design repository at the commit DESIGN_COMMIT names with a read-only
+# deploy key and checks against scripts/design-pack.sha256. It stamps the tag in as the
+# version `tiles --version` prints and checks it (ADR-025; a cross-compiled
+# arm64 binary, which Intel cannot run, by its bytes), each job hashing the
 # tarball it built. A sign job checks those
 # hashes, signs and notarises the binaries when the Apple secrets exist,
 # hashes the result, builds one installer package for every Mac from the two
@@ -77,12 +79,13 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        # Every macOS job runs on Intel: GitHub cancelled the arm64 build of
-        # v0.3.3 twice for want of a free arm64 runner, and the release takes
-        # no paid one (ADR-183). A runner of the target's own architecture works
-        # unchanged: the steps run the binary or its tests when they can.
+        # Each target builds on a runner of its own architecture. With the
+        # repository variable RELEASE_ARM64_CROSS set to "true", the arm64 one
+        # cross-compiles on Intel, for when GitHub has no free Apple silicon
+        # runner, as for v0.3.3's first attempts (ADR-183). The steps run the
+        # binary and its tests only where the runner can.
         include:
-          - runner: macos-15-intel
+          - runner: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
             target: aarch64-apple-darwin
           - runner: macos-15-intel
             target: x86_64-apple-darwin
@@ -187,7 +190,7 @@ jobs:
   # from this job's output.
   bottle-tag:
     needs: preflight
-    runs-on: macos-15-intel
+    runs-on: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -205,11 +208,12 @@ jobs:
 
   # Runs no dependency code: only Apple's codesign, notarytool, lipo, pkgbuild
   # and productbuild touch the binaries, so the Apple secrets live here and
-  # nowhere else. On Intel, package-macos.sh's `--version` runs the universal
-  # binary's x86_64 half.
+  # nowhere else. On Apple silicon, unless RELEASE_ARM64_CROSS moves it to Intel
+  # with the arm64 build, where package-macos.sh's `--version` runs the
+  # universal binary's x86_64 half.
   sign:
     needs: [build, bottle-tag]
-    runs-on: macos-15-intel
+    runs-on: ${{ vars.RELEASE_ARM64_CROSS == 'true' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 30
     environment: release
     permissions:

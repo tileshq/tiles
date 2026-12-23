@@ -1223,6 +1223,133 @@ class CheckReleaseVersion(unittest.TestCase):
         self.assertIn("is not a v tag", result.stderr)
 
 
+def github_expression(value, variables: dict[str, str]):
+    """A workflow value as GitHub Actions resolves it, for the part of its
+    expression language the release workflow uses: `vars.<name>` (an unset
+    variable is ''), string literals, `==` and `!=` (strings compare without
+    case), `&&` and `||` (each gives one of its operands, as GitHub's do) and
+    parentheses. A value that is not one whole `${{ }}` expression comes back
+    unchanged."""
+    if not isinstance(value, str):
+        return value
+    whole = re.fullmatch(r"\$\{\{(.*)\}\}", value.strip())
+    if not whole:
+        return value
+    tokens = re.findall(r"'(?:[^']|'')*'|==|!=|&&|\|\||[()]|[A-Za-z_][\w.-]*|\S", whole[1])
+    at = 0
+
+    def take() -> str:
+        nonlocal at
+        at += 1
+        return tokens[at - 1]
+
+    def peek() -> str | None:
+        return tokens[at] if at < len(tokens) else None
+
+    def primary():
+        token = take()
+        if token == "(":
+            inner = either()
+            if take() != ")":
+                raise ValueError(f"unclosed ( in {value}")
+            return inner
+        if token.startswith("'"):
+            return token[1:-1].replace("''", "'")
+        if token.startswith("vars."):
+            return variables.get(token[len("vars."):], "")
+        if token in ("true", "false"):
+            return token == "true"
+        raise ValueError(f"not in the subset: {token} in {value}")
+
+    def compared():
+        left = primary()
+        while peek() in ("==", "!="):
+            op = take()
+            right = primary()
+            same = str(left).lower() == str(right).lower()
+            left = same if op == "==" else not same
+        return left
+
+    def both():
+        left = compared()
+        while peek() == "&&":
+            take()
+            right = compared()
+            left = right if left else left
+        return left
+
+    def either():
+        left = both()
+        while peek() == "||":
+            take()
+            right = both()
+            left = left if left else right
+        return left
+
+    result = either()
+    if at != len(tokens):
+        raise ValueError(f"not in the subset: {tokens[at]} in {value}")
+    return result
+
+
+# GitHub's hosted runner labels and the architecture each runs, from GitHub's
+# list of standard runners: macos-15 is Apple silicon, macos-15-intel Intel.
+RUNNER_ARCH = {"macos-15": "arm64", "macos-15-intel": "x86_64", "ubuntu-24.04": "x86_64"}
+TARGET_ARCH = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
+
+
+class ReleaseArm64Switch(unittest.TestCase):
+    """release.yml builds and signs on Apple silicon unless RELEASE_ARM64_CROSS is "true" (ADR-183)."""
+
+    SWITCH = "RELEASE_ARM64_CROSS"
+    ARM64_JOBS = ("bottle-tag", "sign")
+
+    def runners(self, variables: dict[str, str]) -> dict[str, str]:
+        """Each macOS job's runner label, and each build leg's by its target, under these repository variables."""
+        jobs = yaml_subset((HERE.parent / ".github/workflows/release.yml").read_text())["jobs"]
+        out = {}
+        for leg in jobs["build"]["strategy"]["matrix"]["include"]:
+            leg = {k: github_expression(v, variables) for k, v in leg.items()}
+            self.assertEqual(jobs["build"]["runs-on"], "${{ matrix.runner }}")
+            out[f"build {leg['target']}"] = leg["runner"]
+        for name in self.ARM64_JOBS:
+            out[name] = github_expression(jobs[name]["runs-on"], variables)
+        for name, label in out.items():
+            self.assertIn(label, RUNNER_ARCH, name)
+        return out
+
+    def test_builds_and_signs_natively_by_default(self):
+        # A release with the variable unset, or set to anything but "true",
+        # builds each target on a runner of its own architecture and signs on
+        # Apple silicon, as v0.3.3 did.
+        for variables in ({}, {self.SWITCH: "false"}, {self.SWITCH: ""}, {self.SWITCH: "yes"}):
+            runners = self.runners(variables)
+            for target, arch in TARGET_ARCH.items():
+                self.assertEqual(RUNNER_ARCH[runners[f"build {target}"]], arch, (variables, target))
+            for name in self.ARM64_JOBS:
+                self.assertEqual(RUNNER_ARCH[runners[name]], "arm64", (variables, name))
+
+    def test_the_switch_moves_every_apple_silicon_job_to_intel(self):
+        # For when GitHub has no Apple silicon runner: nothing waits for one.
+        for value in ("true", "TRUE"):
+            runners = self.runners({self.SWITCH: value})
+            self.assertEqual(set(RUNNER_ARCH[label] for label in runners.values()), {"x86_64"}, runners)
+        # The Intel build is the same either way.
+        self.assertEqual(
+            self.runners({})["build x86_64-apple-darwin"],
+            self.runners({self.SWITCH: "true"})["build x86_64-apple-darwin"],
+        )
+
+    def test_reads_expressions_as_github_does(self):
+        expression = "${{ vars.X == 'true' && 'a' || 'b' }}"
+        self.assertEqual(github_expression(expression, {"X": "true"}), "a")
+        self.assertEqual(github_expression(expression, {"X": "True"}), "a")
+        self.assertEqual(github_expression(expression, {}), "b")
+        self.assertEqual(github_expression("macos-15", {}), "macos-15")
+        with self.assertRaises(ValueError):
+            github_expression("${{ secrets.X }}", {})
+
+
 class ReleaseDryRun(unittest.TestCase):
     """release-dry-run.yml runs release.yml's macOS jobs step for step, with no secret and no publish (ADR-183)."""
 
@@ -1309,11 +1436,20 @@ class ReleaseDryRun(unittest.TestCase):
             self.assertIn(path, paths)
 
     def test_mirrors_each_release_step(self):
+        # The dry run takes the cross path: release.yml's runners with RELEASE_ARM64_CROSS "true".
         release, dry = self.workflows()
+        cross = {ReleaseArm64Switch.SWITCH: "true"}
         for name in self.MACOS_JOBS:
             ours, theirs = dry["jobs"][name], release["jobs"][name]
-            self.assertEqual((ours.get("strategy") or {}).get("matrix"), (theirs.get("strategy") or {}).get("matrix"), name)
-            for key in ("runs-on", "timeout-minutes", "outputs"):
+            matrix = (theirs.get("strategy") or {}).get("matrix")
+            if matrix:
+                matrix = {"include": [{k: github_expression(v, cross) for k, v in leg.items()} for leg in matrix["include"]]}
+            self.assertEqual((ours.get("strategy") or {}).get("matrix"), matrix, name)
+            runs_on = theirs.get("runs-on")
+            if runs_on != "${{ matrix.runner }}":  # the matrix, compared above, names that one
+                runs_on = github_expression(runs_on, cross)
+            self.assertEqual(ours.get("runs-on"), runs_on, f"{name}.runs-on")
+            for key in ("timeout-minutes", "outputs"):
                 self.assertEqual(ours.get(key), theirs.get(key), f"{name}.{key}")
             kept = [s for s in theirs["steps"] if self.label(s) not in self.RELEASE_ONLY]
             mirrored = [s for s in ours["steps"] if self.label(s) not in self.DRY_ONLY]
@@ -2312,7 +2448,9 @@ class BumpFormula(unittest.TestCase):
         # Homebrew runs only in a job with no secret and no token that can write.
         tag_job = jobs["bottle-tag"]
         self.assertEqual(tag_job.get("needs"), "preflight")
-        self.assertTrue(str(tag_job.get("runs-on")).startswith("macos-"), tag_job.get("runs-on"))
+        for variables in ({}, {"RELEASE_ARM64_CROSS": "true"}):
+            runs_on = github_expression(tag_job.get("runs-on"), variables)
+            self.assertTrue(str(runs_on).startswith("macos-"), (variables, runs_on))
         self.assertNotIn("environment", tag_job)
         self.assertEqual(tag_job.get("permissions"), {"contents": "read"})
         self.assertNotIn("secrets.", str(tag_job))
