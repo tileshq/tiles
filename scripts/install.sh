@@ -74,9 +74,9 @@ unquarantine() {
 tag="${1:-}"
 # Whether a tag or an archive names the release, which may be older.
 named="$tag${TILES_ARCHIVE:-}"
-# The version a tiles prints, from `tiles 0.3.1 (intent schema 1)`; empty
-# for a file that is not a tiles. Its input is /dev/null, never the pipe
-# this script may be read from.
+# The version a tiles prints, from `tiles 0.3.0`, or `tiles 0.1.2 (intent
+# schema 1)` from an earlier release; empty for a file that is not a tiles.
+# Its input is /dev/null, never the pipe this script may be read from.
 version_of() { # <tiles>
   "$1" --version 2>/dev/null < /dev/null | sed -n '1s/^tiles \([A-Za-z0-9.+_-]*\).*/\1/p'
 }
