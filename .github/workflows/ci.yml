@@ -139,7 +139,7 @@ jobs:
       # The invisible screen is a feature no release has, so the step above
       # never compiles it.
       - name: clippy with the invisible screen, warnings as errors
-        run: cargo clippy -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-cli/compose,tiles-engine/compose --all-targets --locked -- -D warnings
+        run: cargo clippy -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --all-targets --locked -- -D warnings
 
   rust-test:
     name: test (${{ matrix.system.name }})
@@ -178,7 +178,7 @@ jobs:
         env:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
-        run: cargo test -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-cli/compose,tiles-engine/compose --locked
+        run: cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked
       - name: Keep the images of a failed comparison
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -202,6 +202,41 @@ jobs:
         run: sh scripts/test_install.sh
       - name: installer package (macOS only; skips on Linux)
         run: sh scripts/test_package.sh
+
+  # The paint and stream benches of a pull request against its base, both
+  # built here and run in turns on this one runner (ADR-181). It fails when a
+  # bench is slower than the base's by more than the noise bound measured on
+  # repeated runs of one commit against itself, in most rounds. On main there
+  # is no base to compare with, so it runs on pull requests only. It is
+  # advisory: checks-passed does not wait for it yet.
+  bench:
+    name: bench
+    needs: [plan]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.plan.result != 'skipped' && needs.plan.outputs.skip-build != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Two commits: the pull request's merge commit and its first parent,
+      # the base it merges into.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check out the base beside the head
+        run: git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+      - name: Install each side's pinned toolchain
+        run: |
+          rustup toolchain install
+          (cd "$RUNNER_TEMP/base" && rustup toolchain install)
+      - name: Compare the benches with the base's, in turns on this runner
+        run: python3 scripts/bench-gate.py --base "$RUNNER_TEMP/base" --head . --json "$RUNNER_TEMP/bench.json"
+      - name: Keep every sample
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench
+          path: ${{ runner.temp }}/bench.json
+          if-no-files-found: ignore
 
   # Recorded sessions drawn two ways that must draw the same (ADR-150): the
   # composed screen and the older painter, and the text and picture routes,
@@ -642,6 +677,8 @@ jobs:
 
   # The one required check (ADR-101). It fails until an outside pull request
   # has the full-ci label (ADR-064), and whenever a job failed or was cancelled.
+  # It does not wait for bench, which is advisory until its noise on a hosted
+  # runner is measured (ADR-181).
   # A skipped job passes, so it reads the pull request itself rather than the
   # plan job's output: a plan that fails cannot open it. A matrix job's
   # needs result can read success with a leg cancelled, so it also reads each
@@ -680,9 +717,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SELF: checks passed
-          # Jobs that may still run beside this one and never fail the check.
+          # Jobs that may still run beside this one and never fail the check:
+          # bench is advisory until its noise on a hosted runner is measured
+          # (ADR-181).
           ADVISORY: |
             time budget
+            bench
         run: python3 scripts/ci-checks-passed.py
 
   # Warns, never fails, when a job ran longer than the budget (ADR-064): three
@@ -690,7 +730,7 @@ jobs:
   # warning marks a job that has grown and should be split or sped up.
   budget:
     name: time budget
-    needs: [plan, pull-request-text, rust-lint, rust-test, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
+    needs: [plan, pull-request-text, rust-lint, rust-test, bench, differential, release-binary, adapters, no-network, policy, fuzz, tear, formal, frame-model, secrets]
     if: ${{ always() && (github.event_name != 'schedule' || vars.PUBLIC == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

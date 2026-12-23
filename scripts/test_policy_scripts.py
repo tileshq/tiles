@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
+import os
 import re
 import shlex
 import shutil
@@ -14,6 +17,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -40,6 +44,7 @@ no_network = load("no-network")
 pane_trace = load("pane-trace")
 harness_watch = load("harness-watch")
 differential = load("differential")
+bench_gate = load("bench-gate")
 
 
 CLAUDE_INSTALL = "npm install --no-fund @anthropic-ai/claude-code@2.1.316"
@@ -2952,12 +2957,36 @@ class CiWorkflow(unittest.TestCase):
             self.assertRegex(env.get("PROPTEST_RNG_SEED", ""), r"^\d+$", step["name"])
         self.assertTrue(fixed)
 
+    def test_the_bench_job_compares_a_pull_request_with_its_first_parent(self):
+        doc = yaml_subset(self.workflow("ci.yml"))
+        self.assertIn("pull_request", doc["on"])
+        job = doc["jobs"]["bench"]
+        condition = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", job["if"])[1]
+        self.assertNotIn("||", condition)
+        self.assertIn("github.event_name == 'pull_request'", [part.strip() for part in condition.split("&&")])
+        steps = job["steps"]
+        self.assertRegex(steps[0]["uses"], r"^actions/checkout@")
+        self.assertEqual(int(steps[0]["with"]["fetch-depth"]), 2)
+        argv = [shlex.split(step.get("run", "")) for step in steps]
+        added = [i for i, words in enumerate(argv) if words[:4] == ["git", "worktree", "add", "--detach"]]
+        self.assertEqual(len(added), 1)
+        self.assertEqual(argv[added[0]][4:], ["$RUNNER_TEMP/base", "HEAD^1"])
+        gated = [i for i, words in enumerate(argv) if words[:2] == ["python3", "scripts/bench-gate.py"]]
+        self.assertEqual(len(gated), 1)
+        self.assertGreater(gated[0], added[0])
+        flags = argv[gated[0]][2:]
+        self.assertEqual(flags[flags.index("--base") + 1], "$RUNNER_TEMP/base")
+        self.assertEqual(flags[flags.index("--head") + 1], ".")
+
     def test_the_gate_and_budget_wait_for_every_job(self):
+        # The bench job is advisory until its noise on a hosted runner is
+        # measured (ADR-181): the required check does not wait for it, the
+        # time budget does.
         jobs = self.jobs()
         gate = set(self.field(jobs["checks-passed"], "needs").strip("[]").split(", "))
-        self.assertEqual(gate, set(jobs) - {"main-gate", "checks-passed", "budget"})
+        self.assertEqual(gate, set(jobs) - {"main-gate", "checks-passed", "budget", "bench"})
         budget = set(self.field(jobs["budget"], "needs").strip("[]").split(", "))
-        self.assertEqual(budget, gate)
+        self.assertEqual(budget, gate | {"bench"})
 
     def test_the_gate_reads_every_job_but_the_advisory_ones(self):
         doc = yaml_subset(self.workflow("ci.yml"))["jobs"]
@@ -2976,6 +3005,239 @@ class CiWorkflow(unittest.TestCase):
         advisory = {line for line in step["env"]["ADVISORY"].splitlines() if line}
         unwaited = set(doc) - set(job["needs"]) - {"main-gate", "checks-passed"}
         self.assertEqual(advisory, {doc[name]["name"] for name in unwaited})
+
+
+class BenchGate(unittest.TestCase):
+    """scripts/bench-gate.py fails a bench slower than its base beyond the bound (ADR-181)."""
+
+    @staticmethod
+    def runs(base: list[list[int]], head: list[list[int]], name: str = "paint/codex/kitty") -> dict:
+        return {side: {name: [{"ns": ns, "out": 1} for ns in rounds]} for side, rounds in (("base", base), ("head", head))}
+
+    @staticmethod
+    def fake_cargo(root: Path, benches: dict[str, dict[str, tuple[int, int]]]) -> dict:
+        """Checkouts under `root` whose fake cargo "builds" two bench binaries.
+
+        `benches` gives each side's binaries their (ns, out): each binary
+        writes its side to root/order.log and prints its one bench. Returns
+        the environment that puts the fake cargo on PATH.
+        """
+        log = root / "order.log"
+        for side, binaries in benches.items():
+            tree = root / side
+            (tree / "crates/tiles-bench").mkdir(parents=True)
+            (tree / "crates/tiles-bench/Cargo.toml").write_text("")
+            for binary, (ns, out) in binaries.items():
+                exe = tree / binary
+                row = json.dumps({"bench": f"{binary}/x", "iters": 1, "out": out, "ns": [ns, ns]})
+                exe.write_text(f"#!/bin/sh\necho {side} {binary} >> '{log}'\necho '{row}'\n")
+                exe.chmod(0o755)
+        fake = root / "bin"
+        fake.mkdir()
+        artifacts = " ".join(
+            f"""'{{"reason":"compiler-artifact","target":{{"name":"{b}"}},"executable":"'"$PWD"'/{b}"}}'"""
+            for b in bench_gate.BINARIES
+        )
+        (fake / "cargo").write_text(f"#!/bin/sh\nfor line in {artifacts}; do echo \"$line\"; done\n")
+        (fake / "cargo").chmod(0o755)
+        return {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"}
+
+    def test_reads_each_bench_line_and_skips_the_rest(self):
+        text = "   Compiling x\nbench paint/a/kitty: ok, 3 bytes\n" \
+            '{"bench":"paint/a/kitty","iters":2,"out":9,"ns":[5,6]}\n{"not":"a bench"}\n{broken\n'
+        self.assertEqual(bench_gate.parse(text), {"paint/a/kitty": {"ns": [5, 6], "out": 9}})
+
+    def test_a_bench_within_the_bound_passes_and_one_beyond_it_fails(self):
+        within = bench_gate.judge(self.runs([[100, 102]], [[109, 108]]))
+        self.assertEqual(within[0]["verdict"], "ok")
+        beyond = bench_gate.judge(self.runs([[100, 102]], [[112, 113]]))
+        self.assertEqual(beyond[0]["verdict"], "slower")
+        self.assertAlmostEqual(beyond[0]["ratio"], 112.5 / 101)
+
+    def test_each_round_is_judged_against_the_base_in_the_same_round(self):
+        # The machine is twice as slow in the second round, for both sides:
+        # pooled, the head would look 1.4 times the base; paired, 1.05.
+        rows = bench_gate.judge(self.runs([[100], [200], [100]], [[105], [210], [105]]))
+        self.assertAlmostEqual(rows[0]["ratio"], 1.05)
+        self.assertEqual(rows[0]["verdict"], "ok")
+
+    def test_one_slow_round_does_not_fail_a_bench(self):
+        rows = bench_gate.judge(self.runs([[100]] * 5, [[100], [100], [150], [101], [99]]))
+        self.assertEqual(rows[0]["verdict"], "ok")
+
+    def verdict(self, base: list[list[int]], head: list[list[int]]) -> tuple[int, list[str]]:
+        """The exit status the gate reports for one bench, and its printed lines."""
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            status = bench_gate.report(bench_gate.judge(self.runs(base, head)))
+        return status, printed.getvalue().splitlines()
+
+    def test_one_noisy_round_of_five_passes(self):
+        # A shared runner slowed the head by 40% in one round of CI's five;
+        # the other four are within the bound (ADR-181: most rounds decide).
+        status, lines = self.verdict([[100]] * 5, [[102], [140], [99], [105], [101]])
+        self.assertEqual(status, 0, lines)
+        self.assertIn("| paint/codex/kitty | 0.000 ms | 0.000 ms | 1.020 | 1/5 over | 1 | 1 | ok |", lines)
+        # Two noisy rounds of five are still a minority.
+        status, lines = self.verdict([[100]] * 5, [[102], [140], [99], [130], [101]])
+        self.assertEqual(status, 0, lines)
+
+    def test_a_slowdown_over_the_bound_in_every_round_fails(self):
+        status, lines = self.verdict([[100]] * 5, [[120], [118], [125], [121], [119]])
+        self.assertEqual(status, 1, lines)
+        self.assertIn("| paint/codex/kitty | 0.000 ms | 0.000 ms | 1.200 | 5/5 over | 1 | 1 | slower |", lines)
+        self.assertIn("::error::paint/codex/kitty is slower than on the base by more than 10% in 5 of 5 rounds (ADR-181)", lines)
+
+    def test_a_bench_fails_when_most_rounds_are_over_the_bound(self):
+        # Five rounds: three over fail. Six: three over is not more than
+        # half and passes, though the median ratio is over the bound; four fail.
+        self.assertEqual(self.verdict([[100]] * 5, [[120], [101], [120], [99], [120]])[0], 1)
+        self.assertEqual(self.verdict([[100]] * 6, [[120], [120], [120], [100], [100], [100]])[0], 0)
+        self.assertEqual(self.verdict([[100]] * 6, [[120], [120], [120], [120], [100], [100]])[0], 1)
+
+    def test_with_fewer_than_five_rounds_a_bench_fails_only_when_every_round_is_over(self):
+        # Two rounds: one at 1.5, one even. The median, 1.25, is over the
+        # bound, but one round is within it, so the bench passes.
+        status, lines = self.verdict([[100], [100]], [[150], [100]])
+        self.assertEqual(status, 0, lines)
+        self.assertIn("| paint/codex/kitty | 0.000 ms | 0.000 ms | 1.250 | 1/2 over | 1 | 1 | ok |", lines)
+        self.assertEqual(self.verdict([[100]] * 3, [[150], [150], [100]])[0], 0)
+        self.assertEqual(self.verdict([[100]] * 3, [[150], [150], [111]])[0], 1)
+
+    def test_a_bench_only_one_side_has_is_listed_not_judged(self):
+        runs = {"base": {"stream/split/gone": [{"ns": [1], "out": 1}]}, "head": {"stream/split/new": [{"ns": [1], "out": 1}]}}
+        rows = bench_gate.judge(runs)
+        self.assertEqual([(r["bench"], r["verdict"]) for r in rows], [("stream/split/gone", "gone"), ("stream/split/new", "new")])
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report(rows), 0)
+        self.assertIn("0 of 0 benches slower than the base", printed.getvalue())
+
+    def test_the_summary_names_the_regression_first_and_the_run_fails(self):
+        runs = {
+            "base": {"paint/a/kitty": [{"ns": [100], "out": 7}], "paint/b/kitty": [{"ns": [100], "out": 7}]},
+            "head": {"paint/a/kitty": [{"ns": [100], "out": 7}], "paint/b/kitty": [{"ns": [130], "out": 7}]},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            with unittest.mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}), \
+                    contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(bench_gate.report(bench_gate.judge(runs)), 1)
+            self.assertIn("::error::paint/b/kitty is slower than on the base by more than 10%", printed.getvalue())
+            lines = summary.read_text().splitlines()
+            self.assertIn("1 of 2 benches slower than the base by more than 10%; the slowest at 1.300 times the base.", lines)
+            rows = [line for line in lines if line.startswith("| paint/")]
+            self.assertEqual(rows[0], "| paint/b/kitty | 0.000 ms | 0.000 ms | 1.300 | 1/1 over | 7 | 7 | slower |")
+
+    def test_builds_both_sides_and_runs_them_in_turns_the_order_swapped_each_round(self):
+        # A cargo on PATH that "builds" each side's two bench binaries: each
+        # writes its side to a log and prints one bench, the head 30% slower.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.fake_cargo(root, {side: {b: (ns, 1) for b in bench_gate.BINARIES} for side, ns in (("base", 100), ("head", 130))})
+            saved = root / "run.json"
+            done = subprocess.run(
+                [sys.executable, str(HERE / "bench-gate.py"), "--base", str(root / "base"), "--head", str(root / "head"),
+                 "--rounds", "2", "--json", str(saved)],
+                env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            order = (root / "order.log").read_text().split()
+            sides = order[0::2]
+            self.assertEqual(sides, ["base", "base", "head", "head", "head", "head", "base", "base"])
+            rows = json.loads(saved.read_text())["rows"]
+            self.assertEqual([(r["bench"], round(r["ratio"], 2), r["verdict"]) for r in rows],
+                             [("bench-paint/x", 1.3, "slower"), ("bench-stream/x", 1.3, "slower")])
+
+    def test_a_faster_head_that_writes_fewer_bytes_passes_and_is_flagged(self):
+        # The paint bench's head is 40% faster but writes half the base's
+        # bytes, as a head that skipped half its work would; the stream
+        # bench's head writes what its base does. Time alone is judged.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = self.fake_cargo(root, {
+                "base": {"bench-paint": (100, 4096), "bench-stream": (100, 512)},
+                "head": {"bench-paint": (60, 2048), "bench-stream": (100, 512)},
+            })
+            saved = root / "run.json"
+            done = subprocess.run(
+                [sys.executable, str(HERE / "bench-gate.py"), "--base", str(root / "base"), "--head", str(root / "head"),
+                 "--rounds", "2", "--json", str(saved)],
+                env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            lines = done.stdout.splitlines()
+            self.assertIn("| bench-paint/x | 0.000 ms | 0.000 ms | 0.600 | 0/2 over | 4096 | 2048 | ok; head wrote fewer bytes |", lines)
+            self.assertIn("| bench-stream/x | 0.000 ms | 0.000 ms | 1.000 | 0/2 over | 512 | 512 | ok |", lines)
+            rows = json.loads(saved.read_text())["rows"]
+            self.assertEqual([(r["bench"], r["base_out"], r["head_out"], r["verdict"]) for r in rows],
+                             [("bench-paint/x", [4096, 4096], [2048, 2048], "ok"), ("bench-stream/x", [512, 512], [512, 512], "ok")])
+
+    def test_bytes_that_vary_across_rounds_show_a_range_and_are_never_flagged(self):
+        # The pre-cut route's cutter thread takes jobs by scheduling, so its
+        # bytes can differ from round to round on the same code. Only a bench
+        # whose two sides each wrote one count every round can be flagged.
+        def rounds(outs: list[int]) -> list[dict]:
+            return [{"ns": [100], "out": out} for out in outs]
+
+        runs = {
+            "base": {"paint/a/precut": rounds([900, 1000, 950]), "paint/b/precut": rounds([1000] * 3),
+                     "paint/c/kitty": rounds([1000] * 3)},
+            "head": {"paint/a/precut": rounds([800] * 3), "paint/b/precut": rounds([700, 800, 750]),
+                     "paint/c/kitty": rounds([500] * 3)},
+        }
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(bench_gate.report(bench_gate.judge(runs)), 0)
+        lines = printed.getvalue().splitlines()
+        self.assertIn("| paint/a/precut | 0.000 ms | 0.000 ms | 1.000 | 0/3 over | 900-1000 varies | 800 | ok |", lines)
+        self.assertIn("| paint/b/precut | 0.000 ms | 0.000 ms | 1.000 | 0/3 over | 1000 | 700-800 varies | ok |", lines)
+        self.assertIn("| paint/c/kitty | 0.000 ms | 0.000 ms | 1.000 | 0/3 over | 1000 | 500 | ok; head wrote fewer bytes |", lines)
+
+    def test_a_head_whose_sources_predate_the_base_build_is_built_from_its_own_sources(self):
+        # In CI the checkout writes the head before the base is added and
+        # built, so every head source is older than the base's build. Cargo
+        # judges a package fresh by its sources' times against what it built,
+        # and its build hash does not depend on the checkout's folder: built
+        # into the base's target folder, the head would get the base's binaries.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side, ns in (("head", 130), ("base", 100)):
+                tree = root / side
+                crate = tree / "crates/tiles-bench"
+                (crate / "src").mkdir(parents=True)
+                (tree / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/tiles-bench"]\nresolver = "2"\n')
+                (tree / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "tiles-bench"\nversion = "0.0.0"\n')
+                bins = "".join(f'[[bin]]\nname = "{b}"\npath = "src/{b}.rs"\n' for b in bench_gate.BINARIES)
+                (crate / "Cargo.toml").write_text(
+                    f'[package]\nname = "tiles-bench"\nversion = "0.0.0"\nedition = "2021"\n\n[features]\ncompose = []\n\n{bins}'
+                )
+                (crate / "src/ns.rs").write_text(f"pub const NS: u64 = {ns};\n")
+                for b in bench_gate.BINARIES:
+                    (crate / f"src/{b}.rs").write_text(
+                        "mod ns;\nfn main() {\n"
+                        f'    println!("{{{{\\"bench\\":\\"{b}/x\\",\\"iters\\":1,\\"out\\":1,\\"ns\\":[{{0}},{{0}}]}}}}", ns::NS);\n'
+                        "}\n"
+                    )
+                if side == "head":
+                    for path in tree.rglob("*"):
+                        os.utime(path, (1_000_000_000, 1_000_000_000))
+            saved = root / "run.json"
+            done = subprocess.run(
+                [sys.executable, str(HERE / "bench-gate.py"), "--base", str(root / "base"), "--head", str(root / "head"),
+                 "--rounds", "1", "--json", str(saved)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            rows = json.loads(saved.read_text())["rows"]
+            self.assertEqual([(r["bench"], round(r["ratio"], 2), r["verdict"]) for r in rows],
+                             [("bench-paint/x", 1.3, "slower"), ("bench-stream/x", 1.3, "slower")])
+
+    def test_a_base_without_benches_passes_without_building(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            done = subprocess.run(
+                [sys.executable, str(HERE / "bench-gate.py"), "--base", tmp, "--head", str(HERE.parent)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("The base has no benches", done.stdout)
 
 
 class CheckPr(unittest.TestCase):
