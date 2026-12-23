@@ -71,11 +71,19 @@ fn help(name: &str, sources: &[&str]) -> Option<Help> {
                     when you start one in a new terminal tab. It lists what it will change \
                     and asks once."
                 .into(),
-            usage: one(crate::setup::USAGE),
+            usage: vec![
+                crate::setup::USAGE.to_string(),
+                crate::setup::SCALE_USAGE.to_string(),
+            ],
             options: vec![
                 opt("--yes", "change without asking"),
                 dry_run(),
                 opt("--verbose", "list each file a step changes"),
+                opt(
+                    "--scale <n|auto>",
+                    "save the display scale cards are drawn at where the terminal proves \
+                     none, and set up nothing else; auto forgets it",
+                ),
             ],
         },
         "run" => {

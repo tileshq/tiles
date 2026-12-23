@@ -130,6 +130,7 @@ fn server_env(
     let screen = Screen {
         size: (rows, cols),
         window: facts.cell_px,
+        displays: crate::displays::none,
     };
     let mut look = look_env(
         Some(&replies),

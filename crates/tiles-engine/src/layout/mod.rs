@@ -27,6 +27,7 @@ mod scatter;
 mod shares;
 mod slope;
 mod stacked;
+mod table;
 mod timeline;
 mod waterfall;
 
@@ -65,6 +66,8 @@ use scatter::scatter;
 use shares::shares;
 use slope::slope;
 use stacked::stacked;
+pub(crate) use table::columns as table_columns;
+use table::table;
 use timeline::timeline;
 use waterfall::waterfall;
 
@@ -314,6 +317,7 @@ pub(crate) fn scene(
         plot: Rect::from_xywh(left, top, width, 0.0),
         y_axis: false,
         note_unplaced: false,
+        unfit: None,
         compact: align.compact,
         #[cfg(feature = "compose")]
         reach: align.reach,
@@ -349,7 +353,11 @@ pub(crate) fn scene(
         Layout::BarLine => barline(&mut ctx),
         Layout::Donut => donut(&mut ctx),
         Layout::Timeline => timeline(&mut ctx),
+        Layout::Table => table(&mut ctx),
     };
+    if let Some(e) = ctx.unfit.take() {
+        return Err(e);
+    }
     if ctx.note_unplaced {
         return Err(IntentError::new(
             "note",
@@ -880,7 +888,18 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
         Layout::Waterfall => waterfall::check(intent)?,
         Layout::Donut => donut::check(form, intent, pal)?,
         Layout::Timeline => timeline::check(intent)?,
+        Layout::Table => table::check(intent)?,
         _ => {}
+    }
+    for key in intent.lists.keys() {
+        if !form.roles.iter().any(|r| r.name == *key) {
+            let names: Vec<&str> = form.roles.iter().map(|r| r.name.as_str()).collect();
+            return Err(IntentError::new(
+                format!("fields.{key}"),
+                format!("form {} has no role {key}", form.name),
+                format!("use the roles {}", names.join(", ")),
+            ));
+        }
     }
     if intent.note.is_some() && !takes_note(form.layout) {
         return Err(IntentError::new(
@@ -913,11 +932,11 @@ pub(crate) fn validate(form: &Form, intent: &Intent, pal: &Palette) -> Result<()
             "drop today, or use timeline",
         ));
     }
-    if intent.total.is_some() && form.layout != Layout::Waterfall {
+    if intent.total.is_some() && !matches!(form.layout, Layout::Waterfall | Layout::Table) {
         return Err(IntentError::new(
             "total",
             format!("form {} draws no closing total", form.name),
-            "drop total, or use waterfall",
+            "drop total, or use waterfall or table",
         ));
     }
     // A big number has one value and no category to colour: a highlight
@@ -1248,6 +1267,19 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             form.name
         ));
     }
+    let lists: Vec<String> = intent
+        .lists
+        .keys()
+        .filter(|k| !form.roles.iter().any(|r| r.name == **k))
+        .cloned()
+        .collect();
+    for k in &lists {
+        intent.lists.remove(k);
+        intent.notes.push(format!(
+            "Form {} has no role {k}, so Tiles left it out.",
+            form.name
+        ));
+    }
     mend_numbers(form, intent);
     if intent.note.is_some() && !takes_note(form.layout) {
         intent.note = None;
@@ -1277,7 +1309,7 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             form.name
         ));
     }
-    if intent.total.is_some() && form.layout != Layout::Waterfall {
+    if intent.total.is_some() && !matches!(form.layout, Layout::Waterfall | Layout::Table) {
         intent.total = None;
         intent.notes.push(format!(
             "Form {} draws no closing total, so Tiles left total out.",
@@ -1290,6 +1322,9 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
             "Form {} draws no today rule, so Tiles left today out.",
             form.name
         ));
+    }
+    if form.layout == Layout::Table {
+        table::mend(intent);
     }
     if form.layout == Layout::Waterfall {
         waterfall::mend(intent);
@@ -1305,21 +1340,29 @@ pub(crate) fn mend(form: &Form, intent: &mut Intent, pal: &Palette) {
     }
 }
 
-/// [`mend`] for the number roles: text in a number column is the number
-/// it spells, or a gap when it holds no digit, each counted once per cell
-/// as it was sent.
+/// [`mend`] for the number roles, each column a role names or lists: text
+/// in a number column is the number it spells, or a gap when it holds no
+/// digit, each counted once per cell as it was sent.
 fn mend_numbers(form: &Form, intent: &mut Intent) {
     for role in form.roles.iter().filter(|r| r.kind == RoleKind::Number) {
-        let Some(c) = intent.column(&role.name) else {
-            continue;
-        };
+        let cols: Vec<usize> = intent
+            .column(&role.name)
+            .into_iter()
+            .chain(
+                intent
+                    .list(&role.name)
+                    .iter()
+                    .filter_map(|n| intent.table.index(n)),
+            )
+            .collect();
         let copies = if role.name == "y" {
             1
         } else {
             intent.y_measures.len().max(1)
         };
         let mut counts: Vec<(String, usize, usize)> = Vec::new();
-        for r in 0..intent.table.rows.len() {
+        let n = intent.table.rows.len();
+        for (c, r) in cols.iter().flat_map(|&c| (0..n).map(move |r| (c, r))) {
             let cell = &intent.table.rows[r][c];
             let tiles_intent::Cell::Text(t) = cell else {
                 continue;
@@ -2394,6 +2437,9 @@ struct Ctx<'a> {
     plot: Rect,
     y_axis: bool,
     note_unplaced: bool,
+    /// Why the layout could not fit the card at its width, when it could
+    /// not: a table whose columns do not fit side by side (ADR-168).
+    unfit: Option<IntentError>,
     /// A scorecard among others ([`crate::Align::compact`]).
     compact: bool,
     /// The scale shared with another card ([`crate::Align::reach`]).

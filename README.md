@@ -60,11 +60,11 @@ Ask for several charts at once and Tiles lays them out as a dashboard.
 </tr>
 </table>
 
-These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md) shows all 29 forms, and `tiles forms` says when to use each.
+These are the cards a build from source draws. [docs/gallery.md](docs/gallery.md) shows all 30 forms, and `tiles forms` says when to use each.
 
 ## What you get
 
-- **29 chart forms.** Columns and bars, lines and areas, shares of a whole, distributions, flows, rankings, heatmaps and a big number.
+- **30 chart forms.** Columns and bars, lines and areas, shares of a whole, distributions, flows, rankings, heatmaps, a table and a big number.
 - **Craft built in.** The model says what the chart claims and which value to highlight. Tiles picks the sort order, colours, labels and axes.
 - **Wrong charts refused.** A slip in the request is corrected and named. One that cannot be drawn right is refused with a one-line fix the model can act on.
 - **Three themes** in the official build: Obsidian, light and dark. `tiles theme light` switches.

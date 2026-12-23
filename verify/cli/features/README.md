@@ -48,6 +48,7 @@ Chart forms, one per file:
 - [donut](./donut.md): "EC2 is two thirds of the December AWS bill".
 - [matrix](./matrix.md): "The Oct cohort keeps 58% at month 2, the best this half".
 - [timeline](./timeline.md): "Pane tests take 9m 40s, more than half of a 16-minute CI run".
+- [table](./table.md): "test_pane_resize fails most, and it is getting worse".
 
 Across forms:
 

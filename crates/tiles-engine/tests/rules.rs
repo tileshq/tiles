@@ -156,6 +156,7 @@ const SINGLE_EMPHASIS: &[&str] = &[
     "small-multiples",
     "donut",
     "timeline",
+    "table",
 ];
 
 #[test]
@@ -218,6 +219,7 @@ fn k3_single_series_without_highlight_is_all_accent() {
         "funnel",
         "diverging-bar",
         "timeline",
+        "table",
     ] {
         let s = without_highlight(form);
         assert!(
@@ -703,6 +705,9 @@ fn a_filler_in_a_columns_name_is_never_drawn() {
             for (i, c) in intent.table.columns.iter_mut().enumerate() {
                 let new = to(i, c);
                 for f in intent.fields.values_mut().filter(|f| *f == c) {
+                    f.clone_from(&new);
+                }
+                for f in intent.lists.values_mut().flatten().filter(|f| *f == c) {
                     f.clone_from(&new);
                 }
                 *c = new;
@@ -5836,19 +5841,34 @@ fn reads_as(read: &str, name: &str) -> bool {
     if pieces.len() < 2 || pieces.iter().all(|p| p.trim().is_empty()) {
         return false;
     }
+    // A right-to-left name reads from the right, so a cut at its logical
+    // end draws the ellipsis at the logical start and keeps the name's
+    // start (ADR-010); a trailing ellipsis keeps its end instead.
+    let rtl = name.chars().find(|c| c.is_alphabetic()).is_some_and(|c| {
+        matches!(
+            c,
+            '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}'
+        )
+    });
     let last = pieces.len() - 1;
+    let leading = pieces[0].trim().is_empty();
+    let trailing = pieces[last].trim().is_empty();
     let mut at = 0;
     for (k, piece) in pieces.iter().enumerate() {
         let piece = piece.trim();
         if piece.is_empty() {
             continue;
         }
-        let found = if k == 0 {
-            name.starts_with(piece).then_some(0)
-        } else if k == last {
+        let starts = || name.starts_with(piece).then_some(0);
+        let ends = || {
             name.ends_with(piece)
                 .then(|| name.len() - piece.len())
                 .filter(|&i| i >= at)
+        };
+        let found = if k == 0 {
+            if rtl && trailing { ends() } else { starts() }
+        } else if k == last {
+            if rtl && leading { starts() } else { ends() }
         } else {
             name[at..].find(piece).map(|i| at + i)
         };
@@ -5858,6 +5878,63 @@ fn reads_as(read: &str, name: &str) -> bool {
         at = i + piece.len();
     }
     true
+}
+
+/// `reads_as` accepts a name whole or cut with an ellipsis around the part
+/// it keeps, and rejects an ellipsis with no readable part, a part the name
+/// does not hold, a start the name does not open with, and parts that
+/// overlap or run out of the name's order (ADR-010, ADR-139).
+#[test]
+fn reads_as_accepts_a_name_whole_or_cut_with_an_ellipsis() {
+    for (read, name) in [
+        ("Reve…", "Revenue"),
+        ("Revenue…adjusted", "Revenue adjusted"),
+        ("…growth…", "Revenue growth adjusted"),
+        ("Revenue", "Revenue"),
+    ] {
+        assert!(reads_as(read, name), "{read:?} reads as {name:?}");
+    }
+    for (read, name) in [
+        ("…", "Revenue"),
+        ("……", "Revenue"),
+        ("Revenue…again", "Revenue adjusted"),
+        ("Profit…", "Revenue"),
+        ("Revenue…venue", "Revenue"),
+        ("Revenue…enue…", "Revenue growth"),
+    ] {
+        assert!(!reads_as(read, name), "{read:?} does not read as {name:?}");
+    }
+}
+
+/// A right-to-left name's ellipsis draws on the side of its cut (ADR-010):
+/// cut at its logical end, as `fit_end` draws it, the ellipsis comes first
+/// and the name's start follows; cut at its logical start, as `fit_around`
+/// draws a name kept from a word to its end, the name's end comes first and
+/// the ellipsis follows. Cut in the middle, it keeps its start, an ellipsis
+/// and its end.
+#[test]
+fn reads_as_accepts_a_right_to_left_name_cut_on_either_side() {
+    let name = "المبيعات";
+    assert!(
+        reads_as("…المبي", name),
+        "a right-to-left name cut at its logical end keeps its start after the ellipsis"
+    );
+    assert!(
+        !reads_as("…عات", name),
+        "a leading ellipsis on a right-to-left name does not keep its end"
+    );
+    assert!(
+        reads_as("عات…", name),
+        "a right-to-left name cut at its logical start keeps its end before the ellipsis"
+    );
+    assert!(
+        !reads_as("المبي…", name),
+        "a trailing ellipsis on a right-to-left name does not keep its start"
+    );
+    assert!(
+        reads_as("الم…ات", name),
+        "a right-to-left name cut in the middle keeps its start, an ellipsis and its end"
+    );
 }
 
 /// Each waterfall column's name as drawn under it, with how many lines it
@@ -6037,6 +6114,61 @@ fn a_waterfall_whose_names_cut_alike_still_names_every_step() {
                 names_under_columns(&e, &s, &names, &at);
             }
         }
+    }
+}
+
+/// The step before a closing name too wide for its column stays clear of
+/// where that total is drawn, moved in from the card edge, rather than of
+/// its column's centre: two steps sharing a long first word cut alike, and
+/// the second shows where it differs from the first beside the total.
+#[test]
+fn a_waterfall_step_before_a_total_moved_in_from_the_edge_stays_clear() {
+    let e = engine();
+    let (intent, names) = closing_on(
+        &[
+            (
+                "Donaudampfschifffahrtsgesellschaftswerkstatt Wasserwirtschaft",
+                5,
+            ),
+            (
+                "Donaudampfschifffahrtsgesellschaftswerkstatt initial installation still fits",
+                5,
+            ),
+        ],
+        "Donaudampfschifffahrtsgesellschaftsgesetz",
+    );
+    for &theme in Theme::all() {
+        let opts = Options {
+            width: 760.0,
+            theme,
+            ..Options::default()
+        };
+        let s = e.scene(&intent, &opts).unwrap();
+        let at = format!("{} at 760 px, {theme:?}", names[1]);
+        let drawn = names_under_columns(&e, &s, &names, &at);
+        let cx = s.marks().map(rect).last().unwrap().center_x();
+        let total: Vec<skia_safe::Rect> = s
+            .part(Part::AxisLabel)
+            .map(|i| text_box(&e, i))
+            .filter(|b| b.left <= cx && cx <= b.right)
+            .collect();
+        assert!(
+            !total.is_empty() && total.iter().all(|b| b.center_x() < cx - 0.5),
+            "{at}: the total's name sits in from its column's centre, {:?}",
+            drawn[2].1
+        );
+        let word = "Donaudampfschifffahrtsgesellschaftswerkstatt";
+        assert!(
+            !drawn[0].1.contains(word)
+                && !drawn[1].1.contains(word)
+                && drawn[1].0 == 1
+                && drawn[1].1.contains('…')
+                && drawn[1].1 != drawn[0].1
+                && drawn[1].1.contains("ini"),
+            "{at}: the step before the total is cut alike and shown apart on one line, {:?} beside {:?}",
+            drawn[1],
+            drawn[0]
+        );
     }
 }
 
@@ -7066,7 +7198,7 @@ fn a_closing_total_must_name_a_waterfalls_last_row() {
     v["total"] = "W3".into();
     assert_eq!(
         scene_of(&v).unwrap_err().to_string(),
-        "total: form column draws no closing total; drop total, or use waterfall"
+        "total: form column draws no closing total; drop total, or use waterfall or table"
     );
     let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
     engine().mend(&mut intent);
@@ -12202,6 +12334,620 @@ fn m22_every_column_grows_from_its_drawn_base() {
             "{name} at {width}: every column grows from one zero line: {bases:?}"
         );
     }
+}
+
+/// The names down a table's first column, headed by its heading, in the
+/// order drawn.
+fn table_names(s: &Scene) -> Vec<String> {
+    let left = s
+        .part(Part::AxisLabel)
+        .filter_map(|i| match &i.shape {
+            Shape::Text { x, .. } => Some(*x),
+            _ => None,
+        })
+        .fold(f32::INFINITY, f32::min);
+    s.part(Part::AxisLabel)
+        .filter(|i| matches!(&i.shape, Shape::Text { x, anchor: Anchor::Start, .. } if (*x - left).abs() < 0.01))
+        .filter_map(|i| i.text().map(String::from))
+        .collect()
+}
+
+#[test]
+fn m24_a_table_is_sorted_by_its_measure_with_the_named_row_first() {
+    let s = scene("table");
+    assert_eq!(
+        table_names(&s),
+        [
+            "test",
+            "test_pane_resize",
+            "test_kitty_reflow",
+            "test_update_sig",
+            "test_omni_replay",
+            "test_setup_dry_run",
+            "test_theme_switch",
+            "All 6 flaky tests",
+        ],
+        "M24: largest first, the total last"
+    );
+    // A row the title names leads even when it is not the largest (M10).
+    let mut v = fixture("table");
+    v["title"] = "test_omni_replay is new and failing more each week".into();
+    v["highlight"] = serde_json::json!(["test_omni_replay"]);
+    let names = table_names(&scene_of(&v).unwrap());
+    assert_eq!(
+        names[1..4],
+        ["test_omni_replay", "test_pane_resize", "test_kitty_reflow"],
+        "M10: the named row first, then the rest largest first"
+    );
+    // The measure's heading says the rows are sorted by it.
+    assert!(
+        texts(&s, Part::AxisLabel).contains(&"fails ↓".to_string()),
+        "M24: {:?}",
+        texts(&s, Part::AxisLabel)
+    );
+}
+
+#[test]
+fn m24_a_table_colours_only_the_named_row_and_keeps_its_chips_plain() {
+    for (s, pal) in in_light_and_dark("table") {
+        let named: Vec<&Item> = s.marks().filter(|m| m.highlighted).collect();
+        // Its bar, trend line and the dot on the trend's last value.
+        assert_eq!(named.len(), 3, "M24: the named row's three marks");
+        assert!(
+            named.iter().all(|m| m.color == pal.bad),
+            "K2: the bad finding's row is red"
+        );
+        assert!(
+            s.marks()
+                .filter(|m| !m.highlighted)
+                .all(|m| m.emphasis == Emphasis::Grey),
+            "K1: every other row is grey"
+        );
+        // Status colours stay out: every chip is the track's, whatever it says.
+        let chips: Vec<&Item> = s
+            .part(Part::Guide)
+            .filter(|i| {
+                matches!(
+                    i.shape,
+                    Shape::Rect {
+                        corners: Corners::All,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        assert_eq!(chips.len(), 6, "M24: a chip a row");
+        assert!(
+            chips
+                .iter()
+                .all(|c| c.emphasis == Emphasis::Track && c.color == pal.track),
+            "M24: plain chips"
+        );
+    }
+}
+
+/// The MCP and pane routes mend an intent before drawing it, and mend keeps
+/// only a highlight the title names as written. Both table fixtures name
+/// theirs, so the mended card colours the same row as the unmended one.
+#[test]
+fn m24_a_tables_named_row_survives_mend() {
+    let e = engine();
+    let worst_path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/intents/worst-case/table-worst.json");
+    let worst: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(worst_path).unwrap()).unwrap();
+    for (name, v, row) in [
+        ("table", fixture("table"), "test_pane_resize"),
+        ("table-worst", worst, "Benachrichtigungseinstellungen"),
+    ] {
+        let plain = tiles_intent::parse(&v.to_string()).unwrap();
+        let mut mended = plain.clone();
+        e.mend(&mut mended);
+        assert_eq!(mended.highlight, [row], "{name}: mend keeps the named row");
+        let opts = Options::default();
+        let before = e.scene(&plain, &opts).unwrap();
+        let after = e.scene(&mended, &opts).unwrap();
+        let named = |s: &Scene| -> Vec<(Rgba, Emphasis)> {
+            s.marks()
+                .filter(|m| m.highlighted)
+                .map(|m| (m.color, m.emphasis))
+                .collect()
+        };
+        assert!(
+            named(&after).len() >= 2,
+            "{name}: the named row's bar and trend line"
+        );
+        assert_eq!(
+            named(&after),
+            named(&before),
+            "{name}: the same marks coloured"
+        );
+        if name == "table" {
+            let red = e.tokens().palette(after.theme).bad;
+            assert!(
+                named(&after).iter().all(|&(c, _)| c == red),
+                "K2: the bad finding's row is still red after mend"
+            );
+        }
+    }
+}
+
+#[test]
+fn m24_a_table_draws_its_total_last_under_a_rule_with_no_bar() {
+    let e = engine();
+    let s = scene("table");
+    let total = s
+        .part(Part::AxisLabel)
+        .find(|i| i.text() == Some("All 6 flaky tests"))
+        .expect("the total row's name");
+    let total_box = text_box(&e, total);
+    // No mark sits on the total's line, and a rule runs above it.
+    assert!(
+        s.marks().all(|m| m.bounds().bottom < total_box.top),
+        "M24: no bar or trend on the total"
+    );
+    let rule_above = s.part(Part::Grid).any(|g| {
+        let b = g.bounds();
+        b.top <= total_box.top && total_box.top - b.top < 20.0 && b.width() > 0.9 * s.plot.width()
+    });
+    assert!(rule_above, "M24: the total sits under a rule");
+    let value = s
+        .part(Part::Value)
+        .find(|i| i.text() == Some("38"))
+        .expect("the total's value");
+    assert_eq!(
+        value.emphasis,
+        Emphasis::Ink,
+        "M24: the total's value in ink"
+    );
+    // With no mark of its own, the total still answers hover.
+    let hits: Vec<&str> = s.part(Part::Hit).filter_map(|h| h.tip.as_deref()).collect();
+    assert_eq!(
+        hits,
+        ["test: All 6 flaky tests\nfails: 38\nfail rate %: 3.2"],
+        "M24: the total's hover"
+    );
+    // Every row's bar starts at one zero.
+    let lefts: Vec<f32> = s
+        .marks()
+        .filter(|m| matches!(m.shape, Shape::Rect { .. }))
+        .map(|m| rect(m).left)
+        .collect();
+    assert_eq!(lefts.len(), 6, "M24: a bar a row");
+    assert!(
+        lefts.iter().all(|l| (l - lefts[0]).abs() < 1e-3),
+        "M2: from zero"
+    );
+}
+
+/// Every text of `s` sits on the card and touches no other text.
+fn assert_texts_apart(e: &Engine, s: &Scene, what: &str) {
+    let boxes: Vec<(String, skia_safe::Rect)> = s
+        .items
+        .iter()
+        .filter(|i| i.text().is_some() && i.part != Part::Title && i.part != Part::Subtitle)
+        .map(|i| (i.text().unwrap().to_string(), text_box(e, i)))
+        .collect();
+    let inner = s.plot;
+    for (i, (t, b)) in boxes.iter().enumerate() {
+        assert!(
+            b.left >= inner.left - 0.5 && b.right <= inner.right + 0.5,
+            "M24 {what}: {t:?} runs past the table"
+        );
+        for (u, c) in &boxes[i + 1..] {
+            assert!(!overlaps(b, c), "M24 {what}: {t:?} touches {u:?}");
+        }
+    }
+    // Each chip's text sits inside its chip, and no chip touches a bar,
+    // trend or other text.
+    for chip in s.part(Part::Guide).filter(|i| {
+        matches!(
+            i.shape,
+            Shape::Rect {
+                corners: Corners::All,
+                ..
+            }
+        )
+    }) {
+        let r = rect(chip);
+        assert!(
+            r.left >= inner.left - 0.5 && r.right <= inner.right + 0.5,
+            "M24 {what}: chip"
+        );
+        for m in s.marks() {
+            assert!(
+                !overlaps(&r, &m.bounds()),
+                "M24 {what}: a chip touches a mark"
+            );
+        }
+    }
+}
+
+#[test]
+fn m24_table_text_fits_its_columns_without_touching_at_every_width() {
+    let e = engine();
+    let worst = serde_json::from_str::<serde_json::Value>(
+        &std::fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/intents/worst-case/table-worst.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    for (name, v) in [("table", fixture("table")), ("table-worst", worst)] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        // Every whole width from the narrowest card to 720 px: a float
+        // remainder at one width once crashed the column shrinking. Each
+        // width draws with its text apart, or is refused because the
+        // columns do not fit; once one width draws, every wider one does.
+        let mut drew = None;
+        let mut width = tiles_engine::MIN_WIDTH;
+        while width <= 720.0 {
+            let at = format!("{name} at {width}");
+            match e.scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            ) {
+                Ok(s) => {
+                    assert_texts_apart(&e, &s, &at);
+                    drew.get_or_insert(width);
+                }
+                Err(err) => {
+                    let err = err.to_string();
+                    assert!(
+                        err.contains("do not fit side by side"),
+                        "{at}: refused for another reason: {err}"
+                    );
+                    assert!(drew.is_none(), "{at}: refused after {drew:?} drew");
+                }
+            }
+            width += 1.0;
+        }
+        assert!(
+            drew.is_some_and(|w| w <= 420.0),
+            "{name} first draws at {drew:?}"
+        );
+    }
+    // The worst case's twelve rows and total are all drawn.
+    let s = e
+        .scene(
+            &tiles_intent::parse(&{
+                let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/intents/worst-case/table-worst.json");
+                std::fs::read_to_string(path).unwrap()
+            })
+            .unwrap(),
+            &Options::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        table_names(&s).len(),
+        1 + 12 + 1,
+        "M24: heading, 12 rows and the total"
+    );
+}
+
+#[test]
+fn m24_a_table_too_wide_for_its_card_is_refused() {
+    let intent = tiles_intent::parse(&fixture("table").to_string()).unwrap();
+    let err = engine()
+        .scene(
+            &intent,
+            &Options {
+                width: 300.0,
+                ..Options::default()
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        err,
+        "data.rows: the table's 6 columns do not fit side by side on a 300 px card; send \
+         fewer columns, or render the card wider"
+    );
+}
+
+#[test]
+fn m24_a_table_refuses_what_it_cannot_show() {
+    let refused = |v: serde_json::Value| scene_of(&v).unwrap_err().to_string();
+    // Thirteen rows.
+    let mut v = fixture("table");
+    let rows = v["data"]["rows"].as_array_mut().unwrap();
+    for i in 0..7 {
+        rows.push(serde_json::json!({"test": format!("test_more_{i}"), "fails": 1}));
+    }
+    assert_eq!(
+        refused(v),
+        "data.rows: 13 rows is more than a table shows (12); send the 12 rows the title is \
+         about, or use bar for a longer ranking"
+    );
+    // Seven columns; a column in the rows that no role names is not one.
+    let mut v = fixture("table");
+    v["data"]["rows"][0]["owner"] = "ci".into();
+    assert_eq!(scene_of(&v).unwrap().items, scene("table").items);
+    v["fields"]["columns"] = serde_json::json!(["fail rate %", "p95 s", "owner"]);
+    assert_eq!(
+        refused(v),
+        "fields.columns: makes 7 columns with the names, measure, trend and chip, more than \
+         a table shows (6); list fewer columns in fields.columns"
+    );
+    // The columns show in the order listed.
+    let mut v = fixture("table");
+    v["fields"]["columns"] = serde_json::json!(["p95 s", "fail rate %"]);
+    let heads = texts(&scene_of(&v).unwrap(), Part::AxisLabel);
+    let at = |h: &str| heads.iter().position(|t| t == h).unwrap();
+    assert!(at("p95 s") < at("fail rate %"), "M24: {heads:?}");
+    // A name in two rows.
+    let mut v = fixture("table");
+    v["data"]["rows"][1]["test"] = "test_kitty_reflow".into();
+    assert!(refused(v).contains("names two rows of the table"));
+    // A total that names no row, says every row is a step, or is highlighted.
+    let mut v = fixture("table");
+    v["total"] = "Everything".into();
+    assert!(refused(v).starts_with("total: \"Everything\" names no row of the table"));
+    let mut v = fixture("table");
+    v["total"] = false.into();
+    assert!(refused(v).starts_with("total: is false, which says nothing of a table"));
+    let mut v = fixture("table");
+    v["highlight"] = serde_json::json!(["All 6 flaky tests"]);
+    assert!(refused(v).starts_with("highlight[0]: \"All 6 flaky tests\" is the total row"));
+    // A trend column holding text, or named by another role.
+    let mut v = fixture("table");
+    v["data"]["rows"][2]["w3"] = "n/a".into();
+    assert_eq!(
+        refused(v),
+        "fields.trend[2]: column \"w3\" holds text in row 2; send each period's value as a \
+         plain number, with no separators, symbols or units"
+    );
+    let mut v = fixture("table");
+    v["fields"]["trend"] = serde_json::json!(["fails", "w1"]);
+    assert!(refused(v).starts_with("fields.trend[0]: lists column \"fails\", which fields.y"));
+    let mut v = fixture("table");
+    v["fields"]["columns"] = serde_json::json!(["p95 s", "w2"]);
+    assert!(refused(v).starts_with("fields.columns[1]: lists column \"w2\", which fields.trend"));
+    // A list of measures, and a trend on a form that draws none.
+    let mut v = fixture("table");
+    v["fields"]["y"] = serde_json::json!(["fails", "p95 s"]);
+    assert!(refused(v).starts_with("fields.y: form table takes one y column"));
+    let mut v = fixture("bar");
+    v["fields"]["trend"] = serde_json::json!(["revenue"]);
+    assert_eq!(
+        refused(v),
+        "fields.trend: form bar has no role trend; use the roles x, y"
+    );
+}
+
+#[test]
+fn m24_a_tables_hover_names_every_column_of_its_row() {
+    let s = scene("table");
+    let bar = s
+        .marks()
+        .find(|m| m.highlighted && matches!(m.shape, Shape::Rect { .. }))
+        .unwrap();
+    // The text the card draws under a column's heading in the bar's row.
+    let cy = rect(bar).center_y();
+    let drawn = |head: &str| -> String {
+        let hx = s
+            .part(Part::AxisLabel)
+            .find_map(|i| match &i.shape {
+                Shape::Text { text, x, .. } if text == head => Some(*x),
+                _ => None,
+            })
+            .unwrap();
+        s.part(Part::Value)
+            .filter_map(|i| match &i.shape {
+                Shape::Text { text, x, y, .. } if (*x - hx).abs() < 0.5 => {
+                    Some((text.clone(), (*y - cy).abs()))
+                }
+                _ => None,
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap()
+            .0
+    };
+    // The rows send the rate in tenths, 7.0 among them.
+    let rate = drawn("fail rate %");
+    assert_eq!(rate, "7.0");
+    let p95 = drawn("p95 s");
+    assert_eq!(
+        bar.tip.as_deref().unwrap_or_default(),
+        format!(
+            "test: test_pane_resize\nfails: 14\nfail rate %: {rate}\np95 s: {p95}\nw1–w8: 1, 1, \
+             2, 1, 3, 2, 4, 5\nstatus: quarantine"
+        ),
+        "the hover says what the cell draws"
+    );
+}
+
+/// A missing period breaks a table's trend line rather than bridging it, as
+/// a line's gap does: each run of periods with numbers is its own line, a
+/// lone value between gaps is a dot, and the end dot stays on the row's last
+/// value.
+#[test]
+fn m24_a_tables_trend_breaks_at_a_missing_period() {
+    let lines = |s: &Scene| -> Vec<Vec<(f32, f32)>> {
+        s.marks()
+            .filter(|m| m.highlighted)
+            .filter_map(|m| match &m.shape {
+                Shape::Line { points, .. } => Some(points.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let dots = |s: &Scene| -> Vec<f32> {
+        s.marks()
+            .filter(|m| m.highlighted)
+            .filter_map(|m| match m.shape {
+                Shape::Circle { cx, .. } => Some(cx),
+                _ => None,
+            })
+            .collect()
+    };
+    // The named row's eight periods, where the whole trend draws them.
+    let whole = lines(&scene("table"));
+    assert_eq!(whole.len(), 1, "an unbroken trend is one line");
+    let at: Vec<f32> = whole[0].iter().map(|p| p.0).collect();
+    assert_eq!(at.len(), 8);
+    let near = |x: f32, k: usize| (x - at[k]).abs() < 0.01;
+    // The named row is the fixture's second; w4 and w6 go missing, leaving
+    // w1-w3, w5 alone and w7-w8.
+    let mut v = fixture("table");
+    v["data"]["rows"][1]["w4"] = serde_json::Value::Null;
+    v["data"]["rows"][1]["w6"] = serde_json::Value::Null;
+    let s = scene_of(&v).unwrap();
+    let runs = lines(&s);
+    let spans: Vec<(f32, f32)> = runs.iter().map(|r| (r[0].0, r[r.len() - 1].0)).collect();
+    assert_eq!(runs.len(), 2, "two runs of periods: {spans:?}");
+    assert!(
+        near(spans[0].0, 0) && near(spans[0].1, 2),
+        "w1-w3: {spans:?}"
+    );
+    assert!(
+        near(spans[1].0, 6) && near(spans[1].1, 7),
+        "w7-w8: {spans:?}"
+    );
+    for (k, gap) in [(3, at[3]), (5, at[5])] {
+        assert!(
+            spans.iter().all(|&(a, b)| !(a < gap && gap < b)),
+            "no line crosses w{}: {spans:?}",
+            k + 1
+        );
+    }
+    let ds = dots(&s);
+    assert_eq!(ds.len(), 2, "a dot on w5 and the end dot: {ds:?}");
+    assert!(ds.iter().any(|&x| near(x, 4)), "w5 alone is a dot: {ds:?}");
+    assert!(ds.iter().any(|&x| near(x, 7)), "the end dot on w8: {ds:?}");
+    // A missing last period leaves the end dot on the last value sent.
+    let mut v = fixture("table");
+    v["data"]["rows"][1]["w8"] = serde_json::Value::Null;
+    let s = scene_of(&v).unwrap();
+    let ds = dots(&s);
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert!(near(ds[0], 6), "the end dot on w7: {ds:?}");
+}
+
+/// Every row's trend line is drawn on one scale, the rows' and not the
+/// total's, as small multiples share one (M21): a quiet row stays nearly
+/// flat beside the named row that climbs, as the plan's mockup draws it.
+#[test]
+fn m24_a_tables_trend_lines_share_one_scale() {
+    let s = scene("table");
+    let extent = |m: &&Item| match &m.shape {
+        Shape::Line { points, .. } => {
+            let ys = points.iter().map(|p| p.1);
+            let lo = ys.clone().fold(f32::INFINITY, f32::min);
+            let hi = ys.fold(f32::NEG_INFINITY, f32::max);
+            Some(hi - lo)
+        }
+        _ => None,
+    };
+    let named: Vec<f32> = s
+        .marks()
+        .filter(|m| m.highlighted)
+        .filter_map(|m| extent(&m))
+        .collect();
+    assert_eq!(named.len(), 1, "the named row's one line");
+    // The fixture's trends span 0-5 over all rows; the named row runs 1-5
+    // (four steps), the others 1-2, 0-1, 0-2, 0-1 and 0-1.
+    let mut ratios: Vec<f32> = s
+        .marks()
+        .filter(|m| !m.highlighted)
+        .filter_map(|m| extent(&m))
+        .map(|h| h / named[0])
+        .collect();
+    ratios.sort_by(f32::total_cmp);
+    let want = [0.25, 0.25, 0.25, 0.25, 0.5];
+    assert_eq!(ratios.len(), want.len(), "{ratios:?}");
+    for (got, want) in ratios.iter().zip(want) {
+        assert!((got - want).abs() < 0.01, "steps on one scale: {ratios:?}");
+    }
+}
+
+/// On the MCP route, mend draws what render refuses, with a note (ADR-020):
+/// a table's `total: false`, and a list role a form does not have.
+#[test]
+fn m24_mend_drops_what_a_table_or_another_form_cannot_take() {
+    let e = engine();
+    let cases = [
+        (
+            "table",
+            {
+                let mut v = fixture("table");
+                v["total"] = serde_json::Value::Bool(false);
+                v
+            },
+            "A table has no steps, so Tiles left total out.",
+        ),
+        (
+            "bar",
+            {
+                let mut v = fixture("bar");
+                v["fields"]["trend"] = serde_json::json!(["revenue"]);
+                v
+            },
+            "Form bar has no role trend, so Tiles left it out.",
+        ),
+        (
+            "bar",
+            {
+                let mut v = fixture("bar");
+                v["fields"]["columns"] = serde_json::json!(["revenue"]);
+                v
+            },
+            "Form bar has no role columns, so Tiles left it out.",
+        ),
+    ];
+    for (name, v, note) in cases {
+        let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+        assert!(
+            e.scene(&intent, &Options::default()).is_err(),
+            "{name}: refused without mend: {v}"
+        );
+        e.mend(&mut intent);
+        assert!(
+            intent.notes.iter().any(|n| n == note),
+            "{name}: {:?}",
+            intent.notes
+        );
+        e.scene(&intent, &Options::default())
+            .unwrap_or_else(|err| panic!("{name}: draws after mend: {err}"));
+    }
+}
+
+/// A trend sent as numeric text draws with a note, as any number column
+/// does (ADR-020); text that spells no plain number is still refused.
+#[test]
+fn m24_a_tables_trend_sent_as_text_is_read_as_its_number() {
+    let e = engine();
+    let mended = |v: &serde_json::Value| {
+        let mut intent = tiles_intent::parse(&v.to_string()).unwrap();
+        e.mend(&mut intent);
+        let drawn = e.scene(&intent, &Options::default());
+        (intent, drawn)
+    };
+    let mut v = fixture("table");
+    v["data"]["rows"][1]["fails"] = "14".into();
+    v["data"]["rows"][1]["w1"] = "1".into();
+    let (intent, drawn) = mended(&v);
+    assert_eq!(
+        intent.notes,
+        [
+            "Tiles read 1 text value in column \"fails\" as numbers.",
+            "Tiles read 1 text value in column \"w1\" as numbers.",
+        ]
+    );
+    assert_eq!(drawn.unwrap().items, scene("table").items);
+    let mut v = fixture("table");
+    v["data"]["rows"][1]["w1"] = "1 run".into();
+    let (_, drawn) = mended(&v);
+    assert_eq!(
+        drawn.unwrap_err().to_string(),
+        "fields.trend[0]: column \"w1\" holds text in row 1; send each period's value as a \
+         plain number, with no separators, symbols or units"
+    );
 }
 
 /// A donut's parts: each ring mark with its angle span along the outer

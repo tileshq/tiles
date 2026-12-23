@@ -63,6 +63,7 @@ pub const EMBEDDED: &[(&str, &[u8])] = &[
     ("donut", crate::seal::sealed!("forms/donut.json")),
     ("matrix", crate::seal::sealed!("forms/matrix.json")),
     ("timeline", crate::seal::sealed!("forms/timeline.json")),
+    ("table", crate::seal::sealed!("forms/table.json")),
 ];
 
 /// The mark layouts the compiled core provides. A form picks one; a form
@@ -124,6 +125,10 @@ pub enum Layout {
     /// One bar per row from its start to its end, with an optional
     /// progress fill and today rule.
     Timeline,
+    /// A small table: a row per name, sorted by one measure that carries a
+    /// bar, with the rows' other columns, a trend line and a chip
+    /// (ADR-168).
+    Table,
 }
 
 impl Layout {
@@ -174,6 +179,13 @@ impl Layout {
                 ("y", Number, true),
                 ("series", Category, false),
                 ("line", Number, true),
+            ],
+            Layout::Table => &[
+                ("x", Category, true),
+                ("y", Number, true),
+                ("columns", Category, false),
+                ("trend", Number, false),
+                ("chip", Category, false),
             ],
             Layout::Grouped
             | Layout::Stacked
@@ -238,7 +250,8 @@ impl Layout {
             | Layout::Funnel
             | Layout::Diverging
             | Layout::Donut
-            | Layout::Timeline => &["x"],
+            | Layout::Timeline
+            | Layout::Table => &["x"],
         }
     }
 }
@@ -304,10 +317,11 @@ pub struct Options {
 
 /// How wide a card of the form wants to be, in terminal columns: `min`, plus
 /// `per_point` for each distinct `x` value, `per_column` for each column mark
-/// (`x` × `series`), and `per_label_char` for each character of the longest
-/// `x` label, up to `max`. A big number needs few columns whatever its rows; a
-/// column chart widens with its periods, a bar chart with its labels, and a
-/// bar-line chart with its columns.
+/// (`x` × `series`), or on a table for each column it shows, and
+/// `per_label_char` for each character of the longest `x` label, up to `max`.
+/// A big number needs few columns whatever its rows; a column chart widens
+/// with its periods, a bar chart with its labels, and a bar-line chart with
+/// its columns.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Width {
@@ -318,7 +332,8 @@ pub struct Width {
     /// Columns each distinct `x` value adds.
     #[serde(default)]
     pub per_point: f32,
-    /// Columns each column mark (`x` × column series) adds.
+    /// Columns each column mark (`x` × column series) adds, or on a table
+    /// each column it shows.
     #[serde(default)]
     pub per_column: f32,
     /// Columns each character of the longest `x` label adds.
@@ -420,7 +435,9 @@ impl Form {
             let longest = labels.iter().map(|l| l.chars().count()).max();
             (labels.len(), longest.unwrap_or(0))
         });
-        let columns = if w.per_column > 0.0 {
+        let columns = if w.per_column > 0.0 && self.layout == Layout::Table {
+            crate::layout::table_columns(intent)
+        } else if w.per_column > 0.0 {
             let series = intent.column("series").map_or(1, |s| {
                 let yc = intent.column("y");
                 let labels: std::collections::BTreeSet<String> = intent

@@ -46,6 +46,7 @@ mod asked;
 mod check;
 mod companion;
 mod copies;
+mod displays;
 mod doctor;
 mod file_rows;
 mod harness;
@@ -635,6 +636,7 @@ fn doctor_main(sources: &[&dyn Source]) -> String {
         replies: replies.as_ref(),
         not_asked: not_asked.as_deref(),
         window: screen.window,
+        displays: screen.displays,
         which: &which,
         secrets: &tiles_omni::Keychain,
         cache: serve::cache_dir(),
