@@ -14104,6 +14104,46 @@ fn m27_a_timeline_of_dates_reads_on_a_time_axis_in_days() {
     );
 }
 
+/// A column card beside charts that show something else gains an axis
+/// (`Align::own`) but keeps the room its values take: with every column
+/// still carrying its value, the tallest value stands as far under the
+/// heading as on the same card without the axis.
+#[cfg(feature = "compose")]
+#[test]
+fn an_own_axis_column_card_keeps_room_for_its_values() {
+    let intent = tiles_intent::parse(&{
+        let mut v = fixture("column");
+        v.as_object_mut().unwrap().remove("highlight");
+        v["title"] = "The finding names no mark".into();
+        v.to_string()
+    })
+    .unwrap();
+    let e = engine();
+    let gap = |own: bool| {
+        let align = tiles_engine::Align {
+            own,
+            ..tiles_engine::Align::default()
+        };
+        let s = e
+            .scene_aligned(&intent, &Options::default(), align)
+            .unwrap();
+        let heading = s
+            .items
+            .iter()
+            .filter(|i| matches!(i.part, Part::Title | Part::Subtitle))
+            .map(|i| i.bounds().bottom)
+            .fold(f32::MIN, f32::max);
+        let values: Vec<&Item> = s.part(Part::Value).collect();
+        assert_eq!(values.len(), 6, "own {own}: every column carries its value");
+        let tallest = values
+            .iter()
+            .map(|i| i.bounds().top)
+            .fold(f32::MAX, f32::min);
+        tallest - heading
+    };
+    assert_eq!(gap(true), gap(false));
+}
+
 /// A filled band's two edges, each left to right: the outline runs along
 /// its upper edge, then back along its lower edge.
 #[allow(clippy::type_complexity)] // Two edges of points.
