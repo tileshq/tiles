@@ -646,6 +646,18 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             .grow(Grow::Wipe),
         );
     }
+    let target = |band: &Band, t: f32| {
+        let (mx, my) = band.at(t);
+        Rect::from_ltrb(mx - 6.0, my, mx + 6.0, my + band.h)
+    };
+    let reach = |r: &Rect| {
+        let grow = (crate::hit::MIN_TARGET - r.height()).max(0.0) / 2.0;
+        Rect::from_ltrb(r.left, r.top - grow, r.right, r.bottom + grow)
+    };
+    let named_hits: Vec<Rect> = named_links
+        .iter()
+        .map(|(_, band)| reach(&target(band, 0.5)))
+        .collect();
     for (i, band) in named_links.iter().chain(&grey_links) {
         let l = &g.links[*i];
         let named = named_flow[*i];
@@ -654,8 +666,13 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         } else {
             (Emphasis::Track, c.pal.track)
         };
-        let (mx, my) = band.at(0.5);
-        let hit = Rect::from_ltrb(mx - 6.0, my, mx + 6.0, my + band.h);
+        let Some(hit) = [0.5, 0.25, 0.75, 0.1, 0.9]
+            .into_iter()
+            .map(|t| target(band, t))
+            .find(|r| named || !named_hits.iter().any(|n| overlaps(&reach(r), n)))
+        else {
+            continue;
+        };
         let tip = c.tip(&l.rows, &count_nf(short, l.value));
         c.items.push(
             Item::new(

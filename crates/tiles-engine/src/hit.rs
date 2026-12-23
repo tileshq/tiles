@@ -5,7 +5,7 @@
 use crate::scene::{Item, Part, Scene, Shape};
 
 /// Thin marks (points, lines) get at least this much target, in CSS pixels.
-const MIN_TARGET: f32 = 8.0;
+pub(crate) const MIN_TARGET: f32 = 8.0;
 
 /// One hover target.
 #[derive(Debug, Clone, PartialEq, Eq)]
