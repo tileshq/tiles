@@ -331,9 +331,7 @@ pub fn open(
         Place::Terminal(Terminal::Wezterm) => {
             need("WEZTERM_PANE").and_then(|pane| wezterm(&pane, words, run, pid))
         }
-        Place::Terminal(Terminal::Kitty) => {
-            kitty(&get, &need, words).and_then(|cmd| run(&cmd).map(drop))
-        }
+        Place::Terminal(Terminal::Kitty) => kitty(&get, &need, words, run),
         Place::Terminal(Terminal::Iterm2) => iterm2(&line, run, pid),
         Place::Terminal(Terminal::Ghostty) => ghostty(&get, start, run, pid),
         Place::Terminal(Terminal::Vscode) => Err(
@@ -401,12 +399,15 @@ fn wezterm(pane: &str, words: &[String], run: &Run<'_>, pid: u32) -> Result<(), 
 /// kitty's remote control over its socket only: without one, `kitten @`
 /// would write to the terminal the harness draws on. Only this session's own
 /// window: without one, kitty would launch in whichever tab is active, and
-/// beside whichever window is active in it.
+/// beside whichever window is active in it. A kitty too old for `--next-to`
+/// (0.32 is one) says so, and is asked again without it: it then splits the
+/// active window of this session's tab.
 fn kitty(
     get: &dyn Fn(&str) -> Option<String>,
     need: &dyn Fn(&str) -> Result<String, String>,
     words: &[String],
-) -> Result<Cmd, String> {
+    run: &Run<'_>,
+) -> Result<(), String> {
     let socket = get("KITTY_LISTEN_ON")
         .filter(|s| !s.starts_with("fd:"))
         .ok_or(
@@ -414,19 +415,16 @@ fn kitty(
              unix:/tmp/kitty in kitty.conf turn it on after a restart",
         )?;
     let window = format!("window_id:{}", need("KITTY_WINDOW_ID")?);
-    let args = [
-        "@",
-        "--to",
-        &socket,
-        "launch",
-        "--match",
-        &window,
-        "--next-to",
-        &window,
-    ];
-    Ok(Cmd::new("kitten", &args)
-        .then(&["--location=vsplit", "--keep-focus", "--"].map(String::from))
-        .then(words))
+    let base = ["@", "--to", &socket, "launch", "--match", &window];
+    let launch = |args: &[&str]| {
+        Cmd::new("kitten", args)
+            .then(&["--location=vsplit", "--keep-focus", "--"].map(String::from))
+            .then(words)
+    };
+    match run(&launch(&[&base[..], &["--next-to", &window]].concat())) {
+        Err(why) if why.contains("Unknown option: --next-to") => run(&launch(&base)).map(drop),
+        done => done.map(drop),
+    }
 }
 
 fn herdr(
