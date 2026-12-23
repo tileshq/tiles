@@ -37,6 +37,10 @@ static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// How long a pane may take to end once a test has asked it to.
 const ENDS_WITHIN: Duration = Duration::from_secs(120);
 
+/// How long a pane may take to say the next thing on its line.
+#[cfg(debug_assertions)]
+const SAYS_WITHIN: Duration = Duration::from_secs(120);
+
 struct Pane {
     _turn: std::sync::MutexGuard<'static, ()>,
     pty: pty_process::blocking::Pty,
@@ -1896,11 +1900,30 @@ impl Line {
             == [0x0102, 0x0304, 0x0506, 0x0708]
     }
 
-    /// The next thing the pane says.
+    /// The next thing the pane says. A pane that says nothing more within
+    /// [`SAYS_WITHIN`] fails the test: the line is never closed, so a read
+    /// would wait for it for ever.
     fn hear(&mut self) -> serde_json::Value {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let ends = Instant::now() + SAYS_WITHIN;
         let mut line = Vec::new();
         let mut byte = [0];
-        while self.master.read(&mut byte).unwrap() == 1 && byte != *b"\n" {
+        loop {
+            loop {
+                let mut fds = [PollFd::new(&self.master, PollFlags::IN)];
+                let soon = Timespec::try_from(Duration::from_millis(50)).unwrap();
+                if matches!(poll(&mut fds, Some(&soon)), Ok(n) if n > 0) {
+                    break;
+                }
+                assert!(
+                    Instant::now() < ends,
+                    "the pane said nothing more within {SAYS_WITHIN:?}, after {:?}",
+                    String::from_utf8_lossy(&line)
+                );
+            }
+            if self.master.read(&mut byte).unwrap() != 1 || byte == *b"\n" {
+                break;
+            }
             line.push(byte[0]);
         }
         serde_json::from_slice(&line).unwrap()
