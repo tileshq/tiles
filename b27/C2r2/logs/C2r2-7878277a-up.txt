@@ -1,0 +1,36 @@
+pid 10269 asked 80x32
+prerun:
+ok=True
+line2=[tile:cbea28 01/12]
+lines=14
+cols=19 rows=12
+NN=12 R=32
+first3=
+```tiles
+[tile:cbea28 01/12]
+[tile:cbea28 02/12]
+reasons=
+start size cols=80 rows=32
+window 644x580
+typed-rows 4
+no early line; resizing
+resize from start rows 32
+height before resize 580
+644x645 asked_h=648
+height after step 1 asked_rows=36 given_h=645
+644x580 asked_h=580
+height after step 2 asked_rows=32 given_h=580
+height after resize 580
+typed-rows end 14 block lines 14
+size start cols=80 rows=32
+window end 644x580
+card cbea28 19x12
+count [hold: resized, as typed] 0
+count [hold: resized] 2
+count [hold: 4 s] 0
+count [hold: stalled] 0
+count [hold: turn over] 0
+count [early:] 0
+   1107.0 hold: resized
+   1505.1 hold: resized
+done 7878277a up landed=1

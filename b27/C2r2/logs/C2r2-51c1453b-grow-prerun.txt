@@ -1,0 +1,10 @@
+ok=True
+line2=[tile:fa2fd1 01/12]
+lines=14
+cols=19 rows=12
+NN=12 R=32
+first3=
+```tiles
+[tile:fa2fd1 01/12]
+[tile:fa2fd1 02/12]
+reasons=

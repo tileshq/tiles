@@ -1,0 +1,113 @@
+GROK-B27 job C2r2
+plain build
+TILES_DESIGN_PACK unset
+TILES_COMPOSE=1
+TILES_COMPOSE_EARLY=0
+Grok weekly %: not readable from VM
+job start Wed Dec 23 11:28:59 PST 2026
+job end Wed Dec 23 11:36:15 PST 2026
+
+Library
+- scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+- grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1 (match)
+
+Token check
+- pushed scratch/grok-b27-token-check, then deleted from origin: PASS
+
+SHAs run (plain build)
+- PR 119 7878277ac86258c5fe288c0dca914300badc58e8 --release --features compose -> tiles-7878277a-compose, wall 51.0s
+- PR 119 base 51c1453b9b39fd5609e8380e31453b5c372338f3 --release --features compose -> tiles-51c1453b-compose, wall 37.0s
+- PR 197 c3342e05cf73026b8d9d65f1a638a9ba2a6613f7 --profile pane -> bin/c3342e05/tiles, wall 40.8s
+
+ls-remote heads at batch start
+- refs/heads/main ba0acd636f14f78918ac9fe75d9213593e046e3e (MOVED from launch ba615e61; pinned SHAs built)
+- refs/pull/119/head 7878277ac86258c5fe288c0dca914300badc58e8 (unchanged)
+- refs/pull/197/head c3342e05cf73026b8d9d65f1a638a9ba2a6613f7 (unchanged)
+
+Ghostty / iTerm2
+- Fresh VM: Ghostty and iTerm2 were not present at boot; b26 Gatekeeper approval was not reused
+- Ghostty 1.4.0 (installed this VM via brew cask ghostty)
+- iTerm2 3.7.10 (installed this VM via brew cask iterm2)
+- Sparkle readback: SUEnableAutomaticChecks=0 SUAutomaticallyDownloadUpdates=0 SUHasLaunchedBefore=1
+- window-save-state=never so 80x32 was honoured
+
+Doctor (plain build, c3342e05/tiles)
+- terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+- cell size: 8x17 device px, from the terminal's cell-size reply
+- scale: 1 device px a CSS px, from TILES_SCALE
+- CELL=8x17
+- doctor window asked 100x40, given 100x38
+
+prompts_now at C2r2 start
+- no SecurityAgent, Gatekeeper, password, or Automation dialog
+- C2r2-start.png taken (plain build)
+- plain notification banner: "Dock Tile Extension Added / Ghostty added 1 Dock tile extension" — logged, not clicked
+
+System prompt
+- Ghostty Gatekeeper at doctor, 11:27 PST: "Ghostty" is an app downloaded from the Internet. Are you sure you want to open it? Homebrew Cask downloaded this file today at 11:20 AM. Apple checked it for malicious software and none was detected. Buttons Cancel, Open. Still ghostty-gatekeeper.png. Clicked Open once. Rule: Ghostty Gatekeeper Open ONCE per batch.
+
+Window
+- asked Ghostty 80x32
+- given cols=80 rows=32, pixel 644x580
+- resize helper used rows*17+36 title-bar chrome
+- grow 32->33: asked height 597, given 597, label (33 rows)
+- up and back 32->36->32: asked 36 given 645 (asked 648), then given 580; two hold: resized
+- shrink 32->28: asked height 512, given 512, label (28 rows)
+
+Card prerun (every case)
+- TILES_BARE_BLOCK=1 TILES_COLS=80 TILES_ROWS=22 TILES_CELL_PX=8x17 TILES_DRAW=block
+- 2nd line of block.txt exactly [tile:<id> 01/12] (19 chars)
+- wc -l block.txt = 14 = NN+2
+- cols x rows 19x12
+- R=32 >= NN+19 (31)
+- first 3 lines example (PR grow):
+```tiles
+[tile:960a80 01/12]
+[tile:960a80 02/12]
+- TILES_BARE_BLOCK TILES_COLS TILES_ROWS TILES_CELL_PX TILES_DRAW unset before exec tiles run codex
+- env before exec: TILES_COMPOSE=1 TILES_COMPOSE_EARLY=0
+- S4 from scratch/grok-b22-C2r a151c7dd standins/s4.sh
+
+Valid runs
+- every trace has no early: line
+- every landed resize is followed by hold: resized (up: two)
+- hold: resized is the first hold: line
+
+Counts
+PR grow: hold resized 1 (1021.9), hold resized as typed 0, hold 4 s 0, hold stalled 0, hold turn over 0, early 0
+  1021.9 hold: resized
+PR up: hold resized 2 (1107.0, 1505.1), early 0
+PR shrink: hold resized 1 (1080.1), early 0
+MAIN grow: hold resized 1 (1099.1), early 0
+MAIN up: hold resized 2 (1060.2, 1460.9), early 0
+MAIN shrink: hold resized 1 (1046.2), early 0
+
+Stills every 0.2s for 4s from resize, plus last. Plain build.
+
+Box rows (from still: line 1 / Here is the chart anchors, cell 17)
+- PR grow: label (33 rows); box on row 31 = R-2 on stills 01-20 and last; cursor on that row after >
+- PR up: label (32 rows); box on row 30 = R-2 on stills 01-20 and last
+- PR shrink: label (28 rows); box on row 26 = R-2 on stills 01-20 and last
+- no card or [tile: row over the box or over line 1..line 6
+- last held still and last still: box stays on the same row
+
+MAIN side
+- grow stills 01-04: label (33 rows), box on row 30 (one row high, old 32-row R-2)
+- grow stills 05-20 and last: box on row 31
+- up: box on row 30
+- shrink: box on row 26 (fault not shown on shrink)
+
+PASS/FAIL
+- prerun block and fit check: PASS
+- no early: PASS
+- grow/up/shrink landed: PASS
+- PR 119 at 7878277a: PASS (all three cases; box on row R-2 after redraw; no jump at hold end)
+- MAIN 51c1453b: grow fault shown (box one row high on held stills 01-04); shrink/up fault not shown
+
+C2r2 overall: PASS
+
+Stills (plain build): C2r2-start.png, doctor-window.png, ghostty-gatekeeper.png, C2r2-<build>-<case>-01..20.png, C2r2-<build>-<case>-last.png
+
+A first pass resized with rows*17 and no title-bar chrome, so grow shrank the window; those stills were discarded and the six cases were rerun.
+
+Grok % after job: not readable from VM

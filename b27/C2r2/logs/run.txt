@@ -1,0 +1,6 @@
+R=32 cases grow 33, up 36 then 32, shrink 28
+=== first-case traces ===
+-- 7878277a --
+   1021.9 hold: resized
+-- 51c1453b --
+   1099.1 hold: resized

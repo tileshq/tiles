@@ -1,0 +1,25 @@
+=== GROK-B27 STEP 0 ===
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: not readable from VM
+Wed Dec 23 11:23:51 PST 2026
+TOKEN CHECK: scratch/grok-b27-token-check pushed then deleted: PASS
+lib pin f2e2261840be117be684fb762922d3cb40f576db
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1  /Users/lume/b27/lib/lib.sh
+LIB_PIN_OK
+=== ls-remote ===
+ba0acd636f14f78918ac9fe75d9213593e046e3e	refs/heads/main
+7878277ac86258c5fe288c0dca914300badc58e8	refs/pull/119/head
+c3342e05cf73026b8d9d65f1a638a9ba2a6613f7	refs/pull/197/head
+launch main expected ba615e61; live main now ba0acd636f14f78918ac9fe75d9213593e046e3e — MOVED
+PR 119 head 7878277a unchanged
+PR 197 head c3342e05 unchanged
+Fresh VM: Ghostty and iTerm2 were not present at boot; b26 Gatekeeper approval is not reused
+Ghostty installed this VM via: brew install --cask ghostty (Homebrew Cask 1.4.0); was not present at boot
+iTerm2 installed this VM via: brew install --cask iterm2 (Homebrew Cask 3.7.10); was not present at boot
+Ghostty version: 1.4.0
+iTerm2 version: 3.7.10
+Sparkle readback:
+SUEnableAutomaticChecks=0
+SUAutomaticallyDownloadUpdates=0
+SUHasLaunchedBefore=1

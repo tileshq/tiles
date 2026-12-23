@@ -1,0 +1,20 @@
+prompts_now at 19:28:59Z
+frontmost: Finder
+windows:
+499	Control Center	layer=25	x=1041 y=0 w=31 h=30	win=32	Item-0
+499	Control Center	layer=25	x=1072 y=0 w=42 h=30	win=29	BentoBox-0
+499	Control Center	layer=25	x=1114 y=0 w=166 h=30	win=28	Clock
+188	Window Server	layer=24	x=0 y=0 w=1280 h=30	win=18	Menubar
+548	Notification Center	layer=21	x=0 y=0 w=1280 h=800	win=11	Notification Center
+496	Dock	layer=20	x=0 y=0 w=1280 h=800	win=6	Dock
+dialog_lines: none
+188	Window Server	layer=2147483630	x=1091 y=1 w=29 h=28	win=65	StatusIndicator
+188	Window Server	layer=2147483630	x=1091 y=1 w=29 h=28	win=64	StatusIndicator
+499	Control Center	layer=25	x=1041 y=0 w=31 h=30	win=32	Item-0
+499	Control Center	layer=25	x=1072 y=0 w=42 h=30	win=29	BentoBox-0
+499	Control Center	layer=25	x=1114 y=0 w=166 h=30	win=28	Clock
+188	Window Server	layer=24	x=0 y=0 w=1280 h=30	win=18	Menubar
+548	Notification Center	layer=21	x=0 y=0 w=1280 h=800	win=11	Notification Center
+496	Dock	layer=20	x=0 y=0 w=1280 h=800	win=6	Dock
+978.0	60.0	170.0	14.0	Dock Tile Extension Added
+978.0	76.0	260.0	14.0	"Ghostty" added 1 Dock tile extension. You

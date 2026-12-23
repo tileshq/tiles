@@ -1,0 +1,2 @@
+C2r2 start Wed Dec 23 11:28:59 PST 2026
+Grok weekly %: not readable from VM

@@ -1,0 +1,7 @@
+C2r2 still box rows (plain build)
+PR grow: every still 01-20 and last: label 33, box row 31 = R-2, cursor on that row
+PR up: every still 01-20 and last: label 32, box row 30 = R-2
+PR shrink: every still 01-20 and last: label 28, box row 26 = R-2
+MAIN grow: stills 01-04 label 33 box row 30 (one row high); stills 05-20 and last row 31
+MAIN up: every still label 32 box row 30
+MAIN shrink: every still label 28 box row 26

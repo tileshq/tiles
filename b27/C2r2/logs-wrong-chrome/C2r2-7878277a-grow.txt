@@ -1,0 +1,33 @@
+pid 7837 asked 80x32
+prerun:
+ok=True
+line2=[tile:fd245d 01/12]
+lines=14
+cols=19 rows=12
+NN=12 R=32
+first3=
+```tiles
+[tile:fd245d 01/12]
+[tile:fd245d 02/12]
+reasons=
+start size cols=80 rows=32
+window 644x580
+typed-rows 4
+no early line; resizing
+resize from start rows 32
+height before resize 580
+644x561 asked_h=561
+height after step 1 asked_rows=33 given_h=561
+height after resize 561
+typed-rows end 14 block lines 14
+size start cols=80 rows=32
+window end 644x561
+card fd245d 19x12
+count [hold: resized, as typed] 0
+count [hold: resized] 1
+count [hold: 4 s] 0
+count [hold: stalled] 0
+count [hold: turn over] 0
+count [early:] 0
+    992.4 hold: resized
+done 7878277a grow landed=1

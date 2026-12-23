@@ -1,0 +1,13 @@
+pid 9208 asked 80x32
+prerun:
+ok=True
+line2=[tile:e9c355 01/12]
+lines=14
+cols=19 rows=12
+NN=12 R=32
+first3=
+```tiles
+[tile:e9c355 01/12]
+[tile:e9c355 02/12]
+reasons=
+start size cols=80 rows=32
