@@ -64,14 +64,18 @@ pub trait Panes {
     ///
     /// Why no pane could be opened.
     fn open(&self, id: &str, asks: card::Asks, shared: &[String]) -> Result<String, String>;
-    /// What the user picked, in words and as JSON keyed by card id; only of
-    /// card `card` where it is given. A label read from a row is in it only
-    /// when its card's origin is in `shared` ([`Server::shared`]).
+    /// What the user picked in words, and where card `card` is given, that
+    /// card's picks as JSON keyed by its id. A label read from a row is in
+    /// them only when its card's origin is in `shared` ([`Server::shared`]).
     ///
     /// # Errors
     ///
     /// Why the pane could not be read, or that no pane shows `card`.
-    fn state(&self, card: Option<&str>, shared: &[String]) -> Result<String, String>;
+    fn state(
+        &self,
+        card: Option<&str>,
+        shared: &[String],
+    ) -> Result<(String, Option<serde_json::Value>), String>;
 }
 
 /// Everything a session of the server needs.

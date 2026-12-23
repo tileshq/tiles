@@ -282,7 +282,7 @@ fn a_pane_is_opened_read_and_replaced() {
         "The pane is open on card a1b2c3, in a split to the right in herdr."
     );
     let shared = vec!["Omni".to_string()];
-    let said = agent.state(None, &shared).unwrap();
+    let said = agent.state(None, &shared).unwrap().0;
     assert_eq!(
         said,
         "The pane is open on card a1b2c3, \"Orders\" (1 card). The user picked:\n\
@@ -290,14 +290,16 @@ fn a_pane_is_opened_read_and_replaced() {
     );
     // Inbox 001: read by its card id, the same with the picks as JSON;
     // another card's is refused unasked.
-    let said = agent.state(Some(ID), &shared).unwrap();
+    let (said, json) = agent.state(Some(ID), &shared).unwrap();
     assert!(
-        said.ends_with(
-            "\nAs JSON: {\"a1b2c3\":{\"cards\":1,\"drill\":[],\"focus\":{\"card\":1,\
-             \"column\":\"region\",\"labels\":[],\"rows\":[2],\"title\":\"Orders\"},\"hidden\":[],\
-             \"sort\":[],\"title\":\"Orders\"}}"
-        ),
+        said.starts_with("The pane is open on card a1b2c3"),
         "{said}"
+    );
+    assert_eq!(
+        json.unwrap().to_string(),
+        "{\"a1b2c3\":{\"cards\":1,\"drill\":[],\"focus\":{\"card\":1,\"column\":\"region\",\
+         \"labels\":[],\"rows\":[2],\"title\":\"Orders\"},\"hidden\":[],\"sort\":[],\"title\":\
+         \"Orders\"}}"
     );
     assert_eq!(
         agent.state(Some("d4e5f6"), &shared),
@@ -357,7 +359,7 @@ fn the_open_pane_takes_another_card_and_its_old_picks_are_told_once_as_the_old_c
             format!("The pane now shows card d4e5f6, in place of card a1b2c3.\n{OLD_PICKS}")
         );
         assert_eq!(panes.borrow().len(), 1, "one split, by the first card");
-        let said = agent.state(None, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
         assert_eq!(
             said,
             "The pane is open on card d4e5f6, \"\" (0 cards). The user has picked nothing."
@@ -383,19 +385,20 @@ fn the_card_the_pane_showed_before_another_is_read_by_its_id_with_its_json() {
     in_herdr(&[Takes::Shows], std::process::id(), |agent, panes| {
         agent.open(ID, ROWS, &[]).unwrap();
         agent.open("d4e5f6", ROWS, &[]).unwrap();
-        let said = agent.state(Some(ID), &[]).unwrap();
+        let (said, json) = agent.state(Some(ID), &[]).unwrap();
         assert_eq!(
             said,
             format!(
                 "The pane is open on card d4e5f6, \"\" (0 cards). The user has picked \
-                 nothing.\n{OLD_PICKS}\nAs JSON: {OLD_JSON}"
+                 nothing.\n{OLD_PICKS}"
             )
         );
+        assert_eq!(json.unwrap().to_string(), OLD_JSON);
         assert_eq!(
             agent.state(Some("000000"), &[]),
             Err("the pane shows card d4e5f6, not card 000000".into())
         );
-        let said = agent.state(None, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
         assert!(!said.contains("a1b2c3"), "told once unasked: {said}");
         drop(agent.open.take());
         panes.borrow_mut().remove(0).join().unwrap();
@@ -415,7 +418,7 @@ fn a_card_that_cannot_be_shown_leaves_the_old_one_and_says_why() {
             )
         );
         assert_eq!(panes.borrow().len(), 1);
-        let said = agent.state(None, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
         assert!(
             said.starts_with(
                 "The pane is open on card a1b2c3, \"Orders\" (1 card). The user picked"
@@ -435,7 +438,7 @@ fn a_card_that_takes_long_is_said_to_load_while_the_old_one_stays() {
         );
         let start = Instant::now();
         let said = loop {
-            let said = agent.state(None, &[]).unwrap();
+            let said = agent.state(None, &[]).unwrap().0;
             if !said.contains("loading") || start.elapsed() > Duration::from_secs(5) {
                 break said;
             }
@@ -461,7 +464,7 @@ fn picks_not_yet_told_stay_to_be_told_where_the_next_card_does_not_come() {
         std::thread::sleep(Duration::from_millis(800));
         let refused = agent.open("c0ffee", ROWS, &[]).unwrap_err();
         assert!(refused.contains("stays on card d4e5f6"), "{refused}");
-        let said = agent.state(None, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
         assert!(said.ends_with(OLD_PICKS), "{said}");
         assert_eq!(panes.borrow().len(), 1);
     });
@@ -497,7 +500,7 @@ fn a_pane_that_does_not_answer_is_closed_once_the_new_one_is_up() {
                 Ask::Close
             ]
         );
-        let said = agent.state(None, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
         assert!(
             said.contains("card d4e5f6") && !said.contains("a1b2c3"),
             "{said}"
@@ -522,7 +525,7 @@ fn a_card_the_open_pane_cannot_show_is_opened_in_a_new_one_first() {
         );
         let asks = panes.borrow_mut().remove(0).join().unwrap();
         assert_eq!(asks.last(), Some(&Ask::Close));
-        assert!(agent.state(None, &[]).unwrap().contains("card d4e5f6"));
+        assert!(agent.state(None, &[]).unwrap().0.contains("card d4e5f6"));
     });
 }
 
@@ -577,7 +580,7 @@ fn a_new_pane_that_fails_too_leaves_the_old_one() {
             )
         );
         assert!(!first.is_finished());
-        let said = agent.state(None, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
         assert!(
             said.starts_with("The pane is open on card a1b2c3"),
             "{said}"
@@ -606,7 +609,7 @@ fn a_card_asked_for_while_another_loads_waits_for_it_and_loses_no_pick() {
             said,
             format!("The pane now shows card c0ffee, in place of card d4e5f6.\n{OLD_PICKS}")
         );
-        let said = agent.state(None, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
         assert_eq!(
             said,
             "The pane is open on card c0ffee, \"\" (0 cards). The user has picked nothing."
@@ -622,7 +625,7 @@ fn a_card_refused_while_another_loads_leaves_the_one_that_came_and_the_picks_to_
         agent.open("d4e5f6", ROWS, &[]).unwrap();
         let refused = agent.open("c0ffee", ROWS, &[]).unwrap_err();
         assert!(refused.contains("stays on card d4e5f6"), "{refused}");
-        let said = agent.state(None, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
         assert!(
             said.starts_with("The pane is open on card d4e5f6") && said.ends_with(OLD_PICKS),
             "{said}"
@@ -643,7 +646,7 @@ fn a_card_that_did_not_come_is_told_with_the_next_one() {
                  d4e5f6 could not be shown: no room."
             )
         );
-        let said = agent.state(None, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
         assert!(!said.contains("d4e5f6"), "{said}");
     });
 }
@@ -795,7 +798,7 @@ fn a_new_pane_that_fails_as_it_loads_leaves_the_old_one() {
                 && said.ends_with("\n\nThe pane on card a1b2c3 stays open until that one starts."),
             "{said}"
         );
-        let said = agent.state(None, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
         assert!(
             said.starts_with(
                 "The pane on card d4e5f6 is still loading its rows; ask again in a moment.\nThe \
@@ -805,7 +808,7 @@ fn a_new_pane_that_fails_as_it_loads_leaves_the_old_one() {
         );
         assert!(!first.is_finished());
         std::thread::sleep(Duration::from_secs(1));
-        let said = agent.state(None, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
         assert!(
             said.starts_with(
                 "The pane on card d4e5f6 closed: no rows\nThe pane is open on card a1b2c3"
@@ -865,7 +868,7 @@ fn where_nothing_splits_the_old_pane_stays_until_the_command_is_run() {
                 "{said}"
             );
             let line = said.lines().find(|l| l.contains(" --agent ")).unwrap();
-            let waiting = agent.state(None, &[]).unwrap();
+            let waiting = agent.state(None, &[]).unwrap().0;
             assert!(
                 waiting.starts_with(
                     "The pane on card d4e5f6 has not started; the user has not run its command \
@@ -878,9 +881,9 @@ fn where_nothing_splits_the_old_pane_stays_until_the_command_is_run() {
                 let user = pane(line, Report::default());
                 let start = Instant::now();
                 let mut told = String::new();
-                while told.is_empty() || agent.state(None, &[]).unwrap().contains("a1b2c3") {
+                while told.is_empty() || agent.state(None, &[]).unwrap().0.contains("a1b2c3") {
                     assert!(start.elapsed() < Duration::from_secs(5));
-                    let said = agent.state(None, &[]).unwrap();
+                    let said = agent.state(None, &[]).unwrap().0;
                     if said.contains(OLD_PICKS) {
                         told = said;
                     }
@@ -919,14 +922,15 @@ fn the_old_panes_card_read_as_it_closes_comes_with_its_json() {
             .as_mut()
             .unwrap()
             .hear_until(super::READY_WAIT, |p| p.ready);
-        let said = agent.state(Some(ID), &[]).unwrap();
+        let (said, json) = agent.state(Some(ID), &[]).unwrap();
         assert_eq!(
             said,
             format!(
                 "The pane is open on card d4e5f6, \"\" (0 cards). The user has picked \
-                 nothing.\n{OLD_PICKS}\nAs JSON: {OLD_JSON}"
+                 nothing.\n{OLD_PICKS}"
             )
         );
+        assert_eq!(json.unwrap().to_string(), OLD_JSON);
         assert_eq!(first.join().unwrap().last(), Some(&Ask::Close));
         drop(agent.open.take());
         user.join().unwrap();
@@ -1023,7 +1027,7 @@ fn a_pane_killed_before_its_first_frame_is_said_to_have_ended() {
         agent.open(ID, ROWS, &[]),
         Err("the pane closed: it ended as it opened".into())
     );
-    assert!(agent.state(None, &[]).unwrap().contains("opened no pane"));
+    assert!(agent.state(None, &[]).unwrap().0.contains("opened no pane"));
 }
 
 #[test]
@@ -1039,13 +1043,13 @@ fn without_a_split_the_result_is_the_command_and_the_pane_it_starts_is_read() {
         said.starts_with("Tiles could not split VS Code: VS Code has no command that splits"),
         "{said}"
     );
-    let said = agent.state(None, &[]).unwrap();
+    let said = agent.state(None, &[]).unwrap().0;
     assert!(said.contains("has not started"), "{said}");
     // The user runs it.
     let user = pane(line, focus());
     let start = Instant::now();
     let said = loop {
-        let said = agent.state(None, &[]).unwrap();
+        let said = agent.state(None, &[]).unwrap().0;
         if !said.contains("has not started") || start.elapsed() > Duration::from_secs(5) {
             break said;
         }
@@ -1086,11 +1090,17 @@ fn in_tmux_nothing_is_run_and_the_reason_comes_before_a_linked_command() {
             )
             .unwrap_or_else(|| panic!("{said}"));
         let (line, _) = rest.split_once('\n').unwrap();
-        assert!(agent.state(None, &[]).unwrap().contains("has not started"));
+        assert!(
+            agent
+                .state(None, &[])
+                .unwrap()
+                .0
+                .contains("has not started")
+        );
         let user = pane_that(line, focus(), Takes::Shows, std::process::id());
         let start = Instant::now();
         let said = loop {
-            let said = agent.state(None, &[]).unwrap();
+            let said = agent.state(None, &[]).unwrap().0;
             if !said.contains("has not started") || start.elapsed() > Duration::from_secs(5) {
                 break said;
             }
@@ -1162,13 +1172,13 @@ fn a_pane_that_fails_or_ends_is_said_to() {
         agent.open(ID, ROWS, &[]),
         Err("the pane closed: no card[2J a1b2c3".into())
     );
-    assert!(agent.state(None, &[]).unwrap().contains("opened no pane"));
+    assert!(agent.state(None, &[]).unwrap().0.contains("opened no pane"));
     fails.set(false);
     assert_eq!(
         agent.open(ID, ROWS, &[]),
         Err("the pane closed: it was closed as it opened".into())
     );
-    assert!(agent.state(None, &[]).unwrap().contains("opened no pane"));
+    assert!(agent.state(None, &[]).unwrap().0.contains("opened no pane"));
 }
 
 #[test]
@@ -1203,10 +1213,10 @@ fn a_pane_that_is_gone_without_a_word_is_not_waited_for_again() {
     child.kill().unwrap();
     child.wait().unwrap();
     assert_eq!(
-        agent.state(None, &[]).unwrap(),
+        agent.state(None, &[]).unwrap().0,
         "The pane on card a1b2c3 is gone."
     );
-    assert!(agent.state(None, &[]).unwrap().contains("opened no pane"));
+    assert!(agent.state(None, &[]).unwrap().0.contains("opened no pane"));
 }
 
 #[test]
@@ -1224,7 +1234,7 @@ fn a_busy_pane_closes_once_it_is_free_and_draws_nothing_meanwhile() {
     };
     let agent = Agent::new(&herdr, &start, tiles(), None);
     agent.open(ID, ROWS, &[]).unwrap();
-    assert!(agent.state(None, &[]).unwrap().contains("is busy"));
+    assert!(agent.state(None, &[]).unwrap().0.contains("is busy"));
     let said = agent.open("d4e5f6", ROWS, &[]).unwrap();
     assert!(
         said.ends_with(
@@ -1253,7 +1263,7 @@ fn a_busy_pane_closes_once_it_is_free_and_draws_nothing_meanwhile() {
         "the card it was too late for is not drawn"
     );
     free.say(&Say::Closed);
-    let said = agent.state(None, &[]).unwrap();
+    let said = agent.state(None, &[]).unwrap().0;
     assert!(
         said.contains("d4e5f6") && !said.contains("a1b2c3"),
         "{said}"
@@ -1274,7 +1284,7 @@ fn a_command_run_after_another_card_was_opened_is_not_taken_for_it() {
     assert!(Guest::open(&stale, &card).is_err());
     // Its card on the other one's line is not that one's pane either.
     let _wrong = Guest::open(&current, &card).unwrap();
-    let said = agent.state(None, &[]).unwrap();
+    let said = agent.state(None, &[]).unwrap().0;
     assert_eq!(
         said,
         "The pane on card d4e5f6 has not started; the user has not run its command yet."
@@ -1371,13 +1381,13 @@ fn only_the_line_of_an_omni_card_says_which_omni_the_session_uses() {
             assert!(opened.contains(first), "{opened}");
             let line = opened.lines().find(|l| l.contains(" --agent ")).unwrap();
             let (card, address) = named(line);
-            let waiting = agent.state(None, &[]).unwrap();
+            let waiting = agent.state(None, &[]).unwrap().0;
             let guest = Guest::open(&address, &card).unwrap();
             assert_eq!(guest.omni(), names);
             guest.say(&Say::Ready);
-            let busy = agent.state(None, &[]).unwrap();
+            let busy = agent.state(None, &[]).unwrap().0;
             guest.say(&Say::Closed);
-            let closed = agent.state(None, &[]).unwrap();
+            let closed = agent.state(None, &[]).unwrap().0;
             for said in [opened, waiting, busy, closed] {
                 assert!(
                     !said.contains("acme") && !said.contains("omniapp"),

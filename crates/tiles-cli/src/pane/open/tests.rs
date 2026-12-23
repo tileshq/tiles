@@ -143,7 +143,10 @@ fn herdr_closes_a_split_it_cannot_use_and_trusts_no_id_that_is_not_one() {
         r#"{"result":{"pane":{"pane_id":"w1:p1"}}}"#,
     ] {
         let (_, how, ran) = opened(&herdr, |_: &Cmd| Ok(said.to_string()));
-        assert_eq!(by_hand(how), "herdr did not say which pane it opened");
+        assert_eq!(
+            by_hand(how),
+            "herdr opened a split but did not say which, so it stays empty; close it"
+        );
         assert_eq!(ran.len(), 1, "{said}");
     }
     let (_, how, ran) = opened(&[("TERM_PROGRAM", "herdr")], fine);
@@ -374,8 +377,8 @@ fn kitty_launches_over_its_socket_and_never_over_the_terminal() {
     );
     assert_eq!(
         spelled(&ran[0]),
-        "kitten | @ | --to | unix:/tmp/kitty-9 | launch | --match | window_id:2 | \
-         --location=vsplit | --keep-focus | -- | /opt/tiles | pane | a1b2c3 | --agent | /dev/pts/7"
+        "kitten | @ | --to | unix:/tmp/kitty-9 | launch | --match | window_id:2 | --next-to | \
+         window_id:2 | --location=vsplit | --keep-focus | -- | /opt/tiles | pane | a1b2c3 | --agent | /dev/pts/7"
     );
     for off in [
         &[("TERM", "xterm-kitty"), ("KITTY_WINDOW_ID", "2")][..],

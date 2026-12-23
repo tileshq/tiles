@@ -1853,6 +1853,91 @@ fn opening_another_card_shows_it_in_the_same_pane() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(debug_assertions)]
+impl Line {
+    fn ask(&mut self, ask: &serde_json::Value) {
+        writeln!(self.master, "{ask}").unwrap();
+    }
+
+    /// Whether the pane says something `wanted` takes within `within`.
+    fn hears(&mut self, within: Duration, wanted: impl Fn(&serde_json::Value) -> bool) -> bool {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let start = Instant::now();
+        while let Some(left) = within.checked_sub(start.elapsed()) {
+            let left = Timespec::try_from(left).unwrap();
+            let mut fds = [PollFd::new(&self.master, PollFlags::IN)];
+            if poll(&mut fds, Some(&left)).unwrap() > 0 && wanted(&self.hear()) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+// Review round 2: input that came with the order to show another card is
+// read as the card is put in place, and the pane waits for no more of it
+// before it answers the server again.
+#[cfg(debug_assertions)]
+#[test]
+fn input_read_as_another_card_is_put_in_place_leaves_the_pane_answering() {
+    use rustix::process::{Pid, Signal, WaitOptions, kill_process, waitpid};
+    let (x, y) = first_bar();
+    let dir = std::env::temp_dir().join(format!("tiles-pane-draineds-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("config")).unwrap();
+    let cache = dir.join("cache");
+    let mut session = Session::start(&cache, false);
+    let fixture: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture("dashboard.json")).unwrap()).unwrap();
+    let first = session.call("chart", &fixture);
+    let first = first.split("(id ").nth(1).unwrap()[..6].to_string();
+    let chart = serde_json::json!({
+        "v": 1, "form": "column", "title": "Orders by week",
+        "claim": { "kind": "rank", "tone": "neutral" },
+        "fields": { "x": "week", "y": "orders" },
+        "data": { "rows": [ { "week": "W1", "orders": 4 }, { "week": "W2", "orders": 9 } ] },
+    });
+    let next = session.call("chart", &chart);
+    let next = next.split("(id ").nth(1).unwrap()[..6].to_string();
+    drop(session);
+    let mut line = Line::new();
+    let mut pane = Pane::start(
+        "drained",
+        Path::new(&first),
+        &[
+            ("TILES_CACHE_DIR", cache.to_str().unwrap()),
+            ("TILES_TEST_AGENT", line.address.as_str()),
+            ("TILES_TEST_CWD", dir.to_str().unwrap()),
+            ("HOME", dir.to_str().unwrap()),
+            ("XDG_CONFIG_HOME", dir.join("config").to_str().unwrap()),
+        ],
+    );
+    pane.first_frame();
+    let soon = Duration::from_secs(30);
+    assert!(line.hears(soon, |s| s["say"] == "ready"), "no first frame");
+    let pid = Pid::from_raw(i32::try_from(pane.child.id()).unwrap()).unwrap();
+    kill_process(pid, Signal::STOP).unwrap();
+    // Stopped, not just told to stop: what follows arrives together.
+    waitpid(Some(pid), WaitOptions::UNTRACED).unwrap();
+    pane.send(&report(35, x, y, 'M'));
+    line.ask(&serde_json::json!({ "ask": "show", "n": 1, "card": next }));
+    std::thread::sleep(Duration::from_millis(300));
+    kill_process(pid, Signal::CONT).unwrap();
+    assert!(
+        line.hears(soon, |s| s["say"] == "shown" && s["n"] == 1),
+        "card {next} was not shown"
+    );
+    line.ask(&serde_json::json!({ "ask": "state", "n": 2, "shared": [] }));
+    let answered = line.hears(Duration::from_secs(10), |s| {
+        s["say"] == "state" && s["n"] == 2 && s["card"] == next.as_str()
+    });
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(answered, "the pane waited for input before it answered");
+    assert!(status.success(), "{status:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Every file under `dir` with its contents.
 #[cfg(debug_assertions)]
 fn files(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {

@@ -2064,12 +2064,14 @@ fn a_server_that_is_told_nothing_describes_its_chart_tool_as_main_does() {
     });
 }
 
-/// A pane that records what it is asked and answers with `said`.
+/// A pane that records what it is asked and answers with `said`, or
+/// `read` where it is read and has that to say.
 #[cfg(debug_assertions)]
 #[derive(Default)]
 struct FakePanes {
     asked: std::cell::RefCell<Vec<String>>,
     said: String,
+    read: Option<(String, Option<Value>)>,
 }
 
 #[cfg(debug_assertions)]
@@ -2086,12 +2088,16 @@ impl super::Panes for FakePanes {
         Ok(self.said.clone())
     }
 
-    fn state(&self, card: Option<&str>, shared: &[String]) -> Result<String, String> {
+    fn state(
+        &self,
+        card: Option<&str>,
+        shared: &[String],
+    ) -> Result<(String, Option<Value>), String> {
         let card = card.map_or(String::new(), |c| format!(" card {c}"));
         self.asked
             .borrow_mut()
             .push(format!("state {}{card}", shared.join(",")));
-        Err(self.said.clone())
+        self.read.clone().ok_or_else(|| self.said.clone())
     }
 }
 
@@ -2217,6 +2223,46 @@ fn the_pane_opens_only_a_card_by_its_id() {
         // Inbox 001: one read keyed by card id.
         pane_call(s, "pane_state", json!({ "card": id }));
         assert_eq!(panes.asked.borrow()[1], format!("state  card {id}"));
+    });
+}
+
+// The tool's description: given a card id, "the answer ends with that card's
+// picks as JSON". A read too long for one result loses words, never JSON.
+#[cfg(debug_assertions)]
+#[test]
+fn a_long_read_of_one_card_is_cut_in_its_words_and_ends_with_its_json_whole() {
+    let titles: Vec<String> = (0..100)
+        .map(|i| format!("Card number {i} of many"))
+        .collect();
+    let json = json!({ "a1b2c3": { "sort": titles, "focus": null } });
+    let words = format!(
+        "The pane is open on card d4e5f6. {}",
+        "The user picked a sort. ".repeat(600)
+    );
+    let panes = FakePanes {
+        read: Some((words.clone(), Some(json.clone()))),
+        ..FakePanes::default()
+    };
+    with_panes("long", false, &[], &panes, |s| {
+        let r = pane_call(s, "pane_state", json!({ "card": "a1b2c3" }));
+        assert_eq!(r["result"]["isError"], false);
+        let text = text_of(&r);
+        let (said, tail) = text.rsplit_once("\nAs JSON: ").unwrap();
+        assert_eq!(serde_json::from_str::<Value>(tail).unwrap(), json);
+        assert!(
+            words.starts_with(said) && said.len() < words.len(),
+            "{said}"
+        );
+        assert_eq!(text.chars().count(), 8000);
+    });
+    let panes = FakePanes {
+        read: Some((words, None)),
+        ..FakePanes::default()
+    };
+    with_panes("long-words", false, &[], &panes, |s| {
+        let text = text_of(&pane_call(s, "pane_state", json!({})));
+        assert!(!text.contains("As JSON"));
+        assert_eq!(text.chars().count(), 8000);
     });
 }
 
