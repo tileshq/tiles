@@ -175,8 +175,8 @@ impl Sixel {
     }
 
     /// `band` as this sink draws it: the settled card where the colour it
-    /// sits on is not known. A sixel's clear pixels draw nothing, so a step
-    /// that cannot be made opaque would leave the one before it showing
+    /// sits on is not known. A step not laid on that colour has its clear
+    /// pixels laid on the card's own by the encoder, which would then show
     /// where the card floated from.
     fn shown(&self, band: &Band) -> Band {
         match self.under(band) {

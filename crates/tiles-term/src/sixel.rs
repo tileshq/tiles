@@ -12,11 +12,16 @@
 //! the nearest. Equal counts and equal
 //! distances go to the lower colour and register, so a picture always
 //! encodes to the same bytes.
-//! Pixels under half opacity are left transparent (P2=1). A terminal that
-//! paints them anyway paints them in register 0, as a VT340 does for P2=0
-//! or 2 and iTerm2 does whatever P2 says, so register 0 holds the picture's
-//! background ([`background`]): a card's clear margin then shows the card's
-//! own colour there, never a bar's.
+//! No pixel is left clear. Terminals differ in what they paint where a
+//! picture leaves one unset: foot and Windows Terminal keep it clear under
+//! P2=1, a VT340 paints register 0 for P2=0 or 2, and iTerm2 paints some
+//! register of the palette whatever P2 says. So every pixel not wholly
+//! opaque, a card's margin, its rounded corners and its anti-aliased edge,
+//! is laid on the picture's background ([`background`]), the card's own
+//! colour (where none is read, the colour most used), and every terminal
+//! draws the same picture. Register 0 holds that
+//! background too, for the rows past the picture's height in its last band
+//! of six, which no pixel sets.
 //! The output holds only the DCS introducer, numbers, the sixel data
 //! characters `?` to `~`, `#`, `!`, `$`, `-` and the ST terminator.
 
@@ -129,8 +134,40 @@ fn background(pixels: &[Option<u32>], w: usize) -> Option<u32> {
         .map(|(c, _)| c)
 }
 
-/// The palette of `pixels`, rows of `w`, and each colour's register.
-fn palette(pixels: &[Option<u32>], w: usize) -> (Vec<u32>, HashMap<u32, usize>) {
+/// The colour most used in `pixels`, of equals the lower colour.
+fn most_used(pixels: &[Option<u32>]) -> Option<u32> {
+    let mut count: HashMap<u32, usize> = HashMap::new();
+    for c in pixels.iter().flatten() {
+        *count.entry(*c).or_default() += 1;
+    }
+    count
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+        .map(|(c, _)| c)
+}
+
+/// `p` laid on `under`, a colour in percents: opaque, at sixel's precision.
+/// An opaque pixel keeps its own colour.
+fn laid(p: [u8; 4], under: u32) -> u32 {
+    if p[3] == u8::MAX {
+        return colour(p);
+    }
+    let a = u32::from(p[3]);
+    let under = channels(under).map(|c| u8::try_from((c * 255 + 50) / 100).unwrap_or(u8::MAX));
+    let mix = |i: usize| {
+        u8::try_from((u32::from(p[i]) * a + u32::from(under[i]) * (255 - a) + 127) / 255)
+            .unwrap_or(u8::MAX)
+    };
+    colour([mix(0), mix(1), mix(2), 255])
+}
+
+/// The palette of `pixels`, rows of `w`, `first` in register 0, and each
+/// colour's register.
+fn palette(
+    pixels: &[Option<u32>],
+    w: usize,
+    first: Option<u32>,
+) -> (Vec<u32>, HashMap<u32, usize>) {
     let mut count: HashMap<u32, usize> = HashMap::new();
     for run in pixels.chunk_by(|a, b| a == b) {
         if let Some(c) = run[0] {
@@ -144,7 +181,7 @@ fn palette(pixels: &[Option<u32>], w: usize) -> (Vec<u32>, HashMap<u32, usize>) 
         .collect();
     ranked.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
     // The background first, register 0: see the module's notes.
-    if let Some(at) = background(pixels, w).and_then(|bg| ranked.iter().position(|r| r.2 == bg)) {
+    if let Some(at) = first.and_then(|bg| ranked.iter().position(|r| r.2 == bg)) {
         let bg = ranked.remove(at);
         ranked.insert(0, bg);
     }
@@ -170,14 +207,25 @@ fn palette(pixels: &[Option<u32>], w: usize) -> (Vec<u32>, HashMap<u32, usize>) 
 #[allow(clippy::many_single_char_names)] // w, h, r, g and b name the axes and channels.
 pub fn encode(img: &Rgba) -> Vec<u8> {
     let (w, h) = (img.width as usize, img.height as usize);
-    let pixels: Vec<Option<u32>> = img
-        .data
-        .as_chunks::<4>()
-        .0
+    let px = img.data.as_chunks::<4>().0;
+    // What is drawn at half opacity or more, where the background is read.
+    let drawn: Vec<Option<u32>> = px
         .iter()
         .map(|p| (p[3] >= 128).then(|| colour(*p)))
         .collect();
-    let (palette, register) = palette(&pixels, w);
+    // Every pixel laid on the background: see the module's notes. A picture
+    // already opaque, laid on the colour it sits on, is left as it is; where
+    // nothing is drawn there is no background to lay pixels on.
+    let under = px
+        .iter()
+        .any(|p| p[3] < u8::MAX)
+        .then(|| background(&drawn, w).or_else(|| most_used(&drawn)))
+        .flatten();
+    let pixels: Vec<Option<u32>> = match under {
+        Some(under) => px.iter().map(|p| Some(laid(*p, under))).collect(),
+        None => drawn,
+    };
+    let (palette, register) = palette(&pixels, w, under);
     let mut regs: Vec<Option<usize>> = Vec::with_capacity(pixels.len());
     for run in pixels.chunk_by(|a, b| a == b) {
         let reg = run[0].map(|c| register[&c]);

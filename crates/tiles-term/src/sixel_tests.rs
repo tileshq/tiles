@@ -325,13 +325,15 @@ fn a_solid_block_is_one_register_run_length_encoded() {
 }
 
 #[test]
-fn partial_bands_and_transparency() {
+fn partial_bands_and_a_clear_pixel_laid_on_the_most_used_colour() {
+    // Too narrow to read a background in: the clear pixel takes the colour
+    // most used, and the band's rows past the picture are not drawn.
     let mut img = solid(2, 7, [0, 0, 0, 255]);
     img.data[3] = 0;
     let out = String::from_utf8(encode(&img)).unwrap();
     assert!(out.starts_with("\x1bP0;1;0q\"1;1;2;7#0;2;0;0;0#0"));
     assert_eq!(out.matches('-').count(), 2);
-    assert!(out.contains("#0}~-#0@@-"));
+    assert!(out.contains("#0~~-#0@@-"), "{out:?}");
 }
 
 #[test]
@@ -375,23 +377,63 @@ fn strip(card: [u8; 3], border: [u8; 3], bar: [u8; 3]) -> Rgba {
     Rgba::new(120, 12, data).unwrap()
 }
 
+/// `strip` with a card's edge as the engine draws one: two clear rows over
+/// it, its top-left corner rounded off (clear), a shadow under half opacity
+/// beside its border, and the border's outer pixel anti-aliased, over half.
+fn edged_strip(card: [u8; 3], border: [u8; 3], bar: [u8; 3]) -> Rgba {
+    let mut img = strip(card, border, bar);
+    for y in 0..12 {
+        for x in 0..120 {
+            let px = &mut img.data[(y * 120 + x) * 4..][..4];
+            match (y, x) {
+                (0..2, _) | (2..4, 0..14) => px.copy_from_slice(&[0, 0, 0, 0]),
+                (_, 8 | 9) => px.copy_from_slice(&[0, 0, 0, 60]),
+                (_, 10) => px[3] = 200,
+                _ => {}
+            }
+        }
+    }
+    img
+}
+
 #[test]
-fn a_cards_clear_margin_painted_from_register_0_shows_the_cards_background() {
+fn a_cards_margin_corners_and_edge_are_painted_in_its_background() {
     for (name, theme) in [("dark", DARK), ("light", LIGHT)] {
         // The plain theme's card, muted text as the border, its accent bar.
         let (card, border, bar) = (theme[2], theme[4], theme[5]);
-        let out = encode(&strip(card, border, bar));
+        let out = encode(&edged_strip(card, border, bar));
         let (w, pixels) = decode(&out);
-        // The margin is still clear, for the terminals that keep it so.
-        assert!(
-            pixels
-                .chunks(w)
-                .all(|row| row[..10].iter().all(Option::is_none))
-        );
+        // Nothing is left to a terminal's own rule for unset pixels.
+        let clear = pixels.iter().filter(|p| p.is_none()).count();
+        assert_eq!(clear, 0, "{name}: {clear} pixels left clear");
+        let px = |x: usize, y: usize| pixels[y * w + x].unwrap();
+        // The margin, the rounded-off corner and the rows over the card:
+        // the card's colour within sixel's own half a percent.
+        for (x, y) in [(0, 0), (60, 1), (3, 3), (13, 2), (5, 7), (115, 11)] {
+            let got = px(x, y);
+            assert!(
+                (0..3).all(|i| within_half_a_percent(got[i], card[i])),
+                "{name}: margin at {x},{y} painted {got:?} percent, the card is {card:?}"
+            );
+        }
+        // The shadow and the anti-aliased border laid on the card's colour,
+        // as a terminal blends them: within one whole percent more, as the
+        // background is held at whole percents and the blend rounds to a
+        // byte before sixel's own rounding.
+        for (x, cover, over) in [(8, 60, [0, 0, 0]), (10, 200, border)] {
+            let want = blend(over, card, cover);
+            let got = px(x, 6);
+            assert!(
+                (0..3).all(|i| within(got[i], want[i], 1)),
+                "{name}: edge at {x} painted {got:?} percent, want {want:?}"
+            );
+        }
+        // Register 0 holds the background, for the band's rows past the
+        // picture.
         let fill = register_0(&out).unwrap_or_else(|| panic!("{name}: no register 0: {out:?}"));
         assert!(
             (0..3).all(|i| within_half_a_percent(fill[i], card[i])),
-            "{name}: clear pixels painted {fill:?} percent, the card is {card:?}"
+            "{name}: register 0 is {fill:?} percent, the card is {card:?}"
         );
     }
 }
