@@ -2855,10 +2855,13 @@ class CiWorkflow(unittest.TestCase):
 
     def test_macos_daily_and_release_jobs_wait_for_the_public_variable(self):
         guard = "vars.PUBLIC == 'true'"
+        # A line that names a macOS runner holds the guard, or its job runs
+        # only when the guard holds, first in its condition.
         for job, block in self.jobs().items():
             for line in block.split("\n"):
                 if "macos-15" in line:
-                    self.assertIn(guard, line, job)
+                    condition = self.field(block, "if") or ""
+                    self.assertTrue(guard in line or condition.startswith(f"${{{{ {guard} && "), job)
         for job in ("plan", "policy", "checks-passed", "budget"):
             self.assertIn(guard, self.field(self.jobs()[job], "if"), job)
         # The rest run only after the plan ran, or on a pull request or a push.
