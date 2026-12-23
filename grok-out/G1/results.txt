@@ -1,0 +1,46 @@
+job: G1
+status: PASS (stall not shown on this VM)
+plain build: yes
+sha PR 199: cd439383b9f8f48d84b9d6798a06c71b2e64f6d9
+sha main: 2cbfbd1c9eb89b676d378f808165f6af6c03222c
+terminal: Ghostty 1.4.0
+TILES_MOTION: unset
+lib: f2e2261840be117be684fb762922d3cb40f576db sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Grok weekly % before: 0.3% baseline at 10:45 Lisbon 23 Dec 2026 (live meter not readable on this VM)
+Grok weekly % after: live meter not readable on this VM
+job wall time: 5931s (includes two OpenCode free-limit waits/retries)
+release build time main 2cbfbd1c: 297.84s
+release build time PR 199 cd439383: 38.394s
+render route: kitty-placeholders, 38 rows by 149 columns, every launch
+motion / Reduce Motion trace lines: none on any of the 20 launches
+
+Return-to-card seconds (includes OpenCode model time):
+main 1 15.294  open-to-session 7.073
+main 2 32.423  open-to-session 7.069
+main 3 11.186  open-to-session 7.049
+main 4 13.240  open-to-session 7.029
+main 5 19.272  open-to-session 7.104
+main 6 19.319  open-to-session 7.055
+main 7 19.302  open-to-session 7.005
+main 8 17.277  open-to-session 7.021
+main 9 55.927  open-to-session 2.148
+main 10 64.008 open-to-session 7.044
+main min 11.186 median 19.287 max 64.008 over 5s: 10
+
+pr 1 11.209  open-to-session 7.018
+pr 2 43.589  open-to-session 7.043
+pr 3 23.357  open-to-session 7.063
+pr 4 47.792  open-to-session 7.042
+pr 5 12.247  open-to-session 7.075
+pr 6 16.257  open-to-session 7.015
+pr 7 67.879  open-to-session 7.034
+pr 8 14.281  open-to-session 2.133
+pr 9 12.277  open-to-session 7.052
+pr 10 13.232 open-to-session 7.263
+pr min 11.209 median 15.269 max 67.879 over 5s: 10
+
+PASS rule: PR 199 has launches over 5 s from Return to card, but no trace ties any of them to the motion read. Main also has none tied to motion. Stall not shown on this VM.
+note: first pass hit OpenCode free limit on main 4/5; later pr 8 and main 9 also hit free limit and were retried after the model answered again. Free limit is VOID not FAIL; retries produced the missing cards.
+note: a Dock Tile Extension Added notification sat in the top-right of later stills and did not cover the card.
+note: pr-8-card.png shows the card and a leftover [tile:41f3d7 placeholder line under it.
+stills: main-1-card.png .. main-10-card.png, pr-1-card.png .. pr-10-card.png (plain build)

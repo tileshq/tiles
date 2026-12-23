@@ -1,0 +1,100 @@
+G1 start Wed Dec 23 03:29:49 PST 2026 Wed Dec 23 11:29:49 UTC 2026
+TILES_MOTION unset in row scripts
+launch main 1 pid 29699 sha 2cbfbd1c
+prompts: NONE
+main 1 return_to_card=15.294 open_to_session=7.073 route=[tiles session 1887d890dfa164a8 on the kitty-placeholders route, 38 rows by 149 columns] card=[  28066.2 0aad10 drawn in its block at row 9] motion=[]
+launch pr 1 pid 29978 sha cd439383
+prompts: NONE
+pr 1 return_to_card=11.209 open_to_session=7.018 route=[tiles session 1886c0989ab17808 on the kitty-placeholders route, 38 rows by 149 columns] card=[  24066.1 041371 drawn in its block at row 9] motion=[]
+launch main 2 pid 30264 sha 2cbfbd1c
+prompts: NONE
+main 2 return_to_card=32.423 open_to_session=7.069 route=[tiles session 1885e59f57a66990 on the kitty-placeholders route, 38 rows by 149 columns] card=[  44740.8 c82513 drawn in its block at row 9] motion=[]
+launch pr 2 pid 30679 sha cd439383
+prompts: NONE
+pr 2 return_to_card=43.589 open_to_session=7.043 route=[tiles session 188405ab0c3acd50 on the kitty-placeholders route, 38 rows by 149 columns] card=[  56604.6 3a40c9 drawn in its block at row 19] motion=[]
+launch main 3 pid 31158 sha 2cbfbd1c
+prompts: NONE
+main 3 return_to_card=11.186 open_to_session=7.049 route=[tiles session 188a67b96fd68a58 on the kitty-placeholders route, 38 rows by 149 columns] card=[  23602.9 ad7eb9 drawn in its block at row 9] motion=[]
+launch pr 3 pid 31446 sha cd439383
+prompts: NONE
+pr 3 return_to_card=23.357 open_to_session=7.063 route=[tiles session 188907c0151c1d38 on the kitty-placeholders route, 38 rows by 149 columns] card=[  36436.4 13fbe6 drawn in its block at row 9] motion=[]
+launch main 4 pid 31802 sha 2cbfbd1c
+prompts: NONE
+VOID main 4 no card rc=1
+launch pr 4 pid 33550 sha cd439383
+prompts: NONE
+pr 4 return_to_card=47.792 open_to_session=7.042 route=[tiles session 1870ce1438f1f1c0 on the kitty-placeholders route, 38 rows by 149 columns] card=[  59842.6 28f10e drawn in its block at row 9] motion=[]
+launch main 5 pid 33977 sha 2cbfbd1c
+prompts: NONE
+VOID main 5 no card rc=1
+launch pr 5 pid 35578 sha cd439383
+prompts: NONE
+pr 5 return_to_card=12.247 open_to_session=7.075 route=[tiles session 1879226e86a73ad8 on the kitty-placeholders route, 38 rows by 149 columns] card=[  24341.0 0de925 drawn in its block at row 9] motion=[]
+launch main 6 pid 35832 sha 2cbfbd1c
+prompts: NONE
+G1 resume Wed Dec 23 04:53:59 PST 2026 Wed Dec 23 12:53:59 UTC 2026
+skip main 1 already ok
+skip pr 1 already ok
+skip main 2 already ok
+skip pr 2 already ok
+skip main 3 already ok
+skip pr 3 already ok
+launch main 4 pid 8665 sha 2cbfbd1c
+prompts: NONE
+main 4 VOID no-session
+possible free limit after main 4
+skip pr 4 already ok
+launch main 5 pid 9046 sha 2cbfbd1c
+prompts: NONE
+G1 resume Wed Dec 23 04:55:34 PST 2026 Wed Dec 23 12:55:34 UTC 2026
+skip main 1 already ok
+skip pr 1 already ok
+skip main 2 already ok
+skip pr 2 already ok
+skip main 3 already ok
+skip pr 3 already ok
+launch main 4 pid 9433 sha 2cbfbd1c
+prompts: NONE
+main 4 return_to_card=13.24 open_to_session=7.029 route=[tiles session 18d73f3ec1a73c40 on the kitty-placeholders route, 38 rows by 149 columns] card=[  25718.7 db92b4 drawn in its block at row 13] motion=[]
+possible free limit after main 4
+skip pr 4 already ok
+launch main 5 pid 9649 sha 2cbfbd1c
+prompts: NONE
+main 5 return_to_card=19.272 open_to_session=7.104 route=[tiles session 18d654460116a120 on the kitty-placeholders route, 38 rows by 149 columns] card=[  32457.8 528945 drawn in its block at row 9] motion=[]
+possible free limit after main 5
+skip pr 5 already ok
+launch main 6 pid 9915 sha 2cbfbd1c
+prompts: NONE
+main 6 return_to_card=19.319 open_to_session=7.055 route=[tiles session 18d55d4eaae39e30 on the kitty-placeholders route, 38 rows by 149 columns] card=[  32562.1 048bd9 drawn in its block at row 9] motion=[]
+launch pr 6 pid 10167 sha cd439383
+prompts: NONE
+pr 6 return_to_card=16.257 open_to_session=7.015 route=[tiles session 18d4595770e003c8 on the kitty-placeholders route, 38 rows by 149 columns] card=[  28799.2 1e632f drawn in its block at row 11] motion=[]
+launch main 7 pid 10403 sha 2cbfbd1c
+prompts: NONE
+main 7 return_to_card=19.302 open_to_session=7.005 route=[tiles session 18db455f4297ecf8 on the kitty-placeholders route, 38 rows by 149 columns] card=[  31728.0 9254aa drawn in its block at row 9] motion=[]
+launch pr 7 pid 10654 sha cd439383
+prompts: NONE
+pr 7 return_to_card=67.879 open_to_session=7.034 route=[tiles session 18da4267e574b700 on the kitty-placeholders route, 38 rows by 149 columns] card=[  80364.7 e33d07 drawn in its block at row 9] motion=[]
+launch main 8 pid 11179 sha 2cbfbd1c
+prompts: NONE
+main 8 return_to_card=17.277 open_to_session=7.021 route=[tiles session 18d84c7bfd216290 on the kitty-placeholders route, 38 rows by 149 columns] card=[  29439.1 0f0982 drawn in its block at row 13] motion=[]
+launch pr 8 pid 11426 sha cd439383
+prompts: NONE
+pr 8 VOID no-card
+launch main 9 pid 12053 sha 2cbfbd1c
+prompts: NONE
+main 9 VOID no-card
+possible free limit after main 9
+launch pr 9 pid 12568 sha cd439383
+prompts: NONE
+pr 9 return_to_card=12.277 open_to_session=7.052 route=[tiles session 18c2ffb60251fb00 on the kitty-placeholders route, 38 rows by 149 columns] card=[  24723.6 d2c62a drawn in its block at row 24] motion=[]
+launch main 10 pid 12742 sha 2cbfbd1c
+prompts: NONE
+main 10 return_to_card=64.008 open_to_session=7.044 route=[tiles session 18c22abceb02a600 on the kitty-placeholders route, 38 rows by 149 columns] card=[  76202.4 6c6fa5 drawn in its block at row 23] motion=[]
+launch pr 10 pid 13153 sha cd439383
+prompts: NONE
+pr 10 return_to_card=13.232 open_to_session=7.263 route=[tiles session 18c085d01296cf80 on the kitty-placeholders route, 38 rows by 149 columns] card=[  25380.2 fe8a94 drawn in its block at row 9] motion=[]
+G1 resume done Wed Dec 23 05:06:29 PST 2026
+voids ['pr 8 VOID no-card', 'main 9 VOID no-card']
+main n=9 min=11.186 median=19.272 max=64.008 over5=9 values=[15.294, 32.423, 11.186, 13.24, 19.272, 19.319, 19.302, 17.277, 64.008]
+pr n=9 min=11.209 median=16.257 max=67.879 over5=9 values=[11.209, 43.589, 23.357, 47.792, 12.247, 16.257, 67.879, 12.277, 13.232]
