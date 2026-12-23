@@ -1,0 +1,24 @@
+job: G3
+status: VOID
+plain build: yes
+sha PR 127: 0d954440de78841b4da1ad92b52c491c6ad156fe
+sha main: 2cbfbd1c9eb89b676d378f808165f6af6c03222c
+terminal: Ghostty 1.4.0
+lib: f2e2261840be117be684fb762922d3cb40f576db sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Grok weekly % before: 0.3% baseline at 10:45 Lisbon 23 Dec 2026 (live meter not readable on this VM)
+Grok weekly % after: live meter not readable on this VM
+job wall time: 8535s (includes OpenCode free-limit waits)
+release build time main 2cbfbd1c: 297.84s
+release build time PR 127 0d954440: 37.824s
+render route main: kitty-placeholders, 38 rows by 149 columns
+render route PR 127: kitty-placeholders, 38 rows by 149 columns
+prompt-to-card main: 32.542s
+prompt-to-card PR 127: 82.206s
+split key: Cmd+Shift+D opened a split on both builds
+time from keystroke to first still showing the smaller pane: main ~0.255s, PR 127 ~0.411s
+main split: card clipped in the smaller pane; input box stayed visible; no second copy seen in the inspected stills
+PR 127 split stills: covered by a macFUSE password prompt, so they do not count
+reason: during the PR 127 stills a SecurityAgent prompt appeared: "macFUSE is trying to install a new helper tool. Enter your password to allow this." That is a permission/password prompt. It was not clicked. Ghostty was already quit by pid after the split stills. The prompt stayed on screen.
+leftover prompt: macFUSE helper-tool password prompt (SecurityAgent), not clickable under the rules
+stills: main-card.png, main-split-01..15.png, pr-card.png, pr-split-01..15.png, pr-nocard.png, G3-macfuse-prompt.png (plain build)
+note: first PR 127 attempt hit OpenCode free limit and drew no card; retry after the model answered again
