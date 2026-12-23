@@ -188,8 +188,24 @@ pub(crate) fn ask_with(program: &Path, args: &[&str], patience: Duration) -> Opt
     ask_in(&std::env::temp_dir(), program, args, patience)
 }
 
+/// [`ask_with`] with stdout alone as the answer, stderr thrown away.
+pub(crate) fn ask_stdout(program: &Path, args: &[&str], patience: Duration) -> Option<String> {
+    ask_to(&std::env::temp_dir(), program, args, patience, false)
+}
+
 /// [`ask_with`] with its answer file in `dir`.
 fn ask_in(dir: &Path, program: &Path, args: &[&str], patience: Duration) -> Option<String> {
+    ask_to(dir, program, args, patience, true)
+}
+
+/// [`ask_in`], with stderr in the answer only when `stderr` is true.
+fn ask_to(
+    dir: &Path,
+    program: &Path,
+    args: &[&str],
+    patience: Duration,
+    stderr: bool,
+) -> Option<String> {
     let mut out = answer_file(dir)?;
     let start = Instant::now();
     let mut child = loop {
@@ -197,7 +213,11 @@ fn ask_in(dir: &Path, program: &Path, args: &[&str], patience: Duration) -> Opti
             .args(args)
             .stdin(Stdio::null())
             .stdout(out.try_clone().ok()?)
-            .stderr(out.try_clone().ok()?)
+            .stderr(if stderr {
+                Stdio::from(out.try_clone().ok()?)
+            } else {
+                Stdio::null()
+            })
             .spawn();
         match spawned {
             Ok(child) => break child,
