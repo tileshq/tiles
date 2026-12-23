@@ -67,7 +67,7 @@ enum Event {
 }
 
 /// What the wrapper knows of the terminal beyond the route.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Motion {
     /// Play entrances: in kitty, place cards early too.
     pub on: bool,
@@ -88,6 +88,12 @@ pub struct Motion {
     /// Cards answer the pointer: a hover readout and a legend toggle
     /// ([`crate::hover::wanted`], ADR-173).
     pub hover: bool,
+    /// What the trace's header adds: the terminal found and why
+    /// ([`trace_terminal`]).
+    pub terminal: String,
+    /// The trace's line on whether cards answer the pointer
+    /// ([`trace_pointer`]).
+    pub pointer: String,
     /// Where the terminal's cursor stood as the harness started, row and
     /// column from 0 ([`Session::cursor`]): the screen model starts there.
     /// `None`, for a terminal that did not say, starts it at the top left.
@@ -950,12 +956,49 @@ pub fn trace_header(
     line
 }
 
+/// What [`open_trace`] adds to the session's [`trace_header`]: the
+/// terminal `detected` found, any multiplexer, and why, so a trace says
+/// which terminal a session thought it was in. What detection set aside
+/// is left out of the reason here: the header says it already.
+#[must_use]
+pub fn trace_terminal(detected: &tiles_term::detect::Detected) -> String {
+    let between = detected.multiplexer.map_or_else(
+        || "no multiplexer".to_string(),
+        |m| format!("inside {}", m.name()),
+    );
+    let reason = detected
+        .ignored
+        .and_then(|why| detected.reason.strip_suffix(why)?.strip_suffix("; "))
+        .unwrap_or(&detected.reason);
+    format!(
+        "; terminal {}, {between}, because {reason}",
+        detected.terminal.name()
+    )
+}
+
+/// The trace's line after the header: whether cards answer the pointer
+/// or, from `off`, why not ([`crate::hover::off_because`]), so a card that
+/// stayed still can be traced to its cause.
+#[must_use]
+pub fn trace_pointer(off: Option<&str>) -> String {
+    match off {
+        None => "pointer: on".to_string(),
+        Some(why) => format!("pointer: off because {why}"),
+    }
+}
+
 /// What [`trace_header`] starts with, before the session's token.
 pub const TRACE_SESSION: &str = "tiles session ";
 
 /// The `TILES_TRACE` file opened for appending, with this session's
-/// [`trace_header`] written; `None` when unset or it cannot be opened.
-fn open_trace(motion: &Motion, route: Route, size: (u16, u16)) -> Option<std::fs::File> {
+/// [`trace_header`] written with the [`Motion`]'s terminal, then its
+/// pointer line when it has one; `None` when unset or it cannot be opened.
+fn open_trace(
+    session: u64,
+    route: Route,
+    size: (u16, u16),
+    motion: &Motion,
+) -> Option<std::fs::File> {
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -963,9 +1006,13 @@ fn open_trace(motion: &Motion, route: Route, size: (u16, u16)) -> Option<std::fs
         .ok()?;
     let _ = writeln!(
         file,
-        "{}",
-        trace_header(motion.session, route, size, motion.ignored)
+        "{}{}",
+        trace_header(session, route, size, motion.ignored),
+        motion.terminal
     );
+    if !motion.pointer.is_empty() {
+        let _ = writeln!(file, "{}", motion.pointer);
+    }
     Some(file)
 }
 
@@ -1069,11 +1116,12 @@ fn start_hover(
 /// # Errors
 ///
 /// When the pseudo-terminal cannot be opened or the harness cannot start.
+#[allow(clippy::too_many_lines)] // One loop, read in one go.
 pub fn run(
     mut session: Session,
     launch: &Launch,
     route: Route,
-    motion: Motion,
+    motion: &Motion,
     cache_dir: &std::path::Path,
 ) -> io::Result<i32> {
     // Taken first: they are no kept keys, and do not make the harness's
@@ -1113,9 +1161,9 @@ pub fn run(
         .hover
         .then(|| start_hover(cache_dir, shared, tx.clone()));
     watch_size(pty.as_fd().try_clone_to_owned()?, (rows, cols), tx);
-    let mut painter = painter((rows, cols), route, pictures, &motion);
+    let mut painter = painter((rows, cols), route, pictures, motion);
     note_size(cache_dir, motion.session, motion.panel, (rows, cols));
-    let mut trace = open_trace(&motion, route, (rows, cols));
+    let mut trace = open_trace(motion.session, route, (rows, cols), motion);
     if trace.is_some() {
         painter = painter.with_trace();
         hover = hover.map(crate::hover::Hover::with_trace);

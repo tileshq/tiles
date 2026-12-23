@@ -387,6 +387,7 @@ fn only_codex_and_opencode_in_kitty_and_ghostty_answer_and_tiles_hover_off_stops
         multiplexer,
         route,
         reason: String::new(),
+        ignored: None,
     };
     let none = |_: &str| None;
     let kitty = at(Terminal::Kitty, None, Route::KittyPlaceholders);
@@ -676,4 +677,105 @@ fn a_toggle_drawn_before_a_theme_switch_is_not_sent_over_the_new_theme() {
     let mut out = next(&rx, &mut hover, &mut painter);
     out.extend(hover.after(&mut painter));
     assert!(!contains(&out, resent), "{}", String::from_utf8_lossy(&out));
+}
+
+#[test]
+fn a_session_says_in_its_trace_which_terminal_it_found_and_why_the_pointer_is_off() {
+    use tiles_term::detect::{Replies, detect};
+
+    use super::off_because;
+    use crate::harness::Harness;
+    use crate::wrap::{trace_header, trace_pointer, trace_terminal};
+
+    // A Ghostty whose environment was cleared names no terminal; its
+    // kitty graphics reply alone sends it to the pre-cut route, where no
+    // card answers. The trace must say all of that, not only the route.
+    let cleared = |_: &str| None;
+    let replies = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4c");
+    let d = detect(&cleared, Some(&replies)).unwrap();
+    assert_eq!(
+        format!(
+            "{}{}",
+            trace_header(0x19b1_d473_31b8_7750, d.route, (45, 160), d.ignored),
+            trace_terminal(&d)
+        ),
+        "tiles session 19b1d47331b87750 on the kitty-precut route, 45 rows by 160 columns; \
+         terminal unknown, no multiplexer, because nothing identified it; answered the kitty graphics query"
+    );
+    assert_eq!(
+        trace_pointer(off_because(Harness::OpenCode, &d, &cleared).as_deref()),
+        "pointer: off because the terminal was not found to be kitty or Ghostty"
+    );
+
+    // Ghostty with herdr's variables leaked in: Ghostty, but pre-cut.
+    let herdr = |k: &str| match k {
+        "TERM_PROGRAM" => Some("ghostty".to_string()),
+        "HERDR_PANE_ID" => Some("3".to_string()),
+        _ => None,
+    };
+    let d = detect(&herdr, None).unwrap();
+    assert_eq!(
+        trace_terminal(&d),
+        "; terminal ghostty, inside herdr, because TERM_PROGRAM=ghostty; herdr ignores the placeholder row mark"
+    );
+    assert_eq!(
+        trace_pointer(off_because(Harness::Codex, &d, &herdr).as_deref()),
+        "pointer: off because the session runs inside herdr"
+    );
+
+    // The same window answering XTVERSION as Ghostty: herdr's variables
+    // are set aside, cards answer, and the session line says what was
+    // set aside once, not again in the terminal's reason.
+    let answered = Replies::parse(b"\x1b_Gi=31;OK\x1b\\\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62;22;52c");
+    let d = detect(&herdr, Some(&answered)).unwrap();
+    let line = format!(
+        "{}{}",
+        trace_header(0x19b1_d473_31b8_7750, d.route, (45, 160), d.ignored),
+        trace_terminal(&d)
+    );
+    let stray = tiles_term::detect::STRAY_HERDR;
+    assert_eq!(
+        line,
+        format!(
+            "tiles session 19b1d47331b87750 on the kitty-placeholders route, 45 rows by 160 columns; \
+             {stray}; terminal ghostty, no multiplexer, because TERM_PROGRAM=ghostty"
+        )
+    );
+    assert_eq!(line.matches(stray).count(), 1, "{line}");
+    assert_eq!(
+        trace_pointer(off_because(Harness::Codex, &d, &herdr).as_deref()),
+        "pointer: on"
+    );
+
+    // Where cards answer, the line says so; each other way it stays off
+    // says so in its own words.
+    let ghostty = |k: &str| (k == "TERM_PROGRAM").then(|| "ghostty".to_string());
+    let d = detect(&ghostty, None).unwrap();
+    assert_eq!(
+        trace_pointer(off_because(Harness::Codex, &d, &ghostty).as_deref()),
+        "pointer: on"
+    );
+    assert_eq!(
+        off_because(Harness::Claude, &d, &ghostty).as_deref(),
+        Some("claude does not turn the mouse on")
+    );
+    let off_env = |k: &str| match k {
+        "TERM_PROGRAM" => Some("ghostty".to_string()),
+        "TILES_HOVER" => Some("off".to_string()),
+        _ => None,
+    };
+    assert_eq!(
+        off_because(Harness::Codex, &d, &off_env).as_deref(),
+        Some("TILES_HOVER=off")
+    );
+    let forced = |k: &str| match k {
+        "TERM_PROGRAM" => Some("ghostty".to_string()),
+        "TILES_ROUTE" => Some("kitty-precut".to_string()),
+        _ => None,
+    };
+    let d = detect(&forced, None).unwrap();
+    assert_eq!(
+        off_because(Harness::Codex, &d, &forced).as_deref(),
+        Some("cards answer only on the kitty-placeholders route")
+    );
 }

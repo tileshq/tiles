@@ -46,11 +46,31 @@ use card::{Card, Piece, Target};
 /// Ghostty with no multiplexer between, unless `TILES_HOVER=off`.
 #[must_use]
 pub fn wanted(harness: Harness, detected: &Detected, env: &dyn Fn(&str) -> Option<String>) -> bool {
-    let off = env("TILES_HOVER").is_some_and(|v| v.trim().eq_ignore_ascii_case("off"));
-    !off && matches!(harness, Harness::Codex | Harness::OpenCode)
-        && matches!(detected.terminal, Terminal::Kitty | Terminal::Ghostty)
-        && detected.multiplexer.is_none()
-        && detected.route == Route::KittyPlaceholders
+    off_because(harness, detected, env).is_none()
+}
+
+/// Why cards stay still pictures for `harness` in the terminal `detected`
+/// names, in a few words for the session's trace; `None` when they answer
+/// the pointer ([`wanted`]).
+#[must_use]
+pub fn off_because(
+    harness: Harness,
+    detected: &Detected,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    if env("TILES_HOVER").is_some_and(|v| v.trim().eq_ignore_ascii_case("off")) {
+        Some("TILES_HOVER=off".to_string())
+    } else if !matches!(harness, Harness::Codex | Harness::OpenCode) {
+        Some(format!("{} does not turn the mouse on", harness.name()))
+    } else if !matches!(detected.terminal, Terminal::Kitty | Terminal::Ghostty) {
+        Some("the terminal was not found to be kitty or Ghostty".to_string())
+    } else if let Some(m) = detected.multiplexer {
+        Some(format!("the session runs inside {}", m.name()))
+    } else if detected.route != Route::KittyPlaceholders {
+        Some("cards answer only on the kitty-placeholders route".to_string())
+    } else {
+        None
+    }
 }
 
 /// What the key thread needs to know to keep a press back: whether the
