@@ -844,8 +844,7 @@ PassKeyOn == Loop /\ key \in Sends /\ (~Withholds \/ Is("keys-past-held"))
 \* predicates above in place of their ENABLED: TLC otherwise works out
 \* ENABLED in every state by building the frame again, every choice of it,
 \* which is what kept Liveness.cfg's run from ending.
-FairSpec ==
-    /\ Spec
+Fairness ==
     /\ <>[]~FrameOn \/ []<>(<<Frame>>_vars)
     /\ WF_vars(Land)
     /\ <>[]~PassKeyOn \/ []<>(<<PassKey>>_vars)
@@ -857,6 +856,16 @@ FairSpec ==
     /\ WF_vars(ElapseSpace) /\ WF_vars(ElapseSync) /\ WF_vars(ElapseKept)
     /\ WF_vars(ElapseTick)
     /\ \A b \in Blocks : WF_vars(ElapseEnt(b))
+
+FairSpec == Spec /\ Fairness
+
+\* The session stopped with Ctrl-Z and brought back with `fg`, and no other
+\* end (Ends is FALSE): the loop stops the screen at a moment no write is on,
+\* and the person brings the session back in the end. A session left
+\* stopped takes nothing, and nothing shows.
+NextStops == Next \/ Stop \/ Suspend \/ Fg
+FairStopsSpec ==
+    Init /\ [][NextStops]_vars /\ Fairness /\ SF_vars(Suspend) /\ WF_vars(Fg)
 
 (***************************************************************************)
 (* The properties.                                                         *)
@@ -929,8 +938,12 @@ TerminalGivenBack ==
 
 \* Liveness, under FairSpec with no end: every hold ends, every entrance
 \* settles, every line the harness writes is shown, and what the person
-\* sends is taken.
-HoldEnds == \A b \in Blocks : sc.still = b ~> sc.still # b
+\* sends is taken. A hold is judged only at the screen's end: while the
+\* person reads above, in the harness's own lines (`grid.up`), the scene
+\* shows them as they stand and leaves its hold as it is (Scene::arrange
+\* with `grid.up`), so a hold ends once the view is back at the end, and
+\* may stand for as long as the person keeps it above.
+HoldEnds == \A b \in Blocks : sc.still = b ~> (sc.still # b \/ grid.up)
 EntranceEnds == \A b \in Blocks : sc.ent[b] = "on" ~> sc.ent[b] = "over"
 LinesShow ==
     \A b \in Blocks : \A k \in 1..Lines : mem.under[b] >= k ~> term.under[b] >= k
