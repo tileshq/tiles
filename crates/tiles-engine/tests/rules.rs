@@ -14696,14 +14696,13 @@ fn four_stage_flow() -> serde_json::Value {
 fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
     let e = engine();
     // At every width a card is drawn at, each node's lines stay on the
-    // card, clear of every other line and of every node bar, and no count
-    // sits on a patch cut for another line.
+    // card, clear of every other line and of every node bar, and no patch
+    // is cut into a ribbon for a line.
     let worst: serde_json::Value =
         serde_json::from_str(include_str!("intents/worst-case/flow-worst.json")).unwrap();
     let one: serde_json::Value =
         serde_json::from_str(include_str!("intents/worst-case/flow-one-row.json")).unwrap();
-    // The first stage's labels cross a flow it sends when that flow is
-    // the one named, so its lines sit on patches.
+    // The first stage sends the named flow.
     let mut first = fixture("flow");
     first["title"] = "310 of 1,240 CI runs failed first, a quarter of them".into();
     first["highlight"] = serde_json::json!(["failed first"]);
@@ -14737,28 +14736,10 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
                 .filter(|i| i.text().is_some() && !matches!(i.part, Part::Title | Part::Subtitle))
                 .collect();
             let boxes: Vec<skia_safe::Rect> = lines.iter().map(|i| text_box(&e, i)).collect();
-            let patches: Vec<skia_safe::Rect> = s
-                .items
-                .iter()
-                .filter(|i| i.part == Part::Knockout)
-                .map(rect)
-                .collect();
-            for (line, b) in lines.iter().zip(&boxes) {
-                if line.part != Part::Value {
-                    continue;
-                }
-                for p in &patches {
-                    let owns = p.left <= b.left + 0.01
-                        && b.right <= p.right + 0.01
-                        && p.top <= b.top + 0.01
-                        && b.bottom <= p.bottom + 0.01;
-                    assert!(
-                        owns || !overlaps(b, p),
-                        "M25: {:?} sits on another line's patch on a {width} px card",
-                        line.text()
-                    );
-                }
-            }
+            assert!(
+                !s.items.iter().any(|i| i.part == Part::Knockout),
+                "M25: a patch is cut into a ribbon on a {width} px card"
+            );
             for (i, a) in boxes.iter().enumerate() {
                 assert!(
                     a.left >= s.card.left && a.right <= s.card.right,
@@ -14920,7 +14901,9 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
     // Each middle stage writes on the side of its bars where no named
     // flow runs: left where the named flow leaves it, right where it
     // reaches it. Where named flows run on both sides it takes the gap
-    // before the next stage, which no other stage's labels share.
+    // before the next stage, which no other stage's labels share. No
+    // label line, of any stage, ever covers a named flow, and no patch is
+    // cut into one.
     let e = engine();
     let four = |title: &str, named: &[&str]| {
         let mut v = four_stage_flow();
@@ -14931,6 +14914,20 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
     let mut enters = fixture("flow");
     enters["title"] = "310 of 1,240 CI runs failed first, a quarter of them".into();
     enters["highlight"] = serde_json::json!(["failed first"]);
+    // The first stage sends the named flow from the middle of its node,
+    // level with where its label would centre.
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n"});
+    let rows: Vec<serde_json::Value> = [
+        ("Visitors", "Left at once", 1_500.0),
+        ("Visitors", "Started a trial", 1_140.0),
+        ("Visitors", "Bounced later", 1_500.0),
+    ]
+    .iter()
+    .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+    .collect();
+    let mut two = intent("flow", &fields, &rows);
+    two["title"] = "1,140 of 4,140 Visitors Started a trial".into();
+    two["highlight"] = serde_json::json!(["Visitors", "Started a trial"]);
     // (case, intent, a middle stage the named flow passes through)
     let cases: Vec<(&str, serde_json::Value, Option<&str>)> = vec![
         (
@@ -14940,12 +14937,29 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
         ),
         ("three stages, named flow enters the middle", enters, None),
         (
+            "two stages, named flow through the middle of the first node",
+            two,
+            None,
+        ),
+        (
             "four stages, named flow enters the first middle",
             four(
                 "4.57M website visitors signed up for a trial",
                 &["Website visitors", "Signed up for a trial"],
             ),
             None,
+        ),
+        (
+            "four stages, named flow from the first stage through the first middle",
+            four(
+                "4.57M website visitors signed up for a trial and 3.46M activated a workspace",
+                &[
+                    "Website visitors",
+                    "Signed up for a trial",
+                    "Activated a workspace",
+                ],
+            ),
+            Some("Signed up for a trial"),
         ),
         (
             "four stages, named flow from one middle to the next",
@@ -15011,13 +15025,12 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
                 })
                 .collect();
             let through_bar = through.and_then(|t| nodes.iter().find(|n| n.0 == t).map(|n| n.1));
+            assert!(
+                !s.items.iter().any(|i| i.part == Part::Knockout),
+                "M25 {case}: a patch is cut into a ribbon at {width} px"
+            );
             for i in &lines {
                 let b = text_box(&e, i);
-                let beside_through =
-                    through_bar.is_some_and(|bar| b.left >= bar.right && b.left - bar.right < 20.0);
-                if beside_through {
-                    continue;
-                }
                 assert!(
                     !named.iter().any(|r| ribbon_crosses(r, &b)),
                     "M25 {case}: {:?} covers the named flow at {width} px",
@@ -15055,7 +15068,15 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
     // not half of the one the first now takes.
     let s = e
         .scene(
-            &tiles_intent::parse(&cases[2].1.to_string()).unwrap(),
+            &tiles_intent::parse(
+                &cases
+                    .iter()
+                    .find(|c| c.0 == "four stages, named flow enters the first middle")
+                    .unwrap()
+                    .1
+                    .to_string(),
+            )
+            .unwrap(),
             &Options {
                 width: 800.0,
                 ..Options::default()
@@ -15085,6 +15106,118 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
         err.contains("5 stages is more than a flow can draw (4)"),
         "M25: {err}"
     );
+}
+
+#[test]
+fn m25_a_middle_stage_beside_no_named_flow_writes_left_where_its_labels_fit_whole() {
+    // With no flow named, a middle stage writes left of its bars where
+    // every name, count and share then fits whole, leaving the gap before
+    // the next stage to its ribbons.
+    let e = engine();
+    let mut v = fixture("flow");
+    v.as_object_mut().unwrap().remove("highlight");
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in [640.0, 900.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let (nodes, _) = flow_parts(&s);
+        for name in ["Passed first try", "Failed first try"] {
+            let bar = nodes
+                .iter()
+                .find(|n| n.0 == name)
+                .unwrap_or_else(|| panic!("M25: no node {name}"))
+                .1;
+            let label = s
+                .items
+                .iter()
+                .find(|i| i.part == Part::AxisLabel && i.text() == Some(name))
+                .unwrap_or_else(|| panic!("M25: {name} written whole at {width} px"));
+            let b = text_box(&e, label);
+            assert!(
+                b.right <= bar.left,
+                "M25: {name} writes left of its bar at {width} px: {b:?} {bar:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn m25_named_counts_keep_clear_of_every_other_line() {
+    // Two named flows cross at the middle of one gap, so their counts'
+    // first place is the same: the second is moved along its ribbon or
+    // left out, never written over the first or over a node's label.
+    let e = engine();
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n", "label": "p"});
+    let rows: Vec<serde_json::Value> = [
+        ("North", "Kept", 300.0, "north kept"),
+        ("North", "Moved", 300.0, "north moved"),
+        ("South", "Kept", 300.0, "south kept"),
+        ("South", "Moved", 300.0, "south moved"),
+    ]
+    .iter()
+    .map(|(a, b, n, p)| serde_json::json!({"a": a, "b": b, "n": n, "p": p}))
+    .collect();
+    let mut v = intent("flow", &fields, &rows);
+    v["title"] = "300 north moved and 300 south kept, so the two sites swapped".into();
+    v["highlight"] = serde_json::json!(["north moved", "south kept"]);
+    let intent = tiles_intent::parse(&v.to_string()).unwrap();
+    for width in [tiles_engine::MIN_WIDTH, 420.0, 504.0, 640.0, 900.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        let lines: Vec<&Item> = s
+            .items
+            .iter()
+            .filter(|i| matches!(i.part, Part::AxisLabel | Part::Value))
+            .collect();
+        let counts: Vec<&&Item> = lines
+            .iter()
+            .filter(|i| {
+                matches!(
+                    i.shape,
+                    Shape::Text {
+                        anchor: Anchor::Middle,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        if width >= 640.0 {
+            assert_eq!(
+                counts.len(),
+                2,
+                "M25: both named counts drawn at {width} px: {:?}",
+                counts.iter().map(|i| i.text()).collect::<Vec<_>>()
+            );
+        }
+        for count in &counts {
+            let a = text_box(&e, count);
+            for other in &lines {
+                if std::ptr::eq(**count, *other) {
+                    continue;
+                }
+                assert!(
+                    !overlaps(&a, &text_box(&e, other)),
+                    "M25: {:?} is written over {:?} at {width} px",
+                    count.text(),
+                    other.text()
+                );
+            }
+        }
+    }
 }
 
 #[test]

@@ -9,7 +9,7 @@
 use skia_safe::Rect;
 use tiles_intent::{Intent, IntentError};
 
-use super::{Ctx, KNOCKOUT_PAD, MIDDLE, PAD, f, overlaps, text_rect};
+use super::{Ctx, MIDDLE, PAD, f, overlaps, text_rect};
 use crate::color::Rgba;
 use crate::format::NumberFormat;
 use crate::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, PathOp, Shape};
@@ -45,6 +45,10 @@ const MIN_RUN: f32 = 24.0;
 
 /// Steps a ribbon's edge is sampled at, to test text against it.
 const SAMPLES: usize = 48;
+
+/// The step a label block moves by, up or down, to find a place clear of
+/// the named flow.
+const STEP: f32 = 2.0;
 
 /// One node: a name in one stage, with the count through it.
 #[derive(Debug, Clone)]
@@ -660,9 +664,19 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         );
     }
 
-    // Labels: a stage's blocks spread apart in node order, each line on a
-    // patch of card where it would cross the named flow, and a line that
-    // still misses its room left to the node's hover.
+    // Labels: a stage's blocks spread apart in node order, each level with
+    // its node where that keeps it clear of every named flow and otherwise
+    // at the nearest place above or below that does, so no label ever
+    // covers the flow the title names. A line that still crosses a named
+    // flow, or misses its room, is left to the node's hover.
+    let name_dy = line / 2.0 + (MIDDLE * ls.size).round();
+    let value_dy = line * 1.5 + (MIDDLE * vs.size).round();
+    let clear = |r: &Rect| {
+        !named_links
+            .iter()
+            .any(|(_, b)| b.crosses(&r.with_outset((1.0, 1.0))))
+    };
+    let (lo, hi) = (c.top, bottom + PAD - block);
     let mut boxes: Vec<Rect> = Vec::new();
     for (s, st) in stages.iter().enumerate() {
         let (x, anchor) = if on_right[s] {
@@ -674,49 +688,102 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         let names: Vec<String> = st.iter().map(|&n| g.nodes[n].label.clone()).collect();
         let share = if c.width > 0.0 { space / c.width } else { 0.0 };
         let shown = c.fit_all(&names, ls, share);
-        let centres: Vec<f32> = st.iter().map(|&n| f32::midpoint(y0[n], y1[n])).collect();
-        let tops = spread(&centres, block, LABEL_GAP, c.top, bottom + PAD);
+        // Each node's two lines with their widths, a line too wide for its
+        // room taking none.
+        let texts: Vec<[(String, f32); 2]> = st
+            .iter()
+            .enumerate()
+            .map(|(j, &n)| {
+                let measured = |text: String, style: Style| {
+                    let w = c.width_of(&text, style);
+                    if text.is_empty() || w > space {
+                        (String::new(), 0.0)
+                    } else {
+                        (text, w)
+                    }
+                };
+                [
+                    measured(shown[j].clone(), ls),
+                    measured(value_line(short, with_share[s], n), vs),
+                ]
+            })
+            .collect();
+        let line_rect = |w: f32, y: f32, style: Style| text_rect(w, x, y, style, anchor);
+        let block_clear = |j: usize, top: f32| {
+            let [(name, nw), (value, vw)] = &texts[j];
+            (name.is_empty() || clear(&line_rect(*nw, top + name_dy, ls)))
+                && (value.is_empty() || clear(&line_rect(*vw, top + value_dy, vs)))
+        };
+        // The clear top nearest `want` between `a` and `b`, if any.
+        let nearest = |j: usize, want: f32, a: f32, b: f32| -> Option<f32> {
+            if a > b {
+                return None;
+            }
+            let want = want.clamp(a, b);
+            if block_clear(j, want) {
+                return Some(want);
+            }
+            let mut d = STEP;
+            while want - d >= a || want + d <= b {
+                for t in [want - d, want + d] {
+                    if (a..=b).contains(&t) && block_clear(j, t) {
+                        return Some(t);
+                    }
+                }
+                d += STEP;
+            }
+            None
+        };
+        let centres: Vec<f32> = st
+            .iter()
+            .enumerate()
+            .map(|(j, &n)| {
+                let want = f32::midpoint(y0[n], y1[n]) - block / 2.0;
+                nearest(j, want, lo, hi).unwrap_or(want) + block / 2.0
+            })
+            .collect();
+        let mut tops = spread(&centres, block, LABEL_GAP, c.top, bottom + PAD);
+        // Spreading can push a block back onto a named flow: it then takes
+        // the nearest clear place its neighbours leave it.
+        for j in 0..tops.len() {
+            if block_clear(j, tops[j]) {
+                continue;
+            }
+            let a = j.checked_sub(1).map_or(lo, |p| tops[p] + block + LABEL_GAP);
+            let b = tops.get(j + 1).map_or(hi, |t| t - block - LABEL_GAP);
+            if let Some(t) = nearest(j, tops[j], a, b) {
+                tops[j] = t;
+            }
+        }
         for (j, &n) in st.iter().enumerate() {
             let hl = c.is_highlight(&g.nodes[n].label);
-            let name_y = tops[j] + line / 2.0 + (MIDDLE * ls.size).round();
-            let value_y = tops[j] + line * 1.5 + (MIDDLE * vs.size).round();
-            let lines: [Line; 2] = [
+            let [(name, nw), (value, vw)] = texts[j].clone();
+            let lines: [(Line, f32); 2] = [
                 (
-                    shown[j].clone(),
-                    name_y,
-                    ls,
-                    Part::AxisLabel,
-                    (Emphasis::Muted, c.pal.muted),
+                    (
+                        name,
+                        tops[j] + name_dy,
+                        ls,
+                        Part::AxisLabel,
+                        (Emphasis::Muted, c.pal.muted),
+                    ),
+                    nw,
                 ),
                 (
-                    value_line(short, with_share[s], n),
-                    value_y,
-                    vs,
-                    Part::Value,
-                    c.value_color(hl),
+                    (
+                        value,
+                        tops[j] + value_dy,
+                        vs,
+                        Part::Value,
+                        c.value_color(hl),
+                    ),
+                    vw,
                 ),
             ];
-            for (text, y, style, part, color) in lines {
-                if text.is_empty() || c.width_of(&text, style) > space {
+            for ((text, y, style, part, color), w) in lines {
+                let r = text_rect(w, x, y, style, anchor);
+                if text.is_empty() || !clear(&r) {
                     continue;
-                }
-                let r = text_rect(c.width_of(&text, style), x, y, style, anchor);
-                if named_links.iter().any(|(_, b)| b.crosses(&r)) {
-                    let patch = r.with_outset((KNOCKOUT_PAD, KNOCKOUT_PAD));
-                    c.items.push(
-                        Item::new(
-                            Part::Knockout,
-                            Shape::Rect {
-                                rect: patch,
-                                radius: 0.0,
-                                corners: Corners::All,
-                            },
-                            Emphasis::Card,
-                            c.pal.card,
-                        )
-                        .grow(Grow::Fade),
-                    );
-                    boxes.push(patch);
                 }
                 boxes.push(r);
                 let at = c.items.len();
@@ -727,7 +794,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
     }
 
     // The named flow's count on its ribbon, where it fits clear of the
-    // node labels and their patches.
+    // node labels and of another named flow's count.
     for (i, band) in &named_links {
         let l = &g.links[*i];
         let text = match &l.label {
