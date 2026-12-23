@@ -1,0 +1,35 @@
+# cargo-nextest's settings, read by the macOS job's test passes (ci.yml).
+#
+# nextest runs every test in a process of its own, and tests from different
+# binaries at once. What tests share inside one process does not reach the
+# next, so the sharing this workspace relies on is kept here instead.
+
+[profile.default]
+# compose_warp_wheel.rs replays every recording once, in a static OnceLock
+# its tests share (`seen()`), and the replay is minutes of CPU. One process
+# per test would replay it all again for each test, so nextest leaves this
+# binary out: a pass that includes tiles-term's invisible-screen tests must
+# also run `cargo test --test compose_warp_wheel`.
+default-filter = "not binary_id(tiles-term::compose_warp_wheel)"
+
+[test-groups]
+# tests/pane.rs takes the ONE_AT_A_TIME lock so that one pane draws at a
+# time; a lock inside one process cannot hold back another.
+pane = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = "binary_id(tiles-cli::pane)"
+test-group = "pane"
+
+# The golden test prints a SKIPPED line when the runner's fonts differ from
+# the record; nextest would hide a passing test's output.
+[[profile.default.overrides]]
+filter = "binary_id(tiles-engine::golden) and test(=worst_cases_beyond_inter_match_their_macos_baselines)"
+success-output = "immediate"
+
+[profile.ci]
+# Run every test even after a failure, so one run shows every failing test.
+fail-fast = false
+
+[profile.ci.junit]
+path = "junit.xml"

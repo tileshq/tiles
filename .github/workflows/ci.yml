@@ -201,8 +201,9 @@ jobs:
     if: ${{ vars.PUBLIC == 'true' && !cancelled() && needs.plan.result != 'skipped' && needs.main-gate.outputs.skip != 'true' && needs.plan.outputs.skip-build != 'true' }}
     runs-on: macos-15
     # The tests alone took about 30 minutes warm, and 25 cold, in the job
-    # this one replaces; clippy adds a few.
-    timeout-minutes: 60
+    # this one replaces; clippy adds a few. Trial: the compose_warp_wheel
+    # measurement at the end adds up to 40 more.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -217,20 +218,42 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: clippy with the invisible screen, warnings as errors
         run: cargo clippy -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --all-targets --locked -- -D warnings
+      # Trial (do not merge): cargo-nextest runs the tests of every binary at
+      # once, where cargo test runs one binary after another. What tests
+      # share inside one process is kept in .config/nextest.toml. Both
+      # passes run even when the first fails, so each is measured.
+      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        with:
+          tool: cargo-nextest@0.9.146
       - name: tests
         env:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
-        run: cargo test --workspace --locked
+        shell: bash
+        run: |
+          status=0
+          cargo nextest run --workspace --locked --profile ci || status=$?
+          cp target/nextest/ci/junit.xml "$RUNNER_TEMP/junit-tests.xml" || true
+          exit "$status"
+      # No crate has a doctest today, and nextest runs none.
+      - name: doctests
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --doc
       # tiles-term has no macOS code (no target_os) and its tests start no
       # process, so its invisible-screen tests run in test (Linux) alone,
       # about 9 of this pass's minutes. Its compose code is still built here
       # through tiles-cli/compose, and linted by the clippy step above.
       - name: tests with the invisible screen
+        if: ${{ !cancelled() }}
         env:
           PROPTEST_CASES: "256"
           PROPTEST_RNG_SEED: "20261214"
-        run: cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked
+        shell: bash
+        run: |
+          status=0
+          cargo nextest run -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked --profile ci || status=$?
+          cp target/nextest/ci/junit.xml "$RUNNER_TEMP/junit-invisible.xml" || true
+          exit "$status"
       - name: Keep the images of a failed comparison
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -238,6 +261,47 @@ jobs:
           name: golden-diff-macOS
           path: target/tmp/golden-diff
           if-no-files-found: ignore
+      # Trial: each test nextest failed, once more under cargo test, so a
+      # failure can be told apart from one nextest's way of running causes.
+      - name: Each failed test again under cargo test
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 30
+        shell: bash
+        env:
+          PROPTEST_CASES: "256"
+          PROPTEST_RNG_SEED: "20261214"
+        run: |
+          python3 - "$RUNNER_TEMP" <<'EOF'
+          import os, pathlib, subprocess, sys, xml.etree.ElementTree as ET
+          tmp = pathlib.Path(sys.argv[1])
+          passes = {
+              "junit-tests.xml": ["--workspace"],
+              "junit-invisible.xml": ["-p", "tiles-bench", "-p", "tiles-cli", "-p", "tiles-engine", "-p", "tiles-mcp",
+                                      "--features", "tiles-bench/compose,tiles-cli/compose,tiles-engine/compose"],
+          }
+          lines = ["| pass | test | under cargo test |", "|---|---|---|"]
+          for file, args in passes.items():
+              if not (tmp / file).exists():
+                  continue
+              for suite in ET.parse(tmp / file).getroot().iter("testsuite"):
+                  rest = suite.get("name", "").partition("::")[2]
+                  target = ["--lib"] if not rest else ["--bin", rest[4:]] if rest.startswith("bin/") else ["--test", rest]
+                  for case in suite.iter("testcase"):
+                      if case.find("failure") is None and case.find("error") is None:
+                          continue
+                      argv = ["cargo", "test", *args, "--locked", *target, "--", "--exact", case.get("name")]
+                      print("::group::" + " ".join(argv), flush=True)
+                      try:
+                          said = "passed" if subprocess.run(argv, timeout=600).returncode == 0 else "failed"
+                      except subprocess.TimeoutExpired:
+                          said = "timed out"
+                      print("::endgroup::", flush=True)
+                      print(f"{file} {suite.get('name')} {case.get('name')}: {said} under cargo test", flush=True)
+                      lines.append(f"| {file} | `{suite.get('name')}` `{case.get('name')}` | {said} |")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write("\n".join(lines) + "\n")
+          EOF
       # A Keychain that is locked or refuses (ADR-074), with a throwaway
       # keychain. This step alone sets the variable the test requires, and
       # fails unless the test ran.
@@ -253,6 +317,33 @@ jobs:
         run: sh scripts/test_install.sh
       - name: installer package
         run: sh scripts/test_package.sh
+      # Trial: what compose_warp_wheel costs under each runner. This job
+      # leaves it to test (Linux), so these steps only measure it.
+      - name: Build tiles-term's invisible-screen tests
+        if: ${{ !cancelled() }}
+        run: cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked --no-run
+      - name: compose_warp_wheel under cargo test, one process
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 20
+        run: cargo test -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked --test compose_warp_wheel
+      - name: compose_warp_wheel under nextest, a process per test
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 40
+        shell: bash
+        run: |
+          status=0
+          cargo nextest run -p tiles-bench -p tiles-cli -p tiles-engine -p tiles-mcp -p tiles-term --features tiles-bench/compose,tiles-cli/compose,tiles-engine/compose --locked --profile ci --ignore-default-filter --test compose_warp_wheel || status=$?
+          cp target/nextest/ci/junit.xml "$RUNNER_TEMP/junit-wheel.xml" || true
+          exit "$status"
+      - name: Keep nextest's reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nextest-junit-macOS
+          path: ${{ runner.temp }}/junit-*.xml
+          if-no-files-found: ignore
 
   # The paint and stream benches of a pull request against its base, both
   # built here and run in turns on this one runner (ADR-181). It fails when a
