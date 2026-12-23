@@ -1,0 +1,51 @@
+GROK-B22 job C2r
+plain build
+TILES_DESIGN_PACK unset
+TILES_COMPOSE=1
+TILES_COMPOSE_EARLY unset
+Grok weekly %: N/A
+job start Wed Dec 23 08:41:00 PST 2026
+job end Wed Dec 23 08:43 PST 2026
+
+SHAs
+- PR 119 7878277ac86258c5fe288c0dca914300badc58e8 --release --features compose -> tiles-7878277a-compose, wall 46.5s
+- main pinned e518a8504c5e1bc9c4440e4876816825bc2fef30 --release --features compose -> tiles-e518a850-compose, wall 46.5s
+- moved heads: origin/main is c57c1669dd6c3ce65b07a07a3ed5858b771accd2; pinned e518a850 was built and run. PR 119 head still 7878277a. PR 203 moved to abd973be; A jobs skipped.
+
+Doctor lines (from batch doctor, plain build)
+- terminal: ghostty, route kitty-placeholders
+- cell size: 8x17 device px
+- scale: 1 device px a CSS px
+- CELL=8x17
+
+prompts_now at job start: no password, Gatekeeper, or Automation dialog. C2r-start.png taken. A Dock Tile Extension notification was on screen and was not clicked.
+
+Card: multi-line.json, TILES_COLS=80 TILES_ROWS=32, TILES_CELL_PX=8x17, TILES_DRAW=block. Card size 34x22. S4 codex --version replies codex-cli 0.163.0.
+
+Window: requested Ghostty 80x40. Actual start size cols=80 rows=39, because the 1280x800 display clamps the window. Resize heights used rows*17 px as specified.
+
+Scored run
+When typed-rows read 4, both builds already had the trace line "early: two blocks". Resize was not done. One still was taken. Both builds VOID the same way on the first case (grow). C2r stopped after that rule. The later cases were also opened and each hit the same early line at typed-rows 4; those stills are included.
+
+Counts on the scored traces
+- hold: resized: 0
+- hold: resized, as typed: 0
+- hold: 4 s: 0
+- hold: stalled: 0
+- early: 1 on every scored trace, text "early: two blocks"
+- box row: S4 input box is the 3rd row from the foot. Void stills show "> input box (39 rows)" on that row, with S4's foot bar on the last row.
+
+Early lines
+- PR 119 grow: 585.5 early: two blocks
+- main grow: 604.2 early: two blocks
+- PR 119 up: 573.8 early: two blocks
+- main up: 594.1 early: two blocks
+- PR 119 shrink: 565.3 early: two blocks
+- main shrink: 585.4 early: two blocks
+
+First pass, not scored
+A first pass wrote a pre-fence instruction line into block.txt because that line contains the characters ```tiles. On that pass the early line was not yet in the trace when typed-rows read 4, so the windows were resized. Those stills and logs are under stills-firstpass/ and logs/firstpass/. The scored run uses a block that starts at the ```tiles fence.
+
+Stills: C2r-start.png, C2r-probe.png, scored void stills C2r-<build>-<case>-void.png, plus first-pass stills.
+
+Grok % after job: N/A

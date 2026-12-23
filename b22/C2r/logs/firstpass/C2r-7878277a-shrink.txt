@@ -1,0 +1,16 @@
+pid 25587
+typed-rows 4
+no early line; resizing
+644x612
+typed-rows end 26 block lines 26
+size cols=80 rows=39
+card cdca08 34x22
+count [hold: resized, as typed] 0
+count [hold: resized] 1
+count [hold: 4 s] 1
+count [hold: stalled] 0
+count [early:] 1
+    894.1 hold: resized
+    911.5 early: two blocks
+   4558.8 hold: 4 s
+done 7878277a shrink

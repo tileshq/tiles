@@ -1,0 +1,17 @@
+pid 25240
+typed-rows 4
+no early line; resizing
+644x699
+644x680
+typed-rows end 26 block lines 26
+size cols=80 rows=39
+card f5b3f6 34x22
+count [hold: resized, as typed] 0
+count [hold: resized] 1
+count [hold: 4 s] 1
+count [hold: stalled] 0
+count [early:] 1
+    920.4 early: two blocks
+   1351.0 hold: resized
+   4975.9 hold: 4 s
+done e518a850 up

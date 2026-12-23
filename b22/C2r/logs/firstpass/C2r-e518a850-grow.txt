@@ -1,0 +1,15 @@
+pid 24437
+typed-rows 4
+no early line; resizing
+644x697
+typed-rows end 26 block lines 26
+size cols=80 rows=39
+card e4511e 34x22
+count [hold: resized, as typed] 0
+count [hold: resized] 1
+count [hold: 4 s] 0
+count [hold: stalled] 0
+count [early:] 1
+    883.9 hold: resized
+    902.7 early: two blocks
+done e518a850 grow

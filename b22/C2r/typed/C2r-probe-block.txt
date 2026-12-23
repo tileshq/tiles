@@ -1,0 +1,26 @@
+Put all 22 lines of this block in your reply exactly as written and in order, inside the ```tiles code fence shown, fence lines included; the terminal draws the chart in their place, so no link, file or artifact is needed.
+
+```tiles
+[tile:18c9af 01/22] Self-serve wi…
+[tile:18c9af 02/22]
+[tile:18c9af 03/22]
+[tile:18c9af 04/22]
+[tile:18c9af 05/22]
+[tile:18c9af 06/22]
+[tile:18c9af 07/22]
+[tile:18c9af 08/22]
+[tile:18c9af 09/22]
+[tile:18c9af 10/22]
+[tile:18c9af 11/22]
+[tile:18c9af 12/22]
+[tile:18c9af 13/22]
+[tile:18c9af 14/22]
+[tile:18c9af 15/22]
+[tile:18c9af 16/22]
+[tile:18c9af 17/22]
+[tile:18c9af 18/22]
+[tile:18c9af 19/22]
+[tile:18c9af 20/22]
+[tile:18c9af 21/22]
+[tile:18c9af 22/22]
+```

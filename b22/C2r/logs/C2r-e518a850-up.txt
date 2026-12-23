@@ -1,0 +1,4 @@
+pid 26793
+typed-rows 4
+VOID early line present; did not resize
+    594.1 early: two blocks

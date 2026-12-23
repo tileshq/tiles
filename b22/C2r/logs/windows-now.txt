@@ -1,0 +1,6 @@
+511	25	Control Center	Item-0	1049	0	31	30
+511	25	Control Center	BentoBox-0	1080	0	42	30
+511	25	Control Center	Clock	1122	0	158	30
+188	24	Window Server	Menubar	0	0	1280	30
+572	21	Notification Center	Notification Center	0	0	1280	800
+510	20	Dock	Dock	0	0	1280	800

@@ -1,0 +1,4 @@
+tiles session 189506a3c8609b50 on the kitty-placeholders route, 39 rows by 80 columns
+compose: drawn by the placeholder-steps sink
+compose: entrance 28 frames, 16.7 ms apart (60 fps)
+    585.5 early: two blocks
