@@ -1,0 +1,126 @@
+tiles session 18dd6786fc033ba8 on the kitty-precut route, 35 rows by 52 columns
+  48168.1 f5f90f in the cache
+  48168.1 f5f90f rows 1..=22 of None asked of the cutter
+  48168.1 f5f90f rows 1..=22 of Some(1) asked of the cutter
+  48168.1 f5f90f rows 1..=22 of Some(2) asked of the cutter
+  48168.1 f5f90f rows 1..=22 of Some(3) asked of the cutter
+  48168.1 f5f90f rows 1..=22 of Some(4) asked of the cutter
+  48168.1 f5f90f rows 1..=22 of Some(5) asked of the cutter
+  48168.1 f5f90f rows 1..=22 of Some(6) asked of the cutter
+  48168.1 f5f90f rows 1..=22 of Some(7) asked of the cutter
+  48168.1 f5f90f rows 1..=22 of Some(8) asked of the cutter
+  48181.5 f5f90f rows 1..=22 of None cut
+  48181.5 f5f90f rows 1..=22 of Some(1) cut
+  48181.5 f5f90f rows 1..=22 of Some(2) cut
+  48181.5 f5f90f rows 1..=22 of Some(3) cut
+  48181.5 f5f90f rows 1..=22 of Some(4) cut
+  48181.5 f5f90f rows 1..=22 of Some(5) cut
+  48181.5 f5f90f rows 1..=22 of Some(6) cut
+  48181.5 f5f90f rows 1..=22 of Some(7) cut
+  48203.5 f5f90f rows 1..=22 of Some(8) cut
+  48219.6 f5f90f entrance of 8 frames queued
+  48277.8 595a71 in the cache
+  48277.8 595a71 rows 1..=22 of None asked of the cutter
+  48277.8 595a71 rows 1..=22 of Some(1) asked of the cutter
+  48277.8 595a71 rows 1..=22 of Some(2) asked of the cutter
+  48277.8 595a71 rows 1..=22 of Some(3) asked of the cutter
+  48277.8 595a71 rows 1..=22 of Some(4) asked of the cutter
+  48277.8 595a71 rows 1..=22 of Some(5) asked of the cutter
+  48277.8 595a71 rows 1..=22 of Some(6) asked of the cutter
+  48277.8 595a71 rows 1..=22 of Some(7) asked of the cutter
+  48277.8 595a71 rows 1..=22 of Some(8) asked of the cutter
+  48277.8 f5f90f entrance in the terminal
+  48284.4 595a71 rows 1..=22 of None cut
+  48284.4 595a71 rows 1..=22 of Some(1) cut
+  48325.5 595a71 rows 1..=22 of Some(2) cut
+  48325.5 595a71 rows 1..=22 of Some(3) cut
+  48325.5 595a71 rows 1..=22 of Some(4) cut
+  48325.5 595a71 rows 1..=22 of Some(5) cut
+  48325.5 595a71 rows 1..=22 of Some(6) cut
+  48325.5 595a71 rows 1..=22 of Some(7) cut
+  48325.5 595a71 rows 1..=22 of Some(8) cut
+  48327.9 595a71 entrance of 8 frames queued
+  48379.3 595a71 entrance in the terminal
+  62250.7 row 22 written back from column 5 over 5 columns
+  63014.3 row 23 written back from column 5 over 2 columns
+  63126.6 row 23 written back from column 5 over 5 columns
+  63419.7 row 26 written back from column 5 over 5 columns
+  63723.9 row 26 written back from column 5 over 2 columns
+  64041.2 row 26 written back from column 5 over 5 columns
+  64533.6 row 26 written back from column 5 over 5 columns
+  64838.2 row 26 written back from column 5 over 8 columns
+  64940.5 row 26 written back from column 5 over 2 columns
+  65363.7 row 26 written back from column 5 over 12 columns
+  65363.7 595a71 entrance starts
+  65363.7 595a71 rows 1 to 1 placed frame 1 at screen row 25
+  65447.2 595a71 rows 1 to 1 placed frame 2 at screen row 25
+  65486.3 595a71 rows 1 to 1 placed frame 3 at screen row 25
+  65524.7 595a71 rows 1 to 1 placed frame 4 at screen row 25
+  65563.8 595a71 rows 1 to 1 placed frame 5 at screen row 25
+  65646.4 595a71 rows 1 to 1 placed frame 6 at screen row 25
+  65670.9 595a71 rows 1 to 1 placed frame 7 at screen row 25
+  65723.4 595a71 rows 1 to 1 placed frame 8 at screen row 25
+  65764.2 595a71 rows 1 to 1 placed settled at screen row 25
+  65764.2 595a71 entrance over
+  65815.4 row 26 written back from column 5 over 2 columns
+  65921.6 row 26 written back from column 5 over 5 columns
+  65921.6 595a71 rows 1 to 4 placed settled at screen row 22
+  66022.3 row 26 written back from column 5 over 18 columns
+  66022.3 595a71 rows 1 to 5 placed settled at screen row 21
+  66123.7 row 26 written back from column 5 over 9 columns
+  66226.9 row 26 written back from column 5 over 15 columns
+  66226.9 595a71 rows 1 to 6 placed settled at screen row 20
+  66322.7 595a71 rows 7 to 8 placed settled at screen row 26
+  66439.8 row 26 written back from column 5 over 44 columns
+  66439.8 row 27 written back from column 5 over 44 columns
+  66439.8 row 27 written back from column 5 over 44 columns
+  66439.8 595a71 rows 1 to 7 placed settled at screen row 19
+  66528.9 row 26 written back from column 5 over 12 columns
+  66528.9 595a71 rows 1 to 8 placed settled at screen row 18
+  66639.2 row 26 written back from column 5 over 5 columns
+  66733.5 row 26 written back from column 5 over 16 columns
+  66733.5 595a71 rows 1 to 9 placed settled at screen row 17
+  66838.9 row 26 written back from column 5 over 12 columns
+  66838.9 595a71 rows 1 to 10 placed settled at screen row 16
+  66936.5 595a71 rows 11 to 12 placed settled at screen row 26
+  67039.2 row 26 written back from column 5 over 44 columns
+  67039.2 row 27 written back from column 5 over 44 columns
+  67039.2 row 27 written back from column 5 over 44 columns
+  67039.2 595a71 rows 1 to 11 placed settled at screen row 15
+  67160.4 row 26 written back from column 5 over 15 columns
+  67160.4 595a71 rows 1 to 12 placed settled at screen row 14
+  67239.4 row 26 written back from column 5 over 10 columns
+  67239.4 595a71 rows 1 to 13 placed settled at screen row 13
+  67342.0 row 26 written back from column 5 over 5 columns
+  67443.4 595a71 rows 14 to 15 placed settled at screen row 26
+  67815.3 row 26 written back from column 5 over 44 columns
+  67815.3 row 27 written back from column 5 over 44 columns
+  67815.3 row 27 written back from column 5 over 44 columns
+  67815.3 595a71 rows 1 to 14 placed settled at screen row 12
+  67921.0 row 26 written back from column 5 over 2 columns
+  68023.2 row 26 written back from column 5 over 5 columns
+  68023.2 595a71 rows 1 to 16 placed settled at screen row 10
+  68124.5 row 26 written back from column 5 over 12 columns
+  68124.5 595a71 rows 1 to 18 placed settled at screen row 8
+  68219.3 row 26 written back from column 5 over 2 columns
+  68323.4 row 26 written back from column 5 over 15 columns
+  68323.4 595a71 rows 1 to 19 placed settled at screen row 7
+  68427.3 row 26 written back from column 5 over 6 columns
+  68522.7 row 26 written back from column 5 over 18 columns
+  68522.7 595a71 rows 1 to 20 placed settled at screen row 6
+  68622.1 row 26 written back from column 5 over 12 columns
+  68622.1 595a71 rows 1 to 21 placed settled at screen row 5
+  68724.1 row 26 written back from column 5 over 2 columns
+  68821.8 row 24 written back from column 5 over 44 columns
+  68821.8 row 25 written back from column 5 over 44 columns
+  68821.8 row 26 written back from column 5 over 15 columns
+  68821.8 595a71 rows 1 to 21 placed settled at screen row 3
+  68838.4 595a71 whole: rows 1 to 22 from screen row 3
+  68838.4 595a71 rows 1 to 22 placed settled at screen row 3
+  69021.7 row 24 written back from column 5 over 44 columns
+  69021.7 595a71 rows 1 to 22 placed settled at screen row 2
+  69114.0 row 23 written back from column 5 over 44 columns
+  69114.0 595a71 rows 1 to 22 placed settled at screen row 1
+  69151.6 row 21 written back from column 5 over 44 columns
+  69151.6 row 22 written back from column 5 over 44 columns
+  69151.6 595a71 rows 3 to 22 placed settled at screen row 1

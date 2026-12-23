@@ -1,0 +1,43 @@
+tiles session 18ee29842f370030 on the kitty-precut route, 35 rows by 52 columns
+ 215858.4 c3f5d1 in the cache
+ 215858.4 c3f5d1 rows 1..=22 of None asked of the cutter
+ 215858.4 c3f5d1 rows 1..=22 of Some(1) asked of the cutter
+ 215858.4 c3f5d1 rows 1..=22 of Some(2) asked of the cutter
+ 215858.4 c3f5d1 rows 1..=22 of Some(3) asked of the cutter
+ 215858.4 c3f5d1 rows 1..=22 of Some(4) asked of the cutter
+ 215858.4 c3f5d1 rows 1..=22 of Some(5) asked of the cutter
+ 215858.4 c3f5d1 rows 1..=22 of Some(6) asked of the cutter
+ 215858.4 c3f5d1 rows 1..=22 of Some(7) asked of the cutter
+ 215858.4 c3f5d1 rows 1..=22 of Some(8) asked of the cutter
+ 215884.3 c3f5d1 rows 1..=22 of None cut
+ 215884.3 c3f5d1 rows 1..=22 of Some(1) cut
+ 215884.3 c3f5d1 rows 1..=22 of Some(2) cut
+ 215884.3 c3f5d1 rows 1..=22 of Some(3) cut
+ 215884.3 c3f5d1 rows 1..=22 of Some(4) cut
+ 215884.3 c3f5d1 rows 1..=22 of Some(5) cut
+ 215884.3 c3f5d1 rows 1..=22 of Some(6) cut
+ 215884.3 c3f5d1 rows 1..=22 of Some(7) cut
+ 215884.3 c3f5d1 rows 1..=22 of Some(8) cut
+ 215910.5 1b74fc in the cache
+ 215910.5 c3f5d1 entrance of 8 frames queued
+ 215910.5 1b74fc rows 1..=22 of None asked of the cutter
+ 215910.5 1b74fc rows 1..=22 of Some(1) asked of the cutter
+ 215910.5 1b74fc rows 1..=22 of Some(2) asked of the cutter
+ 215910.5 1b74fc rows 1..=22 of Some(3) asked of the cutter
+ 215910.5 1b74fc rows 1..=22 of Some(4) asked of the cutter
+ 215910.5 1b74fc rows 1..=22 of Some(5) asked of the cutter
+ 215910.5 1b74fc rows 1..=22 of Some(6) asked of the cutter
+ 215910.5 1b74fc rows 1..=22 of Some(7) asked of the cutter
+ 215910.5 1b74fc rows 1..=22 of Some(8) asked of the cutter
+ 215922.8 1b74fc rows 1..=22 of None cut
+ 215922.8 1b74fc rows 1..=22 of Some(1) cut
+ 215922.8 1b74fc rows 1..=22 of Some(2) cut
+ 215922.8 1b74fc rows 1..=22 of Some(3) cut
+ 215922.8 1b74fc rows 1..=22 of Some(4) cut
+ 215939.7 1b74fc rows 1..=22 of Some(5) cut
+ 215939.7 1b74fc rows 1..=22 of Some(6) cut
+ 215939.7 1b74fc rows 1..=22 of Some(7) cut
+ 215939.7 1b74fc rows 1..=22 of Some(8) cut
+ 215965.5 1b74fc entrance of 8 frames queued
+ 215965.5 c3f5d1 entrance in the terminal
+ 216075.0 1b74fc entrance in the terminal

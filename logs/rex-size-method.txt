@@ -1,0 +1,7 @@
+Rex sized by keyboard font steps plus System Events window geometry (Accessibility on this VM):
+- Onboarding completed with Return only (Continue / Start Using Rex).
+- Default window 867x558 printed stty 32 118.
+- Minimum width is 480 px (setting 400/300 stayed 480).
+- Reset font (Cmd+0), then Cmd+= three times.
+- Window moved to 40,30 and sized to 510x698.
+- stty size printed 35 52.

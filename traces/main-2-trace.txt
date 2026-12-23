@@ -1,0 +1,321 @@
+tiles session 18d755db602157e8 on the kitty-precut route, 35 rows by 52 columns
+ 140915.1 7fc026 in the cache
+ 140915.1 7fc026 rows 1..=22 of None asked of the cutter
+ 140915.1 7fc026 rows 1..=22 of Some(1) asked of the cutter
+ 140915.1 7fc026 rows 1..=22 of Some(2) asked of the cutter
+ 140915.1 7fc026 rows 1..=22 of Some(3) asked of the cutter
+ 140915.1 7fc026 rows 1..=22 of Some(4) asked of the cutter
+ 140915.1 7fc026 rows 1..=22 of Some(5) asked of the cutter
+ 140915.1 7fc026 rows 1..=22 of Some(6) asked of the cutter
+ 140915.1 7fc026 rows 1..=22 of Some(7) asked of the cutter
+ 140915.1 7fc026 rows 1..=22 of Some(8) asked of the cutter
+ 140967.7 7fc026 rows 1..=22 of None cut
+ 140967.7 7fc026 rows 1..=22 of Some(1) cut
+ 140967.7 7fc026 rows 1..=22 of Some(2) cut
+ 140967.7 7fc026 rows 1..=22 of Some(3) cut
+ 140967.7 7fc026 rows 1..=22 of Some(4) cut
+ 140967.7 7fc026 rows 1..=22 of Some(5) cut
+ 140967.7 7fc026 rows 1..=22 of Some(6) cut
+ 140967.7 7fc026 rows 1..=22 of Some(7) cut
+ 140967.7 7fc026 rows 1..=22 of Some(8) cut
+ 140967.9 7fc026 entrance of 8 frames queued
+ 141019.7 d5277d in the cache
+ 141019.7 d5277d rows 1..=22 of None asked of the cutter
+ 141019.7 d5277d rows 1..=22 of Some(1) asked of the cutter
+ 141019.7 d5277d rows 1..=22 of Some(2) asked of the cutter
+ 141019.7 d5277d rows 1..=22 of Some(3) asked of the cutter
+ 141019.7 d5277d rows 1..=22 of Some(4) asked of the cutter
+ 141019.7 d5277d rows 1..=22 of Some(5) asked of the cutter
+ 141019.7 d5277d rows 1..=22 of Some(6) asked of the cutter
+ 141019.7 d5277d rows 1..=22 of Some(7) asked of the cutter
+ 141019.7 d5277d rows 1..=22 of Some(8) asked of the cutter
+ 141019.7 7fc026 entrance in the terminal
+ 141041.2 d5277d rows 1..=22 of None cut
+ 141041.2 d5277d rows 1..=22 of Some(1) cut
+ 141041.2 d5277d rows 1..=22 of Some(2) cut
+ 141041.2 d5277d rows 1..=22 of Some(3) cut
+ 141041.2 d5277d rows 1..=22 of Some(4) cut
+ 141041.2 d5277d rows 1..=22 of Some(5) cut
+ 141041.2 d5277d rows 1..=22 of Some(6) cut
+ 141041.2 d5277d rows 1..=22 of Some(7) cut
+ 141041.2 d5277d rows 1..=22 of Some(8) cut
+ 141077.0 d5277d entrance of 8 frames queued
+ 141131.3 d5277d entrance in the terminal
+ 147116.2 a7971e in the cache
+ 147116.2 a7971e rows 1..=22 of None asked of the cutter
+ 147116.2 a7971e rows 1..=22 of Some(1) asked of the cutter
+ 147116.2 a7971e rows 1..=22 of Some(2) asked of the cutter
+ 147116.2 a7971e rows 1..=22 of Some(3) asked of the cutter
+ 147116.2 a7971e rows 1..=22 of Some(4) asked of the cutter
+ 147116.2 a7971e rows 1..=22 of Some(5) asked of the cutter
+ 147116.2 a7971e rows 1..=22 of Some(6) asked of the cutter
+ 147116.2 a7971e rows 1..=22 of Some(7) asked of the cutter
+ 147116.2 a7971e rows 1..=22 of Some(8) asked of the cutter
+ 147159.9 a7971e rows 1..=22 of None cut
+ 147159.9 a7971e rows 1..=22 of Some(1) cut
+ 147159.9 a7971e rows 1..=22 of Some(2) cut
+ 147159.9 a7971e rows 1..=22 of Some(3) cut
+ 147159.9 a7971e rows 1..=22 of Some(4) cut
+ 147159.9 a7971e rows 1..=22 of Some(5) cut
+ 147159.9 a7971e rows 1..=22 of Some(6) cut
+ 147159.9 a7971e rows 1..=22 of Some(7) cut
+ 147159.9 a7971e rows 1..=22 of Some(8) cut
+ 147172.8 a894fe in the cache
+ 147172.8 a7971e entrance of 8 frames queued
+ 147172.8 a894fe rows 1..=22 of None asked of the cutter
+ 147172.8 a894fe rows 1..=22 of Some(1) asked of the cutter
+ 147172.8 a894fe rows 1..=22 of Some(2) asked of the cutter
+ 147172.8 a894fe rows 1..=22 of Some(3) asked of the cutter
+ 147172.8 a894fe rows 1..=22 of Some(4) asked of the cutter
+ 147172.8 a894fe rows 1..=22 of Some(5) asked of the cutter
+ 147172.8 a894fe rows 1..=22 of Some(6) asked of the cutter
+ 147172.8 a894fe rows 1..=22 of Some(7) asked of the cutter
+ 147172.8 a894fe rows 1..=22 of Some(8) asked of the cutter
+ 147203.2 a894fe rows 1..=22 of None cut
+ 147203.2 a894fe rows 1..=22 of Some(1) cut
+ 147203.2 a894fe rows 1..=22 of Some(2) cut
+ 147203.2 a894fe rows 1..=22 of Some(3) cut
+ 147203.2 a894fe rows 1..=22 of Some(4) cut
+ 147203.2 a894fe rows 1..=22 of Some(5) cut
+ 147203.2 a894fe rows 1..=22 of Some(6) cut
+ 147203.2 a894fe rows 1..=22 of Some(7) cut
+ 147203.2 a894fe rows 1..=22 of Some(8) cut
+ 147229.0 a894fe entrance of 8 frames queued
+ 147229.0 a7971e entrance in the terminal
+ 147334.4 a894fe entrance in the terminal
+ 178334.3 5ff983 in the cache
+ 178334.3 5ff983 rows 1..=22 of None asked of the cutter
+ 178334.3 5ff983 rows 1..=22 of Some(1) asked of the cutter
+ 178334.3 5ff983 rows 1..=22 of Some(2) asked of the cutter
+ 178334.3 5ff983 rows 1..=22 of Some(3) asked of the cutter
+ 178334.3 5ff983 rows 1..=22 of Some(4) asked of the cutter
+ 178334.3 5ff983 rows 1..=22 of Some(5) asked of the cutter
+ 178334.3 5ff983 rows 1..=22 of Some(6) asked of the cutter
+ 178334.3 5ff983 rows 1..=22 of Some(7) asked of the cutter
+ 178334.3 5ff983 rows 1..=22 of Some(8) asked of the cutter
+ 178364.3 5ff983 rows 1..=22 of None cut
+ 178364.3 5ff983 rows 1..=22 of Some(1) cut
+ 178364.3 5ff983 rows 1..=22 of Some(2) cut
+ 178364.3 5ff983 rows 1..=22 of Some(3) cut
+ 178364.3 5ff983 rows 1..=22 of Some(4) cut
+ 178364.3 5ff983 rows 1..=22 of Some(5) cut
+ 178364.3 5ff983 rows 1..=22 of Some(6) cut
+ 178364.3 5ff983 rows 1..=22 of Some(7) cut
+ 178364.3 5ff983 rows 1..=22 of Some(8) cut
+ 178385.4 5ff983 entrance of 8 frames queued
+ 178440.5 5ab038 in the cache
+ 178440.5 5ab038 rows 1..=22 of None asked of the cutter
+ 178440.5 5ab038 rows 1..=22 of Some(1) asked of the cutter
+ 178440.5 5ab038 rows 1..=22 of Some(2) asked of the cutter
+ 178440.5 5ab038 rows 1..=22 of Some(3) asked of the cutter
+ 178440.5 5ab038 rows 1..=22 of Some(4) asked of the cutter
+ 178440.5 5ab038 rows 1..=22 of Some(5) asked of the cutter
+ 178440.5 5ab038 rows 1..=22 of Some(6) asked of the cutter
+ 178440.5 5ab038 rows 1..=22 of Some(7) asked of the cutter
+ 178440.5 5ab038 rows 1..=22 of Some(8) asked of the cutter
+ 178440.5 5ff983 entrance in the terminal
+ 178484.4 5ab038 rows 1..=22 of None cut
+ 178484.4 5ab038 rows 1..=22 of Some(1) cut
+ 178484.4 5ab038 rows 1..=22 of Some(2) cut
+ 178484.4 5ab038 rows 1..=22 of Some(3) cut
+ 178484.4 5ab038 rows 1..=22 of Some(4) cut
+ 178484.4 5ab038 rows 1..=22 of Some(5) cut
+ 178484.4 5ab038 rows 1..=22 of Some(6) cut
+ 178484.4 5ab038 rows 1..=22 of Some(7) cut
+ 178484.4 5ab038 rows 1..=22 of Some(8) cut
+ 178496.3 5ab038 entrance of 8 frames queued
+ 178551.7 5ab038 entrance in the terminal
+ 184784.9 96cb09 in the cache
+ 184784.9 96cb09 rows 1..=22 of None asked of the cutter
+ 184784.9 96cb09 rows 1..=22 of Some(1) asked of the cutter
+ 184784.9 96cb09 rows 1..=22 of Some(2) asked of the cutter
+ 184784.9 96cb09 rows 1..=22 of Some(3) asked of the cutter
+ 184784.9 96cb09 rows 1..=22 of Some(4) asked of the cutter
+ 184784.9 96cb09 rows 1..=22 of Some(5) asked of the cutter
+ 184784.9 96cb09 rows 1..=22 of Some(6) asked of the cutter
+ 184784.9 96cb09 rows 1..=22 of Some(7) asked of the cutter
+ 184784.9 96cb09 rows 1..=22 of Some(8) asked of the cutter
+ 184804.1 96cb09 rows 1..=22 of None cut
+ 184804.1 96cb09 rows 1..=22 of Some(1) cut
+ 184804.1 96cb09 rows 1..=22 of Some(2) cut
+ 184804.1 96cb09 rows 1..=22 of Some(3) cut
+ 184804.1 96cb09 rows 1..=22 of Some(4) cut
+ 184804.1 96cb09 rows 1..=22 of Some(5) cut
+ 184804.1 96cb09 rows 1..=22 of Some(6) cut
+ 184804.1 96cb09 rows 1..=22 of Some(7) cut
+ 184804.1 96cb09 rows 1..=22 of Some(8) cut
+ 184840.3 96cb09 entrance of 8 frames queued
+ 184892.5 873d8c in the cache
+ 184892.5 873d8c rows 1..=22 of None asked of the cutter
+ 184892.5 873d8c rows 1..=22 of Some(1) asked of the cutter
+ 184892.5 873d8c rows 1..=22 of Some(2) asked of the cutter
+ 184892.5 873d8c rows 1..=22 of Some(3) asked of the cutter
+ 184892.5 873d8c rows 1..=22 of Some(4) asked of the cutter
+ 184892.5 873d8c rows 1..=22 of Some(5) asked of the cutter
+ 184892.5 873d8c rows 1..=22 of Some(6) asked of the cutter
+ 184892.5 873d8c rows 1..=22 of Some(7) asked of the cutter
+ 184892.5 873d8c rows 1..=22 of Some(8) asked of the cutter
+ 184892.5 96cb09 entrance in the terminal
+ 184924.0 873d8c rows 1..=22 of None cut
+ 184924.0 873d8c rows 1..=22 of Some(1) cut
+ 184924.0 873d8c rows 1..=22 of Some(2) cut
+ 184924.0 873d8c rows 1..=22 of Some(3) cut
+ 184924.0 873d8c rows 1..=22 of Some(4) cut
+ 184924.0 873d8c rows 1..=22 of Some(5) cut
+ 184924.0 873d8c rows 1..=22 of Some(6) cut
+ 184924.0 873d8c rows 1..=22 of Some(7) cut
+ 184924.0 873d8c rows 1..=22 of Some(8) cut
+ 184948.4 873d8c entrance of 8 frames queued
+ 185004.1 873d8c entrance in the terminal
+ 229117.8 96cb09 entrance starts
+ 229117.8 96cb09 rows 1 to 2 placed frame 1 at screen row 26
+ 229183.5 96cb09 rows 1 to 2 placed frame 2 at screen row 26
+ 229238.5 96cb09 rows 1 to 2 placed frame 3 at screen row 26
+ 229284.8 96cb09 rows 1 to 2 placed frame 4 at screen row 26
+ 229324.2 96cb09 rows 1 to 2 placed frame 5 at screen row 26
+ 229404.4 96cb09 rows 1 to 2 placed frame 6 at screen row 26
+ 229444.6 96cb09 rows 1 to 2 placed frame 7 at screen row 26
+ 229483.4 96cb09 rows 1 to 2 placed frame 8 at screen row 26
+ 229564.4 96cb09 rows 1 to 2 placed settled at screen row 26
+ 229564.4 96cb09 entrance over
+ 229607.5 row 26 written back from column 5 over 44 columns
+ 229607.5 row 27 written back from column 5 over 44 columns
+ 229607.5 row 27 written back from column 5 over 44 columns
+ 229607.5 96cb09 rows 1 to 3 placed settled at screen row 23
+ 229714.9 row 26 written back from column 5 over 12 columns
+ 229714.9 96cb09 rows 1 to 4 placed settled at screen row 22
+ 229808.7 row 26 written back from column 5 over 5 columns
+ 229919.1 row 26 written back from column 5 over 16 columns
+ 229919.1 96cb09 rows 1 to 5 placed settled at screen row 21
+ 230008.8 96cb09 rows 6 to 7 placed settled at screen row 26
+ 230118.4 row 26 written back from column 5 over 44 columns
+ 230118.4 row 27 written back from column 5 over 44 columns
+ 230118.4 row 27 written back from column 5 over 44 columns
+ 230118.4 96cb09 rows 1 to 6 placed settled at screen row 20
+ 230212.6 row 26 written back from column 5 over 12 columns
+ 230212.6 96cb09 rows 1 to 7 placed settled at screen row 19
+ 230316.8 row 26 written back from column 5 over 5 columns
+ 230414.0 row 26 written back from column 5 over 15 columns
+ 230414.0 96cb09 rows 1 to 8 placed settled at screen row 18
+ 230518.8 row 26 written back from column 5 over 12 columns
+ 230518.8 96cb09 rows 1 to 9 placed settled at screen row 17
+ 230617.8 row 26 written back from column 5 over 5 columns
+ 230757.7 96cb09 rows 10 to 11 placed settled at screen row 26
+ 230850.4 row 26 written back from column 5 over 44 columns
+ 230850.4 row 27 written back from column 5 over 44 columns
+ 230850.4 row 27 written back from column 5 over 44 columns
+ 230850.4 96cb09 rows 1 to 11 placed settled at screen row 15
+ 230959.4 row 26 written back from column 5 over 6 columns
+ 230959.4 96cb09 rows 1 to 12 placed settled at screen row 14
+ 231058.0 row 26 written back from column 5 over 2 columns
+ 231157.9 row 26 written back from column 5 over 18 columns
+ 231157.9 96cb09 rows 1 to 13 placed settled at screen row 13
+ 231260.9 row 26 written back from column 5 over 15 columns
+ 231260.9 96cb09 rows 1 to 14 placed settled at screen row 12
+ 231360.5 row 26 written back from column 5 over 12 columns
+ 231360.5 96cb09 rows 1 to 15 placed settled at screen row 11
+ 231459.8 row 26 written back from column 5 over 8 columns
+ 231459.8 96cb09 rows 1 to 16 placed settled at screen row 10
+ 231561.3 row 26 written back from column 5 over 2 columns
+ 231677.8 row 26 written back from column 5 over 18 columns
+ 231677.8 96cb09 rows 1 to 17 placed settled at screen row 9
+ 231764.4 row 26 written back from column 5 over 15 columns
+ 231764.4 96cb09 rows 1 to 18 placed settled at screen row 8
+ 231879.0 row 26 written back from column 5 over 12 columns
+ 231879.0 96cb09 rows 1 to 19 placed settled at screen row 7
+ 231967.4 row 26 written back from column 5 over 6 columns
+ 231967.4 96cb09 rows 1 to 20 placed settled at screen row 6
+ 232078.6 96cb09 rows 21 to 22 placed settled at screen row 26
+ 232169.0 row 26 written back from column 5 over 44 columns
+ 232169.0 row 27 written back from column 5 over 44 columns
+ 232169.0 row 27 written back from column 5 over 44 columns
+ 232169.0 96cb09 rows 1 to 21 placed settled at screen row 5
+ 232261.5 row 24 written back from column 5 over 44 columns
+ 232261.5 row 25 written back from column 5 over 44 columns
+ 232261.5 row 26 written back from column 5 over 15 columns
+ 232261.5 96cb09 rows 1 to 21 placed settled at screen row 3
+ 232278.1 96cb09 whole: rows 1 to 22 from screen row 3
+ 232278.1 96cb09 rows 1 to 22 placed settled at screen row 3
+ 232371.5 row 26 written back from column 5 over 5 columns
+ 233847.0 row 26 written back from column 5 over 12 columns
+ 233961.3 row 20 written back from column 5 over 44 columns
+ 233961.3 row 26 written back from column 5 over 15 columns
+ 233961.3 873d8c entrance starts
+ 233961.3 873d8c rows 1 to 5 placed frame 1 at screen row 21
+ 233961.3 96cb09 rows 4 to 22 placed settled at screen row 1
+ 234030.6 873d8c rows 1 to 5 placed frame 2 at screen row 21
+ 234048.7 row 15 written back from column 5 over 44 columns
+ 234048.7 873d8c rows 1 to 10 placed frame 2 at screen row 16
+ 234048.7 96cb09 rows 9 to 22 placed settled at screen row 1
+ 234066.0 873d8c rows 1 to 10 placed frame 3 at screen row 16
+ 234123.4 873d8c rows 1 to 10 placed frame 4 at screen row 16
+ 234158.2 row 26 written back from column 5 over 5 columns
+ 234204.1 873d8c rows 1 to 10 placed frame 5 at screen row 16
+ 234233.6 873d8c rows 1 to 10 placed frame 6 at screen row 16
+ 234251.0 row 26 written back from column 5 over 12 columns
+ 234283.9 873d8c rows 1 to 10 placed frame 7 at screen row 16
+ 234311.8 873d8c rows 1 to 10 placed frame 8 at screen row 16
+ 234364.4 873d8c rows 1 to 10 placed settled at screen row 16
+ 234364.4 873d8c entrance over
+ 234526.1 row 26 written back from column 5 over 16 columns
+ 234640.7 row 13 written back from column 5 over 44 columns
+ 234640.7 873d8c rows 1 to 12 placed settled at screen row 14
+ 234640.7 96cb09 rows 11 to 22 placed settled at screen row 1
+ 234729.9 row 12 written back from column 5 over 44 columns
+ 234729.9 row 26 written back from column 5 over 18 columns
+ 234729.9 873d8c rows 1 to 13 placed settled at screen row 13
+ 234729.9 96cb09 rows 12 to 22 placed settled at screen row 1
+ 234839.4 row 11 written back from column 5 over 44 columns
+ 234839.4 row 26 written back from column 5 over 11 columns
+ 234839.4 873d8c rows 1 to 14 placed settled at screen row 12
+ 234839.4 96cb09 rows 13 to 22 placed settled at screen row 1
+ 234930.9 row 26 written back from column 5 over 5 columns
+ 235038.2 row 10 written back from column 5 over 44 columns
+ 235038.2 row 26 written back from column 5 over 15 columns
+ 235038.2 873d8c rows 1 to 15 placed settled at screen row 11
+ 235038.2 96cb09 rows 14 to 22 placed settled at screen row 1
+ 235132.2 873d8c rows 16 to 17 placed settled at screen row 26
+ 235238.5 row 9 written back from column 5 over 44 columns
+ 235238.5 row 26 written back from column 5 over 44 columns
+ 235238.5 row 27 written back from column 5 over 44 columns
+ 235238.5 row 27 written back from column 5 over 44 columns
+ 235238.5 873d8c rows 1 to 16 placed settled at screen row 10
+ 235238.5 96cb09 rows 15 to 22 placed settled at screen row 1
+ 235333.4 row 8 written back from column 5 over 44 columns
+ 235333.4 row 26 written back from column 5 over 12 columns
+ 235333.4 873d8c rows 1 to 17 placed settled at screen row 9
+ 235333.4 96cb09 rows 16 to 22 placed settled at screen row 1
+ 235440.2 row 26 written back from column 5 over 6 columns
+ 235535.9 row 7 written back from column 5 over 44 columns
+ 235535.9 row 26 written back from column 5 over 18 columns
+ 235535.9 873d8c rows 1 to 18 placed settled at screen row 8
+ 235535.9 96cb09 rows 17 to 22 placed settled at screen row 1
+ 235636.4 row 6 written back from column 5 over 44 columns
+ 235636.4 row 26 written back from column 5 over 12 columns
+ 235636.4 873d8c rows 1 to 19 placed settled at screen row 7
+ 235636.4 96cb09 rows 18 to 22 placed settled at screen row 1
+ 235741.6 row 26 written back from column 5 over 5 columns
+ 235841.0 row 5 written back from column 5 over 44 columns
+ 235841.0 row 26 written back from column 5 over 16 columns
+ 235841.0 873d8c rows 1 to 20 placed settled at screen row 6
+ 235841.0 96cb09 rows 19 to 22 placed settled at screen row 1
+ 235942.1 row 4 written back from column 5 over 44 columns
+ 235942.1 row 26 written back from column 5 over 11 columns
+ 235942.1 873d8c rows 1 to 21 placed settled at screen row 5
+ 235942.1 96cb09 rows 20 to 22 placed settled at screen row 1
+ 236044.9 row 26 written back from column 5 over 2 columns
+ 236126.3 row 2 written back from column 5 over 44 columns
+ 236126.3 row 24 written back from column 5 over 44 columns
+ 236126.3 row 25 written back from column 5 over 44 columns
+ 236126.3 row 26 written back from column 5 over 15 columns
+ 236126.3 873d8c rows 1 to 21 placed settled at screen row 3
+ 236126.3 96cb09 rows 22 to 22 placed settled at screen row 1
+ 236142.9 873d8c whole: rows 1 to 22 from screen row 3
+ 236142.9 873d8c rows 1 to 22 placed settled at screen row 3
+ 236228.0 row 1 written back from column 5 over 44 columns
+ 236228.0 row 24 written back from column 5 over 44 columns
+ 236228.0 873d8c rows 1 to 22 placed settled at screen row 2
+ 236228.0 96cb09 scrolled away; pictures deleted
+ 236374.9 row 22 written back from column 5 over 44 columns
+ 236374.9 row 23 written back from column 5 over 44 columns
+ 236374.9 873d8c rows 2 to 22 placed settled at screen row 1

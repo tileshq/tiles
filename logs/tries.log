@@ -1,0 +1,16 @@
+main try 1: NOT COUNTED
+  1b74fc cols=44 rows=22 title=Weekly revenue
+  c3f5d1 cols=44 rows=22 title=Weekly signups
+  tiles session: tiles session 18ee29842f370030 on the kitty-precut route, 35 rows by 52 columns
+main try 2: NOT COUNTED
+  cards all cols=44 rows=22 (session 18d755db602157e8)
+  tiles session: tiles session 18d755db602157e8 on the kitty-precut route, 35 rows by 52 columns
+main try 3: NOT COUNTED
+  333538 cols=44 rows=22 Weekly revenue
+  decd25 cols=44 rows=22 Weekly signups
+  tiles session: tiles session 18da622b160dbd90 on the kitty-precut route, 35 rows by 52 columns
+  note: OpenCode still showed esc interrupt after cards; widths already 44
+main try 4: NOT COUNTED
+  595a71 cols=44 rows=22 Weekly revenue
+  f5f90f cols=44 rows=22 Weekly signups
+  tiles session: tiles session 18dd6786fc033ba8 on the kitty-precut route, 35 rows by 52 columns

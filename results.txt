@@ -1,0 +1,50 @@
+job: GROK-B18 PR 182 Rex before/after stills
+status: VOID
+reason: "Free limit reached" on main try 5 (OpenCode: You've used today's free messages). Guardrail: "Free limit reached" = VOID. Also no counted try on main after 5 tries (every drawn card was 44 columns wide, not 16/17/18). PR 182 after-side was not run because the free-limit VOID stopped the job.
+plain build: yes (TILES_DESIGN_PACK unset)
+weekly_usage_pct: N/A (checked by parent: 4.4% pre-launch)
+
+git ls-remote at launch:
+019801e5054e0a7d2ed3f996a9918b7976a3ec6d	refs/heads/main
+28068c7f94dc0558d6ffeb29dd646c62ecb12405	refs/pull/182/head
+
+git ls-remote at end (main moved; built the pinned SHAs anyway):
+9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574	refs/heads/main
+28068c7f94dc0558d6ffeb29dd646c62ecb12405	refs/pull/182/head
+
+lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Rex: 1.0.1
+Rex setup: keyboard only (Return through onboarding). No Gatekeeper Open click. No microphone prompt appeared.
+window size method: min width 480 px at default font gave 63 columns, so 52 columns was unreachable at default font. Reset font (Cmd+0), Cmd+= three times, window moved to 40,30 and sized 510x698 via System Events. stty size printed 35 52.
+
+=== main 019801e5054e0a7d2ed3f996a9918b7976a3ec6d (plain build) ===
+build wall time: 144.62 s (first build; crate download included)
+tiles --version: tiles 0.0.0
+stty size: 35 52
+plain build: yes (TILES_DESIGN_PACK unset)
+tries used: 5
+try 1: NOT COUNTED  c3f5d1 44x22 Weekly signups; 1b74fc 44x22 Weekly revenue
+  tiles session 18ee29842f370030 on the kitty-precut route, 35 rows by 52 columns
+try 2: NOT COUNTED  all session cards 44x22
+  tiles session 18d755db602157e8 on the kitty-precut route, 35 rows by 52 columns
+try 3: NOT COUNTED  decd25 44x22 Weekly signups; 333538 44x22 Weekly revenue
+  tiles session 18da622b160dbd90 on the kitty-precut route, 35 rows by 52 columns
+try 4: NOT COUNTED  f5f90f 44x22 Weekly signups; 595a71 44x22 Weekly revenue
+  tiles session 18dd6786fc033ba8 on the kitty-precut route, 35 rows by 52 columns
+try 5: VOID  no cards; OpenCode showed Free limit reached
+  tiles session 18dc509f8d6589f8 on the kitty-precut route, 35 rows by 52 columns
+counted try: none
+seconds from Return to first whole: / drawn in its block: n/a (those strings did not appear; traces used cutter/entrance lines)
+fault not shown on main: no counted 16-18 column try
+
+=== pr182 28068c7f94dc0558d6ffeb29dd646c62ecb12405 (plain build) ===
+build wall time: 47.55 s
+tiles --version: tiles 0.0.0 (chart schema 1)
+plain build: yes (TILES_DESIGN_PACK unset)
+tries used: 0 (not run: Free limit reached VOID)
+stty size: n/a for this build
+counted try: none
+
+PASS/FAIL: VOID (Free limit reached; no counted 16-18 column try)
