@@ -705,7 +705,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
         let hit = if named {
             Some(target(band))
         } else {
-            [0.5, 0.25, 0.75, 0.0, 1.0]
+            let candidates = [0.5, 0.25, 0.75, 0.0, 1.0]
                 .into_iter()
                 .flat_map(|t| [12.0, least].map(|w| (band.at(t), w)))
                 .filter_map(|((mx, my), w)| {
@@ -724,9 +724,17 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
                         .collect();
                     let (covered, top, bottom) = clear_run((my, my + band.h), least, blocked)?;
                     Some((covered, Rect::from_ltrb(left, top, left + w, bottom)))
-                })
-                .reduce(|best, next| if next.0 > best.0 { next } else { best })
-                .map(|(_, r)| r)
+                });
+            let mut best: Option<(f32, Rect)> = None;
+            for (covered, r) in candidates {
+                if best.is_none_or(|(most, _)| covered > most + 0.01) {
+                    best = Some((covered, r));
+                }
+                if covered >= band.h - 0.01 {
+                    break;
+                }
+            }
+            best.map(|(_, r)| r)
         };
         let Some(hit) = hit else {
             continue;

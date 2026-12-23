@@ -15647,16 +15647,40 @@ fn m25_the_named_flow_is_drawn_and_hovered_over_a_grey_ribbon_it_crosses() {
 }
 
 /// A flow intent from `(from, to, count)` rows, each flow labelled
-/// `from-to`, naming the flow `named`.
-fn labelled_flow(links: &[(String, String, f64)], named: &str) -> tiles_intent::Intent {
+/// `from-to`, naming the flow `named` if there is one.
+fn labelled_flow(links: &[(String, String, f64)], named: Option<&str>) -> tiles_intent::Intent {
     let fields = serde_json::json!({"x": "a", "to": "b", "y": "n", "label": "path"});
     let rows: Vec<serde_json::Value> = links
         .iter()
         .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n, "path": format!("{a}-{b}")}))
         .collect();
     let mut v = intent("flow", &fields, &rows);
-    v["highlight"] = serde_json::json!([named]);
+    if let Some(named) = named {
+        v["highlight"] = serde_json::json!([named]);
+    }
     tiles_intent::parse(&v.to_string()).unwrap()
+}
+
+/// A seeded flow of two to four stages, mostly four, of up to four nodes
+/// each, every node past the first stage fed from the one before, with
+/// counts across four orders of magnitude.
+fn generated_flow(rng: &mut Rng) -> (usize, Vec<(String, String, f64)>) {
+    let stages = [2, 3, 4, 4, 4][rng.below(5)];
+    let sizes: Vec<usize> = (0..stages).map(|_| 1 + rng.below(4)).collect();
+    let mut links: Vec<(String, String, f64)> = Vec::new();
+    for s in 1..stages {
+        for i in 0..sizes[s] {
+            let first = rng.below(sizes[s - 1]);
+            for j in 0..sizes[s - 1] {
+                if j == first || rng.below(3) == 0 {
+                    #[allow(clippy::cast_precision_loss)] // A small draw.
+                    let n = 10f64.powf(4.0 * rng.below(1000) as f64 / 1000.0).round();
+                    links.push((format!("S{}N{j}", s - 1), format!("S{s}N{i}"), n));
+                }
+            }
+        }
+    }
+    (stages, links)
 }
 
 #[test]
@@ -15679,7 +15703,7 @@ fn m25_a_thin_grey_flow_beside_a_steep_named_one_answers_hover_off_it() {
     .iter()
     .map(|(a, b, n)| ((*a).to_string(), (*b).to_string(), *n))
     .collect();
-    let intent = labelled_flow(&links, "Tried-Bought");
+    let intent = labelled_flow(&links, Some("Tried-Bought"));
     for width in [280.0, 320.0] {
         let s = e
             .scene(
@@ -15708,6 +15732,54 @@ fn m25_a_thin_grey_flow_beside_a_steep_named_one_answers_hover_off_it() {
 }
 
 #[test]
+fn m25_a_grey_flow_answers_hover_at_its_middle_where_no_flow_is_named() {
+    // ADR-169: each ribbon carries its row through a target at its middle.
+    // With no flow named nothing moves it, so on seeded flows every grey
+    // target is centred on its gap's midpoint.
+    let e = engine();
+    let mut rng = Rng(0x6d69_6464_6c65);
+    for case in 0..60 {
+        let (stages, links) = generated_flow(&mut rng);
+        let intent = labelled_flow(&links, None);
+        for width in [280.0, 400.0, 640.0] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let (_, ribbons) = flow_parts(&s);
+            let mids: Vec<f32> = ribbons
+                .iter()
+                .map(|r| f32::midpoint(r.0.0, r.1.0))
+                .collect();
+            let targets: Vec<skia_safe::Rect> = s
+                .items
+                .iter()
+                .filter(|i| i.part == Part::Hit)
+                .map(rect)
+                .collect();
+            assert_eq!(
+                targets.len(),
+                ribbons.len(),
+                "M25: every ribbon has a hover target (case {case}, {stages} stages, {width} px)"
+            );
+            for t in targets {
+                assert!(
+                    mids.iter().any(|m| (t.center_x() - m).abs() < 0.01),
+                    "M25: a grey target at x {}..{} sits at its gap's middle (case {case}, {stages} stages, {width} px)",
+                    t.left,
+                    t.right
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn m25_no_grey_flow_answers_hover_on_the_named_flow_in_generated_flows() {
     // Seeded two- to four-stage flows, mostly four, with counts across four
     // orders of magnitude, one flow named, at card widths from the narrowest up: no
@@ -15718,23 +15790,9 @@ fn m25_no_grey_flow_answers_hover_on_the_named_flow_in_generated_flows() {
         280.0, 280.0, 300.0, 320.0, 320.0, 345.0, 380.0, 420.0, 540.0, 640.0, 900.0,
     ];
     for case in 0..150 {
-        let stages = [2, 3, 4, 4, 4][rng.below(5)];
-        let sizes: Vec<usize> = (0..stages).map(|_| 1 + rng.below(4)).collect();
-        let mut links: Vec<(String, String, f64)> = Vec::new();
-        for s in 1..stages {
-            for i in 0..sizes[s] {
-                let first = rng.below(sizes[s - 1]);
-                for j in 0..sizes[s - 1] {
-                    if j == first || rng.below(3) == 0 {
-                        #[allow(clippy::cast_precision_loss)] // A small draw.
-                        let n = 10f64.powf(4.0 * rng.below(1000) as f64 / 1000.0).round();
-                        links.push((format!("S{}N{j}", s - 1), format!("S{s}N{i}"), n));
-                    }
-                }
-            }
-        }
+        let (stages, links) = generated_flow(&mut rng);
         let (a, b, _) = &links[rng.below(links.len())];
-        let intent = labelled_flow(&links, &format!("{a}-{b}"));
+        let intent = labelled_flow(&links, Some(&format!("{a}-{b}")));
         for width in [
             widths[rng.below(widths.len())],
             widths[rng.below(widths.len())],
