@@ -1,0 +1,3 @@
+plain release builds; TILES_DESIGN_PACK unset
+CELL from doctor: 9x17
+protocol card env: TILES_CACHE_DIR TILES_COLS TILES_CELL_PX TILES_DRAW=block

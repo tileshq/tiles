@@ -1,0 +1,68 @@
+job: GROK-B19 PR 182 Rex before/after stills with NO model (scripted stand-in agent)
+status: VOID
+reason: no `tiles card` setting produced a card 16, 17 or 18 columns wide. Step 2 says VOID with the full table when the fallback widths and forms also give none. The stand-in agent and the drawn/scrolled/redraw stills were not run.
+plain build: yes (TILES_DESIGN_PACK unset)
+weekly_usage_pct: N/A (parent pre-launch check: 6.8% used; this batch used no model)
+
+git ls-remote at launch:
+9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574	refs/heads/main
+28068c7f94dc0558d6ffeb29dd646c62ecb12405	refs/pull/182/head
+
+git ls-remote before build:
+9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574	refs/heads/main
+28068c7f94dc0558d6ffeb29dd646c62ecb12405	refs/pull/182/head
+
+git ls-remote at end (neither sha moved):
+9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574	refs/heads/main
+28068c7f94dc0558d6ffeb29dd646c62ecb12405	refs/pull/182/head
+
+lib: scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+grok/lib.sh sha256: e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Rex: 1.0.1 (2429), notarized Developer ID Superlogical, Inc. (AG92C3PT77)
+Rex setup: keyboard only (Return through onboarding). No Gatekeeper Open click. No microphone prompt appeared.
+window: Cmd+0, Cmd+= three times, moved to 40,30 and sized 510x698.
+stty size: 35 52
+
+=== main 9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574 (plain build) ===
+build wall time: 177.79 s
+tiles --version: tiles 0.0.0
+CELL: 9x17 (doctor in Rex: cell 9x17 px, from the terminal's cell-size reply)
+doctor scale: 1 device px a CSS px, from the Mac's displays
+route (doctor): rex, kitty-precut
+plain build: yes
+
+Protocol card table (`TILES_CACHE_DIR`, `TILES_COLS`, `TILES_CELL_PX=9x17`, `TILES_DRAW=block`; `TILES_SCALE` unset, Look default scale 2.0):
+every column/line/bar card at TILES_COLS 16-30 was 63 columns wide (63x43, 63x44 or 63x46).
+fallback TILES_COLS 25-40 and forms column, line, bar, donut, dot-plot: every card 63 columns wide (63x43, 63x44, 63x46 or 63x50).
+cards 16-18 wide: none
+
+Same commands with TILES_SCALE=1 (Rex doctor scale; `tiles run` would pass this):
+every protocol and fallback card was 32 columns wide (32x22, 32x23 or 32x25). Floor is min_cols: CARD_COLS.0=30 and engine MIN_WIDTH 280 CSS px / 9 px cell = 32.
+cards 16-18 wide: none
+
+One card made in Rex's own 35x52 shell, TILES_COLS=17 TILES_CELL_PX=9x17 TILES_DRAW=block, TILES_SCALE unset: id 3ee16a, 63x44.
+
+=== pr182 28068c7f94dc0558d6ffeb29dd646c62ecb12405 (plain build) ===
+build wall time: 44.76 s
+tiles --version: tiles 0.0.0 (chart schema 1)
+CELL: 9x17 (same Rex doctor cell as main)
+plain build: yes
+Protocol table TILES_SCALE unset: every card 63 columns wide. none 16-18.
+TILES_SCALE=1 table: every card 32 columns wide. none 16-18.
+
+Two cards used: none (VOID)
+chunk.txt: not written
+stand-in agent: not run
+stills drawn/scrolled/redraw: not taken
+od -c redraw proof: n/a
+seconds from launch to both cards placed: n/a
+route of a tiles session: n/a (stand-in not run)
+
+Why 16-18 is unreachable at CELL 9x17:
+`Look::min_cols` is max(CARD_COLS.0=30, ceil(MIN_WIDTH 280 * scale / cell width)).
+scale 2.0 (Look default when TILES_SCALE is unset): ceil(560/9)=63.
+scale 1.0 (Rex doctor): ceil(280/9)=32.
+`card_cols` never returns a width below that floor, so TILES_COLS 16-40 cannot make a 16-18 column card at 9 px cells.
+
+PASS/FAIL: VOID (no 16-18-wide card from any allowed setting; full tables in card-table-*.txt)

@@ -1,0 +1,6 @@
+Rex 1.0.1 sized as in b18:
+- Onboarding completed with Return only.
+- Reset font (Cmd+0), then Cmd+= three times.
+- Window moved to 40,30 and sized to 510x698 via System Events.
+- stty size printed 35 52.
+- No Gatekeeper prompt. No microphone prompt.

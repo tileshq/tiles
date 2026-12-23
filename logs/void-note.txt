@@ -1,0 +1,2 @@
+VOID at step 2: no 16-18-wide card.
+Stand-in scripts, chunk.txt, traces, od-redraw, and drawn/scrolled/redraw stills were not produced.
