@@ -705,8 +705,8 @@ impl Screen {
                 .as_ref()
                 .and_then(|t| t.shown().iter().position(|r| r == shell));
         }
-        self.held_resize |= (resized || self.agent.rows != self.term.rows)
-            && (self.begun() || self.agent.begun());
+        self.held_resize |=
+            (resized || self.agent.rows != self.term.rows) && (self.begun() || self.agent.begun());
         self.resizes += usize::from(resized);
         self.told |= resized && self.word;
         // The window changed size under a card shown ahead: the scene keeps
@@ -841,9 +841,7 @@ impl Screen {
         if moved && before.shell != own && shot.shell == own && !before.held && self.kept {
             return Err(Failure::known_bug(KEPT_AFTER_RESIZE));
         }
-        let after_size_redraw = self
-            .size_redraw
-            .is_some_and(|t| self.now <= t + SETTLE.1);
+        let after_size_redraw = self.size_redraw.is_some_and(|t| self.now <= t + SETTLE.1);
         if moved
             && before.shell != own
             && shot.shell == own
