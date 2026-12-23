@@ -1460,10 +1460,20 @@ fn a_scroll_step_sends_no_new_picture_data() {
         None,
     );
     let mut from = pane.first_frame();
+    let first = sent_rgba(&pane.seen[..from], 7_000_000).expect("the heading, whole");
     let update = scrolled(&mut pane, &mut from, DOWN, 1);
     assert!(
         has(&update, b"\x1b_Ga=T,f=32,o=z"),
         "rows in view sent again"
+    );
+    // One row down, the heading sent again holds its rows from the second
+    // on: the first frame's picture less its top cell row, not its top.
+    let (width, height, rows) = sent_rgba(&update, 7_000_001).expect("the heading again");
+    assert_eq!(width, first.0);
+    let skip = usize::try_from(u32::from(CELL.1) * width * 4).unwrap();
+    assert!(
+        rows[..] == first.2[skip..skip + rows.len()],
+        "the heading's rows in view, {height} px from its second row"
     );
     pane.send(b"q");
     let (status, _, trace) = pane.finish();
@@ -1472,6 +1482,68 @@ fn a_scroll_step_sends_no_new_picture_data() {
         !updates(&trace, "scroll")[0].ends_with("cards=0"),
         "{trace}"
     );
+}
+
+/// The width, height and RGBA rows of picture `id` as `out` sends it with
+/// `a=T`, zlib-compressed raw pixels in base64 chunks; `None` when not sent.
+fn sent_rgba(out: &[u8], id: u32) -> Option<(u32, u32, Vec<u8>)> {
+    let keys: &[u8] = b"\x1b_Ga=T,f=32,o=z,";
+    let id_key = format!(",i={id},");
+    let mut rest = out;
+    while let Some(at) = rest.windows(keys.len()).position(|w| w == keys) {
+        rest = &rest[at..];
+        let end = rest.windows(2).position(|w| w == b"\x1b\\")?;
+        let head = String::from_utf8_lossy(&rest[..end]).into_owned();
+        if !head.contains(&id_key) {
+            rest = &rest[end..];
+            continue;
+        }
+        let key = |k: &str| -> u32 {
+            head.split([',', ';'])
+                .find_map(|kv| kv.strip_prefix(k))
+                .unwrap()
+                .parse()
+                .unwrap()
+        };
+        let (width, height) = (key("s="), key("v="));
+        let mut b64 = Vec::new();
+        for command in rest.split(|&b| b == 0x1b).filter(|c| c.starts_with(b"_G")) {
+            let semi = command.iter().position(|&b| b == b';')?;
+            b64.extend_from_slice(&command[semi + 1..]);
+            if command[..semi].ends_with(b"m=0") {
+                break;
+            }
+        }
+        let mut rgba = Vec::new();
+        flate2::read::ZlibDecoder::new(&base64(&b64)[..])
+            .read_to_end(&mut rgba)
+            .unwrap();
+        assert_eq!(rgba.len(), usize::try_from(width * height * 4).unwrap());
+        return Some((width, height, rgba));
+    }
+    None
+}
+
+/// Standard base64 with padding, decoded.
+fn base64(text: &[u8]) -> Vec<u8> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => c - b'A',
+        b'a'..=b'z' => c - b'a' + 26,
+        b'0'..=b'9' => c - b'0' + 52,
+        b'+' => 62,
+        b'/' => 63,
+        _ => panic!("not base64: {c}"),
+    };
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    for quad in text.chunks(4) {
+        let n = quad.iter().take_while(|&&c| c != b'=').count();
+        let bits = quad[..n]
+            .iter()
+            .fold(0u32, |acc, &c| (acc << 6) | u32::from(value(c)))
+            << (6 * (4 - n));
+        out.extend_from_slice(&bits.to_be_bytes()[1..n]);
+    }
+    out
 }
 
 /// Labels that exist only in the rows a card fetches from a file: each
