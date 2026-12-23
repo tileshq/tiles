@@ -678,26 +678,32 @@ impl App<'_> {
 
     /// Slot `i` drawn again as its other image id, the old one deleted once
     /// the new one is placed. With [`Moves::Place`] one with no row in view
-    /// is not sent: it is left lost, for a scroll to send.
-    fn replace(&mut self, i: usize, kind: &str, bytes: &mut Vec<u8>) -> Result<(), String> {
+    /// is not sent: it is left lost, for a scroll to send. Returns whether
+    /// its picture was sent.
+    fn replace(&mut self, i: usize, kind: &str, bytes: &mut Vec<u8>) -> Result<bool, String> {
         let old = self.ids[i];
         let new = if old % 2 == FIRST_ID % 2 {
             old + 1
         } else {
             old - 1
         };
-        if self.moves == Moves::Place && self.shown(i).is_none() {
+        let card = if self.moves == Moves::Place && self.shown(i).is_none() {
             self.lost[i] = true;
+            Vec::new()
         } else {
-            bytes.extend(self.card_bytes(i, new)?);
-        }
+            self.card_bytes(i, new)?
+        };
+        let sent = !card.is_empty();
+        bytes.extend(card);
         bytes.extend(self.delete(old));
         self.ids[i] = new;
-        self.trace.line(
-            "draw",
-            format_args!("update={} kind={kind} card={i}", self.update),
-        );
-        Ok(())
+        if sent {
+            self.trace.line(
+                "draw",
+                format_args!("update={} kind={kind} card={i}", self.update),
+            );
+        }
+        Ok(sent)
     }
 
     /// The slot and the hover target under device pixel `x`, `y`, read from
@@ -1125,8 +1131,7 @@ impl App<'_> {
         }
         if let Some(scene) = self.heading_scene().filter(|h| *h != self.slots[0].scene) {
             self.slots[0].scene = scene;
-            self.replace(0, kind, &mut bytes)?;
-            cards += 1;
+            cards += usize::from(self.replace(0, kind, &mut bytes)?);
         }
         let target = self.pointer.and_then(|(x, y)| self.target(x, y));
         self.set_overlay(target, kind, false, &mut bytes)?;
@@ -1210,12 +1215,12 @@ impl App<'_> {
                 titles.join(", ")
             )
         });
-        let cards = changed.len();
+        let mut cards = 0;
         for (i, scene) in changed {
             self.slots[i].hits = tiles_engine::hit::hit_map(&scene, look.scale);
             self.slots[i].legend = self.painter.engine().legend(&scene, look.scale);
             self.slots[i].scene = scene;
-            self.replace(i, "click", bytes)?;
+            cards += usize::from(self.replace(i, "click", bytes)?);
         }
         Ok((intents, cards, refused))
     }
@@ -1232,10 +1237,10 @@ impl App<'_> {
         let scene = self.stress_scene()?;
         self.slots[0].scene = scene;
         let mut bytes = pane::BEGIN_UPDATE.as_bytes().to_vec();
-        self.replace(0, "scroll", &mut bytes)?;
+        let cards = usize::from(self.replace(0, "scroll", &mut bytes)?);
         bytes.extend(self.status_bytes());
         bytes.extend(pane::END_UPDATE.as_bytes());
-        Ok(Some(Update { bytes, cards: 1 }))
+        Ok(Some(Update { bytes, cards }))
     }
 
     /// The dashboard moved `by` rows down its page, stopping at both ends:
@@ -1270,8 +1275,7 @@ impl App<'_> {
                     bytes.extend(kitty::delete_placement(self.ids[i], PLACEMENT));
                 }
                 (Moves::Recut, Some(_)) => {
-                    self.replace(i, "scroll", &mut bytes)?;
-                    cards += 1;
+                    cards += usize::from(self.replace(i, "scroll", &mut bytes)?);
                 }
                 (Moves::Recut, None) => bytes.extend(kitty::delete(self.ids[i])),
             }

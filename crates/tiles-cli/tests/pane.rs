@@ -1218,7 +1218,8 @@ fn a_card_out_of_view_when_a_picture_is_freed_is_sent_again_when_scrolled_back()
 
 // A click at the foot draws again the cards it focuses, the heading with
 // its chip among them: one with no row in view is not sent, since the same
-// update frees it, and a scroll back sends it then.
+// update frees it, and a scroll back sends it then. The trace counts and
+// names as drawn only the cards whose pictures the click sent.
 #[test]
 fn a_click_sends_no_picture_for_a_card_out_of_view() {
     let (board, rows) = tall();
@@ -1248,27 +1249,31 @@ fn a_click_sends_no_picture_for_a_card_out_of_view() {
     let click_end = pane.wait_from(clicked, b"\x1b[?2026l");
     let click = pane.seen[from..click_end].to_vec();
     pane.send(b"q");
-    let (status, _, _) = pane.finish();
+    let (status, _, trace) = pane.finish();
     assert!(status.success(), "{status:?}");
     assert!(
         has(&click, b"\x1b_Ga=d,d=I,q=2,i=7000000\x1b\\"),
         "the click draws the heading again"
     );
+    let mut sent = 0;
     for i in 0..board.laid.cards.len() {
-        if placed(&board, i, most).is_some() {
-            continue;
-        }
         let first = 7_000_000 + 2 * u32::try_from(i).unwrap();
-        for id in [first, first + 1] {
-            assert!(
-                !has(
-                    &click,
-                    format!("\x1b_Ga=t,f=32,o=z,t=d,q=2,i={id},").as_bytes()
-                ),
-                "card {i}, with no row in view, sent as {id}"
-            );
+        let picture = [first, first + 1].into_iter().any(|id| {
+            has(
+                &click,
+                format!("\x1b_Ga=t,f=32,o=z,t=d,q=2,i={id},").as_bytes(),
+            )
+        });
+        let drawn = trace.contains(&format!("kind=click card={i}\n"));
+        assert_eq!(drawn, picture, "card {i} traced as drawn: {trace}");
+        if placed(&board, i, most).is_none() {
+            assert!(!picture, "card {i}, with no row in view, sent");
         }
+        sent += usize::from(picture);
     }
+    assert!(sent > 0, "the click sends the cards in view it focuses");
+    let click_line = updates(&trace, "click");
+    assert!(click_line[0].ends_with(&format!("cards={sent}")), "{trace}");
 }
 
 // The hover overlay is placed again with the page: one row up when the
