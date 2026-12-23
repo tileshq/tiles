@@ -1,0 +1,16 @@
+tiles session 18c40f9437938138 on the kitty-precut route, 41 rows by 124 columns
+     14.8 7f5264 whole: rows 1 to 23 from screen row 16
+     14.8 7f5264 rows 1..=23 of None asked of the cutter
+     14.8 7f5264 rows 1 to 23 placed settled at screen row 16
+     55.2 7f5264 rows 1..=23 of None cut
+     55.2 7f5264 in the cache
+     55.2 7f5264 rows 1 to 23 placed settled at screen row 16
+  13623.2 row 37 written back from column 0 over 52 columns
+  13623.2 row 38 written back from column 0 over 52 columns
+  13623.2 7f5264 rows 1 to 23 placed settled at screen row 14
+  13697.5 row 35 written back from column 0 over 52 columns
+  13697.5 row 36 written back from column 0 over 52 columns
+  13697.5 7f5264 rows 1 to 23 placed settled at screen row 12
+  13777.4 row 33 written back from column 0 over 52 columns
+  13777.4 row 34 written back from column 0 over 52 columns
+  13777.4 7f5264 rows 1 to 23 placed settled at screen row 10

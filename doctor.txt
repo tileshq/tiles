@@ -1,0 +1,12 @@
+== warp doctor check ==
+terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+  cell size: 8x16 device px, from the window size, read as points
+  scale: 1 device px a CSS px, from TILES_SCALE
+== A3w-main ==
+terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+  cell size: 8x16 device px, from the window size, read as points
+  scale: 1 device px a CSS px, from TILES_SCALE
+== A3w-pr ==
+terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+  cell size: 8x16 device px, from the window size, read as points
+  scale: 1 device px a CSS px, from TILES_SCALE

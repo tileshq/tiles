@@ -1,0 +1,144 @@
+GROK-B25 job A3w
+plain build
+TILES_DESIGN_PACK unset
+TILES_SCALE=1
+Grok weekly %: not readable from VM
+job wall: 281.0 s
+plain build
+
+SHAs run
+- main base e518a8504c5e1bc9c4440e4876816825bc2fef30 -> tiles-e518a850
+- PR 203 abd973beb4c35848acaadded36e60e9fe2df7cde -> tiles-abd973be
+ls-remote at batch start:
+- refs/heads/main c3df54f7b3834e18ae1b9692c41e7ce8e3fe6d39 (moved from logged c57c1669; pinned SHA built, main tip not built)
+- refs/heads/scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+- refs/pull/203/head abd973beb4c35848acaadded36e60e9fe2df7cde
+- grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+token check: scratch/grok-b25-token-check pushed then deleted from origin
+
+Build (plain build, release, --locked, full fetch, env -u TILES_DESIGN_PACK)
+- tiles-e518a850 wall 73.7 s
+- tiles-abd973be wall 36.5 s
+
+Warp
+- version 0.2026.12.16.08.18.00
+- XTVERSION Warp(v0.2026.12.16.08.18.stable_00)
+Ghostty 1.4.0
+- SUEnableAutomaticChecks=0
+- SUAutomaticallyDownloadUpdates=0
+- SUHasLaunchedBefore=1
+iTerm2 3.7.10 (quit before A3w)
+WezTerm: /Applications/WezTerm.app not present; A3z skipped; WezTerm was not downloaded or installed
+
+Doctor route check in Warp (TILES_SCALE=1, env -u TILES_DESIGN_PACK, plain build)
+- terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+- cell size: 8x16 device px, from the window size, read as points
+- scale: 1 device px a CSS px, from TILES_SCALE
+- expected route kitty-precut: measured
+
+Doctor in each row (TILES_SCALE=1, plain build)
+- A3w-main: terminal warp, route kitty-precut, cell 8x16, scale: 1 device px a CSS px, from TILES_SCALE
+- A3w-pr: terminal warp, route kitty-precut, cell 8x16, scale: 1 device px a CSS px, from TILES_SCALE
+
+Window / card
+- A3w-main size.txt: window 41x124 cell 8x16 card 52x23
+- A3w-pr size.txt: window 41x124 cell 8x16 card 52x23
+- K=23, R=41, K+9=32 <= 41, card-size VOID rule did not fire
+- N = min(15, 41-23-4) = 14
+- TILES_COLS=60 TILES_ROWS=$R TILES_CELL_PX=8x16 TILES_DRAW=block TILES_SCALE=1
+
+prompts_now at job start (17:50:54Z): no SecurityAgent, Gatekeeper, password, or Automation dialog. A3w-start.png taken. Finder frontmost. No dialog on the still.
+
+Allowed clicks
+- Gatekeeper Open for Warp, A3w only. Still A3w-gatekeeper.png taken first. Full dialog text:
+  “Warp” is an app downloaded from the Internet. Are you sure you want to open it?
+  Homebrew Cask downloaded this file today at 9:37 AM. Apple checked it for malicious software and none was detected.
+  Buttons: Cancel, Open.
+  Open clicked at 09:52:33 PST, about 99 s after Warp pid 12148 started, CGEvent (699,381). A3w-after-gatekeeper-open.png still showed the same dialog. Open clicked a second time on that same dialog at (699,381). A3w-after-open2.png then showed Welcome to Warp. No second distinct Gatekeeper dialog.
+- warpready: Get started (640,458). Still A3w-warpready-1.png: Customize your Warp, Next visible.
+- warpready: Next (478,658). Still A3w-warpready-2.png: Create an account. A second Next screen was not shown.
+- warpready: Skip on Create an account. Probe clicks at (368,658), (372,662), (360,655), (380,660), then Skip at (375,658). Continue was not clicked. Log in was not clicked.
+- warpready: Skip for now (780,438) on “Continue without signing in?”. Sign in was not clicked.
+- No Safari window.
+- No Automation prompt.
+- No password prompt.
+- No anyrun prompt.
+
+Plain notification, not clicked
+- Dock Tile Extension Added: “Warp” added 1 Dock tile extension. You can manage extensions in Login Items & Extensions.
+
+Codex 0.150.0 notice:
+Tiles was proved on Codex 0.179.0, and this is 0.150.0; if a card misdraws, run tiles check
+
+typed.txt od -c
+A3w-main:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+A3w-pr:
+0000000        \   n      \n  \n       \   n      \n  \n       \   n    
+0000020   \n  \n                                                        
+0000022
+
+Trace lines naming a row (plain build, kitty-precut; Warp traces use “placed settled at screen row”, not “drawn in its block at row”)
+
+A3w-main every row line:
+tiles session 18c5758e5f631350 on the kitty-precut route, 41 rows by 124 columns
+     18.2 cba946 whole: rows 1 to 23 from screen row 1
+     18.2 cba946 rows 1..=23 of None asked of the cutter
+     18.2 cba946 rows 1 to 23 placed settled at screen row 1
+     55.3 cba946 rows 1..=23 of None cut
+     55.3 cba946 rows 1 to 23 placed settled at screen row 1
+
+A3w-pr every row line:
+tiles session 18c40f9437938138 on the kitty-precut route, 41 rows by 124 columns
+     14.8 7f5264 whole: rows 1 to 23 from screen row 16
+     14.8 7f5264 rows 1..=23 of None asked of the cutter
+     14.8 7f5264 rows 1 to 23 placed settled at screen row 16
+     55.2 7f5264 rows 1..=23 of None cut
+     55.2 7f5264 rows 1 to 23 placed settled at screen row 16
+  13623.2 row 37 written back from column 0 over 52 columns
+  13623.2 row 38 written back from column 0 over 52 columns
+  13623.2 7f5264 rows 1 to 23 placed settled at screen row 14
+  13697.5 row 35 written back from column 0 over 52 columns
+  13697.5 row 36 written back from column 0 over 52 columns
+  13697.5 7f5264 rows 1 to 23 placed settled at screen row 12
+  13777.4 row 33 written back from column 0 over 52 columns
+  13777.4 row 34 written back from column 0 over 52 columns
+  13777.4 7f5264 rows 1 to 23 placed settled at screen row 10
+
+Proof (required; judged by stills and Warp row lines)
+- N=14
+- main mid placed settled at screen row 1 (< N)
+- PR mid placed settled at screen row 16 (= N+2) on the first placement, before Return keys
+- pixcmp A3w-main vs A3w-pr: 185826 px changed (1280x699)
+- by sight: main covers seq lines; PR sits under seq with notice and stand-in reply readable above the card
+- proof HOLDS
+- pictures/A3w-main-mid.png and pictures/A3w-pr-mid.png saved (proof holds)
+
+Still descriptions (plain build)
+- A3w-main: plain build; 23-row card covers the mid seq block from the top; leftover seq is gone; “after the block/23]” and leftover [tile:cba946] rows sit under the card
+- A3w-pr: plain build; seq 5..14 visible, seq 1..4 not on the still, Codex notice, stand-in reply, 52x23 card, then “after the block”
+
+A3w-main FAIL
+- trace: placed settled at screen row 1; whole: rows 1 to 23 from screen row 1
+- still: seq 1..14 not intact; card overlays earlier lines
+- exit: leftover [tile:] rows, Return echoes, Codex notice; [tiles exited 0] is not under an intact “after the block”
+
+A3w-pr FAIL
+- trace: first placement at screen row 16 (= N+2)
+- still: card sits under notice and stand-in reply, “after the block” directly below the card, but seq 1..4 are not intact on the mid still (visible seq starts at 5)
+- exit: seq 13..14, notice, stand-in reply, card, after the block, [Return 1..3], Codex notice, [tiles exited 0]
+- after the three Returns the trace moved the card to screen rows 14, then 12, then 10
+
+PASS rule for PR: proof holds, card covers exact block rows under notice and stand-in reply, after the block directly below card, earlier shell lines intact, exit notice and [tiles exited 0] under after the block.
+Result: proof HOLDS. Main FAIL. PR FAIL (seq 1..4 missing on A3w-pr still).
+
+Stills: A3w-start.png, A3w-warp-open.png, A3w-gatekeeper.png, A3w-after-gatekeeper-open.png, A3w-after-open2.png, A3w-warpready-1.png, A3w-warpready-2.png, A3w-warpready-3.png, A3w-warpready-3b.png, A3w-warpready-3c.png, A3w-warpready-4.png, A3w-doctor.png, A3w-main.png, A3w-main-exit.png, A3w-pr.png, A3w-pr-exit.png, A3w-end.png
+pictures/: A3w-main-mid.png, A3w-pr-mid.png
+All still descriptions: plain build.
+
+Warp pid 12148 stopped. prompts_now after quit: no dialog. A3w-end.png shows the Dock Tile Extension banner only.
+
+Grok % after job: not readable from VM
+plain build

@@ -1,0 +1,17 @@
+tiles 0.0.0 (chart schema 1)
+terminal: warp, route kitty-precut (TERM_PROGRAM=WarpTerminal or WARP_*)
+  answers: XTVERSION Warp(v0.2026.12.16.08.18.stable_00), kitty graphics yes, sixel no, dark background
+  cell size: 8x16 device px, from the window size, read as points
+  scale: 1 device px a CSS px, from TILES_SCALE
+  overrides: TILES_TERMINAL=unset, TILES_ROUTE=unset, TILES_CELL_PX=unset
+motion: on, from default (TILES_MOTION=on|reduce|off)
+coding tools:
+  pi       not found on PATH
+  opencode not found on PATH
+  claude   not found on PATH
+  codex    not found on PATH
+  shell: Tiles is not in zsh yet, so a coding tool typed there starts without it; run tiles setup
+cards: /Users/lume/Library/Caches/tiles/cards, 0 saved
+omni: not connected (optional); run tiles omni set-key https://yourcompany.omniapp.co to connect it (docs/omni.md)
+update check: none for a build that carries no release tag (0.0.0)
+network: none

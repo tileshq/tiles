@@ -1,0 +1,8 @@
+WIN pos=510137 size=260274
+AXImage | name=missing value | desc=alert | val=missing value | 529,156 66x66
+AXStaticText | name=“Warp” is an app downloaded from the Internet. Are you sure you want to open it? | desc=text | val=“Warp” is an app downloaded from the Internet. Are you sure you want to open it? | 531,236 218x50
+AXStaticText | name=Homebrew Cask downloaded this file today at 9:37 AM. Apple checked it for malicious software and none was detected. | desc=text | val=Homebrew Cask downloaded this file today at 9:37 AM. Apple checked it for malicious software and none was detected. | 531,294 218x58
+AXButton | name=missing value | desc=Help | val=missing value | 729,148 30x30
+AXButton | name=Cancel | desc=button | val=missing value | 525,366 112x30
+AXButton | name=Open | desc=button | val=missing value | 643,366 112x30
+

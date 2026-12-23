@@ -1,0 +1,7 @@
+tiles session 18c5758e5f631350 on the kitty-precut route, 41 rows by 124 columns
+     18.2 cba946 whole: rows 1 to 23 from screen row 1
+     18.2 cba946 rows 1..=23 of None asked of the cutter
+     18.2 cba946 rows 1 to 23 placed settled at screen row 1
+     55.3 cba946 rows 1..=23 of None cut
+     55.3 cba946 in the cache
+     55.3 cba946 rows 1 to 23 placed settled at screen row 1

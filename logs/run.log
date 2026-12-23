@@ -1,0 +1,79 @@
+JOB A3w start Wed Dec 23 09:50:54 PST 2026
+plain build
+TILES_DESIGN_PACK=UNSET
+Grok weekly %: not readable from VM
+Warp version 0.2026.12.16.08.18.00
+WezTerm present? NO
+TILES_SCALE=1 required
+prompts_now at 17:50:54Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:
+still A3w-start -> /Users/lume/b25/jobs/A3w/stills/A3w-start.png (plain build)
+started Warp pid 12148
+still A3w-warp-open -> /Users/lume/b25/jobs/A3w/stills/A3w-warp-open.png (plain build)
+prompts_now at 17:50:56Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:
+warp poll 1
+
+warp poll 2
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Y": 137, "Width": 260, "X": 510, "Height": 274]	178	
+warp poll 3
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Y": 137, "Height": 274, "Width": 260, "X": 510]	178	
+warp poll 4
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Height": 274, "Width": 260, "X": 510, "Y": 137]	178	
+warp poll 5
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["X": 510, "Height": 274, "Width": 260, "Y": 137]	178	
+warp poll 6
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Y": 137, "X": 510, "Height": 274, "Width": 260]	178	
+warp poll 7
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["X": 510, "Y": 137, "Height": 274, "Width": 260]	178	
+warp poll 8
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Y": 137, "Width": 260, "Height": 274, "X": 510]	178	
+warp poll 9
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Width": 260, "Y": 137, "X": 510, "Height": 274]	178	
+warp poll 10
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Width": 260, "Height": 274, "Y": 137, "X": 510]	178	
+warp poll 11
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["X": 510, "Height": 274, "Width": 260, "Y": 137]	178	
+warp poll 12
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Width": 260, "Y": 137, "Height": 274, "X": 510]	178	
+warp poll 13
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Height": 274, "X": 510, "Width": 260, "Y": 137]	178	
+warp poll 14
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Width": 260, "X": 510, "Y": 137, "Height": 274]	178	
+warp poll 15
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Y": 137, "Height": 274, "X": 510, "Width": 260]	178	
+warp poll 16
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Y": 137, "Width": 260, "X": 510, "Height": 274]	178	
+warp poll 17
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Height": 274, "Y": 137, "X": 510, "Width": 260]	178	
+warp poll 18
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Width": 260, "X": 510, "Height": 274, "Y": 137]	178	
+warp poll 19
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Height": 274, "Width": 260, "Y": 137, "X": 510]	178	
+warp poll 20
+CoreServicesUIAgent window: 
+411	CoreServicesUIAgent	layer=8	["Width": 260, "Y": 137, "Height": 274, "X": 510]	178	
+job wall seconds so far: 91.7
+A3w open/gatekeeper phase done; pid 12148

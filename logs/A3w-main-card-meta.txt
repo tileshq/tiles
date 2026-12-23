@@ -1,0 +1,2 @@
+id=cba946 stdout_cols_rows=52 x 23 geom_rows=23 block_lines=23
+23

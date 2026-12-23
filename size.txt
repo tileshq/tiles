@@ -1,0 +1,4 @@
+== A3w-main-size.txt ==
+window 41x124 cell 8x16 card 52x23
+== A3w-pr-size.txt ==
+window 41x124 cell 8x16 card 52x23

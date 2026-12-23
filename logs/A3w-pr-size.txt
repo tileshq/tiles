@@ -1,0 +1,1 @@
+window 41x124 cell 8x16 card 52x23
