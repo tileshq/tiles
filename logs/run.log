@@ -1,0 +1,80 @@
+JOB A4 start Wed Dec 23 09:05:44 PST 2026
+plain build
+TILES_DESIGN_PACK=UNSET
+Grok weekly %: N/A
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+prompts_now at 17:05:44Z
+frontmost: 520	Finder	com.apple.finder
+still A4-start -> /Users/lume/b23/jobs/A4/stills/A4-start.png (plain build)
+Grok weekly %: N/A
+Ghostty version 1.4.0
+=== A4n-main ===
+prompts_now at 17:05:44Z
+frontmost: 520	Finder	com.apple.finder
+started pid 10948
+frontmost Ghostty: 10948	Ghostty	com.mitchellh.ghostty
+ty_keys exit 0 text=abc
+still_front A4n-main window 207 (plain build)
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still_front A4n-main-exit window 207 (plain build)
+typed.txt od -c A4n-main:
+0000000        a      \n  \n       b      \n  \n       c      \n  \n    
+0000020    \   n      \n  \n       \   n      \n  \n       \   n      \n
+0000040   \n                                                            
+0000041
+stopping pid 10948
+=== A4n-pr ===
+prompts_now at 17:05:51Z
+frontmost: 520	Finder	com.apple.finder
+started pid 11129
+frontmost Ghostty: 11129	Ghostty	com.mitchellh.ghostty
+ty_keys exit 0 text=abc
+still_front A4n-pr window 215 (plain build)
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still_front A4n-pr-exit window 215 (plain build)
+typed.txt od -c A4n-pr:
+0000000        a      \n  \n       b      \n  \n       c      \n  \n    
+0000020    \   n      \n  \n       \   n      \n  \n       \   n      \n
+0000040   \n                                                            
+0000041
+stopping pid 11129
+=== A4q-main ===
+prompts_now at 17:05:57Z
+frontmost: 520	Finder	com.apple.finder
+started pid 11311
+frontmost Ghostty: 11311	Ghostty	com.mitchellh.ghostty
+ty_keys exit 0 text=abc
+still_front A4q-main window 225 (plain build)
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still_front A4q-main-exit window 225 (plain build)
+typed.txt od -c A4q-main:
+0000000        a      \n  \n       b      \n  \n       c      \n  \n    
+0000020    \   r      \n  \n       \   r      \n  \n       \   r      \n
+0000040   \n                                                            
+0000041
+stopping pid 11311
+=== A4q-pr ===
+prompts_now at 17:06:06Z
+frontmost: 520	Finder	com.apple.finder
+started pid 11510
+frontmost Ghostty: 11510	Ghostty	com.mitchellh.ghostty
+ty_keys exit 0 text=abc
+still_front A4q-pr window 235 (plain build)
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still_front A4q-pr-exit window 235 (plain build)
+typed.txt od -c A4q-pr:
+0000000        a      \n  \n       b      \n  \n       c      \n  \n    
+0000020    \   r      \n  \n       \   r      \n  \n       \   r      \n
+0000040   \n                                                            
+0000041
+stopping pid 11510
+A4 windows done wall=31.2s
+pushing scratch/grok-b23-A4

@@ -1,0 +1,46 @@
+GROK-B23 job A4
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: N/A
+job wall: 31.2 s
+
+SHAs run
+- main base e518a8504c5e1bc9c4440e4876816825bc2fef30 -> tiles-e518a850
+- PR 203 abd973beb4c35848acaadded36e60e9fe2df7cde -> tiles-abd973be
+ls-remote:
+- refs/heads/main c57c1669dd6c3ce65b07a07a3ed5858b771accd2 (logged only; not built)
+- refs/heads/scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+- refs/pull/203/head abd973beb4c35848acaadded36e60e9fe2df7cde
+- grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Build (plain build)
+- tiles-e518a850 wall 281.4 s
+- tiles-abd973be wall 53.5 s
+
+Ghostty 1.4.0
+- SUEnableAutomaticChecks=0
+- SUAutomaticallyDownloadUpdates=0
+- SUHasLaunchedBefore=1
+
+Doctor (tiles-abd973be)
+- terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+- cell size: 8x17 device px
+- scale: 2 device px a CSS px
+- CELL=8x17
+
+Card cols x rows: 70 x 46 on every A4 row.
+
+prompts_now at job start: no SecurityAgent, Gatekeeper, password, or Automation dialog. A4-start.png taken.
+
+A4n-main: typed abc immediately when Ghostty frontmost. Echo shows abc under after the block. typed.txt keys: a b c then three \\n. No cursor report. PASS for keys.
+A4n-pr: typed abc immediately when Ghostty frontmost. Echo shows abc under after the block. typed.txt keys: a b c then three \\n. No cursor report. PASS: A4n PR gets abc.
+
+A4q-main exact keys: a b c then three \\r. Echo shows abc. No cursor report.
+A4q-pr exact keys: a b c then three \\r. Echo shows abc. No cursor report.
+A4q PR gets at least the keys main gets (both got a b c). PASS.
+
+No `^[[...R` cursor report in any echo still or typed.txt on either case or build.
+
+Stills: A4-start.png, A4n-main.png, A4n-main-exit.png, A4n-pr.png, A4n-pr-exit.png, A4q-main.png, A4q-main-exit.png, A4q-pr.png, A4q-pr-exit.png. Plain build.
+
+Grok % after job: N/A

@@ -1,0 +1,8 @@
+tiles session 18dedeeb773260f8 on the kitty-placeholders route, 39 rows by 100 columns
+     12.4 54f1ca whole: rows 9 to 46 from screen row 0
+     12.4 54f1ca drawn in its block at row 0
+     12.4 54f1ca sent settled, 63979 bytes
+     14.0 rows 37 to 37 written back from column 0 over 70 columns
+   1894.9 rows 35 to 36 written back from column 0 over 70 columns
+   2120.0 rows 33 to 34 written back from column 0 over 70 columns
+   2351.9 rows 31 to 32 written back from column 0 over 70 columns

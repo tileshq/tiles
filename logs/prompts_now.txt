@@ -1,0 +1,1 @@
+no SecurityAgent, Gatekeeper, password, or Automation dialog
