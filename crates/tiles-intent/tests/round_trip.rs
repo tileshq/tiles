@@ -91,6 +91,7 @@ fn cell() -> impl Strategy<Value = Value> {
 
 /// A chart intent with inline rows, as a model might send it: sometimes
 /// tidy, sometimes with what Tiles mends.
+#[allow(clippy::too_many_lines)] // One strategy for every key an intent takes.
 fn sent() -> impl Strategy<Value = Value> {
     let form = prop::sample::select(vec![
         "column",

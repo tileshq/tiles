@@ -15273,3 +15273,31 @@ fn m29_the_named_point_is_stronger_and_hover_writes_the_size() {
         "M29: hover writes the size as a size: {tip:?}"
     );
 }
+
+/// M29 on a log scale (ADR-164): the level rule stands where its y falls
+/// among the powers of ten, and a log scale refuses a rule at zero or below,
+/// which it has no place for.
+#[test]
+fn m29_quadrants_stand_on_a_log_scale() {
+    let mut v = fixture("scatter-bubble");
+    v["scale"] = serde_json::json!("log");
+    let s = scene_of(&v).unwrap();
+    let level: Vec<f32> = dashes(&s)
+        .iter()
+        .filter(|(a, b)| (a.1 - b.1).abs() < 0.01)
+        .map(|(a, _)| a.1)
+        .collect();
+    assert!(!level.is_empty(), "M29: a log scale draws the level rule");
+    assert!(
+        level
+            .iter()
+            .all(|y| y.is_finite() && *y >= s.plot.top && *y <= s.plot.bottom),
+        "M29: the level rule stays in the plot on a log scale: {level:?}"
+    );
+    v["quadrants"]["y"] = serde_json::json!(0);
+    let err = scene_of(&v).unwrap_err().to_string();
+    assert!(
+        err.contains("quadrants.y"),
+        "M29: a log scale refuses a rule at zero: {err}"
+    );
+}

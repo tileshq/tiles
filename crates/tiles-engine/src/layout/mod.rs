@@ -790,6 +790,7 @@ fn shown_measures(intent: &Intent) -> String {
 /// The line under the title of a card that was given none: its columns'
 /// names. Empty when one of them shows nothing, since the rest is no
 /// sentence without it.
+#[allow(clippy::too_many_lines)] // One arm for each form's sentence.
 fn default_subtitle(form: &Form, intent: &Intent) -> String {
     let blank = std::cell::Cell::new(false);
     let col = |role: &str| {
