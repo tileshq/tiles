@@ -23,14 +23,17 @@
 // The server sizes a card to the terminal's width when `tiles run` started
 // (`TILES_COLS`), so in a pane narrowed since, a split or a smaller window,
 // Claude Code would cut the card at the pane's edge. Each card is fitted to
-// the conversation's columns, `e.viewport`, less the indent of the row it
-// stands in. Claude Code asks both hooks again once a resize settles.
+// `e.viewport.columns`, less the indent of the row it stands in: the
+// conversation's columns, or the terminal's beside a docked `Pane`. Claude
+// Code asks both hooks again only once a resize settles and reuses their last
+// answer until then, so during a narrowing step the card can still show at
+// its old width, cut at the pane's edge.
 
 import type { Register } from 'claude-code'
 
 import { RESULT_INDENT, cardFrom, cardsIn, fitted, isChart } from './card'
 
-/** The columns right of `indent` in a conversation `columns` wide, at least
+/** The columns right of `indent` in a viewport `columns` wide, at least
  * 1; undefined where the surface has not measured. */
 const room = (columns: number | undefined, indent: number) =>
   columns === undefined ? undefined : Math.max(1, columns - indent)
