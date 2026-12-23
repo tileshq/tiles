@@ -124,9 +124,11 @@
 //!   screen, as when a split opens beside it, Ghostty and kitty rewrap the
 //!   card's rows, each going on under itself, on screen and in the
 //!   scrollback; the painter deletes the card's picture, so the strips stand
-//!   empty whether or not the harness writes its screen again, and a later
-//!   paint of its block sends it again, settled, under a new image id. The
-//!   alternate screen keeps its cards;
+//!   empty whether or not the harness writes its screen again; a later
+//!   paint of its block sends it again, settled, under a new image id, and a
+//!   widening back that puts the rows together again, as when the split
+//!   closes, sends the old picture again under its own id. The alternate
+//!   screen keeps its cards;
 //! - while the harness holds a synchronized update, the paint waits for the
 //!   update's end and goes in just before it, so it never reads a frame the
 //!   harness has half drawn; otherwise it is wrapped in synchronized output;
@@ -672,10 +674,14 @@ pub struct Painter<P: Pictures> {
     uploaded: HashSet<String>,
     /// The image id each card is sent and drawn under: the session's own.
     cards: kitty::CardImages,
-    /// Placeholders: the column past the right edge of each card's widest
-    /// copy drawn on the main screen, whose cells the terminal rewraps when
-    /// it narrows past it ([`Painter::withdraw_cut`]).
-    reach: HashMap<String, u16>,
+    /// Placeholders: each image id copies of a card were drawn under on
+    /// the main screen, with the card and the column past the right edge of
+    /// its widest copy, whose cells the terminal rewraps when it narrows
+    /// past it ([`Painter::rewrap`]).
+    wide: HashMap<u32, (String, u16)>,
+    /// Placeholders: those whose picture a narrowing took away, sent again
+    /// once the screen is that wide again ([`Painter::rewrap`]).
+    withdrawn: HashMap<u32, (String, u16)>,
     painted: HashMap<u16, u64>,
     /// The cells the last paint blanked: row, first column, length.
     blanked: Vec<(u16, u16, u16)>,
@@ -1128,7 +1134,8 @@ impl<P: Pictures> Painter<P> {
             seen: HashMap::new(),
             placed: HashMap::new(),
             uploaded: HashSet::new(),
-            reach: HashMap::new(),
+            wide: HashMap::new(),
+            withdrawn: HashMap::new(),
             cards: kitty::CardImages::default(),
             painted: HashMap::new(),
             blanked: Vec::new(),
@@ -1470,8 +1477,8 @@ impl<P: Pictures> Painter<P> {
     /// the harness draws it again.
     ///
     /// Placeholders: a narrowing past a card drawn on the main screen
-    /// deletes its picture, with the other deletes
-    /// ([`Painter::withdraw_cut`]).
+    /// deletes its picture, and a widening back sends it again, with the
+    /// other deletes ([`Painter::rewrap`]).
     ///
     /// Sixel: a resize of the main screen starts [`Painter::drift`], or
     /// during one starts its lowest row again from the cursor's, once a
@@ -1521,7 +1528,7 @@ impl<P: Pictures> Painter<P> {
                 }
                 self.forget_screen();
                 let mut owed = self.forget_placements();
-                owed.extend(self.withdraw_cut(cols));
+                owed.extend(self.rewrap(cols));
                 self.pending.append(&mut owed);
                 return self.pass(&[]);
             }
@@ -2309,42 +2316,65 @@ impl<P: Pictures> Painter<P> {
         out
     }
 
-    /// Placeholders, at a resize to `cols` columns: the deletes of every
-    /// card a copy of which on the main screen reaches past them. Ghostty
-    /// and kitty rewrap the main screen's rows when it narrows, the
-    /// placeholder cells too, so each such card row goes on under itself,
-    /// its right part under its left, on screen and in the scrollback, and
-    /// every cell still draws its part of the picture. A harness that does
-    /// not write those rows again (an inline one in its scrollback, a quiet
-    /// one anywhere) would leave the card in strips (the Mac pass of 23 Dec,
-    /// a split opened beside a dashboard). Deleted, the strips stand empty.
-    /// The card's entrance is dropped, and a later paint of its block sends
-    /// it again, settled, under a new image id, so the strips stay empty.
+    /// Placeholders, at a resize to `cols` columns, what the pictures of
+    /// copies drawn on the main screen need. Ghostty and kitty rewrap the
+    /// main screen's rows when it narrows, the placeholder cells too, so a
+    /// card row longer than the new width goes on under itself, its right
+    /// part under its left, on screen and in the scrollback, and every cell
+    /// still draws its part of the picture. A harness that does not write
+    /// those rows again (an inline one in its scrollback, a quiet one
+    /// anywhere) would leave the card in strips (the Mac pass of 23 Dec, a
+    /// split opened beside a dashboard). So each picture with a copy wider
+    /// than `cols` is deleted, and the strips stand empty. The card's
+    /// entrance is dropped, and a later paint of its block sends it again,
+    /// settled, under a new image id, so the strips stay empty.
+    ///
+    /// When the screen is as wide as such a copy again, as when the split
+    /// closes, the terminal puts its rows back together, and the picture
+    /// goes up again under the id they name: the card shows where it stood.
     ///
     /// The alternate screen keeps its cards: a full-screen harness writes
-    /// its screen again at a resize and has no scrollback, and the card
-    /// is placed again there with no picture sent.
-    fn withdraw_cut(&mut self, cols: u16) -> Vec<u8> {
+    /// its screen again at a resize and has no scrollback, and the card is
+    /// placed again there with no picture sent.
+    fn rewrap(&mut self, cols: u16) -> Vec<u8> {
         let mut out = Vec::new();
         if self.route != Route::KittyPlaceholders {
             return out;
         }
-        // In card order, not the map's, so a replay deletes them the same
-        // way every run.
-        let mut cut: Vec<String> = self
-            .reach
-            .iter()
-            .filter(|&(_, &reach)| reach > cols)
-            .map(|(id, _)| id.clone())
-            .collect();
-        cut.sort_unstable();
-        for id in cut {
-            self.reach.remove(&id);
-            self.settle(&mut out, &id);
-            out.extend(kitty::delete(self.cards.id(&id)));
-            self.cards.forget(&id);
-            self.uploaded.remove(&id);
+        // In id order, not the map's, so a replay sends them the same way
+        // every run.
+        let pick = |map: &HashMap<u32, (String, u16)>, cut: bool| {
+            let mut ids: Vec<u32> = map
+                .iter()
+                .filter(|(_, (_, reach))| (*reach > cols) == cut)
+                .map(|(image, _)| *image)
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+        for image in pick(&self.wide, true) {
+            let Some((id, reach)) = self.wide.remove(&image) else {
+                continue;
+            };
+            out.extend(kitty::delete(image));
+            if self.uploaded.contains(&id) && self.cards.id(&id) == image {
+                self.settle(&mut out, &id);
+                self.cards.forget(&id);
+                self.uploaded.remove(&id);
+            }
             self.note(|| format!("{id} deleted: rewrapped past {cols} columns"));
+            self.withdrawn.insert(image, (id, reach));
+        }
+        for image in pick(&self.withdrawn, false) {
+            let Some((id, reach)) = self.withdrawn.remove(&image) else {
+                continue;
+            };
+            let Some(card) = self.pictures.card(&id) else {
+                continue;
+            };
+            out.extend(kitty::virtual_png(image, &card.png, card.cols, card.rows));
+            self.note(|| format!("{id} sent again: {cols} columns hold it whole"));
+            self.wide.insert(image, (id, reach));
         }
         out
     }
@@ -3470,7 +3500,18 @@ impl<P: Pictures> Painter<P> {
     fn swap(&mut self, out: &mut Vec<u8>) {
         let mut wait = Vec::new();
         for id in std::mem::take(&mut self.redrawn) {
-            if !self.uploaded.contains(&id) {
+            let mut images: Vec<u32> = self
+                .wide
+                .iter()
+                .filter(|(_, (card, _))| *card == id)
+                .map(|(image, _)| *image)
+                .collect();
+            if self.uploaded.contains(&id) {
+                images.push(self.cards.id(&id));
+            }
+            images.sort_unstable();
+            images.dedup();
+            if images.is_empty() {
                 continue;
             }
             if self.early.contains_key(&id) || self.playing(&id) {
@@ -3479,12 +3520,11 @@ impl<P: Pictures> Painter<P> {
             }
             self.settle(out, &id);
             if let Some(card) = self.pictures.card(&id) {
-                out.extend(kitty::virtual_png(
-                    self.cards.id(&id),
-                    &card.png,
-                    card.cols,
-                    card.rows,
-                ));
+                // Every id its copies name: one sent again once a narrowing
+                // had taken it away ([`Painter::rewrap`]) too.
+                for image in images {
+                    out.extend(kitty::virtual_png(image, &card.png, card.cols, card.rows));
+                }
             }
         }
         self.redrawn = wait;
@@ -4016,12 +4056,14 @@ impl<P: Pictures> Painter<P> {
             self.painted.insert(y, sigs[usize::from(y)]);
         }
         if !self.parser.screen().alternate_screen() {
-            let reach = self.reach.entry(id.to_string()).or_default();
-            *reach = (*reach).max(copy.col.saturating_add(width));
+            let image = self.cards.id(id);
+            let reach = copy.col.saturating_add(width);
+            let (_, widest) = self.wide.entry(image).or_insert((id.to_string(), 0));
+            *widest = (*widest).max(reach);
         }
         // Remembered so an unchanged card is not repainted; placeholder
-        // images are deleted only once a narrowing has cut them
-        // ([`Painter::withdraw_cut`]), since scrollback still shows them.
+        // images are deleted only while a narrowing has cut them
+        // ([`Painter::rewrap`]), since scrollback still shows them.
         self.placed.insert(
             id.to_string(),
             Placed {

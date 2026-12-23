@@ -361,3 +361,29 @@ fn term_images_sent(out: &[u8]) -> Vec<u32> {
     ids.sort_unstable();
     ids
 }
+
+#[test]
+fn a_card_drawn_again_after_it_showed_again_changes_under_its_old_id_too() {
+    // `tiles theme` after the split closed: the copy the widening brought
+    // back names the old id, so the new picture goes there too (ADR-021).
+    const DARK: &[u8] = b"\x89PNG whole card, dark";
+    let fake = Fake {
+        cols: 30,
+        ..Fake::default()
+    };
+    let mut p = Painter::new(10, 40, Route::KittyPlaceholders, fake).with_motion(Some(GREY));
+    let _ = p.feed(BLOCK);
+    let _ = p.tick(Duration::from_millis(50));
+    let _ = [p.resize(10, 20), p.tick(Duration::from_millis(100))].concat();
+    let back = [p.resize(10, 40), p.tick(Duration::from_millis(150))].concat();
+    assert!(contains(&back, &kitty::virtual_png(FIRST_CARD, PNG, 30, 3)));
+    p.pictures.png = Some(DARK.to_vec());
+    p.pictures.redrawn = vec!["a1b2c3".into()];
+    let swap = p.tick(Duration::from_millis(200));
+    assert_eq!(
+        swap,
+        kitty::virtual_png(FIRST_CARD, DARK, 30, 3),
+        "{}",
+        String::from_utf8_lossy(&swap)
+    );
+}
