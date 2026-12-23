@@ -271,6 +271,10 @@ struct App<'a> {
     slots: Vec<Slot>,
     /// Each slot's image id on screen.
     ids: Vec<u32>,
+    /// Each slot whose picture the terminal may have dropped: kitty frees
+    /// every picture with no placement when it frees one (`d=I`), so a
+    /// card out of view then is sent again when it comes back.
+    lost: Vec<bool>,
     /// The overlay on screen: its slot and hover target, and its image id.
     overlay: Option<((usize, usize), u32)>,
     /// The pointer's last place in device pixels, which the keys act at.
@@ -370,6 +374,7 @@ impl App<'_> {
             .map(|i| FIRST_ID + 2 * u32::try_from(i).unwrap_or(0))
             .collect();
         self.sizes = vec![(0, 0); self.slots.len()];
+        self.lost = vec![false; self.slots.len()];
         self.overlay = None;
         let (rows, view) = (scroll::page_rows(&self.slots), self.card_rows());
         if let Content::Dashboard { page, .. } = &mut self.content {
@@ -496,6 +501,7 @@ impl App<'_> {
         self.sizes[i] = (width, height);
         if self.moves == Moves::Place {
             let mut out = kitty::transmit_rgba_zlib(id, width, height, &zlib(&rgba.data));
+            self.lost[i] = false;
             out.extend(self.place_bytes(i, id));
             return Ok(out);
         }
@@ -680,7 +686,7 @@ impl App<'_> {
             old - 1
         };
         bytes.extend(self.card_bytes(i, new)?);
-        bytes.extend(kitty::delete(old));
+        bytes.extend(self.delete(old));
         self.ids[i] = new;
         self.trace.line(
             "draw",
@@ -722,10 +728,21 @@ impl App<'_> {
             }
         }
         if let Some(old) = old {
-            bytes.extend(kitty::delete(old));
-            bytes.extend(kitty::delete(old + TIP_OFFSET));
+            bytes.extend(self.delete(old));
+            bytes.extend(self.delete(old + TIP_OFFSET));
         }
         Ok(())
+    }
+
+    /// The bytes that free image `id`, each slot with no rows placed then
+    /// marked lost: kitty frees those pictures with it.
+    fn delete(&mut self, id: u32) -> Vec<u8> {
+        for i in 0..self.slots.len() {
+            if self.rect(i).is_none() {
+                self.lost[i] = true;
+            }
+        }
+        kitty::delete(id)
     }
 
     /// The pointer at device pixel `x`, `y`: the overlay for the mark under
@@ -1230,6 +1247,10 @@ impl App<'_> {
                 continue;
             }
             match (self.moves, now) {
+                (Moves::Place, Some(_)) if self.lost[i] => {
+                    bytes.extend(self.card_bytes(i, self.ids[i])?);
+                    cards += 1;
+                }
                 (Moves::Place, Some(_)) => bytes.extend(self.place_bytes(i, self.ids[i])),
                 (Moves::Place, None) => {
                     bytes.extend(kitty::delete_placement(self.ids[i], PLACEMENT));
@@ -1554,6 +1575,7 @@ fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), Str
         sizes: Vec::new(),
         slots: Vec::new(),
         ids: Vec::new(),
+        lost: Vec::new(),
         overlay: None,
         pointer: None,
         name,
