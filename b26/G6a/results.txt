@@ -1,0 +1,25 @@
+GROK-B26 job G6a
+plain build
+TILES_DESIGN_PACK unset
+TILES_SCALE=1
+Grok weekly %: not readable from VM
+job start Wed Dec 23 10:31:25 PST 2026
+job end Wed Dec 23 10:31:42 PST 2026
+
+SHA: PR 197 c3342e05cf73026b8d9d65f1a638a9ba2a6613f7 --profile pane -> tiles-c3342e05-pane wall 42.0s
+Ghostty 1.4.0; Sparkle off as logged
+Doctor CELL=8x17
+
+Window asked 160x40, given cols=159 rows=39
+Cmd+D split: two panes
+Pane by hand: TILES_SCALE=1 tiles-c3342e05-pane pane dashboard.json
+Trace: start terminal=ghostty pixels=yes cell=8x17 scale=1; size rows=39 cols=79
+Resize updates 2, 3, 4 after Cmd+Ctrl+Right/Right/Left
+Narrow still overlay 81x39 then 77x39; wide still 80x39 and 78x39
+No Automation prompt. No other dialog.
+
+PASS: split, pane draw, narrow and widen resizes landed. No Automation prompt.
+
+Stills (plain build): G6a-start, G6a-split, G6a-pane, G6a-narrow-1, G6a-narrow-2, G6a-wide-1
+
+Grok % after job: not readable from VM

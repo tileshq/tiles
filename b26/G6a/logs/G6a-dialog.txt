@@ -1,0 +1,10 @@
+PROCESS CoreServicesUIAgent
+PROCESS Ghostty
+WINDOW TILES_SCALE=1 /Users/lume/b26/bin/tiles-c3342e05-pane pane /Users/lume/b26/src/c3342e05/fixtures/pane/dashboard.json --trace /Users/lume/b26/out/G6a-trace.txt
+DESC standard window
+TEXT TILES_SCALE=1 /Users/lume/b26/bin/tiles-c3342e05-pane pane /Users/lume/b26/src/c3342e05/fixtures/pane/dashboard.json --trace /Users/lume/b26/out/G6a-trace.txt
+TEXT TILES_SCALE=1 /Users/lume/b26/bin/tiles-c3342e05-pane pane /Users/lume/b26/src/c3342e05/fixtures/pane/dashboard.json --trace /Users/lume/b26/out/G6a-trace.txt
+BUTTON missing value
+BUTTON missing value
+BUTTON missing value
+
