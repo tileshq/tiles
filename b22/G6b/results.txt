@@ -1,0 +1,31 @@
+GROK-B22 job G6b
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: N/A
+job start Wed Dec 23 08:48:51 PST 2026
+job end Wed Dec 23 08:49 PST 2026
+result: VOID
+
+SHAs
+- PR 197 c3342e05, pane profile binary tiles-c3342e05, plain build
+- moved heads: PR 203 moved to abd973beb4c35848acaadded36e60e9fe2df7cde. A1 A2 A4 A3 skipped: head moved.
+
+Doctor lines (batch doctor, plain build)
+- terminal: ghostty, route kitty-placeholders
+- cell size: 8x17 device px
+- scale: 1 device px a CSS px
+- CELL=8x17
+
+prompts_now at job start:
+UserNotificationCenter:
+27666	8	UserNotificationCenter		510	123	260	208
+
+Prompt text on G6b-start.png and G6b-permission-prompt.png:
+"anyrun-guest-agent-launcher" would like to access data from other apps.
+Buttons: Don't Allow, Allow.
+
+This permission prompt was already open from G6a. It is not the Ghostty Automation prompt that G6b may Allow once. Did not click and did not press Return. Ghostty was not launched for this job. No pane_open, no typed.txt, no s3-log, no Automation grant from this job.
+
+Stills: G6b-start.png, G6b-permission-prompt.png
+
+Grok % after job: N/A

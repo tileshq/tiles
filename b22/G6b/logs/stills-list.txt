@@ -1,0 +1,2 @@
+G6b-start.png
+G6b-permission-prompt.png
