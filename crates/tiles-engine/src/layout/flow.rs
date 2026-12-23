@@ -359,14 +359,22 @@ fn ribbon(x0: f32, x1: f32, y0: f32, y1: f32, h: f32) -> Vec<PathOp> {
     ]
 }
 
-/// The tallest run of `lo..hi` that no span in `blocked` covers.
-fn tallest_gap(lo: f32, hi: f32, mut blocked: Vec<(f32, f32)>) -> (f32, f32) {
+/// The rows of a target at least `least` tall, clear of every span in
+/// `blocked`, that covers as much of `own` as any clear run near it can,
+/// with how much of `own` it covers; none where no clear run that tall
+/// meets `own`.
+fn clear_run(own: (f32, f32), least: f32, mut blocked: Vec<(f32, f32)>) -> Option<(f32, f32, f32)> {
     blocked.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (mut best, mut from) = ((lo, lo), lo);
+    let hi = own.1 + least;
+    let mut from = own.0 - least;
+    let mut best: Option<(f32, f32, f32)> = None;
     for (top, bottom) in blocked.into_iter().chain([(hi, hi)]) {
         let to = top.min(hi);
-        if to - from > best.1 - best.0 {
-            best = (from, to);
+        let (a, b) = (from.max(own.0), to.min(own.1));
+        if to - from >= least && b > a && best.is_none_or(|(covered, _, _)| b - a > covered) {
+            let tall = (b - a).max(least);
+            let start = (f32::midpoint(a, b) - tall / 2.0).max(from).min(to - tall);
+            best = Some((b - a, start, start + tall));
         }
         from = from.max(bottom);
     }
@@ -673,8 +681,8 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             .grow(Grow::Wipe),
         );
     }
-    let target = |band: &Band, t: f32| {
-        let (mx, my) = band.at(t);
+    let target = |band: &Band| {
+        let (mx, my) = band.at(0.5);
         Rect::from_ltrb(mx - 6.0, my, mx + 6.0, my + band.h)
     };
     let reach = |r: &Rect| {
@@ -683,9 +691,9 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
     };
     let named_hits: Vec<Rect> = named_links
         .iter()
-        .map(|(_, band)| reach(&target(band, 0.5)))
+        .map(|(_, band)| reach(&target(band)))
         .collect();
-    let clear = crate::hit::MIN_TARGET / 2.0 + 1.0;
+    let least = crate::hit::MIN_TARGET;
     for (i, band) in named_links.iter().chain(&grey_links) {
         let l = &g.links[*i];
         let named = named_flow[*i];
@@ -695,28 +703,33 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             (Emphasis::Track, c.pal.track)
         };
         let hit = if named {
-            target(band, 0.5)
+            Some(target(band))
         } else {
-            [0.5, 0.25, 0.75, 0.1, 0.9]
+            [0.5, 0.25, 0.75, 0.0, 1.0]
                 .into_iter()
-                .find_map(|t| {
-                    let r = target(band, t);
+                .flat_map(|t| [12.0, least].map(|w| (band.at(t), w)))
+                .filter_map(|((mx, my), w)| {
+                    let left = (mx - w / 2.0).min(band.x1 - w).max(band.x0);
+                    let (l1, r1) = (left - 1.0, left + w + 1.0);
                     let blocked = named_links
                         .iter()
-                        .filter_map(|(_, nb)| nb.span(r.left, r.right))
+                        .filter_map(|(_, nb)| nb.span(l1, r1))
                         .chain(
                             named_hits
                                 .iter()
-                                .filter(|n| n.left < r.right && r.left < n.right)
+                                .filter(|n| n.left < r1 && l1 < n.right)
                                 .map(|n| (n.top, n.bottom)),
                         )
-                        .map(|(top, bottom)| (top - clear, bottom + clear))
+                        .map(|(top, bottom)| (top - 1.0, bottom + 1.0))
                         .collect();
-                    let (top, bottom) = tallest_gap(r.top, r.bottom, blocked);
-                    (bottom - top >= r.height().min(crate::hit::MIN_TARGET))
-                        .then(|| Rect::from_ltrb(r.left, top, r.right, bottom))
+                    let (covered, top, bottom) = clear_run((my, my + band.h), least, blocked)?;
+                    Some((covered, Rect::from_ltrb(left, top, left + w, bottom)))
                 })
-                .unwrap_or_else(|| target(band, 0.5))
+                .reduce(|best, next| if next.0 > best.0 { next } else { best })
+                .map(|(_, r)| r)
+        };
+        let Some(hit) = hit else {
+            continue;
         };
         let tip = c.tip(&l.rows, &count_nf(short, l.value));
         c.items.push(

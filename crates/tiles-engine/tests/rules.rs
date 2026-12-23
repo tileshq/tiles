@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use tiles_engine::color::Rgba;
 use tiles_engine::forms::RoleKind;
-use tiles_engine::hit::{Hit, hit_at, hit_map};
+use tiles_engine::hit::{hit_at, hit_map};
 use tiles_engine::scene::{Anchor, Corners, Emphasis, Grow, Item, Part, PathOp, Shape};
 use tiles_engine::tokens::Palette;
 use tiles_engine::{Engine, Moment, Options, RenderError, Scene, Theme};
@@ -15469,15 +15469,11 @@ fn m25_no_part_of_a_label_line_covers_the_named_flow() {
     }
 }
 
-/// Checks that no grey flow's hover target lies on a named ribbon's drawn
-/// outline, and that a pointer there reports the named flow or nothing.
-fn assert_pointer_on_named_flow_reports_it(
-    ribbons: &[Ribbon<'_>],
-    hits: &[Hit],
-    grey_tips: &[&str],
-    named_tip: &str,
-    at: &str,
-) {
+/// Checks, at a device scale, that no device pixel of a grey flow's hover
+/// target lies on a named ribbon's drawn outline, so a pointer on the named
+/// flow never reports a grey row.
+fn assert_pointer_on_named_flow_reports_it(s: &Scene, scale: f32, at: &str) {
+    let (_, ribbons) = flow_parts(s);
     let named_paths: Vec<skia_safe::Path> = ribbons
         .iter()
         .filter(|r| ACCENT.contains(&r.3.emphasis))
@@ -15498,33 +15494,23 @@ fn assert_pointer_on_named_flow_reports_it(
             path.detach()
         })
         .collect();
-    #[allow(clippy::cast_precision_loss)] // Test coordinates.
-    let on_named = |x: i32, y: i32| {
-        let centre = (x as f32 + 0.5, y as f32 + 0.5);
-        named_paths.iter().any(|p| p.contains(centre))
-    };
+    let grey_tips: Vec<&str> = s
+        .items
+        .iter()
+        .filter(|i| i.part == Part::Hit && !i.highlighted)
+        .filter_map(|i| i.tip.as_deref())
+        .collect();
+    let hits = hit_map(s, scale);
     for grey in hits.iter().filter(|h| grey_tips.contains(&h.tip.as_str())) {
         for y in grey.top..grey.bottom {
             for x in grey.left..grey.right {
+                #[allow(clippy::cast_precision_loss)] // Test coordinates.
+                let centre = ((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
                 assert!(
-                    !on_named(x, y),
-                    "M25: the grey flow {:?} has no hover target on the named flow's ribbon ({at}, {x}, {y})",
+                    !named_paths.iter().any(|p| p.contains(centre)),
+                    "M25: the grey flow {:?} has no hover target on the named flow's ribbon ({at}, scale {scale}, {x}, {y})",
                     grey.tip
                 );
-            }
-        }
-    }
-    for path in &named_paths {
-        let b = path.bounds();
-        #[allow(clippy::cast_possible_truncation)] // Test coordinates.
-        for y in b.top.floor() as i32..b.bottom.ceil() as i32 {
-            for x in b.left.floor() as i32..b.right.ceil() as i32 {
-                if on_named(x, y) {
-                    assert!(
-                        hit_at(hits, x, y).is_none_or(|h| h.tip == named_tip),
-                        "M25: a pointer on the named flow reports it or nothing ({at}, {x}, {y})"
-                    );
-                }
             }
         }
     }
@@ -15570,7 +15556,8 @@ fn assert_named_flow_wins_crossings(s: &Scene, at: &str) {
             "M25: the grey flow {tip:?} answers hover somewhere ({at})"
         );
     }
-    assert_pointer_on_named_flow_reports_it(&ribbons, &hits, &grey_tips, &named_tip, at);
+    assert_pointer_on_named_flow_reports_it(s, 1.0, at);
+    assert_pointer_on_named_flow_reports_it(s, 2.0, at);
     let mut crossings = 0;
     for named in ribbons.iter().filter(|r| ACCENT.contains(&r.3.emphasis)) {
         for grey in &greys {
@@ -15654,6 +15641,119 @@ fn m25_the_named_flow_is_drawn_and_hovered_over_a_grey_ribbon_it_crosses() {
                     )
                     .unwrap();
                 assert_named_flow_wins_crossings(&scene, &format!("{case}, {look}, {width} px"));
+            }
+        }
+    }
+}
+
+/// A flow intent from `(from, to, count)` rows, each flow labelled
+/// `from-to`, naming the flow `named`.
+fn labelled_flow(links: &[(String, String, f64)], named: &str) -> tiles_intent::Intent {
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n", "label": "path"});
+    let rows: Vec<serde_json::Value> = links
+        .iter()
+        .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n, "path": format!("{a}-{b}")}))
+        .collect();
+    let mut v = intent("flow", &fields, &rows);
+    v["highlight"] = serde_json::json!([named]);
+    tiles_intent::parse(&v.to_string()).unwrap()
+}
+
+#[test]
+fn m25_a_thin_grey_flow_beside_a_steep_named_one_answers_hover_off_it() {
+    // On a narrow four-stage card the named flow drops steeply beside a
+    // thin grey one that shares its node; the grey flow's target is
+    // narrowed and trimmed off the named ribbon rather than kept whole on
+    // it, and still answers hover beside it.
+    let e = engine();
+    let links: Vec<(String, String, f64)> = [
+        ("Visits", "Tried", 1000.0),
+        ("Visits", "Browsed", 9000.0),
+        ("Browsed", "Left", 9000.0),
+        ("Tried", "Asked", 200.0),
+        ("Tried", "Bought", 800.0),
+        ("Left", "Gone", 9000.0),
+        ("Asked", "Kept", 200.0),
+        ("Bought", "Kept", 800.0),
+    ]
+    .iter()
+    .map(|(a, b, n)| ((*a).to_string(), (*b).to_string(), *n))
+    .collect();
+    let intent = labelled_flow(&links, "Tried-Bought");
+    for width in [280.0, 320.0] {
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
+        for scale in [1.0, 2.0] {
+            assert_pointer_on_named_flow_reports_it(
+                &s,
+                scale,
+                &format!("Visits/Tried, {width} px"),
+            );
+        }
+        assert!(
+            s.items.iter().any(|i| i.part == Part::Hit
+                && i.tip
+                    .as_deref()
+                    .is_some_and(|t| t.contains("a: Tried\nb: Asked"))),
+            "M25: the thin grey flow beside the named one keeps a hover target ({width} px)"
+        );
+    }
+}
+
+#[test]
+fn m25_no_grey_flow_answers_hover_on_the_named_flow_in_generated_flows() {
+    // Seeded two- to four-stage flows, mostly four, with counts across four
+    // orders of magnitude, one flow named, at card widths from the narrowest up: no
+    // grey flow's hover target reaches a pixel of the named ribbon.
+    let e = engine();
+    let mut rng = Rng(0x666c_6f77_6869_7473);
+    let widths = [
+        280.0, 280.0, 300.0, 320.0, 320.0, 345.0, 380.0, 420.0, 540.0, 640.0, 900.0,
+    ];
+    for case in 0..150 {
+        let stages = [2, 3, 4, 4, 4][rng.below(5)];
+        let sizes: Vec<usize> = (0..stages).map(|_| 1 + rng.below(4)).collect();
+        let mut links: Vec<(String, String, f64)> = Vec::new();
+        for s in 1..stages {
+            for i in 0..sizes[s] {
+                let first = rng.below(sizes[s - 1]);
+                for j in 0..sizes[s - 1] {
+                    if j == first || rng.below(3) == 0 {
+                        #[allow(clippy::cast_precision_loss)] // A small draw.
+                        let n = 10f64.powf(4.0 * rng.below(1000) as f64 / 1000.0).round();
+                        links.push((format!("S{}N{j}", s - 1), format!("S{s}N{i}"), n));
+                    }
+                }
+            }
+        }
+        let (a, b, _) = &links[rng.below(links.len())];
+        let intent = labelled_flow(&links, &format!("{a}-{b}"));
+        for width in [
+            widths[rng.below(widths.len())],
+            widths[rng.below(widths.len())],
+        ] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            for scale in [1.0, 2.0] {
+                assert_pointer_on_named_flow_reports_it(
+                    &s,
+                    scale,
+                    &format!("case {case}, {stages} stages, {a}-{b} named, {width} px"),
+                );
             }
         }
     }
