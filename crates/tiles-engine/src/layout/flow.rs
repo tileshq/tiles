@@ -168,12 +168,20 @@ fn graph(intent: &Intent) -> Result<Graph, IntentError> {
         nodes[b].inflow += v;
         let label = lc.map(|c| row[c].label()).filter(|l| !l.is_empty());
         match links.iter_mut().find(|l| l.from == a && l.to == b) {
+            // Rows for one pair of nodes draw as one ribbon, so they sum
+            // only under one label: a ribbon written with one row's label
+            // and the sum of two would state a count no row has.
+            Some(l) if l.label != label => {
+                return Err(two_labels(
+                    intent,
+                    (l, r),
+                    (&nodes[a], &nodes[b]),
+                    label.as_deref(),
+                ));
+            }
             Some(l) => {
                 l.value += v;
                 l.rows.push(r);
-                if l.label.is_none() {
-                    l.label = label;
-                }
             }
             None => links.push(Link {
                 from: a,
@@ -190,6 +198,32 @@ fn graph(intent: &Intent) -> Result<Graph, IntentError> {
         links,
         stages,
     })
+}
+
+/// The refusal of rows for one pair of nodes under different labels: they
+/// draw as one ribbon, so they sum only under one label, and a ribbon
+/// written with one row's label over the sum of two would state a count no
+/// row has.
+fn two_labels(
+    intent: &Intent,
+    (link, row): (&Link, usize),
+    (from, to): (&Node, &Node),
+    label: Option<&str>,
+) -> IntentError {
+    let named = |l: Option<&str>| l.map_or_else(|| "no label".to_string(), |t| format!("\"{t}\""));
+    refuse(
+        "data.rows",
+        format!(
+            "rows {} and {} both run from \"{}\" to \"{}\" but carry {} and {}",
+            intent.sent_row(link.rows[0]),
+            intent.sent_row(row),
+            from.label,
+            to.label,
+            named(link.label.as_deref()),
+            named(label)
+        ),
+        "send one row for each pair of nodes, or give its rows one label",
+    )
 }
 
 /// Puts each node in the stage of its longest path from a node nothing

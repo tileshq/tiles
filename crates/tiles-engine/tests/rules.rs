@@ -14796,8 +14796,9 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
     ads["title"] = "500 of 1,250 signups came from Ads".into();
     ads["highlight"] = serde_json::json!(["Ads", "Signup"]);
     // A big node whose named flow covers most of it, over a node of
-    // almost nothing: the first's block moves down, the next one's must
-    // not be pushed off its own bar.
+    // almost nothing: the first's block, level with its node, would cross
+    // the named flow, so it is left to the hover and holds no place; the
+    // next one's is written level with its own bar.
     let most_of_a = |rows: &[(&str, &str, f64)]| {
         let rows: Vec<serde_json::Value> = rows
             .iter()
@@ -15050,6 +15051,49 @@ fn m25_a_flow_refuses_rows_it_cannot_draw_in_two_to_four_stages() {
     let pairs: Vec<(&str, &str, f64)> = wide.iter().map(|(n, v)| ("A", n.as_str(), *v)).collect();
     let e = flow(&pairs).unwrap_err().to_string();
     assert!(e.contains("9 nodes in stage 2"), "M25: {e}");
+    // Two rows for one pair of nodes draw as one ribbon, so under two
+    // labels the card would write their sum beside one row's label (230
+    // retried once, when 200 were): refused, whichever label is named.
+    let labelled = serde_json::json!({"x": "a", "to": "b", "y": "n", "label": "p"});
+    let rows: Vec<serde_json::Value> = [
+        ("Runs", "Passed", 900.0, "passed"),
+        ("Runs", "Failed", 300.0, "failed"),
+        ("Passed", "Merged", 900.0, "merged"),
+        ("Failed", "Merged", 200.0, "retried once"),
+        ("Failed", "Merged", 30.0, "retried twice"),
+        ("Failed", "Red", 70.0, "stayed red"),
+    ]
+    .iter()
+    .map(|(a, b, n, p)| serde_json::json!({"a": a, "b": b, "n": n, "p": p}))
+    .collect();
+    for named in ["retried once", "retried twice"] {
+        let mut v = intent("flow", &labelled, &rows);
+        v["title"] = format!("Most failed runs merged after being {named}").into();
+        v["highlight"] = serde_json::json!([named]);
+        let e = scene_of(&v).unwrap_err().to_string();
+        assert!(
+            e.contains("both run from \"Failed\" to \"Merged\"")
+                && e.contains("\"retried once\" and \"retried twice\""),
+            "M25: two labels on one pair are refused when {named} is named: {e}"
+        );
+    }
+    // Rows for one pair under one label, or none, still sum into one flow.
+    let same: Vec<serde_json::Value> = [
+        ("Failed", "Merged", 200.0, "retried"),
+        ("Failed", "Merged", 30.0, "retried"),
+        ("Failed", "Red", 70.0, "stayed red"),
+    ]
+    .iter()
+    .map(|(a, b, n, p)| serde_json::json!({"a": a, "b": b, "n": n, "p": p}))
+    .collect();
+    let mut v = intent("flow", &labelled, &same);
+    v["title"] = "230 failed runs merged after a retry".into();
+    v["highlight"] = serde_json::json!(["retried"]);
+    let s = scene_of(&v).unwrap();
+    assert!(
+        s.items.iter().any(|i| i.text() == Some("230 retried")),
+        "M25: one label's rows sum into its flow"
+    );
 }
 
 /// Whether a ribbon, drawn as its path ops trace it, crosses `r`: its top
@@ -15319,6 +15363,102 @@ fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
         err.contains("5 stages is more than a flow can draw (4)"),
         "M25: {err}"
     );
+}
+
+#[test]
+fn m25_no_part_of_a_label_line_covers_the_named_flow() {
+    // Two shapes the other sweeps do not draw: a count line alone, under a
+    // name line that clears it, would cross the named flow leaving its
+    // node; and a long count line whose ends clear the named flow while a
+    // steep, thin named ribbon passes under its middle. Neither line may be
+    // written over the named flow.
+    let e = engine();
+    let fields = serde_json::json!({"x": "a", "to": "b", "y": "n"});
+    let flow = |title: &str, highlight: &[&str], rows: &[(&str, &str, f64)]| {
+        let rows: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(a, b, n)| serde_json::json!({"a": a, "b": b, "n": n}))
+            .collect();
+        let mut v = intent("flow", &fields, &rows);
+        v["title"] = title.into();
+        v["highlight"] = serde_json::json!(highlight);
+        v
+    };
+    let cases = [
+        (
+            "a count line alone",
+            flow(
+                "100 of 213 Sign-ups Paid now",
+                &["Sign-ups", "Paid now"],
+                &[
+                    ("Sign-ups", "Left now", 13.0),
+                    ("Sign-ups", "Kept", 100.0),
+                    ("Sign-ups", "Paid now", 100.0),
+                ],
+            ),
+        ),
+        (
+            "a crossing under the middle of a line",
+            flow(
+                "25,119 from Organic web traffic Opened a free trial",
+                &["Organic web traffic", "Opened a free trial"],
+                &[
+                    ("Mail", "Opened a free trial", 3_162.0),
+                    ("Partners", "Booked a demo first", 6_310.0),
+                    ("Organic web traffic", "Opened a free trial", 25_119.0),
+                    ("Booked a demo first", "Paid now", 79.0),
+                    ("Opened a free trial", "Paid now", 316_228.0),
+                ],
+            ),
+        ),
+    ];
+    for (case, v) in &cases {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        for width in [
+            tiles_engine::MIN_WIDTH,
+            300.0,
+            345.0,
+            420.0,
+            448.0,
+            460.0,
+            504.0,
+            640.0,
+            800.0,
+        ] {
+            let s = e
+                .scene(
+                    &intent,
+                    &Options {
+                        width,
+                        ..Options::default()
+                    },
+                )
+                .unwrap();
+            let (_, ribbons) = flow_parts(&s);
+            let named: Vec<&Ribbon<'_>> = ribbons
+                .iter()
+                .filter(|r| ACCENT.contains(&r.3.emphasis))
+                .collect();
+            assert!(!named.is_empty(), "M25 {case}: a named flow at {width} px");
+            for i in s.items.iter().filter(|i| {
+                matches!(i.part, Part::AxisLabel | Part::Value)
+                    && !matches!(
+                        i.shape,
+                        Shape::Text {
+                            anchor: Anchor::Middle,
+                            ..
+                        }
+                    )
+            }) {
+                let b = text_box(&e, i);
+                assert!(
+                    !named.iter().any(|r| ribbon_crosses(r, &b)),
+                    "M25 {case}: {:?} covers the named flow at {width} px",
+                    i.text()
+                );
+            }
+        }
+    }
 }
 
 #[test]
