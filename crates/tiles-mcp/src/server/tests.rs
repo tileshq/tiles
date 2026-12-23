@@ -2158,7 +2158,10 @@ fn the_pane_tools_are_listed_only_with_a_pane_and_opening_is_never_read_only() {
             assert_eq!(state["annotations"]["title"], "Read pane");
             assert_eq!(open["annotations"]["readOnlyHint"], false);
             assert_eq!(open["annotations"]["openWorldHint"], open_world);
+            // Read-only and harmless, so a client that goes by the hints
+            // need not ask before it.
             assert_eq!(state["annotations"]["readOnlyHint"], true);
+            assert_eq!(state["annotations"]["destructiveHint"], false);
             assert_eq!(state["annotations"]["openWorldHint"], false);
         });
     }
