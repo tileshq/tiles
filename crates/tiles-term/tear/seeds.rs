@@ -3,7 +3,8 @@
 //! (`compose::scene::tests`), and two probes of it, each look for look as
 //! the test has it. Their own asserts read the scene's insides; here every
 //! frame is held to the model's properties instead, and the trial goes on
-//! from the seed's last screen.
+//! from the seed's last screen. The agent is kept typed as far as each
+//! screen shows, so what it has typed is its own at every look.
 
 use std::time::Duration;
 
@@ -166,7 +167,8 @@ fn sync(s: &mut Screen, state: usize, rows: u16) {
 /// The first `states` states of the reply, 45 ms apart.
 fn half(s: &mut Screen, states: usize) -> Result<Vec<Vec<String>>, Failure> {
     let all = typed(40);
-    for state in &all[..states] {
+    for (i, state) in all[..states].iter().enumerate() {
+        sync(s, i, 40);
         s.step(state)?;
     }
     Ok(all)
@@ -202,16 +204,14 @@ fn resized_reading_above(s: &mut Screen, when: When) -> Result<(), Failure> {
     s.term.cursor.0 = Layout::OpenCode.input(36);
     let all = typed(36);
     let mut t = s.now;
-    for state in &all[35..=60] {
+    for (i, state) in all.iter().enumerate().skip(35) {
+        if i == 61 {
+            s.term.up = 0;
+        }
         t += 200 * MS;
+        sync(s, i, 36);
         s.at(t, state)?;
     }
-    s.term.up = 0;
-    for state in &all[61..] {
-        t += 200 * MS;
-        s.at(t, state)?;
-    }
-    sync(s, all.len() - 1, 36);
     Ok(())
 }
 
@@ -226,9 +226,9 @@ fn rows_in_resize_looks(s: &mut Screen, when: When) -> Result<(), Failure> {
         s.term.rows = rows;
         s.term.cursor.0 = Layout::OpenCode.input(rows);
         t += 200 * MS;
+        sync(s, n, rows);
         s.at(t, &screens[n % 2][n])?;
     }
-    sync(s, screens[0].len() - 1, s.term.rows);
     Ok(())
 }
 
@@ -239,7 +239,7 @@ fn seen_only_by_a_look(s: &mut Screen) -> Result<(), Failure> {
     (s.term.rows, s.term.cursor) = (30, (29, false));
     let cut = &all[34][..30];
     s.at(last + 100 * MS, cut)?;
-    s.at(last + MOST - MS, cut)?;
+    s.at((last + MOST).saturating_sub(MS), cut)?;
     s.at(last + MOST, cut)?;
     sync(s, 34, 40);
     Ok(())
@@ -282,15 +282,15 @@ fn typed_slowly(s: &mut Screen, resize: bool) -> Result<(), Failure> {
     let mut t = s.now;
     for cut in 5..row.len() {
         let mut on = all[35].clone();
-        on[y] = row[..cut].to_owned();
+        row[..cut].clone_into(&mut on[y]);
         t += 700 * MS;
         if resize {
             s.resized();
         }
+        sync(s, 35, 40);
+        s.agent.goto(12, cut);
         s.at(t, &on)?;
     }
-    sync(s, 35, 40);
-    s.agent.goto(12, row.len() - 1);
     Ok(())
 }
 
@@ -303,7 +303,7 @@ fn drawn_still_cut(s: &mut Screen) -> Result<(), Failure> {
     s.at(last + 100 * MS, &all[34][..30])?;
     let drawn = &all[34][1..31];
     s.at(last + 210 * MS, drawn)?;
-    s.at(last + MOST - MS, drawn)?;
+    s.at((last + MOST).saturating_sub(MS), drawn)?;
     s.at(last + MOST, drawn)?;
     sync(s, 34, 40);
     Ok(())
@@ -312,9 +312,11 @@ fn drawn_still_cut(s: &mut Screen) -> Result<(), Failure> {
 fn wheeled(s: &mut Screen, resize: bool) -> Result<(), Failure> {
     lab(s, When::ByDefault);
     let mut talk = talk();
+    sync_talk(s, 40, 0, None);
     s.step(&screen(40, &talk, 1))?;
     for r in 1..=10 {
         talk.push(token(r, N));
+        sync_talk(s, 40, r, None);
         s.step(&screen(40, &talk, 2))?;
     }
     if resize {
@@ -328,13 +330,14 @@ fn wheeled(s: &mut Screen, resize: bool) -> Result<(), Failure> {
             talk.push(token(r, N));
             r += 1;
         }
+        sync_talk(s, 40, r - 1, Some(at - up));
         s.at(s.now + 400 * MS, &screen(40, &talk[..at - up], 3))?;
     }
     for r in r..=N {
         talk.push(token(r, N));
+        sync_talk(s, 40, r, None);
         s.at(s.now + 400 * MS, &screen(40, &talk, 4))?;
     }
-    sync_talk(s, 40, N, None);
     Ok(())
 }
 
@@ -360,9 +363,11 @@ fn dragged_across(s: &mut Screen, when: When, state: usize) -> Result<(), Failur
 fn wheeled_and_resized(s: &mut Screen, when: When, rows: u16) -> Result<(), Failure> {
     lab(s, when);
     let mut talk = talk();
+    sync_talk(s, 40, 0, None);
     s.step(&screen(40, &talk, 1))?;
     for r in 1..=10 {
         talk.push(token(r, N));
+        sync_talk(s, 40, r, None);
         s.step(&screen(40, &talk, 2))?;
     }
     let end = talk.len();
@@ -379,24 +384,28 @@ fn wheeled_and_resized(s: &mut Screen, when: When, rows: u16) -> Result<(), Fail
             s.term.rows = rows;
             s.term.cursor.0 = Layout::OpenCode.input(rows);
         }
+        sync_talk(s, size, r - 1, Some(end - up));
         s.at(s.now + 400 * MS, &screen(size, &talk[..end - up], 3))?;
     }
     for r in r..=N {
         talk.push(token(r, N));
+        sync_talk(s, size, r, None);
         s.at(s.now + 400 * MS, &screen(size, &talk, 4))?;
     }
-    sync_talk(s, size, N, None);
     Ok(())
 }
 
 fn held_still(s: &mut Screen, when: When) -> Result<(), Failure> {
     lab(s, when);
     let mut talk = talk();
+    sync_talk(s, 40, 0, None);
     s.step(&screen(40, &talk, 1))?;
     for r in 1..=10 {
         talk.push(token(r, N));
+        sync_talk(s, 40, r, None);
         s.step(&screen(40, &talk, 2))?;
     }
+    sync_talk(s, 40, 10, Some(talk.len() - 4));
     let moved = s.now + 300 * MS;
     let up = screen(40, &talk[..talk.len() - 4], 3);
     s.at(moved, &up)?;
@@ -406,13 +415,13 @@ fn held_still(s: &mut Screen, when: When) -> Result<(), Failure> {
         s.at(t, &up)?;
     }
     s.at(moved + MOST, &up)?;
-    sync_talk(s, 40, 10, Some(talk.len() - 4));
     Ok(())
 }
 
 fn first_shows(s: &mut Screen, when: When) -> Result<(), Failure> {
     lab(s, when);
     let mut talk = talk();
+    sync_talk(s, 40, 0, None);
     s.step(&screen(40, &talk, 1))?;
     let mut r = 0;
     let mut shown = false;
@@ -422,16 +431,17 @@ fn first_shows(s: &mut Screen, when: When) -> Result<(), Failure> {
         }
         r += 1;
         talk.push(token(r, N));
+        sync_talk(s, 40, r, None);
         s.step(&screen(40, &talk, 2))?;
         shown |= s.card_shown();
     }
     let last = s.now;
     let moved = last + 100 * MS;
     let up = screen(40, &talk[..talk.len() - 1], 3);
+    sync_talk(s, 40, r, Some(talk.len() - 1));
     s.at(moved, &up)?;
     s.at(last + MOST, &up)?;
     s.at(moved + MOST, &up)?;
-    sync_talk(s, 40, r, Some(talk.len() - 1));
     Ok(())
 }
 
@@ -443,6 +453,13 @@ fn pi_first_shows(s: &mut Screen) -> Result<(), Failure> {
         talk.extend((1..=k).map(|r| token(r, N)));
         Layout::Pi.draw(36, &talk, 0)
     };
+    // The agent with `k` rows typed, its view held `up` rows short of them.
+    let agent = |k: u16, up: Option<u16>| {
+        let mut agent = Agent::new(Layout::Pi, 30, 0, N, 36);
+        agent.goto(usize::from(k), 0);
+        agent.hold_view(up.map(|up| 30 + usize::from(k - up)));
+        agent
+    };
     s.step(&draw(0))?;
     let mut k = 0;
     let mut shown = false;
@@ -451,18 +468,17 @@ fn pi_first_shows(s: &mut Screen) -> Result<(), Failure> {
             return Err(Failure::assert("seed", "the card never shown"));
         }
         k += 1;
+        s.agent = agent(k, None);
         s.step(&draw(k))?;
         shown |= s.card_shown();
     }
     let last = s.now;
     let moved = last + 100 * MS;
     let up = draw(k - 1);
+    s.agent = agent(k, Some(1));
     s.at(moved, &up)?;
     s.at(last + MOST, &up)?;
     s.at(moved + MOST, &up)?;
-    let mut agent = Agent::new(Layout::Pi, 30, 0, N, 36);
-    agent.goto(usize::from(k), 0);
-    s.agent = agent;
     Ok(())
 }
 
@@ -471,9 +487,9 @@ fn begun_in_a_resize(s: &mut Screen, when: When) -> Result<(), Failure> {
     let all = half(s, 35)?;
     let last = s.now;
     s.resized();
+    sync(s, 35, 40);
     s.at(last + 700 * MS, &all[35])?;
     s.at(last + MOST, &all[35])?;
-    sync(s, 35, 40);
     Ok(())
 }
 
@@ -485,7 +501,7 @@ fn change_in_view(s: &mut Screen, when: When) -> Result<(), Failure> {
     (s.term.rows, s.term.cursor) = (30, (29, false));
     let first = last + 100 * MS;
     s.at(first, &all[34][..30])?;
-    s.at(first + REDRAW - MS, &all[34][1..31])?;
+    s.at((first + REDRAW).saturating_sub(MS), &all[34][1..31])?;
     s.at(first + REDRAW, &all[34][2..32])?;
     sync(s, 34, 40);
     Ok(())
@@ -504,12 +520,14 @@ fn equal_prefix(s: &mut Screen) -> Result<(), Failure> {
     s.resized();
     s.term.rows = 36;
     s.term.cursor.0 = INPUT - 4;
+    sync(s, 37, 36);
     s.at(last + 2 * MS, &small[37])?;
+    sync(s, after, 36);
     s.at(last + MOST, &small[after])?;
     s.term.up = 0;
     s.at(last + MOST + MS, &small[after])?;
-    s.at(last + MOST + 200 * MS, &small[4 + 3 * 17])?;
     sync(s, 4 + 3 * 17, 36);
+    s.at(last + MOST + 200 * MS, &small[4 + 3 * 17])?;
     Ok(())
 }
 
@@ -534,6 +552,7 @@ fn restored(s: &mut Screen, in_first: bool) -> Result<(), Failure> {
         s.at(last + 45 * MS, &cut)?;
     }
     let row = last + 100 * MS;
+    sync(s, 37, 40);
     s.at(row, &on)?;
     s.resized();
     s.term.rows = 34;
@@ -545,6 +564,5 @@ fn restored(s: &mut Screen, in_first: bool) -> Result<(), Failure> {
     s.at(row + 200 * MS, &on)?;
     s.at(row + MOST, &on)?;
     s.at(row + 200 * MS + MOST, &on)?;
-    sync(s, 37, 40);
     Ok(())
 }
