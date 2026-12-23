@@ -1877,42 +1877,50 @@ fn a_conversation_drawn_again_shows_its_cards_settled() {
     assert_eq!((s.held, s.bands[0].3), (false, 9));
 }
 
+/// On the main screen and on the alternate screen, where a held screen is
+/// made again from the agent's redraw only when its box moves
+/// ([`Scene::redrawn`]): no row here moves it.
 #[test]
 fn a_resize_in_a_hold_keeps_holding_on_the_pages_colour() {
-    for said in [4, 80] {
-        let l = Layout { said, ..FULL };
-        let mut lab = Lab::new(40, 60);
-        half(&mut lab, l, 5 + 30);
-        lab.scene.resized();
-        assert_eq!(lab.scene.notes(), ["hold: resized"]);
-        lab.rows = 36;
-        let l = Layout { rows: 36, ..l };
-        let all = typed(l, N);
-        let first = lab.step(&all[35]);
-        assert!(first.held && first.bands.is_empty());
-        assert!(!first.text.iter().any(|t| t.contains("[t")));
-        for s in &all[36..all.len() - 1] {
-            let s = lab.step(s);
-            assert!(s.held);
-            for (a, b) in s.text.iter().zip(&first.text) {
-                assert!(a == b || (turns(a) && turns(b)), "{a:?} was {b:?}");
+    for alternate in [false, true] {
+        for said in [4, 80] {
+            let what = format!("alternate {alternate}, said {said}");
+            let l = Layout { said, ..FULL };
+            let mut lab = Lab::new(40, 60);
+            lab.alternate = alternate;
+            half(&mut lab, l, 5 + 30);
+            lab.scene.resized();
+            assert_eq!(lab.scene.notes(), ["hold: resized"], "{what}");
+            lab.rows = 36;
+            let l = Layout { rows: 36, ..l };
+            let all = typed(l, N);
+            let first = lab.step(&all[35]);
+            assert!(first.held && first.bands.is_empty(), "{what}");
+            assert!(!first.text.iter().any(|t| t.contains("[t")), "{what}");
+            for s in &all[36..all.len() - 1] {
+                let s = lab.step(s);
+                assert!(s.held, "{what}: held");
+                for (a, b) in s.text.iter().zip(&first.text) {
+                    assert!(a == b || (turns(a) && turns(b)), "{what}: {a:?} was {b:?}");
+                }
             }
+            let s = lab.step(&all[all.len() - 1]);
+            assert_eq!((s.held, s.bands.len()), (false, 1), "{what}");
+            assert_eq!(s.bands[0].3, 1, "{what}");
         }
-        let s = lab.step(&all[all.len() - 1]);
-        assert_eq!((s.held, s.bands.len()), (false, 1));
-        assert_eq!(s.bands[0].3, 1);
     }
 }
 
 /// The same with a row over the agent's box that turns by itself: Pi's
 /// working line, a blank row and its editor under it; a status line under
-/// the conversation; a clock pinned at the top. The agent draws for the new
-/// size at once and then only types its block, so every held frame keeps the
-/// conversation's lines from the top, as the first did.
+/// the conversation; a clock pinned at the top; `OpenCode`'s own. The agent
+/// draws for the new size at once and then only types its block, so every
+/// held frame keeps the conversation's lines from the top, as the first did,
+/// on either screen.
 #[test]
 fn a_resize_in_a_hold_keeps_the_conversation_under_a_row_that_turns() {
     let ticks = |row: &str| row.contains("spin ") || turns(row);
-    for (name, l) in [
+    let layouts = [
         ("pi", Layout { pi: true, ..FULL }),
         (
             "status",
@@ -1922,24 +1930,36 @@ fn a_resize_in_a_hold_keeps_the_conversation_under_a_row_that_turns() {
             },
         ),
         ("head", Layout { head: 3, ..FULL }),
-    ] {
-        let mut lab = Lab::new(40, 60);
-        half(&mut lab, l, 5 + 30);
-        lab.scene.resized();
-        lab.rows = 36;
-        let l = Layout { rows: 36, ..l };
-        let all = typed(l, N);
-        let first = lab.step(&all[35]);
-        assert!(first.held, "{name}: held");
-        for s in &all[36..all.len() - 1] {
-            let s = lab.step(s);
-            assert!(s.held, "{name}: held");
-            for (y, (a, b)) in s.text.iter().zip(&first.text).enumerate() {
-                assert!(
-                    a == b || (ticks(a) && ticks(b)),
-                    "{name}, row {y}: {a:?} was {b:?}\n{:#?}",
-                    s.text
-                );
+        (
+            "opencode",
+            Layout {
+                opencode: true,
+                ..FULL
+            },
+        ),
+    ];
+    for alternate in [false, true] {
+        for (name, l) in layouts {
+            let name = format!("{name}, alternate {alternate}");
+            let mut lab = Lab::new(40, 60);
+            lab.alternate = alternate;
+            half(&mut lab, l, 5 + 30);
+            lab.scene.resized();
+            lab.rows = 36;
+            let l = Layout { rows: 36, ..l };
+            let all = typed(l, N);
+            let first = lab.step(&all[35]);
+            assert!(first.held, "{name}: held");
+            for s in &all[36..all.len() - 1] {
+                let s = lab.step(s);
+                assert!(s.held, "{name}: held");
+                for (y, (a, b)) in s.text.iter().zip(&first.text).enumerate() {
+                    assert!(
+                        a == b || (ticks(a) && ticks(b)),
+                        "{name}, row {y}: {a:?} was {b:?}\n{:#?}",
+                        s.text
+                    );
+                }
             }
         }
     }
@@ -7415,6 +7435,25 @@ fn a_hold_lays_the_box_out_from_a_redraw_that_types_more_of_the_block() {
     assert_eq!(s.shots[from].agent, (Some(13), (13, true)), "the agent's");
     s.type_on(4000, 1);
     s.as_drawn(from, "16 to 17, typing");
+}
+
+/// The same as the window grows to 17 rows, the agent drawing its first
+/// screen for 17 rows only after [`REDRAW`], with one more character of the
+/// block in it: the frame that ends the drawing window still lays the box
+/// out from that screen.
+#[test]
+fn a_hold_lays_the_box_out_from_a_late_redraw_that_types_more_of_the_block() {
+    let mut s = Redrawn::new(16);
+    s.type_on(0, 1);
+    s.type_on(0, 1);
+    s.type_on(0, 2);
+    s.resize(17);
+    s.advance(600);
+    s.redraw(1);
+    let from = s.shots.len() - 1;
+    assert_eq!(s.shots[from].agent, (Some(13), (13, true)), "the agent's");
+    s.type_on(4000, 1);
+    s.as_drawn(from, "16 to 17, a late redraw typing");
 }
 
 /// The same with the window at 20 rows, then back to 16, each first screen
