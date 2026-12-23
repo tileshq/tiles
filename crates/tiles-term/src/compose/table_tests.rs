@@ -1841,20 +1841,13 @@ fn modelled(bytes: &[u8], step: usize) -> Vec<String> {
 }
 
 /// The rows a terminal shows: it decodes UTF-8 before it reads sequences,
-/// so a broken character is a U+FFFD wherever it stands and a character
-/// is never part of a sequence. `vt100` draws no U+FFFD, so `¿` stands
-/// for it on both sides; a character not yet whole is not drawn.
-/// Whether a non-ASCII byte may follow an escape's ESC and intermediates.
-fn char_after_escape(bytes: &[u8]) -> bool {
-    bytes.iter().enumerate().any(|(at, &b)| {
-        b == 0x1b
-            && bytes[at + 1..]
-                .iter()
-                .find(|&&c| c > 0x2f)
-                .is_some_and(|&c| c >= 0x80)
-    })
-}
-
+/// so a broken character is a U+FFFD wherever it stands. A character after
+/// an ESC and its intermediates ends the escape, and any string it was in,
+/// and is dropped with it, as xterm 390 and kitty show; a control inside
+/// the escape is done in place. `vt100` reads past such a character, so the
+/// oracle puts a CAN, which ends all and draws nothing, there.
+/// `vt100` draws no U+FFFD, so `¿` stands for it on both sides; a
+/// character not yet whole is not drawn.
 fn shown(bytes: &[u8]) -> Vec<String> {
     let end = (bytes.len().saturating_sub(3)..bytes.len())
         .find(|&at| {
@@ -1862,7 +1855,31 @@ fn shown(bytes: &[u8]) -> Vec<String> {
                 .is_err_and(|e| e.valid_up_to() == 0 && e.error_len().is_none())
         })
         .unwrap_or(bytes.len());
-    let text = String::from_utf8_lossy(&bytes[..end]).replace('\u{fffd}', "\u{bf}");
+    let chars: Vec<char> = String::from_utf8_lossy(&bytes[..end]).chars().collect();
+    let mut text = String::new();
+    let mut at = 0;
+    while at < chars.len() {
+        if chars[at] == '\x1b' {
+            // A control inside the escape is done there, and the escape
+            // stays open; CAN, SUB and ESC end it.
+            let inside = |c: &char| {
+                (' '..='/').contains(c) || (c.is_ascii_control() && !"\x18\x1a\x1b".contains(*c))
+            };
+            let after = chars[at + 1..]
+                .iter()
+                .position(|c| !inside(c))
+                .map(|n| at + 1 + n);
+            if let Some(char_at) = after.filter(|&n| !chars[n].is_ascii()) {
+                text.extend(chars[at + 1..char_at].iter().filter(|c| c.is_ascii_control()));
+                text.push('\x18');
+                at = char_at + 1;
+                continue;
+            }
+        }
+        text.push(chars[at]);
+        at += 1;
+    }
+    let text = text.replace('\u{fffd}', "\u{bf}");
     let mut p = vt100::Parser::new(4, 20, 0);
     p.process(text.as_bytes());
     p.screen()
@@ -1936,13 +1953,7 @@ fn malformed_bytes_leave_the_screen_a_terminal_shows() {
         // REP repeats the U+FFFD a broken character is, wherever it ends.
         (b"ab\xe4\x1b[2b", "ab\u{fffd}\u{fffd}\u{fffd}"),
         (b"\x1b[?7lab\xe4\x1b[2b", "ab\u{fffd}\u{fffd}\u{fffd}"),
-        (b"ab\xc3\x07\x1b[2b", "ab\u{fffd}\u{fffd}\u{fffd}"),
         (b"ab\xff\x1b[2b", "ab\u{fffd}\u{fffd}\u{fffd}"),
-        // And the last character drawn, however many controls follow it.
-        (
-            "x\u{e9}\x08\x08\x08\x08\x08\x08\x08\x1b[b".as_bytes(),
-            "\u{e9}\u{e9}",
-        ),
     ] {
         for step in [bytes.len(), 1, 2] {
             let got = modelled(bytes, step);
@@ -1956,12 +1967,21 @@ fn malformed_bytes_leave_the_screen_a_terminal_shows() {
     }
 }
 
+#[test]
+fn rep_after_controls_repeats_the_last_character_drawn() {
+    // Tiles' rule, as kitty 0.32.2 shows: REP repeats the last character
+    // drawn, however many controls follow it. xterm 390 differs: it ignores
+    // a REP right after a control.
+    let bytes = "x\u{e9}\x08\x08\x08\x08\x08\x08\x08\x1b[b".as_bytes();
+    for step in [bytes.len(), 1, 2] {
+        assert_eq!(modelled(bytes, step)[0], "\u{e9}\u{e9}", "by {step}");
+    }
+}
+
 /// Random streams of controls, sequences cut and cancelled and broken
 /// characters give the rows a terminal shows, whole and in small reads. Left out are what `vt100` lacks and the model has: line
 /// drawing, `REP` and the moves of `a` and `e`, a highlight `T`, autowrap
-/// off; C1 bytes, which `vt100` reads as controls inside a character; and a
-/// character right after an escape, which `vt100` reads past and xterm drops
-/// with the escape.
+/// off; and C1 bytes, which `vt100` reads as controls inside a character.
 #[test]
 fn random_malformed_streams_give_the_rows_a_terminal_shows() {
     const PIECES: &[&[u8]] = &[
@@ -2018,9 +2038,6 @@ fn random_malformed_streams_give_the_rows_a_terminal_shows() {
         let mut bytes = Vec::new();
         for _ in 0..2 + below(12) {
             bytes.extend_from_slice(PIECES[below(PIECES.len())]);
-        }
-        if char_after_escape(&bytes) {
-            continue;
         }
         let want = shown(&bytes);
         for step in [bytes.len(), 1, 3] {

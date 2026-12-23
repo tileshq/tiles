@@ -141,8 +141,8 @@ impl Splitter {
                     }
                 }
                 0x7f => {}
-                // A character ends the escape and is dropped with it, as in
-                // xterm and kitty.
+                // A character ends the escape and is dropped with it, as
+                // xterm 390 and kitty show; tmux differs.
                 0x80.. => {
                     self.state = State::Char;
                     self.buf.clear();
