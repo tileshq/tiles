@@ -1,0 +1,31 @@
+=== GROK-B26 STEP 0 ===
+plain build
+Grok weekly %: not readable from VM
+launch weekly usage before launch: 28% (parent); not readable from VM
+Wed Dec 23 10:15:06 PST 2026
+TOKEN CHECK: scratch/grok-b26-token-check pushed then deleted: PASS
+lib pin f2e2261840be117be684fb762922d3cb40f576db
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1  /Users/lume/b26/lib/lib.sh
+LIB_PIN_OK
+=== ls-remote ===
+ba615e619d2debf56eeafa760dfdf87999a205c6	refs/heads/main
+7878277ac86258c5fe288c0dca914300badc58e8	refs/pull/119/head
+cd23093d02e39bf4f08d10dc3957c83b9acdfd40	refs/pull/168/head
+86c490b11a75e42ca6eb3ccdc854e6b534168821	refs/pull/186/head
+c3342e05cf73026b8d9d65f1a638a9ba2a6613f7	refs/pull/197/head
+abd973beb4c35848acaadded36e60e9fe2df7cde	refs/pull/203/head
+launch main was 45efc703b4c8c5166727b372ea02acb1c744f4ac (moved from c3df54f7, c57c1669)
+live main now ba615e619d2debf56eeafa760dfdf87999a205c6 — MOVED; pinned e518a850 will be built
+PR 186 live 86c490b11a75e42ca6eb3ccdc854e6b534168821 — unchanged from expected
+PR 119/168/197/203 heads match pinned SHAs
+=== APP VERSIONS AND SPARKLE ===
+Ghostty installed this VM via: brew install --cask ghostty (Homebrew Cask 1.4.0); was not present at boot
+iTerm2 installed this VM via: brew install --cask iterm2 (Homebrew Cask 3.7.10); was not present at boot
+Warp installed this VM via: brew install --cask warp (Homebrew Cask 0.2026.12.16.08.18.stable_00); was not present at boot
+Ghostty version: 1.4.0
+iTerm2 version: 3.7.10
+Warp version: 0.2026.12.16.08.18.00
+Sparkle readback:
+SUEnableAutomaticChecks=0
+SUAutomaticallyDownloadUpdates=0
+SUHasLaunchedBefore=1

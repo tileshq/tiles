@@ -1,0 +1,26 @@
+pid 13300
+prerun:
+ok=True
+line2=[tile:1abe6e 01/22]
+lines=24
+cols=34 rows=22
+first3=
+```tiles
+[tile:1abe6e 01/22]
+[tile:1abe6e 02/22]
+reasons=
+start size cols=80 rows=39
+typed-rows 4
+no early line; resizing
+resize from start rows 39
+644x699 asked_h=767
+644x699 asked_h=699
+typed-rows end 24 block lines 24
+size cols=80 rows=39
+card 1abe6e 34x22
+count [hold: resized, as typed] 0
+count [hold: resized] 0
+count [hold: 4 s] 0
+count [hold: stalled] 0
+count [early:] 0
+done 7878277a up

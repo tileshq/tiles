@@ -1,0 +1,44 @@
+=== BUILD tiles-e518a850-compose sha=e518a8504c5e1bc9c4440e4876816825bc2fef30 flags=--release --features compose plain build TILES_DESIGN_PACK unset ===
+tiles-e518a850-compose exit 0 wall 52.4s log /Users/lume/b26/logs/build-tiles-e518a850-compose.txt
+copied /Users/lume/b26/bin/tiles-e518a850-compose
+tiles 0.0.0
+=== BUILD tiles-e518a850 sha=e518a8504c5e1bc9c4440e4876816825bc2fef30 flags=--release plain build TILES_DESIGN_PACK unset ===
+tiles-e518a850 exit 0 wall 22.9s log /Users/lume/b26/logs/build-tiles-e518a850.txt
+copied /Users/lume/b26/bin/tiles-e518a850
+tiles 0.0.0
+=== BUILD tiles-7878277a-compose sha=7878277ac86258c5fe288c0dca914300badc58e8 flags=--release --features compose plain build TILES_DESIGN_PACK unset ===
+tiles-7878277a-compose exit 0 wall 38.8s log /Users/lume/b26/logs/build-tiles-7878277a-compose.txt
+copied /Users/lume/b26/bin/tiles-7878277a-compose
+tiles 0.0.0 (chart schema 1)
+=== BUILD tiles-86c490b1 sha=86c490b11a75e42ca6eb3ccdc854e6b534168821 flags=--release plain build TILES_DESIGN_PACK unset ===
+tiles-86c490b1 exit 0 wall 35.0s log /Users/lume/b26/logs/build-tiles-86c490b1.txt
+copied /Users/lume/b26/bin/tiles-86c490b1
+tiles 0.0.0
+=== BUILD tiles-86c490b1-pane sha=86c490b11a75e42ca6eb3ccdc854e6b534168821 flags=--profile pane plain build TILES_DESIGN_PACK unset ===
+tiles-86c490b1-pane exit 0 wall 38.2s log /Users/lume/b26/logs/build-tiles-86c490b1-pane.txt
+copied /Users/lume/b26/bin/tiles-86c490b1-pane
+tiles 0.0.0
+=== BUILD tiles-cd23093d sha=cd23093d02e39bf4f08d10dc3957c83b9acdfd40 flags=--release plain build TILES_DESIGN_PACK unset ===
+tiles-cd23093d exit 0 wall 35.8s log /Users/lume/b26/logs/build-tiles-cd23093d.txt
+copied /Users/lume/b26/bin/tiles-cd23093d
+tiles 0.0.0
+=== BUILD tiles-c3342e05-pane sha=c3342e05cf73026b8d9d65f1a638a9ba2a6613f7 flags=--profile pane plain build TILES_DESIGN_PACK unset ===
+tiles-c3342e05-pane exit 0 wall 42.0s log /Users/lume/b26/logs/build-tiles-c3342e05-pane.txt
+copied /Users/lume/b26/bin/tiles-c3342e05-pane
+tiles 0.0.0
+=== BUILD tiles-abd973be sha=abd973beb4c35848acaadded36e60e9fe2df7cde flags=--release plain build TILES_DESIGN_PACK unset ===
+tiles-abd973be exit 0 wall 32.8s log /Users/lume/b26/logs/build-tiles-abd973be.txt
+copied /Users/lume/b26/bin/tiles-abd973be
+tiles 0.0.0
+ALL_BUILDS_OK
+total 358824
+drwxr-xr-x  10 lume  staff       320 Dec 23 10:20 .
+drwxr-xr-x  29 lume  staff       928 Dec 23 10:19 ..
+-rwxr-xr-x   1 lume  staff  23222672 Dec 23 10:17 tiles-7878277a-compose
+-rwxr-xr-x   1 lume  staff  22484320 Dec 23 10:17 tiles-86c490b1
+-rwxr-xr-x   1 lume  staff  23448880 Dec 23 10:18 tiles-86c490b1-pane
+-rwxr-xr-x   1 lume  staff  22417808 Dec 23 10:20 tiles-abd973be
+-rwxr-xr-x   1 lume  staff  23714608 Dec 23 10:19 tiles-c3342e05-pane
+-rwxr-xr-x   1 lume  staff  22619440 Dec 23 10:18 tiles-cd23093d
+-rwxr-xr-x   1 lume  staff  22401248 Dec 23 10:16 tiles-e518a850
+-rwxr-xr-x   1 lume  staff  23388912 Dec 23 10:16 tiles-e518a850-compose

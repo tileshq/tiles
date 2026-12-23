@@ -1,0 +1,26 @@
+pid 14348
+prerun:
+ok=True
+line2=[tile:9d07b4 01/22]
+lines=24
+cols=34 rows=22
+first3=
+```tiles
+[tile:9d07b4 01/22]
+[tile:9d07b4 02/22]
+reasons=
+start size cols=80 rows=39
+typed-rows 4
+no early line; resizing
+resize from start rows 39
+644x631 asked_h=631
+typed-rows end 24 block lines 24
+size cols=80 rows=39
+card 9d07b4 34x22
+count [hold: resized, as typed] 0
+count [hold: resized] 0
+count [hold: 4 s] 0
+count [hold: stalled] 0
+count [early:] 1
+   1077.8 early: kept at a resize
+done e518a850 shrink
