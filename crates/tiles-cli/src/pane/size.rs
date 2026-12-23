@@ -99,6 +99,17 @@ mod tests {
     /// Settles a terminal that tells `told` as each of the waits ends, each
     /// after its time; returns what came of it and how often it waited.
     fn settles(split: bool, first: (u16, u16), told: &[(u64, (u16, u16))]) -> (Settled, usize) {
+        settles_late(split, first, told, Duration::ZERO)
+    }
+
+    /// [`settles`], with `waiting` taking `late` before the first wait, as a
+    /// busy runner may. A size whose time has passed is told at once.
+    fn settles_late(
+        split: bool,
+        first: (u16, u16),
+        told: &[(u64, (u16, u16))],
+        late: Duration,
+    ) -> (Settled, usize) {
         let size = Cell::new(first);
         let left = RefCell::new(told.to_vec());
         let began = Instant::now();
@@ -107,8 +118,7 @@ mod tests {
         let wait = |within: Duration| {
             waits.set(waits.get() + 1);
             let next = left.borrow().first().copied();
-            let due =
-                next.and_then(|(ms, _)| Duration::from_millis(ms).checked_sub(began.elapsed()));
+            let due = next.map(|(ms, _)| Duration::from_millis(ms).saturating_sub(began.elapsed()));
             match (next, due) {
                 (Some((_, told)), Some(due)) if due <= within => {
                     std::thread::sleep(due);
@@ -124,6 +134,7 @@ mod tests {
         };
         let blank = || {
             blanked.set(blanked.get() + 1);
+            std::thread::sleep(late);
             Ok(())
         };
         let settled = settle(split, first, || size.get(), wait, blank).unwrap();
@@ -151,6 +162,17 @@ mod tests {
         let least = Duration::from_millis(242) + QUIET;
         assert!(
             settled.waited >= least && settled.waited < WAIT,
+            "{settled:?}"
+        );
+    }
+
+    #[test]
+    fn sizes_told_while_the_pane_was_late_are_all_taken_in_order() {
+        let late = Duration::from_millis(300);
+        let (settled, _) = settles_late(true, FIRST_SIZE, &[(200, (40, 90)), (242, REAL)], late);
+        assert_eq!(settled.size, Some(REAL));
+        assert!(
+            settled.waited >= late + QUIET && settled.waited < WAIT,
             "{settled:?}"
         );
     }
