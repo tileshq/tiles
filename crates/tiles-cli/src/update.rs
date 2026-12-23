@@ -540,20 +540,6 @@ fn already(v: Version, latest: bool) -> String {
     }
 }
 
-/// The latest release of `repo`, read before anything runs: by one read
-/// of its public page with `curl` from `host`, else through `gh` on `PATH`
-/// when it is signed in, as an update in place reads it. `None` when
-/// neither answers.
-fn latest_now(curl_at: &Path, host: &str, gh: Option<&Path>, repo: &str) -> Option<Version> {
-    latest_by_page(curl_at, host, repo).ok().or_else(|| {
-        let gh = gh?;
-        gh_signed_in(gh)
-            .ok()
-            .filter(|signed_in| *signed_in)
-            .and_then(|_| latest_by_gh(gh, repo).ok())
-    })
-}
-
 /// What `--check` says of `latest` against this binary's version, for a
 /// `tiles` installed as `installed`.
 fn check_line(
@@ -1551,24 +1537,13 @@ pub fn main(args: &[String]) -> ExitCode {
     };
     let env = |k: &str| std::env::var(k).ok();
     let installed = installed_here(&env);
-    let on_path = |name: &str| {
-        std::env::var_os("PATH").and_then(|paths| {
-            std::env::split_paths(&paths)
-                .map(|d| d.join(name))
-                .find(|p| p.is_file())
-        })
-    };
-    // The latest release, read once when a path below needs it before it
-    // runs anything.
-    let latest = || {
-        let repo = repo(&env).ok()?;
-        latest_now(
-            Path::new(CURL),
-            RELEASES_HOST,
-            on_path("gh").as_deref(),
-            &repo,
-        )
-    };
+    // For the tests only, in no optimised build: release pages from a
+    // loopback server.
+    let test_host = env("TILES_RELEASES_HOST").filter(|_| cfg!(debug_assertions));
+    let host = test_host.as_deref().unwrap_or(RELEASES_HOST);
+    // The latest release by one read of its public page, when a path below
+    // needs it before it runs anything; `None` when the read fails.
+    let latest = || latest_by_page(Path::new(CURL), host, &repo(&env).ok()?).ok();
     if let Some(why) = elsewhere(&args, installed) {
         // The package's tiles that already is the latest release needs no
         // next package.
@@ -1600,6 +1575,13 @@ pub fn main(args: &[String]) -> ExitCode {
         eprintln!("tiles: HOME is not set; set TILES_BIN_DIR to the folder that holds tiles");
         return ExitCode::FAILURE;
     };
+    let on_path = |name: &str| {
+        std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths)
+                .map(|d| d.join(name))
+                .find(|p| p.is_file())
+        })
+    };
     let cx = Context {
         env: &env,
         gh: on_path("gh"),
@@ -1613,7 +1595,7 @@ pub fn main(args: &[String]) -> ExitCode {
         release_key: release_key(),
         ssh_keygen: Path::new(SSH_KEYGEN),
         curl: Path::new(CURL),
-        host: RELEASES_HOST,
+        host,
     };
     let before = file_id(&cx.dest);
     let done = update(&args, &cx).map(|mut lines| {

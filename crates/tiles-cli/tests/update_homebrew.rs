@@ -6,10 +6,10 @@
 //! tileshq/tap/tiles` (a fake that logs its arguments) in place of a
 //! download, moves the copy in `~/.local/bin` aside unless it is newer
 //! than Homebrew's, and names the one a terminal runs; with Homebrew's
-//! `tiles` already the latest release it runs no `brew`. A signed-in fake
-//! `gh` first on `PATH` logs any call and names the latest release, since
-//! a proxy nothing listens on stops the read of the public release page.
-//! Never the real Homebrew or the network. Nothing here needs a release
+//! `tiles` already the latest release it runs no `brew`. A loopback server
+//! (`TILES_RELEASES_HOST`, read by no optimised build) serves the public
+//! release page, whose latest release is v9.9.9; a signed-in fake `gh`
+//! first on `PATH` logs any call. Never the real Homebrew or the network. Nothing here needs a release
 //! build for this machine, so this runs on every platform.
 
 use std::os::unix::fs::PermissionsExt as _;
@@ -39,7 +39,7 @@ fn place(to: &Path) {
 /// names `prefix` as its repository, which has no tap, logs the rest to
 /// `brew.log` and exits `brew_exit`, an empty home and temporary directory,
 /// and a signed-in `gh` in `path/` that logs to `gh.log` and names v9.9.9
-/// as the latest release.
+/// as the latest release, which `tiles update` should never ask.
 fn machine(name: &str, brewed_says: Option<&str>, brew_exit: u8) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
         "tiles-update-homebrew-{name}-{}",
@@ -87,10 +87,42 @@ fn repository(root: &Path) -> String {
     )
 }
 
-/// Runs `tiles update` and `args` through `tiles` with `PATH` naming
-/// `path/`, then each of `bins` under `root`. A proxy nothing listens on
-/// keeps curl off the network.
+/// A loopback server for the public release page, whose latest release is
+/// v9.9.9: `<repo>/releases/latest` redirects to `<repo>/releases/tag/v9.9.9`.
+fn releases() -> &'static str {
+    use tiles_net::loopback::{Answer, Server};
+    static SERVER: std::sync::OnceLock<Server> = std::sync::OnceLock::new();
+    &SERVER
+        .get_or_init(|| {
+            Server::start(|path| {
+                if path.ends_with("/releases/latest") {
+                    Answer::redirect(&path.replace("/releases/latest", "/releases/tag/v9.9.9"))
+                } else if path.contains("/releases/tag/") {
+                    Answer::new("200 OK", b"a release page")
+                } else {
+                    Answer::new("404 Not Found", b"Not Found")
+                }
+            })
+        })
+        .base
+}
+
+/// [`update_from`] with the release page [`releases`] serves.
 fn update(root: &Path, tiles: &Path, bins: &[&str], args: &[&str]) -> std::process::Output {
+    update_from(releases(), root, tiles, bins, args)
+}
+
+/// Runs `tiles update` and `args` through `tiles` with `PATH` naming
+/// `path/`, then each of `bins` under `root`, and the release page on
+/// `host`. A proxy nothing listens on keeps curl off the network
+/// elsewhere.
+fn update_from(
+    host: &str,
+    root: &Path,
+    tiles: &Path,
+    bins: &[&str],
+    args: &[&str],
+) -> std::process::Output {
     let mut path = vec![root.join("path")];
     path.extend(bins.iter().map(|b| root.join(b)));
     path.extend([PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
@@ -104,8 +136,9 @@ fn update(root: &Path, tiles: &Path, bins: &[&str], args: &[&str]) -> std::proce
         .env("https_proxy", "http://127.0.0.1:9")
         .env("HTTPS_PROXY", "http://127.0.0.1:9")
         .env("ALL_PROXY", "http://127.0.0.1:9")
-        .env_remove("NO_PROXY")
-        .env_remove("no_proxy")
+        .env("NO_PROXY", "127.0.0.1")
+        .env("no_proxy", "127.0.0.1")
+        .env("TILES_RELEASES_HOST", host)
         .env_remove("HOMEBREW_NO_AUTO_UPDATE")
         .env_remove("TILES_BIN_DIR")
         .env_remove("TILES_ARCHIVE")
@@ -156,10 +189,7 @@ fn tiles_update_from_homebrew_runs_brew_upgrade_and_moves_tiles_own_copy_aside()
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(log(&root, "brew.log"), "upgrade tileshq/tap/tiles\n");
-    assert!(
-        !log(&root, "gh.log").contains("release download"),
-        "gh downloaded a release"
-    );
+    assert_eq!(log(&root, "gh.log"), "", "gh was asked");
     let aside = root.join("home/.local/bin/tiles-0.3.1-old");
     assert_eq!(
         said,
@@ -393,8 +423,9 @@ fn slow_upgrade(root: &Path) {
 
 #[test]
 fn with_homebrews_tiles_already_the_latest_release_no_brew_runs_and_one_line_says_so() {
-    // Homebrew's tiles is v9.9.9, the latest release gh names: tiles update
-    // says so at once and runs no brew, whose upgrade would take 3 s.
+    // Homebrew's tiles is v9.9.9, the latest release the public page names:
+    // tiles update says so at once and runs no brew, whose upgrade would
+    // take 3 s, and asks no gh.
     let root = machine("current", Some("9.9.9 (chart schema 1)"), 0);
     slow_upgrade(&root);
     let off = off_path(&root);
@@ -416,6 +447,26 @@ fn with_homebrews_tiles_already_the_latest_release_no_brew_runs_and_one_line_say
         )
     );
     assert!(took < Duration::from_secs(3), "took {took:?}");
+    assert_eq!(log(&root, "gh.log"), "", "gh was asked");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn with_the_release_page_unread_brew_upgrades_and_gh_is_never_asked() {
+    // Homebrew's tiles is v9.9.9, but nothing answers at the release page:
+    // tiles update does not ask the signed-in gh, which would name v9.9.9,
+    // and runs brew upgrade as install.sh does.
+    let root = machine("unread", Some("9.9.9 (chart schema 1)"), 0);
+    let off = off_path(&root);
+    let out = update_from("http://127.0.0.1:9", &root, &off, &["prefix/bin"], &[]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(log(&root, "gh.log"), "", "gh was asked");
+    assert_eq!(log(&root, "brew.log"), "upgrade tileshq/tap/tiles\n");
     let _ = std::fs::remove_dir_all(&root);
 }
 
