@@ -60,6 +60,10 @@ pub const ENV_STATE_DIR: &str = "TILES_STATE_DIR";
 pub const USAGE: &str = "tiles update [--check] [--allow-older] [<tag>]";
 /// The longest the daily check may take.
 pub const CHECK_DEADLINE: Duration = Duration::from_secs(2);
+/// The longest a `tiles` just installed may take to answer `--version`
+/// before the update refuses it: a release's first launch on a slow Mac
+/// took more than 5 s.
+pub const NEW_PATIENCE: Duration = Duration::from_secs(30);
 /// Seconds between two checks.
 pub const CHECK_EVERY: u64 = 24 * 60 * 60;
 
@@ -957,7 +961,7 @@ pub fn update(args: &Args, cx: &Context<'_>) -> Result<Vec<String>, String> {
     let binary = unpack(&work.0, &fetched.archive, &name)?;
     strip_quarantine(&binary)?;
     let beside = Beside::write(&cx.dest, &read_capped(&binary, MAX_ARCHIVE_BYTES)?)?;
-    let says = crate::opencode::ask(beside.path(), "--version")
+    let says = crate::opencode::ask_with(beside.path(), &["--version"], NEW_PATIENCE)
         .and_then(|a| crate::opencode::version_of(&a))
         .and_then(|v| Version::parse(&v));
     if says != Some(new) {
@@ -1373,7 +1377,7 @@ fn with_cargo(
                 .map_or_else(|| "it was stopped".into(), |c| format!("exit {c}"))
         )));
     }
-    let said = crate::opencode::ask_with(running, &["--version"], crate::copies::PATIENCE)
+    let said = crate::opencode::ask_with(running, &["--version"], NEW_PATIENCE)
         .as_deref()
         .and_then(crate::copies::named);
     if said.as_deref().and_then(Version::parse) != Some(new) {
