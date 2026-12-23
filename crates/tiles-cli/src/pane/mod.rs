@@ -34,6 +34,8 @@ mod scroll;
 mod state;
 #[cfg(test)]
 mod state_properties;
+#[cfg(test)]
+mod tip_sweep;
 mod trace;
 
 use std::io::Write as _;
@@ -275,8 +277,8 @@ struct App<'a> {
     /// every picture with no placement when it frees one (`d=I`), so a
     /// card out of view then is sent again when it comes back.
     lost: Vec<bool>,
-    /// The overlay on screen: its slot and hover target, and its image id.
-    overlay: Option<((usize, usize), u32)>,
+    /// The hover overlay on screen.
+    overlay: Option<Overlay>,
     /// The pointer's last place in device pixels, which the keys act at.
     pointer: Option<(u32, u32)>,
     /// The fixture's name, for the status line.
@@ -285,6 +287,34 @@ struct App<'a> {
     note: Option<String>,
     trace: Arc<Trace>,
     update: u64,
+}
+
+/// The hover overlay on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Overlay {
+    /// Its slot and hover target.
+    target: (usize, usize),
+    /// Its ring's image id; the tooltip's is this plus [`TIP_OFFSET`].
+    id: u32,
+    /// The tooltip's top in device pixels from its tile's top, which a
+    /// scroll that keeps the mark under the pointer keeps.
+    tip: i64,
+}
+
+/// Where an overlay's tooltip may go, in device pixels from its tile's
+/// top.
+#[derive(Debug, Clone, Copy)]
+enum TipAt {
+    /// Where the engine puts it, else on a spot where it shows whole, else
+    /// held to the view's edge: for a hover or a click.
+    Any,
+    /// Where it shows whole, else nowhere: after a scroll brings a new
+    /// mark under the pointer.
+    Whole,
+    /// Here, where it was, when it shows whole there, else nowhere: after
+    /// a scroll that keeps the mark under the pointer, so it moves exactly
+    /// with the page.
+    Kept(i64),
 }
 
 /// One update's bytes, and what the trace says about it.
@@ -720,8 +750,10 @@ impl App<'_> {
 
     /// Places the overlay for `target` as the other overlay id, or none,
     /// and deletes the old one once the new one is placed. After a scroll
-    /// (`scrolled`), none where its tooltip would be held to the view's
-    /// edge: it would stay put while its mark moves with the page.
+    /// (`scrolled`), its tooltip stays where it was on the tile while the
+    /// same mark is under the pointer, and a new mark's goes only where it
+    /// shows whole; else the hover goes: a tooltip held to the view's edge
+    /// or moved to another spot would not move with its mark.
     fn set_overlay(
         &mut self,
         target: Option<(usize, usize)>,
@@ -729,21 +761,30 @@ impl App<'_> {
         scrolled: bool,
         bytes: &mut Vec<u8>,
     ) -> Result<(), String> {
-        let old = self.overlay.take().map(|(_, id)| id);
+        let old = self.overlay.take();
         if let Some((s, h)) = target {
-            let id = if old == Some(OVERLAY_IDS[0]) {
+            let id = if old.map(|o| o.id) == Some(OVERLAY_IDS[0]) {
                 OVERLAY_IDS[1]
             } else {
                 OVERLAY_IDS[0]
             };
-            if let Some(placed) = self.overlay_bytes(s, h, id, kind, scrolled)? {
+            let at = match old {
+                Some(o) if scrolled && o.target == (s, h) => TipAt::Kept(o.tip),
+                _ if scrolled => TipAt::Whole,
+                _ => TipAt::Any,
+            };
+            if let Some((placed, tip)) = self.overlay_bytes(s, h, id, kind, at)? {
                 bytes.extend(placed);
-                self.overlay = Some(((s, h), id));
+                self.overlay = Some(Overlay {
+                    target: (s, h),
+                    id,
+                    tip,
+                });
             }
         }
         if let Some(old) = old {
-            bytes.extend(self.delete(old));
-            bytes.extend(self.delete(old + TIP_OFFSET));
+            bytes.extend(self.delete(old.id));
+            bytes.extend(self.delete(old.id + TIP_OFFSET));
         }
         Ok(())
     }
@@ -763,7 +804,7 @@ impl App<'_> {
     /// it, or none; `None` when that is what the screen already shows.
     fn hover(&mut self, x: u32, y: u32) -> Result<Option<Update>, String> {
         let target = self.target(x, y);
-        if target == self.overlay.map(|(t, _)| t) {
+        if target == self.overlay.map(|o| o.target) {
             return Ok(None);
         }
         self.begin("hover");
@@ -773,14 +814,17 @@ impl App<'_> {
         Ok(Some(Update { bytes, cards: 0 }))
     }
 
+    /// The bytes that place the overlay for mark `h` of slot `s` as image
+    /// `id`, its tooltip where `at` allows, and the tooltip's top from the
+    /// tile's; `None` when nothing of it is placed.
     fn overlay_bytes(
         &self,
         s: usize,
         h: usize,
         id: u32,
         kind: &str,
-        scrolled: bool,
-    ) -> Result<Option<Vec<u8>>, String> {
+        at: TipAt,
+    ) -> Result<Option<(Vec<u8>, i64)>, String> {
         let slot = &self.slots[s];
         let scale = self.look.scale;
         let (hint, focused) = self.hint(slot, &slot.hits[h]);
@@ -813,10 +857,14 @@ impl App<'_> {
             i64::from(self.cell.1 / 4),
         );
         let height = i64::from(tip.height);
-        let tip_top = match scroll::tip_spot(tip_at, height, tip_ring, band, gap) {
-            Some(top) => top,
-            None if scrolled => return Ok(None),
-            None => scroll::tip_top(tip_at, height, tip_ring, band, gap),
+        let tip_top = match at {
+            TipAt::Kept(top) if scroll::shows_whole(top, height, band) => top,
+            TipAt::Kept(_) => return Ok(None),
+            TipAt::Whole => match scroll::tip_spot(tip_at, height, tip_ring, band, gap) {
+                Some(top) => top,
+                None => return Ok(None),
+            },
+            TipAt::Any => scroll::tip_top(tip_at, height, tip_ring, band, gap),
         };
         let ring = self.piece_bytes(slot, (overlay.ring.left, ring_top), &ring, band, id);
         let tip = self.piece_bytes(
@@ -834,7 +882,7 @@ impl App<'_> {
             return Ok(None);
         };
         out.extend(tip.unwrap_or_default());
-        Ok(Some(out))
+        Ok(Some((out, tip_top)))
     }
 
     /// An overlay piece's picture.
@@ -1245,9 +1293,9 @@ impl App<'_> {
 
     /// The dashboard moved `by` rows down its page, stopping at both ends:
     /// each card whose rows in view changed shown again where it now
-    /// stands, and the overlay moved to the mark under the pointer, or
-    /// taken away where its tooltip could not move with it; `None` when
-    /// the page did not move.
+    /// stands, and the overlay moved with the page while the same mark is
+    /// under the pointer, put on a new mark there, or taken away where its
+    /// tooltip could not move with it; `None` when the page did not move.
     fn scroll_page(&mut self, by: isize) -> Result<Option<Update>, String> {
         let (rows, view) = (scroll::page_rows(&self.slots), self.card_rows());
         let was: Vec<_> = (0..self.slots.len()).map(|i| self.shown(i)).collect();

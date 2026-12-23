@@ -146,10 +146,16 @@ pub fn tip_spot(
     band: (i64, i64),
     gap: i64,
 ) -> Option<i64> {
-    let fits = |t: i64| t >= band.0 && t + height <= band.1;
     [top, ring.0 - gap - height, ring.1 + gap]
         .into_iter()
-        .find(|&t| fits(t))
+        .find(|&t| shows_whole(t, height, band))
+}
+
+/// Whether a tooltip `height` pixels tall at `top` shows whole in its
+/// tile's `band` in view. Pixels from the tile's top.
+#[must_use]
+pub fn shows_whole(top: i64, height: i64, band: (i64, i64)) -> bool {
+    top >= band.0 && top + height <= band.1
 }
 
 /// The slot under device pixel `x`, `y` of a view `view` rows tall at

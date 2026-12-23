@@ -1480,6 +1480,98 @@ fn a_scroll_under_a_still_pointer_moves_the_tooltip_or_clears_it() {
     }
 }
 
+/// The tall dashboard `up` rows above its foot, a hover at device pixel
+/// `x`, `y` and one Down under the still pointer: the hover's overlay
+/// spans and the Down's update.
+fn hover_then_down(name: &str, up: usize, x: u32, y: u32) -> (Vec<(u32, i64, i64)>, Vec<u8>) {
+    let (board, rows) = tall();
+    let offset = rows - VIEW - u16::try_from(up).unwrap();
+    let at = |o: u16| u32::from(o) * u32::from(CELL.1);
+    let mark = laid_hit(&board, x, y + at(offset));
+    assert!(mark.is_some(), "the pointer is on a mark");
+    assert!(y < at(VIEW), "in view");
+    assert_eq!(
+        laid_hit(&board, x, y + at(offset + 1)),
+        mark,
+        "a row down, the same mark is under the pointer"
+    );
+    let mut pane = Pane::start_in(
+        name,
+        &fixture("tall-dashboard.json"),
+        GHOSTTY,
+        (SHORT, COLS),
+        None,
+    );
+    let mut from = pane.first_frame();
+    scrolled(&mut pane, &mut from, END, 1);
+    for n in 0..up {
+        scrolled(&mut pane, &mut from, UP, n + 2);
+    }
+    pane.send(&report(35, x, y, 'M'));
+    let to = pane.wait_from(from, b"\x1b[?2026l");
+    let hover = overlay_spans(&pane.seen[from..to]);
+    from = to;
+    let update = scrolled(&mut pane, &mut from, DOWN, up + 2);
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    (hover, update)
+}
+
+/// The Down's `update` after a `hover` with a tooltip: the old overlay
+/// taken away, and either nothing placed or the tooltip a row up, exactly
+/// as its mark goes.
+fn assert_tip_went_with_the_page(hover: &[(u32, i64, i64)], update: &[u8]) {
+    let ring = hover
+        .iter()
+        .map(|s| s.0)
+        .min()
+        .expect("the hover places an overlay");
+    let tip = hover
+        .iter()
+        .find(|s| s.0 == ring + 2)
+        .expect("the hover shows a tooltip")
+        .1;
+    for old in [ring, ring + 2] {
+        let gone = format!("\x1b_Ga=d,d=I,q=2,i={old}\x1b\\");
+        assert!(has(update, gone.as_bytes()), "overlay {old} taken away");
+    }
+    // The other overlay id, and its tooltip's.
+    let other = if ring == 6_999_990 {
+        6_999_991
+    } else {
+        6_999_990
+    };
+    let spans = overlay_spans(update);
+    match spans.iter().find(|s| s.0 == other + 2) {
+        Some(&(_, top, _)) => assert_eq!(
+            top,
+            tip - i64::from(CELL.1),
+            "the tooltip moves with the page as its mark does: hover {hover:?}, after {spans:?}"
+        ),
+        None => assert!(spans.is_empty(), "no ring without its tooltip: {spans:?}"),
+    }
+}
+
+// The mark under a still pointer stays the same through a Down: its
+// tooltip, held at the view's foot by the hover, goes a row up with it or
+// goes, never only a few pixels (Netherlands' PayPal segment, the page
+// nine rows above its foot).
+#[test]
+fn a_tooltip_held_at_the_foot_goes_up_with_its_mark_on_a_down() {
+    let (hover, update) = hover_then_down("tall-held-down", 9, 816, 972);
+    assert_tip_went_with_the_page(&hover, &update);
+}
+
+// A tooltip above its mark stays above it through a Down, or goes; it
+// never flips below the mark (Germany's Card segment, the page six rows
+// above its foot).
+#[test]
+fn a_tooltip_above_its_mark_never_flips_below_it_on_a_down() {
+    let (hover, update) = hover_then_down("tall-flip-down", 6, 243, 1068);
+    assert_tip_went_with_the_page(&hover, &update);
+}
+
 // Up, Home and Page Up at the top, and Down, End and Page Down at the
 // foot, move nothing and send nothing; End puts the last card's foot on
 // the view's last row.
