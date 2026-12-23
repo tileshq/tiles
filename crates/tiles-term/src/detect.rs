@@ -474,12 +474,13 @@ pub enum Answer {
 }
 
 /// The answer `bytes` starts with, if one does: the one definition of the
-/// terminal's answers that both waits ([`typed`]) and the live router go
-/// by. Answers are `CSI ? … u`, `c` or `y`, `CSI > … c`, `CSI 6 ; … t`, and
-/// an OSC, DCS or APC string ([`string_len`]); `CSI 0 n` and
-/// `CSI ? 997 ; … n` are status reports. A key's sequence (an arrow's
-/// `ESC [ A`, Alt and a letter) never is one. Where `bytes` end inside what
-/// starts as an answer to [`QUERIES`], it is cut ([`Answer::Cut`]).
+/// terminal's answers that the waits ([`typed`]), the live router and the
+/// wrapper's keys (`tiles-cli`'s `wrap::answers`) go by. Answers are
+/// `CSI ? … u`, `c` or `y`, `CSI > … c`, `CSI 6 ; … t`, and an OSC, DCS or
+/// APC string ([`string_len`]); `CSI 0 n` and `CSI ? 997 ; … n` are status
+/// reports. A key's sequence (an arrow's `ESC [ A`, Alt and a letter) never
+/// is one. Where `bytes` end inside what starts as an answer to [`QUERIES`],
+/// it is cut ([`Answer::Cut`]).
 #[must_use]
 pub fn answer(bytes: &[u8]) -> Option<Answer> {
     match bytes {
