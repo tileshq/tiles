@@ -1866,6 +1866,7 @@ impl App<'_> {
             std::mem::take(&mut self.slots),
             std::mem::take(&mut self.ids),
             self.overlay.take(),
+            self.narrow,
         );
         let drawn = self.lay_out().and_then(|()| {
             for (id, was) in self.ids.iter_mut().zip(&old.2) {
@@ -1903,11 +1904,17 @@ impl App<'_> {
         let mut bytes = match drawn {
             Ok(bytes) => bytes,
             Err(e) => {
-                (self.content, self.slots, self.ids, self.overlay) = old;
+                (
+                    self.content,
+                    self.slots,
+                    self.ids,
+                    self.overlay,
+                    self.narrow,
+                ) = old;
                 return Err(e);
             }
         };
-        let (was, _, ids, overlay) = old;
+        let (was, _, ids, overlay, _) = old;
         // A clear deleted them already.
         for id in ids.into_iter().filter(|_| !resized) {
             bytes.extend(kitty::delete(id));
@@ -2386,7 +2393,11 @@ fn serve(app: &mut App, signals: &screen::Signals, probed: screen::Probed) -> Re
             break;
         }
         if ready.input {
-            let Some(bytes) = screen::read()? else { break };
+            let bytes = match app.tty.waiting()? {
+                Waiting::Nothing => continue,
+                Waiting::End => break,
+                Waiting::Input(bytes) => bytes,
+            };
             events.clear();
             parser.feed(&bytes, &mut events);
             let reports = events
@@ -3247,6 +3258,37 @@ mod tests {
             let heard = host.listen(Duration::from_secs(5));
             assert_eq!(heard, [Say::Shown { n: 5 }]);
             assert!(app.ids.iter().all(|id| !shown.0.contains(id)));
+        });
+    }
+
+    // The same of a pane too narrow for its card: it stays too narrow, and
+    // draws no card cut on the right.
+    #[test]
+    fn a_card_that_cannot_be_drawn_leaves_a_narrow_pane_narrow() {
+        with_app(BARS, (40, 120), &no_server(), &Screen::default(), |app| {
+            let scale = app.look.scale;
+            let engine = (1..=u16::MAX)
+                .find(|c| f32::from(*c) * 16.0 >= tiles_engine::MIN_WIDTH * scale)
+                .unwrap();
+            app.size.1 = engine + tiles_mcp::card::PANE_MARGIN - 1;
+            app.lay_out().unwrap();
+            let narrow = app.narrow;
+            assert!(narrow.is_some());
+            let shown = line(app);
+            // A scale a card is laid out at and the engine draws none at.
+            app.look.scale = 0.25;
+            let content = super::content(OTHER, &app.painter, app.fetch).unwrap();
+            let saved = super::Saved {
+                json: OTHER.into(),
+                name: "card d4e5f6".into(),
+                fetches: false,
+                job: None,
+            };
+            assert!(app.swap("d4e5f6", saved, content, false).is_err());
+            app.look.scale = scale;
+            assert_eq!(app.narrow, narrow);
+            assert_eq!(line(app), shown);
+            assert_eq!(app.draw_all("test").unwrap().cards, 0);
         });
     }
 

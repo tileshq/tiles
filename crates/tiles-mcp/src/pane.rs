@@ -17,7 +17,7 @@ pub const OPEN_TOOL: &str = "pane_open";
 /// The tool that reads what the user picked on the pane.
 pub const STATE_TOOL: &str = "pane_state";
 
-/// Longest result text.
+/// Longest result text, but for the JSON that ends a read of one card.
 const MAX_RESULT_CHARS: usize = 8000;
 
 /// Both tools' `tools/list` entries. Opening starts a program in the user's
@@ -98,7 +98,7 @@ pub(crate) fn call(
     };
     let result = if name == OPEN_TOOL {
         match (args.get("card").and_then(Value::as_str), args.len()) {
-            (Some(id), 1) => open(id, panes, server),
+            (Some(id), 1) => open(id, panes, server).map(|text| (text, None)),
             _ => return Err((-32602, "arguments need a card id and nothing else".into())),
         }
     } else {
@@ -116,7 +116,7 @@ pub(crate) fn call(
         }
     };
     Ok(match result {
-        Ok(text) => tool_text(clean(&text), false),
+        Ok((words, json)) => tool_text(answer(&words, json.as_ref()), false),
         Err(e) => tool_text(
             clean(&format!(
                 "Tiles' {name} refused: {}",
@@ -125,6 +125,24 @@ pub(crate) fn call(
             true,
         ),
     })
+}
+
+/// `words`, cut where the result would be too long, and then `json` whole.
+fn answer(words: &str, json: Option<&Value>) -> String {
+    let Some(json) = json else {
+        return clean(words);
+    };
+    let json = format!(
+        "\nAs JSON: {}",
+        tiles_term::sanitize::lines(&json.to_string())
+    );
+    let room = MAX_RESULT_CHARS.saturating_sub(json.chars().count());
+    let mut out: String = tiles_term::sanitize::lines(words)
+        .chars()
+        .take(room)
+        .collect();
+    out.push_str(&json);
+    out
 }
 
 fn clean(text: &str) -> String {

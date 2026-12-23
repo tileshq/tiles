@@ -405,20 +405,21 @@ impl Open {
         matches!(self.hear(Duration::ZERO).0, Standing::Over(_)) || !self.runs()
     }
 
-    /// What the agent is told of the pane, the picks on card `card` as JSON
-    /// too where it shows or showed it, and whether it is over.
-    fn said(&mut self, shared: &[String], card: Option<&str>) -> (String, bool) {
+    /// What the agent is told of the pane, whether it is over, and the picks
+    /// on card `card` as JSON where it shows or showed it.
+    fn said(
+        &mut self,
+        shared: &[String],
+        card: Option<&str>,
+    ) -> (String, bool, Option<serde_json::Value>) {
         let mut stands = self.hear(Duration::ZERO).0;
         if matches!(stands, Standing::On) && self.ready {
             let (now, answer) = self.read(shared);
             if let Some(report) = answer {
-                let asked = self.asked(card, &report);
+                let (words, json) = self.asked(card, &report).unzip();
                 let mut text = report.words(&self.card);
                 text.push_str(&self.tell());
-                if let Some((words, json)) = asked {
-                    text.push_str(&words);
-                    let _ = write!(text, "\nAs JSON: {json}");
-                }
+                text.push_str(&words.unwrap_or_default());
                 if let Some(kept) = self.kept.take() {
                     text = format!(
                         "Card {} could not be shown, so the pane stays on card {}: {}{}\n{text}",
@@ -435,7 +436,7 @@ impl Open {
                         }
                     );
                 }
-                return (text, false);
+                return (text, false, json);
             }
             stands = now;
         }
@@ -446,22 +447,26 @@ impl Open {
             Standing::Over(Some(why)) => (
                 format!("The pane on card {card} closed: {why}{untold}"),
                 true,
+                None,
             ),
             Standing::Over(None) => (
                 format!("The user closed the pane on card {card}.{untold}"),
                 true,
+                None,
             ),
             Standing::On if self.pid.is_none() => (
                 format!(
                     "The pane on card {card} has not started; the user has not run its command yet."
                 ),
                 false,
+                None,
             ),
             Standing::On if !gone && !self.ready => (
                 format!(
                     "The pane on card {card} is still loading its rows; ask again in a moment."
                 ),
                 false,
+                None,
             ),
             Standing::On if !gone => (
                 match self.turn.as_ref().filter(|t| t.taken) {
@@ -476,8 +481,13 @@ impl Open {
                     ),
                 },
                 false,
+                None,
             ),
-            Standing::On => (format!("The pane on card {card} is gone.{untold}"), true),
+            Standing::On => (
+                format!("The pane on card {card} is gone.{untold}"),
+                true,
+                None,
+            ),
         }
     }
 
@@ -548,10 +558,14 @@ impl<'a> Agent<'a> {
         }
     }
 
-    /// Closes the pane before the open one once its picks were read, those on
-    /// card `card` as JSON too where it shows or showed it, and says where it
-    /// does not go at once.
-    fn close_old(&self, shared: &[String], card: Option<&str>) -> Option<String> {
+    /// Closes the pane before the open one once its picks were read, and says
+    /// where it does not go at once. Where `asked` names a card it shows or
+    /// showed, that card's picks as JSON go in its place.
+    fn close_old(
+        &self,
+        shared: &[String],
+        asked: Option<(&str, &mut Option<serde_json::Value>)>,
+    ) -> Option<String> {
         let mut slot = self.old.borrow_mut();
         let old = slot.as_mut()?;
         let mut over = old.gone();
@@ -563,14 +577,15 @@ impl<'a> Agent<'a> {
                     old.hear_until(ANSWER_WAIT, |p| p.turn.is_none() || !p.runs());
                 }
                 let now = if old.ready { old.read(shared).1 } else { None };
-                let asked = now.as_ref().and_then(|now| old.asked(card, now));
+                let (card, json) = asked.unzip();
+                let (words, read) = now.as_ref().and_then(|now| old.asked(card, now)).unzip();
                 let mut owed = self.owed.borrow_mut();
                 owed.push_str(&old.part(now.is_some()));
-                if let Some((words, json)) = asked {
-                    owed.push_str(&words);
-                    let _ = write!(owed, "\nAs JSON: {json}");
-                }
+                owed.push_str(&words.unwrap_or_default());
                 drop(owed);
+                if let Some(json) = json {
+                    *json = read;
+                }
                 old.closing = old.host.ask(&Ask::Close);
             }
             let stands = old.hear_until(ANSWER_WAIT, |p| !p.runs());
@@ -862,7 +877,11 @@ impl Panes for Agent<'_> {
         Ok(text + &self.owed.take())
     }
 
-    fn state(&self, card: Option<&str>, shared: &[String]) -> Result<String, String> {
+    fn state(
+        &self,
+        card: Option<&str>,
+        shared: &[String],
+    ) -> Result<(String, Option<serde_json::Value>), String> {
         if let Some(card) = card {
             let shows =
                 |p: &RefCell<Option<Open>>| p.borrow().as_ref().is_some_and(|p| p.shows(card));
@@ -878,25 +897,29 @@ impl Panes for Agent<'_> {
             p.hear(Duration::ZERO);
             p.ready && p.runs()
         });
+        let mut json = None;
         if up {
-            self.close_old(shared, card);
+            self.close_old(shared, card.map(|c| (c, &mut json)));
         }
         let mut slot = self.open.borrow_mut();
         let Some(pane) = slot.as_mut() else {
-            return Ok(format!(
+            let text = format!(
                 "This session has opened no pane; {} opens one.{}",
                 tiles_mcp::pane::OPEN_TOOL,
                 self.owed.take()
-            ));
+            );
+            return Ok((text, json));
         };
-        let (mut text, over) = pane.said(shared, card);
+        let (mut text, over, asked) = pane.said(shared, card);
+        json = json.or(asked);
         if over {
             *slot = None;
         }
         // While this one has not started, or has ended, the one before it is
         // what the user sees.
         if !up && let Some(mut old) = self.old.take() {
-            let (said, gone) = old.said(shared, card);
+            let (said, gone, asked) = old.said(shared, card);
+            json = json.or(asked);
             text.push('\n');
             text.push_str(&said);
             match (gone, slot.is_some()) {
@@ -906,7 +929,7 @@ impl Panes for Agent<'_> {
             }
         }
         text.push_str(&self.owed.take());
-        Ok(text)
+        Ok((text, json))
     }
 }
 

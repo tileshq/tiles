@@ -200,6 +200,30 @@ pub enum Say {
     Closed,
 }
 
+impl Say {
+    /// The same, its report's labels and then its last picks left out until
+    /// it fits on one line of at most [`MAX_LINE`] bytes, so a long one still
+    /// arrives.
+    #[must_use]
+    pub fn fitted(mut self) -> Self {
+        let fits = |say: &Self| serde_json::to_vec(say).is_ok_and(|v| v.len() <= MAX_LINE);
+        let mut labels = true;
+        while !fits(&self) {
+            let (Self::State { report, .. } | Self::Before { report, .. }) = &mut self else {
+                break;
+            };
+            if std::mem::take(&mut labels) {
+                for pick in &mut report.picks {
+                    pick.labels.clear();
+                }
+            } else if report.picks.pop().is_none() {
+                break;
+            }
+        }
+        self
+    }
+}
+
 /// Lines out of the bytes as they arrive: at most [`MAX_LINE`] bytes are
 /// held, and a longer line is dropped whole.
 #[derive(Debug, Default)]
