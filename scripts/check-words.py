@@ -6,8 +6,9 @@ tells the user to run a command without the argument the command needs
 ("run tiles omni set-key", which only prints usage), and internal names a
 user has no use for. This lint reads every string literal of the shipped Rust
 source (crates/*/src; comments, attributes, test modules, test items, test
-files and the CI-only crates/tiles-bench left out) and every line of the golden texts under
-crates/*/tests/words/, which hold whole sentences as Tiles composes them.
+files and the CI-only crates/tiles-bench left out) and every line of the
+golden texts under crates/*/tests/words/, which hold whole sentences as Tiles
+composes them.
 
     W1  A command the text tells the user to run ("run tiles ...", "run `tiles
         ...`", "running tiles ...", "!tiles ...", "to finish: tiles ...") is
