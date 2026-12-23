@@ -1870,7 +1870,11 @@ fn shown(bytes: &[u8]) -> Vec<String> {
                 .position(|c| !inside(c))
                 .map(|n| at + 1 + n);
             if let Some(char_at) = after.filter(|&n| !chars[n].is_ascii()) {
-                text.extend(chars[at + 1..char_at].iter().filter(|c| c.is_ascii_control()));
+                text.extend(
+                    chars[at + 1..char_at]
+                        .iter()
+                        .filter(|c| c.is_ascii_control()),
+                );
                 text.push('\x18');
                 at = char_at + 1;
                 continue;
