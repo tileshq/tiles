@@ -1,0 +1,15 @@
+tiles session 18ab05f5eb19f760 on the kitty-placeholders route, 38 rows by 124 columns; terminal iterm2, no multiplexer, because TERM_PROGRAM=iTerm.app
+pointer: off because the terminal was not found to be kitty or Ghostty
+      7.8 ee2d1c whole: rows 11 to 46 from screen row 0
+      7.8 row 36 written back from column 0 over 19 columns
+      7.8 row 37 written back from column 0 over 18 columns
+      7.8 ee2d1c drawn in its block at row 0
+      7.8 ee2d1c sent settled, 73592 bytes
+     12.1 rows 35 to 35 written back from column 0 over 80 columns
+     12.1 row 36 written back from column 0 over 3 columns
+ 105260.4 rows 33 to 34 written back from column 0 over 80 columns
+ 105260.4 row 35 written back from column 0 over 3 columns
+ 105434.5 rows 31 to 32 written back from column 0 over 80 columns
+ 105434.5 row 33 written back from column 0 over 3 columns
+ 105606.5 rows 29 to 30 written back from column 0 over 80 columns
+ 105606.5 row 31 written back from column 0 over 3 columns

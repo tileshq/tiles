@@ -1,0 +1,13 @@
+PROCESS CoreServicesUIAgent
+PROCESS UserNotificationCenter
+PROCESS iTerm2
+WINDOW -zsh
+DESC standard window
+TEXT ⌥⌘1
+TEXT ⌥⌘1
+TEXT -zsh
+TEXT -zsh
+BUTTON missing value
+BUTTON missing value
+BUTTON missing value
+

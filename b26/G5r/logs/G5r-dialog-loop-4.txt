@@ -1,0 +1,26 @@
+PROCESS CoreServicesUIAgent
+PROCESS UserNotificationCenter
+WINDOW 
+DESC alert
+TEXT Allow “iTerm” to find devices on local networks?
+TEXT Allow “iTerm” to find devices on local networks?
+TEXT An application in iTerm2 wants to access the local network.
+TEXT An application in iTerm2 wants to access the local network.
+BUTTON Don’t Allow
+BUTTON Allow
+PROCESS iTerm2
+WINDOW 
+DESC standard window
+TEXT ⌥⌘1
+TEXT ⌥⌘1
+TEXT 
+TEXT missing value
+BUTTON missing value
+BUTTON missing value
+BUTTON missing value
+SHEET missing value
+TEXT No valid UNIX locale exists for your computer’s current language and country. This may cause command-line apps to misbehave. Please select one from the list below.
+TEXT 
+BUTTON OK
+BUTTON Use Minimal POSIX Locale
+

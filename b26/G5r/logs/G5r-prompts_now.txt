@@ -1,0 +1,11 @@
+prompts_now at 18:35:36Z
+frontmost: 
+dlg:
+windows layer0/dialogs:
+188	Window Server	layer=2147483630	x=995 y=395 w=28 h=40	win=3	Cursor
+490	Control Center	layer=25	x=1041 y=0 w=31 h=30	win=33	Item-0
+490	Control Center	layer=25	x=1072 y=0 w=42 h=30	win=31	BentoBox-0
+490	Control Center	layer=25	x=1114 y=0 w=166 h=30	win=29	Clock
+188	Window Server	layer=24	x=0 y=0 w=1280 h=30	win=18	Menubar
+560	Notification Center	layer=21	x=0 y=0 w=1280 h=800	win=16	Notification Center
+486	Dock	layer=20	x=0 y=0 w=1280 h=800	win=6	Dock

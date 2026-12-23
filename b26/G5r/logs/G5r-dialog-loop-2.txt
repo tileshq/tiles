@@ -1,0 +1,12 @@
+PROCESS CoreServicesUIAgent
+WINDOW 
+DESC alert
+TEXT “iTerm” is an app downloaded from the Internet. Are you sure you want to open it?
+TEXT “iTerm” is an app downloaded from the Internet. Are you sure you want to open it?
+TEXT Homebrew Cask downloaded this file today at 10:15 AM. Apple checked it for malicious software and none was detected.
+TEXT Homebrew Cask downloaded this file today at 10:15 AM. Apple checked it for malicious software and none was detected.
+BUTTON missing value
+BUTTON Cancel
+BUTTON Open
+PROCESS iTerm2
+

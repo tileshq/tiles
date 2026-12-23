@@ -1,0 +1,42 @@
+GROK-B26 job G5r
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: not readable from VM
+job start Wed Dec 23 10:35:36 PST 2026
+job end Wed Dec 23 10:40 PST 2026
+
+SHA: PR 168 cd23093d02e39bf4f08d10dc3957c83b9acdfd40 --release -> tiles-cd23093d wall 35.8s
+iTerm2 3.7.10, Homebrew Cask, /Applications/iTerm.app
+Ghostty 1.4.0; Sparkle off as logged
+Doctor CELL=8x17 (Ghostty doctor)
+
+prompts_now at start: no dialog. G5r-start.png taken (plain build).
+
+System prompts
+- 18:36:13Z iTerm Gatekeeper: "iTerm" is an app downloaded from the Internet. Homebrew Cask. Still G5r-iterm-gatekeeper.png. Clicked Open.
+- 18:36:30Z and 18:36:46Z local network: Allow "iTerm" to find devices on local networks? Still G5r-localnet.png. Clicked Don't Allow (curly apostrophe button).
+- 18:37:28Z locale sheet: No valid UNIX locale exists... English (Australia), UTF-8. Clicked OK.
+- 18:37:36Z Enable Python API? 110s after iTerm open. Clicked Cancel. Remember my choice not ticked.
+- 18:37:45Z Enable Python API? again, 119s after open. Clicked Cancel. Count 2 of 3.
+- Dock Tile Extension Added banner logged, not clicked.
+- prompts_now empty before typing the row. Still G5r-iterm-ready.png.
+
+Window
+- first run default 80x25; card 80x46 clipped
+- resized via System Events to 900x688; given cols=124 rows=38
+- card ee2d1c 80x46 still taller than 38 rows; top of card clipped
+
+Trace
+tiles session 18ab05f5eb19f760 on the kitty-placeholders route, 38 rows by 124 columns; terminal iterm2
+pointer: off because the terminal was not found to be kitty or Ghostty
+
+Stills (plain build): G5r-card, G5r-off, G5r-hover-1, G5r-hover-2, G5r-hover-3, G5r-off2, G5r-leg1, G5r-leg2, G5r-typed
+No ring and no tooltip on hover stills.
+pixcmp off vs hover-1, off vs leg1, leg1 vs leg2, off vs off2: each 156 px (banner/cursor; card unchanged)
+typed.txt holds mouse reports plus o and k. ok reached S1.
+
+FAIL: pointer answers off in iTerm2; no hover ring; legend clicks did not toggle.
+PASS: card drew on kitty-placeholders; mouse and ok reached S1.
+iTerm2 left open for A3i and G7. pid 21630.
+
+Grok % after job: not readable from VM
