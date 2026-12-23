@@ -933,7 +933,7 @@ impl Terminal {
             text.split(';').map(|n| n.parse().unwrap()).collect()
         };
         match item {
-            Item::Text(b"\x07") | Item::Escape | Item::Csi(b"", b'm') => {}
+            Item::Text(b"\x07") | Item::Csi(b"", b'm') => {}
             Item::Csi([b'?', n @ ..], end @ (b'h' | b'l')) => {
                 let [n] = nums(n)[..] else { panic!("{item:?}") };
                 let ours = [2026, 2027, 25, 7, 1049].contains(&n);
@@ -1057,7 +1057,6 @@ fn session(reads: &[Option<Vec<u8>>]) -> (Vec<String>, Vec<String>) {
         // Every answer is whole and of its own closed set, too.
         Splitter::default().feed(&std::mem::take(&mut lab.s.agent), &mut |item| {
             let ok = match item {
-                Item::Escape => true,
                 Item::Csi(body, b'R' | b'n' | b'c' | b'u' | b'y' | b't') => body
                     .iter()
                     .all(|b| b.is_ascii_digit() || b";?>$".contains(b)),

@@ -60,7 +60,7 @@ fn drawn(out: &[u8]) -> bool {
             Item::Csi(body, b'H' | b'G' | b'm' | b'J' | b'K') => {
                 body.iter().all(|b| b.is_ascii_digit() || *b == b';')
             }
-            Item::Escape | Item::Csi(b"?2026" | b"?25" | b"?7", b'h' | b'l') => true,
+            Item::Csi(b"?2026" | b"?25" | b"?7", b'h' | b'l') => true,
             Item::String(Str::Apc, body, _) => body.starts_with(b"G"),
             _ => false,
         };
@@ -102,8 +102,7 @@ fn mirrored(e: &Effects) -> bool {
     Splitter::default().feed(&e.to_terminal, &mut |item| {
         ok &= match item {
             Item::Text(t) => t.iter().all(|b| *b == 0x07),
-            Item::Escape
-            | Item::Csi(_, b'h' | b'l' | b'u' | b'm' | b'q' | b't')
+            Item::Csi(_, b'h' | b'l' | b'u' | b'm' | b'q' | b't')
             | Item::Esc(None, b'=' | b'>') => true,
             Item::String(Str::Osc, body, _) => {
                 std::str::from_utf8(body).is_ok_and(|b| !b.chars().any(char::is_control))
@@ -115,8 +114,7 @@ fn mirrored(e: &Effects) -> bool {
     Splitter::default().feed(&e.to_agent, &mut |item| {
         replies &= matches!(
             item,
-            Item::Escape
-                | Item::Csi(_, b'R' | b'n' | b'c' | b'u' | b'y' | b't')
+            Item::Csi(_, b'R' | b'n' | b'c' | b'u' | b'y' | b't')
                 | Item::String(Str::Osc | Str::Dcs, _, _)
         );
     });

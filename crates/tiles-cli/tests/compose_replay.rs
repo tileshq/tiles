@@ -110,7 +110,6 @@ fn wrong(out: &[u8], card: bool) -> Option<String> {
             Item::Csi([b'>' | b'<' | b'=', b @ ..], b'u') => digits(b),
             Item::Csi([b, b' '], b'q') => b.is_ascii_digit(),
             Item::Csi(b, b't') => matches!(b, b"22;0" | b"23;0"),
-            Item::Escape => true,
             Item::String(Str::Apc, b, _) => b.starts_with(b"G") && pictures(out),
             Item::String(Str::Dcs, b, _) => sixel(b),
             Item::String(Str::Osc, b, _) => std::str::from_utf8(b).is_ok_and(|t| {
@@ -332,6 +331,8 @@ fn the_checks_see_what_they_are_for() {
         "\u{10eeee}".as_bytes(),
         "\u{9b}".as_bytes(),
         b"\x1bP1$r\x1b\\",
+        b"\x1b\xff",
+        "\x1b\u{9b}".as_bytes(),
     ] {
         assert!(wrong(bad, false).is_some(), "{bad:02x?}");
     }
