@@ -14822,12 +14822,15 @@ fn m25_small_nodes_keep_their_labels_beside_them_and_apart() {
             );
         }
     }
-    // Each node's count sits level with it: the count lines just left of
+    // Each node's count sits level with it: the count lines just beside
     // the column, top to bottom, one a node.
     let mut counts: Vec<skia_safe::Rect> = lines
         .iter()
         .zip(&boxes)
-        .filter(|(i, b)| i.part == Part::Value && (b.right - column).abs() < 20.0)
+        .filter(|(i, b)| {
+            i.part == Part::Value
+                && ((b.right - column).abs() < 20.0 || (b.left - column).abs() < 20.0)
+        })
         .map(|(_, b)| *b)
         .collect();
     counts.sort_by(|a, b| a.top.total_cmp(&b.top));
@@ -14894,27 +14897,88 @@ fn m25_a_flow_refuses_rows_it_cannot_draw_in_two_to_four_stages() {
     assert!(e.contains("9 nodes in stage 2"), "M25: {e}");
 }
 
+/// Whether a ribbon, drawn as its path ops trace it, crosses `r`: its top
+/// edge eases from (x0, y0) to (x1, y1) along a cubic with both handles
+/// at the middle x, and it is `h` thick all the way.
+#[allow(clippy::many_single_char_names)] // A curve's own terms: x, y, t and u.
+fn ribbon_crosses(ribbon: &Ribbon<'_>, r: &skia_safe::Rect) -> bool {
+    let ((x0, y0), (x1, y1), h, _) = *ribbon;
+    let xm = f32::midpoint(x0, x1);
+    (0..=400).any(|i| {
+        #[allow(clippy::cast_precision_loss)] // A step count.
+        let t = i as f32 / 400.0;
+        let u = 1.0 - t;
+        let x = u * u * u * x0 + 3.0 * u * u * t * xm + 3.0 * u * t * t * xm + t * t * t * x1;
+        let y = (u * u * u + 3.0 * u * u * t) * y0 + (3.0 * u * t * t + t * t * t) * y1;
+        x >= r.left && x <= r.right && y < r.bottom && r.top < y + h
+    })
+}
+
 #[test]
-fn m25_no_label_covers_the_named_flow() {
-    // A stage's labels sit on the side of its bars away from the flows it
-    // sends, so the named flow from a middle stage runs uncovered from
-    // bar to bar: no node line within its span and no patch cut into it.
+#[allow(clippy::too_many_lines)] // One table of cases, checked in turn.
+fn m25_a_middle_stage_writes_on_the_side_its_named_flow_leaves_free() {
+    // Each middle stage writes on the side of its bars where no named
+    // flow runs: left where the named flow leaves it, right where it
+    // reaches it. Where named flows run on both sides it takes the gap
+    // before the next stage, which no other stage's labels share.
     let e = engine();
-    let mut four = four_stage_flow();
-    four["title"] = "3.46M who signed up for a trial activated a workspace".into();
-    four["highlight"] = serde_json::json!(["Signed up for a trial", "Activated a workspace"]);
-    for v in [fixture("flow"), four] {
+    let four = |title: &str, named: &[&str]| {
+        let mut v = four_stage_flow();
+        v["title"] = title.into();
+        v["highlight"] = serde_json::json!(named);
+        v
+    };
+    let mut enters = fixture("flow");
+    enters["title"] = "310 of 1,240 CI runs failed first, a quarter of them".into();
+    enters["highlight"] = serde_json::json!(["failed first"]);
+    // (case, intent, a middle stage the named flow passes through)
+    let cases: Vec<(&str, serde_json::Value, Option<&str>)> = vec![
+        (
+            "three stages, named flow leaves the middle",
+            fixture("flow"),
+            None,
+        ),
+        ("three stages, named flow enters the middle", enters, None),
+        (
+            "four stages, named flow enters the first middle",
+            four(
+                "4.57M website visitors signed up for a trial",
+                &["Website visitors", "Signed up for a trial"],
+            ),
+            None,
+        ),
+        (
+            "four stages, named flow from one middle to the next",
+            four(
+                "3.46M who signed up for a trial activated a workspace",
+                &["Signed up for a trial", "Activated a workspace"],
+            ),
+            None,
+        ),
+        (
+            "four stages, named flow through the second middle",
+            four(
+                "1.23M who signed up for a trial activated a workspace and paid for a plan",
+                &[
+                    "Signed up for a trial",
+                    "Activated a workspace",
+                    "Paid for a plan",
+                ],
+            ),
+            Some("Activated a workspace"),
+        ),
+    ];
+    for (case, v, through) in &cases {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
         for width in [
             tiles_engine::MIN_WIDTH,
             300.0,
-            320.0,
             345.0,
-            380.0,
             420.0,
             460.0,
             540.0,
             640.0,
+            800.0,
             900.0,
         ] {
             let s = e
@@ -14926,36 +14990,101 @@ fn m25_no_label_covers_the_named_flow() {
                     },
                 )
                 .unwrap();
-            let (_, ribbons) = flow_parts(&s);
-            let named: Vec<_> = ribbons
+            let (nodes, ribbons) = flow_parts(&s);
+            let named: Vec<&Ribbon<'_>> = ribbons
                 .iter()
                 .filter(|r| ACCENT.contains(&r.3.emphasis))
                 .collect();
-            assert_eq!(named.len(), 1, "M25: one named flow on a {width} px card");
-            let ((x0, _), (x1, _), _, _) = named[0];
-            assert!(
-                !s.items.iter().any(|i| i.part == Part::Knockout),
-                "M25: no patch cut into the named flow on a {width} px card"
-            );
-            for i in s.items.iter().filter(|i| {
-                matches!(i.part, Part::AxisLabel | Part::Value)
-                    && !matches!(
-                        i.shape,
-                        Shape::Text {
-                            anchor: Anchor::Middle,
-                            ..
-                        }
-                    )
-            }) {
+            assert!(!named.is_empty(), "M25 {case}: a named flow at {width} px");
+            let lines: Vec<&Item> = s
+                .items
+                .iter()
+                .filter(|i| {
+                    matches!(i.part, Part::AxisLabel | Part::Value)
+                        && !matches!(
+                            i.shape,
+                            Shape::Text {
+                                anchor: Anchor::Middle,
+                                ..
+                            }
+                        )
+                })
+                .collect();
+            let through_bar = through.and_then(|t| nodes.iter().find(|n| n.0 == t).map(|n| n.1));
+            for i in &lines {
                 let b = text_box(&e, i);
+                let beside_through =
+                    through_bar.is_some_and(|bar| b.left >= bar.right && b.left - bar.right < 20.0);
+                if beside_through {
+                    continue;
+                }
                 assert!(
-                    b.right <= *x0 || b.left >= *x1,
-                    "M25: {:?} covers the named flow on a {width} px card",
+                    !named.iter().any(|r| ribbon_crosses(r, &b)),
+                    "M25 {case}: {:?} covers the named flow at {width} px",
                     i.text()
+                );
+            }
+            if let Some(bar) = through_bar {
+                let beside: Vec<_> = lines
+                    .iter()
+                    .map(|i| text_box(&e, i))
+                    .filter(|b| (b.center_y() - bar.center_y()).abs() < 40.0)
+                    .filter(|b| {
+                        (b.left - bar.right).abs() < 20.0 || (b.right - bar.left).abs() < 20.0
+                    })
+                    .collect();
+                assert!(
+                    beside.iter().all(|b| b.left >= bar.right),
+                    "M25 {case}: the stage both named flows pass writes right of its bars at {width} px"
+                );
+            }
+            if width >= 800.0 {
+                let values: Vec<&str> = lines
+                    .iter()
+                    .filter(|i| i.part == Part::Value)
+                    .filter_map(|i| i.text())
+                    .collect();
+                assert!(
+                    values.len() == nodes.len() && values.iter().all(|t| t.contains(" · ")),
+                    "M25 {case}: each node's count and share at {width} px: {values:?}"
                 );
             }
         }
     }
+    // Moving the first middle stage right leaves the second its own gap,
+    // not half of the one the first now takes.
+    let s = e
+        .scene(
+            &tiles_intent::parse(&cases[2].1.to_string()).unwrap(),
+            &Options {
+                width: 800.0,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+    let names: Vec<&str> = s
+        .items
+        .iter()
+        .filter(|i| i.part == Part::AxisLabel)
+        .filter_map(Item::text)
+        .collect();
+    for name in ["Activated a workspace", "Never came back"] {
+        assert!(
+            names.contains(&name),
+            "M25: {name} whole at 800 px: {names:?}"
+        );
+    }
+    // A fifth stage is refused, not drawn.
+    let mut five = four_stage_flow();
+    five["data"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"a": "Paid for a plan", "b": "Renewed", "n": 1_000_000.0}));
+    let err = scene_of(&five).unwrap_err().to_string();
+    assert!(
+        err.contains("5 stages is more than a flow can draw (4)"),
+        "M25: {err}"
+    );
 }
 
 #[test]

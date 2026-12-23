@@ -449,7 +449,7 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
 
     // Across: the last stage's labels in a gutter on the right, the rest
     // in the gaps between stages; the first stage's to the right of its
-    // bars and every middle stage's to the left of its own.
+    // bars and each middle stage's on the side its named flow leaves free.
     let left = c.left + PAD;
     let right = c.left + c.width - PAD;
     let last = s_n - 1;
@@ -483,22 +483,30 @@ pub(super) fn flow(c: &mut Ctx) -> f32 {
             .iter()
             .all(|&n| c.width_of(&value_line(short, with_share, n), vs) <= room_in(on_right, s))
     };
-    // Four stages leave the last gap free: a middle stage that sends no
-    // named flow writes to the right of its bars instead, into the gap
-    // before the next, where the first gap would cut a count or share or
-    // its labels would cover a named flow it receives.
+    // A middle stage writes on the side of its bars away from the named
+    // flow: right of them where a named flow reaches it, left where one
+    // only leaves it. Beside no named flow it writes left where every
+    // label then fits whole, and otherwise right, into the gap before the
+    // next stage. Stages are placed in order, each on the sides already
+    // chosen.
+    let whole_in = |on_right: &[bool]| {
+        (0..s_n).all(|s| {
+            let room = room_in(on_right, s);
+            stages[s].iter().all(|&n| {
+                c.width_of(&g.nodes[n].label, ls) <= room
+                    && c.width_of(&value_line(false, true, n), vs) <= room
+            })
+        })
+    };
+    let named_at = |s: usize, end: fn(&Link) -> usize| {
+        g.links
+            .iter()
+            .zip(&named_flow)
+            .any(|(l, &named)| named && g.nodes[end(l)].stage == s)
+    };
     let mut on_right: Vec<bool> = (0..s_n).map(|s| s == 0 || s == last).collect();
-    if s_n > 3 {
-        let cut = !(0..s_n).all(|s| fits_in(&on_right, false, true, s));
-        let named_at = |s: usize, end: fn(&Link) -> usize| {
-            g.links
-                .iter()
-                .zip(&named_flow)
-                .any(|(l, &named)| named && g.nodes[end(l)].stage == s)
-        };
-        for (s, side) in on_right.iter_mut().enumerate().take(last).skip(1) {
-            *side = !named_at(s, |l| l.from) && (cut || named_at(s, |l| l.to));
-        }
+    for s in 1..last {
+        on_right[s] = named_at(s, |l| l.to) || !named_at(s, |l| l.from) && !whole_in(&on_right);
     }
     let room = |s: usize| room_in(&on_right, s);
     // Full counts where every count and share fits its room, else the
