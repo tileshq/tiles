@@ -363,7 +363,7 @@ pub fn open(
     let get = |k: &str| env(k).filter(|v| !v.is_empty());
     let need = |k: &str| get(k).ok_or_else(|| format!("{k} is not set"));
     let done = match place {
-        Place::Herdr => herdr(&get, &need, &line, run).map_err(Unsplit::Why),
+        Place::Herdr => herdr(&get, &need, &line, run),
         Place::Tmux => Err(
             "tmux shows no pictures, so the pane would stay blank in any split or window of it"
                 .into(),
@@ -487,10 +487,10 @@ fn herdr(
     need: &dyn Fn(&str) -> Result<String, String>,
     line: &str,
     run: &Run<'_>,
-) -> Result<(), String> {
+) -> Result<(), Unsplit> {
     let pane = need("HERDR_PANE_ID")?;
     let bin = get("HERDR_BIN_PATH").unwrap_or_else(|| "herdr".into());
-    let said = run(&Cmd::new(
+    let said = asked(run(&Cmd::new(
         bin.clone(),
         &[
             "pane",
@@ -501,7 +501,7 @@ fn herdr(
             "right",
             "--no-focus",
         ],
-    ))?;
+    )))?;
     let opened = serde_json::from_str::<serde_json::Value>(&said)
         .ok()
         .and_then(|v| Some(v.pointer("/result/pane/pane_id")?.as_str()?.to_string()))
@@ -512,8 +512,9 @@ fn herdr(
         &["pane", "run", &opened, &exec(line)],
     ))
     .map(drop)
-    .inspect_err(|_| {
+    .map_err(|why| {
         let _ = run(&Cmd::new(bin, &["pane", "close", &opened]));
+        Unsplit::Why(why)
     })
 }
 

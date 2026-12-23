@@ -1088,6 +1088,7 @@ fn a_command_that_did_not_answer_may_have_split() {
             ("KITTY_LISTEN_ON", "unix:/k"),
         ][..],
         &[("TERM_PROGRAM", "iTerm.app")][..],
+        &[("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1:p1")][..],
     ] {
         let tree = processes("iTerm2");
         let (_, how, ran) = opened(pairs, |cmd: &Cmd| {
@@ -1183,12 +1184,8 @@ fn a_step_that_did_not_answer_around_the_split_opened_none() {
         assert_eq!(ran.len(), 1);
         assert_eq!(ran[0].args[5], "list");
     }
-    // herdr's split, which names no pane to run in, and its run, after which
-    // the split is closed.
+    // herdr's run, after which the split is closed.
     let herdr = [("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1:p1")];
-    let (_, how, ran) = opened(&herdr, |_: &Cmd| Err("herdr did not answer".into()));
-    assert_eq!(by_hand(how), "herdr did not answer");
-    assert_eq!(ran.len(), 1);
     let (_, how, ran) = opened(&herdr, |cmd: &Cmd| match cmd.args[1].as_str() {
         "split" => Ok(r#"{"result":{"pane":{"pane_id":"w1:p2"}}}"#.into()),
         "run" => Err("herdr did not answer".into()),
