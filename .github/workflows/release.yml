@@ -1,10 +1,13 @@
 # Release builds (ADR-007, ADR-009, ADR-014, ADR-036, ADR-056, ADR-059, ADR-061,
-# ADR-136): a `v*` tag builds `tiles` on GitHub's macOS arm64 and Intel runners
-# from this repository's source and design pack 1, which the build job fetches
-# from the private design repository at the commit DESIGN_COMMIT names with a
-# read-only deploy key and checks against scripts/design-pack.sha256. It
-# stamps the tag in as the version `tiles --version` prints and checks it
-# (ADR-025), each job hashing the tarball it built. A sign job checks those
+# ADR-136, ADR-183): a `v*` tag builds `tiles` for macOS arm64 and Intel on
+# GitHub's free Intel runners, the arm64 one cross-compiled, and checks each
+# binary is its target's architecture. It builds from this repository's source
+# and design pack 1, which the build job fetches from the private design
+# repository at the commit DESIGN_COMMIT names with a read-only deploy key and
+# checks against scripts/design-pack.sha256. It stamps the tag in as the
+# version `tiles --version` prints and checks it (ADR-025; in the arm64
+# binary's bytes, which an Intel runner cannot run), each job hashing the
+# tarball it built. A sign job checks those
 # hashes, signs and notarises the binaries when the Apple secrets exist,
 # hashes the result, builds one installer package for every Mac from the two
 # binaries (scripts/package-macos.sh, ADR-035), and repacks each architecture's
@@ -17,7 +20,10 @@
 # that signature and then SHA256SUMS. A last job checks that signature on the
 # published release and pins the Homebrew formula and its bottles in the tap
 # repository to it (ADR-061, ADR-136). Every secret lives in the `release`
-# environment, which only `v*` tags may deploy to. Binaries are built only here.
+# environment, which only `v*` tags may deploy to. Binaries that ship are
+# built only here; release-dry-run.yml runs the build, bottle-tag and sign
+# jobs' steps for a pull request that changes them, with no secret, and
+# publishes nothing.
 # Nothing runs until the repository variable PUBLIC is "true" (ADR-101): every
 # job waits for preflight, which waits for it.
 name: Release
@@ -71,8 +77,12 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
+        # Every macOS job runs on Intel: GitHub cancelled the arm64 build of
+        # v0.3.3 twice for want of a free arm64 runner, and the release takes
+        # no paid one (ADR-183). A runner of the target's own architecture works
+        # unchanged: the steps run the binary or its tests when they can.
         include:
-          - runner: macos-15
+          - runner: macos-15-intel
             target: aarch64-apple-darwin
           - runner: macos-15-intel
             target: x86_64-apple-darwin
@@ -91,8 +101,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the pinned toolchain
-        run: rustup toolchain install
+      - name: Install the pinned toolchain and the target's standard library
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
       - name: Fetch and verify the pinned Skia archive
         env:
           TARGET: ${{ matrix.target }}
@@ -118,28 +132,38 @@ jobs:
             echo "::error::packs/tiles-design-1.pack at $DESIGN_REPO@$DESIGN_COMMIT does not have the hash scripts/design-pack.sha256 pins (ADR-036)."
             exit 1
           }
-      # Without TILES_DESIGN_PACK, so this tests the plain set, as CI does.
+      # Without TILES_DESIGN_PACK, so this tests the plain set, as CI does. An
+      # Intel runner cannot run arm64 code, so a cross-built target's tests are
+      # built for it and not run; CI runs them on arm64 for every pull request.
       - name: Test before shipping
-        run: cargo test --workspace --locked
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [ "$TARGET" = "$(rustc -vV | sed -n 's/^host: //p')" ]; then
+            cargo test --workspace --locked
+          else
+            cargo test --workspace --locked --target "$TARGET" --no-run
+          fi
       - name: Build, with every source path remapped and the tag as the version
         env:
           TAG: ${{ github.ref_name }}
+          TARGET: ${{ matrix.target }}
           TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-1.pack
-        run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli
+        run: TILES_VERSION="${TAG#v}" RUSTFLAGS="$(sh scripts/release-rustflags.sh)" cargo build --release --locked -p tiles-cli --target "$TARGET"
+      - name: The binary is its target's architecture, by lipo -info and file
+        env:
+          TARGET: ${{ matrix.target }}
+        run: sh scripts/check-binary-arch.sh "target/$TARGET/release/tiles" "$TARGET"
       - name: tiles --version prints the tag
         env:
           TAG: ${{ github.ref_name }}
-        run: |
-          got="$(target/release/tiles --version)"
-          echo "$got"
-          case "$got" in
-            "tiles ${TAG#v}") ;;
-            *) echo "::error::tiles --version prints \"$got\", not the tag $TAG."; exit 1 ;;
-          esac
+          TARGET: ${{ matrix.target }}
+        run: sh scripts/check-release-version.sh "target/$TARGET/release/tiles" "$TARGET" "$TAG"
       - name: The binary carries no source path and no readable form, token or colour
         env:
+          TARGET: ${{ matrix.target }}
           TILES_DESIGN_PACK: ${{ runner.temp }}/pack/tiles-design-1.pack
-        run: python3 scripts/check-release-binary.py target/release/tiles --forbid "$GITHUB_WORKSPACE" --forbid "$HOME" --pack "$TILES_DESIGN_PACK"
+        run: python3 scripts/check-release-binary.py "target/$TARGET/release/tiles" --forbid "$GITHUB_WORKSPACE" --forbid "$HOME" --pack "$TILES_DESIGN_PACK"
       - name: Package and hash
         env:
           TAG: ${{ github.ref_name }}
@@ -147,7 +171,7 @@ jobs:
         run: |
           name="tiles-$TAG-$TARGET"
           mkdir -p "dist/$name"
-          cp target/release/tiles LICENSE LICENSE-design "dist/$name/"
+          cp "target/$TARGET/release/tiles" LICENSE LICENSE-design "dist/$name/"
           tar -czf "dist/$name.tar.gz" -C dist "$name"
           rm -r "dist/$name"
           (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256" && cat "$name.tar.gz.sha256")
@@ -163,7 +187,7 @@ jobs:
   # from this job's output.
   bottle-tag:
     needs: preflight
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 5
     permissions:
       contents: read
@@ -181,10 +205,11 @@ jobs:
 
   # Runs no dependency code: only Apple's codesign, notarytool, lipo, pkgbuild
   # and productbuild touch the binaries, so the Apple secrets live here and
-  # nowhere else.
+  # nowhere else. On Intel, package-macos.sh's `--version` runs the universal
+  # binary's x86_64 half.
   sign:
     needs: [build, bottle-tag]
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     environment: release
     permissions:

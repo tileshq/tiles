@@ -1091,6 +1091,249 @@ class SignMacos(unittest.TestCase):
         self.assertIn("2 of the 6 Apple signing secrets", result.stderr)
 
 
+def tool_stubs(root: Path, host: str = "x86_64-apple-darwin") -> Path:
+    """A PATH folder with stand-ins for macOS's lipo and file and for rustc.
+
+    A stand-in binary's text is `<what lipo sees>:<what file sees>`, `fat`
+    for a universal binary, so one file can make the two tools disagree."""
+    bin_dir = root / "stub-bin"
+    bin_dir.mkdir()
+    stubs = {
+        "lipo": (
+            '[ "$1" = -info ] || exit 2\n'
+            'seen="$(cut -d: -f1 "$2")"\n'
+            'if [ "$seen" = fat ]; then echo "Architectures in the fat file: $2 are: x86_64 arm64"; '
+            'else echo "Non-fat file: $2 is architecture: $seen"; fi\n'
+        ),
+        "file": (
+            '[ "$1" = -b ] || exit 2\n'
+            'seen="$(cut -d: -f2 "$2")"\n'
+            'if [ "$seen" = fat ]; then echo "Mach-O universal binary with 2 architectures: [x86_64:Mach-O 64-bit executable x86_64] [arm64]"; '
+            'else echo "Mach-O 64-bit executable $seen"; fi\n'
+        ),
+        "rustc": f'[ "$1" = -vV ] || exit 2\necho "rustc 1.99.1"\necho "host: {host}"\n',
+    }
+    for name, body in stubs.items():
+        (bin_dir / name).write_text("#!/bin/sh\n" + body)
+        (bin_dir / name).chmod(0o755)
+    return bin_dir
+
+
+class CheckBinaryArch(unittest.TestCase):
+    """scripts/check-binary-arch.sh passes only a thin binary of its target's architecture (ADR-183)."""
+
+    def check(self, seen: str, target: str):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        stubs = tool_stubs(root)
+        binary = root / "tiles"
+        binary.write_text(seen)
+        return subprocess.run(
+            ["sh", str(HERE / "check-binary-arch.sh"), str(binary), target],
+            env={"PATH": f"{stubs}:/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+        )
+
+    def test_passes_each_target_on_its_own_architecture(self):
+        for seen, target in (("arm64:arm64", "aarch64-apple-darwin"), ("x86_64:x86_64", "x86_64-apple-darwin")):
+            result = self.check(seen, target)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"is a {seen.split(':')[0]} binary, as {target} needs", result.stdout)
+
+    def test_refuses_each_binary_as_the_other_target(self):
+        # What the aarch64 leg leaves when its build takes the Intel runner's own target.
+        result = self.check("x86_64:x86_64", "aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("lipo -info does not call", result.stderr)
+        self.assertIn("thin arm64 binary, which aarch64-apple-darwin needs", result.stderr)
+        result = self.check("arm64:arm64", "x86_64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("thin x86_64 binary", result.stderr)
+
+    def test_refuses_a_universal_binary(self):
+        for target in ("aarch64-apple-darwin", "x86_64-apple-darwin"):
+            self.assertEqual(self.check("fat:fat", target).returncode, 1, target)
+
+    def test_needs_file_to_agree_with_lipo(self):
+        result = self.check("arm64:x86_64", "aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("file does not call", result.stderr)
+
+    def test_refuses_a_target_that_is_not_a_macos_release_target(self):
+        result = self.check("arm64:arm64", "aarch64-unknown-linux-gnu")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is not a macOS release target", result.stderr)
+
+
+class CheckReleaseVersion(unittest.TestCase):
+    """scripts/check-release-version.sh runs a native binary and reads a cross-built one's bytes (ADR-183)."""
+
+    def check(self, body: bytes, target: str, tag: str = "v0.3.3", host: str = "x86_64-apple-darwin"):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        stubs = tool_stubs(root, host)
+        binary = root / "tiles"
+        binary.write_bytes(body)
+        binary.chmod(0o755)
+        result = subprocess.run(
+            ["sh", str(HERE / "check-release-version.sh"), str(binary), target, tag],
+            env={"PATH": f"{stubs}:/usr/bin:/bin", "RAN": str(root / "ran")},
+            capture_output=True,
+            text=True,
+        )
+        return result, (root / "ran").exists()
+
+    @staticmethod
+    def prints(line: str) -> bytes:
+        return f'#!/bin/sh\ntouch "$RAN"\necho "{line}"\n'.encode()
+
+    def test_runs_a_binary_of_the_runners_own_target(self):
+        result, ran = self.check(self.prints("tiles 0.3.3"), "x86_64-apple-darwin")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(ran)
+        self.assertEqual(result.stdout, "tiles 0.3.3\n")
+
+    def test_refuses_a_native_binary_that_prints_another_version(self):
+        result, ran = self.check(self.prints("tiles 0.0.0"), "x86_64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(ran)
+        self.assertIn('::error::tiles --version prints "tiles 0.0.0", not the tag v0.3.3.', result.stdout)
+
+    def test_reads_a_cross_built_binarys_bytes_without_running_it(self):
+        body = self.prints("tiles 0.3.3")
+        result, ran = self.check(body, "aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(ran, "an arm64 binary cannot run on an Intel runner")
+        self.assertIn("cannot run on this x86_64-apple-darwin runner; it holds the version 0.3.3", result.stdout)
+        result, ran = self.check(b"\xcf\xfa\xed\xfe\x00tiles 0.0.0\x00", "aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(ran)
+        self.assertIn("::error::The aarch64-apple-darwin binary does not hold the version 0.3.3", result.stdout)
+
+    def test_runs_the_arm64_binary_on_an_arm64_runner(self):
+        result, ran = self.check(self.prints("tiles 0.3.3"), "aarch64-apple-darwin", host="aarch64-apple-darwin")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(ran)
+
+    def test_refuses_a_tag_without_its_v(self):
+        result, ran = self.check(self.prints("tiles 0.3.3"), "x86_64-apple-darwin", tag="0.3.3")
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(ran)
+        self.assertIn("is not a v tag", result.stderr)
+
+
+class ReleaseDryRun(unittest.TestCase):
+    """release-dry-run.yml runs release.yml's macOS jobs step for step, with no secret and no publish (ADR-183)."""
+
+    MACOS_JOBS = ("build", "bottle-tag", "sign")
+    # Steps that need the release environment's secrets, and the one the dry run adds.
+    RELEASE_ONLY = {"Fetch design pack 1 and check it against its pinned hash (ADR-036)"}
+    DRY_ONLY = {"The architecture check refuses each binary as the other target"}
+    LEAK_CHECK = "The binary carries no source path and no readable form, token or colour"
+
+    def workflows(self):
+        folder = HERE.parent / ".github/workflows"
+        text = (folder / "release-dry-run.yml").read_text()
+        return yaml_subset((folder / "release.yml").read_text()), yaml_subset(text), text
+
+    @staticmethod
+    def label(step: dict) -> str:
+        return step.get("name") or step["uses"]
+
+    def test_holds_no_secret_and_publishes_nothing(self):
+        _, dry, text = self.workflows()
+        self.assertNotIn("secrets.", text)
+        self.assertNotIn("environment:", text)
+        self.assertNotIn("write", text)
+        runs = "\n".join(step.get("run", "") for job in dry["jobs"].values() for step in job["steps"])
+        for word in ("gh ", "git push", "git tag", "curl"):
+            self.assertNotIn(word, runs)
+        self.assertEqual(set(dry["on"]), {"pull_request", "workflow_dispatch"})
+        self.assertEqual(dry["permissions"], {"contents": "read"})
+        self.assertEqual(list(dry["jobs"]), list(self.MACOS_JOBS))
+        for name, job in dry["jobs"].items():
+            self.assertEqual(job["permissions"], {"contents": "read"}, name)
+
+    def test_waits_for_the_public_variable_and_skips_forks(self):
+        _, dry, _ = self.workflows()
+        for name in ("build", "bottle-tag"):
+            condition = dry["jobs"][name]["if"]
+            self.assertTrue(condition.startswith("vars.PUBLIC == 'true' && "), name)
+            self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", condition)
+        self.assertEqual(sorted(dry["jobs"]["sign"]["needs"]), ["bottle-tag", "build"])
+
+    def test_runs_on_a_pull_request_that_changes_any_file_the_release_jobs_run(self):
+        release, dry, _ = self.workflows()
+        paths = dry["on"]["pull_request"]["paths"]
+        for path in paths:
+            self.assertTrue(list(HERE.parent.glob(path)), path)
+        for name in self.MACOS_JOBS:
+            for step in release["jobs"][name]["steps"]:
+                if self.label(step) in self.RELEASE_ONLY:
+                    continue
+                for script in re.findall(r"scripts/[\w./-]+", step.get("run", "")):
+                    self.assertIn(script, paths, f"{name}: {script}")
+        for path in (".github/workflows/release.yml", ".github/workflows/release-dry-run.yml", "rust-toolchain.toml"):
+            self.assertIn(path, paths)
+
+    def test_mirrors_each_release_step(self):
+        release, dry, _ = self.workflows()
+        for name in self.MACOS_JOBS:
+            ours, theirs = dry["jobs"][name], release["jobs"][name]
+            self.assertEqual((ours.get("strategy") or {}).get("matrix"), (theirs.get("strategy") or {}).get("matrix"), name)
+            for key in ("runs-on", "timeout-minutes", "outputs"):
+                self.assertEqual(ours.get(key), theirs.get(key), f"{name}.{key}")
+            kept = [s for s in theirs["steps"] if self.label(s) not in self.RELEASE_ONLY]
+            mirrored = [s for s in ours["steps"] if self.label(s) not in self.DRY_ONLY]
+            self.assertEqual([self.label(s) for s in mirrored], [self.label(s) for s in kept], name)
+            for mine, step in zip(mirrored, kept):
+                label = f"{name}: {self.label(step)}"
+                run = step.get("run")
+                if self.label(step) == self.LEAK_CHECK:
+                    self.assertIn(' --pack "$TILES_DESIGN_PACK"', run)
+                    run = run.replace(' --pack "$TILES_DESIGN_PACK"', "")
+                self.assertEqual(mine.get("run"), run, label)
+                self.assertEqual(mine.get("uses"), step.get("uses"), label)
+                self.assertEqual(mine.get("with"), step.get("with"), label)
+                self.assertEqual(mine.get("id"), step.get("id"), label)
+                # The dry run's TAG is the workflow's; the pack and the secrets stay in the release.
+                theirs_env = {
+                    k: v for k, v in (step.get("env") or {}).items()
+                    if k not in ("TAG", "TILES_DESIGN_PACK") and "secrets." not in str(v)
+                }
+                self.assertEqual(mine.get("env") or {}, theirs_env, label)
+        self.assertRegex(dry["env"]["TAG"], r"^v\d+\.\d+\.\d+$")
+        self.assertNotEqual(dry["env"]["TAG"], "v0.0.0")
+
+    def test_every_later_build_step_reads_the_binary_built_for_the_matrix_target(self):
+        release, _, _ = self.workflows()
+        steps = release["jobs"]["build"]["steps"]
+        names = [self.label(s) for s in steps]
+        build = names.index("Build, with every source path remapped and the tag as the version")
+        self.assertTrue(steps[build]["run"].endswith('-p tiles-cli --target "$TARGET"'))
+        arch = names.index("The binary is its target's architecture, by lipo -info and file")
+        self.assertEqual(arch, build + 1)
+        self.assertEqual(steps[arch]["run"], 'sh scripts/check-binary-arch.sh "target/$TARGET/release/tiles" "$TARGET"')
+        for step in steps[build + 1:]:
+            self.assertNotIn("target/release/tiles", step.get("run", ""), self.label(step))
+        for step in steps[arch:]:
+            if "release/tiles" in step.get("run", ""):
+                self.assertIn('"target/$TARGET/release/tiles"', step["run"], self.label(step))
+                self.assertEqual(step["env"]["TARGET"], "${{ matrix.target }}", self.label(step))
+
+    def test_the_dry_run_shows_the_architecture_check_refusing_each_swapped_binary(self):
+        _, dry, _ = self.workflows()
+        steps = dry["jobs"]["sign"]["steps"]
+        names = [self.label(s) for s in steps]
+        swap = names.index(next(iter(self.DRY_ONLY)))
+        self.assertLess(names.index("Check each build's hash, then sign and notarise"), swap)
+        self.assertLess(swap, names.index("Build the installer package for every Mac"))
+        run = steps[swap]["run"]
+        self.assertIn("aarch64-apple-darwin:x86_64-apple-darwin x86_64-apple-darwin:aarch64-apple-darwin", run)
+        self.assertIn('if sh scripts/check-binary-arch.sh "$binary" "$other"; then', run)
+
+
 class HomebrewBottleTag(unittest.TestCase):
     """scripts/homebrew-bottle-tag.sh reads the oldest supported bottle codename from Homebrew (ADR-136).
 
