@@ -15,7 +15,8 @@
 # Run again, it reads the latest release's tag first, and when the tiles
 # a terminal runs already is that release, no older copy waits in
 # ~/.local/bin and Homebrew's tiles on PATH, if any, is that release too,
-# it says so in one line and stops: no brew, no download.
+# with no copy of Tiles' own beside it, it says so in one line and stops:
+# no brew, no download.
 # Otherwise it updates the tiles in ~/.local/bin in place, and says from
 # which version. When Homebrew has Tiles (brew install tileshq/tap/tiles),
 # it installs nothing beside it: unless Homebrew's tiles already is the
@@ -119,8 +120,9 @@ want="${latest#v}"
 # TILES_BIN_DIR, the one there) prints its version, and the copy in $dest,
 # if there is one, prints it too, so there is no older copy to move aside
 # or update. Without TILES_BIN_DIR, Homebrew's tiles, when its bin is on
-# PATH, must print it too, or Homebrew is upgraded below and keeps the one
-# tiles (ADR-178). It is found without running brew: <prefix>/bin/tiles
+# PATH, must print it too and the copy in $dest must be absent or be
+# Homebrew's own, or Homebrew is upgraded or kept below and is the one
+# tiles left (ADR-178). It is found without running brew: <prefix>/bin/tiles
 # linked into <prefix>/Cellar/tiles, for the prefix of the brew on PATH,
 # /opt/homebrew and /usr/local. One line, then stop: no brew and no
 # download.
@@ -130,7 +132,7 @@ if [ -n "$want" ]; then
   else
     at="$(command -v tiles 2>/dev/null || true)"
   fi
-  brewed_not_latest=
+  brewed_at=
   if [ -z "${TILES_BIN_DIR:-}" ]; then
     for b in "$(command -v brew 2>/dev/null || true)" /opt/homebrew/bin/brew /usr/local/bin/brew; do
       p="${b%/bin/brew}"
@@ -140,11 +142,19 @@ if [ -n "$want" ]; then
         ../Cellar/tiles/*|"$p"/Cellar/tiles/*) ;;
         *) continue ;;
       esac
-      [ "$(version_of "$p/bin/tiles")" = "$want" ] || brewed_not_latest=yes
+      brewed_at="$p/bin/tiles"
       break
     done
   fi
-  if [ -z "$brewed_not_latest" ] && [ -n "$at" ] && [ "$(version_of "$at")" = "$want" ] && { [ ! -e "$dest/tiles" ] || [ "$(version_of "$dest/tiles")" = "$want" ]; }; then
+  current=
+  if [ -n "$at" ] && [ "$(version_of "$at")" = "$want" ]; then
+    if [ -n "$brewed_at" ]; then
+      [ "$(version_of "$brewed_at")" = "$want" ] && { [ ! -e "$dest/tiles" ] || [ "$dest/tiles" -ef "$brewed_at" ]; } && current=yes
+    else
+      { [ ! -e "$dest/tiles" ] || [ "$(version_of "$dest/tiles")" = "$want" ]; } && current=yes
+    fi
+  fi
+  if [ -n "$current" ]; then
     echo "tiles at $at is already $want, the latest release; nothing to do"
     exit 0
   fi

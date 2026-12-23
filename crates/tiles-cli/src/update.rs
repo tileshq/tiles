@@ -530,13 +530,25 @@ fn worth_installing(
     }
 }
 
+/// How [`already`]'s line ends.
+const NOTHING: &str = "; nothing to do";
+
 /// That this `tiles` already is release `v`, the latest one when `latest`,
 /// so there is nothing to do.
 fn already(v: Version, latest: bool) -> String {
     if latest {
-        format!("tiles is already {v}, the latest release; nothing to do")
+        format!("tiles is already {v}, the latest release{NOTHING}")
     } else {
-        format!("tiles is already {v}; nothing to do")
+        format!("tiles is already {v}{NOTHING}")
+    }
+}
+
+/// `line`, once other copies were settled after it: an [`already`] line
+/// says no update was needed, since something was done.
+fn not_needed(line: String) -> String {
+    match line.strip_suffix(NOTHING) {
+        Some(s) => format!("{s}; no update needed"),
+        None => line,
     }
 }
 
@@ -1607,7 +1619,11 @@ pub fn main(args: &[String]) -> ExitCode {
                 kept_after(&cx.dest, before, &running, &path)
             };
             if let Some(kept) = kept {
-                lines.extend(one::after(kept, &running, &env));
+                let rest = one::after(kept, &running, &env);
+                if !rest.is_empty() {
+                    lines = lines.into_iter().map(not_needed).collect();
+                }
+                lines.extend(rest);
             }
         }
         lines

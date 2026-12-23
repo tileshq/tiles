@@ -425,13 +425,27 @@ current() { # <label> <PATH> <HOME> <expected tiles>: one line, nothing run
   [ "$took" -lt 3 ] || { echo "FAIL: $1: took $took s with the latest release installed"; exit 1; }
 }
 current homebrew "$work/fakebin:$hb2/bin:$PATH" "$work/hb2home" "$hb2/bin/tiles"
+# The same with ~/.local/bin/tiles a link to Homebrew's: one tiles.
+ln -s "$hb2/bin/tiles" "$work/hb2home/.local/bin/tiles"
+current linked "$work/fakebin:$hb2/bin:$work/hb2home/.local/bin:$PATH" "$work/hb2home" "$hb2/bin/tiles"
+rm "$work/hb2home/.local/bin/tiles"
 # The same for install.sh's own copy, Homebrew's bin off PATH, and for both
 # at the release, Homebrew's first.
 printf '#!/bin/sh\necho "tiles 5.0.0 (chart schema 1)"\n' > "$work/hb2home/.local/bin/tiles"
 chmod +x "$work/hb2home/.local/bin/tiles"
 cp -p "$work/hb2home/.local/bin/tiles" "$work/own-current"
 current own "$work/fakebin:$work/hb2home/.local/bin:$PATH" "$work/hb2home" "$work/hb2home/.local/bin/tiles"
-current both "$work/fakebin:$hb2/bin:$work/hb2home/.local/bin:$PATH" "$work/hb2home" "$hb2/bin/tiles"
+# Both at the release, Homebrew's first: no brew runs, and install.sh's
+# copy is moved aside, as tiles update does, so one tiles is left.
+rm -f "$work/brew2.log"
+cat "$installer" | PATH="$work/fakebin:$hb2/bin:$work/hb2home/.local/bin:$PATH" HOME="$work/hb2home" SHELL=/bin/zsh env -u TILES_BIN_DIR -u TILES_ARCHIVE -u TILES_SUMS -u TILES_RELEASES_REPO -u TILES_REPO sh > "$work/hbboth.txt" 2>&1 || { cat "$work/hbboth.txt"; echo "FAIL: install.sh with both copies at the latest release failed"; exit 1; }
+[ ! -e "$work/brew2.log" ] || { cat "$work/brew2.log"; echo "FAIL: brew ran though Homebrew's tiles is the latest release"; exit 1; }
+for row in \
+  "  Homebrew   (has Tiles 5.0.0, the latest release; no brew upgrade needed)" \
+  "  Old copy   (moved $work/hb2home/.local/bin/tiles, tiles 5.0.0, aside to $work/hb2home/.local/bin/tiles-5.0.0-old)"; do
+  grep -qF "$row" "$work/hbboth.txt" || { cat "$work/hbboth.txt"; echo "FAIL: no step line: $row"; exit 1; }
+done
+mv "$work/hb2home/.local/bin/tiles-5.0.0-old" "$work/hb2home/.local/bin/tiles"
 cmp -s "$work/own-current" "$work/hb2home/.local/bin/tiles" && [ "$(ls -A "$work/hb2home/.local/bin")" = tiles ] || { ls -la "$work/hb2home/.local/bin"; echo "FAIL: the copy at the latest release was changed"; exit 1; }
 # Install.sh's own copy at the release first on PATH, Homebrew's older
 # tiles later on it: that is not nothing to do. Homebrew is upgraded, as

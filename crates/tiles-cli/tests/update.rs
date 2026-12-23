@@ -283,7 +283,7 @@ fn with_nothing_to_install_tiles_update_keeps_the_running_tiles_and_moves_the_ol
     );
     let aside = root.join("home/.local/bin/tiles-0.3.1-old");
     assert!(
-        said.starts_with("tiles is already 0.0.0, the latest release; nothing to do\n"),
+        said.starts_with("tiles is already 0.0.0, the latest release; no update needed\n"),
         "{said}"
     );
     assert!(
