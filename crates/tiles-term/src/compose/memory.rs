@@ -274,8 +274,9 @@ impl Kept {
 ///
 /// And where the alternate screen's own save stands, if it made one.
 /// `vt100` puts that save, and the cursor, home on every `?1049h`; xterm
-/// keeps the save from one visit to the next, and a second `?1049h` on
-/// the alternate screen leaves the cursor in place and saves it there.
+/// keeps the save from one visit to the next, and through a reset, and a
+/// second `?1049h` on the alternate screen leaves the cursor in place and
+/// saves it there.
 struct Saved([Vec<u8>; 2], Option<(u16, u16)>);
 
 impl Default for Saved {
@@ -329,7 +330,9 @@ impl Saved {
                 }
             }
             b"\x1b8" | b"\x1b[?1049l" => parser.process(&self.0[on]),
-            b"\x1bc" => *self = Self::default(),
+            // A reset drops the main screen's save; xterm keeps the
+            // alternate screen's.
+            b"\x1bc" => self.0[0] = b"\x1b[m".to_vec(),
             _ => {}
         }
     }

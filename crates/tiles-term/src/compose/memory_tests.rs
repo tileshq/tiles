@@ -181,8 +181,8 @@ fn plain_colour(c: vt100::Color) -> Colour {
 /// A plain `vt100` screen fed `bytes`, with the rules the memory keeps over
 /// it, as in xterm: a restore gives back the rendition saved on the screen
 /// it is on, where `vt100` keeps one save for both screens; and `?1049h`
-/// keeps the alternate screen's own saved place, and on that screen the
-/// cursor's, where `vt100` puts both home.
+/// keeps the alternate screen's own saved place, through a reset too, and
+/// on that screen the cursor's, where `vt100` puts both home.
 fn plain_screen(rows: u16, cols: u16, scrollback: usize, bytes: &[u8]) -> vt100::Parser {
     const MARKS: [&[u8]; 5] = [b"\x1b7", b"\x1b8", b"\x1b[?1049h", b"\x1b[?1049l", b"\x1bc"];
     let mut plain = vt100::Parser::new(rows, cols, scrollback);
@@ -226,7 +226,7 @@ fn plain_screen(rows: u16, cols: u16, scrollback: usize, bytes: &[u8]) -> vt100:
                     plain.process(back.as_bytes());
                 }
             }
-            b"\x1bc" => (saved, alternate_save) = ([normal(), normal()], None),
+            b"\x1bc" => saved[0] = normal(),
             _ => plain.process(&saved[on]),
         }
         rest = &rest[at + mark.len()..];
@@ -1005,5 +1005,21 @@ fn the_alternate_screen_restores_its_own_save_from_an_earlier_visit() {
     for (step, g) in fed_both_ways(6, 20, bytes) {
         assert_eq!(text(row(&g, 0)), "x", "by {step}");
         assert_eq!((g.cursor.row, g.cursor.col), (0, 1), "by {step}");
+    }
+}
+
+#[test]
+fn a_reset_keeps_the_alternate_screens_save() {
+    // Measured in xterm 390: a full reset (RIS) drops the main screen's
+    // save but not the alternate screen's, so a DECRC on the alternate
+    // screen, entered again with nothing saved since, goes back to its save
+    // (CPR 3;5 after the `x`) with the colours saved there.
+    let bytes = "\x1b[?1049h\x1b[3;4H\x1b[1;31m\x1b7\x1b[m\x1bc\x1b[?1049h\x1b[6;8H\x1b8x";
+    for (step, g) in fed_both_ways(6, 20, bytes) {
+        assert!(g.alternate, "by {step}");
+        assert_eq!(text(row(&g, 2)), "   x", "by {step}");
+        assert_eq!(row(&g, 2)[3].style.fg, Colour::Idx(1), "by {step}");
+        assert_eq!(row(&g, 2)[3].style.attrs, BOLD, "by {step}");
+        assert_eq!((g.cursor.row, g.cursor.col), (2, 4), "by {step}");
     }
 }
