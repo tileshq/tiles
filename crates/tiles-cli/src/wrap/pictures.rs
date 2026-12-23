@@ -33,7 +33,7 @@ const SETTLED_WHOLE: Duration = Duration::from_millis(2100);
 /// between two looks to be taken as set back. The two are read a moment
 /// apart, so a look held up between them can seem set back by as long, at
 /// the cost of the listings of a set back.
-const SET_BACK: Duration = Duration::from_millis(10);
+pub(crate) const SET_BACK: Duration = Duration::from_millis(10);
 
 /// How long the card folder keeps being listed under modified time `at`.
 fn settled(at: SystemTime) -> Duration {

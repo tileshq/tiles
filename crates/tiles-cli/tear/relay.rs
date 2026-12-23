@@ -16,7 +16,11 @@
 //! twice and never another session's; a card it lists can be drawn; a card
 //! drawn again is told as drawn again and never as new; and once the
 //! wrapper has looked for a while with nothing written, no card whose
-//! geometry is in place is left unlisted, and no card drawn again untold.
+//! geometry is in place is left unlisted, and no card drawn again untold,
+//! of those the wrapper's gate is bound to list by then: a set back can
+//! have the folder stamped with a time the gate has settled on, which it
+//! lists only once a look has found the wall clock set back, and from when
+//! a look finds the wall clock at or past that time.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{File, FileTimes};
@@ -31,7 +35,7 @@ use tear_host::{Choice, Failure, Host, HostCtx, Hosts, Sent, Test, TestInfo, Wor
 use tiles_mcp::cache::Cache;
 
 use crate::paint::Pictures as _;
-use crate::pictures::CachePictures;
+use crate::pictures::{CachePictures, SET_BACK};
 
 /// The host's name in the test.
 const HOST: &str = "relay";
@@ -117,6 +121,20 @@ pub struct RelayReply {
 #[derive(Clone, Debug)]
 struct Saved {
     ours: bool,
+}
+
+/// When the wrapper's gate (`Gate` in `src/wrap/pictures.rs`) is bound to
+/// list a card of this session written last at the folder's time.
+#[derive(Clone, Copy, Debug)]
+enum Due {
+    /// Once a look finds the wall clock at or past the folder's time: a set
+    /// back can have stamped it with a time the gate has settled on.
+    At(SystemTime),
+    /// From the look that found it so.
+    Now,
+    /// Not bound: the folder was stamped with the wall clock set back, and
+    /// the next look did not find it set back.
+    Unseen,
 }
 
 /// What the wrapper was told at one look.
@@ -224,6 +242,14 @@ pub struct Relay {
     /// This session's cards drawn again since they were listed, not yet
     /// told.
     untold: BTreeSet<String>,
+    /// When the gate is bound to list each of this session's cards, as of
+    /// its last geometry.
+    due: BTreeMap<String, Due>,
+    /// The wall clock and the steady clock as the wrapper last read them.
+    looked: (Duration, Duration),
+    /// Whether a put since that look stamped the folder with the wall clock
+    /// set back from what the look leads the gate to expect.
+    put_back: bool,
     /// A small picture each save writes.
     png: Vec<u8>,
 }
@@ -267,6 +293,9 @@ impl Relay {
             order: Vec::new(),
             listed: BTreeSet::new(),
             untold: BTreeSet::new(),
+            due: BTreeMap::new(),
+            looked: (WALL_START, Duration::ZERO),
+            put_back: false,
             png: picture(8, 20)?,
         })
     }
@@ -278,6 +307,13 @@ impl Relay {
     /// The wall clock's time now.
     fn wall_now(&self) -> SystemTime {
         SystemTime::UNIX_EPOCH + self.wall
+    }
+
+    /// How far the wall clock reads behind what the wrapper's last look
+    /// leads its gate to expect.
+    fn behind(&self) -> Duration {
+        let (wall, steady) = self.looked;
+        (wall + self.steady.saturating_sub(steady)).saturating_sub(self.wall)
     }
 
     /// The file system clock's time now: the wall clock, cut to its step.
@@ -374,7 +410,16 @@ impl Relay {
             stamp(&path, at);
         }
         stamp(&self.cards_dir(), at);
+        self.put_back |= self.behind() > SET_BACK;
+        for due in self.due.values_mut() {
+            if let Due::At(time) = due {
+                *time = at;
+            }
+        }
         if put == Put::Geometry {
+            if save.ours {
+                self.due.insert(id.clone(), Due::At(at));
+            }
             let new = !self.saved.contains_key(&id);
             let redrawn = save.again && save.ours && self.listed.contains(&id);
             if new {
@@ -399,6 +444,17 @@ impl Relay {
             redrawn,
             undrawable,
         } = pictures.look(self.wall_now(), now)?;
+        let unseen = self.put_back && self.behind() <= SET_BACK;
+        let wall = self.wall_now();
+        for due in self.due.values_mut() {
+            match *due {
+                Due::At(_) if unseen => *due = Due::Unseen,
+                Due::At(at) if wall >= at => *due = Due::Now,
+                _ => {}
+            }
+        }
+        self.looked = (self.wall, self.steady);
+        self.put_back = false;
         for id in &fresh {
             if !self.listed.insert(id.clone()) {
                 return Err(Failure::assert(
@@ -522,13 +578,14 @@ impl Relay {
     }
 
     /// After a quiet while: no card of this session whose geometry is in
-    /// place is unlisted, and none drawn again is untold, the wall clock
-    /// set back or not.
+    /// place is unlisted, and none drawn again is untold, of those the gate
+    /// is bound to list by now, the wall clock set back or not.
     fn settled(&self) -> Result<(), Failure> {
+        let bound = |id: &String| matches!(self.due.get(id), Some(Due::Now));
         let unlisted: Vec<&String> = self
             .saved
             .iter()
-            .filter(|(id, s)| s.ours && !self.listed.contains(*id))
+            .filter(|(id, s)| s.ours && !self.listed.contains(*id) && bound(id))
             .map(|(id, _)| id)
             .collect();
         if !unlisted.is_empty() {
@@ -537,10 +594,11 @@ impl Relay {
                 format!("cards {unlisted:?} are in place and never told new"),
             ));
         }
-        if !self.untold.is_empty() {
+        let untold: Vec<&String> = self.untold.iter().filter(|id| bound(id)).collect();
+        if !untold.is_empty() {
             return Err(Failure::assert(
                 "again-told",
-                format!("cards {:?} were drawn again and never told", self.untold),
+                format!("cards {untold:?} were drawn again and never told"),
             ));
         }
         Ok(())
