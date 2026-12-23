@@ -693,7 +693,10 @@ impl Router {
     /// cursor shown, origin mode off, the whole screen as the scroll region,
     /// ASCII in G0 and G1, autowrap on (xterm's default, where the VT220
     /// turns it off), and the saved cursor at home in normal rendition. The
-    /// screen and the cursor's place stay.
+    /// screen and the cursor's place stay. Of what is mirrored, xterm's
+    /// DECSTR also resets cursor keys, the keypad, `modifyOtherKeys` and the
+    /// cursor's shape and blink, so where the agent set them they go back on
+    /// the terminal too.
     fn soft_reset(&mut self, host: &mut dyn Host) -> Decision {
         let (y, x) = host.now().cursor;
         self.pen.sets = [false; 2];
@@ -702,11 +705,15 @@ impl Router {
         self.nowrap = false;
         // Setting the scroll region moves the cursor home, where the save is
         // made; then it goes back.
-        Decision::draw(format!(
-            "\x1b[m\x1b[?25h\x1b[?6l\x1b[r\x1b7\x1b[{};{}H",
-            y + 1,
-            x + 1
-        ))
+        Decision {
+            draw: format!(
+                "\x1b[m\x1b[?25h\x1b[?6l\x1b[r\x1b7\x1b[{};{}H",
+                y + 1,
+                x + 1
+            )
+            .into_bytes(),
+            ..Decision::mirror(self.ledger.soft_reset())
+        }
     }
 
     fn csi(&mut self, body: &[u8], end: u8, host: &mut dyn Host) -> Decision {

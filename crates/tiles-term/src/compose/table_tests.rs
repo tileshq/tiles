@@ -397,6 +397,57 @@ fn a_soft_reset_resets_attributes_modes_and_the_save_and_keeps_the_screen() {
 }
 
 #[test]
+fn a_soft_reset_puts_the_keys_and_cursor_back_on_the_terminal() {
+    // xterm's DECSTR (charproc.c, ReallyReset) clears DECCKM and DECKPAM,
+    // the DECSCUSR shape and ?12 blink, and modifyOtherKeys; mouse, paste,
+    // focus, kitty flags, cursor colour, pointer and titles it leaves. So
+    // the terminal sends keys as a fresh one does: Up as CSI A and keypad
+    // Enter as CR, not SS3 A and SS3 M.
+    let keys = |t: &Terminal| {
+        let up = if t.modes.contains(&1) {
+            "\x1bOA"
+        } else {
+            "\x1b[A"
+        };
+        let enter = if t.keypad { "\x1bOM" } else { "\r" };
+        format!("{up}{enter}")
+    };
+    for (set, reset) in [
+        ("\x1b[?1h", "\x1b[?1l"),
+        ("\x1b=", "\x1b>"),
+        ("\x1b[?12h", "\x1b[?12l\x1b[0 q"),
+        ("\x1b[5 q", "\x1b[0 q"),
+        ("\x1b[>4;2m", "\x1b[>4m"),
+        (
+            "\x1b[?1;12h\x1b=\x1b[>4;1m\x1b[3 q",
+            "\x1b[?1l\x1b[?12l\x1b>\x1b[>4m\x1b[0 q",
+        ),
+        ("", ""),
+        ("\x1b[?1h\x1b[?1l\x1b=\x1b>", ""),
+    ] {
+        let mut lab = Lab::new();
+        let mut t = Terminal::default();
+        lab.feed(set);
+        t.write(&lab.s.terminal);
+        assert_eq!(t.on().is_empty(), reset.is_empty(), "{set:?}");
+        let before = lab.s.terminal.len();
+        lab.feed("\x1b[!p\x1b[?1$p\x1b[?12$p");
+        let sent = lab.s.terminal.split_off(before);
+        assert_eq!(String::from_utf8_lossy(&sent), reset, "{set:?}");
+        t.write(&sent);
+        assert_eq!(keys(&t), "\x1b[A\r", "{set:?}");
+        assert_eq!(t.on(), Vec::<String>::new(), "{set:?}");
+        assert_eq!(lab.agent(), "\x1b[?1;2$y\x1b[?12;2$y", "{set:?}");
+        assert!(lab.r.ledger.is_empty(), "{set:?}: nothing left to undo");
+    }
+    // What xterm's DECSTR leaves stays set.
+    let mut lab = Lab::new();
+    lab.feed("\x1b[?1000;2004h\x1b[>1u\x1b[!p\x1b[?1000$p\x1b[?2004$p");
+    assert!(!lab.terminal().contains('l'), "{:?}", lab.terminal());
+    assert_eq!(lab.agent(), "\x1b[?1000;1$y\x1b[?2004;1$y");
+}
+
+#[test]
 fn what_the_model_cannot_hold_is_counted_by_name() {
     let mut lab = Lab::new();
     lab.feed("\x1b[4h\x1b[4l\x1b[?7h\x1b[?2048h\x1b[?69h\x1b#8\x1b]7;file:///x\x07");
