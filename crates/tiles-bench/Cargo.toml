@@ -11,7 +11,7 @@ publish.workspace = true
 # Both benches read the recorded sessions with the invisible screen's log
 # reader, and `bench-stream` runs its pipe. Off by default, so a workspace build
 # never turns `tiles-term/compose` on for the other crates.
-compose = ["tiles-term/compose", "dep:vt100"]
+compose = ["tiles-term/compose", "dep:vt100", "dep:unicode-width"]
 
 [dependencies]
 tiles-term.workspace = true
@@ -19,6 +19,8 @@ tiles-term.workspace = true
 # The wrapper's screen model, at the version tiles-cli locks: `bench-paint`
 # compiles the painter from `crates/tiles-cli/src/wrap/`.
 vt100 = { version = "0.16.2", optional = true }
+# The painter measures a cell's width with it, at the version tiles-cli locks.
+unicode-width = { version = "0.2.2", optional = true }
 
 # Binaries rather than `[[bench]]` targets: `cargo check --all-targets`
 # compiles a bench target with `--cfg test`, which would pull the painter's
