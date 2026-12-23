@@ -1,0 +1,50 @@
+=== BUILD tiles-7878277a-compose sha=7878277ac86258c5fe288c0dca914300badc58e8 flags=--release --features compose ===
+checkout 7878277ac86258c5fe288c0dca914300badc58e8
+build exit 0 wall 255.0s
+version: tiles 0.0.0 (chart schema 1)
+copied /Users/lume/b24/bin/tiles-7878277a-compose
+=== BUILD tiles-e518a850-compose sha=e518a8504c5e1bc9c4440e4876816825bc2fef30 flags=--release --features compose ===
+checkout e518a8504c5e1bc9c4440e4876816825bc2fef30
+build exit 0 wall 83.5s
+version: tiles 0.0.0
+copied /Users/lume/b24/bin/tiles-e518a850-compose
+=== BUILD tiles-e518a850 sha=e518a8504c5e1bc9c4440e4876816825bc2fef30 flags=--release ===
+checkout e518a8504c5e1bc9c4440e4876816825bc2fef30
+build exit 0 wall 25.5s
+version: tiles 0.0.0
+copied /Users/lume/b24/bin/tiles-e518a850
+=== BUILD tiles-86c490b1 sha=86c490b11a75e42ca6eb3ccdc854e6b534168821 flags=--release ===
+checkout 86c490b11a75e42ca6eb3ccdc854e6b534168821
+build exit 0 wall 37.1s
+version: tiles 0.0.0
+copied /Users/lume/b24/bin/tiles-86c490b1
+=== BUILD tiles-86c490b1-pane sha=86c490b11a75e42ca6eb3ccdc854e6b534168821 flags=--profile pane ===
+checkout 86c490b11a75e42ca6eb3ccdc854e6b534168821
+build exit 0 wall 40.0s
+version: tiles 0.0.0
+copied /Users/lume/b24/bin/tiles-86c490b1-pane
+=== BUILD tiles-891018ed sha=891018edbaf1a6c3e9ae3965dc8188ce0949f44e flags=--release ===
+checkout 891018edbaf1a6c3e9ae3965dc8188ce0949f44e
+build exit 0 wall 38.8s
+version: tiles 0.0.0
+copied /Users/lume/b24/bin/tiles-891018ed
+=== BUILD tiles-cd23093d sha=cd23093d02e39bf4f08d10dc3957c83b9acdfd40 flags=--release ===
+checkout cd23093d02e39bf4f08d10dc3957c83b9acdfd40
+build exit 0 wall 38.7s
+version: tiles 0.0.0
+copied /Users/lume/b24/bin/tiles-cd23093d
+=== BUILD tiles-c3342e05-pane sha=c3342e05cf73026b8d9d65f1a638a9ba2a6613f7 flags=--profile pane ===
+checkout c3342e05cf73026b8d9d65f1a638a9ba2a6613f7
+build exit 0 wall 46.0s
+version: tiles 0.0.0
+copied /Users/lume/b24/bin/tiles-c3342e05-pane
+ALL BUILDS DONE
+total 358824
+-rwxr-xr-x  1 lume  staff  23222672 Dec 23 09:27 tiles-7878277a-compose
+-rwxr-xr-x  1 lume  staff  22484320 Dec 23 09:30 tiles-86c490b1
+-rwxr-xr-x  1 lume  staff  23448880 Dec 23 09:31 tiles-86c490b1-pane
+-rwxr-xr-x  1 lume  staff  22417568 Dec 23 09:31 tiles-891018ed
+-rwxr-xr-x  1 lume  staff  23714608 Dec 23 09:33 tiles-c3342e05-pane
+-rwxr-xr-x  1 lume  staff  22619440 Dec 23 09:32 tiles-cd23093d
+-rwxr-xr-x  1 lume  staff  22401248 Dec 23 09:29 tiles-e518a850
+-rwxr-xr-x  1 lume  staff  23388912 Dec 23 09:29 tiles-e518a850-compose
