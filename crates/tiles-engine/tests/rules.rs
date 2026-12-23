@@ -13983,7 +13983,16 @@ fn m16_end_labels_stay_clear_of_each_other_on_a_narrow_card() {
         ("multi-line-target", fixture("multi-line-target")),
     ] {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
-        for width in [384.0, 448.0, 512.0, 640.0, 800.0, 1280.0] {
+        for width in [
+            tiles_engine::MIN_WIDTH,
+            320.0,
+            384.0,
+            448.0,
+            512.0,
+            640.0,
+            800.0,
+            1280.0,
+        ] {
             let s = e
                 .scene(
                     &intent,
@@ -14006,6 +14015,96 @@ fn m16_end_labels_stay_clear_of_each_other_on_a_narrow_card() {
                     assert!(!overlaps(a, b), "{name} at {width}: two names touch");
                 }
             }
+        }
+    }
+}
+
+/// A long target text keeps the card usable at the narrowest width a card
+/// is drawn, 280 px (ADR-165): a band line in dollars to the cent with a
+/// `Budget ceiling` target, whose peak past it is written over the plot, a
+/// multi-line and a five-column card with the same label each draw; the
+/// target's text keeps its value whole and takes no more than the end
+/// names' share of the card, 35% halved, or the value alone no more than
+/// one bar name's 35%; the plot keeps over a third of the card's width;
+/// the texts right of the plot stay there, on the card, clear of each other
+/// and of every value; and every value stays on the card.
+#[test]
+fn m16_a_long_target_keeps_the_plot_usable_on_the_narrowest_card() {
+    let e = engine();
+    let mut band = fixture("band-line");
+    let keys = ["p5", "p25", "p50", "p75", "p95"];
+    let top = band["data"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| keys.iter().filter_map(|k| r[*k].as_f64()))
+        .fold(0.0, f64::max);
+    for r in band["data"]["rows"].as_array_mut().unwrap() {
+        for k in keys {
+            let n = r[k].as_f64().unwrap();
+            r[k] = ((n * 987_654.32 / top * 100.0).round() / 100.0).into();
+        }
+    }
+    band["unit"] = "usd".into();
+    band["target"] = serde_json::json!({"value": 500_000, "label": "Budget ceiling"});
+    let mut multi = fixture("multi-line-target");
+    multi["target"] = serde_json::json!({"value": 300.25, "label": "Budget ceiling"});
+    let mut column = fixture("column-target");
+    column["data"]["rows"].as_array_mut().unwrap().truncate(5);
+    column["target"] = serde_json::json!({"value": 95.25, "label": "Budget ceiling"});
+    for (name, v, value) in [
+        ("band-line", band, "$500,000"),
+        ("multi-line", multi, "300.25 ms"),
+        ("column", column, "95.25%"),
+    ] {
+        let intent = tiles_intent::parse(&v.to_string()).unwrap();
+        let width = tiles_engine::MIN_WIDTH;
+        let s = e
+            .scene(
+                &intent,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+        let label = s
+            .part(Part::Legend)
+            .find(|i| i.text().is_some_and(|t| t.ends_with(value)))
+            .unwrap_or_else(|| panic!("{name}: the target's text ends {value}"));
+        let b = text_box(&e, label);
+        let share = if label.text() == Some(value) {
+            0.35
+        } else {
+            0.35 / 2.0
+        };
+        assert!(
+            b.width() <= width * share + 0.5,
+            "{name}: {:?} is {} px wide",
+            label.text(),
+            b.width()
+        );
+        assert!(
+            s.plot.width() > s.card.width() / 3.0,
+            "{name}: the plot is {} px wide",
+            s.plot.width()
+        );
+        let names: Vec<skia_safe::Rect> = s.part(Part::Legend).map(|i| text_box(&e, i)).collect();
+        let values: Vec<skia_safe::Rect> = s.part(Part::Value).map(|i| text_box(&e, i)).collect();
+        for (i, a) in names.iter().enumerate() {
+            assert!(
+                a.left >= s.plot.right && a.right <= s.card.right + 0.5,
+                "{name}: a name at {a:?} leaves the room right of the plot"
+            );
+            for b in names[i + 1..].iter().chain(&values) {
+                assert!(!overlaps(a, b), "{name}: two texts touch at {a:?}, {b:?}");
+            }
+        }
+        for a in &values {
+            assert!(
+                a.left >= s.card.left - 0.5 && a.right <= s.card.right + 0.5,
+                "{name}: a value at {a:?} leaves the card"
+            );
         }
     }
 }
@@ -14277,7 +14376,8 @@ fn segment_crosses(from: (f32, f32), to: (f32, f32), rect: &skia_safe::Rect) -> 
 /// M4 (ADR-165): a value a band line writes, over a named period's point
 /// or over the stretch past its target, never sits on its middle line,
 /// which would strike through it: on the fixture and the worst case, whose
-/// named Q1 point starts a steep climb, at every width from 320 to 1280 px.
+/// named Q1 point starts a steep climb, at every width from the narrowest a
+/// card is drawn, 280 px, to 1280 px.
 #[test]
 fn m4_a_band_lines_written_values_keep_clear_of_its_line() {
     let e = engine();
@@ -14295,8 +14395,8 @@ fn m4_a_band_lines_written_values_keep_clear_of_its_line() {
     ] {
         let intent = tiles_intent::parse(&v.to_string()).unwrap();
         let mut written = 0;
-        let widths =
-            std::iter::successors(Some(320.0_f32), |w| Some(w + 8.0)).take_while(|w| *w <= 1280.0);
+        let widths = std::iter::successors(Some(tiles_engine::MIN_WIDTH), |w| Some(w + 8.0))
+            .take_while(|w| *w <= 1280.0);
         for width in widths {
             let s = e
                 .scene(

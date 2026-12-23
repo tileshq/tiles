@@ -2873,14 +2873,31 @@ impl Ctx<'_> {
 
     /// The target's text as the card writes it beside its rule: its label,
     /// `Target` when none was sent, then its value on `nf`'s step and unit
-    /// with the decimals it was sent with (ADR-165).
+    /// with the decimals it was sent with (ADR-165). Like the end names, it
+    /// keeps within half the label share of the width, its value whole
+    /// where it fits: the label is cut first, then left out, when the value
+    /// alone may take the whole share as one name on a bar chart does, and
+    /// the whole text is cut only when the value does not fit even that.
     fn target_text(&self, nf: &NumberFormat) -> Option<String> {
         let t = self.intent.target.as_ref()?;
-        Some(format!(
-            "{} {}",
-            t.label.as_deref().unwrap_or(TARGET_LABEL),
-            nf.exact_for(t.value).format(t.value)
-        ))
+        let label = t.label.as_deref().unwrap_or(TARGET_LABEL);
+        let value = nf.exact_for(t.value).format(t.value);
+        let style = self.label_style();
+        let max = self.width * LABEL_SHARE / 2.0;
+        let room = max - self.width_of(&format!(" {value}"), style);
+        let cut = self.fit_end(&label.chars().collect::<Vec<_>>(), style, room);
+        let shown = format!("{cut} {value}");
+        Some(if cut != "…" && self.width_of(&shown, style) <= max {
+            shown
+        } else if self.width_of(&value, style) <= self.width * LABEL_SHARE {
+            value
+        } else {
+            self.fit_end(
+                &format!("{label} {value}").chars().collect::<Vec<_>>(),
+                style,
+                max,
+            )
+        })
     }
 
     /// The room a target's text takes right of the plot, its gap included.

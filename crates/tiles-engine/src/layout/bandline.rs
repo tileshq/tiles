@@ -591,7 +591,7 @@ pub(super) fn bandline(c: &mut Ctx) -> f32 {
         c.text(
             Part::Value,
             text,
-            px.clamp(left + half, right - half),
+            px.min(right - half).max(left + half),
             y.map(v) - c.t.marks.value_offset,
             vs,
             Anchor::Middle,
