@@ -18,8 +18,9 @@ const LOLLIPOP_HEIGHT: f32 = 240.0;
 
 const LOLLIPOP_TOP: f32 = 18.0;
 
-/// A dashed rule's dash and gap.
-const DASH: f32 = 3.0;
+/// A dashed rule's dash and gap, as the lollipop's average and a
+/// scatter's quadrant rules draw it.
+pub(super) const DASH: f32 = 3.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum BarStyle {
