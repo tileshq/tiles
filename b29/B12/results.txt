@@ -1,0 +1,120 @@
+B12 PR 190 rows B1 and B2, Ghostty 1.4.0, TILES_SCALE=1
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: 40.9% at launch (2026-12-23 21:11 UTC); not re-readable on this VM
+
+Heads (ls-remote before build, 2026-12-23T21:18:43Z):
+  main b002705f6ee966723aa204c79e199ed5bfbab10b
+  PR 190 56b1393c911f9a457c4cbe6e7d2e0ce3ac211877 (unchanged)
+Built sha 56b1393c911f9a457c4cbe6e7d2e0ce3ac211877 --profile pane, wall 295.5 s, exit 0
+Binary tiles-56b1393c-pane
+--version: tiles 0.0.0
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b29/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now function; this job ran lib dlg plus a full window list and logged that as prompts_now
+
+Ghostty:
+  installed with Homebrew Cask ghostty 1.4.0
+  Ghostty 1.4.0
+  Sparkle defaults read back:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+  Gatekeeper Open was done once at doctor; this job saw no Gatekeeper dialog
+
+Doctor lines (from doctor.txt, same build):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell 8x17, scale 1
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  B12 Ghostty: 8653 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+
+B12 pre-job check:
+  prompts_now at 21:34:01Z: no dialog (Finder frontmost; Control Center, menubar, Notification Center, Dock only)
+  still B12-start: desktop, no dialog or sheet
+  banner: Dock Tile Extension Added. Not a dialog; not clicked.
+  no Automation prompt, no password prompt, no Keychain prompt, no anyrun-guest-agent-launcher prompt
+
+Window:
+  asked --window-width=100 --window-height=40
+  given tput cols lines: 100 39
+  screen rect 0,30 804x699
+
+env.txt TILES_* :
+  TILES_UPDATE_CHECK=off
+  TILES_CACHE_DIR=/Users/lume/b29/ws/B12-1/cache
+  TILES_SCALE=1
+trace start: 13.241 start terminal=ghostty pixels=yes cell=8x17 scale=1
+
+B1 click at End: PASS
+  still B12-first: heading on row 1, cards drawn
+  End added kind=scroll:
+    5375.510 begin update=2 kind=scroll
+    5375.585 write update=2 kind=scroll bytes=405 cards=0
+  still B12-end: heading shows no row. Cards with a row in view:
+    slot 6 multi-line, cut at the window top (Germany's revenue climbs fastest)
+    slot 7 stacked bar Card leads payments in four regions
+    slot 8 lollipop Spain refunds the most orders
+  first clicks at y=424 missed the stem (label y, stem lower); lib m click also posted down/up with no gap. An accidental stacked-bar Germany click focused Germany; r reset that. Spain stem hover landed at 640,430.
+  click point 718 430 on the Spain top stem / dot, with a short down/up gap
+  still B1-click
+  click update N=8:
+    87122.494 begin update=8 kind=click
+    87125.309 draw update=8 kind=click card=6
+    87126.404 draw update=8 kind=click card=8
+    87126.976 draw update=8 kind=click card=overlay
+    87127.690 write update=8 kind=click bytes=87386 cards=2
+  status line: 1 value focused, 4 cards
+  status names no region, Spain, or Germany as terminal text
+  K=2 equals the two card draw lines (overlay is not a card slot)
+  no card=0 among the click draws
+  drawn cards 6 and 8 both have a row in view in B1-click
+  slot 7 is in view and was not redrawn at this click; still shows the Spain column
+  lollipop slot 8 is among the draws; Spain stem and the Spain line on the multi-line card turned accent
+  optional S = (8 + 1) - 2 = 7
+
+B2 Home after that click: PASS
+  still B2-home
+  heading on row 1, crisp, chip region Spain × (OCR read the times as x)
+  top cards show at once, crisp, no blank card
+  focused bar and column in view show the unfocused marks muted
+  Home update M=10:
+    104849.175 begin update=10 kind=scroll
+    104854.297 write update=10 kind=scroll bytes=128129 cards=6
+    5.122 ms between begin and write
+  C=6 >= 1
+  C matches the skipped cards now in view: heading plus the focused scorecards, bar and column that show at Home (6)
+  no draw lines on this Place-route return, as expected
+  click chip × at 140,110:
+    120193.041 begin update=11 kind=click
+    120194.951 draw update=11 kind=click card=4
+    120195.713 draw update=11 kind=click card=5
+    120196.474 draw update=11 kind=click card=0
+    120196.850 write update=11 kind=click bytes=60794 cards=3
+  still B2-clear: chip gone, status click to focus
+  typed q; still B12-quit; window closed because the row script execs the pane
+
+pane-trace.py B12-1 (Ghostty-1x-B12):
+Terminal: Ghostty-1x-B12; cell 8x17, scale 1, pixel mouse yes
+
+| Measure | Value | Go | Result | How |
+|---|---|---|---|---|
+| Hover, mouse report read to bytes written, p95 | 1.1 ms | 16 ms or less | go | 4 hover updates |
+| Bytes per hover update | 10.1 KB | 64 KB or less | go | largest of 4; p95 10.1 KB |
+| One card redrawn after a click, p95 | 2.9 ms | 16 ms or less | go | 7 cards over 3 clicks; whole click p95 5.3 ms |
+| Eight-card dashboard redrawn | 12.0 ms | 50 ms or less | go | slowest of the first frame from its begin (no resize in the trace) |
+| Table stress scene (40 rows by 8 columns), one scroll step, p95 | 5.2 ms | 33 ms or less | go | 2 scroll steps |
+| Start to first full frame | 25.3 ms | 200 ms or less | go | process start to the first frame written |
+| Resident memory, steady | 25.4 MB | 100 MB or less | go | median of 119 samples from 2 s after the first frame |
+| Idle CPU with the pointer still | 0.08 % | under 1% | go | 103 idle seconds, sampler included |
+
+guard: nothing dropped
+
+VERDICT: PASS
+  B1: K equals the card draw lines, no heading drawn, every drawn card in view, accent shows in view
+  B2: heading with chip and top cards crisp, no blank card, C=6 >= 1
+
+job wall: start 2026-12-23T21:34:01Z; quit 2026-12-23T21:36:05Z; about 124 s
