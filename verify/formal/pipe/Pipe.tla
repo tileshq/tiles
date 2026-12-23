@@ -844,7 +844,8 @@ PassKeyOn == Loop /\ key \in Sends /\ (~Withholds \/ Is("keys-past-held"))
 \* predicates above in place of their ENABLED: TLC otherwise works out
 \* ENABLED in every state by building the frame again, every choice of it,
 \* which kept the first liveness runs from ending (README.md).
-Fairness ==
+FairSpec ==
+    /\ Spec
     /\ <>[]~FrameOn \/ []<>(<<Frame>>_vars)
     /\ WF_vars(Land)
     /\ <>[]~PassKeyOn \/ []<>(<<PassKey>>_vars)
@@ -856,16 +857,6 @@ Fairness ==
     /\ WF_vars(ElapseSpace) /\ WF_vars(ElapseSync) /\ WF_vars(ElapseKept)
     /\ WF_vars(ElapseTick)
     /\ \A b \in Blocks : WF_vars(ElapseEnt(b))
-
-FairSpec == Spec /\ Fairness
-
-\* The session stopped with Ctrl-Z and brought back with `fg` as often as
-\* the person likes, but not for ever, with no other end (Ends is FALSE).
-\* In this model no clock runs while the session is stopped, so a session
-\* stopped and brought back for ever would keep the clocks from running out,
-\* which time does not; and one left stopped takes nothing and shows nothing.
-NextStops == Next \/ Stop \/ Suspend \/ Fg
-FairStopsSpec == Init /\ [][NextStops]_vars /\ Fairness /\ <>[](life = "composed")
 
 (***************************************************************************)
 (* The properties.                                                         *)
@@ -938,12 +929,8 @@ TerminalGivenBack ==
 
 \* Liveness, under FairSpec with no end: every hold ends, every entrance
 \* settles, every line the harness writes is shown, and what the person
-\* sends is taken. A hold is judged only at the screen's end: while the
-\* person reads above, in the harness's own lines (`grid.up`), the scene
-\* shows them as they stand and leaves its hold as it is (Scene::arrange
-\* with `grid.up`), so a hold ends once the view is back at the end, and
-\* may stand for as long as the person keeps it above.
-HoldEnds == \A b \in Blocks : sc.still = b ~> (sc.still # b \/ grid.up)
+\* sends is taken.
+HoldEnds == \A b \in Blocks : sc.still = b ~> sc.still # b
 EntranceEnds == \A b \in Blocks : sc.ent[b] = "on" ~> sc.ent[b] = "over"
 LinesShow ==
     \A b \in Blocks : \A k \in 1..Lines : mem.under[b] >= k ~> term.under[b] >= k
