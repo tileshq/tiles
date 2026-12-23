@@ -108,19 +108,6 @@ const KEYS_NARROW: [(&str, &str); 4] = [
 const PROBE_WAIT: Duration = Duration::from_millis(500);
 /// How often `--trace` samples memory and CPU time.
 const SAMPLE_EVERY: Duration = Duration::from_secs(1);
-/// How long a resize waits for SIGWINCH to go quiet before it draws, and
-/// the longest a run of them holds the drawing back: a terminal may still
-/// be resizing its own screen when it signals, and drop what was drawn for
-/// the new size meanwhile; a window dragged on and on is still drawn.
-const RESIZE_QUIET: Duration = Duration::from_millis(100);
-const RESIZE_MOST: Duration = Duration::from_millis(250);
-
-/// When a run of SIGWINCH, the first at `first` and the last at `last`,
-/// is drawn: once quiet for [`RESIZE_QUIET`], or [`RESIZE_MOST`] after the
-/// first.
-fn resize_due(first: Instant, last: Instant) -> Instant {
-    (last + RESIZE_QUIET).min(first + RESIZE_MOST)
-}
 
 /// The command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1367,12 +1354,10 @@ impl App<'_> {
 
     /// Writes an update and traces its end.
     fn send(&self, kind: &str, update: &Update) -> Result<(), String> {
-        if kind == "resize" {
-            self.trace.line(
-                "writing",
-                format_args!("update={} kind={kind}", self.update),
-            );
-        }
+        self.trace.line(
+            "writing",
+            format_args!("update={} kind={kind}", self.update),
+        );
         let mut out = std::io::stdout().lock();
         out.write_all(&update.bytes)
             .and_then(|()| out.flush())
@@ -1386,6 +1371,9 @@ impl App<'_> {
                 update.cards
             ),
         );
+        if kind == "resize" {
+            self.trace.raw(self.update, &update.bytes);
+        }
         Ok(())
     }
 
@@ -1621,7 +1609,10 @@ fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), Str
     let fetch = |query: Query<'_>, at: Instant| fetcher.fetch(query, at);
     let content = content(&json, &painter, &fetch)?;
     let note = read_note(&content, &painter);
-    let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?);
+    let raw = std::env::var_os("TILES_TRACE_RAW")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from);
+    let trace = Arc::new(Trace::open(args.trace.as_deref(), started)?.raw_to(raw));
     let signals = screen::Signals::register()?;
     let screen = screen::Screen::take()?;
     let probed = screen.probe(PROBE_WAIT);
@@ -1686,32 +1677,20 @@ fn run(args: &Args, sources: &[&dyn Source], started: Instant) -> Result<(), Str
 fn serve(app: &mut App, signals: &screen::Signals, probed: screen::Probed) -> Result<(), String> {
     let mut parser = Parser::new();
     let mut events = Vec::new();
-    // The first and the last SIGWINCH of a run not yet drawn.
-    let mut resizing: Option<(Instant, Instant)> = None;
     loop {
-        let timeout = resizing
-            .map(|(first, last)| resize_due(first, last).saturating_duration_since(Instant::now()));
-        let ready = signals.wait(timeout);
+        let ready = signals.wait();
         if ready.quit {
             break;
         }
+        // Drawn again even at the same size: a terminal may have dropped
+        // the pictures drawn while it resized.
         if ready.resize {
-            let at = Instant::now();
-            let size = screen::size();
+            app.size = screen::size();
             app.trace
-                .line("winch", format_args!("size={}x{}", size.0, size.1));
-            resizing = Some(resizing.map_or((at, at), |(first, _)| (first, at)));
-        }
-        // Drawn even at the same size: a terminal may have dropped the
-        // pictures drawn while it resized.
-        if let Some((first, last)) = resizing
-            && Instant::now() >= resize_due(first, last)
-        {
-            resizing = None;
+                .line("winch", format_args!("size={}x{}", app.size.0, app.size.1));
             // A terminal that answered `CSI 16 t` answers again, and a new
             // cell size arrives as input; one that did not may report the
             // window in pixels.
-            app.size = screen::size();
             if probed.cell.is_some() {
                 screen::write(pane::CELL_SIZE.as_bytes())?;
             } else {
@@ -1770,19 +1749,6 @@ mod tests {
                 .contains("standard input"),
             "standard input is the keyboard"
         );
-    }
-
-    #[test]
-    fn a_resize_is_drawn_once_quiet_or_a_quarter_second_after_its_first_signal() {
-        use super::{RESIZE_MOST, RESIZE_QUIET, resize_due};
-        use std::time::{Duration, Instant};
-        let first = Instant::now();
-        assert_eq!(resize_due(first, first), first + RESIZE_QUIET);
-        let soon = first + Duration::from_millis(120);
-        assert_eq!(resize_due(first, soon), soon + RESIZE_QUIET);
-        let later = first + Duration::from_millis(200);
-        assert_eq!(resize_due(first, later), first + RESIZE_MOST);
-        assert!(RESIZE_QUIET < RESIZE_MOST);
     }
 
     #[test]

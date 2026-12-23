@@ -9,20 +9,29 @@
 //! - `read bytes=<b> reports=<k>`: input read; `reports` counts mouse
 //!   reports. An update a read causes is timed from it.
 //! - `winch size=<rows>x<cols>`: a SIGWINCH came, with the size then read.
-//!   A resize is drawn once these go quiet.
+//!   The pane draws the resize at once, even at the same size.
 //! - `begin update=<n> kind=<first|hover|click|resize|scroll>`: an update
 //!   starts. The first starts when the command does, at 0.
 //! - `draw update=<n> kind=<kind> card=<i>`: card `i` (or the overlay,
 //!   `card=overlay`) is drawn and compressed, and its picture sent.
-//! - `writing update=<n> kind=resize`: a resize's first byte goes.
+//! - `writing update=<n> kind=<kind>`: the update's first byte goes. From
+//!   here to its `write` line the terminal is taking the bytes.
 //! - `write update=<n> kind=<kind> bytes=<b> cards=<k>`: the update's bytes
 //!   are written and flushed; `cards` counts the cards whose pictures were
 //!   sent.
 //! - `rss kb=<k>` and `cpu ms=<total>`: the process's resident memory and
 //!   its user and system time so far, sampled once a second.
+//! - `raw update=<n> bytes=<b>`: the update's bytes went to the file
+//!   `TILES_TRACE_RAW` names (see below), or `raw update=<n> failed`.
+//!
+//! With `TILES_TRACE_RAW=<file>` in its environment, with or without
+//! `--trace`, the pane also writes the bytes of its first resize update to
+//! that file, exactly as it wrote them to the terminal, so they can be
+//! replayed with `cat <file>` into a fresh terminal of the new size: that
+//! tells a fault in the bytes from one in the terminal's state.
 
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -31,6 +40,8 @@ use std::time::{Duration, Instant};
 pub struct Trace {
     file: Option<Mutex<std::fs::File>>,
     start: Instant,
+    /// Where the next resize update's bytes go, once.
+    raw: Mutex<Option<PathBuf>>,
 }
 
 impl Trace {
@@ -54,7 +65,31 @@ impl Trace {
         Ok(Self {
             file: file.map(Mutex::new),
             start,
+            raw: Mutex::new(None),
         })
+    }
+
+    /// This trace, writing the next resize update's bytes to `path`, when
+    /// one is given.
+    #[must_use]
+    pub fn raw_to(self, path: Option<PathBuf>) -> Self {
+        Self {
+            raw: Mutex::new(path),
+            ..self
+        }
+    }
+
+    /// Writes update `update`'s `bytes` to the raw file, the first time
+    /// only, and traces it.
+    pub fn raw(&self, update: u64, bytes: &[u8]) {
+        let Some(path) = self.raw.lock().ok().and_then(|mut p| p.take()) else {
+            return;
+        };
+        if std::fs::write(&path, bytes).is_ok() {
+            self.line("raw", format_args!("update={update} bytes={}", bytes.len()));
+        } else {
+            self.line("raw", format_args!("update={update} failed"));
+        }
     }
 
     /// Whether lines are written.
@@ -182,6 +217,23 @@ mod tests {
         assert!(words[0].parse::<f64>().is_ok());
         assert_eq!(words[1..], ["write", "update=3", "kind=hover", "bytes=10"]);
         assert!(!Trace::open(None, std::time::Instant::now()).unwrap().on());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_raw_file_takes_one_update_whole() {
+        let dir = std::env::temp_dir().join(format!("tiles-pane-raw-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (path, raw) = (dir.join("trace.txt"), dir.join("update.bin"));
+        let trace = Trace::open(Some(&path), std::time::Instant::now())
+            .unwrap()
+            .raw_to(Some(raw.clone()));
+        trace.raw(4, b"\x1b[2Jfirst");
+        trace.raw(5, b"second");
+        assert_eq!(std::fs::read(&raw).unwrap(), b"\x1b[2Jfirst");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.ends_with(" raw update=4 bytes=9\n"), "{text}");
+        assert_eq!(text.lines().count(), 1, "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

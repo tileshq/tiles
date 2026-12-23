@@ -218,18 +218,17 @@ impl Signals {
         Ok(Self { quit, resize })
     }
 
-    /// Blocks until a signal or input arrives, or `timeout` passes (all
-    /// `false`); with no timeout an idle pane wakes for nothing.
-    pub fn wait(&self, timeout: Option<Duration>) -> Ready {
-        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    /// Blocks until a signal or input arrives, with no timer: an idle pane
+    /// wakes for nothing.
+    pub fn wait(&self) -> Ready {
+        use rustix::event::{PollFd, PollFlags, poll};
         let stdin = rustix::stdio::stdin();
         let mut fds = [
             PollFd::from_borrowed_fd(self.quit.as_fd(), PollFlags::IN),
             PollFd::from_borrowed_fd(self.resize.as_fd(), PollFlags::IN),
             PollFd::from_borrowed_fd(stdin, PollFlags::IN),
         ];
-        let timeout = timeout.and_then(|t| Timespec::try_from(t).ok());
-        if poll(&mut fds, timeout.as_ref()).is_err() {
+        if poll(&mut fds, None).is_err() {
             return Ready::default();
         }
         let hit = |fd: &PollFd<'_>| !fd.revents().is_empty();

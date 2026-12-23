@@ -590,11 +590,6 @@ fn resize_to(pane: &Pane, rows: u16) {
         .unwrap();
 }
 
-/// The quiet a resize redraw waits for after the last SIGWINCH, and the
-/// longest a run of them holds it back, as the pane has them.
-const QUIET_MS: f64 = 100.0;
-const MOST_MS: f64 = 250.0;
-
 // A SIGWINCH with no change of size draws the pane again: a terminal can
 // lose pictures as it resizes, after the pane drew for the new size.
 #[test]
@@ -614,77 +609,49 @@ fn a_resize_signal_draws_the_pane_again_even_at_the_same_size() {
     assert!(status.success(), "{status:?}");
 }
 
-// A resize is drawn once the terminal has stopped resizing: no sooner than
-// the quiet after the last SIGWINCH (or the cap after the first), by the
-// pane's own clock and by when its bytes arrive.
+// With `TILES_TRACE_RAW` set, the first resize update's bytes go to that
+// file exactly as the pane wrote them, and the trace says which update.
 #[test]
-fn a_resize_is_drawn_once_the_signals_go_quiet() {
-    let mut pane = Pane::start("winch-quiet", &fixture("dashboard.json"), &[]);
-    let from = pane.first_frame();
-    let sent = Instant::now();
-    resize_to(&pane, ROWS - 20);
-    pane.wait_from(from, b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J");
-    let waited = sent.elapsed();
-    pane.wait_trace("kind=resize bytes", 1);
-    let trace = pane.trace();
-    pane.send(b"q");
-    let (status, _, _) = pane.finish();
-    assert!(status.success(), "{status:?}");
-    assert!(
-        waited >= Duration::from_millis(100),
-        "the redraw came {waited:?} after the resize, before the quiet"
+fn a_raw_file_holds_the_first_resize_update_as_written() {
+    let dir = std::env::temp_dir().join(format!("tiles-pane-raw-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let raw = dir.join("resize.bin");
+    let mut pane = Pane::start(
+        "raw-file",
+        &fixture("dashboard.json"),
+        &[("TILES_TRACE_RAW", raw.to_str().unwrap())],
     );
-    let signal = times(&trace, "winch", &format!("size={}x{COLS}", ROWS - 20));
-    let drawn = times(&trace, "begin", "kind=resize");
-    assert_eq!((signal.len(), drawn.len()), (1, 1), "{trace}");
-    assert!(drawn[0] - signal[0] >= QUIET_MS, "{trace}");
-    let writing = times(&trace, "writing", "kind=resize");
-    assert!(writing.len() == 1 && writing[0] >= drawn[0], "{trace}");
-}
-
-// A window dragged on and on, a SIGWINCH every few tens of milliseconds,
-// is still drawn: each run of signals is drawn at most a quarter second
-// (and some slack for a loaded machine) after its first.
-#[test]
-fn a_window_dragged_on_and_on_is_still_drawn() {
-    let mut pane = Pane::start("winch-drag", &fixture("dashboard.json"), &[]);
-    pane.first_frame();
-    let start = Instant::now();
-    let mut rows = ROWS;
-    while start.elapsed() < Duration::from_millis(1500) {
-        rows = if rows == ROWS { ROWS - 1 } else { ROWS };
-        resize_to(&pane, rows);
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    std::thread::sleep(Duration::from_millis(600));
+    let from = pane.first_frame();
+    assert!(!raw.exists(), "the first frame is not a resize");
+    resize_to(&pane, ROWS - 20);
+    pane.wait_trace("raw update=", 1);
+    let end = pane.wait_from(from, b"\x1b[?2026l");
+    resize_to(&pane, ROWS);
+    pane.wait_trace("kind=resize bytes", 2);
     let trace = pane.trace();
+    let bytes = std::fs::read(&raw).unwrap();
     pane.send(b"q");
-    let (status, _, _) = pane.finish();
+    let (status, out, _) = pane.finish();
+    let _ = std::fs::remove_dir_all(&dir);
     assert!(status.success(), "{status:?}");
-    let signals = times(&trace, "winch", "size=");
-    let drawn = times(&trace, "begin", "kind=resize");
-    assert!(signals.len() >= 10, "{trace}");
-    // Each redraw takes the signals logged before it as one run.
-    let mut first = None;
-    let mut runs = 0;
-    let mut at = drawn.iter().peekable();
-    for &s in &signals {
-        while let Some(&&d) = at.peek() {
-            if d >= s {
-                break;
-            }
-            let f: f64 = first.take().expect("a redraw with no signal before it");
-            assert!(
-                d - f <= MOST_MS + 150.0,
-                "a run first signalled at {f} drawn at {d}:\n{trace}"
-            );
-            runs += 1;
-            at.next();
-        }
-        first.get_or_insert(s);
-    }
-    // A debug build's redraw itself can take near half a second here.
-    assert!(runs >= 2, "the drag was drawn {runs} times:\n{trace}");
+    let update = trace
+        .lines()
+        .find(|l| l.contains(" write ") && l.contains("kind=resize"))
+        .and_then(|l| l.split(' ').find_map(|w| w.strip_prefix("update=")))
+        .unwrap();
+    assert!(
+        trace.contains(&format!(" raw update={update} bytes={}\n", bytes.len())),
+        "{trace}"
+    );
+    assert_eq!(trace.matches(" raw ").count(), 1, "{trace}");
+    assert!(bytes.ends_with(b"\x1b[?2026l"), "a whole update");
+    assert_eq!(
+        out[from..end]
+            .windows(bytes.len())
+            .filter(|w| *w == bytes)
+            .count(),
+        1
+    );
 }
 
 #[test]
