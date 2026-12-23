@@ -5,16 +5,19 @@ Builds the benches of crates/tiles-bench in two checkouts, the base and the
 head, each into its own target folder, then runs the two sides' binaries in
 turns on this machine, ROUNDS rounds, the order swapped each round, so a
 machine that slows down mid-run slows both sides alike. Each run prints one
-JSON line per bench: its samples' times per replay, in nanoseconds
-(crates/tiles-bench).
+JSON line per bench: its samples' times per replay, in nanoseconds, and the
+bytes one replay wrote (crates/tiles-bench).
 
 A bench's ratio is the median, over the rounds, of the head's median sample
 over the base's in the same round. The run fails when any bench's ratio is
 above 1 + BOUND, the noise bound ADR-179 measured from repeated runs of the
-same commit against itself. A bench only one side has is listed, not judged,
-and a base with no benches passes with a note.
+same commit against itself; raising it means editing BOUND. Each side's bytes
+are shown beside its time and never judged; a head that wrote fewer bytes than
+its base is flagged, so a faster head that does less work shows. A bench only
+one side has is listed, not judged, and a base with no benches passes with a
+note.
 
-    bench-gate.py --base <checkout> --head <checkout> [--rounds N] [--bound F] [--json OUT]
+    bench-gate.py --base <checkout> --head <checkout> [--rounds N] [--json OUT]
 
 Writes a table to GITHUB_STEP_SUMMARY when it is set. Exits 1 on a regression,
 2 on a build or run that failed, else 0.
@@ -38,8 +41,8 @@ ROUNDS = 5
 BINARIES = ("bench-paint", "bench-stream")
 CRATE = Path("crates/tiles-bench/Cargo.toml")
 
-# side -> bench -> one list of samples (ns) per round.
-Runs = dict[str, dict[str, list[list[int]]]]
+# side -> bench -> one parsed run per round: its samples (ns) and bytes.
+Runs = dict[str, dict[str, list[dict]]]
 
 
 def parse(text: str) -> dict[str, dict]:
@@ -58,8 +61,8 @@ def parse(text: str) -> dict[str, dict]:
     return found
 
 
-def judge(runs: Runs, bound: float) -> list[dict]:
-    """One row per bench, by name: its times, its ratio and whether it passed."""
+def judge(runs: Runs) -> list[dict]:
+    """One row per bench, by name: its times, its bytes, its ratio and whether it passed."""
     base, head = runs.get("base", {}), runs.get("head", {})
     rows = []
     for name in sorted(set(base) | set(head)):
@@ -67,9 +70,9 @@ def judge(runs: Runs, bound: float) -> list[dict]:
             rows.append({"bench": name, "verdict": "new" if name in head else "gone"})
             continue
         pairs = [
-            (statistics.median(h), statistics.median(b))
+            (statistics.median(h["ns"]), statistics.median(b["ns"]))
             for h, b in zip(head[name], base[name])
-            if h and b and statistics.median(b) > 0
+            if h["ns"] and b["ns"] and statistics.median(b["ns"]) > 0
         ]
         if not pairs:
             rows.append({"bench": name, "verdict": "no samples"})
@@ -80,29 +83,36 @@ def judge(runs: Runs, bound: float) -> list[dict]:
             "base_ns": statistics.median(b for _, b in pairs),
             "head_ns": statistics.median(h for h, _ in pairs),
             "ratio": ratio,
-            "verdict": "slower" if ratio > 1 + bound else "ok",
+            "base_out": statistics.median_low(b["out"] for b in base[name]),
+            "head_out": statistics.median_low(h["out"] for h in head[name]),
+            "verdict": "slower" if ratio > 1 + BOUND else "ok",
         })
     return rows
 
 
-def table(rows: list[dict], bound: float) -> list[str]:
+def table(rows: list[dict]) -> list[str]:
     """The rows as a Markdown table, the regressions named first."""
     failed = [r["bench"] for r in rows if r["verdict"] == "slower"]
     judged = [r for r in rows if "ratio" in r]
     worst = max((r["ratio"] for r in judged), default=None)
     head = (
-        f"{len(failed)} of {len(judged)} benches slower than the base by more than {bound:.0%}"
+        f"{len(failed)} of {len(judged)} benches slower than the base by more than {BOUND:.0%}"
         + (f"; the slowest at {worst:.3f} times the base." if worst is not None else ".")
     )
-    lines = [head, "", "| Bench | Base | Head | Head / base | Verdict |", "|---|---:|---:|---:|---|"]
+    lines = [
+        head, "",
+        "| Bench | Base | Head | Head / base | Base bytes | Head bytes | Verdict |",
+        "|---|---:|---:|---:|---:|---:|---|",
+    ]
     for r in sorted(rows, key=lambda r: (r["verdict"] != "slower", r["bench"])):
         if "ratio" in r:
+            fewer = "; head wrote fewer bytes" if r["head_out"] < r["base_out"] else ""
             lines.append(
                 f"| {r['bench']} | {r['base_ns'] / 1e6:.3f} ms | {r['head_ns'] / 1e6:.3f} ms "
-                f"| {r['ratio']:.3f} | {r['verdict']} |"
+                f"| {r['ratio']:.3f} | {r['base_out']} | {r['head_out']} | {r['verdict']}{fewer} |"
             )
         else:
-            lines.append(f"| {r['bench']} | | | | {r['verdict']} |")
+            lines.append(f"| {r['bench']} | | | | | | {r['verdict']} |")
     return lines
 
 
@@ -155,14 +165,14 @@ def run(binaries: dict[str, dict[str, Path]], rounds: int) -> Runs:
                 if done.returncode != 0:
                     raise RuntimeError(f"{side} {binary} exited {done.returncode}")
                 for name, row in parse(done.stdout).items():
-                    runs[side].setdefault(name, []).append(row["ns"])
+                    runs[side].setdefault(name, []).append(row)
         print(f"round {n + 1} of {rounds} done", file=sys.stderr, flush=True)
     return runs
 
 
-def report(rows: list[dict], bound: float) -> int:
+def report(rows: list[dict]) -> int:
     """Prints the table, writes it to the job summary, and returns the exit status."""
-    lines = table(rows, bound)
+    lines = table(rows)
     print("\n".join(lines))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
@@ -170,7 +180,7 @@ def report(rows: list[dict], bound: float) -> int:
             out.write("## Paint and stream benches against the base\n\n" + "\n".join(lines) + "\n")
     slower = [r["bench"] for r in rows if r["verdict"] == "slower"]
     for name in slower:
-        print(f"::error::{name} is slower than on the base by more than {bound:.0%} (ADR-179)")
+        print(f"::error::{name} is slower than on the base by more than {BOUND:.0%} (ADR-179)")
     return 1 if slower else 0
 
 
@@ -179,7 +189,6 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--base", type=Path)
     parser.add_argument("--head", type=Path)
     parser.add_argument("--rounds", type=int, default=ROUNDS)
-    parser.add_argument("--bound", type=float, default=BOUND)
     parser.add_argument("--json", type=Path, help="write every sample here")
     args = parser.parse_args(argv)
     if not args.base or not args.head or args.rounds < 1:
@@ -199,10 +208,10 @@ def main(argv: list[str]) -> int:
         return 2
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    rows = judge(runs, args.bound)
+    rows = judge(runs)
     if args.json:
-        args.json.write_text(json.dumps({"bound": args.bound, "rounds": args.rounds, "runs": runs, "rows": rows}))
-    return report(rows, args.bound)
+        args.json.write_text(json.dumps({"bound": BOUND, "rounds": args.rounds, "runs": runs, "rows": rows}))
+    return report(rows)
 
 
 if __name__ == "__main__":
