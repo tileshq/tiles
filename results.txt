@@ -1,0 +1,52 @@
+GROK-B23 job A2
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: N/A
+job wall: 20.6 s
+
+SHAs run
+- main base e518a8504c5e1bc9c4440e4876816825bc2fef30 -> tiles-e518a850
+- PR 203 abd973beb4c35848acaadded36e60e9fe2df7cde -> tiles-abd973be
+ls-remote:
+- refs/heads/main c57c1669dd6c3ce65b07a07a3ed5858b771accd2 (logged only; not built)
+- refs/heads/scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+- refs/pull/203/head abd973beb4c35848acaadded36e60e9fe2df7cde
+- grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Build (plain build)
+- tiles-e518a850 wall 281.4 s
+- tiles-abd973be wall 53.5 s
+
+Ghostty 1.4.0
+- SUEnableAutomaticChecks=0
+- SUAutomaticallyDownloadUpdates=0
+- SUHasLaunchedBefore=1
+
+Doctor (tiles-abd973be)
+- terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+- cell size: 8x17 device px, from the terminal's cell-size reply
+- scale: 2 device px a CSS px, as the terminal proves none and the displays gave none
+- CELL=8x17
+
+Card cols x rows: A2 uses S1t with no card.
+
+prompts_now at job start: no SecurityAgent, Gatekeeper, password, or Automation dialog. A2-start.png taken.
+
+Warm-ups (uncounted): 2 per build. Starts ms: main 194.85 / 91.61; pr 161.97 / 65.47.
+
+Counted start = t1 - t0, 20 launches per build, interleaved main/pr.
+main start ms: min 64.18, median 89.82, max 118.63
+pr start ms: min 64.03, median 89.65, max 144.70
+delta (pr median - main median): -0.16 ms
+main total ms: min 379.21, median 404.02, max 429.08
+pr total ms: min 377.85, median 405.43, max 454.16
+
+FLAG: none. No counted launch had start ~3 s or ~10 s above its build median.
+
+PASS: PR median start is within ~50 ms of main (delta -0.16 ms).
+
+A2-times.csv saved. 44 traces (4 warm-up + 40 counted).
+Stills: A2-start.png, A2-end.png, A2-end-fullscreen.png. Plain build.
+A2-end.png shows last S1t reply, Codex 0.150.0 notice, and "A2 driver finished".
+
+Grok % after job: N/A

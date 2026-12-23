@@ -1,0 +1,18 @@
+JOB A2 start Wed Dec 23 09:04:59 PST 2026
+plain build
+TILES_DESIGN_PACK=UNSET
+Grok weekly %: N/A
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+prompts_now at 17:04:59Z
+frontmost: 520	Finder	com.apple.finder
+still A2-start -> /Users/lume/b23/jobs/A2/stills/A2-start.png (plain build)
+Grok weekly %: N/A
+Ghostty version 1.4.0
+started pid 9647
+still_front A2-end window 195 (plain build)
+still A2-end-fullscreen -> /Users/lume/b23/jobs/A2/stills/A2-end-fullscreen.png (plain build)
+prompts_now at 17:05:20Z
+frontmost: 9647	Ghostty	com.mitchellh.ghostty
+stopping pid 9647
+A2 windows done wall=20.6s
+pushing scratch/grok-b23-A2

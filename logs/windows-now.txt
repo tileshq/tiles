@@ -1,0 +1,10 @@
+188	Window Server	layer=2147483630	5,5 28x40	Cursor
+188	Window Server	layer=2147483630	1099,1 29x28	StatusIndicator
+188	Window Server	layer=2147483630	1099,1 29x28	StatusIndicator
+517	Control Center	layer=25	1049,0 31x30	Item-0
+517	Control Center	layer=25	1080,0 42x30	BentoBox-0
+517	Control Center	layer=25	1122,0 158x30	Clock
+188	Window Server	layer=24	0,0 1280x30	Menubar
+593	Notification Center	layer=21	0,0 1280x800	Notification Center
+506	Dock	layer=20	0,0 1280x800	Dock
+9647	Ghostty	layer=0	0,30 804x699	/Users/lume/b23/A2-driver.sh
