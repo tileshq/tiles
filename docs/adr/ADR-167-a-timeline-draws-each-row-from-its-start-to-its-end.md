@@ -27,7 +27,7 @@ The owner's scope for the release keeps status colours out ([ADR-047](ADR-047-co
 
 - `tiles forms`, the MCP tool's form list and its schema grow by one form, to 28, and the schema by `today`; no existing intent changes meaning.
 - The form has light and dark goldens in `tests/golden-plain/` for the CI run fixture and for a second fixture with progress and today, a `-worst` and a `-one-row` worst case, rule test M27 in `tests/rules.rs`, a fixture the intent fuzz corpus seeds from, and a check in `verify/cli/features/`. No existing golden changed.
-- The worst case holds characters beyond Inter; its macOS baseline in `tests/golden-plain/worst-case-macos/` is drawn on a Mac whose fonts match `worst-case-macos/fonts.txt`, and until then that Mac's test reports it missing.
+- The worst case holds characters beyond Inter; its macOS baseline, `tests/golden-plain/worst-case-macos/timeline-worst-dark.png`, is drawn on a Mac whose fonts match `worst-case-macos/fonts.txt`.
 - The house goldens live in the design repository, whose `scripts/test-house.sh` runs this repository's tests at a pinned public tag; the form's house goldens join it when that tag moves past this change.
 - Seconds on a number axis are written as ADR-164 writes them (`580 s`, `3,600 s`); a minute step for its `s` unit, which would write the plan mockup's `9m 40s`, is ADR-164's to take.
 - Related: [ADR-003](ADR-003-chart-intent.md), [ADR-020](ADR-020-dashboards.md), [ADR-047](ADR-047-context-greys-and-no-red-category.md), [ADR-049](ADR-049-worst-case-cards.md), [ADR-164](ADR-164-developer-data-log-scale-time-and-size-units-iso-periods-and-long-series.md), [ADR-066](ADR-066-distribution-forms-and-an-axis-title.md).
