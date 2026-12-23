@@ -14695,11 +14695,11 @@ fn in_light_and_dark_of(v: &serde_json::Value) -> Vec<(Scene, Palette)> {
         .collect()
 }
 
-/// The dashes of a scatter's quadrant rules: each dash's two ends.
+/// A scatter's dashed quadrant rules: each rule's two ends.
 fn dashes(s: &Scene) -> Vec<((f32, f32), (f32, f32))> {
     s.part(Part::Guide)
         .filter_map(|g| match &g.shape {
-            Shape::Line { points, .. } if points.len() == 2 => Some((points[0], points[1])),
+            Shape::Dashed { points, .. } if points.len() == 2 => Some((points[0], points[1])),
             _ => None,
         })
         .collect()
@@ -14709,7 +14709,7 @@ fn dashes(s: &Scene) -> Vec<((f32, f32), (f32, f32))> {
 /// sends, each across the gridlines, and each quarter's name sits inside
 /// its quarter, in the top corner away from the upright rule, cut to fit.
 #[test]
-#[allow(clippy::float_cmp, clippy::many_single_char_names)] // A rule's dashes share one exact x or y; test geometry.
+#[allow(clippy::float_cmp, clippy::many_single_char_names)] // A rule's ends share one exact x or y; test geometry.
 fn m29_dashed_rules_cut_the_plot_into_named_quarters() {
     let e = engine();
     let v = fixture("scatter-bubble");
@@ -14718,23 +14718,22 @@ fn m29_dashed_rules_cut_the_plot_into_named_quarters() {
     let upright: Vec<_> = d.iter().filter(|(a, b)| a.0 == b.0).collect();
     let level: Vec<_> = d.iter().filter(|(a, b)| a.1 == b.1).collect();
     assert!(
-        upright.len() > 10 && level.len() > 10,
-        "M29: two dashed rules"
+        d.len() == 2 && upright.len() == 1 && level.len() == 1,
+        "M29: one upright and one level rule"
     );
-    assert_eq!(upright.len() + level.len(), d.len(), "M29: dashes only");
+    assert_eq!(
+        s.part(Part::Guide).count(),
+        d.len(),
+        "M29: the rules are dashed"
+    );
     let qx = upright[0].0.0;
     let qy = level[0].0.1;
-    assert!(
-        upright.iter().all(|(a, _)| a.0 == qx),
-        "M29: one upright rule"
-    );
-    assert!(level.iter().all(|(a, _)| a.1 == qy), "M29: one level rule");
     // A dash and a gap: the rule is dashed, not solid.
-    for rule in [&upright, &level] {
-        for w in rule.windows(2) {
-            let gap = (w[1].0.0 - w[0].1.0).abs() + (w[1].0.1 - w[0].1.1).abs();
-            assert!(gap > 1.0, "M29: dashes stand apart");
-        }
+    for g in s.part(Part::Guide) {
+        let Shape::Dashed { dash, gap, .. } = g.shape else {
+            unreachable!()
+        };
+        assert!(dash > 0.0 && gap > 1.0, "M29: dashes stand apart");
     }
     // The upright rule stands at x 300, where the x axis writes 300; the
     // level rule at y 1, on the gridline the axis writes 1.0% beside.
@@ -14757,11 +14756,10 @@ fn m29_dashed_rules_cut_the_plot_into_named_quarters() {
     let (gtop, gbottom) = grid
         .iter()
         .fold((f32::INFINITY, 0.0f32), |(t, b), y| (t.min(*y), b.max(*y)));
-    // The last dash may end a gap short of the rule's end: 3 px.
     let ys: Vec<f32> = upright.iter().flat_map(|(a, b)| [a.1, b.1]).collect();
     assert!(
         ys.iter().copied().fold(f32::INFINITY, f32::min) <= gtop + 0.5
-            && ys.iter().copied().fold(0.0, f32::max) >= gbottom - 3.5
+            && ys.iter().copied().fold(0.0, f32::max) >= gbottom - 0.5
             && ys.iter().copied().fold(0.0, f32::max) <= gbottom + 0.5,
         "M29: the upright rule spans the gridlines"
     );
@@ -14966,7 +14964,7 @@ fn m29_a_scatter_takes_a_size_and_only_a_scatter_takes_quadrants() {
     let mut v = fixture("scatter");
     v["quadrants"] = serde_json::json!({"x": 200, "y": 15, "top_right": "Large and engaged"});
     let s = scene_of(&v).unwrap();
-    assert!(dashes(&s).len() > 20, "M29: the rules draw without a size");
+    assert_eq!(dashes(&s).len(), 2, "M29: the rules draw without a size");
     let radii: Vec<f32> = s
         .marks()
         .map(|m| match m.shape {
@@ -15156,7 +15154,7 @@ fn m29_the_named_label_stays_in_the_plot_at_every_width() {
 /// other side and the name stays; a quarter too short for a line goes
 /// unnamed; a large named point covering a quarter's name takes its place.
 #[test]
-#[allow(clippy::float_cmp, clippy::many_single_char_names)] // A rule's dashes share one exact y; test geometry.
+#[allow(clippy::float_cmp, clippy::many_single_char_names)] // A rule's ends share one exact y; test geometry.
 fn m29_quadrants_reach_their_values_and_names_give_way() {
     let e = engine();
     // A quadrant far outside the data: both rules still stand inside the
@@ -15165,7 +15163,7 @@ fn m29_quadrants_reach_their_values_and_names_give_way() {
     v["quadrants"] = serde_json::json!({"x": 5000, "y": 40, "top_left": "far"});
     let s = scene_of(&v).unwrap();
     let d = dashes(&s);
-    assert!(d.len() > 20, "M29: both rules draw");
+    assert_eq!(d.len(), 2, "M29: both rules draw");
     for (a, b) in &d {
         for (x, y) in [a, b] {
             assert!(
@@ -15173,7 +15171,7 @@ fn m29_quadrants_reach_their_values_and_names_give_way() {
                     && *x <= s.plot.right + 0.5
                     && *y >= s.plot.top - 0.5
                     && *y <= s.plot.bottom + 0.5,
-                "M29: a dash at ({x}, {y}) leaves the plot {:?}",
+                "M29: a rule's end at ({x}, {y}) leaves the plot {:?}",
                 s.plot
             );
         }

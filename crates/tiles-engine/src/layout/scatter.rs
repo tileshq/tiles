@@ -4,6 +4,7 @@
 use skia_safe::Rect;
 use tiles_intent::Scale;
 
+use super::bars::DASH;
 use super::{Ctx, MIDDLE, PAD, TOP, Under, overlaps, symbol_radius, text_rect};
 use crate::format::NumberFormat;
 use crate::scale::{Linear, log_domain, nice, ticks};
@@ -21,9 +22,6 @@ pub(crate) const SIZE_FLOOR: f32 = 2.0;
 /// The opacity of a sized point the title does not name: grey at part
 /// strength, so where points overlap each shows through (ADR-177).
 pub(crate) const PART_OPACITY: f32 = 0.7;
-
-/// A dashed rule's dash and gap, as the lollipop's average draws it.
-const DASH: f32 = 3.0;
 
 /// The room between a quarter's name and its rules or the plot's edge.
 const QUARTER_GAP: f32 = 6.0;
@@ -176,8 +174,20 @@ pub(super) fn scatter(c: &mut Ctx) -> f32 {
         Some(q) => {
             let (qx, qy) = (x.map(q.x), ymap(q.y));
             // The upright rule spans the gridlines, as the level rule does.
-            dashed(c, (qx, top + inset), (qx, bottom - inset));
-            dashed(c, (left, qy), (right, qy));
+            let shade = (Emphasis::Neutral(0), c.pal.neutrals[0]);
+            for points in [
+                vec![(qx, top + inset), (qx, bottom - inset)],
+                vec![(left, qy), (right, qy)],
+            ] {
+                let rule = Shape::Dashed {
+                    points,
+                    width: 1.0,
+                    dash: DASH,
+                    gap: DASH,
+                };
+                c.items
+                    .push(Item::new(Part::Guide, rule, shade.0, shade.1).grow(Grow::Fade));
+            }
             quarter_names(c, plot, (qx, qy), &q.names, ls)
         }
         None => Vec::new(),
@@ -342,31 +352,6 @@ fn size_key(
     );
     c.items[at].grow = Grow::Fade;
     gap + ls.size
-}
-
-/// A dashed rule from `from` to `to`, level or upright, in the first
-/// neutral, as the lollipop draws its average.
-fn dashed(c: &mut Ctx, from: (f32, f32), to: (f32, f32)) {
-    let shade = (Emphasis::Neutral(0), c.pal.neutrals[0]);
-    let length = (to.0 - from.0).hypot(to.1 - from.1);
-    if length <= 0.0 {
-        return;
-    }
-    let (dx, dy) = ((to.0 - from.0) / length, (to.1 - from.1) / length);
-    let mut along = 0.0;
-    while along < length {
-        let end = (along + DASH).min(length);
-        let dash = Shape::Line {
-            points: vec![
-                (from.0 + dx * along, from.1 + dy * along),
-                (from.0 + dx * end, from.1 + dy * end),
-            ],
-            width: 1.0,
-        };
-        c.items
-            .push(Item::new(Part::Guide, dash, shade.0, shade.1).grow(Grow::Fade));
-        along += 2.0 * DASH;
-    }
 }
 
 /// Writes each named quarter's name in the top corner of its quarter away
