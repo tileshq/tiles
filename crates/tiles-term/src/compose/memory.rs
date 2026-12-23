@@ -461,7 +461,7 @@ const OPEN_MAX: usize = 32;
 
 /// How many bytes at the end of `bytes` start a character, or a short escape
 /// sequence, without ending it.
-fn cut_len(bytes: &[u8]) -> usize {
+pub(super) fn cut_len(bytes: &[u8]) -> usize {
     let from = bytes.len().saturating_sub(3);
     let character = (from..bytes.len())
         .find(|&at| {

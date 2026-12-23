@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use super::facts::Facts;
+use super::memory;
 use super::mirror::{self, Ledger};
 use super::sniff::{Item, Splitter, Str};
 use crate::sanitize;
@@ -246,9 +247,16 @@ impl Pen {
         let mut out = Vec::with_capacity(text.len());
         for b in text {
             match *b {
-                0x0e => self.shift = true,
-                0x0f => self.shift = false,
-                0x07 => {}
+                b @ (0x07 | 0x0e | 0x0f) => {
+                    if b != 0x07 {
+                        self.shift = b == 0x0e;
+                    }
+                    // Like the control left out, a NUL ends a character cut
+                    // before it, so that it never joins the bytes after.
+                    if self.cut(&out) {
+                        out.push(0);
+                    }
+                }
                 b @ 0x5f..=0x7e if self.drawing() => {
                     let at = usize::from(b - 0x5f);
                     let c = LINES.get(at).copied().unwrap_or(' ');
@@ -259,6 +267,13 @@ impl Pen {
         }
         self.remember(&out);
         out
+    }
+
+    /// Whether the text before `out` and `out` end inside a character.
+    fn cut(&self, out: &[u8]) -> bool {
+        let mut end = self.partial.clone();
+        end.extend_from_slice(&out[out.len().saturating_sub(3)..]);
+        memory::cut_len(&end) > 0
     }
 
     fn remember(&mut self, text: &[u8]) {
@@ -395,9 +410,7 @@ impl Router {
                 }
                 return;
             }
-            // A character cut by a sequence never gets its rest.
-            self.pen.partial.clear();
-            self.tail.clear();
+            self.end_cut(host);
             let d = self.decide(item, host);
             if let Some(on) = d.update {
                 self.update = on;
@@ -570,6 +583,22 @@ impl Router {
         })
     }
 
+    /// Ends a character cut by a sequence: it never gets its rest, and the
+    /// terminal shows U+FFFD in its place at once. A NUL, which draws
+    /// nothing, ends it in the memory terminal as in the terminal, rather
+    /// than leave its start to join the text after the sequence.
+    fn end_cut(&mut self, host: &mut dyn Host) {
+        if self.nowrap {
+            if !self.tail.is_empty() {
+                self.unwrapped(b"\0", host);
+            }
+        } else if !self.pen.partial.is_empty() {
+            host.draw(b"\0");
+        }
+        self.pen.partial.clear();
+        self.tail.clear();
+    }
+
     /// Draws text with autowrap off: a character past the last column is
     /// written over it, where the memory terminal alone would start a row.
     fn unwrapped(&mut self, text: &[u8], host: &mut dyn Host) {
@@ -579,8 +608,12 @@ impl Router {
         let mut col = None;
         // A rule is one character many times.
         let mut measured = (' ', 1);
-        for chunk in bytes.utf8_chunks() {
-            let cut = std::str::from_utf8(chunk.invalid()).is_err_and(|e| e.error_len().is_none());
+        let mut chunks = bytes.utf8_chunks().peekable();
+        while let Some(chunk) = chunks.next() {
+            // Only the end of the text can be the start of a character
+            // whose rest is to come.
+            let cut = chunks.peek().is_none()
+                && std::str::from_utf8(chunk.invalid()).is_err_and(|e| e.error_len().is_none());
             let bad = if cut {
                 self.tail = chunk.invalid().to_vec();
                 None
@@ -625,6 +658,7 @@ impl Router {
     fn decide(&mut self, item: Item<'_>, host: &mut dyn Host) -> Decision {
         match item {
             Item::Text(text) => Decision::draw(text),
+            Item::Escape => Decision::default(),
             Item::Esc(inter, end) => self.esc(inter, end),
             Item::Csi(body, end) => self.csi(body, end, host),
             Item::String(kind, body, bel) => self.string(kind, body, bel),

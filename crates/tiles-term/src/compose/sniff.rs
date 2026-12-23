@@ -30,6 +30,10 @@ pub enum Str {
 pub enum Item<'a> {
     /// Text and C0 controls, possibly ending inside a UTF-8 character.
     Text(&'a [u8]),
+    /// An ESC that may cut a character short: the character is over there,
+    /// as the terminal's decoder ends it, whether or not the sequence ever
+    /// ends.
+    Escape,
     /// A CSI sequence: its parameter and intermediate bytes, and its final.
     Csi(&'a [u8], u8),
     /// An escape sequence: its intermediate, if any, and its final byte.
@@ -60,6 +64,8 @@ pub struct Splitter {
     buf: Vec<u8>,
     inter: Option<u8>,
     over: bool,
+    /// Bytes the text passed on lacks of its last character.
+    left: u8,
 }
 
 impl Splitter {
@@ -73,9 +79,13 @@ impl Splitter {
                     .position(|b| *b == 0x1b)
                     .map_or(bytes.len(), |n| i + n);
                 if end > i {
+                    self.follow(&bytes[i..end]);
                     sink(Item::Text(&bytes[i..end]));
                 }
                 if end < bytes.len() {
+                    if std::mem::take(&mut self.left) > 0 {
+                        sink(Item::Escape);
+                    }
                     self.start_esc();
                 }
                 i = end + 1;
@@ -91,6 +101,23 @@ impl Splitter {
     #[must_use]
     pub fn held(&self) -> usize {
         self.buf.len()
+    }
+
+    /// Follows the end of `text`: a character not yet whole starts in its
+    /// last three bytes, or before them only if they are all of `text`.
+    fn follow(&mut self, text: &[u8]) {
+        if text.len() > 3 {
+            self.left = 0;
+        }
+        for b in &text[text.len().saturating_sub(3)..] {
+            self.left = match b {
+                0x80..=0xbf if self.left > 0 => self.left - 1,
+                0xc2..=0xdf => 1,
+                0xe0..=0xef => 2,
+                0xf0..=0xf4 => 3,
+                _ => 0,
+            };
+        }
     }
 
     fn start_esc(&mut self) {
@@ -128,11 +155,10 @@ impl Splitter {
                         sink(Item::Esc(self.inter, b));
                     }
                 }
-                0x7f => {}
-                0x80.. => {
-                    self.state = State::Ground;
-                    sink(Item::Text(&[b]));
-                }
+                // A character is no part of an escape, and the terminal
+                // reads past it: the escape stays open, as in xterm and
+                // `vte`.
+                0x7f.. => {}
             },
             State::Csi => match b {
                 0x1b => self.start_esc(),
