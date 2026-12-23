@@ -1,0 +1,10 @@
+T3 PR 129 1a9c58c0 plain build
+step 2 last test result lines:
+Running tests/compose_wheeled.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_wheeled-9097ff22610a3f74) | test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.59s
+Running tests/hostile.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/hostile-f13de40c585b1562) | test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/pane_input_properties.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/pane_input_properties-9543a687a40c8cd0) | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+Running tests/property.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/property-7d918b41d00deeaa) | test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+Doc-tests tiles_cli | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Doc-tests tiles_engine | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Doc-tests tiles_mcp | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Doc-tests tiles_term | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

@@ -1,0 +1,75 @@
+Running unittests src/lib.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/tiles_cli-bc2eabfc4f422e0e) | test result: ok. 802 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 68.36s
+Running unittests src/main.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/tiles-bdab9e13d505e00e) | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/cache.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/cache-d3b0a96eb38de8bf) | test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.72s
+Running tests/compose_drag.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_drag-68d0ac62c5db0999) | test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.40s
+Running tests/compose_foot.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_foot-e43dd8b34d5fcc13) | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.86s
+Running tests/compose_late.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_late-31e81ce0a5769d51) | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.51s
+Running tests/compose_late_scale.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_late_scale-82fb1c249daba52f) | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.25s
+Running tests/compose_life.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_life-62d1ad0cb1498688) | test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 28.13s
+Running tests/compose_points.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_points-d0583c43c56eb2f0) | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.40s
+Running tests/compose_pty.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_pty-bf6a0d77dcd4a184) | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.49s
+Running tests/compose_replay.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_replay-b5d5e845b73f2249) | test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.75s
+Running tests/compose_start.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_start-9cfdb84b2621a5cd) | test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.78s
+Running tests/file_rows.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/file_rows-e934b768be8fa010) | test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+Running tests/help.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/help-56789bee7aea96af) | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+Running tests/keychain.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/keychain-6076e41b9dea74f5) | test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/late_answers.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/late_answers-1f22bf8a6a4d8819) | test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.90s
+Running tests/mcp_life.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/mcp_life-814e36804c9057a6) | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.04s
+Running tests/open.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/open-ea22b616146772af) | test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.66s
+Running tests/pane.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/pane-562f83662cb7f3ac) | test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.80s
+Running tests/pty.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/pty-c61338f971942dc8) | test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 66.54s
+Running tests/relay.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/relay-2f015e463e4b605b) | test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.00s
+Running tests/render.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/render-92173826499b753b) | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+Running tests/run.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/run-c1332ca264328bf1) | test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.50s
+Running tests/setup.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/setup-cc4631907b8e859d) | test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.13s
+Running tests/shell.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/shell-528441927fed631c) | test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 41.36s
+Running tests/stale_answers.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/stale_answers-f888eb49133aea81) | test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.09s
+Running tests/update.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/update-f6a865d722000c6d) | test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.24s
+Running tests/update_homebrew.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/update_homebrew-b15477c82207aca9) | test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.79s
+Running unittests src/lib.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/tiles_engine-6c93de010162e253) | test result: ok. 81 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+Running tests/bar_line_sweep.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/bar_line_sweep-b40c4093dedb76ff) | test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.66s
+Running tests/crisp.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/crisp-34cb5504c503e1be) | test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.12s
+Running tests/developer.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/developer-b9d57ffc346ac3fe) | test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+Running tests/golden.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/golden-b7b9baf71aa9188d) | test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.57s
+Running tests/property.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/property-aaf8acc5fa0686d4) | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.26s
+Running tests/rules.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/rules-0448f218e2a32ae6) | test result: ok. 214 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 35.64s
+Running tests/shapes.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/shapes-1545bbd152d2da32) | test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+Running tests/srgb.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/srgb-dd9b5cbd76bb0802) | test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+Running tests/themes.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/themes-a8132ec4135c30e0) | test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+Running unittests src/lib.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/tiles_mcp-7045cbdc3d081b66) | test result: ok. 186 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 28.79s
+Running unittests src/lib.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/tiles_term-4cb6a6ebd71c6a6b) | test result: ok. 593 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 18.40s
+Running tests/compose_bullet.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_bullet-e4cbfbc24aae917f) | test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.78s
+Running tests/compose_card_stays.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_card_stays-6a8f80200314267c) | test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+Running tests/compose_claude_wheel.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_claude_wheel-cca31eda68535a1f) | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.13s
+Running tests/compose_dragged.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_dragged-e57e7efa5fcf2acb) | test result: ok. 6 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 14.18s
+Running tests/compose_entrance.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_entrance-f56a927eb9f52058) | test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.84s
+Running tests/compose_first_row.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_first_row-9d7b1d27c11f8eb6) | test result: ok. 8 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.13s
+Running tests/compose_foot_cut.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_foot_cut-74a4bcfb1e926f14) | test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.20s
+Running tests/compose_gate.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_gate-cc514686aeb94d24) | test result: ok. 19 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 7.07s
+Running tests/compose_hidden.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_hidden-0d4828ec1662028d) | test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+Running tests/compose_hostile.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_hostile-3c2ad98c044053e7) | test result: ok. 11 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.39s
+Running tests/compose_kept.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_kept-29bc78527931acaf) | test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+Running tests/compose_moved.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_moved-23c0aa61efa06ba1) | test result: ok. 2 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 1.67s
+Running tests/compose_opencode_wheel.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_opencode_wheel-6ef9c21bac01fa16) | test result: ok. 12 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 11.25s
+Running tests/compose_pi_tall.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_pi_tall-5f38b45e2270b2c6) | test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.57s
+Running tests/compose_pi_wheel.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_pi_wheel-e2a291fb53fff92e) | test result: ok. 15 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 3.10s
+Running tests/compose_refit.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_refit-b779cd603d7ded15) | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+Running tests/compose_resize_place.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_resize_place-6094666bb34fe318) | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+Running tests/compose_second.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_second-aa5da5821f194ce0) | test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.43s
+Running tests/compose_sixel.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_sixel-1dd9412e51ca1eaf) | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.13s
+Running tests/compose_stopped.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_stopped-99ec2d6acb69a4ed) | test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.85s
+Running tests/compose_stream.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_stream-8f7f376b30b51870) | test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.13s
+Running tests/compose_sync_resize.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_sync_resize-714d397125be0926) | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+Running tests/compose_tall_cut.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_tall_cut-6a13ffd0759efb0a) | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+Running tests/compose_text.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_text-8f4684ac1f334b65) | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+Running tests/compose_typing.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_typing-ae048f1d793b9078) | test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.51s
+Running tests/compose_unknown.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_unknown-d39b629e3c47475c) | test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.43s
+Running tests/compose_warp_wheel.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_warp_wheel-c9d0638a33e78d02) | test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 115.34s
+Running tests/compose_wheeled.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/compose_wheeled-9097ff22610a3f74) | test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.59s
+Running tests/hostile.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/hostile-f13de40c585b1562) | test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Running tests/pane_input_properties.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/pane_input_properties-9543a687a40c8cd0) | test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+Running tests/property.rs (/Users/lume/b16/target-test-1a9c58c0/debug/deps/property-7d918b41d00deeaa) | test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+Doc-tests tiles_cli | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Doc-tests tiles_engine | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Doc-tests tiles_mcp | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Doc-tests tiles_term | test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
