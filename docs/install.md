@@ -126,7 +126,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 `install.sh` runs before anything has checked it, so check it first. The `install.sh` this page describes has this SHA-256, which `shasum -a 256 install.sh` prints:
 
 ```text
-4d4bf0a8ed9bd44856f46a368ff2bd577386b50d00dd51911531fc2db5432629
+ede579c9d689550afedb18be6e0d3e574a2f49726b327cbdf260b478f1541c68
 ```
 
 The signed `SHA256SUMS` lists it as well, so the commands above check it the same way for any release.
