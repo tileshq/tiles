@@ -859,13 +859,13 @@ Fairness ==
 
 FairSpec == Spec /\ Fairness
 
-\* The session stopped with Ctrl-Z and brought back with `fg`, and no other
-\* end (Ends is FALSE): the loop stops the screen at a moment no write is on,
-\* and the person brings the session back in the end. A session left
-\* stopped takes nothing, and nothing shows.
+\* The session stopped with Ctrl-Z and brought back with `fg` as often as
+\* the person likes, but not for ever, with no other end (Ends is FALSE).
+\* In this model no clock runs while the session is stopped, so a session
+\* stopped and brought back for ever would keep the clocks from running out,
+\* which time does not; and one left stopped takes nothing and shows nothing.
 NextStops == Next \/ Stop \/ Suspend \/ Fg
-FairStopsSpec ==
-    Init /\ [][NextStops]_vars /\ Fairness /\ SF_vars(Suspend) /\ WF_vars(Fg)
+FairStopsSpec == Init /\ [][NextStops]_vars /\ Fairness /\ <>[](life = "composed")
 
 (***************************************************************************)
 (* The properties.                                                         *)
