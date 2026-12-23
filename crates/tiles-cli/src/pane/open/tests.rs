@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use tiles_term::detect::Terminal;
 
 use super::{
-    Above, Cmd, ENV, GHOSTTY, GHOSTTY_MIN, ITERM2, Opened, PS, Place, Start, ghostty_at_least,
-    open, server_env,
+    Above, Cmd, ENV, GHOSTTY, GHOSTTY_MIN, Opened, PS, Place, Start, ghostty_at_least, open,
+    server_env,
 };
 
 const PID: u32 = 400;
@@ -334,31 +334,27 @@ fn orca_gets_the_command() {
 
 const WEZTERM: [(&str, &str); 2] = [("TERM_PROGRAM", "WezTerm"), ("WEZTERM_PANE", "4")];
 
-/// What `wezterm cli list --format json` prints, with this session in pane 4.
-const WEZTERM_LIST: &str = r#"[
-    {"window_id":0,"tab_id":0,"pane_id":3,"title":"zsh","tty_name":"/dev/ttys008"},
-    {"window_id":0,"tab_id":1,"pane_id":4,"title":"claude","tty_name":"/dev/ttys001"}]"#;
-
+// Owner's choice 2B, 22 December 2026: Tiles splits only the terminals it has
+// been seen splitting live. WezTerm and iTerm2 have not been, so each gets the
+// command and nothing is run in it.
 #[test]
-fn wezterm_splits_its_own_pane_and_gives_the_focus_back() {
-    let tree = processes("wezterm-gui");
-    let (place, how, ran) = opened(&WEZTERM, |cmd: &Cmd| {
-        Ok(tree(cmd).unwrap_or_else(|| WEZTERM_LIST.into()))
-    });
-    assert_eq!(
-        (place, how),
-        (Place::Terminal(Terminal::Wezterm), Opened::Split)
-    );
-    let ran: Vec<String> = ran.iter().map(spelled).collect();
-    assert_eq!(
-        ran,
-        [
-            "wezterm | cli | --no-auto-start | list | --format | json",
-            "wezterm | cli | --no-auto-start | split-pane | --pane-id | 4 | --right | -- | \
-             /opt/tiles | pane | a1b2c3 | --agent | /dev/pts/7",
-            "wezterm | cli | --no-auto-start | activate-pane | --pane-id | 4",
-        ]
-    );
+fn wezterm_and_iterm2_get_the_command_and_nothing_is_run() {
+    for (pairs, place) in [
+        (&WEZTERM[..], Place::Terminal(Terminal::Wezterm)),
+        (
+            &[
+                ("TERM_PROGRAM", "iTerm.app"),
+                ("ITERM_SESSION_ID", "w0t1p0:ABC-1"),
+            ][..],
+            Place::Terminal(Terminal::Iterm2),
+        ),
+    ] {
+        let never = |_: &Cmd| -> Result<String, String> { panic!("ran in {pairs:?}") };
+        let (at, how, ran) = opened(pairs, never);
+        assert_eq!(at, place, "{pairs:?}");
+        assert_eq!(by_hand(how), "Tiles has not been seen splitting it yet");
+        assert_eq!(ran, [], "{pairs:?}");
+    }
 }
 
 #[test]
@@ -394,29 +390,6 @@ fn kitty_launches_over_its_socket_and_never_over_the_terminal() {
     );
     assert_eq!(by_hand(how), "KITTY_WINDOW_ID is not set");
     assert_eq!(ran, []);
-}
-
-#[test]
-fn iterm2_is_told_this_session_by_its_ttys_alone() {
-    let iterm = [
-        ("TERM_PROGRAM", "iTerm.app"),
-        ("ITERM_SESSION_ID", "w0t1p0:ABC-1"),
-    ];
-    let tree = processes("iTerm2");
-    let (place, how, ran) = opened(&iterm, |cmd: &Cmd| {
-        Ok(tree(cmd).unwrap_or_else(|| "ok\n".into()))
-    });
-    assert_eq!(
-        (place, how),
-        (Place::Terminal(Terminal::Iterm2), Opened::Split)
-    );
-    assert_eq!(ran[0].program, "/usr/bin/osascript");
-    assert_eq!(ran[0].args[..2], ["-e", ITERM2]);
-    assert_eq!(ran[0].args[2..], [LINE, "/dev/ttys003", "/dev/ttys001"]);
-    let (_, how, _) = opened(&iterm, |cmd: &Cmd| {
-        Ok(tree(cmd).unwrap_or_else(|| "gone\n".into()))
-    });
-    assert!(by_hand(how).contains("no session on this terminal"));
 }
 
 #[test]
@@ -814,7 +787,6 @@ fn nothing_outside_zellij_is_split_from_inside_it() {
         &[plain, ("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1:p1")],
         &[plain, ("TERM_PROGRAM", "rex"), ("REX_BLOCK", "b")],
         &[("TERM", "xterm-rex"), ("REX_BLOCK", "b")],
-        &[plain, WEZTERM[0], WEZTERM[1]],
     ] {
         let inside = [outer, &[("ZELLIJ", "0")]].concat();
         let (_, how, ran) = opened(&inside, fine);
@@ -861,18 +833,6 @@ fn a_pane_the_session_is_not_on_the_tty_of_is_never_split() {
         "xterm -e /opt/tiles run claude",
     ] {
         let tree = started_from_a_shell(top);
-        let (_, how, ran) = opened(&WEZTERM, |cmd: &Cmd| {
-            Ok(tree(cmd).unwrap_or_else(|| WEZTERM_LIST.into()))
-        });
-        assert!(
-            by_hand(how).contains("WEZTERM_PANE is not the one"),
-            "{top}"
-        );
-        assert_eq!(ran.len(), 1, "{top}: {ran:?}");
-        let (_, _, ran) = opened(&[("TERM_PROGRAM", "iTerm.app")], |cmd: &Cmd| {
-            Ok(tree(cmd).unwrap_or_else(|| "gone\n".into()))
-        });
-        assert_eq!(ran[0].args[2..], [LINE, "/dev/ttys009"], "{top}");
         let app = processes(GHOSTTY_APP);
         // Ghostty naming the shell's tty, and a lone pane it names no tty of.
         for listed in ["B\t/dev/ttys001\n", "A\t\n"] {
@@ -899,26 +859,11 @@ fn a_pane_the_session_is_not_on_the_tty_of_is_never_split() {
     });
     assert!(by_hand(how).contains("which of its panes"));
     assert_eq!(ran.len(), 1, "{ran:?}");
-    // Nothing that says no tty of this session's is taken for one.
-    let tree = processes("sh");
-    for said in ["", "\n", "/dev/ttys008\n", "not json", "[]", "{}"] {
-        let (_, how, ran) = opened(&WEZTERM, |cmd: &Cmd| {
-            Ok(tree(cmd).unwrap_or_else(|| said.into()))
-        });
-        assert!(by_hand(how).contains("is not the one"), "{said:?}");
-        assert_eq!(ran.len(), 1, "{said:?}");
-    }
-    let no_tty = r#"[{"pane_id":4,"tty_name":null},{"pane_id":3,"tty_name":"/dev/ttys001"}]"#;
-    let (_, how, _) = opened(&WEZTERM, |cmd: &Cmd| {
-        Ok(tree(cmd).unwrap_or_else(|| no_tty.into()))
-    });
-    by_hand(how);
 }
 
 // What a terminal command answers when nothing is wrong with it.
 fn healthy(cmd: &Cmd) -> String {
     match (cmd.program.as_str(), cmd.args[0].as_str()) {
-        ("wezterm", _) => WEZTERM_LIST.into(),
         (_, "-l") => "B\t/dev/ttys001\n".into(),
         _ => "gone\n".into(),
     }
@@ -926,12 +871,7 @@ fn healthy(cmd: &Cmd) -> String {
 
 #[test]
 fn where_ps_cannot_run_the_reason_is_ps_and_not_another_pane() {
-    let places = [
-        &WEZTERM[..],
-        &[("TERM_PROGRAM", "iTerm.app")][..],
-        &[("TERM_PROGRAM", "ghostty")][..],
-    ];
-    for pairs in places {
+    for pairs in [&[("TERM_PROGRAM", "ghostty")][..]] {
         for (said, why) in [
             (Err("ps could not be run"), "since ps could not be run"),
             (Ok(""), "since ps did not list its processes"),
@@ -949,16 +889,6 @@ fn where_ps_cannot_run_the_reason_is_ps_and_not_another_pane() {
             assert!(ran.len() <= 1, "{pairs:?}: {ran:?}");
         }
     }
-    // A system may hide the processes of other users above this session's
-    // own, which does not change the tty it is on.
-    let tree = processes("login");
-    let (_, how, _) = opened(places[0], |cmd: &Cmd| {
-        if cmd.program == PS && cmd.args.last().is_some_and(|pid| pid == "9") {
-            return Err("ps failed".into());
-        }
-        Ok(tree(cmd).unwrap_or_else(|| healthy(cmd)))
-    });
-    assert_eq!(how, Opened::Split);
 }
 
 #[test]
@@ -1007,14 +937,12 @@ fn herdr_and_rex_are_not_split_from_another_emulator_started_in_them() {
 fn a_command_that_fails_leaves_the_user_the_command() {
     for pairs in [
         &[("TERM_PROGRAM", "rex"), ("REX_BLOCK", "b")][..],
-        &[("TERM_PROGRAM", "WezTerm"), ("WEZTERM_PANE", "1")][..],
         &[
             ("TERM", "xterm-kitty"),
             ("KITTY_WINDOW_ID", "2"),
             ("KITTY_LISTEN_ON", "unix:/k"),
         ][..],
         &[("TERM_PROGRAM", "herdr"), ("HERDR_PANE_ID", "w1:p1")][..],
-        &[("TERM_PROGRAM", "iTerm.app")][..],
         &[("TERM_PROGRAM", "ghostty")][..],
     ] {
         let tree = processes(GHOSTTY_APP);
@@ -1069,7 +997,7 @@ fn a_server_with_only_the_handed_variables_opens_what_the_terminals_own_would() 
         (herdr.to_vec(), true),
         (rex.to_vec(), true),
         (tmux.to_vec(), false),
-        (WEZTERM.to_vec(), true),
+        (WEZTERM.to_vec(), false),
         (KITTY.to_vec(), true),
         (
             vec![
@@ -1132,10 +1060,8 @@ fn the_server_gets_what_a_terminals_own_command_reads_and_no_secret() {
     let all = |k: &str| Some(format!("value-of-{k}"));
     let given = server_env(&all);
     let names: Vec<&str> = given.iter().map(|(k, _)| k.as_str()).collect();
-    // `wezterm cli` and `herdr` find their server by these, and tmux is named
-    // by TMUX.
+    // `herdr` finds its server by these, and tmux is named by TMUX.
     for read in [
-        "WEZTERM_UNIX_SOCKET",
         "HERDR_SOCKET_PATH",
         "HERDR_SESSION",
         "TMUX",
@@ -1156,8 +1082,6 @@ fn the_server_gets_what_a_terminals_own_command_reads_and_no_secret() {
 
 #[test]
 fn the_ported_scripts_carry_their_notice() {
-    for script in [GHOSTTY, ITERM2] {
-        assert!(script.contains("Copyright 2026 Zenbu Labs, Inc."));
-        assert!(script.contains("Permission is hereby granted, free of charge"));
-    }
+    assert!(GHOSTTY.contains("Copyright 2026 Zenbu Labs, Inc."));
+    assert!(GHOSTTY.contains("Permission is hereby granted, free of charge"));
 }
