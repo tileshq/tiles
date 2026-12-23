@@ -1,0 +1,22 @@
+image 1280x800
+y=10.0 x=48.0 w=58.0 h=12.0 conf=1.00 Ghostty
+y=8.0 x=126.0 w=24.0 h=12.0 conf=1.00 File
+y=8.0 x=168.0 w=26.0 h=12.0 conf=1.00 Edit
+y=8.0 x=212.0 w=30.0 h=14.0 conf=1.00 View
+y=8.0 x=262.0 w=50.0 h=12.0 conf=1.00 Window
+y=46.0 x=86.0 w=224.0 h=14.0 conf=1.00 /Users/lume/b30/scripts/doctor.sh
+y=71.9 x=6.0 w=36.1 h=12.2 conf=1.00 Last
+y=70.0 x=44.0 w=210.0 h=14.0 conf=1.00 login: Wed Dec 23 01:22:46
+y=72.0 x=258.0 w=20.0 h=12.0 conf=1.00 on
+y=71.6 x=281.9 w=58.2 h=12.8 conf=1.00 console
+y=8.0 x=330.0 w=30.0 h=14.0 conf=1.00 Help
+y=8.0 x=1084.0 w=180.0 h=16.0 conf=1.00 8Wed 23 Dec 2:47 PM
+y=60.0 x=978.0 w=148.0 h=14.0 conf=1.00 "Ghostty" Notifications
+y=76.0 x=978.0 w=272.0 h=16.0 conf=1.00 Notifications may include alerts, sounds, and
+y=93.2 x=975.7 w=80.5 h=12.2 conf=1.00 icon badges.
+y=140.0 x=978.0 w=158.0 h=14.0 conf=1.00 App BackgroundActivity
+y=154.0 x=976.0 w=256.0 h=16.0 conf=1.00 "python3" can run in the background. You
+y=172.0 x=978.0 w=248.0 h=14.0 conf=1.00 can manage background activity in Login
+y=188.0 x=976.0 w=122.0 h=12.0 conf=1.00 Items & Extensions.
+y=758.0 x=484.0 w=28.0 h=20.0 conf=1.00 23
+y=756.0 x=674.0 w=30.0 h=16.0 conf=1.00 etv

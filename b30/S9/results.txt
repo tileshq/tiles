@@ -1,0 +1,169 @@
+S9 PR 190 rows S9, S9b and S9c (Ghostty 1.4.0, TILES_SCALE=1, plain build)
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: 43.9% at launch (2026-12-23 22:37 UTC); not re-readable on this VM
+
+Heads (ls-remote before build, and again at S9 end):
+  main cb731b7dd627e165abb720d408e5360719baa208 (unchanged)
+  PR 190 c7081beb0e8244020ba97ef65237fd37cf98ed3f (unchanged)
+Built sha c7081beb0e8244020ba97ef65237fd37cf98ed3f --profile pane --locked, wall 85.1 s, exit 0
+Binary tiles-c7081beb-pane
+--version: tiles 0.0.0
+
+Token check: pushed empty scratch/grok-b30-token-check (c7081beb0e8244020ba97ef65237fd37cf98ed3f), then deleted it. ls-remote after delete showed that branch gone.
+Did not delete scratch/grok-b26-*, scratch/grok-b27-*, scratch/grok-b28-*, or scratch/grok-b29-*.
+
+Pinned lib (read on the VM):
+  scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+  grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+  VM copy /Users/lume/b30/lib/lib.sh sha256 matches
+  pinned lib.sh has no prompts_now function; this job ran lib dlg plus a full window list and logged that as prompts_now
+
+Ghostty:
+  fresh VM; Ghostty was not installed
+  installed with Homebrew Cask ghostty 1.4.0
+  Ghostty 1.4.0
+  Sparkle defaults written before the first Ghostty window, read back:
+    SUEnableAutomaticChecks 0
+    SUAutomaticallyDownloadUpdates 0
+    SUHasLaunchedBefore 1
+
+iTerm2: not opened in this job
+
+Doctor (scratch Ghostty, TILES_SCALE=1):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  answers: XTVERSION ghostty 1.4.0, kitty graphics yes, sixel no, cell 8x17 px, dark background
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+  doctor tput cols lines: 100 39
+  window rect 0,30 804x699
+  still doctor-window: doctor stdout was redirected to doctor.txt, so the window shows a blank terminal after doctor exited; doctor.txt holds the lines above
+  Gatekeeper: did not come. Ghostty.app is notarized (spctl accepted, source=Notarized Developer ID). No ghostty-gatekeeper still, no Open click.
+  prompts_now after doctor: empty of dialogs
+  banners logged, not clicked: App Background Activity python3; Ghostty Notifications
+
+ps rows used (ps -axo pid,ppid,tty,comm only):
+  doctor Ghostty: 5086 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  S9 Ghostty: 5356 1 ?? /Applications/Ghostty.app/Contents/MacOS/ghostty
+  S9 pane: 5370 5369 ttys000 /Users/lume/b30/bin/tiles-c7081beb-pane
+
+S9 pre-job check:
+  prompts_now at 22:47:32Z: no dialog (Finder frontmost; Control Center, menubar, Notification Center, Dock only)
+  still S9-start: desktop, no dialog or sheet
+  banner: App Background Activity / python3. Not a dialog; not clicked.
+  no Automation prompt, no password prompt, no Keychain prompt, no anyrun-guest-agent-launcher prompt
+
+Window:
+  asked --window-width=100 --window-height=40
+  given tput cols lines: 100 39
+  screen rect 0,30 804x699
+  size is inside 38-40
+
+env.txt TILES_* :
+  TILES_UPDATE_CHECK=off
+  TILES_CACHE_DIR=/Users/lume/b30/ws/S9-1/cache
+  TILES_SCALE=1
+trace start: 27.160 start terminal=ghostty pixels=yes cell=8x17 scale=1
+
+Setup:
+  first frame still S9-first: heading "Payments, Q2 2026, on a long page" on row 1 (OCR y 74); status line on the last row (OCR y 712)
+  End added kind=scroll:
+    8754.963 begin update=2 kind=scroll
+    8755.018 write update=2 kind=scroll bytes=405 cards=0
+  Home returned to the top
+  page does not fit; S9 not VOID for size
+
+S9 (step 9 as in b28), stills S9-before, S9-after: PASS
+  pointer at 474,669 on the Germany column (cyan bbox 447,620-502,709)
+  S9-before pixel scan:
+    tooltip top edge y=611 (x=550 left card colour 34,33,30 for tooltip border 60,59,55)
+    ring top edge y=628 (x=446 ring 27,80,78)
+    mark top (Germany column cyan) y=621
+    OCR tooltip first text "Germany" y=623.8
+    OCR card title "Germany places the most orders" y=586
+    OCR value 6,900 y=620
+  Down once, pointer unmoved:
+    35074.530 begin update=5 kind=scroll
+    35075.410 draw update=5 kind=scroll card=overlay
+    35075.646 write update=5 kind=scroll bytes=8988 cards=0
+  S9-after pixel scan:
+    tooltip top edge y=594 (moved up 17 px)
+    ring top edge y=611 (moved up 17 px)
+    mark top y=604 (moved up 17 px)
+    OCR tooltip "Germany" y=607.6 (moved 16.2 px; OCR ±2 of 17)
+    OCR title y=570 (16 px OCR)
+    OCR 6,900 y=602 (18 px OCR)
+  ring and tooltip both moved up 17 px with the column
+
+S9b (n=2), stills S9b-before, S9b-after: PASS
+  NOTE: a first hover at 225,614 sat on the lower edge of the 28 px Germany bar (setup bar y=592-619). After one Down the bar occupied y=575-602, the pointer left the bar, and both ring and tooltip went (stills S9b-low-before, S9b-low-after). That is the allowed "both go" outcome, but it does not test the kept tooltip. S9b was repeated with the pointer at 225,600, on the bar, so one Down keeps the same mark under the still pointer.
+  Home, Down twice, pointer 225,600 on Germany's 2.29M bar
+  S9b-before pixel scan:
+    tooltip top edge y=611
+    ring top edge y=591
+    mark top (bar cyan) y=592
+    OCR tooltip "Germany" y=624.0
+    OCR 2.29M y=600
+    OCR title "Germany leads revenue by region" y=552
+  Down once, pointer unmoved:
+    147288.255 begin update=16 kind=scroll
+    147289.047 draw update=16 kind=scroll card=overlay
+    147289.251 write update=16 kind=scroll bytes=8836 cards=0
+  S9b-after pixel scan:
+    tooltip top edge y=594 (moved up 17 px)
+    ring top edge y=574 (moved up 17 px)
+    mark top y=575 (moved up 17 px)
+    OCR tooltip "Germany" y=607.5 (moved 16.5 px)
+    OCR 2.29M y=582
+    OCR title y=534
+  ring and tooltip moved up 17 px together. The b29 delta (tooltip stayed at 547 px while the ring went 524 to 507) did not recur.
+
+S9c (wheel), stills S9c-before, S9c-after: PASS
+  Home, Down twice, pointer 225,600 on Germany's 2.29M bar
+  S9c-before: tooltip top y=611, ring top y=591, bar top y=592, OCR tooltip Germany y=624.0
+  one wheel event down with $G/m w 225 600 1 -1 0; waited 0.5 s
+  read lines for the notch:
+    163319.227 read bytes=14 reports=1
+    163320.333 read bytes=28 reports=2
+  wheel reports R=3; expected rows moved = 3 × 3 = 9; px = 51 × 3 = 153
+  kind=scroll lines:
+    163319.274 begin update=22 kind=scroll
+    163320.077 draw update=22 kind=scroll card=overlay
+    163320.291 write update=22 kind=scroll bytes=8229 cards=0
+    163320.352 begin update=23 kind=scroll
+    163320.405 write update=23 kind=scroll bytes=416 cards=0
+  S9c-after:
+    bar top y=439 (moved up 153 px, matching 3 reports)
+    OCR title y=398 (from 552; 154 px OCR)
+    OCR 2.29M y=446 (from 600; 154 px OCR)
+    pointer 225,600 after: card colour 34,33,30, not on the Germany bar
+    ring and tooltip both gone; old tooltip pixel at 120,611 is now card colour 34,33,30
+    no other mark's ring or tooltip under the pointer
+  bar moved 153 px; ring and tooltip both went, which is the allowed outcome when the mark is no longer under the still pointer. No tooltip stayed while its bar moved.
+
+Quit: typed q; still S9-quit shows the desktop because the row script execs the pane, so the Ghostty window closed with the pane.
+
+pane-trace.py Ghostty-1x-S9:
+Terminal: Ghostty-1x-S9; cell 8x17, scale 1, pixel mouse yes
+
+| Measure | Value | Go | Result | How |
+|---|---|---|---|---|
+| Hover, mouse report read to bytes written, p95 | 394.5 ms | 16 ms or less | miss | 6 hover updates |
+| Bytes per hover update | 8.2 KB | 64 KB or less | go | largest of 6; p95 8.2 KB |
+| One card redrawn after a click, p95 | not measured | 16 ms or less | not measured | 0 cards over 0 clicks; whole click p95 not measured ms |
+| Eight-card dashboard redrawn | 23.6 ms | 50 ms or less | go | slowest of the first frame from its begin (no resize in the trace) |
+| Table stress scene (40 rows by 8 columns), one scroll step, p95 | 1.2 ms | 33 ms or less | go | 16 scroll steps |
+| Start to first full frame | 51.0 ms | 200 ms or less | go | process start to the first frame written |
+| Resident memory, steady | 25.5 MB | 100 MB or less | go | median of 174 samples from 2 s after the first frame |
+| Idle CPU with the pointer still | 0.08 % | under 1% | go | 156 idle seconds, sampler included |
+
+Hover p95 miss is from the job waiting ~0.8 s after the pointer move before the still; the hover write itself is in the trace. Not a row FAIL.
+
+guard: nothing dropped
+
+VERDICT: PASS
+  PASS S9: ring and tooltip both moved up 17 px
+  PASS S9b: ring and tooltip both moved up 17 px
+  PASS S9c: bar moved 153 px for 3 wheel reports; ring and tooltip both went
+
+job wall: start 2026-12-23T22:47:32Z; quit 2026-12-23T22:50:37Z; about 185 s
