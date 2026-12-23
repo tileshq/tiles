@@ -853,6 +853,37 @@ fn strings_and_floods_are_bounded() {
     assert!(lab.s.agent.len() <= MAX_REPLY);
 }
 
+/// The ESC mark is given only where no other item ends a character cut
+/// before the sequence, so a sequence that ends costs the sink no call more.
+#[test]
+fn an_escape_is_marked_only_where_its_sequence_gives_no_item() {
+    let items = |reads: &[&[u8]]| {
+        let mut s = Splitter::default();
+        let mut got = Vec::new();
+        for read in reads {
+            s.feed(read, &mut |item| got.push(format!("{item:?}")));
+            got.push("|".to_string());
+        }
+        got.join(" ")
+    };
+    for (reads, want) in [
+        (
+            &[&b"a\x1b[1mb\x1b7\x1b]0;t\x07"[..]][..],
+            "Text([97]) Csi([49], 109) Text([98]) Esc(None, 55) String(Osc, [48, 59, 116], true) |",
+        ),
+        (&[b"a\x1b\x18b"], "Text([97]) Escape Text([98]) |"),
+        (&[b"\x1b\xc3\xa9b"], "Escape Text([98]) |"),
+        (&[b"\x1b[\nm"], "Escape Text([10]) Csi([], 109) |"),
+        (
+            &[b"a\x1b[1", b";2H"],
+            "Text([97]) Escape | Csi([49, 59, 50], 72) |",
+        ),
+        (&[b"\x1b]0;t\x1a"], "Escape |"),
+    ] {
+        assert_eq!(items(reads), want, "{reads:?}");
+    }
+}
+
 #[test]
 fn a_flood_never_parts_the_ledger_from_the_terminal() {
     let mut lab = Lab::new();

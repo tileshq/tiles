@@ -32,6 +32,9 @@ pub enum Item<'a> {
     Text(&'a [u8]),
     /// An ESC in ground: a character cut short before it is over there, as
     /// the terminal's decoder ends it, whether or not the sequence ever ends.
+    /// Any other item but text ends such a character too, so this is given
+    /// only for a sequence that gives none: before the text after it, before
+    /// a control inside it, and at the end of a read it is still open in.
     Escape,
     /// A CSI sequence: its parameter and intermediate bytes, and its final.
     Csi(&'a [u8], u8),
@@ -65,6 +68,8 @@ pub struct Splitter {
     buf: Vec<u8>,
     inter: Option<u8>,
     over: bool,
+    /// A ground ESC that no item has followed yet.
+    escape: bool,
 }
 
 impl Splitter {
@@ -72,22 +77,17 @@ impl Splitter {
     pub fn feed(&mut self, bytes: &[u8], sink: &mut dyn FnMut(Item<'_>)) {
         let mut i = 0;
         while i < bytes.len() {
-            if self.state == State::Char {
-                if self.drop_char(bytes[i]) {
-                    i += 1;
-                }
-                continue;
-            }
             if self.state == State::Ground {
                 let end = bytes[i..]
                     .iter()
                     .position(|b| *b == 0x1b)
                     .map_or(bytes.len(), |n| i + n);
                 if end > i {
+                    self.tell(sink);
                     sink(Item::Text(&bytes[i..end]));
                 }
                 if end < bytes.len() {
-                    sink(Item::Escape);
+                    self.escape = true;
                     self.start_esc();
                 }
                 i = end + 1;
@@ -95,6 +95,15 @@ impl Splitter {
             }
             self.step(bytes[i], sink);
             i += 1;
+        }
+        self.tell(sink);
+    }
+
+    /// Gives [`Item::Escape`] for a ground ESC that no item has followed.
+    fn tell(&mut self, sink: &mut dyn FnMut(Item<'_>)) {
+        if self.escape {
+            self.escape = false;
+            sink(Item::Escape);
         }
     }
 
@@ -114,11 +123,15 @@ impl Splitter {
 
     fn step(&mut self, b: u8, sink: &mut dyn FnMut(Item<'_>)) {
         match self.state {
-            State::Ground | State::Char => {}
+            State::Ground => {}
+            State::Char => self.char_byte(b, sink),
             State::Esc => match b {
                 0x1b => self.start_esc(),
                 0x18 | 0x1a => self.state = State::Ground,
-                0x00..=0x1f => sink(Item::Text(&[b])),
+                0x00..=0x1f => {
+                    self.tell(sink);
+                    sink(Item::Text(&[b]));
+                }
                 0x20..=0x2f => {
                     // A second intermediate is no sequence this table reads:
                     // keeping only the last would turn `ESC # ( 0` into the
@@ -134,6 +147,7 @@ impl Splitter {
                 b'X' if self.inter.is_none() => self.state = State::Str(Kind(Str::Sos)),
                 0x30..=0x7e => {
                     self.state = State::Ground;
+                    self.escape = false;
                     if self.over {
                         sink(Item::Cut("ESC with two intermediates"));
                     } else {
@@ -152,10 +166,14 @@ impl Splitter {
             State::Csi => match b {
                 0x1b => self.start_esc(),
                 0x18 | 0x1a => self.state = State::Ground,
-                0x00..=0x1f => sink(Item::Text(&[b])),
+                0x00..=0x1f => {
+                    self.tell(sink);
+                    sink(Item::Text(&[b]));
+                }
                 0x20..=0x3f => self.keep(b, MAX_CSI),
                 0x40..=0x7e => {
                     self.state = State::Ground;
+                    self.escape = false;
                     if self.over {
                         sink(Item::Cut("CSI over its limit"));
                     } else {
@@ -195,6 +213,23 @@ impl Splitter {
         }
     }
 
+    /// Takes `b` into the character being dropped, or reads it in ground
+    /// when it is no part of it. Out of the way of the bytes of sequences.
+    #[cold]
+    #[inline(never)]
+    fn char_byte(&mut self, b: u8, sink: &mut dyn FnMut(Item<'_>)) {
+        if self.drop_char(b) {
+            return;
+        }
+        if b == 0x1b {
+            self.escape = true;
+            self.start_esc();
+        } else {
+            self.tell(sink);
+            sink(Item::Text(&[b]));
+        }
+    }
+
     /// Takes `b` into the character being dropped; false when `b` is no
     /// part of it, so the character ended before it.
     fn drop_char(&mut self, b: u8) -> bool {
@@ -219,6 +254,7 @@ impl Splitter {
 
     fn end(&mut self, kind: Kind, bel: bool, sink: &mut dyn FnMut(Item<'_>)) {
         self.state = State::Ground;
+        self.escape = false;
         if self.over {
             sink(Item::Cut("a string over its limit"));
         } else {
