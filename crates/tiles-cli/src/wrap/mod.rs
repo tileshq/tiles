@@ -81,6 +81,10 @@ pub struct Motion {
     /// ([`tiles_term::detect::Detected::ignored`]): the trace's session line
     /// says so.
     pub ignored: Option<&'static str>,
+    /// Where the terminal's cursor stood as the harness started, row and
+    /// column from 0 ([`Session::cursor`]): the screen model starts there.
+    /// `None`, for a terminal that did not say, starts it at the top left.
+    pub cursor: Option<(u16, u16)>,
 }
 
 /// Writes the conversation's width in a terminal `cols` wide, and the
@@ -194,6 +198,22 @@ fn size() -> (u16, u16) {
         .ok()
         .filter(|w| w.ws_row > 0 && w.ws_col > 0)
         .map_or((24, 80), |w| (w.ws_row, w.ws_col))
+}
+
+/// Where the cursor stands once `printed` is written from the top left of
+/// the terminal, which is as many rows and columns as it reports: the
+/// wrapper's start where the terminal did not say where its cursor is.
+#[must_use]
+pub fn cursor_after(printed: &[u8]) -> (u16, u16) {
+    cursor_after_on(printed, size())
+}
+
+/// [`cursor_after`] on a screen of `rows` by `cols`: a line wider than the
+/// screen goes on on the next row, and one past the last row scrolls it.
+fn cursor_after_on(printed: &[u8], (rows, cols): (u16, u16)) -> (u16, u16) {
+    let mut screen = vt100::Parser::new(rows, cols, 0);
+    screen.process(printed);
+    screen.screen().cursor_position()
 }
 
 /// The pixel size of one cell, from the window size when the terminal
@@ -386,6 +406,80 @@ impl Session {
         self.typed.extend(typed);
         replies
     }
+
+    /// Asks the terminal where its cursor is
+    /// ([`tiles_term::detect::CURSOR_QUESTION`]), once everything Tiles
+    /// prints before the harness is on the screen, so the wrapper's screen
+    /// model starts there and not at the top left. Waits as
+    /// [`Session::query`] does, where the terminal is `named` or not, until
+    /// the device attributes reply that ends the answer. `None` when the
+    /// terminal reported no position, or a question cannot be written; keys
+    /// typed meanwhile are kept for the harness.
+    pub fn cursor(&mut self, named: bool) -> Option<(u16, u16)> {
+        let (keys, cut) = typed_ahead(rustix::stdio::stdin());
+        self.typed.extend(keys);
+        let mut out = io::stdout();
+        out.write_all(tiles_term::detect::CURSOR_QUESTION.as_bytes())
+            .and_then(|()| out.flush())
+            .ok()?;
+        let wait = if named { NAMED_WAIT } else { ANSWER_WAIT };
+        let (at, typed) = collect_cursor_by(rustix::stdio::stdin(), wait, cut, ready);
+        self.typed.extend(typed);
+        at
+    }
+}
+
+/// Reads the answer to [`tiles_term::detect::CURSOR_QUESTION`] one byte at
+/// a time, starting with `seen`, until the device attributes reply that ends
+/// it or `wait` has passed, asking `ready` whether a byte has come as
+/// [`collect_replies_by`] does. Returns the cursor's row and column from 0,
+/// if the terminal reported them, and the keys typed meanwhile, the answers
+/// taken out ([`tiles_term::detect::typed`]).
+fn collect_cursor_by(
+    input: BorrowedFd<'_>,
+    wait: Duration,
+    mut seen: Vec<u8>,
+    ready: impl Fn(BorrowedFd<'_>, &rustix::event::Timespec) -> Ready,
+) -> (Option<(u16, u16)>, Vec<u8>) {
+    use rustix::event::Timespec;
+    let end = Instant::now() + wait;
+    let mut byte = [0u8; 1];
+    let mut timed = None;
+    while let Some(left) = end
+        .checked_duration_since(Instant::now())
+        .and_then(|left| Timespec::try_from(left).ok())
+    {
+        if timed.is_none() {
+            match ready(input, &left) {
+                Ready::Byte => {}
+                Ready::Nothing => break,
+                Ready::Unwatched => match TimedReads::start(input) {
+                    Some(t) => timed = Some(t),
+                    None => break,
+                },
+            }
+        }
+        match rustix::io::read(input, &mut byte) {
+            // A tenth of a second with nothing: the time left decides.
+            Ok(0) if timed.is_some() => {}
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                seen.push(byte[0]);
+                if Replies::parse(&seen).complete {
+                    break;
+                }
+            }
+        }
+    }
+    drop(timed);
+    let report = tiles_term::detect::cursor_report(&seen);
+    if let Some((at, _)) = &report {
+        seen.drain(at.clone());
+    }
+    (
+        report.map(|(_, cursor)| cursor),
+        tiles_term::detect::typed(&seen, tiles_term::detect::Wait::First),
+    )
 }
 
 /// The controlling terminal, `/dev/tty`, in raw mode until dropped, for
@@ -859,6 +953,29 @@ fn open_trace(motion: &Motion, route: Route, size: (u16, u16)) -> Option<std::fs
     Some(file)
 }
 
+/// The painter of a run on `route` in a terminal of `rows` by `cols`, as
+/// `motion` says: its panel, session, start and motion.
+fn painter<P: paint::Pictures>(
+    (rows, cols): (u16, u16),
+    route: Route,
+    pictures: P,
+    motion: &Motion,
+) -> paint::Painter<P> {
+    let mut painter = paint::Painter::new(rows, cols, route, pictures)
+        .with_panel(motion.panel)
+        .with_session(motion.session);
+    if let Some((row, col)) = motion.cursor {
+        painter = painter.with_cursor(row, col);
+    }
+    if motion.on {
+        painter = painter.with_motion(motion.background);
+    }
+    if motion.each_tick {
+        painter = painter.with_frames_each_tick();
+    }
+    painter
+}
+
 /// Runs the harness under the wrapper and returns its exit code.
 ///
 /// # Errors
@@ -916,16 +1033,8 @@ pub fn run(
     });
     tick_every(paint::TICK, tx.clone());
     watch_size(pty.as_fd().try_clone_to_owned()?, (rows, cols), tx);
-    let mut painter = paint::Painter::new(rows, cols, route, pictures)
-        .with_panel(motion.panel)
-        .with_session(motion.session);
+    let mut painter = painter((rows, cols), route, pictures, &motion);
     note_size(cache_dir, motion.session, motion.panel, (rows, cols));
-    if motion.on {
-        painter = painter.with_motion(motion.background);
-    }
-    if motion.each_tick {
-        painter = painter.with_frames_each_tick();
-    }
     let mut trace = open_trace(&motion, route, (rows, cols));
     if trace.is_some() {
         painter = painter.with_trace();
@@ -1313,6 +1422,57 @@ mod tests {
         let mut later = Vec::new();
         reader.read_to_end(&mut later).unwrap();
         assert_eq!(later, b"hello");
+    }
+
+    #[test]
+    fn the_cursor_report_is_read_and_the_keys_typed_around_it_kept() {
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"a\x1b[13;1Rb\x1b[?62;c").unwrap();
+        writer.write_all(b"later").unwrap();
+        let wait = std::time::Duration::from_secs(3);
+        let (cursor, typed) =
+            super::collect_cursor_by(reader.as_fd(), wait, Vec::new(), super::ready);
+        assert_eq!(cursor, Some((12, 0)));
+        assert_eq!(typed, b"ab");
+        drop(writer);
+        let mut rest = Vec::new();
+        reader.read_to_end(&mut rest).unwrap();
+        assert_eq!(
+            rest, b"later",
+            "what came after the answer is the next reader's"
+        );
+    }
+
+    #[test]
+    fn a_terminal_that_reports_no_cursor_ends_the_wait_with_device_attributes() {
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"\x1b[?62;c").unwrap();
+        let started = std::time::Instant::now();
+        let wait = std::time::Duration::from_secs(10);
+        let (cursor, typed) =
+            super::collect_cursor_by(reader.as_fd(), wait, Vec::new(), super::ready);
+        assert_eq!((cursor, typed), (None, Vec::new()));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        // A terminal that answers nothing: the wait ends at its time.
+        let (reader, _writer) = std::io::pipe().unwrap();
+        let started = std::time::Instant::now();
+        let wait = std::time::Duration::from_millis(200);
+        let (cursor, typed) =
+            super::collect_cursor_by(reader.as_fd(), wait, Vec::new(), super::ready);
+        assert_eq!((cursor, typed), (None, Vec::new()));
+        assert!(started.elapsed() >= wait);
+    }
+
+    #[test]
+    fn with_no_report_the_start_is_below_the_lines_tiles_printed() {
+        assert_eq!(super::cursor_after_on(b"", (40, 120)), (0, 0));
+        let notice = "Tiles was proved on Codex 0.179.0, and this is 0.1.0\r\n";
+        assert_eq!(super::cursor_after_on(notice.as_bytes(), (40, 120)), (1, 0));
+        // A line wider than the screen takes two rows; past the last row
+        // the screen scrolls and the cursor stays on it.
+        assert_eq!(super::cursor_after_on(notice.as_bytes(), (40, 30)), (2, 0));
+        let many = notice.repeat(50);
+        assert_eq!(super::cursor_after_on(many.as_bytes(), (40, 120)), (39, 0));
     }
 
     /// One read of a terminal, as it goes.

@@ -1265,3 +1265,217 @@ fn doctor_and_check_ask_and_name_the_terminal_the_route_is_for() {
     );
     done(&lab);
 }
+
+/// What `tiles run --terminal <terminal> codex` left on a 40 by 120 screen
+/// that already held `lines` lines, the cursor on the row below them, in a
+/// terminal that answers device attributes and, given `reports`, the
+/// cursor's position as it stands when asked; with every byte written and
+/// how long after the cursor was asked, if it was, the harness's text came.
+fn run_on_screen(
+    lab: &Lab,
+    terminal: &str,
+    lines: u16,
+    reports: bool,
+) -> (vt100::Parser, Vec<u8>, Option<Duration>) {
+    use std::io::Write as _;
+    let (mut pty, pts) = pty_process::blocking::open().unwrap();
+    pty.resize(pty_process::Size::new(40, 120)).unwrap();
+    let path = format!(
+        "{}:{}",
+        lab.bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut child = pty_process::blocking::Command::new(TILES)
+        .args(["run", "--terminal", terminal, "codex"])
+        .env("TILES_DISPLAYS", "off")
+        .env("PATH", path)
+        .env("TILES_CACHE_DIR", &lab.cache)
+        .env("TILES_CELL_PX", "16x32")
+        .env("TILES_TEST_BLOCK", &lab.block)
+        .env("TILES_TEST_CARD", &lab.card)
+        .env("TILES_MOTION", "on")
+        .env("TILES_UPDATE_CHECK", "off")
+        .env("TERM", "xterm-256color")
+        .env_remove("TERM_PROGRAM")
+        .env_remove("TILES_THEME")
+        .env_remove("TMUX")
+        .env_remove("STY")
+        .env_remove("HERDR_PANE_ID")
+        .env_remove("HERDR_SESSION")
+        .spawn(pts)
+        .unwrap();
+    let mut screen = vt100::Parser::new(40, 120, 0);
+    for line in 1..=lines {
+        screen.process(format!("shell line {line}\r\n").as_bytes());
+    }
+    let count =
+        |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).filter(|w| *w == needle).count();
+    let (mut reported, mut attributes) = (0, 0);
+    let mut asked = None;
+    let mut took = None;
+    let mut out = Vec::new();
+    let mut buf = vec![0u8; 65536];
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        match pty.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                out.extend_from_slice(&buf[..n]);
+                screen.process(&buf[..n]);
+            }
+        }
+        // A terminal answers in order: the cursor's position as it stands
+        // once everything before the question is on the screen, then device
+        // attributes.
+        while reported < count(&out, b"\x1b[6n") {
+            reported += 1;
+            asked.get_or_insert_with(Instant::now);
+            if reports {
+                let (y, x) = screen.screen().cursor_position();
+                pty.write_all(format!("\x1b[{};{}R", y + 1, x + 1).as_bytes())
+                    .unwrap();
+            }
+        }
+        while attributes < count(&out, b"\x1b[c") {
+            attributes += 1;
+            pty.write_all(b"\x1b[?62;c").unwrap();
+        }
+        if took.is_none() && has(&out, b"assistant reply") {
+            took = asked.map(|at: Instant| at.elapsed());
+        }
+    }
+    let _ = child.wait();
+    (screen, out, took)
+}
+
+/// The rows of `screen` that hold a kitty placeholder cell.
+fn placeholder_rows(screen: &vt100::Screen) -> Vec<u16> {
+    let (rows, cols) = screen.size();
+    (0..rows)
+        .filter(|&y| {
+            (0..cols).any(|x| {
+                screen
+                    .cell(y, x)
+                    .is_some_and(|c| c.contents().contains('\u{10EEEE}'))
+            })
+        })
+        .collect()
+}
+
+/// A lab whose fake `codex` answers a version Tiles was not proved on, so
+/// `tiles run` prints its notice before the harness starts.
+fn noticed_lab(name: &str) -> Lab {
+    let lab = lab(name);
+    std::fs::write(
+        lab.bin.join("codex"),
+        fake_harness("\"$TILES_SESSION\"").replace("codex-cli 0.163.0", "codex-cli 0.1.0"),
+    )
+    .unwrap();
+    lab
+}
+
+/// The screen model starts where the terminal's cursor is: `tiles run`
+/// from a shell whose screen already holds lines, and Tiles' own notice
+/// before the harness, draws the card on the rows the harness printed its
+/// block on and puts the cursor back where the harness left it, so its next
+/// text follows the card. Mid-screen, and on the last row, where every line
+/// after scrolls the screen.
+#[test]
+fn the_card_and_the_cursor_land_where_the_harness_wrote_after_lines_already_on_screen() {
+    for (terminal, lines) in [("ghostty", 12), ("ghostty", 39), ("kitty", 25)] {
+        let case = format!("{terminal}, {lines} lines on screen");
+        // A lab each: the harness stamps its card with its own session once.
+        let lab = noticed_lab(&format!("start-row-{terminal}-{lines}"));
+        let card: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&lab.card).unwrap()).unwrap();
+        let rows = u16::try_from(card["rows"].as_u64().unwrap()).unwrap();
+        let (screen, out, _) = run_on_screen(&lab, terminal, lines, true);
+        let screen = screen.screen();
+        let shown = screen.contents();
+        let text: Vec<String> = screen.rows(0, 120).collect();
+        let reply = text
+            .iter()
+            .position(|r| r.starts_with("assistant reply"))
+            .unwrap_or_else(|| panic!("{case}: no reply on screen:\n{shown}"));
+        let reply = u16::try_from(reply).unwrap();
+        assert!(has(&out, "\u{10EEEE}".as_bytes()), "{case}: no card drawn");
+        assert_eq!(
+            placeholder_rows(screen),
+            (reply + 1..=reply + rows).collect::<Vec<_>>(),
+            "{case}: the card is not on the block's rows:\n{shown}"
+        );
+        let after = usize::from(reply + rows + 1);
+        assert!(
+            text[after].starts_with("done"),
+            "{case}: the harness's next text is not below the card:\n{shown}"
+        );
+        // Tiles says its notice again once the harness is gone, where the
+        // harness left the cursor.
+        assert!(
+            text[after + 1].starts_with("Tiles was proved on Codex"),
+            "{case}: the cursor is not where the harness left it:\n{shown}"
+        );
+        assert_eq!(
+            screen.cursor_position(),
+            (reply + rows + 3, 0),
+            "{case}: the cursor is not where the harness left it:\n{shown}"
+        );
+        // Above the reply, Tiles' notice, then the shell's lines, last
+        // first, each where it was before Tiles began.
+        let notice = usize::from(reply) - 1;
+        assert!(
+            text[notice].starts_with("Tiles was proved on Codex"),
+            "{case}: the notice is not just above the reply:\n{shown}"
+        );
+        for (k, row) in (0..notice).rev().enumerate() {
+            let line = usize::from(lines) - k;
+            assert_eq!(
+                text[row].trim_end(),
+                format!("shell line {line}"),
+                "{case}: the shell's lines were written over:\n{shown}"
+            );
+        }
+        done(&lab);
+    }
+}
+
+/// A terminal that answers device attributes but does not report its
+/// cursor ends the wait with that answer, and the screen model starts at
+/// the top left, below the notice Tiles printed there: the card still lands
+/// on its block's rows on a screen that was empty. A terminal that answers
+/// nothing is not asked where its cursor is.
+#[test]
+fn without_a_cursor_report_the_card_lands_below_tiles_own_lines_from_the_top() {
+    let lab = noticed_lab("no-report");
+    let card: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&lab.card).unwrap()).unwrap();
+    let rows = u16::try_from(card["rows"].as_u64().unwrap()).unwrap();
+    let (screen, out, took) = run_on_screen(&lab, "ghostty", 0, false);
+    let screen = screen.screen();
+    let shown = screen.contents();
+    let text: Vec<String> = screen.rows(0, 120).collect();
+    assert!(text[0].starts_with("Tiles was proved on Codex"), "{shown}");
+    assert!(text[1].starts_with("assistant reply"), "{shown}");
+    assert_eq!(
+        placeholder_rows(screen),
+        (2..=rows + 1).collect::<Vec<_>>(),
+        "the card is not on the block's rows:\n{shown}"
+    );
+    assert!(text[usize::from(rows) + 2].starts_with("done"), "{shown}");
+    assert!(has(&out, b"\x1b[6n"), "the cursor was not asked");
+    let took = took.expect("the harness never wrote");
+    assert!(
+        took < Duration::from_secs(5),
+        "the wait did not end at device attributes: {took:?}"
+    );
+    done(&lab);
+
+    let lab = noticed_lab("no-answer");
+    let out = run(&lab, "ghostty");
+    assert!(has(&out, b"assistant reply"));
+    assert!(
+        !has(&out, b"\x1b[6n"),
+        "a terminal that answered nothing was asked again"
+    );
+    done(&lab);
+}
