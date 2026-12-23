@@ -1,0 +1,8 @@
+== A3i-main ==
+terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app)
+  cell size: 7x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE
+== A3i-pr ==
+terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app)
+  cell size: 7x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from TILES_SCALE

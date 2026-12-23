@@ -1,0 +1,2 @@
+id=3fcbc0 stdout_cols_rows=36 x 15 geom_rows=15 block_lines=15
+15

@@ -1,0 +1,280 @@
+JOB A3i start Wed Dec 23 09:46:29 PST 2026
+plain build
+TILES_DESIGN_PACK=UNSET
+Grok weekly %: not readable from VM
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+iTerm2 version 3.7.10
+TILES_SCALE=1 required
+prompts_now at 17:46:29Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:
+still A3i-start -> /Users/lume/b25/jobs/A3i/stills/A3i-start.png (plain build)
+iTerm open epoch 1798047990
+started iTerm pid 8737
+still A3i-iterm-open -> /Users/lume/b25/jobs/A3i/stills/A3i-iterm-open.png (plain build)
+prompts_now at 17:46:32Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:
+prompt poll 1 at 1798047998 elapsed 8s
+
+prompts_now at 17:46:38Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+UserNotificationCenter: 
+windows layer0/dialogs:
+8768	UserNotificationCenter	layer=8	["X": 510, "Y": 123, "Width": 260, "Height": 234]	121	
+8737	iTerm2	layer=0	["Y": 257, "Width": 260, "Height": 282, "X": 514]	122	
+8737	iTerm2	layer=0	["Y": 167, "Width": 587, "Height": 462, "X": 350]	120	
+handle_prompts job=A3i
+dlg: UserNotificationCenter: 
+dialog_text:
+UserNotificationCenter window: 
+iTerm window present
+prompt poll 2 at 1798048007 elapsed 17s
+UserNotificationCenter window: 
+prompts_now at 17:46:47Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+UserNotificationCenter: 
+windows layer0/dialogs:
+8768	UserNotificationCenter	layer=8	["Height": 234, "Width": 260, "X": 510, "Y": 123]	121	
+8737	iTerm2	layer=0	["X": 514, "Width": 260, "Y": 257, "Height": 282]	122	
+8737	iTerm2	layer=0	["X": 350, "Width": 587, "Y": 167, "Height": 462]	120	
+handle_prompts job=A3i
+dlg: UserNotificationCenter: 
+dialog_text:
+UserNotificationCenter window: 
+iTerm window present
+prompt poll 3 at 1798048017 elapsed 27s
+UserNotificationCenter window: 
+prompts_now at 17:46:57Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+UserNotificationCenter: 
+windows layer0/dialogs:
+8768	UserNotificationCenter	layer=8	["Width": 260, "Y": 123, "Height": 234, "X": 510]	121	
+8737	iTerm2	layer=0	["Height": 282, "Y": 257, "Width": 260, "X": 514]	122	
+8737	iTerm2	layer=0	["Height": 462, "Y": 167, "Width": 587, "X": 350]	120	
+handle_prompts job=A3i
+dlg: 
+dialog_text:
+UserNotificationCenter window: 
+iTerm window present
+prompt poll 4 at 1798048028 elapsed 38s
+
+prompts_now at 17:47:08Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["Width": 260, "Height": 282, "Y": 257, "X": 514]	122	
+8737	iTerm2	layer=0	["Height": 462, "X": 350, "Width": 587, "Y": 167]	120	
+handle_prompts job=A3i
+dlg: 
+dialog_text:
+
+iTerm window present
+prompt poll 5 at 1798048040 elapsed 50s
+
+prompts_now at 17:47:20Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["Height": 282, "Width": 260, "Y": 257, "X": 514]	122	
+8737	iTerm2	layer=0	["Width": 587, "Height": 462, "X": 350, "Y": 167]	120	
+handle_prompts job=A3i
+dlg: 
+dialog_text:
+
+iTerm window present
+prompt poll 6 at 1798048051 elapsed 61s
+
+prompts_now at 17:47:31Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["Y": 167, "Width": 587, "X": 350, "Height": 462]	120	login
+handle_prompts job=A3i
+dlg: 
+dialog_text:
+
+iTerm window present
+prompt poll 7 at 1798048060 elapsed 70s
+
+prompts_now at 17:47:40Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["Width": 587, "Y": 167, "Height": 462, "X": 350]	120	login
+handle_prompts job=A3i
+dlg: 
+dialog_text:
+
+iTerm window present
+prompt poll 8 at 1798048069 elapsed 79s
+
+prompts_now at 17:47:49Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["X": 350, "Height": 462, "Width": 587, "Y": 167]	120	-zsh
+handle_prompts job=A3i
+dlg: 
+dialog_text:
+
+iTerm window present
+prompt poll 9 at 1798048078 elapsed 88s
+
+prompts_now at 17:47:58Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["Height": 462, "Width": 587, "Y": 167, "X": 350]	120	-zsh
+handle_prompts job=A3i
+dlg: 
+dialog_text:
+
+iTerm window present
+prompt poll 10 at 1798048087 elapsed 97s
+
+prompts_now at 17:48:07Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["Height": 462, "X": 350, "Width": 587, "Y": 167]	120	-zsh
+handle_prompts job=A3i
+dlg: 
+dialog_text:
+
+iTerm window present
+prompt poll 11 at 1798048097 elapsed 107s
+
+prompts_now at 17:48:17Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["X": 350, "Y": 167, "Height": 462, "Width": 587]	120	-zsh
+handle_prompts job=A3i
+dlg: 
+dialog_text:
+
+iTerm window present
+prompt poll 12 at 1798048106 elapsed 116s
+
+prompts_now at 17:48:26Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["Height": 462, "Width": 587, "Y": 167, "X": 350]	120	-zsh
+handle_prompts job=A3i
+dlg: 
+dialog_text:
+
+iTerm window present
+still A3i-after-setup -> /Users/lume/b25/jobs/A3i/stills/A3i-after-setup.png (plain build)
+prompts_now at 17:48:31Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["Width": 587, "Y": 167, "Height": 462, "X": 350]	120	-zsh
+/Users/lume/b25/A3i-main.sh
+=== A3i-main ===
+prompts_now at 17:48:32Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["Width": 587, "Y": 167, "Height": 462, "X": 350]	120	-zsh
+handle_prompts job=A3i
+dlg: 
+dialog_text:
+
+ty_cmd_n exit 0
+typed exit 0
+size: 
+n: 
+doctor terminal/route/cell/scale from /Users/lume/b25/ws/A3i-main/doctor.txt:
+grep: /Users/lume/b25/ws/A3i-main/doctor.txt: No such file or directory
+grep: /Users/lume/b25/ws/A3i-main/doctor.txt: No such file or directory
+doctor scale line: 
+after_block seen after 20s
+prompts_now at 17:49:22Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["Height": 462, "Y": 67, "Width": 587, "X": 0]	144	tiles-e518a850
+8737	iTerm2	layer=0	["Height": 462, "Y": 167, "Width": 587, "X": 350]	120	-zsh
+still A3i-main window 144 pid 8737 (plain build)
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still A3i-main-exit window 144 pid 8737 (plain build)
+typed.txt od -c A3i-main:
+0000000        \   n      \n  \n       \   n      \n  \n                
+0000014
+trace first 5 A3i-main:
+tiles session 18d93a4603eca6c8 on the kitty-placeholders route, 25 rows by 80 columns
+      9.1 1cc380 whole: rows 1 to 15 from screen row 1
+      9.1 1cc380 drawn in its block at row 1
+      9.1 1cc380 sent settled, 29730 bytes
+trace placement lines A3i-main:
+tiles session 18d93a4603eca6c8 on the kitty-placeholders route, 25 rows by 80 columns
+      9.1 1cc380 whole: rows 1 to 15 from screen row 1
+      9.1 1cc380 drawn in its block at row 1
+/Users/lume/b25/A3i-pr.sh
+=== A3i-pr ===
+prompts_now at 17:49:24Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["Height": 462, "Y": 67, "X": 0, "Width": 587]	144	tiles-e518a850
+8737	iTerm2	layer=0	["Height": 462, "Y": 167, "X": 350, "Width": 587]	120	-zsh
+handle_prompts job=A3i
+dlg: 
+dialog_text:
+
+ty_cmd_n exit 0
+typed exit 0
+size: 
+n: 
+doctor terminal/route/cell/scale from /Users/lume/b25/ws/A3i-pr/doctor.txt:
+grep: /Users/lume/b25/ws/A3i-pr/doctor.txt: No such file or directory
+grep: /Users/lume/b25/ws/A3i-pr/doctor.txt: No such file or directory
+doctor scale line: 
+after_block seen after 10s
+prompts_now at 17:50:04Z
+frontmost: 8737	iTerm2	com.googlecode.iterm2
+dlg:
+windows layer0/dialogs:
+8737	iTerm2	layer=0	["Width": 587, "Height": 462, "Y": 67, "X": 650]	159	tiles-abd973be
+8737	iTerm2	layer=0	["Width": 587, "Height": 462, "Y": 67, "X": 0]	144	tiles-e518a850
+8737	iTerm2	layer=0	["Width": 587, "Height": 462, "Y": 167, "X": 350]	120	-zsh
+still A3i-pr window 159 pid 8737 (plain build)
+ty_return exit 0
+ty_return exit 0
+ty_return exit 0
+still A3i-pr-exit window 159 pid 8737 (plain build)
+typed.txt od -c A3i-pr:
+0000000        \   n      \n  \n       \   n      \n  \n                
+0000014
+trace first 5 A3i-pr:
+tiles session 18ded04ffef72e90 on the kitty-placeholders route, 25 rows by 80 columns
+      8.8 3fcbc0 whole: rows 1 to 15 from screen row 9
+      8.8 3fcbc0 drawn in its block at row 9
+      8.8 3fcbc0 sent settled, 29731 bytes
+     10.6 rows 23 to 23 written back from column 0 over 36 columns
+trace placement lines A3i-pr:
+tiles session 18ded04ffef72e90 on the kitty-placeholders route, 25 rows by 80 columns
+      8.8 3fcbc0 whole: rows 1 to 15 from screen row 9
+      8.8 3fcbc0 drawn in its block at row 9
+size 587x462
+changed_px=94761
+stopping pid 8737
+pid 8737 stopped
+prompts_now at 17:50:09Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:
+still A3i-end -> /Users/lume/b25/jobs/A3i/stills/A3i-end.png (plain build)
+job wall seconds: 219.8
+A3i runner done

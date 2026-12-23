@@ -1,0 +1,80 @@
+GROK-B25 job A3i
+plain build
+TILES_DESIGN_PACK unset
+TILES_SCALE=1
+Grok weekly %: not readable from VM
+job wall: 219.8 s
+VOID
+
+SHAs run
+- main base e518a8504c5e1bc9c4440e4876816825bc2fef30 -> tiles-e518a850
+- PR 203 abd973beb4c35848acaadded36e60e9fe2df7cde -> tiles-abd973be
+ls-remote:
+- refs/heads/main c3df54f7b3834e18ae1b9692c41e7ce8e3fe6d39 (moved from c57c1669; pinned SHA built)
+- refs/pull/203/head abd973beb4c35848acaadded36e60e9fe2df7cde
+- grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Build (plain build)
+- tiles-e518a850 wall 73.7 s
+- tiles-abd973be wall 36.5 s
+
+iTerm2 version 3.7.10
+Ghostty 1.4.0 (Sparkle defaults left as A1: SUEnableAutomaticChecks=0, SUAutomaticallyDownloadUpdates=0, SUHasLaunchedBefore=1)
+Warp 0.2026.12.16.08.18.00 (not opened in A3i)
+WezTerm: not present
+
+Doctor in iTerm2 (both builds, TILES_SCALE=1)
+- terminal: iterm2, route kitty-placeholders (TERM_PROGRAM=iTerm.app)
+- cell size: 7x17 device px, from the terminal's cell-size reply
+- scale: 1 device px a CSS px, from TILES_SCALE
+- expected route kitty-placeholders: measured
+
+Window / card
+- default iTerm2 window 25x80, cell 7x17
+- card 36 x 15 for both builds
+- K+9=24 <= R=25, card-size VOID rule did not fire
+- N = min(15, 25-15-4) = 6
+
+prompts_now at job start: no SecurityAgent, Gatekeeper, password, or Automation dialog. A3i-start.png taken. Finder frontmost. Dock Tile Extension Added banner for Ghostty present (plain notification); not clicked.
+
+Allowed clicks
+- Don't Allow on "Allow “iTerm” to find devices on local networks?" (UserNotificationCenter). Clicked once.
+- OK on iTerm2 first-run locale dialog "No valid UNIX locale exists..." with offered English (Australia), UTF-8. Clicked on the first window and again on each Cmd+N window.
+- Cancel on "Enable Python API?" with "Remember my choice" unticked. Cancel 1 at 68 s after iTerm2 opened. Cancel 2 at 164 s after iTerm2 opened. Total Cancels in batch so far: 2.
+- No Gatekeeper dialog for iTerm2 (zip from iterm2.com was not quarantined).
+- No Automation prompt.
+- No password prompt.
+- No anyrun prompt.
+
+Unallowed prompt seen, not clicked
+- iTerm2 banner: "A control sequence attempted to clear scrollback history. Allow this in the future?" with Always Allow / Always Deny. No click. Required Return keys later dismissed it.
+
+typed.txt od -c: two newline records on each row (one Return likely consumed by the scrollback banner).
+
+Proof
+- N=6
+- main mid drawn in its block at row 1 (< N)
+- PR mid drawn in its block at row 9 (N+2 = 8; check FAILED)
+- pixcmp A3i-main vs A3i-pr: 94761 px changed (587x462)
+- stills differ; main covers earlier lines; PR sits under seq 1..6
+- VOID cause: PR drawn row 9 != N+2. Codex notice wraps onto two rows in the 80-column iTerm2 window, so the block starts one row below N+2. Cursor answer did come back (row is 9, not 0 or 1).
+
+Still descriptions (plain build)
+- A3i-main: plain build; 15-row card covers the mid seq block from near the top; leftover seq "1", clipped notice, [tile:] rows, and the scrollback banner are visible
+- A3i-pr: plain build; seq 1..6 intact, wrapped Codex notice, stand-in reply, 36x15 card, "after the block"; scrollback banner at top, not clicked
+
+A3i-main VOID (job proof failed)
+- trace: 25 rows by 80 columns; drawn in its block at row 1
+- still as described
+
+A3i-pr VOID (job proof failed)
+- trace: 25 rows by 80 columns; drawn in its block at row 9
+- still: seq 1..6, wrapped notice, stand-in reply, card, after the block
+- exit: banner dismissed by Return; Return 1 and Return 2 visible; exit notice and [tiles exited 0] scrolled off the 25-row window
+
+Stills: A3i-start.png, A3i-iterm-open.png, A3i-after-localnet.png, A3i-after-locale.png, A3i-after-python-cancel.png, A3i-after-setup.png, A3i-main.png, A3i-main-exit.png, A3i-pr.png, A3i-pr-exit.png, A3i-end.png
+All still descriptions: plain build.
+
+iTerm2 pid 8737 stopped. Leftover iTermServer/login PIDs 9525 9526 10793 11379 stopped. prompts_now after quit: no dialog.
+
+Grok % after job: not readable from VM

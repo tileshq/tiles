@@ -1,0 +1,4 @@
+prompts_now at 17:46:29Z
+frontmost: 488	Finder	com.apple.finder
+dlg:
+windows layer0/dialogs:

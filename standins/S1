@@ -1,0 +1,37 @@
+#!/bin/bash
+# S1 stand-in for Codex. --version prints codex-cli 0.150.0.
+if [ "${1-}" = "--version" ]; then
+  echo "codex-cli 0.150.0"
+  exit 0
+fi
+CACHE=${TILES_CACHE_DIR:-/tmp}
+if [ -f "$CACHE/ids" ]; then
+  for id in $(cat "$CACHE/ids"); do
+    f="$CACHE/cards/$id.json"
+    if [ -f "$f" ]; then
+      sed "s/\"session\":null/\"session\":\"$TILES_SESSION\"/" "$f" > "$f.new" && mv "$f.new" "$f"
+    fi
+  done
+fi
+printf 'stand-in reply\n'
+if [ -f "$CACHE/block.txt" ]; then
+  cat "$CACHE/block.txt"
+fi
+printf 'after the block\n'
+date +%s > "$CACHE/after_block"
+stty -icanon -echo min 1 2>/dev/null || true
+n=0
+: > "$CACHE/typed.txt"
+KEYF="$CACHE/keybyte"
+while [ "$n" -lt 3 ]; do
+  dd bs=1 count=1 of="$KEYF" 2>/dev/null || true
+  od -An -c "$KEYF" | tr -s ' ' >> "$CACHE/typed.txt"
+  byte=$(od -An -tu1 "$KEYF" | tr -d ' \n')
+  if [ "$byte" = "13" ] || [ "$byte" = "10" ] || [ -z "$byte" ]; then
+    n=$((n+1))
+    printf '\n[Return %s]\n' "$n"
+  else
+    cat -v "$KEYF"
+  fi
+done
+exit 0
