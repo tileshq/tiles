@@ -552,9 +552,9 @@ const NEAREST: &[(&[&str], &str, &str)] = &[
         "it counts what is left at each step",
     ),
     (
-        &["gantt", "timeline"],
-        "dumbbell",
-        "it draws each row from a start to an end",
+        &["gantt"],
+        "timeline",
+        "it draws each row from its start to its end",
     ),
     (
         &["treemap", "tree-map", "table"],

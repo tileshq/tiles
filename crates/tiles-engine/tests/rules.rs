@@ -2208,7 +2208,7 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
     let whole = "it splits a whole into two to five parts";
     let shades = "it shades one value by row and column";
     let steps = "it counts what is left at each step";
-    let span = "it draws each row from a start to an end";
+    let span = "it draws each row from its start to its end";
     let rows = "it lists one labelled value per row";
     for (asked, nearest, draws) in [
         ("pie", "donut", whole),
@@ -2223,9 +2223,8 @@ fn an_unknown_form_is_refused_with_the_nearest_form() {
         ("sankey", "funnel", steps),
         ("flow", "funnel", steps),
         ("alluvial", "funnel", steps),
-        ("gantt", "dumbbell", span),
-        ("timeline", "dumbbell", span),
-        ("gantt charts", "dumbbell", span),
+        ("gantt", "timeline", span),
+        ("gantt charts", "timeline", span),
         ("treemap", "bar", rows),
         ("tree-map", "bar", rows),
         ("table", "bar", rows),
