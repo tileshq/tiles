@@ -12,16 +12,15 @@
 //! the nearest. Equal counts and equal
 //! distances go to the lower colour and register, so a picture always
 //! encodes to the same bytes.
-//! No pixel is left clear. Terminals differ in what they paint where a
-//! picture leaves one unset: foot and Windows Terminal keep it clear under
-//! P2=1, a VT340 paints register 0 for P2=0 or 2, and iTerm2 paints some
-//! register of the palette whatever P2 says. So every pixel not wholly
-//! opaque, a card's margin, its rounded corners and its anti-aliased edge,
-//! is laid on the picture's background ([`background`]), the card's own
-//! colour (where none is read, the colour most used), and every terminal
-//! draws the same picture. Register 0 holds that
-//! background too, for the rows past the picture's height in its last band
-//! of six, which no pixel sets.
+//! Pixels under half opacity are left transparent (P2=1), as foot and
+//! Windows Terminal draw them. A terminal that paints them anyway paints
+//! them in register 0, as a VT340 does for P2=0 or 2, so register 0 holds
+//! the picture's background ([`background`]): a card's clear margin then
+//! shows the card's own colour there, never a bar's. iTerm2 paints them in
+//! some register of the palette whatever P2 says, so for it
+//! [`encode_filled`] leaves no pixel clear: every pixel not wholly opaque,
+//! a card's margin, its rounded corners and its anti-aliased edge, is laid
+//! on the colour under the card where it is known, else on the card's own.
 //! The output holds only the DCS introducer, numbers, the sixel data
 //! characters `?` to `~`, `#`, `!`, `$`, `-` and the ST terminator.
 
@@ -202,30 +201,48 @@ fn palette(
     (palette, register)
 }
 
-/// The image as one sixel picture.
-#[must_use]
-#[allow(clippy::many_single_char_names)] // w, h, r, g and b name the axes and channels.
-pub fn encode(img: &Rgba) -> Vec<u8> {
-    let (w, h) = (img.width as usize, img.height as usize);
-    let px = img.data.as_chunks::<4>().0;
-    // What is drawn at half opacity or more, where the background is read.
-    let drawn: Vec<Option<u32>> = px
-        .iter()
+/// The pixels of `px` drawn at half opacity or more, at sixel's precision.
+fn drawn(px: &[[u8; 4]]) -> Vec<Option<u32>> {
+    px.iter()
         .map(|p| (p[3] >= 128).then(|| colour(*p)))
-        .collect();
-    // Every pixel laid on the background: see the module's notes. A picture
-    // already opaque, laid on the colour it sits on, is left as it is; where
-    // nothing is drawn there is no background to lay pixels on.
-    let under = px
-        .iter()
-        .any(|p| p[3] < u8::MAX)
-        .then(|| background(&drawn, w).or_else(|| most_used(&drawn)))
-        .flatten();
-    let pixels: Vec<Option<u32>> = match under {
-        Some(under) => px.iter().map(|p| Some(laid(*p, under))).collect(),
-        None => drawn,
-    };
-    let (palette, register) = palette(&pixels, w, under);
+        .collect()
+}
+
+/// The image as one sixel picture, its pixels under half opacity left
+/// clear: see the module's notes.
+#[must_use]
+pub fn encode(img: &Rgba) -> Vec<u8> {
+    let pixels = drawn(img.data.as_chunks::<4>().0);
+    let first = background(&pixels, img.width as usize);
+    picture(img, &pixels, first)
+}
+
+/// The image as one sixel picture with no pixel left clear, for a terminal
+/// that paints them (see the module's notes): each pixel not wholly opaque
+/// laid on `under`, the colour the picture sits on, where it is known, else
+/// on the picture's background, else on its colour most used.
+#[must_use]
+pub fn encode_filled(img: &Rgba, under: Option<(u8, u8, u8)>) -> Vec<u8> {
+    let px = img.data.as_chunks::<4>().0;
+    let drawn = drawn(px);
+    let fill = under
+        .map(|(r, g, b)| colour([r, g, b, u8::MAX]))
+        .or_else(|| background(&drawn, img.width as usize))
+        .or_else(|| most_used(&drawn));
+    match fill {
+        Some(fill) => {
+            let pixels: Vec<Option<u32>> = px.iter().map(|p| Some(laid(*p, fill))).collect();
+            picture(img, &pixels, Some(fill))
+        }
+        None => picture(img, &drawn, None),
+    }
+}
+
+/// `img` as one sixel picture of `pixels`, `first` in register 0.
+#[allow(clippy::many_single_char_names)] // w, h, r, g and b name the axes and channels.
+fn picture(img: &Rgba, pixels: &[Option<u32>], first: Option<u32>) -> Vec<u8> {
+    let (w, h) = (img.width as usize, img.height as usize);
+    let (palette, register) = palette(pixels, w, first);
     let mut regs: Vec<Option<usize>> = Vec::with_capacity(pixels.len());
     for run in pixels.chunk_by(|a, b| a == b) {
         let reg = run[0].map(|c| register[&c]);
@@ -299,4 +316,4 @@ fn push_run(out: &mut String, bits: u8, n: usize) {
 
 #[cfg(test)]
 #[path = "sixel_tests.rs"]
-mod tests;
+pub(crate) mod tests;

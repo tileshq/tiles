@@ -94,6 +94,9 @@ pub struct Sixel {
     page: Option<(u8, u8, u8)>,
     /// The 16 named colours as the terminal answered them.
     palette: Vec<(u8, (u8, u8, u8))>,
+    /// The terminal paints the pixels a picture leaves clear: none is left
+    /// so ([`sixel::encode_filled`]).
+    fill: bool,
     /// The bands on screen as this sink left them.
     placed: Vec<(Band, Placed)>,
     /// The last picture of each card, sent again while it moves.
@@ -135,6 +138,7 @@ impl Sixel {
             cell: facts.cell_px,
             page: facts.colours[1],
             palette: facts.palette.clone(),
+            fill: false,
             placed: Vec::new(),
             cuts: BTreeMap::new(),
             ahead: Vec::new(),
@@ -149,6 +153,14 @@ impl Sixel {
             last: None,
             owed_since: BTreeMap::new(),
         }
+    }
+
+    /// This sink for a terminal that paints the pixels a picture leaves
+    /// clear where `fill` ([`crate::detect::Terminal::paints_clear_sixels`]).
+    #[must_use]
+    pub fn filling(mut self, fill: bool) -> Self {
+        self.fill = fill;
+        self
     }
 
     /// `band` cut to the rows above the screen's last.
@@ -175,9 +187,10 @@ impl Sixel {
     }
 
     /// `band` as this sink draws it: the settled card where the colour it
-    /// sits on is not known. A step not laid on that colour has its clear
-    /// pixels laid on the card's own by the encoder, which would then show
-    /// where the card floated from.
+    /// sits on is not known. A step that cannot be made opaque would leave
+    /// the one before it showing where the card floated from: its clear
+    /// pixels draw nothing in foot and Windows Terminal, and are laid on the
+    /// card's own colour for iTerm2 ([`sixel::encode_filled`]).
     fn shown(&self, band: &Band) -> Band {
         match self.under(band) {
             Some(_) => *band,
@@ -209,14 +222,18 @@ impl Sixel {
         let source = art
             .source(band.card, step, band.first, rows)
             .or_else(|| art.source(band.card, SETTLED, band.first, rows))?;
-        let (band, cell) = (*band, self.cell);
+        let (band, cell, fill) = (*band, self.cell, self.fill);
         let work: Work = Box::new(move || {
             let img = fit(&source()?, &band, rows, cell);
             let img = match under {
                 Some(c) => opaque(&img, c),
                 None => img,
             };
-            let bytes = sixel::encode(&img);
+            let bytes = if fill {
+                sixel::encode_filled(&img, under)
+            } else {
+                sixel::encode(&img)
+            };
             (bytes.len() <= MAX_PICTURE).then_some(bytes)
         });
         Some((cut, work))

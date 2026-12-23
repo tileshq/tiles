@@ -89,6 +89,13 @@ impl Terminal {
         Terminal::ALL.into_iter().find(|t| t.name() == name)
     }
 
+    /// Whether this terminal paints the pixels a sixel picture leaves clear,
+    /// whatever its P2 says: iTerm2 does ([`crate::sixel`]).
+    #[must_use]
+    pub fn paints_clear_sixels(self) -> bool {
+        self == Terminal::Iterm2
+    }
+
     /// The route this terminal takes on its own, outside any multiplexer.
     #[must_use]
     pub fn native_route(self) -> Route {

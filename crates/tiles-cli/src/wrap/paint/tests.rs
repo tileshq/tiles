@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use tiles_term::detect::Route;
 use tiles_term::image::Rgba;
-use tiles_term::kitty;
+use tiles_term::{kitty, sixel};
 
 use super::{
     CardInfo, Cut, CutWork, FIRST_IMAGE, LAST_SESSION_IMAGE, Painter, Pictures, SESSION_IMAGES,
@@ -53,6 +53,8 @@ struct Fake {
     /// The cards' pictures are still being made: [`Pictures::card`] has
     /// none yet.
     pending: bool,
+    /// The picture of every band, in place of a white one.
+    band_img: Option<Rgba>,
 }
 
 /// Holds the cuts asked while it is shut, until it opens.
@@ -119,6 +121,9 @@ impl Pictures for Fake {
     fn band(&mut self, _: &str, first: u16, count: u16) -> Option<Rgba> {
         self.bands.push((first, count));
         self.cutting();
+        if let Some(img) = &self.band_img {
+            return Some(img.clone());
+        }
         Rgba::new(2, u32::from(count) * 6, vec![255; usize::from(count) * 48])
     }
     fn band_png(&mut self, _: &str, first: u16, count: u16) -> Option<Vec<u8>> {
@@ -479,6 +484,91 @@ fn sixel_draws_a_picture_and_never_reaches_the_last_row() {
         !contains(&paint, b"\x1b_G"),
         "no kitty commands on the sixel route"
     );
+}
+
+/// A strip of the plain theme's dark card as the engine draws its edge, 120
+/// by 12 pixels: a clear margin each side, two clear rows over it, its
+/// top-left corner rounded off, a shadow under half opacity beside its
+/// border, the border's outer pixel anti-aliased, its background and its
+/// accent bar (`tiles_term`'s `sixel_tests::edged_strip`).
+fn edged_card() -> Rgba {
+    let (card, border, bar) = ([0x22, 0x21, 0x1e], [0xaa, 0xa4, 0x9a], [0x41, 0xca, 0xcf]);
+    let mut data = Vec::with_capacity(120 * 12 * 4);
+    for y in 0..12 {
+        for x in 0..120 {
+            let [r, g, b] = match x {
+                10..12 | 108..110 => border,
+                12..24 | 96..108 => card,
+                _ => bar,
+            };
+            let alpha = match (y, x) {
+                (0..2, _) | (2..4, 0..14) => 0,
+                (_, 8 | 9) => 60,
+                (_, 0..10 | 110..) => 0,
+                (_, 10) => 200,
+                _ => 255,
+            };
+            let px = if alpha == 0 {
+                [0, 0, 0, 0]
+            } else if alpha == 60 {
+                [0, 0, 0, 60]
+            } else {
+                [r, g, b, alpha]
+            };
+            data.extend_from_slice(&px);
+        }
+    }
+    Rgba::new(120, 12, data).unwrap()
+}
+
+/// [`edged_card`] as the sixel encoder at commit f0787b4d wrote it, before
+/// any pixel was filled: its margin, rounded corner and shadow clear.
+const FOOT_EDGED: &[u8] = concat!(
+    "\x1bP0;1;0q\"1;1;120;12#0;2;13;13;12#1;2;25;79;81#2;2;67;64;60",
+    "#0!12?oo!10{!72?!12{$#1!24?!72{$#2!10?oo!96?{{-",
+    "#0!12?!12~!72?!12~$#1!24?!72~$#2!10?~~!96?~~-\x1b\\",
+)
+.as_bytes();
+
+#[test]
+fn sixel_leaves_a_cards_clear_pixels_clear_as_before() {
+    let fake = Fake {
+        band_img: Some(edged_card()),
+        ..Fake::default()
+    };
+    let mut p = Painter::new(4, 40, Route::Sixel, fake).with_motion(Some((255, 255, 255)));
+    let paint = added(BLOCK, &p.feed(BLOCK));
+    assert!(
+        contains(&paint, FOOT_EDGED),
+        "{:?}",
+        String::from_utf8_lossy(&paint)
+    );
+}
+
+#[test]
+fn sixel_for_iterm2_lays_a_cards_clear_pixels_on_the_terminals_background_else_its_own() {
+    let white = (255, 255, 255);
+    for (background, defined) in [(Some(white), true), (None, false)] {
+        let fake = Fake {
+            band_img: Some(edged_card()),
+            ..Fake::default()
+        };
+        let mut p = Painter::new(4, 40, Route::Sixel, fake).with_sixel_fill(background);
+        let paint = added(BLOCK, &p.feed(BLOCK));
+        let text = String::from_utf8_lossy(&paint);
+        assert!(!contains(&paint, FOOT_EDGED), "{background:?}: {text:?}");
+        assert!(
+            contains(&paint, &sixel::encode_filled(&edged_card(), background)),
+            "{background:?}: {text:?}"
+        );
+        // White is in no pixel of the card: only its margin laid on the
+        // terminal's background defines it.
+        assert_eq!(
+            contains(&paint, b";2;100;100;100#"),
+            defined,
+            "{background:?}: {text:?}"
+        );
+    }
 }
 
 #[test]

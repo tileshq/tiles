@@ -17,6 +17,7 @@ use tiles_term::compose::pipe::{Deck, Pipe};
 use tiles_term::compose::route::Sink;
 use tiles_term::compose::sink;
 use tiles_term::compose::types::{Art, CardId, Source};
+use tiles_term::detect::Terminal;
 use tiles_term::image::Rgba;
 use tiles_term::kitty;
 
@@ -575,7 +576,7 @@ fn a_slow_reveal_write_keeps_the_first_frame_its_50_ms() {
 /// one included.
 fn paced(which: Sink, facts: &Facts, frames: u16, split: u8) -> Pipe {
     let count = u8::try_from(frames).unwrap();
-    let sink = sink::make_paced(which, count, split, 0, facts);
+    let sink = sink::make_paced(which, count, split, 0, facts, Terminal::Unknown);
     let (entrance, steps) = sink::entrance(sink.as_ref(), Some((frames, 50)));
     let mut pipe = Pipe::new((ROWS, COLS), facts.clone(), sink, None);
     pipe.scene.entrance(entrance, steps);

@@ -636,6 +636,8 @@ pub struct Painter<P: Pictures> {
     pending: Vec<u8>,
     motion: bool,
     default_bg: Option<(u8, u8, u8)>,
+    /// Sixel: no pixel of a picture is left clear ([`Painter::with_sixel_fill`]).
+    sixel_fill: bool,
     now: Duration,
     entrances: HashMap<String, Entrance>,
     early: HashMap<String, Early>,
@@ -1082,6 +1084,7 @@ impl<P: Pictures> Painter<P> {
             pending: Vec::new(),
             motion: false,
             default_bg: None,
+            sixel_fill: false,
             now: Duration::ZERO,
             entrances: HashMap::new(),
             early: HashMap::new(),
@@ -1260,6 +1263,17 @@ impl<P: Pictures> Painter<P> {
     pub fn with_motion(mut self, default_bg: Option<(u8, u8, u8)>) -> Self {
         self.motion = self.route == Route::KittyPlaceholders;
         self.precut = self.route == Route::KittyPrecut;
+        self.default_bg = default_bg;
+        self
+    }
+
+    /// Sixel, for a terminal that paints the pixels a picture leaves clear
+    /// (iTerm2): every pixel not wholly opaque is laid on the terminal's
+    /// default background `default_bg` as it reported it, else on the
+    /// card's own colour ([`sixel::encode_filled`]).
+    #[must_use]
+    pub fn with_sixel_fill(mut self, default_bg: Option<(u8, u8, u8)>) -> Self {
+        self.sixel_fill = true;
         self.default_bg = default_bg;
         self
     }
@@ -3446,10 +3460,18 @@ impl<P: Pictures> Painter<P> {
     ) -> Option<(u32, Vec<u8>)> {
         let count = copy.hi - copy.lo + 1;
         let image = self.take_image_id();
+        let (fill, under) = (self.sixel_fill, self.default_bg);
         let bytes = self
             .pictures
             .band(id, copy.lo - 1, count)
-            .map(|b| sixel::encode(&left_part(b, width, card.cols)))?;
+            .map(|b| left_part(b, width, card.cols))
+            .map(|b| {
+                if fill {
+                    sixel::encode_filled(&b, under)
+                } else {
+                    sixel::encode(&b)
+                }
+            })?;
         Some((image, bytes))
     }
 

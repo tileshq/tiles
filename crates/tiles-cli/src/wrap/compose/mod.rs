@@ -597,7 +597,14 @@ pub fn run(session: Session, composed: &Composed, run: &Run<'_>) -> io::Result<i
         );
     }
     let steps = frames.map_or(0, |(n, _)| u8::try_from(n).unwrap_or(u8::MAX));
-    let sink = sink::make_paced(composed.sink, steps, split, motion.session, &composed.facts);
+    let sink = sink::make_paced(
+        composed.sink,
+        steps,
+        split,
+        motion.session,
+        &composed.facts,
+        composed.terminal,
+    );
     if let Some(file) = &mut trace {
         let _ = writeln!(file, "compose: drawn by the {} sink", sink.name());
         if let Some((n, ms)) = frames {
@@ -1195,6 +1202,9 @@ fn painted(wires: &Wires<'_>, run: &Run<'_>, pictures: CachePictures, mut at: (u
         .with_session(motion.session);
     if motion.on {
         painter = painter.with_motion(motion.background);
+    }
+    if motion.sixel_fill {
+        painter = painter.with_sixel_fill(motion.background);
     }
     life::nudge(wires.pty, at);
     let started = Instant::now();

@@ -3,9 +3,13 @@ use std::time::Duration;
 use super::Sixel;
 use crate::compose::encode::Encoder;
 use crate::compose::facts::Facts;
+use crate::compose::route::Sink;
+use crate::compose::sink::make_paced;
 use crate::compose::sink::precut::Precut;
 use crate::compose::types::{Art, Band, BandSink, CardId, Cell, Colour, Frame};
+use crate::detect::Terminal;
 use crate::image::Rgba;
+use crate::sixel::tests as sixel_tests;
 
 const CARD: CardId = 0x0001_2345;
 /// Another card, painted as [`CARD`] is.
@@ -22,6 +26,8 @@ struct Paint {
     cell: (u32, u32),
     alpha: u8,
     asked: Vec<(u8, u16, u16)>,
+    /// The card's picture in place of the red and blue one.
+    img: Option<Rgba>,
 }
 
 impl Paint {
@@ -30,6 +36,7 @@ impl Paint {
             cell,
             alpha: 255,
             asked: Vec::new(),
+            img: None,
         }
     }
 }
@@ -46,6 +53,9 @@ impl Art for Paint {
             return None;
         }
         self.asked.push((step, first, count));
+        if let Some(img) = &self.img {
+            return Some(img.clone());
+        }
         let (w, h) = (5 * self.cell.0, u32::from(count) * self.cell.1);
         let data = (0..w * h)
             .flat_map(|i| {
@@ -272,6 +282,74 @@ fn a_cards_clear_corners_take_the_colour_it_sits_on() {
     s.reset(&mut Vec::new());
     let out = draw(&mut s, &mut art, &[page]);
     assert!(defines(&out, [0, 0, 0]), "the new page: {out:?}");
+}
+
+/// The first sixel picture in `out`.
+fn first_sixel(out: &str) -> &[u8] {
+    let at = out.find("\x1bP").unwrap();
+    let end = at + out[at..].find("\x1b\\").unwrap() + 2;
+    &out.as_bytes()[at..end]
+}
+
+/// The plain theme's dark card with its clear margin, rounded corner and
+/// shadow ([`sixel_tests::edged_strip`]), 120 by 12 pixels: 5 columns by 4
+/// rows of cells of 24 by 3, drawn at its own size.
+fn edged_art() -> (Paint, Band) {
+    let mut art = Paint::new((24, 3));
+    art.img = Some(sixel_tests::dark_edged());
+    let band = Band {
+        surround: Colour::Default,
+        ..band(3, 4)
+    };
+    (art, band)
+}
+
+#[test]
+fn foot_and_windows_terminal_leave_a_cards_clear_pixels_clear_as_before() {
+    for terminal in [Terminal::Foot, Terminal::WindowsTerminal, Terminal::Unknown] {
+        let (mut art, band) = edged_art();
+        let mut s = make_paced(Sink::Sixel, 10, 1, 0, &Facts::default(), terminal);
+        s.screen(24, 80, Some((24, 3)));
+        let mut out = Vec::new();
+        s.draw(&[], &[band], &mut art, &mut out);
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(
+            first_sixel(&out),
+            sixel_tests::FOOT_EDGED.as_bytes(),
+            "{terminal:?}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn iterm2_leaves_no_pixel_clear_on_the_colour_under_the_card_else_its_own() {
+    let card = sixel_tests::DARK[2];
+    for (surround, page, want) in [
+        (Colour::Default, None, card),
+        (Colour::Default, Some((255, 255, 255)), [255, 255, 255]),
+        (Colour::Rgb(0x0c, 0x10, 0x18), None, [0x0c, 0x10, 0x18]),
+    ] {
+        let (mut art, band) = edged_art();
+        let facts = Facts {
+            colours: [None, page, None],
+            ..Facts::default()
+        };
+        let mut s = make_paced(Sink::Sixel, 10, 1, 0, &facts, Terminal::Iterm2);
+        s.screen(24, 80, Some((24, 3)));
+        let mut out = Vec::new();
+        s.draw(&[], &[Band { surround, ..band }], &mut art, &mut out);
+        let out = String::from_utf8(out).unwrap();
+        let (w, pixels) = sixel_tests::decode(first_sixel(&out));
+        let clear = pixels.iter().filter(|p| p.is_none()).count();
+        assert_eq!(clear, 0, "{surround:?} {page:?}: {clear} pixels left clear");
+        for (x, y) in [(0, 0), (60, 1), (3, 3), (13, 2), (115, 11)] {
+            let got = pixels[y * w + x].unwrap();
+            assert!(
+                (0..3).all(|i| sixel_tests::within_half_a_percent(got[i], want[i])),
+                "{surround:?} {page:?}: margin at {x},{y} painted {got:?} percent, want {want:?}"
+            );
+        }
+    }
 }
 
 fn frame(bands: &[Band]) -> Frame {

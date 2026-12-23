@@ -1,4 +1,4 @@
-use super::{MERGE, REGISTERS, encode, percent};
+use super::{MERGE, REGISTERS, encode, encode_filled, percent};
 use crate::image::Rgba;
 
 fn solid(w: u32, h: u32, px: [u8; 4]) -> Rgba {
@@ -19,7 +19,7 @@ fn number(s: &[u8]) -> (usize, &[u8]) {
 /// pixel's colour, red, green and blue in the percents its register holds,
 /// `None` where nothing was drawn.
 #[allow(clippy::many_single_char_names)] // w, h, x, y, r, g and b name the axes and channels.
-fn decode(out: &[u8]) -> (usize, Vec<Option<[usize; 3]>>) {
+pub(crate) fn decode(out: &[u8]) -> (usize, Vec<Option<[usize; 3]>>) {
     let body = out.strip_prefix(b"\x1bP0;1;0q\"1;1;").unwrap();
     let body = body.strip_suffix(b"\x1b\\").unwrap();
     let (w, rest) = number(body);
@@ -75,20 +75,20 @@ fn decode(out: &[u8]) -> (usize, Vec<Option<[usize; 3]>>) {
 /// Whether `v` comes back as percent `p` within the encoder's own step:
 /// sixel writes a channel as a whole percent of 255, so rounding to the
 /// nearest one moves it at most half a percent, 1.275 of 255.
-fn within_half_a_percent(p: usize, v: u8) -> bool {
+pub(crate) fn within_half_a_percent(p: usize, v: u8) -> bool {
     within(p, v, 0)
 }
 
 /// Whether `v` comes back as percent `p` within `merged` whole percents
 /// plus the half a percent of sixel's own rounding.
-fn within(p: usize, v: u8, merged: u32) -> bool {
+pub(crate) fn within(p: usize, v: u8, merged: u32) -> bool {
     (p * 255).abs_diff(usize::from(v) * 100) * 2 <= 255 * (2 * merged as usize + 1)
 }
 
 /// A dark card's colours: two cool neutrals, a bluish near-black and a
 /// blue-grey (the cube turned both teal), then the plain theme's dark card,
 /// ink, muted text and accent.
-const DARK: [[u8; 3]; 6] = [
+pub(crate) const DARK: [[u8; 3]; 6] = [
     [20, 26, 38],
     [70, 80, 100],
     [0x22, 0x21, 0x1e],
@@ -212,7 +212,7 @@ fn a_mark_one_percent_from_a_large_area_keeps_its_register() {
 }
 
 /// A blend of `a` over `b` at `cover` of 255, as an anti-aliased edge is.
-fn blend(a: [u8; 3], b: [u8; 3], cover: u32) -> [u8; 3] {
+pub(crate) fn blend(a: [u8; 3], b: [u8; 3], cover: u32) -> [u8; 3] {
     std::array::from_fn(|i| {
         u8::try_from((u32::from(a[i]) * cover + u32::from(b[i]) * (255 - cover) + 127) / 255)
             .unwrap()
@@ -325,12 +325,22 @@ fn a_solid_block_is_one_register_run_length_encoded() {
 }
 
 #[test]
-fn partial_bands_and_a_clear_pixel_laid_on_the_most_used_colour() {
+fn partial_bands_and_transparency() {
+    let mut img = solid(2, 7, [0, 0, 0, 255]);
+    img.data[3] = 0;
+    let out = String::from_utf8(encode(&img)).unwrap();
+    assert!(out.starts_with("\x1bP0;1;0q\"1;1;2;7#0;2;0;0;0#0"));
+    assert_eq!(out.matches('-').count(), 2);
+    assert!(out.contains("#0}~-#0@@-"));
+}
+
+#[test]
+fn filled_a_clear_pixel_too_narrow_for_a_background_takes_the_colour_most_used() {
     // Too narrow to read a background in: the clear pixel takes the colour
     // most used, and the band's rows past the picture are not drawn.
     let mut img = solid(2, 7, [0, 0, 0, 255]);
     img.data[3] = 0;
-    let out = String::from_utf8(encode(&img)).unwrap();
+    let out = String::from_utf8(encode_filled(&img, None)).unwrap();
     assert!(out.starts_with("\x1bP0;1;0q\"1;1;2;7#0;2;0;0;0#0"));
     assert_eq!(out.matches('-').count(), 2);
     assert!(out.contains("#0~~-#0@@-"), "{out:?}");
@@ -380,7 +390,7 @@ fn strip(card: [u8; 3], border: [u8; 3], bar: [u8; 3]) -> Rgba {
 /// `strip` with a card's edge as the engine draws one: two clear rows over
 /// it, its top-left corner rounded off (clear), a shadow under half opacity
 /// beside its border, and the border's outer pixel anti-aliased, over half.
-fn edged_strip(card: [u8; 3], border: [u8; 3], bar: [u8; 3]) -> Rgba {
+pub(crate) fn edged_strip(card: [u8; 3], border: [u8; 3], bar: [u8; 3]) -> Rgba {
     let mut img = strip(card, border, bar);
     for y in 0..12 {
         for x in 0..120 {
@@ -397,11 +407,57 @@ fn edged_strip(card: [u8; 3], border: [u8; 3], bar: [u8; 3]) -> Rgba {
 }
 
 #[test]
-fn a_cards_margin_corners_and_edge_are_painted_in_its_background() {
+fn a_cards_clear_margin_painted_from_register_0_shows_the_cards_background() {
     for (name, theme) in [("dark", DARK), ("light", LIGHT)] {
         // The plain theme's card, muted text as the border, its accent bar.
         let (card, border, bar) = (theme[2], theme[4], theme[5]);
-        let out = encode(&edged_strip(card, border, bar));
+        let out = encode(&strip(card, border, bar));
+        let (w, pixels) = decode(&out);
+        // The margin is still clear, for the terminals that keep it so.
+        assert!(
+            pixels
+                .chunks(w)
+                .all(|row| row[..10].iter().all(Option::is_none))
+        );
+        let fill = register_0(&out).unwrap_or_else(|| panic!("{name}: no register 0: {out:?}"));
+        assert!(
+            (0..3).all(|i| within_half_a_percent(fill[i], card[i])),
+            "{name}: clear pixels painted {fill:?} percent, the card is {card:?}"
+        );
+    }
+}
+
+/// [`edged_strip`] of the plain theme's dark card as the encoder at commit
+/// f0787b4d wrote it, before any pixel was filled: what foot and Windows
+/// Terminal are sent, byte for byte. Its margin, rounded corner and shadow
+/// are clear.
+pub(crate) const FOOT_EDGED: &str = concat!(
+    "\x1bP0;1;0q\"1;1;120;12#0;2;13;13;12#1;2;25;79;81#2;2;67;64;60",
+    "#0!12?oo!10{!72?!12{$#1!24?!72{$#2!10?oo!96?{{-",
+    "#0!12?!12~!72?!12~$#1!24?!72~$#2!10?~~!96?~~-\x1b\\",
+);
+
+/// [`edged_strip`] of the plain theme's dark card.
+pub(crate) fn dark_edged() -> Rgba {
+    edged_strip(DARK[2], DARK[4], DARK[5])
+}
+
+#[test]
+fn a_cards_margin_corners_and_shadow_stay_clear_byte_for_byte_as_before() {
+    let out = encode(&dark_edged());
+    assert_eq!(String::from_utf8(out.clone()).unwrap(), FOOT_EDGED);
+    let (w, pixels) = decode(&out);
+    for (x, y) in [(0, 0), (60, 1), (3, 3), (13, 2), (8, 6), (9, 6), (115, 11)] {
+        assert_eq!(pixels[y * w + x], None, "{x},{y} drawn");
+    }
+}
+
+#[test]
+fn filled_a_cards_margin_corners_and_edge_are_painted_in_its_background() {
+    for (name, theme) in [("dark", DARK), ("light", LIGHT)] {
+        // The plain theme's card, muted text as the border, its accent bar.
+        let (card, border, bar) = (theme[2], theme[4], theme[5]);
+        let out = encode_filled(&edged_strip(card, border, bar), None);
         let (w, pixels) = decode(&out);
         // Nothing is left to a terminal's own rule for unset pixels.
         let clear = pixels.iter().filter(|p| p.is_none()).count();
@@ -434,6 +490,41 @@ fn a_cards_margin_corners_and_edge_are_painted_in_its_background() {
         assert!(
             (0..3).all(|i| within_half_a_percent(fill[i], card[i])),
             "{name}: register 0 is {fill:?} percent, the card is {card:?}"
+        );
+    }
+}
+
+#[test]
+fn filled_on_the_colour_under_the_card_its_margin_and_corners_show_that_colour() {
+    let (card, border, bar) = (DARK[2], DARK[4], DARK[5]);
+    for under in [[255, 255, 255], [0x0c, 0x10, 0x18]] {
+        let out = encode_filled(
+            &edged_strip(card, border, bar),
+            Some((under[0], under[1], under[2])),
+        );
+        let (w, pixels) = decode(&out);
+        let clear = pixels.iter().filter(|p| p.is_none()).count();
+        assert_eq!(clear, 0, "{under:?}: {clear} pixels left clear");
+        let px = |x: usize, y: usize| pixels[y * w + x].unwrap();
+        for (x, y) in [(0, 0), (60, 1), (3, 3), (13, 2), (5, 7), (115, 11)] {
+            let got = px(x, y);
+            assert!(
+                (0..3).all(|i| within_half_a_percent(got[i], under[i])),
+                "{under:?}: margin at {x},{y} painted {got:?} percent"
+            );
+        }
+        for (x, cover, over) in [(8, 60, [0, 0, 0]), (10, 200, border)] {
+            let want = blend(over, under, cover);
+            let got = px(x, 6);
+            assert!(
+                (0..3).all(|i| within(got[i], want[i], 1)),
+                "{under:?}: edge at {x} painted {got:?} percent, want {want:?}"
+            );
+        }
+        let inside = px(15, 6);
+        assert!(
+            (0..3).all(|i| within_half_a_percent(inside[i], card[i])),
+            "{under:?}: the card painted {inside:?} percent, it is {card:?}"
         );
     }
 }
