@@ -1,0 +1,4 @@
+A3i-start.png
+A3i-before-open.png
+A3i-iterm-open.png
+A3i-blocked-by-warp-gatekeeper.png

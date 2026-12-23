@@ -1,0 +1,21 @@
+JOB A3i start Wed Dec 23 09:07:12 PST 2026
+plain build
+TILES_DESIGN_PACK=UNSET
+Grok weekly %: N/A
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+prompts_now at 17:07:12Z
+frontmost: 520	Finder	com.apple.finder
+still A3i-start -> /Users/lume/b23/jobs/A3i/stills/A3i-start.png (plain build)
+Grok weekly %: N/A
+iTerm2 version 3.7.10
+still A3i-before-open -> /Users/lume/b23/jobs/A3i/stills/A3i-before-open.png (plain build)
+started pid 12453
+still A3i-iterm-open -> /Users/lume/b23/jobs/A3i/stills/A3i-iterm-open.png (plain build)
+prompts_now at 17:07:17Z
+frontmost: 520	Finder	com.apple.finder
+inspect A3i-iterm-open.png for Gatekeeper / local network / Automation
+A3i VOID: leftover Warp Gatekeeper dialog still on screen; Open/Cancel not allowed for Warp. iTerm2 window did not appear.
+still A3i-blocked-by-warp-gatekeeper -> /Users/lume/b23/jobs/A3i/stills/A3i-blocked-by-warp-gatekeeper.png (plain build)
+stopping pid 12453
+iTerm 12453 stopped
+pushing scratch/grok-b23-A3i

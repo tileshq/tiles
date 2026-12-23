@@ -1,0 +1,46 @@
+GROK-B23 job A3i
+plain build
+TILES_DESIGN_PACK unset
+Grok weekly %: N/A
+VOID
+
+SHAs run
+- main base e518a8504c5e1bc9c4440e4876816825bc2fef30 -> tiles-e518a850
+- PR 203 abd973beb4c35848acaadded36e60e9fe2df7cde -> tiles-abd973be
+ls-remote:
+- refs/heads/main c57c1669dd6c3ce65b07a07a3ed5858b771accd2 (logged only; not built)
+- refs/heads/scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+- refs/pull/203/head abd973beb4c35848acaadded36e60e9fe2df7cde
+- grok/lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Build (plain build)
+- tiles-e518a850 wall 281.4 s
+- tiles-abd973be wall 53.5 s
+
+Ghostty 1.4.0
+iTerm2 version 3.7.10
+
+Doctor in iTerm2: not run. No iTerm2 window appeared.
+
+prompts_now at job start: leftover Warp Gatekeeper dialog from A3w (CoreServicesUIAgent). A3i-start.png taken. Dialog not clicked.
+
+What happened
+- A3w left Gatekeeper: "Warp" is an app downloaded from the Internet. Open/Cancel for Warp are not allowed clicks.
+- open -na /Applications/iTerm.app started pid 12453
+- iTerm2 dock icon appeared; no iTerm2 window; Warp Gatekeeper remained in front
+- Gatekeeper Open for iTerm2 was not shown, so it was not clicked
+- Don't Allow local-network prompt was not shown
+- No Automation prompt
+- iTerm pid 12453 stopped
+- Warp Gatekeeper still open; could not be clicked under B23 rules
+
+A3i-main / A3i-pr: not run
+Card cols x rows: n/a
+Expected doctor route kitty-placeholders: not measured
+
+VOID cause: leftover Warp Gatekeeper blocked iTerm2; Warp Open/Cancel not allowed.
+
+Stills: A3i-start.png, A3i-before-open.png, A3i-iterm-open.png, A3i-blocked-by-warp-gatekeeper.png. Plain build.
+
+Grok % after job: N/A
+job wall seconds: 0.0
