@@ -1,0 +1,29 @@
+C1 PR 127 one card when a split opens below
+plain build
+Grok weekly %: N/A
+
+Heads:
+  main listed 9b08a38f (live main moved to b4afd01e; built listed sha)
+  PR 127 0d954440de78841b4da1ad92b52c491c6ad156fe
+Builds:
+  main 9b08a38f wall 68.2 s
+  PR 127 0d954440 wall 36.2 s
+Doctor CELL=8x17; scale 1
+Card line.json TILES_COLS=60 -> 70 x 46 both builds
+S2 stand-in; Ghostty 100x40; Cmd+Shift+D split down
+
+C1-main:
+  split opened (upper pane 19 rows; lower pane Last login / prompt)
+  stills C1-main-card, C1-main-split-01..15 (~0.27 s apart, 3.89 s span), C1-main-after-split
+  no second copy of the card; card stays in the upper pane; input box "> input box (19 rows)" visible
+  trace: whole at 6001 ms; no doubled draw after split
+
+C1-pr:
+  split opened (trace: resized to 19 by 100)
+  stills C1-pr-card, C1-pr-split-01..15 (~0.27 s apart, 3.97 s span), C1-pr-after-split
+  no second copy of the card; no full-size card over S2's input box
+  input box "> input box (19 rows)" on the upper pane foot
+
+PASS (fault not shown)
+PR 127 showed no doubled or overlapping card; main also did not show the fault in these stills
+job wall 37.4 s

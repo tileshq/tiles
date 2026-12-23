@@ -1,0 +1,247 @@
+C1 start Wed Dec 23 06:32:50 PST 2026
+plain build
+PR 127 0d954440 vs main 9b08a38f
+Grok weekly %: N/A
+=== C1 side main ===
+card keys ['card', 'cols', 'form', 'height', 'ok', 'png', 'rows', 'text', 'title', 'width'] id b48091
+saved b48091 cols 70 rows 46 tile_rows 46 png 560 x 782
+Ghostty pid 14469
+card in trace after 1
+still C1-main-card window=194 06:33:02.241121000
+still C1-main-split-01 window=194 06:33:02.707765000
+still C1-main-split-02 window=194 06:33:03.020432000
+still C1-main-split-03 window=194 06:33:03.286215000
+still C1-main-split-04 window=194 06:33:03.555219000
+still C1-main-split-05 window=194 06:33:03.825562000
+still C1-main-split-06 window=194 06:33:04.114709000
+still C1-main-split-07 window=194 06:33:04.377595000
+still C1-main-split-08 window=194 06:33:04.655299000
+still C1-main-split-09 window=194 06:33:04.946162000
+still C1-main-split-10 window=194 06:33:05.228024000
+still C1-main-split-11 window=194 06:33:05.494901000
+still C1-main-split-12 window=194 06:33:05.763002000
+still C1-main-split-13 window=194 06:33:06.047986000
+still C1-main-split-14 window=194 06:33:06.327164000
+still C1-main-split-15 window=194 06:33:06.598021000
+Ghostty windows after split main:
+194	14469	0	Ghostty	~
+still C1-main-after-split window=194 06:33:06.887607000
+trace main from start:
+tiles session 18cb648dad56a3a8 on the kitty-placeholders route, 39 rows by 100 columns
+    139.1 b48091 drawn in its block at row 1
+    139.1 b48091 sent settled, 63978 bytes
+    269.5 rows 1 to 1 written back from column 0 over 70 columns
+    269.7 b48091 drawn in its block at row 1
+    395.9 rows 1 to 2 written back from column 0 over 70 columns
+    396.1 b48091 drawn in its block at row 1
+    527.2 rows 1 to 3 written back from column 0 over 70 columns
+    527.4 b48091 drawn in its block at row 1
+    658.8 rows 1 to 4 written back from column 0 over 70 columns
+    659.0 b48091 drawn in its block at row 1
+    791.0 rows 1 to 5 written back from column 0 over 70 columns
+    791.1 b48091 drawn in its block at row 1
+    922.9 rows 1 to 6 written back from column 0 over 70 columns
+    923.0 b48091 drawn in its block at row 1
+   1054.0 rows 1 to 7 written back from column 0 over 70 columns
+   1054.1 b48091 drawn in its block at row 1
+   1183.3 rows 1 to 8 written back from column 0 over 70 columns
+   1183.4 b48091 drawn in its block at row 1
+   1315.2 rows 1 to 9 written back from column 0 over 70 columns
+   1315.3 b48091 drawn in its block at row 1
+   1447.9 rows 1 to 10 written back from column 0 over 70 columns
+   1448.0 b48091 drawn in its block at row 1
+   1577.3 rows 1 to 11 written back from column 0 over 70 columns
+   1577.4 b48091 drawn in its block at row 1
+   1708.8 rows 1 to 12 written back from column 0 over 70 columns
+   1708.9 b48091 drawn in its block at row 1
+   1840.2 rows 1 to 13 written back from column 0 over 70 columns
+   1840.3 b48091 drawn in its block at row 1
+   1972.6 rows 1 to 14 written back from column 0 over 70 columns
+   1972.7 b48091 drawn in its block at row 1
+   2102.9 rows 1 to 15 written back from column 0 over 70 columns
+   2103.1 b48091 drawn in its block at row 1
+   2232.5 rows 1 to 16 written back from column 0 over 70 columns
+   2232.7 b48091 drawn in its block at row 1
+   2359.3 rows 1 to 17 written back from column 0 over 70 columns
+   2359.4 b48091 drawn in its block at row 1
+   2488.7 rows 1 to 18 written back from column 0 over 70 columns
+   2488.8 b48091 drawn in its block at row 1
+   2614.1 rows 1 to 19 written back from column 0 over 70 columns
+   2614.2 b48091 drawn in its block at row 1
+   2743.1 rows 1 to 20 written back from column 0 over 70 columns
+   2743.3 b48091 drawn in its block at row 1
+   2872.8 rows 1 to 21 written back from column 0 over 70 columns
+   2873.0 b48091 drawn in its block at row 1
+   3002.4 rows 1 to 22 written back from column 0 over 70 columns
+   3002.5 b48091 drawn in its block at row 1
+   3133.6 rows 1 to 23 written back from column 0 over 70 columns
+   3133.8 b48091 drawn in its block at row 1
+   3263.4 rows 1 to 24 written back from column 0 over 70 columns
+   3263.6 b48091 drawn in its block at row 1
+   3393.3 rows 1 to 25 written back from column 0 over 70 columns
+   3393.5 b48091 drawn in its block at row 1
+   3523.0 rows 1 to 26 written back from column 0 over 70 columns
+   3523.2 b48091 drawn in its block at row 1
+   3656.5 rows 1 to 27 written back from column 0 over 70 columns
+   3656.6 b48091 drawn in its block at row 1
+   3788.8 rows 1 to 28 written back from column 0 over 70 columns
+   3789.0 b48091 drawn in its block at row 1
+   3920.8 rows 1 to 29 written back from column 0 over 70 columns
+   3920.9 b48091 drawn in its block at row 1
+   4049.8 rows 1 to 30 written back from column 0 over 70 columns
+   4050.0 b48091 drawn in its block at row 1
+   4176.7 rows 1 to 31 written back from column 0 over 70 columns
+   4177.0 b48091 drawn in its block at row 1
+   4310.8 rows 1 to 32 written back from column 0 over 70 columns
+   4311.0 b48091 drawn in its block at row 1
+   4445.0 rows 1 to 33 written back from column 0 over 70 columns
+   4445.3 b48091 drawn in its block at row 1
+   4584.8 rows 1 to 34 written back from column 0 over 70 columns
+   4585.4 b48091 drawn in its block at row 1
+   4720.5 rows 1 to 35 written back from column 0 over 70 columns
+   4720.7 b48091 drawn in its block at row 1
+   4850.6 rows 1 to 36 written back from column 0 over 70 columns
+   4850.8 b48091 drawn in its block at row 1
+   4984.2 rows 1 to 37 written back from column 0 over 70 columns
+   4984.5 b48091 drawn in its block at row 1
+   5116.6 rows 0 to 37 written back from column 0 over 70 columns
+   5116.9 b48091 drawn in its block at row 1
+   5252.0 rows 0 to 37 written back from column 0 over 70 columns
+   5252.6 b48091 drawn in its block at row 1
+   5397.8 rows 0 to 37 written back from column 0 over 70 columns
+   5398.3 b48091 drawn in its block at row 1
+   5541.7 rows 0 to 37 written back from column 0 over 70 columns
+   5542.3 b48091 drawn in its block at row 1
+   5675.6 rows 0 to 37 written back from column 0 over 70 columns
+   5675.7 b48091 drawn in its block at row 1
+   5805.6 rows 0 to 37 written back from column 0 over 70 columns
+   5805.8 b48091 drawn in its block at row 1
+   5935.4 rows 0 to 37 written back from column 0 over 70 columns
+   5935.6 b48091 drawn in its block at row 1
+   6078.6 rows 0 to 37 written back from column 0 over 70 columns
+   6078.9 b48091 drawn in its block at row 1
+   6095.4 b48091 whole: rows 9 to 46 from screen row 0
+  11293.6 b48091 drawn in its block at row 1
+=== C1 side pr ===
+card keys ['card', 'cols', 'form', 'height', 'ok', 'png', 'rows', 'text', 'title', 'width'] id f4530a
+saved f4530a cols 70 rows 46 tile_rows 46 png 560 x 782
+Ghostty pid 14920
+card in trace after 1
+still C1-pr-card window=206 06:33:20.938735000
+still C1-pr-split-01 window=206 06:33:21.422447000
+still C1-pr-split-02 window=206 06:33:21.705052000
+still C1-pr-split-03 window=206 06:33:22.024842000
+still C1-pr-split-04 window=206 06:33:22.304997000
+still C1-pr-split-05 window=206 06:33:22.586927000
+still C1-pr-split-06 window=206 06:33:22.864625000
+still C1-pr-split-07 window=206 06:33:23.140759000
+still C1-pr-split-08 window=206 06:33:23.413136000
+still C1-pr-split-09 window=206 06:33:23.684979000
+still C1-pr-split-10 window=206 06:33:24.024926000
+still C1-pr-split-11 window=206 06:33:24.297933000
+still C1-pr-split-12 window=206 06:33:24.571646000
+still C1-pr-split-13 window=206 06:33:24.843475000
+still C1-pr-split-14 window=206 06:33:25.116676000
+still C1-pr-split-15 window=206 06:33:25.388371000
+Ghostty windows after split pr:
+206	14920	0	Ghostty	~
+still C1-pr-after-split window=206 06:33:25.677189000
+trace pr from start:
+tiles session 18c9a791ff099d50 on the kitty-placeholders route, 39 rows by 100 columns
+    137.8 f4530a drawn in its block at row 1
+    137.8 f4530a sent settled, 63979 bytes
+    267.1 rows 1 to 1 written back from column 0 over 70 columns
+    267.2 f4530a drawn in its block at row 1
+    397.8 rows 1 to 2 written back from column 0 over 70 columns
+    397.9 f4530a drawn in its block at row 1
+    527.5 rows 1 to 3 written back from column 0 over 70 columns
+    527.6 f4530a drawn in its block at row 1
+    657.2 rows 1 to 4 written back from column 0 over 70 columns
+    657.3 f4530a drawn in its block at row 1
+    786.1 rows 1 to 5 written back from column 0 over 70 columns
+    786.2 f4530a drawn in its block at row 1
+    915.2 rows 1 to 6 written back from column 0 over 70 columns
+    915.3 f4530a drawn in its block at row 1
+   1046.2 rows 1 to 7 written back from column 0 over 70 columns
+   1046.4 f4530a drawn in its block at row 1
+   1173.7 rows 1 to 8 written back from column 0 over 70 columns
+   1173.8 f4530a drawn in its block at row 1
+   1300.0 rows 1 to 9 written back from column 0 over 70 columns
+   1300.1 f4530a drawn in its block at row 1
+   1429.5 rows 1 to 10 written back from column 0 over 70 columns
+   1429.6 f4530a drawn in its block at row 1
+   1561.9 rows 1 to 11 written back from column 0 over 70 columns
+   1562.1 f4530a drawn in its block at row 1
+   1691.8 rows 1 to 12 written back from column 0 over 70 columns
+   1692.0 f4530a drawn in its block at row 1
+   1819.2 rows 1 to 13 written back from column 0 over 70 columns
+   1819.3 f4530a drawn in its block at row 1
+   1944.6 rows 1 to 14 written back from column 0 over 70 columns
+   1944.8 f4530a drawn in its block at row 1
+   2072.0 rows 1 to 15 written back from column 0 over 70 columns
+   2072.2 f4530a drawn in its block at row 1
+   2201.2 rows 1 to 16 written back from column 0 over 70 columns
+   2201.4 f4530a drawn in its block at row 1
+   2332.6 rows 1 to 17 written back from column 0 over 70 columns
+   2332.8 f4530a drawn in its block at row 1
+   2464.3 rows 1 to 18 written back from column 0 over 70 columns
+   2464.4 f4530a drawn in its block at row 1
+   2594.0 rows 1 to 19 written back from column 0 over 70 columns
+   2594.2 f4530a drawn in its block at row 1
+   2724.4 rows 1 to 20 written back from column 0 over 70 columns
+   2724.6 f4530a drawn in its block at row 1
+   2852.0 rows 1 to 21 written back from column 0 over 70 columns
+   2852.2 f4530a drawn in its block at row 1
+   2982.4 rows 1 to 22 written back from column 0 over 70 columns
+   2982.5 f4530a drawn in its block at row 1
+   3112.0 rows 1 to 23 written back from column 0 over 70 columns
+   3112.2 f4530a drawn in its block at row 1
+   3238.0 rows 1 to 24 written back from column 0 over 70 columns
+   3238.2 f4530a drawn in its block at row 1
+   3364.8 rows 1 to 25 written back from column 0 over 70 columns
+   3364.9 f4530a drawn in its block at row 1
+   3496.6 rows 1 to 26 written back from column 0 over 70 columns
+   3496.7 f4530a drawn in its block at row 1
+   3625.1 rows 1 to 27 written back from column 0 over 70 columns
+   3625.3 f4530a drawn in its block at row 1
+   3754.5 rows 1 to 28 written back from column 0 over 70 columns
+   3754.7 f4530a drawn in its block at row 1
+   3886.0 rows 1 to 29 written back from column 0 over 70 columns
+   3886.2 f4530a drawn in its block at row 1
+   4017.9 rows 1 to 30 written back from column 0 over 70 columns
+   4018.1 f4530a drawn in its block at row 1
+   4149.9 rows 1 to 31 written back from column 0 over 70 columns
+   4150.1 f4530a drawn in its block at row 1
+   4281.9 rows 1 to 32 written back from column 0 over 70 columns
+   4282.0 f4530a drawn in its block at row 1
+   4413.4 rows 1 to 33 written back from column 0 over 70 columns
+   4413.6 f4530a drawn in its block at row 1
+   4542.5 rows 1 to 34 written back from column 0 over 70 columns
+   4542.7 f4530a drawn in its block at row 1
+   4672.1 rows 1 to 35 written back from column 0 over 70 columns
+   4672.3 f4530a drawn in its block at row 1
+   4802.0 rows 1 to 36 written back from column 0 over 70 columns
+   4802.2 f4530a drawn in its block at row 1
+   4933.8 rows 1 to 37 written back from column 0 over 70 columns
+   4934.0 f4530a drawn in its block at row 1
+   5061.3 rows 0 to 37 written back from column 0 over 70 columns
+   5061.4 f4530a drawn in its block at row 1
+   5190.7 rows 0 to 37 written back from column 0 over 70 columns
+   5190.9 f4530a drawn in its block at row 1
+   5319.3 rows 0 to 37 written back from column 0 over 70 columns
+   5319.4 f4530a drawn in its block at row 1
+   5449.4 rows 0 to 37 written back from column 0 over 70 columns
+   5449.6 f4530a drawn in its block at row 1
+   5582.5 rows 0 to 37 written back from column 0 over 70 columns
+   5582.6 f4530a drawn in its block at row 1
+   5713.1 rows 0 to 37 written back from column 0 over 70 columns
+   5713.3 f4530a drawn in its block at row 1
+   5843.0 rows 0 to 37 written back from column 0 over 70 columns
+   5843.2 f4530a drawn in its block at row 1
+   5971.1 rows 0 to 37 written back from column 0 over 70 columns
+   5971.3 f4530a drawn in its block at row 1
+   5980.8 f4530a whole: rows 9 to 46 from screen row 0
+  11260.2 resized to 19 by 100; rows lost, painted rows to be forgotten at ground
+  11262.4 f4530a drawn in its block at row 1
+C1 wall_s 37.4
+C1 done
