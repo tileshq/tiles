@@ -1,0 +1,15 @@
+row: D
+status: PASS
+plain build: yes
+terminal: Warp 0.2026.12.16.08.18.00
+main: e72a8c92a203ca8019897082b059226b19214830
+ran after row C in the same Warp session
+lib: f2e2261840be117be684fb762922d3cb40f576db sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+Grok weekly % before: 86.9% baseline at 01:49 Lisbon (live meter not available)
+Grok weekly % after: live meter not available
+row wall time: 85s
+build time e72a8c92: 38s
+prompt-to-card seconds main: 36
+tiles session main: tiles session 18c140e55f8803a8 on the kitty-precut route, 41 rows by 124 columns
+whole: 1db0f5 whole: rows 1 to 23 from screen row 8
+scroll: 12 PageUp/PageDown pairs; PageUp stills show the card scrolled with the text and no leftover card strip over the reply text; PageDown stills restore the whole card with the reply text intact under it
