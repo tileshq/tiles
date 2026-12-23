@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail the required check when any job of this run attempt did not pass (ADR-101).
+"""Fail the required check when any job of this run attempt did not pass (ADR-180).
 
 `needs.<job>.result` gives one result for a matrix job, and GitHub does not
 document how its legs make that result. On one run a `lint (macOS)` leg that
