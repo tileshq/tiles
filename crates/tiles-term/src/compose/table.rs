@@ -1191,6 +1191,11 @@ fn switched(on: bool, now: Now) -> Vec<u8> {
     let (y, x) = now.cursor;
     let clear = if on { "" } else { "\x1b[2J" };
     let set = if on { 'h' } else { 'l' };
+    // A known limit: the memory terminal reads this move under the origin
+    // mode and scroll region of the screen switched to, so if that screen has
+    // `CSI ? 6 h` on, the cursor lands in the wrong row, where xterm keeps it.
+    // Neither `Now` nor the router knows each screen's origin mode and scroll
+    // top, so it is left so.
     format!("{clear}\x1b[?47{set}\x1b[{};{}H", y + 1, x + 1).into_bytes()
 }
 
