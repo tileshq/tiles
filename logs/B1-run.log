@@ -1,0 +1,87 @@
+B1 start Wed Dec 23 06:29:28 PST 2026
+plain build
+iTerm2 3.7.10
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+heads: main listed 9b08a38f (live main moved to b4afd01e); PR 106 bdc624d5
+Grok weekly %: N/A
+=== B1 side main binary /Users/lume/b21/bin/tiles-9b08a38f ===
+card keys ['card', 'cols', 'form', 'height', 'ok', 'png', 'rows', 'text', 'title', 'width'] id 5c0a4b
+saved 5c0a4b cols 70 rows 46 tile_rows 46 png 560 x 782
+iTerm locale sheet: click OK
+clicked OK in iTerm2 err=0
+iTerm pid 11410
+still B1-main-iterm-open window=122 06:29:47.291815000
+card in trace after 2
+still B1-main-card window=122 06:29:52.582154000
+still B1-main-typed window=122 06:29:54.598104000
+still B1-main-after window=122 06:29:56.277238000
+typed.txt main:
+ h 
+
+ e 
+
+ l 
+
+ l 
+
+ o 
+
+ 
+
+ t 
+
+ h 
+
+ e 
+
+ r 
+
+ e 
+
+ 033 
+
+ [ 
+
+ D 
+
+ 033 
+
+ [ 
+
+ C 
+
+ 033 
+
+ [ 
+
+ A 
+
+ 033 
+
+ [ 
+
+ B 
+
+typed od -c main:
+trace head main:
+tiles session 18debd62d9c55c48 on the kitty-placeholders route, 25 rows by 80 columns
+      6.9 5c0a4b whole: rows 23 to 46 from screen row 0
+      6.9 5c0a4b drawn in its block at row 0
+      6.9 5c0a4b sent settled, 63978 bytes
+     10.3 rows 23 to 23 written back from column 0 over 70 columns
+   6042.3 rows 21 to 22 written back from column 0 over 70 columns
+   6435.6 rows 19 to 20 written back from column 0 over 70 columns
+   7016.7 rows 17 to 18 written back from column 0 over 70 columns
+=== B1 side pr binary /Users/lume/b21/bin/tiles-bdc624d5 ===
+card keys ['card', 'cols', 'form', 'height', 'ok', 'png', 'rows', 'text', 'title', 'width'] id e3db2b
+saved e3db2b cols 70 rows 46 tile_rows 46 png 560 x 782
+iTerm locale sheet: click OK
+clicked OK in iTerm2 err=0
+iTerm pid 11939
+still B1-pr-iterm-open window=142 06:30:16.601389000
+still B1-pr-card window=142 06:30:41.962315000
+still B1-pr-typed window=142 06:30:43.925284000
+still B1-pr-after window=142 06:30:45.562682000
+NO typed.txt for pr
+B1 wall_s 78.5
+B1 done

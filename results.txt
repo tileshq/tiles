@@ -1,0 +1,43 @@
+B1 PR 106 iTerm2 graphics answers
+plain build
+Grok weekly %: N/A
+
+Heads:
+  listed main 9b08a38f3aa2afa9e0c3ff17efd283a3a5c8a574
+  live main at launch recheck b4afd01e897ab665b6fc66e34435b3ca2ee63058 (moved; built listed sha anyway)
+  PR 106 bdc624d5b17848c8eb3eed48e694f2b72ae1a3a3 (unchanged)
+lib scratch/grok-mac-lib f2e2261840be117be684fb762922d3cb40f576db
+lib.sh sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+
+Builds:
+  main 9b08a38f wall 68.2 s
+  PR 106 bdc624d5 wall 39.2 s
+
+Doctor (main, scratch Ghostty):
+  terminal: ghostty, route kitty-placeholders (TERM_PROGRAM=ghostty)
+  cell size: 8x17 device px, from the terminal's cell-size reply
+  scale: 1 device px a CSS px, from the Mac's displays, all of one scale
+CELL=8x17
+
+iTerm2 version: 3.7.10 (from iterm2.com)
+Card: line.json TILES_COLS=60 TILES_CELL_PX=8x17 -> 70 x 46 (both builds)
+S1 stand-in
+
+B1-main:
+  card drew (trace: drawn in its block at row 0)
+  typed.txt has hello there and arrow bytes ESC [ D / C / A / B
+  no _G, no \033_G, no ;OK
+  stills: B1-main-card, B1-main-typed, B1-main-after
+  S1 echo shows hello there^[[D^[[C^[[A^[[B then Return 1/2/3
+  note: S1 typed.txt uses c=$(dd), so Return bytes are not stored; stills show the three Returns
+
+B1-pr:
+  card drew (trace: drawn in its block at row 0)
+  typed.txt has hello there and arrow bytes ESC [ D / C / A / B
+  no _G, no \033_G, no ;OK
+  stills: B1-pr-card, B1-pr-typed, B1-pr-after
+  S1 echo shows hello there^[[D^[[C^[[A^[[B then Return 1/2/3
+
+PASS (no regression; fault not shown)
+main showed no _Gi=...;OK in typed.txt either
+job wall: first full attempt 78.5 s plus PR re-run 29.8 s
