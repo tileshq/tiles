@@ -1,0 +1,3 @@
+G6a-start.png
+G6a-ghostty.png
+G6a-permission-prompt.png

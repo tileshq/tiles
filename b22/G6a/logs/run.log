@@ -1,0 +1,11 @@
+JOB G6a start Wed Dec 23 08:48:18 PST 2026
+plain build
+TILES_DESIGN_PACK=UNSET
+Grok weekly %: N/A
+lib sha256 e16ea2d755a89ec0068a5d12f340be654b502b7fc649bcb8c786557de61e71d1
+prompts_now at 16:48:18Z
+still G6a-start -> /Users/lume/b22/jobs/G6a/stills/G6a-start.png
+still G6a-ghostty -> /Users/lume/b22/jobs/G6a/stills/G6a-ghostty.png
+still G6a-permission-prompt -> /Users/lume/b22/jobs/G6a/stills/G6a-permission-prompt.png
+VOID: permission prompt "anyrun-guest-agent-launcher" would like to access data from other apps. Did not click or press Return.
+stopping pid 29638
