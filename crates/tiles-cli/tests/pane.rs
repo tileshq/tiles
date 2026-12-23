@@ -520,6 +520,132 @@ fn the_stress_grid_redraws_one_picture_per_scroll_step() {
     assert!(has(&out, "rows 3–42 of 120".as_bytes()));
 }
 
+/// Sends the pane SIGWINCH, as a terminal does when its window changes,
+/// whether or not the size did.
+fn winch(pane: &Pane) {
+    use rustix::process::{Pid, Signal, kill_process};
+    kill_process(Pid::from_child(&pane.child), Signal::WINCH).unwrap();
+}
+
+/// The times, in milliseconds from the pane's start, of the trace lines
+/// whose event is `event` and that hold `with`.
+fn times(trace: &str, event: &str, with: &str) -> Vec<f64> {
+    trace
+        .lines()
+        .filter(|l| l.split(' ').nth(1) == Some(event) && l.contains(with))
+        .filter_map(|l| l.split(' ').next()?.parse().ok())
+        .collect()
+}
+
+/// Resizes the pane's terminal to `rows`, `COLS`, which sends SIGWINCH.
+fn resize_to(pane: &Pane, rows: u16) {
+    pane.pty
+        .resize(pty_process::Size::new_with_pixel(
+            rows,
+            COLS,
+            COLS * CELL.0,
+            rows * CELL.1,
+        ))
+        .unwrap();
+}
+
+/// The quiet a resize redraw waits for after the last SIGWINCH, and the
+/// longest a run of them holds it back, as the pane has them.
+const QUIET_MS: f64 = 100.0;
+const MOST_MS: f64 = 250.0;
+
+// A SIGWINCH with no change of size draws the pane again: a terminal can
+// lose pictures as it resizes, after the pane drew for the new size.
+#[test]
+fn a_resize_signal_draws_the_pane_again_even_at_the_same_size() {
+    let mut pane = Pane::start("winch-same", &fixture("dashboard.json"), &[]);
+    pane.first_frame();
+    winch(&pane);
+    pane.wait_trace("kind=resize bytes", 1);
+    let trace = pane.trace();
+    assert_eq!(
+        times(&trace, "winch", &format!("size={ROWS}x{COLS}")).len(),
+        1,
+        "{trace}"
+    );
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+}
+
+// A resize is drawn once the terminal has stopped resizing: no sooner than
+// the quiet after the last SIGWINCH (or the cap after the first), by the
+// pane's own clock and by when its bytes arrive.
+#[test]
+fn a_resize_is_drawn_once_the_signals_go_quiet() {
+    let mut pane = Pane::start("winch-quiet", &fixture("dashboard.json"), &[]);
+    let from = pane.first_frame();
+    let sent = Instant::now();
+    resize_to(&pane, ROWS - 20);
+    pane.wait_from(from, b"\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J");
+    let waited = sent.elapsed();
+    pane.wait_trace("kind=resize bytes", 1);
+    let trace = pane.trace();
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    assert!(
+        waited >= Duration::from_millis(100),
+        "the redraw came {waited:?} after the resize, before the quiet"
+    );
+    let signal = times(&trace, "winch", &format!("size={}x{COLS}", ROWS - 20));
+    let drawn = times(&trace, "begin", "kind=resize");
+    assert_eq!((signal.len(), drawn.len()), (1, 1), "{trace}");
+    assert!(drawn[0] - signal[0] >= QUIET_MS, "{trace}");
+    let writing = times(&trace, "writing", "kind=resize");
+    assert!(writing.len() == 1 && writing[0] >= drawn[0], "{trace}");
+}
+
+// A window dragged on and on, a SIGWINCH every few tens of milliseconds,
+// is still drawn: each run of signals is drawn at most a quarter second
+// (and some slack for a loaded machine) after its first.
+#[test]
+fn a_window_dragged_on_and_on_is_still_drawn() {
+    let mut pane = Pane::start("winch-drag", &fixture("dashboard.json"), &[]);
+    pane.first_frame();
+    let start = Instant::now();
+    let mut rows = ROWS;
+    while start.elapsed() < Duration::from_millis(1500) {
+        rows = if rows == ROWS { ROWS - 1 } else { ROWS };
+        resize_to(&pane, rows);
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    std::thread::sleep(Duration::from_millis(600));
+    let trace = pane.trace();
+    pane.send(b"q");
+    let (status, _, _) = pane.finish();
+    assert!(status.success(), "{status:?}");
+    let signals = times(&trace, "winch", "size=");
+    let drawn = times(&trace, "begin", "kind=resize");
+    assert!(signals.len() >= 10, "{trace}");
+    // Each redraw takes the signals logged before it as one run.
+    let mut first = None;
+    let mut runs = 0;
+    let mut at = drawn.iter().peekable();
+    for &s in &signals {
+        while let Some(&&d) = at.peek() {
+            if d >= s {
+                break;
+            }
+            let f: f64 = first.take().expect("a redraw with no signal before it");
+            assert!(
+                d - f <= MOST_MS + 150.0,
+                "a run first signalled at {f} drawn at {d}:\n{trace}"
+            );
+            runs += 1;
+            at.next();
+        }
+        first.get_or_insert(s);
+    }
+    // A debug build's redraw itself can take near half a second here.
+    assert!(runs >= 2, "the drag was drawn {runs} times:\n{trace}");
+}
+
 #[test]
 fn without_a_terminal_the_pane_refuses_and_writes_nothing() {
     let out = std::process::Command::new(TILES)
